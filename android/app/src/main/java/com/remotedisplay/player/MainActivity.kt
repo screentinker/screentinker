@@ -1815,7 +1815,7 @@ class MainActivity : AppCompatActivity() {
                 wallZones?.hasLiveInput() == true
         }
         wsService?.onCaptureScreenshot = {
-            screenshotCapture.captureView(captureRoot, 40)
+            capturePlayerScreenshot()
         }
 
         wsService?.onRemoteStop = {
@@ -2698,7 +2698,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun captureAndSendScreenshot() {
         Log.i("MainActivity", "Capturing screenshot")
-        val base64 = screenshotCapture.captureView(captureRoot, 40)
+        val base64 = capturePlayerScreenshot()
         if (base64 != null) {
             Log.i("MainActivity", "Screenshot captured, size=${base64.length} chars, sending...")
             wsService?.sendScreenshot(base64)
@@ -2706,6 +2706,15 @@ class MainActivity : AppCompatActivity() {
             Log.e("MainActivity", "Screenshot capture returned null!")
         }
     }
+
+    /** Blocking capture (WebSocketService calls it from its own background thread). */
+    private fun capturePlayerScreenshot(): String? =
+        screenshotCapture.captureView(captureRoot, 40, ::nativeVideoSurface)
+
+    private fun nativeVideoSurface(): android.view.SurfaceView? =
+        if (::mediaPlayer.isInitialized && mediaPlayer.isUsingNativeVideoPlane()) {
+            nativePlayerView.videoSurfaceView as? android.view.SurfaceView
+        } else null
 
     private fun startScreenshotStreaming() {
         stopScreenshotStreaming()
@@ -3378,6 +3387,7 @@ class MainActivity : AppCompatActivity() {
         // SCHEDULE keeps running — it is the service's, deliberately.
         try { wsService?.onPowerWindow = null } catch (e: Throwable) { }
         try { wsService?.onBeforeBlank = null } catch (e: Throwable) { }
+        try { wsService?.onCaptureScreenshot = null } catch (e: Throwable) { }
         remoteStreaming = false
         // #talk video: drop the bus listener (it holds `this`) and release the renderer.
         try { com.remotedisplay.player.remote.TalkVideoBus.listener = null } catch (e: Throwable) { }
@@ -3418,6 +3428,7 @@ class MainActivity : AppCompatActivity() {
             stopScreenshotStreaming()
             mediaPlayer.release()
         }
+        if (::screenshotCapture.isInitialized) screenshotCapture.release()
         if (bound) {
             try { unbindService(connection) } catch (_: Exception) {}
             bound = false
