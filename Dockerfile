@@ -1,7 +1,9 @@
 # ScreenTinker server image: serves the dashboard, the web player, and the
 # device API. All mutable state (db, uploads, jwt secret) lives under /data so it
-# survives container restarts - mount a volume there. A built ScreenTinker.apk
-# can be mounted at /data/ScreenTinker.apk to enable OTA APK downloads.
+# survives container restarts - mount a volume there. The PUBLISHED image also holds the
+# player install files in /app/player-dist, added after this build by scripts/finalize-release.sh
+# (docker/Dockerfile.players; the APK is signed locally, never in CI). A file mounted at
+# /data/<name> (e.g. /data/ScreenTinker.apk) wins over the bundled one.
 #
 # No TLS in the image: it listens on plain HTTP :3001. Front it with a
 # TLS-terminating reverse proxy / Cloudflare in production.

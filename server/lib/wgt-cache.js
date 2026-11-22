@@ -24,6 +24,7 @@ function candidates() {
     path.join(config.dataDir, 'ScreenTinker.wgt'),          // operator mount (signed) — wins
     path.join(__dirname, '..', '..', 'ScreenTinker.wgt'),   // repo root (release artifact)
     path.join(__dirname, '..', '..', 'tizen', 'ScreenTinker.wgt'), // in-repo build (usually unsigned)
+    path.join(config.playerDistDir, 'ScreenTinker.wgt'),     // bundled in the release image (CI build, unsigned)
   ];
 }
 
@@ -114,4 +115,4 @@ function ssspConfigXml(wgt = cache) {
 `;
 }
 
-module.exports = { ssspVer, start, refresh, get, ssspConfigXml, sizeKb, WIDGET_NAME: 'ScreenTinker' };
+module.exports = { ssspVer, start, refresh, get, ssspConfigXml, sizeKb, candidates, WIDGET_NAME: 'ScreenTinker' };

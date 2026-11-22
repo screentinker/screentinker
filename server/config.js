@@ -180,6 +180,15 @@ module.exports = {
   trafficMonthlyQuotaGb: Math.max(0, Number(process.env.TRAFFIC_MONTHLY_QUOTA_GB) || 0),
   httpsPort: process.env.HTTPS_PORT || 3443,
   dataDir: DATA_DIR,
+  /*
+   * Player install files BUNDLED IN THE RELEASE IMAGE (the signed ScreenTinker.apk and its .version
+   * sidecar, the .wgt and both .ipk builds). scripts/finalize-release.sh adds them as a last layer on
+   * the published image (docker/Dockerfile.players), at /app/player-dist. Every player cache checks
+   * this LAST: an operator's copy under DATA_DIR wins, and so does the repo-root copy a git + systemd
+   * install serves (prod: /opt/screentinker/ScreenTinker.apk). Outside the image the default
+   * (<repo>/player-dist) does not exist, so a native install resolves exactly as before.
+   */
+  playerDistDir: process.env.PLAYER_DIST_DIR || path.join(__dirname, '..', 'player-dist'),
   dbPath: process.env.DB_PATH || testRunnerDbPath() || path.join(DATA_DIR, 'db', 'remote_display.db'),
   uploadsDir,
   contentDir: path.join(uploadsDir, 'content'),

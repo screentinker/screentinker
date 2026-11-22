@@ -124,3 +124,6 @@ server/.upgrade-in-progress
 .code-review-graph/
 # npm cache from the dependency preflight (server/lib/preflight-deps.js) or a local install
 .npm-cache/
+
+# Player files bundled into the release image by scripts/finalize-release.sh (docker/Dockerfile.players)
+/player-dist/

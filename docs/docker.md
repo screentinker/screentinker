@@ -2,7 +2,8 @@
 
 The release image, `ghcr.io/screentinker/screentinker:<version>` (amd64 and arm64), is the
 simplest way to self-host. It holds the server, the dashboard, the web player, ffmpeg for video
-thumbnails, and the Raspberry Pi player package it offers for download. All state lives in one
+thumbnails, and the player install files it offers at `/download`: the signed Android APK, the
+Tizen `.wgt`, both LG webOS `.ipk` builds and the Raspberry Pi package. All state lives in one
 volume at `/data`.
 
 This guide covers a first install, configuration, putting it behind HTTPS, serving the Android
@@ -154,10 +155,23 @@ forward-auth setup that lets a request through only after sign-in).
   in to the proxy, so paired screens must reach the server directly, for example over a VPN or
   on the LAN, with a server URL that points at that address.
 
-## 5. Serving the Android APK
+## 5. Serving the Android APK (and the other players)
 
-Android screens update themselves from `/download/apk`. Download `ScreenTinker.apk` from the
-release you run (it is attached to every GitHub release) and mount it:
+The release image already holds the players for its own version, in `/app/player-dist`:
+`ScreenTinker.apk` (with its `.version`), `ScreenTinker.wgt`, `ScreenTinker.ipk` and
+`com.lg.app.signage.ipk`. `/download`, `/download/apk`, `/tizen` and `/webos` serve them with
+nothing to mount, and Android screens update themselves from `/download/apk` when you move to a
+newer image. Check what your image holds:
+
+```bash
+docker run --rm --entrypoint ls ghcr.io/screentinker/screentinker:<version> -l /app/player-dist
+```
+
+(Images published before this was added have no `/app/player-dist`; mount the files as below.)
+
+To serve a different build, mount it under `/data`. A file at `/data/<name>` always wins over the
+bundled one (for the `.ipk` builds, the newer version inside the file wins, and `/data` wins a
+tie). For example, your own APK:
 
 ```yaml
     volumes:
@@ -178,8 +192,10 @@ docker compose restart screentinker
 curl -s 'localhost:3001/api/update/check?version=1.0.0'   # "latest_version" is the new APK
 ```
 
-The Raspberry Pi player package (`/download/pi`) is already inside the image; there is nothing to
-mount for it.
+Remove the mount to go back to the bundled APK. The Raspberry Pi player package (`/download/pi`)
+is also inside the image; there is nothing to mount for it. The bundled `.wgt` is the CI build,
+which is unsigned: a retail Samsung panel needs a partner-signed one at `/data/ScreenTinker.wgt`
+(see [tizen/README.md](../tizen/README.md)).
 
 ## 6. Backups
 
@@ -216,7 +232,8 @@ docker compose ps && curl -s localhost:3001/api/status
 
 Migrations run at boot and only go forward, so the database copy is your way back. To roll back,
 restore the compose backup, stop the container, put the copy back as `remote_display.db` (removing
-its `-wal` and `-shm` files), and `docker compose up -d`. Update the mounted APK as in section 5.
+its `-wal` and `-shm` files), and `docker compose up -d`. The bundled players move with the image;
+if you mount your own APK, update it as in section 5.
 
 **One-click upgrades.** The optional `updater` service in the example compose file lets a platform
 admin upgrade from **Platform → System → Update now**: it backs up the database, pins the new

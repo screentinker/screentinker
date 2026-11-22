@@ -54,6 +54,17 @@ release, assembles a complete tarball (source + `ScreenTinker.apk` +
 `ScreenTinker.wgt` at the root, where `/download/apk` resolves the apk after
 extraction), and uploads the apk + complete tarball.
 
+Last, it pushes a **players layer** over the image tags CI published
+(`docker/Dockerfile.players`): the signed `ScreenTinker.apk` (+ `.version`), the
+`.wgt` and both `.ipk` builds go into `/app/player-dist`, so `/download` works on a
+fresh Docker install with nothing mounted. Same tags (`:X.Y.Z`, plus `:latest` for a
+final release) and platforms (amd64 + arm64) as the docker job; it builds on the CI
+image by digest, so re-running finalize does not stack layers. It then checks the
+pushed manifest and the file sizes inside the pushed image. It needs `docker buildx`
+and `docker login ghcr.io` with a token that can write packages; without them, or with
+`FINALIZE_SKIP_IMAGE=1`, it prints why and skips (the release assets are already done).
+Until it runs, the published image serves no players.
+
 ## What a release contains
 
 Each release carries these as standalone assets AND bundled in the tarball:
@@ -61,7 +72,8 @@ Each release carries these as standalone assets AND bundled in the tarball:
 - `screentinker-X.Y.Z.tar.gz` - server + frontend source + apk + wgt at the root
 - `ScreenTinker.apk` - signed Android player
 - `ScreenTinker.wgt` - Tizen TV web app (unsigned; see [tizen/README.md](tizen/README.md))
-- `ghcr.io/screentinker/screentinker:X.Y.Z` + `:latest` - Docker image
+- `ghcr.io/screentinker/screentinker:X.Y.Z` + `:latest` - Docker image, with the
+  player files in `/app/player-dist` once finalize has run
 
 ## One-time / occasional
 
