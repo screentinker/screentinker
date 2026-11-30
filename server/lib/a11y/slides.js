@@ -140,8 +140,17 @@ function checkSlide(rawSlide, view, opts = {}) {
         const o = s.elements[j];
         if (!covers(boxes[j], px, py)) continue;
         if (o.kind === 'box' || o.kind === 'rule') {
-          const col = C.parseHex(o.style.color) || [255, 255, 255];
-          const a = o.style.opacity;
+          let col = C.parseHex(o.style.color) || [255, 255, 255];
+          let a = o.style.opacity;
+          // A gradient panel is the colour it has UNDER THIS POINT, not its start colour: white
+          // text over a band that fades from black to nothing is fine at one end and gone at the other.
+          if (o.style.gradient) {
+            const b = boxes[j];
+            const p = slideRender.gradientPaint(o.style.color, o.style.gradient,
+              b.x1 - b.x0, b.y1 - b.y0, px - (b.x0 + b.x1) / 2, py - (b.y0 + b.y1) / 2);
+            col = p.rgb;
+            a *= p.a;
+          }
           if (a >= 0.999) bg = { rgb: col };
           else if (bg.rgb) bg = { rgb: C.blend(col, bg.rgb, a) };
           else if (bg.range) { const lc = C.luminance(col); bg = { range: bg.range.map((l) => a * lc + (1 - a) * l), dim: bg.dim }; }

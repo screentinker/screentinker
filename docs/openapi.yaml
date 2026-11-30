@@ -220,6 +220,17 @@ components:
                             align: { type: string, enum: [left, center, right] }
                             opacity: { type: number, minimum: 0, maximum: 1 }
                             radius_cqw: { type: number }
+                            gradient:
+                              type: object
+                              description: |
+                                Panels (`kind: box`) only; absent = a solid panel in `color`. Runs from
+                                `color` (the start) to `gradient.color` (the end). Anything else is ignored.
+                              properties:
+                                type: { type: string, enum: [linear, radial] }
+                                color: { type: string, description: 'End colour, hex.' }
+                                angle: { type: integer, minimum: 0, maximum: 359, description: 'Linear only. CSS degrees: 0 runs to the top, 90 to the right, 180 (default) to the bottom.' }
+                                start_opacity: { type: number, minimum: 0, maximum: 1 }
+                                end_opacity: { type: number, minimum: 0, maximum: 1 }
                         motion:
                           type: [object, 'null']
                           description: 'Null means the element is simply present from the first frame.'

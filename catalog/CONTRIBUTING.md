@@ -178,7 +178,10 @@ template reads only the resulting public values.
   no `locale` key at all = English `3d 4h 5m` as before).
 - **Geometry** is in percent of the stage: `box.x/y/w/h`. **Type** is in `size_cqw` (percent of the
   stage width), so a slide looks the same from 720p to 4K. `style`: `color` (hex), `size_cqw`,
-  `weight` 100–900, `align` `left|center|right`, `font`, `opacity` 0–1, `radius_cqw`.
+  `weight` 100–900, `align` `left|center|right`, `font`, `opacity` 0–1, `radius_cqw`. A panel
+  (`kind: box`) can also take `gradient: { type: linear|radial, color, angle, start_opacity,
+  end_opacity }`: it runs from `style.color` to `gradient.color`, `angle` in CSS degrees (linear
+  only, 180 = top to bottom). An end at `opacity` 0 fades the panel out over the background.
 - **Fonts** are the five bundled with ScreenTinker (SIL OFL): `inter` (text), `archivo` (display),
   `oswald` (condensed), `bitter` (serif), `jetbrains-mono` (monospace).
 - **Motion**: `animation` `fade|slideL|slideR|slideU|slideD|zoom|wipe`, `delay`, `duration`,
