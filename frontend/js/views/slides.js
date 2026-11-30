@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { esc, canWrite } from '../utils.js';
 import { showToast } from '../components/toast.js';
-import { t } from '../i18n.js';
+import { t, tn } from '../i18n.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
 import { mountHostedPicker } from '../components/ai-hosted-picker.js';
 import { confirmAccessibility } from '../components/accessibility.js';
@@ -26,11 +26,16 @@ import { fillCss, normalizeGradient } from '../components/slide-gradient.js';
  * nothing should reach a wall until they say so.
  */
 
+// Entrance effects and easings, each with the i18n key of its label (translated when drawn).
 const ANIMS = {
-  none: 'None', fade: 'Fade', slideL: 'Slide in ←', slideR: 'Slide in →',
-  slideU: 'Rise', slideD: 'Drop', zoom: 'Zoom', wipe: 'Wipe',
+  none: 'slides.motion.anim_none', fade: 'slides.motion.anim_fade', slideL: 'slides.motion.anim_slide_l',
+  slideR: 'slides.motion.anim_slide_r', slideU: 'slides.motion.anim_rise', slideD: 'slides.motion.anim_drop',
+  zoom: 'slides.motion.anim_zoom', wipe: 'slides.motion.anim_wipe',
 };
-const EASES = { 'ease-out': 'Ease out', soft: 'Soft', linear: 'Linear', 'ease-in': 'Ease in' };
+const EASES = {
+  'ease-out': 'slides.motion.ease_out', soft: 'slides.motion.ease_soft',
+  linear: 'slides.motion.ease_linear', 'ease-in': 'slides.motion.ease_in',
+};
 /*
  * ⚠️ FETCHED, NOT DUPLICATED. The bundled families live in server/lib/slide-fonts.js next to the
  * files themselves, and the editor asks for the list. A hardcoded copy here would drift the moment
@@ -74,7 +79,8 @@ const LIVE_KINDS = ['clock', 'date', 'countdown'];
 const CLOCK_FORMATS = [['24', '13:45'], ['24s', '13:45:09'], ['12', '1:45 PM'], ['12s', '1:45:09 PM']];
 const DATE_FORMATS = [['long', 'Monday, 5 January 2026'], ['weekday', 'Monday, 5 January'],
   ['short', '5 Jan 2026'], ['numeric', '05/01/2026']];
-const QR_LEVELS = [['L', 'L — smallest'], ['M', 'M — normal'], ['Q', 'Q — tolerant'], ['H', 'H — most tolerant']];
+// [level, i18n key of its label]; the label is translated when the inspector is drawn.
+const QR_LEVELS = [['L', 'slides.props.qr_level_l'], ['M', 'slides.props.qr_level_m'], ['Q', 'slides.props.qr_level_q'], ['H', 'slides.props.qr_level_h']];
 
 const state = {
   decks: [], deck: null, si: 0, ei: 0, tab: 'content',
@@ -2196,6 +2202,19 @@ function localInput(ms) {
 const row = (label, inner) =>
   `<div class="sl-row"><label>${label}</label>${inner}</div>`;
 
+/*
+ * A translated sentence with markup around some of its values ("lands at <strong>2.30s</strong>").
+ * The sentence is escaped first, then each {name} in `html` is replaced by the markup given for it,
+ * which the caller has escaped. So the locale files hold plain text only, and a translation can put
+ * the value wherever its grammar needs it.
+ */
+function tHtml(key, html) {
+  const marks = Object.fromEntries(Object.keys(html).map((k, i) => [k, `\u0001${i}\u0002`]));
+  let out = esc(t(key, marks));
+  Object.keys(html).forEach((k, i) => { out = out.split(`\u0001${i}\u0002`).join(html[k]); });
+  return out;
+}
+
 function renderProps(container) {
   const host = container.querySelector('#props');
   const s = slide(); if (!s) { host.innerHTML = ''; return; }
@@ -2307,37 +2326,32 @@ function renderProps(container) {
           + row(esc(t('slides.qr.encodes')), `<textarea class="input" id="pText" rows="2" style="resize:vertical">${esc(s.fields[e.slot] || '')}</textarea>`)
           + `<p id="pQrPrivate" style="font-size:11.5px;color:#ca8a04;grid-column:1/-1;margin:0" hidden></p>`
           + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.qr.encodes_help'))}</p>`
-          + row(esc(t('slides.qr.error_correction')), `<select class="input" id="pQrEc">${QR_LEVELS.map(([v, lbl]) =>
-              `<option value="${v}" ${(e.qr_ec || 'M') === v ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}</select>`)
+          + row(esc(t('slides.qr.error_correction')), `<select class="input" id="pQrEc">${QR_LEVELS.map(([v, key]) =>
+              `<option value="${v}" ${(e.qr_ec || 'M') === v ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select>`)
           + row(esc(t('slides.qr.modules')), `<input type="color" class="input" id="pQrFg" value="${esc(e.qr_fg || '#000000')}">`)
           + row(esc(t('slides.qr.code_background')), `<input type="color" class="input" id="pQrBg" value="${esc(e.qr_bg || '#FFFFFF')}">`)
           + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.qr.contrast_help'))}</p>`
         : e.kind === 'clock'
-        ? row('Format', `<select class="input" id="pFmt">${CLOCK_FORMATS.map(([v, lbl]) =>
+        // The format samples (13:45, Monday, 5 January 2026) are what the screen shows, not words.
+        ? row(esc(t('slides.props.format')), `<select class="input" id="pFmt">${CLOCK_FORMATS.map(([v, lbl]) =>
               `<option value="${v}" ${(e.clock_format || '24') === v ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}</select>`)
-          + row('Time zone', `<input class="input" id="pTz" placeholder="the panel's own" value="${esc(e.tz || '')}">`)
-          + row('Language', `<input class="input" id="pLoc" placeholder="the panel's own" value="${esc(e.locale || '')}">`)
-          + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">
-               Leave both blank to follow the screen. A zone is an IANA name — Europe/London,
-               America/Chicago — which is how you run a lobby clock for another office.</p>`
+          + row(esc(t('slides.props.time_zone')), `<input class="input" id="pTz" placeholder="${esc(t('slides.props.panel_own'))}" value="${esc(e.tz || '')}">`)
+          + row(esc(t('slides.props.language')), `<input class="input" id="pLoc" placeholder="${esc(t('slides.props.panel_own'))}" value="${esc(e.locale || '')}">`)
+          + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.props.clock_note'))}</p>`
         : e.kind === 'date'
-        ? row('Format', `<select class="input" id="pFmt">${DATE_FORMATS.map(([v, lbl]) =>
+        ? row(esc(t('slides.props.format')), `<select class="input" id="pFmt">${DATE_FORMATS.map(([v, lbl]) =>
               `<option value="${v}" ${(e.date_format || 'long') === v ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}</select>`)
-          + row('Time zone', `<input class="input" id="pTz" placeholder="the panel's own" value="${esc(e.tz || '')}">`)
-          + row('Language', `<input class="input" id="pLoc" placeholder="the panel's own" value="${esc(e.locale || '')}">`)
+          + row(esc(t('slides.props.time_zone')), `<input class="input" id="pTz" placeholder="${esc(t('slides.props.panel_own'))}" value="${esc(e.tz || '')}">`)
+          + row(esc(t('slides.props.language')), `<input class="input" id="pLoc" placeholder="${esc(t('slides.props.panel_own'))}" value="${esc(e.locale || '')}">`)
         : e.kind === 'countdown'
-        ? row('Counts down to', `<input type="datetime-local" class="input" id="pTarget" value="${esc(localInput(e.target))}">`)
-          + row('Language', `<input class="input" id="pLoc" placeholder="${e.locale == null ? 'English (3d 4h 5m)' : "the panel's own"}" value="${esc(e.locale || '')}">`)
-          + row('Then shows', `<textarea class="input" id="pText" rows="2" style="resize:vertical">${esc(s.fields[e.slot] || '')}</textarea>`)
-          + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">
-               The message replaces the counter once the moment passes, so the slide keeps working
-               without anybody editing it that morning.</p>`
+        ? row(esc(t('slides.props.counts_down_to')), `<input type="datetime-local" class="input" id="pTarget" value="${esc(localInput(e.target))}">`)
+          + row(esc(t('slides.props.language')), `<input class="input" id="pLoc" placeholder="${esc(e.locale == null ? t('slides.props.countdown_lang_default') : t('slides.props.panel_own'))}" value="${esc(e.locale || '')}">`)
+          + row(esc(t('slides.props.then_shows')), `<textarea class="input" id="pText" rows="2" style="resize:vertical">${esc(s.fields[e.slot] || '')}</textarea>`)
+          + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.props.countdown_note'))}</p>`
         : e.kind === 'lettering'
-        ? row('Words', `<textarea class="input" id="pText" rows="2" style="resize:vertical">${esc(s.fields[e.slot] || '')}</textarea>`)
-          + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">
-               These words are the record — they stay editable, are read out to screen readers, and
-               are what a regenerate is asked for. <strong>The picture will not change until you
-               generate it again.</strong> Check the artwork actually spells them.</p>`
+        ? row(esc(t('slides.props.words')), `<textarea class="input" id="pText" rows="2" style="resize:vertical">${esc(s.fields[e.slot] || '')}</textarea>`)
+          + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.props.lettering_note'))}
+               <strong>${esc(t('slides.props.lettering_warn'))}</strong> ${esc(t('slides.props.lettering_check'))}</p>`
         : isText
         /*
          * ⚠️ ONE grid cell. .sl-row is a two-column grid (label | control), so a picker placed as a
@@ -2361,32 +2375,28 @@ function renderProps(container) {
               </select>
             ` : ''}</div>`)
         : e.kind === 'image'
-          ? row('Photo', `<select class="input" id="pImg"><option value="">— none —</option>${
+          ? row(esc(t('slides.slide.photo')), `<select class="input" id="pImg"><option value="">${esc(t('slides.none_option'))}</option>${
               imageContent().map((c) => `<option value="${esc(c.id)}" ${
                 c.id === e.content_id ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select>`)
-            + row('Fit', `<select class="input" id="pFit">
-                 <option value="cover" ${(e.fit || 'cover') === 'cover' ? 'selected' : ''}>Fill the box (crop)</option>
-                 <option value="contain" ${e.fit === 'contain' ? 'selected' : ''}>Fit inside (whole image)</option>
+            + row(esc(t('slides.props.fit')), `<select class="input" id="pFit">
+                 <option value="cover" ${(e.fit || 'cover') === 'cover' ? 'selected' : ''}>${esc(t('slides.props.fit_cover'))}</option>
+                 <option value="contain" ${e.fit === 'contain' ? 'selected' : ''}>${esc(t('slides.props.fit_contain_image'))}</option>
                </select>`)
-            + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">
-                 Pick from the content library — the slide stores a reference, not a copy.
-                 Use <strong>Fit inside</strong> for a cut-out with transparency — filling the box
-                 crops it, which slices through the object itself.</p>`
+            + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${
+                 tHtml('slides.props.image_note', { fit: `<strong>${esc(t('slides.props.fit_inside'))}</strong>` })}</p>`
           : e.kind === 'video'
-          ? row('Video', `<select class="input" id="pImg"><option value="">— none —</option>${
+          ? row(esc(t('slides.slide.video')), `<select class="input" id="pImg"><option value="">${esc(t('slides.none_option'))}</option>${
               videoContent().map((c) => `<option value="${esc(c.id)}" ${
                 c.id === e.content_id ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select>`)
-            + row('Fit', `<select class="input" id="pFit">
-                 <option value="cover" ${(e.fit || 'cover') === 'cover' ? 'selected' : ''}>Fill the box (crop)</option>
-                 <option value="contain" ${e.fit === 'contain' ? 'selected' : ''}>Fit inside (whole video)</option>
+            + row(esc(t('slides.props.fit')), `<select class="input" id="pFit">
+                 <option value="cover" ${(e.fit || 'cover') === 'cover' ? 'selected' : ''}>${esc(t('slides.props.fit_cover'))}</option>
+                 <option value="contain" ${e.fit === 'contain' ? 'selected' : ''}>${esc(t('slides.props.fit_contain_video'))}</option>
                </select>`)
-            + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">
-                 Plays muted and on a loop. Up to two videos per slide, counting a video background;
-                 a third shows as an empty box. Roku shows a still frame.</p>`
-          : `<p style="font-size:12px;color:var(--text-muted)">Decorative — no text.</p>`)
+            + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.props.video_note'))}</p>`
+          : `<p style="font-size:12px;color:var(--text-muted)">${esc(t('slides.props.decorative'))}</p>`)
       + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-           <button class="btn btn-secondary btn-sm" id="pFwd">↑ Forward</button>
-           <button class="btn btn-secondary btn-sm" id="pDel">Delete</button></div>`;
+           <button class="btn btn-secondary btn-sm" id="pFwd">${esc(t('slides.props.forward'))}</button>
+           <button class="btn btn-secondary btn-sm" id="pDel">${esc(t('slides.props.delete'))}</button></div>`;
     if (host.querySelector('#pText')) {
       host.querySelector('#pText').oninput = (ev) => {
         /*
@@ -2514,39 +2524,39 @@ function renderProps(container) {
         <div class="sl-slide">
           <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}">
           <input type="number" class="sl-num" id="${id}n" min="${min}" max="${max}" step="${step}"
-                 value="${(+v).toFixed(step < 1 ? 2 : 0)}" aria-label="${label}${unit ? ' in ' + unit : ''}">
+                 value="${(+v).toFixed(step < 1 ? 2 : 0)}" aria-label="${unit ? tHtml('slides.props.in_unit', { label, unit: esc(unit) }) : label}">
         </div></div>`;
 
     host.innerHTML =
-      grp('Position &amp; size',
+      grp(esc(t('slides.props.position_size')),
         pair('X', 'pX', -20, 110, 1, e.box.x, '%')
         + pair('Y', 'pY', -20, 110, 1, e.box.y, '%')
-        + pair('Width', 'pW', 1, 120, 1, e.box.w, '%')
-        + (e.box.h != null ? pair('Height', 'pH', 0.2, 110, 0.2, e.box.h, '%') : ''))
+        + pair(esc(t('slides.props.width')), 'pW', 1, 120, 1, e.box.w, '%')
+        + (e.box.h != null ? pair(esc(t('slides.props.height')), 'pH', 0.2, 110, 0.2, e.box.h, '%') : ''))
 
-      + (GLYPH_KINDS.includes(e.kind) ? grp('Type',
-          `<div class="sl-row"><label for="pFont">Font</label>
+      + (GLYPH_KINDS.includes(e.kind) ? grp(esc(t('slides.props.type')),
+          `<div class="sl-row"><label for="pFont">${esc(t('slides.props.font'))}</label>
              <select class="input" id="pFont">${FONT_CATALOGUE.map((f) =>
                `<option value="${esc(f.id)}" ${f.id === resolveFont(st.font) ? 'selected' : ''}>${
                  esc(f.label)} — ${esc(f.role)}</option>`).join('')}</select></div>`
           + `<p class="sl-note">${esc((FONT_CATALOGUE.find((f) => f.id === resolveFont(st.font)) || {}).note || '')}
-               <button class="sl-link" id="pUpFont">Upload a font…</button>
+               <button class="sl-link" id="pUpFont">${esc(t('slides.props.upload_font'))}</button>
                <input type="file" id="pFontFile" accept=".woff2,.woff,.ttf,.otf,font/*" hidden>
                <span id="pFontMsg"></span></p>`
-          + pair('Size', 'pSize', 0.5, 30, 0.2, st.size_cqw, '')
+          + pair(esc(t('slides.props.size')), 'pSize', 0.5, 30, 0.2, st.size_cqw, '')
           + (isUploadedFont(st.font)
               // ⚠️ Hidden rather than shown-and-ignored: an uploaded face ships at one weight, so
               // offering 400–800 would be a control that silently does nothing.
-              ? '<p class="sl-note">An uploaded font has one weight. Upload the bold separately to use both.</p>'
-              : `<div class="sl-row"><label>Weight</label><div class="sl-seg">${
+              ? `<p class="sl-note">${esc(t('slides.props.uploaded_font_note'))}</p>`
+              : `<div class="sl-row"><label>${esc(t('slides.props.weight'))}</label><div class="sl-seg">${
                   [400, 600, 700, 800].map((w) =>
                     `<button data-w="${w}" aria-pressed="${w === st.weight}">${w}</button>`).join('')}</div></div>`)
-          + `<div class="sl-row"><label>Align</label><div class="sl-seg">${
+          + `<div class="sl-row"><label>${esc(t('slides.props.align'))}</label><div class="sl-seg">${
               ['left', 'center', 'right'].map((a) =>
-                `<button data-a="${a}" aria-pressed="${a === st.align}">${a[0].toUpperCase()}${a.slice(1)}</button>`).join('')}</div></div>`)
+                `<button data-a="${a}" aria-pressed="${a === st.align}">${esc(t(`slides.props.align_${a}`))}</button>`).join('')}</div></div>`)
         : '')
 
-      + grp('Appearance',
+      + grp(esc(t('slides.props.appearance')),
         /*
          * Panels only, like Corner. The fill type adds and removes rows, so choosing it rebuilds
          * the panel (a button is not a control anybody is mid-drag on); every value in it is a
@@ -2568,13 +2578,12 @@ function renderProps(container) {
             + pair(esc(t('slides.props.start_opacity')), 'pGradA1', 0, 1, 0.05, grad.from, '')
             + pair(esc(t('slides.props.end_opacity')), 'pGradA2', 0, 1, 0.05, grad.to, '')
             + `<p class="sl-note">${esc(t('slides.props.fill_note'))}</p>`
-          : `<div class="sl-row"><label for="pColor">Colour</label>
+          : `<div class="sl-row"><label for="pColor">${esc(t('slides.props.colour'))}</label>
                <input type="color" class="sl-colour" id="pColor" value="${esc(st.color)}"></div>`)
-        + ((e.kind === 'image' || e.kind === 'video' || e.kind === 'box') ? pair('Corner', 'pRad', 0, 12, 0.2, st.radius_cqw || 0, '') : '')
-        + pair('Opacity', 'pOp', 0.1, 1, 0.05, st.opacity == null ? 1 : st.opacity, ''))
+        + ((e.kind === 'image' || e.kind === 'video' || e.kind === 'box') ? pair(esc(t('slides.props.corner')), 'pRad', 0, 12, 0.2, st.radius_cqw || 0, '') : '')
+        + pair(esc(t('slides.props.opacity')), 'pOp', 0.1, 1, 0.05, st.opacity == null ? 1 : st.opacity, ''))
 
-      + `<p class="sl-note" style="margin-top:9px">Sizes are relative to the screen, so a slide looks
-           the same on a 720p panel and a 4K one.</p>`;
+      + `<p class="sl-note" style="margin-top:9px">${esc(t('slides.props.sizes_note'))}</p>`;
 
     /*
      * ⚠️ touchValue, NEVER touch — and the two inputs update EACH OTHER rather than re-rendering.
@@ -2647,7 +2656,7 @@ function renderProps(container) {
         const f = ev.target.files && ev.target.files[0];
         if (!f) return;
         msg.style.color = 'var(--text-muted)';
-        msg.textContent = ' Uploading…';
+        msg.textContent = ` ${t('slides.props.uploading')}`;
         try {
           const fd = new FormData();
           fd.append('font', f);
@@ -2657,9 +2666,7 @@ function renderProps(container) {
            * file to every screen showing a slide in it, so "where did this come from" needs an
            * answer somebody can give later.
            */
-          const note = prompt(                               // eslint-disable-line no-alert
-            'Where is this font licensed from?\n\nEvery screen showing a slide in it downloads the '
-            + 'file from this server, so it helps to record what you are allowed to do with it.', '') || '';
+          const note = prompt(t('slides.props.font_licence_prompt'), '') || '';   // eslint-disable-line no-alert
           fd.append('licence_note', note.slice(0, 300));
           const added = await api.postForm('/fonts', fd);
           FONT_CATALOGUE = FONT_CATALOGUE.concat([added]);
@@ -2667,10 +2674,10 @@ function renderProps(container) {
           ensureFontFaces();
           st.font = added.id;
           touch(container);
-          showToast(`Added ${added.label}`, 'success');
+          showToast(t('slides.props.font_added', { name: added.label }), 'success');
         } catch (err) {
           msg.style.color = 'var(--danger)';
-          msg.textContent = ` ${err.message || 'Could not upload that font'}`;
+          msg.textContent = ` ${err.message || t('slides.props.font_upload_failed')}`;
         }
       };
     }
@@ -2691,18 +2698,18 @@ function renderProps(container) {
   const none = m.animation === 'none' || !e.motion;
 
   host.innerHTML =
-    grpM('Entrance',
-      `<div class="sl-row"><label for="mAnim">Effect</label>
-         <select class="input" id="mAnim">${Object.entries(ANIMS).map(([k, v]) =>
-           `<option value="${k}" ${k === m.animation ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`
+    grpM(esc(t('slides.motion.entrance')),
+      `<div class="sl-row"><label for="mAnim">${esc(t('slides.motion.effect'))}</label>
+         <select class="input" id="mAnim">${Object.entries(ANIMS).map(([k, key]) =>
+           `<option value="${k}" ${k === m.animation ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`
       + (none
-        ? '<p class="sl-note">This element is simply there from the first frame.</p>'
-        : pairM('Delay', 'mDelay', 0, 10, 0.05, m.delay, 2)
-          + pairM('Duration', 'mDur', 0.1, 5, 0.05, m.duration, 2)
-          + `<div class="sl-row"><label for="mEase">Easing</label>
-               <select class="input" id="mEase">${Object.entries(EASES).map(([k, v]) =>
-                 `<option value="${k}" ${k === m.easing ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`))
-    + grpM('Timing', `<div id="mTimeline"></div>`);
+        ? `<p class="sl-note">${esc(t('slides.motion.none_note'))}</p>`
+        : pairM(esc(t('slides.motion.delay')), 'mDelay', 0, 10, 0.05, m.delay, 2)
+          + pairM(esc(t('slides.motion.duration')), 'mDur', 0.1, 5, 0.05, m.duration, 2)
+          + `<div class="sl-row"><label for="mEase">${esc(t('slides.motion.easing'))}</label>
+               <select class="input" id="mEase">${Object.entries(EASES).map(([k, key]) =>
+                 `<option value="${k}" ${k === m.easing ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`))
+    + grpM(esc(t('slides.motion.timing')), `<div id="mTimeline"></div>`);
 
   renderMiniTimeline(container);
 
@@ -2796,14 +2803,17 @@ function renderMiniTimeline(container) {
   const mineEnd = mine ? endOf(mine) : 0;
   const overruns = els.filter((x) => endOf(x) > s.dwell_sec + 0.001).length;
 
+  const secs = (v) => `<strong>${esc(v)}s</strong>`;
   host.innerHTML = rows + `<p class="sl-note" style="margin-top:6px">${
     mine && mine.motion && mine.motion.animation !== 'none'
-      ? `This element lands at <strong>${mineEnd.toFixed(2)}s</strong>. `
-      : 'This element is present from the start. '}
-    The slide is replaced at <strong>${s.dwell_sec}s</strong>${
-      settle > 0 ? `, everything settled by <strong>${settle.toFixed(2)}s</strong>` : ''}.${
-      overruns ? ` <span style="color:var(--danger)">${overruns} never finish${
-        overruns > 1 ? '' : 'es'} — raise the dwell on the Slide tab.</span>` : ''}</p>`;
+      ? tHtml('slides.motion.lands_at', { time: secs(mineEnd.toFixed(2)) })
+      : esc(t('slides.motion.from_start'))}
+    ${settle > 0
+      ? tHtml('slides.motion.replaced_settled', { dwell: secs(s.dwell_sec), settle: secs(settle.toFixed(2)) })
+      : tHtml('slides.motion.replaced_at', { dwell: secs(s.dwell_sec) })}${
+      // ⚠️ The warning an operator needs when motion outlives its slide (slides.motion.overrun:
+      // "… never finish(es) — raise the dwell on the Slide tab").
+      overruns ? ` <span style="color:var(--danger)">${esc(tn('slides.motion.overrun', overruns))}</span>` : ''}</p>`;
 }
 
 
