@@ -620,6 +620,7 @@ function renderList(container) {
 }
 
 function drawDeckRows(container, box, list, h) {
+  // security-ok(dom-html-sink): every deck value is esc()'d or a number, and h.* are the library frame's helpers, which esc() what they emit
   box.innerHTML = `<div class="settings-section rl-list" style="padding:0">
     ${list.map((d) => `
       <div class="rl-item${h.isSelected(d) ? ' is-selected' : ''}" ${h.dragAttrs(d)} data-deck-row="${esc(d.id)}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid var(--border)">

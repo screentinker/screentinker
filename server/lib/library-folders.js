@@ -159,19 +159,22 @@ function snapshot(db, kind, workspaceId) {
  */
 const KIND_CHECK = /CHECK\s*\(\s*kind\s+IN\s*\(([^)]*)\)\s*\)/i;
 
-// `CREATE TABLE <name>` at the start of a table's stored SQL, quoted or not. `name` is one of two
-// fixed table names, never input.
-const tableHead = (name, tail) => new RegExp('^CREATE TABLE\\s+"?' + name + '"?' + tail);
+// `CREATE TABLE <name> (` at the start of each table's stored SQL, quoted or not. Fixed patterns, one
+// per table, and these two names are the only tables this rebuild ever touches.
+const TABLE_HEAD = {
+  library_folder_items: /^CREATE TABLE\s+"?library_folder_items"?(?=\s*\()/,
+  library_folders: /^CREATE TABLE\s+"?library_folders"?(?=\s*\()/,
+};
 
 function widenKindCheck(db) {
   const want = Object.keys(KINDS);
   const plan = [];
   // Items first: it is the table that references the other, so neither name is ever dangling for long.
-  for (const name of ['library_folder_items', 'library_folders']) {
+  for (const name of Object.keys(TABLE_HEAD)) {
     const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
     if (!row) return { status: 'absent' };
     const m = KIND_CHECK.exec(row.sql);
-    if (!m || !tableHead(name, '\\s*\\(').test(row.sql)) {
+    if (!m || !TABLE_HEAD[name].test(row.sql)) {
       console.error(`[migrate] library folder kinds: ${name} is not the shape expected; left as is`);
       return { status: 'unexpected', table: name };
     }
@@ -190,12 +193,14 @@ function widenKindCheck(db) {
       for (const { name, sql } of plan) {
         const tmp = `${name}_kinds_new`;
         const createSql = sql
-          .replace(tableHead(name, ''), `CREATE TABLE ${tmp}`)
+          .replace(TABLE_HEAD[name], `CREATE TABLE ${tmp}`)
           .replace(KIND_CHECK, `CHECK (kind IN (${list}))`);
         const keep = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL")
           .all(name).map((r) => r.sql);
         const cols = db.prepare(`PRAGMA table_info(${name})`).all().map((c) => `"${c.name}"`).join(', ');
+        // security-ok(sql-dynamic): the table's own stored CREATE text, one of the two TABLE_HEAD tables, with only its CHECK list swapped for KINDS' fixed keys
         db.exec(createSql);
+        // security-ok(sql-dynamic): table names from TABLE_HEAD's fixed keys, column names read from PRAGMA table_info of that same table and quoted
         db.exec(`INSERT INTO ${tmp} (${cols}) SELECT ${cols} FROM ${name}`);
         db.exec(`DROP TABLE ${name}`);
         db.exec(`ALTER TABLE ${tmp} RENAME TO ${name}`);
