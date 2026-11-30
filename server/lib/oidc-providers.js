@@ -376,6 +376,28 @@ function forEmail(email) {
 }
 
 /**
+ * #950: does ANY organization on this instance route sign-ins to its own provider? The login page
+ * draws a generic "Sign in with single sign-on" button only when one could lead somewhere.
+ *
+ * ⚠️ A BOOLEAN about the INSTANCE, never about a domain or a customer: "some organization here
+ * uses SSO" names nobody. Same rule as forEmail: verified domains of enabled providers only.
+ */
+function anyOrgSso() {
+  const conn = db();
+  if (!conn) return false;
+  try {
+    return !!conn.prepare(`
+      SELECT 1 FROM org_sso_domains d
+      JOIN org_sso_providers p ON p.id = d.provider_id
+      WHERE d.verified_at IS NOT NULL AND p.enabled = 1 LIMIT 1
+    `).get();
+  } catch (e) {
+    if (/no such table/i.test(e.message)) return false;
+    throw e;
+  }
+}
+
+/**
  * Is this address inside an organization that REQUIRES its identity provider?
  *
  * Only a VERIFIED domain can compel anyone: an org must not be able to switch off password login
@@ -472,6 +494,6 @@ function ssoOnlyForUser(user) {
 }
 
 module.exports = {
-  list, get, publicList, getOrgProvider, ownerOf, forEmail,
+  list, get, publicList, getOrgProvider, ownerOf, forEmail, anyOrgSso,
   ssoOnlyForEmail, ssoOnlyForUser, emailIsVerified, DEFAULT_SCOPES, SLUG_RE,
 };
