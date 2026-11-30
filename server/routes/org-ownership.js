@@ -174,6 +174,65 @@ router.post('/:orgId/ownership', requireAuth, loadOrg, (req, res) => {
 });
 
 /*
+ * RENAMING (#951).
+ *
+ * An organization kept the name it was created with: "<name>'s organization" at signup, and
+ * nothing could change it after that. Workspaces could be renamed; their organization could not.
+ *
+ *   PUT /api/organizations/:orgId/name   { name }
+ *
+ * WHO: the owner or an organization admin (the people who already run its settings: single sign-on,
+ * billing), or the instance operator. Not a workspace member: the name is the organization's.
+ * The name is what an admin types when creating one (routes/admin.js POST /orgs): trimmed, 1-120
+ * characters. Inner whitespace runs are collapsed and control characters refused, because the name
+ * is shown in the switcher, in emails and on the Stripe customer.
+ * A copy of an organization owned by another server (scale-out) refuses, as a hand-over does.
+ */
+const MAX_ORG_NAME = 120;
+function cleanOrgName(raw) {
+  if (typeof raw !== 'string') return { error: 'name required' };
+  // A tab is folded into a space below; any other control character (line breaks included) is refused.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/.test(raw)) return { error: 'The name cannot contain line breaks or control characters.' };
+  const name = raw.replace(/\s+/g, ' ').trim();
+  if (!name) return { error: 'The name cannot be empty.' };
+  if (name.length > MAX_ORG_NAME) return { error: `The name must be ${MAX_ORG_NAME} characters or fewer.` };
+  return { name };
+}
+function mayRename(req, orgId) {
+  if (isPlatformRole(req.user.role)) return true;
+  const m = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(orgId, req.user.id);
+  return !!m && (m.role === 'org_owner' || m.role === 'org_admin');
+}
+
+router.put('/:orgId/name', requireAuth, loadOrg, (req, res) => {
+  const org = req.org;
+  if (!mayRename(req, org.id)) return res.status(403).json({ error: 'Only the organization\'s owner or an organization admin can rename it.' });
+  if (copiedHere(org.id)) return res.status(409).json(COPIED);
+  const c = cleanOrgName(req.body && req.body.name);
+  if (c.error) return res.status(400).json({ error: c.error });
+  if (c.name === org.name) return res.json({ organization: { id: org.id, name: org.name }, changed: false });
+
+  db.prepare("UPDATE organizations SET name = ?, updated_at = strftime('%s','now') WHERE id = ?").run(c.name, org.id);
+  logActivity(req.user.id, 'org:renamed', `${org.id}: "${org.name}" -> "${c.name}"`, null, getClientIp(req));
+  // ⚠️ Deliberately NO tellAccessChanged to the other members: that makes every open dashboard re-route,
+  // which re-renders whatever they are editing (a playlist, a slide) and can lose unsaved work. A name
+  // is not worth that; they see it on their next page load. The person renaming reloads themselves.
+
+  // The organization's Stripe customer carries its name (routes/stripe.js), and so do its invoices.
+  // Best effort, after the answer, like the contact email on a hand-over.
+  setImmediate(async () => {
+    try {
+      const row = db.prepare('SELECT stripe_customer_id FROM organizations WHERE id = ?').get(org.id);
+      if (!row || !row.stripe_customer_id) return;
+      const stripe = require('../lib/stripe-client').get();
+      if (stripe) await stripe.customers.update(row.stripe_customer_id, { name: c.name });
+    } catch (e) { console.warn(`[org-ownership] could not rename the Stripe customer of ${org.id}: ${e.message}`); }
+  });
+  res.json({ organization: { id: org.id, name: c.name }, changed: true });
+});
+
+/*
  * LEAVING.
  *
  * Membership could only be ended by an administrator, so a member who wanted out had to ask and
@@ -212,8 +271,11 @@ router.get('/mine', requireAuth, (req, res) => {
     const isOwner = o.owner_user_id === req.user.id;
     const blocking = isOwner ? [] : headlessIfGone(o.id, req.user.id);
     const candidates = isOwner ? candidatesFor(o) : [];
+    const role = (db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(o.id, req.user.id) || {}).role;
     return {
       id: o.id, name: o.name, is_owner: isOwner,
+      // #951: the owner and organization admins may rename it (PUT /:orgId/name); a copy from another server may not.
+      can_rename: (isOwner || role === 'org_admin' || isPlatformRole(req.user.role)) && !copiedHere(o.id),
       needs_new_owner: isOwner,
       candidates,
       last_admin_of: blocking,

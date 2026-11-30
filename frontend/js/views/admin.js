@@ -741,6 +741,7 @@ async function loadOrgs() {
               ${o.workspace_count} ${t('admin.orgs.workspaces')} · ${o.device_count} ${t('admin.orgs.devices')} · ${o.member_count} ${t('admin.orgs.members')}
             </div>
           </div>
+          <button class="btn btn-secondary btn-sm" data-rename-org="${esc(o.id)}" data-org-name="${esc(o.name)}">${t('org_rename.rename')}</button>
           <button class="btn btn-danger btn-sm" data-del-org="${esc(o.id)}" data-org-name="${esc(o.name)}">${t('admin.orgs.delete_org')}</button>
         </div>
         ${talkMaster ? `
@@ -767,6 +768,18 @@ async function loadOrgs() {
       await api.adminSetOrgTalk(id, { talk_enabled: enabled, ice_servers: ice || null });
       showToast(t('admin.orgs.talk_saved'), 'success');
     } catch (e) { showToast((e && e.message) || t('admin.orgs.talk_save_failed'), 'error'); }
+  }));
+
+  // #951: rename (PUT /api/organizations/:id/name; a platform admin may rename any organization).
+  el.querySelectorAll('[data-rename-org]').forEach(btn => btn.addEventListener('click', async () => {
+    const id = btn.dataset.renameOrg, old = btn.dataset.orgName;
+    const name = (window.prompt(t('org_rename.prompt', { name: old }), old) || '').trim();
+    if (!name || name === old) return;
+    try {
+      await api.renameOrganization(id, name);
+      showToast(t('org_rename.done', { name }), 'success');
+      loadOrgs();
+    } catch (e) { showToast((e && e.message) || t('org_rename.failed'), 'error'); }
   }));
 
   el.querySelectorAll('[data-del-org]').forEach(btn => btn.addEventListener('click', () => {
