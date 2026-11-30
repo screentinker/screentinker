@@ -19,7 +19,7 @@ const passwordReset = require('../lib/passwordReset');
 const emailVerify = require('../lib/emailVerify');
 const actionPage = require('../lib/action-page');
 const emailSvc = require('../services/email');
-const { deleteUserCascade, OrgHasOtherMembersError } = require('../lib/user-deletion');
+const { deleteUserCascade, OrgHasOtherMembersError, previewUserDelete, drainBeforeUserDelete } = require('../lib/user-deletion');
 const config = require('../config');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
@@ -1302,6 +1302,8 @@ router.delete('/me', requireAuth, asyncRoute(async (req, res) => {
   // Every session ends with the row anyway (resolveSessionUser: user_not_found); bumping first also
   // covers a reader that races the delete.
   bumpTokenVersion(user.id);
+  // #946: the history of the organizations going with them is cleared in small batches first.
+  await drainBeforeUserDelete(db, user.id);
   let files;
   try {
     files = deleteUserCascade(db, { targetId: user.id, actingAdminId: accountDeletion.fallbackOwner(db, user.id) });
@@ -1368,7 +1370,21 @@ router.get('/users', requireAuth, requireAdmin, (req, res) => {
 });
 
 // Delete user (superadmin only)
-router.delete('/users/:id', requireAuth, requireSuperAdmin, (req, res) => {
+/*
+ * #947: what deleting this person would take with it. The dashboard shows it before asking for
+ * confirmation; DELETE below refuses without it. An organization with nothing in it (no screens,
+ * playlists or media, e.g. the empty one every signup gets) is listed but needs no confirmation.
+ */
+const orgNeedsConfirm = (o) => (o.screens + o.playlists + o.media) > 0;
+router.get('/users/:id/delete-preview', requireAuth, requireSuperAdmin, (req, res) => {
+  const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found' });
+  const p = previewUserDelete(db, target.id);
+  res.json({ user: target, shared_organizations: p.shared,
+    organizations: p.solo.map((o) => ({ ...o, needs_confirmation: orgNeedsConfirm(o) })) });
+});
+
+router.delete('/users/:id', requireAuth, requireSuperAdmin, asyncRoute(async (req, res) => {
   if (req.params.id === req.user.id) return res.status(400).json({ error: 'Cannot delete yourself' });
   const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(req.params.id);
   if (!target) return res.status(404).json({ error: 'User not found' });
@@ -1376,15 +1392,33 @@ router.delete('/users/:id', requireAuth, requireSuperAdmin, (req, res) => {
   // deleteUserCascade resolves every reference in one transaction: hard-deletes
   // orgs the user solely owns, preserves (unlinks/reassigns) resources in orgs
   // they don't own, and refuses if they own a shared org.
+  const preview = previewUserDelete(db, target.id);
+  if (preview.shared.length) {
+    return res.status(409).json({ error: 'User owns an organization with other members - reassign ownership before deleting', shared_organizations: preview.shared });
+  }
+  // #947: an organization with something in it goes only when the request names it
+  // (?confirm_orgs=<id>,<id>): a stale dashboard or a script can no longer take one by accident.
+  const confirmed = new Set(String(req.query.confirm_orgs || '').split(',').map((s) => s.trim()).filter(Boolean));
+  const unconfirmed = preview.solo.filter((o) => orgNeedsConfirm(o) && !confirmed.has(o.id));
+  if (unconfirmed.length) {
+    return res.status(409).json({
+      error: `Deleting ${target.email} also permanently deletes ${unconfirmed.map((o) => `${o.name} (${o.screens} screens, ${o.playlists} playlists, ${o.media} media)`).join(', ')}. Confirm the organization${unconfirmed.length === 1 ? '' : 's'} to go ahead, or hand ${unconfirmed.length === 1 ? 'it' : 'them'} to someone first.`,
+      code: 'DELETES_ORGANIZATIONS', organizations: preview.solo.map((o) => ({ ...o, needs_confirmation: orgNeedsConfirm(o) })),
+    });
+  }
+  // #946: their organizations' play and telemetry history goes first, in small batches, so the
+  // cascade's one transaction stays small (lib/user-deletion.js drainTenantHistory).
+  await drainBeforeUserDelete(db, target.id);
+  if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(target.id)) return res.status(404).json({ error: 'User not found' });
   try {
     deleteUserCascade(db, { targetId: target.id, actingAdminId: req.user.id });
   } catch (e) {
     if (e instanceof OrgHasOtherMembersError) return res.status(409).json({ error: e.message });
     throw e;
   }
-  logActivity(req.user.id, 'delete_user', `target: ${target.email}`, null, getClientIp(req));
-  res.json({ success: true });
-});
+  logActivity(req.user.id, 'delete_user', `target: ${target.email}${preview.solo.length ? `; organizations deleted with them: ${preview.solo.map((o) => `${o.name} (${o.id})`).join(', ')}` : ''}`, null, getClientIp(req));
+  res.json({ success: true, organizations_deleted: preview.solo.map((o) => ({ id: o.id, name: o.name })) });
+}));
 
 // Update user platform role (platform admin only).
 // #14: this manages users.role (the PLATFORM-level role) only - workspace and

@@ -77,11 +77,14 @@ async function notify(db, org, executeAfter) {
 }
 
 /** Carry out every request whose grace period has passed. Returns the org ids deleted. */
-function sweep({ db = dbOf(), unlink } = {}) {
+// Async since #946: each organization's play and telemetry history is cleared in small batches
+// before its cascade (lib/user-deletion.js drainTenantHistory), so a big customer's scheduled
+// deletion cannot freeze the server or fill the disk with one giant transaction.
+async function sweep({ db = dbOf(), unlink } = {}) {
   let due = [];
   try { due = db.prepare('SELECT * FROM org_deletion_requests WHERE execute_after <= ?').all(now()); } catch (_) { return []; }
   const done = [];
-  const { deleteOrgCascade } = require('../user-deletion');
+  const { deleteOrgCascade, drainBeforeOrgDelete } = require('../user-deletion');
   const { audit } = require('../audit');
   for (const r of due) {
     try {
@@ -97,6 +100,7 @@ function sweep({ db = dbOf(), unlink } = {}) {
           db.prepare("DELETE FROM data_exports WHERE organization_id = ? AND kind = 'org'").run(r.organization_id);
           db.prepare('DELETE FROM outbound_ledger WHERE organization_id = ?').run(r.organization_id);
         } catch (_) { /* best effort */ }
+        await drainBeforeOrgDelete(db, r.organization_id);
         deleteOrgCascade(db, { orgId: r.organization_id, unlink });
       }
       db.prepare('DELETE FROM org_deletion_requests WHERE organization_id = ?').run(r.organization_id);
@@ -112,7 +116,12 @@ function sweep({ db = dbOf(), unlink } = {}) {
 let timer = null;
 function start(db = dbOf()) {
   if (timer) return;
-  timer = setInterval(() => sweep({ db }), 3600 * 1000);
+  let running = false;   // a sweep that outlasts the hour must not overlap the next one
+  timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    sweep({ db }).catch((e) => console.warn(`[trust] org deletion sweep failed: ${e && e.message}`)).finally(() => { running = false; });
+  }, 3600 * 1000);
   timer.unref?.();
 }
 

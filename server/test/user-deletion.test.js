@@ -156,7 +156,12 @@ test('solo-org owner: org + workspace + contents hard-deleted with the user', as
   db.prepare("INSERT INTO devices (id, user_id, workspace_id) VALUES ('dS','u-solo','wsS')").run();
   db.prepare("INSERT INTO content (id, user_id, workspace_id) VALUES ('cS','u-solo','wsS')").run();
 
-  const res = await del('u-solo', tokens.admin);
+  // #947: an organization with something in it goes only when the request names it.
+  const refused = await del('u-solo', tokens.admin);
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).code, 'DELETES_ORGANIZATIONS');
+  assert.equal(exists('organizations', 'orgS'), true, 'nothing deleted without the confirmation');
+  const res = await del('u-solo?confirm_orgs=orgS', tokens.admin);
   assert.equal(res.status, 200);
   assert.equal(exists('users', 'u-solo'), false);
   assert.equal(exists('organizations', 'orgS'), false, 'owned org deleted');
