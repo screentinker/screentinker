@@ -48,3 +48,36 @@ test("a device's standby image is served, even in no playlist — scoped to the 
   db.prepare('INSERT INTO devices VALUES (?,?,?)').run('d-own', 'ws-a', 'c1');
   assert.equal(isReferencedForPlayers(db, content), true);
 });
+
+/*
+ * #948: a slide names its photos and clips by bare content id (template.background_video_content_id,
+ * an element's content_id), never by /api/content/ URL. The Android player caches them through /file
+ * (widget_media), so the gate has to know a slide uses them.
+ */
+const slideCfg = (template) => JSON.stringify({ template: { background: '#000000', elements: [], ...template }, fields: {} });
+
+test("a slide's background video and an image element are served — scoped to the content's workspace", () => {
+  const db = fixture();
+  db.prepare('INSERT INTO widgets VALUES (?,?,?)').run('s-other', 'ws-b', slideCfg({ background_video_content_id: 'c1' }));
+  assert.equal(isReferencedForPlayers(db, content), false, "another workspace's slide cannot unlock it");
+  db.prepare('INSERT INTO widgets VALUES (?,?,?)').run('s-own', 'ws-a', slideCfg({ background_video_content_id: 'c1' }));
+  assert.equal(isReferencedForPlayers(db, content), true);
+
+  const db2 = fixture();
+  db2.prepare('INSERT INTO widgets VALUES (?,?,?)').run('s-img', 'ws-a',
+    slideCfg({ elements: [{ kind: 'image', content_id: 'c1', box: { x: 0, y: 0, w: 10, h: 10 } }] }));
+  assert.equal(isReferencedForPlayers(db2, content), true);
+});
+
+test('the id merely appearing in a widget field that the slide does not render unlocks nothing', () => {
+  const db = fixture();
+  db.prepare('INSERT INTO widgets VALUES (?,?,?)').run('w-text', 'ws-a', JSON.stringify({ note: 'c1', template: { elements: [{ kind: 'body', text: 'c1' }] } }));
+  db.prepare('INSERT INTO widgets VALUES (?,?,?)').run('w-bad', 'ws-a', '{"x":"c1"');   // not JSON
+  assert.equal(isReferencedForPlayers(db, content), false);
+});
+
+test('platform content (no workspace) is not unlocked through a slide', () => {
+  const db = fixture();
+  db.prepare('INSERT INTO widgets VALUES (?,?,?)').run('s', null, slideCfg({ background_video_content_id: 'c1' }));
+  assert.equal(isReferencedForPlayers(db, { id: 'c1', workspace_id: null }), false);
+});

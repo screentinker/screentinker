@@ -61,4 +61,18 @@ function slideMediaFor(db, rawConfig, workspaceId) {
   return out;
 }
 
-module.exports = { slideContentIds, slideMediaFor, MEDIA_KINDS };
+/**
+ * What a slide's media adds to its widget_rev: the newest content_rev among them. A replace stamps
+ * the content's updated_at, so it only ever grows, and the page's URL (rev=…) changes exactly when
+ * one of its files was replaced. 0 for a slide without media, so its rev is unchanged.
+ */
+function mediaRevSalt(media) {
+  let newest = 0;
+  for (const m of media || []) {
+    const r = Number(m && m.content_rev);
+    if (Number.isFinite(r) && r > newest) newest = r;
+  }
+  return newest;
+}
+
+module.exports = { slideContentIds, slideMediaFor, mediaRevSalt, MEDIA_KINDS };
