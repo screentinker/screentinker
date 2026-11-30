@@ -1,0 +1,77 @@
+package com.remotedisplay.player.util
+
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import com.remotedisplay.player.data.ContentCache
+import com.remotedisplay.player.data.SlideMedia
+import java.io.File
+import java.io.FileInputStream
+
+/**
+ * Answers a slide WebView's request for one of its own media files from [ContentCache] (#948).
+ * Which URLs qualify, and the Range arithmetic, live in [SlideMedia]; this is the Android glue.
+ *
+ * Range requests matter: a `<video>` reads its file in pieces (metadata, then forward, then from 0
+ * again on every loop), and Chromium only treats a source as seekable when it gets 206 answers.
+ * A request this cannot answer from disk returns null, and the WebView goes to the network as it
+ * always did.
+ */
+class SlideMediaResponder(
+    private val cache: ContentCache,
+    private val serverUrl: () -> String,
+) {
+    /** Content ids already logged as served locally: one line per file and process, not per request. */
+    private val announced = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun respond(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url?.toString() ?: return null
+        val entry = SlideMedia.match(serverUrl(), url, request.method) ?: return null
+        if (!cache.isContentCached(entry.contentId, entry.rev)) return null
+        val file = cache.getCachedFile(entry.contentId) ?: return null
+        val response = serve(file, SlideMedia.mimeOf(entry), rangeHeader(request.requestHeaders)) ?: return null
+        if (announced.add(entry.contentId)) DebugLog.i(TAG, "playing ${entry.contentId} from cache (${file.length() / 1024} KB)")
+        DebugLog.v(TAG, "local ${entry.contentId} ${response.statusCode} ${rangeHeader(request.requestHeaders) ?: "-"}")
+        return response
+    }
+
+    companion object {
+        private const val TAG = "SlideMedia"
+
+        private fun rangeHeader(h: Map<String, String>?): String? =
+            h?.entries?.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
+
+        fun serve(file: File, mime: String, range: String?): WebResourceResponse? {
+            val length = file.length()
+            if (length <= 0L) return null
+            val headers = linkedMapOf(
+                "Accept-Ranges" to "bytes",
+                "Cache-Control" to "no-store",
+                "Access-Control-Allow-Origin" to "*",
+            )
+            val r = SlideMedia.parseRange(range, length)
+            if (r == SlideMedia.UNSATISFIABLE) {
+                headers["Content-Range"] = "bytes */$length"
+                return WebResourceResponse(mime, null, 416, "Range Not Satisfiable", headers, java.io.ByteArrayInputStream(ByteArray(0)))
+            }
+            return try {
+                // ⚠️ ALWAYS THE WHOLE FILE, FROM BYTE 0. The WebView applies the request's Range to
+                // the stream itself (AndroidStreamReaderURLLoader: InputStreamReader skips to the
+                // first byte), so a stream that already starts at the range would be skipped AGAIN:
+                // the tail request a <video> sends first for a file whose index sits at the end
+                // (no faststart) read nothing, was retried forever, and the clip never started.
+                // The status and headers only describe what the WebView will cut out.
+                if (r == null) {
+                    headers["Content-Length"] = length.toString()
+                    WebResourceResponse(mime, null, 200, "OK", headers, FileInputStream(file))
+                } else {
+                    headers["Content-Length"] = r.count.toString()
+                    headers["Content-Range"] = "bytes ${r.start}-${r.end}/$length"
+                    WebResourceResponse(mime, null, 206, "Partial Content", headers, FileInputStream(file))
+                }
+            } catch (t: Throwable) {
+                DebugLog.w(TAG, "serve ${file.name} failed: ${t.message}")
+                null
+            }
+        }
+    }
+}

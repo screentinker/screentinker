@@ -245,6 +245,9 @@ class MainActivity : AppCompatActivity() {
         contentCache = ContentCache(this)
         cacheJanitor = com.remotedisplay.player.data.CacheJanitor(java.io.File(filesDir, "content_cache"))
         bundleCache = com.remotedisplay.player.data.BundleCache(this)
+        // #948: a slide's own photos and clips are answered from contentCache, not streamed.
+        val slideMediaResponder = com.remotedisplay.player.util.SlideMediaResponder(contentCache) { config.serverUrl }
+        com.remotedisplay.player.util.WebViewSupport.localMedia = slideMediaResponder::respond
         // Coordinated background downloads (single-flight + bounded pool + backoff) — reconnect-safe.
         downloadCoordinator = com.remotedisplay.player.data.DownloadCoordinator(
             cache = contentCache,
@@ -606,6 +609,8 @@ class MainActivity : AppCompatActivity() {
                 val assignments = cached.getJSONArray("assignments")
                 if (assignments.length() > 0) {
                     Log.i("MainActivity", "Restoring cached playlist: ${assignments.length()} items")
+                    // #948: offline, a slide's photos and clips come from the cache too.
+                    try { com.remotedisplay.player.data.SlideMedia.setIndex(com.remotedisplay.player.data.SlideMedia.entriesOf(assignments)) } catch (_: Throwable) {}
                     /*
                      * ⚠️ RESTORE THE SHAPE OF THE SCREEN, NOT JUST ITS CONTENT.
                      *
@@ -1482,6 +1487,20 @@ class MainActivity : AppCompatActivity() {
                 val toFetch = org.json.JSONArray()
                 for (i in 0 until assignments.length()) toFetch.put(assignments.getJSONObject(i))
                 try { for (it in Campaign.items(Campaign.parse(data))) toFetch.put(it) } catch (e: Exception) { /* fallback list only */ }
+                /*
+                 * #948: the photos and clips a slide shows (server: widget_media, lib/slide-media.js).
+                 * Fetched like any playlist file and answered to the slide's WebView from disk
+                 * (SlideMediaResponder); CacheJanitor already keeps them, it walks every content_id
+                 * in the payload. Until a file is down the slide streams it, exactly as before.
+                 */
+                try {
+                    val slideMedia = com.remotedisplay.player.data.SlideMedia.entriesOf(toFetch)
+                    com.remotedisplay.player.data.SlideMedia.setIndex(slideMedia)
+                    for (m in slideMedia) {
+                        if (contentChanged) downloadCoordinator.resetBackoff(m.contentId)
+                        downloadCoordinator.ensure(m.contentId, m.filepath, m.rev)
+                    }
+                } catch (e: Exception) { Log.w("MainActivity", "slide media: ${e.message}") }
                 for (i in 0 until toFetch.length()) {
                     val item = toFetch.getJSONObject(i)
                     // Widget assignments have no downloadable content file - skip
