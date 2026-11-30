@@ -33,6 +33,8 @@ const GENERIC_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none
 const providerIcon = (slug) => PROVIDER_ICONS[slug] || GENERIC_ICON;
 
 // 3.0: the passkey mark (a key), drawn inline for the same reason as the provider icons.
+// #950: the generic single sign-on button: a building, no provider's mark.
+const GENERIC_SSO_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M11 21v-3h2v3"/></svg>`;
 const PASSKEY_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
   <circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4"/><path d="m18 5 2 2"/><path d="m15 8 2 2"/>
 </svg>`;
@@ -205,7 +207,7 @@ export async function render(container) {
           </div>
 
           <div id="ssoBlock">
-          ${(config.providers || []).length ? `
+          ${((config.providers || []).length || (config.org_sso && !isSetup)) ? `
           <div id="ssoDivider" style="display:flex;align-items:center;gap:12px;margin:20px 0">
             <hr style="flex:1;border-color:var(--border)">
             <span style="color:var(--text-muted);font-size:12px">${t('auth.divider_or')}</span>
@@ -231,6 +233,16 @@ export async function render(container) {
           </a>
           `).join('')}
           </div>
+          <!-- #950: a generic way IN to an organization's own single sign-on. Its provider only
+               appears after a work email is known, which people did not discover on their own. This
+               button never names a provider or a customer: it asks for the work email and goes
+               through the same rate-limited lookup as "Next" (lookupOrgSso / orgSsoStart below). -->
+          ${(config.org_sso && !isSetup) ? `
+          <button type="button" class="btn btn-secondary" id="genericSsoBtn"
+             style="width:100%;justify-content:center;padding:10px;gap:8px;margin-top:8px">
+            ${GENERIC_SSO_ICON}
+            ${esc(t('auth.signin_generic_sso'))}
+          </button>` : ''}
           </div>
         </div>
 
@@ -875,6 +887,47 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       setPasswordVisible(true);
     }
   }
+
+  /*
+   * #950: "Sign in with single sign-on". Asks discover (10/min per IP) whether the address's domain
+   * has an organization provider, and goes there on a yes, exactly as the button lookupOrgSso draws.
+   * It never calls /sso/start for a domain discover said no to, so it adds no misses to start's
+   * budget (routes/auth.js SSO_START_MISS_MAX), and it never says which provider or whose.
+   */
+  async function orgSsoStart(email) {
+    const r = await fetch('/api/auth/sso/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok || !body.start_url) throw new Error(body.error || `start ${r.status}`);
+    startSso(body.start_url);
+  }
+  document.getElementById('genericSsoBtn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const emailEl = document.getElementById('loginEmail');
+    const email = (emailEl?.value || '').trim();
+    const at = email.lastIndexOf('@');
+    if (at < 1 || !email.slice(at + 1).includes('.')) {
+      showError(t('auth.generic_sso_need_email'));
+      emailEl?.focus();
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/auth/sso/discover?email=${encodeURIComponent(email)}`);
+      if (res.status === 429) { showError(t('auth.generic_sso_busy')); return; }
+      if (!res.ok) throw new Error(`discover ${res.status}`);
+      const data = await res.json();
+      if (!data.sso) { showError(t('auth.generic_sso_none')); return; }
+      await orgSsoStart(email);
+    } catch {
+      showError(t('auth.sso_err_provider_unavailable'));
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   /*
    * The lookup now runs on SUBMIT (identify()), not on every keystroke.

@@ -1505,6 +1505,9 @@ router.get('/config', (req, res) => {
     googleEnabled: providers.some((p) => p.slug === 'google'),
     microsoftEnabled: providers.some((p) => p.slug === 'microsoft'),
     localEnabled: true,
+    // #950: draw the generic "Sign in with single sign-on" button. One bit about the instance
+    // (some organization here has its own provider); never which, never for which domain.
+    org_sso: oidcProviders.anyOrgSso(),
     needsSetup: userCount === 0,
     registration_enabled: !config.disableRegistration || userCount === 0,
     // 3.0: whether new accounts here start on a trial (hosted only), so the login page does not
@@ -1824,8 +1827,41 @@ router.get('/sso/discover', (req, res) => {
  * logs and any Referer sent by the provider's page. The lookup happens here rather than in the
  * browser for the reason above: the slug is never published.
  */
+/*
+ * ⚠️ /sso/start IS A DOMAIN ORACLE TOO, so its MISSES are held to discover's budget.
+ *
+ * /sso/discover is 10/min per IP "so it cannot be walked to enumerate which customers use SSO" —
+ * but /sso/start answers the same question (start_url vs 404 unknown_provider) and had to be raised
+ * to 120/min so a whole office behind one egress IP can sign in. That made discover's limit
+ * decorative: anyone could walk domains through start twelve times faster.
+ *
+ * So start counts its MISSES per IP (an unknown or disabled domain), and once an IP has had
+ * SSO_START_MISS_MAX of them in the window, EVERY start from it is refused until the window clears
+ * — hits included. Refusing only the misses would not do: a 429 would then itself mean "no SSO
+ * here", the same oracle. Real sign-ins do not miss (the page asks discover first and calls start
+ * only on a yes), so an office never meets this; a probe meets it after ten guesses, as on discover.
+ */
+const SSO_START_MISS_MAX = 10;
+const SSO_START_MISS_WINDOW_MS = 60000;
+const ssoStartMisses = new Map();   // ip -> [timestamps of misses]
+function ssoStartMissesFor(ip, now) {
+  const fresh = (ssoStartMisses.get(ip) || []).filter((t) => t > now - SSO_START_MISS_WINDOW_MS);
+  if (fresh.length) ssoStartMisses.set(ip, fresh); else ssoStartMisses.delete(ip);
+  return fresh;
+}
+// Bounded: an IP's entry goes when its misses age out, and this sweeps the ones nobody revisits.
+setInterval(() => { const now = Date.now(); for (const ip of [...ssoStartMisses.keys()]) ssoStartMissesFor(ip, now); }, SSO_START_MISS_WINDOW_MS).unref();
+
 router.post('/sso/start', express.urlencoded({ extended: false }), (req, res) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const misses = ssoStartMissesFor(ip, now);
+  if (misses.length >= SSO_START_MISS_MAX) {
+    res.set('Retry-After', String(Math.max(1, Math.ceil((misses[0] + SSO_START_MISS_WINDOW_MS - now) / 1000))));
+    return res.status(429).json({ error: 'Too many requests, try again later' });
+  }
   const provider = oidcProviders.forEmail((req.body && req.body.email) || req.query.email);
+  if (!provider) ssoStartMisses.set(ip, [...misses, now]);
   /*
    * ⚠️ ANSWER WITH JSON when the page asks for it, rather than a redirect.
    *
