@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * #796: library folders for widgets, playlists and schedules.
+ * #796: library folders for widgets, playlists, schedules and slide decks.
  *
  * The Content Library's folder model (routes/folders.js), for the other three libraries. Mounted at
  * /api/library-folders with resolveTenancy (config/api-surface.js), so every handler acts on the

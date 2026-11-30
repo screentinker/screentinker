@@ -108,7 +108,7 @@ const JWT_ONLY_ROUTERS = [
   // #720 Wi-Fi networks of a screen (routes/device-wifi.js): credentials into a customer's network,
   // so signed-in people only. Keeps them out of reach of API tokens and the MCP tools as well.
   { path: '/api/device-wifi', mod: './routes/device-wifi',  tenancy: true },
-  // #796 folders for the widget, playlist and schedule libraries (routes/library-folders.js). A
+  // #796 folders for the widget, playlist, schedule and slide deck libraries (routes/library-folders.js). A
   // dashboard organising surface: JWT only for now, so the token door's reviewed set is unchanged.
   // LED screen settings (routes/device-led.js): brightness, wiring, power limit. Dashboard only (JWT),
   // like the Wi-Fi networks above.

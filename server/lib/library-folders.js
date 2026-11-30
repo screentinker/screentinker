@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * #796: library folders for widgets, playlists and schedules (routes/library-folders.js).
+ * #796: library folders for widgets, playlists, schedules and slide decks (routes/library-folders.js).
  *
  * Folders live in library_folders (one table, a `kind` column), and where an item is filed lives in
  * library_folder_items (kind, item_id) -> folder_id. No row means the item is at the root, so every
@@ -17,6 +17,9 @@ const KINDS = Object.freeze({
   widget: { table: 'widgets', extra: "AND widget_type != 'cap_alert'" },
   playlist: { table: 'playlists', extra: '' },
   schedule: { table: 'schedules', extra: '' },
+  // A deck is the editor's document; its slides reach screens as widgets in the playlist it publishes
+  // to. Filing a deck touches neither, so a deck in a folder plays exactly as it did at the root.
+  slide_deck: { table: 'slide_decks', extra: '' },
 });
 
 const MAX_FOLDERS_PER_KIND = 200;
@@ -134,7 +137,78 @@ function snapshot(db, kind, workspaceId) {
     counts.set(r.folder_id, (counts.get(r.folder_id) || 0) + 1);
   }
   for (const f of folders) f.count = counts.get(f.id) || 0;
-  return { folders, placements, usage: kind === 'schedule' ? {} : usage(db, kind, workspaceId) };
+  // Schedules and decks have no "used by" count: nothing references a schedule, and a deck is not on
+  // a screen itself (its published playlist is, and that playlist has its own library).
+  return { folders, placements, usage: kind === 'schedule' || kind === 'slide_deck' ? {} : usage(db, kind, workspaceId) };
 }
 
-module.exports = { KINDS, MAX_FOLDERS_PER_KIND, RECENT_DAYS, ownedIds, file, forget, usage, snapshot };
+/*
+ * Widen the `kind IN (...)` CHECK of both tables to every kind in KINDS.
+ *
+ * The tables were created with CHECK (kind IN ('widget','playlist','schedule')), and SQLite cannot
+ * alter a CHECK, so each table is rebuilt from its OWN current CREATE text with only that clause
+ * changed (the way db/database.js migrateAudienceSegments does it), its indexes put back.
+ *
+ * ⚠️ FOREIGN KEYS OFF FOR THE REBUILD. library_folder_items.folder_id references library_folders with
+ * ON DELETE CASCADE: dropping the old library_folders with foreign_keys ON would delete every filing
+ * row, and every widget, playlist and schedule would silently fall back to the root. The pragma can
+ * only change outside a transaction, so it is switched off around it and back on after, and
+ * foreign_key_check must not report more violations than before (lib/tenant-cascade-migration.js).
+ *
+ * Idempotent: a table whose CHECK already lists every kind is left alone. Returns what it did.
+ */
+const KIND_CHECK = /CHECK\s*\(\s*kind\s+IN\s*\(([^)]*)\)\s*\)/i;
+
+// `CREATE TABLE <name>` at the start of a table's stored SQL, quoted or not. `name` is one of two
+// fixed table names, never input.
+const tableHead = (name, tail) => new RegExp('^CREATE TABLE\\s+"?' + name + '"?' + tail);
+
+function widenKindCheck(db) {
+  const want = Object.keys(KINDS);
+  const plan = [];
+  // Items first: it is the table that references the other, so neither name is ever dangling for long.
+  for (const name of ['library_folder_items', 'library_folders']) {
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+    if (!row) return { status: 'absent' };
+    const m = KIND_CHECK.exec(row.sql);
+    if (!m || !tableHead(name, '\\s*\\(').test(row.sql)) {
+      console.error(`[migrate] library folder kinds: ${name} is not the shape expected; left as is`);
+      return { status: 'unexpected', table: name };
+    }
+    const have = m[1].split(',').map((x) => x.trim().replace(/^'|'$/g, ''));
+    if (want.every((k) => have.includes(k))) continue;
+    plan.push({ name, sql: row.sql });
+  }
+  if (!plan.length) return { status: 'current' };
+
+  const list = want.map((k) => `'${k}'`).join(',');
+  const fkWasOn = db.pragma('foreign_keys', { simple: true }) === 1;
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      const before = db.prepare('PRAGMA foreign_key_check').all().length;
+      for (const { name, sql } of plan) {
+        const tmp = `${name}_kinds_new`;
+        const createSql = sql
+          .replace(tableHead(name, ''), `CREATE TABLE ${tmp}`)
+          .replace(KIND_CHECK, `CHECK (kind IN (${list}))`);
+        const keep = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL")
+          .all(name).map((r) => r.sql);
+        const cols = db.prepare(`PRAGMA table_info(${name})`).all().map((c) => `"${c.name}"`).join(', ');
+        db.exec(createSql);
+        db.exec(`INSERT INTO ${tmp} (${cols}) SELECT ${cols} FROM ${name}`);
+        db.exec(`DROP TABLE ${name}`);
+        db.exec(`ALTER TABLE ${tmp} RENAME TO ${name}`);
+        for (const s of keep) db.exec(s);
+      }
+      const after = db.prepare('PRAGMA foreign_key_check').all().length;
+      if (after > before) throw new Error(`foreign_key_check violations increased ${before} -> ${after}`);
+    })();
+  } finally {
+    if (fkWasOn) db.pragma('foreign_keys = ON');
+  }
+  console.log(`[migrate] library folder kinds widened to ${want.join(', ')} (${plan.map((p) => p.name).join(', ')} rebuilt)`);
+  return { status: 'widened', tables: plan.map((p) => p.name) };
+}
+
+module.exports = { KINDS, MAX_FOLDERS_PER_KIND, RECENT_DAYS, ownedIds, file, forget, usage, snapshot, widenKindCheck };
