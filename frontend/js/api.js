@@ -1126,6 +1126,8 @@ export const api = {
   // #947: organizations that go with the person must be named (confirmOrgIds); see userDeletePreview.
   deleteUser: (id, confirmOrgIds = []) => request(`/auth/users/${id}${confirmOrgIds.length ? `?confirm_orgs=${confirmOrgIds.map(encodeURIComponent).join(',')}` : ''}`, { method: 'DELETE' }),
   userDeletePreview: (id) => request(`/auth/users/${id}/delete-preview`),
+  // #951: owner, organization admin or platform admin.
+  renameOrganization: (id, name) => request(`/organizations/${encodeURIComponent(id)}/name`, { method: 'PUT', body: JSON.stringify({ name }) }),
   resetUserPassword: (id, password) => request(`/auth/users/${id}/password`, {
     method: 'PUT',
     body: JSON.stringify({ password }),
