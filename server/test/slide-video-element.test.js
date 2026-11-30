@@ -100,8 +100,9 @@ test('the editor offers it: a Video tool, the video picker, kept aspect, corner 
   const ed = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'views', 'slides.js'), 'utf8');
   assert.match(ed, /video: \{ icon: '▶', label: 'Video'/);
   assert.match(ed, /KEEP_ASPECT_KINDS = \['image', 'video', 'lettering'\]/);
-  assert.match(ed, /e\.kind === 'video'\s*\n\s*\? row\('Video', `<select class="input" id="pImg">[\s\S]{0,80}videoContent\(\)/);
-  assert.match(ed, /e\.kind === 'image' \|\| e\.kind === 'video' \|\| e\.kind === 'box'\) \? pair\('Corner'/);
+  // The labels are translated (slides.slide.video, slides.props.corner); the controls are what matter.
+  assert.match(ed, /e\.kind === 'video'\s*\n\s*\? row\(esc\(t\('slides\.slide\.video'\)\), `<select class="input" id="pImg">[\s\S]{0,120}videoContent\(\)/);
+  assert.match(ed, /e\.kind === 'image' \|\| e\.kind === 'video' \|\| e\.kind === 'box'\) \? pair\(esc\(t\('slides\.props\.corner'\)\)/);
   // The canvas preview plays it the way a panel does.
   assert.match(ed, /<video src="\$\{esc\(url\)\}" autoplay muted loop playsinline/);
 });
