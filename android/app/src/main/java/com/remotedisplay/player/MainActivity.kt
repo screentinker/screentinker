@@ -2716,6 +2716,15 @@ class MainActivity : AppCompatActivity() {
                 val url = input.text.toString().trim().trimEnd('/')
                 if (url.isNotEmpty() && url != currentUrl) {
                     config.clearDeviceCredentials()
+                    /*
+                     * #963: SAVE THE NEW URL BEFORE HANDING OFF. ProvisioningActivity starts the
+                     * WebSocketService straight away, and its connect() (and the reconnect watchdog)
+                     * reads config.serverUrl. Left at the old value, the app reconnected to the OLD
+                     * server, which recognised the fingerprint, re-paired the device and sent it back
+                     * to the playlist: the PIN flashed up and vanished. The dashboard's set_server_url
+                     * already saves first (WebSocketService), which is why that path always worked.
+                     */
+                    config.serverUrl = url
                     navigateToProvisioning(url)
                 }
             }
