@@ -11,6 +11,7 @@ import {
   resizeRect, boundsOf, alignRects, distributeRects, reorder, repairSlots,
   copyElements, pasteElements, duplicateSlide, createHistory,
 } from '../components/slide-arrange.js';
+import { fillCss, normalizeGradient } from '../components/slide-gradient.js';
 
 /*
  * The slide deck editor.
@@ -975,7 +976,8 @@ function styleFor(e) {
   if (e.box.h != null) out.push(`height:${e.box.h}%`);
   if (s.opacity != null && s.opacity !== 1) out.push(`opacity:${s.opacity}`);
   if (s.radius_cqw) out.push(`border-radius:${s.radius_cqw}cqw`);
-  if (e.kind === 'rule' || e.kind === 'box') out.push(`background:${s.color}`);
+  if (e.kind === 'box') out.push(...fillCss(s));
+  else if (e.kind === 'rule') out.push(`background:${s.color}`);
   else out.push(`color:${s.color}`);
   if (GLYPH_KINDS.includes(e.kind)) {
     out.push(`font-family:${fontStack(s.font)}`, `font-size:${s.size_cqw}cqw`, `font-weight:${s.weight}`,
@@ -2498,6 +2500,8 @@ function renderProps(container) {
 
   if (state.tab === 'style') {
     const st = e.style;
+    // A panel's gradient as the renderer will read it, or null for a solid fill (and every non-panel).
+    const grad = e.kind === 'box' ? normalizeGradient(st.gradient) : null;
     const grp = (legend, inner) => `<div class="sl-group"><p class="sl-legend">${legend}</p>${inner}</div>`;
     /*
      * ⚠️ A SLIDER *AND* A NUMBER BOX FOR EVERY VALUE. Dragging is for finding a look; typing is for
@@ -2543,8 +2547,29 @@ function renderProps(container) {
         : '')
 
       + grp('Appearance',
-        `<div class="sl-row"><label for="pColor">Colour</label>
-           <input type="color" class="sl-colour" id="pColor" value="${esc(st.color)}"></div>`
+        /*
+         * Panels only, like Corner. The fill type adds and removes rows, so choosing it rebuilds
+         * the panel (a button is not a control anybody is mid-drag on); every value in it is a
+         * touchValue, exactly like the rows below. It comes first, so the rows read in order:
+         * fill, start colour, end colour.
+         */
+        (e.kind === 'box'
+          ? `<div class="sl-row"><label>${esc(t('slides.props.fill'))}</label><div class="sl-seg">${
+              [['solid', 'slides.props.fill_solid'], ['linear', 'slides.props.fill_linear'], ['radial', 'slides.props.fill_radial']]
+                .map(([v, k]) => `<button data-fill="${v}" aria-pressed="${(grad ? grad.type : 'solid') === v}">${esc(t(k))}</button>`)
+                .join('')}</div></div>`
+          : '')
+        + (grad
+          ? `<div class="sl-row"><label for="pColor">${esc(t('slides.props.start_colour'))}</label>
+               <input type="color" class="sl-colour" id="pColor" value="${esc(st.color)}"></div>`
+            + `<div class="sl-row"><label for="pGradColor">${esc(t('slides.props.end_colour'))}</label>
+               <input type="color" class="sl-colour" id="pGradColor" value="${esc(grad.color)}"></div>`
+            + (grad.type === 'linear' ? pair(esc(t('slides.props.angle')), 'pGradAng', 0, 359, 1, grad.angle, '°') : '')
+            + pair(esc(t('slides.props.start_opacity')), 'pGradA1', 0, 1, 0.05, grad.from, '')
+            + pair(esc(t('slides.props.end_opacity')), 'pGradA2', 0, 1, 0.05, grad.to, '')
+            + `<p class="sl-note">${esc(t('slides.props.fill_note'))}</p>`
+          : `<div class="sl-row"><label for="pColor">Colour</label>
+               <input type="color" class="sl-colour" id="pColor" value="${esc(st.color)}"></div>`)
         + ((e.kind === 'image' || e.kind === 'video' || e.kind === 'box') ? pair('Corner', 'pRad', 0, 12, 0.2, st.radius_cqw || 0, '') : '')
         + pair('Opacity', 'pOp', 0.1, 1, 0.05, st.opacity == null ? 1 : st.opacity, ''))
 
@@ -2582,6 +2607,20 @@ function renderProps(container) {
     bindPair('pOp', (v) => { st.opacity = v; }, 2);
 
     host.querySelector('#pColor').oninput = (ev) => { st.color = ev.target.value; touchValue(container); };
+
+    host.querySelectorAll('[data-fill]').forEach((b) => b.onclick = () => {
+      const v = b.dataset.fill;
+      if (v === 'solid') delete st.gradient;
+      // First switch to a gradient: the panel's own colour fading out downwards — the band over a
+      // video that is the usual reason to want one. Linear <-> radial keeps everything else.
+      else st.gradient = { ...(st.gradient || { color: st.color, angle: 180, start_opacity: 1, end_opacity: 0 }), type: v };
+      touch(container);
+    });
+    const pGradColor = host.querySelector('#pGradColor');
+    if (pGradColor) pGradColor.oninput = (ev) => { st.gradient.color = ev.target.value; touchValue(container); };
+    bindPair('pGradAng', (v) => { st.gradient.angle = v; }, 0);
+    bindPair('pGradA1', (v) => { st.gradient.start_opacity = v; }, 2);
+    bindPair('pGradA2', (v) => { st.gradient.end_opacity = v; }, 2);
 
     const pFont = host.querySelector('#pFont');
     // The font note and the weight control both depend on which font is chosen, so this one DOES

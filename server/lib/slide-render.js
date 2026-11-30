@@ -151,6 +151,97 @@ function color(v, dflt) {
 }
 
 /*
+ * A panel's fill can run between two colours, as a rectangle can in most signage editors: a band
+ * that fades out over a video, a vignette, a lit edge.
+ *
+ * Stored as `style.gradient = { type, color, angle, start_opacity, end_opacity }` next to the
+ * panel's own `style.color`, which stays the START colour — so a deck saved before this existed,
+ * or one that turns the gradient off again, is simply a solid panel in that colour.
+ *
+ * ⚠️ THE OUTPUT IS RESTRICTED TO CSS EVERY PLAYER'S ENGINE HAS. Slides are drawn by whatever web
+ * engine the panel has — Android System WebView back to Android 7, Fire OS, Tizen 4 (Chromium 56),
+ * webOS, Vega, BrightSign, QtWebEngine, and the headless Chromium that rasters for Roku. So:
+ *   - unprefixed `linear-gradient(<n>deg, …)` / `radial-gradient(…)`: Chromium 26 and later;
+ *   - alpha as `rgba()`, NEVER `#RRGGBBAA`, which Chromium only reads from 62 — on a Tizen 4 panel
+ *     the whole declaration would be dropped;
+ *   - no `conic-gradient` (69), no `in oklab` interpolation (111), no colour-stop positions;
+ *   - a fade to "nothing" is the same colour at alpha 0, not `transparent`, so no engine can
+ *     interpolate through grey;
+ *   - and a plain `background:rgba(…)` BEFORE it, the mix at the midpoint. An engine that rejects
+ *     the gradient keeps that declaration, so the worst case is a solid panel, never a missing one.
+ */
+const GRADIENT_TYPES = Object.freeze(['linear', 'radial']);
+
+function gradient(g) {
+  if (!g || typeof g !== 'object' || !GRADIENT_TYPES.includes(g.type)) return null;
+  return {
+    type: g.type,
+    color: color(g.color, '#000000'),
+    // CSS degrees: 0 runs to the top, 90 to the right, 180 (the CSS default) to the bottom.
+    angle: Math.round(clamp(g.angle, 0, 359, 180)),
+    from: clamp(g.start_opacity, 0, 1, 1),
+    to: clamp(g.end_opacity, 0, 1, 1),
+  };
+}
+
+function hexRgb(hex) {
+  let h = String(hex).slice(1);
+  if (h.length === 3) h = h.replace(/./g, (c) => c + c);
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+
+/*
+ * The paint at position `t` (0 = start, 1 = end) of a gradient from `start` to `g.color`, as
+ * { rgb, a }. Premultiplied, which is how CSS interpolates: a fade from red to transparent green
+ * stays red as it thins out, it does not pass through brown.
+ */
+function gradientMix(start, g, t) {
+  const c1 = hexRgb(start), c2 = hexRgb(g.color);
+  const k = Math.min(1, Math.max(0, t));
+  const a = g.from + (g.to - g.from) * k;
+  if (a <= 0) return { rgb: c1, a: 0 };
+  const rgb = c1.map((v, i) => Math.round((v * g.from * (1 - k) + c2[i] * g.to * k) / a));
+  return { rgb, a };
+}
+
+/*
+ * The paint of a gradient panel `w` x `h` at offset (dx, dy) from its centre, in any units that
+ * keep the panel's real proportions. The accessibility check uses it to read the colour actually
+ * behind a line of text, which on a gradient is not the panel's `color`.
+ *
+ * Linear follows the CSS gradient line: through the centre at `angle`, long enough that its ends
+ * touch the corners. Radial is CSS's default shape, `ellipse farthest-corner at center`.
+ */
+function gradientPaint(start, g, w, h, dx, dy) {
+  let t;
+  if (g.type === 'radial') {
+    const rx = (w / 2) * Math.SQRT2, ry = (h / 2) * Math.SQRT2;
+    t = rx > 0 && ry > 0 ? Math.hypot(dx / rx, dy / ry) : 0;
+  } else {
+    const r = (g.angle * Math.PI) / 180;
+    const sx = Math.sin(r), sy = -Math.cos(r);
+    const len = Math.abs(w * sx) + Math.abs(h * sy);
+    t = len > 0 ? (dx * sx + dy * sy) / len + 0.5 : 0.5;
+  }
+  return gradientMix(start, g, t);
+}
+
+const rgba = (p) => `rgba(${p.rgb.join(',')},${Math.round(p.a * 1000) / 1000})`;
+
+/* The CSS declarations for a panel's fill. `g` is the normalized gradient, or null for solid. */
+function fillCss(start, g) {
+  if (!g) return [`background:${start}`];
+  const from = rgba({ rgb: hexRgb(start), a: g.from });
+  const to = rgba({ rgb: hexRgb(g.color), a: g.to });
+  return [
+    `background:${rgba(gradientMix(start, g, 0.5))}`,
+    g.type === 'radial'
+      ? `background:radial-gradient(${from},${to})`
+      : `background:linear-gradient(${g.angle}deg,${from},${to})`,
+  ];
+}
+
+/*
  * A URL, made safe to sit inside a CSS `url(...)`.
  *
  * ⚠️ escapeHtml IS NOT ENOUGH HERE, and a mutation run proved it. That function escapes the five
@@ -380,6 +471,8 @@ function normalizeSlide(raw) {
         align: ['left', 'center', 'right'].includes(style.align) ? style.align : 'left',
         radius: clamp(style.radius_cqw, 0, 20, 0),
         opacity: clamp(style.opacity, 0, 1, 1),
+        // Panels only: on a rule, a hairline, a gradient is not something anybody could see.
+        gradient: kind === 'box' ? gradient(style.gradient) : null,
       },
       /*
        * Per-kind setup, normalized here so the renderer never re-checks it — the same pairing the
@@ -999,7 +1092,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
     }
 
     if (e.kind === 'rule' || e.kind === 'box') {
-      css.push(`background:${s.color}`);
+      css.push(...fillCss(s.color, s.gradient));
       return `<div class="e" style="${css.filter(Boolean).join(';')}"></div>`;
     }
 
@@ -1265,6 +1358,7 @@ module.exports = {
   CLOCK_FORMATS, DATE_FORMATS, QR_EC, IMAGE_FITS,
   MAX_ELEMENTS, MAX_FIELD_CHARS, MAX_FIELDS, MAX_SLIDE_VIDEOS,
   normalizeSlide, settleTime, renderSlideHtml, interpolateDataSources,
+  GRADIENT_TYPES, fillCss, gradientPaint,
   // Exported for tests: the QR matrix and the constant script are the two pieces whose properties
   // have to be asserted directly rather than inferred from a rendered document.
   qrSvg, LIVE_SCRIPT,

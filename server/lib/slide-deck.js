@@ -224,6 +224,16 @@ function sanitizeStored(templateIn, fieldsIn) {
         align: e.style.align,
         radius_cqw: e.style.radius,
         opacity: e.style.opacity,
+        // Only when set: a solid panel keeps the exact stored shape it had before gradients.
+        ...(e.style.gradient ? {
+          gradient: {
+            type: e.style.gradient.type,
+            color: e.style.gradient.color,
+            angle: e.style.gradient.angle,
+            start_opacity: e.style.gradient.from,
+            end_opacity: e.style.gradient.to,
+          },
+        } : {}),
       },
       motion: e.motion,
       ...storedCfg(e),
