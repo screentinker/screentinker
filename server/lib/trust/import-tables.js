@@ -233,7 +233,7 @@ const REFS = {
   canva_links: { content_id: 'content', design_id: 'external' },
   content_requests: { form_id: 'request_forms', content_id: 'content', widget_id: 'widgets', submission_id: 'submissions' },
   request_forms: { folder_id: 'content_folders' },
-  // #796: item_id names a widget, playlist or schedule depending on `kind` (folder ids are declared FKs).
+  // #796: item_id names a widget, playlist, schedule or slide deck depending on `kind` (folder ids are declared FKs).
   library_folder_items: { item_id: '*' },
   playlists: { default_zone_id: 'layout_zones' },
   playlist_items: { experiment_id: 'experiments' },

@@ -5509,7 +5509,7 @@ migrationStep('#796 library folders for widgets, playlists and schedules', () =>
     CREATE TABLE IF NOT EXISTS library_folders (
       id           TEXT PRIMARY KEY,
       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      kind         TEXT NOT NULL CHECK (kind IN ('widget','playlist','schedule')),
+      kind         TEXT NOT NULL CHECK (kind IN ('widget','playlist','schedule','slide_deck')),
       parent_id    TEXT REFERENCES library_folders(id),
       name         TEXT NOT NULL,
       created_by   TEXT,
@@ -5518,7 +5518,7 @@ migrationStep('#796 library folders for widgets, playlists and schedules', () =>
     );
     CREATE INDEX IF NOT EXISTS idx_library_folders_ws ON library_folders (workspace_id, kind, parent_id);
     CREATE TABLE IF NOT EXISTS library_folder_items (
-      kind         TEXT NOT NULL CHECK (kind IN ('widget','playlist','schedule')),
+      kind         TEXT NOT NULL CHECK (kind IN ('widget','playlist','schedule','slide_deck')),
       item_id      TEXT NOT NULL,
       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
       -- CASCADE drops only the filing row, never the item. The router re-files a deleted folder's
@@ -5531,6 +5531,16 @@ migrationStep('#796 library folders for widgets, playlists and schedules', () =>
     CREATE INDEX IF NOT EXISTS idx_library_folder_items_ws ON library_folder_items (workspace_id, kind);
   `);
   if (!had) console.log('[migrate] library_folders + library_folder_items created (#796)');
+});
+
+migrationStep('library folders for slide decks', () => {
+  /*
+   * Slide decks join the three kinds above (lib/library-folders.js KINDS). A database created before
+   * this has CHECK (kind IN ('widget','playlist','schedule')) on both tables, which would refuse a
+   * deck's folder; widenKindCheck rebuilds the two tables with the full list and keeps every folder
+   * and every filing. A fresh install already has the full list and is left alone.
+   */
+  require('../lib/library-folders').widenKindCheck(db);
 });
 
 migrationStep('now serving queues', () => {
