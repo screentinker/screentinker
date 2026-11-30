@@ -63,6 +63,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var config: ServerConfig
     private lateinit var contentCache: ContentCache
     private lateinit var bundleCache: com.remotedisplay.player.data.BundleCache
+    private lateinit var slidePages: com.remotedisplay.player.data.SlidePageCache
+    // One page fetch at a time: they are small, and a burst must not compete with media downloads.
+    private val slidePageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** #939: [item] is a slide whose page, fonts and media are all held, so it renders offline. */
+    private fun slidePlaysOffline(item: com.remotedisplay.player.player.PlaylistItem): Boolean {
+        if (item.widgetType != "slide" || item.widgetId.isNullOrEmpty() || !::slidePages.isInitialized) return false
+        val media = com.remotedisplay.player.data.SlideMedia.mediaOfWidget(item.widgetId) ?: return false
+        if (media.uncacheable) return false
+        val key = com.remotedisplay.player.data.SlidePageCache.Key(item.widgetId, item.widgetRev, item.transparentBg)
+        return slidePages.isReady(key, media.entries) { contentCache.isContentCached(it.contentId, it.rev) }
+    }
     private lateinit var downloadCoordinator: com.remotedisplay.player.data.DownloadCoordinator
     // #170: content-id signature of the last processed playlist, to detect a genuine content change
     // (first load / reassignment / toggle-back) vs the routine 60s same-playlist refresh.
@@ -246,7 +258,9 @@ class MainActivity : AppCompatActivity() {
         cacheJanitor = com.remotedisplay.player.data.CacheJanitor(java.io.File(filesDir, "content_cache"))
         bundleCache = com.remotedisplay.player.data.BundleCache(this)
         // #948: a slide's own photos and clips are answered from contentCache, not streamed.
-        val slideMediaResponder = com.remotedisplay.player.util.SlideMediaResponder(contentCache) { config.serverUrl }
+        // #939: and the slide's page and fonts, so a slide plays with the server out of reach.
+        slidePages = com.remotedisplay.player.data.SlidePageCache(java.io.File(filesDir, "slide_pages"))
+        val slideMediaResponder = com.remotedisplay.player.util.SlideMediaResponder(contentCache, { config.serverUrl }, slidePages)
         com.remotedisplay.player.util.WebViewSupport.localMedia = slideMediaResponder::respond
         // Coordinated background downloads (single-flight + bounded pool + backoff) — reconnect-safe.
         downloadCoordinator = com.remotedisplay.player.data.DownloadCoordinator(
@@ -500,7 +514,9 @@ class MainActivity : AppCompatActivity() {
          * controller hears about it, so the selection it makes next already passes over the item.
          */
         playlistController.setOfflineCheck { item ->
-            com.remotedisplay.player.player.OfflineGate.cannotLoad(item, wsService?.isConnected() == true, webHealth, System.currentTimeMillis())
+            com.remotedisplay.player.player.OfflineGate.cannotLoad(item, wsService?.isConnected() == true, webHealth, System.currentTimeMillis()) &&
+                // #939: a slide whose page, fonts and media are all on disk plays without the server.
+                !slidePlaysOffline(item)
         }
         mediaPlayer.onWebLoadState = { ok ->
             val key = playlistController.currentItem?.itemKey
@@ -610,7 +626,7 @@ class MainActivity : AppCompatActivity() {
                 if (assignments.length() > 0) {
                     Log.i("MainActivity", "Restoring cached playlist: ${assignments.length()} items")
                     // #948: offline, a slide's photos and clips come from the cache too.
-                    try { com.remotedisplay.player.data.SlideMedia.setIndex(com.remotedisplay.player.data.SlideMedia.entriesOf(assignments)) } catch (_: Throwable) {}
+                    try { com.remotedisplay.player.data.SlideMedia.indexItems(assignments) } catch (_: Throwable) {}
                     /*
                      * ⚠️ RESTORE THE SHAPE OF THE SCREEN, NOT JUST ITS CONTENT.
                      *
@@ -1494,13 +1510,34 @@ class MainActivity : AppCompatActivity() {
                  * in the payload. Until a file is down the slide streams it, exactly as before.
                  */
                 try {
-                    val slideMedia = com.remotedisplay.player.data.SlideMedia.entriesOf(toFetch)
-                    com.remotedisplay.player.data.SlideMedia.setIndex(slideMedia)
+                    val slideMedia = com.remotedisplay.player.data.SlideMedia.indexItems(toFetch)
                     for (m in slideMedia) {
                         if (contentChanged) downloadCoordinator.resetBackoff(m.contentId)
                         downloadCoordinator.ensure(m.contentId, m.filepath, m.rev)
                     }
                 } catch (e: Exception) { Log.w("MainActivity", "slide media: ${e.message}") }
+                /*
+                 * #939: each slide's page (and the fonts it names), fetched with the URL its WebView
+                 * loads, so the slide renders with the server gone (SlidePageCache). Pages of slides
+                 * that left the payload are dropped; only from a payload with assignments, the same
+                 * rule as the media sweep above.
+                 */
+                try {
+                    val keys = LinkedHashSet<com.remotedisplay.player.data.SlidePageCache.Key>()
+                    for (i in 0 until toFetch.length()) {
+                        val a = toFetch.optJSONObject(i) ?: continue
+                        if (a.optString("widget_type", "") != "slide" || a.isNull("widget_id")) continue
+                        val wid = a.optString("widget_id", "")
+                        if (!com.remotedisplay.player.data.SlidePageCache.safeId(wid)) continue
+                        keys.add(com.remotedisplay.player.data.SlidePageCache.Key(wid, a.optLong("widget_rev", 0L), a.optInt("transparent_bg", 0) == 1))
+                    }
+                    if (assignments.length() > 0) slidePages.prune(keys)
+                    val server = config.serverUrl
+                    val device = config.deviceId
+                    for (k in keys) slidePageExecutor.execute {
+                        if (!slidePages.fetch(server, device, k)) Log.w("MainActivity", "slide page ${k.widgetId} rev ${k.rev}: not cached yet")
+                    }
+                } catch (e: Exception) { Log.w("MainActivity", "slide pages: ${e.message}") }
                 for (i in 0 until toFetch.length()) {
                     val item = toFetch.getJSONObject(i)
                     // Widget assignments have no downloadable content file - skip

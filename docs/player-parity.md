@@ -199,6 +199,17 @@ shipping that policy needs a **new `.wgt`**, which the fleet has no in-app OTA t
 online `src=` path is deliberately left as the default so the unproven path can only ever replace
 "nothing to show at all".
 
+**Slides offline on Android (#939).** A slide is three things: its page (`/api/widgets/:id/render`, data
+values already in it), the fonts that page names (`/fonts/…`, `/fonts/u/…`) and its media (`widget_media`).
+Android holds all three: media in `ContentCache` (#948), page and fonts in `SlidePageCache`
+(`filesDir/slide_pages`, one page per widget, rev and transparency, fonts revalidated by ETag), fetched
+from the playlist sweep with the URL the WebViews load, and answered to them through
+`shouldInterceptRequest`. `OfflineGate` passes over a slide only while one of the three is missing,
+or when it shows remote media nothing can hold. Verified on an Android 14 TV emulator with the server
+unreachable, fullscreen and in a zone, warm and after a cold start: page, Inter font and background
+video served from disk, the clip looping, nothing skipped. Tizen and the native player do not hold
+slides yet.
+
 **Bundle skip (#649).** A bundle may post `{ type: 'screentinker:skip', reason? }` to its parent
 and the player moves on at once without counting a play ([html-bundles.md](html-bundles.md) has the
 contract). The rules — which message counts, the reason's shape, and the once-per-pass guard — are
