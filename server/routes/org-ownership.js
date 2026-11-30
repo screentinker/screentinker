@@ -215,8 +215,9 @@ router.put('/:orgId/name', requireAuth, loadOrg, (req, res) => {
 
   db.prepare("UPDATE organizations SET name = ?, updated_at = strftime('%s','now') WHERE id = ?").run(c.name, org.id);
   logActivity(req.user.id, 'org:renamed', `${org.id}: "${org.name}" -> "${c.name}"`, null, getClientIp(req));
-  // Open dashboards of everyone in it show the organization's name (switcher, settings): refresh them.
-  for (const p of peopleIn(org.id)) { try { require('../ws/dashboardSocket').tellAccessChanged(p.id); } catch (_) { /* best effort */ } }
+  // ⚠️ Deliberately NO tellAccessChanged to the other members: that makes every open dashboard re-route,
+  // which re-renders whatever they are editing (a playlist, a slide) and can lose unsaved work. A name
+  // is not worth that; they see it on their next page load. The person renaming reloads themselves.
 
   // The organization's Stripe customer carries its name (routes/stripe.js), and so do its invoices.
   // Best effort, after the answer, like the contact email on a hand-over.
