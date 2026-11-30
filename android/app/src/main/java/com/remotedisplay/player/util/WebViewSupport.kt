@@ -35,6 +35,13 @@ object WebViewSupport {
     private const val EMBED_SETTLE_MS = 5_000L
 
     /**
+     * Serves a slide's cached media to every player WebView (#948, [SlideMediaResponder]). Set once
+     * by MainActivity; null (or a null answer) means the request goes to the network as before.
+     * Called on the WebView's IO thread.
+     */
+    @Volatile var localMedia: ((WebResourceRequest) -> WebResourceResponse?)? = null
+
+    /**
      * [onLoadState] hears whether the frame the viewer would SEE loaded (true) or failed (false):
      * the main frame, or for the YouTube wrapper the embed iframe inside it. Null for callers that
      * only want the retry behaviour.
@@ -127,6 +134,16 @@ object WebViewSupport {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val serve = localMedia
+                if (request != null && serve != null) {
+                    try { serve(request)?.let { return it } } catch (t: Throwable) {
+                        DebugLog.w(tag, "local media failed, using network: ${t.message}")
+                    }
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 /*
                  * A new load supersedes any retry we were holding. Without this, the player moving

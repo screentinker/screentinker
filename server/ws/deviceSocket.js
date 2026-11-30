@@ -638,8 +638,14 @@ function refreshWidgetRevs(assignments, deviceId = null) {
        * the way it holds playlist media. Live, like the rev: an edit that swaps a photo changes what
        * must be cached without a re-publish. Only for slides; anything else carries none.
        */
-      if (facts.widget_type === 'slide') a.widget_media = require('../lib/slide-media').slideMediaFor(db, facts.config, facts.workspace_id);
-      else if (a.widget_media) delete a.widget_media;
+      if (facts.widget_type === 'slide') {
+        const sm = require('../lib/slide-media');
+        a.widget_media = sm.slideMediaFor(db, facts.config, facts.workspace_id);
+        // A replaced photo or clip gets a new filepath, but the slide's page is cached by URL
+        // (immutable, keyed by widget_rev): without this a screen kept the old page, asked for the
+        // deleted file and showed a broken video until the slide itself was edited (#948).
+        a.widget_rev = Number(a.widget_rev) + sm.mediaRevSalt(a.widget_media);
+      } else if (a.widget_media) delete a.widget_media;
       // A cloud document is framed same-origin too: Google's embed breaks in an opaque origin, and its
       // render document runs no script at all (lib/cloud-docs.js, enforced by its CSP).
       // A Power BI dashboard too (#931): the sandbox is inherited by Microsoft's frame inside it, which

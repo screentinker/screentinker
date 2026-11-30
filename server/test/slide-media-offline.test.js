@@ -80,8 +80,12 @@ test('remote content is listed with its URL (the player fetches it itself; nothi
 test('refreshWidgetRevs stamps widget_media on slide items, live, and strips it from anything else', () => {
   const src = read('ws/deviceSocket.js');
   const fn = src.slice(src.indexOf('function refreshWidgetRevs('), src.indexOf('\n}\n', src.indexOf('function refreshWidgetRevs(')));
-  assert.match(fn, /if \(facts\.widget_type === 'slide'\) a\.widget_media = require\('\.\.\/lib\/slide-media'\)\.slideMediaFor\(db, facts\.config, facts\.workspace_id\);/);
-  assert.match(fn, /else if \(a\.widget_media\) delete a\.widget_media;/);
+  assert.match(fn, /if \(facts\.widget_type === 'slide'\) \{/);
+  assert.match(fn, /a\.widget_media = sm\.slideMediaFor\(db, facts\.config, facts\.workspace_id\);/);
+  // #948: and a replaced file moves the rev, after the rev is set, so the cached page is refetched.
+  assert.match(fn, /a\.widget_rev = Number\(a\.widget_rev\) \+ sm\.mediaRevSalt\(a\.widget_media\);/);
+  assert.ok(fn.indexOf('mediaRevSalt') > fn.indexOf('a.widget_rev = rev;'), 'salted after the base rev is stamped');
+  assert.match(fn, /\} else if \(a\.widget_media\) delete a\.widget_media;/);
 });
 
 test('the site cache manifest includes a slide\'s media, so the LAN box mirrors it too', () => {
@@ -185,4 +189,17 @@ test('the player pins widget_media, indexes it at a cold start, and answers only
   assert.match(p, /it\.widget_type !== 'slide'[\s\S]{0,200}\/api\/widgets\/\$\{it\.widget_id\}\/render\?device=\$\{encodeURIComponent\(config\.deviceId\|\|''\)\}&rev=\$\{it\.widget_rev\|\|0\}/);
   // legacy.html is a build of index.html: it must carry the same handler.
   assert.ok(read('player/legacy.html').includes('st-slide-media-reply'));
+});
+
+// #948: a replaced photo or clip must change the slide's widget_rev, or a screen keeps the cached
+// page (immutable, keyed by rev) that names the deleted file.
+test('mediaRevSalt is the newest content_rev, 0 without media', () => {
+  const { mediaRevSalt } = require('../lib/slide-media');
+  assert.equal(mediaRevSalt([]), 0);
+  assert.equal(mediaRevSalt(undefined), 0);
+  assert.equal(mediaRevSalt([{ content_rev: 5 }, { content_rev: 9 }, { content_rev: 7 }]), 9);
+  assert.equal(mediaRevSalt([{ content_rev: null }, {}, null, { content_rev: 'x' }]), 0);
+  const before = mediaRevSalt([{ content_rev: 1796042549 }, { content_rev: 1796000000 }]);
+  const after = mediaRevSalt([{ content_rev: 1796042963 }, { content_rev: 1796000000 }]);
+  assert.ok(after > before, 'a replace (newer updated_at) changes the salt');
 });
