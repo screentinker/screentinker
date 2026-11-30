@@ -62,6 +62,43 @@ object SlideMedia {
     fun indexSize(): Int = index.size
 
     /**
+     * One slide's media, for the offline rule (#939): [entries] must all be cached; [uncacheable]
+     * means it also shows something no screen can hold (a remote URL), so it never plays offline.
+     */
+    data class WidgetMedia(val entries: List<Entry>, val uncacheable: Boolean)
+
+    /** widget_id -> its media. Replaced whole on every payload, with the index above. */
+    @Volatile private var byWidget: Map<String, WidgetMedia> = emptyMap()
+
+    fun widgetMediaOf(items: Iterable<JSONObject>): Map<String, WidgetMedia> {
+        val out = HashMap<String, WidgetMedia>()
+        for (item in items) {
+            val wid = str(item, "widget_id") ?: continue
+            if (out.containsKey(wid)) continue
+            val media = item.optJSONArray("widget_media")
+            var remote = false
+            if (media != null) for (i in 0 until media.length()) {
+                val m = media.optJSONObject(i) ?: continue
+                if (str(m, "remote_url") != null || str(m, "filepath") == null) remote = true
+            }
+            out[wid] = WidgetMedia(entriesOf(listOf(item)), remote)
+        }
+        return out
+    }
+
+    /** Index [items] (a payload's assignments, plus campaign items) for serving and for the offline rule. */
+    fun indexItems(items: JSONArray): List<Entry> {
+        val list = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+        val entries = entriesOf(list)
+        setIndex(entries)
+        byWidget = widgetMediaOf(list)
+        return entries
+    }
+
+    /** The media of [widgetId], or null when the last payload did not list that widget. */
+    fun mediaOfWidget(widgetId: String): WidgetMedia? = byWidget[widgetId]
+
+    /**
      * The listed entry [requestUrl] asks for, or null. Only a GET to the player's own server
      * ([serverUrl]: same scheme, host and port) under [UPLOAD_PREFIX] matches; the path is compared
      * decoded, because the page writes it with encodeURIComponent.
