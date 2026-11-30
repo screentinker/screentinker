@@ -223,7 +223,7 @@ test('delete everything: only the owner, only with the exact name, once; cancell
   const st = await call('GET', '/api/trust/org-deletion', 'admin');
   assert.equal(st.json.scheduled, true);
   // Nothing is deleted during the grace period.
-  assert.deepEqual(require('../lib/trust/org-deletion').sweep({ db }), []);
+  assert.deepEqual(await require('../lib/trust/org-deletion').sweep({ db }), []);
   assert.ok(db.prepare("SELECT 1 FROM organizations WHERE id = 'org-tr'").get());
   assert.equal((await call('DELETE', '/api/trust/org-deletion', 'admin')).status, 403);
   assert.equal((await call('DELETE', '/api/trust/org-deletion', 'owner')).status, 200);
@@ -237,7 +237,7 @@ test('after the grace period the organization and its data are gone; the other o
   const ok = await call('POST', '/api/trust/org-deletion', 'owner', { confirm_name: 'Trusty Cafe', understand: true });
   assert.equal(ok.status, 202);
   db.prepare("UPDATE org_deletion_requests SET execute_after = 1 WHERE organization_id = 'org-tr'").run();
-  const done = require('../lib/trust/org-deletion').sweep({ db, unlink: () => {} });
+  const done = await require('../lib/trust/org-deletion').sweep({ db, unlink: () => {} });
   assert.deepEqual(done, ['org-tr']);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM organizations WHERE id = 'org-tr'").get().n, 0);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM workspaces WHERE id = 'ws-tr'").get().n, 0);

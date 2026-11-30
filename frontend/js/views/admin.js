@@ -982,8 +982,34 @@ async function loadUsers() {
       let confirming = false;
       btn.onclick = async () => {
         if (confirming) {
-          try { await api.deleteUser(btn.dataset.deleteUser); showToast(t('admin.toast.user_removed'), 'success'); loadUsers(); }
-          catch (err) { showToast(err.message, 'error'); }
+          // #947: say what goes with them before it goes. Organizations they are the only member of are
+          // deleted with them; one with anything in it needs its name typed (the server refuses otherwise).
+          const id = btn.dataset.deleteUser;
+          let preview;
+          try { preview = await api.userDeletePreview(id); }
+          catch (err) { showToast(err.message, 'error'); return; }
+          if (preview.shared_organizations.length) {
+            showToast(t('admin.delete_user.shared', { orgs: preview.shared_organizations.map((o) => o.name).join(', ') }), 'error');
+            return;
+          }
+          const orgs = preview.organizations;
+          const risky = orgs.filter((o) => o.needs_confirmation);
+          const done = () => { showToast(t('admin.toast.user_removed'), 'success'); loadUsers(); };
+          if (!risky.length) {
+            try { await api.deleteUser(id, orgs.map((o) => o.id)); done(); }
+            catch (err) { showToast(err.message, 'error'); }
+            return;
+          }
+          const list = risky.map((o) => `<li><strong>${esc(o.name)}</strong>: ${esc(t('admin.delete_user.org_counts', { screens: o.screens, playlists: o.playlists, media: o.media }))}</li>`).join('');
+          openTypeToConfirmModal({
+            title: t('admin.delete_user.title'),
+            body: `<p>${t('admin.delete_user.body', { email: esc(preview.user.email) })}</p><ul style="margin:8px 0 8px 18px">${list}</ul>`
+              + `<p style="color:var(--text-muted)">${esc(t('admin.delete_user.keep_hint'))}</p>`,
+            // One organization: its name. Several: the person's email, which names them all at once.
+            expected: risky.length === 1 ? risky[0].name : preview.user.email,
+            confirmLabel: t('admin.delete_user.confirm'),
+            onConfirm: async () => { await api.deleteUser(id, orgs.map((o) => o.id)); done(); },
+          });
           return;
         }
         confirming = true; btn.textContent = t('admin.confirm'); btn.style.background = 'var(--danger)'; btn.style.color = 'white';

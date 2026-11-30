@@ -1123,7 +1123,9 @@ export const api = {
 
   // Admin - Users
   getUsers: () => request('/auth/users'),
-  deleteUser: (id) => request(`/auth/users/${id}`, { method: 'DELETE' }),
+  // #947: organizations that go with the person must be named (confirmOrgIds); see userDeletePreview.
+  deleteUser: (id, confirmOrgIds = []) => request(`/auth/users/${id}${confirmOrgIds.length ? `?confirm_orgs=${confirmOrgIds.map(encodeURIComponent).join(',')}` : ''}`, { method: 'DELETE' }),
+  userDeletePreview: (id) => request(`/auth/users/${id}/delete-preview`),
   resetUserPassword: (id, password) => request(`/auth/users/${id}/password`, {
     method: 'PUT',
     body: JSON.stringify({ password }),

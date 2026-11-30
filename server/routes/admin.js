@@ -9,7 +9,7 @@ const oidcProviders = require('../lib/oidc-providers');
 const { canAdminWorkspace } = require('../lib/permissions');
 const { requirePlatformAdmin, requireAdmin } = require('../middleware/auth');
 const { logActivity, getClientIp } = require('../services/activity');
-const { deleteWorkspaceCascade, deleteOrgCascade, releaseWorkspaceMember } = require('../lib/user-deletion');
+const { deleteWorkspaceCascade, deleteOrgCascade, releaseWorkspaceMember, drainBeforeOrgDelete, drainBeforeWorkspaceDelete } = require('../lib/user-deletion');
 const { platformDefaultRow, HARDCODED_BRANDING, PLATFORM_DEFAULT_ID } = require('../lib/branding');
 
 // Admin-provisioned user creation (#10). Operates on a target workspace
@@ -328,7 +328,10 @@ router.delete('/orgs/:id', requirePlatformAdmin, async (req, res) => {
       code: 'STRIPE_PAYMENTS', ...pay,
     });
   }
-  // Re-read after the await: it may have gone meanwhile.
+  // #946: the screens' play and telemetry history goes first, in small batches, so the cascade's
+  // one transaction stays small (lib/user-deletion.js drainTenantHistory).
+  try { await drainBeforeOrgDelete(db, org.id); } catch (e) { return res.status(500).json({ error: 'Failed to delete organization' }); }
+  // Re-read after the awaits: it may have gone meanwhile.
   if (!db.prepare('SELECT 1 FROM organizations WHERE id = ?').get(org.id)) return res.status(404).json({ error: 'Organization not found' });
   try {
     // Also removes the org's uploaded files + .history copies once the rows are committed gone
@@ -375,7 +378,7 @@ router.put('/orgs/:id/talk', requirePlatformAdmin, (req, res) => {
 
 // DELETE /api/admin/workspaces/:id - cascade-delete a single workspace + its
 // tenant resources (#36); the parent org is left intact. Platform-admin only.
-router.delete('/workspaces/:id', requirePlatformAdmin, (req, res) => {
+router.delete('/workspaces/:id', requirePlatformAdmin, async (req, res) => {
   const ws = db.prepare('SELECT id, name, organization_id FROM workspaces WHERE id = ?').get(req.params.id);
   if (!ws) return res.status(404).json({ error: 'Workspace not found' });
   /*
@@ -398,6 +401,9 @@ router.delete('/workspaces/:id', requirePlatformAdmin, (req, res) => {
       }
     }
   }
+  // #946: history first, in small batches (lib/user-deletion.js drainTenantHistory).
+  try { await drainBeforeWorkspaceDelete(db, ws.id); } catch (e) { return res.status(500).json({ error: 'Failed to delete workspace' }); }
+  if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(ws.id)) return res.status(404).json({ error: 'Workspace not found' });
   try {
     // One transaction (audit F23 + corporate): the corporate cleanup runs INSIDE the cascade's own
     // transaction, so it commits only with the delete it belongs to, and the files still go after commit.

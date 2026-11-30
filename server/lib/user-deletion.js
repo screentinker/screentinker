@@ -340,6 +340,106 @@ function purgeWorkspaces(db, wsIds, have, out = {}) {
   return contentRows;
 }
 
+/*
+ * ⚠️ #946: A TENANT'S HISTORY IS CLEARED IN SMALL BATCHES *BEFORE* THE CASCADE, NEVER INSIDE IT.
+ *
+ * purgeWorkspaces deletes the devices inside one transaction, and devices -> play_logs /
+ * device_telemetry are ON DELETE CASCADE: every play and telemetry row the screens ever wrote went in
+ * that one statement chain. A self-hosted instance (34M play_logs, 18 GB) deleted a 3-screen org that
+ * way: the event loop blocked, the WAL grew to 7.8 GB because it cannot be checkpointed until the
+ * transaction commits, the disk filled and the server stopped answering.
+ *
+ * So callers that can wait run drainTenantHistory first: the big device-keyed tables are deleted
+ * per screen in batches of config.statusLogPruneBatch rows (lib/chunked-prune.js, the discipline of
+ * the play-log prune), yielding between batches, each batch its own short write. The cascade that
+ * follows then only meets the few rows that arrived meanwhile.
+ *
+ * Only history goes here: nothing a person made, and nothing the cascade's FK checks depend on. A
+ * delete that is then refused (a member joined in between) leaves the tenant intact minus its play
+ * and telemetry history, which is what was being deleted anyway. Callers drain only AFTER their own
+ * refusal checks (shared org, Stripe, corporate HQ), so the ordinary refusal costs nothing.
+ *
+ * Every table must have an index whose first column is device_id (each batch is an index range).
+ */
+const HISTORY_TABLES = ['play_logs', 'device_telemetry', 'screen_verification_incidents', 'device_status_log'];
+
+function hasDeviceIndex(db, table) {
+  try {
+    // The pragma table-valued functions take the names as bound parameters.
+    return !!db.prepare(`SELECT 1 FROM pragma_index_list(?) il
+        WHERE (SELECT ii.name FROM pragma_index_info(il.name) ii ORDER BY ii.seqno LIMIT 1) = 'device_id' LIMIT 1`).get(table);
+  } catch { return false; }
+}
+
+/**
+ * Delete the history rows of every screen in `workspaceIds`, in bounded batches, yielding between
+ * them. Returns { table: rowsDeleted }. Safe to call on any schema (missing tables are skipped).
+ * `batch` overrides config.statusLogPruneBatch (tests).
+ */
+async function drainTenantHistory(db, { workspaceIds = [], batch } = {}) {
+  const out = {};
+  if (!workspaceIds.length) return out;
+  const have = tablesPresent(db);
+  if (!have.has('devices')) return out;
+  const devIds = db.prepare(`SELECT id FROM devices WHERE workspace_id IN (${inClause(workspaceIds.length)})`)
+    .all(...workspaceIds).map((r) => r.id);
+  if (!devIds.length) return out;
+  const { chunkedDelete } = require('./chunked-prune');
+  for (const t of HISTORY_TABLES) {
+    if (!have.has(t) || !hasDeviceIndex(db, t)) continue;
+    const del = db.prepare(`DELETE FROM ${t} WHERE rowid IN (SELECT rowid FROM ${t} WHERE device_id = ? LIMIT ?)`);
+    let n = 0;
+    for (const id of devIds) n += (await chunkedDelete((lim) => del.run(id, lim).changes, batch ? { batch } : {})).deleted;
+    out[t] = n;
+  }
+  return out;
+}
+
+/** The workspaces deleteUserCascade would delete: those of the orgs the user solely owns. [] when it would refuse. */
+function workspacesDeletedWithUser(db, userId) {
+  const owned = listOwnedOrgsWithSharing(db, userId);
+  if (!owned.length || owned.some((o) => o.shared)) return [];
+  return db.prepare(`SELECT id FROM workspaces WHERE organization_id IN (${inClause(owned.length)})`)
+    .all(...owned.map((o) => o.id)).map((r) => r.id);
+}
+const workspacesOfOrg = (db, orgId) => db.prepare('SELECT id FROM workspaces WHERE organization_id = ?').all(orgId).map((r) => r.id);
+
+const drainBeforeUserDelete = (db, userId, opts = {}) => drainTenantHistory(db, { ...opts, workspaceIds: workspacesDeletedWithUser(db, userId) });
+const drainBeforeOrgDelete = (db, orgId, opts = {}) => drainTenantHistory(db, { ...opts, workspaceIds: workspacesOfOrg(db, orgId) });
+const drainBeforeWorkspaceDelete = (db, workspaceId, opts = {}) => drainTenantHistory(db, { ...opts, workspaceIds: [workspaceId] });
+
+/*
+ * #947: WHAT DELETING A PERSON TAKES WITH IT, said before it happens.
+ *
+ * Deleting someone silently hard-deleted every organization they were the only member of, screens,
+ * playlists and media included; the confirm was a button turning red for three seconds. A platform
+ * admin removing a staff account lost a live customer's organization that way. The admin route now
+ * refuses (409 DELETES_ORGANIZATIONS) unless the request names every one of these organizations, and
+ * the dashboard shows this preview and asks for the organization's name first.
+ *
+ * Returns { shared: [{id,name}], solo: [{id, name, workspaces, screens, playlists, media, people}] }.
+ * `shared` non-empty means the delete will be refused anyway (OrgHasOtherMembersError).
+ */
+function previewUserDelete(db, userId) {
+  const owned = listOwnedOrgsWithSharing(db, userId);
+  const have = tablesPresent(db);
+  const nameOf = (id) => (db.prepare('SELECT name FROM organizations WHERE id = ?').get(id) || {}).name || id;
+  const COUNT_SQL = {   // a fixed statement per table: nothing variable reaches the SQL text but the ? list
+    devices: 'SELECT COUNT(*) AS n FROM devices WHERE workspace_id IN ',
+    playlists: 'SELECT COUNT(*) AS n FROM playlists WHERE workspace_id IN ',
+    content: 'SELECT COUNT(*) AS n FROM content WHERE workspace_id IN ',
+  };
+  const count = (table, wsIds) => (have.has(table) && wsIds.length
+    ? db.prepare(COUNT_SQL[table] + `(${inClause(wsIds.length)})`).get(...wsIds).n : 0);
+  return {
+    shared: owned.filter((o) => o.shared).map((o) => ({ id: o.id, name: nameOf(o.id) })),
+    solo: owned.filter((o) => !o.shared).map((o) => {
+      const ws = workspacesOfOrg(db, o.id);
+      return { id: o.id, name: nameOf(o.id), workspaces: ws.length, screens: count('devices', ws), playlists: count('playlists', ws), media: count('content', ws) };
+    }),
+  };
+}
+
 // After COMMIT only (a rolled-back cascade must leave every file in place): unlink the deleted
 // rows' media through the refcounted path - mesh-shared bytes another workspace still serves are
 // kept - and their .history copies. Returns { files_removed, bytes_freed }. `unlink(rel, column)`
@@ -537,4 +637,6 @@ module.exports = {
   deleteUserCascade, OrgHasOtherMembersError, listOwnedOrgsWithSharing,
   deleteWorkspaceCascade, deleteOrgCascade,
   releaseWorkspaceMember, dropTokenSubscriptions,
+  drainTenantHistory, drainBeforeUserDelete, drainBeforeOrgDelete, drainBeforeWorkspaceDelete,
+  previewUserDelete, HISTORY_TABLES,
 };
