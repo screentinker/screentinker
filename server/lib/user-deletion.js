@@ -365,8 +365,9 @@ const HISTORY_TABLES = ['play_logs', 'device_telemetry', 'screen_verification_in
 
 function hasDeviceIndex(db, table) {
   try {
-    return db.prepare(`PRAGMA index_list("${table}")`).all()
-      .some((ix) => { const c = db.prepare(`PRAGMA index_info("${ix.name}")`).all(); return c.length && c[0].name === 'device_id'; });
+    // The pragma table-valued functions take the names as bound parameters.
+    return !!db.prepare(`SELECT 1 FROM pragma_index_list(?) il
+        WHERE (SELECT ii.name FROM pragma_index_info(il.name) ii ORDER BY ii.seqno LIMIT 1) = 'device_id' LIMIT 1`).get(table);
   } catch { return false; }
 }
 
@@ -423,8 +424,13 @@ function previewUserDelete(db, userId) {
   const owned = listOwnedOrgsWithSharing(db, userId);
   const have = tablesPresent(db);
   const nameOf = (id) => (db.prepare('SELECT name FROM organizations WHERE id = ?').get(id) || {}).name || id;
+  const COUNT_SQL = {   // a fixed statement per table: nothing variable reaches the SQL text but the ? list
+    devices: 'SELECT COUNT(*) AS n FROM devices WHERE workspace_id IN ',
+    playlists: 'SELECT COUNT(*) AS n FROM playlists WHERE workspace_id IN ',
+    content: 'SELECT COUNT(*) AS n FROM content WHERE workspace_id IN ',
+  };
   const count = (table, wsIds) => (have.has(table) && wsIds.length
-    ? db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE workspace_id IN (${inClause(wsIds.length)})`).get(...wsIds).n : 0);
+    ? db.prepare(COUNT_SQL[table] + `(${inClause(wsIds.length)})`).get(...wsIds).n : 0);
   return {
     shared: owned.filter((o) => o.shared).map((o) => ({ id: o.id, name: nameOf(o.id) })),
     solo: owned.filter((o) => !o.shared).map((o) => {
