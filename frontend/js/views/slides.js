@@ -2527,6 +2527,7 @@ function renderProps(container) {
                  value="${(+v).toFixed(step < 1 ? 2 : 0)}" aria-label="${unit ? tHtml('slides.props.in_unit', { label, unit: esc(unit) }) : label}">
         </div></div>`;
 
+    // security-ok(dom-html-sink): labels are esc(t()) or the literals X/Y, values are esc()'d or numbers from the normalised deck, aria text goes through tHtml
     host.innerHTML =
       grp(esc(t('slides.props.position_size')),
         pair('X', 'pX', -20, 110, 1, e.box.x, '%')
@@ -2697,6 +2698,7 @@ function renderProps(container) {
 
   const none = m.animation === 'none' || !e.motion;
 
+  // security-ok(dom-html-sink): labels and option texts are esc(t()), option values are ANIMS/EASES' fixed keys, delay and duration are numbers
   host.innerHTML =
     grpM(esc(t('slides.motion.entrance')),
       `<div class="sl-row"><label for="mAnim">${esc(t('slides.motion.effect'))}</label>
@@ -2804,6 +2806,7 @@ function renderMiniTimeline(container) {
   const overruns = els.filter((x) => endOf(x) > s.dwell_sec + 0.001).length;
 
   const secs = (v) => `<strong>${esc(v)}s</strong>`;
+  // security-ok(dom-html-sink): rows are fixed markup with computed numbers; the sentence is tHtml/esc(t())/esc(tn()) with only secs() markup, which esc()s its number
   host.innerHTML = rows + `<p class="sl-note" style="margin-top:6px">${
     mine && mine.motion && mine.motion.animation !== 'none'
       ? tHtml('slides.motion.lands_at', { time: secs(mineEnd.toFixed(2)) })
