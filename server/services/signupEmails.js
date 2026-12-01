@@ -265,4 +265,72 @@ If you did not delete your account, contact ${contact} straight away.`;
   return sendEmail({ to: user.email, subject: 'Your ScreenTinker account has been deleted', text, html });
 }
 
-module.exports = { sendSignupEmails, sendVerificationEmail, sendPasswordResetEmail, sendAccountDeletedEmail };
+/*
+ * #965: changing an account's address (lib/email-change.js). Three mails:
+ *   - the confirm link, to the NEW address (the change happens only when it is used);
+ *   - a notice to the OLD address that a change was asked for, so a change the owner did not make
+ *     is seen in the mailbox they still have;
+ *   - a notice to the OLD address once it is done (or, for an admin's change, both at once).
+ * The notices carry no link that acts: what to do is said in words.
+ */
+async function sendEmailChangeConfirm(user, newEmail, token, req) {
+  const base = require('../lib/public-origin').publicOrigin(req);
+  const url = `${base}/api/auth/confirm-email-change?token=${encodeURIComponent(token)}`;
+  const who = user.name || user.email;
+  const text = `Hi ${who},
+
+You asked to change the email address of your ScreenTinker account from ${user.email} to ${newEmail}.
+
+Open this link to confirm the new address:
+${url}
+
+This link expires in 24 hours. Until you confirm, you keep signing in with ${user.email}. If you did not ask for this, ignore this email and nothing changes.`;
+  const html = `<p>Hi ${escapeHtml(who)},</p>
+<p>You asked to change the email address of your ScreenTinker account from <strong>${escapeHtml(user.email)}</strong> to <strong>${escapeHtml(newEmail)}</strong>.</p>
+<p><a href="${escapeHtml(url)}" style="display:inline-block;background:#2563eb;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Confirm my new address</a></p>
+<p style="color:#666;font-size:13px">Or paste this link into your browser:<br>${escapeHtml(url)}<br><br>This link expires in 24 hours. Until you confirm, you keep signing in with ${escapeHtml(user.email)}. If you did not ask for this, ignore this email and nothing changes.</p>`;
+  return sendEmail({ to: newEmail, subject: 'Confirm your new email address for ScreenTinker', text, html });
+}
+
+function changeContact() {
+  return config.selfHosted ? 'the administrator of this server' : 'support@screentinker.com';
+}
+
+async function sendEmailChangeRequestedNotice(user, newEmail) {
+  const who = user.name || user.email;
+  const text = `Hi ${who},
+
+Someone signed in to your ScreenTinker account asked to change its email address to ${newEmail}. Nothing changes until that address confirms it.
+
+If this was you, there is nothing to do. If it was not, sign in, cancel the change (Settings, Account) and change your password, or contact ${changeContact()}.`;
+  const html = `<p>Hi ${escapeHtml(who)},</p>
+<p>Someone signed in to your ScreenTinker account asked to change its email address to <strong>${escapeHtml(newEmail)}</strong>. Nothing changes until that address confirms it.</p>
+<p>If this was you, there is nothing to do. If it was not, sign in, cancel the change (Settings, Account) and change your password, or contact ${escapeHtml(changeContact())}.</p>`;
+  return sendEmail({ to: user.email, subject: 'An email change was requested for your ScreenTinker account', text, html });
+}
+
+/** `by` is null for the person's own change, or { org } for an organization admin's. */
+async function sendEmailChangedNotice({ name, oldEmail, newEmail, by = null }) {
+  const who = name || oldEmail;
+  const how = by && by.org
+    ? `An administrator of ${by.org} changed the email address of your ScreenTinker account`
+    : 'The email address of your ScreenTinker account was changed';
+  const text = `Hi ${who},
+
+${how} from ${oldEmail} to ${newEmail}. From now on, sign in with ${newEmail}; this address no longer reaches the account.
+
+If you did not expect this, contact ${changeContact()} straight away.`;
+  const html = `<p>Hi ${escapeHtml(who)},</p>
+<p>${escapeHtml(how)} from <strong>${escapeHtml(oldEmail)}</strong> to <strong>${escapeHtml(newEmail)}</strong>. From now on, sign in with ${escapeHtml(newEmail)}; this address no longer reaches the account.</p>
+<p style="color:#666">If you did not expect this, contact ${escapeHtml(changeContact())} straight away.</p>`;
+  const subject = 'Your ScreenTinker email address was changed';
+  const sends = [sendEmail({ to: oldEmail, subject, text, html })];
+  // An admin's change never went past the new address, so it hears about it too.
+  if (by) sends.push(sendEmail({ to: newEmail, subject, text, html }));
+  return Promise.all(sends);
+}
+
+module.exports = {
+  sendSignupEmails, sendVerificationEmail, sendPasswordResetEmail, sendAccountDeletedEmail,
+  sendEmailChangeConfirm, sendEmailChangeRequestedNotice, sendEmailChangedNotice,
+};

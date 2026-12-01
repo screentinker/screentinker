@@ -35,6 +35,8 @@ const BLOCKLIST = Object.freeze({
   users: [
     'password_hash', 'totp_secret_enc', 'totp_enabled', 'totp_last_step', 'must_change_password',
     'email_verify_hash', 'email_verify_expires', 'password_reset_hash', 'password_reset_expires',
+    // #965: a pending email change (lib/email-change.js). The token works only on the primary.
+    'pending_email', 'email_change_hash', 'email_change_expires',
     'stripe_customer_id', 'stripe_subscription_id', 'subscription_status', 'subscription_ends',
     // Trial columns are cleared so the hosted trial sweep on a replica ignores copied users.
     'trial_started', 'trial_plan', 'trial_expired_at', 'trial_ending_email_sent_at',

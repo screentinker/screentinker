@@ -121,6 +121,7 @@ function renderRemoteOrgBanner() {
 import { showToast } from './components/toast.js';
 import { api, meshCapability, setErrorTranslator } from './api.js';
 import { esc } from './utils.js';
+import { emailChangeToast } from './components/email-change.js';
 
 // Head office (corporate) refusals arrive with a code; show them in the viewer's language.
 setErrorTranslator(t);
@@ -563,6 +564,9 @@ function route() {
 
   // If authenticated and on login page, redirect to dashboard or onboarding
   if (isAuthenticated() && (isLoginRoute || isResetRoute)) {
+    // #965: the email-change link redirects here; a browser that is still signed in skips the login
+    // view, so its outcome is said here instead (views/login.js says it to everyone else).
+    emailChangeToast(hash);
     window.location.hash = localStorage.getItem('rd_onboarded') ? '#/' : '#/onboarding';
     return;
   }
