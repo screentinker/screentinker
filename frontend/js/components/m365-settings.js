@@ -173,7 +173,8 @@ function summaryLine(f) {
   if (s.subfolders_skipped) bits.push(`${s.subfolders_skipped} subfolder${s.subfolders_skipped === 1 ? '' : 's'} not synced (turn on Include subfolders)`);
   if (s.settling) bits.push(t('cloud_folders.settling', { n: s.settling }));
   if (s.subfolder_playlists_created && s.subfolder_playlists_created.length) bits.push(t('cloud_folders.created_playlists', { n: s.subfolder_playlists_created.length }));
-  if (s.subfolder_playlists_emptied && s.subfolder_playlists_emptied.length) bits.push(t('cloud_folders.emptied_playlists', { n: s.subfolder_playlists_emptied.length }));
+  if (s.subfolder_playlists_frozen && s.subfolder_playlists_frozen.length) bits.push(t('cloud_folders.frozen_playlists', { n: s.subfolder_playlists_frozen.length }));
+  if (s.waiting_review) bits.push(t('cloud_folders.waiting_review', { n: s.waiting_review }));
   if (s.failed) bits.push(`${s.failed} failed`);
   if (s.playlist === 'pending_review') bits.push('playlist waiting for review');
   return `Synced ${when(f.last_sync_at)}${bits.length ? ' — ' + bits.join(', ') : ' — no changes'}`;
@@ -225,7 +226,7 @@ export async function openCloudFolders({ onChange } = {}) {
             <div style="font-size:12px;margin-top:4px;color:${f.last_status === 'error' ? 'var(--danger,#b91c1c)' : f.last_status === 'partial' ? 'var(--warning,#b45309)' : 'var(--text-secondary)'}">${esc(summaryLine(f))}</div>
             ${f.last_summary && f.last_summary.errors && f.last_summary.errors.length ? `<details style="font-size:12px;margin-top:4px"><summary>Details</summary>${f.last_summary.errors.map((e) => `<div>${esc(e)}</div>`).join('')}</details>` : ''}
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${f.file_count} file${f.file_count === 1 ? '' : 's'} · every ${f.interval_min} min${f.include_subfolders ? ' · with subfolders' : ''}${f.auto_playlist ? ' · keeps a playlist' : ''}${f.playlist_per_subfolder ? ` · ${esc(t('cloud_folders.per_subfolder_on'))}` : ''}</div>
-            ${f.subfolder_playlists && f.subfolder_playlists.length ? `<details style="font-size:12px;margin-top:4px"><summary>${esc(t('cloud_folders.subfolder_playlists'))} (${f.subfolder_playlists.length})</summary>${f.subfolder_playlists.map((p) => `<div>${esc(p.subfolder)}${p.gone ? ` <span style="color:var(--text-muted)">${esc(t('cloud_folders.subfolder_gone'))}</span>` : ''}</div>`).join('')}</details>` : ''}
+            ${f.subfolder_playlists && f.subfolder_playlists.length ? `<details style="font-size:12px;margin-top:4px"><summary>${esc(t('cloud_folders.subfolder_playlists'))} (${f.subfolder_playlists.length})</summary>${f.subfolder_playlists.map((p) => `<div>${esc(p.subfolder)}${p.frozen ? ` <span style="color:var(--text-muted)">${esc(t('cloud_folders.subfolder_frozen'))}</span>` : ''}</div>`).join('')}</details>` : ''}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn btn-secondary btn-sm" data-cf-sync="${esc(f.id)}">Sync now</button>

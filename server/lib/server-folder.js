@@ -14,8 +14,9 @@
  * How a folder is stored: drive_id = the root's LABEL, item_id = the folder's path under the root
  * ('' for the root itself), share_url = "Label/that/path". Never an absolute host path, so neither
  * the API nor the UI shows where the share is mounted. A file's id is its path under the root, its
- * tag is size + mtime: overwriting a file under the same name is a CHANGE (the library item is
- * replaced, keeps its id, revision bumps). A rename is the old name leaving and a new one arriving.
+ * tag is size + mtime + ctime + inode (tagOf): overwriting a file under the same name is a CHANGE
+ * (the library item is replaced, keeps its id, revision bumps). A rename is the old name leaving and
+ * a new one arriving.
  *
  * ⚠️ PATH SAFETY. Every path is re-resolved with realpath and must land inside the root's realpath,
  * at every sync and every file read, not only when the folder is added (a link on the share can
@@ -26,15 +27,18 @@
  * ⚠️ AN UNMOUNTED SHARE IS AN EMPTY DIRECTORY. A listing of it is "complete" and would remove every
  * synced file. Three guards: (1) a root must be a mount point (its device differs from its
  * parent's) unless SERVER_FOLDER_REQUIRE_MOUNT=false; (2) any error reaching the root or the folder
- * (ENOENT, EIO, EHOSTDOWN, ...) fails the sync and removes nothing; (3) a synced folder that comes
- * back with no entries at all while files were synced from it fails the sync (cloud-folders checks
- * EMPTY_IS_SUSPECT). Guard 3 also catches a Docker bind mount of a host directory whose share was
+ * (ENOENT, EIO, EHOSTDOWN, ...) fails the sync and removes nothing; (3) a listing with no files
+ * ANYWHERE in the tree while files were synced from it fails the sync (cloud-folders checks
+ * EMPTY_IS_SUSPECT). Tree-wide, because an unmounted mount point can still hold the empty folders
+ * the share once had. Guard 3 also catches a Docker bind mount of a host directory whose share was
  * not mounted yet, which guard 1 cannot see from inside the container.
  */
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Transform } = require('stream');
+const { pipeline } = require('stream/promises');
 const config = require('../config');
 
 const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/;
@@ -49,8 +53,10 @@ class ServerFolderError extends Error {
   constructor(message, { status = 400, code = 'server_folder_error' } = {}) { super(message); this.status = status; this.code = code; }
 }
 
-/** The configured provider is offered only on servers that set SERVER_FOLDER_ROOTS. */
+// lib/cloud-folders.js: an empty listing is not believed (see the header), and this provider's
+// syncs run one at a time (a dead share blocks a threadpool thread per call in flight).
 const EMPTY_IS_SUSPECT = true;
+const SERIAL = true;
 
 /* ============================== roots ============================== */
 
@@ -193,12 +199,20 @@ async function resolveFolder(_orgId, input) {
 }
 
 /**
- * Every entry directly in the folder: { files, folders, complete, entries, hidden, links, settling }.
- * `entries` is the raw count, skipped names included: 0 is what an unmounted share looks like.
+ * Every entry directly in the folder: { files, folders, complete, entries, hidden, links, settling,
+ * hardlinks, bad_names }. `entries` is the raw count, skipped names included.
+ *
  * A file modified within SERVER_FOLDER_SETTLE_SEC is listed with `pending: true` (present, not
- * copied yet), so a file being replaced is neither copied half-written nor treated as gone.
+ * copied yet), so a file being replaced is neither copied half-written nor treated as gone. A time
+ * more than FUTURE_TOLERANCE_MS in the future (the file server's clock is ahead) counts as settled:
+ * otherwise such a file would wait until our clock caught up, and a replace could hang for hours.
+ *
+ * Skipped and counted, never making the listing incomplete (which would stop removals for good):
+ * litter and dotfiles, links, hard links (nlink > 1: a hard link in the root could pull in a file
+ * from elsewhere on the same filesystem), and names with a backslash (which no path here can hold).
  */
-async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, checkSelf = true } = {}) {
+const FUTURE_TOLERANCE_MS = 2 * 60 * 1000;
+async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, checkSelf = true, maxEntries = Infinity } = {}) {
   const root = rootByLabel(driveId);
   if (checkSelf) await checkRoot(root);
   const where = display(root.label, itemId);
@@ -209,12 +223,15 @@ async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, checkSelf 
   names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
   const files = [];
   const folders = [];
-  let media = 0, hidden = 0, links = 0, settling = 0;
+  let media = 0, hidden = 0, links = 0, settling = 0, hardlinks = 0, badNames = 0;
   let complete = true;
   const settleMs = (config.serverFolderSettleSec || 0) * 1000;
   const now = Date.now();
+  let seen = 0;
   for (const name of names) {
+    if (++seen > maxEntries) { complete = false; break; }
     if (skipName(name)) { hidden++; continue; }
+    if (name.includes('\\')) { badNames++; continue; }
     const rel = itemId ? `${itemId}/${name}` : name;
     let ls;
     try { ls = await fs.promises.lstat(path.join(abs, name)); }
@@ -227,17 +244,29 @@ async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, checkSelf 
     if (ls.isSymbolicLink()) { links++; continue; }
     if (ls.isDirectory()) { folders.push({ id: rel, name }); continue; }
     if (!ls.isFile()) { hidden++; continue; }
+    if (ls.nlink > 1) { hardlinks++; continue; }
     if (media >= maxMedia) { complete = false; break; }
     const isMedia = MEDIA_EXT_RE.test(name);
     // ctime too: Explorer writes the bytes, then stamps the SOURCE's (old) mtime on close. The
     // ctime of that stamp is recent, so a just-finished copy still waits one settle period.
-    const pending = settleMs > 0 && now - Math.max(ls.mtimeMs, ls.ctimeMs) < settleMs;
+    const newest = Math.max(ls.mtimeMs, ls.ctimeMs);
+    const skewed = ls.mtimeMs > now + FUTURE_TOLERANCE_MS || ls.ctimeMs > now + FUTURE_TOLERANCE_MS;
+    const pending = settleMs > 0 && !skewed && now - newest < settleMs;
     if (isMedia && pending) settling++;
-    files.push({ id: rel, name, size: ls.size, tag: `${ls.size}:${Math.trunc(ls.mtimeMs)}`, mime: '', media: isMedia, pending: isMedia && pending });
+    files.push({ id: rel, name, size: ls.size, tag: tagOf(ls), mime: '', media: isMedia, pending: isMedia && pending });
     if (isMedia) media++;
   }
-  return { files, folders, complete, entries: names.length, hidden, links, settling };
+  return { files, folders, complete, entries: names.length, hidden, links, settling, hardlinks, bad_names: badNames };
 }
+
+/*
+ * What says "these bytes changed": size, mtime, ctime and inode. mtime alone misses a copy that keeps
+ * the old mtime and size (Explorer, robocopy, docker cp all preserve mtime); the copy still changes
+ * ctime, and one that writes a new file and renames it over the old changes the inode. The file's id
+ * stays its path, so a rename is still a remove plus an add. The mtime stays second (the audit trail
+ * reads it from there).
+ */
+function tagOf(st) { return `${st.size}:${Math.trunc(st.mtimeMs)}:${Math.trunc(st.ctimeMs)}:${st.ino}`; }
 
 /** The real path of /proc/self/fd/N, or null where /proc is not available. */
 async function fdPath(fd) {
@@ -247,14 +276,20 @@ async function fdPath(fd) {
 /**
  * Copy one file into `destDir` as <uuid>.part, refusing anything over `maxBytes`. Returns
  * { path, size }. Containment is checked again here, on the opened descriptor where /proc allows,
- * and a file that changes while it is copied is refused (the next sync tries again).
+ * and a file that changes while it is copied is refused (the next sync tries again). The root's
+ * mount check is NOT repeated per file (the sync checks it at the start and again before removing
+ * anything): it lists the whole root, and per file that was quadratic.
+ *
+ * ⚠️ stream.pipeline, so a write error (ENOSPC, EIO, a missing destination) rejects this call. A
+ * bare write stream with no 'error' listener turns those into an uncaughtException that kills the
+ * server.
  */
 async function downloadFile(_orgId, driveId, itemId, { destDir, maxBytes }) {
   const root = rootByLabel(driveId);
-  await checkRoot(root);
   const where = display(root.label, itemId);
   const { abs, st } = await resolveInside(root, itemId, where);
   if (!st.isFile()) throw new ServerFolderError(`"${where}" is not a regular file.`);
+  if (st.nlink > 1) throw new ServerFolderError(`"${where}" is a hard link. Hard links on a server folder are not followed.`);
   let fh;
   try { fh = await fs.promises.open(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); }
   catch (e) { throw e && e.code === 'ELOOP' ? new ServerFolderError(`"${where}" is a link. Links on a server folder are not followed.`) : fsError(e, where); }
@@ -265,18 +300,17 @@ async function downloadFile(_orgId, driveId, itemId, { destDir, maxBytes }) {
     const opened = await fdPath(fh.fd);
     if (opened !== null && opened !== abs) throw new ServerFolderError(`"${where}" goes through a link. Links on a server folder are not followed.`, { status: 400, code: 'server_folder_link' });
     const a = await fh.stat();
-    if (!a.isFile()) throw new ServerFolderError(`"${where}" is not a regular file.`);
+    if (!a.isFile() || a.nlink > 1) throw new ServerFolderError(`"${where}" is not a regular file.`);
     if (maxBytes && a.size > maxBytes) throw new ServerFolderError('The file is larger than this server accepts.', { status: 413, code: 'too_large' });
     let total = 0;
-    const out = fs.createWriteStream(dest);
-    try {
-      for await (const chunk of fh.createReadStream({ autoClose: false, start: 0 })) {
+    const limit = new Transform({
+      transform(chunk, _enc, cb) {
         total += chunk.length;
-        if (maxBytes && total > maxBytes) throw new ServerFolderError('The file is larger than this server accepts.', { status: 413, code: 'too_large' });
-        if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
-      }
-      await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
-    } catch (e) { out.destroy(); throw e; }
+        if (maxBytes && total > maxBytes) return cb(new ServerFolderError('The file is larger than this server accepts.', { status: 413, code: 'too_large' }));
+        cb(null, chunk);
+      },
+    });
+    await pipeline(fh.createReadStream({ autoClose: false, start: 0 }), limit, fs.createWriteStream(dest));
     const b = await fh.stat();
     if (b.size !== a.size || b.mtimeMs !== a.mtimeMs || total !== a.size) {
       throw new ServerFolderError(`"${where}" changed while it was being copied; the next sync copies it again.`, { status: 409, code: 'server_folder_changing' });
@@ -284,13 +318,45 @@ async function downloadFile(_orgId, driveId, itemId, { destDir, maxBytes }) {
     return { path: dest, size: total };
   } catch (e) {
     try { fs.unlinkSync(dest); } catch { /* */ }
-    throw e instanceof ServerFolderError ? e : fsError(e, where);
+    if (e instanceof ServerFolderError) throw e;
+    // A failure writing OUR side (disk full, missing content dir) is not the share's fault: say so.
+    if (e && e.path && String(e.path) === dest) throw new ServerFolderError(`"${where}" could not be stored on this server (${e.code || 'write error'}).`, { status: 507, code: 'server_folder_store_failed' });
+    throw fsError(e, where);
   } finally {
     try { await fh.close(); } catch { /* */ }
   }
 }
 
+/**
+ * Before a sync removes anything: the root is still the mounted share and the synced folder is
+ * still a folder. The listing may be minutes old by then.
+ */
+async function recheck(_orgId, driveId, itemId) {
+  const root = rootByLabel(driveId);
+  await checkRoot(root);
+  const where = display(root.label, itemId);
+  const { st } = await resolveInside(root, itemId, where);
+  if (!st.isDirectory()) throw new ServerFolderError(`"${where}" is no longer a folder. Nothing was removed.`, { status: 409, code: 'server_folder_not_dir' });
+}
+
 /* ============================== the picker ============================== */
+
+/*
+ * ⚠️ ONE BROWSE PER ROOT AT A TIME. A share that stops answering does not fail fast: every call on it
+ * blocks a libuv threadpool thread (4 by default) until the kernel gives up, and with the pool full
+ * even static files stop being served. A second browse of a root whose first is still waiting is
+ * answered at once with 503 instead of taking another thread.
+ */
+const browsing = new Set();
+const MAX_BROWSE_ENTRIES = 5000;
+function busyError(label) {
+  return new ServerFolderError(`The share holding "${label}" is not responding (an earlier request to it is still waiting). Try again shortly.`, { status: 503, code: 'server_folder_busy' });
+}
+async function withRoot(label, fn) {
+  if (browsing.has(label)) throw busyError(label);
+  browsing.add(label);
+  try { return await fn(); } finally { browsing.delete(label); }
+}
 
 /**
  * The folder picker. No path: the roots, each with whether it can be read right now. A path
@@ -302,28 +368,31 @@ async function browse(input) {
     const out = [];
     for (const r of roots()) {
       let error = null;
-      try { await checkRoot(r); } catch (e) { error = e.message; }
+      try { await withRoot(r.label, () => checkRoot(r)); } catch (e) { error = e.message; }
       out.push({ name: r.label, path: r.label, available: !error, error });
     }
     return { path: '', parent: null, folders: out, media: 0, other: 0 };
   }
   const { label, rel } = parseRef(input);
   const root = rootByLabel(label);
-  await checkRoot(root);
-  const where = display(label, rel);
-  const listing = await listFolder(null, label, rel, { maxMedia: 100000, checkSelf: false });
-  const parts = relParts(rel);
-  return {
-    path: where,
-    parent: parts.length ? display(label, parts.slice(0, -1).join('/')) : '',
-    folders: listing.folders.slice(0, MAX_BROWSE).map((f) => ({ name: f.name, path: display(label, f.id) })),
-    truncated: listing.folders.length > MAX_BROWSE,
-    media: listing.files.filter((f) => f.media).length,
-    other: listing.files.filter((f) => !f.media).length,
-  };
+  return withRoot(label, async () => {
+    await checkRoot(root);
+    const where = display(label, rel);
+    const listing = await listFolder(null, label, rel, { maxMedia: Infinity, checkSelf: false, maxEntries: MAX_BROWSE_ENTRIES });
+    const parts = relParts(rel);
+    return {
+      path: where,
+      parent: parts.length ? display(label, parts.slice(0, -1).join('/')) : '',
+      folders: listing.folders.slice(0, MAX_BROWSE).map((f) => ({ name: f.name, path: display(label, f.id) })),
+      truncated: listing.folders.length > MAX_BROWSE || !listing.complete,
+      media: listing.files.filter((f) => f.media).length,
+      other: listing.files.filter((f) => !f.media).length,
+    };
+  });
 }
 
 module.exports = {
-  ServerFolderError, EMPTY_IS_SUSPECT, roots, available, rootByLabel, parseRef, validateShareUrl,
-  resolveFolder, listFolder, downloadFile, browse, checkRoot, skipName, isInside,
+  ServerFolderError, EMPTY_IS_SUSPECT, SERIAL, roots, available, rootByLabel, parseRef, validateShareUrl,
+  resolveFolder, listFolder, downloadFile, recheck, browse, checkRoot, skipName, isInside, tagOf,
+  _browsing: browsing,
 };

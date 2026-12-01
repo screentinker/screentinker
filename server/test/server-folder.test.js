@@ -278,7 +278,7 @@ test('an unmounted share removes nothing: empty, missing, or not a mount point',
   try {
     const out = await sync();
     assert.equal(out.status, 'error');
-    assert.match(out.error, /completely empty.*nothing was removed/i);
+    assert.match(out.error, /No files were found anywhere.*nothing was removed/i);
     assert.equal(items().length, n);
     assert.deepEqual(playlistNames(), names);
   } finally { fs.rmdirSync(LOBBY); fs.renameSync(aside, LOBBY); }
@@ -342,69 +342,264 @@ test('the poller leaves server folders alone on a node without SERVER_FOLDER_ROO
   } finally { useRoots(ROOTS); db.prepare("UPDATE cloud_folders SET last_sync_at = strftime('%s','now') WHERE id = ?").run(folderId); }
 });
 
-/* ── one playlist per subfolder ───────────────────────────────────────────────────────── */
 
-test('one playlist per subfolder: a folder on the share becomes a sign group, and a gone one is emptied, not deleted', async () => {
-  useRoots(ROOTS);
-  const LONG = 'L'.repeat(150);
-  put('Campus/root.png', png(2, 2, [10, 10, 10]));
-  put('Campus/Lobby/a.png', png(2, 2, [20, 20, 20]));
-  put('Campus/Lobby/Week 1/deep.png', png(2, 2, [25, 25, 25]));
-  put('Campus/Cafe/b.png', png(2, 2, [30, 30, 30]));
-  fs.mkdirSync(path.join(SHARE, 'Campus', LONG.slice(0, 120)));
-  const r = await call('admin', 'POST', '/folders', { provider: 'local', share_url: 'Signage/Campus', playlist_per_subfolder: true, include_subfolders: false });
+/* ── review fixes: guards, crash, stalls, change detection, subfolder playlists ─────────── */
+
+async function addSync(rel, extra = {}) {
+  const r = await call('admin', 'POST', '/folders', { provider: 'local', share_url: `Signage/${rel}`, include_subfolders: true, ...extra });
   assert.equal(r.status, 201, JSON.stringify(r.body));
-  const id = r.body.id;
-  assert.equal(r.body.playlist_per_subfolder, true);
-  await waitSynced(id);
-  const row = () => db.prepare('SELECT * FROM cloud_folders WHERE id = ?').get(id);
-  assert.equal(row().last_status, 'ok', row().last_error);
-  const subs = () => new Map(db.prepare('SELECT subfolder, playlist_id, gone FROM cloud_folder_playlists WHERE folder_id = ?').all(id).map((x) => [x.subfolder, x]));
-  const names = (pid) => db.prepare(`SELECT c.filename FROM playlist_items pi JOIN content c ON c.id = pi.content_id WHERE pi.playlist_id = ? ORDER BY pi.sort_order`).all(pid).map((x) => x.filename);
-  let m = subs();
-  assert.deepEqual([...m.keys()].sort(), ['Cafe', LONG.slice(0, 120), 'Lobby'].sort(), 'an empty new folder gets its playlist straight away');
-  assert.equal(db.prepare('SELECT name FROM playlists WHERE id = ?').get(m.get('Lobby').playlist_id).name, 'Lobby');
-  assert.equal(db.prepare('SELECT name FROM playlists WHERE id = ?').get(m.get(LONG.slice(0, 120)).playlist_id).name.length, 100, 'names are length-limited');
-  assert.deepEqual(names(m.get('Lobby').playlist_id), ['a.png', 'deep.png'], 'deeper folders feed their top folder\'s playlist');
-  assert.deepEqual(names(m.get('Cafe').playlist_id), ['b.png']);
-  assert.deepEqual(names(row().playlist_id), ['root.png'], 'files directly in the folder go to its own playlist');
-  assert.ok(trail('cloud_folder.subfolder_playlist_create').some((d) => d.subfolder === 'Lobby'));
+  await waitSynced(r.body.id);
+  const row = db.prepare('SELECT last_status, last_error FROM cloud_folders WHERE id = ?').get(r.body.id);
+  assert.equal(row.last_status, 'ok', row.last_error);
+  return r.body.id;
+}
+const syncId = (id) => folders.syncFolder(id, { trigger: 'manual' });
+const subRows = (id) => new Map(db.prepare('SELECT * FROM cloud_folder_playlists WHERE folder_id = ?').all(id).map((x) => [x.name, x]));
+const listOf = (pid) => db.prepare(`SELECT c.filename FROM playlist_items pi JOIN content c ON c.id = pi.content_id WHERE pi.playlist_id = ? ORDER BY pi.sort_order`).all(pid).map((x) => x.filename);
+const inLibrary = (filename) => db.prepare('SELECT COUNT(*) n FROM content WHERE filename = ?').get(filename).n;
+const itemCount = (id) => db.prepare('SELECT COUNT(*) n FROM cloud_folder_items WHERE folder_id = ?').get(id).n;
 
-  // A new folder on the share: a new playlist at the next sync.
-  put('Campus/Gym/g.png', png(2, 2, [40, 40, 40]));
-  let out = await folders.syncFolder(id, { trigger: 'manual' });
-  assert.deepEqual(out.summary.subfolder_playlists_created, ['Gym']);
-  assert.deepEqual(names(subs().get('Gym').playlist_id), ['g.png']);
+test('A: a tree of EMPTY folders (an unmounted share with its old folders) removes nothing', async () => {
+  put('TreeA/Lobby/ta-a.png', png(2, 2, [61, 1, 1]));
+  put('TreeA/Cafe/ta-b.png', png(2, 2, [62, 1, 1]));
+  const id = await addSync('TreeA');
+  assert.equal(itemCount(id), 2);
+  for (const f of ['Lobby/ta-a.png', 'Cafe/ta-b.png']) fs.unlinkSync(path.join(SHARE, 'TreeA', f));
+  const out = await syncId(id);
+  assert.equal(out.status, 'error');
+  assert.match(out.error, /No files were found anywhere/);
+  assert.equal(itemCount(id), 2);
+  assert.equal(inLibrary('ta-a.png') + inLibrary('ta-b.png'), 2);
+});
 
-  // The Cafe folder is deleted: its playlist stays (screens may use it) but is emptied.
-  const cafe = subs().get('Cafe').playlist_id;
-  fs.rmSync(path.join(SHARE, 'Campus', 'Cafe'), { recursive: true });
-  out = await folders.syncFolder(id, { trigger: 'manual' });
+test('A: per subfolder, every subfolder that had files going to zero at once is not believed', async () => {
+  put('TreeB/tb-root.png', png(2, 2, [63, 1, 1]));
+  put('TreeB/Lobby/tb-a.png', png(2, 2, [64, 1, 1]));
+  put('TreeB/Cafe/tb-b.png', png(2, 2, [65, 1, 1]));
+  const id = await addSync('TreeB', { playlist_per_subfolder: true });
+  const lobby = subRows(id).get('Lobby').playlist_id;
+  for (const f of ['Lobby/tb-a.png', 'Cafe/tb-b.png']) fs.unlinkSync(path.join(SHARE, 'TreeB', f));
+  let out = await syncId(id);
+  assert.equal(out.status, 'error');
+  assert.match(out.error, /All 2 subfolders that had files are empty/);
+  assert.deepEqual(listOf(lobby), ['tb-a.png'], 'nothing published empty');
+  put('TreeB/Lobby/tb-a.png', png(2, 2, [64, 1, 1]));
+  out = await syncId(id);
   assert.equal(out.status, 'ok', out.error);
-  assert.deepEqual(out.summary.subfolder_playlists_emptied, ['Cafe']);
-  assert.match(out.summary.errors.join(' '), /emptied and kept/);
-  assert.ok(db.prepare('SELECT 1 FROM playlists WHERE id = ?').get(cafe), 'not deleted');
-  assert.deepEqual(names(cafe), []);
-  assert.equal(subs().get('Cafe').gone, 1);
+  assert.equal(out.summary.removed, 1, 'one sign cleared on purpose is fine');
+});
+
+test('B: a write failure on our side rejects (no crash) and leaves no temp file', async () => {
+  put('TreeBB/bb.png', png(2, 2, [66, 1, 1]));
+  const missing = path.join(config.dataDir, 'no-such-dir', 'deeper');
+  await assert.rejects(sf.downloadFile(null, 'Signage', 'TreeBB/bb.png', { destDir: missing }), /could not be stored on this server/);
+  assert.equal(fs.existsSync(missing), false);
+});
+
+test('C: server folder syncs run one at a time; a busy root answers browse with 503', async () => {
+  put('TreeC1/c1.png', png(2, 2, [67, 1, 1]));
+  put('TreeC2/c2.png', png(2, 2, [68, 1, 1]));
+  const a = await addSync('TreeC1');
+  const b = await addSync('TreeC2');
+  const real = sf.listFolder;
+  let inFlight = 0, most = 0;
+  sf.listFolder = async (...args) => {
+    inFlight++; most = Math.max(most, inFlight);
+    await new Promise((r) => setTimeout(r, 30));
+    try { return await real(...args); } finally { inFlight--; }
+  };
+  try {
+    const p1 = syncId(a);
+    const p2 = syncId(b);
+    await assert.rejects(syncId(a), (e) => e.status === 409, 'a queued folder is not queued twice');
+    const [o1, o2] = await Promise.all([p1, p2]);
+    assert.equal(o1.status, 'ok', o1.error);
+    assert.equal(o2.status, 'ok', o2.error);
+    assert.equal(most, 1, 'never two listings at once');
+  } finally { sf.listFolder = real; }
+  sf._browsing.add('Signage');
+  try {
+    const r = await call('admin', 'GET', '/local/browse?path=Signage');
+    assert.equal(r.status, 503);
+    assert.match(r.body.error, /not responding/);
+    const top = await call('admin', 'GET', '/local/browse');
+    assert.equal(top.body.folders[0].available, false);
+  } finally { sf._browsing.delete('Signage'); }
+});
+
+test('D: a same-size copy that keeps the old mtime is still a change', async () => {
+  const one = png(2, 2, [1, 1, 1]);
+  const two = png(2, 2, [2, 2, 2]);
+  assert.equal(one.length, two.length, 'the fixture needs two images of the same size');
+  put('TreeD/td.png', one);
+  const id = await addSync('TreeD');
+  const p = path.join(SHARE, 'TreeD', 'td.png');
+  const old = fs.statSync(p).mtime;
+  fs.writeFileSync(p, two);
+  fs.utimesSync(p, old, old);                  // docker cp / robocopy / Explorer keep the mtime
+  const out = await syncId(id);
+  assert.equal(out.summary.updated, 1);
+});
+
+test('E: a subfolder renamed (case only) keeps its playlist; one that disappears is FROZEN, not emptied', async () => {
+  put('TreeE/Lobby/te-a.png', png(2, 2, [71, 1, 1]));
+  put('TreeE/Cafe/te-c.png', png(2, 2, [72, 1, 1]));
+  const id = await addSync('TreeE', { playlist_per_subfolder: true });
+  const lobby = subRows(id).get('Lobby').playlist_id;
+  const cafe = subRows(id).get('Cafe').playlist_id;
+  fs.renameSync(path.join(SHARE, 'TreeE', 'Lobby'), path.join(SHARE, 'TreeE', 'lobby'));
+  let out = await syncId(id);
+  assert.equal(out.status, 'ok', out.error);
+  assert.equal(subRows(id).get('lobby').playlist_id, lobby, 'the same playlist, re-keyed');
+  assert.equal(subRows(id).get('lobby').gone, 0);
+  assert.deepEqual(listOf(lobby), ['te-a.png']);
+  assert.equal(out.summary.subfolder_playlists_created, undefined);
+
+  fs.rmSync(path.join(SHARE, 'TreeE', 'Cafe'), { recursive: true });
+  out = await syncId(id);
+  assert.equal(out.status, 'ok', out.error);
+  assert.deepEqual(out.summary.subfolder_playlists_frozen, ['Cafe']);
+  assert.deepEqual(listOf(cafe), ['te-c.png'], 'still shows what it showed');
+  assert.equal(inLibrary('te-c.png'), 1, 'its content stays in the library');
+  assert.equal(subRows(id).get('Cafe').gone, 1);
+  assert.ok(trail('cloud_folder.subfolder_playlist_freeze').some((d) => d.subfolder === 'Cafe'));
+
+  put('TreeE/Cafe/te-c2.png', png(2, 2, [73, 1, 1]));
+  out = await syncId(id);
+  assert.deepEqual(out.summary.subfolder_playlists_revived, ['Cafe']);
+  assert.equal(subRows(id).get('Cafe').playlist_id, cafe);
+  assert.deepEqual(listOf(cafe), ['te-c2.png'], 'back: what it showed while frozen leaves');
+  assert.equal(inLibrary('te-c.png'), 0);
+});
+
+test('H: turning the option off freezes the subfolder playlists; their content is kept', async () => {
+  const id = db.prepare("SELECT id FROM cloud_folders WHERE share_url = 'Signage/TreeE'").get().id;
+  const cafe = subRows(id).get('Cafe').playlist_id;
+  assert.equal((await call('admin', 'PUT', `/folders/${id}`, { playlist_per_subfolder: false })).status, 200);
+  let out = await syncId(id);
+  assert.equal(out.status, 'ok', out.error);
+  assert.equal(out.summary.subfolder_playlists_frozen.length, 2);
+  fs.unlinkSync(path.join(SHARE, 'TreeE', 'Cafe', 'te-c2.png'));
+  out = await syncId(id);
   assert.equal(out.summary.removed, 1);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM content WHERE filename = 'b.png'").get().n, 0, 'its file left the library: no other playlist used it');
+  assert.deepEqual(listOf(cafe), ['te-c2.png'], 'the frozen playlist is left alone');
+  assert.equal(inLibrary('te-c2.png'), 1, 'and what it shows is not deleted');
+  assert.match(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(cafe).published_snapshot || '',
+    new RegExp(db.prepare("SELECT id FROM content WHERE filename = 'te-c2.png'").get().id));
+});
 
-  // It comes back: the same playlist is used again.
-  put('Campus/Cafe/b2.png', png(2, 2, [50, 50, 50]));
-  out = await folders.syncFolder(id, { trigger: 'manual' });
-  assert.equal(subs().get('Cafe').playlist_id, cafe);
-  assert.equal(subs().get('Cafe').gone, 0);
-  assert.deepEqual(names(cafe), ['b2.png']);
+test('H: with review required, a removed file stays until the playlist change is published', async () => {
+  put('TreeH/th1.png', png(2, 2, [81, 1, 1]));
+  put('TreeH/th2.png', png(2, 2, [82, 1, 1]));
+  const id = await addSync('TreeH');
+  const pid = db.prepare('SELECT playlist_id FROM cloud_folders WHERE id = ?').get(id).playlist_id;
+  db.prepare('UPDATE workspaces SET require_approval = 1 WHERE id = ?').run(WS);
+  try {
+    fs.unlinkSync(path.join(SHARE, 'TreeH', 'th1.png'));
+    let out = await syncId(id);
+    assert.equal(out.summary.removed, 1);
+    assert.equal(out.summary.waiting_review, 1);
+    assert.equal(inLibrary('th1.png'), 1, 'the published version still shows it');
+    out = await syncId(id);
+    assert.equal(inLibrary('th1.png'), 1, 'still waiting');
+    // The reviewer approves: the change is published (simulated outside the review flow).
+    db.prepare('UPDATE workspaces SET require_approval = 0 WHERE id = ?').run(WS);
+    require('../lib/releases').releasePlaylist(db, pid, null, { actor: { userId: ADMIN, kind: 'user', label: 'test' }, source: 'test' });
+    out = await syncId(id);
+    assert.equal(inLibrary('th1.png'), 0, 'approved and published: now it goes');
+  } finally { db.prepare('UPDATE workspaces SET require_approval = 0 WHERE id = ?').run(WS); }
+});
 
-  // A file moved between subfolders moves between playlists.
-  fs.renameSync(path.join(SHARE, 'Campus', 'Gym', 'g.png'), path.join(SHARE, 'Campus', 'Lobby', 'g.png'));
-  await folders.syncFolder(id, { trigger: 'manual' });
-  assert.deepEqual(names(subs().get('Lobby').playlist_id), ['a.png', 'g.png', 'deep.png']);
-  assert.deepEqual(names(subs().get('Gym').playlist_id), []);
+test('F: at most 50 subfolder playlists, and none from an incomplete listing', async () => {
+  put('TreeF/tf-root.png', png(2, 2, [91, 1, 1]));
+  for (let i = 0; i < 55; i++) fs.mkdirSync(path.join(SHARE, 'TreeF', `Sign ${String(i).padStart(2, '0')}`));
+  const id = await addSync('TreeF', { playlist_per_subfolder: true });
+  assert.equal(subRows(id).size, folders.MAX_SUBFOLDER_PLAYLISTS);
+  const s = JSON.parse(db.prepare('SELECT last_summary FROM cloud_folders WHERE id = ?').get(id).last_summary);
+  assert.match(s.errors.join(' '), /5 subfolder\(s\) have no playlist/);
 
-  // Stop syncing: the playlists all stay.
-  const pids = [...subs().values()].map((x) => x.playlist_id);
-  assert.equal((await call('editor', 'DELETE', `/folders/${id}`)).status, 200);
-  for (const pid of pids) assert.ok(db.prepare('SELECT 1 FROM playlists WHERE id = ?').get(pid));
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM cloud_folder_playlists WHERE folder_id = ?').get(id).n, 0);
+  put('TreeF2/a/f2a.png', png(2, 2, [92, 1, 1]));
+  put('TreeF2/b/f2b.png', png(2, 2, [93, 1, 1]));
+  folders._setMaxFiles(1);
+  try {
+    const r = await call('admin', 'POST', '/folders', { provider: 'local', share_url: 'Signage/TreeF2', playlist_per_subfolder: true });
+    await waitSynced(r.body.id);
+    assert.equal(subRows(r.body.id).size, 0);
+    assert.match(JSON.parse(db.prepare('SELECT last_summary FROM cloud_folders WHERE id = ?').get(r.body.id).last_summary).errors.join(' '), /not complete/);
+  } finally { folders._setMaxFiles(500); }
+});
+
+test('G: subfolder playlists are keyed by the provider\'s id: "/" in a name, and duplicate names', async () => {
+  const tree = {
+    root: { folders: [{ id: 'F1', name: 'A/B' }, { id: 'F2', name: 'Lobby' }, { id: 'F3', name: 'Lobby' }], files: [] },
+    F1: { folders: [], files: [{ id: 'x1', name: 'g1.png' }] },
+    F2: { folders: [], files: [{ id: 'x2', name: 'g2.png' }] },
+    F3: { folders: [], files: [{ id: 'x3', name: 'g3.png' }] },
+  };
+  const bytes = { x1: png(2, 2, [101, 1, 1]), x2: png(2, 2, [102, 1, 1]), x3: png(2, 2, [103, 1, 1]) };
+  folders.PROVIDERS.fake = {
+    async listFolder(_o, _d, itemId) {
+      const n = tree[itemId];
+      return { folders: n.folders, files: n.files.map((f) => ({ ...f, size: bytes[f.id].length, tag: 't1', media: true })), complete: true };
+    },
+    async downloadFile(_o, _d, itemId, { destDir }) {
+      const p = path.join(destDir, `${crypto.randomUUID()}.part`);
+      fs.writeFileSync(p, bytes[itemId]);
+      return { path: p, size: bytes[itemId].length };
+    },
+  };
+  try {
+    db.prepare(`INSERT INTO cloud_folders (id, workspace_id, organization_id, user_id, provider, name, share_url, drive_id, item_id, include_subfolders, playlist_per_subfolder, enabled)
+      VALUES ('cf-fake', ?, ?, ?, 'fake', 'Drive', 'x', 'd', 'root', 1, 1, 0)`).run(WS, O, ADMIN);
+    const out = await syncId('cf-fake');
+    assert.equal(out.status, 'ok', out.error);
+    const rows = db.prepare(`SELECT m.subfolder_id, p.name FROM cloud_folder_playlists m JOIN playlists p ON p.id = m.playlist_id WHERE m.folder_id = 'cf-fake' ORDER BY m.subfolder_id`).all();
+    assert.deepEqual(rows.map((r) => [r.subfolder_id, r.name]), [['F1', 'A/B'], ['F2', 'Lobby'], ['F3', 'Lobby (2)']]);
+    const pl = (sub) => db.prepare("SELECT playlist_id FROM cloud_folder_playlists WHERE folder_id = 'cf-fake' AND subfolder_id = ?").get(sub).playlist_id;
+    assert.deepEqual(listOf(pl('F1')), ['g1.png']);
+    assert.deepEqual(listOf(pl('F2')), ['g2.png']);
+    assert.deepEqual(listOf(pl('F3')), ['g3.png'], 'two folders with one name are not merged');
+  } finally { delete folders.PROVIDERS.fake; }
+});
+
+test('I: a time in the future (file server clock ahead) does not hold a file back forever', async () => {
+  put('TreeI/ti.png', png(2, 2, [111, 1, 1]));
+  const future = new Date(Date.now() + 3600 * 1000);
+  fs.utimesSync(path.join(SHARE, 'TreeI', 'ti.png'), future, future);
+  config.serverFolderSettleSec = 60;
+  try {
+    const listing = await sf.listFolder(null, 'Signage', 'TreeI');
+    assert.equal(listing.files[0].pending, false);
+  } finally { config.serverFolderSettleSec = 0; }
+});
+
+test('J/K: hard links and names with a backslash are skipped, counted, and do not stop removals', async () => {
+  put('TreeJ/tj-a.png', png(2, 2, [121, 1, 1]));
+  put('TreeJ/tj-b.png', png(2, 2, [122, 1, 1]));
+  fs.linkSync(path.join(OUTSIDE, 'secret.png'), path.join(SHARE, 'TreeJ', 'tj-hard.png'));
+  put('TreeJ/we\\ird.png', png(2, 2, [123, 1, 1]));
+  const id = await addSync('TreeJ');
+  let s = JSON.parse(db.prepare('SELECT last_summary FROM cloud_folders WHERE id = ?').get(id).last_summary);
+  assert.equal(s.added, 2);
+  assert.equal(s.skipped_hardlinks, 1);
+  assert.equal(s.skipped_bad_names, 1);
+  assert.equal(s.listing_complete, true);
+  await assert.rejects(sf.downloadFile(null, 'Signage', 'TreeJ/tj-hard.png', { destDir: config.contentDir }), /hard link/);
+  fs.unlinkSync(path.join(SHARE, 'TreeJ', 'tj-b.png'));
+  const out = await syncId(id);
+  assert.equal(out.summary.removed, 1, 'removals still happen');
+});
+
+test('L: the root is checked once per sync, not once per file', async () => {
+  for (let i = 0; i < 6; i++) put(`TreeL/tl${i}.png`, png(2, 2, [130 + i, 1, 1]));
+  const r = await call('admin', 'POST', '/folders', { provider: 'local', share_url: 'Signage/TreeL' });
+  const real = fs.promises.readdir;
+  let calls = 0;
+  fs.promises.readdir = (...a) => { calls++; return real(...a); };
+  try {
+    await waitSynced(r.body.id);
+    assert.equal(db.prepare('SELECT last_status FROM cloud_folders WHERE id = ?').get(r.body.id).last_status, 'ok');
+    assert.equal(itemCount(r.body.id), 6);
+    assert.ok(calls <= 2, `readdir called ${calls} times for 6 files`);
+  } finally { fs.promises.readdir = real; }
 });

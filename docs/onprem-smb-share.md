@@ -64,15 +64,23 @@ There are two ways to use a share. **Pattern A is the one to use.** Pattern B is
 | Office files, PDFs, other files | Not synced; counted in the summary as "not media" |
 | Dotfiles, `~$` Office lock files, `Thumbs.db`, `desktop.ini`, `.DS_Store`, `$RECYCLE.BIN` | Ignored |
 | A link (symlink, junction) | Never followed; counted in the summary |
+| A hard-linked file (more than one name for the same file) | Skipped; counted in the summary |
+| A name with a backslash (possible only when created on the Linux side) | Skipped; counted in the summary |
 
 - **Space is used twice.** Files are copied into the library (`uploads/content` under the data
   directory), so the server needs room for a copy of everything it syncs. Storage quotas and the
   server's `MAX_FILE_SIZE` apply exactly as to uploads.
 - **Interval:** every 5 to 1440 minutes (default 15). **Sync now** on the folder runs one at once.
+- **What counts as a change:** size, modification time, change time and file id together. A copy
+  that keeps the old modification time and size (Explorer, robocopy and `docker cp` all keep the
+  modification time) is still seen as a change. The flip side: changing only a file's attributes or
+  permissions on the share also re-copies it once.
 - **Files still being copied:** a file whose modification time (or change time) is within the last
   60 seconds is left for the next sync, and the summary says how many are waiting. A large video
   dropped onto the share therefore appears one sync after the copy finishes, never half-copied.
-  `SERVER_FOLDER_SETTLE_SEC` changes the 60.
+  `SERVER_FOLDER_SETTLE_SEC` changes the 60. A time more than two minutes in the future (the file
+  server's clock is ahead) does not hold a file back; a file that changes while it is being copied
+  is refused and copied again at the next sync.
 - **Limits:** up to 500 media files per synced folder and 200 subfolders, as for the cloud providers.
   Over a limit, the first ones sync and nothing is removed.
 - **Audit:** every file a sync adds, replaces or removes writes an entry to the workspace activity
@@ -81,7 +89,17 @@ There are two ways to use a share. **Pattern A is the one to use.** Pattern B is
   library item it changed. Together with file auditing on the file server, that answers "who put
   this on the screens, and when".
 - **Approvals:** if the workspace requires review before publishing, the folder's playlist changes
-  wait as a draft, as for any other sync.
+  wait as a draft, as for any other sync. A file removed from the share stays in the library while
+  the published playlist still shows it, and is deleted by the first sync after the change is
+  approved.
+- **One sync at a time:** server folder syncs run one after another, and the folder picker makes at
+  most one request at a time to each root (a second one is answered "the share is not responding").
+  A share that stops answering blocks the calls made to it, and Node runs file calls on a small pool
+  of threads (4 by default) that also serves the server's own files. If several roots live on
+  different file servers, `UV_THREADPOOL_SIZE=16` in the server's environment leaves more room.
+- **Names:** characters Windows does not allow (`< > : " | ? *`) in names created on the Linux or
+  NAS side appear mangled through SMB (for example as private-use characters). Name files and
+  folders from Windows.
 
 ### One playlist per subfolder: a folder is a sign group
 
@@ -96,21 +114,31 @@ one folder per group of screens:
 ```
 
 - Each folder directly inside becomes a playlist named after it (up to 100 characters), created at
-  the first sync that sees it, even while it is still empty. Assign it to the screens once.
+  the first sync that sees it, even while it is still empty. Assign it to the screens once. Two
+  folders with the same name (possible in Google Drive) get "Lobby" and "Lobby (2)".
+- At most **50** subfolder playlists per synced folder; any more are listed in the summary, and
+  their files are synced into the library without a playlist. Playlists are only created from a
+  complete listing (not while the folder is over the 500-file or 200-subfolder limits).
 - Its files, and those in folders below it, fill that playlist in folder then file-name order.
   Files directly in the synced folder go to the folder's own playlist (if **Keep a playlist** is on).
 - A file moved from one folder to another moves to the other playlist.
-- A folder that is deleted or renamed on the share: its playlist is **kept but emptied** (a screen
-  may be assigned to it) and the summary says so. Delete the playlist by hand when it is no longer
-  needed. If the folder comes back under the same name, the same playlist is used again. A renamed
-  folder therefore gets a new playlist; reassign the screens to it.
-- Turning the option off later leaves the subfolder playlists as they are; they are no longer updated.
+- To clear a sign, delete the files from its folder and leave the folder in place: its playlist
+  becomes empty. (If every folder that had files goes empty at once, the sync refuses, see below.)
+- A folder that is **deleted or renamed** on the share: its playlist is **frozen**. It keeps
+  showing what it last showed, is no longer updated, and its files stay in the library (a screen
+  may still be assigned to it). The summary says so. Delete the playlist by hand when it is no
+  longer needed.
+- A folder that comes back under the same name, in any upper or lower case (`Lobby` renamed to
+  `lobby`), takes its old playlist back; what the playlist showed while frozen is replaced by the
+  folder's files. A folder renamed to a different name gets a new playlist; reassign the screens.
+- Turning the option off freezes the subfolder playlists the same way.
 
 Who can create those folders is decided on the file server (share and NTFS permissions), so adding
-a sign group needs no ScreenTinker account at all. Creating and emptying a subfolder playlist is
-recorded in the activity log too (`cloud_folder.subfolder_playlist_create`,
-`cloud_folder.subfolder_playlist_empty`). This option works for SharePoint and Google Drive folders
-as well.
+a sign group needs no ScreenTinker account at all. Creating, freezing and reviving a subfolder
+playlist is recorded in the activity log too (`cloud_folder.subfolder_playlist_create`,
+`cloud_folder.subfolder_playlist_freeze`, `cloud_folder.subfolder_playlist_revive`). This option
+works for SharePoint and Google Drive folders as well; there a subfolder is followed by its id, so a
+rename keeps its playlist.
 
 ### If the share drops
 
@@ -124,9 +152,14 @@ An unmounted mount point is an **empty directory**, and "the folder is empty" mu
   inside it; pick the folder inside it in the dashboard.
 - Any error reaching the share (the folder is missing, `EIO`, `EHOSTDOWN`, permission denied) fails
   the sync with the reason and **removes nothing**. The next sync tries again.
-- A synced folder that comes back **completely empty** while files were synced from it fails the
-  sync and removes nothing. To clear a group's screens on purpose, delete the media and leave any
-  one file in the folder (a `readme.txt` will do), or stop syncing the folder.
+- A listing with **no files anywhere in the tree** while files were synced from it fails the sync
+  and removes nothing. That is checked across all subfolders, because an unmounted mount point can
+  still contain the (empty) folders the share once had. To clear every screen on purpose, leave any
+  one file in the tree (a `readme.txt` will do), or stop syncing the folder.
+- With **One playlist per subfolder**, if every subfolder that had files is empty at the same time
+  (two or more), the sync also fails and removes nothing. Clearing some signs while others keep
+  their files is fine.
+- Right before removing anything, the sync checks again that the root is still the mounted share.
 
 The screens keep playing what they already have throughout.
 
@@ -202,6 +235,8 @@ Create the mount point and add one line to `/etc/fstab` (one line, shown wrapped
 - `ro`: pattern A never writes to the share. Leave it out only for pattern B.
 - `_netdev,nofail,x-systemd.automount`: boot does not hang or fail when the file server is
   unreachable; the share mounts on first access.
+- `seal` works against a stock Samba server as well as Windows (AES-128-GCM is negotiated); no
+  setting is needed on the server side.
 
 Mount and check:
 
@@ -261,8 +296,37 @@ services:
   container started (or remounts it after an outage).
 - On a Docker host, use `x-systemd.before=docker.service` in place of `x-systemd.automount` in the
   fstab line, so the share is mounted before containers start.
+
+**Or let Docker mount it** (no fstab line; Docker mounts the share when the container starts), with
+the local volume driver:
+
+```yaml
+services:
+  screentinker:
+    environment:
+      SERVER_FOLDER_ROOTS: "Signage=/mnt/signage"
+    volumes:
+      - st-data:/data
+      - signage:/mnt/signage:ro
+volumes:
+  st-data:
+  signage:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: "//fileserver.example.org/Signage"
+      o: "username=svc-signage-read,password=the-password,domain=EXAMPLE,vers=3.1.1,seal,ro,uid=0,gid=0,file_mode=0440,dir_mode=0550"
+```
+
+- `uid=` and `gid=` must be **numbers** here: Docker passes the options to the kernel directly,
+  without the `mount.cifs` helper that turns names into numbers, and a name fails with `EINVAL`.
+- ⚠️ The password is stored in the volume's options and is shown by `docker volume inspect`
+  to anyone who can run Docker commands on the host. Use a read-only account that can read nothing
+  but the signage share.
+- Changing `driver_opts` needs `docker compose down`, `docker volume rm <project>_signage`, then
+  `docker compose up -d`.
 - Inside the container a bind mount always counts as a mount point, even when the host share is
-  not mounted. The "completely empty" guard above is what protects that case.
+  not mounted. The "no files anywhere" guard above is what protects that case.
 - The library is in the `st-data` volume (`/data/uploads/content`), see [docker.md](docker.md).
   Never bind the share over `/data` or `/data/uploads`.
 
@@ -271,9 +335,12 @@ services:
 - **"not a mounted share right now"**: `findmnt /mnt/signage` shows no cifs line. Check `mount -a`,
   the credentials, and `journalctl -b | grep -i cifs`. For a root on a local disk, set
   `SERVER_FOLDER_REQUIRE_MOUNT=false`.
-- **"The folder is completely empty, but N file(s) were synced from it"**: usually the share is not
-  mounted (in Docker: mounted on the host after the container started without `rslave`). If you
-  emptied it on purpose, leave one file in it.
+- **"No files were found anywhere in the folder, but N file(s) were synced from it"** or **"All N
+  subfolders that had files are empty now"**: usually the share is not mounted (in Docker: mounted
+  on the host after the container started without `rslave`). If you emptied it on purpose, leave
+  one file in it.
+- **Pages of the dashboard load slowly while the share is down**: calls to a share that stopped
+  answering wait for the kernel's timeout. See "One sync at a time" above for `UV_THREADPOOL_SIZE`.
 - **"The server is not allowed to read ..."**: the mount's `uid=`, `file_mode=` or `dir_mode=`, or
   the service account's rights on the share.
 - **"is not reachable (EHOSTDOWN)"** or **(EIO)**: the file server or network is down. The sync
