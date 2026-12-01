@@ -17,6 +17,11 @@
 // the loader merges over English fallback.
 export default {
   // Platform Traffic page (views/admin.js loadTraffic)
+  'device.form.timezone_label': 'शेड्यूल का टाइम ज़ोन',
+  'device.form.timezone_auto': 'स्वचालित – स्क्रीन द्वारा बताया गया ({zone})',
+  'device.form.timezone_auto_none': 'स्वचालित – स्क्रीन ने अभी तक कोई ज़ोन नहीं बताया है',
+  'device.form.timezone_hint': 'इस स्क्रीन के शेड्यूल इसी ज़ोन में जाँचे जाते हैं।',
+  'device.clock.override_note': 'शेड्यूल इसी ज़ोन में चलते हैं · डिवाइस {zone} बताता है',
   'nav.platform.traffic': "ट्रैफ़िक",
   'platform.tab.traffic': "ट्रैफ़िक",
   'platform.traffic.title': "ट्रैफ़िक",

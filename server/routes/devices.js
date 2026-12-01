@@ -832,6 +832,13 @@ router.put('/:id', (req, res) => {
       return res.status(400).json({ error: 'default_content_id not found in this workspace' });
     }
   }
+  // The schedule-zone override: an IANA zone, or empty to use the screen's own zone (stored as 'UTC').
+  let timezoneValue = timezone;
+  if (timezone !== undefined) {
+    const tzNorm = require('../lib/device-timezone').normalizeOverride(timezone);
+    if (!tzNorm.ok) return res.status(400).json({ error: "timezone must be an IANA zone such as Europe/Berlin, or empty to use the screen's own zone" });
+    timezoneValue = tzNorm.value;
+  }
   // Whitelist allowed fields to prevent SQL injection via field names
   const ALLOWED_FIELDS = ['name', 'notes', 'timezone', 'orientation', 'background_color', 'default_content_id'];
   const updates = [];
@@ -839,7 +846,7 @@ router.put('/:id', (req, res) => {
   // #325: an empty colour means "back to the player default", which is NULL in the column rather
   // than an empty string the player would try to apply as a CSS value.
   const bg = background_color === '' ? null : background_color;
-  Object.entries({ name, notes, timezone, orientation, background_color: bg, default_content_id }).forEach(([key, val]) => {
+  Object.entries({ name, notes, timezone: timezoneValue, orientation, background_color: bg, default_content_id }).forEach(([key, val]) => {
     if (val !== undefined && ALLOWED_FIELDS.includes(key)) {
       updates.push(`${key} = ?`);
       values.push(val);

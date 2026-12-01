@@ -3,6 +3,10 @@
 // publicizing as fully supported.
 export default {
   // Platform Traffic page (views/admin.js loadTraffic)
+  'device.form.timezone_label': 'Zeitzone für Zeitpläne',
+  'device.form.timezone_auto': 'Automatisch – vom Gerät gemeldet ({zone})',
+  'device.form.timezone_auto_none': 'Automatisch – das Gerät hat noch keine Zone gemeldet',
+  'device.form.timezone_hint': 'Zeitpläne dieses Screens werden in dieser Zone ausgewertet.',
   'nav.platform.traffic': "Datenverkehr",
   'platform.tab.traffic': "Datenverkehr",
   'platform.traffic.title': "Datenverkehr",

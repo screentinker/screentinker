@@ -7,6 +7,11 @@ export default {
   // a key above it is silently replaced by English (the Traffic page strings were, until 2026-11).
   ...en,
   // Platform Traffic page (views/admin.js loadTraffic)
+  'device.form.timezone_label': '计划表时区',
+  'device.form.timezone_auto': '自动 – 由屏幕上报（{zone}）',
+  'device.form.timezone_auto_none': '自动 – 屏幕尚未上报时区',
+  'device.form.timezone_hint': '此屏幕的计划表按此时区计算。',
+  'device.clock.override_note': '计划表按此时区运行 · 设备上报 {zone}',
   'nav.platform.traffic': "流量",
   'platform.tab.traffic': "流量",
   'platform.traffic.title': "流量",

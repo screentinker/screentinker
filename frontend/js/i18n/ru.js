@@ -5,6 +5,11 @@
 // beside X_one / X_other (see tn() in ../i18n.js); X_other is the form for fractions.
 
 export default {
+  'device.form.timezone_label': 'Часовой пояс расписаний',
+  'device.form.timezone_auto': 'Автоматически – по данным экрана ({zone})',
+  'device.form.timezone_auto_none': 'Автоматически – экран ещё не сообщил часовой пояс',
+  'device.form.timezone_hint': 'Расписания этого экрана вычисляются в этом часовом поясе.',
+  'device.clock.override_note': 'Расписания работают в этом поясе · устройство сообщает {zone}',
   'platform.att.never': "никогда",
   'platform.att.nothing_now': "Здесь больше ничего нет: возможно, вопрос уже решён.",
   'platform.att.ago_min': "{n} мин назад",

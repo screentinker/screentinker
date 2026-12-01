@@ -1,6 +1,10 @@
 // English translations. This file is the source of truth for keys —
 // every other locale should mirror its keys (or fall back to en).
 export default {
+  'device.form.timezone_label': 'Schedule time zone',
+  'device.form.timezone_auto': 'Automatic – as reported by the screen ({zone})',
+  'device.form.timezone_auto_none': 'Automatic – the screen has not reported a zone yet',
+  'device.form.timezone_hint': 'Schedules for this screen are evaluated in this zone.',
   'platform.att.never': "never",
   'platform.att.nothing_now': "Nothing here any more: it may have been dealt with already.",
   'platform.att.ago_min': "{n} min ago",

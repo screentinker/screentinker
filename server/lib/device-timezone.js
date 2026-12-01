@@ -63,5 +63,15 @@ function pairingTimezone(device, browserTz) {
   return browserTz;
 }
 
-module.exports = { effectiveDeviceTz, isRealTimezone, isDefaultZone, requestTimezone, pairingTimezone };
+// The operator's override as it is stored. Empty or null means "use the screen's own zone", which is
+// the column default 'UTC' (effectiveDeviceTz treats that as unset). Anything else must be an IANA zone
+// this server knows: an unchecked string was stored as-is and then reached every player's schedule
+// evaluation. Returns { ok, value }.
+function normalizeOverride(input) {
+  if (input === null || input === undefined || input === '') return { ok: true, value: 'UTC' };
+  if (typeof input !== 'string' || input.length > 64 || !isRealTimezone(input)) return { ok: false, value: null };
+  return { ok: true, value: input };
+}
+
+module.exports = { effectiveDeviceTz, isRealTimezone, isDefaultZone, requestTimezone, pairingTimezone, normalizeOverride };
 

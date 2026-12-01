@@ -2,6 +2,11 @@
 // every other locale should mirror its keys (or fall back to en).
 export default {
   // Platform Traffic page (views/admin.js loadTraffic)
+  'device.form.timezone_label': 'Fuso orario delle pianificazioni',
+  'device.form.timezone_auto': 'Automatico – comunicato dallo schermo ({zone})',
+  'device.form.timezone_auto_none': 'Automatico – lo schermo non ha ancora comunicato un fuso',
+  'device.form.timezone_hint': 'Le pianificazioni di questo schermo sono valutate in questo fuso.',
+  'device.clock.override_note': 'Le pianificazioni usano questo fuso · il dispositivo riporta {zone}',
   'nav.platform.traffic': "Traffico",
   'platform.tab.traffic': "Traffico",
   'platform.traffic.title': "Traffico",

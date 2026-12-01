@@ -5,6 +5,11 @@
 // _other strings use a form that is correct for any number ("Ekrany: {n}").
 
 export default {
+  'device.form.timezone_label': 'Strefa czasowa harmonogramów',
+  'device.form.timezone_auto': 'Automatycznie – zgłoszona przez ekran ({zone})',
+  'device.form.timezone_auto_none': 'Automatycznie – ekran nie zgłosił jeszcze strefy',
+  'device.form.timezone_hint': 'Harmonogramy tego ekranu są oceniane w tej strefie.',
+  'device.clock.override_note': 'Harmonogramy działają w tej strefie · urządzenie zgłasza {zone}',
   'platform.att.never': "nigdy",
   'platform.att.nothing_now': "Nic już tu nie ma: być może sprawa została już załatwiona.",
   'platform.att.ago_min': "{n} min temu",

@@ -1,6 +1,11 @@
 // Spanish translations. Reviewed for UI register (informal tú).
 // Native review still recommended before publicizing as fully supported.
 export default {
+  'device.form.timezone_label': 'Zona horaria de las programaciones',
+  'device.form.timezone_auto': 'Automática – informada por la pantalla ({zone})',
+  'device.form.timezone_auto_none': 'Automática – la pantalla aún no ha informado una zona',
+  'device.form.timezone_hint': 'Las programaciones de esta pantalla se evalúan en esta zona.',
+  'device.clock.override_note': 'Las programaciones usan esta zona · el dispositivo informa {zone}',
   'nav.group.platform': 'Plataforma',
   // Offered only when a PREVIOUS visit left bytes on the server for this exact file.
   // See frontend/js/lib/chunked-upload.js.

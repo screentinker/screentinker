@@ -2,6 +2,11 @@
 // Keep placeholders, markup, and control tokens unchanged when editing.
 export default {
   // Platform Traffic page (views/admin.js loadTraffic)
+  'device.form.timezone_label': 'スケジュールのタイムゾーン',
+  'device.form.timezone_auto': '自動 – スクリーンが報告した値（{zone}）',
+  'device.form.timezone_auto_none': '自動 – スクリーンはまだタイムゾーンを報告していません',
+  'device.form.timezone_hint': 'このスクリーンのスケジュールはこのタイムゾーンで評価されます。',
+  'device.clock.override_note': 'スケジュールはこのタイムゾーンで実行 · 端末の報告: {zone}',
   'nav.platform.traffic': "トラフィック",
   'platform.tab.traffic': "トラフィック",
   'platform.traffic.title': "トラフィック",

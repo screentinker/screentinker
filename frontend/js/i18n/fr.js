@@ -2,6 +2,11 @@
 // This file mirrors every key in en.js; keep placeholders, markup, and control tokens unchanged.
 export default {
   // Platform Traffic page (views/admin.js loadTraffic)
+  'device.form.timezone_label': 'Fuseau horaire des planifications',
+  'device.form.timezone_auto': 'Automatique – signalé par l’écran ({zone})',
+  'device.form.timezone_auto_none': 'Automatique – l’écran n’a encore signalé aucun fuseau',
+  'device.form.timezone_hint': 'Les planifications de cet écran sont évaluées dans ce fuseau.',
+  'device.clock.override_note': 'Les planifications utilisent ce fuseau · l’appareil signale {zone}',
   'nav.platform.traffic': "Trafic",
   'platform.tab.traffic': "Trafic",
   'platform.traffic.title': "Trafic",
