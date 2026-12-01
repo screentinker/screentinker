@@ -130,7 +130,7 @@ router.get('/', (req, res) => {
   res.json(rows.map((d) => {
     const doc = deckLib.normalizeDeck(parseDoc(d));
     return {
-      id: d.id, name: d.name, playlist_id: d.playlist_id, updated_at: d.updated_at,
+      id: d.id, name: d.name, playlist_id: d.playlist_id, created_at: d.created_at, updated_at: d.updated_at,
       slide_count: doc.slides.length,
       total_sec: doc.slides.reduce((a, s) => a + s.dwell_sec, 0),
     };
@@ -296,6 +296,7 @@ router.delete('/:id', (req, res) => {
   }
 
   db.prepare('DELETE FROM slide_decks WHERE id = ?').run(deck.id);
+  require('../lib/library-folders').forget(db, 'slide_deck', deck.id);   // where it was filed
   res.json({
     success: true,
     removed_widgets: removedWidgets,

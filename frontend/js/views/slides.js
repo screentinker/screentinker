@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { esc, canWrite } from '../utils.js';
 import { showToast } from '../components/toast.js';
+import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { t, tn } from '../i18n.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
 import { mountHostedPicker } from '../components/ai-hosted-picker.js';
@@ -509,7 +510,8 @@ async function openNewDeckModal(container) {
         name,
         doc: { aspect: initialAspect, slides: [initialSlide] }
       });
-      state.decks.unshift({ id: d.id, name: d.name, slide_count: d.doc.slides.length });
+      state.decks.unshift({ id: d.id, name: d.name, slide_count: d.doc.slides.length, created_at: d.created_at, updated_at: d.updated_at });
+      if (deckLibrary) await deckLibrary.fileNew(d.id);   // into the open folder, where it was made
       close();
       await openDeck(container, d.id);
     } catch (e) {
@@ -526,6 +528,8 @@ async function openNewDeckModal(container) {
  * ("Cannot set properties of null (setting 'innerHTML')") or over the view now showing.
  */
 let renderSeq = 0;
+// The deck list's library frame (mountDeckLibrary), or null before the list was first drawn.
+let deckLibrary = null;
 
 export async function render(container) {
   const seq = ++renderSeq;
@@ -565,32 +569,82 @@ export async function render(container) {
   renderList(container);
 }
 
+/*
+ * The deck list, in the same library frame as Widgets, Playlists and Schedules
+ * (components/library/resource-library.js): All · Recently added, a folder tree, search, a status
+ * filter, sorting, and Move to a folder (or drag a row onto a folder).
+ *
+ * ⚠️ Folders are organisational only. Where a deck is filed lives in library_folder_items
+ * (server lib/library-folders.js, kind 'slide_deck'), never in the deck: moving one changes neither
+ * the document nor the playlist it published, so no screen notices.
+ *
+ * The frame is mounted into #deckArea, which the editor replaces with its own markup; coming back
+ * from the editor mounts it again (its view state, the open folder included, is kept per library).
+ */
+function mountDeckLibrary(container, host) {
+  if (deckLibrary) deckLibrary.destroy();
+  const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+  deckLibrary = mountResourceLibrary(host, {
+    kind: 'slide_deck',
+    idPrefix: 'dlib',
+    allLabel: t('slides.lib.all'),
+    searchLabel: t('slides.lib.search_label'),
+    searchPlaceholder: t('slides.lib.search_placeholder'),
+    views: [
+      { id: 'recent', icon: 'recent', label: t('library.nav.recent'), test: (d, c) => Number(d.created_at || 0) * 1000 >= c.now - c.recentDays * 86400000 },
+    ],
+    viewNote: (c) => t('slides.lib.views_note', { days: c.recentDays }),
+    filters: [
+      { id: 'status', label: t('slides.lib.filter_status'), allText: t('slides.lib.status_all'),
+        options: [['published', t('slides.lib.status_published')], ['draft', t('slides.lib.status_unpublished')]],
+        test: (d, v) => (v === 'published' ? !!d.playlist_id : !d.playlist_id) },
+    ],
+    sorts: [
+      ['modified', t('rlib.sort.modified'), (a, b) => (b.updated_at || 0) - (a.updated_at || 0)],
+      ['name', t('content.sort_name'), byName],
+      ['name_desc', t('library.sort.name_desc'), (a, b) => byName(b, a)],
+      ['date_desc', t('content.sort_newest'), (a, b) => (b.created_at || 0) - (a.created_at || 0)],
+      ['date_asc', t('content.sort_oldest'), (a, b) => (a.created_at || 0) - (b.created_at || 0)],
+      ['slides', t('slides.lib.sort_slides'), (a, b) => (Number(b.slide_count) || 0) - (Number(a.slide_count) || 0)],
+    ],
+    // Most recently changed first, as the list always was.
+    defaultSort: 'modified',
+    emptyHtml: () => `<div class="settings-section" style="text-align:center;padding:38px 20px">
+      <p style="margin:0 0 6px;font-weight:600">No decks yet</p>
+      <p style="margin:0;color:var(--text-muted);font-size:13px">A deck is a set of slides that
+        publishes as a playlist — headline, photo, big number, each with its own entrance.</p></div>`,
+    renderItems: (box, list, h) => drawDeckRows(container, box, list, h),
+  });
+}
+
 function renderList(container) {
   const host = container.querySelector('#deckArea');
   if (!host) return;
-  if (!state.decks.length) {
-    host.innerHTML = `<div class="settings-section" style="text-align:center;padding:38px 20px">
-      <p style="margin:0 0 6px;font-weight:600">No decks yet</p>
-      <p style="margin:0;color:var(--text-muted);font-size:13px">A deck is a set of slides that
-        publishes as a playlist — headline, photo, big number, each with its own entrance.</p></div>`;
-    return;
-  }
-  host.innerHTML = `<div class="settings-section" style="padding:0">
-    ${state.decks.map((d) => `
-      <div data-deck-row="${esc(d.id)}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid var(--border)">
+  if (!deckLibrary || !host.querySelector('.lib.rl[data-kind="slide_deck"]')) mountDeckLibrary(container, host);
+  deckLibrary.setItems(state.decks);
+  deckLibrary.reloadFolders();
+}
+
+function drawDeckRows(container, box, list, h) {
+  // security-ok(dom-html-sink): every deck value is esc()'d or a number, and h.* are the library frame's helpers, which esc() what they emit
+  box.innerHTML = `<div class="settings-section rl-list" style="padding:0">
+    ${list.map((d) => `
+      <div class="rl-item${h.isSelected(d) ? ' is-selected' : ''}" ${h.dragAttrs(d)} data-deck-row="${esc(d.id)}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid var(--border)">
+        ${h.selectBox(d)}
         <div style="flex:1;min-width:0">
           <div style="font-weight:600" data-deck-name>${esc(d.name)}</div>
           <div style="font-size:12px;color:var(--text-muted)">
             ${d.slide_count} slide${d.slide_count === 1 ? '' : 's'} · ${(d.total_sec || 0)}s total
             ${d.playlist_id ? '· published' : '· not published yet'}</div>
+          ${h.folderLine(d) ? `<div style="margin-top:4px">${h.folderLine(d)}</div>` : ''}
         </div>
         <button class="btn btn-secondary btn-sm" data-open="${esc(d.id)}">${esc(t('common.edit'))}</button>
         <button class="btn btn-secondary btn-sm" ${canWrite() ? '' : 'hidden'} data-del="${esc(d.id)}">${esc(t('common.delete'))}</button>
       </div>`).join('')}
   </div>`;
-  host.querySelectorAll('[data-open]').forEach((b) =>
+  box.querySelectorAll('[data-open]').forEach((b) =>
     b.addEventListener('click', () => openDeck(container, b.dataset.open)));
-  host.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+  box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
     const d = state.decks.find((x) => x.id === b.dataset.del);
     // ⚠️ Spelled out, because the honest answer is surprising: deleting the document does NOT take
     // the published slides off the screens showing them.

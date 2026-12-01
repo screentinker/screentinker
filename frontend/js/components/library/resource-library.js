@@ -1,5 +1,5 @@
 /*
- * #796: the Content Library's way of browsing, for the Widgets, Playlists and Schedules pages.
+ * #796: the Content Library's way of browsing, for the Widgets, Playlists, Schedules and Slides pages.
  *
  *   nav        All · Recently added · Unused (or the page's own status views), then the folder tree
  *              with a count per folder, and New folder
@@ -14,7 +14,7 @@
  * folder never deletes what is in it (it moves up a level).
  *
  * Folders come from /api/library-folders/:kind (server routes/library-folders.js). They are
- * organisational only: a move never touches the widget, playlist or schedule itself, so it changes
+ * organisational only: a move never touches the widget, playlist, schedule or slide deck itself, so it changes
  * nothing on any screen. The page loads its own items as it always did and hands them over with
  * setItems(); filtering and sorting happen here, on the list in hand.
  *
@@ -71,7 +71,7 @@ function stateFor(cfg) {
  * Mount the library frame into `host`. Returns the controller the page talks to.
  *
  * cfg = {
- *   kind,                       'widget' | 'playlist' | 'schedule'
+ *   kind,                       'widget' | 'playlist' | 'schedule' | 'slide_deck'
  *   idPrefix,                   unique DOM id prefix for this page
  *   searchLabel, searchPlaceholder, allLabel   already translated
  *   views: [{ id, label, icon?, test(item, ctx) }]   quick views after All (ctx: usage, now, recentDays)

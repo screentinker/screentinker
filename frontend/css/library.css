@@ -378,6 +378,8 @@
 .rl-table tr:last-child td { border-bottom: 0; }
 .rl-table tr.is-selected td { background: var(--bg-card-hover); }
 .rl-table .rl-check { position: static; background: none; width: 28px; height: 28px; }
+/* A list of rows (the slide decks): the box sits in the row, not over a card's corner. */
+.rl-list .rl-check { position: static; flex: none; background: none; width: 28px; height: 28px; }
 .rl-sched-name { padding: 0; background: none; border: 0; color: var(--text-primary); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .rl-sched-name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .rl-sched-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
