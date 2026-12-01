@@ -33,6 +33,12 @@ const ANIMS = {
   slideR: 'slides.motion.anim_slide_r', slideU: 'slides.motion.anim_rise', slideD: 'slides.motion.anim_drop',
   zoom: 'slides.motion.anim_zoom', wipe: 'slides.motion.anim_wipe',
 };
+// Exits: the same keys as the entrances (lib/slide-render.js EXIT_ANIMATIONS), labelled as exits.
+const EXITS = {
+  none: 'slides.motion.anim_none', fade: 'slides.motion.exit_fade', slideL: 'slides.motion.exit_slide_l',
+  slideR: 'slides.motion.exit_slide_r', slideU: 'slides.motion.exit_rise', slideD: 'slides.motion.exit_drop',
+  zoom: 'slides.motion.exit_zoom', wipe: 'slides.motion.exit_wipe',
+};
 const EASES = {
   'ease-out': 'slides.motion.ease_out', soft: 'slides.motion.ease_soft',
   linear: 'slides.motion.ease_linear', 'ease-in': 'slides.motion.ease_in',
@@ -1312,6 +1318,10 @@ function renderStage(container) {
       d.style.setProperty('--dur', `${e.motion.duration}s`);
       d.style.setProperty('--delay', `${e.motion.delay}s`);
     }
+    if (hasExit(e)) {
+      d.dataset.exit = e.exit.animation;
+      d.style.setProperty('--xdur', `${e.exit.duration}s`);
+    }
     if (e.kind === 'image') {
       const url = contentUrl(e.content_id);
       d.style.overflow = 'hidden';
@@ -2087,13 +2097,58 @@ function ensureKeyframes() {
     @keyframes st-slide-u { from{opacity:0;transform:translateY(26%)}  to{opacity:1;transform:none} }
     @keyframes st-slide-d { from{opacity:0;transform:translateY(-26%)} to{opacity:1;transform:none} }
     @keyframes st-zoom    { from{opacity:0;transform:scale(.86)}       to{opacity:1;transform:none} }
-    @keyframes st-wipe    { from{clip-path:inset(0 100% 0 0)}          to{clip-path:inset(0 0 0 0)} }`;
+    @keyframes st-wipe    { from{clip-path:inset(0 100% 0 0)}          to{clip-path:inset(0 0 0 0)} }
+    #stage.exiting > div[data-exit] { animation-name:var(--xkf); animation-duration:var(--xdur);
+      animation-delay:0s; animation-fill-mode:both; animation-timing-function:ease-in; }
+    #stage.exiting > div[data-exit="fade"]   { --xkf:st-fade-out }
+    #stage.exiting > div[data-exit="slideL"] { --xkf:st-slide-l-out }
+    #stage.exiting > div[data-exit="slideR"] { --xkf:st-slide-r-out }
+    #stage.exiting > div[data-exit="slideU"] { --xkf:st-slide-u-out }
+    #stage.exiting > div[data-exit="slideD"] { --xkf:st-slide-d-out }
+    #stage.exiting > div[data-exit="zoom"]   { --xkf:st-zoom-out }
+    #stage.exiting > div[data-exit="wipe"]   { --xkf:st-wipe-out }
+    @keyframes st-fade-out    { from{opacity:1} to{opacity:0} }
+    @keyframes st-slide-l-out { from{opacity:1;transform:none} to{opacity:0;transform:translateX(-14%)} }
+    @keyframes st-slide-r-out { from{opacity:1;transform:none} to{opacity:0;transform:translateX(14%)} }
+    @keyframes st-slide-u-out { from{opacity:1;transform:none} to{opacity:0;transform:translateY(-26%)} }
+    @keyframes st-slide-d-out { from{opacity:1;transform:none} to{opacity:0;transform:translateY(26%)} }
+    @keyframes st-zoom-out    { from{opacity:1;transform:none} to{opacity:0;transform:scale(.86)} }
+    @keyframes st-wipe-out    { from{clip-path:inset(0 0 0 0)}            to{clip-path:inset(0 0 0 100%)} }`;
   document.head.appendChild(st);
+}
+
+/*
+ * Previews the exits NOW rather than at the end of the dwell: waiting out a 30-second slide to see
+ * half a second of motion is not a preview. The canvas returns to rest afterwards, so every
+ * element is grabbable again (the same reason entrances only play on request, see renderStage).
+ */
+let exitPreviewTimer = null;
+function playExit() {
+  const stage = document.getElementById('stage');
+  const s = slide();
+  if (!stage || !s) return;
+  stage.classList.remove('playing', 'exiting');
+  void stage.offsetWidth;
+  stage.classList.add('exiting');
+  const longest = elementsOf(s).reduce((m, e) => (hasExit(e) ? Math.max(m, e.exit.duration) : m), 0);
+  clearTimeout(exitPreviewTimer);
+  exitPreviewTimer = setTimeout(() => stage.classList.remove('exiting'), (longest + 0.6) * 1000);
+}
+
+function hasExit(e) { return !!(e && e.exit && e.exit.animation && e.exit.animation !== 'none'); }
+function entranceEnd(e) {
+  return e && e.motion && e.motion.animation !== 'none' ? e.motion.delay + e.motion.duration : 0;
+}
+/* The server's exitFitTime (lib/slide-render.js): entrance landed, exit over `lead` before the end. */
+function exitFitOf(s) {
+  return elementsOf(s).reduce((m, e) =>
+    (hasExit(e) ? Math.max(m, entranceEnd(e) + e.exit.duration + e.exit.lead) : m), 0);
 }
 
 function play() {
   const stage = document.getElementById('stage');
   if (!stage) return;
+  stage.classList.remove('exiting');
   stage.classList.remove('playing');
   void stage.offsetWidth;                     // reflow, so the animation restarts
   stage.classList.add('playing');
@@ -2751,6 +2806,10 @@ function renderProps(container) {
       </div></div>`;
 
   const none = m.animation === 'none' || !e.motion;
+  // The exit: timed from the END of the slide (lead = gone this long before it is replaced), so it
+  // follows a length overridden in a playlist. Off unless chosen.
+  const x = e.exit || { animation: 'none', lead: 0, duration: 0.5, easing: 'ease-in' };
+  const noExit = !hasExit(e);
 
   // security-ok(dom-html-sink): labels and option texts are esc(t()), option values are ANIMS/EASES' fixed keys, delay and duration are numbers
   host.innerHTML =
@@ -2765,6 +2824,19 @@ function renderProps(container) {
           + `<div class="sl-row"><label for="mEase">${esc(t('slides.motion.easing'))}</label>
                <select class="input" id="mEase">${Object.entries(EASES).map(([k, key]) =>
                  `<option value="${k}" ${k === m.easing ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`))
+    + grpM(esc(t('slides.motion.exit')),
+      `<div class="sl-row"><label for="xAnim">${esc(t('slides.motion.effect'))}</label>
+         <select class="input" id="xAnim">${Object.entries(EXITS).map(([k, key]) =>
+           `<option value="${k}" ${k === x.animation ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`
+      + (noExit
+        ? `<p class="sl-note">${esc(t('slides.motion.exit_none_note'))}</p>`
+        : pairM(esc(t('slides.motion.exit_lead')), 'xLead', 0, 30, 0.05, x.lead, 2)
+          + pairM(esc(t('slides.motion.duration')), 'xDur', 0.05, 10, 0.05, x.duration, 2)
+          + `<div class="sl-row"><label for="xEase">${esc(t('slides.motion.easing'))}</label>
+               <select class="input" id="xEase">${Object.entries(EASES).map(([k, key]) =>
+                 `<option value="${k}" ${k === x.easing ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`
+          + `<p class="sl-note">${esc(t('slides.motion.exit_note'))}</p>`
+          + `<button class="btn btn-secondary btn-sm" id="xPlay" type="button">${esc(t('slides.play_exit'))}</button>`))
     + grpM(esc(t('slides.motion.timing')), `<div id="mTimeline"></div>`);
 
   renderMiniTimeline(container);
@@ -2808,6 +2880,38 @@ function renderProps(container) {
   bindMotion('mDelay', 'delay', 2);
   bindMotion('mDur', 'duration', 2);
 
+  host.querySelector('#xAnim').onchange = (ev) => {
+    e.exit = ev.target.value === 'none' ? null : { ...x, animation: ev.target.value };
+    state.dirty = true; paintAll(container); if (e.exit) playExit();
+  };
+  const bindExit = (id, key, dec) => {
+    const r = host.querySelector(`#${id}`);
+    const n = host.querySelector(`#${id}n`);
+    if (!r || !n) return;
+    const apply = (v, from) => {
+      // Typed into the number box: empty or junk keeps the old value, anything else is held to the
+      // slider's own range (the server clamps again on save; the preview should not show nonsense).
+      if (String(v).trim() === '' || !e.exit) { n.value = e.exit ? Number(e.exit[key]).toFixed(dec) : n.value; return; }
+      let num = Number(v);
+      if (!Number.isFinite(num)) { n.value = Number(e.exit[key]).toFixed(dec); return; }
+      num = Math.min(Number(r.max), Math.max(Number(r.min), num));
+      e.exit[key] = num;
+      if (from !== 'range') r.value = num;
+      if (from !== 'num') n.value = num.toFixed(dec);
+      touchValue(container);
+      renderMiniTimeline(container);
+    };
+    r.oninput = (ev) => apply(ev.target.value, 'range');
+    n.onchange = (ev) => apply(ev.target.value, 'num');
+    if (key === 'duration') r.onchange = () => playExit();
+  };
+  bindExit('xLead', 'lead', 2);
+  bindExit('xDur', 'duration', 2);
+  const xEase = host.querySelector('#xEase');
+  if (xEase) xEase.onchange = (ev) => { if (e.exit) { e.exit.easing = ev.target.value; touchValue(container); playExit(); } };
+  const xPlay = host.querySelector('#xPlay');
+  if (xPlay) xPlay.onclick = () => playExit();
+
   const mEase = host.querySelector('#mEase');
   if (mEase) mEase.onchange = (ev) => {
     if (!e.motion) e.motion = { ...m };
@@ -2850,10 +2954,22 @@ function renderMiniTimeline(container) {
               background:var(--bg-hover,rgba(127,127,127,.14));border-radius:2px">
         <div style="position:absolute;top:0;bottom:0;left:${left}%;width:${width}%;
              background:${bg};border-radius:2px;opacity:${anim ? (sel ? 1 : .55) : .35}"></div>
+        ${hasExit(x) ? (() => {
+          // The exit, where the screen plays it: ending `lead` before the cut, never before its
+          // entrance landed. Hatched, so it reads as leaving rather than arriving. Red when it does
+          // not fit, which on a screen means it is skipped: the player's own test (entrance landed +
+          // exit + lead within the dwell, as exitFitOf), so the bar and the warning text agree.
+          const xStart = Math.max(endOf(x), s.dwell_sec - x.exit.lead - x.exit.duration);
+          const fits = endOf(x) + x.exit.duration + x.exit.lead <= s.dwell_sec + 0.001;
+          return `<div style="position:absolute;top:0;bottom:0;left:${(xStart / span) * 100}%;
+             width:${Math.max((x.exit.duration / span) * 100, 1)}%;border-radius:2px;opacity:${sel ? 1 : .55};
+             background:repeating-linear-gradient(135deg,${fits ? (sel ? 'var(--primary)' : 'var(--text-muted)') : 'var(--danger)'} 0 3px,transparent 3px 5px)"></div>`;
+        })() : ''}
         ${dwellPct < 99.5 ? `<div style="position:absolute;top:-2px;bottom:-2px;left:${dwellPct}%;
              width:2px;background:var(--danger)"></div>` : ''}
       </div>`;
   }).join('');
+  const exitFit = exitFitOf(s);
 
   const mine = els[state.ei];
   const mineEnd = mine ? endOf(mine) : 0;
@@ -2870,7 +2986,9 @@ function renderMiniTimeline(container) {
       : tHtml('slides.motion.replaced_at', { dwell: secs(s.dwell_sec) })}${
       // ⚠️ The warning an operator needs when motion outlives its slide (slides.motion.overrun:
       // "… never finish(es) — raise the dwell on the Slide tab").
-      overruns ? ` <span style="color:var(--danger)">${esc(tn('slides.motion.overrun', overruns))}</span>` : ''}</p>`;
+      overruns ? ` <span style="color:var(--danger)">${esc(tn('slides.motion.overrun', overruns))}</span>` : ''}${
+      exitFit > s.dwell_sec + 0.001
+        ? ` <span style="color:var(--danger)">${esc(t('slides.motion.exit_overrun', { sec: exitFit.toFixed(2) }))}</span>` : ''}</p>`;
 }
 
 
@@ -2885,7 +3003,7 @@ function renderStatus(container) {
 
   // Warnings are computed locally so they track the edit, and re-checked by the server on save.
   const warn = d.doc.slides
-    .map((s) => ({ s, settle: settleOf(s) }))
+    .map((s) => ({ s, settle: Math.max(settleOf(s), exitFitOf(s)) }))
     .filter((x) => x.settle > x.s.dwell_sec);
   container.querySelector('#warnBox').innerHTML = warn.length ? `
     <div class="settings-section" style="border-left:3px solid var(--danger);margin-bottom:12px;padding:10px 13px">

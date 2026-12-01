@@ -504,7 +504,7 @@ router.patch('/:id/menu-items/:itemId', (req, res) => {
   if (!item) return res.status(404).json({ error: 'Item not found' });
   item.sold_out = req.body.sold_out;
   db.transaction(() => {
-    db.prepare("UPDATE widgets SET config = ?, updated_at = MAX(updated_at + 1, strftime('%s','now')) WHERE id = ?")
+    db.prepare("UPDATE widgets SET config = ?, updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ?")
       .run(JSON.stringify(config), widget.id);
     if (widget.draft_config) {
       try {

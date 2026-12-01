@@ -2002,7 +2002,13 @@ class MainActivity : AppCompatActivity() {
                 (if (config.deviceId.isNotEmpty()) "?device=" + android.net.Uri.encode(config.deviceId) else "?d=") +
                 "&rev=${item.widgetRev}" +
                 com.remotedisplay.player.util.WidgetUrls.transparentParam(item.transparentBg) +
-                com.remotedisplay.player.util.WidgetUrls.panelFragment(item.widgetPanel)
+                // st-end: when the controller will move on, so a slide's exits land before the cut.
+                // Never in a wall or a synced group: the shared tick ends the item there, and every
+                // screen of it has to look the same.
+                com.remotedisplay.player.util.WidgetUrls.fragment(item.widgetPanel,
+                    if ((::wallController.isInitialized && wallController.isActive) ||
+                        (::groupSchedule.isInitialized && groupSchedule.isActive)) 0L
+                    else playlistController.currentEndsAt)
             Log.i("MainActivity", "Playing widget fullscreen: ${url.substringBefore('#')}")
             mediaPlayer.showWidget(url, item.muted)
             wsService?.sendPlaybackState(item.contentId.ifEmpty { item.widgetId ?: "" }, 0f)

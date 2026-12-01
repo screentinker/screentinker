@@ -22,7 +22,7 @@
  */
 
 const { v4: uuidv4 } = require('uuid');
-const { normalizeSlide, settleTime } = require('./slide-render');
+const { normalizeSlide, settleTime, exitFitTime } = require('./slide-render');
 
 const MAX_SLIDES = 100;
 const MAX_NAME = 120;
@@ -236,6 +236,9 @@ function sanitizeStored(templateIn, fieldsIn) {
         } : {}),
       },
       motion: e.motion,
+      // Only when set, as with gradient: a deck saved before exits existed keeps its exact stored
+      // shape, so its published widget config does not change and no screen reloads for nothing.
+      ...(e.exit ? { exit: e.exit } : {}),
       ...storedCfg(e),
     })),
   };
@@ -338,6 +341,23 @@ function deckWarnings(deck, durations = {}) {
         message: `"${s.name}" is still animating at ${settle.toFixed(2)}s but is replaced at `
           + `${s.dwell_sec}s — some of it will never finish arriving.`,
         settle_sec: Number(settle.toFixed(2)),
+        dwell_sec: s.dwell_sec,
+      });
+    }
+
+    /*
+     * An exit that cannot fit is skipped on the screen (the element stays until the cut), so this
+     * is a warning about a missing effect, not about a broken slide. A playlist that overrides the
+     * item's length is checked separately, against that length (routes/playlists.js).
+     */
+    const exitFit = exitFitTime(normalizeSlide({ template: s.template, fields: s.fields }));
+    if (exitFit > s.dwell_sec) {
+      out.push({
+        slide_id: s.id,
+        kind: 'exit-outlives-dwell',
+        message: `"${s.name}" needs ${exitFit.toFixed(2)}s for its entrances and exits but is replaced at `
+          + `${s.dwell_sec}s — an exit that does not fit is skipped.`,
+        exit_fit_sec: Number(exitFit.toFixed(2)),
         dwell_sec: s.dwell_sec,
       });
     }

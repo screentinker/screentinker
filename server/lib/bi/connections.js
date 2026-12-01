@@ -177,7 +177,7 @@ function create(db, orgId, userId, input) {
 
 function update(db, row, input) {
   db.prepare(`UPDATE bi_connections SET name = ?, config = ?, secret_enc = ?, allow_private = ?,
-    updated_at = MAX(updated_at + 1, strftime('%s','now')) WHERE id = ?`)
+    updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ?`)
     .run(input.name, JSON.stringify(input.config), input.secretEnc, input.allowPrivate ? 1 : 0, row.id);
   return db.prepare('SELECT * FROM bi_connections WHERE id = ?').get(row.id);
 }

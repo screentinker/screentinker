@@ -151,7 +151,7 @@ def test_a_zone_waits_for_audio_to_end_and_a_lone_track_loops():
     e = _engine()
     rendered = []
 
-    def render(it, surface, loop, fit, transition, play_to_end):
+    def render(it, surface, loop, fit, transition, play_to_end, ends_at=0):
         rendered.append((it.filename, loop))
         return "tok%d" % len(rendered)
 

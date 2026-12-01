@@ -5,7 +5,7 @@ const fs = require('fs');
 const { resolveWithin } = require('../lib/safe-path');
 const { isRtspsUrl } = require('../lib/remote-url');
 const { db, pruneTelemetry, pruneScreenshots } = require('../db/database');
-const { effectiveDeviceTz } = require('../lib/device-timezone');
+const { effectiveDeviceTz, reportedZone } = require('../lib/device-timezone');
 const { makeClock } = require('../lib/local-clock');
 const config = require('../config');
 const heartbeat = require('../services/heartbeat');
@@ -2098,7 +2098,7 @@ const EVENT_APPLIERS = Object.freeze({
       // for effective-timezone resolution and the dashboard clock-skew indicator.
       if (telemetry.timezone || telemetry.device_utc != null) {
         db.prepare("UPDATE devices SET reported_timezone = COALESCE(?, reported_timezone), reported_utc = ?, reported_at = strftime('%s','now') WHERE id = ?")
-          .run(telemetry.timezone || null, telemetry.device_utc ?? null, device_id);
+          .run(reportedZone(telemetry.timezone), telemetry.device_utc ?? null, device_id);
       }
 
       emitToDeviceWorkspace(_dashboardNsRef, device_id, 'dashboard:device-status', {

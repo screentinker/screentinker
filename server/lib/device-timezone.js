@@ -63,5 +63,33 @@ function pairingTimezone(device, browserTz) {
   return browserTz;
 }
 
-module.exports = { effectiveDeviceTz, isRealTimezone, isDefaultZone, requestTimezone, pairingTimezone };
+// The operator's override as it is stored. Empty or null means "use the screen's own zone", which is
+// the column default 'UTC' (effectiveDeviceTz treats that as unset). Anything else must be an IANA zone
+// this server knows: an unchecked string was stored as-is and then reached every player's schedule
+// evaluation. Returns { ok, value }.
+//
+// The value is stored in ICU's canonical spelling: Node accepts 'europe/berlin' or 'utc', and that string
+// goes to every player, where old engines (webOS 4, Tizen 4, Java TimeZone) may reject it or quietly fall
+// back to GMT. Raw offsets ('+05:30') are refused for the same reason: they are not IANA names.
+// UTC is a real choice, but its canonical spelling 'UTC' is the "unset" marker, so an explicit UTC
+// (Etc/UTC, GMT, Etc/Universal, ...) is stored as 'Etc/UTC'. Only the exact string 'UTC' still means
+// unset, as it always has.
+const UTC_CHOICE = 'Etc/UTC';
+function normalizeOverride(input) {
+  if (input === null || input === undefined || input === '' || input === 'UTC') return { ok: true, value: 'UTC' };
+  if (typeof input !== 'string' || input.length > 64 || !isRealTimezone(input)) return { ok: false, value: null };
+  let canonical;
+  try { canonical = new Intl.DateTimeFormat('en', { timeZone: input }).resolvedOptions().timeZone; }
+  catch { return { ok: false, value: null }; }
+  if (typeof canonical !== 'string' || /^[+-]/.test(canonical)) return { ok: false, value: null };
+  return { ok: true, value: canonical === 'UTC' ? UTC_CHOICE : canonical };
+}
+
+// The zone a player reports about itself (telemetry). It feeds the same effective zone as the override,
+// so it is checked the same way; anything else is stored as "no report" rather than a bad zone.
+function reportedZone(input) {
+  return typeof input === 'string' && input.length <= 64 && isRealTimezone(input) ? input : null;
+}
+
+module.exports = { effectiveDeviceTz, isRealTimezone, isDefaultZone, requestTimezone, pairingTimezone, normalizeOverride, reportedZone };
 

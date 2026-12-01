@@ -466,3 +466,33 @@ test('removing the sync keeps the library items and the playlist', async () => {
   assert.equal(db.prepare('SELECT COUNT(*) n FROM cloud_folders').get().n, 0);
   assert.deepEqual(playlistNames(), ['c-third.png']);
 });
+
+test('a download that cannot be written rejects cleanly; the server does not crash', async () => {
+  // Before: a write stream with no 'error' listener, so ENOSPC, EIO or a missing directory was an
+  // uncaughtException that took the whole server down.
+  const uncaught = [];
+  const onUncaught = (e) => uncaught.push(e);
+  process.prependListener('uncaughtException', onUncaught);
+  resetFiles();
+  try {
+    const missing = path.join(config.contentDir, 'no-such-dir-' + crypto.randomBytes(4).toString('hex'));
+    await assert.rejects(m365.downloadFile(O, DRIVE, 'a', { destDir: missing, maxBytes: 1e9 }), (e) => {
+      assert.equal(e.code, 'write_failed');
+      assert.match(e.message, /Could not save the downloaded file on this server \(ENOENT\)/);
+      return true;
+    });
+    await new Promise((r) => setTimeout(r, 50));   // a late stream 'error' would land here
+    assert.deepEqual(uncaught, [], 'no uncaught exception');
+    assert.equal(fs.existsSync(missing), false);
+    // The size cap still rejects as before, and leaves no temp file behind.
+    const before = fs.readdirSync(config.contentDir).filter((n) => n.endsWith('.part')).length;
+    await assert.rejects(m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 10 }), (e) => e.code === 'too_large');
+    assert.equal(fs.readdirSync(config.contentDir).filter((n) => n.endsWith('.part')).length, before, 'no .part left');
+    // And a good download still lands.
+    const ok = await m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 1e9 });
+    assert.deepEqual(fs.readFileSync(ok.path), files.a.bytes);
+    fs.unlinkSync(ok.path);
+  } finally {
+    process.removeListener('uncaughtException', onUncaught);
+  }
+});

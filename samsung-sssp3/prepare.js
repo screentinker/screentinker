@@ -157,8 +157,14 @@ replaceOnce('function mediaUrl(it) {\n  if (!it) return "";', 'function mediaUrl
 function patchWidgetIframes(base, item, expected) {
   const basePattern = base === 'config.serverUrl' ? 'config\\.serverUrl' : 'serverUrl';
   const itemPattern = item === 'item' ? 'item' : 'a';
+  /* The fragment tail comes in two shapes: the panel token alone, or the panel token followed by
+   * st-end=<epoch ms> where the player times the item (a slide's exits, server/lib/slide-render.js
+   * EXIT_SCRIPT). A cached widget's file:// URL below has no fragment at all, so a cached slide
+   * simply plays without its exits. */
+  const panel = itemPattern + '\\.widget_panel \\? "#panel=" \\+ encodeURIComponent\\(' + itemPattern + '\\.widget_panel\\) : ""';
+  const tail = '(?:' + panel + '|\\(' + panel + '\\) \\+ \\(endAt \\? \\(' + itemPattern + '\\.widget_panel \\? "&" : "#"\\) \\+ "st-end=" \\+ endAt : ""\\))';
   const pattern = new RegExp(
-    'iframe\\.src = ""\\.concat\\(' + basePattern + ', "/api/widgets/"\\)\\.concat\\(' + itemPattern + '\\.widget_id, "/render\\?device="\\)\\.concat\\(encodeURIComponent\\(config\\.deviceId \\|\\| ""\\), "&rev="\\)\\.concat\\(' + itemPattern + '\\.widget_rev \\|\\| 0\\)\\.concat\\(' + itemPattern + '\\.transparent_bg \\? "&transparent=1" : ""\\)\\.concat\\(' + itemPattern + '\\.widget_panel \\? "#panel=" \\+ encodeURIComponent\\(' + itemPattern + '\\.widget_panel\\) : ""\\);',
+    'iframe\\.src = ""\\.concat\\(' + basePattern + ', "/api/widgets/"\\)\\.concat\\(' + itemPattern + '\\.widget_id, "/render\\?device="\\)\\.concat\\(encodeURIComponent\\(config\\.deviceId \\|\\| ""\\), "&rev="\\)\\.concat\\(' + itemPattern + '\\.widget_rev \\|\\| 0\\)\\.concat\\(' + itemPattern + '\\.transparent_bg \\? "&transparent=1" : ""\\)\\.concat\\(' + tail + '\\);',
     'g'
   );
   const matches = main.match(pattern) || [];

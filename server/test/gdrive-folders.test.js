@@ -304,3 +304,33 @@ test('the engine still sends SharePoint folders to Microsoft', () => {
   assert.equal(folders.providerOf('google'), gdrive);
   assert.throws(() => folders.providerOf('dropbox'), /Unknown folder provider/);
 });
+
+test('a Drive download that cannot be written rejects cleanly; the server does not crash', async () => {
+  // Before: a write stream with no 'error' listener, so ENOSPC, EIO or a missing directory was an
+  // uncaughtException that took the whole server down.
+  const uncaught = [];
+  const onUncaught = (e) => uncaught.push(e);
+  process.prependListener('uncaughtException', onUncaught);
+  try {
+    const missing = path.join(config.contentDir, 'no-such-dir-' + crypto.randomBytes(4).toString('hex'));
+    resetFiles();
+    for (const id of ['fileAAAAAAAAAA', 'fileBBBBBBBBBB']) {   // direct, and handed off to googleusercontent.com
+      await assert.rejects(gdrive.downloadFile(O, null, id, { destDir: missing, maxBytes: 1e9 }), (e) => {
+        assert.equal(e.code, 'write_failed');
+        assert.match(e.message, /Could not save the downloaded file on this server \(ENOENT\)/);
+        return true;
+      });
+    }
+    await new Promise((r) => setTimeout(r, 50));   // a late stream 'error' would land here
+    assert.deepEqual(uncaught, [], 'no uncaught exception');
+    assert.equal(fs.existsSync(missing), false);
+    const before = fs.readdirSync(config.contentDir).filter((n) => n.endsWith('.part')).length;
+    await assert.rejects(gdrive.downloadFile(O, null, 'fileAAAAAAAAAA', { destDir: config.contentDir, maxBytes: 10 }), (e) => e.code === 'too_large');
+    assert.equal(fs.readdirSync(config.contentDir).filter((n) => n.endsWith('.part')).length, before, 'no .part left');
+    const ok = await gdrive.downloadFile(O, null, 'fileAAAAAAAAAA', { destDir: config.contentDir, maxBytes: 1e9 });
+    assert.deepEqual(fs.readFileSync(ok.path), files.fileAAAAAAAAAA.bytes);
+    fs.unlinkSync(ok.path);
+  } finally {
+    process.removeListener('uncaughtException', onUncaught);
+  }
+});

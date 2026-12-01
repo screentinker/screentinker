@@ -33,13 +33,13 @@ function extract(name) {
   return SRC.slice(at, end);
 }
 
-function load(nowSec) {
+function load(nowSec, esc = String) {
   const els = { uptimeTimeline: { innerHTML: '' }, uptimePercent: { textContent: '' }, incidentsPanel: { innerHTML: '' } };
   const box = {
     document: { getElementById: (id) => els[id] || null },
     Date: class extends Date { static now() { return nowSec * 1000; } },
     t: (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k),
-    esc: String,
+    esc,
     relTime: () => 'just now',
     module: {},
   };
@@ -96,4 +96,28 @@ test('Device clock: an unreported zone is "--", not the column default UTC', () 
   assert.equal(fns.renderDeviceClock({ timezone: 'UTC', reported_timezone: null }), '--');
   assert.equal(fns.renderDeviceClock({ timezone: 'Europe/Paris', reported_timezone: null }), 'Europe/Paris', 'an operator override still shows');
   assert.equal(fns.renderDeviceClock({ timezone: 'UTC', reported_timezone: 'America/Noronha' }), 'America/Noronha');
+});
+
+test('Device clock: an operator override is the zone shown, with the reported zone beside it', () => {
+  // Schedules run in the override (server effectiveDeviceTz); the card must not show the reported zone instead.
+  const { fns } = load(1_800_000_000);
+  const html = fns.renderDeviceClock({ timezone: 'America/New_York', reported_timezone: 'Europe/Berlin' });
+  assert.ok(html.startsWith('America/New_York'), html);
+  assert.match(html, /device\.clock\.override_note:\{"zone":"Europe\/Berlin"\}/);
+  // Same zone overridden and reported: nothing to explain.
+  const same = fns.renderDeviceClock({ timezone: 'Europe/Berlin', reported_timezone: 'Europe/Berlin' });
+  assert.ok(!same.includes('override_note'), same);
+});
+
+test('Device clock: both zones are escaped, since rows stored before validation can hold markup', () => {
+  const { fns } = load(1_800_000_000, (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`));
+  const bad ='<img src=x onerror=alert(1)>';
+  for (const device of [
+    { timezone: 'UTC', reported_timezone: bad },
+    { timezone: bad, reported_timezone: null },
+    { timezone: 'Europe/Berlin', reported_timezone: bad },
+  ]) {
+    const html = fns.renderDeviceClock(device);
+    assert.ok(!html.includes('<img'), html);
+  }
 });
