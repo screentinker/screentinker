@@ -71,13 +71,15 @@ There are two ways to use a share. **Pattern A is the one to use.** Pattern B is
   directory), so the server needs room for a copy of everything it syncs. Storage quotas and the
   server's `MAX_FILE_SIZE` apply exactly as to uploads.
 - **Interval:** every 5 to 1440 minutes (default 15). **Sync now** on the folder runs one at once.
-- **What counts as a change:** size, modification time and change time together. A normal save or
-  copy is detected. A copy that keeps the old modification time and the same size (Explorer,
-  robocopy and `docker cp` keep the modification time) is detected only when the copy **creates a
-  new file** (its change time is new). Overwriting a file in place with the same size while keeping
-  its old timestamps cannot be seen over SMB at all (Samba reports the change time as equal to the
-  modification time); delete the old file first, or save it normally. Changing only a file's
-  attributes or permissions on the share re-copies it once.
+- **What counts as a change:** the file's size and modification time (plus its change time, where
+  the file server reports one; Samba reports it as equal to the modification time, so in practice
+  it is size and modification time). Saving a file, or copying a different file over it, is
+  detected. Explorer, robocopy and `docker cp` copy the **source's** modification time, so a
+  replacement goes unnoticed only when it has exactly the same size **and** the same modification
+  time as the file it replaces, for example restoring an older copy of the very same file. Deleting
+  the old file first does not help over SMB. If that happens, give the replacement a new name (the
+  old item is removed and the new one added), or open and save it so its modification time moves.
+  Changing only a file's attributes or permissions on the share may re-copy it once.
 - **Files still being copied:** a file whose modification time (or change time) is within the last
   60 seconds is left for the next sync, and the summary says how many are waiting. A large video
   dropped onto the share therefore appears one sync after the copy finishes, never half-copied.
