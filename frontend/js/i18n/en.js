@@ -9049,7 +9049,7 @@ export default {
   'orgov.show_more': 'Show {n} more',
   'orgov.partial': 'You see the workspaces of this organization you were invited to, not all of them.',
   'orgov.no_match': 'No organization matches.',
-  'orgov.none': 'You are not in any organization yet.',
+  'orgov.none': 'No workspaces to show yet.',
   'orgov.load_failed': 'Could not load the overview.',
   'orgov.switch_failed': 'Could not switch to that workspace.',
   'orgov.never_seen': 'never seen',

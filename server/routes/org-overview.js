@@ -4,7 +4,7 @@
  * One read-only picture of everything the caller can reach: organizations > workspaces > screens.
  *
  *   GET /api/organizations/overview?page=1&q=&offline=0
- *   GET /api/organizations/overview/workspaces/:id/screens?offset=50&limit=100&offline=0
+ *   GET /api/organizations/overview/workspaces/:id/screens?after_name=&after_id=&limit=100&offline=0
  *
  * An organization is one business (its workspaces, screens, people and billing). Someone who runs
  * several of them, or a platform admin hosting many, had no single place to see which locations
@@ -33,7 +33,8 @@
  * can never disagree with the device list on any node.
  *
  * SCALE. Organizations come a page at a time (PAGE_SIZE, name search). Each workspace carries at
- * most SCREEN_CAP screens (by name) plus its total; the rest come from the per-workspace route. A
+ * most SCREEN_CAP screens (by name, fewer on a crowded page: SCREEN_BUDGET) plus its total; the rest
+ * come from the per-workspace route, by a keyset cursor so nothing is skipped or repeated. A
  * page costs a fixed five statements however many organizations, workspaces or screens it holds.
  *
  * JWT only (requireAuth): an API token is bound to one workspace and must not see across them.
@@ -52,8 +53,16 @@ router.use(requireAuth);
 
 const PAGE_SIZE = 25;
 const SCREEN_CAP = 50;
+/*
+ * At most this many screens are inlined in one page, shared across its workspaces: a page of 25
+ * organizations with 25 workspaces each would otherwise carry 31,000 screens and as many buttons.
+ * Each workspace gets min(SCREEN_CAP, floor(SCREEN_BUDGET / workspaces on the page)), possibly 0,
+ * and its "Show more" fetches the rest.
+ */
+const SCREEN_BUDGET = 1000;
 const MORE_MAX = 200;
 const Q_MAX = 100;
+const screenCapFor = (workspaceCount) => (workspaceCount ? Math.min(SCREEN_CAP, Math.floor(SCREEN_BUDGET / workspaceCount)) : SCREEN_CAP);
 
 const int = (v, dflt, min, max) => {
   const n = parseInt(v, 10);
@@ -61,8 +70,14 @@ const int = (v, dflt, min, max) => {
   return Math.min(max, Math.max(min, n));
 };
 const flag = (v) => v === '1' || v === 'true';
-/** LIKE pattern for a plain substring: the wildcards in what was typed are matched literally. */
-const likePattern = (q) => '%' + q.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+/*
+ * Case-insensitive search for every script, not only ASCII. SQLite's LIKE, lower() and NOCASE fold
+ * A-Z alone, so "zürich" missed "ZÜRICH" and "αθήνα" missed "ΑΘΗΝΑ". st_fold() is the same JS
+ * folding applied to both sides: NFKC, then Unicode lower case. A substring test with instr() also
+ * needs no wildcard escaping. Its cost is the same scan a leading-% LIKE already did.
+ */
+const fold = (v) => (v == null ? null : String(v).normalize('NFKC').toLowerCase());
+db.function('st_fold', { deterministic: true }, fold);
 
 /**
  * The caller's visible workspaces, as two parameters for VIS below. Platform staff: every
@@ -87,20 +102,22 @@ const ORG_WHERE = `
      OR o.id IN (SELECT w.organization_id FROM workspaces w WHERE ${VIS})
      OR o.id IN (SELECT organization_id FROM organization_members WHERE user_id = ? AND role IN ('org_owner', 'org_admin')))
   AND (? IS NULL
-     OR o.name LIKE ? ESCAPE '\\'
-     OR EXISTS (SELECT 1 FROM workspaces w WHERE w.organization_id = o.id AND ${VIS} AND w.name LIKE ? ESCAPE '\\'))
+     OR instr(st_fold(o.name), ?) > 0
+     OR EXISTS (SELECT 1 FROM workspaces w WHERE w.organization_id = o.id AND ${VIS} AND instr(st_fold(w.name), ?) > 0))
   AND (? = 0
      OR EXISTS (SELECT 1 FROM workspaces w JOIN devices d ON d.workspace_id = w.id
                  WHERE w.organization_id = o.id AND ${VIS} AND d.status != 'online'))`;
-const orgWhereParams = (vis, userId, like, offlineOnly) => [
+const orgWhereParams = (vis, userId, needle, offlineOnly) => [
   vis.staff ? 1 : 0, ...vis.params, userId,
-  like, like, ...vis.params, like,
+  needle, needle, ...vis.params, needle,
   offlineOnly ? 1 : 0, ...vis.params,
 ];
 
 const COUNT_ORGS_SQL = `SELECT COUNT(*) AS n FROM organizations o WHERE ${ORG_WHERE}`;
 const PAGE_ORGS_SQL = `
-  SELECT o.id, o.name, om.role AS your_role
+  SELECT o.id, o.name, om.role AS your_role,
+         -- Whether ANY workspace of it is out of the caller's reach (never how many): drives partial.
+         EXISTS (SELECT 1 FROM workspaces w WHERE w.organization_id = o.id AND NOT ${VIS}) AS has_hidden
     FROM organizations o
     LEFT JOIN organization_members om ON om.organization_id = o.id AND om.user_id = ?
    WHERE ${ORG_WHERE}
@@ -145,15 +162,15 @@ router.get('/', (req, res) => {
   const page = int(req.query.page, 1, 1, 100000);
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, Q_MAX) : '';
   const offlineOnly = flag(req.query.offline);
-  const like = q ? likePattern(q) : null;
+  const needle = q ? fold(q) : null;
 
-  const whereParams = orgWhereParams(vis, req.user.id, like, offlineOnly);
+  const whereParams = orgWhereParams(vis, req.user.id, needle, offlineOnly);
 
   // 1. How many organizations match, for the pager.
   const total = db.prepare(COUNT_ORGS_SQL).get(...whereParams).n;
 
   // 2. This page of them, with the caller's own role in each.
-  const orgs = db.prepare(PAGE_ORGS_SQL).all(req.user.id, ...whereParams, PAGE_SIZE, (page - 1) * PAGE_SIZE);
+  const orgs = db.prepare(PAGE_ORGS_SQL).all(...vis.params, req.user.id, ...whereParams, PAGE_SIZE, (page - 1) * PAGE_SIZE);
   const orgIds = JSON.stringify(orgs.map((o) => o.id));
 
   // 3. Their visible workspaces with screen counts.
@@ -163,15 +180,16 @@ router.get('/', (req, res) => {
   const listed = workspaces.filter((w) => !offlineOnly || w.screen_count - w.online_count > 0);
   const listedIds = JSON.stringify(listed.map((w) => w.id));
 
-  // 4. The first SCREEN_CAP screens (by name) of each listed workspace, in one statement.
-  const screens = listed.length ? db.prepare(`
+  // 4. The first screens (by name) of each listed workspace, in one statement, within the budget.
+  const cap = screenCapFor(listed.length);
+  const screens = listed.length && cap > 0 ? db.prepare(`
     SELECT * FROM (
       SELECT ${SCREEN_COLS},
              ROW_NUMBER() OVER (PARTITION BY d.workspace_id ORDER BY d.name COLLATE NOCASE, d.id) AS rn
         FROM devices d
        WHERE d.workspace_id IN (SELECT value FROM json_each(?))
          AND (? = 0 OR d.status != 'online')
-    ) WHERE rn <= ?`).all(listedIds, offlineOnly ? 1 : 0, SCREEN_CAP) : [];
+    ) WHERE rn <= ?`).all(listedIds, offlineOnly ? 1 : 0, cap) : [];
 
   // 5. Their device groups.
   const groups = groupsFor(screens.map((d) => d.id));
@@ -204,7 +222,7 @@ router.get('/', (req, res) => {
     per_page: PAGE_SIZE,
     total,
     has_more: page * PAGE_SIZE < total,
-    screen_cap: SCREEN_CAP,
+    screen_cap: cap,
     platform: vis.staff,
     organizations: orgs.map((o) => {
       const t = totals[o.id] || { workspace_count: 0, screen_count: 0, online_count: 0 };
@@ -212,8 +230,9 @@ router.get('/', (req, res) => {
         id: o.id,
         name: o.name,
         your_role: vis.staff ? (o.your_role || 'platform') : (o.your_role || null),
-        // Only some of its workspaces are yours to see: the counts are over those.
-        partial: !vis.staff && !runs(o),
+        // Some of its workspaces are not yours to see: the counts are over those you can. Says
+        // only THAT something is hidden, never how much.
+        partial: !vis.staff && !runs(o) && !!o.has_hidden,
         workspace_count: t.workspace_count,
         screen_count: t.screen_count,
         online_count: t.online_count,
@@ -224,28 +243,41 @@ router.get('/', (req, res) => {
   });
 });
 
-/** The rest of one workspace's screens, after the first SCREEN_CAP the overview carried. */
+/*
+ * The rest of one workspace's screens, after the ones the overview carried. Keyset, not offset:
+ * the caller passes the (name, id) of the last screen it has, in the same order (name COLLATE
+ * NOCASE, id). With "only offline" a screen coming back online between two clicks would shift every
+ * offset by one, skipping a screen or showing one twice; a cursor cannot.
+ */
+const AFTER = `(? IS NULL OR d.name COLLATE NOCASE > ? OR (d.name COLLATE NOCASE = ? AND d.id > ?))`;
 router.get('/workspaces/:id/screens', (req, res) => {
   const ws = db.prepare('SELECT id, organization_id FROM workspaces WHERE id = ?').get(String(req.params.id));
   // Not found and not yours answer the same, so the route does not confirm that an id exists.
   if (!ws || !canAccessWorkspace(db, req.user, ws)) return res.status(404).json({ error: 'Workspace not found' });
   const offlineOnly = flag(req.query.offline);
-  const offset = int(req.query.offset, 0, 0, 1000000);
   const limit = int(req.query.limit, MORE_MAX, 1, MORE_MAX);
+  const afterName = typeof req.query.after_name === 'string' ? req.query.after_name : null;
+  const afterId = afterName != null && typeof req.query.after_id === 'string' ? req.query.after_id : (afterName != null ? '' : null);
+  const after = [afterName, afterName, afterName, afterId];
+  const off = offlineOnly ? 1 : 0;
   const total = db.prepare(`SELECT COUNT(*) AS n FROM devices d WHERE d.workspace_id = ? AND (? = 0 OR d.status != 'online')`)
-    .get(ws.id, offlineOnly ? 1 : 0).n;
+    .get(ws.id, off).n;
+  const following = db.prepare(`SELECT COUNT(*) AS n FROM devices d WHERE d.workspace_id = ? AND (? = 0 OR d.status != 'online') AND ${AFTER}`)
+    .get(ws.id, off, ...after).n;
   const rows = db.prepare(`
     SELECT ${SCREEN_COLS} FROM devices d
-     WHERE d.workspace_id = ? AND (? = 0 OR d.status != 'online')
+     WHERE d.workspace_id = ? AND (? = 0 OR d.status != 'online') AND ${AFTER}
      ORDER BY d.name COLLATE NOCASE, d.id
-     LIMIT ? OFFSET ?`).all(ws.id, offlineOnly ? 1 : 0, limit, offset);
+     LIMIT ?`).all(ws.id, off, ...after, limit);
   const groups = groupsFor(rows.map((d) => d.id));
+  const last = rows[rows.length - 1];
   res.json({
     workspace_id: ws.id,
-    offset,
     limit,
     total,
-    has_more: offset + rows.length < total,
+    remaining: Math.max(0, following - rows.length),
+    has_more: following > rows.length,
+    next: last ? { after_name: last.name, after_id: last.id } : null,
     screens: rows.map((d) => screenOut(d, groups)),
   });
 });
@@ -253,3 +285,4 @@ router.get('/workspaces/:id/screens', (req, res) => {
 module.exports = router;
 module.exports.PAGE_SIZE = PAGE_SIZE;
 module.exports.SCREEN_CAP = SCREEN_CAP;
+module.exports.SCREEN_BUDGET = SCREEN_BUDGET;

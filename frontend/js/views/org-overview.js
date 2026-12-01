@@ -85,19 +85,23 @@ function workspaceBlock(w, offline) {
       counts(w)),
     w.screen_count === 0 ? h('p', { class: 'org-ov-empty', text: t('orgov.no_screens') }) : list);
 
-  // The first screens came with the page; the rest of this workspace's come on request.
-  let loaded = w.screens.length;
-  const remaining = () => w.matching_count - loaded;
-  if (remaining() > 0) {
+  // The first screens came with the page; the rest of this workspace's come on request, after the
+  // last one shown (a keyset cursor: a screen changing status between clicks is never skipped or
+  // shown twice).
+  const lastShown = w.screens[w.screens.length - 1];
+  let cursor = lastShown ? { after_name: lastShown.name, after_id: lastShown.id } : null;
+  let remaining = w.matching_count - w.screens.length;
+  if (remaining > 0) {
     const more = h('button', { type: 'button', class: 'btn btn-secondary btn-sm org-ov-more' });
-    const label = () => { more.textContent = t('orgov.show_more', { n: remaining() }); };
+    const label = () => { more.textContent = t('orgov.show_more', { n: remaining }); };
     label();
     more.addEventListener('click', async () => {
       more.disabled = true;
       try {
-        const r = await api.orgOverviewScreens(w.id, { offset: loaded, offline });
+        const r = await api.orgOverviewScreens(w.id, { cursor, offline });
         r.screens.forEach((s) => list.append(screenRow(s, w.id)));
-        loaded += r.screens.length;
+        if (r.next) cursor = r.next;
+        remaining = r.remaining;
         if (!r.has_more || !r.screens.length) more.remove(); else { label(); more.disabled = false; }
       } catch (e) {
         more.disabled = false;

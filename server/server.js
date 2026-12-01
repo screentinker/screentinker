@@ -1738,6 +1738,12 @@ const mcpRoute = require('./routes/mcp');
 app.use('/mcp', rateLimit(60000, 120, mcpRoute.rateLimited), mcpRoute);
 
 app.use('/api/auth', require('./routes/auth'));
+/*
+ * One read-only overview of every organization, workspace and screen the caller can reach
+ * (routes/org-overview.js). Mounted on its own path, ahead of the routers below, so it has its own
+ * limiter and its requests are not counted against the SSO and ownership budgets.
+ */
+app.use('/api/organizations/overview', rateLimit(60000, 120), require('./routes/org-overview'));
 // Per-organization SSO configuration. Mounted under /api/organizations so the org id is the
 // route's own subject, which is what the org_owner/org_admin check keys on.
 /*
@@ -1745,12 +1751,6 @@ app.use('/api/auth', require('./routes/auth'));
  * customer-chosen issuer, and a live DNS lookup per domain verification. Everything under
  * /api/auth/* already had a limit; this router was mounted without one.
  */
-/*
- * One read-only overview of every organization, workspace and screen the caller can reach
- * (routes/org-overview.js). Mounted on its own path, ahead of the routers below, so it has its own
- * limiter and its requests are not counted against the SSO and ownership budgets.
- */
-app.use('/api/organizations/overview', rateLimit(60000, 120), require('./routes/org-overview'));
 app.use('/api/organizations', rateLimit(60000, 60), require('./routes/org-sso'));
 // 3.0: Settings > User provisioning (SCIM). Same mount, same org-admin gate, same limiter (above).
 app.use('/api/organizations', require('./routes/org-scim'));

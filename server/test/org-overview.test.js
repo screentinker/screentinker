@@ -34,7 +34,7 @@ const overview = require('../routes/org-overview');
 
 const U = {
   plat: ['platform_admin'], oper: ['platform_operator'],
-  ownerA: ['user'], adminA: ['user'], memberA: ['user'], wsonly: ['user'], ownerB: ['user'], nobody: ['user'],
+  ownerA: ['user'], adminA: ['user'], memberA: ['user'], wsonly: ['user'], ownerB: ['user'], nobody: ['user'], allB: ['user'],
 };
 for (const [k, [role]] of Object.entries(U)) {
   db.prepare("INSERT INTO users (id, email, password_hash, role, name) VALUES (?, ?, 'x', ?, ?)").run('u-ov-' + k, `${k}@overview.test`, role, k);
@@ -57,6 +57,8 @@ ws('ws-ov-b1', 'org-ov-b', 'Malibu'); ws('ws-ov-b2', 'org-ov-b', 'Oxnard');
 db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES ('org-ov-a', ?, 'org_admin')").run(uid('adminA'));
 db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES ('org-ov-a', ?, 'org_member')").run(uid('memberA'));
 db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ('ws-ov-a1', ?, 'workspace_viewer')").run(uid('wsonly'));
+// A member (not an org owner/admin) invited to EVERY workspace of the hotel group: nothing is hidden.
+for (const w of ['ws-ov-b1', 'ws-ov-b2']) db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_editor')").run(w, uid('allB'));
 
 dev('d-ov-a1-1', 'ws-ov-a1', 'Reception', 'online');
 dev('d-ov-a1-2', 'ws-ov-a1', 'Lobby', 'offline');
@@ -172,6 +174,16 @@ test('a workspace-only member sees their own workspace and no sibling, marked pa
   assert.deepEqual((await overviewOf('wsonly', '?q=Ventura')).organizations, []);
 });
 
+test('partial is set only when a workspace of the organization is hidden, and says nothing of how many', async () => {
+  const body = await overviewOf('allB');
+  assert.deepEqual(orgIds(body), ['org-ov-b']);
+  assert.equal(body.organizations[0].partial, false, 'invited to every workspace: nothing hidden');
+  assert.equal(body.organizations[0].workspace_count, 2);
+  const ws1 = (await overviewOf('wsonly')).organizations[0];
+  assert.equal(ws1.partial, true);
+  assert.ok(!('hidden_count' in ws1) && !('has_hidden' in ws1), 'no hidden count in the payload');
+});
+
 test('every workspace shown is exactly one canAccessWorkspace() allows, for every caller', async () => {
   const all = db.prepare("SELECT id, organization_id FROM workspaces WHERE id LIKE 'ws-ov-%'").all();
   for (const who of Object.keys(U)) {
@@ -272,6 +284,17 @@ test('search matches an organization name or one of its workspace names, and tre
   assert.deepEqual((await overviewOf('adminA', '?q=hotel')).organizations, []);
 });
 
+test('search is case-insensitive beyond ASCII', async () => {
+  org('org-ov-zu', 'ZÜRICH Läden', 'ownerB');
+  org('org-ov-gr', 'ΑΘΗΝΑ Καφέ', 'ownerB');
+  ws('ws-ov-zu', 'org-ov-zu', 'Bahnhofstraße');
+  assert.deepEqual(orgIds(await overviewOf('plat', '?q=' + encodeURIComponent('zürich'))), ['org-ov-zu']);
+  assert.deepEqual(orgIds(await overviewOf('plat', '?q=' + encodeURIComponent('Zürich LÄDEN'))), ['org-ov-zu']);
+  assert.deepEqual(orgIds(await overviewOf('plat', '?q=' + encodeURIComponent('αθηνα'))), ['org-ov-gr']);
+  assert.deepEqual(orgIds(await overviewOf('plat', '?q=' + encodeURIComponent('BAHNHOFSTRASSE'))), [], 'ß is not expanded, just folded');
+  assert.deepEqual(orgIds(await overviewOf('plat', '?q=' + encodeURIComponent('bahnhofSTRAẞE'))), ['org-ov-zu'], 'capital sharp s folds to ß');
+});
+
 test('a workspace carries at most 50 screens by name plus its total; load-more returns the rest in order', async () => {
   ws('ws-ov-big', 'org-ov-a', 'Warehouse');
   db.transaction(() => {
@@ -286,17 +309,71 @@ test('a workspace carries at most 50 screens by name plus its total; load-more r
   assert.equal(big.matching_count, 63);
   assert.equal(big.screens[0].name, 'Bay 00'); assert.equal(big.screens[49].name, 'Bay 49');
 
-  const more = await get('/api/organizations/overview/workspaces/ws-ov-big/screens?offset=50', 'adminA');
+  const last = big.screens[49];
+  const more = await get(`/api/organizations/overview/workspaces/ws-ov-big/screens?after_name=${encodeURIComponent(last.name)}&after_id=${last.id}`, 'adminA');
   assert.equal(more.status, 200);
   assert.equal(more.json.total, 63);
   assert.deepEqual(more.json.screens.map((s) => s.name), Array.from({ length: 13 }, (_, i) => `Bay ${50 + i}`));
   assert.equal(more.json.has_more, false);
-  const limited = await get('/api/organizations/overview/workspaces/ws-ov-big/screens?offset=0&limit=5000', 'adminA');
+  assert.equal(more.json.remaining, 0);
+  const limited = await get('/api/organizations/overview/workspaces/ws-ov-big/screens?limit=5000', 'adminA');
   assert.equal(limited.json.screens.length, 63, 'limit is capped at 200, which is more than 63');
-  const offline = await get('/api/organizations/overview/workspaces/ws-ov-big/screens?offline=1&offset=10', 'adminA');
-  assert.equal(offline.json.total, 23);
+  const first = await get('/api/organizations/overview/workspaces/ws-ov-big/screens?offline=1&limit=10', 'adminA');
+  assert.equal(first.json.total, 23);
+  assert.equal(first.json.remaining, 13);
+  const next = first.json.next;
+  const offline = await get(`/api/organizations/overview/workspaces/ws-ov-big/screens?offline=1&after_name=${encodeURIComponent(next.after_name)}&after_id=${next.after_id}`, 'adminA');
   assert.equal(offline.json.screens.length, 13);
   assert.ok(offline.json.screens.every((s) => !s.online));
+});
+
+test('"only offline" load-more never skips or repeats a screen when statuses change between clicks', async () => {
+  const url = (cur) => '/api/organizations/overview/workspaces/ws-ov-big/screens?offline=1&limit=5'
+    + (cur ? `&after_name=${encodeURIComponent(cur.after_name)}&after_id=${cur.after_id}` : '');
+  const seen = [];
+  let r = (await get(url(null), 'adminA')).json;
+  seen.push(...r.screens.map((s) => s.name));                 // Bay 40 .. Bay 44
+  // Between clicks: an already-shown offline screen comes back online, and an unseen one goes offline.
+  db.prepare("UPDATE devices SET status = 'online' WHERE id = 'd-big-41'").run();
+  db.prepare("UPDATE devices SET status = 'offline' WHERE id = 'd-big-39'").run();   // before the cursor: not ours to show now
+  while (r.has_more) {
+    r = (await get(url(r.next), 'adminA')).json;
+    seen.push(...r.screens.map((s) => s.name));
+  }
+  assert.equal(new Set(seen).size, seen.length, 'no screen twice');
+  assert.deepEqual(seen, Array.from({ length: 23 }, (_, i) => `Bay ${40 + i}`), 'every offline screen after the cursor, none skipped');
+  db.prepare("UPDATE devices SET status = 'offline' WHERE id = 'd-big-41'").run();
+  db.prepare("UPDATE devices SET status = 'online' WHERE id = 'd-big-39'").run();
+});
+
+test('a page inlines at most SCREEN_BUDGET screens, shared across its workspaces; totals stay whole', async () => {
+  org('org-ov-budget', 'Budget Chain', 'ownerB');
+  db.transaction(() => {
+    for (let w = 0; w < 60; w++) {
+      const wid = `ws-bud-${String(w).padStart(2, '0')}`;
+      ws(wid, 'org-ov-budget', `Store ${String(w).padStart(2, '0')}`);
+      for (let i = 0; i < 30; i++) dev(`d-bud-${w}-${i}`, wid, `Till ${String(i).padStart(2, '0')}`, i % 3 ? 'online' : 'offline');
+    }
+  })();
+  const body = await overviewOf('plat', '?q=Budget%20Chain');
+  const o = body.organizations[0];
+  assert.equal(o.id, 'org-ov-budget');
+  const inlined = o.workspaces.reduce((n, w) => n + w.screens.length, 0);
+  assert.ok(inlined <= overview.SCREEN_BUDGET, `inlined ${inlined}`);
+  assert.equal(body.screen_cap, Math.floor(overview.SCREEN_BUDGET / 60));
+  assert.ok(o.workspaces.every((w) => w.screens.length === body.screen_cap));
+  assert.equal(o.screen_count, 1800, 'organization total counts every screen');
+  assert.equal(o.online_count, 1200);
+  assert.ok(o.workspaces.every((w) => w.screen_count === 30 && w.matching_count === 30));
+  // The rest of one workspace continues from the last inlined screen.
+  const w0 = o.workspaces[0];
+  const last = w0.screens[w0.screens.length - 1];
+  const rest = await get(`/api/organizations/overview/workspaces/${w0.id}/screens?after_name=${encodeURIComponent(last.name)}&after_id=${last.id}`, 'plat');
+  assert.equal(rest.json.screens.length, 30 - body.screen_cap);
+  assert.deepEqual([...w0.screens, ...rest.json.screens].map((s) => s.name), Array.from({ length: 30 }, (_, i) => `Till ${String(i).padStart(2, '0')}`));
+  // A platform admin's unfiltered first page also respects the budget.
+  const p1 = await overviewOf('plat');
+  assert.ok(p1.organizations.flatMap((x) => x.workspaces).reduce((n, w) => n + w.screens.length, 0) <= overview.SCREEN_BUDGET);
 });
 
 test('a page costs a fixed number of statements however many organizations, workspaces and screens it holds', async () => {

@@ -363,16 +363,19 @@ read-only: organization cards, their workspaces, each workspace's screens with a
 "only offline screens". Choosing a workspace switches to it; choosing a screen switches and opens it.
 
 - API: `GET /api/organizations/overview?page=&q=&offline=` and
-  `GET /api/organizations/overview/workspaces/:id/screens?offset=&limit=&offline=`
+  `GET /api/organizations/overview/workspaces/:id/screens?after_name=&after_id=&limit=&offline=`
+  (a keyset cursor, so a status change between clicks never skips or repeats a screen)
   (`server/routes/org-overview.js`). Signed-in sessions only, never an API token.
 - Reach is `accessibleWorkspaceIds()` (the same set the switcher lists and `switch-workspace`
   allows), plus organizations the caller owns or administers. A workspace member who is not an
   org owner/admin sees only their own workspaces of that organization, and its counts are over
-  those (`partial: true`).
+  those (`partial: true` when at least one is hidden; never how many).
 - Online is `devices.status = 'online'`, the column the Displays page counts, so the two never
   disagree (on a scale-out replica it is the primary's device-summary report).
-- 25 organizations a page, name search over organization and workspace names, at most 50 screens a
-  workspace (by name) with the rest from the per-workspace route; five statements a page.
+- 25 organizations a page; name search over organization and workspace names, case-insensitive in
+  every script (a JS `st_fold` SQL function: NFKC plus Unicode lower case, since SQLite folds ASCII
+  only); at most 50 screens a workspace (by name) and at most 1000 screens a page, shared across its
+  workspaces, with the rest from the per-workspace route; five statements a page.
 
 ## 7. White-label
 
