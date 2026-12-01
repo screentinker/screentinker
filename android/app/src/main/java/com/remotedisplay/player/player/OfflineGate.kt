@@ -46,6 +46,15 @@ object OfflineGate {
         item.isWidget || (item.isRemote && !LiveInput.isLiveInput(item.mimeType) && !Hold.isHold(item.mimeType))
 
     /**
+     * May this widget's render page be held on disk (SlidePageCache) and played from there with the
+     * server gone? A slide always may (#939). Anything else only when the server says its page needs
+     * nothing else (`widget_offline`: a self-contained template, server lib/widget-offline.js); a
+     * template that fetches from the internet itself would load and then sit half empty. A server
+     * that predates the flag sends none, which leaves slides only, as before.
+     */
+    fun holdsPage(widgetType: String?, widgetOffline: Boolean): Boolean = widgetType == "slide" || widgetOffline
+
+    /**
      * Should [index] be passed over right now? Only when it cannot load, and only when some OTHER
      * scheduled item could play from local bytes in its place.
      */

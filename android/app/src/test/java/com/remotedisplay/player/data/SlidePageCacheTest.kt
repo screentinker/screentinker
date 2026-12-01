@@ -25,11 +25,54 @@ class SlidePageCacheTest {
     private var pageBody = ""
     private var pageType = "text/html; charset=utf-8"
     private var pageStatus = 200
+    private var pageCsp = ""
     private val fontEtag = "\"f1\""
 
     @Before fun setUp() { dir = Files.createTempDirectory("slidepages").toFile() }
 
     @After fun tearDown() { sock?.close(); dir.deleteRecursively() }
+
+    @Test fun `a held page is answered with the CSP header the server sent with it`() {
+        val srv = server()
+        val cache = SlidePageCache(dir)
+        // A code template: the server's sandbox header is stored with the page and answered again.
+        pageBody = "<!DOCTYPE html><script id=\"st-values\" type=\"application/json\">{}</script>"
+        pageCsp = "sandbox allow-scripts; default-src 'none'; connect-src 'none'"
+        val code = SlidePageCache.Key("t1", 1, false)
+        assertTrue(cache.fetch(srv, "d", code))
+        assertEquals(pageCsp, cache.cspFor(code))
+        // A slide: the server sent no CSP, so none is answered (an empty header file says so).
+        pageBody = "<body>slide</body>"
+        pageCsp = ""
+        val slide = SlidePageCache.Key("s1", 1, false)
+        assertTrue(cache.fetch(srv, "d", slide))
+        assertNull(cache.cspFor(slide))
+        // The stored header wins over the marker: what the server said, not a guess.
+        pageBody = "<body><script id=\"st-values\" type=\"application/json\">{}</script></body>"
+        val odd = SlidePageCache.Key("s2", 1, false)
+        assertTrue(cache.fetch(srv, "d", odd))
+        assertNull(cache.cspFor(odd))
+        assertNull("not held", cache.cspFor(SlidePageCache.Key("nope", 1, false)))
+        // Dropped pages take their header file with them; kept ones keep it.
+        cache.prune(setOf(code))
+        assertFalse(File(dir, slide.fileName + ".csp").exists())
+        assertEquals("sandbox allow-scripts; default-src 'none'; connect-src 'none'", cache.cspFor(code))
+        assertEquals("one line, whatever arrives", "a  b", SlidePageCache.cleanCsp(" a\r\nb "))
+    }
+
+    @Test fun `a page held by an older build, without its header, falls back to the code marker`() {
+        val cache = SlidePageCache(dir)
+        val code = File(dir, "code.html").apply {
+            // The prelude server lib/templates/render.js buildHtmlDocument writes, with a long meta CSP.
+            writeText("<!DOCTYPE html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"" + "x".repeat(2000) + "\">" +
+                "<meta name=\"referrer\" content=\"no-referrer\"><script id=\"st-values\" type=\"application/json\">{}</script><body></body>")
+        }
+        val slide = File(dir, "slide.html").apply { writeText("<!DOCTYPE html><html><body><div class=\"slide\">st-values</div></body></html>") }
+        assertTrue(cache.isCodePage(code))
+        assertFalse(cache.isCodePage(slide))
+        assertTrue("unreadable: sandboxed, the safe answer", cache.isCodePage(File(dir, "missing.html")))
+        assertEquals("sandbox allow-scripts", SlidePageCache.SANDBOX_CSP)
+    }
 
     /** A minimal HTTP/1.1 server on a ServerSocket (com.sun.net.httpserver is not on the Android test classpath). */
     private fun server(): String {
@@ -51,7 +94,8 @@ class SlidePageCacheTest {
                         requests.add(target + (if (inm != null) " INM=$inm" else ""))
                         val path = target.substringBefore("?")
                         val (status, type, body, extra) = when {
-                            path.startsWith("/api/widgets/") -> listOf(pageStatus.toString(), pageType, if (pageStatus == 200) pageBody else "", "")
+                            path.startsWith("/api/widgets/") -> listOf(pageStatus.toString(), pageType, if (pageStatus == 200) pageBody else "",
+                                if (pageCsp.isNotEmpty()) "Content-Security-Policy: $pageCsp\r\n" else "")
                             path.startsWith("/fonts/") && inm == fontEtag -> listOf("304", "", "", "")
                             path.startsWith("/fonts/") -> listOf("200", "font/woff2", "FONT:$path", "ETag: $fontEtag\r\n")
                             else -> listOf("404", "text/plain", "", "")

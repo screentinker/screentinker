@@ -24,6 +24,7 @@ No Qt here: the matching, the store and the rules are unit tested (tests/test_sl
 
 import asyncio
 import hashlib
+import html
 import logging
 import os
 import re
@@ -57,6 +58,60 @@ def is_slide(raw):
     """A slide assignment: the server says so, or it carries the slide-only `widget_media` list."""
     raw = raw if isinstance(raw, dict) else {}
     return bool(raw.get("widget_id")) and (raw.get("widget_type") == "slide" or isinstance(raw.get("widget_media"), list))
+
+
+def holds_page(raw):
+    """May this assignment's render page be held and played from disk? A slide always may. Anything
+    else only when the server marks it `widget_offline` (server/lib/widget-offline.js: a template
+    whose page needs nothing but itself); one that fetches from the internet itself would load and
+    then sit half empty. A server that predates the flag sends none: slides only, as before."""
+    raw = raw if isinstance(raw, dict) else {}
+    return is_slide(raw) or (bool(raw.get("widget_id")) and raw.get("widget_offline") is True)
+
+
+# A CODE template's page (server/lib/templates/render.js buildHtmlDocument) runs its author's script,
+# in an opaque origin online (the render's CSP header: `sandbox allow-scripts`). Served from st-slide
+# that header would be IGNORED: measured on QtWebEngine 6.8.2 and 6.8.3, a custom scheme's reply
+# headers apply no CSP at all (not sandbox, not even script-src 'none'). So a held page whose stored
+# header sandboxes it (SlidePageCache.csp_for: the header the server sent, kept with the page) is
+# never the top document: the slot gets FRAME_HTML, an iframe with that header's sandbox tokens (the
+# web player's own arrangement), and only the frame's request, marked FRAME_PARAM, gets the page.
+# A page held by an older build has no stored header; then the `st-values` block the server writes at
+# the top of every code template decides. A slide is served online with no CSP and is served as before.
+CODE_MARKER = b'<script id="st-values" type="application/json">'
+CODE_MARKER_SCAN = 8192
+CSP_SUFFIX = ".csp"
+MAX_CSP = 8192
+SANDBOX_CSP = "sandbox allow-scripts"
+_SANDBOX_TOKEN_RE = re.compile(r"^allow-[a-z-]{1,40}$")
+
+
+def clean_csp(v):
+    """A stored header value: one line, bounded."""
+    return (v or "").replace("\r", " ").replace("\n", " ").strip()[:MAX_CSP]
+
+
+def sandbox_tokens(csp):
+    """The tokens of the policy's `sandbox` directive (["allow-scripts"]), or None when the policy does
+    not sandbox. Only well-formed allow-* tokens are kept: they go into an HTML attribute."""
+    for d in (csp or "").replace(",", ";").split(";"):
+        parts = d.strip().split()
+        if parts and parts[0].lower() == "sandbox":
+            return [t for t in parts[1:] if _SANDBOX_TOKEN_RE.match(t.lower())]
+    return None
+FRAME_PARAM = "st_frame=1"
+FRAME_HTML = ('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+              '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}'
+              'iframe{display:block;border:0;width:100%;height:100%;background:transparent}</style></head>'
+              '<body><iframe sandbox="{sandbox}" src="{src}"></iframe></body></html>')
+
+
+def is_code_page(path):
+    try:
+        with open(path, "rb") as f:
+            return CODE_MARKER in f.read(CODE_MARKER_SCAN)
+    except OSError:
+        return True          # unreadable: the safe answer
 
 
 # ---------------------------------------------------------------------------------------------- media
@@ -228,6 +283,7 @@ class SlidePageCache:
                 if r.status != 200 or not r.headers.get("Content-Type", "").lower().startswith("text/html"):
                     log.info("slide page %s: HTTP %s", key.widget_id, r.status)
                     return False
+                csp = clean_csp(", ".join(r.headers.getall("Content-Security-Policy", [])))
                 body = await r.read()
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
             log.info("slide page %s fetch failed: %s", key.widget_id, e)
@@ -235,6 +291,8 @@ class SlidePageCache:
         if not body:
             return False
         html = body.decode("utf-8", "replace")
+        # The header first: a page on disk is never without the header it was served with.
+        _write_atomically(os.path.join(self.root, key.file_name + CSP_SUFFIX), csp.encode("utf-8"))
         _write_atomically(os.path.join(self.root, key.file_name), html.encode("utf-8"))
         for fp in font_paths(html):
             await self.fetch_font(session, server, fp)
@@ -266,6 +324,19 @@ class SlidePageCache:
             return bool(have)
 
     # -- housekeeping
+    def csp_for(self, key):
+        """The Content-Security-Policy the server sent with `key`'s held page ("" = none: a slide), or
+        None when the page is not held. A page held by an older build has no stored header: then the
+        code marker decides, and a code template gets SANDBOX_CSP."""
+        page = self.page_file(key)
+        if not page:
+            return None
+        stored = os.path.join(self.root, key.file_name + CSP_SUFFIX)
+        if os.path.isfile(stored):
+            raw = self._read(stored)
+            return clean_csp(raw) if raw is not None else SANDBOX_CSP
+        return SANDBOX_CSP if is_code_page(page) else ""
+
     def prune(self, keep):
         """Keep the pages of `keep` and the fonts they name; delete every other page and font. Run
         only from a payload with assignments: an empty push says nothing about the next outage."""
@@ -279,8 +350,13 @@ class SlidePageCache:
             if n in keep_names:
                 keep_fonts.update(_font_name(fp) for fp in font_paths(self._read(p) or ""))
                 continue
-            # A kept page still being written keeps its temp file.
-            if n.endswith(".html") or (n.endswith(".tmp") and n[:-4] not in keep_names):
+            # A kept page still being written keeps its temp files (the page's and its header's).
+            tmp_base = n[:-4] if n.endswith(".tmp") else None
+            if tmp_base is not None and tmp_base.endswith(CSP_SUFFIX):
+                tmp_base = tmp_base[:-len(CSP_SUFFIX)]
+            stale_header = n.endswith(CSP_SUFFIX) and n[:-len(CSP_SUFFIX)] not in keep_names
+            stale_tmp = tmp_base is not None and tmp_base not in keep_names
+            if n.endswith(".html") or stale_header or stale_tmp:
                 try:
                     os.unlink(p)
                     removed += 1
@@ -306,6 +382,7 @@ def resolve(url, server, device_id, pages, media_index, media_file):
     """What the st-slide handler answers for `url` (a full, still percent-encoded st-slide URL):
 
       ("file", path, mime)   serve that file (Qt applies the request's Range itself)
+      ("data", bytes, mime)  answer these bytes (the sandboxed frame around a held code template)
       ("redirect", url)      the same path on the server: not held (yet), or not ours to hold
       ("fail", why)          nothing sensible to answer
 
@@ -332,6 +409,11 @@ def resolve(url, server, device_id, pages, media_index, media_file):
         key = PageKey(m.group(1), rev, (q.get("transparent") or [""])[0] == "1")
         f = pages.page_file(key)
         if f:
+            tokens = sandbox_tokens(pages.csp_for(key))
+            if tokens is not None and FRAME_PARAM not in (u.query or "").split("&"):
+                src = "%s%s?%s&%s" % (LOCAL_ORIGIN, path, u.query, FRAME_PARAM)
+                body = FRAME_HTML.replace("{sandbox}", " ".join(tokens)).replace("{src}", html.escape(src, quote=True))
+                return ("data", body.encode("utf-8"), "text/html; charset=utf-8")
             return ("file", f, "text/html; charset=utf-8")
         # Not held (pruned between mount and load): the server's page, with this player's device.
         return ("redirect", server_render_url(server, device_id, key)) if server else ("fail", "page not held")

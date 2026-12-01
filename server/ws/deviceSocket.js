@@ -636,16 +636,24 @@ function refreshWidgetRevs(assignments, deviceId = null) {
       /*
        * The photos and clips a slide shows (lib/slide-media.js), so a player can hold them offline
        * the way it holds playlist media. Live, like the rev: an edit that swaps a photo changes what
-       * must be cached without a re-publish. Only for slides; anything else carries none.
+       * must be cached without a re-publish. Slides and slide-kind templates (the same renderer);
+       * anything else carries none.
+       *
+       * widget_offline (lib/widget-offline.js): the render page needs nothing but itself, its fonts
+       * and widget_media, so a player may hold it and play it with the server gone. Without it a
+       * player skips the widget offline, as it always did.
        */
-      if (facts.widget_type === 'slide') {
+      const off = require('../lib/widget-offline').offlineOf(db, facts);
+      if (off.media) {
         const sm = require('../lib/slide-media');
-        a.widget_media = sm.slideMediaFor(db, facts.config, facts.workspace_id);
+        a.widget_media = off.media;
         // A replaced photo or clip gets a new filepath, but the slide's page is cached by URL
         // (immutable, keyed by widget_rev): without this a screen kept the old page, asked for the
         // deleted file and showed a broken video until the slide itself was edited (#948).
         a.widget_rev = Number(a.widget_rev) + sm.mediaRevSalt(a.widget_media);
       } else if (a.widget_media) delete a.widget_media;
+      if (off.offline) a.widget_offline = true;
+      else if (a.widget_offline) delete a.widget_offline;
       // A cloud document is framed same-origin too: Google's embed breaks in an opaque origin, and its
       // render document runs no script at all (lib/cloud-docs.js, enforced by its CSP).
       // A Power BI dashboard too (#931): the sandbox is inherited by Microsoft's frame inside it, which

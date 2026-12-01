@@ -45,6 +45,12 @@ function referencedBySlide(db, content) {
     let cfg;
     try { cfg = JSON.parse(r.config || '{}'); } catch (_) { continue; }
     if (slideContentIds(cfg).includes(content.id)) return true;
+    // A slide-kind TEMPLATE (config.template is its "<catalog>/<id>"; a slide's is an object) lists
+    // its photos as widget_media too (lib/widget-offline.js): the same answer, worked out the same way.
+    if (cfg && typeof cfg.template === 'string') {
+      const off = require('./widget-offline').offlineOf(db, { widget_type: 'template', config: r.config, workspace_id: content.workspace_id });
+      if (off.media && off.media.some((m) => m && m.content_id === content.id)) return true;
+    }
   }
   return false;
 }

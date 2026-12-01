@@ -1329,10 +1329,12 @@
         /*
          * And each SLIDE's page, for the same reason: its media is no use without the document that
          * shows it. Fetched with the exact URL the iframe will load (routes/widgets.js marks a
-         * rev-pinned render immutable), so the frame's own request is a cache hit later.
+         * rev-pinned render immutable), so the frame's own request is a cache hit later. Any other
+         * widget the server marks widget_offline (a self-contained template: lib/widget-offline.js)
+         * too, so it plays offline without having played online first.
          */
         for (const it of all) {
-          if (!it || it.widget_type !== 'slide' || !it.widget_id) continue;
+          if (!it || (it.widget_type !== 'slide' && !it.widget_offline) || !it.widget_id) continue;
           fetch(`${config.serverUrl}/api/widgets/${it.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${it.widget_rev||0}${it.transparent_bg ? '&transparent=1' : ''}`,
             { credentials: 'omit' }).catch(() => {});
         }

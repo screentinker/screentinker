@@ -18,7 +18,7 @@ file:// — every byte it gets is one resolve() chose.
 
 import logging
 
-from PySide6.QtCore import QFile, QIODevice, QUrl
+from PySide6.QtCore import QBuffer, QByteArray, QFile, QIODevice, QUrl
 from PySide6.QtWebEngineCore import QWebEngineUrlRequestJob, QWebEngineUrlScheme, QWebEngineUrlSchemeHandler
 
 from ..player import slide_cache
@@ -54,6 +54,11 @@ class SlideSchemeHandler(QWebEngineUrlSchemeHandler):
                 job.fail(QWebEngineUrlRequestJob.Error.UrlNotFound)
                 return
             job.reply(what[2].encode(), f)
+        elif what[0] == "data":
+            buf = QBuffer(job)               # owned by the job, like the QFile above
+            buf.setData(QByteArray(what[1]))
+            buf.open(QIODevice.OpenModeFlag.ReadOnly)
+            job.reply(what[2].encode(), buf)
         elif what[0] == "redirect":
             job.redirect(QUrl(what[1]))
         else:

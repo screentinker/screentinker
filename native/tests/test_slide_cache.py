@@ -76,6 +76,9 @@ class FakeServer:
         self.hits.append(("page", req.match_info["wid"], dict(req.query)))
         if req.match_info["wid"] == "missing":
             return web.Response(status=404, text="no")
+        if req.match_info["wid"].startswith("code"):
+            return web.Response(text=CODE_PAGE, content_type="text/html",
+                                headers={"Content-Security-Policy": "sandbox allow-scripts; default-src 'none'"})
         return web.Response(text=PAGE, content_type="text/html")
 
     async def font(self, req):
@@ -234,3 +237,72 @@ def test_resolve_refuses_what_is_not_ours(tmp_path):
     assert r("st-slide://slide/api/widgets/w1/render?rev=x")[0] == "fail"
     # No server configured (unpaired): nothing to redirect to.
     assert r("st-slide://slide/uploads/content/other.png", server="")[0] == "fail"
+
+
+def test_holds_page_follows_the_servers_widget_offline():
+    assert SC.holds_page(slide())
+    assert SC.holds_page({"widget_id": "w", "widget_type": "template", "widget_offline": True})
+    assert not SC.holds_page({"widget_id": "w", "widget_type": "template"})        # fetches from the internet itself
+    assert not SC.holds_page({"widget_id": "w", "widget_type": "template", "widget_offline": "yes"})
+    assert not SC.holds_page({"widget_type": "template", "widget_offline": True})  # no widget id
+    assert not SC.holds_page(None)
+
+
+CODE_PAGE = ('<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + "x" * 2000 + '">'
+             '<meta name="referrer" content="no-referrer"><script id="st-values" type="application/json">{}</script><body></body>')
+
+
+def test_fetch_keeps_the_header_the_page_was_served_with(tmp_path):
+    pages = SC.SlidePageCache(str(tmp_path / "pages"))
+
+    async def go(fs, s, url):
+        code, slide_key = SC.PageKey("code1", 1), SC.PageKey("w1", 1)
+        assert await pages.fetch(s, url, "dev1", code)
+        assert await pages.fetch(s, url, "dev1", slide_key)
+        assert pages.csp_for(code) == "sandbox allow-scripts; default-src 'none'"
+        assert pages.csp_for(slide_key) == "", "the server sent none: none is answered"
+        assert pages.csp_for(SC.PageKey("nope", 1)) is None
+        pages.prune({code})
+        assert not os.path.exists(os.path.join(pages.root, slide_key.file_name + ".csp")), "dropped with its page"
+        assert pages.csp_for(code) == "sandbox allow-scripts; default-src 'none'"
+    asyncio.run(_with_server(go))
+
+
+def test_sandbox_tokens_and_clean_csp():
+    assert SC.sandbox_tokens("sandbox allow-scripts; default-src 'none'") == ["allow-scripts"]
+    assert SC.sandbox_tokens("default-src 'none'; SANDBOX") == []                  # fully sandboxed
+    assert SC.sandbox_tokens("default-src 'none'") is None
+    assert SC.sandbox_tokens("") is None and SC.sandbox_tokens(None) is None
+    assert SC.sandbox_tokens('sandbox allow-scripts "><script>x</script>') == ["allow-scripts"], "attribute-safe tokens only"
+    assert SC.clean_csp(" a\r\nb ") == "a  b"
+
+
+def test_a_held_code_template_is_never_the_top_document(tmp_path):
+    # Qt applies no CSP from a custom scheme's headers (measured), so the sandbox comes from an iframe
+    # built from the header the server sent with the page.
+    pages = SC.SlidePageCache(str(tmp_path / "pages"))
+    _write(pages, SC.PageKey("t1", 3, False), CODE_PAGE)
+    open(os.path.join(pages.root, SC.PageKey("t1", 3, False).file_name + ".csp"), "w").write("sandbox allow-scripts allow-forms; default-src 'none'")
+    res = lambda url: SC.resolve(url, "http://srv:3001", "dev1", pages, {}, lambda e: None)
+    kind, body, mime = res("st-slide://slide/api/widgets/t1/render?rev=3")
+    assert kind == "data" and mime.startswith("text/html")
+    assert b'<iframe sandbox="allow-scripts allow-forms" src="st-slide://slide/api/widgets/t1/render?rev=3&amp;st_frame=1">' in body
+    assert b"allow-same-origin" not in body
+    # The frame's own request gets the page.
+    framed = res("st-slide://slide/api/widgets/t1/render?rev=3&st_frame=1")
+    assert framed == ("file", pages.page_file(SC.PageKey("t1", 3, False)), "text/html; charset=utf-8")
+    # A stored empty header (the server sent none) is served directly, whatever the page contains.
+    _write(pages, SC.PageKey("s2", 1, False), CODE_PAGE)
+    open(os.path.join(pages.root, SC.PageKey("s2", 1, False).file_name + ".csp"), "w").write("")
+    assert res("st-slide://slide/api/widgets/s2/render?rev=1")[0] == "file"
+
+
+def test_a_page_held_by_an_older_build_falls_back_to_the_code_marker(tmp_path):
+    pages = SC.SlidePageCache(str(tmp_path / "pages"))
+    _write(pages, SC.PageKey("t1", 3, False), CODE_PAGE)              # no .csp file: held before this
+    _write(pages, SC.PageKey("w1", 1, False))
+    res = lambda url: SC.resolve(url, "http://srv:3001", "dev1", pages, {}, lambda e: None)
+    kind, body, _ = res("st-slide://slide/api/widgets/t1/render?rev=3")
+    assert kind == "data" and b'<iframe sandbox="allow-scripts"' in body
+    assert res("st-slide://slide/api/widgets/w1/render?rev=1")[0] == "file"
+    assert SC.is_code_page(str(tmp_path / "missing.html")), "unreadable: the safe answer"

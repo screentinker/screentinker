@@ -80,8 +80,8 @@ test('remote content is listed with its URL (the player fetches it itself; nothi
 test('refreshWidgetRevs stamps widget_media on slide items, live, and strips it from anything else', () => {
   const src = read('ws/deviceSocket.js');
   const fn = src.slice(src.indexOf('function refreshWidgetRevs('), src.indexOf('\n}\n', src.indexOf('function refreshWidgetRevs(')));
-  assert.match(fn, /if \(facts\.widget_type === 'slide'\) \{/);
-  assert.match(fn, /a\.widget_media = sm\.slideMediaFor\(db, facts\.config, facts\.workspace_id\);/);
+  assert.match(fn, /const off = require\('\.\.\/lib\/widget-offline'\)\.offlineOf\(db, facts\);/);
+  assert.match(fn, /a\.widget_media = off\.media;/);
   // #948: and a replaced file moves the rev, after the rev is set, so the cached page is refetched.
   assert.match(fn, /a\.widget_rev = Number\(a\.widget_rev\) \+ sm\.mediaRevSalt\(a\.widget_media\);/);
   assert.ok(fn.indexOf('mediaRevSalt') > fn.indexOf('a.widget_rev = rev;'), 'salted after the base rev is stamped');
@@ -186,7 +186,7 @@ test('the player pins widget_media, indexes it at a cold start, and answers only
   assert.match(h, /f\.contentWindow === ev\.source/, 'a frame this page mounted');
   assert.match(p, /fetch\(mediaUrl\(m\), \{ headers: \{ 'X-ST-Cache-Only': '1' \}/);
   // And each slide's page is warmed with the iframe's exact URL.
-  assert.match(p, /it\.widget_type !== 'slide'[\s\S]{0,200}\/api\/widgets\/\$\{it\.widget_id\}\/render\?device=\$\{encodeURIComponent\(config\.deviceId\|\|''\)\}&rev=\$\{it\.widget_rev\|\|0\}/);
+  assert.match(p, /it\.widget_type !== 'slide' && !it\.widget_offline[\s\S]{0,200}\/api\/widgets\/\$\{it\.widget_id\}\/render\?device=\$\{encodeURIComponent\(config\.deviceId\|\|''\)\}&rev=\$\{it\.widget_rev\|\|0\}/);
   // legacy.html is a build of index.html: it must carry the same handler.
   assert.ok(read('player/legacy.html').includes('st-slide-media-reply'));
 });

@@ -30,6 +30,9 @@ data class PlaylistItem(
     // the copy already on disk forever, because nothing about the id or the URL would differ.
     val contentRev: Long = 0L,
     val widgetType: String? = null,
+    // The server's word that this widget's render page needs nothing but itself, its fonts and its
+    // widget_media (server lib/widget-offline.js), so a held copy may play offline (OfflineGate.holdsPage).
+    val widgetOffline: Boolean = false,
     // The widget's config JSON (as the server sends it: a string). Read for interactive webpage
     // items (#473, kiosk/KioskLogic.kt); every other widget renders from the server's render page.
     val widgetConfig: String? = null,
@@ -486,6 +489,7 @@ class PlaylistController(
                     widgetPanel = if (obj.isNull("widget_panel")) "" else obj.optString("widget_panel", ""),
                     contentRev = obj.optLong("content_rev", 0L),
                     widgetType = if (obj.isNull("widget_type")) null else obj.optString("widget_type", "").ifEmpty { null },
+                    widgetOffline = obj.optBoolean("widget_offline", false),
                     widgetConfig = when (val wc = obj.opt("widget_config")) {
                         is String -> wc.ifEmpty { null }
                         is JSONObject -> wc.toString()
