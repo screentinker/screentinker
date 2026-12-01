@@ -586,6 +586,34 @@ async function syncFolderNow(folderId, { trigger = 'schedule' } = {}) {
     summary.skipped_other = listing.files.filter((f) => !f.media).length;
 
     const mapped = new Map(db.prepare('SELECT * FROM cloud_folder_items WHERE folder_id = ?').all(folder.id).map((r) => [r.remote_id, r]));
+    /*
+     * A provider whose ids are paths on a case-insensitive store (lib/server-folder.js) renames case
+     * only: Lobby/a.png becoming lobby/a.png must keep its library item, not be removed, deleted and
+     * copied again under a new id (every screen re-downloading). Rule, deterministic also on a
+     * case-SENSITIVE share holding both a.png and A.png: an exact id always wins; a mapped id that is
+     * NOT in the listing any more is taken over by the first unmapped listed file whose id equals it
+     * ignoring case, in code-point order of the ids. Same size and mtime: unchanged (the rename only
+     * moved its ctime); otherwise the usual replace. Only on a complete listing (an unlisted id may
+     * still exist).
+     */
+    if (provider.CASE_INSENSITIVE_IDS && complete) {
+      const listed = new Set(media.map((f) => f.id));
+      const orphans = new Map();
+      for (const rid of [...mapped.keys()].sort()) {
+        if (!listed.has(rid) && !orphans.has(lc(rid))) orphans.set(lc(rid), mapped.get(rid));
+      }
+      const fresh = media.filter((f) => !mapped.has(f.id)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const f of fresh) {
+        const row = orphans.get(lc(f.id));
+        if (!row) continue;
+        orphans.delete(lc(f.id));
+        const sameBytes = String(row.tag).split(':').slice(0, 2).join(':') === String(f.tag).split(':').slice(0, 2).join(':');
+        const tag = sameBytes ? f.tag : row.tag;
+        db.prepare('UPDATE cloud_folder_items SET remote_id = ?, tag = ? WHERE folder_id = ? AND remote_id = ?').run(f.id, tag, folder.id, row.remote_id);
+        mapped.delete(row.remote_id);
+        mapped.set(f.id, { ...row, remote_id: f.id, tag });
+      }
+    }
     const actor = { userId: null, kind: 'system', label: PROVIDER_LABEL[folder.provider] || 'Folder sync' };
     /*
      * WHO the bytes are written for (lib/content-replace.js `writer`): the folder's creator. Without
@@ -646,7 +674,9 @@ async function syncFolderNow(folderId, { trigger = 'schedule' } = {}) {
         if (summary.errors.length < 10) summary.errors.push(`${f.path}: ${e && e.message}`);
       } finally {
         // ingest/replace rename the .part on success; anything left is ours to remove.
-        if (tmp && fs.existsSync(tmp.path)) { try { fs.unlinkSync(tmp.path); } catch { /* */ } }
+        // Async: with the library itself on a share (docs/onprem-smb-share.md pattern B) a sync call
+        // here could block the event loop on a dead mount.
+        if (tmp) await fs.promises.unlink(tmp.path).catch(() => { /* already renamed or gone */ });
       }
       heartbeat();
     }

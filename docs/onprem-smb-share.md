@@ -71,10 +71,13 @@ There are two ways to use a share. **Pattern A is the one to use.** Pattern B is
   directory), so the server needs room for a copy of everything it syncs. Storage quotas and the
   server's `MAX_FILE_SIZE` apply exactly as to uploads.
 - **Interval:** every 5 to 1440 minutes (default 15). **Sync now** on the folder runs one at once.
-- **What counts as a change:** size, modification time, change time and file id together. A copy
-  that keeps the old modification time and size (Explorer, robocopy and `docker cp` all keep the
-  modification time) is still seen as a change. The flip side: changing only a file's attributes or
-  permissions on the share also re-copies it once.
+- **What counts as a change:** size, modification time and change time together. A normal save or
+  copy is detected. A copy that keeps the old modification time and the same size (Explorer,
+  robocopy and `docker cp` keep the modification time) is detected only when the copy **creates a
+  new file** (its change time is new). Overwriting a file in place with the same size while keeping
+  its old timestamps cannot be seen over SMB at all (Samba reports the change time as equal to the
+  modification time); delete the old file first, or save it normally. Changing only a file's
+  attributes or permissions on the share re-copies it once.
 - **Files still being copied:** a file whose modification time (or change time) is within the last
   60 seconds is left for the next sync, and the summary says how many are waiting. A large video
   dropped onto the share therefore appears one sync after the copy finishes, never half-copied.
@@ -95,11 +98,13 @@ There are two ways to use a share. **Pattern A is the one to use.** Pattern B is
 - **One sync at a time:** server folder syncs run one after another, and the folder picker makes at
   most one request at a time to each root (a second one is answered "the share is not responding").
   A share that stops answering blocks the calls made to it, and Node runs file calls on a small pool
-  of threads (4 by default) that also serves the server's own files. If several roots live on
+  of threads (4 by default) that also serves the server's own files. A folder-picker request that
+  gets no answer within 15 seconds is answered "the share is not responding", but the call it made
+  can keep its thread busy until the kernel gives up on the share. If several roots live on
   different file servers, `UV_THREADPOOL_SIZE=16` in the server's environment leaves more room.
 - **Names:** characters Windows does not allow (`< > : " | ? *`) in names created on the Linux or
-  NAS side appear mangled through SMB (for example as private-use characters). Name files and
-  folders from Windows.
+  NAS side appear mangled through SMB, as 8.3-style names such as `_U5DLU~R`. Name files and folders
+  from Windows.
 
 ### One playlist per subfolder: a folder is a sign group
 
@@ -235,6 +240,10 @@ Create the mount point and add one line to `/etc/fstab` (one line, shown wrapped
 - `ro`: pattern A never writes to the share. Leave it out only for pattern B.
 - `_netdev,nofail,x-systemd.automount`: boot does not hang or fail when the file server is
   unreachable; the share mounts on first access.
+- Keep `serverino` (the default; do not add `noserverino`). With `noserverino` the client makes up
+  inode numbers that change on every reconnect. ScreenTinker no longer uses inode numbers to detect
+  changes for that reason, but other tools (backup, `find -inum`, anything that tracks files by
+  inode) are confused by it.
 - `seal` works against a stock Samba server as well as Windows (AES-128-GCM is negotiated); no
   setting is needed on the server side.
 
@@ -315,7 +324,7 @@ volumes:
     driver_opts:
       type: cifs
       device: "//fileserver.example.org/Signage"
-      o: "username=svc-signage-read,password=the-password,domain=EXAMPLE,vers=3.1.1,seal,ro,uid=0,gid=0,file_mode=0440,dir_mode=0550"
+      o: "username=svc-signage-read,password=the-password,domain=EXAMPLE,vers=3.1.1,seal,ro,uid=0,gid=0,file_mode=0440,dir_mode=0550,nosuid,nodev,noexec"
 ```
 
 - `uid=` and `gid=` must be **numbers** here: Docker passes the options to the kernel directly,

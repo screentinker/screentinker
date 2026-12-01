@@ -448,8 +448,11 @@ test('E: a subfolder renamed (case only) keeps its playlist; one that disappears
   const lobby = subRows(id).get('Lobby').playlist_id;
   const cafe = subRows(id).get('Cafe').playlist_id;
   fs.renameSync(path.join(SHARE, 'TreeE', 'Lobby'), path.join(SHARE, 'TreeE', 'lobby'));
+  const before = db.prepare("SELECT content_id FROM cloud_folder_items WHERE folder_id = ? AND remote_id = 'TreeE/Lobby/te-a.png'").get(id).content_id;
   let out = await syncId(id);
   assert.equal(out.status, 'ok', out.error);
+  assert.equal(out.summary.added + out.summary.removed + out.summary.updated, 0, 'no churn: the same items under the new case');
+  assert.equal(db.prepare("SELECT content_id FROM cloud_folder_items WHERE folder_id = ? AND remote_id = 'TreeE/lobby/te-a.png'").get(id).content_id, before);
   assert.equal(subRows(id).get('lobby').playlist_id, lobby, 'the same playlist, re-keyed');
   assert.equal(subRows(id).get('lobby').gone, 0);
   assert.deepEqual(listOf(lobby), ['te-a.png']);
@@ -562,14 +565,19 @@ test('G: subfolder playlists are keyed by the provider\'s id: "/" in a name, and
   } finally { delete folders.PROVIDERS.fake; }
 });
 
-test('I: a time in the future (file server clock ahead) does not hold a file back forever', async () => {
+test('I: a future time (clock skew) settles once two listings saw the same size and times', async () => {
   put('TreeI/ti.png', png(2, 2, [111, 1, 1]));
+  const p = path.join(SHARE, 'TreeI', 'ti.png');
   const future = new Date(Date.now() + 3600 * 1000);
-  fs.utimesSync(path.join(SHARE, 'TreeI', 'ti.png'), future, future);
+  fs.utimesSync(p, future, future);
   config.serverFolderSettleSec = 60;
   try {
-    const listing = await sf.listFolder(null, 'Signage', 'TreeI');
-    assert.equal(listing.files[0].pending, false);
+    assert.equal((await sf.listFolder(null, 'Signage', 'TreeI')).files[0].pending, true, 'first sight: maybe still being written');
+    assert.equal((await sf.listFolder(null, 'Signage', 'TreeI')).files[0].pending, false, 'unchanged since: settled, no waiting for our clock');
+    fs.appendFileSync(p, Buffer.from('more'));                 // still growing
+    fs.utimesSync(p, future, future);
+    assert.equal((await sf.listFolder(null, 'Signage', 'TreeI')).files[0].pending, true, 'it grew: wait again');
+    assert.equal((await sf.listFolder(null, 'Signage', 'TreeI')).files[0].pending, false);
   } finally { config.serverFolderSettleSec = 0; }
 });
 
@@ -602,4 +610,88 @@ test('L: the root is checked once per sync, not once per file', async () => {
     assert.equal(itemCount(r.body.id), 6);
     assert.ok(calls <= 2, `readdir called ${calls} times for 6 files`);
   } finally { fs.promises.readdir = real; }
+});
+
+/* ── round 3: no sync fs on the share, browse timeout, tag, case, write errors ────────────── */
+
+test('1: nothing touches the share synchronously (available, sync, browse, routes)', async () => {
+  put('TreeS/ts1.png', png(2, 2, [141, 1, 1]));
+  put('TreeS/Sub/ts2.png', png(2, 2, [142, 1, 1]));
+  const id = await addSync('TreeS');
+  put('TreeS/ts3.png', png(2, 2, [143, 1, 1]));
+  fs.unlinkSync(path.join(SHARE, 'TreeS', 'ts1.png'));
+  sf._realCache.clear();
+  const shareReal = fs.realpathSync(SHARE);
+  const hits = [];
+  const saved = {};
+  for (const k of Object.keys(fs)) {
+    if (!k.endsWith('Sync') || typeof fs[k] !== 'function') continue;
+    saved[k] = fs[k];
+    fs[k] = function (...args) {
+      const a = args[0];
+      if (typeof a === 'string' && (a.startsWith(SHARE) || a.startsWith(shareReal))) hits.push(`${k}(${a})`);
+      return saved[k].apply(this, args);
+    };
+  }
+  try {
+    assert.equal(sf.available(), true);
+    assert.deepEqual(sf.roots().map((r) => r.label), ['Signage']);
+    const out = await syncId(id);
+    assert.equal(out.status, 'ok', out.error);
+    assert.equal(out.summary.added, 1);
+    assert.equal(out.summary.removed, 1);
+    assert.equal((await call('admin', 'GET', '/local')).status, 200);
+    assert.equal((await call('admin', 'GET', '/local/browse')).status, 200);
+    assert.equal((await call('admin', 'GET', '/local/browse?path=Signage%2FTreeS')).status, 200);
+  } finally { Object.assign(fs, saved); }
+  assert.deepEqual(hits, [], 'no synchronous fs call on a share path');
+});
+
+test('2: a browse that hangs answers 503 after the timeout, and frees the slot', async () => {
+  const real = fs.promises.readdir;
+  sf._setBrowseTimeout(150);
+  fs.promises.readdir = (p, ...rest) => (String(p).startsWith(fs.realpathSync(SHARE)) ? new Promise(() => {}) : real(p, ...rest));
+  try {
+    const t0 = Date.now();
+    const r = await call('admin', 'GET', '/local/browse?path=Signage');
+    assert.equal(r.status, 503);
+    assert.ok(Date.now() - t0 < 2000, 'answered promptly');
+    assert.equal(sf._browsing.size, 0, 'the slot is free again');
+    const top = await call('admin', 'GET', '/local/browse');
+    assert.equal(top.status, 200);
+    assert.equal(top.body.folders[0].available, false);
+  } finally { fs.promises.readdir = real; sf._setBrowseTimeout(15000); }
+});
+
+test('3: the change tag has no inode (cifs renumbers inodes on reconnect)', () => {
+  assert.equal(sf.tagOf({ size: 10, mtimeMs: 2000.7, ctimeMs: 3000.2, ino: 99 }), '10:2000:3000');
+});
+
+test('4: a case-only rename keeps the same items; an exact name always wins on a case-sensitive share', async () => {
+  put('TreeCI/Pic.png', png(2, 2, [151, 1, 1]));
+  const id = await addSync('TreeCI');
+  const content = () => db.prepare('SELECT remote_id, content_id FROM cloud_folder_items WHERE folder_id = ? ORDER BY remote_id').all(id);
+  const before = content()[0].content_id;
+  fs.renameSync(path.join(SHARE, 'TreeCI', 'Pic.png'), path.join(SHARE, 'TreeCI', 'pic.png'));
+  let out = await syncId(id);
+  assert.equal(out.summary.added + out.summary.removed + out.summary.updated, 0);
+  assert.deepEqual(content(), [{ remote_id: 'TreeCI/pic.png', content_id: before }]);
+  put('TreeCI/PIC.png', png(2, 2, [152, 1, 1]));           // both now: the exact one keeps its item
+  out = await syncId(id);
+  assert.equal(out.summary.added, 1);
+  assert.equal(content().find((r) => r.remote_id === 'TreeCI/pic.png').content_id, before);
+  fs.unlinkSync(path.join(SHARE, 'TreeCI', 'pic.png'));
+  out = await syncId(id);
+  assert.equal(out.summary.removed, 1, 'PIC.png has its own item, so pic.png simply leaves');
+  assert.deepEqual(content().map((r) => r.remote_id), ['TreeCI/PIC.png']);
+});
+
+test('5: a write error on our side (ENOSPC) is reported as ours', async () => {
+  put('TreeW/tw.png', png(2, 2, [161, 1, 1]));
+  const { Writable } = require('node:stream');
+  const real = fs.createWriteStream;
+  fs.createWriteStream = () => new Writable({ write(_c, _e, cb) { const e = new Error('no space left on device'); e.code = 'ENOSPC'; cb(e); } });
+  try {
+    await assert.rejects(sf.downloadFile(null, 'Signage', 'TreeW/tw.png', { destDir: config.contentDir }), /could not be stored on this server \(ENOSPC\)/);
+  } finally { fs.createWriteStream = real; }
 });

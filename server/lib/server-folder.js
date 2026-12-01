@@ -57,24 +57,42 @@ class ServerFolderError extends Error {
 // syncs run one at a time (a dead share blocks a threadpool thread per call in flight).
 const EMPTY_IS_SUSPECT = true;
 const SERIAL = true;
+// A file's id (its path) matches case-insensitively when the exact path is gone: a case-only rename
+// on a Windows share keeps the library items (lib/cloud-folders.js).
+const CASE_INSENSITIVE_IDS = true;
 
 /* ============================== roots ============================== */
 
 const isInside = (child, parent) => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
-function realOr(p) { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 
-// The server's own state. A root may not be, contain or sit inside any of these.
+/*
+ * ⚠️ NO SYNCHRONOUS fs CALL MAY TOUCH A SHARE PATH. On a share that stopped answering, each call
+ * waits for the kernel's timeout (about 10 s on cifs); a *Sync call does that ON THE EVENT LOOP, and
+ * the whole server froze for 10 to 20 s at a time during an outage (one realpathSync per request
+ * that asked "is the feature available?"). So roots() and available() read only the configuration;
+ * everything that touches a root is async (threadpool), and a root's realpath is resolved by
+ * checkRoot and cached here (label -> { path, real }).
+ */
+const realCache = new Map();
+
+// The server's own state. A root may not be, contain or sit inside any of these. Lexical here (no
+// fs at all); checkRoot repeats the check on the real paths, asynchronously (with pattern B the
+// content folder can itself be on a share).
 function protectedPaths() {
   return [config.dataDir, config.uploadsDir, config.contentDir, config.certsDir, path.dirname(config.dbPath), config.dbPath]
-    .filter(Boolean).map(realOr);
+    .filter(Boolean).map((p) => path.resolve(p));
+}
+async function protectedRealPaths() {
+  return Promise.all(protectedPaths().map((p) => fs.promises.realpath(p).catch(() => p)));
 }
 
 const warned = new Set();
 function warnOnce(msg) { if (!warned.has(msg)) { warned.add(msg); console.warn(`[server-folder] ${msg}`); } }
 
 /**
- * The usable roots: [{ label, path (as configured), real }]. Recomputed per call (config can change
- * in tests; a root can be (re)mounted at any time). A root refused here is logged once and left out.
+ * The usable roots: [{ label, path (as configured) }], from the configuration ALONE (no fs: see
+ * above). Recomputed per call (config can change in tests). A root refused here is logged once and
+ * left out.
  */
 function roots() {
   const out = [];
@@ -88,16 +106,23 @@ function roots() {
     if (!label) label = path.basename(abs);
     if (!LABEL_RE.test(label)) { warnOnce(`SERVER_FOLDER_ROOTS: the label "${label}" may use letters, digits, space, _ . - (up to 64); ignored.`); continue; }
     if (labels.has(label.toLowerCase())) { warnOnce(`SERVER_FOLDER_ROOTS: the label "${label}" is used twice; give one a label (Name=/path). Ignored.`); continue; }
-    const real = realOr(abs);
-    const clash = protectedPaths().find((s) => isInside(real, s) || isInside(s, real));
+    const clash = protectedPaths().find((s) => isInside(abs, s) || isInside(s, abs));
     if (clash) { warnOnce(`SERVER_FOLDER_ROOTS: "${abs}" overlaps the server's own data (data dir, uploads, certs or database); ignored.`); continue; }
     labels.add(label.toLowerCase());
-    out.push({ label, path: abs, real });
+    out.push({ label, path: abs });
   }
   return out;
 }
 
+/** Whether the feature exists on this server: configuration only, never the share. */
 function available() { return roots().length > 0; }
+
+/** The root's real path: cached, or resolved now (async). */
+async function realOf(root) {
+  const hit = realCache.get(root.label);
+  if (hit && hit.path === root.path) return hit.real;
+  try { return await fs.promises.realpath(root.path); } catch (e) { throw fsError(e, root.label); }
+}
 
 function rootByLabel(label) {
   const r = roots().find((x) => x.label === String(label));
@@ -150,7 +175,12 @@ async function checkRoot(root) {
     await fs.promises.readdir(real);
   } catch (e) { throw fsError(e, root.label); }
   // The root's realpath moved (someone swapped the mount point for a link): refuse, do not chase it.
-  if (real !== root.real) throw new ServerFolderError(`The server folder "${root.label}" now resolves somewhere else. Restart the server after changing it. Nothing was removed.`, { status: 409, code: 'server_folder_moved' });
+  const hit = realCache.get(root.label);
+  if (hit && hit.path === root.path && hit.real !== real) throw new ServerFolderError(`The server folder "${root.label}" now resolves somewhere else. Restart the server after changing it. Nothing was removed.`, { status: 409, code: 'server_folder_moved' });
+  // A root that is a link INTO the server's own data passes the lexical check in roots(): not this one.
+  const own = await protectedRealPaths();
+  if (own.some((p) => isInside(real, p) || isInside(p, real))) throw new ServerFolderError(`The server folder "${root.label}" overlaps the server's own data and cannot be used.`, { status: 409, code: 'server_folder_overlap' });
+  if (!hit || hit.path !== root.path) realCache.set(root.label, { path: root.path, real });
   if (config.serverFolderRequireMount) {
     let st, parent;
     try { st = await fs.promises.stat(real); parent = await fs.promises.stat(path.dirname(real)); } catch (e) { throw fsError(e, root.label); }
@@ -167,10 +197,11 @@ async function checkRoot(root) {
  */
 async function resolveInside(root, rel, where) {
   const parts = relParts(rel);
-  const abs = path.join(root.real, ...parts);
+  const rootReal = await realOf(root);
+  const abs = path.join(rootReal, ...parts);
   let real;
   try { real = await fs.promises.realpath(abs); } catch (e) { throw fsError(e, where); }
-  if (real !== abs || !isInside(real, root.real)) {
+  if (real !== abs || !isInside(real, rootReal)) {
     throw new ServerFolderError(`"${where}" goes through a link. Links on a server folder are not followed.`, { status: 400, code: 'server_folder_link' });
   }
   let st;
@@ -204,15 +235,18 @@ async function resolveFolder(_orgId, input) {
  *
  * A file modified within SERVER_FOLDER_SETTLE_SEC is listed with `pending: true` (present, not
  * copied yet), so a file being replaced is neither copied half-written nor treated as gone. A time
- * more than FUTURE_TOLERANCE_MS in the future (the file server's clock is ahead) counts as settled:
- * otherwise such a file would wait until our clock caught up, and a replace could hang for hours.
+ * more than FUTURE_TOLERANCE_MS in the future (the file server's clock is ahead) cannot be timed
+ * that way (it would wait until our clock caught up, maybe hours): such a file settles once two
+ * consecutive listings saw the same size and times (`remember`: the sync's listings, not browse).
  *
  * Skipped and counted, never making the listing incomplete (which would stop removals for good):
  * litter and dotfiles, links, hard links (nlink > 1: a hard link in the root could pull in a file
  * from elsewhere on the same filesystem), and names with a backslash (which no path here can hold).
  */
 const FUTURE_TOLERANCE_MS = 2 * 60 * 1000;
-async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, checkSelf = true, maxEntries = Infinity } = {}) {
+// "label/rel" -> the tag of a future-dated file at the previous listing (see above).
+const skewSeen = new Map();
+async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, checkSelf = true, maxEntries = Infinity, remember = true } = {}) {
   const root = rootByLabel(driveId);
   if (checkSelf) await checkRoot(root);
   const where = display(root.label, itemId);
@@ -251,7 +285,17 @@ async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, checkSelf 
     // ctime of that stamp is recent, so a just-finished copy still waits one settle period.
     const newest = Math.max(ls.mtimeMs, ls.ctimeMs);
     const skewed = ls.mtimeMs > now + FUTURE_TOLERANCE_MS || ls.ctimeMs > now + FUTURE_TOLERANCE_MS;
-    const pending = settleMs > 0 && !skewed && now - newest < settleMs;
+    const key = `${root.label}/${rel}`;
+    let pending;
+    if (skewed) {
+      // Settled only when the previous listing saw exactly this size and these times.
+      const before = skewSeen.get(key);
+      pending = settleMs > 0 && before !== tagOf(ls);
+      if (remember) { skewSeen.set(key, tagOf(ls)); if (skewSeen.size > 10000) skewSeen.delete(skewSeen.keys().next().value); }
+    } else {
+      if (remember) skewSeen.delete(key);
+      pending = settleMs > 0 && now - newest < settleMs;
+    }
     if (isMedia && pending) settling++;
     files.push({ id: rel, name, size: ls.size, tag: tagOf(ls), mime: '', media: isMedia, pending: isMedia && pending });
     if (isMedia) media++;
@@ -260,13 +304,15 @@ async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, checkSelf 
 }
 
 /*
- * What says "these bytes changed": size, mtime, ctime and inode. mtime alone misses a copy that keeps
- * the old mtime and size (Explorer, robocopy, docker cp all preserve mtime); the copy still changes
- * ctime, and one that writes a new file and renames it over the old changes the inode. The file's id
- * stays its path, so a rename is still a remove plus an add. The mtime stays second (the audit trail
- * reads it from there).
+ * What says "these bytes changed": size, mtime and ctime. mtime alone misses a copy that keeps the
+ * old mtime and size (Explorer, robocopy, docker cp preserve mtime) when the copy makes a NEW file:
+ * its ctime is new. ⚠️ NOT the inode: cifs renumbers inodes on every reconnect (always, with
+ * noserverino), and an inode in the tag re-copied every file and evicted every screen's cache after
+ * each share outage. Over SMB an in-place overwrite of the same size that keeps the old timestamps
+ * cannot be seen at all (Samba reports ChangeTime = mtime); a normal save or copy can. The mtime
+ * stays second (the audit trail reads it from there).
  */
-function tagOf(st) { return `${st.size}:${Math.trunc(st.mtimeMs)}:${Math.trunc(st.ctimeMs)}:${st.ino}`; }
+function tagOf(st) { return `${st.size}:${Math.trunc(st.mtimeMs)}:${Math.trunc(st.ctimeMs)}`; }
 
 /** The real path of /proc/self/fd/N, or null where /proc is not available. */
 async function fdPath(fd) {
@@ -310,17 +356,23 @@ async function downloadFile(_orgId, driveId, itemId, { destDir, maxBytes }) {
         cb(null, chunk);
       },
     });
-    await pipeline(fh.createReadStream({ autoClose: false, start: 0 }), limit, fs.createWriteStream(dest));
+    // Which side failed decides the message: a read error is the share's, a write error is ours
+    // (ENOSPC, EIO on our disk, a missing content dir). Write errors carry no usable path to tell by.
+    const src = fh.createReadStream({ autoClose: false, start: 0 });
+    const out = fs.createWriteStream(dest);
+    src.once('error', (e) => { if (e && typeof e === 'object') e.stSide = e.stSide || 'read'; });
+    out.once('error', (e) => { if (e && typeof e === 'object') e.stSide = e.stSide || 'write'; });
+    await pipeline(src, limit, out);
     const b = await fh.stat();
     if (b.size !== a.size || b.mtimeMs !== a.mtimeMs || total !== a.size) {
       throw new ServerFolderError(`"${where}" changed while it was being copied; the next sync copies it again.`, { status: 409, code: 'server_folder_changing' });
     }
     return { path: dest, size: total };
   } catch (e) {
-    try { fs.unlinkSync(dest); } catch { /* */ }
+    await fs.promises.unlink(dest).catch(() => { /* */ });
     if (e instanceof ServerFolderError) throw e;
     // A failure writing OUR side (disk full, missing content dir) is not the share's fault: say so.
-    if (e && e.path && String(e.path) === dest) throw new ServerFolderError(`"${where}" could not be stored on this server (${e.code || 'write error'}).`, { status: 507, code: 'server_folder_store_failed' });
+    if (e && e.stSide === 'write') throw new ServerFolderError(`"${where}" could not be stored on this server (${e.code || 'write error'}).`, { status: 507, code: 'server_folder_store_failed' });
     throw fsError(e, where);
   } finally {
     try { await fh.close(); } catch { /* */ }
@@ -349,13 +401,23 @@ async function recheck(_orgId, driveId, itemId) {
  */
 const browsing = new Set();
 const MAX_BROWSE_ENTRIES = 5000;
+// A browse that has not answered by then is given up: 503, and the root's slot is free again. The
+// call itself may still hold a threadpool thread until the kernel gives up on the share; that is
+// the price of answering at all (docs/onprem-smb-share.md).
+let browseTimeoutMs = 15000;
 function busyError(label) {
-  return new ServerFolderError(`The share holding "${label}" is not responding (an earlier request to it is still waiting). Try again shortly.`, { status: 503, code: 'server_folder_busy' });
+  return new ServerFolderError(`The share holding "${label}" is not responding. Try again shortly.`, { status: 503, code: 'server_folder_busy' });
 }
 async function withRoot(label, fn) {
   if (browsing.has(label)) throw busyError(label);
   browsing.add(label);
-  try { return await fn(); } finally { browsing.delete(label); }
+  let timer;
+  try {
+    return await Promise.race([fn(), new Promise((_, reject) => { timer = setTimeout(() => reject(busyError(label)), browseTimeoutMs); })]);
+  } finally {
+    clearTimeout(timer);
+    browsing.delete(label);
+  }
 }
 
 /**
@@ -368,9 +430,10 @@ async function browse(input) {
     const out = [];
     for (const r of roots()) {
       let error = null;
-      try { await withRoot(r.label, () => checkRoot(r)); } catch (e) { error = e.message; }
-      out.push({ name: r.label, path: r.label, available: !error, error });
+      out.push({ name: r.label, path: r.label, check: withRoot(r.label, () => checkRoot(r)).then(() => null, (e) => e.message) });
     }
+    // In parallel: one dead share must not hold up the others (each is bounded by the timeout).
+    for (const o of out) { const error = await o.check; delete o.check; o.available = !error; o.error = error; }
     return { path: '', parent: null, folders: out, media: 0, other: 0 };
   }
   const { label, rel } = parseRef(input);
@@ -378,7 +441,7 @@ async function browse(input) {
   return withRoot(label, async () => {
     await checkRoot(root);
     const where = display(label, rel);
-    const listing = await listFolder(null, label, rel, { maxMedia: Infinity, checkSelf: false, maxEntries: MAX_BROWSE_ENTRIES });
+    const listing = await listFolder(null, label, rel, { maxMedia: Infinity, checkSelf: false, maxEntries: MAX_BROWSE_ENTRIES, remember: false });
     const parts = relParts(rel);
     return {
       path: where,
@@ -392,7 +455,7 @@ async function browse(input) {
 }
 
 module.exports = {
-  ServerFolderError, EMPTY_IS_SUSPECT, SERIAL, roots, available, rootByLabel, parseRef, validateShareUrl,
+  ServerFolderError, EMPTY_IS_SUSPECT, SERIAL, CASE_INSENSITIVE_IDS, roots, available, rootByLabel, parseRef, validateShareUrl,
   resolveFolder, listFolder, downloadFile, recheck, browse, checkRoot, skipName, isInside, tagOf,
-  _browsing: browsing,
+  _browsing: browsing, _setBrowseTimeout(ms) { browseTimeoutMs = ms; }, _realCache: realCache,
 };
