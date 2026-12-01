@@ -1004,7 +1004,7 @@ router.put('/:id', (req, res) => {
   const dynOverrides = {};
   if (normTags !== undefined) dynOverrides.tags = JSON.stringify(normTags);
   if (name !== undefined) dynOverrides.name = name;
-  if (timezone !== undefined) dynOverrides.timezone = timezone;
+  if (timezone !== undefined) dynOverrides.timezone = timezoneValue;
   const dynOps = Object.keys(dynOverrides).length ? groupRules.planDevice(db, req.params.id, dynOverrides) : [];
   if (updates.length > 0) {
     values.push(req.params.id);
@@ -1032,7 +1032,7 @@ router.put('/:id', (req, res) => {
      * one until it next reconnected. Push now (or queue for an offline screen). The group push
      * above already sent this screen a fresh payload when dynOps is set.
      */
-    const payloadFields = [orientation, timezone, background_color, default_content_id, layout_id, native_video];
+    const payloadFields = [orientation, timezoneValue, background_color, default_content_id, layout_id, native_video];
     if (!dynOps.length && payloadFields.some((v) => v !== undefined)) {
       groupRules.pushTo(req.app.get('io'), [req.params.id]);
     }

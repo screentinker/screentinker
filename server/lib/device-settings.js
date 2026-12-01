@@ -11,6 +11,7 @@
 // The table has NO FK to devices, so device deletion can't cascade it away. On workspace/user/
 // org deletion the rows ARE purged (purgeWorkspaces) so settings can never bleed across tenants.
 const { db } = require('../db/database');
+const { normalizeOverride } = require('./device-timezone');
 
 const ORIENTATIONS = new Set(['landscape', 'portrait', 'landscape-flipped', 'portrait-flipped']);
 const validOrientation = (o) => (ORIENTATIONS.has(o) ? o : 'landscape');
@@ -105,7 +106,8 @@ function applyToDevice(deviceId, fingerprint) {
 
   put('orientation', validOrientation(s.orientation));
   if (s.device_name != null) put('name', s.device_name);
-  if (s.timezone != null) put('timezone', s.timezone);
+  // A snapshot taken before the zone was validated, or edited by hand, must not write a bad zone back.
+  if (s.timezone != null) { const z = normalizeOverride(s.timezone); if (z.ok) put('timezone', z.value); }
   if (s.notes != null) put('notes', s.notes);
   put('blocked', s.blocked ? 1 : 0);          // security: a blocked device stays blocked across re-pair
   if (s.team_id != null) put('team_id', s.team_id);

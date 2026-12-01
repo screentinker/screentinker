@@ -31,3 +31,15 @@ test('a non-string or an absurdly long value is refused', () => {
   assert.equal(normalizeOverride({ zone: 'Europe/Berlin' }).ok, false);
   assert.equal(normalizeOverride('Europe/' + 'a'.repeat(80)).ok, false);
 });
+
+test('a zone the player reports is kept only when it is a real zone', () => {
+  const { reportedZone } = require('../lib/device-timezone');
+  assert.equal(reportedZone('Europe/Berlin'), 'Europe/Berlin');
+  assert.equal(reportedZone('UTC'), 'UTC');
+  assert.equal(reportedZone('Mars/Olympus_Mons'), null);
+  assert.equal(reportedZone("Europe/Berlin'); alert(1)//"), null);
+  assert.equal(reportedZone(''), null);
+  assert.equal(reportedZone(undefined), null);
+  assert.equal(reportedZone(42), null);
+  assert.equal(reportedZone('Europe/' + 'a'.repeat(80)), null);
+});

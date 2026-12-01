@@ -73,5 +73,11 @@ function normalizeOverride(input) {
   return { ok: true, value: input };
 }
 
-module.exports = { effectiveDeviceTz, isRealTimezone, isDefaultZone, requestTimezone, pairingTimezone, normalizeOverride };
+// The zone a player reports about itself (telemetry). It feeds the same effective zone as the override,
+// so it is checked the same way; anything else is stored as "no report" rather than a bad zone.
+function reportedZone(input) {
+  return typeof input === 'string' && input.length <= 64 && isRealTimezone(input) ? input : null;
+}
+
+module.exports = { effectiveDeviceTz, isRealTimezone, isDefaultZone, requestTimezone, pairingTimezone, normalizeOverride, reportedZone };
 
