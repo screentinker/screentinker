@@ -52,12 +52,16 @@ after(async () => {
 async function slideState(page) {
   const frame = page.frames().find((f) => /\/api\/widgets\/[^/]+\/render/.test(f.url()));
   if (!frame) return null;
-  return frame.evaluate(() => {
+  return frame.evaluate(async () => {
     const img = document.querySelector('img[data-st-cid]');
     const vid = document.querySelector('video[data-st-cid]');
+    try { await document.fonts.ready; } catch (e) { /* */ }
     return {
       img: img ? { w: img.naturalWidth, blob: img.src.indexOf('blob:') === 0 } : null,
       vid: vid ? { ready: vid.readyState, blob: vid.src.indexOf('blob:') === 0, playing: !vid.paused } : null,
+      // The page and its font, not only its media (#972): the slide's words in the slide's face.
+      text: document.body.innerText,
+      inter: [...document.fonts].some((f) => /inter/i.test(f.family) && f.status === 'loaded'),
     };
   }).catch(() => null);
 }
@@ -100,21 +104,31 @@ describe('slide media offline (web player)', { skip: SKIP }, () => {
       const online = await waitFor(async () => { const s = await slideState(page); return s && s.img && s.img.w > 0 && s.vid && s.vid.ready >= 2 ? s : null; }, 30000);
       assert.ok(online, 'the slide shows its media online');
 
+      // And its font is held by the player (#972): the frame reports the faces it uses, the player
+      // fetches them through the worker. Asynchronous, so wait for it like the media above: on a slow
+      // runner the server was stopped before that fetch finished, and offline there was nothing to give.
+      const fontsHeld = await waitFor(() => player(page, `caches.open('rd-fonts-v1').then((c) => c.keys()).then((k) => k.map((r) => r.url))`)
+        .then((urls) => (urls && urls.some((u) => /\/fonts\/inter/i.test(u)) ? urls : null)), 30000);
+      assert.ok(fontsHeld, 'the slide font (Inter) was cached while online');
+
       // The server goes away. The player comes back from its own cache, and so must the slide's media.
       srv.stop();
       await new Promise((r) => setTimeout(r, 500));
       await page.reload({ waitUntil: 'domcontentloaded' });
       const offline = await waitFor(async () => {
         const s = await slideState(page);
-        return s && s.img && s.img.w > 0 && s.img.blob && s.vid && s.vid.ready >= 2 && s.vid.blob ? s : null;
+        return s && s.img && s.img.w > 0 && s.img.blob && s.vid && s.vid.ready >= 2 && s.vid.blob && s.inter ? s : null;
       }, 45000);
       const diag = offline ? null : await player(page, `(async () => {
         const out = { idx: slideMediaIndex.size, ctrl: !!navigator.serviceWorker.controller, frames: document.querySelectorAll('iframe').length };
         try { const m = Array.from(slideMediaIndex.values())[0]; out.url = mediaUrl(m); const r = await fetch(mediaUrl(m), { headers: { 'X-ST-Cache-Only': '1' } }); out.status = r.status; } catch (e) { out.err = String(e); }
         out.keys = (await (await caches.open('rd-content-v1')).keys()).map((r) => r.url);
+        out.fonts = (await (await caches.open('rd-fonts-v1')).keys()).map((r) => r.url);
         return out; })()`);
       assert.ok(offline, `the slide's media did not come from the cache offline: ${JSON.stringify(await slideState(page))} diag=${JSON.stringify(diag)}\nlog:\n${page.logs.slice(-20).join('\n')}`);
       assert.ok(offline.vid.playing, 'the clip plays');
+      assert.match(offline.text, /Offline offer/, 'the slide page itself is there');
+      assert.ok(offline.inter, 'the slide font (Inter) loaded offline');
       assert.deepEqual(page.errors, [], 'the player threw');
     } finally { await ctx.close(); }
   });

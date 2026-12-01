@@ -20,5 +20,7 @@
  *      numbers no longer cut off
  *   5  Power BI dashboards are no longer sandboxed, so Microsoft's frame keeps its origin (#931); a
  *      screen that cached the sandboxed page (immutable for a year) would otherwise keep failing
+ *   6  slides ask the web player for their fonts too (FONT_SCRIPT, #972): offline a framed slide had
+ *      none, because its own font fetches are never reused
  */
-module.exports = 5;
+module.exports = 6;

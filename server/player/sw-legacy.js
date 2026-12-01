@@ -18,9 +18,11 @@ var __async = (__this, __arguments, generator) => {
     step((generator = generator.apply(__this, __arguments)).next());
   });
 };
-const CACHE_NAME = "rd-player-v33";
+const CACHE_NAME = "rd-player-v34";
 const CONTENT_CACHE = "rd-content-v1";
 const SITE_CACHE_STORE = "rd-site-cache-v1";
+const FONT_CACHE = "rd-fonts-v1";
+const FONT_CACHE_MAX = 64;
 const SITE_CACHE_KEY = "/__st_site_cache__";
 importScripts("/player/cache-policy.js");
 const POLICY = self.PlayerCachePolicy;
@@ -33,7 +35,7 @@ self.addEventListener("activate", (event) => {
       // CONTENT_CACHE is spared deliberately: it holds media, not code, and dropping it on every
       // shell version bump would make each deploy re-download the whole playlist — over a link
       // that may be exactly what is broken.
-      keys.filter((k) => k !== CACHE_NAME && k !== CONTENT_CACHE && k !== SITE_CACHE_STORE).map((k) => caches.delete(k))
+      keys.filter((k) => k !== CACHE_NAME && k !== CONTENT_CACHE && k !== SITE_CACHE_STORE && k !== FONT_CACHE).map((k) => caches.delete(k))
     )).then(() => self.clients.claim())
   );
 });
@@ -59,6 +61,10 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
+  if (url.origin === self.location.origin && url.pathname.startsWith("/fonts/")) {
+    event.respondWith(fontCacheFirst(event.request));
+    return;
+  }
   if (url.pathname.startsWith("/player") || url.pathname === "/socket.io/socket.io.js") {
     event.respondWith(shellNetworkFirst(event.request));
     return;
@@ -68,6 +74,23 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 });
+function fontCacheFirst(request) {
+  return __async(this, null, function* () {
+    const cache = yield caches.open(FONT_CACHE);
+    const hit = yield cache.match(request);
+    if (hit) return hit;
+    const response = yield fetch(request);
+    if (response.ok && response.type !== "opaque") {
+      try {
+        yield cache.put(request, response.clone());
+        const keys = yield cache.keys();
+        for (let i = 0; i < keys.length - FONT_CACHE_MAX; i++) yield cache.delete(keys[i]);
+      } catch (e) {
+      }
+    }
+    return response;
+  });
+}
 const SHELL_NETWORK_MS = 8e3;
 function shellNetworkFirst(request) {
   return __async(this, null, function* () {

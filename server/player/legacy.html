@@ -1201,6 +1201,44 @@ function answerSlideMedia(win, ids) {
     }
   });
 }
+function slideFontPath(p) {
+  return typeof p === "string" && p.length < 512 && p.indexOf("/fonts/") === 0 && p.indexOf("..") < 0 && !/[?#\\]/.test(p) ? p : null;
+}
+window.addEventListener("message", (ev) => {
+  const d = ev.data;
+  if (!d || d.type !== "st-slide-fonts" || !Array.isArray(d.paths) || !ev.source) return;
+  const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source);
+  if (!ours) return;
+  answerSlideFonts(ev.source, d.paths.slice(0, 16), Array.isArray(d.need) ? d.need : []);
+});
+function answerSlideFonts(win, paths, need) {
+  return __async(this, null, function* () {
+    if (need.length && navigator.serviceWorker && !navigator.serviceWorker.controller) {
+      yield Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 4e3))]).catch(() => {
+      });
+    }
+    const files = {};
+    let any = false;
+    for (const raw of paths) {
+      const p = slideFontPath(raw);
+      if (!p) continue;
+      try {
+        const r = yield fetch(p, { credentials: "omit" });
+        if (r.ok && need.indexOf(p) >= 0) {
+          files[p] = yield r.blob();
+          any = true;
+        }
+      } catch (e) {
+      }
+    }
+    if (any) {
+      try {
+        win.postMessage({ type: "st-slide-fonts-reply", files }, "*");
+      } catch (e) {
+      }
+    }
+  });
+}
 function dropCacheForDeletedDisplay() {
   try {
     const sw = navigator.serviceWorker && navigator.serviceWorker.controller;

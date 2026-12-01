@@ -207,8 +207,27 @@ from the playlist sweep with the URL the WebViews load, and answered to them thr
 `shouldInterceptRequest`. `OfflineGate` passes over a slide only while one of the three is missing,
 or when it shows remote media nothing can hold. Verified on an Android 14 TV emulator with the server
 unreachable, fullscreen and in a zone, warm and after a cold start: page, Inter font and background
-video served from disk, the clip looping, nothing skipped. Tizen and the native player do not hold
-slides yet.
+video served from disk, the clip looping, nothing skipped. Tizen does not hold slides yet.
+
+**Slides offline on the native player (#969).** The same three, Windows, Linux and Pi alike (one engine):
+media from `widget_media` through `DownloadCoordinator` into `ContentCache`, page and fonts in
+`player/slide_cache.py` (`<state>/slide_pages`, per widget, rev and transparency, fonts revalidated by
+ETag). Qt cannot take over `http(s)`, so a slide whose page and fonts are held is loaded from the
+`st-slide` scheme (`ui/slide_scheme.py`); its relative `/fonts/` and `/uploads/content/` references land
+on that scheme too and are answered from disk, or redirected to the server while a file is still
+downloading. QtWebEngine 6.8.3 applies the request's Range to the whole file the handler returns
+(206, `Content-Range`), so clips seek and loop. Verified on Windows against a real server, warm and
+after a cold start with the server gone: page, Inter font, photo and a 5 MB background video from disk,
+no request to the server, the clip playing. Not yet: skipping a slide offline while something is
+missing (Android's `OfflineGate`).
+
+**Slide fonts on the web player (#972).** The page survives in the browser's HTTP cache and the media
+comes over `postMessage` (#948), but a framed slide's fonts never did: Chrome keys the HTTP cache by the
+requesting frame's origin too, and the slide's opaque origin is new on every load, so its `/fonts`
+fetches are never reused, and offline every face was status "error". The slide now posts the font
+paths it uses (`FONT_SCRIPT`, `st-slide-fonts`); the player fetches them same-origin through the
+worker, which keeps them (`rd-fonts-v1`, cache-first, spared by activate), and sends back those that
+failed; the frame adds them as `FontFace`s. `slide-media-offline-e2e` asserts the Inter face offline.
 
 **Bundle skip (#649).** A bundle may post `{ type: 'screentinker:skip', reason? }` to its parent
 and the player moves on at once without counting a play ([html-bundles.md](html-bundles.md) has the

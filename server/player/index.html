@@ -1113,6 +1113,45 @@
     }
 
     /*
+     * A SLIDE ASKING FOR ITS FONTS (lib/slide-render.js FONT_SCRIPT, #972).
+     *
+     * The frame's own font fetches are never reused (an opaque origin is a fresh HTTP-cache key on
+     * every load), so offline its faces failed. This page fetches the same /fonts paths same-origin:
+     * the worker keeps them (sw.js FONT_CACHE, cache-first: they are immutable), and without a worker
+     * the browser's cache for this origin still does. Every path the frame uses is fetched, which
+     * warms that cache while online; only the ones it says failed (`need`) are sent back. Fonts are
+     * small, so unlike media this does not wait on, or require, a controlling worker.
+     */
+    function slideFontPath(p) {
+      return typeof p === 'string' && p.length < 512 && p.indexOf('/fonts/') === 0
+        && p.indexOf('..') < 0 && !/[?#\\]/.test(p) ? p : null;
+    }
+    window.addEventListener('message', (ev) => {
+      const d = ev.data;
+      if (!d || d.type !== 'st-slide-fonts' || !Array.isArray(d.paths) || !ev.source) return;
+      const ours = Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === ev.source);
+      if (!ours) return;
+      answerSlideFonts(ev.source, d.paths.slice(0, 16), Array.isArray(d.need) ? d.need : []);
+    });
+    async function answerSlideFonts(win, paths, need) {
+      // A cold start offline: give the worker a moment to take this page, so the answer comes from it.
+      if (need.length && navigator.serviceWorker && !navigator.serviceWorker.controller) {
+        await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+      }
+      const files = {};
+      let any = false;
+      for (const raw of paths) {
+        const p = slideFontPath(raw);
+        if (!p) continue;
+        try {
+          const r = await fetch(p, { credentials: 'omit' });
+          if (r.ok && need.indexOf(p) >= 0) { files[p] = await r.blob(); any = true; }
+        } catch (e) { /* not held and no network: the slide keeps its fallback face */ }
+      }
+      if (any) { try { win.postMessage({ type: 'st-slide-fonts-reply', files }, '*'); } catch (e) { /* frame gone */ } }
+    }
+
+    /*
      * Ask the service worker to hold this playlist's media for offline use.
      *
      * The worker stores whatever a playback fetch happens to complete, which on a healthy link is
