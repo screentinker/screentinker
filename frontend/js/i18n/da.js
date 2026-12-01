@@ -4,6 +4,11 @@
 // Every en.js key is here, including names and codes that read the same in Danish (the parity tests need them).
 
 export default {
+  'device.form.timezone_label': 'Tidszone for planer',
+  'device.form.timezone_auto': 'Automatisk – meldt af skærmen ({zone})',
+  'device.form.timezone_auto_none': 'Automatisk – skærmen har endnu ikke meldt en zone',
+  'device.form.timezone_hint': 'Planer for denne skærm evalueres i denne zone.',
+  'device.clock.override_note': 'Planer kører i denne zone · enheden melder {zone}',
   'platform.att.never': "aldrig",
   'platform.att.nothing_now': "Her er ikke noget længere: det er måske allerede klaret.",
   'platform.att.ago_min': "for {n} min. siden",

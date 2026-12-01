@@ -2,6 +2,11 @@
 
 export default {
   // Platform Traffic page (views/admin.js loadTraffic)
+  'device.form.timezone_label': 'Tijdzone voor planningen',
+  'device.form.timezone_auto': 'Automatisch – gemeld door het scherm ({zone})',
+  'device.form.timezone_auto_none': 'Automatisch – het scherm heeft nog geen tijdzone gemeld',
+  'device.form.timezone_hint': 'Planningen voor dit scherm worden in deze tijdzone geëvalueerd.',
+  'device.clock.override_note': 'Planningen draaien in deze tijdzone · apparaat meldt {zone}',
   'nav.platform.traffic': "Verkeer",
   'platform.tab.traffic': "Verkeer",
   'platform.traffic.title': "Verkeer",

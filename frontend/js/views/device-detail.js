@@ -486,21 +486,52 @@ function formatUptime(seconds) {
 // #74/#75: device clock + skew indicator. Compares the device's reported UTC to the
 // server's receipt time; a gap > 2 min means the device clock is wrong, so per-item
 // schedules will fire at the wrong local time — surface it instead of a support mystery.
+// Options for the schedule-zone override: first "automatic" (the screen's own reported zone, the
+// default), then every zone this browser knows. The server validates the choice (normalizeOverride).
+// Intl.supportedValuesOf lists neither UTC nor Etc/UTC, and plain 'UTC' is the "unset" marker, so an
+// explicit UTC is offered as 'Etc/UTC' (the server stores it as such).
+function scheduleOverride(device) {
+  return device.timezone && device.timezone !== 'UTC' ? device.timezone : '';
+}
+function scheduleTimezoneOptions(device) {
+  const override = scheduleOverride(device);
+  const auto = device.reported_timezone
+    ? t('device.form.timezone_auto', { zone: device.reported_timezone }) : t('device.form.timezone_auto_none');
+  let zones = [];
+  try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { /* old browser: no list, the current value still shows */ }
+  if (!zones.includes('Etc/UTC')) zones = ['Etc/UTC', ...zones];
+  // A stored value this browser does not list (a legacy one included) still shows as selected; Save only
+  // sends the zone when the operator changes it, so it never blocks saving the other fields.
+  if (override && !zones.includes(override)) zones = [override, ...zones];
+  return `<option value="" ${override ? '' : 'selected'}>${esc(auto)}</option>`
+    + zones.map(z => `<option value="${esc(z)}" ${z === override ? 'selected' : ''}>${esc(z)}</option>`).join('');
+}
+
 function renderDeviceClock(device) {
-  // 'UTC' in `timezone` is the column's default, not a choice (server lib/device-timezone.js treats
-  // it as unset), so a screen that has not reported its zone yet shows "--", not a made-up "UTC".
-  const tz = device.reported_timezone || (device.timezone && device.timezone !== 'UTC' ? device.timezone : null) || '--';
-  if (!device.reported_utc || !device.reported_at) return tz;
+  // Same precedence as server lib/device-timezone.js effectiveDeviceTz, which is what schedules run
+  // in: an operator override wins, then the zone the screen reports. 'UTC' in `timezone` is the
+  // column's default, not a choice, so it counts as unset and a screen that has not reported yet
+  // shows "--", not a made-up "UTC".
+  const override = device.timezone && device.timezone !== 'UTC' ? device.timezone : null;
+  const reported = device.reported_timezone || null;
+  // Both zones are escaped: rows stored before the zone was validated can hold anything a player
+  // reported or the API was sent, and t() does not escape its values.
+  const tz = esc(override || reported || '--');
+  const note = override && reported && override !== reported
+    ? `<div style="font-size:11px;color:var(--text-muted)">${t('device.clock.override_note', { zone: esc(reported) })}</div>`
+    : '';
+  if (!device.reported_utc || !device.reported_at) return `${tz}${note}`;
   const skewSec = Math.abs(Math.round(device.reported_utc / 1000) - device.reported_at);
   let local = '';
   try {
+    // The device's own clock, so it is formatted in the zone the device reported, not the override.
     local = new Date(device.reported_utc).toLocaleString(undefined,
-      { timeZone: device.reported_timezone || undefined, hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' });
+      { timeZone: reported || undefined, hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' });
   } catch (e) { /* bad tz id -> skip local render */ }
   const warn = skewSec > 120
     ? `<div style="color:#f59e0b;font-size:11px;margin-top:2px">${t('device.clock.skew', { amount: skewSec >= 3600 ? Math.round(skewSec / 3600) + 'h' : Math.round(skewSec / 60) + 'm' })}</div>`
     : '';
-  return `${tz}${local ? `<div style="font-size:11px;color:var(--text-muted)">${t('device.clock.reported', { time: local })}</div>` : ''}${warn}`;
+  return `${tz}${note}${local ? `<div style="font-size:11px;color:var(--text-muted)">${t('device.clock.reported', { time: local })}</div>` : ''}${warn}`;
 }
 
 // A BrightSign runs the same web player, so client_type is 'player' and it would otherwise read as
@@ -1538,6 +1569,11 @@ async function loadDevice(deviceId, activeTab = null) {
               </select>`;
               })()}
             </div>
+              <div class="form-group">
+                <label>${t('device.form.timezone_label')}</label>
+                <select id="deviceTimezone" class="input" style="background:var(--bg-input)">${scheduleTimezoneOptions(device)}</select>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('device.form.timezone_hint')}</div>
+              </div>
               <div class="form-group">
                 <label>${t('device.form.background_label')}</label>
                 <div style="display:flex;align-items:center;gap:8px">
@@ -3196,6 +3232,12 @@ function setupActions(device) {
       const saved = await api.updateDevice(device.id, {
         ...locBody,
         tags: document.getElementById('deviceTags')?.value ?? undefined,
+        // '' clears the override, so the screen's own reported zone is used again (server stores 'UTC').
+        // Sent only when changed: a stored zone the server now refuses must not fail every Save.
+        ...(() => {
+          const el = document.getElementById('deviceTimezone');
+          return el && el.value !== scheduleOverride(device) ? { timezone: el.value } : {};
+        })(),
         notes: document.getElementById('deviceNotes').value,
         orientation: isEmbeddedDevice(device)
           ? (orientationChanged ? orientationEl?.value : undefined)
@@ -3227,6 +3269,13 @@ function setupActions(device) {
       });
       if (saved && saved.screen_profile !== undefined) {
         device.screen_profile = saved.screen_profile;
+      }
+      // The next Save compares against what is stored now. The server stores the canonical spelling,
+      // so the select is put on that value (Etc/UTC for an explicit UTC, '' for unset).
+      if (saved && typeof saved.timezone === 'string' && saved.timezone !== device.timezone) {
+        device.timezone = saved.timezone;
+        const el = document.getElementById('deviceTimezone');
+        if (el) el.innerHTML = scheduleTimezoneOptions(device);
       }
       if (orientationEl) delete orientationEl.dataset.changed;
       showToast(t('device.toast.settings_saved'), 'success');

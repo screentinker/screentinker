@@ -1,6 +1,10 @@
 // English translations. This file is the source of truth for keys —
 // every other locale should mirror its keys (or fall back to en).
 export default {
+  'device.form.timezone_label': 'Schedule time zone',
+  'device.form.timezone_auto': 'Automatic – as reported by the screen ({zone})',
+  'device.form.timezone_auto_none': 'Automatic – the screen has not reported a zone yet',
+  'device.form.timezone_hint': 'Schedules for this screen are evaluated in this zone.',
   'platform.att.never': "never",
   'platform.att.nothing_now': "Nothing here any more: it may have been dealt with already.",
   'platform.att.ago_min': "{n} min ago",
@@ -4238,6 +4242,7 @@ export default {
   'itemsched.err.end_date': 'End date must be YYYY-MM-DD',
   'device.clock.label': 'Device clock',
   'device.clock.reported': '{time} reported',
+  'device.clock.override_note': 'Schedules run in this zone · device reports {zone}',
   'device.clock.skew': '⚠ clock off by {amount} — schedules may fire at the wrong local time',
 
   // Onboarding

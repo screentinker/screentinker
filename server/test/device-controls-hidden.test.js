@@ -65,6 +65,7 @@ function render(device, telemetry) {
     livenessBadge: () => ({ state: 'online', label: 'online', title: '' }),
     renderDiagPanel: () => '',
     renderDeviceClock: () => '',
+    scheduleTimezoneOptions: () => '',
     renderPlaylist: () => '',
     isBrightSignDevice: (d) => String(d.platform || '').toLowerCase().includes('brightsign'),
     // Same four signals, same order, as the real helper in device-detail.js and platformFamily()

@@ -3,6 +3,10 @@
 // publicizing as fully supported.
 export default {
   // Platform Traffic page (views/admin.js loadTraffic)
+  'device.form.timezone_label': 'Zeitzone für Zeitpläne',
+  'device.form.timezone_auto': 'Automatisch – vom Gerät gemeldet ({zone})',
+  'device.form.timezone_auto_none': 'Automatisch – das Gerät hat noch keine Zone gemeldet',
+  'device.form.timezone_hint': 'Zeitpläne dieses Screens werden in dieser Zone ausgewertet.',
   'nav.platform.traffic': "Datenverkehr",
   'platform.tab.traffic': "Datenverkehr",
   'platform.traffic.title': "Datenverkehr",
@@ -1205,6 +1209,7 @@ export default {
   'itemsched.err.end_date': 'Enddatum muss JJJJ-MM-TT sein',
   'device.clock.label': 'Geräteuhr',
   'device.clock.reported': '{time} gemeldet',
+  'device.clock.override_note': 'Zeitpläne laufen in dieser Zone · Gerät meldet {zone}',
   'device.clock.skew': '⚠ Uhr weicht um {amount} ab — Zeitpläne können zur falschen lokalen Zeit auslösen',
 
   // Onboarding

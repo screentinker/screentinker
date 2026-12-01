@@ -4,6 +4,11 @@
 // unified in Brazilian Portuguese (earlier versions mixed in pt-PT forms such as
 // "ecrã", "leitor" and "equipa").
 export default {
+  'device.form.timezone_label': 'Fuso horário das programações',
+  'device.form.timezone_auto': 'Automático – informado pela tela ({zone})',
+  'device.form.timezone_auto_none': 'Automático – a tela ainda não informou um fuso',
+  'device.form.timezone_hint': 'As programações desta tela são avaliadas neste fuso.',
+  'device.clock.override_note': 'As programações usam este fuso · o dispositivo informa {zone}',
   'platform.att.never': "nunca",
   'platform.att.nothing_now': "Nada mais aqui: pode ter sido resolvido.",
   'platform.att.ago_min': "há {n} min",
