@@ -16,6 +16,21 @@ object WidgetUrls {
     }
 
     /**
+     * The whole fragment of a widget render URL: the panel capability and/or `st-end=<epoch ms>`,
+     * the moment this player will replace the widget, so a slide can play its exits before the cut
+     * (server lib/slide-render.js EXIT_SCRIPT). [endAt] 0 = the item has no end (a held solo item,
+     * a wall, a synced group) and the slide plays no exits.
+     *
+     * In the fragment for the reason the panel is: never sent, so it is part of no cache key — the
+     * SlidePageCache still finds the page by path and query, offline included.
+     */
+    fun fragment(panelToken: String?, endAt: Long): String {
+        val panel = panelFragment(panelToken)
+        if (endAt <= 0L) return panel
+        return (if (panel.isEmpty()) "#" else "$panel&") + "st-end=" + endAt
+    }
+
+    /**
      * #660 "Transparent background" on a playlist item: the query flag that asks the server for the
      * see-through page (server lib/backgrounds.js), or "". Goes before any fragment.
      */

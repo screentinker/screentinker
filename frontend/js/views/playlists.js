@@ -1586,7 +1586,7 @@ function renderItems(items) {
         <span style="font-size:12px;color:var(--text-muted)">${t('playlist.sec')}</span>`
           : `${playToEndToggle(item)}${prerotatedToggle(item)}${transparentToggle(item)}<label style="font-size:12px;color:var(--text-muted)"${item.play_to_end && item.mime_type === 'video/youtube' ? ` title="${esc(t('playlist.play_to_end_fallback_hint'))}">${t('playlist.play_to_end_fallback')}` : `>${t('playlist.duration')}`}</label>
         <input type="number" step="1" class="input item-duration" data-item-id="${item.id}" value="${item.duration_sec}" min="1" style="width:60px;padding:4px 8px;font-size:13px;text-align:center">
-        <span style="font-size:12px;color:var(--text-muted)">${t('playlist.sec')}</span>`}
+        <span style="font-size:12px;color:var(--text-muted)">${t('playlist.sec')}</span>${slideTimingHint(item, item.duration_sec)}`}
         ${currentPlaybackOrder === 'weighted' && !item.child_playlist_id ? `<label style="font-size:12px;color:var(--text-muted)">${t('playlist.weight')}</label>
         <input type="number" class="input item-weight" data-item-id="${item.id}" value="${item.weight || 1}" min="1" max="1000" style="width:56px;padding:4px 8px;font-size:13px;text-align:center">` : ''}
         ${currentPlaybackOrder === 'sequential' && !item.child_playlist_id && !item.layout_ref_id && !fillMode ? repeatSelect(item) : ''}
@@ -1658,6 +1658,7 @@ function renderItems(items) {
         if (playlistId !== currentPlaylistId) return;
         const item = currentPlaylistItems.find((it) => String(it.id) === itemId);
         if (item) item.duration_sec = val;
+        if (item) syncSlideTimingHint(input, item, val);
         // The first edit of a published playlist turns it into a draft, and head office's slot
         // meter sums durations: those two still need the full render (banner, totals).
         if (!document.getElementById('draftBanner') || corpEditor) {
@@ -2364,4 +2365,26 @@ function showScheduleModal(item, opts = {}) {
 
   modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
   render();
+}
+
+/*
+ * A slide whose motion needs longer than this item stays up (the server's slide_min_sec: every
+ * entrance landed, every exit fitted before the end). The length set HERE overrides the deck's, so
+ * this row is the only place that can say so. A hint, not a refusal: on a screen an exit that does
+ * not fit is skipped and the element simply stays until the cut.
+ */
+function slideTimingHint(item, dur) {
+  const min = Number(item && item.slide_min_sec) || 0;
+  const show = min > 0 && Number(dur) < min;
+  // security-ok(dom-html-sink): fixed markup; the text is esc(t()) with a number
+  return `<span class="item-slide-timing" title="${esc(t('playlist.slide_too_short_hint'))}"
+    style="font-size:12px;color:var(--danger);white-space:nowrap;${show ? '' : 'display:none'}">⚠ ${
+    esc(t('playlist.slide_too_short', { sec: Math.ceil(min) }))}</span>`;
+}
+
+function syncSlideTimingHint(input, item, dur) {
+  const hint = input && input.parentElement && input.parentElement.querySelector('.item-slide-timing');
+  if (!hint) return;
+  const min = Number(item.slide_min_sec) || 0;
+  hint.style.display = min > 0 && Number(dur) < min ? '' : 'none';
 }

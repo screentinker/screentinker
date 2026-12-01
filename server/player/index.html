@@ -7991,7 +7991,12 @@
     // down the outgoing content. Kills the black flash on every widget transition, and lets a
     // solo board refresh for freshness without ever blanking. On a load timeout we keep the
     // last-good board and discard the dead frame (see below) rather than reveal a blank one.
-    function renderWidgetBuffered(item) {
+    /*
+     * `endAt` (epoch ms, 0 = none): when this player will replace the widget. Rides in the URL
+     * FRAGMENT as st-end, so a slide can time its exits to the cut (lib/slide-render.js EXIT_SCRIPT).
+     * A fragment is never sent, so it changes no cache key and no server log.
+     */
+    function renderWidgetBuffered(item, endAt) {
       const container = document.getElementById('playerContainer');
       container.style.display = 'block';
 
@@ -7999,7 +8004,7 @@
       discardPendingSwap();
 
       const iframe = document.createElement('iframe');
-      iframe.src = `${config.serverUrl}/api/widgets/${item.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${item.widget_rev||0}${item.transparent_bg ? '&transparent=1' : ''}${item.widget_panel ? '#panel=' + encodeURIComponent(item.widget_panel) : ''}`;
+      iframe.src = `${config.serverUrl}/api/widgets/${item.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${item.widget_rev||0}${item.transparent_bg ? '&transparent=1' : ''}${(item.widget_panel ? '#panel=' + encodeURIComponent(item.widget_panel) : '') + (endAt ? (item.widget_panel ? '&' : '#') + 'st-end=' + endAt : '')}`;
       // Positioned + sized by the `#playerContainer > iframe` CSS rule. Hidden while it loads, so
       // the outgoing content stays up until it is ready. No background of its own (#660): a
       // see-through widget shows the screen's background colour, the way it does in a zone.
@@ -8914,7 +8919,13 @@
         return;
       }
       if (item && item.widget_id && !isZones && !wallConfig) {
-        renderWidgetBuffered(item);
+        /*
+         * Exits get an end only where THIS timer is what ends the item: not a held solo widget
+         * (it never ends), not a synced group (the shared tick does, and every member must look
+         * the same). Computed from the same duration the timer below is armed with.
+         */
+        const rotates = !groupSync && peekNextIndex(currentIndex) !== currentIndex;
+        renderWidgetBuffered(item, rotates ? Date.now() + (item.duration_sec || 30) * 1000 : 0);
         // Group members run no local timer (their schedule tick drives the index).
         if (!groupSync) {
           // A solo/held widget (e.g. a directory board) self-refreshes its own data IN PLACE,
@@ -9349,7 +9360,9 @@
       const token = div.__stYtToken;
       if (div.__stWidgetSwap) { clearTimeout(div.__stWidgetSwap.timer); try { div.__stWidgetSwap.iframe.remove(); } catch (e) {} div.__stWidgetSwap = null; }
       const iframe = document.createElement('iframe');
-      iframe.src = `${config.serverUrl}/api/widgets/${a.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${a.widget_rev||0}${a.transparent_bg ? '&transparent=1' : ''}${a.widget_panel ? '#panel=' + encodeURIComponent(a.widget_panel) : ''}`;
+      // The zone's timer is untouched, so the end it was mounted with still holds (0 once passed).
+      const endAt = div.__stEndAt && div.__stEndAt > Date.now() ? div.__stEndAt : 0;
+      iframe.src = `${config.serverUrl}/api/widgets/${a.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${a.widget_rev||0}${a.transparent_bg ? '&transparent=1' : ''}${(a.widget_panel ? '#panel=' + encodeURIComponent(a.widget_panel) : '') + (endAt ? (a.widget_panel ? '&' : '#') + 'st-end=' + endAt : '')}`;
       iframe.setAttribute('sandbox', widgetSandboxAttr(a));
       iframe.style.position = 'absolute'; iframe.style.left = '0'; iframe.style.top = '0';
       iframe.style.visibility = 'hidden';
@@ -9685,7 +9698,15 @@
         if (multi) timers[zone.id] = setTimeout(advance, dur);
       } else if (a.widget_id) {
         const iframe = document.createElement('iframe');
-        iframe.src = `${config.serverUrl}/api/widgets/${a.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${a.widget_rev||0}${a.transparent_bg ? '&transparent=1' : ''}${a.widget_panel ? '#panel=' + encodeURIComponent(a.widget_panel) : ''}`;
+        /*
+         * st-end: the moment this zone moves on, so a slide can play its exits before the cut
+         * (lib/slide-render.js EXIT_SCRIPT). Only when the zone rotates — a zone that holds its one
+         * item never reaches an end. Kept on the div for an in-place refresh (refreshZoneWidget),
+         * whose timer does not restart. In the fragment: never sent, never part of a cache key.
+         */
+        const endAt = multi ? Date.now() + dur : 0;
+        div.__stEndAt = endAt;
+        iframe.src = `${config.serverUrl}/api/widgets/${a.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${a.widget_rev||0}${a.transparent_bg ? '&transparent=1' : ''}${(a.widget_panel ? '#panel=' + encodeURIComponent(a.widget_panel) : '') + (endAt ? (a.widget_panel ? '&' : '#') + 'st-end=' + endAt : '')}`;
         // Sandbox into a unique origin so widget scripts can't read window.parent
         // state (localStorage / JWT). allow-scripts keeps inline widget code running.
         iframe.setAttribute('sandbox', widgetSandboxAttr(a));

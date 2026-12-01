@@ -1700,6 +1700,13 @@ PlaylistPlayer.prototype.renderWidget = function (item, single) {
     return;
   }
   var src = this.getBase() + '/api/widgets/' + item.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (item.widget_rev || 0) + (item.transparent_bg ? '&transparent=1' : '');   // #660
+  // st-end: when this player will move on, so a slide plays its exits before the cut (server
+  // lib/slide-render.js EXIT_SCRIPT). Only where the solo timer below ends the item: never held,
+  // never on a wall or in a synced group (every screen there must look the same). In the fragment,
+  // so it is never sent and is part of no cache key.
+  if (!single && !this.scheduleDriven && !this.wallActive() && this.items.length > 1) {
+    src += '#st-end=' + (Date.now() + this.durationMs(item));
+  }
   // Anti-flash (#directory-board, parity with the web player): build the new iframe hidden ON TOP of the
   // current content and reveal it on load, THEN drop everything else — so a widget/directory-board
   // reload never black-flashes the stage (playCurrent skipped the pre-clear for widgets).
@@ -2147,7 +2154,8 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
         });
       }
     } else if (a.widget_type || (a.widget_id && !a.content_id)) {
-      var wf = zrFrame(this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : ''));
+      // st-end for a slide's exits: only a rotating zone reaches an end (see renderWidget).
+      var wf = zrFrame(this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : '') + (multi ? '#st-end=' + (Date.now() + dur) : ''));
       zone.el.appendChild(wf);
       // "Now serving" chime: the zone item's live mute, then its own flag (zones are never a wall).
       stRegisterChimeFrame(wf, function () { return StQueueChime.silent({ follower: false, liveMuted: stLiveMuteFor(a), itemMuted: !!a.muted }); });

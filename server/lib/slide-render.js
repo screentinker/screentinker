@@ -54,6 +54,21 @@ const ANIMATIONS = Object.freeze({
   wipe:   'st-wipe',
 });
 
+/*
+ * The exits, one per entrance and named after it: an element that slid in from the left slides
+ * out to the left. Their own keyframes rather than the entrance's played in reverse — reversing
+ * also reverses the easing, so "accelerate" would visibly decelerate.
+ */
+const EXIT_ANIMATIONS = Object.freeze({
+  fade:   'st-fade-out',
+  slideL: 'st-slide-l-out',
+  slideR: 'st-slide-r-out',
+  slideU: 'st-slide-u-out',
+  slideD: 'st-slide-d-out',
+  zoom:   'st-zoom-out',
+  wipe:   'st-wipe-out',
+});
+
 const EASINGS = Object.freeze({
   'ease-out': 'ease-out',
   'ease-in': 'ease-in',
@@ -435,6 +450,7 @@ function normalizeSlide(raw) {
     const box = (src.box && typeof src.box === 'object') ? src.box : {};
     const style = (src.style && typeof src.style === 'object') ? src.style : {};
     const m = (src.motion && typeof src.motion === 'object') ? src.motion : null;
+    const x = (src.exit && typeof src.exit === 'object') ? src.exit : null;
 
     const slot = (typeof src.slot === 'string' && SLOT_RE.test(src.slot)) ? src.slot : `slot_${i}`;
 
@@ -486,6 +502,22 @@ function normalizeSlide(raw) {
         delay: clamp(m.delay, 0, 30, 0),
         duration: clamp(m.duration, 0.05, 10, 0.5),
         easing: Object.prototype.hasOwnProperty.call(EASINGS, m.easing) ? m.easing : 'ease-out',
+      } : null,
+      /*
+       * ⚠️ AN EXIT IS TIMED FROM THE END, NOT FROM THE START. `lead` is how long before the slide is
+       * replaced the element must be gone. The slide's length is not the slide's to decide — a
+       * playlist item can override the deck's dwell, and the same widget can sit in two playlists
+       * at two lengths — so an exit authored as "at 8s" would be wrong the moment anybody changed
+       * the item. Anchored to the end it follows every override. The player says when the end is
+       * (EXIT_SCRIPT); with no end given, the exit simply never runs.
+       */
+      exit: (x && Object.prototype.hasOwnProperty.call(EXIT_ANIMATIONS, x.animation)) ? {
+        animation: x.animation,
+        // An empty field (null, '') is "not set", not 0: Number(null) is 0, and a 0.05s exit would
+        // look like a cut.
+        duration: clamp(x.duration === null || x.duration === '' ? undefined : x.duration, 0.05, 10, 0.5),
+        lead: clamp(x.lead === null || x.lead === '' ? undefined : x.lead, 0, 30, 0),
+        easing: Object.prototype.hasOwnProperty.call(EASINGS, x.easing) ? x.easing : 'ease-in',
       } : null,
     };
   });
@@ -583,6 +615,85 @@ function settleTime(slide) {
   return (slide.elements || []).reduce(
     (max, e) => (e.motion ? Math.max(max, e.motion.delay + e.motion.duration) : max), 0);
 }
+
+/**
+ * The shortest stay on screen at which every entrance AND every exit plays in full, in seconds.
+ * Per element: its entrance has to have landed before its exit starts, and its exit has to be over
+ * `lead` before the end. 0 when the slide has no exits (settleTime is then the whole story).
+ *
+ * ⚠️ A DWELL BELOW THIS DOES NOT BREAK THE SLIDE. EXIT_SCRIPT skips an exit that does not fit, so
+ * the element simply stays until the cut, as it did before exits existed. The number is for the
+ * editor and the playlist to say so.
+ */
+function exitFitTime(slide) {
+  return (slide.elements || []).reduce((max, e) => {
+    if (!e.exit) return max;
+    const inEnd = e.motion ? e.motion.delay + e.motion.duration : 0;
+    return Math.max(max, inEnd + e.exit.duration + e.exit.lead);
+  }, 0);
+}
+
+/*
+ * ⚠️ EXITS, ARMED FROM THE END THE PLAYER NAMES. ES5, like every script in this document.
+ *
+ * The player appends `st-end=<epoch ms>` to the render URL's FRAGMENT: the moment it will replace
+ * this slide. A fragment never reaches a server, so it is not part of any cache key — the page,
+ * fonts and media held offline (Android SlidePageCache, the HTTP cache, the web player's worker) are
+ * found exactly as before, and the cached page reads the end from its own address.
+ *
+ * An absolute moment rather than a length, on purpose: the page takes a while to load after the
+ * player started its timer, and a length counted from here would end the exit late — after the
+ * cut, i.e. never seen. Both clocks are the same device's.
+ *
+ * Fails to "no exit": no fragment (a held one-item playlist, a wall, a synced group, an old
+ * player), an end already past, or an exit that cannot fit after the entrance — the element then
+ * stays until the cut, which is how every slide behaved before exits existed.
+ *
+ * `hashchange`: Android shows a slide in one WebView, and showing the SAME slide again changes
+ * only the fragment — a same-document navigation that does not reload. Elements that already
+ * left would stay gone, so a new end reloads the page and the slide plays from the top.
+ */
+const EXIT_SCRIPT = `<script>
+(function () {
+  function endOf() {
+    var m = /(?:^|[#&])st-end=(\\d{10,16})(?:&|$)/.exec(location.hash || '');
+    return m ? m[1] : '';
+  }
+  var end = endOf();
+  try {
+    window.addEventListener('hashchange', function () { if (endOf() !== end) location.reload(); });
+  } catch (e) { /* no reload on re-show: the slide still played once */ }
+  if (!end) return;
+  var left = (Number(end) - Date.now()) / 1000;
+  if (!(left > 0) || left > 86400) return;
+  var els = document.querySelectorAll('[data-st-x]');
+  for (var i = 0; i < els.length; i++) {
+    try {
+      var el = els[i], s = el.style;
+      var dur = Number(el.getAttribute('data-st-xd'));
+      var lead = Number(el.getAttribute('data-st-xl'));
+      var inEnd = Number(el.getAttribute('data-st-xi')) || 0;
+      // All of it has to fit — entrance landed, exit played, gone "lead" before the end — or the
+      // exit is skipped (exitFitTime, the editor's warning). Starting it early instead would take
+      // an element away before anybody saw it: at 0s on a short item with no entrance.
+      if (inEnd + dur + lead > left + 0.05) continue;
+      var start = left - lead - dur;
+      if (start < inEnd) start = inEnd;
+      var name = el.getAttribute('data-st-x');
+      var ease = el.getAttribute('data-st-xe');
+      var has = s.animationName && s.animationName !== 'none';
+      // Appended to the entrance, never replacing it: the entrance's own longhands stay first in
+      // every list, so it keeps running exactly as authored. No backwards fill on the exit, so it
+      // has no effect at all until it starts; forwards keeps the element gone until the cut.
+      s.animationName = has ? s.animationName + ', ' + name : name;
+      s.animationDuration = has ? s.animationDuration + ', ' + dur + 's' : dur + 's';
+      s.animationDelay = has ? s.animationDelay + ', ' + start.toFixed(3) + 's' : start.toFixed(3) + 's';
+      s.animationTimingFunction = has ? s.animationTimingFunction + ', ' + ease : ease;
+      s.animationFillMode = has ? s.animationFillMode + ', forwards' : 'forwards';
+    } catch (e) { /* this element keeps its entrance only */ }
+  }
+})();
+</script>`;
 
 /* ============ QR: drawn server-side, as an SVG, with no script at all ============ */
 
@@ -1201,6 +1312,20 @@ function renderSlideHtml(rawConfig, opts = {}) {
       return `<div class="e t" style="${css.filter(Boolean).join(';')}">${marked}</div>`;
     }
     return `<div class="e t" style="${css.filter(Boolean).join(';')}">${escapeHtml(fields[e.slot] || '')}</div>`;
+  }).map((html, i) => {
+    /*
+     * An exit is carried as data and armed by EXIT_SCRIPT, never written into the style above: when
+     * it starts depends on how long THIS mount of the slide stays up, which only the player knows
+     * (see EXIT_SCRIPT). Every element's markup starts with `<div class="e`, so the attribute goes
+     * in front of the class without touching what each kind built.
+     */
+    const x = slide.elements[i].exit;
+    if (!x) return html;
+    const m = slide.elements[i].motion;
+    const attr = `data-st-x="${EXIT_ANIMATIONS[x.animation]}" data-st-xd="${x.duration}" data-st-xl="${x.lead}"`
+      + ` data-st-xe="${escapeHtml(EASINGS[x.easing])}" data-st-xi="${m ? m.delay + m.duration : 0}"`;
+    // security-ok(server-html-interp): attr is built from normalizeSlide's output only: a name from the fixed EXIT_ANIMATIONS map, clamped numbers, and an escapeHtml'd easing
+    return html.replace(/^<div class="e/, `<div ${attr} class="e`);
   }).join('\n    ');
 
   /*
@@ -1343,13 +1468,22 @@ function renderSlideHtml(rawConfig, opts = {}) {
   @keyframes st-slide-u { from { opacity:0; transform:translateY(26%) }  to { opacity:var(--st-o,1); transform:none } }
   @keyframes st-slide-d { from { opacity:0; transform:translateY(-26%) } to { opacity:var(--st-o,1); transform:none } }
   @keyframes st-zoom    { from { opacity:0; transform:scale(.86) }       to { opacity:var(--st-o,1); transform:none } }
-  @keyframes st-wipe    { from { clip-path:inset(0 100% 0 0) }           to { clip-path:inset(0 0 0 0) } }
+  @keyframes st-wipe    { from { clip-path:inset(0 100% 0 0) }           to { clip-path:inset(0 0 0 0) } }${
+  slide.elements.some((e) => e.exit) ? `
+  @keyframes st-fade-out    { from { opacity:var(--st-o,1) } to { opacity:0 } }
+  @keyframes st-slide-l-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateX(-14%) } }
+  @keyframes st-slide-r-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateX(14%) } }
+  @keyframes st-slide-u-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateY(-26%) } }
+  @keyframes st-slide-d-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateY(26%) } }
+  @keyframes st-zoom-out    { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:scale(.86) } }
+  @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}
 </style></head>
 <body><div class="stage">
     ${bgLayers}
     ${body}
 </div>${fitScript}${slide.elements.some((e) => KINDS[e.kind].live) ? LIVE_SCRIPT : ''}${
   /data-st-cid=/.test(body) || /data-st-cid=/.test(bgLayers) ? MEDIA_SCRIPT : ''}${
+  slide.elements.some((e) => e.exit) ? EXIT_SCRIPT : ''}${
   fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}</body></html>`;
 }
 
@@ -1357,7 +1491,8 @@ module.exports = {
   ANIMATIONS, EASINGS, KINDS,
   CLOCK_FORMATS, DATE_FORMATS, QR_EC, IMAGE_FITS,
   MAX_ELEMENTS, MAX_FIELD_CHARS, MAX_FIELDS, MAX_SLIDE_VIDEOS,
-  normalizeSlide, settleTime, renderSlideHtml, interpolateDataSources,
+  normalizeSlide, settleTime, exitFitTime, renderSlideHtml, interpolateDataSources,
+  EXIT_ANIMATIONS, EXIT_SCRIPT,
   GRADIENT_TYPES, fillCss, gradientPaint,
   // Exported for tests: the QR matrix and the constant script are the two pieces whose properties
   // have to be asserted directly rather than inferred from a rendered document.

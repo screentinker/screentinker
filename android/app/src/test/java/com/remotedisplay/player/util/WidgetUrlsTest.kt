@@ -14,6 +14,21 @@ class WidgetUrlsTest {
         assertEquals("#panel=a%2Bb%2Fc%3D", WidgetUrls.panelFragment("a+b/c="))
     }
 
+    @Test fun `a slide's end rides in the fragment, alone or after the panel`() {
+        assertEquals("", WidgetUrls.fragment(null, 0L))
+        assertEquals("#panel=p", WidgetUrls.fragment("p", 0L))
+        assertEquals("#st-end=1764600000000", WidgetUrls.fragment(null, 1764600000000L))
+        assertEquals("#panel=p&st-end=1764600000000", WidgetUrls.fragment("p", 1764600000000L))
+    }
+
+    @Test fun `the end changes no cache key - the slide page cache matches path and query only`() {
+        val srv = "https://s.example"
+        val base = "$srv/api/widgets/w1/render?device=d&rev=3"
+        val plain = com.remotedisplay.player.data.SlidePageCache.renderKeyOf(srv, base, "GET")
+        val withEnd = com.remotedisplay.player.data.SlidePageCache.renderKeyOf(srv, base + WidgetUrls.fragment("p", 1764600000000L), "GET")
+        assertEquals(plain, withEnd)
+    }
+
     @Test fun `#660 the transparent flag is added only when the item asks for it`() {
         assertEquals("", WidgetUrls.transparentParam(false))
         assertEquals("&transparent=1", WidgetUrls.transparentParam(true))
