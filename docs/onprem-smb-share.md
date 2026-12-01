@@ -99,8 +99,10 @@ There are two ways to use a share. **Pattern A is the one to use.** Pattern B is
   most one request at a time to each root (a second one is answered "the share is not responding").
   A share that stops answering blocks the calls made to it, and Node runs file calls on a small pool
   of threads (4 by default) that also serves the server's own files. A folder-picker request that
-  gets no answer within 15 seconds is answered "the share is not responding", but the call it made
-  can keep its thread busy until the kernel gives up on the share. If several roots live on
+  gets no answer within 15 seconds is answered "the share is not responding", and every further
+  request for that root gets the same answer at once until the call still waiting on the share
+  returns (when the share answers or the kernel gives up), so an outage never takes more than one
+  thread per root. If several roots live on
   different file servers, `UV_THREADPOOL_SIZE=16` in the server's environment leaves more room.
 - **Names:** characters Windows does not allow (`< > : " | ? *`) in names created on the Linux or
   NAS side appear mangled through SMB, as 8.3-style names such as `_U5DLU~R`. Name files and folders

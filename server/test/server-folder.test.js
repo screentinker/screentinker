@@ -647,20 +647,30 @@ test('1: nothing touches the share synchronously (available, sync, browse, route
   assert.deepEqual(hits, [], 'no synchronous fs call on a share path');
 });
 
-test('2: a browse that hangs answers 503 after the timeout, and frees the slot', async () => {
+test('2: a browse that hangs answers 503 after the timeout and keeps its slot until the call returns', async () => {
   const real = fs.promises.readdir;
+  const shareReal = fs.realpathSync(SHARE);
+  let release;
+  const hung = new Promise((r) => { release = r; });
   sf._setBrowseTimeout(150);
-  fs.promises.readdir = (p, ...rest) => (String(p).startsWith(fs.realpathSync(SHARE)) ? new Promise(() => {}) : real(p, ...rest));
+  fs.promises.readdir = (p, ...rest) => (String(p).startsWith(shareReal) ? hung.then(() => real(p, ...rest)) : real(p, ...rest));
   try {
     const t0 = Date.now();
     const r = await call('admin', 'GET', '/local/browse?path=Signage');
     assert.equal(r.status, 503);
     assert.ok(Date.now() - t0 < 2000, 'answered promptly');
-    assert.equal(sf._browsing.size, 0, 'the slot is free again');
+    assert.ok(sf._browsing.has('Signage'), 'the slot stays held while the call is still hung');
+    const t1 = Date.now();
+    const again = await call('admin', 'GET', '/local/browse?path=Signage');
+    assert.equal(again.status, 503);
+    assert.ok(Date.now() - t1 < 100, 'a further browse of that root is refused at once, taking no thread');
     const top = await call('admin', 'GET', '/local/browse');
-    assert.equal(top.status, 200);
     assert.equal(top.body.folders[0].available, false);
-  } finally { fs.promises.readdir = real; sf._setBrowseTimeout(15000); }
+    release();
+    for (let i = 0; i < 50 && sf._browsing.size; i++) await new Promise((res) => setTimeout(res, 10));
+    assert.equal(sf._browsing.size, 0, 'freed once the hung call returned');
+  } finally { release(); fs.promises.readdir = real; sf._setBrowseTimeout(15000); }
+  assert.equal((await call('admin', 'GET', '/local/browse?path=Signage')).status, 200);
 });
 
 test('3: the change tag has no inode (cifs renumbers inodes on reconnect)', () => {

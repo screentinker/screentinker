@@ -401,9 +401,10 @@ async function recheck(_orgId, driveId, itemId) {
  */
 const browsing = new Set();
 const MAX_BROWSE_ENTRIES = 5000;
-// A browse that has not answered by then is given up: 503, and the root's slot is free again. The
-// call itself may still hold a threadpool thread until the kernel gives up on the share; that is
-// the price of answering at all (docs/onprem-smb-share.md).
+// A browse that has not answered by then is answered 503, but its root's slot stays HELD until the
+// hung call really returns: the point is to keep a dead share from taking more threadpool threads,
+// so every further browse of that root is answered 503 at once until the share answers or the
+// kernel gives up (docs/onprem-smb-share.md).
 let browseTimeoutMs = 15000;
 function busyError(label) {
   return new ServerFolderError(`The share holding "${label}" is not responding. Try again shortly.`, { status: 503, code: 'server_folder_busy' });
@@ -411,12 +412,15 @@ function busyError(label) {
 async function withRoot(label, fn) {
   if (browsing.has(label)) throw busyError(label);
   browsing.add(label);
+  let work;
+  try { work = Promise.resolve(fn()); } catch (e) { browsing.delete(label); throw e; }
+  // Released when the work settles, not when the request gives up on it.
+  work.then(() => browsing.delete(label), () => browsing.delete(label));
   let timer;
   try {
-    return await Promise.race([fn(), new Promise((_, reject) => { timer = setTimeout(() => reject(busyError(label)), browseTimeoutMs); })]);
+    return await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(busyError(label)), browseTimeoutMs); })]);
   } finally {
     clearTimeout(timer);
-    browsing.delete(label);
   }
 }
 
