@@ -97,3 +97,14 @@ test('Device clock: an unreported zone is "--", not the column default UTC', () 
   assert.equal(fns.renderDeviceClock({ timezone: 'Europe/Paris', reported_timezone: null }), 'Europe/Paris', 'an operator override still shows');
   assert.equal(fns.renderDeviceClock({ timezone: 'UTC', reported_timezone: 'America/Noronha' }), 'America/Noronha');
 });
+
+test('Device clock: an operator override is the zone shown, with the reported zone beside it', () => {
+  // Schedules run in the override (server effectiveDeviceTz); the card must not show the reported zone instead.
+  const { fns } = load(1_800_000_000);
+  const html = fns.renderDeviceClock({ timezone: 'America/New_York', reported_timezone: 'Europe/Berlin' });
+  assert.ok(html.startsWith('America/New_York'), html);
+  assert.match(html, /device\.clock\.override_note:\{"zone":"Europe\/Berlin"\}/);
+  // Same zone overridden and reported: nothing to explain.
+  const same = fns.renderDeviceClock({ timezone: 'Europe/Berlin', reported_timezone: 'Europe/Berlin' });
+  assert.ok(!same.includes('override_note'), same);
+});

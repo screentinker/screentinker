@@ -4238,6 +4238,7 @@ export default {
   'itemsched.err.end_date': 'End date must be YYYY-MM-DD',
   'device.clock.label': 'Device clock',
   'device.clock.reported': '{time} reported',
+  'device.clock.override_note': 'Schedules run in this zone · device reports {zone}',
   'device.clock.skew': '⚠ clock off by {amount} — schedules may fire at the wrong local time',
 
   // Onboarding

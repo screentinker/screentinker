@@ -1205,6 +1205,7 @@ export default {
   'itemsched.err.end_date': 'Enddatum muss JJJJ-MM-TT sein',
   'device.clock.label': 'Geräteuhr',
   'device.clock.reported': '{time} gemeldet',
+  'device.clock.override_note': 'Zeitpläne laufen in dieser Zone · Gerät meldet {zone}',
   'device.clock.skew': '⚠ Uhr weicht um {amount} ab — Zeitpläne können zur falschen lokalen Zeit auslösen',
 
   // Onboarding

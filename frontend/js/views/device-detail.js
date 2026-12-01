@@ -487,20 +487,28 @@ function formatUptime(seconds) {
 // server's receipt time; a gap > 2 min means the device clock is wrong, so per-item
 // schedules will fire at the wrong local time — surface it instead of a support mystery.
 function renderDeviceClock(device) {
-  // 'UTC' in `timezone` is the column's default, not a choice (server lib/device-timezone.js treats
-  // it as unset), so a screen that has not reported its zone yet shows "--", not a made-up "UTC".
-  const tz = device.reported_timezone || (device.timezone && device.timezone !== 'UTC' ? device.timezone : null) || '--';
-  if (!device.reported_utc || !device.reported_at) return tz;
+  // Same precedence as server lib/device-timezone.js effectiveDeviceTz, which is what schedules run
+  // in: an operator override wins, then the zone the screen reports. 'UTC' in `timezone` is the
+  // column's default, not a choice, so it counts as unset and a screen that has not reported yet
+  // shows "--", not a made-up "UTC".
+  const override = device.timezone && device.timezone !== 'UTC' ? device.timezone : null;
+  const reported = device.reported_timezone || null;
+  const tz = override || reported || '--';
+  const note = override && reported && override !== reported
+    ? `<div style="font-size:11px;color:var(--text-muted)">${t('device.clock.override_note', { zone: reported })}</div>`
+    : '';
+  if (!device.reported_utc || !device.reported_at) return `${tz}${note}`;
   const skewSec = Math.abs(Math.round(device.reported_utc / 1000) - device.reported_at);
   let local = '';
   try {
+    // The device's own clock, so it is formatted in the zone the device reported, not the override.
     local = new Date(device.reported_utc).toLocaleString(undefined,
-      { timeZone: device.reported_timezone || undefined, hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' });
+      { timeZone: reported || undefined, hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' });
   } catch (e) { /* bad tz id -> skip local render */ }
   const warn = skewSec > 120
     ? `<div style="color:#f59e0b;font-size:11px;margin-top:2px">${t('device.clock.skew', { amount: skewSec >= 3600 ? Math.round(skewSec / 3600) + 'h' : Math.round(skewSec / 60) + 'm' })}</div>`
     : '';
-  return `${tz}${local ? `<div style="font-size:11px;color:var(--text-muted)">${t('device.clock.reported', { time: local })}</div>` : ''}${warn}`;
+  return `${tz}${note}${local ? `<div style="font-size:11px;color:var(--text-muted)">${t('device.clock.reported', { time: local })}</div>` : ''}${warn}`;
 }
 
 // A BrightSign runs the same web player, so client_type is 'player' and it would otherwise read as
