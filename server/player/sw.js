@@ -36,7 +36,9 @@
 // v33: the shell's network-first fetch gives up on a silent network after 8s and serves the cached
 // shell, so a panel that boots with its link up and its WAN down comes up from cache instead of
 // sitting dark through the TV's TCP timeout. Bumped so warm players take the new worker.
-const CACHE_NAME = 'rd-player-v33';
+// v34: slides ask the player for their fonts too (index.html answerSlideFonts); /fonts is kept in
+// FONT_CACHE, cache-first. Bumped so warm players take the new worker and shell.
+const CACHE_NAME = 'rd-player-v34';
 // Content lives in its own cache so the shell can be re-versioned (the activate handler deletes
 // every cache that is not CACHE_NAME) WITHOUT throwing away megabytes of media that are still
 // perfectly valid. Rolling the shell used to mean a player re-downloaded its entire playlist.
@@ -44,6 +46,11 @@ const CONTENT_CACHE = 'rd-content-v1';
 // 3.0 site cache: where this screen's LAN cache box is (docs/site-cache.md). Its own cache name so a
 // shell version bump does not forget it, and spared by activate for the same reason as content.
 const SITE_CACHE_STORE = 'rd-site-cache-v1';
+// The fonts slides use (/fonts/…, served immutable), fetched by the player page for a slide frame
+// that cannot keep them itself (index.html answerSlideFonts). Spared by activate like content, and
+// capped: a font is never stale, only no longer used, so the oldest go first.
+const FONT_CACHE = 'rd-fonts-v1';
+const FONT_CACHE_MAX = 64;
 const SITE_CACHE_KEY = '/__st_site_cache__';
 
 // Single source, shared with server/lib/player-cache-policy.js and its Node tests. A service worker
@@ -63,7 +70,7 @@ self.addEventListener('activate', (event) => {
       // CONTENT_CACHE is spared deliberately: it holds media, not code, and dropping it on every
       // shell version bump would make each deploy re-download the whole playlist — over a link
       // that may be exactly what is broken.
-      keys.filter(k => k !== CACHE_NAME && k !== CONTENT_CACHE && k !== SITE_CACHE_STORE).map(k => caches.delete(k))
+      keys.filter(k => k !== CACHE_NAME && k !== CONTENT_CACHE && k !== SITE_CACHE_STORE && k !== FONT_CACHE).map(k => caches.delete(k))
     )).then(() => self.clients.claim())
   );
 });
@@ -129,6 +136,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Slide fonts (#972): immutable, so cache-first, and kept where a shell bump does not drop them.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/fonts/')) {
+    event.respondWith(fontCacheFirst(event.request));
+    return;
+  }
+
   // Player page and static assets: network-first, fall back to cache.
   //
   // Network-first, but NOT network-forever. With the cable pulled the fetch fails at once and the
@@ -162,6 +175,21 @@ self.addEventListener('fetch', (event) => {
   // Everything else (API calls, sockets, etc.): don't intercept.
   // Returning without event.respondWith lets the browser handle it natively.
 });
+
+async function fontCacheFirst(request) {
+  const cache = await caches.open(FONT_CACHE);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  const response = await fetch(request);
+  if (response.ok && response.type !== 'opaque') {
+    try {
+      await cache.put(request, response.clone());
+      const keys = await cache.keys();
+      for (let i = 0; i < keys.length - FONT_CACHE_MAX; i++) await cache.delete(keys[i]);
+    } catch (e) { /* quota: served anyway, just not kept */ }
+  }
+  return response;
+}
 
 const SHELL_NETWORK_MS = 8000;
 

@@ -52,12 +52,16 @@ after(async () => {
 async function slideState(page) {
   const frame = page.frames().find((f) => /\/api\/widgets\/[^/]+\/render/.test(f.url()));
   if (!frame) return null;
-  return frame.evaluate(() => {
+  return frame.evaluate(async () => {
     const img = document.querySelector('img[data-st-cid]');
     const vid = document.querySelector('video[data-st-cid]');
+    try { await document.fonts.ready; } catch (e) { /* */ }
     return {
       img: img ? { w: img.naturalWidth, blob: img.src.indexOf('blob:') === 0 } : null,
       vid: vid ? { ready: vid.readyState, blob: vid.src.indexOf('blob:') === 0, playing: !vid.paused } : null,
+      // The page and its font, not only its media (#972): the slide's words in the slide's face.
+      text: document.body.innerText,
+      inter: [...document.fonts].some((f) => /inter/i.test(f.family) && f.status === 'loaded'),
     };
   }).catch(() => null);
 }
@@ -106,7 +110,7 @@ describe('slide media offline (web player)', { skip: SKIP }, () => {
       await page.reload({ waitUntil: 'domcontentloaded' });
       const offline = await waitFor(async () => {
         const s = await slideState(page);
-        return s && s.img && s.img.w > 0 && s.img.blob && s.vid && s.vid.ready >= 2 && s.vid.blob ? s : null;
+        return s && s.img && s.img.w > 0 && s.img.blob && s.vid && s.vid.ready >= 2 && s.vid.blob && s.inter ? s : null;
       }, 45000);
       const diag = offline ? null : await player(page, `(async () => {
         const out = { idx: slideMediaIndex.size, ctrl: !!navigator.serviceWorker.controller, frames: document.querySelectorAll('iframe').length };
@@ -115,6 +119,8 @@ describe('slide media offline (web player)', { skip: SKIP }, () => {
         return out; })()`);
       assert.ok(offline, `the slide's media did not come from the cache offline: ${JSON.stringify(await slideState(page))} diag=${JSON.stringify(diag)}\nlog:\n${page.logs.slice(-20).join('\n')}`);
       assert.ok(offline.vid.playing, 'the clip plays');
+      assert.match(offline.text, /Offline offer/, 'the slide page itself is there');
+      assert.ok(offline.inter, 'the slide font (Inter) loaded offline');
       assert.deepEqual(page.errors, [], 'the player threw');
     } finally { await ctx.close(); }
   });

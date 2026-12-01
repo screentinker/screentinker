@@ -203,3 +203,76 @@ test('mediaRevSalt is the newest content_rev, 0 without media', () => {
   const after = mediaRevSalt([{ content_rev: 1796042963 }, { content_rev: 1796000000 }]);
   assert.ok(after > before, 'a replace (newer updated_at) changes the salt');
 });
+
+/* ---------------------------------------------------------------- fonts (#972) --------------- */
+
+// A framed slide's own font fetches are never reused (an opaque origin is a new HTTP-cache key on
+// every load), so offline its faces failed. FONT_SCRIPT asks the player for the bytes instead.
+const fontScript = (html) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('st-slide-fonts'));
+const head = { kind: 'head', slot: 'h', box: {} };
+
+test('the font script ships with a slide that has faces, and only then', () => {
+  assert.ok(fontScript(render({ elements: [head] })), 'a heading uses the default family');
+  assert.equal(fontScript(render({ elements: [el('image', 'p')] })), undefined, 'a photo alone draws no glyphs');
+});
+
+test('⚠️ the font script PARSES, and is ES5', () => {
+  const s = fontScript(render({ elements: [head] }));
+  assert.doesNotThrow(() => new vm.Script(s), 'the served script must parse');
+  assert.ok(!/=>|\blet\b|\bconst\b|`/.test(s), 'no arrows, let/const or template literals');
+});
+
+function runFontScript({ statuses, top = false }) {
+  const s = fontScript(render({ elements: [head] }));
+  const rule = (src, range) => ({ type: 5, style: { getPropertyValue: (k) => ({ src, 'font-family': '"Inter"', 'font-style': 'normal', 'font-weight': '100 900', 'unicode-range': range })[k] || '' } });
+  const sheets = [{ cssRules: [rule('url("/fonts/inter-latin.woff2") format("woff2")', 'U+0-FF'),
+    rule('url(http://srv:3001/fonts/inter-ext.woff2)', 'U+100-24F'), rule('url(https://evil/x.woff2)', 'U+0-FF'),
+    { type: 1 }] }];
+  let listener; const posted = []; const timers = []; const added = [];
+  const parent = { postMessage: (m) => posted.push(JSON.parse(JSON.stringify(m))) };
+  const win = { postMessage() {}, addEventListener: (t, fn) => { if (t === 'message') listener = fn; } };
+  win.parent = top ? win : parent;
+  const fonts = { ready: { then: (ok) => ok() }, add: (f) => added.push(f), forEach: (fn) => statuses.forEach((st) => fn({ family: 'Inter', status: st })) };
+  function FontFace(family, buf, d) { this.family = family; this.buf = buf; this.d = d; }
+  vm.runInNewContext(s, { window: win, location: { protocol: 'http:', host: 'srv:3001' }, document: { fonts, styleSheets: sheets }, FontFace, setTimeout: (f, ms) => timers.push(ms) });
+  return { posted, timers, added, reply: (source, files) => listener && listener({ source, data: { type: 'st-slide-fonts-reply', files } }), parent };
+}
+
+test('the font script warms what it uses, asks again only for what failed, and adds those faces', async () => {
+  const online = runFontScript({ statuses: ['loaded', 'unloaded'] });
+  assert.deepEqual(online.posted, [{ type: 'st-slide-fonts', paths: ['/fonts/inter-latin.woff2', '/fonts/inter-ext.woff2'], need: [] }],
+    'online: every same-origin face it uses (warms the player), nothing needed, a foreign URL never');
+  assert.deepEqual(online.timers, [3000], 'and no retry');
+
+  const offline = runFontScript({ statuses: ['error', 'unloaded'] });
+  assert.deepEqual(offline.posted[0].need, ['/fonts/inter-latin.woff2', '/fonts/inter-ext.woff2']);
+  assert.ok(offline.timers.includes(1500), 'asks again while the player may not be ready');
+
+  offline.reply({ not: 'parent' }, { '/fonts/inter-latin.woff2': { arrayBuffer: () => Promise.resolve('BYTES') } });
+  offline.reply(offline.parent, { '/fonts/inter-latin.woff2': { arrayBuffer: () => Promise.resolve('BYTES') } });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(offline.added.length, 1, 'one face added, and only from the parent\'s reply');
+  assert.equal(offline.added[0].family, 'Inter');
+  assert.equal(offline.added[0].buf, 'BYTES');
+  assert.equal(offline.added[0].d.unicodeRange, 'U+0-FF');
+  assert.equal(offline.added[0].d.weight, '100 900');
+});
+
+test('a top-level slide (Android, native: they hold the fonts) asks nobody for fonts', () => {
+  const r = runFontScript({ statuses: ['error'], top: true });
+  assert.deepEqual(r.posted, []);
+});
+
+test('the player fetches slide fonts same-origin for its own frames, and the worker keeps them', () => {
+  const p = read('player/index.html');
+  const h = p.slice(p.indexOf("if (!d || d.type !== 'st-slide-fonts'"));
+  assert.match(h, /f\.contentWindow === ev\.source/, 'a frame this page mounted');
+  assert.match(p, /function slideFontPath\(p\)[\s\S]{0,200}indexOf\('\/fonts\/'\) === 0[\s\S]{0,60}indexOf\('\.\.'\) < 0/, 'only /fonts paths');
+  assert.match(p, /if \(r\.ok && need\.indexOf\(p\) >= 0\)/, 'only what the frame needs goes back');
+  const sw = read('player/sw.js');
+  assert.match(sw, /url\.pathname\.startsWith\('\/fonts\/'\)\) \{\s*event\.respondWith\(fontCacheFirst/);
+  assert.match(sw, /k !== FONT_CACHE/, 'a shell bump keeps the fonts');
+  assert.ok(read('player/legacy.html').includes('st-slide-fonts-reply'));
+  assert.ok(read('player/sw-legacy.js').includes('rd-fonts-v1'));
+  assert.ok(require('../lib/widget-render-epoch') >= 6, 'screens holding the old slide page fetch the one with the font script');
+});

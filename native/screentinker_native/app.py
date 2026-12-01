@@ -40,6 +40,7 @@ from .net.link import DeviceLink
 from .net.triggers import TriggerManager
 from .player.cache import ContentCache, DownloadCoordinator, trigger_content_ids
 from .player.engine import PlaybackEngine
+from .player.slide_cache import SlidePageCache
 from .platform import audio, brightness, deviceinfo, display, ops, privileged, shell
 from .system.audience import AudienceController
 from .system.power_schedule import PowerSchedule
@@ -99,6 +100,10 @@ class App:
         self._post = _UiPost()
         self.stage = Stage(self)
         self.cache = ContentCache(os.path.join(self.config.state_dir, "content"))
+        # #969: slide pages and their fonts (player/slide_cache.py); the media is in self.cache.
+        self.slide_pages = SlidePageCache(os.path.join(self.config.state_dir, "slide_pages"))
+        self._slide_fetching = set()
+        self._slide_session = None
         self.transitions_dir = self._find_transitions()
         self.engine = PlaybackEngine(self)
         self.slide_audio_player = SlideAudio(lambda: self.config.server_url)
@@ -309,6 +314,9 @@ class App:
                     removed += 1
                 except OSError:
                     pass
+        pages = getattr(self, "slide_pages", None)
+        if pages is not None:
+            removed += pages.wipe()
         log.info("device deleted on server: removed %d downloaded file(s)", removed)
 
     def on_offline_ack(self, d):
@@ -406,6 +414,37 @@ class App:
             if prune and keep:
                 keep |= {c for c in self.downloads.in_flight}
                 self.cache.prune(keep)
+        if self.loop:
+            self.loop.call_soon_threadsafe(go)
+
+    def ensure_slide_pages(self, keys, prune):
+        """#969: hold every listed slide's page and fonts (player/slide_cache.py). One sweep per key
+        at a time; a failed one is simply tried again with the next payload or refresh. When a page
+        lands, a slide on screen keeps its server copy; the next mount loads it from disk."""
+        keys = set(keys)
+
+        async def one(key):
+            import aiohttp
+            try:
+                if self._slide_session is None or self._slide_session.closed:
+                    self._slide_session = aiohttp.ClientSession(headers={"User-Agent": "ScreenTinker-Pi"})
+                if await self.slide_pages.fetch(self._slide_session, self.config.server_url,
+                                                self.config.device_id or "", key):
+                    log.info("slide %s rev %d held%s", key.widget_id, key.rev,
+                             "" if self.slide_pages.is_ready(key) else " (a font is still missing)")
+            except Exception:
+                log.exception("slide page %s", key.widget_id)
+            finally:
+                self._slide_fetching.discard(key)
+
+        def go():
+            for key in keys:
+                if key in self._slide_fetching or self.slide_pages.is_ready(key):
+                    continue
+                self._slide_fetching.add(key)
+                self.loop.create_task(one(key))
+            if prune and keys:
+                self.slide_pages.prune(keys | self._slide_fetching)
         if self.loop:
             self.loop.call_soon_threadsafe(go)
 
@@ -1554,6 +1593,8 @@ def _main(argv=None):
     # WebEngine must be initialised before the application object exists.
     from PySide6.QtWebEngineQuick import QtWebEngineQuick
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--autoplay-policy=no-user-gesture-required")
+    from .ui import slide_scheme
+    slide_scheme.register()             # #969: before initialize(), Qt reads the scheme list once
     QtWebEngineQuick.initialize()
     qt = QGuiApplication(sys.argv)
     qt.setApplicationName("ScreenTinker")
@@ -1562,6 +1603,7 @@ def _main(argv=None):
     from .player import qt_video_shaders
     qt_video_shaders.install()
     app = App(args)
+    app.slide_scheme = slide_scheme.install(app.engine.resolve_slide_url)
 
     from PySide6.QtQml import QQmlApplicationEngine
     engine = QQmlApplicationEngine()
