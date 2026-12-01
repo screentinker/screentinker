@@ -139,6 +139,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pipLayout: FrameLayout       // #109: reparented above rootView (see onCreate)
     private var talkRenderer: org.webrtc.SurfaceViewRenderer? = null   // #talk video: operator webcam overlay
     private var screenShareOverlay: com.remotedisplay.player.remote.ScreenShareOverlay? = null   // 3.0 screen share
+    // #964: the Identify overlay (name + QR to the dashboard page), drawn into pipLayout.
+    private var identifyOverlay: com.remotedisplay.player.remote.IdentifyOverlay? = null
     @Volatile private var talkDucked = false
     @Volatile private var shareDucked = false
     private lateinit var captureRoot: View            // window content; capture source (includes pipLayout)
@@ -316,6 +318,7 @@ class MainActivity : AppCompatActivity() {
         // 3.0 screen share: the shared screen + its badge, and the meeting-room code, in the PiP layer
         // (so they turn with the panel and are in the remote-view capture). remote/ScreenShareOverlay.
         screenShareOverlay = com.remotedisplay.player.remote.ScreenShareOverlay(this, pipLayout).also { it.attach() }
+        identifyOverlay = com.remotedisplay.player.remote.IdentifyOverlay(this, pipLayout)
 
         /*
          * Triggers. Shares the PiP layer, which draws above the playlist and inherits the
@@ -1836,6 +1839,10 @@ class MainActivity : AppCompatActivity() {
                 "refresh" -> {
                     wsService?.connect()
                 }
+                // #964: Identify. Name and QR over the screen for a few seconds; playback untouched.
+                "identify" -> runOnUiThread {
+                    try { identifyOverlay?.show(payload) } catch (e: Throwable) { Log.w("MainActivity", "identify: ${e.message}") }
+                }
                 // A fisheye camera on screen: point its view (pan / tilt / zoom) or go back to the
                 // item's saved view. Only the camera the dashboard is steering: a content_id that is
                 // not the one on screen is ignored.
@@ -2886,6 +2893,7 @@ class MainActivity : AppCompatActivity() {
         try { cancelOfflinePlanTick() } catch (e: Throwable) { } // #818: the self-re-arming plan tick
         try { offlinePersistExecutor.shutdown() } catch (e: Throwable) { } // queued writes still finish
         try { triggerManager?.stop() } catch (e: Throwable) { }
+        try { identifyOverlay?.hide() } catch (e: Throwable) { } // #964: its hide timer
         triggerManager = null
         try { audience?.onDestroy() } catch (e: Throwable) { }
         audience = null

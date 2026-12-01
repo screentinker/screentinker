@@ -98,6 +98,8 @@ object PlayerCapabilities {
                 // Native view rotation: the ExoPlayer surface sits inside the rotated view, so video
                 // turns with the graphics. No hardware-plane problem here.
                 "display.rotation",
+                // #964: the Identify overlay (remote/IdentifyOverlay.kt), drawn above playback.
+                "display.identify",
                 // Per-window overlay dim (WindowManager.LayoutParams.screenBrightness) — Tier 0, no
                 // permission, works at any privilege level. Distinct from "system.brightness" below,
                 // which writes the system-wide setting and DOES need WRITE_SETTINGS or owner.

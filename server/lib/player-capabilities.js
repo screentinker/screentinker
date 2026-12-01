@@ -115,6 +115,12 @@ const CAPABILITIES = [
   // display
   'display.rotation', 'display.power', 'display.resolution', 'display.brightness',
   /*
+   * #964: the player can put up the Identify overlay (its name and a QR to its dashboard page).
+   * In NO baseline: a player that has not shipped the overlay must not be sent the command, or the
+   * button would report 'sent' while the screen shows nothing.
+   */
+  'display.identify',
+  /*
    * The panel holds a WEEKLY BACKLIGHT SCHEDULE locally and evaluates it itself, offline, against
    * shared/power-window-vectors.json.
    *
@@ -826,6 +832,8 @@ const COMMAND_CAPABILITY = {
   // ⚠️ NOT display.power — see the capability's own note. A panel that can be told to sleep is not
   // necessarily a panel that can be trusted to sleep UNATTENDED and wake itself again.
   set_power_schedule: 'display.power_schedule',
+  // #964: the Identify overlay. Its own capability, in no baseline (see the vocabulary note).
+  identify: 'display.identify',
 
   // audio
   set_volume: 'audio.volume',

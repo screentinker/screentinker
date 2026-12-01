@@ -530,7 +530,11 @@ module.exports = function setupDashboardSocket(io) {
       }
       // ⚠️ One definition of "deliver a command", shared with the group route and the mesh path —
       // see lib/device-command.js for why it was extracted.
-      const r = deliverCommand(deviceNs, devRow, type, payload, { actor: socketActor(socket) });
+      const r = deliverCommand(deviceNs, devRow, type, payload, {
+        actor: socketActor(socket),
+        // #964: identify links to this server's dashboard, as this browser reached it.
+        origin: type === 'identify' ? require('../lib/identify').originFromHandshake(socket.handshake) : undefined,
+      });
 
       if (r.status === 'refused') {
         // Two refusals share this branch; `reason` tells the page which one it is (the admin-only
