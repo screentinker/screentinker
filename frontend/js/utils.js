@@ -125,6 +125,17 @@ export function readOnlyNote(level = 'editor') {
   return `<p class="corp-notice">${esc(t(key))}</p>`;
 }
 
+/**
+ * Is "All organizations" (#/organizations) worth offering? Platform staff, and anyone who can reach
+ * more than one workspace (several businesses, or several locations of one). The server decides
+ * what the page shows; this only decides whether the entry is there.
+ */
+export function showOrgOverview(user) {
+  if (!user) return false;
+  if (['platform_admin', 'platform_operator', 'superadmin'].includes(user.role)) return true;
+  return Array.isArray(user.accessible_workspaces) && user.accessible_workspaces.length > 1;
+}
+
 export function isPlatformAdmin(user) {
   return !!(user && (user.role === 'superadmin' || user.role === 'platform_admin'));
 }

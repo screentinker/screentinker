@@ -142,14 +142,14 @@ const SECTIONS = {
   },
   orgs: {
     tab: 'platform.tab.orgs', title: 'platform.orgs.title', subtitle: 'platform.orgs.subtitle',
-    actions: () => `<button class="btn btn-primary" id="adminCreateOrgBtn">${t('admin.create_org.button')}</button>`,
+    actions: () => `<a class="btn btn-secondary" href="#/organizations">${esc(t('orgov.see_all_short'))}</a> <button class="btn btn-primary" id="adminCreateOrgBtn">${t('admin.create_org.button')}</button>`,
     html: () => `
     <div class="settings-section" id="ssoOnlySection" style="display:none">
       <h3>${t('admin.sso_only.title')}</h3>
       <p style="color:var(--text-muted);font-size:12px;margin-bottom:12px">${t('admin.sso_only.desc')}</p>
       <div id="ssoOnlyRequests"><p style="color:var(--text-muted)">${t('common.loading')}</p></div>
     </div>
-${section(t('admin.orgs.title'), t('admin.orgs.desc'), `
+${section(t('admin.orgs.title'), `${t('admin.orgs.desc')} ${esc(t('orgov.what_is_org'))}`, `
       <div class="platform-filters">
         <input type="search" class="input" id="orgSearch" placeholder="${esc(t('platform.orgs.search'))}" aria-label="${esc(t('platform.orgs.search'))}">
         <span class="platform-count" id="orgCount"></span>

@@ -353,6 +353,27 @@ If `accessible_workspaces.length === 0`, account is dormant (org but no workspac
 - **Acting-as ribbon**: when a reseller is inside a workspace they aren't a direct workspace_member of, a yellow bar pinned below the header reads `Acting as workspace: <name>. <Return to my workspace>`. Clicking the link switches back to the user's default workspace.
 - **Audit log**: every action recorded in an acting-as session has `acting_user_id = reseller, target_workspace_id = client_workspace, was_acting_as = true`. UI in the audit log filters surfaces these distinctly.
 
+### All organizations (one overview)
+
+In the product's own words: an organization is one business, its workspaces, screens, people and
+billing. Someone who runs several businesses (or a platform admin hosting many) sees them all at
+`#/organizations` (sidebar: Workspace > All organizations, shown once you can reach more than one
+workspace; also linked from Platform > Organizations and Settings > Your organizations). It is
+read-only: organization cards, their workspaces, each workspace's screens with an online dot, and
+"only offline screens". Choosing a workspace switches to it; choosing a screen switches and opens it.
+
+- API: `GET /api/organizations/overview?page=&q=&offline=` and
+  `GET /api/organizations/overview/workspaces/:id/screens?offset=&limit=&offline=`
+  (`server/routes/org-overview.js`). Signed-in sessions only, never an API token.
+- Reach is `accessibleWorkspaceIds()` (the same set the switcher lists and `switch-workspace`
+  allows), plus organizations the caller owns or administers. A workspace member who is not an
+  org owner/admin sees only their own workspaces of that organization, and its counts are over
+  those (`partial: true`).
+- Online is `devices.status = 'online'`, the column the Displays page counts, so the two never
+  disagree (on a scale-out replica it is the primary's device-summary report).
+- 25 organizations a page, name search over organization and workspace names, at most 50 screens a
+  workspace (by name) with the rest from the per-workspace route; five statements a page.
+
 ## 7. White-label
 
 - `white_labels.workspace_id` replaces `white_labels.user_id`. Branding belongs to the workspace.
