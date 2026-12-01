@@ -79,7 +79,24 @@ function ensureOfficial() {
     const keyChanged = row.public_key !== pem;
     db.prepare(`UPDATE template_catalogs SET public_key = ?, url = ?, builtin = 1${keyChanged ? ', index_json = NULL, index_expires = NULL, last_serial = 0' : ''} WHERE id = ?`)
       .run(pem, officialUrl(), OFFICIAL_ID);
+    if (keyChanged) bumpCatalogWidgets(OFFICIAL_ID);
   }
+}
+
+/*
+ * ⚠️ A TRUST CHANGE MUST REACH THE SCREENS, NOT ONLY THE NEXT RENDER. Disabling a catalog or
+ * rotating its key withdraws "verified" from what was installed under it (widget.js usable()),
+ * but a player holding a template page on disk (Android SlidePageCache, the native slide cache)
+ * keeps playing it, across reboots, until its playlist changes. Moving the widgets' rev and
+ * pushing (store.bumpWidgets → the hook in server.js) drops `widget_offline` and the page from
+ * the next payload on every screen that shows them: the catalog switch is the kill switch.
+ */
+function bumpCatalogWidgets(catalogId) {
+  const ids = [];
+  for (const r of db.prepare('SELECT id FROM templates_installed WHERE catalog = ?').all(catalogId)) {
+    ids.push(...store.bumpWidgets(r.id));
+  }
+  return ids;
 }
 
 function listCatalogs() {
@@ -129,6 +146,7 @@ function setCatalogEnabled(id, enabled) {
   const c = getCatalog(id);
   if (!c) throw new CatalogError('no such catalog', 404);
   db.prepare('UPDATE template_catalogs SET enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id);
+  if (!!c.enabled !== !!enabled) bumpCatalogWidgets(id);
   return getCatalog(id);
 }
 

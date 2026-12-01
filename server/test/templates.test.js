@@ -648,6 +648,77 @@ test('widget_offline: a revoked template is not held (it renders black)', () => 
   assert.equal(offlineOf(db, f).offline, false);
 });
 
+/*
+ * The catalog switch is the kill switch for a bad template: a player holding the page on disk
+ * keeps playing it until its payload changes, so a trust change must move the widget's rev and
+ * push — not just render black on the next fetch that may never come.
+ */
+function heldTemplateWidget(widgetId, templateKey) {
+  db.prepare("INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config, updated_at) VALUES (?, 'u1', NULL, 'template', 'x', ?, 1000)")
+    .run(widgetId, JSON.stringify({ template: templateKey, values: {} }));
+  const facts = () => db.prepare('SELECT widget_type, workspace_id, config FROM widgets WHERE id = ?').get(widgetId);
+  const rev = () => db.prepare('SELECT updated_at FROM widgets WHERE id = ?').get(widgetId).updated_at;
+  return { facts, rev };
+}
+function capturePushes(t) {
+  const pushed = [];
+  store.setWidgetsChangedHook((ids) => pushed.push(...ids));
+  t.after(() => store.setWidgetsChangedHook(null));
+  return pushed;
+}
+
+test('widget_offline: disabling a catalog drops the flag, moves the rev and pushes; re-enabling does too', (t) => {
+  freshCatalogState();
+  const { offlineOf } = require('../lib/widget-offline');
+  catalog.addCatalog({ id: 'community', label: 'Community', url: 'https://c.example/', publicKey: other.publicKey.export({ type: 'spki', format: 'pem' }) });
+  const row = catalog.importPackage(signedEnvelope(htmlTemplate({ manifest: { id: 'comm-code', network: [] } }), other.privateKey), 'u1');
+  assert.equal(row.trust, 'verified');
+  const w = heldTemplateWidget('w-kill', 'community/comm-code');
+  assert.equal(offlineOf(db, w.facts()).offline, true);
+  const pushed = capturePushes(t);
+
+  catalog.setCatalogEnabled('community', false);
+  assert.equal(offlineOf(db, w.facts()).offline, false, 'a template from a disabled catalog must not stay held');
+  assert.ok(w.rev() > 1000, 'the widget rev must move so the next payload differs');
+  assert.deepEqual(pushed, ['w-kill'], 'the screens showing it must be pushed');
+
+  // Setting the same state again changes nothing and pushes nothing.
+  catalog.setCatalogEnabled('community', false);
+  assert.deepEqual(pushed, ['w-kill']);
+
+  const revOff = w.rev();
+  catalog.setCatalogEnabled('community', true);
+  assert.equal(offlineOf(db, w.facts()).offline, true);
+  assert.ok(w.rev() > revOff);
+  assert.deepEqual(pushed, ['w-kill', 'w-kill']);
+});
+
+test('widget_offline: a rotated official key drops the flag, moves the rev and pushes', (t) => {
+  freshCatalogState();
+  const { offlineOf } = require('../lib/widget-offline');
+  catalog.importPackage(signedEnvelope(htmlTemplate({ manifest: { id: 'self-contained', network: [] } })), 'u1');
+  const w = heldTemplateWidget('w-rot', 'official/self-contained');
+  assert.equal(offlineOf(db, w.facts()).offline, true);
+  const pushed = capturePushes(t);
+
+  const was = process.env.TEMPLATE_CATALOG_PUBLIC_KEY;
+  t.after(() => { process.env.TEMPLATE_CATALOG_PUBLIC_KEY = was; catalog.ensureOfficial(); });
+  process.env.TEMPLATE_CATALOG_PUBLIC_KEY = other.publicKey.export({ type: 'spki', format: 'pem' });
+  catalog.ensureOfficial();
+  assert.equal(offlineOf(db, w.facts()).offline, false, 'a template signed under the old key must not stay held');
+  assert.ok(w.rev() > 1000);
+  assert.deepEqual(pushed, ['w-rot']);
+
+  // An unchanged key at the next boot is not a trust change.
+  catalog.ensureOfficial();
+  assert.deepEqual(pushed, ['w-rot']);
+});
+
+test('the template widgets hook pushes a playlist update to every screen showing the widget', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(src, /setWidgetsChangedHook\(\(ids\) => \{[\s\S]{0,400}devicesPlayingWidget\(id\)[\s\S]{0,200}queueOrEmitPlaylistUpdate\(io\.of\('\/device'\)/);
+});
+
 test('widget_offline: a slide-kind template lists its library photo as widget_media, and /file lets a player fetch it', () => {
   freshCatalogState();
   const { offlineOf } = require('../lib/widget-offline');
