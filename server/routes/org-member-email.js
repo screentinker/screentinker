@@ -34,6 +34,11 @@ function requireOrgAdmin(req, res, next) {
   next();
 }
 
+function copiedHere(orgId) {
+  try { return !!db.prepare('SELECT 1 FROM workspaces WHERE organization_id = ? AND origin_node_id IS NOT NULL LIMIT 1').get(orgId); }
+  catch { return false; }   // no origin_node_id column: nothing is ever a copy
+}
+
 function isMemberOfOrg(orgId, userId) {
   return !!(db.prepare('SELECT 1 FROM organization_members WHERE organization_id = ? AND user_id = ?').get(orgId, userId)
     || db.prepare('SELECT 1 FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id WHERE w.organization_id = ? AND wm.user_id = ?').get(orgId, userId));
@@ -55,6 +60,8 @@ function providerForEmail(orgId, email) {
 // requireAuth per route, never router.use: this router shares the /api/organizations mount.
 router.put('/:orgId/members/:userId/email', requireAuth, requireOrgAdmin, (req, res) => {
   const { orgId, userId } = req.params;
+  // An organization copied from another node is written on its home server only (scale-out).
+  if (copiedHere(orgId)) return res.status(409).json({ error: 'This organization is managed on its home server. Make this change there.', code: 'COPIED_ORGANIZATION' });
   // The admin's own address must be proven: this rests on who they are, like configuring SSO does.
   const admin = db.prepare('SELECT id, email, email_verified FROM users WHERE id = ?').get(req.user.id);
   if (!admin || !admin.email_verified) {
