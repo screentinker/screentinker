@@ -1243,6 +1243,147 @@ router.get('/me/deletion', requireAuth, (req, res) => {
  * Wrong credentials answer 403, not 401: the dashboard treats any 401 as "signed out" and would
  * drop the session the person is about to retry with. Rate-limited in server.js.
  */
+/*
+ * Proof that the account holder is at the keyboard, not just a session (lib/account-deletion.js):
+ * the password (+ TOTP or a recovery code when two-factor is on), or, with no password, a sign-in
+ * in the last few minutes. Shared by account deletion and the email change (#965). Returns null when
+ * proven, else { status, body } to send. `doing` finishes the "sign in again, then ..." sentence.
+ */
+function checkPresence(req, user, body, doing) {
+  const method = accountDeletion.reauthMethod(user);
+  if (method === 'password') {
+    if (loginLockout.isLocked(user.id)) return { status: 429, body: { error: 'Too many attempts. Try again later.' } };
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!password || !bcrypt.compareSync(password, user.password_hash)) {
+      loginLockout.recordFailure(user.id);
+      return { status: 403, body: { error: 'Current password is incorrect', code: 'reauth_failed' } };
+    }
+    if (user.totp_enabled) {
+      if (totpLockout.isLocked(user.id)) return { status: 429, body: { error: 'Too many invalid codes. Try again later.' } };
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      const step = code ? totp.verifyCode(code, totp.decryptSecret(user.totp_secret_enc), user.totp_last_step) : null;
+      if (step) db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(step, user.id);
+      else if (!(code && consumeRecoveryCode(user.id, code))) {
+        totpLockout.recordFailure(user.id);
+        return { status: 403, body: { error: 'Enter the code from your authenticator app (or a recovery code).', code: 'reauth_code_required' } };
+      }
+      totpLockout.reset(user.id);
+    }
+    loginLockout.reset(user.id);
+    return null;
+  }
+  if (!accountDeletion.recentSignIn(req.authTime)) {
+    return { status: 403, body: {
+      error: `For your security, sign in again, then ${doing} within 10 minutes.`,
+      code: 'reauth_recent_sign_in_required',
+      window_seconds: accountDeletion.REAUTH_WINDOW_S,
+      sso_start: accountDeletion.deletionInfo(db, user).reauth.sso_start,
+    } };
+  }
+  return null;
+}
+
+// ==================== Changing the account's email address (#965) ====================
+// lib/email-change.js explains the rules. GET says what the dialog needs; POST asks for a change
+// (proof of presence, then a link to the new address and a notice to the old); DELETE cancels a
+// pending one. The link lands on GET /confirm-email-change and its button posts the change.
+const emailChange = require('../lib/email-change');
+const { sendEmailChangeConfirm, sendEmailChangeRequestedNotice, sendEmailChangedNotice } = require('../services/signupEmails');
+
+const SELF_BLOCK_TEXT = {
+  sso: 'Your account signs in through single sign-on, so its email address comes from your identity provider. Change it there.',
+  disabled: 'This account has been deactivated by your organization.',
+  not_found: 'User not found',
+};
+
+function emailChangeInfo(user, req) {
+  const block = req.sessionKind !== 'user' || String(user.id).includes(':') ? 'session_not_eligible' : emailChange.selfServiceBlock(user);
+  const method = accountDeletion.reauthMethod(user);
+  return {
+    email: user.email,
+    blocked: block,
+    pending: emailChange.pending(user),
+    can_send_mail: emailSvc.isConfigured(),
+    reauth: {
+      method,
+      totp_required: method === 'password' && !!user.totp_enabled,
+      recent_sign_in: accountDeletion.recentSignIn(req.authTime),
+      window_seconds: accountDeletion.REAUTH_WINDOW_S,
+    },
+  };
+}
+
+router.get('/me/email', requireAuth, (req, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  res.json(emailChangeInfo(user, req));
+});
+
+router.post('/me/email', requireAuth, (req, res) => {
+  if (notAccountHolder(req)) return res.status(403).json({ error: 'This session cannot change the account\'s email address. Sign in as the account holder.', code: 'session_not_eligible' });
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  if (onPrimary(user)) return require('../lib/replica-proxy').proxyToPrimary(req, res, config);
+  const block = emailChange.selfServiceBlock(user);
+  if (block) return res.status(block === 'sso' ? 409 : 403).json({ error: SELF_BLOCK_TEXT[block], code: block === 'sso' ? 'sso_managed' : block });
+  // Without a way to send the link there is no way to prove the new address, and no change.
+  if (!emailSvc.isConfigured()) {
+    return res.status(409).json({ error: 'This server cannot send email, so an address change cannot be confirmed. Ask the server\'s administrator to set up email.', code: 'email_not_configured' });
+  }
+  const body = req.body || {};
+  const email = emailChange.normalise(body.email);
+  // The address is checked before the password, so a typo costs nothing and never counts as a
+  // failed attempt. It says nothing a signed-in person could not learn from the sign-up form.
+  const bad = emailChange.checkNewAddress(user, email, { ssoOnlyForEmail: oidcProviders.ssoOnlyForEmail });
+  if (bad) return res.status(bad.status).json({ error: bad.error, code: bad.code });
+  const refused = checkPresence(req, user, body, 'change your email address');
+  if (refused) return res.status(refused.status).json(refused.body);
+
+  const token = emailChange.request(user.id, email);
+  sendEmailChangeConfirm(user, email, token, req).catch((e) => console.warn('[email-change] confirm mail failed:', e && e.message));
+  sendEmailChangeRequestedNotice(user, email).catch((e) => console.warn('[email-change] notice mail failed:', e && e.message));
+  logActivity(user.id, 'auth:email_change_requested', `to ${email}`, null, getClientIp(req));
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  res.json({ ok: true, pending: emailChange.pending(fresh) });
+});
+
+router.delete('/me/email', requireAuth, (req, res) => {
+  if (notAccountHolder(req)) return res.status(403).json({ error: 'This session cannot change the account\'s email address.', code: 'session_not_eligible' });
+  const cancelled = emailChange.cancel(req.user.id);
+  if (cancelled) logActivity(req.user.id, 'auth:email_change_cancelled', null, null, getClientIp(req));
+  res.json({ ok: true, cancelled });
+});
+
+// The link mailed to the new address. Unauthenticated (it may be opened on a phone with no
+// session). ⚠️ #876: the GET changes nothing; it shows a button whose POST does.
+router.get('/confirm-email-change', (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  const p = emailChange.peek(token);
+  if (p.state !== 'valid') {
+    return actionPage.send(res, 400, {
+      title: 'This link has expired',
+      body: '<p>This email change link is no longer valid. It may have been used already, replaced by a newer one, or cancelled. Sign in and ask for the change again under Settings, Account.</p>',
+    });
+  }
+  return actionPage.send(res, 200, {
+    title: 'Confirm your new email address',
+    body: '<p>Press the button to make this address the one your ScreenTinker account signs in with.</p>',
+    form: { action: '/api/auth/confirm-email-change', button: 'Confirm my new address', fields: { token } },
+  });
+});
+
+router.post('/confirm-email-change', express.urlencoded({ extended: false, limit: '4kb' }), (req, res) => {
+  const r = emailChange.confirm(req.body?.token);
+  if (!r.ok) {
+    return res.redirect(303, `/app#/login?email_change_error=${r.code === 'email_taken' ? 'taken' : 'invalid'}`);
+  }
+  const user = db.prepare('SELECT name FROM users WHERE id = ?').get(r.userId) || {};
+  logActivity(r.userId, 'auth:email_changed', `from ${r.oldEmail} to ${r.newEmail}`, null, getClientIp(req));
+  sendEmailChangedNotice({ name: user.name, oldEmail: r.oldEmail, newEmail: r.newEmail }).catch((e) => console.warn('[email-change] changed notice failed:', e && e.message));
+  emailChange.syncStripeEmail(r.userId, r.newEmail);
+  return res.redirect(303, '/app#/login?email_changed=1');
+});
+
 router.delete('/me', requireAuth, asyncRoute(async (req, res) => {
   if (notAccountHolder(req)) return res.status(403).json(NOT_ELIGIBLE);
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
@@ -1255,34 +1396,8 @@ router.delete('/me', requireAuth, asyncRoute(async (req, res) => {
     return res.status(400).json({ error: 'Type your email address exactly to confirm.', code: 'confirm_mismatch' });
   }
 
-  const method = accountDeletion.reauthMethod(user);
-  if (method === 'password') {
-    if (loginLockout.isLocked(user.id)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
-    const password = typeof body.password === 'string' ? body.password : '';
-    if (!password || !bcrypt.compareSync(password, user.password_hash)) {
-      loginLockout.recordFailure(user.id);
-      return res.status(403).json({ error: 'Current password is incorrect', code: 'reauth_failed' });
-    }
-    if (user.totp_enabled) {
-      if (totpLockout.isLocked(user.id)) return res.status(429).json({ error: 'Too many invalid codes. Try again later.' });
-      const code = typeof body.code === 'string' ? body.code.trim() : '';
-      const step = code ? totp.verifyCode(code, totp.decryptSecret(user.totp_secret_enc), user.totp_last_step) : null;
-      if (step) db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(step, user.id);
-      else if (!(code && consumeRecoveryCode(user.id, code))) {
-        totpLockout.recordFailure(user.id);
-        return res.status(403).json({ error: 'Enter the code from your authenticator app (or a recovery code).', code: 'reauth_code_required' });
-      }
-      totpLockout.reset(user.id);
-    }
-    loginLockout.reset(user.id);
-  } else if (!accountDeletion.recentSignIn(req.authTime)) {
-    return res.status(403).json({
-      error: 'For your security, sign in again, then delete your account within 10 minutes.',
-      code: 'reauth_recent_sign_in_required',
-      window_seconds: accountDeletion.REAUTH_WINDOW_S,
-      sso_start: accountDeletion.deletionInfo(db, user).reauth.sso_start,
-    });
-  }
+  const refused = checkPresence(req, user, body, 'delete your account');
+  if (refused) return res.status(refused.status).json(refused.body);
 
   if (accountDeletion.isLastPlatformAdmin(db, user)) return res.status(409).json(LAST_ADMIN);
   const orgs = accountDeletion.ownedOrganizations(db, user.id);

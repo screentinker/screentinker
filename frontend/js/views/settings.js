@@ -19,6 +19,7 @@ import { mountScimSettings } from '../components/scim-settings.js';
 import { mountBrandKit } from '../components/brand-kit-editor.js';
 import { formatRow, buyPack, usd } from '../components/ai-hosted-picker.js';
 import { mountDeleteAccountCard } from '../components/delete-account.js';
+import { mountEmailChange } from '../components/email-change.js';
 import { mountLeaveOrganizations } from '../components/leave-organization.js';
 import { mountThemePicker } from '../components/theme-picker.js';
 
@@ -69,7 +70,7 @@ export async function render(container) {
     <div class="settings-section">
       <h3>${t('settings.account')}</h3>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
-        <div class="form-group"><label>${t('auth.email')}</label><input type="email" class="input" value="${esc(user.email || '')}" disabled></div>
+        <div class="form-group"><label>${t('auth.email')}</label><input type="email" class="input" value="${esc(user.email || '')}" disabled><div id="emailChangeBody"></div></div>
         <div class="form-group"><label>${t('auth.name')}</label><input type="text" id="acctName" class="input" value="${esc(user.name || '')}"></div>
       </div>
       <div class="form-group" style="margin-top:12px">
@@ -616,6 +617,7 @@ export async function render(container) {
   mountThemePicker(document.getElementById('appearanceBody'));
   mountLeaveOrganizations(document.getElementById('leaveOrganizationsBody'));
   mountDeleteAccountCard(document.getElementById('deleteAccountBody'));
+  mountEmailChange(document.getElementById('emailChangeBody'));
   if (new URLSearchParams(window.location.hash.split('?')[1] || '').get('section') === 'delete-account') {
     document.getElementById('deleteAccountCard')?.scrollIntoView({ block: 'start' });
   }
