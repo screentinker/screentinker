@@ -107,7 +107,11 @@ function parseRef(input) {
   if (!s) throw new ServerFolderError('Choose a folder.');
   if (s.includes('\0') || s.includes('\\')) throw new ServerFolderError('That is not a valid folder path.');
   if (s.startsWith('/')) throw new ServerFolderError('Choose a folder under one of the server folders, not an absolute path.');
-  const parts = s.replace(/\/+$/, '').split('/');
+  if (s.length > 1024) throw new ServerFolderError('That folder path is too long.');
+  // Trailing slashes trimmed by hand: a /\/+$/ on user input is a polynomial-time regex (CodeQL js/polynomial-redos).
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  const parts = s.slice(0, end).split('/');
   for (const p of parts) if (!p || p === '.' || p === '..') throw new ServerFolderError('That is not a valid folder path.');
   return { label: parts[0], rel: parts.slice(1).join('/') };
 }
