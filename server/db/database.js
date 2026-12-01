@@ -3848,6 +3848,36 @@ try {
   }
 } catch { /* schema_migrations or table not ready yet; next boot retries */ }
 
+// One-time: zones stored before they were validated (lib/device-timezone.js). The override came from the
+// API unchecked and reported_timezone straight from player telemetry, so a row can hold a typo, a raw
+// offset, a non-canonical spelling ('europe/berlin') or markup. An override that is not a real zone goes
+// back to "unset" (the screen's own zone; it would otherwise make every Save of the device fail), a real
+// one is rewritten in its canonical spelling, and a bad reported zone becomes "no report". Must run
+// exactly once -> schema_migrations, not the array.
+try {
+  const ID = 'device_timezone_cleanup_v1';
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) {
+    const { normalizeOverride, reportedZone } = require('../lib/device-timezone');
+    const setTz = db.prepare('UPDATE devices SET timezone = ? WHERE id = ?');
+    const setReported = db.prepare('UPDATE devices SET reported_timezone = ? WHERE id = ?');
+    let overrides = 0, reports = 0;
+    db.transaction(() => {
+      for (const d of db.prepare("SELECT id, timezone, reported_timezone FROM devices WHERE (timezone IS NOT NULL AND timezone != 'UTC') OR reported_timezone IS NOT NULL").all()) {
+        if (d.timezone != null && d.timezone !== 'UTC') {
+          const z = normalizeOverride(d.timezone);
+          const value = z.ok ? z.value : 'UTC';
+          if (value !== d.timezone) { setTz.run(value, d.id); overrides++; }
+        }
+        if (d.reported_timezone != null && reportedZone(d.reported_timezone) !== d.reported_timezone) {
+          setReported.run(null, d.id); reports++;
+        }
+      }
+    })();
+    db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(ID);
+    if (overrides || reports) console.log(`[migrate] device time zones: ${overrides} override(s) and ${reports} reported zone(s) cleaned up`);
+  }
+} catch (e) { console.warn(`[migrate] device time zone cleanup deferred: ${e && e.message}`); }
+
 // Fix assignments table: make content_id nullable (SQLite requires table rebuild)
 try {
   const colInfo = db.prepare("PRAGMA table_info(assignments)").all();
