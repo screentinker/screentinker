@@ -2235,6 +2235,12 @@ export default {
   'cloud_folders.local_truncated': "Only the first 500 subfolders are shown.",
   'cloud_folders.local_unavailable': "not available: {error}",
   'cloud_folders.settling': "{n} still being copied (next sync)",
+  'cloud_folders.per_subfolder': "One playlist per subfolder: each folder inside becomes its own playlist, named after the folder, so creating a folder adds a sign group. Files directly in the folder go to the folder's own playlist.",
+  'cloud_folders.per_subfolder_on': "one playlist per subfolder",
+  'cloud_folders.subfolder_playlists': "Subfolder playlists",
+  'cloud_folders.subfolder_gone': "(folder gone: playlist emptied and kept)",
+  'cloud_folders.created_playlists': "{n} new subfolder playlist(s)",
+  'cloud_folders.emptied_playlists': "{n} subfolder playlist(s) emptied (folder gone)",
   'content.cloud_folders_btn': "SharePoint, OneDrive & Google Drive folders…",
   // IPTV / live HLS stream
   'content.hls': 'Live stream',

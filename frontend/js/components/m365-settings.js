@@ -172,6 +172,8 @@ function summaryLine(f) {
   if (s.skipped_too_large) bits.push(`${s.skipped_too_large} too large`);
   if (s.subfolders_skipped) bits.push(`${s.subfolders_skipped} subfolder${s.subfolders_skipped === 1 ? '' : 's'} not synced (turn on Include subfolders)`);
   if (s.settling) bits.push(t('cloud_folders.settling', { n: s.settling }));
+  if (s.subfolder_playlists_created && s.subfolder_playlists_created.length) bits.push(t('cloud_folders.created_playlists', { n: s.subfolder_playlists_created.length }));
+  if (s.subfolder_playlists_emptied && s.subfolder_playlists_emptied.length) bits.push(t('cloud_folders.emptied_playlists', { n: s.subfolder_playlists_emptied.length }));
   if (s.failed) bits.push(`${s.failed} failed`);
   if (s.playlist === 'pending_review') bits.push('playlist waiting for review');
   return `Synced ${when(f.last_sync_at)}${bits.length ? ' — ' + bits.join(', ') : ' — no changes'}`;
@@ -222,7 +224,8 @@ export async function openCloudFolders({ onChange } = {}) {
             <div style="font-size:12px;color:var(--text-muted);word-break:break-all">${esc(f.web_url || f.share_url)}</div>
             <div style="font-size:12px;margin-top:4px;color:${f.last_status === 'error' ? 'var(--danger,#b91c1c)' : f.last_status === 'partial' ? 'var(--warning,#b45309)' : 'var(--text-secondary)'}">${esc(summaryLine(f))}</div>
             ${f.last_summary && f.last_summary.errors && f.last_summary.errors.length ? `<details style="font-size:12px;margin-top:4px"><summary>Details</summary>${f.last_summary.errors.map((e) => `<div>${esc(e)}</div>`).join('')}</details>` : ''}
-            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${f.file_count} file${f.file_count === 1 ? '' : 's'} · every ${f.interval_min} min${f.include_subfolders ? ' · with subfolders' : ''}${f.auto_playlist ? ' · keeps a playlist' : ''}</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${f.file_count} file${f.file_count === 1 ? '' : 's'} · every ${f.interval_min} min${f.include_subfolders ? ' · with subfolders' : ''}${f.auto_playlist ? ' · keeps a playlist' : ''}${f.playlist_per_subfolder ? ` · ${esc(t('cloud_folders.per_subfolder_on'))}` : ''}</div>
+            ${f.subfolder_playlists && f.subfolder_playlists.length ? `<details style="font-size:12px;margin-top:4px"><summary>${esc(t('cloud_folders.subfolder_playlists'))} (${f.subfolder_playlists.length})</summary>${f.subfolder_playlists.map((p) => `<div>${esc(p.subfolder)}${p.gone ? ` <span style="color:var(--text-muted)">${esc(t('cloud_folders.subfolder_gone'))}</span>` : ''}</div>`).join('')}</details>` : ''}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn btn-secondary btn-sm" data-cf-sync="${esc(f.id)}">Sync now</button>
@@ -253,6 +256,7 @@ export async function openCloudFolders({ onChange } = {}) {
           </div>
           <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="include_subfolders" checked> Include subfolders (up to 5 levels deep)</label>
           <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="auto_playlist" checked> Keep a playlist of the folder, in folder then file-name order</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px"><input type="checkbox" data-cf-f="playlist_per_subfolder"> <span>${esc(t('cloud_folders.per_subfolder'))}</span></label>
           <div><button class="btn btn-primary btn-sm" data-cf="add">Add folder</button></div>
         </div></details>` : ''}`;
 
@@ -350,6 +354,7 @@ export async function openCloudFolders({ onChange } = {}) {
       default_duration_sec: parseInt(v('default_duration_sec').value, 10) || 10,
       auto_playlist: v('auto_playlist').checked,
       include_subfolders: v('include_subfolders').checked,
+      playlist_per_subfolder: v('playlist_per_subfolder').checked,
     };
     if (!payload.share_url) { showToast('Paste the folder\'s sharing link', 'error'); return; }
     const btn = body.querySelector('[data-cf="add"]');

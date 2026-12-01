@@ -230,6 +230,8 @@ router.delete('/folders/:id', (req, res) => {
   db.transaction(() => {
     db.prepare('DELETE FROM cloud_folder_items WHERE folder_id = ?').run(row.id);
     db.prepare('DELETE FROM cloud_folder_removed WHERE folder_id = ?').run(row.id);
+    // The subfolder playlists themselves stay, like the folder's own playlist.
+    db.prepare('DELETE FROM cloud_folder_playlists WHERE folder_id = ?').run(row.id);
     db.prepare('DELETE FROM cloud_folders WHERE id = ?').run(row.id);
   })();
   audit(req, 'cloud_folder.delete', { folder_id: row.id, name: row.name });

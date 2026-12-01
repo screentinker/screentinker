@@ -5671,6 +5671,23 @@ migrationStep('curbside pickup', () => {
   if (!had) console.log('[migrate] curbside_locations + curbside_arrivals created (curbside pickup)');
 });
 
+migrationStep('one playlist per subfolder of a synced folder', () => {
+  /*
+   * lib/cloud-folders.js playlist_per_subfolder: each immediate subfolder of a synced folder keeps a
+   * playlist of its own, so creating a folder on the share is how staff add a sign group. The map
+   * outlives the subfolder (gone = 1): its playlist is emptied, never deleted (screens may be
+   * assigned to it), and comes back into use if the subfolder does.
+   */
+  try { db.prepare('ALTER TABLE cloud_folders ADD COLUMN playlist_per_subfolder INTEGER NOT NULL DEFAULT 0').run(); } catch (_) { /* present */ }
+  db.exec(`CREATE TABLE IF NOT EXISTS cloud_folder_playlists (
+    folder_id   TEXT NOT NULL REFERENCES cloud_folders(id) ON DELETE CASCADE,
+    subfolder   TEXT NOT NULL,
+    playlist_id TEXT NOT NULL,
+    gone        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (folder_id, subfolder)
+  )`);
+});
+
 migrationStep('native video plane per display', () => {
   // Android player: full-screen video on a SurfaceView (the display's hardware plane) instead of a
   // TextureView in the UI layer, so a 4K clip reaches a 4K panel at 4K on boxes whose UI renders at

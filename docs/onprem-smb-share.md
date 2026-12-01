@@ -83,6 +83,35 @@ There are two ways to use a share. **Pattern A is the one to use.** Pattern B is
 - **Approvals:** if the workspace requires review before publishing, the folder's playlist changes
   wait as a draft, as for any other sync.
 
+### One playlist per subfolder: a folder is a sign group
+
+Tick **One playlist per subfolder** when adding the folder, and point it at the folder that holds
+one folder per group of screens:
+
+```
+\\fileserver\Signage\Screens\
+    Lobby\          -> playlist "Lobby"
+    Cafeteria\      -> playlist "Cafeteria"
+    Library\        -> playlist "Library"
+```
+
+- Each folder directly inside becomes a playlist named after it (up to 100 characters), created at
+  the first sync that sees it, even while it is still empty. Assign it to the screens once.
+- Its files, and those in folders below it, fill that playlist in folder then file-name order.
+  Files directly in the synced folder go to the folder's own playlist (if **Keep a playlist** is on).
+- A file moved from one folder to another moves to the other playlist.
+- A folder that is deleted or renamed on the share: its playlist is **kept but emptied** (a screen
+  may be assigned to it) and the summary says so. Delete the playlist by hand when it is no longer
+  needed. If the folder comes back under the same name, the same playlist is used again. A renamed
+  folder therefore gets a new playlist; reassign the screens to it.
+- Turning the option off later leaves the subfolder playlists as they are; they are no longer updated.
+
+Who can create those folders is decided on the file server (share and NTFS permissions), so adding
+a sign group needs no ScreenTinker account at all. Creating and emptying a subfolder playlist is
+recorded in the activity log too (`cloud_folder.subfolder_playlist_create`,
+`cloud_folder.subfolder_playlist_empty`). This option works for SharePoint and Google Drive folders
+as well.
+
 ### If the share drops
 
 An unmounted mount point is an **empty directory**, and "the folder is empty" must never be read as
