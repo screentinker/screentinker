@@ -2830,8 +2830,8 @@ function renderProps(container) {
            `<option value="${k}" ${k === x.animation ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`
       + (noExit
         ? `<p class="sl-note">${esc(t('slides.motion.exit_none_note'))}</p>`
-        : pairM(esc(t('slides.motion.exit_lead')), 'xLead', 0, 10, 0.05, x.lead, 2)
-          + pairM(esc(t('slides.motion.duration')), 'xDur', 0.1, 5, 0.05, x.duration, 2)
+        : pairM(esc(t('slides.motion.exit_lead')), 'xLead', 0, 30, 0.05, x.lead, 2)
+          + pairM(esc(t('slides.motion.duration')), 'xDur', 0.05, 10, 0.05, x.duration, 2)
           + `<div class="sl-row"><label for="xEase">${esc(t('slides.motion.easing'))}</label>
                <select class="input" id="xEase">${Object.entries(EASES).map(([k, key]) =>
                  `<option value="${k}" ${k === x.easing ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`
@@ -2957,9 +2957,10 @@ function renderMiniTimeline(container) {
         ${hasExit(x) ? (() => {
           // The exit, where the screen plays it: ending `lead` before the cut, never before its
           // entrance landed. Hatched, so it reads as leaving rather than arriving. Red when it does
-          // not fit, which on a screen means it is skipped.
+          // not fit, which on a screen means it is skipped: the player's own test (entrance landed +
+          // exit + lead within the dwell, as exitFitOf), so the bar and the warning text agree.
           const xStart = Math.max(endOf(x), s.dwell_sec - x.exit.lead - x.exit.duration);
-          const fits = xStart + x.exit.duration <= s.dwell_sec + 0.001;
+          const fits = endOf(x) + x.exit.duration + x.exit.lead <= s.dwell_sec + 0.001;
           return `<div style="position:absolute;top:0;bottom:0;left:${(xStart / span) * 100}%;
              width:${Math.max((x.exit.duration / span) * 100, 1)}%;border-radius:2px;opacity:${sel ? 1 : .55};
              background:repeating-linear-gradient(135deg,${fits ? (sel ? 'var(--primary)' : 'var(--text-muted)') : 'var(--danger)'} 0 3px,transparent 3px 5px)"></div>`;
