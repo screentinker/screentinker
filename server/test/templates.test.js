@@ -620,3 +620,130 @@ test('ST.data: worst case (3000 keys x 2000 chars, escaped CJK) is byte-capped a
   assert.ok(Buffer.byteLength(out.html) < render.MAX_DOC_BYTES, `document is ${Buffer.byteLength(out.html)} bytes`);
   assert.doesNotMatch(out.html, /too large to render/);
 });
+
+/* =================================================================== offline (lib/widget-offline.js) */
+
+test('widget_offline: a self-contained html template may be held; one with network hosts or binary assets may not', () => {
+  freshCatalogState();
+  const { offlineOf } = require('../lib/widget-offline');
+  const facts = (id) => ({ widget_type: 'template', workspace_id: null, config: JSON.stringify({ template: id, values: {} }) });
+  catalog.importPackage(signedEnvelope(htmlTemplate({ manifest: { id: 'self-contained', network: [] } })), 'u1');
+  catalog.importPackage(signedEnvelope(htmlTemplate({ manifest: { id: 'fetches' } })), 'u1');
+  catalog.importPackage(signedEnvelope(htmlTemplate({ manifest: { id: 'wasm-game', network: [] }, files: { 'game.wasm': Buffer.from([0, 97, 115, 109]) } })), 'u1');
+  assert.deepEqual(offlineOf(db, facts('official/self-contained')), { offline: true, media: null });
+  assert.equal(offlineOf(db, facts('official/fetches')).offline, false, 'it would load and then sit half empty');
+  assert.equal(offlineOf(db, facts('official/wasm-game')).offline, false, 'ST.asset() files are fetched by the frame and never cached');
+  assert.equal(offlineOf(db, facts('official/not-installed')).offline, false);
+  assert.equal(offlineOf(db, { widget_type: 'template', config: '{not json' }).offline, false);
+  assert.equal(offlineOf(db, { widget_type: 'clock', config: '{}' }).offline, false);
+});
+
+test('widget_offline: a revoked template is not held (it renders black)', () => {
+  freshCatalogState();
+  const { offlineOf } = require('../lib/widget-offline');
+  catalog.importPackage(signedEnvelope(htmlTemplate({ manifest: { network: [] } })), 'u1');
+  const f = { widget_type: 'template', workspace_id: null, config: JSON.stringify({ template: 'official/news-ticker' }) };
+  assert.equal(offlineOf(db, f).offline, true);
+  store.setStatus('official/news-ticker', 'revoked', 'test');
+  assert.equal(offlineOf(db, f).offline, false);
+});
+
+/*
+ * The catalog switch is the kill switch for a bad template: a player holding the page on disk
+ * keeps playing it until its payload changes, so a trust change must move the widget's rev and
+ * push — not just render black on the next fetch that may never come.
+ */
+function heldTemplateWidget(widgetId, templateKey) {
+  db.prepare("INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config, updated_at) VALUES (?, 'u1', NULL, 'template', 'x', ?, 1000)")
+    .run(widgetId, JSON.stringify({ template: templateKey, values: {} }));
+  const facts = () => db.prepare('SELECT widget_type, workspace_id, config FROM widgets WHERE id = ?').get(widgetId);
+  const rev = () => db.prepare('SELECT updated_at FROM widgets WHERE id = ?').get(widgetId).updated_at;
+  return { facts, rev };
+}
+function capturePushes(t) {
+  const pushed = [];
+  store.setWidgetsChangedHook((ids) => pushed.push(...ids));
+  t.after(() => store.setWidgetsChangedHook(null));
+  return pushed;
+}
+
+test('widget_offline: disabling a catalog drops the flag, moves the rev and pushes; re-enabling does too', (t) => {
+  freshCatalogState();
+  const { offlineOf } = require('../lib/widget-offline');
+  catalog.addCatalog({ id: 'community', label: 'Community', url: 'https://c.example/', publicKey: other.publicKey.export({ type: 'spki', format: 'pem' }) });
+  const row = catalog.importPackage(signedEnvelope(htmlTemplate({ manifest: { id: 'comm-code', network: [] } }), other.privateKey), 'u1');
+  assert.equal(row.trust, 'verified');
+  const w = heldTemplateWidget('w-kill', 'community/comm-code');
+  assert.equal(offlineOf(db, w.facts()).offline, true);
+  const pushed = capturePushes(t);
+
+  catalog.setCatalogEnabled('community', false);
+  assert.equal(offlineOf(db, w.facts()).offline, false, 'a template from a disabled catalog must not stay held');
+  assert.ok(w.rev() > 1000, 'the widget rev must move so the next payload differs');
+  assert.deepEqual(pushed, ['w-kill'], 'the screens showing it must be pushed');
+
+  // Setting the same state again changes nothing and pushes nothing.
+  catalog.setCatalogEnabled('community', false);
+  assert.deepEqual(pushed, ['w-kill']);
+
+  const revOff = w.rev();
+  catalog.setCatalogEnabled('community', true);
+  assert.equal(offlineOf(db, w.facts()).offline, true);
+  assert.ok(w.rev() > revOff);
+  assert.deepEqual(pushed, ['w-kill', 'w-kill']);
+});
+
+test('widget_offline: a rotated official key drops the flag, moves the rev and pushes', (t) => {
+  freshCatalogState();
+  const { offlineOf } = require('../lib/widget-offline');
+  catalog.importPackage(signedEnvelope(htmlTemplate({ manifest: { id: 'self-contained', network: [] } })), 'u1');
+  const w = heldTemplateWidget('w-rot', 'official/self-contained');
+  assert.equal(offlineOf(db, w.facts()).offline, true);
+  const pushed = capturePushes(t);
+
+  const was = process.env.TEMPLATE_CATALOG_PUBLIC_KEY;
+  t.after(() => { process.env.TEMPLATE_CATALOG_PUBLIC_KEY = was; catalog.ensureOfficial(); });
+  process.env.TEMPLATE_CATALOG_PUBLIC_KEY = other.publicKey.export({ type: 'spki', format: 'pem' });
+  catalog.ensureOfficial();
+  assert.equal(offlineOf(db, w.facts()).offline, false, 'a template signed under the old key must not stay held');
+  assert.ok(w.rev() > 1000);
+  assert.deepEqual(pushed, ['w-rot']);
+
+  // An unchanged key at the next boot is not a trust change.
+  catalog.ensureOfficial();
+  assert.deepEqual(pushed, ['w-rot']);
+});
+
+test('the template widgets hook pushes a playlist update to every screen showing the widget', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(src, /setWidgetsChangedHook\(\(ids\) => \{[\s\S]{0,400}devicesPlayingWidget\(id\)[\s\S]{0,200}queueOrEmitPlaylistUpdate\(io\.of\('\/device'\)/);
+});
+
+test('widget_offline: a slide-kind template lists its library photo as widget_media, and /file lets a player fetch it', () => {
+  freshCatalogState();
+  const { offlineOf } = require('../lib/widget-offline');
+  const { isReferencedForPlayers } = require('../lib/content-reference');
+  db.prepare("INSERT OR IGNORE INTO organizations (id, name, owner_user_id) VALUES ('org-off', 'Org', 'u1')").run();
+  db.prepare("INSERT OR IGNORE INTO workspaces (id, organization_id, name) VALUES ('ws-off', 'org-off', 'WS')").run();
+  db.prepare("INSERT OR IGNORE INTO content (id, user_id, filename, filepath, mime_type, workspace_id, created_at) VALUES ('logo-photo', 'u1', 'l.png', 'l.png', 'image/png', 'ws-off', 500)").run();
+  db.prepare("INSERT OR IGNORE INTO content (id, user_id, filename, filepath, mime_type, workspace_id, created_at) VALUES ('unrelated', 'u1', 'u.png', 'u.png', 'image/png', 'ws-off', 500)").run();
+  catalog.importPackage(signedEnvelope(slideTemplate()), 'u1');
+  const config = JSON.stringify({ template: 'official/lobby-welcome', values: { logo: 'logo-photo' } });
+  db.prepare("INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config) VALUES ('w-off', 'u1', 'ws-off', 'template', 'x', ?)").run(config);
+  const off = offlineOf(db, { widget_type: 'template', workspace_id: 'ws-off', config });
+  assert.equal(off.offline, true);
+  assert.deepEqual(off.media.map((m) => [m.content_id, m.filepath, m.mime_type]), [['logo-photo', 'l.png', 'image/png']]);
+  assert.ok(off.media[0].content_rev > 0, 'with the revision a replace moves');
+  // The package's own image (tpl:) is inlined: nothing to list.
+  const dflt = offlineOf(db, { widget_type: 'template', workspace_id: 'ws-off', config: JSON.stringify({ template: 'official/lobby-welcome' }) });
+  assert.deepEqual(dflt.media, []);
+  assert.equal(isReferencedForPlayers(db, { id: 'logo-photo', workspace_id: 'ws-off' }), true);
+  assert.equal(isReferencedForPlayers(db, { id: 'unrelated', workspace_id: 'ws-off' }), false);
+});
+
+test('widget_offline: refreshWidgetRevs stamps the flag and strips it from anything else', () => {
+  const fs2 = require('node:fs');
+  const src = fs2.readFileSync(path.join(__dirname, '..', 'ws', 'deviceSocket.js'), 'utf8');
+  const fn = src.slice(src.indexOf('function refreshWidgetRevs('), src.indexOf('\n}\n', src.indexOf('function refreshWidgetRevs(')));
+  assert.match(fn, /if \(off\.offline\) a\.widget_offline = true;\s*else if \(a\.widget_offline\) delete a\.widget_offline;/);
+});

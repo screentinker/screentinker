@@ -40,6 +40,35 @@ class SlidePageCache(
 
     fun hasPage(key: Key): Boolean = pageFile(key) != null
 
+    /**
+     * The Content-Security-Policy to answer [key]'s held page with: the one the server sent with it.
+     * A page is answered from disk with the header it was served with, or a code template's author
+     * script (online sandboxed by that header: `sandbox allow-scripts`, server lib/templates/render.js)
+     * would run as this server's origin. Stored with the page by [fetch]; empty = the server sent none
+     * (a slide). A page held by an older build has no stored header: then [isCodePage] decides, and a
+     * code template gets [SANDBOX_CSP] (the rest of its policy is in the page's own meta CSP).
+     */
+    fun cspFor(key: Key): String? {
+        val page = pageFile(key) ?: return null
+        val stored = File(dir, key.fileName + CSP_SUFFIX)
+        if (stored.isFile) return try { cleanCsp(stored.readText()).ifEmpty { null } } catch (_: Exception) { SANDBOX_CSP }
+        return if (isCodePage(page)) SANDBOX_CSP else null
+    }
+
+    /**
+     * Is the held page a CODE template (server lib/templates/render.js buildHtmlDocument)? Only for a
+     * page held without its header ([cspFor]). Told apart by the `st-values` block the server puts at
+     * the top of every such page (well inside the first [CODE_MARKER_SCAN] bytes); a slide has none.
+     */
+    fun isCodePage(page: File): Boolean = try {
+        page.inputStream().use { input ->
+            val buf = ByteArray(CODE_MARKER_SCAN)
+            var n = 0
+            while (n < buf.size) { val r = input.read(buf, n, buf.size - n); if (r < 0) break; n += r }
+            String(buf, 0, n, Charsets.UTF_8).contains(CODE_MARKER)
+        }
+    } catch (_: Exception) { true }  // unreadable: the safe answer
+
     fun fontFile(path: String): File? = File(fontDir, fontName(path)).takeIf { it.isFile && it.length() > 0 }
 
     fun fontMime(path: String): String =
@@ -70,16 +99,20 @@ class SlidePageCache(
             return true
         }
         val url = renderUrl(serverUrl, deviceId, key)
+        var csp = ""
         val html = try {
             client.newCall(Request.Builder().url(url).get().build()).execute().use { r ->
                 if (r.code != 200) return false
                 val type = r.header("Content-Type") ?: ""
                 if (!type.startsWith("text/html", ignoreCase = true)) return false
+                csp = cleanCsp(r.headers("Content-Security-Policy").joinToString(", "))
                 r.body?.string() ?: return false
             }
         } catch (_: Exception) { return false }
         if (html.isEmpty()) return false
         dir.mkdirs()
+        // The header first: a page on disk is never without the header it was served with.
+        if (!writeAtomically(File(dir, key.fileName + CSP_SUFFIX), csp.toByteArray(Charsets.UTF_8))) return false
         if (!writeAtomically(File(dir, key.fileName), html.toByteArray(Charsets.UTF_8))) return false
         for (path in fontPaths(html)) fetchFont(serverUrl, path)
         return true
@@ -123,8 +156,9 @@ class SlidePageCache(
             if (f.name in keepNames) {
                 try { fontPaths(f.readText()).forEach { keepFonts.add(fontName(it)) } } catch (_: Exception) {}
             } else if (f.name.endsWith(PAGE_SUFFIX)) f.delete()
-            // A kept page still being written (fetch runs on another thread) keeps its temp file.
-            else if (f.name.endsWith(TMP_SUFFIX) && f.name.removeSuffix(TMP_SUFFIX) !in keepNames) f.delete()
+            else if (f.name.endsWith(CSP_SUFFIX) && f.name.removeSuffix(CSP_SUFFIX) !in keepNames) f.delete()
+            // A kept page still being written (fetch runs on another thread) keeps its temp files.
+            else if (f.name.endsWith(TMP_SUFFIX) && f.name.removeSuffix(TMP_SUFFIX).removeSuffix(CSP_SUFFIX) !in keepNames) f.delete()
         }
         fontDir.listFiles()?.forEach { f ->
             val base = f.name.removeSuffix(META_SUFFIX).removeSuffix(TMP_SUFFIX)
@@ -143,13 +177,22 @@ class SlidePageCache(
 
     companion object {
         private const val PAGE_SUFFIX = ".html"
+        private const val CODE_MARKER = "<script id=\"st-values\" type=\"application/json\">"
+        private const val CODE_MARKER_SCAN = 8192
+        /** The render's own header for a code template, less what the page's meta CSP already says. */
+        const val SANDBOX_CSP = "sandbox allow-scripts"
         private const val META_SUFFIX = ".meta"
+        private const val CSP_SUFFIX = ".csp"
+        private const val MAX_CSP = 8192
         private const val TMP_SUFFIX = ".tmp"
         private val ID_RE = Regex("^[A-Za-z0-9_-]{1,64}$")
         private val FONT_URL_RE = Regex("""url\(\s*(['"]?)(/fonts/[^'")\s]+)\1\s*\)""")
         private val RENDER_PATH_RE = Regex("^/api/widgets/([A-Za-z0-9_-]{1,64})/render$")
 
         fun safeId(id: String): Boolean = ID_RE.matches(id)
+
+        /** A header value as it may be answered again: one line, bounded (it is our server's, but still). */
+        internal fun cleanCsp(v: String): String = v.replace('\r', ' ').replace('\n', ' ').trim().take(MAX_CSP)
 
         /** The URL the player's WebViews load for a widget (MainActivity, ZoneManager, WallZoneRenderer). */
         fun renderUrl(serverUrl: String, deviceId: String, key: Key): String =

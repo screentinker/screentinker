@@ -21,6 +21,14 @@ class OfflineGateTest {
     private val always: (PlaylistItem) -> Boolean = { true }
     private val never: (PlaylistItem) -> Boolean = { false }
 
+    @Test fun `a slide page is held always, anything else only when the server marks it widget_offline`() {
+        assertTrue(OfflineGate.holdsPage("slide", false))
+        assertTrue("a self-contained template", OfflineGate.holdsPage("template", true))
+        assertFalse("a template that fetches from the internet itself", OfflineGate.holdsPage("template", false))
+        assertFalse("an old server sends no flag: slides only, as before", OfflineGate.holdsPage("clock", false))
+        assertFalse(OfflineGate.holdsPage(null, false))
+    }
+
     @Test fun `widgets and remote items need the network, cached media does not`() {
         assertTrue(OfflineGate.needsNetwork(widget))
         assertTrue(OfflineGate.needsNetwork(yt))

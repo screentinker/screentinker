@@ -535,7 +535,7 @@ class PlaybackEngine:
                     want.append((a["content_id"], a.get("filename") or "", a.get("mime_type") or "", a.get("content_rev") or 0))
         # #969: a slide's own photos and clips, downloaded and kept like any playlist file (the
         # filepath carries the extension the cache names the file by), and its page and fonts.
-        slides = [a for a in assignments + trigger_assignments if SC.is_slide(a)]
+        slides = [a for a in assignments + trigger_assignments if SC.holds_page(a)]
         self.slide_media = SC.media_entries(slides)
         for e in self.slide_media.values():
             want.append((e.content_id, e.filepath, e.mime_type, e.rev))
@@ -694,7 +694,7 @@ class PlaybackEngine:
         d = {"fit": "fill" if stretch else (fit or it.fit_mode or "contain"),
              "muted": muted, "loop": loop, "live": it.is_live}
         pages = getattr(getattr(self, "app", None), "slide_pages", None)
-        if it.is_widget and pages is not None and SC.is_slide(it.raw) and pages.is_ready(self.slide_key(it)):
+        if it.is_widget and pages is not None and SC.holds_page(it.raw) and pages.is_ready(self.slide_key(it)):
             # #969: page and fonts on disk: load it from st-slide, which answers its media from the
             # content cache too (anything not held yet goes to the server, as before).
             d.update(kind="web", source=SC.local_url(self.slide_key(it)))

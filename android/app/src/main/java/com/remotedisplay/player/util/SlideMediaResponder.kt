@@ -37,8 +37,12 @@ class SlideMediaResponder(
             SlidePageCache.renderKeyOf(server, url, request.method)?.let { key ->
                 val f = pages.pageFile(key) ?: return null
                 if (announced.add("page:" + key.widgetId)) DebugLog.i(TAG, "slide ${key.widgetId} rev ${key.rev}: page from cache")
+                // The CSP the server sent with this page (a code template's sandbox): the same from disk.
+                val csp = pages.cspFor(key)
+                val headers = if (csp != null) mapOf("Cache-Control" to "no-store", "Content-Security-Policy" to csp)
+                    else mapOf("Cache-Control" to "no-store")
                 return try {
-                    WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), FileInputStream(f))
+                    WebResourceResponse("text/html", "utf-8", 200, "OK", headers, FileInputStream(f))
                 } catch (_: Exception) { null }
             }
             SlidePageCache.fontPathOf(server, url, request.method)?.let { path ->

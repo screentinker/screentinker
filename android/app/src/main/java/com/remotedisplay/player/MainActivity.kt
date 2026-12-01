@@ -67,9 +67,13 @@ class MainActivity : AppCompatActivity() {
     // One page fetch at a time: they are small, and a burst must not compete with media downloads.
     private val slidePageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
-    /** #939: [item] is a slide whose page, fonts and media are all held, so it renders offline. */
+    /**
+     * #939: [item] is a slide (or a self-contained template: OfflineGate.holdsPage) whose page,
+     * fonts and media are all held, so it renders offline.
+     */
     private fun slidePlaysOffline(item: com.remotedisplay.player.player.PlaylistItem): Boolean {
-        if (item.widgetType != "slide" || item.widgetId.isNullOrEmpty() || !::slidePages.isInitialized) return false
+        if (!com.remotedisplay.player.player.OfflineGate.holdsPage(item.widgetType, item.widgetOffline) ||
+            item.widgetId.isNullOrEmpty() || !::slidePages.isInitialized) return false
         val media = com.remotedisplay.player.data.SlideMedia.mediaOfWidget(item.widgetId) ?: return false
         if (media.uncacheable) return false
         val key = com.remotedisplay.player.data.SlidePageCache.Key(item.widgetId, item.widgetRev, item.transparentBg)
@@ -1520,7 +1524,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (e: Exception) { Log.w("MainActivity", "slide media: ${e.message}") }
                 /*
-                 * #939: each slide's page (and the fonts it names), fetched with the URL its WebView
+                 * #939: each slide's page (and the fonts it names; also a self-contained template's:
+                 * OfflineGate.holdsPage), fetched with the URL its WebView
                  * loads, so the slide renders with the server gone (SlidePageCache). Pages of slides
                  * that left the payload are dropped; only from a payload with assignments, the same
                  * rule as the media sweep above.
@@ -1529,7 +1534,8 @@ class MainActivity : AppCompatActivity() {
                     val keys = LinkedHashSet<com.remotedisplay.player.data.SlidePageCache.Key>()
                     for (i in 0 until toFetch.length()) {
                         val a = toFetch.optJSONObject(i) ?: continue
-                        if (a.optString("widget_type", "") != "slide" || a.isNull("widget_id")) continue
+                        if (!com.remotedisplay.player.player.OfflineGate.holdsPage(a.optString("widget_type", ""), a.optBoolean("widget_offline", false)) ||
+                            a.isNull("widget_id")) continue
                         val wid = a.optString("widget_id", "")
                         if (!com.remotedisplay.player.data.SlidePageCache.safeId(wid)) continue
                         keys.add(com.remotedisplay.player.data.SlidePageCache.Key(wid, a.optLong("widget_rev", 0L), a.optInt("transparent_bg", 0) == 1))
