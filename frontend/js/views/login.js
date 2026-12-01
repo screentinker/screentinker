@@ -3,6 +3,7 @@ import { loginFormState } from '../lib/login-form-state.js';
 import { t } from '../i18n.js';
 import { esc, inManagerApp } from '../utils.js';
 import { applyAccent } from '../branding.js';
+import { emailChangeToast } from '../components/email-change.js';
 import { passkeysUsableHere, conditionalMediationAvailable, getPasskey, isUserCancel } from '../lib/passkeys.js';
 
 
@@ -296,6 +297,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
   const hashQuery = new URLSearchParams((location.hash.split('?')[1]) || '');
   if (hashQuery.get('verified') === '1') showToast(t('auth.verify_ok'), 'success');
   else if (hashQuery.get('verify_error') === '1') showToast(t('auth.verify_failed'), 'error');
+  emailChangeToast(location.hash); // #965: the email-change link's outcome
 
   // Support token login
   document.getElementById('supportLoginBtn')?.addEventListener('click', async () => {

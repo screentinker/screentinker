@@ -586,16 +586,23 @@ router.get('/:id/organization-members', (req, res) => {
   const workspaces = db.prepare('SELECT id, name FROM workspaces WHERE organization_id = ? ORDER BY name COLLATE NOCASE').all(orgId);
   const people = new Map();
   const person = (r) => {
-    if (!people.has(r.user_id)) people.set(r.user_id, { user_id: r.user_id, email: r.email, name: r.name, org_role: null, workspaces: [], last_login: r.last_login || null });
+    if (!people.has(r.user_id)) {
+      // #965: whether an org admin may change this person's address (routes/org-member-email.js):
+      // only when the account signs in through this organization's own identity provider. A hint
+      // for the button; the PUT checks again.
+      let orgIdentity = false;
+      try { const o = require('../lib/oidc-providers').ownerOf(r.auth_provider); orgIdentity = !!(o && o.organizationId === orgId); } catch (_) { /* no SSO */ }
+      people.set(r.user_id, { user_id: r.user_id, email: r.email, name: r.name, org_role: null, workspaces: [], last_login: r.last_login || null, email_editable: orgIdentity && r.user_id !== req.user.id });
+    }
     return people.get(r.user_id);
   };
   for (const r of db.prepare(`
-    SELECT u.id AS user_id, u.email, u.name, u.last_login, om.role
+    SELECT u.id AS user_id, u.email, u.name, u.last_login, u.auth_provider, om.role
       FROM organization_members om JOIN users u ON u.id = om.user_id
      WHERE om.organization_id = ?
   `).all(orgId)) person(r).org_role = r.role;
   for (const r of db.prepare(`
-    SELECT u.id AS user_id, u.email, u.name, u.last_login, wm.role, w.id AS ws_id, w.name AS ws_name
+    SELECT u.id AS user_id, u.email, u.name, u.last_login, u.auth_provider, wm.role, w.id AS ws_id, w.name AS ws_name
       FROM workspace_members wm
       JOIN workspaces w ON w.id = wm.workspace_id
       JOIN users u ON u.id = wm.user_id

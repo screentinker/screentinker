@@ -927,6 +927,11 @@ export const api = {
   // way; DELETE takes { confirm: email, password?, code? }. Wrong credentials answer 403, not 401.
   accountDeletionInfo: () => request('/auth/me/deletion'),
   deleteMyAccount: (body) => request('/auth/me', { method: 'DELETE', body: JSON.stringify(body) }),
+  // #965: changing the account's email address (routes/auth.js /auth/me/email). POST takes
+  // { email, password?, code? } and mails a confirm link to the new address; DELETE cancels it.
+  emailChangeInfo: () => request('/auth/me/email'),
+  requestEmailChange: (body) => request('/auth/me/email', { method: 'POST', body: JSON.stringify(body) }),
+  cancelEmailChange: () => request('/auth/me/email', { method: 'DELETE' }),
   totpRegenRecovery: (code) => request('/auth/totp/recovery-codes/regenerate', { method: 'POST', body: JSON.stringify({ code }) }),
 
   // 3.0 passkeys (server/routes/passkeys.js). Adding one asks for the password again (plus the TOTP
@@ -981,6 +986,8 @@ export const api = {
   // Workspace members + invites (slice 2A read-only)
   getWorkspaceMembers: (id) => request(`/workspaces/${id}/members`),
   getOrganizationMembers: (workspaceId) => request(`/workspaces/${workspaceId}/organization-members`),
+  // #965: an org admin changing the address of a person the organization's own SSO signs in.
+  changeMemberEmail: (orgId, userId, email) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/email`, { method: 'PUT', body: JSON.stringify({ email }) }),
   getWorkspaceInvites: (id) => request(`/workspaces/${id}/invites`),
 
   // Workspace member/invite mutations (slice 2B). All admin-only server-side

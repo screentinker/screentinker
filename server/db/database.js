@@ -3656,6 +3656,14 @@ const migrations = [
    * token of every marked row, so a leaked URL's redeemer is cut off. Not a secret — a flag.
    */
   'ALTER TABLE devices ADD COLUMN enrol_redeemed INTEGER NOT NULL DEFAULT 0',
+  /*
+   * #965: changing an account's email address (lib/email-change.js). The new address waits here
+   * until a link mailed to it is confirmed; the token is stored only as a SHA-256 hash, like the
+   * verification and reset tokens. Nullable and additive: NULL is "no change pending".
+   */
+  'ALTER TABLE users ADD COLUMN pending_email TEXT',
+  'ALTER TABLE users ADD COLUMN email_change_hash TEXT',
+  'ALTER TABLE users ADD COLUMN email_change_expires INTEGER',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.
