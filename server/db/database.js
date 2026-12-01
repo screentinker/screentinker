@@ -5701,6 +5701,30 @@ migrationStep('curbside pickup', () => {
   if (!had) console.log('[migrate] curbside_locations + curbside_arrivals created (curbside pickup)');
 });
 
+migrationStep('one playlist per subfolder of a synced folder', () => {
+  /*
+   * lib/cloud-folders.js playlist_per_subfolder: each immediate subfolder of a synced folder keeps a
+   * playlist of its own, so creating a folder on the share is how staff add a sign group. Keyed by
+   * the provider's STABLE id for the subfolder (Drive/Graph folder id; the path under the root for a
+   * server folder), never its name: Drive names may hold '/' and may repeat. `name` is for display.
+   * The map outlives the subfolder (gone = 1): its playlist is FROZEN with its last content, never
+   * emptied or deleted (screens may be assigned to it). frozen_content lists the synced content it
+   * held when it froze, retired if the subfolder comes back.
+   */
+  try { db.prepare('ALTER TABLE cloud_folders ADD COLUMN playlist_per_subfolder INTEGER NOT NULL DEFAULT 0').run(); } catch (_) { /* present */ }
+  // The stable id of the immediate subfolder a synced file sits under (NULL: directly in the folder).
+  try { db.prepare('ALTER TABLE cloud_folder_items ADD COLUMN subfolder_id TEXT').run(); } catch (_) { /* present */ }
+  db.exec(`CREATE TABLE IF NOT EXISTS cloud_folder_playlists (
+    folder_id      TEXT NOT NULL REFERENCES cloud_folders(id) ON DELETE CASCADE,
+    subfolder_id   TEXT NOT NULL,
+    name           TEXT NOT NULL DEFAULT '',
+    playlist_id    TEXT NOT NULL,
+    gone           INTEGER NOT NULL DEFAULT 0,
+    frozen_content TEXT,
+    PRIMARY KEY (folder_id, subfolder_id)
+  )`);
+});
+
 migrationStep('native video plane per display', () => {
   // Android player: full-screen video on a SurfaceView (the display's hardware plane) instead of a
   // TextureView in the UI layer, so a 4K clip reaches a 4K panel at 4K on boxes whose UI renders at

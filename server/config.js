@@ -110,6 +110,20 @@ module.exports = {
   fontsDir: path.join(uploadsDir, 'fonts'),
   screenshotsDir: path.join(uploadsDir, 'screenshots'),
   certsDir,
+  /*
+   * Server folder sync (lib/server-folder.js, docs/onprem-smb-share.md): folders on THIS machine's
+   * disk, typically a mounted SMB share, that a workspace may sync into its library. Comma-separated
+   * absolute paths, each optionally labelled (`Signage=/mnt/signage`). Unset = the feature does not
+   * exist: no API, no UI.
+   * ⚠️ EVERY WORKSPACE ON THE SERVER can pick folders under these roots (an org owner/admin adds
+   * them). Leave it unset on a multi-tenant or hosted server.
+   */
+  serverFolderRoots: String(process.env.SERVER_FOLDER_ROOTS || '').split(',').map((s) => s.trim()).filter(Boolean),
+  // Refuse a root that is not a mount point (an unmounted share is an EMPTY directory). `false` for a
+  // root that is an ordinary directory on a local disk.
+  serverFolderRequireMount: String(process.env.SERVER_FOLDER_REQUIRE_MOUNT || 'true').toLowerCase() !== 'false',
+  // A file modified this recently is probably still being copied onto the share: picked up next sync.
+  serverFolderSettleSec: (() => { const n = Number(process.env.SERVER_FOLDER_SETTLE_SEC); return Number.isFinite(n) && n >= 0 ? Math.min(n, 3600) : 60; })(),
   frontendDir: path.join(__dirname, '..', 'frontend'),
   // #155/#161: self-update (OTA) master switch. When false, the server offers NO update
   // to ANY device (/api/update/check returns update_available:false), so an MDM/operator

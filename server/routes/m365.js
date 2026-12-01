@@ -12,6 +12,10 @@
  *              the org's app may read far more than this workspace should see (another person's
  *              OneDrive, a private site), and the folder lands in a library the whole workspace sees.
  *              The source of an existing folder cannot be changed (PUT takes no share_url).
+ *   /local     server folders (lib/server-folder.js): folders on this server's disk, e.g. a mounted SMB
+ *              share. Only when the operator set SERVER_FOLDER_ROOTS; otherwise every route here
+ *              answers as if the provider did not exist. Browsing is org owners/admins only, like
+ *              adding, and shows root LABELS and paths under them, never a host path.
  */
 
 const express = require('express');
@@ -23,6 +27,7 @@ const { resourceAccess } = require('../lib/tenancy');
 const m365 = require('../lib/m365');
 const gdrive = require('../lib/gdrive');
 const folders = require('../lib/cloud-folders');
+const serverFolder = require('../lib/server-folder');
 
 function workspaceCtx(req, res, { write = false } = {}) {
   if (!req.workspaceId) { res.status(403).json({ error: 'No workspace context' }); return null; }
@@ -159,6 +164,23 @@ router.post('/google/app/test', async (req, res) => {
   res.json({ ok, error });
 });
 
+/* ============================== server folders ============================== */
+
+router.get('/local', (req, res) => {
+  const w = workspaceCtx(req, res); if (!w) return;
+  const available = serverFolder.available();
+  // Unset = the feature does not exist: say only that, to everyone.
+  if (!available) return res.json({ available: false });
+  res.json({ available: true, can_manage: isOrgAdmin(req, w.orgId), settle_sec: require('../config').serverFolderSettleSec });
+});
+
+router.get('/local/browse', async (req, res) => {
+  const w = workspaceCtx(req, res); if (!w) return;
+  if (!serverFolder.available()) return res.status(404).json({ error: 'Server folders are not enabled on this server.' });
+  if (!isOrgAdmin(req, w.orgId)) return res.status(403).json({ error: 'Only an organization owner or admin can add a server folder.' });
+  try { res.json(await serverFolder.browse(req.query.path)); } catch (e) { fail(res, e); }
+});
+
 /* ============================== folder syncs ============================== */
 
 function loadFolder(req, res) {
@@ -176,7 +198,8 @@ router.post('/folders', async (req, res) => {
   const w = workspaceCtx(req, res, { write: true }); if (!w) return;
   if (!isOrgAdmin(req, w.orgId)) return res.status(403).json({ error: 'Only an organization owner or admin can add a cloud folder.' });
   const provider = (req.body || {}).provider === undefined ? 'm365' : String((req.body || {}).provider);
-  if (!Object.prototype.hasOwnProperty.call(folders.PROVIDERS, provider)) return res.status(400).json({ error: 'provider must be "m365" or "google".' });
+  const offered = folders.offeredProviders();
+  if (!offered.includes(provider)) return res.status(400).json({ error: `provider must be ${offered.map((p) => `"${p}"`).join(' or ')}.` });
   const { fields, error } = folders.normaliseInput(req.body);
   if (error) return res.status(400).json({ error });
   let row;
@@ -207,6 +230,8 @@ router.delete('/folders/:id', (req, res) => {
   db.transaction(() => {
     db.prepare('DELETE FROM cloud_folder_items WHERE folder_id = ?').run(row.id);
     db.prepare('DELETE FROM cloud_folder_removed WHERE folder_id = ?').run(row.id);
+    // The subfolder playlists themselves stay, like the folder's own playlist.
+    db.prepare('DELETE FROM cloud_folder_playlists WHERE folder_id = ?').run(row.id);
     db.prepare('DELETE FROM cloud_folders WHERE id = ?').run(row.id);
   })();
   audit(req, 'cloud_folder.delete', { folder_id: row.id, name: row.name });

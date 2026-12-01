@@ -90,7 +90,7 @@ const revisions = require('./revisions');
  * [parent table, its child tables keyed by the parent's id]. Every parent has a workspace_id.
  */
 const WORKSPACE_INTEGRATIONS = [
-  ['cloud_folders', [['cloud_folder_items', 'folder_id'], ['cloud_folder_removed', 'folder_id']]],
+  ['cloud_folders', [['cloud_folder_items', 'folder_id'], ['cloud_folder_removed', 'folder_id'], ['cloud_folder_playlists', 'folder_id']]],
   ['social_feeds', [['social_posts', 'feed_id']]],
   ['rooms', [['room_bookings', 'room_id'], ['room_checkins', 'room_id']]],
   // "Now serving" queues (lib/queue/service.js): tickets and the staff log go with their queue.

@@ -71,6 +71,7 @@ const EXPORTED = {
   cloud_folders: { category: 'content', scope: ws() },
   cloud_folder_items: { category: 'content', scope: via('folder_id', 'cloud_folders') },
   cloud_folder_removed: { category: 'content', scope: via('folder_id', 'cloud_folders') },
+  cloud_folder_playlists: { category: 'content', scope: via('folder_id', 'cloud_folders') },
   canva_links: { category: 'content', scope: ws() },
   canva_jobs: { category: 'content', scope: ws() },
   content_requests: { category: 'content', scope: ws() },

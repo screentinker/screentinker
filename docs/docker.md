@@ -208,6 +208,8 @@ own. It holds `docker.sock`, which is root on the host; read
 - **Broadcast stream out and recording** need Chromium, Xvfb and PulseAudio, which the release
   image does not include. See [broadcast-docker.md](broadcast-docker.md) for the small image that
   adds them.
+- **Media from a Windows (SMB) file share**: mount it on the host, bind it into the container
+  read-only and set `SERVER_FOLDER_ROOTS`. See [onprem-smb-share.md](onprem-smb-share.md).
 - **BrightSign players** provisioned from this server: mount the BrightSign archives from the
   release into `/app/scripts/` (`autorun.zip`, `autorun-server.zip`, `server-payload.zip`,
   `server-payload.json`). They are served at `/scripts/<name>`.

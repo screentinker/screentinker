@@ -271,7 +271,7 @@ const INTEGRATIONS = [
     id: 'm365', level: 'org', customerData: false,
     status(ctx) {
       const apps = count(ctx, 'org_m365_apps', "COALESCE(client_id,'') <> ''", orgScope(ctx));
-      const folders = count(ctx, 'cloud_folders', 'enabled = 1', wsScope(ctx));
+      const folders = count(ctx, 'cloud_folders', "enabled = 1 AND COALESCE(provider, 'm365') = 'm365'", wsScope(ctx));
       return { enabled: apps > 0, count: folders, hosts: apps ? ['login.microsoftonline.com', 'graph.microsoft.com'] : [] };
     },
   },
