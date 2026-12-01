@@ -33,6 +33,8 @@ const GROUP_COMMANDS = [
   // because each panel verifies-then-commits and rolls back an unreachable address, but it takes a
   // URL, so the handler prompts for one instead of firing on select.
   { type: 'set_server_url' },
+  // #964: every screen in the group shows its name and a QR to its page for a few seconds.
+  { type: 'identify' },
 ];
 const CMD_LABEL_KEY = {
   screen_on: 'dashboard.cmd.screen_on',
@@ -42,6 +44,7 @@ const CMD_LABEL_KEY = {
   reboot: 'dashboard.cmd.reboot',
   shutdown: 'dashboard.cmd.shutdown',
   set_server_url: 'dashboard.cmd.set_server_url',
+  identify: 'dashboard.cmd.identify',
 };
 
 let statusHandler = null;
@@ -628,6 +631,9 @@ export function render(container) {
         <!-- #312 follow-up: move EVERY device in the workspace to a new server address. Shown only to
              a workspace admin (server also enforces it); opens a warning + type-to-commit modal.
              Each panel verifies-then-commits and rolls back an unreachable address. -->
+        <!-- #964: every screen in the workspace shows its name and a QR to its page for a few seconds.
+             Admins only, like the move above: the workspace command route enforces it. -->
+        ${currentWorkspaceCanAdmin() ? `<button class="btn btn-secondary" id="wsIdentifyBtn" data-advanced-ui title="${esc(t('dashboard.ws_identify_tip'))}">🪪 ${t('dashboard.ws_identify')}</button>` : ''}
         ${currentWorkspaceCanAdmin() ? `<button class="btn btn-secondary" id="wsSetServerUrlBtn" data-advanced-ui title="${t('dashboard.ws_set_server_url_tip')}">🔗 ${t('dashboard.ws_set_server_url')}</button>` : ''}
         <button class="btn btn-primary" id="addDeviceBtn" ${canWrite() ? '' : 'hidden'}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -688,6 +694,21 @@ export function render(container) {
         showToast(msg, r.unsupported > 0 || r.offline > 0 ? 'warning' : 'success');
       },
     });
+  });
+
+  // #964: identify every screen in the workspace. Harmless (an overlay for a few seconds), so no
+  // confirmation; screens that cannot show it are counted as unsupported, offline ones are skipped.
+  container.querySelector('#wsIdentifyBtn')?.addEventListener('click', async () => {
+    const ws = currentWorkspaceInfo();
+    if (!ws?.id) { showToast(t('dashboard.ws_set_server_url_no_ws'), 'error'); return; }
+    try {
+      const r = await api.sendWorkspaceCommand(ws.id, 'identify', {});
+      let msg = t('dashboard.toast.command_sent', { cmd: t('dashboard.cmd.identify'), sent: r.sent, total: r.total });
+      if (r.unsupported > 0) msg += ' ' + t('dashboard.toast.command_unsupported_n', { n: r.unsupported });
+      showToast(msg, r.unsupported > 0 || r.offline > 0 ? 'warning' : 'success');
+    } catch (e) {
+      showToast(e.message || t('dashboard.ws_identify_failed'), 'error');
+    }
   });
 
   const addBtn = container.querySelector('#addDeviceBtn');

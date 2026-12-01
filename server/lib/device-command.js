@@ -87,6 +87,15 @@ const ALLOWED_COMMANDS = Object.freeze([
    *  - clear_update_cache: drop a downloaded update (gated on system.self_update).
    */
   'set_debug', 'enable_system_capture', 'settings', 'clear_update_cache',
+  /*
+   * #964: Identify. The screen covers itself for a few seconds with its own name and a QR code that
+   * opens its dashboard page, so someone in front of a wall of panels can tell which is which.
+   * Gated on display.identify, which is in no baseline: only a player that declares it gets it.
+   * The payload (name, link, QR) is built server-side in deliverCommand (lib/identify.js); a caller
+   * only chooses duration_sec. Live only, like camera_view: a reminder shown after a reconnect
+   * would label a screen nobody is looking at any more.
+   */
+  'identify',
 ]);
 
 /*
@@ -339,6 +348,11 @@ function deliverCommand(deviceNs, device, type, payload, opts = {}) {
     outPayload = Object.assign({}, outPayload, { id: requestId });
   }
 
+  // #964: name, dashboard link and QR are this server's to state, never the caller's (lib/identify.js).
+  if (type === 'identify') {
+    outPayload = require('./identify').buildPayload(device, outPayload, opts.origin);
+  }
+
   if (type === 'set_server_url' && device.client_type === 'player') {
     let key = null;
     /*
@@ -382,6 +396,8 @@ function deliverCommand(deviceNs, device, type, payload, opts = {}) {
   if (type === 'camera_view') return { status: 'offline' };
   // Nor is an ONVIF relay request: the server is waiting on the answer right now (lib/onvif/relay.js).
   if (type === 'onvif_relay') return { status: 'offline' };
+  // Nor an identify overlay: it is for someone standing in front of the screen now (#964).
+  if (type === 'identify') return { status: 'offline' };
 
   /*
    * Offline: try to queue. Lazily required so that reverting the queue commit cannot break this
@@ -447,6 +463,8 @@ function validateCommand(type, payload) {
     }
     return { ok: true };
   }
+
+  if (type === 'identify') return require('./identify').validate(payload);
 
   if (type === 'camera_view') {
     const p = payload || {};

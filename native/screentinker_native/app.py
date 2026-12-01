@@ -32,6 +32,7 @@ from PySide6.QtQuick import QQuickWindow  # noqa: F401 — makes rootObjects() c
 from . import capabilities
 from .config import Config
 from .logic import screen_share
+from .logic import identify
 from .logic.kiosk import SessionQueue
 from .logic.offline_play_queue import OfflinePlayQueue, make_play, new_id
 from .net import device_http, onvif_relay
@@ -685,6 +686,24 @@ class App:
         self.set_blank(True, reason="manual")
 
     _cmd_lock_now = _cmd_screen_off
+
+    def _cmd_identify(self, p):
+        """#964: the screen's name and a QR to its dashboard page, over the content for a few
+        seconds (ui/qml/Identify.qml). A second identify replaces the first and restarts the timer."""
+        name, rows, secs = identify.parse(p)
+        self.stage.set("identifyQr", "\n".join(rows) if rows else "")
+        self.stage.set("identifyName", name or " ")
+        t = getattr(self, "_identify_timer", None)
+        if t is None:
+            t = QTimer()                   # App is not a QObject; kept alive on self
+            t.setSingleShot(True)
+            t.timeout.connect(self._identify_hide)
+            self._identify_timer = t
+        t.start(secs * 1000)
+
+    def _identify_hide(self):
+        self.stage.set("identifyName", "")
+        self.stage.set("identifyQr", "")
 
     def _cmd_reboot(self, p):
         self.log_remote("info", "command", "rebooting")

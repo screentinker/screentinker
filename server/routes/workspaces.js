@@ -892,11 +892,13 @@ router.post('/:id/command', (req, res) => {
   if (!deviceNs) return res.status(503).json({ error: 'The realtime layer is not available.' });
 
   const devices = db.prepare('SELECT * FROM devices WHERE workspace_id = ?').all(ws.id);
+  // #964: identify links to this server's dashboard; the request knows the address it arrived on.
+  const origin = type === 'identify' ? require('../lib/public-origin').publicOrigin(req) : undefined;
   // ⚠️ This router does not pass resolveTenancy, so there is no ambient actor: pass it explicitly,
   // or deliverCommand would judge the call as system and skip the head office device-control rule.
   const actor = require('../lib/corporate/actor').fromReq(req);
   const results = devices.map((device) => ({
-    device_id: device.id, name: device.name, ...deliverCommand(deviceNs, device, type, payload, { actor }),
+    device_id: device.id, name: device.name, ...deliverCommand(deviceNs, device, type, payload, { actor, origin }),
   }));
   const sent = results.filter(r => r.status === 'sent' || r.status === 'relayed').length;
   const offline = results.filter(r => r.status === 'offline' || r.status === 'queued').length;

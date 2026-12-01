@@ -1101,7 +1101,8 @@ router.post('/:id/command', requireCommandScope, (req, res) => {
   const deviceNs = req.app.get('io')?.of('/device');
   if (!deviceNs) return res.status(503).json({ error: 'The realtime layer is not available.' });
 
-  const r = deliverCommand(deviceNs, device, type, payload);
+  // #964: identify links to this server's dashboard; the request knows the address it arrived on.
+  const r = deliverCommand(deviceNs, device, type, payload, type === 'identify' ? { origin: require('../lib/public-origin').publicOrigin(req) } : {});
   if (r.status === 'refused') {
     // A screen head office's playlist plays on: this command is for the organization's admins.
     return res.status(403).json({ error: r.error, code: r.code, corporate: r.corporate });

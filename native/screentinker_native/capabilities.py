@@ -21,6 +21,8 @@ CAPABILITIES_ALWAYS = [
     "playback.hold", "playback.wall_zones",
     "audio.mute", "audio.volume",
     "display.rotation", "display.brightness", "display.power", "display.power_schedule",
+    # #964: the Identify overlay (ui/qml/Identify.qml, app._cmd_identify).
+    "display.identify",
     "remote.screenshot", "remote.stream", "remote.input", "remote.talk", "remote.set_server_url",
     # 3.0 screen share: the server's /player/screen-share.js in the QtWebEngine RTC page (Chromium's
     # WebRTC, the same page Talk uses), shown fullscreen over the content (app._share_start).

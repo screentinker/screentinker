@@ -607,6 +607,8 @@ router.post('/:id/command', requireCommandScope, requireGroupWrite, (req, res) =
 
   const deviceNs = req.app.get('io').of('/device');
   const results = [];
+  // #964: identify links to this server's dashboard; the request knows the address it arrived on.
+  const origin = type === 'identify' ? require('../lib/public-origin').publicOrigin(req) : undefined;
 
   for (const device of devices) {
     // A group is the mixed-platform case by definition — a lobby group holding two Android panels
@@ -614,7 +616,7 @@ router.post('/:id/command', requireCommandScope, requireGroupWrite, (req, res) =
     // report 'sent'. Reporting per-device rather than refusing the whole command: the operator's
     // intent is valid for the members that can do it, and failing the lot because one member is a
     // browser tab would be its own bug.
-    const r = deliverCommand(deviceNs, device, type, payload);
+    const r = deliverCommand(deviceNs, device, type, payload, { origin });
     results.push({ device_id: device.id, name: device.name, ...r });
   }
 

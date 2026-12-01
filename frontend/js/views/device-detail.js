@@ -1180,6 +1180,16 @@ async function loadDevice(deviceId, activeTab = null) {
             </svg>
             ${t('device.ctl.reload_player')}
           </button>` : ''}
+          ${/* #964: Identify puts the screen's name and a QR to this page on the screen for a few
+                seconds. Gated on display.identify (no baseline), so it appears only on players
+                that ship the overlay. Write tier, like Reload: it changes nothing on the screen. */ ''}
+          ${can('display.identify') && canEditWorkspace() ? `
+          <button class="btn btn-secondary btn-sm" id="identifyBtn" title="${esc(t('device.ctl.identify_tip'))}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/><circle cx="12" cy="11" r="3"/>
+            </svg>
+            ${t('device.ctl.identify')}
+          </button>` : ''}
           ${can('system.self_update') && canUseAdminTools() ? `
           <button class="btn btn-secondary btn-sm" id="forceUpdateBtn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -3547,6 +3557,11 @@ function setupActions(device) {
   // Reload player (#632): reload the player on the screen, which re-fetches its playlist.
   document.getElementById('reloadPlayerBtn')?.addEventListener('click', () => {
     sendWithFeedback('refresh', t('device.ctl.reload_player'), 'device.toast.reload_sent');
+  });
+
+  // Identify (#964): the screen shows its name and a QR to this page for a few seconds.
+  document.getElementById('identifyBtn')?.addEventListener('click', () => {
+    sendWithFeedback('identify', t('device.ctl.identify'), 'device.toast.identify_sent');
   });
 
   // Force Update

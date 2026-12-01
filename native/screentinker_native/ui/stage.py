@@ -61,6 +61,9 @@ class Stage(QObject):
     shareCodeUrlChanged = Signal()
     shareCodeQrChanged = Signal()
     shareActiveChanged = Signal()
+    # #964: the Identify overlay (Identify.qml): name and QR rows ('0'/'1' joined by newlines).
+    identifyNameChanged = Signal()
+    identifyQrChanged = Signal()
     menuOpenChanged = Signal()
 
     def __init__(self, engine_cb):
@@ -116,6 +119,8 @@ class Stage(QObject):
     shareCodeUrl = Property(str, fget=_g("shareCodeUrl", ""), notify=shareCodeUrlChanged)
     shareCodeQr = Property(str, fget=_g("shareCodeQr", ""), notify=shareCodeQrChanged)
     shareActive = Property(bool, fget=_g("shareActive", False), notify=shareActiveChanged)
+    identifyName = Property(str, fget=_g("identifyName", ""), notify=identifyNameChanged)
+    identifyQr = Property(str, fget=_g("identifyQr", ""), notify=identifyQrChanged)
     # The settings menu / PIN pad is up (SettingsMenu.qml). A fisheye camera's steering pauses while
     # it is (Slot.qml steeringPaused): the camera's DragHandler took every click meant for the menu.
     menuOpen = Property(bool, fget=_g("menuOpen", False), notify=menuOpenChanged)

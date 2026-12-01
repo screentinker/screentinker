@@ -127,6 +127,8 @@ Window {
 
         ShareCode { anchors.fill: parent }
         TalkVideo { anchors.fill: parent }
+        // #964: on top of everything above, so the name reads over a share or a trigger too.
+        Identify { anchors.fill: parent }
     }
 
     // ---- window brightness (set_brightness): Android dims the window; we dim with black ----

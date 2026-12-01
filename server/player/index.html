@@ -4500,6 +4500,7 @@
         if (data.type === 'refresh') restartPlayer('operator refresh');
         if (data.type === 'launch') { document.getElementById('screenOffOverlay')?.remove(); screenIsOff = false; suppressMedia(false); setDisplayPower(true); }
         if (data.type === 'screen_off') toggleScreenOff();
+        if (data.type === 'identify') showIdentify(data.payload || {});
         if (data.type === 'screen_on') { document.getElementById('screenOffOverlay')?.remove(); screenIsOff = false; suppressMedia(false); setDisplayPower(true); }
         // A browser tab cannot reboot its host, so the web player has always ignored this and the
         // dashboard button did nothing on it. A BrightSign can, through the host script.
@@ -5764,6 +5765,71 @@
      * Everything conditional is probed, never assumed. A capability we cannot verify is left out:
      * an absent control is a smaller failure than one that reports success and changes nothing.
      */
+    /*
+     * #964: Identify. Cover the screen for a few seconds with its name and a QR code to its
+     * dashboard page, so someone in front of a wall of panels can tell which is which. The server
+     * builds the payload (lib/identify.js): name, url and the QR as rows of '0'/'1'. Everything is
+     * set with textContent and drawn on a canvas, so nothing from the payload becomes markup. It sits
+     * ON TOP of playback and never touches it; a second identify replaces the first and restarts
+     * the timer.
+     */
+    let identifyTimer = null;
+    function hideIdentify() {
+      if (identifyTimer) { clearTimeout(identifyTimer); identifyTimer = null; }
+      const old = document.getElementById('identifyOverlay');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+    }
+    function drawIdentifyQr(qr, px) {
+      const rows = qr && Array.isArray(qr.rows) ? qr.rows : null;
+      const n = rows ? rows.length : 0;
+      if (!n || n > 200) return null;
+      const quiet = 4;
+      const cells = n + quiet * 2;
+      const scale = Math.max(1, Math.floor(px / cells));
+      const c = document.createElement('canvas');
+      c.width = c.height = cells * scale;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#000000';
+      for (let y = 0; y < n; y++) {
+        const row = String(rows[y] || '');
+        for (let x = 0; x < row.length; x++) {
+          if (row.charAt(x) === '1') g.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+        }
+      }
+      c.style.width = c.style.height = (cells * scale) + 'px';
+      c.style.imageRendering = 'pixelated';
+      return c;
+    }
+    function showIdentify(p) {
+      hideIdentify();
+      const secs = Math.min(60, Math.max(3, Number(p.duration_sec) || 10));
+      const short = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
+      const ov = document.createElement('div');
+      ov.id = 'identifyOverlay';
+      ov.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483600;background:rgba(0,0,0,0.78);' +
+        'display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;' +
+        'font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;pointer-events:none';
+      const name = document.createElement('div');
+      name.textContent = String(p.name || '');
+      name.style.cssText = 'font-size:' + Math.round(short * 0.12) + 'px;font-weight:700;line-height:1.1;' +
+        'max-width:92vw;word-break:break-word;text-shadow:0 2px 12px rgba(0,0,0,0.6)';
+      ov.appendChild(name);
+      const qr = p.url ? drawIdentifyQr(p.qr, Math.round(short * 0.3)) : null;
+      if (qr) {
+        qr.style.marginTop = Math.round(short * 0.04) + 'px';
+        ov.appendChild(qr);
+        const cap = document.createElement('div');
+        cap.textContent = 'Scan to open this screen in the dashboard';
+        cap.style.cssText = 'margin-top:' + Math.round(short * 0.02) + 'px;font-size:' + Math.max(14, Math.round(short * 0.028)) + 'px;opacity:0.85';
+        ov.appendChild(cap);
+      }
+      document.body.appendChild(ov);
+      identifyTimer = setTimeout(hideIdentify, secs * 1000);
+    }
+
     function declaredCapabilities() {
       const caps = [
         // Render paths that exist in this file unconditionally.
@@ -5787,6 +5853,8 @@
         'playback.slide_audio',
         // CSS transform in a browser; the host rotates the output on BrightSign. Both real.
         'display.rotation',
+        // #964: the Identify overlay (showIdentify), drawn by this page itself.
+        'display.identify',
         'remote.input',
         'remote.stream',
         // #talk: this browser player is a full WebRTC audio peer (window.STTalk), so it does the
