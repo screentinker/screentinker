@@ -42,7 +42,9 @@ const EVIL = '"><img src=x onerror=alert(1)><script>alert(2)</script>';
  * be relaxed to `<= 2` and stop catching an injected script at all.
  */
 const liveScripts = (html) => (html.split(R.LIVE_SCRIPT).length - 1);
-const scriptTags = (html) => (html.match(/<script/g) || []).length;
+// A slide that draws glyphs also carries FONT_SCRIPT (#972), a constant like the fitter. It is taken
+// out by its exact text, so an injected <script> is still counted.
+const scriptTags = (html) => (html.split(R.FONT_SCRIPT).join('').match(/<script/g) || []).length;
 const FITTER_SCRIPTS = 1;
 
 

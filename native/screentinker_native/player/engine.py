@@ -33,6 +33,7 @@ from ..logic import rtsp_relay
 from ..logic import rtsp_tls
 from ..logic import schedule_eval
 from ..logic import wall_zones as wz
+from . import slide_cache as SC
 from . import transitions
 from .controller import PlaylistController
 from .items import BUNDLE_MIME, Item, slot_ms
@@ -357,6 +358,8 @@ class PlaybackEngine:
         self.sync_timer.setInterval(250)
         self.sync_timer.timeout.connect(self._sync_tick)
         self.trigger_items = []
+        # #969: filepath -> MediaEntry of every slide's media in the current payload (slide_cache).
+        self.slide_media = {}
         self.payload = None
         self.playing = False
         # Wall zones (a wall with a layout): the visible zones, their items, the shared-clock tick.
@@ -518,12 +521,40 @@ class PlaybackEngine:
         if isinstance(dc, dict) and dc.get("content_id") and not dc.get("remote_url"):
             want.append((dc["content_id"], dc.get("filename") or "", dc.get("mime_type") or "", dc.get("content_rev") or 0))
         self.trigger_items = []
+        trigger_assignments = []
         for t in p.get("triggers") or []:
             for a in (t or {}).get("items") or []:
+                if isinstance(a, dict):
+                    trigger_assignments.append(a)
                 if isinstance(a, dict) and a.get("content_id") and a.get("mime_type") != "video/youtube" \
                         and a.get("mime_type") != wz.HOLD_MIME:
                     want.append((a["content_id"], a.get("filename") or "", a.get("mime_type") or "", a.get("content_rev") or 0))
+        # #969: a slide's own photos and clips, downloaded and kept like any playlist file (the
+        # filepath carries the extension the cache names the file by), and its page and fonts.
+        slides = [a for a in assignments + trigger_assignments if SC.is_slide(a)]
+        self.slide_media = SC.media_entries(slides)
+        for e in self.slide_media.values():
+            want.append((e.content_id, e.filepath, e.mime_type, e.rev))
         self.app.ensure_downloads(want, prune=bool(assignments))
+        if hasattr(self.app, "ensure_slide_pages"):
+            self.app.ensure_slide_pages({self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))},
+                                        prune=bool(assignments))
+
+    # ------------------------------------------------------------------ slides (#969)
+    @staticmethod
+    def slide_key(it):
+        return SC.PageKey(it.widget_id, it.widget_rev, bool(it.transparent_bg))
+
+    def slide_media_file(self, entry):
+        """The cached file of a slide's media entry at the revision the payload lists, or None."""
+        if entry and self.cache.is_ready(entry.content_id, entry.rev):
+            return self.cache.cached_file(entry.content_id)
+        return None
+
+    def resolve_slide_url(self, url):
+        """The st-slide handler's answer for `url` (ui/slide_scheme.py). UI thread."""
+        return SC.resolve(url, self.config.server_url, self.config.device_id, self.app.slide_pages,
+                          self.slide_media, self.slide_media_file)
 
     def on_download_result(self, cid, ok):
         if cid not in self.acked:
@@ -655,6 +686,12 @@ class PlaybackEngine:
         # portrait showed only its middle third. Zones pass their own fit (their default is cover).
         d = {"fit": "fill" if stretch else (fit or it.fit_mode or "contain"),
              "muted": muted, "loop": loop, "live": it.is_live}
+        pages = getattr(getattr(self, "app", None), "slide_pages", None)
+        if it.is_widget and pages is not None and SC.is_slide(it.raw) and pages.is_ready(self.slide_key(it)):
+            # #969: page and fonts on disk: load it from st-slide, which answers its media from the
+            # content cache too (anything not held yet goes to the server, as before).
+            d.update(kind="web", source=SC.local_url(self.slide_key(it)))
+            return d
         if it.is_widget:
             q = ("?device=" + urllib.parse.quote(self.config.device_id)) if self.config.device_id else "?d="
             src = "%s/api/widgets/%s/render%s&rev=%d%s" % (server, it.widget_id, q, it.widget_rev, TB.param(it.transparent_bg))

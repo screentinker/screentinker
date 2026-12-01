@@ -784,6 +784,82 @@ const MEDIA_SCRIPT = `<script>
 })();
 </script>`;
 
+/*
+ * OFFLINE FONTS: the slide's faces from the player, the same way as its media (#972).
+ *
+ * The /fonts files are immutable, and still a framed slide fetched them on every load and had none
+ * offline: Chrome keys its HTTP cache by the requesting frame's origin too, and an opaque origin is
+ * a new one on every load, so nothing the frame fetches is ever reused (measured with the server
+ * gone: the page came back from the cache, its 'Inter' faces were status "error"). The player page
+ * IS a stable origin: it fetches the same paths through its service worker, which keeps them
+ * (sw.js FONT_CACHE), and hands back the bytes; the frame adds them as FontFace objects.
+ *
+ * The frame says which fonts it uses (warming the player's cache while online) and which of those
+ * failed (`need`); only those come back. Faces it never used are not asked for. Top-level (Android,
+ * the native player: they hold the fonts themselves) and without FontFace, nothing happens. ES5.
+ */
+const FONT_SCRIPT = `<script>
+(function () {
+  if (window.parent === window || !window.postMessage || !document.fonts || typeof FontFace !== 'function') return;
+  var origin = location.protocol + '//' + location.host;
+  function unq(s) { return String(s || '').replace(/^\\s*["']|["']\\s*$/g, ''); }
+  function pathOf(src) {
+    var m = /url\\(\\s*["']?([^"')]+)/.exec(src || ''); if (!m) return null;
+    var u = m[1]; if (u.indexOf(origin + '/fonts/') === 0) u = u.substring(origin.length);
+    return u.indexOf('/fonts/') === 0 && u.indexOf('..') < 0 ? u : null;
+  }
+  var faces = [];
+  try {
+    for (var i = 0; i < document.styleSheets.length; i++) {
+      var rules = document.styleSheets[i].cssRules || [];
+      for (var j = 0; j < rules.length; j++) {
+        var r = rules[j]; if (r.type !== 5) continue;
+        var p = pathOf(r.style.getPropertyValue('src')); if (!p) continue;
+        faces.push({ path: p, family: unq(r.style.getPropertyValue('font-family')), d: {
+          style: r.style.getPropertyValue('font-style') || 'normal',
+          weight: r.style.getPropertyValue('font-weight') || 'normal',
+          unicodeRange: r.style.getPropertyValue('unicode-range') || 'U+0-10FFFF', display: 'swap' } });
+      }
+    }
+  } catch (e) { return; }
+  if (!faces.length) return;
+  var added = {}, tries = 0;
+  function ask() {
+    var used = {}, failed = {};
+    document.fonts.forEach(function (f) {
+      var fam = unq(f.family);
+      if (f.status === 'error') { failed[fam] = 1; used[fam] = 1; } else if (f.status !== 'unloaded') used[fam] = 1;
+    });
+    var paths = [], need = [];
+    for (var k = 0; k < faces.length; k++) {
+      var fc = faces[k]; if (!used[fc.family]) continue;
+      if (paths.indexOf(fc.path) < 0) paths.push(fc.path);
+      if (failed[fc.family] && !added[fc.path] && need.indexOf(fc.path) < 0) need.push(fc.path);
+    }
+    if (paths.length) { try { window.parent.postMessage({ type: 'st-slide-fonts', paths: paths, need: need }, '*'); } catch (e) {} }
+    /* Asked again while something is still missing: offline, the player may not be ready yet. */
+    if (need.length && ++tries < 4) setTimeout(ask, tries * 1500);
+  }
+  function bytes(b, cb) {
+    if (b && b.arrayBuffer) { b.arrayBuffer().then(cb, function () {}); return; }
+    try { var fr = new FileReader(); fr.onload = function () { cb(fr.result); }; fr.readAsArrayBuffer(b); } catch (e) {}
+  }
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (!d || d.type !== 'st-slide-fonts-reply' || ev.source !== window.parent || !d.files) return;
+    for (var k = 0; k < faces.length; k++) (function (fc) {
+      var b = d.files[fc.path]; if (!b || added[fc.path + '|' + fc.d.unicodeRange + '|' + fc.family]) return;
+      added[fc.path + '|' + fc.d.unicodeRange + '|' + fc.family] = 1; added[fc.path] = 1;
+      bytes(b, function (buf) { try { var ff = new FontFace(fc.family, buf, fc.d); document.fonts.add(ff); } catch (e) {} });
+    })(faces[k]);
+  });
+  var asked = false;
+  function go() { if (!asked) { asked = true; ask(); } }
+  try { document.fonts.ready.then(go, go); } catch (e) {}
+  setTimeout(go, 3000);
+})();
+</script>`;
+
 const FIT_SCRIPT = `<script>
 (function () {
   var AW = __AW__, AH = __AH__, FILL = __FILL__;
@@ -1350,6 +1426,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
     ${body}
 </div>${fitScript}${slide.elements.some((e) => KINDS[e.kind].live) ? LIVE_SCRIPT : ''}${
   /data-st-cid=/.test(body) || /data-st-cid=/.test(bgLayers) ? MEDIA_SCRIPT : ''}${
+  faces || customFaces ? FONT_SCRIPT : ''}${
   fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}</body></html>`;
 }
 
@@ -1361,5 +1438,5 @@ module.exports = {
   GRADIENT_TYPES, fillCss, gradientPaint,
   // Exported for tests: the QR matrix and the constant script are the two pieces whose properties
   // have to be asserted directly rather than inferred from a rendered document.
-  qrSvg, LIVE_SCRIPT,
+  qrSvg, LIVE_SCRIPT, FONT_SCRIPT,
 };
