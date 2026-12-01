@@ -16,6 +16,7 @@ const { applyRepeatEvery, normalizeRepeatEvery } = require('../lib/repeat-every'
 const playToEnd = require('../lib/play-to-end');
 const backgrounds = require('../lib/backgrounds');
 const playlistLayout = require('../lib/playlist-layout');
+const slideRender = require('../lib/slide-render');
 const { emitMuteChanged } = require('../lib/mute-sync');
 const corpGuard = require('../lib/corporate/guard');
 const corpActor = require('../lib/corporate/actor');
@@ -1163,6 +1164,28 @@ function addLayoutItem(req, res) {
  * "Each screen's own layout", the zone pickers vanished and the schedule chips were gone until a
  * reload. Anything that redraws the editor must get this exact shape.
  */
+/**
+ * A slide item's shortest length at which all of its motion plays: every entrance lands
+ * (settleTime) and every exit fits between its entrance and the end (exitFitTime).
+ *
+ * ⚠️ HERE AND NOT ONLY IN THE DECK EDITOR, because this is where the length is overridden. The deck
+ * warns against the deck's own dwell; a playlist item can be set shorter, and the same slide can
+ * sit in another playlist at another length. Only this row knows the length the screen will use.
+ * Too short is not fatal on a screen (an exit that does not fit is skipped), so the editor hints
+ * rather than refuses.
+ */
+function annotateSlideTiming(items) {
+  for (const it of items) {
+    if (it.widget_type !== 'slide' || !it.widget_config) continue;
+    try {
+      const cfg = JSON.parse(it.widget_config);
+      const n = slideRender.normalizeSlide({ template: cfg.template, fields: cfg.fields });
+      const min = Math.max(slideRender.settleTime(n), slideRender.exitFitTime(n));
+      if (min > 0) it.slide_min_sec = Number(min.toFixed(2));
+    } catch (e) { /* a config that does not parse renders as an empty slide; nothing to time */ }
+  }
+}
+
 function editorPlaylistPayload(playlist) {
   const playlistId = playlist.id;
   // c.video_prerotated: 3.0 TV-safe video — the editor shows the content's "already rotated for
@@ -1183,6 +1206,7 @@ function editorPlaylistPayload(playlist) {
   // Resolved, so the count matches the screens that actually play it, inherited ones included.
   const displayCount = db.prepare('SELECT COUNT(*) as count FROM device_resolved_playlist WHERE playlist_id = ?').get(playlistId).count;
   for (const it of items) it.schedules = schedulesForItem(it.id); // #156: editor read-path needs the blocks (mirror :351)
+  annotateSlideTiming(items);
   // #104's layout derivation, reused so the editor can SHOW where each item lands. A playlist
   // has no intrinsic layout — it is inferred from its own zone-bound items — so without this
   // the page lists a zone NAME with no sense of where that zone sits on the screen. Null (no
@@ -1742,6 +1766,7 @@ router.get('/:id/items', requirePlaylistRead, (req, res) => {
     ORDER BY pi.sort_order ASC
   `).all(req.params.id);
   for (const it of items) it.schedules = schedulesForItem(it.id); // #74/#75: editor needs the blocks
+  annotateSlideTiming(items);
   res.json(items);
 });
 

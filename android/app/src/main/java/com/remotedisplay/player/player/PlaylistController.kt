@@ -930,6 +930,7 @@ class PlaylistController(
         // #234: remember where we are so a controller rebuilt seconds from now can carry on.
         try { saveResume?.invoke(currentIndex, itemStartedAt) } catch (_: Throwable) {}
         Log.i("PlaylistController", "Playing: ${item.filename} (index $currentIndex)")
+        currentEndsAt = endsAtFor(item)
         // Slide audio: replaces the voiceover, leaves a bed playing when the id has not changed.
         try { slideAudioPlayer?.apply(item.slideAudio, item.muted || wallFollower) } catch (t: Throwable) {
             Log.w("PlaylistController", "slide audio failed: ${t.message}")
@@ -978,6 +979,26 @@ class PlaylistController(
             if (item.durationSec > 0) scheduleAdvance(item.durationSec.toLong() * 1000L)
             else scheduleLiveDwellRecheck()
         }
+    }
+
+    /**
+     * When the item on screen will be replaced (epoch ms), or 0 when it has no end this controller
+     * owns. A widget mount passes it to the page (WidgetUrls.fragment), so a slide plays its exits
+     * just before the cut — at the length this playlist item says, whatever the deck said.
+     */
+    var currentEndsAt: Long = 0L
+        private set
+
+    /**
+     * The same timer playCurrentItem arms below, as a moment. 0 for a follower (the leader ends it),
+     * a play-to-end item (it ends when the video does), a hold (kiosk), and when nothing else is
+     * playable: the same item is shown again, the WebView keeps the page, and an element that had
+     * already left would stay gone.
+     */
+    private fun endsAtFor(item: PlaylistItem): Long {
+        if (wallFollower || held || !item.isWidget || !endsOnTimer(item) || playsToEnd(item)) return 0L
+        if (items.indices.count { playableNow(it) } < 2) return 0L
+        return itemStartedAt + slotMs(item)
     }
 
     private fun scheduleAdvance(delayMs: Long) {

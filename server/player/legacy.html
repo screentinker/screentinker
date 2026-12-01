@@ -6764,12 +6764,12 @@ function discardPendingSwap() {
 function widgetSandboxAttr(item) {
   return item && item.widget_allow_same_origin ? "allow-scripts allow-same-origin" : "allow-scripts";
 }
-function renderWidgetBuffered(item) {
+function renderWidgetBuffered(item, endAt) {
   const container = document.getElementById("playerContainer");
   container.style.display = "block";
   discardPendingSwap();
   const iframe = document.createElement("iframe");
-  iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(item.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(item.widget_rev || 0).concat(item.transparent_bg ? "&transparent=1" : "").concat(item.widget_panel ? "#panel=" + encodeURIComponent(item.widget_panel) : "");
+  iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(item.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(item.widget_rev || 0).concat(item.transparent_bg ? "&transparent=1" : "").concat((item.widget_panel ? "#panel=" + encodeURIComponent(item.widget_panel) : "") + (endAt ? (item.widget_panel ? "&" : "#") + "st-end=" + endAt : ""));
   iframe.style.visibility = "hidden";
   iframe.allow = "autoplay; fullscreen";
   iframe.setAttribute("sandbox", widgetSandboxAttr(item));
@@ -7551,7 +7551,8 @@ function renderContent(item) {
     return;
   }
   if (item && item.widget_id && !isZones && !wallConfig) {
-    renderWidgetBuffered(item);
+    const rotates = !groupSync && peekNextIndex(currentIndex) !== currentIndex;
+    renderWidgetBuffered(item, rotates ? Date.now() + (item.duration_sec || 30) * 1e3 : 0);
     if (!groupSync) {
       const held = peekNextIndex(currentIndex) === currentIndex;
       if (held) scheduleAdvance(reevaluateHeldWidget, WIDGET_SOLO_REFRESH_MS);
@@ -7878,7 +7879,8 @@ function refreshZoneWidget(div, a) {
     div.__stWidgetSwap = null;
   }
   const iframe = document.createElement("iframe");
-  iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(a.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(a.widget_rev || 0).concat(a.transparent_bg ? "&transparent=1" : "").concat(a.widget_panel ? "#panel=" + encodeURIComponent(a.widget_panel) : "");
+  const endAt = div.__stEndAt && div.__stEndAt > Date.now() ? div.__stEndAt : 0;
+  iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(a.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(a.widget_rev || 0).concat(a.transparent_bg ? "&transparent=1" : "").concat((a.widget_panel ? "#panel=" + encodeURIComponent(a.widget_panel) : "") + (endAt ? (a.widget_panel ? "&" : "#") + "st-end=" + endAt : ""));
   iframe.setAttribute("sandbox", widgetSandboxAttr(a));
   iframe.style.position = "absolute";
   iframe.style.left = "0";
@@ -8255,7 +8257,9 @@ function showZoneItem(zone, div, items, index, timers = zoneTimers) {
     if (multi) timers[zone.id] = setTimeout(advance, dur);
   } else if (a.widget_id) {
     const iframe = document.createElement("iframe");
-    iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(a.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(a.widget_rev || 0).concat(a.transparent_bg ? "&transparent=1" : "").concat(a.widget_panel ? "#panel=" + encodeURIComponent(a.widget_panel) : "");
+    const endAt = multi ? Date.now() + dur : 0;
+    div.__stEndAt = endAt;
+    iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(a.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(a.widget_rev || 0).concat(a.transparent_bg ? "&transparent=1" : "").concat((a.widget_panel ? "#panel=" + encodeURIComponent(a.widget_panel) : "") + (endAt ? (a.widget_panel ? "&" : "#") + "st-end=" + endAt : ""));
     iframe.setAttribute("sandbox", widgetSandboxAttr(a));
     host.appendChild(iframe);
     if (PREVIEW_MODE && a.widget_type === "webpage") addWebpageNote(host);

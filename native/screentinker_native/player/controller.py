@@ -66,6 +66,9 @@ class PlaylistController:
         self.default_showing = False
         self.wall_follower = False
         self.item_started_at = 0
+        # When the item on screen will be replaced (epoch ms), 0 = no end this controller owns.
+        # A widget mount hands it to the page so a slide's exits land before the cut (engine.item_dict).
+        self.current_ends_at = 0
         # #624: whether a shared clock drives the screen (a sync group or a wall), where play to end
         # is ignored and every item keeps its fixed duration. Injected by the engine.
         self.sync_driven = lambda: False
@@ -505,6 +508,20 @@ class PlaylistController:
         ok = [i for i in range(len(self.items)) if self._playable_now(i) or self._playable_stale(i)]
         return ok == [self.current_index]
 
+    def _ends_at_for(self, item):
+        """The timer _play_current arms, as a moment. 0 for a follower or a synced group (the shared
+        clock ends it, and every screen must look the same), a held kiosk item, a play-to-end item,
+        and when nothing else is playable: the same item is shown again with the same source, the
+        Surface keeps the page (Surface.show), and an element that had already left would stay
+        gone. Android and the web player draw the same line."""
+        if self.wall_follower or self.held or bool(self.sync_driven()) or not item.is_widget:
+            return 0
+        if not PL.ends_on_timer(item.mime_type, item.is_widget) or self.plays_to_end(item):
+            return 0
+        if sum(1 for i in range(len(self.items)) if self._playable_now(i)) < 2:
+            return 0
+        return self.item_started_at + int(slot_ms(item))
+
     def _play_current(self):
         self._advance.stop()
         self._retry.stop()
@@ -519,6 +536,7 @@ class PlaylistController:
         except Exception:
             pass
         log.info("playing: %s (index %d)", item.filename, self.current_index)
+        self.current_ends_at = self._ends_at_for(item)
         self.on_item_changed(item)
         self.has_content_on_screen = True
         self.default_showing = False

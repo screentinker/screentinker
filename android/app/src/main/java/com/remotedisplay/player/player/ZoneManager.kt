@@ -401,7 +401,9 @@ class ZoneManager(
                     (if (renderDeviceId.isNotEmpty()) "?device=" + android.net.Uri.encode(renderDeviceId) else "?d=") +
                     "&rev=" + wRev +
                     com.remotedisplay.player.util.WidgetUrls.transparentParam(a.optInt("transparent_bg", 0) == 1) +
-                    com.remotedisplay.player.util.WidgetUrls.panelFragment(a.optString("widget_panel", ""))
+                    // st-end: when this zone moves on (a rotating zone only), for a slide's exits.
+                    com.remotedisplay.player.util.WidgetUrls.fragment(a.optString("widget_panel", ""),
+                        if (multi) System.currentTimeMillis() + durationMs else 0L)
                 // The "Now serving" chime (QueueChimeBridge): honoured only while this zone item is
                 // still the one mounted, is not muted, and the screen may be heard.
                 webView.addJavascriptInterface(QueueChimeBridge("zone '${zone.name}'", {

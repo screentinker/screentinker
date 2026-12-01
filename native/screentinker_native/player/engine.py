@@ -213,9 +213,13 @@ class ZoneRunner:
         # #624: a play-to-end YouTube item moves the zone on when the video ends (a one-item zone loops).
         self.to_end = self.multi and it.mime_type == PL.YOUTUBE_MIME and bool(it.play_to_end)
         self.started_ms = time.monotonic() * 1000
+        # st-end for a slide's exits: only a rotating zone reaches an end, and a widget's zone timer
+        # is slot_ms (below), measured from now.
+        ends_at = int(time.time() * 1000 + slot_ms(it)) if self.multi and it.is_widget else 0
         rendered = self.e.render(it, surface=self.sid, loop=(not self.multi and not it.is_live),
                                  fit=it.fit_mode or self.zone.get("fit_mode") or "cover",
-                                 transition=prev >= 0 and idx != prev, play_to_end=self.to_end)
+                                 transition=prev >= 0 and idx != prev, play_to_end=self.to_end,
+                                 ends_at=ends_at)
         if rendered is None:
             if self.multi:
                 self.timer.start(1000)
@@ -672,9 +676,12 @@ class PlaybackEngine:
                 self.tokens.pop(k, None)
         return tok
 
-    def item_dict(self, it, fit=None, loop=False, muted=None, play_to_end=False):
+    def item_dict(self, it, fit=None, loop=False, muted=None, play_to_end=False, ends_at=0):
         """Item -> the dict a Slot renders, or None when there is nothing renderable. `muted` overrides
-        the wall rule (wall zones decide sound per zone)."""
+        the wall rule (wall zones decide sound per zone). `ends_at` (epoch ms, 0 = none): when this
+        widget will be replaced, handed to the page as `st-end` in the URL fragment so a slide can
+        play its exits before the cut (server lib/slide-render.js EXIT_SCRIPT). A fragment never
+        reaches the server, so no cache key changes."""
         server = self.config.server_url
         if muted is None:
             muted = bool(it.muted) or bool(self.wall and not self.wall["leader"] and not self.wall["group"])
@@ -700,6 +707,8 @@ class PlaybackEngine:
             panel = (it.raw or {}).get("widget_panel")
             if isinstance(panel, str) and panel:
                 src += "#panel=" + urllib.parse.quote(panel, safe="")
+            if ends_at:
+                src += ("&" if "#" in src else "#") + "st-end=%d" % ends_at
             d.update(kind="web", source=src)
             return d
         if it.is_bundle:
@@ -745,11 +754,11 @@ class PlaybackEngine:
             return None
         return d
 
-    def render(self, it, surface="main", loop=False, fit=None, transition=None, play_to_end=False):
+    def render(self, it, surface="main", loop=False, fit=None, transition=None, play_to_end=False, ends_at=0):
         """`transition`: whether the item's transition plays — by default on the main surface only.
         Layout zones pass it (each zone's Surface has its own TransitionRunner, so zones transition
         independently). Wall zones never come through here: they cut on the shared wall clock."""
-        d = self.item_dict(it, fit=fit, loop=loop, play_to_end=play_to_end)
+        d = self.item_dict(it, fit=fit, loop=loop, play_to_end=play_to_end, ends_at=ends_at)
         if d is None:
             return None
         if surface.startswith("zone:"):
@@ -891,7 +900,8 @@ class PlaybackEngine:
             return
         # Group/wall followers loop video (and audio) so they never freeze between leader updates.
         loop = bool(self.controller.wall_follower and (it.mime_type.startswith("video/") or it.is_audio))
-        tok = self.render(it, "main", loop=loop, play_to_end=self.controller.plays_to_end(it))
+        tok = self.render(it, "main", loop=loop, play_to_end=self.controller.plays_to_end(it),
+                          ends_at=self.controller.current_ends_at)
         if tok is None:
             if it.content_id and not it.is_remote:
                 self.app.ensure_downloads([(it.content_id, it.filename, it.mime_type, it.content_rev)], prune=False)
