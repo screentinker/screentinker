@@ -104,6 +104,13 @@ describe('slide media offline (web player)', { skip: SKIP }, () => {
       const online = await waitFor(async () => { const s = await slideState(page); return s && s.img && s.img.w > 0 && s.vid && s.vid.ready >= 2 ? s : null; }, 30000);
       assert.ok(online, 'the slide shows its media online');
 
+      // And its font is held by the player (#972): the frame reports the faces it uses, the player
+      // fetches them through the worker. Asynchronous, so wait for it like the media above: on a slow
+      // runner the server was stopped before that fetch finished, and offline there was nothing to give.
+      const fontsHeld = await waitFor(() => player(page, `caches.open('rd-fonts-v1').then((c) => c.keys()).then((k) => k.map((r) => r.url))`)
+        .then((urls) => (urls && urls.some((u) => /\/fonts\/inter/i.test(u)) ? urls : null)), 30000);
+      assert.ok(fontsHeld, 'the slide font (Inter) was cached while online');
+
       // The server goes away. The player comes back from its own cache, and so must the slide's media.
       srv.stop();
       await new Promise((r) => setTimeout(r, 500));
@@ -116,6 +123,7 @@ describe('slide media offline (web player)', { skip: SKIP }, () => {
         const out = { idx: slideMediaIndex.size, ctrl: !!navigator.serviceWorker.controller, frames: document.querySelectorAll('iframe').length };
         try { const m = Array.from(slideMediaIndex.values())[0]; out.url = mediaUrl(m); const r = await fetch(mediaUrl(m), { headers: { 'X-ST-Cache-Only': '1' } }); out.status = r.status; } catch (e) { out.err = String(e); }
         out.keys = (await (await caches.open('rd-content-v1')).keys()).map((r) => r.url);
+        out.fonts = (await (await caches.open('rd-fonts-v1')).keys()).map((r) => r.url);
         return out; })()`);
       assert.ok(offline, `the slide's media did not come from the cache offline: ${JSON.stringify(await slideState(page))} diag=${JSON.stringify(diag)}\nlog:\n${page.logs.slice(-20).join('\n')}`);
       assert.ok(offline.vid.playing, 'the clip plays');
