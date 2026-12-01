@@ -135,7 +135,7 @@ function update(db, row, input) {
   const blocklistChanged = JSON.stringify(input.blocklist) !== JSON.stringify(parse(row.blocklist, []));
   db.prepare(`UPDATE social_feeds SET name = ?, sources = ?, moderation = ?, blocklist = ?, require_media = ?, max_age_days = ?,
       max_posts = ?, refresh_min = ?, enabled = ?, next_fetch_at = CASE WHEN sources != ? THEN 0 ELSE next_fetch_at END,
-      updated_at = MAX(updated_at + 1, strftime('%s','now')) WHERE id = ?`)
+      updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ?`)
     .run(input.name, JSON.stringify(input.sources), input.moderation, JSON.stringify(input.blocklist), input.require_media,
       input.max_age_days, input.max_posts, input.refresh_min, input.enabled, JSON.stringify(input.sources), row.id);
   const next = db.prepare('SELECT * FROM social_feeds WHERE id = ?').get(row.id);

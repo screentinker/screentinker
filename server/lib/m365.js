@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { pipeline } = require('stream/promises');
 
 const LOGIN_HOST = 'https://login.microsoftonline.com';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
@@ -230,16 +231,22 @@ async function downloadFile(orgId, driveId, itemId, { destDir, maxBytes }) {
   const dest = path.join(destDir, `${crypto.randomUUID()}.part`);
   const out = fs.createWriteStream(dest);
   let total = 0;
+  // pipeline, not a bare write stream: a stream with no 'error' listener turns ENOSPC, EIO or a
+  // missing directory into an uncaughtException that takes the whole server down.
   try {
-    for await (const chunk of res.body) {
-      total += chunk.length;
-      if (maxBytes && total > maxBytes) throw new M365Error('The file is larger than this server accepts.', { status: 413, code: 'too_large' });
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
-    }
-    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    await pipeline(async function* () {
+      for await (const chunk of res.body) {
+        total += chunk.length;
+        if (maxBytes && total > maxBytes) throw new M365Error('The file is larger than this server accepts.', { status: 413, code: 'too_large' });
+        yield chunk;
+      }
+    }, out);
   } catch (e) {
-    out.destroy();
+    // An fs stream opens asynchronously: wait for it to close, or the unlink can run before the
+    // open and leave the file behind.
+    if (!out.closed) await new Promise((r) => { out.once('close', r); out.destroy(); });
     try { fs.unlinkSync(dest); } catch { /* */ }
+    if (e && e.syscall && !(e instanceof M365Error)) throw new M365Error(`Could not save the downloaded file on this server (${e.code || e.message}).`, { status: 500, code: 'write_failed' });
     throw e;
   }
   return { path: dest, size: total };

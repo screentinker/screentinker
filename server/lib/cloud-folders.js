@@ -454,8 +454,8 @@ function tick() {
   let due = [];
   try {
     due = db.prepare(`SELECT id FROM cloud_folders WHERE enabled = 1
-      AND (last_sync_at IS NULL OR last_sync_at + interval_min * 60 <= strftime('%s','now'))
-      AND (sync_lease_until IS NULL OR sync_lease_until < strftime('%s','now'))`).all();
+      AND (last_sync_at IS NULL OR last_sync_at + interval_min * 60 <= CAST(strftime('%s','now') AS INTEGER))
+      AND (sync_lease_until IS NULL OR sync_lease_until < CAST(strftime('%s','now') AS INTEGER))`).all();
   } catch { return; }
   for (const { id } of due) {
     if (running.has(id)) continue;

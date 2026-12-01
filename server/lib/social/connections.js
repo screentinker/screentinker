@@ -122,7 +122,7 @@ function update(db, row, input) {
       token_expires_at = CASE WHEN ? THEN NULL ELSE token_expires_at END,
       token_refreshed_at = CASE WHEN ? THEN NULL ELSE token_refreshed_at END,
       last_error = CASE WHEN ? THEN NULL ELSE last_error END,
-      updated_at = MAX(updated_at + 1, strftime('%s','now')) WHERE id = ?`)
+      updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ?`)
     .run(input.name, JSON.stringify(input.config), input.secretEnc,
       input.secretChanged ? 1 : 0, input.secretChanged ? 1 : 0, input.secretChanged ? 1 : 0, row.id);
   return db.prepare('SELECT * FROM social_connections WHERE id = ?').get(row.id);
