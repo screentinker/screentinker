@@ -162,7 +162,7 @@ function ensureWidget(db, feed) {
 /** Bump the card's revision so players reload it. Strictly increasing, even within one second. */
 function bumpWidget(db, feed) {
   if (!feed.widget_id) return;
-  db.prepare("UPDATE widgets SET updated_at = MAX(updated_at + 1, strftime('%s','now')) WHERE id = ?").run(feed.widget_id);
+  db.prepare("UPDATE widgets SET updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ?").run(feed.widget_id);
 }
 
 /* ============================== which alerts are live ============================== */

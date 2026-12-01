@@ -92,7 +92,7 @@ function rewriteReferences(workspaceId, oldSlug, newSlug) {
   const rows = db().prepare('SELECT id, config, draft_config FROM widgets WHERE workspace_id = ?').all(workspaceId)
     .filter((w) => referencesSlug(w.config, oldSlug) || referencesSlug(w.draft_config, oldSlug));
   const changedIds = [];
-  const upd = db().prepare("UPDATE widgets SET config = ?, draft_config = ?, updated_at = MAX(updated_at + 1, strftime('%s','now')) WHERE id = ?");
+  const upd = db().prepare("UPDATE widgets SET config = ?, draft_config = ?, updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ?");
   db().transaction(() => {
     for (const w of rows) {
       let config = w.config;
