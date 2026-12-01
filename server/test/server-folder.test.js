@@ -680,7 +680,8 @@ test('3: the change tag has no inode (cifs renumbers inodes on reconnect)', () =
 test('4: a case-only rename keeps the same items; an exact name always wins on a case-sensitive share', async () => {
   put('TreeCI/Pic.png', png(2, 2, [151, 1, 1]));
   const id = await addSync('TreeCI');
-  const content = () => db.prepare('SELECT remote_id, content_id FROM cloud_folder_items WHERE folder_id = ? ORDER BY remote_id').all(id);
+  const content = () => db.prepare('SELECT remote_id, content_id FROM cloud_folder_items WHERE folder_id = ? ORDER BY remote_id').all(id)
+    .map((r) => ({ ...r }));   // node:sqlite (Node 24 fallback) returns null-prototype rows
   const before = content()[0].content_id;
   fs.renameSync(path.join(SHARE, 'TreeCI', 'Pic.png'), path.join(SHARE, 'TreeCI', 'pic.png'));
   let out = await syncId(id);
