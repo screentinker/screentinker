@@ -1,5 +1,7 @@
 # Accounts: deleting your own
 
+Changing the address instead: [account-email.md](account-email.md).
+
 Anyone can delete their own account, at any time, without asking an admin. Google Play requires
 this for an app with accounts (the ScreenTinker Manager app), and the privacy policy promises it.
 

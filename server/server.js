@@ -1568,6 +1568,10 @@ app.use('/api/auth/resend-verification', rateLimit(60000, 5));
 // The verify-email link page and its confirm button (#876). Unauthenticated; the token is
 // unguessable, so this only bounds an unauthenticated write a human makes once or twice.
 app.use('/api/auth/verify-email', rateLimit(60000, 20));
+const emailChangeLimit = rateLimit(60000, 5);
+// #965: the email-change link page and its confirm button, and the request that mails it.
+app.use('/api/auth/confirm-email-change', rateLimit(60000, 20));
+app.use('/api/auth/me/email', (req, res, next) => (req.method === 'POST' ? emailChangeLimit(req, res, next) : next()));
 // Domain lookup is unauthenticated by necessity (it runs before login). Rate limited so it
 // cannot be walked to enumerate which customers use SSO.
 app.use('/api/auth/sso/discover', rateLimit(60000, 10));
@@ -1746,6 +1750,8 @@ app.use('/api/organizations', rateLimit(60000, 60), require('./routes/org-sso'))
 app.use('/api/organizations', require('./routes/org-scim'));
 // Handing an organization to another person in it (routes/org-ownership.js).
 app.use('/api/organizations', rateLimit(60000, 30), require('./routes/org-ownership'));
+// #965: an organization admin changing the address of an account the organization owns.
+app.use('/api/organizations', rateLimit(60000, 30), require('./routes/org-member-email'));
 /*
  * 3.0: SCIM 2.0 provisioning for an organization's identity provider (docs/scim.md). Bearer-token
  * only, no cookies, so there is no CSRF surface. The per-IP limit here is a coarse ceiling: Okta and

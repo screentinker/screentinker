@@ -11,6 +11,7 @@
 import { api } from '../api.js';
 import { t, tn } from '../i18n.js';
 import { showToast } from '../components/toast.js';
+import { openModal } from '../components/corporate-ui.js';
 import { openInviteMemberModal, openInviteLinkModal } from '../components/workspace-members-invite-modal.js';
 import { openAddUserModal, addUserSuccessMessage } from '../components/workspace-members-add-user-modal.js';
 import { renderApprovalSettings } from '../components/approval-settings.js';
@@ -371,15 +372,58 @@ async function renderOrgMembers(el, workspaceId) {
       <td>${m.org_role === 'org_owner' || m.org_role === 'org_admin'
         ? `<span style="color:var(--text-secondary);font-size:12px">${esc(tn('members.org.all_workspaces', data.workspaces.length))}</span>`
         : m.workspaces.map((w) => `<span class="ws-chip">${esc(w.name)} <em>${roleLabel(w.role)}</em></span>`).join(' ') || `<span style="color:var(--text-muted);font-size:12px">—</span>`}</td>
+      <td>${m.email_editable ? `<button type="button" class="btn btn-secondary btn-sm" data-org-email="${esc(m.user_id)}" data-name="${esc(m.name || m.email)}">${esc(t('members.org.change_email'))}</button>` : ''}</td>
     </tr>`).join('');
   el.innerHTML = `
     <p class="org-members-intro">${esc(tn('members.org.people', data.members.length, { org: data.organization.name }))} ${esc(tn('members.org.across', data.workspaces.length))} ${esc(t('members.org.intro_rule'))}</p>
     <div class="platform-filters"><input type="search" class="input" id="orgMemberSearch" placeholder="${esc(t('members.org.search'))}" aria-label="${esc(t('members.org.search'))}"></div>
     <div class="table-wrap"><table class="org-members-table">
-      <thead><tr><th>${esc(t('members.org.col_person'))}</th><th>${esc(t('members.org.col_org_role'))}</th><th>${esc(t('members.org.col_access'))}</th></tr></thead>
+      <thead><tr><th>${esc(t('members.org.col_person'))}</th><th>${esc(t('members.org.col_org_role'))}</th><th>${esc(t('members.org.col_access'))}</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;
   const search = el.querySelector('#orgMemberSearch');
   const trs = [...el.querySelectorAll('tr[data-filter-text]')];
   search.oninput = () => { const q = search.value.trim().toLowerCase(); trs.forEach((r) => { r.hidden = !!q && !r.dataset.filterText.includes(q); }); };
+  el.querySelectorAll('[data-org-email]').forEach((btn) => {
+    btn.addEventListener('click', () => openMemberEmailDialog(data.organization.id, btn.dataset.orgEmail, btn.dataset.name, () => renderOrgMembers(el, workspaceId)));
+  });
+}
+
+/*
+ * #965: an org admin changing the address of someone who signs in through the organization's own
+ * single sign-on (server/routes/org-member-email.js). The button only appears for those people
+ * (email_editable); the server checks again, including that the new domain is a verified one.
+ */
+function openMemberEmailDialog(orgId, userId, name, onDone) {
+  const m = openModal({
+    title: t('members.org.change_email_title', { name }),
+    body: `
+      <p style="font-size:13px;margin-bottom:12px">${esc(t('members.org.change_email_intro'))}</p>
+      <div class="form-group">
+        <label for="orgMemberNewEmail">${esc(t('email_change.new_label'))}</label>
+        <input id="orgMemberNewEmail" class="input" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254">
+      </div>
+      <div data-status role="status" style="font-size:13px;color:var(--danger, #e05252);min-height:1em"></div>`,
+    footer: `<button type="button" class="btn btn-secondary" data-corp-close>${esc(t('common.cancel'))}</button>
+             <button type="button" class="btn btn-primary" data-submit>${esc(t('members.org.change_email'))}</button>`,
+  });
+  const status = m.q('[data-status]');
+  const submit = m.q('[data-submit]');
+  m.q('#orgMemberNewEmail').focus();
+  submit.addEventListener('click', async () => {
+    status.textContent = '';
+    const email = m.q('#orgMemberNewEmail').value.trim();
+    if (!email || !email.includes('@')) { status.textContent = t('email_change.err_email'); return; }
+    submit.disabled = true;
+    try {
+      await api.changeMemberEmail(orgId, userId, email);
+    } catch (err) {
+      submit.disabled = false;
+      status.textContent = err.message;
+      return;
+    }
+    m.close();
+    showToast(t('members.org.change_email_done'), 'success');
+    onDone();
+  });
 }
