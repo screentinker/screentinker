@@ -48,7 +48,35 @@ window.addEventListener('st:session-token', () => {
   if (!dashboardSocket.connected && !dashboardSocket.active) dashboardSocket.connect();
 });
 
+/*
+ * ⚠️ `io` IS A GLOBAL FROM ANOTHER REQUEST. index.html loads /socket.io/socket.io.js as its own
+ * classic <script>, and app.js calls connectSocket() at the top level, BEFORE its first route(). When
+ * that one request failed (a dropped connection, a proxy or service-worker hiccup), io() threw a
+ * ReferenceError that ended app.js right there: no route(), no hashchange listener, a blank
+ * dashboard for every signed-in load, and a pairing QR deep link (#962) that opened nothing. Signed
+ * out, the same page worked, because connectSocket() only runs with a session. So a missing client
+ * never throws: the page routes as usual and the client is fetched again, connecting when it lands.
+ */
+let clientRetryMs = 1000;
+let clientLoading = false;
+function loadClientThenConnect() {
+  if (clientLoading) return;
+  clientLoading = true;
+  console.error('Dashboard socket: the Socket.IO client did not load; fetching it again');
+  const s = document.createElement('script');
+  s.src = '/socket.io/socket.io.js';
+  s.onload = () => { clientLoading = false; s.remove(); if (typeof window.io === 'function') connectSocket(); else retry(); };
+  s.onerror = () => { clientLoading = false; s.remove(); retry(); };
+  function retry() {
+    setTimeout(() => { if (!dashboardSocket) loadClientThenConnect(); }, clientRetryMs);
+    clientRetryMs = Math.min(clientRetryMs * 2, 60000);
+  }
+  document.head.appendChild(s);
+}
+
 export function connectSocket() {
+  if (dashboardSocket) return dashboardSocket;
+  if (typeof window.io !== 'function') { loadClientThenConnect(); return null; }
   const token = localStorage.getItem('token');
   dashboardSocket = io('/dashboard', {
     auth: { token },
