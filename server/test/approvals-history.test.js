@@ -945,3 +945,100 @@ test('"On this day" under approval, review fixes: unreviewed parent items, no re
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE resource_id = ? AND json_extract(deps, '$.pool') IS NOT NULL").get(old.json.id).n, 1, 'withdrawn: pool dropped');
   await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
 });
+
+test('"On this day" under approval, second review: a refused skip is judged on full matches, removal-only never republishes an unreviewed parent, pool bookkeeping', { skip: 86400000 - (Date.now() % 86400000) < 3 * 60 * 1000 && 'within 3 minutes of UTC midnight' }, async () => {
+  const smart = require('../lib/smart-playlist');
+  const policy = require('../lib/release-policy');
+  const { publishPlaylist } = require('../routes/playlists');
+  const refresh = () => smart.refreshNow(db, (pid, seen) => publishPlaylist(pid, null, seen), WS);
+  const d = new Date();
+  const today = `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  const otherDay = today === '06-15' ? '06-16' : '06-15';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const addPhoto = (id, taken, tag) => db.prepare("INSERT INTO content (id,user_id,workspace_id,filename,filepath,mime_type,taken_at,created_at,tags) VALUES (?,?,?,?,?,'image/jpeg',?,?,?)")
+    .run(id, users.alice, WS, `${id}.jpg`, `appr-${id}.jpg`, taken, nowSec - 5000, JSON.stringify([tag]));
+  const snapOf = (pid) => JSON.parse(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(pid).published_snapshot || '[]').map((i) => i.content_id);
+  const review = async (pid) => {
+    const sub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: pid });
+    assert.equal(sub.status, 201, JSON.stringify(sub.json));
+    assert.equal((await call('POST', `/api/approvals/${sub.json.id}/approve`, 'bob', {})).status, 200);
+    const pub = await call('POST', `/api/playlists/${pid}/publish`, 'alice');
+    assert.equal(pub.status, 200, JSON.stringify(pub.json));
+    return sub.json.id;
+  };
+  await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob], require_approval: true });
+  const RULES = { match: 'all', rules: [{ field: 'date', op: 'on_this_day' }, { field: 'tag', op: 'has', value: 'r1e' }], sort: 'name', timezone: 'UTC', fallback: 'none' };
+
+  addPhoto('r1e-a', `2019-${today} 10:00:00`, 'r1e');
+  addPhoto('r1e-evil', '', 'none');
+  addPhoto('r1e-s', '', 'r1es');
+  const daily = (await call('POST', '/api/playlists', 'alice', { name: 'R1e memories', smart_rules: RULES })).json.id;
+  const firstSub = await review(daily);
+  const tagSmart = (await call('POST', '/api/playlists', 'alice', { name: 'R1e tagged', smart_rules: { rules: [{ field: 'tag', op: 'has', value: 'r1es' }] } })).json.id;
+  await review(tagSmart);
+  const parent = (await call('POST', '/api/playlists', 'alice', { name: 'R1e parent' })).json.id;
+  assert.equal((await call('POST', `/api/playlists/${parent}/items`, 'alice', { child_playlist_id: daily })).status, 201);
+  assert.equal((await call('POST', `/api/playlists/${parent}/items`, 'alice', { child_playlist_id: tagSmart })).status, 201);
+  await review(parent);
+  assert.deepEqual(snapOf(parent).sort(), ['r1e-a', 'r1e-s']);
+
+  // A folder sync's unreviewed file on the parent (status stays 'published').
+  db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,9,10)').run(parent, 'r1e-evil');
+
+  // N1 / R1e: at midnight yesterday's only match leaves and a NEW upload matches today. The skip is
+  // refused (unreviewed parent); the ordinary check sees the new upload as an addition and holds.
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${otherDay} 10:00:00`, 'r1e-a');
+  addPhoto('r1e-new', `2018-${today} 10:00:00`, 'r1e');
+  refresh();
+  assert.deepEqual(snapOf(daily), ['r1e-a'], 'held: the new upload counts as an addition');
+  assert.ok(!snapOf(parent).includes('r1e-evil'), 'the parent\'s unreviewed file stayed off screens');
+
+  // R1b (a hole on base too): the day simply empties, removal-only. The parent would be republished
+  // with its unreviewed file, so the removal waits until the parent is reviewed.
+  db.prepare('UPDATE content SET expires_at = 1 WHERE id = ?').run('r1e-new');
+  refresh();
+  assert.ok(!snapOf(parent).includes('r1e-evil'), 'removal-only did not republish the unreviewed parent');
+  assert.deepEqual(snapOf(daily), ['r1e-a']);
+  // The same for an ordinary smart playlist's removal under that parent.
+  db.prepare(`UPDATE content SET tags = '[]' WHERE id = 'r1e-s'`).run();
+  refresh();
+  assert.ok(!snapOf(parent).includes('r1e-evil'));
+  assert.deepEqual(snapOf(tagSmart), ['r1e-s'], 'held with it');
+
+  // R1d: once the parent is as reviewed again, a rename (live, unreviewed) does not hold anything.
+  db.prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND content_id = ?').run(parent, 'r1e-evil');
+  assert.equal((await call('PUT', `/api/playlists/${parent}`, 'alice', { name: 'R1e parent, renamed' })).status, 200);
+  refresh();
+  assert.deepEqual(snapOf(daily), [], 'the empty day went through');
+  assert.deepEqual(snapOf(tagSmart), [], 'and the untagged item came off');
+  assert.deepEqual(snapOf(parent), [], 'the parent republished');
+
+  // L2: an older published submission's pool is pruned, but what it added is still said.
+  addPhoto('r1e-b', `2017-${otherDay} 10:00:00`, 'r1e');
+  await call('PUT', `/api/playlists/${daily}`, 'alice', { smart_rules: { ...RULES, image_duration: 11 } });
+  await review(daily);
+  const oldDetail = await call('GET', `/api/approvals/${firstSub}`, 'bob');
+  assert.equal(oldDetail.status, 200);
+  assert.equal(oldDetail.json.pool.total, null, 'its pool was pruned');
+  const n = JSON.parse(db.prepare('SELECT deps FROM submissions WHERE id = ?').get(firstSub).deps).pool_new;
+  assert.deepEqual(n.ids, ['r1e-a'], 'the first review added exactly the pool it saw');
+  assert.equal(oldDetail.json.pool.added, 1);
+
+  // L1 + L4: same-second releases keep the later pool; a malformed row does not stop the pruning.
+  const rev = db.prepare('SELECT id FROM revisions LIMIT 1').get().id;
+  const ins = db.prepare(`INSERT INTO submissions (id,workspace_id,resource_type,resource_id,revision_id,state_hash,deps,submitted_at,status,updated_at,published_at)
+                          VALUES (?,?,'playlist','tie-pl',?,'h',?,1,?,1,?)`);
+  ins.run('tie-old', WS, rev, JSON.stringify({ pool: ['x'] }), 'published', 500);
+  ins.run('tie-new', WS, rev, JSON.stringify({ pool: ['y'] }), 'published', 500);
+  ins.run('tie-bad', WS, rev, '{"pool":[', 'superseded', null);
+  ins.run('tie-sup', WS, rev, JSON.stringify({ pool: ['z'], content: {} }), 'superseded', null);
+  assert.equal(policy.latestPublishedSubmission(db, 'tie-pl').id, 'tie-new');
+  policy.prunePools(db, 'playlist', 'tie-pl');
+  const depsOfSub = (id) => db.prepare('SELECT deps FROM submissions WHERE id = ?').get(id).deps;
+  assert.deepEqual(JSON.parse(depsOfSub('tie-new')).pool, ['y'], 'the later of two same-second releases keeps its pool');
+  assert.equal(JSON.parse(depsOfSub('tie-old')).pool, undefined);
+  assert.equal(JSON.parse(depsOfSub('tie-sup')).pool, undefined, 'pruned despite the malformed row');
+  assert.equal(depsOfSub('tie-bad'), '{"pool":[', 'the malformed row is left alone');
+  db.prepare("DELETE FROM submissions WHERE resource_id = 'tie-pl'").run();
+  await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
+});

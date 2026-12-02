@@ -110,29 +110,38 @@ function namesFor(workspaceId, states) {
 /*
  * An "On this day" playlist's review covers its POOL (every item its rules can pick on any day,
  * lib/release-policy.js depsOf), not just today's matches in the diff. What joined the pool since
- * the last released review (or, with none, what is not live yet) is what this approval would let
- * play on its day without another review, so the reviewer is shown it. null for anything else.
+ * the last released review (all of it on a first review) is what this approval lets play on its day
+ * without another review, so the reviewer is shown it. null for anything else.
  */
 const POOL_NAMES_MAX = 50;
 function poolSummary(req, s) {
   if (s.resource_type !== 'playlist') return null;
   const deps = revisions.parseJson(s.deps, null);
-  if (!deps || !Array.isArray(deps.pool)) return null;
-  let before = null;
-  try {
-    const prev = db.prepare(`SELECT deps FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published' AND id != ?
-                              ORDER BY published_at DESC LIMIT 1`).get(s.resource_id, s.id);
-    const pd = prev ? revisions.parseJson(prev.deps, null) : null;
-    if (pd && Array.isArray(pd.pool)) before = new Set(pd.pool);
-  } catch (_) { before = null; }
-  if (!before) {
-    const row = db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(s.resource_id);
-    before = new Set((revisions.parseJson(row && row.published_snapshot, []) || []).map((i) => i && i.content_id).filter(Boolean));
+  if (!deps) return null;
+  const pool = Array.isArray(deps.pool) ? deps.pool : null;
+  // What this submission added, as recorded when it was made (deps.pool_new): it survives the
+  // previous pool being pruned. A submission made before that record: worked out from the previous
+  // reviewed pool while it is still there, otherwise not said at all (never guessed).
+  let newIds = null, added = null;
+  if (deps.pool_new && Number.isFinite(Number(deps.pool_new.count))) {
+    added = Number(deps.pool_new.count);
+    newIds = Array.isArray(deps.pool_new.ids) ? deps.pool_new.ids : [];
+  } else if (pool) {
+    try {
+      const prev = db.prepare(`SELECT deps FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published' AND id != ?
+                                ORDER BY published_at DESC, rowid DESC LIMIT 1`).get(s.resource_id, s.id);
+      const pd = prev ? revisions.parseJson(prev.deps, null) : null;
+      if (pd && Array.isArray(pd.pool)) {
+        const before = new Set(pd.pool);
+        newIds = pool.filter((id) => !before.has(id));
+        added = newIds.length;
+      }
+    } catch (_) { added = null; }
   }
-  const added = deps.pool.filter((id) => !before.has(id));
+  if (!pool && added == null) return null;
   const name = db.prepare('SELECT filename FROM content WHERE id = ? AND workspace_id = ?');
-  const names = added.slice(0, POOL_NAMES_MAX).map((id) => { const r = name.get(id, req.workspaceId); return r ? r.filename : null; }).filter(Boolean);
-  return { total: deps.pool.length, added: added.length, names };
+  const names = (newIds || []).slice(0, POOL_NAMES_MAX).map((id) => { const r = name.get(id, req.workspaceId); return r ? r.filename : null; }).filter(Boolean);
+  return { total: pool ? pool.length : null, added, names };
 }
 
 router.get('/:id', requireWorkspaceRead, (req, res) => {

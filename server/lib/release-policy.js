@@ -165,13 +165,48 @@ function assertReleasable(db, { workspaceId, type, id }) {
  */
 function prunePools(db, type, id) {
   if (type !== 'playlist' || !id) return;
+  let keep, rows;
   try {
-    db.prepare(`UPDATE submissions SET deps = json_remove(deps, '$.pool')
-                 WHERE resource_type = 'playlist' AND resource_id = ? AND status NOT IN ('submitted', 'changes_requested', 'approved')
-                   AND id != COALESCE((SELECT id FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published'
-                                        ORDER BY published_at DESC LIMIT 1), '')
-                   AND json_extract(deps, '$.pool') IS NOT NULL`).run(id, id);
-  } catch (e) { console.warn(`[release-policy] pool prune failed: ${e && e.message}`); }
+    keep = latestPublishedSubmission(db, id);
+    // LIKE, not json_extract: one malformed deps row must not stop the others being pruned.
+    rows = db.prepare(`SELECT id, deps FROM submissions WHERE resource_type = 'playlist' AND resource_id = ?
+                         AND status NOT IN ('submitted', 'changes_requested', 'approved') AND deps LIKE '%"pool"%'`).all(id);
+  } catch (e) { console.warn(`[release-policy] pool prune failed: ${e && e.message}`); return; }
+  const upd = db.prepare('UPDATE submissions SET deps = ? WHERE id = ?');
+  for (const r of rows) {
+    if (keep && r.id === keep.id) continue;
+    try {
+      const d = JSON.parse(r.deps);
+      if (!d || typeof d !== 'object' || !('pool' in d)) continue;
+      delete d.pool;
+      upd.run(JSON.stringify(d), r.id);
+    } catch (_) { /* a malformed row is left as it is; the rest are still pruned */ }
+  }
+}
+
+/*
+ * The playlist's latest published submission ({ id, deps }), the one whose pool is the reviewed
+ * pool. Two releases in the same second: the later row wins (rowid), everywhere this is asked.
+ */
+function latestPublishedSubmission(db, playlistId) {
+  return db.prepare(`SELECT id, deps FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published'
+                      ORDER BY published_at DESC, rowid DESC LIMIT 1`).get(playlistId) || null;
+}
+
+/*
+ * What a new submission of a daily playlist adds to its reviewed pool, stored on the submission
+ * (deps.pool_new: { count, ids (first 50) }) when it is made, so the Reviews page can say what is
+ * new even after the previous pool has been pruned. No previous reviewed pool: all of it is new.
+ */
+function poolNewSince(db, playlistId, pool) {
+  let before = null;
+  try {
+    const prev = latestPublishedSubmission(db, playlistId);
+    const pd = prev ? JSON.parse(prev.deps || 'null') : null;
+    if (pd && Array.isArray(pd.pool)) before = new Set(pd.pool);
+  } catch (_) { before = null; }
+  const added = before ? pool.filter((cid) => !before.has(cid)) : pool;
+  return { count: added.length, ids: added.slice(0, 50) };
 }
 
 /** Record the release: the revision is marked published and the submission, if any, closed. */
@@ -244,4 +279,4 @@ function liveDeleteRefusal(db, { workspaceId, kind, id, label, user }) {
     + 'Remove it from the playlist and publish that for review, or ask a reviewer or admin to delete it.';
 }
 
-module.exports = { ReleaseError, prunePools, approvalRequired, mayChangeLiveUnreviewed, liveReferences, liveDeleteRefusal, depsOf, depsChanged, assertReleasable, afterRelease };
+module.exports = { ReleaseError, prunePools, poolNewSince, latestPublishedSubmission, approvalRequired, mayChangeLiveUnreviewed, liveReferences, liveDeleteRefusal, depsOf, depsChanged, assertReleasable, afterRelease };

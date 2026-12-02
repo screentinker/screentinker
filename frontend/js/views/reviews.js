@@ -100,7 +100,9 @@ export async function render(container) {
       <div style="font-size:13px;margin:6px 0">${esc(t('review.affects', { n: sub.affected_devices || 0 }))}</div>
       <h4 style="margin:12px 0 4px">${esc(t('review.changes_since_live'))}</h4>${diffHtml(sub.diff_from_live, sub.names)}
       ${sub.pool ? `<h4 style="margin:12px 0 4px">${esc(t('review.otd_pool_title'))}</h4>
-        <div style="font-size:13px;margin:4px 0">${esc(t('review.otd_pool_line', { added: sub.pool.added, total: sub.pool.total }))}</div>
+        <div style="font-size:13px;margin:4px 0">${esc(sub.pool.total == null ? t('review.otd_pool_line_added', { added: sub.pool.added })
+          : sub.pool.added == null ? t('review.otd_pool_line_total', { total: sub.pool.total })
+            : t('review.otd_pool_line', { added: sub.pool.added, total: sub.pool.total }))}</div>
         ${(sub.pool.names || []).length ? `<ul style="margin:0 0 0 18px;padding:0;font-size:12px">${sub.pool.names.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
         ${sub.pool.added > (sub.pool.names || []).length ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('review.otd_pool_more', { n: sub.pool.added - (sub.pool.names || []).length }))}</div>` : ''}` : ''}
       <h4 style="margin:12px 0 4px">${esc(t('common.preview'))}</h4><div id="reviewPreview" style="font-size:12px"></div>

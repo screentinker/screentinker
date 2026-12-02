@@ -408,8 +408,7 @@ const POOL_CACHE_MAX = 64;
 function reviewedPool(db, playlistId) {
   let sub;
   try {
-    sub = db.prepare(`SELECT id FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published'
-                       ORDER BY published_at DESC LIMIT 1`).get(playlistId);
+    sub = require('./release-policy').latestPublishedSubmission(db, playlistId);
   } catch (_) { return null; }
   if (!sub) return null;
   if (poolCache.has(sub.id)) return poolCache.get(sub.id);
@@ -441,55 +440,69 @@ function releasedAsIs(db, pid) {
 }
 
 /*
- * May this date playlist's refresh go live in an approval-gated workspace? See the block above.
- * `build` resolves a playlist's items as publish would (refreshNow's).
+ * Every published playlist that publishPlaylist(id) would republish after it, transitively: the
+ * published parents that nest it and the published campaigns that play it in a zone, and theirs.
  */
-function dateRefreshSkipsApproval(db, id, build) {
-  const st = db.prepare('SELECT status, smart_rules, published_smart_rules, published_snapshot FROM playlists WHERE id = ?');
-  const own = st.get(id);
-  if (!releasedRules(own) || !changesDaily(own.smart_rules)) return false;
-  // Never reviewed under this model: the ordinary gate (see gatedDateLimit).
-  if (!reviewedPool(db, id)) return false;
-  // Every published playlist publishPlaylist would republish from this one, transitively.
+function republishedAncestors(db, id) {
   const parentsOf = db.prepare(`SELECT DISTINCT p.id FROM playlists p JOIN playlist_items pi ON pi.playlist_id = p.id
                                  WHERE pi.child_playlist_id = ? AND p.status = 'published'`);
-  const childrenOf = (pid) => {
-    const out = new Set(db.prepare('SELECT child_playlist_id AS id FROM playlist_items WHERE playlist_id = ? AND child_playlist_id IS NOT NULL').all(pid).map((r) => r.id));
-    try {
-      for (const r of db.prepare(`SELECT s.playlist_id AS id FROM playlist_item_zone_sources s JOIN playlist_items pi ON pi.id = s.item_id
-                                   WHERE pi.playlist_id = ?`).all(pid)) out.add(r.id);
-    } catch (_) { /* no campaign tables */ }
-    return out;
-  };
+  const statusOf = db.prepare('SELECT status FROM playlists WHERE id = ?');
   const camp = require('./campaign');
   const seen = new Set([id]);
+  const out = [];
   const queue = [id];
   while (queue.length) {
     const cur = queue.shift();
     const ups = parentsOf.all(cur).map((r) => r.id)
-      .concat(camp.campaignsUsing(db, cur).filter((a) => (st.get(a) || {}).status === 'published'));
+      .concat(camp.campaignsUsing(db, cur).filter((a) => (statusOf.get(a) || {}).status === 'published'));
     for (const anc of ups) {
       if (seen.has(anc)) continue;
       seen.add(anc);
+      out.push(anc);
       queue.push(anc);
-      // ⚠️ Not status alone: a cloud-folder sync adds items to a published playlist and leaves it
-      // 'published' while the change waits for review (lib/cloud-folders.js publishIfAllowed).
-      if (!releasedAsIs(db, anc)) return false;
-      for (const kid of childrenOf(anc)) {
-        if (kid === id) continue;
-        const k = st.get(kid);
-        if (!k) continue;
-        if (k.status !== 'published') return false;
-        if (k.smart_rules) {
-          if (k.smart_rules !== k.published_smart_rules) return false;
-          // A released daily sibling with a reviewed pool is built within it (gatedDateLimit): its
-          // day's change is as clean as this one's. Without one it is judged like any smart child.
-          if (changesDaily(k.smart_rules) && reviewedPool(db, kid)) continue;
-          const live = contentIdsOf(k.published_snapshot);
-          if (!live || build(kid).some((i) => i && i.content_id && !live.has(i.content_id))) return false;
-        } else if (!releasedAsIs(db, kid)) {
-          return false;
-        }
+    }
+  }
+  return out;
+}
+
+// The playlists a playlist holds: nested children and campaign zone sources.
+function childrenOf(db, pid) {
+  const out = new Set(db.prepare('SELECT child_playlist_id AS id FROM playlist_items WHERE playlist_id = ? AND child_playlist_id IS NOT NULL').all(pid).map((r) => r.id));
+  try {
+    for (const r of db.prepare(`SELECT s.playlist_id AS id FROM playlist_item_zone_sources s JOIN playlist_items pi ON pi.id = s.item_id
+                                 WHERE pi.playlist_id = ?`).all(pid)) out.add(r.id);
+  } catch (_) { /* no campaign tables */ }
+  return out;
+}
+
+/*
+ * May this date playlist's refresh go live in an approval-gated workspace? See the block above.
+ * `build` resolves a playlist's items as publish would (refreshNow's).
+ */
+function dateRefreshSkipsApproval(db, id, build) {
+  const own = db.prepare('SELECT status, smart_rules, published_smart_rules FROM playlists WHERE id = ?').get(id);
+  if (!releasedRules(own) || !changesDaily(own.smart_rules)) return false;
+  // Never reviewed under this model: the ordinary gate (see gatedDateLimit).
+  if (!reviewedPool(db, id)) return false;
+  const st = db.prepare('SELECT status, smart_rules, published_smart_rules, published_snapshot FROM playlists WHERE id = ?');
+  for (const anc of republishedAncestors(db, id)) {
+    // ⚠️ Not status alone: a cloud-folder sync adds items to a published playlist and leaves it
+    // 'published' while the change waits for review (lib/cloud-folders.js publishIfAllowed).
+    if (!releasedAsIs(db, anc)) return false;
+    for (const kid of childrenOf(db, anc)) {
+      if (kid === id) continue;
+      const k = st.get(kid);
+      if (!k) continue;
+      if (k.status !== 'published') return false;
+      if (k.smart_rules) {
+        if (k.smart_rules !== k.published_smart_rules) return false;
+        // A released daily sibling with a reviewed pool is built within it (gatedDateLimit): its
+        // day's change is as clean as this one's. Without one it is judged like any smart child.
+        if (changesDaily(k.smart_rules) && reviewedPool(db, kid)) continue;
+        const live = contentIdsOf(k.published_snapshot);
+        if (!live || build(kid).some((i) => i && i.content_id && !live.has(i.content_id))) return false;
+      } else if (!releasedAsIs(db, kid)) {
+        return false;
       }
     }
   }
@@ -688,11 +701,29 @@ function refreshNow(db, publish, workspaceId, opts = {}) {
       if (!gated.has(ws)) gated.set(ws, !!(ws && policy.approvalRequired(db, ws)));
       // A released "On this day" playlist goes live unreviewed (see dateRefreshSkipsApproval).
       if (gated.get(ws) && !dateRefreshSkipsApproval(db, id, build)) {
+        // The ordinary gate. A daily playlist whose skip was refused is judged on its FULL matches:
+        // with the pool limit a new unreviewed match would be filtered out rather than count as an
+        // addition, and the change would pass as removal-only.
+        // Only for this check: anything that flattens it later in the refresh (a parent's
+        // republish) still builds it within its reviewed pool.
+        const had = refreshGate.limits.has(id), kept = refreshGate.limits.get(id);
+        refreshGate.limits.set(id, null);
+        let after;
+        try { after = new Set(build(id).map((i) => i && i.content_id).filter(Boolean)); }
+        finally { if (had) refreshGate.limits.set(id, kept); else refreshGate.limits.delete(id); }
         const row = db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(id);
         const before = contentIdsOf(row && row.published_snapshot);
-        const after = new Set(build(id).map((i) => i && i.content_id).filter(Boolean));
         const addsSomething = !before || [...after].some((cid) => !before.has(cid));
         if (addsSomething) continue;
+        /*
+         * ⚠️ Removal-only, but publishPlaylist republishes this playlist (a parent target is hand-
+         * built) and every published parent and campaign above it, flattening their CURRENT items.
+         * One with an unreviewed change while still 'published' (a folder sync's new files, waiting
+         * for review) would carry that change onto screens. Hold until it is reviewed. Names and
+         * descriptions are not part of the comparison (releasedAsIs), so a rename never holds.
+         */
+        const own = db.prepare('SELECT smart_rules FROM playlists WHERE id = ?').get(id);
+        if ((own && !own.smart_rules && !releasedAsIs(db, id)) || republishedAncestors(db, id).some((a) => !releasedAsIs(db, a))) continue;
       }
       seen.add(id);
       // As system: a rule-driven refresh is bookkeeping, not the act of whoever's upload set it off.

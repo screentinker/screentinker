@@ -147,6 +147,13 @@ function resourceOf(db, type, id) {
  * without an account. Freshly uploaded content has no draft — its live state IS its current state —
  * so "nothing to submit" does not apply: what is under review is whether it may go on screens at all.
  */
+// depsOf, plus what a daily playlist's submission adds to its reviewed pool (Reviews page).
+function depsWithPoolNew(db, type, id) {
+  const deps = policy.depsOf(db, type, id);
+  if (type === 'playlist' && Array.isArray(deps.pool)) deps.pool_new = policy.poolNewSince(db, id, deps.pool);
+  return deps;
+}
+
 function submit(db, { type, id, workspaceId, actor, note, ip, requestId = null }) {
   const row = resourceOf(db, type, id);
   if (row.workspace_id !== workspaceId) throw new ApprovalError('Not found', 404);
@@ -164,7 +171,7 @@ function submit(db, { type, id, workspaceId, actor, note, ip, requestId = null }
       .run(now, type, id);
     sub = {
       id: crypto.randomUUID(), workspace_id: workspaceId, resource_type: type, resource_id: id, revision_id: rev.id, state_hash: hash,
-      deps: JSON.stringify(policy.depsOf(db, type, id)), note: note ? String(note).slice(0, 2000) : null,
+      deps: JSON.stringify(depsWithPoolNew(db, type, id)), note: note ? String(note).slice(0, 2000) : null,
       submitted_by: actor && actor.userId || null, submitted_at: now, status: 'submitted', updated_at: now, request_id: requestId || null,
     };
     db.prepare(`INSERT INTO submissions (id, workspace_id, resource_type, resource_id, revision_id, state_hash, deps, note, submitted_by, submitted_at, status, updated_at, request_id)
