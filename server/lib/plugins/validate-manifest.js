@@ -1,6 +1,7 @@
 'use strict';
 
 const { PLUGIN_ID_RE, CAPABILITIES, FIELD_TYPES } = require('./reserved');
+const { validateDashboard } = require('./dashboard-pages');
 
 function validateFields(fields) {
   if (fields === undefined) return null;
@@ -87,7 +88,11 @@ function validateManifest(raw, dirName) {
       network = { allow: raw.network.allow };
     }
   }
+  // Dashboard pages (#945). Checked per page: a bad page is a warning and is dropped, never an error
+  // for the whole plugin (P3). The loader logs the warnings when it activates the plugin.
+  const dashboard = validateDashboard(raw.dashboard);
   return {
+    warnings: dashboard.warnings,
     manifest: {
       id,
       name,
@@ -99,6 +104,7 @@ function validateManifest(raw, dirName) {
       dataSource,
       settings,
       network,
+      dashboard: { pages: dashboard.pages },
       screentinker: typeof raw.screentinker === 'string' ? raw.screentinker : null,
     },
   };

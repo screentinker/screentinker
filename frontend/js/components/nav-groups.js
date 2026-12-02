@@ -61,7 +61,12 @@ function isShown(li) {
 }
 
 export function initNavGroups(root = document) {
-  const groups = [...root.querySelectorAll('.nav-links .nav-group')];
+  /*
+   * Re-read on every refresh, not once: a group can be ADDED after boot (#945: the Plugins group is
+   * built only once /api/plugin-pages answers, components/plugin-nav.js). The observer below sees
+   * the insertion, and bindToggle() gives the new header the same click handling.
+   */
+  let groups = [...root.querySelectorAll('.nav-links .nav-group')];
   if (!groups.length) return;
   const collapsed = readCollapsed();
   const seen = readSeen();
@@ -70,6 +75,8 @@ export function initNavGroups(root = document) {
 
   function refresh() {
     scheduled = false;
+    groups = [...root.querySelectorAll('.nav-links .nav-group')];
+    groups.forEach(bindToggle);
     // Rule 1: the active link changed, and it sits in a collapsed group -> open that group.
     const activeLink = root.querySelector('.nav-links .nav-link.active');
     const activeView = activeLink ? activeLink.dataset.view : null;
@@ -121,9 +128,10 @@ export function initNavGroups(root = document) {
     (window.requestAnimationFrame || setTimeout)(refresh);
   }
 
-  for (const g of groups) {
+  function bindToggle(g) {
     const btn = g.querySelector(':scope > .nav-group-toggle');
-    if (!btn) continue;
+    if (!btn || btn.dataset.navBound) return;
+    btn.dataset.navBound = '1';
     btn.addEventListener('click', () => {
       const id = g.dataset.group;
       if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
@@ -131,6 +139,7 @@ export function initNavGroups(root = document) {
       refresh();
     });
   }
+  groups.forEach(bindToggle);
 
   // Links are shown/hidden (style), activated (class) and badged (text) by app.js at any time.
   const nav = root.querySelector('.nav-links');

@@ -59,6 +59,8 @@ import * as forcePasswordChange from './views/force-password-change.js';
 import * as noWorkspace from './views/no-workspace.js';
 import { markWorkspaceJoined } from './workspace-joined.js';
 import * as siteCaches from './views/site-caches.js';
+import * as pluginPage from './views/plugin-page.js';   // #945 a plugin's dashboard page (#/plugins/<id>/<page>)
+import { syncPluginNav, pluginPagesEnabled } from './components/plugin-nav.js';
 import { applyBranding } from './branding.js';
 import { t } from './i18n.js';
 import { isPlatformAdmin, showOrgOverview } from './utils.js';
@@ -398,6 +400,9 @@ async function refreshCurrentUser() {
         && hash !== '#/no-workspace' && !hash.startsWith('#/login') && hash !== '#/change-password' && hash !== '#/delete-account') {
       window.location.hash = '#/no-workspace';
     }
+    // #945: a plugin page opened before /me said plugins are on (first load after sign-in) fell
+    // through to the home page. Now that it has said so, show the page that was asked for.
+    if (hash.startsWith('#/plugins/') && pluginPagesEnabled(fresh) && !selectedRemoteOrg() && currentView !== pluginPage) route();
   } catch {}
 }
 
@@ -777,6 +782,7 @@ function route() {
     else if ((hash === '#/members' || (hash.startsWith('#/workspace/') && hash.includes('/members'))) && link.dataset.view === 'members') link.classList.add('active');
     else if (hash === '#/organizations' && link.dataset.view === 'organizations') link.classList.add('active');
     else if ((hash === '#/corporate' || hash.startsWith('#/corporate/')) && link.dataset.view === 'corporate') link.classList.add('active');
+    else if (hash.startsWith('#/plugins/') && link.dataset.view === 'plugin:' + hash.slice(10).replace(/\/$/, '')) link.classList.add('active');
   });
 
   // Route to view
@@ -982,6 +988,12 @@ function route() {
     // the #/billing route below documents). Not a bare startsWith, so no future #/settings-x matches.
     currentView = settings;
     settings.render(app);
+  } else if (hash.startsWith('#/plugins/') && pluginPagesEnabled(getCurrentUser()) && !selectedRemoteOrg()) {
+    // #945 plugin dashboard pages. Only a route at all when /me says plugins are on (P1); otherwise
+    // the address falls through to the home page like any unknown one. Not with a remote (mesh)
+    // organization selected either: the pages belong to THIS server, as the sidebar group does.
+    currentView = pluginPage;
+    pluginPage.render(app, hash);
   } else if (hash.startsWith('#/billing')) {
     // Prefix, not equality: Stripe returns to `#/billing?payment=success`, and `hash === '#/billing'`
     // sent every one of those to the default view — a customer who had just paid saw the Displays
@@ -1127,6 +1139,8 @@ function updateSidebarUser() {
   }
 
   syncCorporateNav();
+  // #945: the Plugins group, built only when /me says plugins are on (components/plugin-nav.js).
+  syncPluginNav(user);
 
   let userEl = document.getElementById('sidebarUser');
   if (!userEl) {

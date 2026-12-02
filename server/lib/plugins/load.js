@@ -78,7 +78,7 @@ function discover(cfg) {
         });
         continue;
       }
-      const { manifest, error } = validateManifest(raw, ent.name);
+      const { manifest, error, warnings } = validateManifest(raw, ent.name);
       if (error) {
         registry.recordPlugin({
           id: (raw && raw.id) || ent.name, name: ent.name, origin: root.origin, dir: dirReal,
@@ -87,7 +87,7 @@ function discover(cfg) {
         continue;
       }
       // Data-dir wins over bundled for the same id (operator override).
-      found.set(manifest.id, { dir: dirReal, origin: root.origin, manifest });
+      found.set(manifest.id, { dir: dirReal, origin: root.origin, manifest, warnings: warnings || [] });
     }
   }
   return found;
@@ -163,6 +163,33 @@ function makeApi(pluginId, manifest, db) {
   });
 }
 
+/*
+ * Dashboard pages (#945) of a plugin that has just loaded. Validation already dropped malformed
+ * pages; this drops a page whose entry file is not actually inside public/ (missing, a directory, or
+ * a symlink that escapes). Each drop is one log line and the plugin keeps its other pages (P3).
+ */
+function resolveDashboardPages(entry) {
+  const { dir, manifest } = entry;
+  for (const w of entry.warnings || []) console.warn(`[plugins] ${manifest.id}: ${w}`);
+  const pages = (manifest.dashboard && manifest.dashboard.pages) || [];
+  if (!pages.length) return [];
+  const publicReal = realpathOrNull(path.join(dir, 'public'));
+  const kept = [];
+  for (const page of pages) {
+    const real = publicReal ? realpathOrNull(path.join(publicReal, page.path)) : null;
+    let isFile = false;
+    if (real && isInside(publicReal, real)) {
+      try { isFile = fs.statSync(real).isFile(); } catch { isFile = false; }
+    }
+    if (!isFile) {
+      console.warn(`[plugins] ${manifest.id}: dashboard page "${page.id}" dropped: ${page.entry} is not a file inside public/`);
+      continue;
+    }
+    kept.push(page);
+  }
+  return kept;
+}
+
 function activatePlugin(entry, db) {
   const { dir, origin, manifest } = entry;
   const info = registry.recordPlugin({
@@ -176,6 +203,7 @@ function activatePlugin(entry, db) {
     widget: manifest.widget,
     dataSource: manifest.dataSource,
     settingsFields: (manifest.settings && manifest.settings.fields) || [],
+    dashboardPages: [],
     enabled: true,
     loaded: false,
     error: null,
@@ -257,6 +285,7 @@ function activatePlugin(entry, db) {
     }
     info.loaded = true;
     info.error = null;
+    info.dashboardPages = resolveDashboardPages(entry);
     try {
       db.prepare(`
         INSERT INTO plugin_state (id, enabled, error, loaded_at, updated_at)
@@ -374,6 +403,9 @@ function boot(app, { requireAuth, resolveTenancy } = {}, opts = {}) {
   }
 
   try {
+    // The optional page helper for plugin dashboard pages (#945). Registered before the per-plugin
+    // mount, which would otherwise read "_sdk.js" as a plugin id; a plugin id cannot start with "_".
+    app.get('/plugins/_sdk.js', require('./page-sdk-route'));
     const staticHandler = require('./static');
     app.use('/plugins/:id', staticHandler);
   } catch (e) {
