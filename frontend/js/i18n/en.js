@@ -9760,7 +9760,7 @@ export default {
   'members.org.change_email_intro': 'This person signs in through your organization\'s single sign-on. Use the address your identity provider now sends for them, on one of your verified domains. Both addresses get a notice.',
   'members.org.change_email_done': 'Email address changed.',
   'members.org.role_for': 'Organization role for {name}',
-  'members.org.owner_hint': 'Owner. To change who owns it, hand it over in Settings.',
+  'members.org.owner_hint': 'To change who owns it, hand it over in Settings.',
   'members.org.confirm_demote': 'Make {name} an org member? They lose access to every workspace they are not a member of themselves, and can no longer manage the organization.',
   'members.org.confirm_demote_self': 'Make yourself an org member? You lose access to every workspace you are not a member of yourself, and can no longer manage the organization or this list.',
   'members.org.role_changed': 'Organization role changed for {name}.',

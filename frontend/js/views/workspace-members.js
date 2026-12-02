@@ -317,6 +317,7 @@ function esc(s) {
 }
 
 const WORKSPACE_ROLES = ['workspace_admin', 'workspace_editor', 'workspace_viewer'];
+const ORG_ROLES = ['org_member', 'org_admin'];   // #970: the organization roles that can be set (never org_owner)
 const REMOVE_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
 
 
@@ -444,10 +445,9 @@ function orgRoleCell(m, roleLabel, canManage) {
       + (canManage ? `<div class="org-owner-note"><a href="#/settings">${esc(t('members.org.owner_hint'))}</a></div>` : '');
   }
   if (m.role_editable) {
-    const opts = ['org_member', 'org_admin'];
     return `<select class="member-role-select" data-org-role="${esc(m.user_id)}" aria-label="${esc(t('members.org.role_for', { name: m.name || m.email }))}">
       ${m.org_role ? '' : `<option value="" selected disabled>${esc(t('members.org.no_org_role'))}</option>`}
-      ${opts.map((r) => `<option value="${r}"${r === m.org_role ? ' selected' : ''}>${esc(t('members.role.' + r))}</option>`).join('')}
+      ${ORG_ROLES.map((r) => `<option value="${esc(r)}"${r === m.org_role ? ' selected' : ''}>${esc(t('members.role.' + r))}</option>`).join('')}
     </select>`;
   }
   return m.org_role
