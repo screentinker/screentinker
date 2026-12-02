@@ -133,6 +133,23 @@ test('⚠️ a trusted proxy that does not say whom it forwards for is not a sen
   assert.equal(verdict(req('192.168.1.10', { 'x-forwarded-for': '192.168.1.99' })), 'instance');
 });
 
+test('⚠️ a trusted proxy passing the caller\'s own X-Forwarded-For through: X-Real-IP gives it away', () => {
+  instance('private', '', ['192.168.1.10', '173.245.48.0/20']);
+  // nginx with only `proxy_set_header X-Real-IP $remote_addr`: the attacker's XFF arrives untouched.
+  assert.equal(verdict(req('192.168.1.10', { 'x-forwarded-for': '192.168.1.5', 'x-real-ip': '8.8.8.8' })), 'instance');
+  // A well-behaved nginx: X-Real-IP is the client it saw.
+  assert.equal(verdict(req('192.168.1.10', { 'x-forwarded-for': '192.168.1.5', 'x-real-ip': '192.168.1.5' })), null);
+  // CF -> nginx: X-Real-IP is the CF edge, which is a hop in the chain.
+  assert.equal(verdict(req('192.168.1.10', { 'x-forwarded-for': '192.168.1.5, 173.245.48.7', 'x-real-ip': '173.245.48.7' })), null);
+});
+
+test('refusal log key: IPv6 senders count by /64', () => {
+  assert.equal(fence.senderKey('2001:db8:1:2:aaaa::1'), '2001:db8:1:2::/64');
+  assert.equal(fence.senderKey('2001:db8:1:2:bbbb:cccc:dddd:eeee'), '2001:db8:1:2::/64');
+  assert.equal(fence.senderKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(fence.senderKey('192.168.1.5'), '192.168.1.5');
+});
+
 test('IPv6 through the chain, and an IPv6 peer', () => {
   instance('fd00::/8', '', ['::1']);
   assert.equal(verdict(req('::1', { 'x-forwarded-for': 'fd00::42' })), null);
@@ -160,6 +177,7 @@ test('VIEW_TRUSTED_PROXIES=cloudflare expands to the published edge ranges', () 
 
 test('stored workspace value: off when empty, fail closed when unreadable', () => {
   assert.equal(fence.parseStored(null), null);
+  assert.equal(fence.parseStored('[]').enabled, true, 'an array is not a fence this code wrote: fail closed');
   assert.deepEqual(fence.parseStored('not json'), { enabled: true, cidrs: [], scopes: ['screens', 'automation', 'staff', 'visitors'] });
   const v = fence.parseStored(JSON.stringify({ enabled: true, cidrs: ['10.0.0.0/8', 'bogus'], scopes: ['screens', 'nope'] }));
   assert.equal(v.enabled, true);

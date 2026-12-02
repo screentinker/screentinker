@@ -4199,6 +4199,10 @@ if (hasSsl) {
 // LAST in the chain: a route that throws still answers an /api caller in JSON (lib/api-errors.js).
 app.use(require('./lib/api-errors').apiErrorHandler);
 
+// #1007: read LAN_FENCE now, so a value that will be ignored (hosted) or holds nothing valid is
+// reported at boot rather than at the first fenced request.
+try { const f = require('./lib/lan-fence').instanceFence(); if (f) console.log(`[lan-fence] server fence on: ${f.cidrs.length} network(s), scopes ${f.scopes.join(',')}`); } catch (e) { console.warn('[lan-fence] LAN_FENCE could not be read:', e && e.message); }
+
 server.listen(listenPort, '0.0.0.0', () => {
   console.log(`
 ╔══════════════════════════════════════════════════╗

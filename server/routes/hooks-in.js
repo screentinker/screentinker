@@ -26,6 +26,7 @@ const hooks = require('../lib/automation/hooks');
 const lanFence = require('../lib/lan-fence');
 
 const NOT_FOUND = { error: 'Not found' };
+const refusedAt = new Map();   // hook id -> when a fence refusal was last written to its history
 
 async function handle(req, res) {
   const hook = db.prepare('SELECT * FROM automation_hooks WHERE id = ?').get(String(req.params.id || '').slice(0, 64));
@@ -45,7 +46,17 @@ async function handle(req, res) {
    */
   if (lanFence.refuse(req, res, {
     scope: 'automation', workspaceId: hook.workspace_id, what: `hook "${String(hook.name || '').slice(0, 80)}"`,
-    respond: (status, body) => { hooks.record(db, hook, status, 'refused: outside the trusted networks'); res.status(status).json(body); },
+    respond: (status, body) => {
+      // At most one history row a minute per hook: refused calls must not push real ones out of the
+      // 100-row history (or inflate the call count).
+      const now = Date.now();
+      if (!(refusedAt.get(hook.id) > now - 60000)) {
+        refusedAt.delete(hook.id); refusedAt.set(hook.id, now);
+        if (refusedAt.size > 5000) refusedAt.delete(refusedAt.keys().next().value);
+        hooks.record(db, hook, status, 'refused: outside the trusted networks');
+      }
+      res.status(status).json(body);
+    },
   })) return;
 
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);

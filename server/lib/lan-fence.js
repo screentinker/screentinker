@@ -112,7 +112,7 @@ function parseStored(text) {
   try { v = JSON.parse(text); } catch { v = null; }
   // ⚠️ Fail CLOSED on a value this code did not write: a fence that is on but unreadable refuses,
   // it never quietly opens.
-  if (!v || typeof v !== 'object') return { enabled: true, cidrs: [], scopes: [...SCOPES] };
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { enabled: true, cidrs: [], scopes: [...SCOPES] };
   const c = normaliseEntries(Array.isArray(v.cidrs) ? v.cidrs.filter((x) => typeof x === 'string') : []);
   const s = normaliseScopes(Array.isArray(v.scopes) ? v.scopes.filter((x) => SCOPES.includes(x)) : undefined);
   return { enabled: v.enabled === true, cidrs: c.cidrs || [], scopes: s.scopes || [...SCOPES] };
@@ -180,6 +180,19 @@ function clientOf(req) {
    * sit in a trusted range. Neither names a real sender. Refused.
    */
   try { if (trust(last, chain.length - 1)) proxied = true; } catch { proxied = true; }
+  /*
+   * ⚠️ A trusted proxy that passes the caller's own X-Forwarded-For through untouched (nginx with only
+   * `proxy_set_header X-Real-IP $remote_addr`) makes the chain whatever the caller wrote. Such a proxy
+   * still says who really connected, in X-Real-IP: if that address is nowhere in the chain, the chain
+   * is the caller's invention. (Through CF -> nginx, X-Real-IP is the CF edge, which IS in the chain.)
+   */
+  if (!proxied && chain.length > 1) {
+    const xri = req && req.headers && req.headers['x-real-ip'];
+    if (typeof xri === 'string' && xri.trim()) {
+      const seen = cleanIp(xri.split(',')[0]);
+      if (!seen || !chain.some((a) => cleanIp(a) === seen || cleanIp(a).replace(/^::ffff:/i, '') === seen.replace(/^::ffff:/i, ''))) proxied = true;
+    }
+  }
   if (!proxied && chain.length === 1) {
     const h = (req && req.headers) || {};
     proxied = PROXY_HEADERS.some((name) => h[name] !== undefined);
@@ -223,7 +236,8 @@ function workspaceFence(workspaceId) {
     const { db } = require('../db/database');
     row = db.prepare('SELECT lan_fence FROM workspaces WHERE id = ?').get(String(workspaceId));
   } catch (e) {
-    console.warn('[lan-fence] could not read a workspace fence:', e && e.message);
+    // Fails OPEN on purpose (a schema problem must not take every door down), but loudly.
+    console.error('[lan-fence] could not read a workspace fence, treating it as off:', e && e.message);
     return null;
   }
   return row ? parseStored(row.lan_fence) : null;
@@ -245,18 +259,35 @@ function check({ client, scope, workspaceId }) {
 
 /* ------------------------------------------------------------------ refusing */
 
-// One activity_log row per (workspace, door, address) per 10 minutes: a refused sender retrying
-// every second must not be able to grow the table, and the admin still sees that it happened.
+// One activity_log row per (workspace, door, sender network) per 10 minutes, and at most
+// PER_DOOR_MAX rows per (workspace, door) in that window: a refused sender retrying every second, or
+// rotating addresses (an IPv6 /64, spoofed UDP sources), must not be able to grow the table, and the
+// admin still sees that it happened. IPv6 senders count by /64.
 const LOG_EVERY_MS = 10 * 60 * 1000;
+const PER_DOOR_MAX = 20;
 const lastLogged = new Map();
+const doorWindow = new Map();   // `${ws}|${scope}|${what}` -> { start, n }
+function senderKey(ip) {
+  if (net.isIP(ip) !== 6 || /^::ffff:/i.test(ip)) return ip;
+  const [head, tail = null] = ip.toLowerCase().split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail === null ? [] : (tail ? tail.split(':') : []);
+  const groups = tail === null ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
 function noteRefusal({ by, scope, what, client, workspaceId, deviceId }) {
-  const key = `${workspaceId || '-'}|${scope}|${what}|${client.ip}|${client.proxied ? 1 : 0}`;
+  const key = `${workspaceId || '-'}|${scope}|${what}|${senderKey(client.ip)}|${client.proxied ? 1 : 0}`;
   const now = Date.now();
   const last = lastLogged.get(key);
   if (last && now - last < LOG_EVERY_MS) return;
   lastLogged.delete(key);
   lastLogged.set(key, now);
   if (lastLogged.size > 5000) lastLogged.delete(lastLogged.keys().next().value);
+  const doorKey = `${workspaceId || '-'}|${scope}|${what}`;
+  let w = doorWindow.get(doorKey);
+  if (!w || now - w.start >= LOG_EVERY_MS) { w = { start: now, n: 0 }; doorWindow.delete(doorKey); doorWindow.set(doorKey, w); }
+  if (doorWindow.size > 5000) doorWindow.delete(doorWindow.keys().next().value);
+  if (++w.n > PER_DOOR_MAX) return;
   const from = client.proxied ? `${client.ip || 'unknown'} (through a proxy that is not trusted)` : (client.ip || 'unknown');
   const detail = `${what || scope}: refused a request from ${from}, outside the ${by === 'instance' ? 'server' : 'workspace'} trusted networks`;
   if (workspaceId) {
@@ -311,10 +342,10 @@ function describe(workspaceText) {
   };
 }
 
-function _reset() { compiled.clear(); lastLogged.clear(); instanceCache = null; instanceKey = null; warnedHosted = false; }
+function _reset() { compiled.clear(); lastLogged.clear(); doorWindow.clear(); instanceCache = null; instanceKey = null; warnedHosted = false; }
 
 module.exports = {
   SCOPES, DEFAULT_SCOPES, KEYWORDS, PROXY_HEADERS, MAX_ENTRIES, REFUSED_CODE, REFUSED_MESSAGE,
-  parseEntry, normaliseEntries, normaliseScopes, parseStored, cleanIp, ipAllowed, clientOf,
+  parseEntry, normaliseEntries, normaliseScopes, parseStored, cleanIp, ipAllowed, clientOf, senderKey,
   instanceFence, workspaceFence, check, refuse, refuseAddress, describe, _reset,
 };

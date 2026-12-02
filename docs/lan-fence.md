@@ -88,7 +88,7 @@ LAN_FENCE_SCOPES=screens,automation,staff
 pass both the server fence and its workspace's fence.
 
 `LAN_FENCE` is **ignored on a hosted (multi-tenant) server** (`SELF_HOSTED` not `true`), with a
-warning at the first request: the operator's networks are not the tenants'. If `LAN_FENCE` is set
+warning at start-up: the operator's networks are not the tenants'. If `LAN_FENCE` is set
 but contains no valid network, every fenced request is refused (it fails closed) and the log says so.
 
 ## Proxies, tunnels and Cloudflare
@@ -104,6 +104,8 @@ The fence judges the address the request really came from, never one the request
   `Forwarded`, `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Via`, `CF-Ray`,
   `X-Forwarded-Proto`, `X-Forwarded-Host` and similar), it was relayed by something you did not list.
   Refused.
+- If a listed proxy also sends `X-Real-IP` and that address is not anywhere in the chain, the proxy
+  passed the caller's own `X-Forwarded-For` through untouched. Refused.
 - If the address that comes out is itself a listed proxy (a proxy that forwarded without setting
   `X-Forwarded-For`, or a caller-written entry that falls in a listed range), it names no real
   sender. Refused.
@@ -115,14 +117,20 @@ believed about whom it forwards for, so any other host in a listed range could c
 
 So, with the fence on:
 
-- **Behind nginx, Caddy or Traefik**: list it, for example `VIEW_TRUSTED_PROXIES=127.0.0.1` or the
-  Docker network `172.18.0.0/16`. The proxy must set `X-Forwarded-For`.
+- **Behind nginx, Caddy or Traefik**: list it, for example `VIEW_TRUSTED_PROXIES=127.0.0.1`, or the
+  proxy container's own address on a Docker network (not the whole network: any container on it could
+  then claim any address). The proxy must append to or overwrite `X-Forwarded-For`, never pass the
+  caller's through. For nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (Caddy
+  and Traefik do this by default).
 - **Behind Cloudflare** (proxied DNS or a Cloudflare Tunnel): list `cloudflare` (expands to
   Cloudflare's published ranges) and whatever connects to the server, for example
   `VIEW_TRUSTED_PROXIES=cloudflare,127.0.0.1` for `cloudflared` on the same box. Everyone who can reach
   Cloudflare is then judged by the address Cloudflare reports, which is correct, so a LAN device
   reaching the server through Cloudflare is judged by your site's public address, not its LAN
-  address. List that public address, or point LAN devices at the server directly.
+  address. List that public address, or point LAN devices at the server directly. Trusting
+  Cloudflare's ranges trusts every request Cloudflare relays, including other Cloudflare customers'
+  Workers; restrict the origin to your own zone (a Cloudflare Tunnel, or Authenticated Origin Pulls)
+  so only your traffic arrives through those ranges.
 - **Docker with the userland proxy** reports every client as the bridge gateway (for example
   172.17.0.1, a private address). Do not list the gateway in the fence; publish the port with
   iptables (Docker's default) so the real client address reaches the server, or put a proxy in front
@@ -134,11 +142,13 @@ Nothing above changes how the rest of the server reads client addresses for rate
 
 ## Scale-out
 
-A replica forwards writes for a copied workspace to the primary, adding the address it saw to
-`X-Forwarded-For`. The primary owns the workspace and makes the decision, so on the **primary**, list
-the replicas (and whatever sits in front of them) in `VIEW_TRUSTED_PROXIES`. If you do not, writes
-that arrive through a replica are refused while the fence is on: they fail closed, never open. The
-setting itself is copied to replicas with the rest of the workspace.
+The fence runs on whichever server receives the request. A replica judges the sender it saw (with its
+own copy of the workspace setting, and its own `LAN_FENCE`) before it forwards a write for a copied
+workspace to the primary, adding that address to `X-Forwarded-For`. The primary judges again, so on
+the **primary**, list the replicas (and whatever sits in front of them) in `VIEW_TRUSTED_PROXIES`. If
+you do not, writes that arrive through a replica are refused while the fence is on: they fail closed,
+never open. For a room display on a replica, the replica checks the network before the panel
+capability (it holds no device tokens to check it with); the primary checks the capability first.
 
 Inbound hooks and the trigger ingress are node-local and are never forwarded.
 
@@ -155,8 +165,11 @@ as well; most routers already drop packets from the internet that claim a privat
   "code": "network_not_allowed"}`. The answer never names the allowed networks or the address seen.
 - The trigger door answers `network_not_allowed` as a text line (control systems read lines). The UDP
   trigger port stays silent, as for any other refusal.
+- The fence is checked after the link, key or code has matched, so a caller without one gets the
+  door's usual answer and learns nothing about the fence.
 - A refused request is recorded in the workspace's activity log as `lan_fence:refused`, at most once
-  every 10 minutes per door and sender address, so a sender retrying in a loop cannot fill the log.
-  A refused inbound hook call also shows in that hook's call history. A refusal by the server fence
+  every 10 minutes per door and sender (an IPv6 sender counts by its /64), and at most 20 rows per
+  door in those 10 minutes, so a sender retrying in a loop or rotating addresses cannot fill the log.
+  A refused inbound hook call also shows in that hook's call history, at most once a minute. A refusal by the server fence
   for a link that matched nothing goes to the server log only.
 - Changing the setting is recorded as `workspace_lan_fence_changed`.

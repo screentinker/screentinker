@@ -50,12 +50,12 @@ const clientOf = (req) => { const v = req.get('x-curbside-client'); return typeo
 const replicaProxy = require('../lib/replica-proxy');
 const appConfig = require('../config');
 /*
- * #1007 LAN fence (lib/lan-fence.js): writes only (a poll is not an action). After the copy guard, so
- * for a copied workspace the primary, which owns it, decides on what the replica forwarded.
+ * #1007 LAN fence (lib/lan-fence.js): writes only (a poll is not an action, and pays no lookup).
  */
 const lanFence = require('../lib/lan-fence');
-function fenced(req, res, scope, loc, what) {
+function fenced(req, res, scope, lookup, what) {
   if (!replicaProxy.isMutating(req)) return false;
+  const loc = lookup();
   return lanFence.refuse(req, res, { scope, workspaceId: loc ? loc.workspace_id : null, what });
 }
 function copiedLocation(loc) {
@@ -63,15 +63,24 @@ function copiedLocation(loc) {
   const ws = db.prepare('SELECT id, origin_node_id FROM workspaces WHERE id = ?').get(loc.workspace_id);
   return !!(ws && replicaProxy.isCopiedWorkspace(ws));
 }
+// The fence runs first, on whichever node received the request: a replica judges the sender it
+// actually saw (and its own LAN_FENCE) before forwarding, and the primary judges again on arrival.
+router.param('token', (req, res, next, token) => {
+  if (fenced(req, res, 'visitors', () => svc.byPublicToken(db, token), 'curbside check-in')) return;
+  next();
+});
+router.use('/s', (req, res, next) => {
+  const key = req.get('x-curbside-staff-key');
+  if (fenced(req, res, 'staff', () => (key ? svc.byStaffKey(db, key) : null), 'curbside staff link')) return;
+  next();
+});
 router.param('token', (req, res, next, token) => {
   if (copiedLocation(svc.byPublicToken(db, token))) return replicaProxy.proxyToPrimary(req, res, appConfig);
-  if (fenced(req, res, 'visitors', svc.byPublicToken(db, token), 'curbside check-in')) return;
   next();
 });
 router.use('/s', (req, res, next) => {
   const key = req.get('x-curbside-staff-key');
   if (key && copiedLocation(svc.byStaffKey(db, key))) return replicaProxy.proxyToPrimary(req, res, appConfig);
-  if (fenced(req, res, 'staff', key ? svc.byStaffKey(db, key) : null, 'curbside staff link')) return;
   next();
 });
 

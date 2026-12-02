@@ -75,11 +75,15 @@ async function waitFor(fn, ms = 5000) {
 }
 
 describe('workspace fence, every door', () => {
-  let S, Q, LOC, HOOK, WIDGET, FORM, DEV, SHARE_DEV, shareSock;
+  let S, Q, LOC, HOOK, WIDGET, ROOM_WIDGET, FORM, DEV, SHARE_DEV, SHARE_TOK, shareSock;
+  const JWT_SECRET = crypto.randomBytes(32).toString('hex');
+  // The room display's panel capability, minted the way lib/rooms/service.js panelToken does.
+  const panel = (widgetId, deviceId, deviceToken) => crypto.createHmac('sha256', JWT_SECRET)
+    .update(`room-panel|${widgetId}|${deviceId}|${crypto.createHash('sha256').update(deviceToken).digest('hex')}`).digest('base64url');
   const SECRET = 'fence-secret-' + crypto.randomBytes(6).toString('hex');
 
   before(async () => {
-    S = await boot('ws', { TRIGGER_INGRESS: '1', TRIGGER_INGRESS_UDP_PORT: String(await freePort()) });
+    S = await boot('ws', { TRIGGER_INGRESS: '1', TRIGGER_INGRESS_UDP_PORT: String(await freePort()), JWT_SECRET });
     await S.register('owner');
     await S.register('editor');
     await S.register('outsider');
@@ -94,6 +98,9 @@ describe('workspace fence, every door', () => {
     assert.equal(hook.status, 201, JSON.stringify(hook.body));
     HOOK = hook.body;
     WIDGET = (await S.call('owner', 'POST', '/api/widgets', { widget_type: 'clock', name: 'Clock', config: {} })).body;
+    const rw = await S.call('owner', 'POST', '/api/widgets', { widget_type: 'room-display', name: 'Room', config: {} });
+    assert.equal(rw.status, 201, JSON.stringify(rw.body));
+    ROOM_WIDGET = rw.body;
     const pl = (await S.call('owner', 'POST', '/api/playlists', { name: 'Lobby' })).body;
     const form = await S.call('owner', 'POST', '/api/content-requests/forms', { title: 'Send us a slide', targets: [{ label: 'Lobby', playlist_id: pl.id }] });
     assert.equal(form.status, 201, JSON.stringify(form.body));
@@ -105,7 +112,7 @@ describe('workspace fence, every door', () => {
       DEV, S.U.owner.id, ws, crypto.randomUUID().slice(0, 6), 'devtok_' + crypto.randomBytes(12).toString('hex'), SECRET);
     // A connected screen that takes meeting-room screen shares.
     SHARE_DEV = crypto.randomUUID();
-    const tok = 'devtok_' + crypto.randomBytes(12).toString('hex');
+    const tok = SHARE_TOK = 'devtok_' + crypto.randomBytes(12).toString('hex');
     S.run("INSERT INTO devices (id, user_id, workspace_id, name, pairing_code, status, device_token) VALUES (?, ?, ?, 'Boardroom', ?, 'offline', ?)",
       SHARE_DEV, S.U.owner.id, ws, crypto.randomUUID().slice(0, 6), tok);
     shareSock = await connectDevice(S, SHARE_DEV, tok, ['playback.video', 'remote.screen_share']);
@@ -119,7 +126,7 @@ describe('workspace fence, every door', () => {
   const doors = {
     trigger: () => S.call(null, 'POST', '/api/trigger', `ST1 ${SECRET} fire`, { 'Content-Type': 'text/plain' }),
     hook: () => S.call(null, 'POST', new URL(HOOK.url).pathname, { hello: 1 }),
-    room: () => S.call(null, 'POST', `/api/room-panel/${WIDGET.id}/action`, JSON.stringify({ action: 'book', device: 'x', panel: 'y' }), { 'Content-Type': 'text/plain' }),
+    room: () => S.call(null, 'POST', `/api/room-panel/${ROOM_WIDGET.id}/action`, JSON.stringify({ action: 'book', device: 'x', panel: 'y' }), { 'Content-Type': 'text/plain' }),
     queueStaff: () => S.call(null, 'POST', '/api/public/queue/s/next', {}, { 'X-Queue-Staff-Key': qStaff() }),
     curbStaff: () => S.call(null, 'POST', '/api/public/curbside/s/ack', { id: 'nope' }, { 'X-Curbside-Staff-Key': cStaff() }),
     ticket: () => S.call(null, 'POST', `/api/public/queue/c/${Q.customer_path.split('/').pop()}/ticket`, { client_id: crypto.randomUUID() }),
@@ -133,7 +140,9 @@ describe('workspace fence, every door', () => {
       return r;
     },
   };
-  const SCREENS_ETC = ['trigger', 'hook', 'room', 'queueStaff', 'curbStaff'];
+  // With a valid capability and no room chosen, an allowed action answers 409 "no room selected".
+  doors.roomPanel = () => S.call(null, 'POST', `/api/room-panel/${ROOM_WIDGET.id}/action`, JSON.stringify({ action: 'book', minutes: 15, device: SHARE_DEV, panel: panel(ROOM_WIDGET.id, SHARE_DEV, SHARE_TOK) }), { 'Content-Type': 'text/plain' });
+  const SCREENS_ETC = ['trigger', 'hook', 'roomPanel', 'queueStaff', 'curbStaff'];
   const VISITORS = ['ticket', 'checkin', 'request', 'share'];
   const fenced = (r) => r.status === 403 && (r.body === 'network_not_allowed\n' || (r.body && r.body.code === 'network_not_allowed'));
   const setFence = (who, body, ws = S.U.owner.ws) => S.call(who, 'PUT', `/api/workspaces/${ws}/lan-fence`, body);
@@ -150,6 +159,18 @@ describe('workspace fence, every door', () => {
     // And with a spoofed header, still nothing changes while the fence is off.
     const r = await S.call(null, 'POST', '/api/public/queue/s/next', {}, { 'X-Queue-Staff-Key': qStaff(), 'X-Forwarded-For': '8.8.8.8', 'CF-Connecting-IP': '8.8.8.8' });
     assert.equal(r.status, 200);
+  });
+
+  test('room display: without the panel capability the answer is the generic one, fence or not', async () => {
+    assert.equal((await setFence('owner', { enabled: true, cidrs: ['10.0.0.0/8'] })).status, 200);
+    try {
+      const r = await doors.room();
+      assert.equal(r.status, 403);
+      assert.ok(!fenced(r), 'a caller holding only a widget id learns nothing about the fence');
+      assert.equal(S.get("SELECT COUNT(*) AS n FROM activity_log WHERE action = 'lan_fence:refused' AND details LIKE 'room display%'").n, 0);
+    } finally {
+      assert.equal((await setFence('owner', { enabled: false, cidrs: [] })).status, 200);
+    }
   });
 
   test('only a workspace admin may read or change it; a stranger gets the unknown-id 404', async () => {
