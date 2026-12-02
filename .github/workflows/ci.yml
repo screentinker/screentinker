@@ -42,16 +42,31 @@ jobs:
       - name: Build deterministic legacy SSSP3 package
         run: npm ci --prefix server && npm ci --prefix samsung-sssp3 && ST_ORSAY_BASE_URL=http://example.test CHROME_PATH="$(command -v google-chrome)" npm run build --prefix samsung-sssp3
 
-  test:
-    name: Unit tests (node --test, Node ${{ matrix.node }})
+  # ⚠️ SHARDED (#999). Each unit-test run below is split into SHARDS runners with
+  # `node --test --test-shard=i/SHARDS`, which deals the sorted test-file list out round-robin
+  # (file k goes to shard (k mod SHARDS) + 1), so every file runs in exactly one shard and the heavy
+  # e2e files spread across them instead of clustering. One runner for the whole suite took ~30
+  # minutes; four bring a PR to roughly a quarter of that plus setup.
+  #
+  # To change the shard count, edit the `shard` list AND the `/4` in the test step of all three
+  # shard jobs. To reproduce one shard locally: `cd server && npm test -- --test-shard=2/4`.
+  #
+  # ⚠️ THE CHECK NAMES ARE CONTRACTUAL. The main ruleset requires "Unit tests (node --test, Node 22)"
+  # by name. The shard jobs therefore have their own names, and each original name now belongs to a
+  # small job that `needs` its shards and fails unless every one of them succeeded. It MUST keep
+  # `if: always()`: without it a failed shard would SKIP the aggregate, and a skipped required check
+  # counts as passing, so a red suite would be mergeable.
+  #
+  # Each Node version has its own shard job rather than one node x shard matrix because `needs`
+  # only reports a matrix job's combined result: a failure on 22.14.0 would also fail the Node 22
+  # aggregate and point at the wrong runtime.
+  unit-shards-22:
+    name: Unit test shard ${{ matrix.shard }}/4 (node --test, Node 22)
     runs-on: ubuntu-latest
-    # 3.0 refuses to start below engines.node (server/lib/node-guard.js), so the floor itself is a
-    # supported runtime and gets its own run: '22' alone floats to the newest 22.x and would never
-    # notice something that needs 22.15.
     strategy:
       fail-fast: false
       matrix:
-        node: ['22.14.0', '22']
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: server
@@ -68,18 +83,71 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '22'
           cache: npm
           cache-dependency-path: server/package-lock.json
       # The filter test needs fail2ban-regex installed. ffmpeg: the stream-out tests (the mixer's
       # self-hosted streaming) skip without it, so without it here they would never run in CI.
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq fail2ban ffmpeg
       - run: npm ci
-      - run: npm test
+      - run: npm test -- --test-shard=${{ matrix.shard }}/4
+
+  test:
+    name: Unit tests (node --test, Node 22)
+    needs: unit-shards-22
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.unit-shards-22.result }}
+        run: |
+          echo "shards: $RESULT"
+          test "$RESULT" = success
+
+  # 3.0 refuses to start below engines.node (server/lib/node-guard.js), so the floor itself is a
+  # supported runtime and gets its own run: '22' alone floats to the newest 22.x and would never
+  # notice something that needs 22.15. Same steps as unit-shards-22, pinned to the floor.
+  unit-shards-22-floor:
+    name: Unit test shard ${{ matrix.shard }}/4 (node --test, Node 22.14.0)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Tags for the player-parity baselines, as in unit-shards-22.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.14.0'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fail2ban ffmpeg
+      - run: npm ci
+      - run: npm test -- --test-shard=${{ matrix.shard }}/4
+
+  test-floor:
+    name: Unit tests (node --test, Node 22.14.0)
+    needs: unit-shards-22-floor
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.unit-shards-22-floor.result }}
+        run: |
+          echo "shards: $RESULT"
+          test "$RESULT" = success
 
   # ⚠️ THE PLAYER'S DATABASE LAYER, ACTUALLY EXECUTED.
   #
-  # db/sqlite-driver.js picks better-sqlite3 when it loads and node:sqlite otherwise. The job above
+  # db/sqlite-driver.js picks better-sqlite3 when it loads and node:sqlite otherwise. Each job above
   # only ever exercises the first branch, and the second is what every BrightSign player runs — the
   # package used to be MANUFACTURED by the packager, so its database layer shipped having never been
   # run by any test. That is the same shape as the TELEMETRY_COLLECTOR crash that took production
@@ -88,9 +156,13 @@ jobs:
   # Node 24 because that is what the BrightSign player bundle runs (its package forces node:sqlite);
   # node:sqlite is also unflagged on 22.13+, but this job exercises the runtime that actually ships it. The driver is then forced by env
   # var rather than by omitting the native module — see the install step for why that reversed.
-  unit-node-sqlite:
-    name: Unit tests (node:sqlite fallback, Node 24)
+  unit-node-sqlite-shards:
+    name: Unit test shard ${{ matrix.shard }}/4 (node:sqlite fallback, Node 24)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: server
@@ -154,14 +226,28 @@ jobs:
       # red runs both resolved 24.19.0); and it does not reproduce locally — CI-identical, this suite
       # runs 2111/2111 with zero aborts. It needs a 4-core runner's GC timing.
       #
-      # Re-run the job. The real fix is better-sqlite3 13.x, which moved to the N-API and structurally
+      # Re-run failed jobs (that re-runs the failed shard and the aggregate below it, nothing else).
+      # The real fix is better-sqlite3 13.x, which moved to the N-API and structurally
       # deletes the ObjectWrap path that aborts — but the 12.9.0 pin is exact on purpose (see
       # CHANGELOG) and it is the last native dep on every production server, so that is a deliberate
       # upgrade with its own validation, not a drive-by. Production and every other job run Node 22,
       # where this has never appeared.
-      - run: npm test
+      - run: npm test -- --test-shard=${{ matrix.shard }}/4
         env:
           ST_SQLITE_DRIVER: node
+
+  unit-node-sqlite:
+    name: Unit tests (node:sqlite fallback, Node 24)
+    needs: unit-node-sqlite-shards
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.unit-node-sqlite-shards.result }}
+        run: |
+          echo "shards: $RESULT"
+          test "$RESULT" = success
 
   roku:
     name: Roku player (compile, vectors, protocol)
