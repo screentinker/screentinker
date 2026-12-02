@@ -84,6 +84,73 @@ widgets and HTML bundles, and for a slide you only want see-through in one playl
 For the full recipe, see
 [An overlay banner over a slideshow](layouts-and-campaigns.md#an-overlay-banner-over-a-slideshow).
 
+## Photos from a data source (#940)
+
+A photo element, a lettering element and the slide background can take their picture from a data
+source field instead of the content library. In the editor: **Source** > **From a data source**,
+then the **Field**. The slide stores one tag, for example:
+
+```json
+{ "kind": "image", "content_ds": "{{ds:events.row1_photo}}", "content_id": "<optional fallback>" }
+{ "background_ds": "{{ds:events.row1_photo}}" }
+```
+
+Example: a headless CMS connected as a REST API source `events` (table shape) returns rows with
+`name`, `date` and `photo` (`https://cms.example.com/assets/jazz-night.jpg`). One slide per event:
+background `{{ds:events.row1_photo}}`, text `{{ds:events.row1_name}}` and `{{ds:events.row1_date}}`.
+
+How it works (`server/lib/data-sources/images.js`):
+
+- Only fields some slide binds as an image are downloaded, by the server, when the source syncs
+  and shortly after a deck with a binding is saved. The value must be an `http(s)` address. The
+  image pass runs AFTER the new data is stored, so a slow or hostile image host never delays the
+  text: when an address changes, the slide shows the new words over the last picture until the
+  download lands, then reloads once more with the new picture.
+- Every request goes through `lib/ssrf-guard.js` `guardedRequest`: public addresses only (cloud
+  metadata always refused; private ranges only where the operator opened them with
+  `OUTBOUND_ALLOW_HOSTS` / `OUTBOUND_ALLOW_PRIVATE`, see `docs/outbound-requests.md`), the socket
+  pinned to the vetted address, every redirect (at most 3) re-vetted, a 20 s deadline and a 10 s idle
+  timeout, at most 10 MB (less when the plan's storage is nearly full). No credential of the source
+  is sent.
+- The bytes must sniff as JPEG, PNG, GIF or WebP (the Content-Type is ignored) and declare at most
+  16384 px a side and 40 megapixels.
+- A good picture becomes an ordinary library item (tagged `data-source` and `data-source:<slug>`,
+  owned by the organization owner for the storage quota). The same address in several fields is one
+  item; the same bytes at another address share it. Changed bytes at the same address are replaced
+  through `lib/content-replace.js` with `keepHistory: false` (same id, revision bumped, the old file
+  deleted rather than kept under `.history`, where it would sit outside the storage quota), and the
+  slides showing it get a new revision.
+- The slide then references that item: it is in `widget_media`, so players cache it offline like
+  any library photo, and the page never contains the remote address.
+- A failed download, a refused address or bytes that are not an image keep the field's last good
+  picture (else the element's own `content_id`, else nothing) and add a warning to the source's card
+  on the Data Sources page. A failing address is retried with back-off (1 minute, doubling, up to
+  6 hours).
+- Limits: 50 distinct addresses per source per sync, 300 downloads per source per hour, 2 minutes
+  per source per sync. Server-wide, a hard ceiling of 120 attempts a minute and 3 downloads at a
+  time, shared FAIRLY between organizations (the tenant is the organization, so making more
+  workspaces buys nothing; a workspace without one counts on its own): one download at a time per
+  organization, freed slots go round-robin by organization, and each organization gets at most its
+  share of 80 attempts a minute (80 divided by the organizations fetching, at most 30). The other 40
+  are kept for organizations that have made fewer than 2 attempts this minute, so a newly active
+  organization gets its first attempts at once even when the others used everything (while fewer
+  than 20 other organizations are also new that minute; past that the ceiling holds and it waits for
+  the minute to roll). Refused or failed attempts count against the organization that made them. A
+  pass waits for a slot only until its own time budget runs out. Downloads in flight reserve their
+  room in the plan's storage, so concurrent ones cannot pass the limit together. There is no cap on
+  the number of data sources per workspace: the per-organization share bounds the image work
+  however many sources or workspaces there are.
+- Accepted, not changed: on a self-hosted server with `OUTBOUND_ALLOW_PRIVATE` (or a matching
+  `OUTBOUND_ALLOW_HOSTS`), feed data can make the server GET addresses on the LAN, as the news feed
+  image proxy can. Animated or oversized frames are left to the decode worker, as for uploads.
+- A picture no field has shown for 24 hours (or whose source was deleted) is deleted from the
+  library, unless something else uses it (the library's own reference list,
+  `lib/content-library.js` REFERENCED_SQL: playlists, schedules, walls, corporate slot fallbacks,
+  other slides and widgets).
+- Scale-out: the node that syncs the source (the primary, for a copied workspace) fetches. The
+  field table `data_source_image_fields` replicates so a replica renders the same picture; the fetch
+  ledger `data_source_images` stays on the fetching node.
+
 ## Not included
 
 - **Rotation.** The renderer's entrance animations move elements with CSS transforms, so a

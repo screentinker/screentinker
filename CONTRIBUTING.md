@@ -57,6 +57,10 @@ If you discover a security vulnerability, please report it privately as describe
 
 Run `cd server && node scripts/security-scan.js` to see new findings locally. If one is genuinely safe, put `// security-ok(<rule>): <why it is safe>` on or above the line. The reason is the review record, so make it specific. CI also runs `npm audit` on production dependencies and fails on high or critical.
 
+### Checked-in binaries
+
+A binary added to the repository (a Gradle wrapper jar, a vendored `.wasm`, firmware) should have a recorded upstream source, version and sha256, and a way to re-check it. See [docs/vendored-binaries.md](docs/vendored-binaries.md).
+
 ## License
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).

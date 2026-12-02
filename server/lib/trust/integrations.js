@@ -177,7 +177,7 @@ const INTEGRATIONS = [
   {
     id: 'data_sources', level: 'org', customerData: false,
     status(ctx) {
-      const n = count(ctx, 'data_sources', "type IN ('rest','csv','rss','sheets','ical')", wsScope(ctx));
+      const n = count(ctx, 'data_sources', "type IN ('rest','csv','rss','sheets','ical','homeassistant')", wsScope(ctx));
       return { enabled: n > 0, count: n };
     },
   },
@@ -281,6 +281,16 @@ const INTEGRATIONS = [
       const apps = count(ctx, 'org_google_drive', "COALESCE(private_key_enc,'') <> ''", orgScope(ctx));
       const folders = count(ctx, 'cloud_folders', "enabled = 1 AND provider = 'google'", wsScope(ctx));
       return { enabled: apps > 0, count: folders, hosts: apps ? ['oauth2.googleapis.com', 'www.googleapis.com'] : [] };
+    },
+  },
+  {
+    // Immich albums (lib/immich.js): per sync, so the hosts are the Immich servers the syncs name.
+    id: 'immich', level: 'org', customerData: false,
+    status(ctx) {
+      const sc = wsScope(ctx);
+      const folders = count(ctx, 'cloud_folders', "enabled = 1 AND provider = 'immich'", sc);
+      const hosts = hostsFrom(ctx, "SELECT DISTINCT drive_id AS u FROM cloud_folders WHERE enabled = 1 AND provider = 'immich'", sc);
+      return { enabled: folders > 0, count: folders, hosts };
     },
   },
   {

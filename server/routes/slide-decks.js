@@ -181,8 +181,12 @@ router.put('/:id', (req, res) => {
   const doc = req.body && req.body.doc !== undefined
     ? deckLib.normalizeDeck(req.body.doc) : deckLib.normalizeDeck(parseDoc(deck));
 
+  const docJson = JSON.stringify(doc);
   db.prepare('UPDATE slide_decks SET name = ?, doc = ?, updated_at = ? WHERE id = ?')
-    .run(name, JSON.stringify(doc), nowSec(), deck.id);
+    .run(name, docJson, nowSec(), deck.id);
+  // #940: a photo bound to a data source field is downloaded now, in the background, so the editor
+  // preview and the published slide have it before the source's next sync.
+  if (docJson.includes('_ds":"{{ds:')) require('../lib/data-sources/images').requestFor(deck.workspace_id);
   require('../lib/revisions').recordCurrent(db, 'slide_deck', deck.id, { actor: require('../lib/releases').actorOf(req), summary: 'Saved' });
   /*
    * A renamed deck takes its playlist's name along — but ONLY while the playlist still has the

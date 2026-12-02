@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hello page</title>
+  <!-- The optional helper: says hello to the dashboard, applies its theme, exposes ScreenTinker.*. -->
+  <script src="/plugins/_sdk.js"></script>
+  <style>
+    body { margin: 0; padding: 24px; font-family: 'Barlow', system-ui, sans-serif;
+      background: var(--bg-primary, #15171a); color: var(--text-primary, #eef0f2); }
+    .card { max-width: 560px; padding: 20px 24px; border-radius: 10px;
+      background: var(--bg-card, #22262b); border: 1px solid var(--border, #2c3138); }
+    h2 { margin: 0 0 6px; font-size: 20px; }
+    p { margin: 0 0 16px; color: var(--text-secondary, #a6adb7); }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+    dt { color: var(--text-muted, #727a86); }
+    dd { margin: 0; font-family: ui-monospace, monospace; }
+    .accent { color: var(--accent, #3b82f6); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Hello from a <span class="accent">plugin page</span></h2>
+    <p>This page is served from <code>plugins/hello-page/public/hello.html</code> and shown in a frame
+      inside the dashboard. Below is the context the dashboard sent it.</p>
+    <dl>
+      <dt>Workspace</dt><dd id="ws">waiting...</dd>
+      <dt>Your role</dt><dd id="role">waiting...</dd>
+      <dt>Theme</dt><dd id="theme">waiting...</dd>
+      <dt>Language</dt><dd id="locale">waiting...</dd>
+    </dl>
+  </div>
+  <script src="hello.js"></script>
+</body>
+</html>

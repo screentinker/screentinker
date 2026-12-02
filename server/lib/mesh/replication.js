@@ -70,6 +70,12 @@ const BLOCKLIST = Object.freeze({
   // talks to; a replica only serves the stream URL to screens, which it already has.
   content: ['onvif_secret'],
   /*
+   * An Immich album sync's API key (lib/immich.js). cloud_folders is not in TABLES today (syncs run
+   * on the primary); listed so the key stays behind if the table is ever replicated, and so trust
+   * exports (lib/trust/export.js reads this list too) drop it by name as well as by pattern.
+   */
+  cloud_folders: ['api_key_enc'],
+  /*
    * ⚠️ Not a secret — a BELT. A slot placement references corporate_slots, which is not replicated
    * (corporate state does not travel in v1), so a copied row carrying one would violate the foreign
    * key on the replica. The HQ workspace cannot be shared at all (lib/corporate/guard.js
@@ -94,6 +100,8 @@ const NOT_A_SECRET = Object.freeze({
   // 3.0: a counter, not a credential. It SHOULD reach a replica: that is what makes a password change
   // on the primary end sessions there too (middleware/auth.js compares the JWT's tv against it).
   'users.token_version': 'session revocation counter (an integer), not a credential',
+  // #940: sha256 of an image URL that already sits in data_sources.cached_data, used as a lookup key.
+  'data_source_image_fields.url_hash': 'sha256 of an image URL from the source\'s data, a lookup key, not a credential',
 });
 
 /*
@@ -168,6 +176,8 @@ const TABLES = Object.freeze([
   { table: 'custom_fonts',         pk: 'id', scope: 'workspace_id' },
   { table: 'custom_shaders',       pk: 'id', scope: 'workspace_id' },
   { table: 'data_sources',         pk: 'id', scope: 'workspace_id' },
+  // #940: which downloaded image a bound field shows. The primary fetches; a replica renders from this.
+  { table: 'data_source_image_fields', pk: ['data_source_id', 'field'], scope: 'workspace_id' },
   { table: 'widgets',              pk: 'id', scope: 'workspace_id' },
   { table: 'layouts',              pk: 'id', scope: 'workspace_id' },
   { table: 'layout_zones',         pk: 'id', scope: { via: 'layout_id', parent: 'layouts' } },

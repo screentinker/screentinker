@@ -145,3 +145,89 @@ test('THE POINT: both drivers give the same answers for the SQL this server issu
   assert.equal(native.missing, true);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+/*
+ * #1013: the busy timeout. better-sqlite3 waits up to 5 s for another connection's lock;
+ * node:sqlite, left alone, waits 0 ms and throws "database is locked" at once. CI's node:sqlite job
+ * hit exactly that when a test wrote to a running server's database. The facade must supply the
+ * same 5 s default, or every second connection on a player (and the read workers) is fragile.
+ */
+const BUSY_PROGRAM = (dbPath, goFile) => `
+  const fs = require('node:fs');
+  const { Database } = require(${JSON.stringify(DRIVER)});
+  const db = new Database(${JSON.stringify(dbPath)});
+  const out = { defaultTimeout: db.pragma('busy_timeout', { simple: true }) };
+  const short = new Database(${JSON.stringify(dbPath)}, { timeout: 250 });
+  out.explicitTimeout = short.pragma('busy_timeout', { simple: true });
+  short.close();
+  fs.writeFileSync(${JSON.stringify(goFile)}, '');   // the holder lets go ~400 ms after this
+  const t0 = Date.now();
+  try { db.prepare('INSERT INTO t (n) VALUES (2)').run(); out.wrote = true; }
+  catch (e) { out.wrote = false; out.error = e.message; }
+  out.waitedMs = Date.now() - t0;
+  out.rows = db.prepare('SELECT COUNT(*) AS c FROM t').get().c;
+  db.close();
+  console.log(JSON.stringify(out));
+`;
+
+// Holds a write lock until the writer says it is about to write, then keeps it ~400 ms more.
+const HOLDER_PROGRAM = (dbPath, goFile) => `
+  const fs = require('node:fs');
+  const { Database } = require(${JSON.stringify(DRIVER)});
+  const db = new Database(${JSON.stringify(dbPath)});
+  db.pragma('journal_mode = WAL');
+  db.exec('CREATE TABLE t (n INTEGER)');
+  db.exec('BEGIN IMMEDIATE');
+  db.exec('INSERT INTO t (n) VALUES (1)');
+  console.log('locked');
+  const iv = setInterval(() => {
+    if (!fs.existsSync(${JSON.stringify(goFile)})) return;
+    clearInterval(iv);
+    setTimeout(() => { db.exec('COMMIT'); db.close(); }, 400);
+  }, 10);
+`;
+
+function busyCase(driver) {
+  return async () => {
+    const { spawn } = require('node:child_process');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stdrv-busy-'));
+    const dbPath = path.join(tmp, 'busy.db');
+    const goFile = path.join(tmp, 'go');
+    const env = Object.assign({}, process.env, { ST_SQLITE_DRIVER: driver });
+    const holder = spawn(process.execPath, ['-e', HOLDER_PROGRAM(dbPath, goFile)], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      await new Promise((resolve, reject) => {
+        holder.stdout.on('data', (b) => { if (String(b).includes('locked')) resolve(); });
+        holder.on('exit', (code) => reject(new Error('lock holder exited early: ' + code)));
+      });
+      const out = JSON.parse(inChild(BUSY_PROGRAM(dbPath, goFile), { ST_SQLITE_DRIVER: driver }));
+      assert.equal(out.defaultTimeout, 5000, 'the default busy timeout is better-sqlite3\'s 5 s');
+      assert.equal(out.explicitTimeout, 250, 'an explicit { timeout } is honoured');
+      assert.equal(out.wrote, true, 'the write waited for the lock instead of failing: ' + (out.error || ''));
+      // It really met the lock (so this is not passing because nothing was held), and it waited it out.
+      assert.ok(out.waitedMs >= 150, `waited ${out.waitedMs} ms`);
+      assert.equal(out.rows, 2);
+    } finally {
+      holder.kill();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  };
+}
+
+test('#1013: node:sqlite waits through another connection\'s write lock, like better-sqlite3', { skip: NO_BUILTIN }, busyCase('node'));
+
+test('#1013: (reference) better-sqlite3 waits through the same lock', { skip: NO_NATIVE }, busyCase('better-sqlite3'));
+
+test('#1013: an invalid timeout is refused, not silently replaced', { skip: NO_BUILTIN }, () => {
+  const out = inChild(`
+    const { Database } = require(${JSON.stringify(DRIVER)});
+    const bad = [];
+    for (const t of [-1, 1.5, NaN, null, '5000']) {
+      try { new Database(':memory:', { timeout: t }).close(); } catch (e) { bad.push(String(t)); }
+    }
+    const zero = new Database(':memory:', { timeout: 0 });
+    console.log(JSON.stringify({ bad, zero: zero.pragma('busy_timeout', { simple: true }) }));
+    zero.close();
+  `, { ST_SQLITE_DRIVER: 'node' });
+  assert.deepEqual(JSON.parse(out), { bad: ['-1', '1.5', 'NaN', 'null', '5000'], zero: 0 });
+});

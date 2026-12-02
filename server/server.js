@@ -2465,6 +2465,7 @@ app.post('/api/migrate/jobs', rateLimit(3600000, 30));
 app.post('/api/migrate/jobs/upload', rateLimit(3600000, 30));
 app.post('/api/plugin-submissions', rateLimit(3600000, 10)); // 10 plugin zips per hour per IP
 app.post('/api/admin/plugins/submissions', rateLimit(3600000, 20));
+app.use('/api/plugin-pages', rateLimit(60000, 120)); // #945 sidebar plugin pages: read once per dashboard load
 app.get('/api/kiosk/:id/render', (req, res, next) => { req._skipAuth = true; next(); });
 /*
  * 3.0 news feeds (lib/news-feed, routes/news-feeds.js): the items and pictures a widget page reads.
