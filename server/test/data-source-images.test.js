@@ -537,7 +537,24 @@ test('a data source sync fetches the bound images; an image change alone moves t
 
 /* ================================ fairness ================================ */
 
-const WS_B = 'ws-940-b';
+const WS_B = 'ws-940-b';   // the victim: another organization
+function orgWithWorkspaces(org, n) {
+  const owner = 'u-' + org;
+  if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(owner)) db.prepare("INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, 'x', 'user')").run(owner, owner + '@t.local');
+  if (!db.prepare('SELECT 1 FROM organizations WHERE id = ?').get(org)) db.prepare('INSERT INTO organizations (id, name, owner_user_id) VALUES (?, ?, ?)').run(org, org, owner);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const ws = `${org}-ws${i}`;
+    if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(ws)) db.prepare('INSERT INTO workspaces (id, organization_id, name) VALUES (?, ?, ?)').run(ws, org, ws);
+    out.push(ws);
+  }
+  return out;
+}
+function victimWorkspace() {
+  orgWithWorkspaces('org-940-b', 0);
+  if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(WS_B)) db.prepare("INSERT INTO workspaces (id, organization_id, name) VALUES (?, 'org-940-b', 'B')").run(WS_B);
+  return WS_B;
+}
 function sourceIn(ws, fields) {
   const id = `ds-${++seq}`;
   const slug = `cms${seq}`;
@@ -547,35 +564,68 @@ function sourceIn(ws, fields) {
   return { id, row: () => db.prepare('SELECT * FROM data_sources WHERE id = ?').get(id) };
 }
 
-test('fair share: one workspace burning its minute budget (refused URLs included) leaves others theirs', async () => {
-  if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(WS_B)) db.prepare("INSERT INTO workspaces (id, organization_id, name) VALUES (?, 'org-940', 'B')").run(WS_B);
+test('fairness is per ORGANIZATION: workspaces of one org share one tenant; an org-less workspace is its own', () => {
+  const [w1, w2] = orgWithWorkspaces('org-940-t', 2);
+  assert.equal(images.tenantOf(w1), 'org:org-940-t');
+  assert.equal(images.tenantOf(w2), images.tenantOf(w1));
+  assert.notEqual(images.tenantOf(victimWorkspace()), images.tenantOf(w1));
+});
+
+test('budget: one org burning refused URLs from 25 workspaces leaves another org its share', async () => {
   Object.assign(images.LIMITS, { perSourcePerHour: 10000, urlsPerSync: 500 });
-  const greedy = Array.from({ length: 80 }, (_, i) => 'f' + i);
-  const a = sourceIn(WS, greedy);
-  const data = Object.fromEntries(greedy.map((f, i) => [f, `http://10.9.9.${i + 1}/x.png?n=${Math.random()}`]));
-  const r = await images.syncImages(a.row(), data);
-  assert.equal(r.summary.failed + r.summary.skipped, 80);
-  assert.ok(r.summary.failed <= images.LIMITS.perWorkspacePerMinute, `refused attempts are charged to the workspace that made them (${r.summary.failed})`);
-  assert.equal(images.takeBudget('another-source-of-a', WS), false, 'workspace A is out of budget');
+  const wss = orgWithWorkspaces('org-940-greedy', 25);
+  let failed = 0;
+  for (const ws of wss) {
+    const fields = Array.from({ length: 10 }, (_, i) => 'f' + i);
+    const a = sourceIn(ws, fields);
+    const r = await images.syncImages(a.row(), Object.fromEntries(fields.map((f, i) => [f, `http://10.9.${i}.1/x.png?n=${Math.random()}`])));
+    failed += r.summary.failed;
+  }
+  assert.ok(failed <= images.LIMITS.perTenantPerMinute, `the org is charged as one tenant (${failed} attempts)`);
   allow();
-  const b = sourceIn(WS_B, ['photo']);
+  const b = sourceIn(victimWorkspace(), ['photo']);
   const rb = await images.syncImages(b.row(), { photo: url('/u/fair-b.png') });
-  assert.equal(rb.summary.fetched, 1, 'workspace B still fetches');
+  assert.equal(rb.summary.fetched, 1, 'the other org still fetches');
   assert.ok(fieldRow(b.id, 'photo').content_id);
 });
 
-test('fair share: one workspace\'s slow hosts hold one slot; another workspace is served meanwhile', async () => {
+test('budget: many attacker orgs stay under the global ceiling, and a victim org still gets its share', () => {
+  const L = images.LIMITS;
+  const fill = (n, now) => { for (let k = 0; k < n; k++) for (let i = 0; i < 500; i++) if (!images.takeBudget(`src-${k}`, `org:attacker-${k}`, now)) break; };
+  // 15 attacker organizations (15 accounts) saturate everything they can.
+  let now = Date.now();
+  fill(15, now);
+  assert.ok(images.budgetUsed(now) <= L.globalPerMinute, `total ${images.budgetUsed(now)} within the ceiling`);
+  let got = 0;
+  for (let i = 0; i < 50; i++) if (images.takeBudget('src-victim', 'org:victim', now)) got++;
+  const share = Math.min(L.perTenantPerMinute, Math.floor((L.globalPerMinute - L.reservePerMinute) / 16));
+  assert.ok(got >= Math.min(L.reserveFloor, share) && got >= 1, `victim got ${got} at once`);
+  assert.ok(images.budgetUsed(now) <= L.globalPerMinute);
+  // Far more attacker organizations: the ceiling still holds.
+  images._reset();
+  now = Date.now();
+  fill(200, now);
+  assert.ok(images.budgetUsed(now) <= L.globalPerMinute, `total ${images.budgetUsed(now)} within the ceiling with 200 orgs`);
+  // And one org alone never takes more than its cap.
+  images._reset();
+  let solo = 0;
+  for (let i = 0; i < 500; i++) if (images.takeBudget('src-solo', 'org:solo', now)) solo++;
+  assert.equal(solo, L.perTenantPerMinute);
+});
+
+test('slots: one org\'s 20 slow workspaces hold one slot; another org is served within its budget', async () => {
   allow();
-  images.LIMITS.timeoutMs = 1500; images.LIMITS.idleTimeoutMs = 1500;
-  const a = sourceIn(WS, ['s1', 's2', 's3']);
-  const slowA = images.syncImages(a.row(), { s1: url('/slow.png?1'), s2: url('/slow.png?2'), s3: url('/slow.png?3') });
+  Object.assign(images.LIMITS, { timeoutMs: 1500, idleTimeoutMs: 1500 });
+  const wss = orgWithWorkspaces('org-940-slow', 20);
+  const slow = wss.map((ws, i) => { const a = sourceIn(ws, ['s']); return images.syncImages(a.row(), { s: url(`/slow.png?org-${i}`) }); });
   await new Promise((r) => setTimeout(r, 100));
-  const b = sourceIn(WS_B, ['photo']);
+  const b = sourceIn(victimWorkspace(), ['photo']);
   const t0 = Date.now();
   const rb = await images.syncImages(b.row(), { photo: url('/u/fair-slots.png') });
-  assert.ok(Date.now() - t0 < 1000, `B did not wait for A's slow hosts (${Date.now() - t0} ms)`);
-  assert.ok(fieldRow(b.id, 'photo').content_id);
-  await slowA;
+  assert.ok(Date.now() - t0 < 1000, `the victim did not wait for the slow org (${Date.now() - t0} ms)`);
+  assert.equal(rb.summary.fetched, 1);
+  images.LIMITS.syncBudgetMs = 1;   // let the queued slow workspaces give up rather than run 20 x 1.5 s
+  await Promise.all(slow);
 });
 
 test('waiting for a slot is bounded by the pass\'s time budget', async () => {
@@ -585,7 +635,7 @@ test('waiting for a slot is bounded by the pass\'s time budget', async () => {
   const hog = images.syncImages(a.row(), { s: url('/slow.png?hog') });
   await new Promise((r) => setTimeout(r, 100));
   images.LIMITS.syncBudgetMs = 300;
-  const b = sourceIn(WS_B, ['photo']);
+  const b = sourceIn(victimWorkspace(), ['photo']);
   const t0 = Date.now();
   const rb = await images.syncImages(b.row(), { photo: url('/u/bounded.png') });
   assert.ok(Date.now() - t0 < 1200, `gave up waiting at its deadline (${Date.now() - t0} ms)`);
@@ -595,7 +645,7 @@ test('waiting for a slot is bounded by the pass\'s time budget', async () => {
 
 test('quota: downloads in flight reserve their room, so concurrent ones cannot pass the limit together', async () => {
   allow();
-  Object.assign(images.LIMITS, { perWorkspaceConcurrency: 2, timeoutMs: 1500, idleTimeoutMs: 1500 });
+  Object.assign(images.LIMITS, { perTenantConcurrency: 2, timeoutMs: 1500, idleTimeoutMs: 1500 });
   const sub = require('../middleware/subscription');
   const real = sub.storageRoomBytes;
   sub.storageRoomBytes = () => 50 * 1024;

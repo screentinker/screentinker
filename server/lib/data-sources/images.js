@@ -63,10 +63,11 @@ const LIMITS = {
   syncBudgetMs: 120000,              // wall time one source's image pass may take
   perSourcePerHour: 300,             // fetch attempts per source per hour
   globalPerMinute: 120,              // fetch attempts per process per minute, shared fairly (takeBudget)
-  perWorkspacePerMinute: 60,         // never more than this for one workspace, even when alone
-  minWorkspacePerMinute: 5,          // a workspace's share never drops below this
+  perTenantPerMinute: 30,            // never more than this for one organization, even when alone
+  reservePerMinute: 40,              // of globalPerMinute, kept for organizations below reserveFloor
+  reserveFloor: 2,                   // ... so a newly active organization gets this many at once
   concurrency: 3,                    // fetches in flight per process
-  perWorkspaceConcurrency: 1,        // ... and per workspace, so slow hosts of one tenant hold one slot
+  perTenantConcurrency: 1,           // ... and per organization, so slow hosts of one tenant hold one slot
   recheckSec: 3600,                  // an unchanged URL is re-checked (conditionally) at most hourly
   retryBaseSec: 60,                  // a failed URL waits 60s, 120s, 240s ... up to retryMaxSec
   retryMaxSec: 6 * 3600,
@@ -188,24 +189,44 @@ function fieldImages(sourceId, workspaceId) {
 /* ============================== limits at runtime ============================== */
 
 /*
- * ⚠️ FAIR SHARE PER WORKSPACE, NOT FIRST COME FIRST SERVED. The fetch slots and the per-minute
- * budget are process-wide, and a process serves many tenants. With a plain shared pool a few sources
- * returning fresh (or instantly refused) URLs every sync used the whole minute budget, and a few
- * slow-dripping hosts held every slot, so every other workspace's pictures stopped. So:
+ * ⚠️ FAIR SHARE PER ORGANIZATION, NOT FIRST COME FIRST SERVED, AND NOT PER WORKSPACE. The fetch
+ * slots and the per-minute budget are process-wide, and a process serves many tenants. With a plain
+ * shared pool a few sources returning fresh (or instantly refused) URLs every sync used the whole
+ * minute budget, and a few slow-dripping hosts held every slot. Keyed by workspace it was still
+ * unfair: one account may make 25 workspaces. So the TENANT is the organization (the workspace
+ * itself for one without):
  *
- *   - slots: at most perWorkspaceConcurrency in flight per workspace, `concurrency` in all; a freed
- *     slot goes to the next WORKSPACE in round-robin order, not the next caller;
- *   - budget: a workspace may make at most its fair share of the global per-minute ceiling (the
- *     ceiling divided by the workspaces that fetched in the last minute, never below
- *     minWorkspacePerMinute, never above perWorkspacePerMinute). Every attempt counts, refused and
- *     failed ones included, and it counts against the workspace that made it and no other;
+ *   - slots: at most perTenantConcurrency in flight per tenant, `concurrency` in all; a freed slot
+ *     goes to the next TENANT in round-robin order, not the next caller;
+ *   - budget: a hard ceiling of globalPerMinute attempts a minute in all. Of it, reservePerMinute is
+ *     kept back: tenants share the rest (each at most (ceiling - reserve) / active tenants, never
+ *     above perTenantPerMinute), and the reserve serves only tenants that have made fewer than
+ *     reserveFloor attempts this minute, so an organization arriving when the others have used
+ *     the pool still gets its first attempts at once (guaranteed while fewer than
+ *     reservePerMinute / reserveFloor other organizations are also new this minute; past that the
+ *     hard ceiling wins and it waits for the minute to roll). Every attempt counts, refused and
+ *     failed ones included, against the tenant that made it and no other;
  *   - a caller waits for a slot only until its own deadline, then gives up (the picture is fetched on
  *     a later pass; the data itself was stored before the image pass began, see service.js).
  */
+const tenantCache = new Map();
+function tenantOf(workspaceId) {
+  if (!workspaceId) return 'none';
+  if (tenantCache.has(workspaceId)) return tenantCache.get(workspaceId);
+  let t = `ws:${workspaceId}`;
+  try {
+    const r = dbOf().prepare('SELECT organization_id FROM workspaces WHERE id = ?').get(workspaceId);
+    if (r && r.organization_id) t = `org:${r.organization_id}`;
+  } catch (_) { /* keep the workspace */ }
+  if (tenantCache.size > 10000) tenantCache.clear();
+  tenantCache.set(workspaceId, t);
+  return t;
+}
+
 let active = 0;
-const activeBy = new Map();     // workspace -> fetches in flight
-const waitQueues = new Map();   // workspace -> [{ resolve, timer }]
-let rrOrder = [];               // workspaces with waiters, round-robin
+const activeBy = new Map();     // tenant -> fetches in flight
+const waitQueues = new Map();   // tenant -> [{ resolve, timer }]
+let rrOrder = [];               // tenants with waiters, round-robin
 
 class SlotTimeout extends Error {}
 
@@ -217,12 +238,12 @@ function grantNext() {
       const ws = rrOrder[i];
       const q = waitQueues.get(ws);
       if (!q || !q.length) { rrOrder.splice(i, 1); waitQueues.delete(ws); i--; continue; }
-      if ((activeBy.get(ws) || 0) >= LIMITS.perWorkspaceConcurrency) continue;
+      if ((activeBy.get(ws) || 0) >= LIMITS.perTenantConcurrency) continue;
       const w = q.shift();
       clearTimeout(w.timer);
       active += 1;
       activeBy.set(ws, (activeBy.get(ws) || 0) + 1);
-      // To the back of the line: the next free slot goes to another workspace first.
+      // To the back of the line: the next free slot goes to another tenant first.
       rrOrder.splice(i, 1);
       if (q.length) rrOrder.push(ws); else waitQueues.delete(ws);
       w.resolve();
@@ -232,10 +253,10 @@ function grantNext() {
   }
 }
 
-/** Run fn in a fetch slot for `ws`, waiting at most until `deadline` (epoch ms). Throws SlotTimeout. */
+/** Run fn in a fetch slot for tenant `ws`, waiting at most until `deadline` (epoch ms). Throws SlotTimeout. */
 async function withSlot(ws, deadline, fn) {
   const mine = activeBy.get(ws) || 0;
-  if (active < LIMITS.concurrency && mine < LIMITS.perWorkspaceConcurrency && !(waitQueues.get(ws) || []).length) {
+  if (active < LIMITS.concurrency && mine < LIMITS.perTenantConcurrency && !(waitQueues.get(ws) || []).length) {
     active += 1;
     activeBy.set(ws, mine + 1);
   } else {
@@ -264,28 +285,35 @@ async function withSlot(ws, deadline, fn) {
 }
 
 const sourceWindow = new Map();      // source id -> [epoch ms of each attempt in the last hour]
-const workspaceWindow = new Map();   // workspace -> [epoch ms of each attempt in the last minute]
-function fairShare(now) {
-  let n = 0;
-  for (const [ws, ts] of workspaceWindow) {
-    const live = ts.filter((t) => now - t < 60000);
-    if (live.length) { workspaceWindow.set(ws, live); n++; } else workspaceWindow.delete(ws);
+const tenantWindow = new Map();   // tenant -> [epoch ms of each attempt in the last minute]
+/** May tenant `tenant` make one more attempt for `sourceId` now? Counts the attempt when it may. */
+function takeBudget(sourceId, tenant = 'none', now = Date.now()) {
+  let total = 0;
+  let active = 0;
+  for (const [t, ts] of tenantWindow) {
+    const live = ts.filter((x) => now - x < 60000);
+    if (live.length) { tenantWindow.set(t, live); total += live.length; active++; } else tenantWindow.delete(t);
   }
-  return n;
-}
-/** May `ws` make one more attempt for `sourceId` now? Counts the attempt when it may. */
-function takeBudget(sourceId, ws = 'none', now = Date.now()) {
-  const others = fairShare(now);
-  const mineWs = workspaceWindow.get(ws) || [];
-  const workspaces = Math.max(1, others + (mineWs.length ? 0 : 1));
-  const share = Math.min(LIMITS.perWorkspacePerMinute, Math.max(LIMITS.minWorkspacePerMinute, Math.floor(LIMITS.globalPerMinute / workspaces)));
-  const mine = (sourceWindow.get(sourceId) || []).filter((t) => now - t < 3600000);
-  sourceWindow.set(sourceId, mine);
-  if (mineWs.length >= share || mine.length >= LIMITS.perSourcePerHour) return false;
-  mineWs.push(now);
-  workspaceWindow.set(ws, mineWs);
+  const mine = tenantWindow.get(tenant) || [];
+  const tenants = active + (mine.length ? 0 : 1);
+  const pool = LIMITS.globalPerMinute - LIMITS.reservePerMinute;
+  const share = Math.min(LIMITS.perTenantPerMinute, Math.max(1, Math.floor(pool / tenants)));
+  const src = (sourceWindow.get(sourceId) || []).filter((t) => now - t < 3600000);
+  sourceWindow.set(sourceId, src);
+  if (src.length >= LIMITS.perSourcePerHour || mine.length >= share || total >= LIMITS.globalPerMinute) return false;
+  // The shared pool is spent: only a tenant still under the floor may use the reserve.
+  if (total >= pool && mine.length >= Math.min(LIMITS.reserveFloor, share)) return false;
   mine.push(now);
+  tenantWindow.set(tenant, mine);
+  src.push(now);
   return true;
+}
+
+/** Attempts counted in the last minute, all tenants (tests, diagnostics). */
+function budgetUsed(now = Date.now()) {
+  let n = 0;
+  for (const ts of tenantWindow.values()) n += ts.filter((x) => now - x < 60000).length;
+  return n;
 }
 
 /* ============================== fetch + validate ============================== */
@@ -470,7 +498,7 @@ async function syncImages(row, data, { now = Date.now() } = {}) {
         if (nowSec - m.checked_at < wait) { result.set(url, live ? live.id : null); summary.skipped++; continue; }
       }
       if (Date.now() > deadline) { result.set(url, live ? live.id : null); summary.skipped++; continue; }
-      if (!takeBudget(row.id, row.workspace_id)) {
+      if (!takeBudget(row.id, tenantOf(row.workspace_id))) {
         result.set(url, live ? live.id : null);
         summary.skipped++;
         if (!summary.rate_limited) { summary.rate_limited = true; warn('Too many image downloads in a short time; the rest are fetched on a later sync.'); }
@@ -478,7 +506,7 @@ async function syncImages(row, data, { now = Date.now() } = {}) {
       }
       try {
         let id;
-        try { id = await withSlot(row.workspace_id, deadline, () => fetchOne(db, row, m, live, url, owner)); } catch (e) {
+        try { id = await withSlot(tenantOf(row.workspace_id), deadline, () => fetchOne(db, row, m, live, url, owner)); } catch (e) {
           if (!(e instanceof SlotTimeout)) throw e;
           result.set(url, live ? live.id : null);
           summary.skipped++;
@@ -712,11 +740,11 @@ function maybeSweep(now = Date.now()) {
   try { return sweep({ now }); } catch (e) { console.warn(`[data-source-images] sweep: ${e && e.message}`); return null; }
 }
 
-function _reset() { reserved.clear(); busy.clear(); sourceWindow.clear(); workspaceWindow.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
+function _reset() { reserved.clear(); busy.clear(); sourceWindow.clear(); tenantWindow.clear(); tenantCache.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
 
 module.exports = {
   LIMITS, IMAGE_MIMES, BINDING_RE,
   parseBinding, normalizeBinding, boundFields, applyToSlideConfig, fieldImages,
-  syncImages, sweep, maybeSweep, requestFor, runFor, setIo, validateImage, checkUrl, urlHash, takeBudget,
+  syncImages, sweep, maybeSweep, requestFor, runFor, setIo, validateImage, checkUrl, urlHash, takeBudget, budgetUsed, tenantOf,
   _reset,
 };

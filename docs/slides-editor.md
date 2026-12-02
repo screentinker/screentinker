@@ -127,14 +127,19 @@ How it works (`server/lib/data-sources/images.js`):
   on the Data Sources page. A failing address is retried with back-off (1 minute, doubling, up to
   6 hours).
 - Limits: 50 distinct addresses per source per sync, 300 downloads per source per hour, 2 minutes
-  per source per sync. Server-wide, 120 attempts a minute and 3 downloads at a time, shared FAIRLY
-  between workspaces: each workspace gets at most its share of the minute (120 divided by the
-  workspaces fetching, at least 5, at most 60) and one download at a time, freed slots go round-robin
-  by workspace, and refused or failed attempts count against the workspace that made them. A pass
-  waits for a slot only until its own time budget runs out. Downloads in flight reserve their room
-  in the plan's storage, so concurrent ones cannot pass the limit together. There is no cap on the
-  number of data sources per workspace: the per-workspace share bounds the image work however many
-  sources a workspace has.
+  per source per sync. Server-wide, a hard ceiling of 120 attempts a minute and 3 downloads at a
+  time, shared FAIRLY between organizations (the tenant is the organization, so making more
+  workspaces buys nothing; a workspace without one counts on its own): one download at a time per
+  organization, freed slots go round-robin by organization, and each organization gets at most its
+  share of 80 attempts a minute (80 divided by the organizations fetching, at most 30). The other 40
+  are kept for organizations that have made fewer than 2 attempts this minute, so a newly active
+  organization gets its first attempts at once even when the others used everything (while fewer
+  than 20 other organizations are also new that minute; past that the ceiling holds and it waits for
+  the minute to roll). Refused or failed attempts count against the organization that made them. A
+  pass waits for a slot only until its own time budget runs out. Downloads in flight reserve their
+  room in the plan's storage, so concurrent ones cannot pass the limit together. There is no cap on
+  the number of data sources per workspace: the per-organization share bounds the image work
+  however many sources or workspaces there are.
 - Accepted, not changed: on a self-hosted server with `OUTBOUND_ALLOW_PRIVATE` (or a matching
   `OUTBOUND_ALLOW_HOSTS`), feed data can make the server GET addresses on the LAN, as the news feed
   image proxy can. Animated or oversized frames are left to the decode worker, as for uploads.
