@@ -987,6 +987,9 @@ export const api = {
   getWorkspaceMembers: (id) => request(`/workspaces/${id}/members`),
   getOrganizationMembers: (workspaceId) => request(`/workspaces/${workspaceId}/organization-members`),
   // #965: an org admin changing the address of a person the organization's own SSO signs in.
+  // #970: an organization member's role (org_member / org_admin), and taking someone out of the organization.
+  setOrganizationMemberRole: (orgId, userId, role) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/role`, { method: 'PUT', body: JSON.stringify({ role }) }),
+  removeOrganizationMember: (orgId, userId) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
   changeMemberEmail: (orgId, userId, email) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/email`, { method: 'PUT', body: JSON.stringify({ email }) }),
   getWorkspaceInvites: (id) => request(`/workspaces/${id}/invites`),
 

@@ -368,11 +368,12 @@ async function renderOrgMembers(el, workspaceId) {
   const rows = data.members.map((m) => `
     <tr data-filter-text="${esc([m.name, m.email, ...m.workspaces.map((w) => w.name)].filter(Boolean).join(' ').toLowerCase())}">
       <td><div style="font-weight:500">${esc(m.name || m.email)}</div><div style="font-size:11px;color:var(--text-muted)">${esc(m.email)}</div></td>
-      <td>${m.org_role ? `<span class="org-role-pill">${roleLabel(m.org_role)}</span>` : `<span style="color:var(--text-muted);font-size:12px">${esc(t('members.org.no_org_role'))}</span>`}</td>
+      <td>${orgRoleCell(m, roleLabel, !!data.can_manage_roles)}</td>
       <td>${m.org_role === 'org_owner' || m.org_role === 'org_admin'
         ? `<span style="color:var(--text-secondary);font-size:12px">${esc(tn('members.org.all_workspaces', data.workspaces.length))}</span>`
         : m.workspaces.map((w) => `<span class="ws-chip">${esc(w.name)} <em>${roleLabel(w.role)}</em></span>`).join(' ') || `<span style="color:var(--text-muted);font-size:12px">—</span>`}</td>
-      <td>${m.email_editable ? `<button type="button" class="btn btn-secondary btn-sm" data-org-email="${esc(m.user_id)}" data-name="${esc(m.name || m.email)}">${esc(t('members.org.change_email'))}</button>` : ''}</td>
+      <td class="org-member-actions">${m.email_editable ? `<button type="button" class="btn btn-secondary btn-sm" data-org-email="${esc(m.user_id)}" data-name="${esc(m.name || m.email)}">${esc(t('members.org.change_email'))}</button>` : ''}${m.removable
+        ? `<button type="button" class="btn btn-secondary btn-sm" data-org-remove="${esc(m.user_id)}" data-name="${esc(m.name || m.email)}">${esc(t('members.org.remove'))}</button>` : ''}</td>
     </tr>`).join('');
   el.innerHTML = `
     <p class="org-members-intro">${esc(tn('members.org.people', data.members.length, { org: data.organization.name }))} ${esc(tn('members.org.across', data.workspaces.length))} ${esc(t('members.org.intro_rule'))}</p>
@@ -384,9 +385,74 @@ async function renderOrgMembers(el, workspaceId) {
   const search = el.querySelector('#orgMemberSearch');
   const trs = [...el.querySelectorAll('tr[data-filter-text]')];
   search.oninput = () => { const q = search.value.trim().toLowerCase(); trs.forEach((r) => { r.hidden = !!q && !r.dataset.filterText.includes(q); }); };
-  el.querySelectorAll('[data-org-email]').forEach((btn) => {
-    btn.addEventListener('click', () => openMemberEmailDialog(data.organization.id, btn.dataset.orgEmail, btn.dataset.name, () => renderOrgMembers(el, workspaceId)));
+  const reload = () => renderOrgMembers(el, workspaceId);
+  el.querySelectorAll('select[data-org-role]').forEach((sel) => {
+    sel.addEventListener('change', async () => {
+      const m = data.members.find((x) => x.user_id === sel.dataset.orgRole);
+      if (!m || !sel.value) return;
+      const self = m.user_id === data.viewer_user_id;
+      // Demoting an admin takes away every workspace they reach through the organization: say so first.
+      if (m.org_role === 'org_admin' && sel.value === 'org_member'
+        && !confirm(self ? t('members.org.confirm_demote_self') : t('members.org.confirm_demote', { name: m.name || m.email }))) {
+        sel.value = m.org_role;
+        return;
+      }
+      sel.disabled = true;
+      try {
+        await api.setOrganizationMemberRole(data.organization.id, m.user_id, sel.value);
+      } catch (err) {
+        showToast(err.message || t('members.org.role_failed'), 'error');
+        reload();
+        return;
+      }
+      showToast(t('members.org.role_changed', { name: m.name || m.email }), 'success');
+      // Someone who just stopped being an org admin cannot see this list any more; start over.
+      if (self && sel.value === 'org_member') { window.location.reload(); return; }
+      reload();
+    });
   });
+  el.querySelectorAll('[data-org-remove]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const name = btn.dataset.name;
+      if (!confirm(t('members.org.confirm_remove', { name, org: data.organization.name }))) return;
+      btn.disabled = true;
+      try {
+        await api.removeOrganizationMember(data.organization.id, btn.dataset.orgRemove);
+      } catch (err) {
+        btn.disabled = false;
+        showToast(err.message || t('members.org.remove_failed'), 'error');
+        return;
+      }
+      showToast(t('members.org.removed', { name }), 'success');
+      reload();
+    });
+  });
+  el.querySelectorAll('[data-org-email]').forEach((btn) => {
+    btn.addEventListener('click', () => openMemberEmailDialog(data.organization.id, btn.dataset.orgEmail, btn.dataset.name, reload));
+  });
+}
+
+/*
+ * #970: the organization role, changeable (Org member / Org admin) for the rows the server marked
+ * role_editable: the viewer is the owner, an org admin or a platform admin, and the row is not the
+ * owner. The owner's row says so and points at where ownership moves (handing it over, Settings).
+ * Names and emails never reach markup unescaped: everything here goes through esc().
+ */
+function orgRoleCell(m, roleLabel, canManage) {
+  if (m.org_role === 'org_owner') {
+    return `<span class="org-role-pill">${roleLabel('org_owner')}</span>`
+      + (canManage ? `<div class="org-owner-note"><a href="#/settings">${esc(t('members.org.owner_hint'))}</a></div>` : '');
+  }
+  if (m.role_editable) {
+    const opts = ['org_member', 'org_admin'];
+    return `<select class="member-role-select" data-org-role="${esc(m.user_id)}" aria-label="${esc(t('members.org.role_for', { name: m.name || m.email }))}">
+      ${m.org_role ? '' : `<option value="" selected disabled>${esc(t('members.org.no_org_role'))}</option>`}
+      ${opts.map((r) => `<option value="${r}"${r === m.org_role ? ' selected' : ''}>${esc(t('members.role.' + r))}</option>`).join('')}
+    </select>`;
+  }
+  return m.org_role
+    ? `<span class="org-role-pill">${roleLabel(m.org_role)}</span>`
+    : `<span style="color:var(--text-muted);font-size:12px">${esc(t('members.org.no_org_role'))}</span>`;
 }
 
 /*
