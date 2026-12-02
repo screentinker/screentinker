@@ -144,8 +144,9 @@ OIDC_OKTA_DOMAIN_JOIN=true                 # optional, see below
 verified the address's domain and opted in (see [Joining your organization on first
 sign-in](#joining-your-organization-on-first-sign-in)). Set it only for a provider whose users are
 all managed by their own organization's directory. Leave it off for a provider where people can
-sign themselves up, or that brokers personal logins (Google, GitHub and so on): such a provider can
-call a personal account on a work address "verified".
+sign themselves up, that brokers personal logins (Google, GitHub and so on), or that federates
+other organizations' identity providers (for example Auth0 or Okta with B2B connections): such a
+provider can call a personal account, or another customer's account, on a work address "verified".
 
 Redirect URI is `https://your-domain.example/api/auth/oidc/<slug>/callback`.
 
