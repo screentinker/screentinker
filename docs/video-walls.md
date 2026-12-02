@@ -76,6 +76,12 @@ layout are the wall's, on every panel at once.
 - A schedule on a single panel of a wall is refused ("schedule the wall instead"). Older schedules
   written on a panel stay visible in the calendar, marked, so they can be removed; they no longer run.
 
+## Panels remounted in the wrong places
+
+A swap of two screens' configuration (#980, [copy-screen-configuration.md](copy-screen-configuration.md))
+moves the wall seat (cell, rotation, canvas rect) and the wall's leader role with it, so remounted
+panels are fixed from each panel's page without editing the wall. A copy never moves a seat.
+
 ## Which players support what
 
 Every current player declares both `playback.wall_zones` and `playback.hold`: web (and webOS,

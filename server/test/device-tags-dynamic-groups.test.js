@@ -207,3 +207,59 @@ test('HEAD OFFICE: a store editor\'s tag edit that would change a screen\'s mand
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(membersOf(W), [lobby2]);
 });
+
+/*
+ * #980 copy/swap configuration runs the same head office gates as the per-field routes: the
+ * dynamic-group moves its tags cause are checked as the CALLER (not the system), a mandated
+ * screen's layout and store power schedules are head office's to change, and a power schedule an
+ * org admin set never leaves its screen.
+ */
+test('HEAD OFFICE: copying tags, layout or schedules onto a mandated screen is refused for a store editor; HQ power schedules stay put', async () => {
+  const W = q1("SELECT id FROM device_groups WHERE name = 'Windows' AND workspace_id = ?", STORE).id;
+  assert.deepEqual(membersOf(W), [lobby2], 'lobby2 is in the mandated group (previous test)');
+  const plain = mkDevice(STORE, 'Plain', ['lobby']);
+  const cc = (who, from, to, mode, classes) => api('/api/devices/config-copy', J(who, { from_device_id: from, to_device_id: to, mode, classes }, 'POST', STORE));
+
+  // Tags out of the mandated group (copy plain -> lobby2) and into it (copy lobby2 -> plain).
+  const tags2 = q1('SELECT tags FROM devices WHERE id = ?', lobby2).tags;
+  let r = await cc('store', plain, lobby2, 'copy', ['label']);
+  assert.equal(r.body.code, 'CORPORATE_MEMBERSHIP', JSON.stringify(r.body));
+  assert.equal(q1('SELECT tags FROM devices WHERE id = ?', lobby2).tags, tags2, 'nothing written');
+  r = await cc('store', lobby2, plain, 'copy', ['label']);
+  assert.equal(r.body.code, 'CORPORATE_MEMBERSHIP', JSON.stringify(r.body));
+  r = await cc('store', plain, lobby2, 'swap', ['label']);
+  assert.equal(r.body.code, 'CORPORATE_MEMBERSHIP');
+  assert.deepEqual(membersOf(W), [lobby2], 'still only lobby2 in the mandated group');
+  // The preview says so before anyone confirms.
+  const pv = await api(`/api/devices/config-copy/preview?from_device_id=${plain}&to_device_id=${lobby2}&mode=copy&classes=label`, J('store', undefined, 'GET', STORE));
+  assert.equal(pv.body.problem && pv.body.problem.code, 'CORPORATE_MEMBERSHIP', JSON.stringify(pv.body.problem));
+
+  // Layout onto a mandated screen: same refusal as PUT /api/devices/:id { layout_id }.
+  const layout = crypto.randomUUID();
+  run('INSERT INTO layouts (id, user_id, workspace_id, name) VALUES (?, ?, ?, ?)', layout, U.admin.id, STORE, 'Split');
+  run('UPDATE devices SET layout_id = ? WHERE id = ?', layout, plain);
+  r = await cc('store', plain, lobby2, 'copy', ['content']);
+  assert.equal(r.body.code, 'CORPORATE_OVERRIDE', JSON.stringify(r.body));
+  assert.equal(q1('SELECT layout_id FROM devices WHERE id = ?', lobby2).layout_id, null);
+
+  // A store power schedule onto a mandated screen: refused like routes/display-power-schedules.js.
+  run("INSERT INTO display_power_schedules (id, workspace_id, name, device_id, windows) VALUES (?, ?, 'Store hours', ?, '[]')", crypto.randomUUID(), STORE, plain);
+  r = await cc('store', plain, lobby2, 'copy', ['schedules']);
+  assert.equal(r.body.code, 'CORPORATE_DEVICE_CONTROL', JSON.stringify(r.body));
+  r = await cc('store', plain, lobby2, 'swap', ['schedules']);
+  assert.equal(r.body.code, 'CORPORATE_DEVICE_CONTROL');
+  assert.equal(q('SELECT id FROM display_power_schedules WHERE device_id = ?', lobby2).length, 0, 'nothing written');
+
+  // Head office's own power schedule on lobby2 stays with it, for anyone: a copy never deletes it, a
+  // swap never moves it, and the store row is not forced in beside it (one schedule per screen).
+  const hq = crypto.randomUUID();
+  run("INSERT INTO display_power_schedules (id, workspace_id, name, device_id, windows, set_by_org_admin) VALUES (?, ?, 'HQ nights', ?, '[]', 1)", hq, STORE, lobby2);
+  const pv2 = await api(`/api/devices/config-copy/preview?from_device_id=${plain}&to_device_id=${lobby2}&mode=swap&classes=schedules`, J('admin', undefined, 'GET', STORE));
+  assert.ok(pv2.body.notes.includes('hq_power_kept'), JSON.stringify(pv2.body.notes));
+  for (const [who, mode] of [['store', 'copy'], ['admin', 'copy'], ['admin', 'swap']]) {
+    r = await cc(who, plain, lobby2, mode, ['schedules']);
+    assert.equal(r.status, 200, `${who} ${mode}: ${JSON.stringify(r.body)}`);
+    assert.deepEqual(q('SELECT id FROM display_power_schedules WHERE device_id = ?', lobby2).map((x) => x.id), [hq], `${who} ${mode}: HQ nights stays, alone`);
+    assert.equal(q('SELECT name FROM display_power_schedules WHERE device_id = ?', plain)[0].name, 'Store hours', `${who} ${mode}: the store row stays too`);
+  }
+});
