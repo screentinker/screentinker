@@ -53,7 +53,7 @@ export function framePath(url, pluginId) {
   const prefix = `/plugins/${pluginId}/`;
   if (!url.startsWith(prefix)) return null;
   const rest = url.slice(prefix.length);
-  if (!/^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.html?$/.test(rest)) return null;
+  if (!/^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.html$/.test(rest)) return null;
   return rest;
 }
 

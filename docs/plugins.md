@@ -219,7 +219,9 @@ you:
 
 It links the dashboard's `/css/variables.css` and sets `data-theme`, so `var(--bg-primary)`,
 `var(--text-primary)`, `var(--accent)` and the other tokens match the dashboard without copying its
-styles. `ScreenTinker.api()` only reaches paths under `/api/plugins/`.
+styles. `ScreenTinker.api()` only reaches paths under `/api/plugins/` on this origin: the address is
+checked after the browser resolves it, and encoded dots or slashes (`%2e`, `%2f`, `%5c`) and backslashes
+are refused, so `/api/plugins/%2e%2e/...` cannot climb out to another API.
 
 The bundled `plugins/hello-page` is a complete example.
 

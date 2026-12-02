@@ -61,9 +61,12 @@ export function pluginPagesEnabled(user) {
 }
 
 let pagesPromise = null;
-/** The server's role-filtered page list, asked once per page load. Never throws. */
-export function getPluginPages() {
-  if (!pagesPromise) {
+/**
+ * The server's role-filtered page list, asked once per page load (fresh = ask again, e.g. after /me
+ * refreshed and a role may have changed). Never throws.
+ */
+export function getPluginPages(fresh = false) {
+  if (!pagesPromise || fresh) {
     pagesPromise = api.get('/plugin-pages')
       .then((r) => ({ role: r && typeof r.role === 'string' ? r.role : null, pages: r && Array.isArray(r.pages) ? r.pages : [] }))
       .catch(() => ({ role: null, pages: [] }));

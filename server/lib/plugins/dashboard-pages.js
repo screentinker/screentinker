@@ -37,12 +37,12 @@ const MAX_PAGES = 20;
 const MAX_TITLE = 64;
 const MAX_ENTRY = 200;
 /*
- * public/ then one or more path segments of safe characters, ending in .html / .htm. Every segment
+ * public/ then one or more path segments of safe characters, ending in .html. Every segment
  * starts with a letter, digit, "_" or "-", so "." and ".." (and dot-files) cannot appear; ":" "%"
  * "\" "?" "#" and "//" cannot appear at all, so the result is never a URL, never absolute, never
  * percent-encoded traversal, and needs no encoding to sit in the frame's address.
  */
-const ENTRY_RE = /^public\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.html?$/;
+const ENTRY_RE = /^public\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.html$/;
 
 function entryProblem(entry) {
   if (typeof entry !== 'string' || !entry) return 'entry is required';
@@ -58,7 +58,8 @@ function entryProblem(entry) {
 function cleanTitle(v) {
   if (typeof v !== 'string') return '';
   // eslint-disable-next-line no-control-regex
-  return v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);
+  // Control characters, and the bidi overrides/isolates that could make a title read as something else.
+  return v.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);
 }
 
 /**

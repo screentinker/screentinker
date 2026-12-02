@@ -58,7 +58,8 @@ test('the context is exactly four fields and never a token', async () => {
 test('the frame address is re-checked on the dashboard side', async () => {
   const { framePath, parsePluginRoute } = await loadFrame();
   assert.equal(framePath('/plugins/tools/tools.html', 'tools'), 'tools.html');
-  assert.equal(framePath('/plugins/tools/sub/a.htm', 'tools'), 'sub/a.htm');
+  assert.equal(framePath('/plugins/tools/sub/a.html', 'tools'), 'sub/a.html');
+  assert.equal(framePath('/plugins/tools/a.htm', 'tools'), null, '.html only, as the server validates');
   for (const bad of ['/plugins/other/tools.html', '/plugins/tools/../x.html', '/plugins/tools/./x.html', 'https://evil.example/plugins/tools/x.html',
     '//evil.example/plugins/tools/x.html', 'javascript:alert(1)', '/plugins/tools/x.js', '/plugins/tools/x.html?y', '/plugins/tools/', '/api/plugins/tools/x.html', 5]) {
     assert.equal(framePath(bad, 'tools'), null, String(bad));
@@ -99,7 +100,7 @@ function runSdk({ framed = true } = {}) {
   };
   win.parent = framed ? parent : win;
   win.window = win;
-  const ctx = vm.createContext({ window: win, document, Headers: globalThis.Headers, Promise, Object, console });
+  const ctx = vm.createContext({ window: win, document, Headers: globalThis.Headers, URL: globalThis.URL, Promise, Object, console });
   vm.runInContext(src, ctx);
   return { win, posted, attrs, appended, parent, fire: (event) => listeners.message(event) };
 }
@@ -139,6 +140,15 @@ test('ScreenTinker.api reaches only /api/plugins/ and carries the session itself
   await assert.rejects(() => s.win.ScreenTinker.api('/api/admin/users'), /only reaches/);
   await assert.rejects(() => s.win.ScreenTinker.api('/api/plugins/x/../../admin'), /only reaches/);
   await assert.rejects(() => s.win.ScreenTinker.api('https://evil.example/api/plugins/x'), /only reaches/);
+  // Encoded dot-segments resolve OUT of /api/plugins/ (new URL('/api/plugins/%2e%2e/auth/me') is
+  // /api/auth/me), so they must never get the session; nor encoded slashes or backslashes.
+  for (const bad of ['/api/plugins/%2e%2e/auth/me', '/api/plugins/x/%2e%2e/%2e%2e/admin/users', '/api/plugins/x/%2E%2E/%2E%2E/admin',
+    '/api/plugins/.%2e/auth/me', '/api/plugins/x%2f..%2f..%2fadmin', '/api/plugins/x%5c..%5cadmin', '/api/plugins/x\\..\\..\\admin',
+    '/api/plugins/x/../../admin', 5, null]) {
+    await assert.rejects(() => s.win.ScreenTinker.api(bad), /only reaches/, String(bad));
+  }
+  const [q] = await s.win.ScreenTinker.api('/api/plugins/tools/items?x=1');
+  assert.equal(q, '/api/plugins/tools/items?x=1');
   const [url, opts] = await s.win.ScreenTinker.api('/api/plugins/tools/items');
   assert.equal(url, '/api/plugins/tools/items');
   assert.equal(opts.headers.get('Authorization'), 'Bearer jwt-abc');
@@ -149,7 +159,7 @@ test('ScreenTinker.api reaches only /api/plugins/ and carries the session itself
 test('the route is registered only when /me says plugins are on, and renders the plugin page view', () => {
   const app = read('js/app.js');
   assert.match(app, /import \* as pluginPage from '\.\/views\/plugin-page\.js';/);
-  assert.match(app, /\} else if \(hash\.startsWith\('#\/plugins\/'\) && pluginPagesEnabled\(getCurrentUser\(\)\)\) \{[\s\S]{0,300}?currentView = pluginPage;\s*pluginPage\.render\(app, hash\);/);
+  assert.match(app, /\} else if \(hash\.startsWith\('#\/plugins\/'\) && pluginPagesEnabled\(getCurrentUser\(\)\) && !selectedRemoteOrg\(\)\) \{[\s\S]{0,300}?currentView = pluginPage;\s*pluginPage\.render\(app, hash\);/);
   assert.match(app, /syncPluginNav\(user\);/, 'the sidebar group is synced with the user');
   assert.match(app, /link\.dataset\.view === 'plugin:' \+ hash\.slice\(10\)/, 'the active link');
   const nav = read('js/components/plugin-nav.js');
@@ -167,6 +177,13 @@ test('the view renders the page in a same-origin frame with no sandbox, listenin
   assert.match(view, /window\.removeEventListener\('message', onMessage\)/, 'cleanup removes the listener');
   assert.doesNotMatch(view, /innerHTML/, 'plugin text is never markup');
   assert.match(view, /h1\.textContent = page\.title;/);
+  // A stale render (A -> home -> A before the first list arrived) bails after its await.
+  assert.match(view, /const gen = \+\+generation;[\s\S]{0,200}await getPluginPages\(\);\s*if \(gen !== generation \|\| window\.location\.hash !== hash\) return;/);
+  assert.match(view, /export function cleanup\(\) \{\s*generation\+\+;/, 'leaving the view makes an in-flight render stale');
+  // A /me refresh asks the server again, so a role change reaches the frame without a reload.
+  assert.match(view, /window\.addEventListener\('user-refreshed', onUserRefreshed\)/);
+  assert.match(view, /getPluginPages\(true\)\.then\(\(fresh\) => \{[\s\S]{0,400}role = fresh\.role;\s*send\(\);/);
+  assert.match(view, /window\.removeEventListener\('user-refreshed', onUserRefreshed\)/);
   assert.match(view, /frame\.title = page\.title;/);
 });
 

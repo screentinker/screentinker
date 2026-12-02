@@ -81,6 +81,7 @@ test('an absolute path or a URL as entry drops the page', () => {
     'public/tools.html?x=1': /\.html file/,
     'public/tools.html#frag': /\.html file/,
     'public/tools.js': /\.html file/,
+    'public/tools.htm': /\.html file/,
     'tools.html': /under public/,
     'public/': /\.html file/,
     '': /required/,
@@ -120,6 +121,10 @@ test('ids are slugs, titles are required text, platformAdminOnly is a boolean', 
   const { manifest } = pagesOf({ pages: [{ ...good, title: 'A\u0000B\n<img src=x onerror=alert(1)>' + 'x'.repeat(100) }] });
   assert.equal(manifest.dashboard.pages[0].title.length, 64);
   assert.match(manifest.dashboard.pages[0].title, /^A B <img src=x onerror=alert\(1\)>/, 'kept verbatim as TEXT; the dashboard sets it with textContent');
+  // Bidi overrides and isolates cannot reorder how a title reads.
+  const { manifest: bidi } = pagesOf({ pages: [{ ...good, title: 'Tools\u202Eexe.lmth\u202C \u2066x\u2069' }] });
+  assert.doesNotMatch(bidi.dashboard.pages[0].title, /[\u202a-\u202e\u2066-\u2069]/);
+  assert.equal(bidi.dashboard.pages[0].title, 'Tools exe.lmth x');
 });
 
 test('the icon is a name from the fixed set; anything else falls back to the default', () => {

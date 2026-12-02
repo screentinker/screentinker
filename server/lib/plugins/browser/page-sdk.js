@@ -73,6 +73,21 @@
     try { return window.localStorage.getItem('token'); } catch (e) { return null; }
   }
 
+  /*
+   * The path api() may send the session to, or null. Checked on the RESOLVED address, not the string:
+   * "/api/plugins/%2e%2e/auth/me" resolves to /api/auth/me. Encoded dots and slashes and backslashes
+   * are refused outright, then the browser's own resolution must stay on this origin under /api/plugins/.
+   */
+  function resolveApiPath(path) {
+    if (typeof path !== 'string' || path.indexOf('/api/plugins/') !== 0) return null;
+    if (/\\|%2e|%2f|%5c/i.test(path)) return null;
+    var u;
+    try { u = new URL(path, origin); } catch (e) { return null; }
+    if (u.origin !== origin || u.pathname.indexOf('/api/plugins/') !== 0) return null;
+    if (u.pathname.split('/').some(function (s) { return s === '..' || s === '.'; })) return null;
+    return u.pathname + u.search;
+  }
+
   window.ScreenTinker = Object.freeze({
     /** Call fn with the context now (if one has arrived) and every time the dashboard sends it. */
     onContext: function (fn) {
@@ -83,9 +98,8 @@
     get context() { return current; },
     /** fetch() a path under /api/plugins/ with the signed-in session. */
     api: function (path, init) {
-      if (typeof path !== 'string' || path.indexOf('/api/plugins/') !== 0 || path.indexOf('..') !== -1) {
-        return Promise.reject(new Error('ScreenTinker.api only reaches /api/plugins/...'));
-      }
+      var target = resolveApiPath(path);
+      if (!target) return Promise.reject(new Error('ScreenTinker.api only reaches /api/plugins/...'));
       var opts = init ? Object.assign({}, init) : {};
       var headers = new Headers(opts.headers || {});
       var t = token();
@@ -93,7 +107,7 @@
       if (opts.body && typeof opts.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
       opts.headers = headers;
       opts.credentials = 'same-origin';
-      return window.fetch(path, opts);
+      return window.fetch(target, opts);
     },
   });
 

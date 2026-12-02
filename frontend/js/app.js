@@ -402,7 +402,7 @@ async function refreshCurrentUser() {
     }
     // #945: a plugin page opened before /me said plugins are on (first load after sign-in) fell
     // through to the home page. Now that it has said so, show the page that was asked for.
-    if (hash.startsWith('#/plugins/') && pluginPagesEnabled(fresh) && currentView !== pluginPage) route();
+    if (hash.startsWith('#/plugins/') && pluginPagesEnabled(fresh) && !selectedRemoteOrg() && currentView !== pluginPage) route();
   } catch {}
 }
 
@@ -988,9 +988,10 @@ function route() {
     // the #/billing route below documents). Not a bare startsWith, so no future #/settings-x matches.
     currentView = settings;
     settings.render(app);
-  } else if (hash.startsWith('#/plugins/') && pluginPagesEnabled(getCurrentUser())) {
+  } else if (hash.startsWith('#/plugins/') && pluginPagesEnabled(getCurrentUser()) && !selectedRemoteOrg()) {
     // #945 plugin dashboard pages. Only a route at all when /me says plugins are on (P1); otherwise
-    // the address falls through to the home page like any unknown one.
+    // the address falls through to the home page like any unknown one. Not with a remote (mesh)
+    // organization selected either: the pages belong to THIS server, as the sidebar group does.
     currentView = pluginPage;
     pluginPage.render(app, hash);
   } else if (hash.startsWith('#/billing')) {
