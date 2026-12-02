@@ -282,6 +282,10 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// #940: the kinds whose picture may come from a data source field (lib/data-sources/images.js).
+const IMAGE_DS_KINDS = new Set(['image', 'lettering']);
+const dsImages = require('./data-sources/images');
+
 /** A slot name — the join key between template and record. */
 const SLOT_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
 /* `W:H`, both small positive integers. Matched rather than checked against slide-deck's ASPECTS
@@ -465,6 +469,14 @@ function normalizeSlide(raw) {
       w: clamp(box.w, 0.5, 200, 40),
       h: box.h == null ? null : clamp(box.h, 0.1, 200, 10),
       contentId: typeof src.content_id === 'string' && src.content_id.length <= 64 ? src.content_id : null,
+      /*
+       * #940: a photo or lettering artwork bound to a data source field (`{{ds:slug.field}}`, one tag
+       * and nothing else). The server downloads the image the field points at into the library
+       * (lib/data-sources/images.js) and the binding is resolved to that item's content_id BEFORE the
+       * renderer runs, so the renderer itself never sees a URL. Present only when set, so a slide
+       * without one normalizes to exactly the object it always did.
+       */
+      ...(IMAGE_DS_KINDS.has(kind) && dsImages.normalizeBinding(src.content_ds) ? { contentDs: dsImages.normalizeBinding(src.content_ds) } : {}),
       style: {
         color: color(style.color, '#FFFFFF'),
         /*
@@ -576,6 +588,8 @@ function normalizeSlide(raw) {
      */
     backgroundVideoContentId: typeof tplIn.background_video_content_id === 'string'
       && tplIn.background_video_content_id.length <= 64 ? tplIn.background_video_content_id : null,
+    // #940: the background photo from a data source field, as contentDs above. Only when set.
+    ...(dsImages.normalizeBinding(tplIn.background_ds) ? { backgroundDs: dsImages.normalizeBinding(tplIn.background_ds) } : {}),
     backgroundDim: clamp(tplIn.background_dim, 0, 1, 0),
     /*
      * ⚠️ CARRIED, NEVER PLAYED HERE. NEITHER TRACK IS RENDERED INTO THE SLIDE DOCUMENT.

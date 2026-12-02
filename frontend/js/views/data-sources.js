@@ -205,6 +205,21 @@ function sourceSummary(ds) {
   }
 }
 
+/*
+ * #940: the last image pass of a source whose fields slides show as photos: how many images it
+ * shows and, when some could not be fetched, why (the server's operator-safe words). Those fields
+ * keep their last good image, so this is a warning, not an outage.
+ */
+function imageStatusLine(ds) {
+  const st = ds.image_status;
+  if (!st || typeof st !== 'object' || !(st.fields > 0)) return '';
+  const errs = Array.isArray(st.errors) ? st.errors.slice(0, 5) : [];
+  const line = t('data_sources.images_line', { n: Number(st.images) || 0 });
+  if (!errs.length) return `<div class="ds-card-sub" style="margin:4px 0 0">${esc(line)}</div>`;
+  return `<div class="ds-card-error" role="status" style="background:rgba(202,138,4,.12);border-color:rgba(202,138,4,.4)">
+    ${esc(line)} ${esc(t('data_sources.images_warn'))}<ul style="margin:4px 0 0;padding-left:18px">${errs.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
+}
+
 function renderDataSourceCard(ds) {
   const st = ds.last_status === 'ok' ? 'ok' : ds.last_status === 'pending' ? 'pending' : 'error';
   // A short state word; the real error is in the box under the meta rows (and the pill's tooltip).
@@ -229,6 +244,7 @@ function renderDataSourceCard(ds) {
         <div><dt>${esc(t('data_sources.last_changed_label'))}</dt><dd title="${esc(t('data_sources.last_changed_hint'))}">${esc(relTime(ds.updated_at))}</dd></div>
       </dl>
       ${ds.last_error ? `<div class="ds-card-error" role="alert">${esc(ds.last_error)}</div>` : ''}
+      ${imageStatusLine(ds)}
       <button class="ds-vars-toggle" data-act="toggle-variables" data-id="${esc(ds.id)}" aria-expanded="false" aria-controls="vars-drawer-${esc(ds.id)}">
         <span>${esc(t('data_sources.variables_n', { n: nVars }))}</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>

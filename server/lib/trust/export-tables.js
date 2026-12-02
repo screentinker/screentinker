@@ -238,6 +238,8 @@ const EXCLUDED = {
   host_traffic_hourly: 'the server\'s own network interface counters: about the old machine, not the organization',
   hardware_submissions: 'the public certified-hardware queue',
   ota_rollouts: 'player release rollouts, instance-wide',
+  data_source_images: 'which image URL of a data source was downloaded into which library item (#940): a fetch cache, rebuilt by the first sync on the new server',
+  data_source_image_fields: 'which downloaded image a data source field shows now (#940): rebuilt by the first sync on the new server',
   plugin_allowlist: 'instance plugin approvals',
   plugin_state: 'instance plugin state',
   template_catalogs: 'instance template catalog configuration',
