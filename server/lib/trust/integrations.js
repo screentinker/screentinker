@@ -284,6 +284,16 @@ const INTEGRATIONS = [
     },
   },
   {
+    // Immich albums (lib/immich.js): per sync, so the hosts are the Immich servers the syncs name.
+    id: 'immich', level: 'org', customerData: false,
+    status(ctx) {
+      const sc = wsScope(ctx);
+      const folders = count(ctx, 'cloud_folders', "enabled = 1 AND provider = 'immich'", sc);
+      const hosts = hostsFrom(ctx, "SELECT DISTINCT drive_id AS u FROM cloud_folders WHERE enabled = 1 AND provider = 'immich'", sc);
+      return { enabled: folders > 0, count: folders, hosts };
+    },
+  },
+  {
     id: 'bi', level: 'org', customerData: false,
     status(ctx) {
       const sc = orgScope(ctx);

@@ -7,7 +7,8 @@ Many features fetch a URL that someone typed in:
 - Canva;
 - embedded renders and the media proxy;
 - plugin egress;
-- hosted AI endpoints.
+- hosted AI endpoints;
+- Immich album syncs ([immich.md](immich.md)).
 
 Every one of those requests goes through one guard (`server/lib/ssrf-guard.js`). The guard allows
 only http(s), resolves the host, refuses any **private, loopback or link-local** address, and pins the

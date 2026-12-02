@@ -1,0 +1,325 @@
+'use strict';
+
+/*
+ * Immich (a self-hosted photo server) as a folder-sync provider for lib/cloud-folders.js: ONE ALBUM
+ * is synced like a folder, so its photos and videos land in the content library and, optionally, a
+ * playlist that follows the album. Same three calls as lib/m365.js and lib/gdrive.js
+ * (resolveFolder, listFolder, downloadFile); everything else (change detection, removal only on a
+ * complete listing, quotas, the 500-file cap, playlists) is the shared engine.
+ *
+ * Per SYNC, not per organization: each cloud_folders row with provider 'immich' carries
+ *   drive_id     the Immich server's base URL ("https://photos.example.com", or "http://immich.lan:2283")
+ *   item_id      the album id (a UUID)
+ *   share_url    `${base}/albums/${id}`, the album's own page in Immich (no secret in it)
+ *   api_key_enc  the API key, encrypted with lib/secretbox. Never returned by any API response (the
+ *                folder answers has_api_key), on the mesh replication BLOCKLIST and redacted from
+ *                trust exports (lib/secret-names.js matches `_enc`).
+ *
+ * Immich API used (sent with the `x-api-key` header):
+ *   GET  /api/albums                      albums the key's user owns or that are shared with them
+ *   GET  /api/albums/{id}                 the album and its assets (AlbumResponseDto.assets)
+ *   POST /api/search/metadata             { albumIds: [id] }, paged: used when the album answer
+ *                                         carries no asset list, or fewer assets than assetCount
+ *   GET  /api/assets/{id}/original        the original file's bytes
+ * The key needs album.read, asset.read and asset.download (or "all").
+ *
+ * ⚠️ EVERY REQUEST GOES THROUGH lib/ssrf-guard.js guardedRequest. Immich usually runs on the LAN, which
+ * the guard refuses unless the operator opened it with OUTBOUND_ALLOW_HOSTS / OUTBOUND_ALLOW_PRIVATE
+ * (docs/outbound-requests.md). There is no bypass here. Redirects are NOT followed (maxRedirects 0):
+ * the guard strips Authorization and Cookie on a cross-origin hop but not x-api-key, and Immich has
+ * no reason to redirect its own API.
+ *
+ * Only IMAGE and VIDEO assets whose type the library accepts are media; anything else (RAW files,
+ * audio, "other") is listed as not media, so it is counted and skipped. Trashed, offline and hidden
+ * assets (a live photo's motion part) are not listed at all: they leave the playlist like a photo
+ * taken out of the album.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { pipeline } = require('stream/promises');
+const config = require('../config');
+
+const TIMEOUT_MS = 20000;
+const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+const DOWNLOAD_IDLE_MS = 60 * 1000;
+// An album answer carries every asset with its EXIF block, a few KB each: this holds several thousand.
+// A larger album is listed through the paged search API instead (listFolder).
+const MAX_JSON_BYTES = 16 * 1024 * 1024;
+const SEARCH_PAGE = 250;
+const MAX_PAGES = 100;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Printable ASCII without spaces: what an Immich API key looks like (base64url-ish, ~43 chars).
+const KEY_RE = /^[\x21-\x7e]{16,256}$/;
+
+// What lib/upload-sniff.js accepts, so a listed file is one the library can take.
+const MEDIA_MIME_RE = /^(image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)|video\/(mp4|webm|quicktime))$/i;
+const MEDIA_EXT_RE = /\.(jpe?g|png|gif|webp|bmp|avif|heic|heif|mp4|m4v|webm|mov)$/i;
+
+class ImmichError extends Error {
+  constructor(message, { status = 400, code = 'immich_error' } = {}) { super(message); this.status = status; this.code = code; }
+}
+
+/* ============================== addresses and keys ============================== */
+
+/**
+ * The Immich server's base URL from what a person typed: the server address, an album link
+ * (".../albums/<id>") or an address ending in /api. http(s) only, no user:password@, no query.
+ * Returns "scheme://host[:port][/prefix]" without a trailing slash.
+ */
+function normaliseBase(input) {
+  let u;
+  try { u = new URL(String(input || '').trim()); } catch { throw new ImmichError('Enter your Immich server\'s address, for example https://photos.example.com or http://immich.lan:2283.', { code: 'immich_bad_url' }); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new ImmichError('The Immich address must start with http:// or https://.', { code: 'immich_bad_url' });
+  if (u.username || u.password) throw new ImmichError('Leave the user name and password out of the Immich address; the API key is entered separately.', { code: 'immich_bad_url' });
+  let p = u.pathname.replace(/\/+$/, '');
+  p = p.replace(/\/albums\/[^/]*$/i, '').replace(/\/(albums|photos)$/i, '').replace(/\/api$/i, '');
+  if (!/^(\/[A-Za-z0-9._~-]+)*$/.test(p)) throw new ImmichError('That does not look like an Immich server address.', { code: 'immich_bad_url' });
+  return `${u.protocol}//${u.host}${p}`;
+}
+
+/** { base, albumId } from an album link (what the album page in Immich shows in the address bar). */
+function parseAlbumRef(input) {
+  let u;
+  try { u = new URL(String(input || '').trim()); } catch { throw new ImmichError('Choose an album.', { code: 'immich_bad_album' }); }
+  const m = /\/albums\/([^/]+)\/?$/i.exec(u.pathname);
+  if (!m || !UUID_RE.test(m[1])) throw new ImmichError('Choose an album (an Immich album link ends in /albums/ and the album\'s id).', { code: 'immich_bad_album' });
+  return { base: normaliseBase(input), albumId: m[1].toLowerCase() };
+}
+
+/** Canonical album link, stored as the folder's share_url. */
+function validateShareUrl(input) {
+  const { base, albumId } = parseAlbumRef(input);
+  return `${base}/albums/${albumId}`;
+}
+
+/** The API key as typed (trimmed), or throws. */
+function validateApiKey(input) {
+  const k = String(input == null ? '' : input).trim();
+  if (!k) throw new ImmichError('Enter an Immich API key (in Immich: Account Settings, API Keys).', { code: 'immich_no_key' });
+  if (!KEY_RE.test(k)) throw new ImmichError('That does not look like an Immich API key. Copy the key Immich shows once, when it is created.', { code: 'immich_bad_key' });
+  return k;
+}
+
+/** The decrypted key of a synced album, or throws. Fails CLOSED when it cannot be decrypted. */
+function apiKeyFor(folder) {
+  if (!folder || !folder.api_key_enc) throw new ImmichError('This album has no Immich API key stored (an imported or older sync). Enter one with "Change API key".', { status: 409, code: 'immich_no_key' });
+  const k = require('./secretbox').decrypt(folder.api_key_enc);
+  if (!k) throw new ImmichError('The Immich API key could not be decrypted (the server\'s secret changed). Enter it again with "Change API key".', { status: 409, code: 'immich_key_unreadable' });
+  return k;
+}
+
+/* ============================== HTTP ============================== */
+
+/** A transport failure from lib/ssrf-guard, as something a person can act on. Never echoes the key. */
+function transportError(e) {
+  const ssrf = require('./ssrf-guard');
+  if (e instanceof ImmichError) return e;
+  if (e && e.code === 'ssrf') {
+    return new ImmichError(`This server will not connect to that address.${config.selfHosted ? ` ${ssrf.privateAddressHint()}` : ''}`, { status: 400, code: 'ssrf_refused' });
+  }
+  if (e && e.code === 'timeout') return new ImmichError('Immich did not answer in time.', { status: 504, code: 'immich_timeout' });
+  if (e && e.code === 'too-many-redirects') {
+    return new ImmichError('Immich answered with a redirect. Enter the exact address Immich is served at (often https:// instead of http://, or without a path).', { status: 502, code: 'immich_redirect' });
+  }
+  if (e && e.code === 'size-limit') return new ImmichError('Immich\'s answer was too large.', { status: 502, code: 'immich_too_large' });
+  return new ImmichError(`Could not reach Immich (${(e && e.code) || 'connection failed'}).`, { status: 502, code: 'immich_unreachable' });
+}
+
+function statusError(status, what) {
+  if (status === 401) return new ImmichError('Immich did not accept the API key. Check it, or create a new one in Immich (Account Settings, API Keys).', { status: 400, code: 'immich_auth' });
+  if (status === 403) return new ImmichError('The Immich API key is not allowed to do this. Give it the album.read, asset.read and asset.download permissions (or all).', { status: 400, code: 'immich_forbidden' });
+  if (status === 404 || status === 400) return new ImmichError(`Immich could not find ${what}. It may be gone, or not visible to the API key's user.`, { status: 404, code: 'immich_not_found' });
+  if (status === 429 || status === 503) return new ImmichError('Immich is busy; the next sync will try again.', { status: 502, code: `immich_${status}` });
+  return new ImmichError(`Immich answered ${status}.`, { status: 502, code: `immich_${status}` });
+}
+
+/** One JSON call to `${base}/api${p}`. */
+async function apiJson(base, apiKey, p, { method = 'GET', body = null, what = 'that' } = {}) {
+  const { guardedRequest } = require('./ssrf-guard');
+  let r;
+  try {
+    r = await guardedRequest(`${base}/api${p}`, {
+      method,
+      headers: { 'x-api-key': apiKey, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      maxRedirects: 0, timeoutMs: TIMEOUT_MS, maxBytes: MAX_JSON_BYTES, responseType: 'text', acceptAnyStatus: true,
+    });
+  } catch (e) { throw transportError(e); }
+  if (r.statusCode < 200 || r.statusCode >= 300) throw statusError(r.statusCode, what);
+  try { return JSON.parse(r.text); } catch { throw new ImmichError('Immich answered with something that is not JSON. Is that the Immich server\'s address?', { status: 502, code: 'immich_not_json' }); }
+}
+
+/* ============================== albums ============================== */
+
+/** The albums the key's user can see (owned and shared), by name: [{ id, name, asset_count, shared }]. */
+async function listAlbums(baseInput, apiKeyInput) {
+  const base = normaliseBase(baseInput);
+  const apiKey = validateApiKey(apiKeyInput);
+  const body = await apiJson(base, apiKey, '/albums', { what: 'the album list' });
+  if (!Array.isArray(body)) throw new ImmichError('Immich answered with something that is not an album list. Is that the Immich server\'s address?', { status: 502, code: 'immich_not_albums' });
+  const albums = body.filter((a) => a && typeof a.id === 'string' && UUID_RE.test(a.id)).map((a) => ({
+    id: a.id.toLowerCase(), name: String(a.albumName || '').slice(0, 200) || 'Album',
+    asset_count: Number.isFinite(Number(a.assetCount)) ? Number(a.assetCount) : null, shared: !!a.shared,
+  }));
+  albums.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  return { base, albums };
+}
+
+/**
+ * Resolve an album link with the key: { driveId: base, itemId: album id, name, webUrl }. The key is
+ * passed in by lib/cloud-folders createFolder (not stored yet at that point).
+ */
+async function resolveFolder(_orgId, shareUrl, { apiKey } = {}) {
+  const { base, albumId } = parseAlbumRef(shareUrl);
+  const key = validateApiKey(apiKey);
+  const album = await apiJson(base, key, `/albums/${albumId}?withoutAssets=true`, { what: 'that album' });
+  if (!album || String(album.id || '').toLowerCase() !== albumId) throw new ImmichError('Immich answered with a different album.', { status: 502, code: 'immich_bad_album' });
+  return { driveId: base, itemId: albumId, name: String(album.albumName || '').slice(0, 120) || 'Immich album', webUrl: `${base}/albums/${albumId}` };
+}
+
+/* ============================== listing ============================== */
+
+// A file name from Immich, safe as a path segment under the synced album: no separators, no controls.
+function cleanName(v, id) {
+  // eslint-disable-next-line no-control-regex
+  const n = String(v || '').replace(/[/\\\x00-\x1f\x7f]/g, '_').trim().slice(0, 255);
+  return n || `${id}`;
+}
+
+function toFile(a) {
+  if (!a || typeof a.id !== 'string' || !UUID_RE.test(a.id)) return null;
+  // Not in the album as far as a screen is concerned: trashed, its file missing, or a hidden part.
+  if (a.isTrashed || a.isOffline || a.visibility === 'hidden' || a.isVisible === false) return null;
+  const name = cleanName(a.originalFileName, a.id);
+  const mime = String(a.originalMimeType || '');
+  const type = String(a.type || '').toUpperCase();
+  const media = (type === 'IMAGE' || type === 'VIDEO') && (mime ? MEDIA_MIME_RE.test(mime) : MEDIA_EXT_RE.test(name));
+  const size = Number(a.exifInfo && a.exifInfo.fileSizeInByte) || 0;
+  // The checksum is the original file's SHA-1: it changes exactly when the bytes do.
+  return { id: a.id.toLowerCase(), name, size, tag: String(a.checksum || a.fileModifiedAt || a.updatedAt || ''), mime, media };
+}
+
+/** Every asset of the album through the search API, paged. { assets, complete }. */
+async function searchAlbum(base, key, albumId, maxMedia) {
+  const assets = [];
+  let page = 1;
+  let media = 0;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const body = await apiJson(base, key, '/search/metadata', { method: 'POST', body: { albumIds: [albumId], page, size: SEARCH_PAGE, withExif: true }, what: 'that album' });
+    const items = body && body.assets && Array.isArray(body.assets.items) ? body.assets.items : null;
+    if (!items) throw new ImmichError('Immich\'s search answer has no asset list.', { status: 502, code: 'immich_bad_search' });
+    for (const a of items) { assets.push(a); const f = toFile(a); if (f && f.media) media++; }
+    const next = body.assets.nextPage;
+    if (next == null || next === '' || !items.length) return { assets, complete: true };
+    if (media >= maxMedia) return { assets, complete: false };
+    page = Number(next);
+    if (!Number.isInteger(page) || page < 1) return { assets, complete: false };
+  }
+  return { assets, complete: false };
+}
+
+/**
+ * The album's assets as files: { files, folders: [], complete }. Same contract as the other
+ * providers' listFolder; an album has no subfolders. `folder` (the cloud_folders row) carries the key.
+ *
+ * ⚠️ COMPLETE ONLY WHEN EVERY ASSET WAS SEEN. The album answer's asset list is used when it holds
+ * assetCount assets; otherwise (a server that leaves assets out of the album answer, or a short
+ * list) the search API pages through the album. If that cannot be done either, the listing is
+ * marked incomplete, so a sync adds and updates but removes nothing.
+ */
+async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, folder = null } = {}) {
+  if (!UUID_RE.test(String(itemId))) throw new ImmichError('The stored album id is not valid.', { status: 500 });
+  const base = normaliseBase(driveId);
+  const key = apiKeyFor(folder);
+  const what = 'the album';
+  const nothingRemoved = (e) => { if (e instanceof ImmichError && !/Nothing was removed/.test(e.message)) e.message += ' Nothing was removed.'; return e; };
+  let album;
+  try {
+    try { album = await apiJson(base, key, `/albums/${itemId}`, { what }); }
+    catch (e) {
+      if (!(e instanceof ImmichError) || e.code !== 'immich_too_large') throw e;
+      album = await apiJson(base, key, `/albums/${itemId}?withoutAssets=true`, { what });
+      if (album && typeof album === 'object') delete album.assets;
+    }
+  } catch (e) { throw nothingRemoved(e); }
+  if (!album || String(album.id || '').toLowerCase() !== String(itemId).toLowerCase()) throw new ImmichError('Immich answered with a different album. Nothing was removed.', { status: 502, code: 'immich_bad_album' });
+  const count = Number(album.assetCount);
+  let assets = Array.isArray(album.assets) ? album.assets : null;
+  let complete = true;
+  if (!assets || (Number.isFinite(count) && assets.length < count)) {
+    try {
+      const s = await searchAlbum(base, key, String(itemId), maxMedia);
+      assets = s.assets;
+      // The search may leave out assets the album holds (archived ones, depending on the Immich
+      // version): unless it found as many as the album counts, it removes nothing.
+      complete = s.complete && (!Number.isFinite(count) || new Set(assets.map((a) => a && a.id)).size >= count);
+    } catch (e) {
+      if (e instanceof ImmichError && (e.code === 'immich_auth' || e.code === 'immich_forbidden')) throw e;
+      if (!assets) throw new ImmichError(`Immich did not list the album's photos (${e && e.message}). Nothing was removed.`, { status: 502, code: 'immich_no_assets' });
+      complete = false;   // a short album answer and no search: add what is there, remove nothing
+    }
+  }
+  const files = [];
+  const seen = new Set();
+  let media = 0;
+  for (const a of assets) {
+    const f = toFile(a);
+    if (!f || seen.has(f.id)) continue;
+    seen.add(f.id);
+    if (f.media && media >= maxMedia) { complete = false; break; }
+    files.push(f);
+    if (f.media) media++;
+  }
+  return { files, folders: [], complete };
+}
+
+/* ============================== download ============================== */
+
+/** Download one asset's original to `destDir`, refusing anything over `maxBytes`. Returns { path, size }. */
+async function downloadFile(_orgId, driveId, itemId, { destDir, maxBytes, folder = null } = {}) {
+  if (!UUID_RE.test(String(itemId))) throw new ImmichError('Not an Immich asset id.', { status: 400 });
+  const base = normaliseBase(driveId);
+  const key = apiKeyFor(folder);
+  const { guardedRequest } = require('./ssrf-guard');
+  let r;
+  try {
+    r = await guardedRequest(`${base}/api/assets/${String(itemId).toLowerCase()}/original`, {
+      headers: { 'x-api-key': key, Accept: 'application/octet-stream' },
+      maxRedirects: 0, timeoutMs: TIMEOUT_MS, idleTimeoutMs: DOWNLOAD_IDLE_MS, responseType: 'stream', acceptAnyStatus: true,
+    });
+  } catch (e) { throw transportError(e); }
+  const res = r.res;
+  if (r.statusCode !== 200) { res.resume(); throw statusError(r.statusCode, 'that photo'); }
+  const declared = Number(res.headers['content-length']);
+  if (maxBytes && declared > maxBytes) { res.destroy(); throw new ImmichError('The file is larger than this server accepts.', { status: 413, code: 'too_large' }); }
+  const dest = path.join(destDir, `${crypto.randomUUID()}.part`);
+  const out = fs.createWriteStream(dest);
+  let total = 0;
+  // The guard's deadline covers the headers; the body gets its own (and the idle timer above).
+  const deadline = setTimeout(() => res.destroy(new ImmichError('Immich did not finish sending the file in time.', { status: 504, code: 'immich_timeout' })), DOWNLOAD_TIMEOUT_MS);
+  if (deadline.unref) deadline.unref();
+  try {
+    await pipeline(res, async function* (src) {
+      for await (const chunk of src) {
+        total += chunk.length;
+        if (maxBytes && total > maxBytes) throw new ImmichError('The file is larger than this server accepts.', { status: 413, code: 'too_large' });
+        yield chunk;
+      }
+    }, out);
+  } catch (e) {
+    if (!out.closed) await new Promise((done) => { out.once('close', done); out.destroy(); });
+    await fs.promises.unlink(dest).catch(() => { /* */ });
+    if (e instanceof ImmichError) throw e;
+    if (e && e.syscall && e.path === dest) throw new ImmichError(`Could not save the downloaded file on this server (${e.code || e.message}).`, { status: 500, code: 'write_failed' });
+    throw transportError(e);
+  } finally { clearTimeout(deadline); }
+  return { path: dest, size: total };
+}
+
+module.exports = {
+  ImmichError, normaliseBase, parseAlbumRef, validateShareUrl, validateApiKey, apiKeyFor,
+  listAlbums, resolveFolder, listFolder, downloadFile,
+  NEEDS_API_KEY: true, UUID_RE,
+};

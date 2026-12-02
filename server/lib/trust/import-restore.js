@@ -985,7 +985,13 @@ const HOOKS = {
   screen_verification_incidents(r, row) { if (!row.resolved_at) { row.resolved_at = now(); row.resolved_reason = 'imported'; } return row; },
   org_sso_providers(r, row) { row.enabled = 0; row.client_secret_enc = null; return row; },
   org_scim_settings(r, row) { row.enabled = 0; return row; },
-  cloud_folders(r, row) { row.enabled = 0; row.sync_lease_until = null; row.last_error = 'Imported from another server: reconnect Microsoft 365, then switch the folder on.'; return row; },
+  cloud_folders(r, row) {
+    row.enabled = 0; row.sync_lease_until = null;
+    // An Immich album's API key is not in the export (it is a secret): it is entered again here.
+    row.last_error = row.provider === 'immich' ? 'Imported from another server: enter the Immich API key again (Change API key), then switch the album on.'
+      : 'Imported from another server: reconnect Microsoft 365, then switch the folder on.';
+    return row;
+  },
   data_sources(r, row, raw) {
     if (dataSourceNeedsSecret(raw).needs) { row.last_status = 'error'; row.last_error = 'Imported from another server: enter the credentials again.'; }
     return row;

@@ -5748,6 +5748,16 @@ migrationStep('native video plane per display', () => {
   try { db.prepare('ALTER TABLE devices ADD COLUMN native_video INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.native_video added'); } catch (_) { /* present */ }
 });
 
+migrationStep('Immich album sync', () => {
+  /*
+   * lib/immich.js: an Immich album synced like a folder (cloud_folders provider 'immich'). Its API key
+   * is per sync, on the row, encrypted with lib/secretbox. Never returned by the API (has_api_key),
+   * on the mesh replication BLOCKLIST, and dropped from trust exports by its `_enc` name. NULL for
+   * every other provider.
+   */
+  try { db.prepare('ALTER TABLE cloud_folders ADD COLUMN api_key_enc TEXT').run(); } catch (_) { /* present */ }
+});
+
 /*
  * #792: a content request can carry a WEBSITE instead of a file. It becomes a webpage widget (the
  * thing every player already renders for a URL), so the request points at a widget instead of a

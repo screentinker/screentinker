@@ -11,6 +11,10 @@
  *                      operator enabled them (GET /m365/local answers available:false otherwise, and the
  *                      option is not shown). Folder and file names from a share are untrusted: esc() or
  *                      textContent only.
+ *                      Immich albums (provider 'immich') need no org setup: an org owner/admin enters the
+ *                      Immich address and an API key, picks an album from the list Immich returns
+ *                      (POST /m365/immich/albums), and the key is stored with that one sync. Album
+ *                      names come from Immich and are untrusted: the picker is built with textContent.
  *                      Any editor can sync, pause or stop one; only org owners/admins (can_manage)
  *                      see the Add form — the server refuses everyone else.
  *
@@ -157,7 +161,7 @@ export async function mountGoogleDriveSettings(host) {
 
 /* ============================== folder syncs ============================== */
 
-const PROVIDER_NAME = { m365: 'SharePoint / OneDrive', google: 'Google Drive', get local() { return t('cloud_folders.provider_local'); } };
+const PROVIDER_NAME = { m365: 'SharePoint / OneDrive', google: 'Google Drive', get local() { return t('cloud_folders.provider_local'); }, get immich() { return t('cloud_folders.provider_immich'); } };
 
 function summaryLine(f) {
   const s = f.last_summary;
@@ -190,7 +194,7 @@ export async function openCloudFolders({ onChange } = {}) {
       <h3 style="margin:0">Cloud folders</h3>
       <button class="btn btn-secondary btn-sm" data-cf="close">Close</button>
     </div>
-    <p style="color:var(--text-muted);font-size:12px;margin:0 0 12px">Images, videos and audio in a SharePoint, OneDrive or Google Drive folder are added to the library and kept up to date: changed files are replaced, removed files are taken out. Office files and Google Docs, Sheets and Slides are not synced: show them with a <strong>Cloud document</strong> widget.</p>
+    <p style="color:var(--text-muted);font-size:12px;margin:0 0 12px">Images, videos and audio in a SharePoint, OneDrive or Google Drive folder are added to the library and kept up to date: changed files are replaced, removed files are taken out. Office files and Google Docs, Sheets and Slides are not synced: show them with a <strong>Cloud document</strong> widget. ${esc(t('cloud_folders.immich_intro'))}</p>
     <div data-cf="body">Loading…</div></div>`;
   document.body.appendChild(overlay);
   const close = () => overlay.remove();
@@ -216,7 +220,8 @@ export async function openCloudFolders({ onChange } = {}) {
     const anyConfigured = app.configured || gapp.configured || local.available;
     const setup = anyConfigured ? '' : `<div style="padding:10px;border:1px dashed var(--border);border-radius:6px;margin-bottom:12px;font-size:13px">
       Neither Microsoft 365 nor Google Drive is set up for your organization yet. ${canManage ? 'Add one in <strong>Settings → Microsoft 365</strong> or <strong>Settings → Google Drive</strong>.' : 'Ask an organization admin to add one in Settings.'}</div>`;
-    const providers = [app.configured && 'm365', gapp.configured && 'google', local.available && local.can_manage && 'local'].filter(Boolean);
+    // Immich needs no organization setup: the address and key are entered with each album.
+    const providers = [app.configured && 'm365', gapp.configured && 'google', local.available && local.can_manage && 'local', canManage && 'immich'].filter(Boolean);
     const rows = list.map((f) => `
       <div style="border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:flex-start">
@@ -226,12 +231,16 @@ export async function openCloudFolders({ onChange } = {}) {
             <div style="font-size:12px;margin-top:4px;color:${f.last_status === 'error' ? 'var(--danger,#b91c1c)' : f.last_status === 'partial' ? 'var(--warning,#b45309)' : 'var(--text-secondary)'}">${esc(summaryLine(f))}</div>
             ${f.last_summary && f.last_summary.errors && f.last_summary.errors.length ? `<details style="font-size:12px;margin-top:4px"><summary>Details</summary>${f.last_summary.errors.map((e) => `<div>${esc(e)}</div>`).join('')}</details>` : ''}
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${f.file_count} file${f.file_count === 1 ? '' : 's'} · every ${f.interval_min} min${f.include_subfolders ? ' · with subfolders' : ''}${f.auto_playlist ? ' · keeps a playlist' : ''}${f.playlist_per_subfolder ? ` · ${esc(t('cloud_folders.per_subfolder_on'))}` : ''}</div>
+            ${f.provider === 'immich' && f.has_api_key === false ? `<div style="font-size:12px;color:var(--danger,#b91c1c);margin-top:4px">${esc(t('cloud_folders.immich_no_key'))}</div>` : ''}
+            ${f.provider === 'immich' && canManage ? `<details style="font-size:12px;margin-top:4px"><summary>${esc(t('cloud_folders.immich_change_key'))}</summary>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><input type="password" class="input" data-cf-key-input="${esc(f.id)}" autocomplete="new-password" spellcheck="false" style="flex:1;min-width:200px" placeholder="${esc(t('cloud_folders.immich_key_placeholder'))}">
+              <button class="btn btn-secondary btn-sm" data-cf-key="${esc(f.id)}">${esc(t('cloud_folders.immich_save_key'))}</button></div></details>` : ''}
             ${f.subfolder_playlists && f.subfolder_playlists.length ? `<details style="font-size:12px;margin-top:4px"><summary>${esc(t('cloud_folders.subfolder_playlists'))} (${f.subfolder_playlists.length})</summary>${f.subfolder_playlists.map((p) => `<div>${esc(p.subfolder)}${p.frozen ? ` <span style="color:var(--text-muted)">${esc(t('cloud_folders.subfolder_frozen'))}</span>` : ''}</div>`).join('')}</details>` : ''}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn btn-secondary btn-sm" data-cf-sync="${esc(f.id)}">Sync now</button>
             <button class="btn btn-secondary btn-sm" data-cf-toggle="${esc(f.id)}" data-on="${f.enabled ? 1 : 0}">${f.enabled ? 'Pause' : 'Resume'}</button>
-            <button class="btn btn-secondary btn-sm" data-cf-subf="${esc(f.id)}" data-on="${f.include_subfolders ? 1 : 0}">${f.include_subfolders ? 'Top folder only' : 'Include subfolders'}</button>
+            ${f.provider === 'immich' ? '' : `<button class="btn btn-secondary btn-sm" data-cf-subf="${esc(f.id)}" data-on="${f.include_subfolders ? 1 : 0}">${f.include_subfolders ? 'Top folder only' : 'Include subfolders'}</button>`}
             <button class="btn btn-danger btn-sm" data-cf-del="${esc(f.id)}">Stop syncing</button>
           </div>
         </div>
@@ -250,14 +259,24 @@ export async function openCloudFolders({ onChange } = {}) {
             <div data-cf-local-path style="font-size:13px;font-weight:600;word-break:break-all"></div>
             <div data-cf-local-list style="border:1px solid var(--border);border-radius:6px;max-height:240px;overflow:auto;margin-top:6px;padding:4px"></div>
             <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('cloud_folders.local_hint', { n: local.settle_sec ?? 60 }))}</div></div>
+          <div data-cf-immich style="display:none;gap:10px">
+            <div class="form-group"><label>${esc(t('cloud_folders.immich_url'))}</label>
+              <input type="url" class="input" data-cf-i="base_url" spellcheck="false" placeholder="https://photos.example.com"></div>
+            <div class="form-group"><label>${esc(t('cloud_folders.immich_key'))}</label>
+              <input type="password" class="input" data-cf-i="api_key" autocomplete="new-password" spellcheck="false">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('cloud_folders.immich_hint'))}</div></div>
+            <div><button type="button" class="btn btn-secondary btn-sm" data-cf="immich-load">${esc(t('cloud_folders.immich_load'))}</button></div>
+            <div class="form-group"><label>${esc(t('cloud_folders.immich_album'))}</label>
+              <select class="input" data-cf-i="album" style="background:var(--bg-input)" disabled></select></div>
+          </div>
           <div class="form-group"><label>Name (optional)</label><input type="text" class="input" data-cf-f="name" placeholder="The folder's own name"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <div class="form-group" style="flex:1;min-width:140px"><label>Sync every (minutes)</label><input type="number" class="input" data-cf-f="interval_min" min="5" max="1440" value="15"></div>
             <div class="form-group" style="flex:1;min-width:140px"><label>Seconds per image</label><input type="number" class="input" data-cf-f="default_duration_sec" min="1" value="10"></div>
           </div>
-          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="include_subfolders" checked> Include subfolders (up to 5 levels deep)</label>
+          <label data-cf-subopt style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="include_subfolders" checked> Include subfolders (up to 5 levels deep)</label>
           <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="auto_playlist" checked> Keep a playlist of the folder, in folder then file-name order</label>
-          <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px"><input type="checkbox" data-cf-f="playlist_per_subfolder"> <span>${esc(t('cloud_folders.per_subfolder'))}</span></label>
+          <label data-cf-subopt style="display:flex;gap:8px;align-items:flex-start;font-size:13px"><input type="checkbox" data-cf-f="playlist_per_subfolder"> <span>${esc(t('cloud_folders.per_subfolder'))}</span></label>
           <div><button class="btn btn-primary btn-sm" data-cf="add">Add folder</button></div>
         </div></details>` : ''}`;
 
@@ -269,9 +288,12 @@ export async function openCloudFolders({ onChange } = {}) {
       const input = body.querySelector('[data-cf-f="share_url"]');
       const hint = body.querySelector('[data-cf-hint]');
       if (!input || !hint) return;
-      // A server folder is picked, not pasted.
-      body.querySelector('[data-cf-link]').style.display = p === 'local' ? 'none' : '';
+      // A server folder is picked, not pasted; so is an Immich album (from the list Immich returns).
+      body.querySelector('[data-cf-link]').style.display = p === 'local' || p === 'immich' ? 'none' : '';
       body.querySelector('[data-cf-local]').style.display = p === 'local' ? '' : 'none';
+      body.querySelector('[data-cf-immich]').style.display = p === 'immich' ? 'grid' : 'none';
+      // An album has no subfolders.
+      body.querySelectorAll('[data-cf-subopt]').forEach((el) => { el.style.display = p === 'immich' ? 'none' : 'flex'; });
       if (p === 'local') browseLocal(localPath);
       input.placeholder = p === 'google' ? 'https://drive.google.com/drive/folders/…' : 'https://contoso.sharepoint.com/:f:/s/…';
       hint.textContent = p === 'google'
@@ -280,6 +302,24 @@ export async function openCloudFolders({ onChange } = {}) {
     };
     providerEl?.addEventListener('change', syncHint);
     syncHint();
+    body.querySelector('[data-cf="immich-load"]')?.addEventListener('click', loadImmichAlbums);
+    // A changed address or key makes the loaded album list stale: load it again before adding.
+    body.querySelectorAll('[data-cf-i="base_url"], [data-cf-i="api_key"]').forEach((el) => el.addEventListener('input', () => {
+      immichBase = '';
+      const sel = body.querySelector('[data-cf-i="album"]');
+      if (sel) { sel.replaceChildren(); sel.disabled = true; }
+    }));
+    body.querySelectorAll('[data-cf-key]').forEach((b) => b.addEventListener('click', async () => {
+      const input = body.querySelector(`[data-cf-key-input="${CSS.escape(b.dataset.cfKey)}"]`);
+      const key = input ? input.value.trim() : '';
+      if (!key) { showToast(t('cloud_folders.immich_need_key'), 'error'); return; }
+      b.disabled = true;
+      try {
+        await api.put(`/m365/folders/${encodeURIComponent(b.dataset.cfKey)}`, { api_key: key });
+        showToast(t('cloud_folders.immich_key_saved'), 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+      await load();
+    }));
     body.querySelectorAll('[data-cf-sync]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true; b.textContent = 'Syncing…';
       try { await api.post(`/m365/folders/${b.dataset.cfSync}/sync`, {}); if (onChange) onChange(); }
@@ -343,13 +383,42 @@ export async function openCloudFolders({ onChange } = {}) {
     if (note.textContent) listEl.appendChild(note);
   }
 
+  /*
+   * The Immich album picker: the server lists the albums the key's user can see (it fetches through
+   * the SSRF guard; the browser never talks to Immich). Album names are untrusted: textContent only.
+   */
+  let immichBase = '';
+  async function loadImmichAlbums() {
+    const i = (k) => body.querySelector(`[data-cf-i="${k}"]`);
+    const sel = i('album');
+    const btn = body.querySelector('[data-cf="immich-load"]');
+    btn.disabled = true;
+    try {
+      const r = await api.post('/m365/immich/albums', { base_url: i('base_url').value.trim(), api_key: i('api_key').value.trim() });
+      immichBase = r.base_url || '';
+      sel.replaceChildren();
+      for (const a of r.albums || []) {
+        const o = document.createElement('option');
+        o.value = a.id;
+        o.textContent = a.asset_count == null ? a.name : t('cloud_folders.immich_album_option', { name: a.name, n: a.asset_count });
+        sel.appendChild(o);
+      }
+      sel.disabled = !(r.albums || []).length;
+      if (!(r.albums || []).length) showToast(t('cloud_folders.immich_no_albums'), 'error');
+    } catch (err) { showToast(err.message, 'error'); }
+    btn.disabled = false;
+  }
+
   async function add() {
     const v = (k) => body.querySelector(`[data-cf-f="${k}"]`);
     const provider = v('provider') ? v('provider').value : 'm365';
     if (provider === 'local' && !localPath) { showToast(t('cloud_folders.local_choose'), 'error'); return; }
+    const album = body.querySelector('[data-cf-i="album"]');
+    if (provider === 'immich' && (!immichBase || !album || !album.value)) { showToast(t('cloud_folders.immich_choose'), 'error'); return; }
     const payload = {
       provider,
-      share_url: provider === 'local' ? localPath : v('share_url').value.trim(),
+      share_url: provider === 'local' ? localPath : provider === 'immich' ? `${immichBase}/albums/${album.value}` : v('share_url').value.trim(),
+      ...(provider === 'immich' ? { api_key: body.querySelector('[data-cf-i="api_key"]').value.trim() } : {}),
       name: v('name').value.trim() || undefined,
       interval_min: parseInt(v('interval_min').value, 10) || 15,
       default_duration_sec: parseInt(v('default_duration_sec').value, 10) || 10,
@@ -357,6 +426,8 @@ export async function openCloudFolders({ onChange } = {}) {
       include_subfolders: v('include_subfolders').checked,
       playlist_per_subfolder: v('playlist_per_subfolder').checked,
     };
+    // An album has no subfolders.
+    if (provider === 'immich') { payload.include_subfolders = false; payload.playlist_per_subfolder = false; }
     if (!payload.share_url) { showToast('Paste the folder\'s sharing link', 'error'); return; }
     const btn = body.querySelector('[data-cf="add"]');
     btn.disabled = true; btn.textContent = 'Checking the folder…';
