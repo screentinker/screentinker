@@ -152,6 +152,74 @@ test('a feed of many daily series read a year ahead is bounded as a whole, and t
   assert.equal(data.event_0_start_iso.slice(0, 10), '2026-10-28', 'the nearest occurrences are kept');
 });
 
+/*
+ * The budget must not cost an ordinary calendar anything (review of #1002). Each feed below is the
+ * same as the one with only the events that can show, so the answer must be identical to that one's:
+ * series that ended years ago, or a filtered-out invite, used to shrink every series' window.
+ */
+const vevent = (uid, start, rule, summary) => `BEGIN:VEVENT\nUID:${uid}\nSUMMARY:${summary}\nDTSTART${start.includes('T') ? '' : ';VALUE=DATE'}:${start}\n${start.includes('T') ? 'DURATION:PT1H' : 'DURATION:P1D'}\n${rule ? `RRULE:${rule}\n` : ''}END:VEVENT`;
+const vcal = (events) => `BEGIN:VCALENDAR\nVERSION:2.0\n${events.join('\n')}\nEND:VCALENDAR`;
+
+test('budget: series that ended long ago cost nothing, the birthday 320 days out still shows', async () => {
+  const now = new Date('2026-12-02T10:00:00Z');
+  const bday = vevent('bday', '20001020', 'FREQ=YEARLY', 'Bday Bob');
+  const ended = Array.from({ length: 80 }, (_, i) => vevent(`old${i}`, '20150101T090000Z', 'FREQ=DAILY;UNTIL=20151231T000000Z', `Old ${i}`));
+  const cfg = { lookahead_days: 365, max_events: 200, timezone: 'UTC' };
+  const alone = await resolveIcalData({ ...cfg, raw_data: vcal([bday]) }, now);
+  const withEnded = await resolveIcalData({ ...cfg, raw_data: vcal([...ended, bday]) }, now);
+  assert.equal(alone.event_count, 1);
+  assert.equal(alone.event_0_start_iso.slice(0, 10), '2027-10-20');
+  assert.deepEqual(withEnded, alone);
+});
+
+test('budget: one MINUTELY invite, filtered out or not, never pushes a birthday out of the window', async () => {
+  const now = new Date('2026-12-02T10:00:00Z');
+  const bday = vevent('bday', '20000101', 'FREQ=YEARLY', 'Bday Ann');
+  const spam = vevent('spam', '20261201T090000Z', 'FREQ=MINUTELY', 'Spam');
+  const cfg = { lookahead_days: 60, max_events: 200, timezone: 'UTC' };
+  const alone = await resolveIcalData({ ...cfg, filter_text: 'Bday', raw_data: vcal([bday]) }, now);
+  assert.equal(alone.event_count, 1);
+  assert.deepEqual(await resolveIcalData({ ...cfg, filter_text: 'Bday', raw_data: vcal([spam, bday]) }, now), alone);
+  assert.deepEqual(await resolveIcalData({ ...cfg, exclude_text: 'spam', raw_data: vcal([spam, bday]) }, now),
+    await resolveIcalData({ ...cfg, exclude_text: 'spam', raw_data: vcal([bday]) }, now));
+  const raw = await resolveIcalData({ ...cfg, raw_events: true, raw_data: vcal([spam, bday]) }, now);
+  assert.ok(raw.some((e) => e.uid.startsWith('bday@') && e.dayKey === '2027-01-01'), 'shown next to the invite too');
+});
+
+test('budget: an ordinary busy calendar is expanded in full (weekday meeting + 1000 yearly birthdays)', async () => {
+  const now = new Date('2026-12-02T10:00:00Z');
+  const pad = (n) => String(n).padStart(2, '0');
+  const bdays = Array.from({ length: 1000 }, (_, i) => vevent(`b${i}`, `2000${pad(1 + (i % 12))}${pad(1 + (i % 28))}`, 'FREQ=YEARLY', `Bday ${i}`));
+  const standup = vevent('standup', '20260105T090000Z', 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', 'Standup');
+  const raw = await resolveIcalData({ raw_events: true, raw_data: vcal([standup, ...bdays]), lookahead_days: 365, max_events: 200, timezone: 'UTC' }, now);
+  const seen = new Set(raw.map((e) => e.uid.split('@')[0]));
+  for (let i = 0; i < 1000; i++) assert.ok(seen.has(`b${i}`), `birthday ${i}`);
+  // Every weekday from today (Auckland midnight, the server's zone here) to the end of the window.
+  const end = new Date(now); end.setDate(end.getDate() + 365); end.setHours(23, 59, 59, 999);
+  let weekdays = 0;
+  for (let t = Date.parse('2026-12-02T09:00:00Z'); t <= end.getTime(); t += DAY) if (new Date(t).getUTCDay() % 6 !== 0) weekdays++;
+  assert.equal(raw.filter((e) => e.uid.startsWith('standup@')).length, weekdays);
+});
+
+test('budget: hostile series shrink only themselves, and every one keeps its next occurrence', async () => {
+  const list = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i).join(',');
+  const now = new Date('2026-12-02T10:00:00Z');
+  const bombs = Array.from({ length: 60 }, (_, i) => vevent(`bomb${i}`, '20250101T000000Z', `FREQ=DAILY;BYHOUR=${list(0, 23)};BYMINUTE=${list(0, 59)}`, `Bomb ${i}`));
+  const weekly = vevent('gym', '20260105T180000Z', 'FREQ=WEEKLY;BYDAY=MO,TH', 'Gym');
+  const bday = vevent('bday', '20000615', 'FREQ=YEARLY', 'Bday Cy');
+  const t0 = Date.now();
+  const raw = await resolveIcalData({ raw_events: true, raw_data: vcal([...bombs, weekly, bday]), lookahead_days: 365, max_events: 200, timezone: 'UTC' }, now);
+  assert.ok(Date.now() - t0 < 10000, `${Date.now() - t0} ms`);
+  const alone = await resolveIcalData({ raw_events: true, raw_data: vcal([weekly, bday]), lookahead_days: 365, max_events: 200, timezone: 'UTC' }, now);
+  const quiet = raw.filter((e) => !e.uid.startsWith('bomb'));
+  assert.deepEqual(quiet, alone, 'the gym and the birthday are untouched by the bombs');
+  for (let i = 0; i < 60; i++) {
+    const own = raw.filter((e) => e.uid.startsWith(`bomb${i}@`));
+    assert.ok(own.length >= 1, `bomb ${i} keeps its next occurrence`);
+    assert.ok(own[0].start.getTime() <= now.getTime() + 60000, 'the one on now');
+  }
+});
+
 /* ---------------------------------------- calPlan ----------------------------------------- */
 
 test('calPlan: days in the screen\'s zone, finished events gone, the one in progress kept', () => {
@@ -322,6 +390,18 @@ test('render: the zone table, the CSP and the theme', () => {
   assert.match(cw.CSP, /default-src 'none'/);
   assert.doesNotMatch(cw.CSP, /connect-src|allow-same-origin/);
   assert.match(cw.renderCalendarWidget({}, {}), /cal-data/, 'no calendars still renders');
+});
+
+test('render: one zone table per zone per day, none without calendars', () => {
+  const dataOf = (html) => JSON.parse(/id="cal-data">([\s\S]*?)<\/script>/.exec(html)[1]);
+  const at = (iso, cfg = { sources: [{ slug: 'x' }], timezone: 'Europe/Berlin' }) => dataOf(cw.renderCalendarWidget(cfg, { resolveData: () => null, now: Date.parse(iso) })).tz;
+  const morning = at('2026-12-02T00:10:00Z');
+  assert.ok(morning.length >= 2);
+  assert.deepEqual(at('2026-12-02T23:50:00Z'), morning, 'the same table all day (cached, and the page bytes stay put)');
+  assert.notDeepEqual(at('2026-12-03T00:10:00Z'), morning);
+  assert.ok(morning[0].from_ms <= Date.parse('2026-12-02T00:10:00Z') - DAY + 600000, 'starts a day back');
+  assert.ok(morning[morning.length - 1].from_ms > Date.parse('2027-10-01T00:00:00Z'), 'still reaches past next October');
+  assert.equal(at('2026-12-02T12:00:00Z', { sources: [], timezone: 'Europe/Berlin' }), null, 'no calendars, no table');
 });
 
 test('render: the page draws in a DOM without errors (fake DOM)', () => {

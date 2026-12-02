@@ -1207,8 +1207,10 @@ router.get('/:id/render', (req, res) => {
    * iCal sources, baked into the page (a calendar change moves the rev), drawn with textContent.
    * Anyone may send an invitation, so the same opaque-origin sandbox as the alert card and no
    * connect-src at all: the page needs nothing but itself. Private: it shows a family's or a team's
-   * calendar, which a shared cache must not keep. One page for every player, SSSP3 included (ES5,
-   * and the zone arrives as an offset table, so no Intl time-zone data is needed).
+   * calendar, which a shared cache must not keep. One page for every player that plays it (ES5, and
+   * the zone arrives as an offset table, so no Intl time-zone data is needed). Samsung SSSP3 does not:
+   * its player plays only the widget types on its list (samsung-sssp3/app/native-bridge.js canRender),
+   * and the calendar is not on it yet (docs/calendar-widget.md).
    */
   if (widget.widget_type === 'calendar') {
     const cal = require('../lib/calendar-widget');

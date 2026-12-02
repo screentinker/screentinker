@@ -16,7 +16,8 @@
  *
  * ⚠️ THE EVENTS ARE BAKED INTO THE PAGE, LIKE A MENU BOARD'S ITEMS. The config holds
  * `"slug":"<slug>"`, which is the whole-source binding lib/data-sources/service.js looks for: a sync
- * that changed the calendar moves this widget's revision and the screens fetch the new page. So a
+ * that changed the calendar's events (SHOWN_KEY_RE; not the source's status and next-event fields,
+ * which move at every event start) moves this widget's revision and the screens fetch the new page. So a
  * rev-pinned page (cached for a year) is always the data as of that revision, and the page needs no
  * network at all: a screen that loses its connection keeps showing the last calendar it had
  * (lib/widget-offline.js lets players hold it). What changes with the clock (which day is today,
@@ -141,6 +142,13 @@ function isoDay(v) {
   return Math.floor(ms / DAY_MS);
 }
 
+/*
+ * The keys of a source that collectEvents reads. A sync that changed none of them (the iCal source's
+ * status, is_busy, current_* and next_* move at every event start) leaves the widget's revision
+ * alone (lib/data-sources/service.js showsChange), so screens do not reload for nothing.
+ */
+const SHOWN_KEY_RE = /^event_(?:count|\d+_(?:title|all_day|start_iso|end_iso|location))$/;
+
 /**
  * The events of every chosen calendar, from the cached data of the widget's OWN workspace
  * (`resolveData(slug, key)`, routes/widgets.js dataResolverFor). Compact on purpose, it is sent in
@@ -262,7 +270,12 @@ function validZone(tz) {
 function renderCalendarWidget(config, { resolveData, now = Date.now() } = {}) {
   const cfg = normalizeConfig(config);
   const zone = validZone(cfg.timezone);
-  const tz = zone ? require('./tz-table').tzTable(zone, now, TZ_TABLE_MS).spans : null;
+  /*
+   * Anchored to the day, not the hour: the table is then built once per zone per day and cached
+   * (lib/tz-table.js), and the page still has 399 days ahead. Nothing to draw, no table: the page
+   * then only shows the date, which the screen's own clock gives.
+   */
+  const tz = zone && cfg.sources.length ? require('./tz-table').tzTable(zone, Math.floor(now / DAY_MS) * DAY_MS, TZ_TABLE_MS).spans : null;
   const data = {
     cal: cfg.sources.map((s) => ({ n: s.name || s.slug, c: s.color })),
     ev: collectEvents(cfg, resolveData),
@@ -463,6 +476,7 @@ ${calPlan.toString()}
 
 module.exports = {
   CSP,
+  SHOWN_KEY_RE,
   STRINGS,
   PALETTE,
   MAX_SOURCES,

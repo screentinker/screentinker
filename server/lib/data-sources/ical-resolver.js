@@ -19,13 +19,37 @@ const MAX_EVENTS_CEILING = 200;
 // Most occurrences one recurring event may expand to in one fetch (see rulePerDayBound).
 const MAX_RRULE_CANDIDATES = 10000;
 /*
- * And all the recurring events of one calendar together (#1002). Expansion costs about 0.1 ms an
- * occurrence and runs on the server's event loop: a 1 MB feed of 1000 daily series read a year
- * ahead held it for 43 s. Over budget, every series' window shrinks by the same factor (never below
- * two days, so what is on today and tomorrow survives), and twice the budget stops expanding.
+ * And all the recurring events of one calendar together (#1002). Expansion runs on the server's
+ * event loop (about 0.1 ms an occurrence when this was written, ~0.01 ms since dateKey keeps one
+ * formatter): a 1 MB feed of 1000 daily series read a year ahead held it for 43 s. Before expanding anything, each series the filters keep is estimated over
+ * its own window (see seriesPlan); over budget, only the series above a common level shrink, each
+ * to about that level (budgetLevel), so a hostile series costs itself its window and nobody else's.
+ * A shrunk window still holds today and tomorrow, or for a series that dense its next few
+ * occurrences (MIN_KEPT_OCCURRENCES). Should the estimates still be wrong by twice the budget, every
+ * series after that point gets only that minimum window.
  */
 const RRULE_BUDGET = 20000;
 const MIN_SCALED_WINDOW_MS = 2 * 86400000;
+const MIN_KEPT_OCCURRENCES = 4;
+
+/*
+ * The per-series level that shares `budget` between series estimated at `estimates`: series at or
+ * under it keep their whole window, the ones above it get about `level` occurrences each. Infinity
+ * when everything fits. (Water filling: the cheapest series are served in full first.)
+ */
+function budgetLevel(estimates, budget = RRULE_BUDGET) {
+  const sorted = estimates.filter((e) => e > 0).sort((a, b) => a - b);
+  let total = 0;
+  for (const e of sorted) total += e;
+  if (total <= budget) return Infinity;
+  let left = budget;
+  for (let i = 0; i < sorted.length; i++) {
+    const share = left / (sorted.length - i);
+    if (sorted[i] > share) return share;
+    left -= sorted[i];
+  }
+  return Infinity;
+}
 
 /*
  * The most occurrences a rule can produce in one day: its frequency's own (24 for HOURLY, 1440 for
@@ -59,10 +83,16 @@ function ruleDensity(opts, freq) {
   const n = (a, b) => (Array.isArray(a) ? a.length : Array.isArray(b) ? b.length : 0);
   const days = n(opts.byDay, opts.byweekday);
   const monthDays = n(opts.byMonthDay, opts.bymonthday);
+  const months = n(opts.byMonth, opts.bymonth);
   let share = 1;
   if (freq === 'WEEKLY') share = Math.max(1, days) / 7;
   else if (freq === 'MONTHLY') share = Math.max(1, monthDays + days * 5) / 28;
-  else if (freq === 'YEARLY') share = Math.max(1, n(opts.byMonth, opts.bymonth)) * Math.max(1, monthDays + days * 5 + n(opts.byYearDay, opts.byyearday) + n(opts.byWeekNo, opts.byweekno) * 7) / 365;
+  else if (freq === 'YEARLY') {
+    // BYDAY alone in a YEARLY rule is every such weekday of the year, not of one month.
+    const perMonth = monthDays + days * 5;
+    const inYear = months ? months * Math.max(1, perMonth) : (monthDays * 12 + days * 53);
+    share = Math.max(1, inYear + n(opts.byYearDay, opts.byyearday) + n(opts.byWeekNo, opts.byweekno) * 7) / 365;
+  }
   const interval = Math.max(1, Number(opts.interval) || 1);
   return rulePerDayBound(opts, freq) * Math.min(1, share) / interval;
 }
@@ -181,7 +211,10 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
 
   const now = new Date(nowRef);
   const tzOpts = timezone ? { timeZone: timezone } : {};
-  const dateKey = (d) => d.toLocaleDateString('en-CA', tzOpts); // YYYY-MM-DD in target zone
+  // YYYY-MM-DD in target zone. One formatter, not toLocaleDateString: that builds a new one on every
+  // call (~40 us), and this runs twice for every occurrence a series expands to (#1002).
+  const dayKeyFormat = new Intl.DateTimeFormat('en-CA', tzOpts);
+  const dateKey = (d) => dayKeyFormat.format(d);
   const todayKey = dateKey(now);
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -231,32 +264,17 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
 
   const flatEvents = [];
 
-  // RRULE_BUDGET: estimate what every series would expand to over its window, before expanding any.
-  const windowStart = new Date(now);
-  windowStart.setHours(0, 0, 0, 0);
-  const windowDays = Math.max(1, (endWindow.getTime() - windowStart.getTime()) / 86400000);
-  let estimated = 0;
-  for (const k in parsedEvents) {
-    if (!Object.prototype.hasOwnProperty.call(parsedEvents, k)) continue;
-    const ev = parsedEvents[k];
-    if (!ev || ev.type !== 'VEVENT' || !ev.rrule) continue;
-    try { estimated += ruleDensity(ev.rrule.options || {}, ruleFreqOf(ev.rrule)) * windowDays; } catch (_) { estimated += windowDays; }
-  }
-  const budgetScale = estimated > RRULE_BUDGET ? RRULE_BUDGET / estimated : 1;
-  let expanded = 0;
-  let budgetWarned = false;
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const SPAN_MS = { HOURLY: 60 * 86400000, MINUTELY: 2 * 86400000, SECONDLY: 2 * 3600000 };
 
-  for (const k in parsedEvents) {
-    if (!Object.prototype.hasOwnProperty.call(parsedEvents, k)) continue;
-    const ev = parsedEvents[k];
-    if (ev.type !== 'VEVENT') continue;
-
+  // Whether the feed's filters keep this event: null if not, else whether it is all-day.
+  const keptEvent = (ev) => {
     // Filter by text if configured (case-insensitive substring match; deliberately NOT a
     // regular expression so user-supplied patterns cannot cause ReDoS on adversarial input).
-    const rawSummary = ev.summary || '';
-    const summaryLower = rawSummary.toLowerCase();
-    if (filterText && !summaryLower.includes(filterText.toLowerCase())) continue;
-    if (excludeText && summaryLower.includes(excludeText.toLowerCase())) continue;
+    const summaryLower = (ev.summary || '').toLowerCase();
+    if (filterText && !summaryLower.includes(filterText.toLowerCase())) return null;
+    if (excludeText && summaryLower.includes(excludeText.toLowerCase())) return null;
 
     // Check if event is all-day (datetype === 'date' or midnight-to-midnight whole days)
     const isAllDay = Boolean(ev.datetype === 'date' || ev.start?.dateOnly || (
@@ -266,8 +284,70 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
       (ev.end - ev.start) >= 86400000 &&
       (ev.end - ev.start) % 86400000 === 0
     ));
-    if (eventType === 'timed' && isAllDay) continue;
-    if (eventType === 'allday' && !isAllDay) continue;
+    if (eventType === 'timed' && isAllDay) return null;
+    if (eventType === 'allday' && !isAllDay) return null;
+    return { isAllDay };
+  };
+
+  /*
+   * The window one series is expanded over, and how many occurrences that should produce (for
+   * RRULE_BUDGET). The estimate uses the series' real window (the frequency spans and the dense cap
+   * below), stops at UNTIL and never exceeds COUNT, so a series that ended years ago costs nothing.
+   */
+  const seriesPlan = (ev, isAllDay) => {
+    const durationMs = ev.end ? (new Date(ev.end).getTime() - new Date(ev.start).getTime()) : (isAllDay ? 86400000 : 3600000);
+    const freq = ruleFreqOf(ev.rrule);
+    const opts = ev.rrule.options || {};
+    // #1002: BYHOUR/BYMINUTE/BYSECOND lists multiply a DAILY (or YEARLY...) rule just as a high
+    // frequency does: FREQ=DAILY;BYHOUR=0..23;BYMINUTE=0..59;BYSECOND=0..59 is 86400 a day, and a
+    // month of it held the event loop for 24 s and took a gigabyte. The window is cut so a rule
+    // can produce at most MAX_RRULE_CANDIDATES occurrences, starting from now like the frequencies above.
+    const denseMs = Math.floor(MAX_RRULE_CANDIDATES / rulePerDayBound(opts, freq) * 86400000);
+    const dense = !SPAN_MS[freq] && denseMs < endWindow.getTime() - startOfToday.getTime();
+    const seriesStart = SPAN_MS[freq] || dense
+      ? new Date(now.getTime() - durationMs)
+      : new Date(Math.min(startOfToday.getTime(), now.getTime() - durationMs));
+    const seriesEnd = new Date(Math.min(
+      SPAN_MS[freq] ? Math.min(endWindow.getTime(), seriesStart.getTime() + SPAN_MS[freq]) : endWindow.getTime(),
+      seriesStart.getTime() + denseMs,
+    ));
+    const until = opts.until instanceof Date ? opts.until.getTime() : NaN;
+    const lastMs = Number.isFinite(until) ? Math.min(seriesEnd.getTime(), until) : seriesEnd.getTime();
+    let estimate = 0;
+    if (lastMs >= seriesStart.getTime()) {
+      const days = (lastMs - seriesStart.getTime()) / 86400000;
+      let perDay;
+      try { perDay = ruleDensity(opts, freq); } catch (_) { perDay = 1; }
+      estimate = Math.ceil(perDay * days) || 1;
+      const count = Number(opts.count);
+      if (count > 0) estimate = Math.min(estimate, count);
+    }
+    return { durationMs, seriesStart, seriesEnd, estimate };
+  };
+
+  // RRULE_BUDGET: every kept series is estimated before any is expanded.
+  const plans = new Map();
+  for (const k in parsedEvents) {
+    if (!Object.prototype.hasOwnProperty.call(parsedEvents, k)) continue;
+    const ev = parsedEvents[k];
+    if (!ev || ev.type !== 'VEVENT' || !ev.rrule) continue;
+    const kept = keptEvent(ev);
+    if (!kept) continue;
+    try { plans.set(k, seriesPlan(ev, kept.isAllDay)); } catch (_) { /* expanded (and reported) below */ }
+  }
+  const budgetPerSeries = budgetLevel([...plans.values()].map((p) => p.estimate));
+  let expanded = 0;
+  let budgetWarned = false;
+
+  for (const k in parsedEvents) {
+    if (!Object.prototype.hasOwnProperty.call(parsedEvents, k)) continue;
+    const ev = parsedEvents[k];
+    if (ev.type !== 'VEVENT') continue;
+
+    const kept = keptEvent(ev);
+    if (!kept) continue;
+    const { isAllDay } = kept;
+    const rawSummary = ev.summary || '';
 
     const summary = hidePrivate ? L.busyMask : (rawSummary || L.eventFallback);
     // Facts only the raw_events mode (lib/rooms/ics.js) reads: the room display decides free/busy
@@ -301,33 +381,18 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
     if (ev.rrule) {
       try {
         const maxRruleExpansion = Math.max(50, maxEvents * 5);
-        const durationMs = ev.end ? (new Date(ev.end).getTime() - new Date(ev.start).getTime()) : (isAllDay ? 86400000 : 3600000);
-
-        const freq = ruleFreqOf(ev.rrule);
-        const SPAN_MS = { HOURLY: 60 * 86400000, MINUTELY: 2 * 86400000, SECONDLY: 2 * 3600000 };
-
-        const startOfToday = new Date(now);
-        startOfToday.setHours(0, 0, 0, 0);
-        // #1002: BYHOUR/BYMINUTE/BYSECOND lists multiply a DAILY (or YEARLY...) rule just as a high
-        // frequency does: FREQ=DAILY;BYHOUR=0..23;BYMINUTE=0..59;BYSECOND=0..59 is 86400 a day, and a
-        // month of it held the event loop for 24 s and took a gigabyte. The window is cut so a rule
-        // can produce at most MAX_RRULE_CANDIDATES occurrences, starting from now like the frequencies above.
-        const denseMs = Math.floor(MAX_RRULE_CANDIDATES / rulePerDayBound(ev.rrule.options || {}, freq) * 86400000);
-        const dense = !SPAN_MS[freq] && denseMs < endWindow.getTime() - startOfToday.getTime();
-        const seriesStart = SPAN_MS[freq] || dense
-          ? new Date(now.getTime() - durationMs)
-          : new Date(Math.min(startOfToday.getTime(), now.getTime() - durationMs));
-        let seriesEnd = new Date(Math.min(
-          SPAN_MS[freq] ? Math.min(endWindow.getTime(), seriesStart.getTime() + SPAN_MS[freq]) : endWindow.getTime(),
-          seriesStart.getTime() + denseMs,
-        ));
-        if (budgetScale < 1) {
-          const span = seriesEnd.getTime() - seriesStart.getTime();
-          seriesEnd = new Date(seriesStart.getTime() + Math.min(span, Math.max(MIN_SCALED_WINDOW_MS, span * budgetScale)));
-        }
+        const plan = plans.get(k) || seriesPlan(ev, isAllDay);
+        const { durationMs, seriesStart } = plan;
+        let seriesEnd = plan.seriesEnd;
+        // Over budget (budgetLevel): only the series above the common level shrink, never below the
+        // shorter of two days and MIN_KEPT_OCCURRENCES of their own.
+        const span = seriesEnd.getTime() - seriesStart.getTime();
+        const minSpan = Math.min(span, MIN_SCALED_WINDOW_MS, plan.estimate > 0 ? span * MIN_KEPT_OCCURRENCES / plan.estimate : span);
         if (expanded > 2 * RRULE_BUDGET) {
-          if (!budgetWarned) { budgetWarned = true; console.warn('[ical-resolver] recurring events over the expansion budget; the rest are left out'); }
-          continue;
+          if (!budgetWarned) { budgetWarned = true; console.warn('[ical-resolver] recurring events over the expansion budget; the rest are cut to their next occurrences'); }
+          seriesEnd = new Date(seriesStart.getTime() + minSpan);
+        } else if (plan.estimate > budgetPerSeries) {
+          seriesEnd = new Date(seriesStart.getTime() + Math.max(minSpan, span * budgetPerSeries / plan.estimate));
         }
         let dates;
         try {

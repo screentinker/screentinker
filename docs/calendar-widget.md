@@ -31,6 +31,11 @@ both are in the source's advanced options. *Add a calendar* creates the source w
 events, or 365 days when you tick the birthdays and holidays box. For a busy calendar with daily repeating events, keep the countdown dates (birthdays,
 holidays, trips) in a calendar of their own so they are not crowded out of the 200.
 
+Repeating events are expanded on the server within a fixed budget per calendar (about 20000
+occurrences). An ordinary calendar never comes near it. When a calendar does (an event that repeats
+every minute, or thousands of daily ones), only the densest series are cut, each to a shorter window
+that still holds today and tomorrow or its next few occurrences; the other events are unaffected.
+
 ## Time zone
 
 By default the screen's own time zone (set in Device Info, or else the zone the screen reports), so one widget
@@ -42,8 +47,10 @@ are right on every player, including ones without time-zone data of their own. T
 ## Updates and offline
 
 The server fetches each calendar on the data source's interval (15 minutes unless set), through the
-same SSRF guard, size limit (2 MB) and timeout as every outbound request. When a calendar changes,
-the screens showing the widget reload it. The page itself fetches nothing: the events are in it, and
+same SSRF guard, size limit (2 MB) and timeout as every outbound request. When an event the widget
+shows changes (one is added, moved, renamed or removed, or has finished), the screens showing the
+widget reload it. The source's own status fields (*Busy*/*Available*, the current and next event),
+which change every time an event starts, do not reload it. The page itself fetches nothing: the events are in it, and
 the screen works out every minute which day it is, what has finished and how many days are left.
 A screen that loses its connection keeps showing the last calendar it received; a calendar that
 cannot be fetched keeps its last good copy.
