@@ -34,7 +34,9 @@ export function typeOf(c) {
  * on a screen is a skipped (or, alone in its playlist, missing) photo with no message. We deliberately ship no decoder or converter (HEVC patents,
  * and sharp's prebuilt libvips leaves HEVC out), so the library SAYS so instead of letting the screen
  * skip it in silence. The stored mime is content-sniffed (lib/upload-sniff.js), so it is trusted over
- * any name: an Immich or Drive file called IMG_0001.HEIC that arrived as a JPEG is not flagged.
+ * any name: a file called IMG_0001.HEIC that arrived as a JPEG is not flagged. That is how an Immich
+ * album syncs HEIC photos (as Immich's converted JPEG/WebP copy, lib/immich.js); Google Drive and
+ * OneDrive syncs fetch originals, so their HEIC items are flagged like an upload.
  */
 const HEIC_MIME_RE = /^image\/hei[cf](-sequence)?$/i;
 const HEIC_EXT_RE = /\.hei[cf]$/i;
