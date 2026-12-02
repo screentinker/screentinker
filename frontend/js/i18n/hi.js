@@ -4156,4 +4156,7 @@ export default {
   'home_assistant.n_entities': "{n} एंटिटी",
   'home_assistant.hl_missing': "नहीं मिलीं: {ids}",
   'home_assistant.hl_all_found': "सभी मिल गईं",
+  'library.heic.badge': "अधिकांश स्क्रीन पर शायद न चले",
+  'library.heic.hint': "यह एक HEIC फ़ोटो है (iPhone का डिफ़ॉल्ट)। यह केवल Android 9 और नए प्लेयर पर चलती है; अन्य स्क्रीन इसे छोड़ देती हैं। इसे JPEG के रूप में एक्सपोर्ट करके वही अपलोड करें (iPhone पर: Settings > Camera > Formats > Most Compatible, या फ़ोटो को JPEG के रूप में शेयर करें), या इसे यहाँ सिंक किए गए Immich एल्बम में जोड़ें, जो इसे JPEG के रूप में लाता है।",
+  'library.heic.playlist_added': "जोड़ी गई कुछ फ़ोटो HEIC (iPhone का डिफ़ॉल्ट) हैं और केवल Android 9 और नए प्लेयर पर चलती हैं। बाकी सभी स्क्रीन के लिए उन्हें JPEG के रूप में एक्सपोर्ट करें।",
 };

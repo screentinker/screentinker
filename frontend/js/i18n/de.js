@@ -5496,4 +5496,7 @@ export default {
   'home_assistant.n_entities': "{n} Entitäten",
   'home_assistant.hl_missing': "Nicht gefunden: {ids}",
   'home_assistant.hl_all_found': "Alle gefunden",
+  'library.heic.badge': "Wird auf den meisten Bildschirmen evtl. nicht abgespielt",
+  'library.heic.hint': "Dies ist ein HEIC-Foto (der iPhone-Standard). Es wird nur auf Playern mit Android 9 oder neuer abgespielt; andere Bildschirme überspringen es. Exportieren Sie es als JPEG und laden Sie stattdessen dieses hoch (auf dem iPhone: Einstellungen > Kamera > Formate > Maximale Kompatibilität, oder das Foto als JPEG teilen), oder fügen Sie es einem hier synchronisierten Immich-Album hinzu, das es als JPEG übernimmt.",
+  'library.heic.playlist_added': "Einige der hinzugefügten Fotos sind HEIC (der iPhone-Standard) und werden nur auf Playern mit Android 9 oder neuer abgespielt. Exportieren Sie sie für alle anderen Bildschirme als JPEG.",
 };

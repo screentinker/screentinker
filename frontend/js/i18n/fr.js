@@ -6095,4 +6095,7 @@ export default {
   'home_assistant.n_entities': "{n} entités",
   'home_assistant.hl_missing': "Introuvables : {ids}",
   'home_assistant.hl_all_found': "Toutes trouvées",
+  'library.heic.badge': "Risque de ne pas s'afficher sur la plupart des écrans",
+  'library.heic.hint': "Il s'agit d'une photo HEIC (le format par défaut de l'iPhone). Elle ne s'affiche que sur les lecteurs Android 9 ou plus récents ; les autres écrans l'ignorent. Exportez-la en JPEG et importez plutôt ce fichier (sur iPhone : Réglages > Appareil photo > Formats > Le plus compatible, ou partagez la photo en JPEG), ou ajoutez-la à un album Immich synchronisé ici, qui l'importe en JPEG.",
+  'library.heic.playlist_added': "Certaines des photos ajoutées sont au format HEIC (le format par défaut de l'iPhone) et ne s'affichent que sur les lecteurs Android 9 ou plus récents. Exportez-les en JPEG pour tous les autres écrans.",
 };

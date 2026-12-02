@@ -7062,4 +7062,7 @@ export default {
   'home_assistant.n_entities': "{n} entiteiten",
   'home_assistant.hl_missing': "Niet gevonden: {ids}",
   'home_assistant.hl_all_found': "Alles gevonden",
+  'library.heic.badge': "Wordt mogelijk niet afgespeeld op de meeste schermen",
+  'library.heic.hint': "Dit is een HEIC-foto (de standaard van de iPhone). Deze wordt alleen afgespeeld op spelers met Android 9 of nieuwer; andere schermen slaan hem over. Exporteer hem als JPEG en upload die in plaats daarvan (op iPhone: Instellingen > Camera > Formaten > Meest compatibel, of deel de foto als JPEG), of voeg hem toe aan een Immich-album dat hier wordt gesynchroniseerd, zodat hij als JPEG binnenkomt.",
+  'library.heic.playlist_added': "Sommige toegevoegde foto's zijn HEIC (de standaard van de iPhone) en worden alleen afgespeeld op spelers met Android 9 of nieuwer. Exporteer ze als JPEG voor alle andere schermen.",
 };

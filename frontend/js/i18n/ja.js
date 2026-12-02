@@ -6095,4 +6095,7 @@ export default {
   'home_assistant.n_entities': "{n} 個のエンティティ",
   'home_assistant.hl_missing': "見つかりません: {ids}",
   'home_assistant.hl_all_found': "すべて見つかりました",
+  'library.heic.badge': "ほとんどの画面で再生されない可能性があります",
+  'library.heic.hint': "これは HEIC 写真（iPhone の標準形式）です。Android 9 以降のプレーヤーでのみ再生され、その他の画面ではスキップされます。JPEG で書き出してそちらをアップロードするか（iPhone の場合：設定 > カメラ > フォーマット > 互換性優先、または写真を JPEG として共有）、ここで同期している Immich アルバムに追加してください（JPEG として取り込まれます）。",
+  'library.heic.playlist_added': "追加した写真の一部は HEIC（iPhone の標準形式）で、Android 9 以降のプレーヤーでのみ再生されます。その他の画面向けには JPEG で書き出してください。",
 };

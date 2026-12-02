@@ -9027,4 +9027,7 @@ export default {
   'home_assistant.n_entities': "{n} entiteter",
   'home_assistant.hl_missing': "Ikke fundet: {ids}",
   'home_assistant.hl_all_found': "Alle fundet",
+  'library.heic.badge': "Afspilles muligvis ikke på de fleste skærme",
+  'library.heic.hint': "Dette er et HEIC-foto (iPhones standard). Det afspilles kun på Android 9 og nyere afspillere; andre skærme springer det over. Eksporter det som JPEG og upload det i stedet (på iPhone: Indstillinger > Kamera > Formater > Mest kompatibel, eller del fotoet som JPEG), eller føj det til et Immich-album, der synkroniseres her, så det hentes ind som JPEG.",
+  'library.heic.playlist_added': "Nogle af de tilføjede fotos er HEIC (iPhones standard) og afspilles kun på Android 9 og nyere afspillere. Eksporter dem som JPEG til alle andre skærme.",
 };

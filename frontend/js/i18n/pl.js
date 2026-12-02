@@ -10015,4 +10015,7 @@ export default {
   'home_assistant.n_entities': "Encje: {n}",
   'home_assistant.hl_missing': "Nie znaleziono: {ids}",
   'home_assistant.hl_all_found': "Znaleziono wszystkie",
+  'library.heic.badge': "Może nie być odtwarzane na większości ekranów",
+  'library.heic.hint': "To jest zdjęcie HEIC (domyślny format iPhone'a). Jest odtwarzane tylko na odtwarzaczach z Androidem 9 lub nowszym; inne ekrany je pomijają. Wyeksportuj je jako JPEG i prześlij ten plik (na iPhonie: Ustawienia > Aparat > Formaty > Najbardziej zgodne, lub udostępnij zdjęcie jako JPEG) albo dodaj je do albumu Immich synchronizowanego tutaj, który pobierze je jako JPEG.",
+  'library.heic.playlist_added': "Część dodanych zdjęć to HEIC (domyślny format iPhone'a) i są odtwarzane tylko na odtwarzaczach z Androidem 9 lub nowszym. Wyeksportuj je jako JPEG dla wszystkich pozostałych ekranów.",
 };

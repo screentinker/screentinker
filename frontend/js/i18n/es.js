@@ -9220,4 +9220,7 @@ export default {
   'home_assistant.n_entities': "{n} entidades",
   'home_assistant.hl_missing': "No encontradas: {ids}",
   'home_assistant.hl_all_found': "Todas encontradas",
+  'library.heic.badge': "Puede que no se reproduzca en la mayoría de las pantallas",
+  'library.heic.hint': "Esta es una foto HEIC (el formato predeterminado del iPhone). Solo se reproduce en reproductores con Android 9 o posterior; las demás pantallas la omiten. Expórtala como JPEG y sube esa en su lugar (en el iPhone: Ajustes > Cámara > Formatos > Más compatible, o comparte la foto como JPEG), o añádela a un álbum de Immich sincronizado aquí, que la importa como JPEG.",
+  'library.heic.playlist_added': "Algunas de las fotos añadidas son HEIC (el formato predeterminado del iPhone) y solo se reproducen en reproductores con Android 9 o posterior. Expórtalas como JPEG para el resto de pantallas.",
 };

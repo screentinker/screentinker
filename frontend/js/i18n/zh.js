@@ -8534,4 +8534,7 @@ export default {
   'home_assistant.n_entities': "{n} 个实体",
   'home_assistant.hl_missing': "未找到：{ids}",
   'home_assistant.hl_all_found': "全部找到",
+  'library.heic.badge': "可能无法在大多数屏幕上播放",
+  'library.heic.hint': "这是一张 HEIC 照片（iPhone 的默认格式）。它只能在 Android 9 及更高版本的播放器上播放，其他屏幕会跳过它。请将其导出为 JPEG 后上传（在 iPhone 上：设置 > 相机 > 格式 > 兼容性最佳，或以 JPEG 格式共享照片），或将其添加到在此同步的 Immich 相册中，它会以 JPEG 格式导入。",
+  'library.heic.playlist_added': "部分添加的照片为 HEIC 格式（iPhone 的默认格式），只能在 Android 9 及更高版本的播放器上播放。请为其他所有屏幕将它们导出为 JPEG。",
 };

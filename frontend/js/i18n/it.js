@@ -5337,4 +5337,7 @@ export default {
   'home_assistant.n_entities': "{n} entità",
   'home_assistant.hl_missing': "Non trovati: {ids}",
   'home_assistant.hl_all_found': "Tutti trovati",
+  'library.heic.badge': "Potrebbe non essere riprodotta sulla maggior parte degli schermi",
+  'library.heic.hint': "Questa è una foto HEIC (il formato predefinito dell'iPhone). Viene riprodotta solo sui player con Android 9 o successivo; gli altri schermi la saltano. Esportala in JPEG e carica quella (su iPhone: Impostazioni > Fotocamera > Formati > Più compatibile, oppure condividi la foto come JPEG), oppure aggiungila a un album Immich sincronizzato qui, che la importa in JPEG.",
+  'library.heic.playlist_added': "Alcune delle foto aggiunte sono HEIC (il formato predefinito dell'iPhone) e vengono riprodotte solo sui player con Android 9 o successivo. Esportale in JPEG per tutti gli altri schermi.",
 };
