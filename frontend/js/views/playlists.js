@@ -13,6 +13,7 @@ import { confirmAccessibility } from '../components/accessibility.js';
 import { layoutPickerHtml, mountLayoutPicker, zoneSelectHtml, bindZoneSelects } from '../components/playlist-layout.js';
 import { layoutThumbHtml, layoutItemSummary, campaignZoneOptions, campaignZoneSelectHtml, campaignBannerHtml, openLayoutItemDialog } from '../components/campaign-editor.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
+import { isHeic } from '../components/library/content-meta.js';
 
 // #769: the per-item fit badge reuses the bulk Fit menu's labels.
 const FIT_BADGE_KEYS = { contain: 'playlist.bulk.fit_contain', cover: 'playlist.bulk.fit_cover', fill: 'playlist.bulk.fit_fill' };
@@ -1590,6 +1591,8 @@ function renderItems(items) {
           ${/* In a slot a video counts at its full length (it always plays to the end), so say so. */ ''}
           ${fillMode && item.content_duration && /^(video|audio)\//.test(item.mime_type || '') ? `<span style="font-size:11px;white-space:nowrap;color:var(--warning)">${esc(t('corp.slot.video_len', { len: cui.formatSec(item.content_duration) }))}</span>` : ''}
           ${item.experiment_id ? `<a href="#/experiments" style="font-size:11px;padding:1px 6px;border-radius:4px;background:#3b2a0c;color:#fcd34d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1;text-decoration:none" title="${esc(t('exp.row_badge_tip'))}" aria-label="${esc(t('exp.row_badge'))}">⚗</a>` : ''}
+          ${/* A HEIC photo only plays on Android 9+ players; elsewhere the screen skips it (content-meta.js isHeic). */ ''}
+          ${!item.widget_id && !item.child_playlist_id && !item.layout_ref_id && isHeic(item) ? `<span style="font-size:11px;padding:1px 6px;border-radius:4px;border:1px solid var(--warning);color:var(--warning);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1" title="${esc(t('library.heic.hint'))}">${esc(t('library.heic.badge'))}</span>` : ''}
           ${/* #769: a per-item fit override is otherwise invisible, so the bulk Fit menu looked like it reverted. */ ''}
           ${FIT_BADGE_KEYS[item.fit_mode] ? `<span style="font-size:11px;padding:1px 6px;border-radius:4px;background:var(--bg-input);color:var(--text-secondary);white-space:nowrap" title="${esc(t('playlist.fit_badge_tip'))}">${esc(t(FIT_BADGE_KEYS[item.fit_mode]))}</span>` : ''}
           ${item.play_from || item.play_until ? `<span style="font-size:11px;padding:1px 6px;border-radius:4px;background:#1a2e1a;color:#86efac;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(windowSummary(item))}">${esc(windowSummary(item))}</span>` : ''}

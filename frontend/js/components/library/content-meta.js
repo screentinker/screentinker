@@ -26,6 +26,26 @@ export function typeOf(c) {
   return { key: base, label, remote: !!c.remote_url };
 }
 
+/*
+ * ⚠️ HEIC/HEIF (an iPhone's default photo format) is an HEVC picture, and almost no player can show it.
+ * The Chromium-based players (web, Tizen, webOS, BrightSign) have no HEVC image decoder, nor do the
+ * other non-Android players; the Android player's BitmapFactory decodes it on Android 9 and newer.
+ * The web player's mediaFailureSkip already moves past an image that fails to load, so the result
+ * on a screen is a skipped (or, alone in its playlist, missing) photo with no message. We deliberately ship no decoder or converter (HEVC patents,
+ * and sharp's prebuilt libvips leaves HEVC out), so the library SAYS so instead of letting the screen
+ * skip it in silence. The stored mime is content-sniffed (lib/upload-sniff.js), so it is trusted over
+ * any name: a file called IMG_0001.HEIC that arrived as a JPEG is not flagged. That is how an Immich
+ * album syncs HEIC photos (as Immich's converted JPEG/WebP copy, lib/immich.js); Google Drive and
+ * OneDrive syncs fetch originals, so their HEIC items are flagged like an upload.
+ */
+const HEIC_MIME_RE = /^image\/hei[cf](-sequence)?$/i;
+const HEIC_EXT_RE = /\.hei[cf]$/i;
+export function isHeic(c) {
+  if (!c) return false;
+  if (c.mime_type) return HEIC_MIME_RE.test(String(c.mime_type));
+  return HEIC_EXT_RE.test(String(c.filepath || ''));
+}
+
 /** A file whose bytes this server holds (as opposed to a link, a stream, an input or a hold). */
 export const isStoredFile = (c) => !c.remote_url && !!c.filepath;
 
@@ -100,6 +120,9 @@ export function thumbOf(c) {
   // An ONVIF camera has a snapshot from the camera itself (routes/onvif.js); other live streams have none.
   if (ty === 'live' && c.onvif && c.thumbnail_path) return { src: `/api/content/${c.id}/thumbnail`, auth: true };
   if (['hold', 'hdmi', 'live', 'bundle'].includes(ty)) return null;
+  // sharp cannot thumbnail HEIC and a Chromium dashboard cannot draw the file itself: an icon, not a
+  // broken image.
+  if (isHeic(c) && !c.thumbnail_path) return null;
   if (c.remote_url) return ty === 'image' && /^https:/i.test(c.remote_url) ? { src: c.remote_url, auth: false } : null;
   if (c.thumbnail_path) return { src: `/api/content/${c.id}/thumbnail`, auth: true };
   if (ty === 'image') return { src: `/api/content/${c.id}/file`, auth: true };

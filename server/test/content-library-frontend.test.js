@@ -27,7 +27,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));   // objects made in the vm 
 const tStub = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
 
 const add = load('components/library/add-content.js', ['youtubeId', 'liveKind', 'detectMediaType', 'treeOrder', 'UPLOAD_ACCEPT'], { t: tStub, esc: String });
-const meta = load('components/library/content-meta.js', ['typeOf', 'statusOf', 'usageText', 'thumbOf', 'durationOf', 'dimensionsOf', 'formatDuration', 'formatSize', 'sourceOf', 'isStoredFile'], { t: tStub });
+const meta = load('components/library/content-meta.js', ['typeOf', 'statusOf', 'usageText', 'thumbOf', 'durationOf', 'dimensionsOf', 'formatDuration', 'formatSize', 'sourceOf', 'isStoredFile', 'isHeic'], { t: tStub });
 const inspectorDetails = load('components/library/inspector.js', ['detailsFor'], {
   t: tStub, ...meta, creditLine: () => '',
 });
@@ -187,7 +187,7 @@ test('upload queue: a failed file is that file’s problem — the rest still up
   const calls = [];
   const { document } = fakeDom();
   const q = load('components/library/upload-queue.js', ['enqueue', 'onUploaded', 'activeCount', 'setPdfImporter'], {
-    document, t: tStub, esc: String, setTimeout, clearTimeout, AbortController,
+    document, t: tStub, esc: String, setTimeout, clearTimeout, AbortController, isHeic: meta.isHeic,
     isPdf: (f) => /\.pdf$/.test(f.name),
     confirmDialog: async () => true,
     uploadFileResumable: async (file, o) => {
@@ -212,6 +212,61 @@ test('upload queue: "processing" is a state of its own, between the last byte an
   assert.match(src, /if \(total && sent >= total\) it\.state = 'processing'/);
   assert.match(src, /uploadFileResumable\(it\.file/, 'per file, not uploadFilesResumable (which stops at the first failure)');
   assert.doesNotMatch(src, /import \{[^}]*uploadFilesResumable|await uploadFilesResumable\(/);
+});
+
+test('HEIC: flagged by the sniffed mime (or the stored extension), never by the name it was given', () => {
+  for (const m of ['image/heic', 'image/heif', 'image/HEIC', 'image/heic-sequence', 'image/heif-sequence']) {
+    assert.equal(meta.isHeic({ mime_type: m, filepath: 'x.heic' }), true, m);
+  }
+  // An iPhone photo that reached the library as a JPEG keeps its name; the bytes decide.
+  assert.equal(meta.isHeic({ mime_type: 'image/jpeg', filename: 'IMG_0001.HEIC', filepath: 'a.jpg' }), false);
+  for (const m of ['image/avif', 'image/png', 'video/mp4', 'video/quicktime', 'video/youtube']) assert.equal(meta.isHeic({ mime_type: m }), false, m);
+  assert.equal(meta.isHeic({ mime_type: null, filepath: 'u.heic' }), true, 'no mime: the content-derived extension');
+  assert.equal(meta.isHeic({ mime_type: '', filepath: 'u.HEIF' }), true);
+  assert.equal(meta.isHeic({ filepath: 'u.jpg' }), false);
+  assert.equal(meta.isHeic(null), false);
+  assert.equal(meta.isHeic({}), false);
+});
+
+test('HEIC: an icon instead of a broken thumbnail, unless the server did make one', () => {
+  assert.equal(meta.thumbOf({ id: 'h', mime_type: 'image/heic', filepath: 'h.heic' }), null);
+  assert.deepEqual(plain(meta.thumbOf({ id: 'h', mime_type: 'image/heic', filepath: 'h.heic', thumbnail_path: 't.jpg' })), { src: '/api/content/h/thumbnail', auth: true });
+  assert.deepEqual(plain(meta.thumbOf({ id: 'j', mime_type: 'image/jpeg', filepath: 'j.jpg' })), { src: '/api/content/j/file', auth: true }, 'other images unchanged');
+});
+
+test('upload queue: a HEIC upload succeeds, says it will not play on most screens, and the tray stays up', async () => {
+  const { document, byId } = fakeDom();
+  const timers = [];
+  const q = load('components/library/upload-queue.js', ['enqueue', 'onUploaded', 'activeCount'], {
+    document, t: tStub, esc: String, clearTimeout, AbortController, isHeic: meta.isHeic,
+    setTimeout: (fn, ms) => { timers.push(ms); return 0; },
+    isPdf: () => false, confirmDialog: async () => true,
+    uploadFileResumable: async (file, o) => {
+      o.onProgress(file.size, file.size);
+      return file.name.endsWith('.heic') ? { id: 'h', mime_type: 'image/heic', filepath: 'h.heic' } : { id: 'j', mime_type: 'image/jpeg', filepath: 'j.jpg' };
+    },
+  });
+  const done = [];
+  q.onUploaded(({ created }) => done.push(created.id));
+  q.enqueue([{ name: 'IMG_0001.heic', size: 10 }, { name: 'ok.jpg', size: 10 }]);
+  for (let i = 0; i < 50 && q.activeCount(); i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(done, ['h', 'j'], 'the HEIC upload is not refused');
+  const html = byId.get('libUploadTray').innerHTML;
+  assert.equal((html.match(/library\.heic\.hint/g) || []).length, 1, 'the warning is on the HEIC file only');
+  assert.match(html, /class="lib-tray-meta lib-tray-warn"/);
+  assert.ok(!timers.includes(6000), 'no auto-hide while a warning is unread');
+});
+
+test('HEIC: the library card, table row, inspector and playlist rows all say so, escaped', () => {
+  const lib = read('views/content-library.js');
+  assert.match(lib, /const heicTag = \(c\) => \(isHeic\(c\) \? `<span class="lib-warn-tag" title="\$\{esc\(t\('library\.heic\.hint'\)\)\}">\$\{esc\(t\('library\.heic\.badge'\)\)\}<\/span>` : ''\);/);
+  const cards = lib.slice(lib.indexOf('function gridHtml()'), lib.indexOf('function wireResults('));
+  assert.equal((cards.match(/\$\{heicTag\(c\)\}/g) || []).length, 2, 'grid card and table row');
+  assert.match(lib, /!skippedIds\.has\(c\.id\) && isHeic\(c\)\)\) showToast\(t\('library\.heic\.playlist_added'\)/, 'adding one to a playlist warns, unless it was skipped');
+  assert.match(read('components/library/inspector.js'), /\$\{isHeic\(c\) \? `<p class="lib-field-help lib-heic-note">\$\{esc\(t\('library\.heic\.hint'\)\)\}<\/p>` : ''\}/);
+  assert.match(read('views/playlists.js'), /isHeic\(item\) \? `<span [^`]*title="\$\{esc\(t\('library\.heic\.hint'\)\)\}">\$\{esc\(t\('library\.heic\.badge'\)\)\}<\/span>`/);
+  const en = read('i18n/en.js');
+  for (const k of ['library.heic.badge', 'library.heic.hint', 'library.heic.playlist_added']) assert.ok(en.includes(`'${k}':`), k);
 });
 
 /* ---------------- page rules, from the source ---------------- */
