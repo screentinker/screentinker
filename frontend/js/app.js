@@ -518,6 +518,14 @@ function route() {
     hash = '#/platform/overview';
   }
 
+  // #962: a pairing QR deep link (#/pair?code=...). Kept FIRST, whatever happens next (a sign-in, an
+  // SSO round trip, a forced password change), and opened once the session is ready (below). A
+  // malformed one clears any older stashed code rather than reviving it.
+  if (isPairRoute(hash)) {
+    const c = parsePairHash(hash);
+    if (c) stashPendingPair(c); else takePendingPair();
+  }
+
   // Slice 2C - direct hits on #/accept-invite/{id}. Handle BEFORE the
   // auth-redirect-to-login because an unauthed visit needs to stash the
   // inviteId so it survives the redirect.
@@ -560,8 +568,6 @@ function route() {
     // The public /delete-account page links straight to the deletion card: keep that destination
     // across the sign-in (allowlisted routes only; components/delete-account.js).
     if (DELETE_ACCOUNT_ROUTES.includes(hash)) stashReturnRoute(hash);
-    // #962: a scanned pairing QR keeps its code across the sign-in (SSO round trips included).
-    if (isPairRoute(hash)) stashPendingPair(parsePairHash(hash));
     window.location.hash = '#/login';
     return;
   }
@@ -647,21 +653,19 @@ function route() {
   }
 
   /*
-   * #962: a pairing QR deep link (#/pair?code=123456), arriving now or stashed across a sign-in.
+   * #962: the pairing QR deep link stashed at the top of route(), arriving now or across a sign-in.
    * The hash becomes the dashboard (no history entry, so Back does not reopen it) and the dialog
-   * ASKS: nothing is paired until the person presses Connect (components/pair-link.js).
+   * ASKS: nothing is paired until the person presses Connect screen (components/pair-link.js).
    */
   if (isAuthenticated()) {
     const onPairRoute = isPairRoute(hash);
-    const pairCode = onPairRoute ? parsePairHash(hash) : takePendingPair();
-    if (onPairRoute || pairCode) {
-      if (onPairRoute) {
-        history.replaceState(null, '', window.location.pathname + window.location.search + '#/');
-        hash = '#/';
-      }
-      if (pairCode) openPairLinkDialog(pairCode);
-      else showToast(t('pair_link.invalid'), 'error');
+    const pairCode = takePendingPair();
+    if (onPairRoute) {
+      history.replaceState(null, '', window.location.pathname + window.location.search + '#/');
+      hash = '#/';
     }
+    if (pairCode) openPairLinkDialog(pairCode);
+    else if (onPairRoute) showToast(t('pair_link.invalid'), 'error');
   }
 
   // 3.0: the Manager app's "Advanced" lands here in the phone's browser: turn Advanced on for this
