@@ -39,6 +39,17 @@ function devicesOnPlaylist(playlistId) {
  * routes/playlists.js already learned this the hard way; there is no reason for the widget and
  * content pushes to learn it separately.
  */
+// Playlists holding an item directly or through one nested child (the zone-source case below).
+// Two fixed statements, not a column name spliced into SQL.
+const HOLDERS_SQL = {
+  widget_id: `SELECT DISTINCT playlist_id AS id FROM playlist_items WHERE widget_id = ?
+    UNION SELECT DISTINCT parent.playlist_id AS id FROM playlist_items parent
+      JOIN playlist_items kid ON kid.playlist_id = parent.child_playlist_id WHERE kid.widget_id = ?`,
+  content_id: `SELECT DISTINCT playlist_id AS id FROM playlist_items WHERE content_id = ?
+    UNION SELECT DISTINCT parent.playlist_id AS id FROM playlist_items parent
+      JOIN playlist_items kid ON kid.playlist_id = parent.child_playlist_id WHERE kid.content_id = ?`,
+};
+
 function devicesPlayingItem(column, value) {
   const ids = new Set(db.prepare(`
     SELECT DISTINCT d.id AS id
@@ -56,6 +67,36 @@ function devicesPlayingItem(column, value) {
       for (const devId of devicesForTriggerTarget(db, p.playlist_id)) ids.add(devId);
     }
   } catch (e) { console.warn(`[devices-playing] trigger fan-out failed: ${e && e.message}`); }
+
+  /*
+   * ⚠️ CAMPAIGN ZONE SOURCES, the sixth case (lib/campaign.js). A layout item's zone can play
+   * another playlist (playlist_item_zone_sources), so a widget or file in that SOURCE playlist
+   * reaches every screen whose resolved playlist holds the layout item, directly or one nesting
+   * level down, and every screen whose trigger targets it. The join above never sees it: the source
+   * playlist is nobody's resolved playlist. Sources hold the item directly or through one nested child.
+   */
+  try {
+    const holders = new Set(db.prepare(column === 'content_id' ? HOLDERS_SQL.content_id : HOLDERS_SQL.widget_id)
+      .all(value, value).map((r) => r.id));
+    if (holders.size) {
+      const campaigns = new Set();
+      const using = db.prepare(`SELECT DISTINCT pi.playlist_id AS id FROM playlist_item_zone_sources s
+                                  JOIN playlist_items pi ON pi.id = s.item_id WHERE s.playlist_id = ?`);
+      const parents = db.prepare('SELECT DISTINCT playlist_id AS id FROM playlist_items WHERE child_playlist_id = ?');
+      for (const h of holders) {
+        for (const c of using.all(h)) {
+          campaigns.add(c.id);
+          for (const p of parents.all(c.id)) campaigns.add(p.id);   // a layout item inside a nested playlist
+        }
+      }
+      let triggerTargets = null;
+      try { triggerTargets = require('./device-triggers').devicesForTriggerTarget; } catch (_) { triggerTargets = null; }
+      for (const c of campaigns) {
+        for (const devId of devicesOnPlaylist(c)) ids.add(devId);
+        if (triggerTargets) for (const devId of triggerTargets(db, c)) ids.add(devId);
+      }
+    }
+  } catch (e) { /* no campaign tables (a hand-built fixture) */ }
 
   /*
    * ⚠️ CORPORATE — the fourth and fifth cases, same rule: kept in this helper, not a new call site.

@@ -612,6 +612,22 @@ const panelDeviceOf = db.prepare('SELECT id, device_token FROM devices WHERE id 
 function refreshWidgetRevs(assignments, deviceId = null) {
   if (!Array.isArray(assignments)) return;
   let panelDevice;
+  /*
+   * A widget's config, parsed once per call: the follow-the-screen check, the slide's transparent
+   * flag, its offline media and the BI frame rule all read it, and the same slide can be several
+   * items (a deck in a loop, zones, a campaign). Keyed by id + rev, so an edit mid-call is a miss.
+   * { ok, value } keeps each reader's own parse-failure fallback exactly as it was.
+   */
+  const parsedConfigs = new Map();
+  const configOf = (id, facts) => {
+    const key = `${id}|${facts.rev}`;
+    let c = parsedConfigs.get(key);
+    if (!c) {
+      try { c = { ok: true, value: JSON.parse(facts.config || '{}') }; } catch (_) { c = { ok: false, value: null }; }
+      parsedConfigs.set(key, c);
+    }
+    return c;
+  };
   for (const a of assignments) {
     if (!a || !a.widget_id) continue;
     try {
@@ -628,15 +644,15 @@ function refreshWidgetRevs(assignments, deviceId = null) {
       // the place goes into the rev, so moving the screen reloads it and nothing else does.
       if (deviceId) {
         const wl = require('../lib/widget-location');
-        let cfg = {};
-        try { cfg = JSON.parse(facts.config || '{}'); } catch (_) {}
+        const pc = configOf(a.widget_id, facts);
+        const cfg = pc.ok ? pc.value : {};
         if (wl.followsScreen(facts.widget_type, cfg)) rev = Number(rev) + wl.revSalt(facts.widget_type, cfg, wl.screenPlace(db, deviceId, facts.workspace_id));
       }
       a.widget_rev = rev;
       // A slide set to "Transparent background" in the slide editor is see-through on every
       // player, as if its item were ticked (lib/backgrounds.js). Live, like the rev: toggling it
       // reaches screens with the slide's next rev bump, without republishing any playlist.
-      require('../lib/backgrounds').applySlideTransparent(a, facts.widget_type, facts.config);
+      if (facts.widget_type === 'slide') require('../lib/backgrounds').applySlideTransparent(a, facts.widget_type, configOf(a.widget_id, facts).value);
       /*
        * The photos and clips a slide shows (lib/slide-media.js), so a player can hold them offline
        * the way it holds playlist media. Live, like the rev: an edit that swaps a photo changes what
@@ -647,7 +663,10 @@ function refreshWidgetRevs(assignments, deviceId = null) {
        * and widget_media, so a player may hold it and play it with the server gone. Without it a
        * player skips the widget offline, as it always did.
        */
-      const off = require('../lib/widget-offline').offlineOf(db, facts);
+      // A slide's media list is read from the config parsed above (slideMediaFor takes the object);
+      // an unparseable one keeps its text, so it fails to [] exactly as before.
+      const slidePc = facts.widget_type === 'slide' ? configOf(a.widget_id, facts) : null;
+      const off = require('../lib/widget-offline').offlineOf(db, slidePc && slidePc.ok ? { ...facts, config: slidePc.value } : facts);
       if (off.media) {
         const sm = require('../lib/slide-media');
         a.widget_media = off.media;
@@ -663,7 +682,7 @@ function refreshWidgetRevs(assignments, deviceId = null) {
       // A Power BI dashboard too (#931): the sandbox is inherited by Microsoft's frame inside it, which
       // then calls its own API with Origin: null and is refused. Its page loads only our vendored client.
       let biCfg = null;
-      if (facts.widget_type === 'bi-dashboard') { try { biCfg = JSON.parse(facts.config || '{}'); } catch (_) {} }
+      if (facts.widget_type === 'bi-dashboard') { const pc = configOf(a.widget_id, facts); if (pc.ok) biCfg = pc.value; }
       a.widget_allow_same_origin = (config.selfHosted && Number(facts.same_origin || 0) === 1) || facts.widget_type === 'cloud-doc'
         || require('../lib/bi/widget').framedSameOrigin(facts.widget_type, biCfg);
       // #473: an interactive webpage is configured by its widget_config ON THE PLAYER (start URL,

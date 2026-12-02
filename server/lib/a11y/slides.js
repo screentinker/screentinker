@@ -131,7 +131,9 @@ function checkSlide(rawSlide, view, opts = {}) {
       let bg;
       if (photo && photo.grid) {
         const r = gridRange(photo.grid, rect, W, H);
-        bg = r ? { range: [dimLum(r[0], s.backgroundDim), dimLum(r[1], s.backgroundDim)], dim: s.backgroundDim } : { rgb: baseRgb };
+        // No reading under this text: the colour shows there, unless the slide is see-through.
+        bg = r ? { range: [dimLum(r[0], s.backgroundDim), dimLum(r[1], s.backgroundDim)], dim: s.backgroundDim }
+          : s.transparent ? { unknown: 'transparent' } : { rgb: baseRgb };
       } else if (photo) {
         // A dark enough scrim over an unreadable photo is still a known colour.
         bg = s.backgroundDim >= 0.95 ? { rgb: [0, 0, 0] } : { unknown: photo.unknown };

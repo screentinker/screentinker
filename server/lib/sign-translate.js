@@ -355,10 +355,20 @@ function applyScreenLanguage(db, deviceId, workspaceId, items) {
   if (!variants.size) return items;
 
   const widgetRow = db.prepare("SELECT id, name, config, updated_at FROM widgets WHERE id = ? AND workspace_id = ? AND widget_type = 'slide'");
+  const sourceRow = db.prepare('SELECT widget_type, config FROM widgets WHERE id = ?');
   const swap = (item, wid) => {
     const w = widgetRow.get(wid, workspaceId);
     if (!w) return null;
-    return { ...item, widget_id: w.id, widget_name: w.name, filename: w.name, widget_config: w.config, widget_rev: w.updated_at };
+    const out = { ...item, widget_id: w.id, widget_name: w.name, filename: w.name, widget_config: w.config, widget_rev: w.updated_at };
+    /*
+     * "Transparent background" follows the SOURCE slide, read live: a variant's config is built from
+     * the translation's own copy of the deck, so without this a fixed-language screen would show an
+     * opaque banner and rotate mode would alternate. The flag makes every player draw the variant
+     * see-through (transparent=1), and unticking the source clears it on the next payload.
+     */
+    const src = sourceRow.get(item.widget_id);
+    if (src) require('./backgrounds').applySlideTransparent(out, src.widget_type, src.config);
+    return out;
   };
 
   const out = [];

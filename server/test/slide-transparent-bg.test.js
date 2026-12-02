@@ -298,3 +298,124 @@ test('the slide editor has the option and the playlist row locks its tick when t
     assert.ok(en.includes(`'${k}':`), k);
   }
 });
+
+// ------------------------------------------------------------------ review follow-ups
+
+test('a screen playing the slide through a campaign ZONE SOURCE that is not the deck\'s playlist is pushed on deck publish', () => {
+  // P2: a hand-made banner playlist holding the slide; C: a campaign whose Banner zone plays P2.
+  const P2 = playlist('Banner loop');
+  item(P2, { widget: W.slideWidget });
+  playlists.publishPlaylist(P2, null);
+  const C = playlist('Campaign via P2');
+  item(C, { layout: W.layout.id, dur: 30, sources: { [W.layout.zones.Banner]: P2 } });
+  playlists.publishPlaylist(C, null);
+  const D = device('campaign-p2-screen', { playlist: C });
+  // A layout item inside a nested child: its parent's screens play it too.
+  const parent = playlist('Parent of campaign');
+  db.prepare('INSERT INTO playlist_items (playlist_id, child_playlist_id, sort_order, duration_sec) VALUES (?, ?, ?, 10)').run(parent, C, ++order);
+  const Dn = device('parent-screen', { playlist: parent });
+  // And one whose playlist does NOT use P2 at all.
+  const other = playlist('Unrelated');
+  item(other, { content: W.img });
+  const Dx = device('unrelated-screen', { playlist: other });
+
+  const dp = require('../lib/devices-playing');
+  const found = dp.devicesPlayingWidget(W.slideWidget);
+  assert.ok(found.includes(D), 'campaign screen (zone source)');
+  assert.ok(found.includes(Dn), 'a screen whose playlist nests the campaign');
+  assert.equal(found.includes(Dx), false);
+
+  const pushed = [];
+  const orig = commandQueue.queueOrEmitPlaylistUpdate;
+  commandQueue.queueOrEmitPlaylistUpdate = (ns, id) => { pushed.push(id); };
+  try { setSlideClear(true); } finally { commandQueue.queueOrEmitPlaylistUpdate = orig; }
+  assert.ok(pushed.includes(D), 'the campaign screen was pushed');
+  assert.ok(pushed.includes(Dn));
+  const step = payload(D).campaign.steps[0];
+  assert.equal(step.zones[W.layout.zones.Banner][0].transparent_bg, 1);
+  setSlideClear(false);
+});
+
+test('a translated variant follows the SOURCE slide\'s setting (fixed and rotate)', () => {
+  const variant = uid('w');
+  db.prepare("INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config, updated_at) VALUES (?, ?, ?, 'slide', 'Banner · fr', ?, 5)")
+    .run(variant, W.user, W.ws, JSON.stringify({ template: TEMPLATE, fields: { headline: 'Café gratuit' } }));
+  db.prepare("INSERT INTO sign_translations (id, workspace_id, source_deck_id, lang, status, doc, widget_map) VALUES (?, ?, ?, 'fr', 'approved', '{}', ?)")
+    .run(uid('tr'), W.ws, W.deck, JSON.stringify({ [W.slideWidget]: variant }));
+  const fixed = device('fr-fixed', { playlist: W.P });
+  const rotate = device('fr-rotate', { playlist: W.P });
+  db.prepare("INSERT INTO device_languages (device_id, workspace_id, mode, langs) VALUES (?, ?, 'fixed', '[\"fr\"]'), (?, ?, 'rotate', '[\"fr\"]')").run(fixed, W.ws, rotate, W.ws);
+  const flags = (dev) => payload(dev).assignments.filter((a) => a.widget_id === W.slideWidget || a.widget_id === variant).map((a) => [a.widget_id === variant ? 'fr' : 'src', a.transparent_bg || 0]);
+
+  assert.deepEqual(flags(fixed), [['fr', 0]], 'off: the variant is opaque');
+  setSlideClear(true);
+  assert.deepEqual(flags(fixed), [['fr', 1]], 'fixed: the variant follows the source');
+  assert.deepEqual(flags(rotate), [['src', 1], ['fr', 1]], 'rotate: both see-through, no alternating');
+  setSlideClear(false);
+  assert.deepEqual(flags(rotate), [['src', 0], ['fr', 0]]);
+});
+
+test('a slide config is parsed once per payload, however many items show it', () => {
+  const L = playlist('Three times');
+  for (let i = 0; i < 3; i++) item(L, { widget: W.slideWidget });
+  playlists.publishPlaylist(L, null);
+  const D = device('three', { playlist: L });
+  const cfgText = widgetRow(W.slideWidget).config;
+  const orig = JSON.parse;
+  let n = 0;
+  JSON.parse = function (text, ...rest) { if (text === cfgText) n++; return orig.call(this, text, ...rest); };
+  let p;
+  try { p = payload(D); } finally { JSON.parse = orig; }
+  assert.equal(p.assignments.filter((a) => a.widget_id === W.slideWidget).length, 3);
+  assert.ok(n <= 1, `parsed ${n} times in refreshWidgetRevs`);
+  assert.ok(Array.isArray(p.assignments[0].widget_media) || p.assignments[0].widget_media === undefined);
+  assert.equal(p.assignments[0].widget_offline, true, 'offline facts unchanged');
+});
+
+test('a11y: a see-through slide whose photo has no reading under the text is unverified too', () => {
+  const { checkSlide } = require('../lib/a11y/slides');
+  const La = require('../lib/a11y/legibility');
+  const sz = La.screenSize(55, 1920, 1080);
+  const VIEW = { distanceM: 3, widthMm: sz.widthMm, heightMm: sz.heightMm, pxW: 1920, pxH: 1080 };
+  const tpl = { background: '#000000', background_content_id: 'pic', elements: [{ slot: 'h', kind: 'headline', box: { x: 5, y: 10, w: 90 }, style: { color: '#111111', size_cqw: 8 } }] };
+  const opts = { imageGrid: () => ({ grid: { w: 1, h: 1 } }) };   // a grid with no luminance: no reading
+  const off = checkSlide({ template: tpl, fields: { h: 'Hello' } }, VIEW, opts);
+  assert.ok(off.some((i) => i.code === 'contrast'), 'opaque: measured against the colour');
+  const on = checkSlide({ template: { ...tpl, transparent_bg: true }, fields: { h: 'Hello' } }, VIEW, opts);
+  assert.equal(on.some((i) => i.code === 'contrast'), false);
+  assert.ok(on.some((i) => i.code === 'contrast_unverified' && i.values.why === 'transparent'));
+});
+
+test('embedded: a see-through slide is captured over the render\'s background colour, else black, never white', () => {
+  const er = require('../lib/embedded-render');
+  const clearCfg = JSON.stringify({ template: { ...TEMPLATE, transparent_bg: true }, fields: FIELDS });
+  const slide = { widget_id: 'w', widget_type: 'slide', widget_config: clearCfg };
+  assert.deepEqual(er.transparentBackdrop(slide, { backgroundColor: '#ff8000' }), { r: 255, g: 128, b: 0, a: 1 });
+  assert.deepEqual(er.transparentBackdrop(slide, { device: { background_color: '#0f0' } }), { r: 0, g: 255, b: 0, a: 1 });
+  assert.deepEqual(er.transparentBackdrop(slide, {}), { r: 0, g: 0, b: 0, a: 1 }, 'black fallback');
+  assert.deepEqual(er.transparentBackdrop(slide, { backgroundColor: 'white;}' }), { r: 0, g: 0, b: 0, a: 1 }, 'never an unchecked colour');
+  assert.deepEqual(er.transparentBackdrop({ widget_id: 'w', widget_type: 'clock', transparent_bg: 1 }, {}), { r: 0, g: 0, b: 0, a: 1 }, 'a ticked item too');
+  assert.equal(er.transparentBackdrop({ widget_id: 'w', widget_type: 'slide', widget_config: JSON.stringify({ template: TEMPLATE }) }, {}), null, 'an opaque slide is left alone');
+  assert.equal(er.transparentBackdrop(null, {}), null);
+  assert.equal(er.transparentBackdrop({ content_id: 'c' }, {}), null);
+});
+
+// A real capture needs Chromium; CI has none, so this runs where CHROME_PATH is set.
+test('embedded: the captured pixels are the background colour, not white', { skip: !process.env.CHROME_PATH }, async () => {
+  const er = require('../lib/embedded-render');
+  const { Jimp } = require('jimp');
+  const cfg = JSON.stringify({ template: { background: '#ffffff', transparent_bg: true, elements: [] }, fields: {} });
+  const it = { widget_id: W.slideWidget, widget_type: 'slide', widget_config: cfg, widget_workspace_id: W.ws };
+  const prof = { width: 64, height: 16, colorDepth: '24bit-rgb888', outputFormat: 'raw' };
+  try {
+    const px = async (opts) => {
+      const { png } = await er.render(it, null, prof, opts);
+      const img = await Jimp.fromBuffer(png);
+      return [...img.bitmap.data.subarray(0, 3)];
+    };
+    assert.deepEqual(await px({ backgroundColor: '#ff0000' }), [255, 0, 0]);
+    assert.deepEqual(await px({}), [0, 0, 0], 'black, not white');
+  } finally {
+    await er.closeBrowser();
+  }
+});
