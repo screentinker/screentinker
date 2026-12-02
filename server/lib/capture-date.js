@@ -12,8 +12,8 @@
  *   'YYYY-MM-DDTHH:MM:SSZ'   an INSTANT (a video's creation_time, which containers keep in UTC).
  *                            Its date is taken in the screen's zone, like an upload date.
  *
- *   NULL   never looked at (rows from before this column, mesh copies): the boot backfill below
- *          reads local JPEG/TIFF files once.
+ *   NULL   never looked at (rows from before this column, mesh copies, a restored revision) or
+ *          not readable last time: the boot backfill below reads local JPEG/TIFF files.
  *   ''     looked at, nothing usable. Never read again; the upload date is used instead.
  *
  * ⚠️ UNTRUSTED BYTES. Everything here parses an uploader's file, so every offset is bounds
@@ -159,22 +159,78 @@ function videoDateFromTags(tags) {
 const EXIF_MIMES = new Set(['image/jpeg', 'image/tiff']);
 
 /**
- * Read the head of a local image and return its capture time, or null. Async on purpose: the
- * library may live on a network share, and a sync read there can block the event loop on a dead
- * mount.
+ * Read the head of a local image: { value: stamp|null, failed: boolean }. `failed` means the file
+ * could not be read (it says nothing about its EXIF), so a caller leaves taken_at NULL and tries
+ * again later rather than storing '' forever. Async on purpose: the library may live on a network
+ * share, and a sync read there can block the event loop on a dead mount.
  */
-async function imageTakenAt(absPath, mime) {
-  if (!EXIF_MIMES.has(String(mime || '').toLowerCase())) return null;
+async function readImageTakenAt(absPath, mime) {
+  if (!EXIF_MIMES.has(String(mime || '').toLowerCase())) return { value: null, failed: false };
   let fh = null;
   try {
     fh = await fs.promises.open(absPath, 'r');
     const buf = Buffer.alloc(HEAD_BYTES);
     const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0);
-    return exifDateFromBuffer(buf.subarray(0, bytesRead));
-  } catch (_) {
-    return null;
+    return { value: exifDateFromBuffer(buf.subarray(0, bytesRead)), failed: false };
+  } catch (e) {
+    // EIO, ETIMEDOUT, EACCES, a share gone stale...: every error is "could not read", never "no
+    // date". Retrying costs a header read; storing '' by mistake costs the photo its date for good.
+    return { value: null, failed: true, code: (e && e.code) || null };
   } finally {
     if (fh) await fh.close().catch(() => {});
+  }
+}
+
+/** The capture time of a local image, or null (no date, or the file could not be read). */
+async function imageTakenAt(absPath, mime) {
+  return (await readImageTakenAt(absPath, mime)).value;
+}
+
+/**
+ * The capture time of a local photo OR video: { value, failed }. Videos cost one ffprobe spawn
+ * (async, with a timeout, format tags only), so this is for one file at a time (a release), never
+ * a library walk.
+ */
+async function fileTakenAt(absPath, mime) {
+  const m = String(mime || '').toLowerCase();
+  if (EXIF_MIMES.has(m)) return readImageTakenAt(absPath, m);
+  if (!m.startsWith('video/')) return { value: null, failed: false };
+  try {
+    await fs.promises.access(absPath, fs.constants.R_OK);
+  } catch (e) {
+    return { value: null, failed: true, code: (e && e.code) || null };
+  }
+  try {
+    const { execFile } = require('child_process');
+    const { stdout } = await require('util').promisify(execFile)('ffprobe',
+      ['-v', 'quiet', '-print_format', 'json', '-show_format', absPath], { timeout: 15000 });
+    const info = JSON.parse(stdout);
+    return { value: videoDateFromTags(info && info.format && info.format.tags), failed: false };
+  } catch (_) {
+    // No ffprobe, a timeout, unreadable output: not a verdict on the file.
+    return { value: null, failed: true };
+  }
+}
+
+/**
+ * #1004: a released content draft whose bytes carried no capture date of their own (a revision
+ * restore) has taken_at NULL; read the new bytes now rather than waiting for the next boot. Only
+ * writes while the row still holds those bytes and is still unread. Never throws.
+ */
+async function rereadTakenAt({ db, contentId, filepath, mime, contentDir, onWorkspaceChanged } = {}) {
+  try {
+    const path = require('path');
+    const r = await fileTakenAt(path.join(contentDir, path.basename(String(filepath || ''))), mime);
+    if (r.failed) return null;   // left NULL: the boot backfill tries again (images)
+    const res = db.prepare('UPDATE content SET taken_at = ? WHERE id = ? AND taken_at IS NULL AND filepath = ?')
+      .run(r.value || '', contentId, filepath);
+    if (res.changes && r.value && typeof onWorkspaceChanged === 'function') {
+      const row = db.prepare('SELECT workspace_id FROM content WHERE id = ?').get(contentId);
+      try { onWorkspaceChanged(row ? row.workspace_id : null); } catch (_) { /* best effort */ }
+    }
+    return r.value || '';
+  } catch (_) {
+    return null;
   }
 }
 
@@ -182,18 +238,33 @@ async function imageTakenAt(absPath, mime) {
  * Boot backfill for rows that predate the column: local JPEG/TIFF files only (reading a header is
  * cheap; videos would need an ffprobe spawn each, so an old video keeps its upload date until it
  * is replaced). One file at a time with a pause, like the thumbnail backfill. A file that is not
- * on this disk (a bucket-stored row, a share that is down) is left NULL and tried on a later boot.
+ * on this disk (a bucket-stored row, a share that is down) or that could not be read is left NULL
+ * and tried on a later boot; '' is stored only for a file that was read and had no usable date.
+ *
+ * ⚠️ LOCAL ROWS ONLY (ARCHITECTURE.md, scale-out). A replica with the media cache has the files of
+ * copied workspaces on its disk, but those rows are the primary's: a replica never mutates them.
+ * The primary reads its own files and the date arrives with the next incremental.
+ *
+ * The page query rides the partial index idx_content_taken_at_null (db/database.js), so a boot on
+ * a fully read library costs one index probe, not a walk of the content table.
  */
-async function backfillCaptureDates({ db, contentDir, delayMs = 20, pageSize = 500, onWorkspaceChanged } = {}) {
+function backfillPageSql() {
+  const { LOCAL_ROWS_SQL } = require('./replica-proxy');
+  return `SELECT id, workspace_id, filepath, mime_type FROM content
+           WHERE taken_at IS NULL AND id > ? AND filepath != ''
+             AND (remote_url IS NULL OR remote_url = '')
+             AND mime_type IN ('image/jpeg', 'image/tiff')
+             AND ${LOCAL_ROWS_SQL('content')}
+           ORDER BY id LIMIT ?`;
+}
+
+async function backfillCaptureDates({ db, contentDir, delayMs = 20, pageSize = 500, onWorkspaceChanged, read = readImageTakenAt } = {}) {
   const path = require('path');
   // Paged by id, so files that are not on this disk (left NULL) never starve the rest of the library.
-  const page = db.prepare(`SELECT id, workspace_id, filepath, mime_type FROM content
-                            WHERE taken_at IS NULL AND filepath != '' AND id > ?
-                              AND (remote_url IS NULL OR remote_url = '')
-                              AND mime_type IN ('image/jpeg', 'image/tiff')
-                            ORDER BY id LIMIT ?`);
+  // security-ok(sql-dynamic): only constant text, LOCAL_ROWS_SQL's fixed fragment with a literal alias (lib/replica-proxy.js); values are ? placeholders
+  const page = db.prepare(backfillPageSql());
   const set = db.prepare('UPDATE content SET taken_at = ? WHERE id = ? AND taken_at IS NULL');
-  const stats = { scanned: 0, found: 0, none: 0, missing: 0 };
+  const stats = { scanned: 0, found: 0, none: 0, missing: 0, failed: 0 };
   const touched = new Set();
   let after = '';
   for (;;) {
@@ -206,15 +277,19 @@ async function backfillCaptureDates({ db, contentDir, delayMs = 20, pageSize = 5
       let present = true;
       try { await fs.promises.access(abs, fs.constants.R_OK); } catch (_) { present = false; }
       if (!present) { stats.missing++; continue; }
-      const v = await imageTakenAt(abs, row.mime_type);
-      if (set.run(v || '', row.id).changes) {
-        if (v) { stats.found++; touched.add(row.workspace_id || null); } else stats.none++;
+      const r = await read(abs, row.mime_type);
+      if (!r || r.failed) { stats.failed++; continue; }   // could not read: NULL, retried next boot
+      if (set.run(r.value || '', row.id).changes) {
+        if (r.value) { stats.found++; touched.add(row.workspace_id || null); } else stats.none++;
       }
-      if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+      if (delayMs) await new Promise((res) => setTimeout(res, delayMs));
     }
   }
   if (typeof onWorkspaceChanged === 'function') for (const ws of touched) { try { onWorkspaceChanged(ws); } catch (_) { /* best effort */ } }
   return stats;
 }
 
-module.exports = { exifDateFromBuffer, videoDateFromTags, parseWallClock, imageTakenAt, backfillCaptureDates, HEAD_BYTES };
+module.exports = {
+  exifDateFromBuffer, videoDateFromTags, parseWallClock, imageTakenAt, readImageTakenAt, fileTakenAt, rereadTakenAt,
+  backfillCaptureDates, backfillPageSql, HEAD_BYTES,
+};

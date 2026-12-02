@@ -173,7 +173,14 @@ test('normalizeRules: date rules, their options, and old rule sets unchanged', (
   assert.deepEqual(n.rules, [{ field: 'date', op: 'on_this_day' }]);
   assert.equal(n.timezone, '');
   assert.equal(n.fallback, 'none');
-  assert.equal(smart.normalizeRules({ rules: [{ field: 'date', op: 'on_this_day' }], timezone: 'europe/berlin' }).timezone, 'Europe/Berlin', 'canonical spelling');
+  assert.equal(smart.normalizeRules({ rules: [{ field: 'date', op: 'on_this_day' }], timezone: 'europe/berlin' }).timezone, 'Europe/Berlin', 'letter case fixed');
+  // The operator's name is kept: ICU's canonical form of these is a different (older) name.
+  assert.equal(smart.normalizeRules({ rules: [{ field: 'date', op: 'on_this_day' }], timezone: 'Asia/Kolkata' }).timezone, 'Asia/Kolkata');
+  assert.equal(smart.normalizeRules({ rules: [{ field: 'date', op: 'on_this_day' }], timezone: 'Europe/Kyiv' }).timezone, 'Europe/Kyiv');
+  // A rule set saved with the old canonical name normalises to exactly the same JSON.
+  const saved = { match: 'all', rules: [{ field: 'date', op: 'on_this_day' }], sort: 'name', limit: 200, image_duration: 10, timezone: 'Asia/Calcutta', fallback: 'none' };
+  assert.equal(JSON.stringify(smart.normalizeRules(saved)), JSON.stringify(saved));
+  assert.equal(smart.normalizeRules({ rules: [{ field: 'date', op: 'on_this_day' }], timezone: '+05:30' }), false, 'an offset is not a zone');
   assert.equal(smart.normalizeRules({ rules: [{ field: 'date', op: 'on_this_day' }], timezone: 'Mars/Olympus' }), false);
   assert.equal(smart.normalizeRules({ rules: [{ field: 'date', op: 'on_this_day' }], timezone: "x'); alert(1)//" }), false);
   assert.equal(smart.normalizeRules({ rules: [{ field: 'date', op: 'yesterday' }] }), false);
@@ -297,16 +304,32 @@ test('automatic zone: the majority of this playlist\'s screens (direct or via a 
   assert.deepEqual(rows.map((c) => c.filename), ['tokyo-day.jpg']);
 });
 
-test('the midnight timer aims at the earliest next midnight among the date playlists\' zones', () => {
+// A publish that resolves the playlist the way publishPlaylist does (through snapshotItems).
+const resolvingPublish = (db, log = []) => (id) => {
+  log.push(id);
+  smart.snapshotItems(db, db.prepare('SELECT * FROM playlists WHERE id = ?').get(id));
+  return { changed: false };
+};
+
+test('the midnight timer aims at the earliest next midnight among the zones the last sweep evaluated, with no query of its own', () => {
   const db = memDb();
-  const ins = db.prepare("INSERT INTO playlists (id, workspace_id, smart_rules, status) VALUES (?, 'wa', ?, 'published')");
-  ins.run('tokyo', JSON.stringify({ ...OTD, timezone: 'Asia/Tokyo' }));
-  ins.run('ny', JSON.stringify({ ...OTD, timezone: 'America/New_York' }));
-  ins.run('plain', JSON.stringify({ match: 'all', rules: [{ field: 'tag', op: 'has', value: 'x' }], sort: 'name', limit: 200, image_duration: 10 }));
+  db.prepare("INSERT INTO workspaces (id, origin_node_id) VALUES ('wcopy', 'primary-node')").run();
+  const ins = db.prepare("INSERT INTO playlists (id, workspace_id, smart_rules, status) VALUES (?, ?, ?, 'published')");
+  ins.run('tokyo', 'wa', JSON.stringify({ ...OTD, timezone: 'Asia/Tokyo' }));
+  ins.run('ny', 'wa', JSON.stringify({ ...OTD, timezone: 'America/New_York' }));
+  ins.run('copied', 'wcopy', JSON.stringify({ ...OTD, timezone: 'Australia/Brisbane' }));   // a replica's copy, midnight in 2h: not ours
+  ins.run('plain', 'wa', JSON.stringify({ match: 'all', rules: [{ field: 'tag', op: 'has', value: 'x' }], sort: 'name', limit: 200, image_duration: 10 }));
   const now = Date.parse('2026-07-04T12:00:00Z');   // 21:00 in Tokyo, 08:00 in New York
-  assert.equal(smart.nextMidnightDelay(db, now), 3 * 3600 * 1000);
+  smart.refreshNow(db, resolvingPublish(db), null);
+  // nextMidnightDelay takes no database: arming the timer cannot cost the sweep a query.
+  assert.equal(smart.nextMidnightDelay(now), 3 * 3600 * 1000);
+  assert.equal(smart.nextMidnightDelay(now, ['America/New_York']), 16 * 3600 * 1000);
+  // A narrower refresh adds to what the full sweep saw; the next full sweep replaces it.
   db.prepare("DELETE FROM playlists WHERE id IN ('tokyo', 'ny')").run();
-  assert.equal(smart.nextMidnightDelay(db, now), null, 'no date playlists: no timer');
+  smart.refreshNow(db, resolvingPublish(db), 'wa');
+  assert.equal(smart.nextMidnightDelay(now), 3 * 3600 * 1000, 'kept until a full sweep');
+  smart.refreshNow(db, resolvingPublish(db), null);
+  assert.equal(smart.nextMidnightDelay(now), null, 'no local date playlists: no timer');
 });
 
 test('the midnight run refreshes only date playlists, in batches', async () => {
@@ -320,9 +343,47 @@ test('the midnight run refreshes only date playlists, in batches', async () => {
   // The pause between batches is an unref'd timer (it must not hold a server open on shutdown).
   const keepAlive = setInterval(() => {}, 1000);
   try {
-    await smart.midnightRun(db, (id) => { published.push(id); return { changed: false }; });
+    const run = smart.midnightRun(db, (id) => { published.push(id); return { changed: false }; });
+    // The first batch ran synchronously; the run is now pausing. A regular sweep meanwhile leaves
+    // the date playlists to the run, or the batching would be undone in one go.
+    assert.equal(published.length, 20);
+    const swept = [];
+    smart.sweep(db, (id) => { swept.push(id); return { changed: false }; });
+    assert.deepEqual(swept, ['plain']);
+    await run;
   } finally { clearInterval(keepAlive); }
   assert.equal(published.length, 25);
   assert.ok(!published.includes('plain'));
   assert.ok(Date.now() - t0 >= 900, 'the second batch waited');
+});
+
+// ---------------------------------------------------------------------------------------------
+test('boot backfill: a file read with no date is marked \'\', a file that could not be read stays NULL for a later boot', async () => {
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const db = memDb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'otd-bf-'));
+  db.exec("INSERT INTO workspaces (id, origin_node_id) VALUES ('wcopy', 'primary-node')");
+  const ins = db.prepare("INSERT INTO content (id, workspace_id, filename, filepath, mime_type) VALUES (?, ?, ?, ?, 'image/jpeg')");
+  fs.writeFileSync(path.join(dir, 'dated.jpg'), jpeg(tiff('2019:07:04 21:30:00')));
+  fs.writeFileSync(path.join(dir, 'plain.jpg'), Buffer.from([0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0, 0, 0, 0, 0, 0]));
+  fs.mkdirSync(path.join(dir, 'broken.jpg'));   // opens, then every read fails (EISDIR): a read error, not "no EXIF"
+  fs.writeFileSync(path.join(dir, 'copy.jpg'), jpeg(tiff('2019:07:04 21:30:00')));
+  ins.run('b1', 'wa', 'dated.jpg', 'dated.jpg');
+  ins.run('b2', 'wa', 'plain.jpg', 'plain.jpg');
+  ins.run('b3', 'wa', 'broken.jpg', 'broken.jpg');
+  ins.run('b4', 'wa', 'gone.jpg', 'gone.jpg');
+  ins.run('b5', 'wcopy', 'copy.jpg', 'copy.jpg');   // a copied workspace (scale-out replica): never written
+  const changed = [];
+  const stats = await cd.backfillCaptureDates({ db, contentDir: dir, delayMs: 0, onWorkspaceChanged: (ws) => changed.push(ws) });
+  const taken = (id) => db.prepare('SELECT taken_at FROM content WHERE id = ?').get(id).taken_at;
+  assert.equal(taken('b1'), '2019-07-04 21:30:00');
+  assert.equal(taken('b2'), '', 'read, no date: never read again');
+  assert.equal(taken('b3'), null, 'could not be read: tried again later');
+  assert.equal(taken('b4'), null, 'not on this disk');
+  assert.equal(taken('b5'), null, 'a copied row is the primary\'s');
+  assert.deepEqual(stats, { scanned: 4, found: 1, none: 1, missing: 1, failed: 1 });
+  assert.deepEqual(changed, ['wa']);
+  assert.deepEqual(await cd.readImageTakenAt(path.join(dir, 'broken.jpg'), 'image/jpeg'), { value: null, failed: true, code: 'EISDIR' });
+  assert.deepEqual(await cd.readImageTakenAt(path.join(dir, 'plain.jpg'), 'image/jpeg'), { value: null, failed: false });
+  fs.rmSync(dir, { recursive: true, force: true });
 });

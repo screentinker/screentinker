@@ -3685,6 +3685,10 @@ const migrations = [
    * Nullable and additive: NULL is "not read yet", and the rule falls back to the upload date.
    */
   'ALTER TABLE content ADD COLUMN taken_at TEXT',
+  // The boot capture-date backfill pages `WHERE taken_at IS NULL ORDER BY id`. Once a library has
+  // been read, this index is (nearly) empty, so every later boot costs one probe instead of a walk
+  // of the whole content table in the first page query.
+  'CREATE INDEX IF NOT EXISTS idx_content_taken_at_null ON content(id) WHERE taken_at IS NULL',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.

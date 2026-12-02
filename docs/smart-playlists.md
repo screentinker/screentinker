@@ -34,8 +34,11 @@ today's month and day in earlier years.
     and cameras write. PNG, WebP, HEIC and screenshots usually carry none and use the upload date.
   - Videos: the container's creation date (Apple's local creation date where present).
   - JPEG and TIFF photos uploaded before this feature are read once, in the background, shortly
-    after the server starts. Videos uploaded before it keep their upload date until you replace the
-    file.
+    after the server starts, if their file is on the server's own disk (or a share mounted as its
+    uploads folder). A photo that cannot be read at that moment (a share that is down) is tried
+    again at the next start. Photos stored only in a bucket (S3 or another storage backend) are not
+    read, and keep their upload date. Videos uploaded before this feature keep their upload date
+    until you replace the file.
 - **uploaded on this day in earlier years** always uses the upload or sync date.
 
 Only photos and videos match a date rule. Combine it with other rules as usual, for example

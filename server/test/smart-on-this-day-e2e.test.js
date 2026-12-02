@@ -67,9 +67,9 @@ before(async () => {
 after(() => { try { proc.kill('SIGKILL'); } catch { /* */ } });
 
 // Today's date in UTC, the zone these rules name explicitly, as the server will see it. A run that
-// would straddle UTC midnight is pushed past it first, so the server and the test agree on the day.
-const msToMidnight = 86400000 - (Date.now() % 86400000);
-if (msToMidnight < 3 * 60 * 1000) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, msToMidnight + 1000);
+// could straddle UTC midnight skips the one date-dependent test rather than blocking the file
+// until midnight has passed (the date arithmetic itself is unit-tested with a fixed clock).
+const NEAR_MIDNIGHT = 86400000 - (Date.now() % 86400000) < 3 * 60 * 1000 && 'within 3 minutes of UTC midnight';
 const now = new Date();
 const mmdd = `${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
 const otherDay = mmdd === '06-15' ? '06-16' : '06-15';
@@ -90,7 +90,7 @@ test('an uploaded JPEG keeps its EXIF capture date; a PNG is marked as having no
   assert.equal(one('SELECT taken_at FROM content WHERE workspace_id = ? AND filename = ?', A.workspaceId, 'screenshot.png').taken_at, '');
 });
 
-test('a date rule publishes this day\'s memories from earlier years, and never another tenant\'s', async () => {
+test('a date rule publishes this day\'s memories from earlier years, and never another tenant\'s', { skip: NEAR_MIDNIGHT }, async () => {
   addContent(A, 'a-taken-2018.jpg', { taken: `2018-${mmdd} 10:00:00` });
   addContent(A, 'a-uploaded-2020.png', { mime: 'image/png', created: Math.floor(Date.parse(`2020-${mmdd}T12:00:00Z`) / 1000) });
   addContent(A, 'a-other-day.jpg', { taken: `2018-${otherDay} 10:00:00` });
