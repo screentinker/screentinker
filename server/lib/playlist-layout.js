@@ -132,11 +132,16 @@ function mainZoneIdForNewItem(db, playlistId, screenLayoutId = null) {
 /**
  * Is `layoutId` one this workspace may put on a playlist? A template (shared by every tenant), or a
  * layout of the same workspace. Anything else would render another tenant's zones and dimensions.
+ * A layout of a workspace the caller (`req`) cannot reach is "Layout not found", the same answer as
+ * an unknown id, so the refusal does not say the id exists in another tenant.
  * @returns {string|null} an error message, or null when allowed
  */
-function layoutRefusal(db, layoutId, workspaceId) {
+function layoutRefusal(db, layoutId, workspaceId, req) {
   const l = db.prepare('SELECT is_template, workspace_id FROM layouts WHERE id = ?').get(layoutId);
   if (!l) return 'Layout not found';
+  if (!l.is_template && l.workspace_id !== workspaceId && !require('./tenancy').workspaceReachable(req, l.workspace_id)) {
+    return 'Layout not found';
+  }
   if (!l.is_template && l.workspace_id !== workspaceId) return 'Layout is not in this playlist\'s workspace';
   return null;
 }

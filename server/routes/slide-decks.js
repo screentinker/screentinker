@@ -23,13 +23,18 @@ const slideRender = require('../lib/slide-render');
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-/** Scope every read and write to the caller's workspace, the way content and devices do. */
+/**
+ * Scope every read and write to the caller's workspace, the way content and devices do.
+ *
+ * ⚠️ A DECK OF A WORKSPACE THE CALLER CANNOT REACH IS "NOT FOUND", THE SAME ANSWER AS AN UNKNOWN
+ *    ID; a 403 there told the caller the id exists in some other tenant (#1034 for widgets). 403
+ *    stays where the caller can see the deck and their role cannot change it.
+ */
 function checkDeckAccess(req, res, requireWrite) {
   const deck = db.prepare('SELECT * FROM slide_decks WHERE id = ?').get(req.params.id);
-  if (!deck) { res.status(404).json({ error: 'Deck not found' }); return null; }
-  const ws = deck.workspace_id ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(deck.workspace_id) : null;
+  const ws = deck && deck.workspace_id ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(deck.workspace_id) : null;
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Deck not found' }); return null; }
   // A read-only member may VIEW a deck but not author, publish, or delete it — the same rule
   // playlists (loadPlaylistAccess) and schedules already enforce, and which was missing here. Publish
   // builds slide widgets + a playlist and fans a playlist-update to every screen, so this gate is what

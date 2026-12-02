@@ -256,7 +256,11 @@ test('the device page says head office decides — by name, not link — and the
 test('overrides: a store manager gets a 403 with the reason, an org admin a 409 SHADOWS; nothing changes', async () => {
   const devBefore = JSON.stringify(q1('SELECT * FROM devices WHERE id = ?', dev));
   const pBefore = itemsOf(P);
+  const hqItem = q1('SELECT id FROM playlist_items WHERE playlist_id = ? ORDER BY id LIMIT 1', P).id;
   const cases = [
+    // Head office's item, edited on the store's own mandated screen: locked, not "not found".
+    ['store', `/api/assignments/${hqItem}`, 'PUT', { duration_sec: 99, device_id: dev }, STORE, 403, 'CORPORATE_LOCKED'],
+    ['store', `/api/assignments/${hqItem}?device_id=${dev}`, 'DELETE', undefined, STORE, 403, 'CORPORATE_LOCKED'],
     ['store', `/api/playlists/${ownPl}/assign`, 'POST', { device_id: dev }, STORE, 403, 'CORPORATE_OVERRIDE'],
     ['admin', `/api/playlists/${ownPl}/assign`, 'POST', { device_id: dev }, STORE, 409, 'CORPORATE_MANDATE_SHADOWS'],
     ['store', `/api/assignments/device/${dev}`, 'POST', { content_id: storeContent }, STORE, 403, 'CORPORATE_NO_SLOT'],
@@ -273,6 +277,10 @@ test('overrides: a store manager gets a 403 with the reason, an org admin a 409 
     assert.equal(r.body.code, code, `${who} ${m} ${p}`);
     assert.ok(r.body.error && !/CORPORATE_/.test(r.body.error), 'a sentence, not a code');
   }
+  // Named without the screen, head office's item is out of the store's reach: not found.
+  const bare = await api(`/api/assignments/${hqItem}`, J('store', { duration_sec: 99 }, 'PUT', STORE));
+  assert.equal(bare.status, 404, JSON.stringify(bare.body));
+  assert.deepEqual(bare.body, { error: 'Item not found' });
   assert.equal(JSON.stringify(q1('SELECT * FROM devices WHERE id = ?', dev)), devBefore);
   assert.equal(itemsOf(P), pBefore);
   assert.equal(q('SELECT * FROM schedules').length, 0);

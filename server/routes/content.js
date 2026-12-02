@@ -29,7 +29,7 @@ const { checkStorageLimit, checkRemoteUrl } = require('../middleware/subscriptio
 const { cleanUserText } = require('../middleware/sanitize');
 const { PLATFORM_ROLES, ELEVATED_ROLES } = require('../middleware/auth');
 // Phase 2.2b: workspace-aware access. Mirrors the pattern from devices.js.
-const { denyReadOnly, resourceAccess } = require('../lib/tenancy');
+const { denyReadOnly, resourceAccess, workspaceReachable } = require('../lib/tenancy');
 // #73: the upload ingest (processing + insert) is now shared with the agency router.
 const { ingestUploadedFile, deriveMediaMetadata } = require('../lib/content-ingest');
 const uploadSession = require('../lib/upload-session');
@@ -197,6 +197,8 @@ router.post('/:id/bundle-preview', async (req, res) => {
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
   if (!content) return res.status(404).json({ error: 'Content not found' });
   if (content.workspace_id && content.workspace_id !== req.workspaceId) {
+    // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+    if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
     return res.status(403).json({ error: 'Not your content' });
   }
   if (content.mime_type !== htmlBundle.BUNDLE_MIME || !content.filepath) {
@@ -804,20 +806,35 @@ function extractYoutubeId(url) {
 // Phase 2.2b: workspace-aware access. Mirrors the device check pattern.
 // Platform-template content (workspace_id IS NULL) is readable by anyone
 // and writable only by platform_admin.
+//
+// ⚠️ CONTENT OF A WORKSPACE THE CALLER CANNOT REACH IS "NOT FOUND", THE SAME ANSWER AS AN UNKNOWN
+//    ID. A 403 there told the caller the id exists in some other tenant (#1034 for widgets). 403 is
+//    kept only where the caller can see the item and their role cannot change it (read-only
+//    member, a platform template without platform_admin, the corporate guard).
+function contentNotFound(res) {
+  res.status(404).json({ error: 'Content not found' });
+  return null;
+}
+
+// Can the caller see this row at all? A platform template is visible to everyone.
+function contentVisible(req, content) {
+  return !content.workspace_id || workspaceReachable(req, content.workspace_id);
+}
+
 function checkContentRead(req, res) {
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!content) { res.status(404).json({ error: 'Content not found' }); return null; }
+  if (!content) return contentNotFound(res);
   // Platform-template row: readable by anyone authenticated.
   if (!content.workspace_id) return content;
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) return contentNotFound(res);
   return content;
 }
 
 function checkContentWrite(req, res) {
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!content) { res.status(404).json({ error: 'Content not found' }); return null; }
+  if (!content) return contentNotFound(res);
   // Platform-template row: only platform_admin may write.
   if (!content.workspace_id) {
     if (!PLATFORM_ROLES.includes(req.user.role)) {
@@ -827,7 +844,7 @@ function checkContentWrite(req, res) {
   }
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) return contentNotFound(res);
   // Workspace_viewer is read-only; acting-as (platform_admin or org owner/admin) and editor/admin pass.
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
@@ -1015,7 +1032,7 @@ router.post('/batch/delete', (req, res) => {
   for (const id of ids) {
     if (typeof id !== 'string' || !UUID_RE.test(id)) return res.status(400).json({ error: `Invalid content ID: ${id}` });
     const content = db.prepare('SELECT * FROM content WHERE id = ?').get(id);
-    if (!content) return res.status(404).json({ error: `Content not found: ${id}` });
+    if (!content || !contentVisible(req, content)) return res.status(404).json({ error: `Content not found: ${id}` });
     if (!contentWritable(req, content)) return res.status(403).json({ error: `Access denied for content: ${id}` });
     const refusal = liveDeleteRefusal(req, content);
     if (refusal) return res.status(403).json({ error: refusal, code: 'review_required', id });
@@ -1042,14 +1059,15 @@ router.post('/batch/move', (req, res) => {
   for (const id of ids) {
     if (typeof id !== 'string' || !UUID_RE.test(id)) return res.status(400).json({ error: `Invalid content ID: ${id}` });
     const content = db.prepare('SELECT * FROM content WHERE id = ?').get(id);
-    if (!content) return res.status(404).json({ error: `Content not found: ${id}` });
+    if (!content || !contentVisible(req, content)) return res.status(404).json({ error: `Content not found: ${id}` });
     if (!contentWritable(req, content)) return res.status(403).json({ error: `Access denied for content: ${id}` });
     rows.push(content);
   }
   // Target folder (if any) must exist and share the workspace of every moved item.
   if (folderId) {
     const target = db.prepare('SELECT workspace_id FROM content_folders WHERE id = ?').get(folderId);
-    if (!target) return res.status(400).json({ error: 'Invalid folder_id' });
+    // Another tenant's folder answers like one that does not exist.
+    if (!target || (target.workspace_id && !workspaceReachable(req, target.workspace_id))) return res.status(400).json({ error: 'Invalid folder_id' });
     for (const content of rows) {
       if (target.workspace_id !== content.workspace_id) {
         return res.status(403).json({ error: 'Cannot move content to a folder in another workspace' });
@@ -1088,7 +1106,7 @@ router.post('/batch/tags', (req, res) => {
   for (const id of ids) {
     if (typeof id !== 'string' || !UUID_RE.test(id)) return res.status(400).json({ error: `Invalid content ID: ${id}` });
     const content = db.prepare('SELECT * FROM content WHERE id = ?').get(id);
-    if (!content) return res.status(404).json({ error: `Content not found: ${id}` });
+    if (!content || !contentVisible(req, content)) return res.status(404).json({ error: `Content not found: ${id}` });
     if (!contentWritable(req, content)) return res.status(403).json({ error: `Access denied for content: ${id}` });
     rows.push(content);
   }
@@ -1256,7 +1274,8 @@ router.put('/:id', (req, res) => {
     // workspace first.
     if (folder_id) {
       const target = db.prepare('SELECT workspace_id FROM content_folders WHERE id = ?').get(folder_id);
-      if (!target) return res.status(400).json({ error: 'Invalid folder_id' });
+      // Another tenant's folder answers like one that does not exist.
+      if (!target || (target.workspace_id && !workspaceReachable(req, target.workspace_id))) return res.status(400).json({ error: 'Invalid folder_id' });
       if (target.workspace_id !== content.workspace_id) {
         return res.status(403).json({ error: 'Cannot move content to a folder in another workspace' });
       }

@@ -84,10 +84,11 @@ test('F01: a token bound to wsA cannot read or write a wsB resource by id, even 
   assert.equal((await call('GET', '/api/devices/d-tb-b', tok)).status, 403, 'GET wsB device');
   assert.equal((await call('PUT', '/api/devices/d-tb-b', tok, { name: 'pwned' })).status, 403, 'PUT wsB device');
   assert.equal(db.prepare('SELECT name FROM devices WHERE id = ?').get('d-tb-b').name, 'orig-d-tb-b', 'the wsB device is untouched');
-  assert.equal((await call('GET', '/api/playlists/pd-tb-b', tok)).status, 403, 'GET wsB playlist');
-  assert.equal((await call('PUT', '/api/playlists/pd-tb-b', tok, { name: 'x' })).status, 403, 'PUT wsB playlist');
-  assert.equal((await call('GET', '/api/content/cd-tb-b', tok)).status, 403, 'GET wsB content');
-  assert.equal((await call('PUT', '/api/content/cd-tb-b', tok, { filename: 'x' })).status, 403, 'PUT wsB content');
+  // Playlists and content answer an out-of-reach id like an unknown one (cross-tenant-404-sweep).
+  assert.equal((await call('GET', '/api/playlists/pd-tb-b', tok)).status, 404, 'GET wsB playlist');
+  assert.equal((await call('PUT', '/api/playlists/pd-tb-b', tok, { name: 'x' })).status, 404, 'PUT wsB playlist');
+  assert.equal((await call('GET', '/api/content/cd-tb-b', tok)).status, 404, 'GET wsB content');
+  assert.equal((await call('PUT', '/api/content/cd-tb-b', tok, { filename: 'x' })).status, 404, 'PUT wsB content');
   const sched = await call('POST', '/api/schedules', tok, { device_id: 'd-tb-b', playlist_id: 'pd-tb-b', title: 't', start_time: '2026-01-01T00:00:00Z', end_time: '2026-01-01T01:00:00Z' });
   assert.ok(sched.status === 403 || sched.status === 404, `schedule targeting a wsB device must be refused, got ${sched.status}`);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM schedules WHERE device_id = ?').get('d-tb-b').n, 0);

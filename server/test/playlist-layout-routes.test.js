@@ -74,12 +74,14 @@ before(async () => {
 after(() => { try { proc.kill(); } catch { /* */ } });
 
 test('another workspace\'s layout is refused; an unknown one is a 400', async () => {
+  // The first account on a self-hosted install is platform staff: it can reach the other workspace,
+  // so it gets the specific refusal (403) rather than the unknown-id answer.
   const r = await put(`/api/playlists/${S.pl}`, { layout_id: S.foreign.id });
   assert.equal(r.status, 403);
   assert.equal((await put(`/api/playlists/${S.pl}`, { layout_id: 'nope' })).status, 400);
   assert.equal((await get(`/api/playlists/${S.pl}/layout-zone-map?layout_id=${S.foreign.id}`)).status, 403);
-  // And the other tenant cannot touch this playlist at all.
-  assert.equal((await put(`/api/playlists/${S.pl}`, { layout_id: S.foreign.id }, S.jwt2)).status, 403);
+  // And to the other tenant this playlist does not exist.
+  assert.equal((await put(`/api/playlists/${S.pl}`, { layout_id: S.foreign.id }, S.jwt2)).status, 404);
 });
 
 test('the zone-move suggestion names the zones in use and proposes a home for each', async () => {

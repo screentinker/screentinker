@@ -8,7 +8,7 @@ const { PLATFORM_ROLES, ELEVATED_ROLES } = require('../middleware/auth');
 // Phase 2.2j: workspace-aware access. Underlying tables (devices, playlists)
 // already carry workspace_id from Phase 1; this route can use them even
 // though playlists.js itself isn't yet workspace-filtered.
-const { resourceAccess } = require('../lib/tenancy');
+const { resourceAccess, workspaceReachable } = require('../lib/tenancy');
 const { zoneInLayout } = require('../lib/zone-validate');
 // #237 + #widget zero-duration loop: one place decides what duration a new item gets —
 // explicit value, else the content's own length, else the 10s default (and never a 0).
@@ -59,15 +59,18 @@ function validZoneForLayout(zoneId, deviceLayoutId, ctx) {
  * than the path — device_id there decides whose screen a fork belongs to, so it must be authorised
  * exactly like a path param. Passing it through req.params was the obvious shortcut and would have
  * silently skipped this check, because req.params has no such key.
+ *
+ * ⚠️ A DEVICE (or, below, a playlist item) OF A WORKSPACE THE CALLER CANNOT REACH IS "NOT FOUND",
+ *    THE SAME ANSWER AS AN UNKNOWN ID, and so is one in no workspace at all (nobody can reach it).
+ *    A 403 there told the caller the id exists in some other tenant (#1034 for widgets). 403 stays
+ *    where the caller can see it and their role cannot change it ("Read-only access").
  */
 function checkDeviceAccess(req, res, paramName = 'deviceId', requireWrite = true, explicitId = null) {
   const deviceId = explicitId || req.params[paramName];
   const device = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(deviceId);
-  if (!device) { res.status(404).json({ error: 'Device not found' }); return null; }
-  if (!device.workspace_id) { res.status(403).json({ error: 'Device not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  const ws = device && device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Device not found' }); return null; }
   if (requireWrite && !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }
@@ -164,6 +167,7 @@ router.post('/device/:deviceId', (req, res) => {
     content = db.prepare('SELECT id, workspace_id, duration_sec, mime_type FROM content WHERE id = ?').get(content_id);
     if (!content) return res.status(404).json({ error: 'Content not found' });
     if (content.workspace_id && content.workspace_id !== access.device.workspace_id) {
+      if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
       return res.status(403).json({ error: 'Content is not in this device\'s workspace' });
     }
   }
@@ -176,6 +180,7 @@ router.post('/device/:deviceId', (req, res) => {
     const widget = db.prepare('SELECT id, workspace_id FROM widgets WHERE id = ?').get(widget_id);
     if (!widget) return res.status(404).json({ error: 'Widget not found' });
     if (widget.workspace_id && widget.workspace_id !== access.device.workspace_id) {
+      if (!workspaceReachable(req, widget.workspace_id)) return res.status(404).json({ error: 'Widget not found' });
       return res.status(403).json({ error: 'Widget is not in this device\'s workspace' });
     }
   }
@@ -185,7 +190,7 @@ router.post('/device/:deviceId', (req, res) => {
   // is created, so a refused nesting does not leave an empty playlist behind.
   if (child_playlist_id) {
     const existing = db.prepare('SELECT playlist_id FROM devices WHERE id = ?').get(req.params.deviceId);
-    const bad = require('../lib/playlist-nesting').nestingError(db, existing && existing.playlist_id, child_playlist_id, access.device.workspace_id);
+    const bad = require('../lib/playlist-nesting').nestingError(db, existing && existing.playlist_id, child_playlist_id, access.device.workspace_id, req);
     if (bad) return res.status(bad.status).json({ error: bad.error });
   }
 
@@ -195,7 +200,7 @@ router.post('/device/:deviceId', (req, res) => {
   const playlistId = ensureDevicePlaylist(req.params.deviceId, req.user.id);
   { const smartErr = require('../lib/smart-playlist').smartAddError(db, playlistId); if (smartErr) return res.status(400).json({ error: smartErr }); }
   if (child_playlist_id) {
-    const bad = require('../lib/playlist-nesting').nestingError(db, playlistId, child_playlist_id, access.device.workspace_id);
+    const bad = require('../lib/playlist-nesting').nestingError(db, playlistId, child_playlist_id, access.device.workspace_id, req);
     if (bad) return res.status(bad.status).json({ error: bad.error });
   }
 
@@ -260,6 +265,7 @@ function redirectAdd(req, res, access, mandate) {
       content = db.prepare('SELECT id, workspace_id, duration_sec, mime_type FROM content WHERE id = ?').get(content_id);
       if (!content) return res.status(404).json({ error: 'Content not found' });
       if (content.workspace_id && content.workspace_id !== access.device.workspace_id) {
+        if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
         return res.status(403).json({ error: 'Content is not in this device\'s workspace' });
       }
     }
@@ -267,6 +273,7 @@ function redirectAdd(req, res, access, mandate) {
       const widget = db.prepare('SELECT id, workspace_id FROM widgets WHERE id = ?').get(widget_id);
       if (!widget) return res.status(404).json({ error: 'Widget not found' });
       if (widget.workspace_id && widget.workspace_id !== access.device.workspace_id) {
+        if (!workspaceReachable(req, widget.workspace_id)) return res.status(404).json({ error: 'Widget not found' });
         return res.status(403).json({ error: 'Widget is not in this device\'s workspace' });
       }
     }
@@ -292,15 +299,38 @@ function redirectAdd(req, res, access, mandate) {
   return undefined;
 }
 
+/*
+ * A store user CAN see head office's items: on their own mandated screen (GET /device/:id lists
+ * them). Edited there they keep the corporate answer (CORPORATE_LOCKED), not "not found", even
+ * though head office's workspace is out of the caller's reach. Only for the playlist that screen's
+ * mandate actually plays, so it says nothing about any other id. Returns true when it answered.
+ */
+function corporateItemOnOwnScreen(req, res, item) {
+  const deviceId = req.body?.device_id || req.query?.device_id;
+  if (!deviceId) return false;
+  const device = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(String(deviceId));
+  const dws = device && device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  if (!dws || !resourceAccess(req, dws)) return false;
+  const mandate = corpGuard.activeMandateFor(db, String(deviceId));
+  const g = corpGuard.governanceOf(db, item.playlist_id);
+  if (!mandate || !(g.kind === 'corporate' || g.kind === 'corporate_child') || mandate.playlist_id !== g.corporatePlaylist.id) return false;
+  const vars = { name: g.corporatePlaylist.name };
+  const details = { corporate: { playlist_id: g.corporatePlaylist.id, playlist_name: g.corporatePlaylist.name } };
+  return corpGuard.send(res, corpGuard.err('CORPORATE_LOCKED', vars, details), req);
+}
+
 // Helper: load a playlist item and check write access via the parent
-// playlist's workspace. Returns the item row or null after sending 403/404.
+// playlist's workspace. Returns the item row or null after sending 403/404. An item of a playlist
+// the caller cannot reach (or of one in no workspace) is "Item not found", like an unknown id,
+// except head office's item on the caller's own mandated screen (corporateItemOnOwnScreen).
 function checkItemWrite(req, res) {
   const item = db.prepare('SELECT pi.*, p.workspace_id AS pl_workspace_id FROM playlist_items pi JOIN playlists p ON pi.playlist_id = p.id WHERE pi.id = ?').get(req.params.id);
-  if (!item) { res.status(404).json({ error: 'Item not found' }); return null; }
-  if (!item.pl_workspace_id) { res.status(403).json({ error: 'Playlist not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(item.pl_workspace_id);
+  const ws = item && item.pl_workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(item.pl_workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) {
+    if (item && corporateItemOnOwnScreen(req, res, item)) return null;
+    res.status(404).json({ error: 'Item not found' }); return null;
+  }
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }

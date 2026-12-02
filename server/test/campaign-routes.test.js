@@ -71,14 +71,16 @@ before(async () => {
 after(() => { try { proc.kill(); } catch { /* */ } });
 
 test('refusals: another tenant\'s layout or playlist, a zone of another layout, bad durations', async () => {
+  // The first account on a self-hosted install is platform staff, so it can reach the other
+  // workspace and gets the specific refusal (a 403), not the unknown-id answer.
   assert.equal((await post(`/api/playlists/${S.pl}/items`, { layout_ref_id: S.foreignLayout.id })).status, 403);
   assert.equal((await post(`/api/playlists/${S.pl}/items`, { layout_ref_id: 'nope' })).status, 404);
   assert.equal((await post(`/api/playlists/${S.pl}/items`, { layout_ref_id: S.A.id, zone_sources: { [S.main]: S.foreignPlaylist } })).status, 403);
   assert.equal((await post(`/api/playlists/${S.pl}/items`, { layout_ref_id: S.A.id, zone_sources: { [S.foreignLayout.zones[0].id]: S.menu } })).status, 400);
   assert.equal((await post(`/api/playlists/${S.pl}/items`, { layout_ref_id: S.A.id, duration_sec: 0 })).status, 400);
   assert.equal((await post(`/api/playlists/${S.pl}/items`, { layout_ref_id: S.A.id, content_id: 'x' })).status, 400);
-  // The other tenant cannot add to this playlist at all.
-  assert.equal((await post(`/api/playlists/${S.pl}/items`, { layout_ref_id: S.foreignLayout.id }, S.jwt2)).status, 403);
+  // The other tenant cannot add to this playlist at all: to them it does not exist.
+  assert.equal((await post(`/api/playlists/${S.pl}/items`, { layout_ref_id: S.foreignLayout.id }, S.jwt2)).status, 404);
   const db = dbq();
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE playlist_id = ?').get(S.pl).n, 0, 'nothing was written');
   db.close();
