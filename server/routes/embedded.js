@@ -45,6 +45,7 @@ const { parseProfile, listPresets, getPreset, frameDimensions, frameOrientation 
 const { cacheKey, toETag, isNotModified, get: cacheGet, set: cacheSet } = require('../lib/embedded-cache');
 const { render, renderAnimation, slideHasMotion, renderLayout, isLayoutImageOnly, isBrowserAvailable, looksLikeImage, safeFitMode } = require('../lib/embedded-render');
 const animation = require('../lib/embedded-animation');
+const pausedCard = require('../lib/paused-card');
 const ledConfig = require('../lib/embedded-led-config');
 const { postprocess }       = require('../lib/embedded-postprocess');
 const pairLockout           = require('../lib/pair-lockout');
@@ -680,7 +681,34 @@ function defaultResolved(deviceId) {
   return { item, content: item, itemIndex: 0, expiresIn: 3600, total: 1 };
 }
 
+/*
+ * ⚠️ A SUSPENDED SCREEN RENDERS THE PAUSED PAGE, NOT ITS PLAYLIST. The socket players learn of a
+ * suspension (lapsed trial, beyond the plan's screen limit) from buildPlaylistPayload; an embedded
+ * panel polls these routes, which resolve the playlist directly, so without this check an over-limit
+ * e-ink/ESP32 screen went on showing customer content. Same verdict as the socket
+ * (ws/deviceSocket.js checkDeviceAccess, self-hosted always allowed), same fixed page
+ * (lib/paused-card.js). The cursor is left alone, so an upgrade resumes where the panel was.
+ * Embedded routes record no proof-of-play at all, so the paused page cannot reach reports.
+ */
+const PAUSED_REFRESH_SEC = 300;   // an upgrade shows up within 5 minutes, without a poll storm
+function suspendedResolved(deviceId) {
+  let access;
+  try {
+    // Exported by setupDeviceSocket (server start). Required lazily: deviceSocket requires routes.
+    const check = require('../ws/deviceSocket').checkDeviceAccess;
+    access = typeof check === 'function' ? check(deviceId) : null;
+  } catch (e) {
+    console.warn(`[embedded] access check for ${deviceId} failed: ${e.message}`);
+    access = null;
+  }
+  if (!access || access.allowed !== false) return null;
+  const item = pausedCard.item(access.reason);
+  return { item, content: item, itemIndex: 0, expiresIn: PAUSED_REFRESH_SEC, total: 1, suspended: true };
+}
+
 function resolveCurrentItem(deviceId, forceIndex, { advance = true } = {}) {
+  const paused = suspendedResolved(deviceId);
+  if (paused) return paused;
   const { playlist_id } = resolveDeviceContext(deviceId);
   if (!playlist_id) return defaultResolved(deviceId);
 
@@ -761,6 +789,8 @@ const ZONE_CURSOR_UPSERT = db.prepare(`
  *   null when device has no layout or layout has no zones.
  */
 function resolveLayoutItems(deviceId, forceIndex, { advance = true } = {}) {
+  // Suspended: no layout, so every caller falls through to the single (paused) frame.
+  if (suspendedResolved(deviceId)) return null;
   const { playlist_id, layout_id: layoutId } = resolveDeviceContext(deviceId);
   if (!layoutId) return null;
 
@@ -1651,7 +1681,8 @@ async function handleRenderLayout(req, res, device, profile, opts = {}) {
 
   const resolved = opts.preResolved || resolveLayoutItems(device.id, forceIndex, { advance: false });
   if (!resolved || resolved.zoneEntries.length === 0) {
-    if (isExplicit) {
+    // Even an explicit layout request gets the paused frame when the screen is suspended, not a 404.
+    if (isExplicit && !suspendedResolved(device.id)) {
       if (cmdOpts.pendingCmd) res.setHeader('X-ST-Command', cmdOpts.pendingCmd);
       markCommandDelivered(device.id, cmdOpts);
       return res.status(404).json({ error: 'Device has no multi-zone layout assigned or no active items.' });
@@ -2125,6 +2156,7 @@ function detectContentType(profile) {
 module.exports = router;
 module.exports.resolveCurrentItem = resolveCurrentItem;
 module.exports.resolveLayoutItems = resolveLayoutItems;
+module.exports.suspendedResolved = suspendedResolved;
 module.exports.resolveDevicePlaylist = resolveDevicePlaylist;
 module.exports.resolvedLayoutId = resolvedLayoutId;
 module.exports.resolveDeviceContext = resolveDeviceContext;

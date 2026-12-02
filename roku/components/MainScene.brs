@@ -19,6 +19,7 @@ sub init()
     m.powerOff = false
     m.screenOffByCommand = false
     m.suspended = false
+    m.suspendedText = ""
     m.lastBackMs = 0&
     m.deviceName = ""
     m.launchSignalled = false
@@ -355,10 +356,15 @@ sub applyPayload(p as object)
     if not ST_IsAA(p) then return
     m.payload = p
     if ST_IsTrue(p.suspended) then
+        ' Its assignments (the server's paused page for players that ignore the flag) are ignored.
+        ' Nothing is cached on a Roku, so a relaunch waits for the server and gets this again.
         m.suspended = true
+        m.suspendedText = ST_Str(p, "message", "This display is suspended.")
+        detail = ST_Str(p, "detail")
+        if detail <> "" then m.suspendedText = m.suspendedText + Chr(10) + detail
         m.signature = ""
         clearStage()
-        showStatus(ST_Str(p, "message", "This display is suspended."))
+        showStatus(m.suspendedText)
         return
     end if
     if m.suspended then
@@ -681,6 +687,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
     else if key = "OK" and m.awaitingStart and m.zones.Count() > 0 then
         startPlayback()
+        return true
+    else if (key = "OK" or key = "info") and m.suspended then
+        ' The suspension card stays: a remote press must not take it away.
+        showStatus(m.suspendedText)
         return true
     else if key = "OK" or key = "info" then
         if m.overlay.visible then

@@ -301,6 +301,16 @@ class ServerConfig(context: Context) {
         get() = prefs.getString("cached_offline_plan", "") ?: ""
         set(value) = prefs.edit().putString("cached_offline_plan", value).apply()
 
+    // Suspended (hosted plan limit / lapsed trial): persisted so a reboot while suspended, online or
+    // offline, comes back to the card instead of replaying the cached playlist. See SuspendGate.
+    var suspended: Boolean
+        get() = prefs.getBoolean("suspended", false)
+        set(value) = prefs.edit().putBoolean("suspended", value).apply()
+
+    var suspendedMessage: String
+        get() = prefs.getString("suspended_message", "") ?: ""
+        set(value) = prefs.edit().putString("suspended_message", value).apply()
+
     // #234: last playing index + when it started. Lives here, not in PlaylistController, precisely
     // because the controller is rebuilt with every Activity — which is how a relaunch used to reset
     // playback to the first item and starve everything after it.

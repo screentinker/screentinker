@@ -1738,6 +1738,15 @@ function assemblePayload({ assignments, layout, orientation, background_color, w
 
 // Check if a device should show trial expired screen
 function checkDeviceAccess(deviceId) {
+  /*
+   * ⚠️ SELF-HOSTED NEVER SUSPENDS A SCREEN. Plan limits are a hosted-service matter. A self-hosted
+   * box can still carry plan rows that would trip the checks below: a database that ran in hosted
+   * mode before SELF_HOSTED was set (trials expired to Free), an account an admin moved to Free, or
+   * SELF_HOSTED_SIGNUP_PLAN=trial accounts past their 14 days. None of those may black out a screen
+   * the operator owns. Pairing limits (checkDeviceLimit) are unaffected; this only stops already
+   * paired screens being sent the suspended card. Pinned by test/self-hosted-never-suspends.test.js.
+   */
+  if (require('../config').selfHosted) return { allowed: true };
   const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId);
   if (!device) return { allowed: true };
 
@@ -1764,12 +1773,8 @@ function checkDeviceAccess(deviceId) {
 
     // Only the first device (within free limit) is allowed
     if (deviceIndex >= plan.max_devices) {
-      return {
-        allowed: false,
-        reason: 'trial_expired',
-        message: 'Trial Expired',
-        detail: 'Your free Pro trial has ended and this display is beyond the Free plan\'s limit. Upgrade your plan to keep it running.',
-      };
+      const t = require('../lib/paused-card').REASONS.trial_expired;
+      return { allowed: false, reason: 'trial_expired', message: t.message, detail: t.detail };
     }
   }
 
@@ -1785,12 +1790,8 @@ function checkDeviceAccess(deviceId) {
   if (!trialRunning && plan.max_devices > 0) {
     const deviceIndex = limits.subjectDeviceIds(subject).indexOf(deviceId);
     if (deviceIndex >= plan.max_devices) {
-      return {
-        allowed: false,
-        reason: 'device_limit',
-        message: 'Device Limit Reached',
-        detail: 'Upgrade your plan to activate this display.',
-      };
+      const t = require('../lib/paused-card').REASONS.device_limit;
+      return { allowed: false, reason: 'device_limit', message: t.message, detail: t.detail };
     }
   }
 
@@ -1807,16 +1808,32 @@ function checkDeviceAccess(deviceId) {
 //
 // The suspended shape is the one the players already understand (web handlePlaylistUpdate,
 // Android MainActivity, Tizen app.js): no items, a card with message/detail.
+//
+// ⚠️ TWO SHAPES, split on the player.suspend_hold capability (lib/paused-card.js has the why):
+//   - a player that declares it: `{ suspended: true, reason, message, detail, assignments: [paused] }`.
+//     It holds the suspension itself and ignores the assignments while suspended.
+//   - any other player: `{ assignments: [paused] }` and NO suspended flag. Android up to 3.2.6 never
+//     reads assignments when `suspended` is set and kept cycling its cached playlist behind the
+//     card; a one-item playlist of the server-rendered paused page is what replaces it there.
+// Either way the only item is the reserved paused page: nothing a customer made is ever in it.
+// Self-hosted never gets here (checkDeviceAccess always allows).
+function suspendedPayload(deviceId, access) {
+  const paused = require('../lib/paused-card').item(access.reason);
+  let holds = false;
+  try { holds = capsLib.supports(db.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId), 'player.suspend_hold'); }
+  catch (_) { holds = false; }
+  if (!holds) return { assignments: [paused] };
+  return { assignments: [paused], suspended: true, reason: access.reason, message: access.message, detail: access.detail };
+}
+
 function buildPlaylistPayload(deviceId) {
   const access = checkDeviceAccess(deviceId);
-  if (!access.allowed) {
-    return { assignments: [], suspended: true, reason: access.reason, message: access.message, detail: access.detail };
-  }
+  if (!access.allowed) return suspendedPayload(deviceId, access);
   // A mirror is held to its own place in the plan (above) AND goes dark with its original.
   const mirrorSource = require('../lib/mirrors').sourceOf(deviceId);
   if (mirrorSource) {
     const src = checkDeviceAccess(mirrorSource);
-    if (!src.allowed) return { assignments: [], suspended: true, reason: src.reason, message: src.message, detail: src.detail };
+    if (!src.allowed) return suspendedPayload(deviceId, src);
   }
   return buildPlaylistPayloadUnchecked(deviceId);
 }
@@ -2403,6 +2420,13 @@ const EVENT_APPLIERS = Object.freeze({
   'play-event'(deviceId, data, ctx) {
     const { device_id, event, content_id, widget_id, content_name, zone_id, completed, duration_sec } = data;
     if (device_id !== deviceId) return;
+    /*
+     * The reserved paused page a suspended screen plays (lib/paused-card.js) is not a play: no row,
+     * so it never reaches reports, billing, audience or analytics. Older players name a widget in
+     * content_id, so both are checked. Its play_end then finds no open row and closes nothing.
+     */
+    const pausedCard = require('../lib/paused-card');
+    if (pausedCard.isPausedCardId(widget_id) || pausedCard.isPausedCardId(content_id)) return;
     try {
       if (event === 'play_start') {
         // View-only viewers join the screen where it is (lib/now-playing.js). Before the throttle:
@@ -2536,6 +2560,8 @@ const EVENT_APPLIERS = Object.freeze({
         for (const raw of plays) {
           const p = normalizeBackfillPlay(raw, nowSec);
           if (!p) { rejected++; continue; }
+          // The paused page played offline is not a play either (see the top of this handler).
+          if (pausedCard.isPausedCardId(p.widget_id) || pausedCard.isPausedCardId(p.content_id)) continue;
 
           const wid = p.widget_id && widgetExists.get(p.widget_id) ? p.widget_id : null;
           const isContent = (!wid && p.content_id) ? !!contentExists.get(p.content_id) : false;

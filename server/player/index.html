@@ -984,6 +984,19 @@
     function loadPlaylistCache() {
       try { return JSON.parse(localStorage.getItem(PLAYLIST_CACHE_KEY) || '[]'); } catch { return []; }
     }
+    /*
+     * Account suspension (trial expired / over the plan's screen limit), persisted per display.
+     * A reboot while suspended must come back on the card, NOT on the cached playlist: the cache is
+     * kept (upgrading resumes at once, from media still on disk), so only this flag stops a cold
+     * start, offline included, from playing it. Cleared by the first non-suspended payload.
+     */
+    const SUSPENDED_KEY = 'rd_suspended' + SCREEN_SUFFIX;
+    function saveSuspension(s) {
+      try { if (s) localStorage.setItem(SUSPENDED_KEY, JSON.stringify(s)); else localStorage.removeItem(SUSPENDED_KEY); } catch (e) {}
+    }
+    function loadSuspension() {
+      try { const v = JSON.parse(localStorage.getItem(SUSPENDED_KEY) || 'null'); return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
+    }
     // Cache the layout alongside the playlist so a cold start renders the correct
     // zone layout on the FIRST pass, instead of rendering fullscreen and only
     // switching to zones once the server payload arrives.
@@ -2299,6 +2312,10 @@
     // The zones on screen (renderZones' return): layout key + each zone's item signature and div,
     // so a playlist update re-renders only the zones that changed. Any full teardown drops it.
     let zoneState = null;
+    // { reason, message, detail } while the account is suspended, else null. Every path that starts
+    // playback or replaces the status card checks it, so nothing can take the card down until a
+    // non-suspended payload arrives (handlePlaylistUpdate). Declared up here: the cold start reads it.
+    let accountSuspension = null;
     // 3.0 campaigns (see Campaigns below).
     let campaign = null;          // { steps, sig } — the structure being played
     let campaignRun = null;       // { idx, stage, timers, timer, gen }
@@ -3199,7 +3216,13 @@
       // immediately; only a genuinely-unknown layout waits (~1s) for the payload.
       const cachedPlaylist = loadPlaylistCache();
       const layoutKnown = localStorage.getItem(LAYOUT_CACHE_KEY) !== null;
-      if (cachedPlaylist.length > 0 && layoutKnown) {
+      // Suspended when it went down: back on the card, not the cached playlist (kept for an upgrade).
+      accountSuspension = loadSuspension();
+      if (accountSuspension) {
+        console.log('[suspended] restored the suspension card; the cached playlist stays parked');
+        isPlaying = false;
+        showSuspendedCard();
+      } else if (cachedPlaylist.length > 0 && layoutKnown) {
         console.log('Restored cached playlist:', cachedPlaylist.length, 'items');
         playlist = cachedPlaylist;
         try { indexSlideMedia(cachedPlaylist); } catch (e) { /* slide media offline only */ }
@@ -4292,6 +4315,8 @@
 
       function enterRepairMode(message) {
         clearShareForUnpaired();
+        // Unpaired: a suspension belonged to the old identity, and the setup screen must show.
+        accountSuspension = null; saveSuspension(null);
         forgetBrand();   // #674
         delete config.deviceId;
         delete config.deviceToken;
@@ -5029,6 +5054,7 @@
      * on 2026-08-22: two simultaneous decodes, both advancing, both composited. See §9.
      */
     function triggerFire(trigger, source, carriedLease) {
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) return false;   // a suspended screen plays nothing, triggered or not
       const container = document.getElementById('pipContainer');
       if (!container) return false;
       /*
@@ -5723,6 +5749,7 @@
       });
     }
     function pipShow(p) {
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) return;   // a suspended screen plays no overlay either
       const container = document.getElementById('pipContainer');
       if (!p || !container) return;
       // #473: on BrightSign the interactive page is a widget ABOVE this document; a PiP under it
@@ -5892,6 +5919,9 @@
          * applySlideAudio), which is what the capability asserts — a player that only renders the
          * widget iframe would make no sound, because the tracks are metadata on the item. */
         'playback.slide_audio',
+        // A suspended payload is honoured in full: playback stops, the card stays up and survives a
+        // reboot until a normal payload (see handlePlaylistUpdate), and its assignments are ignored.
+        'player.suspend_hold',
         // CSS transform in a browser; the host rotates the output on BrightSign. Both real.
         'display.rotation',
         // #964: the Identify overlay (showIdentify), drawn by this page itself.
@@ -6872,6 +6902,8 @@
          * items and painted "Nothing scheduled right now" over this card, so an over-limit screen
          * never said why it was dark. Same for a campaign's step timer.
          */
+        accountSuspension = { reason: data.reason || null, message: data.message || null, detail: data.detail || null };
+        saveSuspension(accountSuspension);   // a reboot comes back on this card (see the cold start)
         teardownCurrentMedia();
         stopSlideVo();
         stopSlideBed();
@@ -6880,20 +6912,25 @@
         deferredRotation = false;
         if (deferredRotationDeadline) { clearTimeout(deferredRotationDeadline); deferredRotationDeadline = null; }
         if (campaign) stopCampaign();
+        // Overlays play too: a trigger or a pushed PiP must not keep running under the card.
+        try { if (typeof triggerStop === 'function') { triggerHeld = []; triggerStop('suspended'); } } catch (e) {}
+        try { if (typeof pipClear === 'function') pipClear(); } catch (e) {}
+        // No proof-of-play while suspended: drop a play opened offline before the card went up.
+        try { offlinePlayOpen = null; } catch (e) {}
         isPlaying = false;
         playlist = [];
-        document.getElementById('playerContainer').style.display = 'none';
-        const overlay = document.getElementById('statusOverlay');
-        overlay.style.display = 'flex';
-        overlay.innerHTML = `
-          <div style="text-align:center;max-width:500px">
-            <div style="font-size:64px;margin-bottom:16px">&#9888;</div>
-            <h2 style="color:#f59e0b;margin-bottom:8px">${data.message || 'Account Suspended'}</h2>
-            <p style="color:#94a3b8;font-size:16px;margin-bottom:24px">${data.detail || 'Please upgrade your plan.'}</p>
-            <p style="color:#64748b;font-size:13px">Visit your dashboard to manage your subscription</p>
-          </div>
-        `;
+        showSuspendedCard();
         return;
+      }
+      // Back from a suspension: forget it, and start from a clean slate (playlist is already
+      // empty, so the fingerprint below differs and the new list plays from the top).
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) {
+        console.log('[suspended] suspension lifted, resuming playback');
+        accountSuspension = null;
+        saveSuspension(null);
+        playlist = [];
+        const pc = document.getElementById('playerContainer');
+        if (pc) pc.style.display = '';
       }
 
       const newItems = data.assignments || [];
@@ -7463,6 +7500,8 @@
     // Every item filtered out: show the device default image (LED-wall off-times) or the idle screen,
     // and re-check shortly (a daypart may begin). Re-evaluated at item boundaries otherwise.
     function showNothingScheduled() {
+      // Suspended: no idle re-check either, it would restart playback 30 s later.
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) { isPlaying = false; clearTimeout(scheduleRetryTimer); showSuspendedCard(); return; }
       if (!renderDefaultContent()) { teardownCurrentMedia(); showStatus(_t('nothing_scheduled')); }
       isPlaying = false;
       clearTimeout(scheduleRetryTimer);
@@ -7473,6 +7512,7 @@
       }, 30000);
     }
     function startPlaybackAt(idx) {
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) return;   // the suspension card owns the screen
       if (typeof campaignActive === 'function' && campaignActive()) return;   // 3.0: the campaign engine owns the stage
       clearTimeout(scheduleRetryTimer);
       if (scheduleAllows(playlist[idx])) { currentIndex = idx; isPlaying = true; playCurrentItem(); return; }
@@ -7520,6 +7560,8 @@
     }
 
     function playCurrentItem() {
+      // Suspended: nothing plays and no play is logged (wall sync, group tick, viewer join all land here).
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) { isPlaying = false; return; }
       if (typeof campaignActive === 'function' && campaignActive()) return;   // 3.0: the campaign engine owns the stage
       if (!playlist.length || !Number.isFinite(currentIndex)) {
         teardownCurrentMedia();
@@ -7596,6 +7638,7 @@
       // clears the hold before it advances.
       // typeof: playback tests extract this function on its own, without the kiosk state.
       if (typeof kioskHeld !== 'undefined' && kioskHeld) { console.log('[Kiosk] advance ignored — a visitor is using the interactive page'); return; }
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) return;   // a stray advance timer must not end/log/advance under the card
       if (typeof campaignActive === 'function' && campaignActive()) return;   // 3.0: the campaign engine owns the stage
       // #649: a bundle's skip has already retracted its play (fullscreenBundleSkip). Any other way an
       // item leaves the screen is its end, and an end after a real run resets the skip guard's pass.
@@ -8923,6 +8966,7 @@
     }
 
     function renderContent(item) {
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) return;   // kiosk resume, field patch, layout re-renders: none while suspended
       if (typeof campaignActive === 'function' && campaignActive()) return;   // 3.0: the campaign engine owns the stage
       // New dispatch supersedes any in-flight buffered (async warm-play) render — see renderSeq.
       renderSeq++;
@@ -10032,6 +10076,7 @@
       if (PREVIEW_MODE) { try { window.__stCampaignStep = { index: idx, type: s.type, layout_id: s.type === 'layout' ? s.layout.id : null }; } catch (e) {} }
     }
     function startCampaign(c) {
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) return;   // a cached or pushed campaign waits for the suspension to lift
       stopCampaign();
       // The single-item engine stands down: its timers and its stage go.
       if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
@@ -10816,7 +10861,36 @@
     }
 
     // ==================== UI Helpers ====================
+    // The suspension card. message/detail are server strings, so text only (never innerHTML).
+    function showSuspendedCard() {
+      const s = (typeof accountSuspension !== 'undefined' && accountSuspension) || {};
+      const container = document.getElementById('playerContainer');
+      if (container) container.style.display = 'none';
+      const overlay = document.getElementById('statusOverlay');
+      if (!overlay) return;
+      overlay.style.display = 'flex';
+      overlay.innerHTML = '';
+      const box = document.createElement('div');
+      box.style.cssText = 'text-align:center;max-width:500px';
+      const icon = document.createElement('div');
+      icon.style.cssText = 'font-size:64px;margin-bottom:16px';
+      icon.textContent = '\u26A0';
+      const h = document.createElement('h2');
+      h.style.cssText = 'color:#f59e0b;margin-bottom:8px';
+      h.textContent = s.message || 'Account Suspended';
+      const p = document.createElement('p');
+      p.style.cssText = 'color:#94a3b8;font-size:16px;margin-bottom:24px';
+      p.textContent = s.detail || 'Please upgrade your plan.';
+      const hint = document.createElement('p');
+      hint.style.cssText = 'color:#64748b;font-size:13px';
+      hint.textContent = 'Visit your dashboard to manage your subscription';
+      box.appendChild(icon); box.appendChild(h); box.appendChild(p); box.appendChild(hint);
+      overlay.appendChild(box);
+    }
+
     function showStatus(msg) {
+      // Suspended: the card stays. "Connecting", "Nothing scheduled" and the like would replace it.
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) { showSuspendedCard(); return; }
       const overlay = document.getElementById('statusOverlay');
       if (!overlay) return;
       try { if (typeof kioskYield === 'function') kioskYield('status card'); } catch (e) {}
@@ -10839,6 +10913,7 @@
     }
 
     function hideStatus() {
+      if (typeof accountSuspension !== 'undefined' && accountSuspension) return;   // only a non-suspended payload takes the card down
       document.getElementById('statusOverlay').style.display = 'none';
     }
 

@@ -210,7 +210,8 @@ class App:
         await self._start_frame_server()
         self.updater.start()
         cached = self.config.get("cached_payload")
-        if isinstance(cached, dict):
+        # Suspended: the cached payload's triggers must not arm a door that plays content.
+        if isinstance(cached, dict) and not self.engine.suspension:
             await self._adopt_net_payload(cached)
 
     # ------------------------------------------------------------------ link handlers (net thread)
@@ -618,6 +619,11 @@ class App:
         self.stage.set("footer", "%s · %s · v%s" % (self.config.server_url or "no server", ip, VERSION))
         self.stage.set("hasPin", bool(self.config.settings_pin))
         self._refresh_menu()
+        if what in ("paired", "registered", "connect_failed", "disconnected", "starting") \
+                and self.engine.suspension:
+            # The suspension card stays up through reconnects; only a non-suspended payload lifts it.
+            self.engine.show_suspension()
+            return
         if what == "no_server":
             problem = self.config.system_config_problem
             if problem:
@@ -638,6 +644,9 @@ class App:
             if not self._content_on_screen():
                 self.show_status("Paired as %s" % detail, "Waiting for content…")
         elif what == "unpaired":
+            # The suspension belonged to the old pairing.
+            self.engine.suspension = None
+            self.config.set("suspended", None)
             self.engine.stop_all()
             self.stage.set("pairingCode", self.config.get("pairing_code") or "")
             self.show_status("This display needs to be paired again", "")
@@ -1036,7 +1045,8 @@ class App:
             self.stage.openMenu.emit(2)
         elif keycode == "KEYCODE_HOME":
             self._cmd_launch({})
-            self.engine.controller.start_if_needed()
+            if not self.engine.suspension:
+                self.engine.controller.start_if_needed()
         elif keycode in ("KEYCODE_VOLUME_UP", "KEYCODE_VOLUME_DOWN"):
             step = 0.1 if keycode.endswith("UP") else -0.1
             self._cmd_set_volume({"level": max(0.0, min(1.0, (self.media_volume or 0) + step))})

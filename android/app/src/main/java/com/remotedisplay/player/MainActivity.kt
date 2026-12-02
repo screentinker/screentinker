@@ -39,6 +39,7 @@ import com.remotedisplay.player.player.PlaylistController
 import com.remotedisplay.player.player.PlaylistItem
 import com.remotedisplay.player.player.PipOverlay
 import com.remotedisplay.player.player.SlideAudioPlayer
+import com.remotedisplay.player.player.SuspendGate
 import com.remotedisplay.player.player.WallController
 import com.remotedisplay.player.player.GroupScheduleController
 import com.remotedisplay.player.player.Campaign
@@ -61,6 +62,8 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
 
     private lateinit var config: ServerConfig
+    // Hosted plan suspension, persisted (SuspendGate). Set right after config in onCreate.
+    private lateinit var suspendGate: SuspendGate
     private lateinit var contentCache: ContentCache
     private lateinit var bundleCache: com.remotedisplay.player.data.BundleCache
     private lateinit var slidePages: com.remotedisplay.player.data.SlidePageCache
@@ -193,6 +196,14 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         config = ServerConfig(this)
+        suspendGate = SuspendGate(object : SuspendGate.Store {
+            override var suspended: Boolean
+                get() = config.suspended
+                set(v) { config.suspended = v }
+            override var suspendedMessage: String
+                get() = config.suspendedMessage
+                set(v) { config.suspendedMessage = v }
+        })
         // #473: a visitor's session cut off by a power cut or crash is wiped before anything loads.
         com.remotedisplay.player.kiosk.KioskSession.wipeIfDirty(this)
         // #device-owner: undo any prior restrictive permitted-accessibility policy set by an older
@@ -385,10 +396,10 @@ class MainActivity : AppCompatActivity() {
             zones = { zoneManager },
             render = { step -> renderCampaignStep(step) },
             // Proof of play: the layout itself, and a full-screen step's item, like any played item.
-            onLayoutStart = { l -> if (l.gate.optInt("log_play", 1) != 0) wsService?.sendLayoutStart(l.layoutId, l.layoutName, (l.durationMs / 1000).toInt()) },
+            onLayoutStart = { l -> if (suspendGate.mayLogPlayStart() && l.gate.optInt("log_play", 1) != 0) wsService?.sendLayoutStart(l.layoutId, l.layoutName, (l.durationMs / 1000).toInt()) },
             onItemStart = { s ->
                 val cid = if (!s.item.isNull("widget_id") && s.item.optString("widget_id", "").isNotEmpty()) s.item.optString("widget_id") else s.item.optString("content_id", "")
-                if (s.item.optInt("log_play", 1) != 0) wsService?.sendPlayStart(cid, s.item.optString("filename", s.item.optString("widget_name", "")), (s.durationMs / 1000).toInt())
+                if (suspendGate.mayLogPlayStart() && s.item.optInt("log_play", 1) != 0) wsService?.sendPlayStart(cid, s.item.optString("filename", s.item.optString("widget_name", "")), (s.durationMs / 1000).toInt())
             },
             onNothingAllowed = { zoneManager?.cleanup(); showStatus("Nothing scheduled right now") },
         )
@@ -424,7 +435,8 @@ class MainActivity : AppCompatActivity() {
             // widget id instead — keeping play_start and play_end consistent so the row's duration closes.
             onPlayLog = { event, item, completed ->
                 val cid = item.contentId.ifEmpty { item.widgetId ?: "" }
-                if (event == "play_start") wsService?.sendPlayStart(cid, item.filename, item.durationSec)
+                // No proof-of-play while suspended (a play_end may still close a row opened before).
+                if (event == "play_start") { if (suspendGate.mayLogPlayStart()) wsService?.sendPlayStart(cid, item.filename, item.durationSec) }
                 else wsService?.sendPlayEnd(cid, item.filename, completed)
             },
             // #234: carry the playback position across Activity rebuilds. Without this a relaunch
@@ -596,7 +608,11 @@ class MainActivity : AppCompatActivity() {
         val planPayload = if (planSelection.valid) planSelection.state?.optJSONObject("payload") else null
         // Overlaid on the last live payload (mergeOfflineState), so the cold start keeps its timezone,
         // wall and group as well as the state's own content.
-        val cachedJson = if (planSelection.valid) {
+        // ⚠️ A screen that was SUSPENDED when it last heard from the server comes back suspended: no
+        // plan state and no cached playlist is replayed from disk before the server answers, online
+        // or offline (SuspendGate). The cache itself is kept, so an upgrade resumes instantly.
+        val bootSuspended = suspendGate.isSuspended
+        val cachedJson = if (bootSuspended) "" else if (planSelection.valid) {
             planPayload?.let { mergeOfflineState(it).toString() } ?: ""
         } else config.cachedPlaylist
         // Seed the driver's "what is on screen" to the interval we are about to render, so a periodic
@@ -606,7 +622,7 @@ class MainActivity : AppCompatActivity() {
         // keying the gap branch on an empty string missed it, the restore below skips an empty list,
         // and the applied key above stopped the driver retrying — "Connecting..." until the next
         // boundary instead of the standby image.
-        val planIsGap = planSelection.valid &&
+        val planIsGap = !bootSuspended && planSelection.valid &&
             (planPayload == null || (planPayload.optJSONArray("assignments")?.length() ?: 0) == 0)
         if (planIsGap) {
             // Cold boot during a scheduled gap (or an interval whose state carries no assignments):
@@ -724,7 +740,9 @@ class MainActivity : AppCompatActivity() {
         // cache above renders through zoneManager (not playlistController), so isPlaying stays false
         // even though the zones ARE up - without the hasZones guard the connecting overlay flashes on
         // top of the restored zones on every cold boot until the online catch-up hides it.
-        if (!playlistController.isPlaying && zoneManager?.hasZones() != true && wallZones?.isActive != true) {
+        if (bootSuspended) {
+            showStatus(suspendGate.cardText, force = true)
+        } else if (!playlistController.isPlaying && zoneManager?.hasZones() != true && wallZones?.isActive != true) {
             showStatus("Connecting to server...")
         }
 
@@ -993,6 +1011,10 @@ class MainActivity : AppCompatActivity() {
     /** Apply the plan state for right now, but only while the socket is down. */
     private fun driveOfflinePlan() {
         val plan = offlinePlanJson ?: return
+        // Suspended: the plan must not resume cached content offline (it replays states with the
+        // suspension stripped, see mergeOfflineState). Forget what was applied so a lifted
+        // suspension followed by a link drop re-asserts the current interval.
+        if (!suspendGate.mayPlay()) { offlinePlanAppliedKey = null; return }
         if (wsService?.isConnected() == true) {
             // Connected: the live server owns the screen. Forget what we applied so that, if the link
             // drops again, the next tick re-asserts the plan's current state.
@@ -1217,7 +1239,8 @@ class MainActivity : AppCompatActivity() {
                 Log.w("MainActivity", "server rejected this device ($why, transient=$transient)")
                 showStatus(
                     if (blocked) getString(R.string.device_blocked_status)
-                    else getString(R.string.device_unpaired_status)
+                    else getString(R.string.device_unpaired_status),
+                    force = true   // a rejection outranks the suspension card
                 )
 
                 // A TRANSIENT rejection (the reclaim-settle hold: "retry after N seconds") is one
@@ -1276,17 +1299,20 @@ class MainActivity : AppCompatActivity() {
             }
             // Orientation is applied in the non-wall branch below; wall mode owns the
             // root-view transform itself and must not be rotated.
-            // Check if device is suspended (trial expired / over limit)
-            if (data.optBoolean("suspended", false)) {
-                val message = data.optString("message", "Account Suspended")
-                val detail = data.optString("detail", "Please upgrade your plan.")
-                handler.post {
-                    wallZones?.stop()
-                    showStatus("$message\n$detail")
-                    kiosk?.hide()
-                    if (::mediaPlayer.isInitialized) mediaPlayer.stop()
-                }
+            // Suspended (trial expired / over the plan's limit): a STATE, held until a payload that
+            // is not suspended (SuspendGate). Everything stops, and the gates in playItem,
+            // renderCampaignStep, applyMultiZoneLayout, enterWallZones, hideStatus, the offline plan
+            // driver and proof-of-play keep it stopped. We are on the main thread here.
+            val suspendTransition = suspendGate.onPayload(data)
+            if (suspendTransition == SuspendGate.Transition.ENTER || suspendTransition == SuspendGate.Transition.STAY) {
+                enterSuspended(suspendTransition == SuspendGate.Transition.ENTER)
             } else {
+            if (suspendTransition == SuspendGate.Transition.EXIT) {
+                // Lifted (upgraded): clear the card and let the ordinary path below rebuild playback.
+                // Every engine was torn down on entry, so nothing below short-circuits as "unchanged".
+                Log.i("MainActivity", "suspension lifted, resuming playback")
+                hideStatus()
+            }
 
             val assignments = data.getJSONArray("assignments")
 
@@ -1970,6 +1996,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playItem(item: PlaylistItem) {
+        // Suspended: nothing plays and the card stays. A retry, a fault skip or a group/wall tick can
+        // still ask the controller for an item, so stop it again (after it returns) rather than
+        // render the item behind (or instead of) the card.
+        if (!suspendGate.mayPlay()) { handler.post { if (!suspendGate.mayPlay()) playlistController.stop() }; return }
         hideStatus()
         com.remotedisplay.player.util.DebugLog.i("Player", "playItem: ${item.filename} mime=${item.mimeType} widget=${item.widgetId ?: "-"} zone=fullscreen")
 
@@ -2256,6 +2286,7 @@ class MainActivity : AppCompatActivity() {
      * cleared so the normal path rebuilds from scratch if the campaign ends.
      */
     private fun renderCampaignStep(step: CampaignStep) {
+        if (!suspendGate.mayPlay()) { campaignPlayer?.stop(); return }
         hideStatus()
         kiosk?.hide()
         if (::mediaPlayer.isInitialized) mediaPlayer.stop()
@@ -2280,6 +2311,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyMultiZoneLayout(layoutZones: org.json.JSONArray, layoutId: String, assignments: org.json.JSONArray) {
+        if (!suspendGate.mayPlay()) return
         hideStatus()
         kiosk?.hide()
         if (::mediaPlayer.isInitialized) mediaPlayer.stop()
@@ -2308,6 +2340,7 @@ class MainActivity : AppCompatActivity() {
      * layout listener, so they land on the canvas the transform sized, not on a stale window.
      */
     private fun enterWallZones(wallObj: JSONObject, layoutZones: org.json.JSONArray, assignments: org.json.JSONArray) {
+        if (!suspendGate.mayPlay()) return
         val cfg = parseWallConfig(wallObj).copy(canvasLayout = true)
         val audio = wallObj.optJSONArray("audio_zones")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotEmpty() } } ?: emptyList()
         val first = wallZones?.isActive != true
@@ -2325,13 +2358,55 @@ class MainActivity : AppCompatActivity() {
         wallZones?.apply(layoutZones, assignments, key, cfg.screen, cfg.player, audio, config.serverUrl, config.deviceId, contentCache)
     }
 
-    private fun showStatus(message: String) {
+    /**
+     * While suspended the card is the only thing on screen: idle notices ("Waiting for content",
+     * "Connecting to server...") would replace its text, so they are dropped unless [force]d (the
+     * card itself, a rejection by the server, a settings error the operator is looking at).
+     */
+    private fun showStatus(message: String, force: Boolean = false) {
+        if (!force && ::suspendGate.isInitialized && suspendGate.isSuspended) return
         statusOverlay.visibility = View.VISIBLE
         statusText.text = message
     }
 
     private fun hideStatus() {
+        // ⚠️ The bug: playItem() began with hideStatus(), so the next item took the suspension card
+        // down and the screen played on. Nothing hides it while suspended.
+        if (::suspendGate.isInitialized && !suspendGate.mayHideCard()) return
         statusOverlay.visibility = View.GONE
+    }
+
+    /**
+     * Stop EVERYTHING for a suspended screen and put the card up. Idempotent: a repeated suspended
+     * payload runs it again in case anything slipped in. The media cache and the offline copies on
+     * disk are deliberately left alone, so an upgrade resumes instantly. Main thread.
+     */
+    private fun enterSuspended(first: Boolean) {
+        if (first) Log.w("MainActivity", "screen suspended by the server: ${suspendGate.cardText.replace('\n', ' ')}")
+        // #818: no offline plan state may roll in behind the card.
+        cancelOfflinePlanTick()
+        offlinePlanAppliedKey = null
+        try { campaignPlayer?.stop() } catch (e: Throwable) { Log.w("MainActivity", "suspend: campaign stop: ${e.message}") }
+        // stop() closes the open proof-of-play row (a play that began before the suspension).
+        try { playlistController.stop() } catch (e: Throwable) { Log.w("MainActivity", "suspend: playlist stop: ${e.message}") }
+        try {
+            zoneManager?.cleanup()
+            zoneManager?.lastAssignmentSig = null
+            zoneManager?.lastZoneSig = null
+        } catch (e: Throwable) { Log.w("MainActivity", "suspend: zones stop: ${e.message}") }
+        try { wallZones?.stop() } catch (e: Throwable) { }
+        try { if (::groupSchedule.isInitialized) groupSchedule.exit() } catch (e: Throwable) { }
+        try { if (::wallController.isInitialized) wallController.exit() } catch (e: Throwable) { }
+        try { kiosk?.hide() } catch (e: Throwable) { }
+        // Video, image and the fullscreen widget/web view (loaded with about:blank).
+        try { if (::mediaPlayer.isInitialized) mediaPlayer.stop() } catch (e: Throwable) { }
+        try { slideAudioPlayer?.stop() } catch (e: Throwable) { }
+        try { if (::pipOverlay.isInitialized) pipOverlay.clear(null) } catch (e: Throwable) { }
+        try { audience?.setItem("none", null) } catch (e: Throwable) { }
+        if (::playerView.isInitialized) playerView.visibility = View.GONE
+        if (::nativePlayerView.isInitialized) nativePlayerView.visibility = View.GONE
+        if (::imageView.isInitialized) imageView.visibility = View.GONE
+        showStatus(suspendGate.cardText, force = true)
     }
 
     private fun captureAndSendScreenshot() {

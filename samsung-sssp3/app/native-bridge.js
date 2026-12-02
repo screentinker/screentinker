@@ -299,7 +299,7 @@
     downloader.OnComplete = 'STNativeDownloadComplete';
   };
   bridge.persistStorage = function () {
-    var keys = ['rd_web_player', 'rd_playlist_cache', 'rd_layout_cache', 'st_group_sync', 'st_install_id', 'st_schedule_timezone', 'st_schedule_timezone_table', 'st_clock_offset', 'st_active_schedule', 'st_offline_plan', 'st_default_content', 'st_native_gapless', 'st_owner_revoked'], saved = {}, i;
+    var keys = ['rd_web_player', 'rd_playlist_cache', 'rd_layout_cache', 'st_group_sync', 'st_install_id', 'st_schedule_timezone', 'st_schedule_timezone_table', 'st_clock_offset', 'st_active_schedule', 'st_offline_plan', 'st_default_content', 'st_native_gapless', 'st_owner_revoked', 'rd_suspended'], saved = {}, i;
     try { for (i = 0; i < keys.length; i++) saved[keys[i]] = global.localStorage.getItem(keys[i]); saved.__cacheIndex = index; return bridge.writeState(saved); } catch (ignore) { return false; }
   };
   bridge.restoreStorage = function () {
@@ -379,6 +379,23 @@
   };
   bridge.accept = function (payload, callback) {
     var missing, i, known = {}, wanted = {}, selfCount = 0;
+    /* A suspended payload (trial expired / over the screen limit) is applied at
+     * once and touches NOTHING here: no download (its assignments, if any, are
+     * the server's paused page for players that ignore the flag), no offline
+     * plan or default write, and above all no evictUnused, so an upgrade resumes
+     * instantly from media still on flash. A download still in flight for an
+     * earlier playlist is dropped too, or finish() would later apply that
+     * playlist over the suspension card. */
+    if (payload && payload.suspended) {
+      desired = null; apply = null; downloadedForUpdate = false;
+      queue = [];
+      if (current && !current.cancelRequested && downloader && downloader.CancelDownload) {
+        current.cancelRequested = true;
+        try { downloader.CancelDownload(); } catch (ignoreCancel) {}
+      }
+      callback(payload);
+      return;
+    }
     unavailable = {};
     missing = bridge.missing(payload);
     for (i = 0; i < missing.length; i++) wanted[key(missing[i])] = true;
