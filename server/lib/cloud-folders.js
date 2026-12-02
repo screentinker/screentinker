@@ -9,7 +9,7 @@
  * supplies resolveFolder, listFolder and downloadFile; everything below is the same for all of them.
  * A provider with NEEDS_API_KEY (Immich) keeps its credential on the folder row itself
  * (api_key_enc, lib/secretbox) and gets the row as `folder` in listFolder/downloadFile options;
- * downloadFile also gets the listed file as `file` (lib/immich.js reads its `preview` flag).
+ * downloadFile also gets the listed file as `file` (lib/immich.js reads its `convert` choice).
  *
  *   new file upstream      -> downloaded and added exactly like an upload (lib/content-ingest)
  *   changed file upstream  -> downloaded and REPLACED through lib/content-replace, so the item keeps

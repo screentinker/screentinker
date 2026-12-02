@@ -76,7 +76,13 @@ let sharedStatus = 200;   // GET /api/albums?shared=true answers this (400: an o
 let countOverride = null; // the album's assetCount, when set (a large album)
 let sharedListsAll = false;   // Immich 3: ?shared=true answers every album the user can see, owned ones too
 let previewStatus = 200;      // GET /api/assets/{id}/thumbnail answers this (403: a key without asset.view)
-const PREVIEW_JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=', 'base64');
+// Immich's converted copies of a HEIC photo, made with sharp in before(). Like Immich 3.4.2: with
+// "Full-size image" off (or not regenerated), size=fullsize is a 302 to size=preview.
+const copies = { preview: null, previewWebp: null, fullsize: null };
+let previewType = 'image/jpeg';
+let fullsizeOn = false;
+let fullsizeGetRedirects = false;
+let dropHeads = false;              // HEAD requests get their connection dropped   // the HEAD says 200, the GET redirects (the setting turned off meanwhile)
 const seen = { keys: new Set(), paths: [] };
 
 function resetAlbum() {
@@ -142,10 +148,19 @@ const immichServer = http.createServer((req, res) => {
     return undefined;
   }
   const t = /^\/api\/assets\/([0-9a-f-]+)\/thumbnail$/.exec(u.pathname);
-  if (req.method === 'GET' && t && assets[t[1]] && u.searchParams.get('size') === 'preview') {
+  const size = u.searchParams.get('size');
+  if (req.method === 'HEAD' && dropHeads) { req.socket.destroy(); return undefined; }
+  if ((req.method === 'GET' || req.method === 'HEAD') && t && assets[t[1]] && (size === 'preview' || size === 'fullsize')) {
     if (previewStatus !== 200) return json(previewStatus, { message: 'Missing required permission: asset.view' });
-    res.writeHead(200, { 'Content-Type': 'image/jpeg' });
-    res.end(PREVIEW_JPEG);
+    if (size === 'fullsize' && (!fullsizeOn || (fullsizeGetRedirects && req.method === 'GET'))) {
+      res.writeHead(302, { Location: `/api/assets/${t[1]}/thumbnail?size=preview`, 'Content-Type': 'text/plain' });
+      res.end('Found. Redirecting');
+      return undefined;
+    }
+    const [type, body] = size === 'fullsize' ? ['image/jpeg', copies.fullsize]
+      : previewType === 'image/webp' ? ['image/webp', copies.previewWebp] : ['image/jpeg', copies.preview];
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length });
+    res.end(req.method === 'HEAD' ? undefined : body);
     return undefined;
   }
   const o = /^\/api\/assets\/([0-9a-f-]+)\/original$/.exec(u.pathname);
@@ -178,6 +193,11 @@ before(async () => {
   db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_admin'), (?, ?, 'workspace_editor')").run(WS, ADMIN, WS, EDITOR);
   for (const u of [ADMIN, EDITOR]) tok[u === ADMIN ? 'admin' : 'editor'] = generateToken(db.prepare('SELECT * FROM users WHERE id = ?').get(u), WS);
   resetAlbum();
+  const sharp = require('sharp');
+  const img = (w, h) => sharp({ create: { width: w, height: h, channels: 3, background: { r: 200, g: 80, b: 20 } } });
+  copies.preview = await img(4, 3).jpeg().toBuffer();
+  copies.previewWebp = await img(4, 3).webp().toBuffer();
+  copies.fullsize = await img(16, 12).jpeg().toBuffer();
   for (const s of [immichServer, elsewhere]) { s.listen(0, '127.0.0.1'); await new Promise((r) => s.once('listening', r)); }
   IMMICH = `http://127.0.0.1:${immichServer.address().port}`;
   ELSEWHERE = `http://127.0.0.1:${elsewhere.address().port}`;
@@ -547,6 +567,102 @@ test('a HEIC photo is synced as Immich\'s JPEG preview, never as the original', 
     assert.ok(!seen.paths.some((p) => p.includes(`${heicId}/original`)));
     assert.equal((await sync()).summary.unchanged, mappedCount(), 'the next sync downloads nothing');
   } finally {
+    previewStatus = 200;
+    albumAssets = albumAssets.filter((id) => id !== heicId);
+  }
+  assert.equal((await sync()).summary.removed, 1);
+});
+
+test('HEIC: the full-size copy when Immich has one, else the preview; a redirect is never followed; one download per change', async () => {
+  const heicId = uuid();
+  assets[heicId] = { name: 'IMG_0003.heic', type: 'IMAGE', mime: 'image/heic', bytes: Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(16)]) };
+  albumAssets.push(heicId);
+  const item = () => db.prepare('SELECT i.tag, i.size, c.filename, c.mime_type, c.width FROM cloud_folder_items i JOIN content c ON c.id = i.content_id WHERE i.folder_id = ? AND i.remote_id = ?').get(folderId, heicId);
+  const gets = (size) => seen.paths.filter((p) => p === `GET /api/assets/${heicId}/thumbnail?size=${size}`).length;
+  const cap = config.maxFileSize;
+  try {
+    // "Full-size image" off: Immich redirects size=fullsize to the preview; the preview is synced.
+    // The original HEIC is larger than the server's cap, but the copy is what is downloaded.
+    config.maxFileSize = Math.max(copies.fullsize.length, copies.preview.length) + 10;
+    assets[heicId].bytes = Buffer.concat([assets[heicId].bytes, Buffer.alloc(config.maxFileSize)]);
+    seen.paths.length = 0;
+    let out = await sync();
+    assert.equal(out.summary.added, 1, out.summary.errors.join(' '));
+    assert.equal(out.summary.skipped_too_large, 0, 'the HEIC original\'s size is not what is downloaded');
+    let it = item();
+    assert.match(it.tag, /:preview$/);
+    assert.equal(it.filename, 'IMG_0003.jpg');
+    assert.equal(it.width, 4);
+    assert.equal(gets('fullsize'), 0, 'only a HEAD asks for the full-size copy, and its redirect is not followed');
+    assert.ok(seen.paths.includes(`HEAD /api/assets/${heicId}/thumbnail?size=fullsize`));
+    assert.ok(!seen.paths.some((p) => p.includes(`${heicId}/original`)));
+
+    seen.paths.length = 0;
+    out = await sync();
+    assert.equal(out.summary.updated + out.summary.added, 0, 'nothing downloaded while the answer stays the same');
+    assert.equal(gets('preview') + gets('fullsize'), 0);
+
+    // Turned on (and regenerated): the item is replaced once by the full-size copy, then left alone.
+    fullsizeOn = true;
+    out = await sync();
+    assert.equal(out.summary.updated, 1, out.summary.errors.join(' '));
+    it = item();
+    assert.match(it.tag, /:fullsize$/);
+    assert.equal(it.width, 16);
+    assert.equal(it.size, copies.fullsize.length, 'the copy\'s own size');
+    seen.paths.length = 0;
+    out = await sync();
+    assert.equal(out.summary.updated + out.summary.added, 0);
+    assert.equal(gets('fullsize'), 0);
+
+    // The setting turned off between the listing and the download: the redirect is not followed.
+    fullsizeGetRedirects = true;
+    assets[heicId].bytes = Buffer.concat([assets[heicId].bytes, Buffer.from('changed')]);
+    seen.paths.length = 0;
+    out = await sync();
+    assert.equal(out.summary.failed, 1);
+    assert.match(out.summary.errors.join(' '), /no longer has a full-size copy/);
+    assert.equal(gets('preview'), 0, 'the redirect to the preview was not followed');
+    assert.ok(!seen.paths.some((p) => p.includes(`${heicId}/original`)));
+    assert.match(item().tag, /:fullsize$/, 'the item keeps what it had');
+  } finally {
+    fullsizeOn = false; fullsizeGetRedirects = false; config.maxFileSize = cap;
+  }
+  // Off again: back to the preview, in WebP when Immich makes WebP previews, named for it.
+  previewType = 'image/webp';
+  try {
+    const out = await sync();
+    assert.equal(out.summary.updated, 1, out.summary.errors.join(' '));
+    const it = item();
+    assert.match(it.tag, /:preview$/);
+    assert.equal(it.mime_type, 'image/webp');
+    assert.equal(db.prepare('SELECT name FROM cloud_folder_items WHERE folder_id = ? AND remote_id = ?').get(folderId, heicId).name, 'IMG_0003.webp');
+  } finally {
+    previewType = 'image/jpeg';
+    albumAssets = albumAssets.filter((id) => id !== heicId);
+  }
+  assert.equal((await sync()).summary.removed, 1);
+});
+
+test('HEIC: a copy that cannot be probed is left for the next sync, not removed', async () => {
+  const heicId = uuid();
+  assets[heicId] = { name: 'IMG_0004.HEIF', type: 'IMAGE', mime: 'image/heif', bytes: Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmif1'), Buffer.alloc(16)]) };
+  albumAssets.push(heicId);
+  try {
+    assert.equal((await sync()).summary.added, 1);
+    previewStatus = 500;
+    const out = await sync();
+    assert.equal(out.summary.removed + out.summary.failed + out.summary.updated, 0, 'a probe Immich could not answer changes nothing');
+    assert.ok(db.prepare('SELECT 1 FROM cloud_folder_items WHERE folder_id = ? AND remote_id = ?').get(folderId, heicId));
+    // Immich not answering the probe at all (a dropped connection): the same, and fast.
+    previewStatus = 200;
+    dropHeads = true;
+    const t0 = Date.now();
+    const down = await sync();
+    assert.equal(down.summary.removed + down.summary.failed + down.summary.updated, 0);
+    assert.ok(Date.now() - t0 < 5000);
+  } finally {
+    dropHeads = false;
     previewStatus = 200;
     albumAssets = albumAssets.filter((id) => id !== heicId);
   }

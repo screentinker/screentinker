@@ -21,11 +21,20 @@ nothing).
 
 Synced types: JPEG, PNG, GIF, WebP, BMP, AVIF and HEIC/HEIF photos; MP4, WebM and MOV videos. The
 **original** file is copied, exactly as it was uploaded to Immich, except for **HEIC/HEIF photos**
-(an iPhone's default): screens cannot show HEIC, so the album syncs the JPEG copy Immich already
-made of each one (Immich's "preview" size, 1440 pixels on the short side unless changed in Immich's
-image settings), named `.jpg` in the library. That needs the key's `asset.view` permission. An
-iPhone's HEVC videos play only on screens whose player can decode them, the same as uploading them
-by hand.
+(an iPhone's default): screens cannot show HEIC, so the album syncs a JPEG (or WebP) copy that
+Immich already made of each one, named `.jpg` (or `.webp`) in the library. That needs the key's
+`asset.view` permission. Nothing is converted by ScreenTinker or by any outside service: the copy
+comes from your own Immich, at the address you entered, like every other request of the sync.
+
+- By default Immich keeps only a **preview** copy: 1440 pixels on the short side (unless changed
+  in Immich's image settings). Fine for a 1080p screen.
+- **For 4K screens, turn on full-size copies** in Immich: **Administration → Settings → Image
+  Settings → Full-size image** (off by default), then run **Generate thumbnails** for all assets
+  (Administration → Jobs) so photos uploaded earlier get one too. The next sync replaces each
+  preview with the full-size copy, once. Photos without a full-size copy keep using the preview.
+
+An iPhone's HEVC videos play only on screens whose player can decode them, the same as uploading
+them by hand.
 
 ## 1. Create an API key in Immich
 
@@ -85,6 +94,7 @@ a proxy that redirects `http://` to `https://`, enter the `https://` address.
 | This server does not trust Immich's https certificate | A self-signed certificate: use the name the certificate is for, Immich's `http://` address on your own network, or give Node the certificate with `NODE_EXTRA_CA_CERTS`. |
 | A HEIC photo: ... asset.view | Give the key the `asset.view` permission too, so the JPEG copy can be synced. |
 | A HEIC photo whose JPEG copy Immich has not made yet | Immich is still processing a new upload. The next sync picks it up. |
+| Immich no longer has a full-size copy of this HEIC photo | "Full-size image" was turned off during a sync. The next sync takes the preview. |
 | Immich answered with a redirect | Enter the exact address Immich is served at (often `https://`). |
 | N not media (skipped) | RAW, audio or other files in the album. Nothing to do. |
 | removals paused (listing incomplete) | Immich's search listed fewer items than the album holds (archived or locked items are not listed by it). New and changed photos still sync; photos taken out of the album stay until every item is listed. Unarchive the album's items, or move them out of the locked folder. |
@@ -98,8 +108,14 @@ the `x-api-key` header: `GET /api/albums` and `GET /api/albums?shared=true` (own
 merged by id), `GET /api/albums/{id}?withoutAssets=true` (the `assetCount`), `GET /api/albums/{id}`
 (its `assets`, for an album of at most 1000 items), `POST /api/search/metadata` with `albumIds`, paged,
 for a larger album or when the album answer carries no asset list (or fewer than `assetCount`), and
-`GET /api/assets/{id}/original` (or, for a HEIC/HEIF photo, `GET /api/assets/{id}/thumbnail?size=preview`,
-tagged `<checksum>:preview`). Immich 3 answers every album the user can see on both album lists
+`GET /api/assets/{id}/original`. For a HEIC/HEIF photo, each sync sends
+`HEAD /api/assets/{id}/thumbnail?size=fullsize`: a 200 with a JPEG/WebP type means Immich has a
+full-size copy (downloaded with GET, tagged `<checksum>:fullsize`); Immich's redirect to
+`size=preview` (setting off, or not regenerated) is never followed, and the preview is downloaded
+instead (tagged `<checksum>:preview`). The tag changes only when that answer does, so a photo is
+downloaded again only when it changes or its copy does. The listed size of a copy is its own
+(Content-Length, or unknown for a preview), never the HEIC original's; the download's byte cap
+enforces the server's limits. Immich 3 answers every album the user can see on both album lists
 and no `assets` on `GET /api/albums/{id}`, so the search lists the album there. A file's change
 tag is the asset's checksum. The key lives in `cloud_folders.api_key_enc` (lib/secretbox), on the mesh replication
 blocklist, and is dropped from trust exports.
