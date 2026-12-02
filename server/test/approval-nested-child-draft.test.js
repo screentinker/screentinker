@@ -205,6 +205,35 @@ before(async () => {
   await add(F.fC, { content_id: 'f-side-exp', duration_sec: 10, zone_id: 'zf-side' });
   await publishDirect(F.fC);
 
+  // ── Duplicate claim: a never-released child next to an identical item of the parent's own.
+  for (const id of ['g-y', 'g-k', 'g-x', 'g-s']) addContentRow(id);
+  F.gN = await newPlaylist('G never released child');
+  await add(F.gN, { content_id: 'g-k', duration_sec: 10 });
+  F.gP = await newPlaylist('G parent');
+  await add(F.gP, { content_id: 'g-y', duration_sec: 10 });
+  await add(F.gP, { child_playlist_id: F.gN });
+  await add(F.gP, { content_id: 'g-x', duration_sec: 10 });
+  await publishDirect(F.gP);
+  // Two never-released children sharing one live remainder.
+  F.gN1 = await newPlaylist('G shared 1'); await add(F.gN1, { content_id: 'g-s', duration_sec: 10 });
+  F.gN2 = await newPlaylist('G shared 2'); await add(F.gN2, { content_id: 'g-s', duration_sec: 10 });
+  F.gP2 = await newPlaylist('G parent 2');
+  await add(F.gP2, { child_playlist_id: F.gN1 });
+  await add(F.gP2, { child_playlist_id: F.gN2 });
+  await add(F.gP2, { content_id: 'g-x', duration_sec: 10 });
+  await publishDirect(F.gP2);
+  // ── Two levels: a parent nests a never-released child whose layout zone plays a never-released playlist.
+  for (const id of ['t-z1', 't-z2', 't-new', 't-x']) addContentRow(id);
+  F.tZ = await newPlaylist('T never released zone');
+  await add(F.tZ, { content_id: 't-z1', duration_sec: 10 });
+  await add(F.tZ, { content_id: 't-z2', duration_sec: 10 });
+  F.tC = await newPlaylist('T never released middle');
+  await add(F.tC, { layout_ref_id: 'l-nd', duration_sec: 20, zone_sources: { 'z-nd-1': F.tZ } });
+  F.tP = await newPlaylist('T parent');
+  await add(F.tP, { content_id: 't-x', duration_sec: 10 });
+  await add(F.tP, { child_playlist_id: F.tC });
+  await publishDirect(F.tP);
+
   const on = await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob, users.carol], require_approval: true });
   assert.equal(on.status, 200, JSON.stringify(on.json));
 });
@@ -565,4 +594,47 @@ test('a released "On this day" child with no match today does not block its pare
   await add(q, { child_playlist_id: none });
   const sub2 = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: q });
   assert.equal(sub2.status, 400); assert.equal(sub2.json.code, 'child_release_empty');
+});
+
+
+// ─── re-review 3: the parent's own items are never claimable; a zone two levels down ────────────
+
+const countOf = (pl, cid, col = 'published_snapshot') => (row(pl)[col] || '').split(`"content_id":"${cid}"`).length - 1;
+
+test('a never-released child\'s draft cannot claim an identical item of the parent\'s own and play it again', async () => {
+  assert.equal(countOf(F.gP, 'g-y'), 1);
+  await add(F.gN, { content_id: 'g-y', duration_sec: 10 });   // identical to the parent's own g-y
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'g-x'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.ok(!row(F.gP).published_snapshot.includes('g-x'), 'the sweep republished it');
+  assert.equal(countOf(F.gP, 'g-y'), 1, 'the parent\'s own approved item plays once, as approved');
+  assert.equal(countOf(F.gP, 'g-k'), 1, 'the child keeps its live item');
+});
+
+test('never-released siblings share what came from them: no more occurrences than are live', async () => {
+  assert.equal(countOf(F.gP2, 'g-s'), 2);
+  await add(F.gN1, { content_id: 'g-s', duration_sec: 10 });   // a second copy in the first child's draft
+  publishPlaylist(F.gP2, null);
+  assert.equal(countOf(F.gP2, 'g-s'), 2, 'still two: the draft copy took nothing extra');
+});
+
+test('two levels down: a never-released zone inside a never-released child keeps what is live, nothing new, and logs when it empties', async () => {
+  const live = () => `${row(F.tP).published_snapshot} ${row(F.tP).published_campaign || ''}`;
+  assert.ok(live().includes('t-z1') && live().includes('t-z2'));
+  await add(F.tZ, { content_id: 't-new', duration_sec: 10 });   // unreviewed draft in the zone's playlist
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 't-x'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.ok(!live().includes('t-x'), 'the sweep republished it');
+  assert.ok(live().includes('t-z1') && live().includes('t-z2'), 'the zone keeps its live items');
+  assert.ok(!live().includes('t-new'), 'and gains nothing');
+  // Everything the zone plays expires: it goes to none, loudly.
+  const warned = [];
+  const orig = console.warn;
+  console.warn = (...a) => { warned.push(a.join(' ')); };
+  try {
+    db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id IN ('t-z1', 't-z2')").run();
+    require('../services/content-expiry').sweepExpiredContent(null);
+  } finally { console.warn = orig; }
+  assert.ok(!live().includes('t-z1') && !live().includes('t-z2'));
+  assert.ok(warned.some((w) => /zone z-nd-1/.test(w) && /NONE/.test(w)), warned.join('\n'));
 });

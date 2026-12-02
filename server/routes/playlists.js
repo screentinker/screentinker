@@ -382,6 +382,17 @@ function slotSnapshotEntry(row, slot, keepSlots) {
  * Every existing caller passes neither, and for a playlist without slots the output is unchanged.
  */
 function buildSnapshotItems(playlistId, _depth = 0, _ancestors = null, opts = {}) {
+  // One shared never-released pool per top-level build (sharedPool).
+  const topBuild = !poolCtx;
+  if (topBuild) poolCtx = new Map();
+  try {
+    return buildSnapshotItemsOuter(playlistId, _depth, _ancestors, opts);
+  } finally {
+    if (topBuild) poolCtx = null;
+  }
+}
+
+function buildSnapshotItemsOuter(playlistId, _depth, _ancestors, opts) {
   let items = buildSnapshotItemsInner(playlistId, _depth, _ancestors, opts);
   /*
    * 3.0 campaigns: at the top level a list holding layout items becomes the FALLBACK every player
@@ -499,7 +510,19 @@ const LIVE_MATCH_FIELDS = ['duration_sec', 'muted', 'schedules', 'play_when', 'f
 // must be unset or equal to the live one.
 const LIVE_INHERITED_FIELDS = ['zone_id', 'play_from', 'play_until'];
 
-function liveRowsOf(playlistId) {
+/*
+ * The pool a never-released playlist may keep items from: the live copy of the NEAREST playlist above
+ * it that has one, as entries { row, zone } (zone: the campaign zone a row plays in, null for a step
+ * of the sequence), MINUS that playlist's own released items (its published_structure without its
+ * nested playlists and zone playlists). What is left are the occurrences that came from nested
+ * playlists, so a nested draft can never claim one of the parent's own approved items and play it an
+ * extra time. Built once per top-level build and SHARED by every never-released playlist under that
+ * owner (first claim wins, in build order), via poolCtx.
+ */
+let poolCtx = null;   // Map(owner id -> entries) during one top-level buildSnapshotItems
+const LIVE_KEPT = Symbol('liveKept');   // already accounted for: not re-matched by an enclosing level
+
+function liveEntriesOf(playlistId) {
   const camp = require('../lib/campaign');
   const hasCampaign = schemaProbe.hasColumn(db, 'playlists', 'published_campaign');
   const r = db.prepare(`SELECT published_snapshot${hasCampaign ? ', published_campaign' : ''} FROM playlists WHERE id = ?`).get(playlistId);
@@ -507,17 +530,57 @@ function liveRowsOf(playlistId) {
   const parse = (t) => { try { return t ? JSON.parse(t) : null; } catch (_) { return null; } };
   const snap = parse(r.published_snapshot);
   const campaign = hasCampaign ? parse(r.published_campaign) : null;
+  const out = [];
   if (campaign && Array.isArray(campaign.steps)) {
-    const out = [];
     for (const st of campaign.steps) {
-      if (st && st.type === 'item' && st.item) out.push(st.item);
-      if (st && st.type === 'layout') for (const list of Object.values(st.zones || {})) for (const it of list || []) out.push(it);
+      if (st && st.type === 'item' && st.item) out.push({ row: st.item, zone: null });
+      if (st && st.type === 'layout') for (const [zid, list] of Object.entries(st.zones || {})) for (const it of list || []) out.push({ row: it, zone: zid });
     }
     // A transition widget is never a step (campaignOf), so it is only in the snapshot.
-    for (const it of Array.isArray(snap) ? snap : []) if (it && it.widget_type === 'transition') out.push(it);
-    return out.filter((it) => it && !camp.isMarker(it));
+    for (const it of Array.isArray(snap) ? snap : []) if (it && it.widget_type === 'transition') out.push({ row: it, zone: null });
+  } else {
+    for (const it of Array.isArray(snap) ? snap : []) out.push({ row: it, zone: null });
   }
-  return (Array.isArray(snap) ? snap : []).filter((it) => it && !camp.isMarker(it));
+  return out.filter((e) => e.row && !camp.isMarker(e.row));
+}
+
+// The owner's own released items (no nested or zone playlists), unwoven, as entries.
+function ownReleasedEntries(playlistId) {
+  const camp = require('../lib/campaign');
+  let rows = null;
+  try { rows = JSON.parse((db.prepare('SELECT published_structure FROM playlists WHERE id = ?').get(playlistId) || {}).published_structure || 'null'); } catch (_) { rows = null; }
+  if (!Array.isArray(rows)) return [];
+  const own = rows.filter((r) => r && !r.child_playlist_id).map((r) => { const o = { ...r }; delete o.zone_sources; return o; });
+  const built = buildSnapshotItemsInner(playlistId, 1, [], { structureOverride: JSON.stringify(own), noWeave: true });
+  const out = [];
+  for (const it of built) {
+    if (!it) continue;
+    if (camp.isMarker(it)) { for (const [zid, list] of Object.entries(it[camp.MARK].zones || {})) for (const z of list || []) out.push({ row: z, zone: zid }); }
+    else out.push({ row: it, zone: null });
+  }
+  return out;
+}
+
+function sharedPool(ancestors) {
+  let owner = null;
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const r = db.prepare('SELECT published_snapshot IS NOT NULL AS live FROM playlists WHERE id = ?').get(ancestors[i]);
+    if (r && r.live) { owner = ancestors[i]; break; }
+  }
+  if (!owner) return null;
+  if (poolCtx && poolCtx.has(owner)) return poolCtx.get(owner);
+  const pool = liveEntriesOf(owner);
+  for (const o of ownReleasedEntries(owner)) {
+    // An own item with "play every N" is woven into several copies: all of them are the parent's.
+    const all = !!o.row.repeat_every_sec;
+    for (const e of pool) {
+      if (e.used || e.zone !== o.zone || !equivalentLive(o.row, e.row)) continue;
+      e.used = true;
+      if (!all) break;
+    }
+  }
+  if (poolCtx) poolCtx.set(owner, pool);
+  return pool;
 }
 
 const sameValue = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
@@ -530,24 +593,31 @@ function equivalentLive(draft, live) {
   return true;
 }
 
-function keepAlreadyLive(items, pool) {
+function keepAlreadyLive(items, pool, zone) {
   const camp = require('../lib/campaign');
   const out = [];
   for (const it of items) {
     if (!it) continue;
+    // Already decided by the level below (a zone's playlist, kept or released): passed through.
+    if (it[LIVE_KEPT]) { out.push(it); continue; }
     if (camp.isMarker(it)) {
       const m = it[camp.MARK];
       const zones = {};
-      for (const [zid, list] of Object.entries(m.zones || {})) zones[zid] = keepAlreadyLive(list || [], pool);
+      for (const [zid, list] of Object.entries(m.zones || {})) {
+        const had = pool.filter((e) => !e.used && e.zone === zid).length;
+        zones[zid] = keepAlreadyLive(list || [], pool, zid);
+        if (had && !zones[zid].length) console.warn(`[playlist] ⚠️ approval workspace: zone ${zid} of a never-released playlist had ${had} live item(s) and now plays NONE (nothing of it matches what is live). Release it through review.`);
+      }
       out.push({ ...it, [camp.MARK]: { ...m, zones } });
       continue;
     }
-    const i = pool.findIndex((live) => equivalentLive(it, live));
-    if (i < 0) continue;
-    const [live] = pool.splice(i, 1);
+    const e = pool.find((x) => !x.used && x.zone === (zone || null) && equivalentLive(it, x.row));
+    if (!e) continue;
+    e.used = true;
+    const live = e.row;
     // The live row's authored settings; media columns stay current (they are the content's or the
     // widget's own released state, which their own reviews cover).
-    const kept = { ...it };
+    const kept = { ...it, [LIVE_KEPT]: true };
     for (const f of [...LIVE_MATCH_FIELDS, ...LIVE_INHERITED_FIELDS]) {
       if (live[f] === undefined || live[f] === null) delete kept[f]; else kept[f] = JSON.parse(JSON.stringify(live[f]));
     }
@@ -586,15 +656,20 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   // embedded build's playlists table has no such column.
   const own = db.prepare('SELECT id, workspace_id, smart_rules, playback_order FROM playlists WHERE id = ?').get(playlistId);
   // ⚠️ Nested (or asked for by emptyChildReference): in an approval workspace, the child's release.
-  const released = own && !opts.current && (_depth > 0 || opts.released) ? releasedSource(own, _depth) : null;
+  const released = opts.structureOverride ? { structure: opts.structureOverride, playbackOrder: null }
+    : own && !opts.current && (_depth > 0 || opts.released) ? releasedSource(own, _depth) : null;
   if (released && released.items) return released.items;
   if (released && released.unreleased) {
-    // Never released: only what its direct parent already shows live, item by item (keepAlreadyLive).
-    // At the top level there is no parent, so nothing.
+    // Never released: only what is already live above it and came from nested playlists, item by
+    // item (sharedPool, keepAlreadyLive). At the top level there is nothing above it, so nothing.
     if (!ancestors.length) return [];
-    const pool = liveRowsOf(ancestors[ancestors.length - 1]);
-    if (!pool.length) return [];
-    return keepAlreadyLive(buildSnapshotItemsInner(playlistId, _depth, _ancestors, { ...opts, current: true }), pool);
+    const pool = sharedPool(ancestors);
+    if (!pool) return [];
+    const zone = opts.poolZone || null;
+    const had = pool.filter((e) => !e.used && e.zone === zone).length;
+    const kept = keepAlreadyLive(buildSnapshotItemsInner(playlistId, _depth, _ancestors, { ...opts, current: true }), pool, zone);
+    if (zone && had && !kept.length) console.warn(`[playlist] ⚠️ approval workspace: zone ${zone} played ${had} live item(s) from never-released playlist ${playlistId} and now plays NONE from it. Release it through review.`);
+    return kept;
   }
   if (released && released.playbackOrder) own.playback_order = released.playbackOrder;
   // A smart playlist's items come from its rules, never from playlist_items. Same output shape, so
@@ -751,7 +826,7 @@ function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
   const path = [...(ancestors || []), playlistId];
   const expandRow = (r, zid) => {
     if (r.child_playlist_id) {
-      return buildSnapshotItems(r.child_playlist_id, depth + 1, path).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid }));
+      return buildSnapshotItems(r.child_playlist_id, depth + 1, path, { poolZone: zid }).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid, [LIVE_KEPT]: true }));
     }
     return [{ ...JSON.parse(JSON.stringify(r)), zone_id: zid }];
   };
@@ -770,7 +845,9 @@ function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
     for (const zid of zoneIds) {
       let list;
       if (src[zid]) {
-        list = buildSnapshotItems(src[zid], depth + 1, path).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid }));
+        // A zone's playlist decides its own items (released, or kept-only-if-live): an enclosing
+        // never-released level passes them through (LIVE_KEPT) instead of re-matching them.
+        list = buildSnapshotItems(src[zid], depth + 1, path, { poolZone: zid }).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid, [LIVE_KEPT]: true }));
       } else {
         list = [].concat(...(bound.get(zid) || []).map((b) => expandRow(b, zid)));
       }
