@@ -44,6 +44,15 @@ const netOf = (req) => { const ip = ipOf(req); return ip ? ipKeyGenerator(ip, 64
  */
 const replicaProxy = require('../lib/replica-proxy');
 const appConfig = require('../config');
+/*
+ * #1007 LAN fence (lib/lan-fence.js): writes only (a poll is not an action). After the copy guard, so
+ * for a copied workspace the primary, which owns it, decides on what the replica forwarded.
+ */
+const lanFence = require('../lib/lan-fence');
+function fenced(req, res, scope, q, what) {
+  if (!replicaProxy.isMutating(req)) return false;
+  return lanFence.refuse(req, res, { scope, workspaceId: q ? q.workspace_id : null, what });
+}
 function copiedQueue(q) {
   if (!q) return false;
   const ws = db.prepare('SELECT id, origin_node_id FROM workspaces WHERE id = ?').get(q.workspace_id);
@@ -51,11 +60,13 @@ function copiedQueue(q) {
 }
 router.param('token', (req, res, next, token) => {
   if (copiedQueue(svc.byPublicToken(db, token))) return replicaProxy.proxyToPrimary(req, res, appConfig);
+  if (fenced(req, res, 'visitors', svc.byPublicToken(db, token), 'queue ticket')) return;
   next();
 });
 router.use('/s', (req, res, next) => {
   const key = req.get('x-queue-staff-key');
   if (key && copiedQueue(svc.byStaffKey(db, key))) return replicaProxy.proxyToPrimary(req, res, appConfig);
+  if (fenced(req, res, 'staff', key ? svc.byStaffKey(db, key) : null, 'queue staff link')) return;
   next();
 });
 

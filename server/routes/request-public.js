@@ -72,6 +72,15 @@ function ticketFrom(req, res, form) {
 const replicaProxy = require('../lib/replica-proxy');
 const appConfig = require('../config');
 const { db } = require('../db/database');
+/*
+ * #1007 LAN fence (lib/lan-fence.js), the `visitors` family: writes only. After the copy guard, so
+ * for a copied workspace the primary, which owns it, decides on what the replica forwarded.
+ */
+const lanFence = require('../lib/lan-fence');
+function fenced(req, res, workspaceId) {
+  if (!replicaProxy.isMutating(req)) return false;
+  return lanFence.refuse(req, res, { scope: 'visitors', workspaceId, what: 'content request form' });
+}
 function copiedWorkspace(workspaceId) {
   const ws = db.prepare('SELECT id, origin_node_id FROM workspaces WHERE id = ?').get(workspaceId);
   return ws && replicaProxy.isCopiedWorkspace(ws) ? ws : null;
@@ -80,6 +89,7 @@ router.param('code', (req, res, next, code) => {
   const form = cr.formByCode(code);
   const ws = form ? copiedWorkspace(form.workspace_id) : null;
   if (ws && replicaProxy.shouldIntercept(req, ws)) return replicaProxy.proxyToPrimary(req, res, appConfig);
+  if (fenced(req, res, form ? form.workspace_id : null)) return;
   next();
 });
 
@@ -227,6 +237,7 @@ router.post('/status/cancel', (req, res) => {
   const r = requestFrom(req, res);
   if (!r) return;
   if (copiedWorkspace(r.workspace_id)) return replicaProxy.proxyToPrimary(req, res, appConfig);
+  if (fenced(req, res, r.workspace_id)) return;
   if (r.status !== 'pending') return res.status(409).json({ error: 'Only a request that is still waiting can be withdrawn', code: 'not_pending' });
   cr.cancelRequest(r, { ip: ipOf(req) });
   res.json(cr.publicStatus(cr.byStatusToken(req.body.token)));

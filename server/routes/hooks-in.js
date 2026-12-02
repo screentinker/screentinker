@@ -23,6 +23,7 @@ const router = express.Router();
 const { db } = require('../db/database');
 const { logActivity, getClientIp } = require('../services/activity');
 const hooks = require('../lib/automation/hooks');
+const lanFence = require('../lib/lan-fence');
 
 const NOT_FOUND = { error: 'Not found' };
 
@@ -37,6 +38,15 @@ async function handle(req, res) {
    * Refused with the same 404 as everything else, so the method says nothing about the hook.
    */
   if (req.method === 'GET' && !hooks.parseConfig(hook).allow_get) return res.status(404).json(NOT_FOUND);
+  /*
+   * #1007 LAN fence (lib/lan-fence.js). After the secret, so a caller without the URL learns nothing
+   * new (still the one 404); a caller WITH it, from outside the trusted networks, is told why, and the
+   * hook's own call history records it.
+   */
+  if (lanFence.refuse(req, res, {
+    scope: 'automation', workspaceId: hook.workspace_id, what: `hook "${String(hook.name || '').slice(0, 80)}"`,
+    respond: (status, body) => { hooks.record(db, hook, status, 'refused: outside the trusted networks'); res.status(status).json(body); },
+  })) return;
 
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (hook.hmac_secret_enc) {

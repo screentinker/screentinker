@@ -25,6 +25,7 @@ const { logActivity, getClientIp } = require('../services/activity');
 const { RoomSourceError } = require('../lib/rooms/http');
 const replicaProxy = require('../lib/replica-proxy');
 const appConfig = require('../config');
+const lanFence = require('../lib/lan-fence');
 
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -84,6 +85,9 @@ function forwardIfCopy(req, res, next) {
   const w = db.prepare('SELECT workspace_id FROM widgets WHERE id = ?').get(String(req.params.widgetId));
   const ws = w ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(w.workspace_id) : null;
   if (ws && replicaProxy.shouldIntercept(req, ws)) return replicaProxy.proxyToPrimary(req, res, appConfig);
+  // #1007 LAN fence (lib/lan-fence.js). After the copy guard: for a copied workspace the primary, which
+  // owns it, decides on what the replica forwarded.
+  if (lanFence.refuse(req, res, { scope: 'screens', workspaceId: w && w.workspace_id, what: 'room display', respond: (status, body) => { cors(res); res.status(status).json(body); } })) return;
   next();
 }
 
