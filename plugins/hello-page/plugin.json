@@ -1,0 +1,21 @@
+{
+  "id": "hello-page",
+  "name": "Hello page",
+  "version": "1.0.0",
+  "description": "Sample dashboard page: a sidebar link that opens a plugin page inside the dashboard.",
+  "screentinker": ">=3.2.0",
+  "main": "index.js",
+  "capabilities": [],
+  "dashboard": {
+    "pages": [
+      {
+        "id": "hello",
+        "title": "Hello page",
+        "icon": "star",
+        "entry": "public/hello.html",
+        "minRole": "viewer",
+        "platformAdminOnly": false
+      }
+    ]
+  }
+}

@@ -155,6 +155,11 @@ export default {
   'settings.platform_moved_users': 'Manage users',
   'settings.platform_moved_overview': 'Platform overview',
   'nav.group.platform': 'Platform',
+  // #945 plugin dashboard pages (components/plugin-nav.js, views/plugin-page.js).
+  'nav.group.plugins': 'Plugins',
+  'plugins.page.from': 'From the {name} plugin',
+  'plugins.page.unavailable': 'This plugin page is not available.',
+  'plugins.page.unavailable_hint': 'The plugin may be disabled, or your role in this workspace may not include this page.',
   'nav.platform.overview': 'Overview',
   'nav.platform.users': 'Users',
   'nav.platform.orgs': 'Organizations',

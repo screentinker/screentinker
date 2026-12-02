@@ -1026,6 +1026,9 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
       enroll: !!(req.app.locals.mesh && req.app.locals.mesh.enroll),
       hub: !!(req.app.locals.mesh && req.app.locals.mesh.hub),
     },
+    // #945: plugin dashboard pages. Present ONLY when PLUGINS_ENABLED is set, so an install with
+    // plugins off sends nothing new and the dashboard never asks /api/plugin-pages (P1).
+    ...(config.pluginsEnabled ? { plugin_pages: true } : {}),
     current_workspace_id: req.workspaceId,
     // origin_node_id: set when this workspace is a COPY held on a replica (docs/scale-out.md); the
     // client uses it only to say where things that are not copied (playback history) live.
