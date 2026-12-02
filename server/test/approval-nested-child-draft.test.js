@@ -638,3 +638,74 @@ test('two levels down: a never-released zone inside a never-released child keeps
   assert.ok(!live().includes('t-z1') && !live().includes('t-z2'));
   assert.ok(warned.some((w) => /zone z-nd-1/.test(w) && /NONE/.test(w)), warned.join('\n'));
 });
+
+// ─── final review: mute toggled before the deploy, and the "On this day" exemption ──────────────
+
+test('H: turning approval on copies live mute flags into the released rows: no unmute, no double play', async () => {
+  const WS3 = 'ws-nd-late';
+  db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS3, O, 'Late WS');
+  mem.run(WS3, users.other, 'workspace_admin'); mem.run(WS3, users.carol, 'workspace_editor');
+  for (const id of ['m-h1', 'm-hx', 'm-hk']) addContentRow(id, WS3);
+  const n = await newPlaylist('M child', 'other', WS3);
+  await add(n, { content_id: 'm-hk', duration_sec: 10 }, 'other', WS3);
+  const p = await newPlaylist('M parent', 'other', WS3);
+  await add(p, { child_playlist_id: n }, 'other', WS3);
+  await add(p, { content_id: 'm-h1', duration_sec: 10 }, 'other', WS3);
+  await add(p, { content_id: 'm-hx', duration_sec: 10 }, 'other', WS3);
+  await publishDirect(p, 'other', WS3);
+  // What a mute did before this change (and still does without approval): the live copy only.
+  const snap = JSON.parse(row(p).published_snapshot).map((i) => (i.content_id === 'm-h1' ? { ...i, muted: 1 } : i));
+  db.prepare('UPDATE playlists SET published_snapshot = ? WHERE id = ?').run(JSON.stringify(snap), p);
+  db.prepare("UPDATE playlist_items SET muted = 1 WHERE playlist_id = ? AND content_id = 'm-h1'").run(p);
+  assert.equal(JSON.parse(row(p).published_structure).find((r) => r.content_id === 'm-h1').muted, 0);
+
+  const on = await call('PUT', '/api/approvals/settings', 'other', { reviewers: [users.carol], require_approval: true }, WS3);
+  assert.equal(on.status, 200, JSON.stringify(on.json));
+  assert.equal(JSON.parse(row(p).published_structure).find((r) => r.content_id === 'm-h1').muted, 1, 'synced when approval went on');
+
+  // The never-released child's draft copies the muted item; then a system republish.
+  await add(n, { content_id: 'm-h1', duration_sec: 10 }, 'other', WS3);
+  db.prepare("UPDATE playlist_items SET muted = 1 WHERE playlist_id = ? AND content_id = 'm-h1'").run(n);
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'm-hx'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.ok(!row(p).published_snapshot.includes('m-hx'), 'the sweep republished it');
+  const h1 = JSON.parse(row(p).published_snapshot).filter((i) => i.content_id === 'm-h1').map((i) => (i.muted ? 1 : 0));
+  assert.deepEqual(h1, [1], 'played once, still muted');
+  assert.ok(row(p).published_snapshot.includes('m-hk'), 'the child keeps its live item');
+});
+
+test('H: the startup backfill syncs existing approval-workspace playlists once and is idempotent', async () => {
+  const { syncReleasedMute } = require('../lib/released-mute');
+  assert.ok(db.prepare("SELECT 1 FROM schema_migrations WHERE id = 'released_mute_from_snapshot_v1'").get(), 'the one-shot ran at startup');
+  addContentRow('m-b1');
+  const p = await newPlaylist('M backfill');
+  await add(p, { content_id: 'm-b1', duration_sec: 10 });
+  assert.equal((await release(p)).status, 200);
+  // A pre-deploy mute: live copy only.
+  const snap = JSON.parse(row(p).published_snapshot).map((i) => ({ ...i, muted: 1 }));
+  db.prepare('UPDATE playlists SET published_snapshot = ? WHERE id = ?').run(JSON.stringify(snap), p);
+  assert.ok(syncReleasedMute(db) >= 1);
+  assert.equal(JSON.parse(row(p).published_structure)[0].muted, 1);
+  assert.equal(syncReleasedMute(db), 0, 'a second run changes nothing');
+  // Rebuilt from its release by a system republish, it stays muted.
+  publishPlaylist(p, null);
+  assert.equal(JSON.parse(row(p).published_snapshot)[0].muted, 1);
+});
+
+test('I: an empty date child is exempt only when its rules are decided by the day and the parent plays something else', async () => {
+  // A date rule OR'd with a tag that matches nothing: not decided by the day.
+  const anyRules = await newPlaylist('I any', 'alice', WS, { smart_rules: { match: 'any', rules: [{ field: 'date', op: 'on_this_day' }, { field: 'tag', op: 'has', value: 'zz-none' }] } });
+  assert.equal((await release(anyRules)).status, 200);
+  const p1 = await newPlaylist('I parent any'); await add(p1, { child_playlist_id: anyRules });
+  const s1 = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: p1 });
+  assert.equal(s1.status, 400); assert.equal(s1.json.code, 'child_release_empty');
+  // A daily child, but the parent has nothing else: it would go live empty.
+  const daily = await newPlaylist('I daily', 'alice', WS, { smart_rules: { rules: [{ field: 'date', op: 'on_this_day' }] } });
+  assert.equal((await release(daily)).status, 200);
+  const p2 = await newPlaylist('I parent only'); await add(p2, { child_playlist_id: daily });
+  const s2 = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: p2 });
+  assert.equal(s2.status, 400); assert.equal(s2.json.code, 'child_release_empty');
+  const r2 = await call('POST', `/api/playlists/${p2}/publish`, 'alice');
+  assert.equal(r2.status, 400); assert.equal(r2.json.code, 'child_release_empty');
+  assert.equal(row(p2).published_snapshot, null, 'not put live empty');
+});

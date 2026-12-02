@@ -1301,22 +1301,36 @@ function emptyChildReference(playlistId) {
       }
     } catch (_) { /* pre-campaign schema */ }
   }
+  let parentPlays = null;   // computed once, only when a daily child is empty today
   for (const k of kids) {
     const n = gated ? buildSnapshotItems(k.id, 1, [playlistId]).length : buildSnapshotItems(k.id).length;
     if (n === 0) {
-      // A released "On this day" child is empty on a day nothing matches and fills on others: not a
-      // reason to block its parent's review or release on that day. (Its released rules are checked,
-      // not its pool: with no photo of any date it is empty every day, as a published parent could
-      // already hold.)
-      if (gated && !k.never_published) {
-        const rules = (db.prepare('SELECT published_smart_rules FROM playlists WHERE id = ?').get(k.id) || {}).published_smart_rules;
-        const parsed = typeof rules === 'string' && rules.includes('"field":"date"') ? smartPlaylist.parseRules(rules) : null;
-        if (parsed && Array.isArray(parsed.rules) && parsed.rules.some((r) => r && r.field === 'date')) continue;
+      /*
+       * A released "On this day" child is empty on a day nothing matches and fills on others: not a
+       * reason to block its parent's review or release on that day, AS LONG AS the parent still plays
+       * something else. Only a child whose rules are decided by the day (a date rule that every match
+       * must satisfy: match 'all', or nothing but date rules), so a date rule OR'd with a tag that
+       * matches nothing is refused as before. A parent with nothing else to play would go live empty
+       * (a black screen), so it is refused too.
+       * TODO(#1036): with its reviewed pool (datePool), also exempt a parent with nothing else when
+       * the child's released pool is non-empty (it will fill on another day).
+       */
+      if (gated && !k.never_published && releasedDaily(k.id)) {
+        if (parentPlays === null) parentPlays = buildSnapshotItems(playlistId).length > 0;
+        if (parentPlays) continue;
       }
       return { name: k.name, unreleased: gated && !!k.never_published, releasedEmpty: gated && !k.never_published };
     }
   }
   return null;
+}
+
+// Released rules decided by the day: a date rule that every match must satisfy.
+function releasedDaily(playlistId) {
+  const raw = (db.prepare('SELECT published_smart_rules FROM playlists WHERE id = ?').get(playlistId) || {}).published_smart_rules;
+  const r = typeof raw === 'string' && raw.includes('"field":"date"') ? smartPlaylist.parseRules(raw) : null;
+  if (!r || !Array.isArray(r.rules) || !r.rules.some((x) => x && x.field === 'date')) return false;
+  return r.match === 'all' || r.rules.every((x) => x && x.field === 'date');
 }
 
 /**

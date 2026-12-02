@@ -5806,6 +5806,21 @@ migrationStep('data source images', () => {
   try { db.prepare('ALTER TABLE data_sources ADD COLUMN image_status TEXT').run(); } catch (_) { /* present */ }
 });
 
+/*
+ * #1037: approval workspaces rebuild playlists from published_structure on a system republish, so a
+ * mute toggled earlier (which patched only published_snapshot) is copied into it once
+ * (lib/released-mute.js). Idempotent; turning approval on later runs the same sync for that workspace.
+ */
+migrationStep('released rows follow live mute', () => {
+  const ID = 'released_mute_from_snapshot_v1';
+  if (db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) return;
+  try {
+    const n = require('../lib/released-mute').syncReleasedMute(db);
+    if (n > 0) console.log(`[migrate] released rows: mute synced from the live copy for ${n} playlist(s)`);
+  } catch (e) { console.warn('[migrate] released mute sync skipped:', e && e.message); }
+  db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(ID);
+});
+
 migrationStep('Immich album sync', () => {
   /*
    * lib/immich.js: an Immich album synced like a folder (cloud_folders provider 'immich'). Its API key
