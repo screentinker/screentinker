@@ -149,12 +149,19 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     // Signing in ends with a fresh load of the dashboard (the SSO round trip included).
     await d.evaluate((tok) => { localStorage.setItem('token', tok); localStorage.setItem('rd_onboarded', '1'); }, s2.token);
     await d.goto(`${s2.base}/app?signed-in=1#/`, { waitUntil: 'domcontentloaded' });
-    const open = await waitFor(() => d.evaluate(() => {
+    const dialogCode = () => waitFor(() => d.evaluate(() => {
       const m = document.getElementById('pairLinkModal');
       const i = document.getElementById('pairLinkCode');
-      return m && i ? i.value : null;
-    }), 20000);
-    assert.equal(open, code, 'the dialog opens with the code filled in');
+      return m && i && i.value ? i.value : null;
+    }), 45000);
+    assert.equal(await dialogCode(), code, 'the dialog opens with the code filled in');
+
+    // The page can go away before the person answers (a sign-in's last load, a reload). The code was
+    // deleted on first read and the next page found nothing (CI, Node 22.14.0): it is now kept until
+    // the dialog is closed, and the next page opens the dialog again.
+    await d.reload({ waitUntil: 'domcontentloaded' });
+    assert.equal(await dialogCode(), code, 'a reload before answering opens the dialog again');
+    assert.equal(await d.evaluate(() => document.querySelectorAll('#pairLinkModal').length), 1, 'one dialog, not one per route()');
 
     // Nothing is paired just by opening the link.
     const before = await s2.api('GET', '/devices');
@@ -167,6 +174,7 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     const paired = await waitFor(() => player(p, 'config.paired'), 20000);
     assert.ok(paired, 'Connect pairs the screen');
     assert.equal(await d.evaluate(() => !!document.getElementById('pairLinkModal')), false, 'the dialog closes');
+    assert.equal(await d.evaluate(() => sessionStorage.getItem('st_pending_pair')), null, 'the code is forgotten once used');
     assert.deepEqual(d.errors, [], 'the dashboard never threw');
 
     // /me unavailable: the dialog cannot say which workspace, so Connect stays disabled.

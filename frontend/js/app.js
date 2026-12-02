@@ -48,7 +48,7 @@ import * as admin from './views/admin.js';
 import * as privacy from './views/privacy.js';   // 3.0 "Your data, provably" (#/privacy)
 import * as deleteAccount from './views/delete-account.js'; // self-service account deletion (#/delete-account)
 import { DELETE_ACCOUNT_ROUTES, stashReturnRoute, takeReturnRoute } from './components/delete-account.js';
-import { isPairRoute, parsePairHash, stashPendingPair, takePendingPair, openPairLinkDialog } from './components/pair-link.js';   // #962
+import { isPairRoute, parsePairHash, stashPendingPair, peekPendingPair, clearPendingPair, openPairLinkDialog } from './components/pair-link.js';   // #962
 import * as orgImport from './views/org-import.js';   // 3.0 move an organization to another server (#/org-import)
 import * as adminPlayerDebug from './views/admin-player-debug.js';
 import * as designer from './views/designer.js';
@@ -523,7 +523,7 @@ function route() {
   // malformed one clears any older stashed code rather than reviving it.
   if (isPairRoute(hash)) {
     const c = parsePairHash(hash);
-    if (c) stashPendingPair(c); else takePendingPair();
+    if (c) stashPendingPair(c); else clearPendingPair();
   }
 
   // Slice 2C - direct hits on #/accept-invite/{id}. Handle BEFORE the
@@ -659,7 +659,7 @@ function route() {
    */
   if (isAuthenticated()) {
     const onPairRoute = isPairRoute(hash);
-    const pairCode = takePendingPair();
+    const pairCode = peekPendingPair();
     if (onPairRoute) {
       history.replaceState(null, '', window.location.pathname + window.location.search + '#/');
       hash = '#/';

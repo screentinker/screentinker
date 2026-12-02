@@ -18,7 +18,12 @@
  * sign-on round trips included, and the dialog opens once the session exists. sessionStorage, not
  * localStorage: every sign-in flow (password, OIDC, SAML) returns in the SAME tab via a redirect,
  * so the tab's own storage is enough, and a code can never linger for another tab or a later
- * session on a shared computer. It is consumed as soon as it is read.
+ * session on a shared computer.
+ *
+ * ⚠️ READ, THEN DELETE ONLY WHEN THE PERSON IS DONE WITH IT (Connect, Cancel, close). Deleting on the
+ * first read lost the code whenever that read happened in a page that went away before its dialog
+ * showed (a sign-in's last load, a reload, a route() that ran in the page being left): the next page
+ * found nothing and the scan silently did nothing. Each page opens the dialog at most once per code.
  */
 import { api } from '../api.js';
 import { t } from '../i18n.js';
@@ -54,17 +59,26 @@ export function stashPendingPair(code) {
   try { sessionStorage.setItem(STASH_KEY, JSON.stringify({ code: String(code), at: Date.now() })); } catch (_) { /* storage off: the link just has to be opened again */ }
 }
 
-/** The stashed code if still fresh and valid; consumed either way. */
-export function takePendingPair() {
+export function clearPendingPair() {
+  try { sessionStorage.removeItem(STASH_KEY); } catch (_) { /* storage off */ }
+}
+
+/** The stashed code if still fresh and valid, left in place (see above); a stale or bad one is dropped. */
+export function peekPendingPair() {
   let v = null;
-  try { v = JSON.parse(sessionStorage.getItem(STASH_KEY) || 'null'); sessionStorage.removeItem(STASH_KEY); } catch (_) { return null; }
-  if (!v || typeof v.code !== 'string' || !CODE_RE.test(v.code) || !(Date.now() - Number(v.at) < STASH_TTL_MS)) return null;
+  try { v = JSON.parse(sessionStorage.getItem(STASH_KEY) || 'null'); } catch (_) { v = null; }
+  if (!v) { clearPendingPair(); return null; }
+  if (typeof v.code !== 'string' || !CODE_RE.test(v.code) || !(Date.now() - Number(v.at) < STASH_TTL_MS)) {
+    clearPendingPair();
+    return null;
+  }
   return v.code;
 }
 
 const canPairInto = (w) => !!w && (w.can_admin || w.workspace_role !== 'workspace_viewer');
 
 let openDialog = null;
+let dialogCode = null;   // the code this page's dialog is for (set before the async /me, so a second route() is a no-op)
 
 /**
  * Ask the signed-in person whether to connect the screen showing `code`, and where.
@@ -75,7 +89,9 @@ export async function openPairLinkDialog(code) {
     showToast(t('pair_link.invalid'), 'error');
     return;
   }
+  if (dialogCode === code) return;   // already open (or opening) for this code in this page
   if (openDialog) openDialog.close();
+  dialogCode = code;
 
   let me = null;
   try { me = await api.getMe(); } catch (_) { me = null; }
@@ -120,7 +136,8 @@ export async function openPairLinkDialog(code) {
       ${known && !canHere && !targets.length ? `<p class="corp-notice">${esc(t('common.read_only_note'))}</p>` : ''}`,
     footer: `<button type="button" class="btn btn-secondary" data-corp-close>${esc(t('common.cancel'))}</button>
              <button type="button" class="btn btn-primary" id="pairLinkConfirm">${esc(t('pair_link.confirm'))}</button>`,
-    onClose: () => { if (openDialog === m) openDialog = null; },
+    // Closed by Connect, Cancel, the X or Escape: the person is done with this code.
+    onClose: () => { if (openDialog === m) { openDialog = null; dialogCode = null; clearPendingPair(); } },
   });
   openDialog = m;
   m.overlay.id = 'pairLinkModal';
