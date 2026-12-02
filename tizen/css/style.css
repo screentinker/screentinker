@@ -68,6 +68,9 @@ button.ghost { background: transparent; color: #64748b; font-size: 1.8rem; margi
     color: #22c55e; margin: 2.4rem 0; font-family: monospace;
 }
 .hint { color: #94a3b8; font-size: 2rem; line-height: 1.5; }
+/* #962: pairing QR (a canvas drawn from the server's module rows) */
+.pair-qr { margin-top: 2.4rem; }
+.pair-qr canvas { display: block; margin: 0 auto 1rem; border-radius: 0.8rem; }
 
 /* Playback stage */
 .stage { background: #000; }

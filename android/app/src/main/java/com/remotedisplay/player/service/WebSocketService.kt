@@ -464,6 +464,8 @@ class WebSocketService : Service() {
                     }
                     Log.i("WebSocketService", "Registered as: $newDeviceId")
                     pairingCodeLive = true // server accepted this registration — any shown code is now pairable
+                    // #962: the QR deep link drawn beside the code (null = show the code alone).
+                    pairQrRows = if (config.isPaired) null else com.remotedisplay.player.remote.PairQr.parse(data.optJSONObject("pair_link"))
                     if (config.isPaired) {
                         resetRepairBackoff() // normal authenticated reconnect — fully exit repair mode
                     } else if (awaitingRepair) {
@@ -583,6 +585,7 @@ class WebSocketService : Service() {
                     val name = data.optString("name", "Display")
                     config.setPaired(true)
                     pairingCodeLive = false
+                    pairQrRows = null
                     resetRepairBackoff() // re-pair complete — exit the re-pair/hold state
                     // Pairing code consumed — drop it so a future re-pair mints a fresh one.
                     getSharedPreferences("remote_display", MODE_PRIVATE).edit().remove("pairing_code").apply()
@@ -906,6 +909,10 @@ class WebSocketService : Service() {
             })
         } catch (e: Throwable) { Log.w("WebSocketService", "reportInfoNow: ${e.message}") }
     }
+
+    /** #962: QR module rows of the pairing deep link for the shown code, or null (code alone). */
+    @Volatile private var pairQrRows: List<String>? = null
+    fun getPairQrRows(): List<String>? = if (config.isPaired) null else pairQrRows
 
     fun getPairingCode(): String {
         return getSharedPreferences("remote_display", MODE_PRIVATE)

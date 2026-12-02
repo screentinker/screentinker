@@ -1,0 +1,201 @@
+'use strict';
+
+/*
+ * #962: connect a screen by scanning a QR code instead of typing its pairing code.
+ *
+ *   - lib/pair-link.js: strict code format, the deep link, loopback never linked.
+ *   - The player socket: device:registered carries pair_link (url + QR rows) while the screen is
+ *     unpaired, on first register AND on reconnect, and stops once it is paired.
+ *   - GET /api/pair-qr.png: a PNG for any well-formed code, identical whether the code exists or not
+ *     (no oracle), refusing anything that is not six digits.
+ *   - The pair endpoint is untouched: wrong codes still lock out, a deep link adds no bypass.
+ *   - Browser (skips without Chrome): the web player draws the QR beside the code; the dashboard deep
+ *     link opens a dialog with the code filled in and pairs NOTHING until Connect is pressed; signed
+ *     out, the code survives the sign-in.
+ */
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const ioClient = require('socket.io-client');
+const { SKIP, waitFor, startServer, launch, playerPage, player } = require('./helpers/web-player-e2e');
+
+const APP_URL = 'https://signage.example.test';
+const pairLink = require('../lib/pair-link');
+
+test('a pairing code is exactly six ASCII digits, as a string', () => {
+  assert.equal(pairLink.isValidCode('123456'), true);
+  assert.equal(pairLink.isValidCode('000000'), true);
+  for (const bad of ['12345', '1234567', '12345a', ' 123456', '123456\n', '１２３４５６', '', null, undefined, 123456, ['123456'], { code: '123456' }]) {
+    assert.equal(pairLink.isValidCode(bad), false, `refused: ${JSON.stringify(bad)}`);
+  }
+});
+
+test('the deep link is the dashboard pair route on the public origin; loopback or junk gives nothing', () => {
+  const prev = process.env.APP_URL;
+  delete process.env.APP_URL;
+  try {
+    assert.equal(pairLink.pairUrl('123456', 'https://signage.example.com/'), 'https://signage.example.com/app#/pair?code=123456');
+    assert.equal(pairLink.pairUrl('123456', 'http://192.168.1.20:3001'), 'http://192.168.1.20:3001/app#/pair?code=123456');
+    assert.equal(pairLink.pairUrl('123456', 'http://localhost:3001'), '', 'a phone cannot reach localhost');
+    assert.equal(pairLink.pairUrl('123456', 'http://127.0.0.1:3001'), '');
+    assert.equal(pairLink.pairUrl('123456', 'javascript:alert(1)'), '');
+    assert.equal(pairLink.pairUrl('12345<', 'https://signage.example.com'), '', 'a malformed code is never put in a link');
+    const l = pairLink.buildPairLink('654321', 'https://signage.example.com');
+    assert.equal(l.url, 'https://signage.example.com/app#/pair?code=654321');
+    assert.ok(Array.isArray(l.qr.rows) && l.qr.rows.length === l.qr.size && l.qr.rows.every((r) => r.length === l.qr.size && /^[01]+$/.test(r)));
+    assert.equal(pairLink.buildPairLink('654321', ''), null);
+  } finally {
+    if (prev === undefined) delete process.env.APP_URL; else process.env.APP_URL = prev;
+  }
+});
+
+let srv;
+before(async () => { srv = await startServer('pair-link-qr', { APP_URL }); });
+after(() => { if (srv) srv.stop(); });
+
+function register(msg) {
+  return new Promise((resolve) => {
+    const sock = ioClient(`${srv.base}/device`, { transports: ['websocket'], reconnection: false, forceNew: true });
+    const done = (v) => { try { sock.close(); } catch { /* */ } resolve(v); };
+    sock.on('connect', () => sock.emit('device:register', msg));
+    sock.on('device:registered', (d) => setTimeout(() => done(d), 50));
+    sock.on('device:auth-error', (e) => done({ error: e }));
+    setTimeout(() => done(null), 6000);
+  });
+}
+const code6 = () => String(100000 + Math.floor(Math.random() * 900000));
+
+test('an unpaired screen is sent the QR deep link for its code, on first register and on reconnect, and not once paired', async () => {
+  const code = code6();
+  const first = await register({ pairing_code: code, device_info: { app_version: 'test' } });
+  assert.ok(first && first.device_id, 'registered');
+  assert.equal(first.status, 'provisioning');
+  assert.equal(first.pair_link.url, `${APP_URL}/app#/pair?code=${code}`);
+  const rows = first.pair_link.qr.rows;
+  assert.ok(rows.length >= 21 && rows.every((r) => r.length === rows.length && /^[01]+$/.test(r)), 'square binary QR rows');
+
+  const again = await register({ device_id: first.device_id, device_token: first.device_token, device_info: { app_version: 'test' } });
+  assert.equal(again && again.pair_link && again.pair_link.url, `${APP_URL}/app#/pair?code=${code}`, 'reconnect while unpaired keeps the link');
+
+  const paired = await srv.api('POST', '/provision/pair', { pairing_code: code, name: 'QR screen' });
+  assert.equal(paired && paired.id, first.device_id, 'paired: ' + JSON.stringify(paired).slice(0, 200));
+  const after = await register({ device_id: first.device_id, device_token: first.device_token, device_info: { app_version: 'test' } });
+  assert.ok(after && after.device_id, 'reconnected after pairing');
+  assert.equal(after.pair_link, undefined, 'a paired screen gets no pairing link');
+});
+
+test('GET /api/pair-qr.png draws any well-formed code without looking it up, and refuses anything else', async () => {
+  const a = await fetch(`${srv.base}/api/pair-qr.png?code=123456`);
+  assert.equal(a.status, 200);
+  assert.match(a.headers.get('content-type') || '', /image\/png/);
+  assert.equal(a.headers.get('cache-control'), 'no-store');
+  const bytes = Buffer.from(await a.arrayBuffer());
+  assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
+  // A code nobody registered answers the same way: no oracle for which codes exist.
+  const b = await fetch(`${srv.base}/api/pair-qr.png?code=999998`);
+  assert.equal(b.status, 200);
+  for (const bad of ['12345', 'abcdef', '1234567', '%3Cscript%3E', '']) {
+    const r = await fetch(`${srv.base}/api/pair-qr.png?code=${bad}`);
+    assert.equal(r.status, 400, `refused ${bad}`);
+  }
+  const arr = await fetch(`${srv.base}/api/pair-qr.png?code=123456&code=654321`);
+  assert.equal(arr.status, 400, 'a repeated parameter (an array) is refused');
+});
+
+test('the pair endpoint still locks out wrong codes (the deep link adds no way around it)', async () => {
+  // The /api/provision limiter (5/min per network) and the failed-guess lockout both answer 429. The
+  // test above already spent one of this minute's five on a real pairing.
+  const statuses = [];
+  for (let i = 0; i < 7; i++) {
+    const r = await fetch(`${srv.base}/api/provision/pair`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + srv.token },
+      body: JSON.stringify({ pairing_code: String(100000 + i) }),
+    });
+    statuses.push(r.status);
+  }
+  assert.ok(statuses.every((s) => s === 404 || s === 429), 'never anything but not-found or refused: ' + statuses.join(','));
+  assert.ok(statuses.filter((s) => s === 404).length <= 5, 'at most five guesses: ' + statuses.join(','));
+  assert.deepEqual(statuses.slice(-2), [429, 429], 'then refused: ' + statuses.join(','));
+});
+
+test('browser: the web player shows the QR beside its code, and the deep link only pairs on Connect', { skip: SKIP, timeout: 120000 }, async () => {
+  // A fresh server: the lockout test above spent this address's pairing budget on purpose.
+  const s2 = await startServer('pair-link-qr-ui', { APP_URL });
+  const browser = await launch();
+  try {
+    const p = await playerPage(browser);
+    await p.setViewport({ width: 1280, height: 720 });
+    await p.goto(`${s2.base}/player`, { waitUntil: 'domcontentloaded' });
+    const code = await waitFor(() => player(p, 'socket && socket.connected && config.pairingCode'), 30000);
+    assert.ok(code, 'the player shows a pairing code');
+    const qrShown = await waitFor(() => p.evaluate(() => {
+      const box = document.getElementById('pairingQr');
+      const c = box && box.querySelector('canvas');
+      return !!(c && box.style.display !== 'none' && c.width > 100);
+    }), 15000);
+    assert.ok(qrShown, 'the QR canvas is drawn beside the code');
+    assert.equal(await p.evaluate(() => document.getElementById('pairingCode').textContent), code, 'the code stays on screen');
+    assert.deepEqual(p.errors, [], 'the player never threw');
+
+    // Signed out: the link goes through the sign-in and comes back to the dialog.
+    const d = await browser.newPage();
+    d.errors = [];
+    d.on('pageerror', (e) => d.errors.push(e.message));
+    await d.goto(`${s2.base}/app#/pair?code=${code}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(() => d.evaluate(() => location.hash.startsWith('#/login')), 15000);
+    const stashed = await d.evaluate(() => JSON.parse(sessionStorage.getItem('st_pending_pair') || 'null'));
+    assert.equal(await d.evaluate(() => localStorage.getItem('st_pending_pair')), null, 'never in localStorage');
+    assert.equal(stashed && stashed.code, code, 'the code is kept across the sign-in');
+    // Signing in ends with a fresh load of the dashboard (the SSO round trip included).
+    await d.evaluate((tok) => { localStorage.setItem('token', tok); localStorage.setItem('rd_onboarded', '1'); }, s2.token);
+    await d.goto(`${s2.base}/app?signed-in=1#/`, { waitUntil: 'domcontentloaded' });
+    const dialogCode = () => waitFor(() => d.evaluate(() => {
+      const m = document.getElementById('pairLinkModal');
+      const i = document.getElementById('pairLinkCode');
+      return m && i && i.value ? i.value : null;
+    }), 45000);
+    assert.equal(await dialogCode(), code, 'the dialog opens with the code filled in');
+
+    // The page can go away before the person answers (a sign-in's last load, a reload). The code was
+    // deleted on first read and the next page found nothing (CI, Node 22.14.0): it is now kept until
+    // the dialog is closed, and the next page opens the dialog again.
+    await d.reload({ waitUntil: 'domcontentloaded' });
+    assert.equal(await dialogCode(), code, 'a reload before answering opens the dialog again');
+    assert.equal(await d.evaluate(() => document.querySelectorAll('#pairLinkModal').length), 1, 'one dialog, not one per route()');
+
+    // Nothing is paired just by opening the link.
+    const before = await s2.api('GET', '/devices');
+    const list = Array.isArray(before) ? before : (before.devices || []);
+    assert.ok(!list.some((x) => x.status !== 'provisioning' && x.name === 'Scanned screen'), 'not paired yet');
+    assert.equal(await player(p, '!!config.paired'), false, 'the player is still unpaired');
+
+    await d.type('#pairLinkName', 'Scanned screen');
+    await d.click('#pairLinkConfirm');
+    const paired = await waitFor(() => player(p, 'config.paired'), 20000);
+    assert.ok(paired, 'Connect pairs the screen');
+    assert.equal(await d.evaluate(() => !!document.getElementById('pairLinkModal')), false, 'the dialog closes');
+    assert.equal(await d.evaluate(() => sessionStorage.getItem('st_pending_pair')), null, 'the code is forgotten once used');
+    assert.deepEqual(d.errors, [], 'the dashboard never threw');
+
+    // /me unavailable: the dialog cannot say which workspace, so Connect stays disabled.
+    await d.setRequestInterception(true);
+    const blockMe = (r) => (/\/api\/auth\/me(\?|$)/.test(r.url()) ? r.abort() : r.continue());
+    d.on('request', blockMe);
+    await d.goto(`${s2.base}/app?nome=1#/pair?code=123456`, { waitUntil: 'domcontentloaded' });
+    const disabled = await waitFor(() => d.evaluate(() => {
+      const b = document.getElementById('pairLinkConfirm');
+      return b && document.getElementById('pairLinkNoWs') ? String(b.disabled) : null;
+    }), 20000);
+    assert.equal(disabled, 'true', 'no workspace shown, so Connect is disabled');
+    d.off('request', blockMe);
+    await d.setRequestInterception(false);
+
+    // A malformed link never opens the dialog.
+    await d.goto(`${s2.base}/app?bad=1#/pair?code=12<b>3`, { waitUntil: 'domcontentloaded' });
+    await waitFor(() => d.evaluate(() => location.hash === '#/'), 15000);
+    assert.equal(await d.evaluate(() => !!document.getElementById('pairLinkModal')), false, 'no dialog for a bad code');
+  } finally {
+    try { await browser.close(); } catch { /* */ }
+    s2.stop();
+  }
+});

@@ -130,6 +130,28 @@
                 android:textSize="14sp"
                 android:layout_marginTop="16dp"
                 android:gravity="center" />
+
+            <!-- #962: a QR of the dashboard deep link for this code (ProvisioningActivity.renderPairQr).
+                 Gone until the server sends one, so an older server shows the code alone. -->
+            <ImageView
+                android:id="@+id/pairingQr"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:adjustViewBounds="true"
+                android:contentDescription="Pairing QR code"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/pairingQrHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Or scan with your phone to pair"
+                android:textColor="#64748B"
+                android:textSize="14sp"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:visibility="gone" />
         </LinearLayout>
 
         <TextView

@@ -30,6 +30,11 @@
             <p class="sub">Pair this display</p>
             <div id="pairCode" class="code">------</div>
             <p class="hint">Enter this code in your ScreenTinker dashboard<br>(Devices &rarr; Pair a display)</p>
+            <!-- #962: a QR of the dashboard deep link for this code, drawn by app.js drawPairQr(). -->
+            <div id="pairQr" class="pair-qr hidden">
+                <canvas id="pairQrCanvas"></canvas>
+                <p class="hint">Or scan with your phone to pair</p>
+            </div>
             <p id="pairStatus" class="status">Waiting to be paired&hellip;</p>
             <button id="resetBtn" class="ghost">Change server</button>
         </div>

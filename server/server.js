@@ -3456,6 +3456,29 @@ app.get('/api/provision/device-owner-qr', requireAuth, require('./lib/permission
   }
 });
 
+/*
+ * #962: the pairing-screen QR as a PNG, for a player that cannot draw the module rows it is sent in
+ * device:registered (Roku). Unauthenticated, because an unpaired screen has no credential, and that
+ * is safe for the same reason the screen is: the image says only what the screen already shows in
+ * large type (its code) plus this server's public address. The code is NEVER looked up, so the
+ * answer is identical for a code that exists and one that does not: no oracle for guessing. Strict
+ * format check, no caller-chosen text in the QR, and a per-IP limit so it is not a free CPU sink.
+ */
+app.get('/api/pair-qr.png', rateLimit(60000, 30), async (req, res) => {
+  const pairLink = require('./lib/pair-link');
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  if (!pairLink.isValidCode(code)) return res.status(400).json({ error: 'code must be 6 digits' });
+  const url = pairLink.pairUrl(code, require('./lib/public-origin').publicOrigin(req));
+  if (!url) return res.status(404).json({ error: 'This server has no public address to link to (set APP_URL).' });
+  try {
+    const png = await QRCode.toBuffer(url, { errorCorrectionLevel: 'M', margin: 4, width: 360, type: 'png' });
+    res.set('Cache-Control', 'no-store');
+    res.type('png').send(png);
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to draw the QR code' });
+  }
+});
+
 // Override provision to also notify device via WS
 const { checkDeviceLimit } = require('./middleware/subscription');
 const pairLockout = require('./lib/pair-lockout');

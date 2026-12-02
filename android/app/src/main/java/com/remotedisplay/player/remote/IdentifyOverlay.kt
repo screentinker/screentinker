@@ -96,27 +96,7 @@ class IdentifyOverlay(private val activity: Activity, private val host: ViewGrou
         view = null
     }
 
-    private fun qrBitmap(rows: List<String>, targetPx: Int): Bitmap? {
-        val n = rows.size
-        val quiet = 4
-        val cells = n + quiet * 2
-        val scale = maxOf(1, targetPx / cells)
-        val size = cells * scale
-        return try {
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(Color.WHITE)
-            val px = IntArray(scale * scale) { Color.BLACK }
-            for (y in 0 until n) {
-                val row = rows[y]
-                for (x in row.indices) {
-                    if (row[x] == '1') bmp.setPixels(px, 0, scale, (x + quiet) * scale, (y + quiet) * scale, scale, scale)
-                }
-            }
-            bmp
-        } catch (_: Throwable) {
-            null
-        }
-    }
+    private fun qrBitmap(rows: List<String>, targetPx: Int): Bitmap? = QrBitmap.draw(rows, targetPx)
 }
 
 /** The pure half of the overlay, unit-testable on the JVM. */

@@ -5104,6 +5104,20 @@ export default {
   'add_display.all_downloads_hint': '— BrightSign, LG webOS, Samsung Tizen and more, each with a setup guide.',
   'add_display.smart_tv_prefix': 'Smart TVs (LG/Samsung): open the built-in browser and navigate to',
 
+  // #962: pairing QR deep link (components/pair-link.js)
+  'pair_link.title': 'Connect this screen?',
+  'pair_link.intro': 'You scanned the QR code on a screen. Check the code matches the one on the screen, then connect it.',
+  'pair_link.workspace': 'Add to workspace',
+  'pair_link.choose_workspace': 'Choose a workspace',
+  'pair_link.into': 'It will be added to {name}.',
+  'pair_link.switch_hint': 'You will switch to this workspace first, then confirm there.',
+  'pair_link.warning': 'Only connect a screen you can see in front of you. Anyone can scan a QR code, so nothing is connected until you press Connect screen.',
+  'pair_link.confirm': 'Connect screen',
+  'pair_link.switch_confirm': 'Switch workspace',
+  'pair_link.invalid': 'That pairing link is not valid. Type the 6-digit code shown on the screen instead.',
+  'pair_link.failed': 'Could not connect the screen',
+  'pair_link.no_workspace': 'Could not check which workspace this screen would join. Reload the page, or sign in again, then scan the code again.',
+
   // Workspace switcher (Phase 3 MVP). devices_count is the only count exposed
   // today; matching pattern for users/playlists/etc. when those land later.
   'switcher.devices_count_one': '1 device',
