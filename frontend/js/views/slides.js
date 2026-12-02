@@ -1279,7 +1279,7 @@ function renderStage(container) {
    * stage. Previewing a background any other way (on the stage's own background-image, say) would
    * look right here and composite differently on a screen.
    */
-  const bgUrl = contentUrl(s.template.background_content_id);
+  const bgUrl = backgroundImageUrl(s);
   const bgVidUrl = contentUrl(s.template.background_video_content_id);
   if (bgUrl || bgVidUrl) {
     let bg;
@@ -1323,7 +1323,7 @@ function renderStage(container) {
       d.style.setProperty('--xdur', `${e.exit.duration}s`);
     }
     if (e.kind === 'image') {
-      const url = contentUrl(e.content_id);
+      const url = elementImageUrl(e);
       d.style.overflow = 'hidden';
       d.innerHTML = url
         ? `<img src="${esc(url)}" alt="" style="width:100%;height:100%;object-fit:${
@@ -2167,8 +2167,8 @@ function renderStrip(container) {
     <button data-slide="${i}" style="flex:0 0 auto;width:124px;padding:0;cursor:pointer;text-align:left;
       border:1px solid ${i === state.si ? 'var(--primary)' : 'var(--border)'};border-radius:4px;overflow:hidden;background:var(--surface)">
       <div style="position:relative;aspect-ratio:${esc(aspectCss())};width:min(100%, calc(96px * ${aspectParts()[0]} / ${aspectParts()[1]}));margin:0 auto;container-type:size;background:${esc(slideBackdrop(s))}">
-        ${contentUrl(s.template.background_content_id) ? `<div style="position:absolute;inset:0;background-size:cover;background-position:center;background-image:url(${esc(contentUrl(s.template.background_content_id))})"></div>` : ''}
-        ${(s.template.background_dim || 0) > 0 && (contentUrl(s.template.background_content_id) || s.template.background_video_content_id) ? `<div style="position:absolute;inset:0;background:rgba(0,0,0,${s.template.background_dim})"></div>` : ''}
+        ${backgroundImageUrl(s) ? `<div style="position:absolute;inset:0;background-size:cover;background-position:center;background-image:url(${esc(backgroundImageUrl(s))})"></div>` : ''}
+        ${(s.template.background_dim || 0) > 0 && (backgroundImageUrl(s) || s.template.background_video_content_id) ? `<div style="position:absolute;inset:0;background:rgba(0,0,0,${s.template.background_dim})"></div>` : ''}
         ${elementsOf(s).map((e) => `<div style="position:absolute;overflow:hidden;${esc(styleFor(e))}">${
           // A thumbnail shows what the slide shows: a clock reads as a clock, and a QR is a shape
           // rather than the raw URL behind it, which at 124px is unreadable noise either way.
@@ -2343,6 +2343,7 @@ function renderProps(container) {
     const voId = s.template.audio.vo || '';
     const voVol = s.template.audio.vo_volume == null ? 1 : s.template.audio.vo_volume;
     const bgId = s.template.background_content_id || '';
+    const bgDs = typeof s.template.background_ds === 'string' ? s.template.background_ds : '';
     const bgVid = s.template.background_video_content_id || '';
     const dim = s.template.background_dim == null ? 0 : s.template.background_dim;
     host.innerHTML =
@@ -2369,7 +2370,14 @@ function renderProps(container) {
            ${slideIsTransparent(s) ? `<p class="sl-note" id="sBgClearNote">${esc(t('slides.slide.transparent_note'))}</p>` : ''}
            <div class="sl-row"${slideIsTransparent(s) ? ' style="display:none"' : ''}><label for="sBg">${esc(t('slides.slide.colour'))}</label>
              <input type="color" class="sl-colour" id="sBg" value="${esc(s.template.background || '#000000')}"${slideIsTransparent(s) ? ' disabled' : ''}></div>
-           <div class="sl-row"><label for="sBgImg">${esc(t('slides.slide.photo'))}</label>
+           <div class="sl-row"><label for="sBgSrc">${esc(t('slides.ds_image.source'))}</label>
+             <select class="input" id="sBgSrc">
+               <option value="library" ${bgDs ? '' : 'selected'}>${esc(t('slides.ds_image.library'))}</option>
+               <option value="ds" ${bgDs ? 'selected' : ''}>${esc(t('slides.ds_image.from_ds'))}</option></select></div>
+           ${bgDs ? `<div class="sl-row"><label for="sBgDs">${esc(t('slides.ds_image.field'))}</label>
+             <select class="input" id="sBgDs"><option value="">${esc(t('slides.ds_image.pick_field'))}</option>${dsFieldOptions(bgDs)}</select></div>
+             <p class="sl-note">${esc(dsImageUrl(bgDs) ? t('slides.ds_image.note') : t('slides.ds_image.pending'))}</p>` : ''}
+           <div class="sl-row"><label for="sBgImg">${esc(bgDs ? t('slides.ds_image.fallback') : t('slides.slide.photo'))}</label>
              <select class="input" id="sBgImg"><option value="">${esc(t('slides.none_option'))}</option>${
                imageContent().map((c) => `<option value="${esc(c.id)}" ${
                  c.id === bgId ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select></div>
@@ -2378,7 +2386,7 @@ function renderProps(container) {
                videoContent().map((c) => `<option value="${esc(c.id)}" ${
                  c.id === bgVid ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select></div>
            ${bgVid ? `<p class="sl-note">${esc(t('slides.slide.poster_note'))}</p>` : ''}
-           ${(bgId || bgVid) ? `<div class="sl-row"><label for="sDim">${esc(t('slides.slide.dim'))}</label>
+           ${(bgId || bgDs || bgVid) ? `<div class="sl-row"><label for="sDim">${esc(t('slides.slide.dim'))}</label>
              <div class="sl-slide"><input type="range" id="sDim" min="0" max="0.9" step="0.05" value="${dim}">
                <input type="number" class="sl-num" id="sDimn" min="0" max="0.9" step="0.05" value="${dim.toFixed(2)}"></div></div>
              <p class="sl-note">${esc(t('slides.slide.dim_note'))}</p>` : ''}
@@ -2410,6 +2418,23 @@ function renderProps(container) {
       else if (s.template.background_dim == null) s.template.background_dim = 0.35;
       state.dirty = true; paintAll(container);
     };
+    // #940: where the background photo comes from. "From a data source" starts on the first field of
+    // the first synced source; the field picker below changes it.
+    host.querySelector('#sBgSrc').onchange = (e) => {
+      if (e.target.value === 'ds') {
+        const tag = s.template.background_ds || firstDsTag();
+        if (!tag) { showToast(t('slides.ds_image.no_source'), 'error'); e.target.value = 'library'; return; }
+        s.template.background_ds = tag;
+      } else delete s.template.background_ds;
+      if (s.template.background_ds && s.template.background_dim == null) s.template.background_dim = 0.35;
+      state.dirty = true; paintAll(container);
+    };
+    if (host.querySelector('#sBgDs')) {
+      host.querySelector('#sBgDs').onchange = (e) => {
+        if (e.target.value) s.template.background_ds = e.target.value;
+        state.dirty = true; paintAll(container);
+      };
+    }
     host.querySelector('#sBgVid').onchange = (e) => {
       s.template.background_video_content_id = e.target.value || null;
       if (!e.target.value && !s.template.background_content_id) delete s.template.background_dim;
@@ -2503,7 +2528,12 @@ function renderProps(container) {
               </select>
             ` : ''}</div>`)
         : e.kind === 'image'
-          ? row(esc(t('slides.slide.photo')), `<select class="input" id="pImg"><option value="">${esc(t('slides.none_option'))}</option>${
+          ? row(esc(t('slides.ds_image.source')), `<select class="input" id="pImgSrc">
+                 <option value="library" ${e.content_ds ? '' : 'selected'}>${esc(t('slides.ds_image.library'))}</option>
+                 <option value="ds" ${e.content_ds ? 'selected' : ''}>${esc(t('slides.ds_image.from_ds'))}</option></select>`)
+            + (e.content_ds ? row(esc(t('slides.ds_image.field')), `<select class="input" id="pImgDs"><option value="">${esc(t('slides.ds_image.pick_field'))}</option>${dsFieldOptions(e.content_ds)}</select>`)
+              + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(dsImageUrl(e.content_ds) ? t('slides.ds_image.note') : t('slides.ds_image.pending'))}</p>` : '')
+            + row(esc(e.content_ds ? t('slides.ds_image.fallback') : t('slides.slide.photo')), `<select class="input" id="pImg"><option value="">${esc(t('slides.none_option'))}</option>${
               imageContent().map((c) => `<option value="${esc(c.id)}" ${
                 c.id === e.content_id ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select>`)
             + row(esc(t('slides.props.fit')), `<select class="input" id="pFit">
@@ -2630,6 +2660,23 @@ function renderProps(container) {
       // A select is not a control you are mid-drag on, and swapping the photo changes nothing else
       // in this panel — but there is no reason to rebuild it either.
       host.querySelector('#pImg').onchange = (ev) => { e.content_id = ev.target.value || null; touchValue(container); };
+    }
+    // #940: photo from a data source field. Switching rebuilds the panel (the field row appears).
+    if (host.querySelector('#pImgSrc')) {
+      host.querySelector('#pImgSrc').onchange = (ev) => {
+        if (ev.target.value === 'ds') {
+          const tag = e.content_ds || firstDsTag();
+          if (!tag) { showToast(t('slides.ds_image.no_source'), 'error'); ev.target.value = 'library'; return; }
+          e.content_ds = tag;
+        } else delete e.content_ds;
+        state.dirty = true; paintAll(container);
+      };
+    }
+    if (host.querySelector('#pImgDs')) {
+      host.querySelector('#pImgDs').onchange = (ev) => {
+        if (ev.target.value) e.content_ds = ev.target.value;
+        state.dirty = true; paintAll(container);
+      };
     }
     host.querySelector('#pFwd').onclick = () => applyOrder(container, 'forward');
     host.querySelector('#pDel').onclick = () => deleteSelection(container);
@@ -3056,6 +3103,7 @@ async function save(container) {
     undoHistory.rebase(snapshot());
     paintAll(container);
     showToast('Saved', 'success');
+    pollDsImages(container);
   } catch (e) {
     showToast(e.message || 'Could not save', 'error');
   } finally { state.saving = false; }
@@ -3520,6 +3568,61 @@ function contentUrl(id) {
   const c = (state.contentIndex || []).find((x) => x.id === id);
   if (!c) return null;
   return c.remote_url || (c.filepath ? `/uploads/content/${encodeURIComponent(c.filepath)}` : null);
+}
+
+/*
+ * #940: a photo bound to a data source field (`content_ds` / `background_ds`, one {{ds:slug.field}}
+ * tag). The SERVER downloads the image the field points at into the library; the data source list
+ * says which local file each bound field shows now (image_fields). The remote address itself is
+ * never put on the stage: the preview shows the same local copy a screen will.
+ */
+const DS_IMAGE_TAG_RE = /^\{\{ds:([a-zA-Z0-9_-]{1,64})\.([a-zA-Z0-9_]{1,100})\}\}$/;
+function dsImageUrl(tag) {
+  const m = DS_IMAGE_TAG_RE.exec(typeof tag === 'string' ? tag : '');
+  if (!m) return null;
+  const ds = (DATA_SOURCES_LIST || []).find((x) => String(x.slug || '').toLowerCase() === m[1].toLowerCase());
+  const f = ds && ds.image_fields && ds.image_fields[m[2]];
+  return f && typeof f.url === 'string' && f.url.startsWith('/uploads/content/') ? f.url : null;
+}
+// What an image element shows: its data source image when bound and fetched, else its library photo.
+function elementImageUrl(e) { return (e.content_ds && dsImageUrl(e.content_ds)) || contentUrl(e.content_id); }
+function backgroundImageUrl(s) { return (s.template.background_ds && dsImageUrl(s.template.background_ds)) || contentUrl(s.template.background_content_id); }
+// The field picker: every key of every source, as the tag the slide stores.
+function dsFieldOptions(selected) {
+  return (DATA_SOURCES_LIST || []).map((ds) => {
+    const keys = dataSourceKeys(ds);
+    return `<optgroup label="${esc(ds.name)} (${esc(ds.slug)})">${keys.length
+      ? keys.map((k) => { const v = `{{ds:${ds.slug}.${k}}}`; return `<option value="${esc(v)}" ${v === selected ? 'selected' : ''}>${esc(k)}</option>`; }).join('')
+      : `<option value="" disabled>${esc(t('slides.ds_no_data'))}</option>`}</optgroup>`;
+  }).join('');
+}
+// The first field any source has, preferring one whose name says it is a picture.
+function firstDsTag() {
+  let first = null;
+  for (const ds of DATA_SOURCES_LIST || []) {
+    for (const k of dataSourceKeys(ds)) {
+      const tag = `{{ds:${ds.slug}.${k}}}`;
+      if (/image|photo|picture|logo|img/i.test(k)) return tag;
+      if (!first) first = tag;
+    }
+  }
+  return first;
+}
+const deckHasDsImages = (d) => !!(d && d.doc && JSON.stringify(d.doc).includes('_ds":"{{ds:'));
+/*
+ * After a save with a binding the server fetches in the background; ask again a few times so the
+ * preview shows the image once it is there, without a reload.
+ */
+let dsPollTimer = null;
+function pollDsImages(container, tries = 6) {
+  clearTimeout(dsPollTimer);
+  if (tries <= 0 || !deckHasDsImages(state.deck)) return;
+  dsPollTimer = setTimeout(async () => {
+    const before = JSON.stringify((DATA_SOURCES_LIST || []).map((x) => x.image_fields || {}));
+    try { DATA_SOURCES_LIST = await api.getDataSources(); } catch (_) { return; }
+    if (JSON.stringify((DATA_SOURCES_LIST || []).map((x) => x.image_fields || {})) !== before) { paintAll(container); return; }
+    pollDsImages(container, tries - 1);
+  }, 3000);
 }
 
 async function loadFonts() {

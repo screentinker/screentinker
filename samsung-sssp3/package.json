@@ -14,5 +14,10 @@
     "puppeteer-core": "25.16.0",
     "regenerator-runtime": "0.14.1",
     "socket.io-client": "4.8.3"
+  },
+  "overrides": {
+    "engine.io-client": {
+      "ws": "^8.23.1"
+    }
   }
 }

@@ -68,6 +68,8 @@ function pollDueDataSources() {
     // Scale-out: a copied data source is fetched by the primary; its cached_data arrives by
     // replication. The replica could not decrypt its credentials anyway.
     const rows = db.prepare(`SELECT id, workspace_id, slug, name, type, config, last_fetched_at, last_status FROM data_sources WHERE ${LOCAL_ROWS_SQL('data_sources')}`).all();
+    // #940: images no slide has shown for a while (or whose source is gone) are retired.
+    try { require('./images').maybeSweep(); } catch (_) { /* never stops the poller */ }
     for (const row of rows) {
       if (inFlight.has(row.id)) continue;
       let config = {};
@@ -87,7 +89,7 @@ function pollDueDataSources() {
 
 function startDataSourcesPoller(socketIo, intervalMs = 60000) {
   if (pollTimer) return;
-  if (socketIo) ioInstance = socketIo;
+  if (socketIo) { ioInstance = socketIo; try { require('./images').setIo(socketIo); } catch (_) { /* */ } }
   const initial = setTimeout(pollDueDataSources, 5000);
   initial.unref?.();
   pollTimer = setInterval(pollDueDataSources, intervalMs);
@@ -235,6 +237,27 @@ async function syncDataSourceRow(row, force) {
         SET last_fetched_at = ?, last_status = 'ok', last_error = NULL
         WHERE id = ?
       `).run(doneSec, row.id);
+    }
+
+    /*
+     * #940: the images slides bind from this data (lib/data-sources/images.js), AFTER the data is
+     * stored, so a slow or hostile image host can never hold back the text. A new picture therefore
+     * reaches the screen one step after its words (on a changed address the slide shows the new words
+     * over the last picture until the download lands, then reloads once more). Fields whose image
+     * changed move the slides showing them. Never fails the sync.
+     */
+    try {
+      const img = await require('./images').syncImages(row, resolvedData);
+      const imageFields = img && Array.isArray(img.changedFields) ? img.changedFields : [];
+      if (imageFields.length) {
+        // A revision strictly after the text bump above: the same second would be the same rev, and a
+        // screen that fetched the page in between would keep the old picture under it.
+        const at = Math.max(Math.floor(Date.now() / 1000), dataChanged ? doneSec + 1 : 0);
+        const n = bumpDependentWidgets(row, at, imageFields, null, { strictlyAfter: true }).length;
+        slidesUpdated = Math.max(slidesUpdated, n);
+      }
+    } catch (e) {
+      console.warn(`[data-sources] images for "${row.slug}": ${e && e.message}`);
     }
 
     return {
@@ -449,7 +472,11 @@ function scalarFieldDeltas(slug, keys, data) {
   return Object.keys(out).length ? out : null;
 }
 
-function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null) {
+/*
+ * `strictlyAfter` (#940 image passes): the revision becomes MAX(nowSec, current + 1), so a second
+ * bump inside the same second as the one before still gives the screens a new revision.
+ */
+function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, { strictlyAfter = false } = {}) {
   try {
     const slugLower = (row.slug || '').toLowerCase();
     if (!slugLower || !row.workspace_id) return [];
@@ -467,7 +494,8 @@ function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null) {
 
     const widgetIds = dependentWidgets.map(w => w.id);
     const placeholders = widgetIds.map(() => '?').join(',');
-    db.prepare(`UPDATE widgets SET updated_at = ? WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
+    if (strictlyAfter) db.prepare(`UPDATE widgets SET updated_at = MAX(?, updated_at + 1) WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
+    else db.prepare(`UPDATE widgets SET updated_at = ? WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
 
     // Push the revision change to all displays currently playing any of these widgets
     const io = ioInstance;

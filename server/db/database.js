@@ -5748,6 +5748,61 @@ migrationStep('native video plane per display', () => {
   try { db.prepare('ALTER TABLE devices ADD COLUMN native_video INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.native_video added'); } catch (_) { /* present */ }
 });
 
+migrationStep('data source images', () => {
+  /*
+   * #940 (lib/data-sources/images.js): image URLs in a data source, downloaded by the server and
+   * kept as library items so slides show them offline.
+   *
+   * data_source_images: one row per (source, sha256 of the URL): the managed item it produced and the
+   * fetch state. Bookkeeping of the node that fetches; not replicated. data_source_id is not a
+   * foreign key on purpose: a deleted source's rows are what the sweep retires its images from.
+   *
+   * data_source_image_fields: which image a bound field shows now (the last good one). What the
+   * renderer reads, replicated so a replica shows what the primary fetched.
+   */
+  db.exec(`CREATE TABLE IF NOT EXISTS data_source_images (
+    data_source_id TEXT NOT NULL,
+    url_hash       TEXT NOT NULL,
+    workspace_id   TEXT NOT NULL,
+    url            TEXT NOT NULL,
+    content_id     TEXT,
+    status         TEXT NOT NULL DEFAULT 'pending',
+    last_error     TEXT,
+    fail_count     INTEGER NOT NULL DEFAULT 0,
+    etag           TEXT,
+    last_modified  TEXT,
+    checked_at     INTEGER,
+    fetched_at     INTEGER,
+    last_seen_at   INTEGER NOT NULL,
+    created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    PRIMARY KEY (data_source_id, url_hash)
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_ds_images_content ON data_source_images(content_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_ds_images_ws ON data_source_images(workspace_id)');
+  db.exec(`CREATE TABLE IF NOT EXISTS data_source_image_fields (
+    data_source_id TEXT NOT NULL,
+    field          TEXT NOT NULL,
+    workspace_id   TEXT NOT NULL,
+    url_hash       TEXT,
+    content_id     TEXT,
+    updated_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    PRIMARY KEY (data_source_id, field)
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_ds_image_fields_ws ON data_source_image_fields(workspace_id)');
+  // The last image pass of a source, for the Data Sources page (counts and warnings, no addresses).
+  try { db.prepare('ALTER TABLE data_sources ADD COLUMN image_status TEXT').run(); } catch (_) { /* present */ }
+});
+
+migrationStep('Immich album sync', () => {
+  /*
+   * lib/immich.js: an Immich album synced like a folder (cloud_folders provider 'immich'). Its API key
+   * is per sync, on the row, encrypted with lib/secretbox. Never returned by the API (has_api_key),
+   * on the mesh replication BLOCKLIST, and dropped from trust exports by its `_enc` name. NULL for
+   * every other provider.
+   */
+  try { db.prepare('ALTER TABLE cloud_folders ADD COLUMN api_key_enc TEXT').run(); } catch (_) { /* present */ }
+});
+
 /*
  * #792: a content request can carry a WEBSITE instead of a file. It becomes a webpage widget (the
  * thing every player already renders for a URL), so the request points at a widget instead of a

@@ -9,6 +9,7 @@ ScreenTinker can show documents straight from Google Workspace and Microsoft 365
 | A SharePoint or OneDrive **folder** of images and videos, kept up to date | **SharePoint & OneDrive folder sync** | Your organization's own Microsoft Entra app |
 | A Google Drive **folder** of images and videos, kept up to date | **Google Drive folder sync** | Your organization's own Google Cloud service account |
 | A folder on a Windows (SMB) file share or other folder on the server, kept up to date (on-premises servers) | **Server folder sync**, see [onprem-smb-share.md](onprem-smb-share.md) | The share mounted on the server and `SERVER_FOLDER_ROOTS` set by its operator |
+| An Immich photo **album**, kept up to date | **Immich album sync**, see [immich.md](immich.md) | An Immich API key (and, for Immich on your LAN, `OUTBOUND_ALLOW_HOSTS`) |
 
 ---
 

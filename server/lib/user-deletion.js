@@ -48,6 +48,8 @@ const WORKSPACE_SCOPED = [
   'device_wifi_networks',
   // #796 library folders: where items are filed first, then the folders (folder_id references them).
   'library_folder_items', 'library_folders',
+  // #940 data source images (lib/data-sources/images.js): no foreign keys, both workspace-scoped.
+  'data_source_image_fields', 'data_source_images',
 ];
 // Logs that carry a device_id but NO foreign key (so they don't block, but we
 // clean them to avoid dangling rows).

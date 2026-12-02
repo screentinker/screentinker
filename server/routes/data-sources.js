@@ -36,6 +36,7 @@ function testErrorMessage(type, err) {
   if (type === 'rss') return 'Could not fetch the feed. Check the address and try again.';
   if (type === 'square') return 'Could not reach Square. Try again in a minute.';
   if (type === 'shopify') return 'Could not reach the Shopify store. Check the address and try again.';
+  if (type === 'homeassistant') return 'Could not reach Home Assistant. Check the address. One on your own network must also be allowed by the server administrator (docs/outbound-requests.md).';
   return 'Could not fetch or parse the data source. Check the URL and try again.';
 }
 
@@ -153,7 +154,7 @@ function validateDataSourceConfig(type, config) {
 router.get('/', (req, res) => {
   const wsId = req.workspaceId;
   const rows = db.prepare(`
-    SELECT id, workspace_id, slug, name, type, config, cached_data, last_fetched_at, last_status, last_error, created_at, updated_at
+    SELECT id, workspace_id, slug, name, type, config, cached_data, last_fetched_at, last_status, last_error, image_status, created_at, updated_at
     FROM data_sources
     WHERE workspace_id = ?
     ORDER BY name ASC
@@ -168,6 +169,7 @@ router.get('/', (req, res) => {
       ...r,
       config: sanitizeConfigForRole(cfg, req, r.type),
       data,
+      ...imageFacts(r, wsId),
     };
   });
 
@@ -202,8 +204,19 @@ router.get('/:id', (req, res) => {
     ...row,
     config: sanitizeConfigForRole(config, req, row.type),
     data,
+    ...imageFacts(row, wsId),
   });
 });
+
+/*
+ * #940: the images this source's bound fields show (field -> local library URL, for the slide
+ * editor's preview) and the last image pass (counts and operator-safe warnings, for this page).
+ */
+function imageFacts(row, wsId) {
+  let status = null;
+  try { status = row.image_status ? JSON.parse(row.image_status) : null; } catch (_) { status = null; }
+  return { image_status: status, image_fields: require('../lib/data-sources/images').fieldImages(row.id, wsId) };
+}
 
 // ─── POST /api/data-sources/test (Test connection & preview live data) ─────────
 router.post('/test', requireWorkspaceWrite, async (req, res, next) => {
