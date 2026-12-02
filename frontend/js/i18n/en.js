@@ -5424,7 +5424,7 @@ export default {
   'review.status_line': 'Status: {status}',
   'review.comment_label': 'Comment',
   'review.otd_pool_title': 'Photos this "On this day" playlist may play',
-  'review.otd_pool_line': 'This approval covers the {total} photos and videos its rules can pick on some day. Each plays on its day without another review. New since the last approved release: {added}.',
+  'review.otd_pool_line': 'Approving this approves every photo and video these rules can pick, not only today\'s: {total} items now, each of which plays on its day from now on without another review. {added} of them are new since the last approved release (all of them, on a first review):',
   'review.otd_pool_more': 'and {n} more',
   'review.changes_since_live': 'Changes since the live version',
   'review.first_release': 'This item has never been published; everything is new.',

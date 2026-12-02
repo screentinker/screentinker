@@ -157,6 +157,23 @@ function assertReleasable(db, { workspaceId, type, id }) {
   return { mode: 'approved', submission: sub };
 }
 
+/*
+ * An "On this day" playlist's submission carries its reviewed pool (deps.pool, one id per item the
+ * rules can pick). Only the open submissions and the LATEST published one are ever read again (the
+ * gate, the Reviews page, gatedDateLimit), so the pool is dropped from every other: the storage is
+ * then one pool per playlist plus the ones waiting for review, not one per submission ever made.
+ */
+function prunePools(db, type, id) {
+  if (type !== 'playlist' || !id) return;
+  try {
+    db.prepare(`UPDATE submissions SET deps = json_remove(deps, '$.pool')
+                 WHERE resource_type = 'playlist' AND resource_id = ? AND status NOT IN ('submitted', 'changes_requested', 'approved')
+                   AND id != COALESCE((SELECT id FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published'
+                                        ORDER BY published_at DESC LIMIT 1), '')
+                   AND json_extract(deps, '$.pool') IS NOT NULL`).run(id, id);
+  } catch (e) { console.warn(`[release-policy] pool prune failed: ${e && e.message}`); }
+}
+
 /** Record the release: the revision is marked published and the submission, if any, closed. */
 function afterRelease(db, { type, id, gate, actor, summary = 'Published' }) {
   const submissionId = gate && gate.submission ? gate.submission.id : null;
@@ -165,6 +182,7 @@ function afterRelease(db, { type, id, gate, actor, summary = 'Published' }) {
     const now = Math.floor(Date.now() / 1000);
     db.prepare(`UPDATE submissions SET status = 'published', published_at = ?, published_by = ?, updated_at = ?, version = version + 1 WHERE id = ? AND status = 'approved'`)
       .run(now, actor && actor.userId || null, now, submissionId);
+    prunePools(db, type, id);
   }
   return rev;
 }
@@ -226,4 +244,4 @@ function liveDeleteRefusal(db, { workspaceId, kind, id, label, user }) {
     + 'Remove it from the playlist and publish that for review, or ask a reviewer or admin to delete it.';
 }
 
-module.exports = { ReleaseError, approvalRequired, mayChangeLiveUnreviewed, liveReferences, liveDeleteRefusal, depsOf, depsChanged, assertReleasable, afterRelease };
+module.exports = { ReleaseError, prunePools, approvalRequired, mayChangeLiveUnreviewed, liveReferences, liveDeleteRefusal, depsOf, depsChanged, assertReleasable, afterRelease };

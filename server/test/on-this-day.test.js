@@ -304,6 +304,20 @@ test('datePool: every item the rules can pick on some day, with what the fallbac
   assert.deepEqual(pool({ rules: [fam] }), [], 'no date rule, no pool');
 });
 
+test('a data source\'s managed images never match a date rule or join its pool (their bytes and capture date change live from a feed)', () => {
+  const db = memDb();
+  db.exec('CREATE TABLE data_source_images (data_source_id TEXT, url_hash TEXT, workspace_id TEXT, content_id TEXT)');
+  add(db, 'wa', 'memory.jpg', { taken: '2019-07-04 15:00:00' });
+  const feed = add(db, 'wa', 'feed-picture.jpg', { taken: '2019-07-04 15:00:00' });
+  db.prepare("INSERT INTO data_source_images (data_source_id, url_hash, workspace_id, content_id) VALUES ('ds', 'h', 'wa', ?)").run(feed);
+  const pl = { id: 'p1', workspace_id: 'wa', user_id: 'u', smart_rules: JSON.stringify(OTD) };
+  assert.deepEqual(smart.matchContent(db, pl, OTD, { now: NOW }).map((c) => c.filename), ['memory.jpg']);
+  assert.deepEqual(smart.datePool(db, pl).map((c) => c.filename), ['memory.jpg']);
+  // Other rules still see it: only date rules leave it out.
+  const plain = { match: 'all', rules: [{ field: 'type', op: 'is', value: 'image' }], sort: 'name', limit: 200, image_duration: 10 };
+  assert.deepEqual(smart.matchContent(db, pl, plain).map((c) => c.filename), ['feed-picture.jpg', 'memory.jpg']);
+});
+
 test('automatic zone: the majority of this playlist\'s screens (direct or via a parent), this workspace only', () => {
   const db = memDb();
   db.prepare("INSERT INTO playlists (id, workspace_id) VALUES ('p1', 'wa'), ('parent', 'wa')").run();

@@ -42,7 +42,8 @@ today's month and day in earlier years.
     until you replace the file.
 - **uploaded on this day in earlier years** always uses the upload or sync date.
 
-Only photos and videos match a date rule. Combine it with other rules as usual, for example
+Only photos and videos match a date rule. Images a data source manages (a picture from a feed URL)
+never do: their bytes are replaced from the feed, so they are not memories. Combine it with other rules as usual, for example
 **Date** taken on this day **and** **Folder** is "Family".
 
 Synced folders (Google Drive, SharePoint and OneDrive, a server folder) work exactly like uploads:
@@ -99,8 +100,15 @@ goes live without a review, the same way a data source's images do. Once the pla
 - This applies only when the date decides every match ("all rules" match, or only date rules).
   A playlist that matches "on this day **or** tagged x" is an ordinary smart playlist under
   approval: its additions wait for review.
-- An "On this day" playlist published before approval was turned on has no reviewed pool: its
-  daily change can only remove photos until its first approved release.
+- An "On this day" playlist with no review under this model yet (published before approval was
+  turned on, or before this release) keeps the ordinary approval behaviour: its daily additions
+  wait for a review. Submit it once and approve it; from then on it changes by itself. A review of
+  such a playlist that was waiting when the server was upgraded has to be submitted again.
+- The first review approves the whole pool, which for a date-only rule is every photo and video in
+  the library: the Reviews page says so, with the number of items and the first names.
+- A published playlist that contains it, or a playlist next to it inside one, must have no
+  unreviewed change either (including files a folder sync added that wait for review), or the
+  daily change waits.
 
 ### When nothing matches today
 

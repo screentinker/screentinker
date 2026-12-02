@@ -172,6 +172,7 @@ function submit(db, { type, id, workspaceId, actor, note, ip, requestId = null }
     db.prepare('UPDATE revisions SET submission_id = ? WHERE id = ?').run(sub.id, rev.id);
   });
   txn();
+  policy.prunePools(db, type, id);
   audit('approval:submitted', { userId: actor && actor.userId, workspaceId, ip, details: { submission_id: sub.id, resource_type: type, resource_id: id } });
   return getSubmission(db, sub.id);
 }
@@ -197,6 +198,7 @@ function withdraw(db, { submissionId, actor, isAdmin, ip }) {
   if (sub.submitted_by !== (actor && actor.userId) && !isAdmin) throw new ApprovalError('Only the submitter or a workspace admin can withdraw this', 403);
   const now = nowSec();
   db.prepare(`UPDATE submissions SET status = 'withdrawn', updated_at = ?, version = version + 1 WHERE id = ? AND status IN ('submitted','changes_requested','approved')`).run(now, submissionId);
+  policy.prunePools(db, sub.resource_type, sub.resource_id);
   audit('approval:withdrawn', { userId: actor && actor.userId, workspaceId: sub.workspace_id, ip, details: { submission_id: submissionId } });
   return getSubmission(db, submissionId);
 }
@@ -273,6 +275,9 @@ function resourceName(db, type, id) {
   } catch (_) { return null; }
 }
 
+const QUEUE_COLS = 'id, workspace_id, resource_type, resource_id, revision_id, state_hash, note, submitted_by, submitted_at, '
+  + 'status, reviewer_id, decided_at, comment, published_at, published_by, version, updated_at, request_id';
+
 function queue(db, workspaceId, { status = 'open', userId = null } = {}) {
   // Positional parameters, built alongside the clauses: node:sqlite refuses a named parameter the
   // statement does not mention, and better-sqlite3 silently allows it, so the fallback driver in
@@ -281,8 +286,10 @@ function queue(db, workspaceId, { status = 'open', userId = null } = {}) {
   if (status === 'open') clauses.push("s.status IN ('submitted','changes_requested','approved')");
   else if (status !== 'all') { clauses.push('s.status = ?'); params.push(status); }
   if (userId) { clauses.push('s.submitted_by = ?'); params.push(userId); }
+  // `s` is the submissions row WITHOUT deps: deps can hold an "On this day" playlist's whole reviewed
+  // pool (one id per library photo, lib/release-policy.js depsOf), and the list never shows it.
   const rows = db.prepare(`SELECT s.*, su.email AS submitter_email, su.name AS submitter_name, ru.email AS reviewer_email, ru.name AS reviewer_name, r.rev_no, ${REQUEST_COLS}
-                             FROM submissions s LEFT JOIN users su ON su.id = s.submitted_by LEFT JOIN users ru ON ru.id = s.reviewer_id
+                             FROM (SELECT ${QUEUE_COLS} FROM submissions) s LEFT JOIN users su ON su.id = s.submitted_by LEFT JOIN users ru ON ru.id = s.reviewer_id
                              LEFT JOIN revisions r ON r.id = s.revision_id LEFT JOIN content_requests cr ON cr.id = s.request_id
                             WHERE ${clauses.join(' AND ')}
                             ORDER BY s.submitted_at DESC LIMIT 200`).all(...params);
