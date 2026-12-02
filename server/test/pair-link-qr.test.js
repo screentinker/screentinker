@@ -141,6 +141,34 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     const d = await browser.newPage();
     d.errors = [];
     d.on('pageerror', (e) => d.errors.push(e.message));
+    // Everything the dashboard page said, so a failure explains itself (see dashboardState below).
+    const dlog = [];
+    const note = (line) => { dlog.push(`${new Date().toISOString().slice(11, 23)} ${line}`); if (dlog.length > 200) dlog.shift(); };
+    d.on('console', (m) => note(`console.${m.type()}: ${m.text()}`));
+    d.on('requestfailed', (r) => note(`requestfailed ${r.url()} ${(r.failure() || {}).errorText || ''}`));
+    d.on('response', (r) => { if (r.status() >= 400) note(`HTTP ${r.status()} ${r.request().method()} ${r.url()}`); });
+    d.on('framenavigated', (f) => { if (f === d.mainFrame()) note(`navigated ${f.url()}`); });
+    const dashboardState = async () => {
+      let page = null;
+      try {
+        page = await d.evaluate(() => ({
+          url: location.href,
+          readyState: document.readyState,
+          stash: (() => { try { return sessionStorage.getItem('st_pending_pair'); } catch (e) { return 'unreadable: ' + e.message; } })(),
+          token: !!localStorage.getItem('token'),
+          user: !!localStorage.getItem('user'),
+          overlays: [...document.querySelectorAll('.modal-overlay')].map((o) => `${o.id || '-'}.${o.className}[${o.style.display}]`),
+          pairCode: (document.getElementById('pairLinkCode') || {}).value,
+          app: ((document.getElementById('app') || {}).innerHTML || '').replace(/\s+/g, ' ').slice(0, 300),
+          sw: navigator.serviceWorker && navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
+        }));
+      } catch (e) { page = { evaluateFailed: e.message }; }
+      let serverLog = '';
+      try { serverLog = require('node:fs').readFileSync(s2.dataDir + '.log', 'utf8').slice(-1500); } catch { /* */ }
+      return '\n--- dashboard page ---\n' + JSON.stringify(page, null, 1) + '\n--- page errors ---\n' + d.errors.join('\n')
+        + '\n--- page log ---\n' + dlog.join('\n') + '\n--- server log (tail) ---\n' + serverLog;
+    };
+    const expectDialog = async (got, msg, want = code) => assert.equal(got, want, got === want ? msg : msg + await dashboardState());
     await d.goto(`${s2.base}/app#/pair?code=${code}`, { waitUntil: 'domcontentloaded' });
     await waitFor(() => d.evaluate(() => location.hash.startsWith('#/login')), 15000);
     const stashed = await d.evaluate(() => JSON.parse(sessionStorage.getItem('st_pending_pair') || 'null'));
@@ -154,13 +182,13 @@ test('browser: the web player shows the QR beside its code, and the deep link on
       const i = document.getElementById('pairLinkCode');
       return m && i && i.value ? i.value : null;
     }), 45000);
-    assert.equal(await dialogCode(), code, 'the dialog opens with the code filled in');
+    await expectDialog(await dialogCode(), 'the dialog opens with the code filled in');
 
     // The page can go away before the person answers (a sign-in's last load, a reload). The code was
     // deleted on first read and the next page found nothing (CI, Node 22.14.0): it is now kept until
     // the dialog is closed, and the next page opens the dialog again.
     await d.reload({ waitUntil: 'domcontentloaded' });
-    assert.equal(await dialogCode(), code, 'a reload before answering opens the dialog again');
+    await expectDialog(await dialogCode(), 'a reload before answering opens the dialog again');
     assert.equal(await d.evaluate(() => document.querySelectorAll('#pairLinkModal').length), 1, 'one dialog, not one per route()');
 
     // Nothing is paired just by opening the link.
@@ -173,7 +201,9 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     await d.click('#pairLinkConfirm');
     const paired = await waitFor(() => player(p, 'config.paired'), 20000);
     assert.ok(paired, 'Connect pairs the screen');
-    assert.equal(await d.evaluate(() => !!document.getElementById('pairLinkModal')), false, 'the dialog closes');
+    // The screen hears it is paired (over its socket) before this page has read the answer to its own
+    // request, which is what closes the dialog: wait for the close, do not sample it.
+    assert.equal(await waitFor(() => d.evaluate(() => !document.getElementById('pairLinkModal')), 10000), true, 'the dialog closes');
     assert.equal(await d.evaluate(() => sessionStorage.getItem('st_pending_pair')), null, 'the code is forgotten once used');
     assert.deepEqual(d.errors, [], 'the dashboard never threw');
 
@@ -194,6 +224,31 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     await d.goto(`${s2.base}/app?bad=1#/pair?code=12<b>3`, { waitUntil: 'domcontentloaded' });
     await waitFor(() => d.evaluate(() => location.hash === '#/'), 15000);
     assert.equal(await d.evaluate(() => !!document.getElementById('pairLinkModal')), false, 'no dialog for a bad code');
+
+    // The Socket.IO client is a separate <script>. When that one request failed, io() threw at the
+    // top of app.js before route() ran, so a signed-in page stayed blank and the link opened nothing.
+    // That is one way to the CI failure on Node 22.14.0 (code still stashed, no dialog in 45 s); if it
+    // fails some other way, dashboardState() in the message says how.
+    let ioAsked = 0;
+    const failIoOnce = (r) => {
+      if (/\/socket\.io\/socket\.io\.js(\?|$)/.test(r.url()) && ioAsked++ === 0) return r.abort();
+      return r.continue();
+    };
+    await d.setRequestInterception(true);
+    d.on('request', failIoOnce);
+    d.errors.length = 0;
+    const noIoCode = code6();
+    await d.goto(`${s2.base}/app?noio=1#/pair?code=${noIoCode}`, { waitUntil: 'domcontentloaded' });
+    const noIoDialog = await waitFor(() => d.evaluate(() => {
+      const i = document.getElementById('pairLinkCode');
+      return document.getElementById('pairLinkModal') && i && i.value ? i.value : null;
+    }), 20000);
+    await expectDialog(noIoDialog, 'a failed Socket.IO client does not stop the page', noIoCode);
+    assert.ok(await waitFor(() => d.evaluate(() => typeof window.io === 'function'), 15000), 'the client is fetched again');
+    assert.ok(ioAsked >= 2, 'asked for the client again: ' + ioAsked);
+    assert.deepEqual(d.errors, [], 'nothing thrown');
+    d.off('request', failIoOnce);
+    await d.setRequestInterception(false);
   } finally {
     try { await browser.close(); } catch { /* */ }
     s2.stop();
