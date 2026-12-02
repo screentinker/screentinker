@@ -12,7 +12,9 @@ length. Part of the **Kitchen wall** pack (Today, Photo memories, Dinners and no
 
 Create a data source of type **Weather** (Data Sources, New, Weather) with your location, units
 and language, then pick it in **Weather data source**. The icon, temperature, condition and today's
-high and low come from it, and follow its language.
+high and low come from it. The condition follows its language; the words for High and Low are
+settings you type in, so translate them there. Until the data source has synced once, the
+temperatures show only the suffix (a stray `°`); that clears on the first sync.
 
 ## Sample text, and what is still typed in
 
@@ -20,8 +22,13 @@ The **Events** list and the two **countdowns** ship with sample entries, and the
 the **Sample notice** line. Type your own, then clear the notice.
 
 The events are plain text for now. A version that reads a calendar is planned; until then, keep
-the list short (one line each, about 26 characters fits a line). The countdowns are live: they tick
-down to the date you give and then show your "arrives" text.
+the list short (one line each, about 26 characters fits a line and about 13 lines fit the card).
+The countdowns are live: they tick down to the date you give and then show your "arrives" text
+(`It's here!`) until you change it, so update or clear a countdown once its date has passed.
+
+Give each countdown date your UTC offset, for example `2027-06-25T15:00:00-05:00` for 3 pm in
+Chicago in summer. The **Clock timezone** setting is for the clock and date only and does not
+apply to countdowns: a date without an offset is read in the server's own timezone.
 
 ## Settings
 
@@ -30,9 +37,9 @@ down to the date you give and then show your "arrives" text.
 | Weather data source | data source (required) | none |
 | Temperature suffix | text (4) | `°` |
 | Word for the high / low | text (12) | `High` / `Low` |
-| Events heading / Events | text (24) / textarea (400) | `Coming up` / sample events |
-| Sample notice | text (60) | `Sample events and dates. Edit them in settings.` |
-| First / second countdown: what, when, shown when it arrives | text | `Summer holiday` 2027-06-25, `Camping trip` 2027-04-09, `Today!` |
+| Events heading / Events | text (18) / textarea (300) | `Coming up` / sample events |
+| Sample notice | text (48) | `Sample events and dates. Edit them in settings.` |
+| First / second countdown: what, when, shown when it arrives | text (28 / 40 / 15) | `Summer holiday` 2027-06-25, `Camping trip` 2027-04-09 (both at UTC+00:00), `It's here!` |
 | Clock timezone / Date language / Clock format | timezone / locale / select | the screen's own / 12-hour |
 | Background / Card / Text / Accent colour | colour | `#F5EFE4` / `#FFFFFF` / `#1E2A32` / `#A3431B` |
 

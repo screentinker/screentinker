@@ -13,7 +13,7 @@
   "entry": "template.json",
   "thumbnail": "thumbnail.png",
   "params": [
-    { "name": "message", "type": "text", "label": "Goodnight line", "max": 60, "default": "Sleep well. Lights out at 9:30." },
+    { "name": "message", "type": "text", "label": "Goodnight line", "max": 56, "default": "Sleep well. Lights out at 9:30." },
     { "name": "tomorrow", "type": "text", "label": "Reminder for tomorrow", "max": 70,
       "help": "Typed in by hand for now. Leave empty to hide it.",
       "default": "Tomorrow: school trip, pack a lunch" },

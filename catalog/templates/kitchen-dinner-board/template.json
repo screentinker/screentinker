@@ -75,7 +75,7 @@
     "box": {
      "x": 7,
      "y": 23.5,
-     "w": 12
+     "w": 16
     },
     "style": {
      "color": "{{param:accent}}",
@@ -94,9 +94,9 @@
     "slot": "mon_meal",
     "kind": "body",
     "box": {
-     "x": 19.5,
+     "x": 23.5,
      "y": 23.5,
-     "w": 38
+     "w": 33.5
     },
     "style": {
      "color": "{{param:text_color}}",
@@ -130,7 +130,7 @@
     "box": {
      "x": 7,
      "y": 33.5,
-     "w": 12
+     "w": 16
     },
     "style": {
      "color": "{{param:accent}}",
@@ -149,9 +149,9 @@
     "slot": "tue_meal",
     "kind": "body",
     "box": {
-     "x": 19.5,
+     "x": 23.5,
      "y": 33.5,
-     "w": 38
+     "w": 33.5
     },
     "style": {
      "color": "{{param:text_color}}",
@@ -185,7 +185,7 @@
     "box": {
      "x": 7,
      "y": 43.5,
-     "w": 12
+     "w": 16
     },
     "style": {
      "color": "{{param:accent}}",
@@ -204,9 +204,9 @@
     "slot": "wed_meal",
     "kind": "body",
     "box": {
-     "x": 19.5,
+     "x": 23.5,
      "y": 43.5,
-     "w": 38
+     "w": 33.5
     },
     "style": {
      "color": "{{param:text_color}}",
@@ -240,7 +240,7 @@
     "box": {
      "x": 7,
      "y": 53.5,
-     "w": 12
+     "w": 16
     },
     "style": {
      "color": "{{param:accent}}",
@@ -259,9 +259,9 @@
     "slot": "thu_meal",
     "kind": "body",
     "box": {
-     "x": 19.5,
+     "x": 23.5,
      "y": 53.5,
-     "w": 38
+     "w": 33.5
     },
     "style": {
      "color": "{{param:text_color}}",
@@ -295,7 +295,7 @@
     "box": {
      "x": 7,
      "y": 63.5,
-     "w": 12
+     "w": 16
     },
     "style": {
      "color": "{{param:accent}}",
@@ -314,9 +314,9 @@
     "slot": "fri_meal",
     "kind": "body",
     "box": {
-     "x": 19.5,
+     "x": 23.5,
      "y": 63.5,
-     "w": 38
+     "w": 33.5
     },
     "style": {
      "color": "{{param:text_color}}",
@@ -350,7 +350,7 @@
     "box": {
      "x": 7,
      "y": 73.5,
-     "w": 12
+     "w": 16
     },
     "style": {
      "color": "{{param:accent}}",
@@ -369,9 +369,9 @@
     "slot": "sat_meal",
     "kind": "body",
     "box": {
-     "x": 19.5,
+     "x": 23.5,
      "y": 73.5,
-     "w": 38
+     "w": 33.5
     },
     "style": {
      "color": "{{param:text_color}}",
@@ -405,7 +405,7 @@
     "box": {
      "x": 7,
      "y": 83.5,
-     "w": 12
+     "w": 16
     },
     "style": {
      "color": "{{param:accent}}",
@@ -424,9 +424,9 @@
     "slot": "sun_meal",
     "kind": "body",
     "box": {
-     "x": 19.5,
+     "x": 23.5,
      "y": 83.5,
-     "w": 38
+     "w": 33.5
     },
     "style": {
      "color": "{{param:text_color}}",

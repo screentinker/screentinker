@@ -14,8 +14,8 @@ wall** pack (Today, Photo memories, Dinners and notes, Night mode).
 | --- | --- | --- |
 | Photo | image | `photo.svg`, a drawn sample lake scene: replace it with your own photo |
 | Photo fit | select | Fill the frame (crops the edges). Use Whole photo for portrait photos |
-| Small heading | text (24) | `Memories` |
-| Caption | text (48) | `Summer at the lake` |
+| Small heading | text (22) | `Memories` |
+| Caption | text (26) | `Summer at the lake` |
 | When or where | text (60) | `Last August, our first swim of the year` |
 | Clock timezone / Date language / Clock format | timezone / locale / select | the screen's own / 12-hour |
 | Background / Frame / Text / Accent colour | colour | `#14181D` / `#F4EEE3` / `#F4EEE3` / `#F2B36B` |

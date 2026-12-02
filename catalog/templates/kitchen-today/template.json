@@ -56,9 +56,9 @@
     "kind": "box",
     "box": {
      "x": 4,
-     "y": 37,
+     "y": 35,
      "w": 54,
-     "h": 27
+     "h": 29
     },
     "style": {
      "color": "{{param:card_color}}",
@@ -76,7 +76,7 @@
     "kind": "stat",
     "box": {
      "x": 5.5,
-     "y": 41.5,
+     "y": 39.5,
      "w": 11
     },
     "style": {
@@ -98,8 +98,8 @@
     "kind": "stat",
     "box": {
      "x": 17,
-     "y": 40,
-     "w": 17
+     "y": 38,
+     "w": 20
     },
     "style": {
      "color": "{{param:text_color}}",
@@ -118,9 +118,9 @@
     "slot": "weather_condition",
     "kind": "head",
     "box": {
-     "x": 34,
-     "y": 41.5,
-     "w": 22
+     "x": 37,
+     "y": 39.5,
+     "w": 19.5
     },
     "style": {
      "color": "{{param:text_color}}",
@@ -139,9 +139,9 @@
     "slot": "weather_range",
     "kind": "body",
     "box": {
-     "x": 34,
-     "y": 51,
-     "w": 22
+     "x": 17,
+     "y": 54,
+     "w": 39.5
     },
     "style": {
      "color": "{{param:accent}}",
@@ -204,12 +204,12 @@
     "locale": "{{param:locale}}",
     "box": {
      "x": 6,
-     "y": 81,
+     "y": 80,
      "w": 22.5
     },
     "style": {
      "color": "{{param:accent}}",
-     "size_cqw": 3.6,
+     "size_cqw": 3.2,
      "weight": 500,
      "font": "oswald"
     },
@@ -268,12 +268,12 @@
     "locale": "{{param:locale}}",
     "box": {
      "x": 33.5,
-     "y": 81,
+     "y": 80,
      "w": 22.5
     },
     "style": {
      "color": "{{param:accent}}",
-     "size_cqw": 3.6,
+     "size_cqw": 3.2,
      "weight": 500,
      "font": "oswald"
     },

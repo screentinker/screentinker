@@ -94,10 +94,11 @@ test('renderPage: a filter button only for a category that has a card (#1009 Hom
   assert.ok(!html.includes('data-filter="home"'), 'no home templates published yet: no empty filter');
   assert.ok(!html.includes('data-filter="interactive"'));
   const withHome = { ...INDEX, templates: [...INDEX.templates,
-    { id: 'kitchen-today', name: 'Kitchen wall: Today', kind: 'slide', tags: ['home', 'weather', 'calendar'], versions: [{ version: '1.0.0', sha256: SHA('9'), network: [] }] },
+    { id: 'kitchen-today', name: 'Kitchen wall: Today', kind: 'slide', tags: ['home', 'weather', 'data-source'], versions: [{ version: '1.0.0', sha256: SHA('9'), network: [] }] },
     { id: 'someone-elses', name: 'Chore chart', kind: 'slide', tags: ['family'], versions: [{ version: '1.0.0', sha256: SHA('8'), network: [] }] }] };
   const by = Object.fromEntries(gallery.cards(withHome, {}).map((c) => [c.id, c]));
-  assert.deepEqual(by['kitchen-today'].categories, ['home'], 'hand-placed, not "data" from its weather/calendar tags');
+  assert.deepEqual(by['kitchen-today'].categories, ['home'], 'hand-placed, not "data" from its data-source tag');
+  assert.equal(by['kitchen-today'].liveData, true, 'the data-source tag still shows the Live data chip');
   assert.deepEqual(by['someone-elses'].categories, ['home'], 'placed by tag');
   assert.ok(gallery.renderPage(SHELL, Object.values(by)).includes('data-filter="home"'));
 });

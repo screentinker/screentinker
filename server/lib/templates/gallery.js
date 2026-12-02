@@ -39,7 +39,8 @@ const CATEGORIES = [
 const PLACED = {
   'event-countdown': ['corporate', 'retail'],
   'guest-wifi': ['retail', 'utilities'],
-  // #1009 "Kitchen wall" pack: their tags also say calendar/weather/clock, which are not the point.
+  // #1009 "Kitchen wall" pack: Today is also tagged data-source (for the Live data chip), which on
+  // its own would file it under Data & Dashboards.
   'kitchen-dinner-board': ['home'],
   'kitchen-night': ['home'],
   'kitchen-photo-frame': ['home'],

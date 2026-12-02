@@ -18,7 +18,7 @@ black slide, so if yours has a backlight or brightness schedule, turn it down fo
 
 | Setting | Type | Default |
 | --- | --- | --- |
-| Goodnight line | text (60) | `Sleep well. Lights out at 9:30.` |
+| Goodnight line | text (56) | `Sleep well. Lights out at 9:30.` |
 | Reminder for tomorrow | text (70) | `Tomorrow: school trip, pack a lunch` (typed in for now; empty hides it) |
 | Clock timezone / Date language / Clock format | timezone / locale / select | the screen's own / 12-hour |
 | Background / Clock and text / Date and reminder colour | colour | `#05070A` / `#C99A6B` / `#9C8670` |
