@@ -532,9 +532,13 @@ test('scale-out: a copied workspace never fetches; the field rows replicate, the
   assert.ok(t && t.scope === 'workspace_id', 'what the renderer reads reaches a replica');
   assert.ok(replication.TABLES.findIndex((x) => x.table === 'data_sources') < replication.TABLES.findIndex((x) => x.table === 'data_source_image_fields'));
   assert.equal(replication.TABLE_BY_NAME.data_source_images, undefined, 'the fetch ledger stays on the fetching node');
-  // The poller and the refresh route already run copied sources on the primary only.
-  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'data-sources', 'images.js'), 'utf8');
-  assert.match(src, /LOCAL_ROWS_SQL\('data_sources'\)/, 'the save-triggered pass is held to the same rule');
+  // The save-triggered pass is held to the same rule as the poller (service.js LOCAL_ROWS_SQL).
+  assert.deepEqual(await images.runFor('ws-copy'), []);
+  assert.equal((hits['/a.png'] || 0) - h0, 0);
+  // The sweep never deletes a replicated row of a copied workspace (no second writer).
+  db.prepare("INSERT INTO data_source_image_fields (data_source_id, field, workspace_id, content_id) VALUES ('gone-on-primary', 'photo', 'ws-copy', 'c-x')").run();
+  images.sweep({ now: Date.now() + 10 * 86400 * 1000 });
+  assert.ok(db.prepare("SELECT 1 FROM data_source_image_fields WHERE data_source_id = 'gone-on-primary'").get());
 });
 
 test('source guard: every outbound request in the feature goes through ssrf-guard guardedRequest', () => {

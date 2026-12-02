@@ -93,6 +93,10 @@ function normalizeBinding(v) {
   return b ? `{{ds:${b.slug}.${b.field}}}` : null;
 }
 
+const CONTENT_DS_LIKE = '%"content_ds":"{{ds:%';
+const BACKGROUND_DS_LIKE = '%"background_ds":"{{ds:%';
+const BOUND_WIDGETS_SQL = 'SELECT config, draft_config FROM widgets WHERE workspace_id = ? AND (config LIKE ? OR config LIKE ? OR draft_config LIKE ? OR draft_config LIKE ?)';
+const BOUND_DECKS_SQL = 'SELECT doc FROM slide_decks WHERE workspace_id = ? AND (doc LIKE ? OR doc LIKE ?)';
 const hasBindings = (text) => typeof text === 'string' && (text.includes('"content_ds"') || text.includes('"background_ds"'));
 
 /*
@@ -114,9 +118,8 @@ function boundFields(workspaceId, slug) {
   };
   const db = dbOf();
   // The LIKE runs in SQLite, so a workspace with no binding anywhere costs one scan and no parsing.
-  const has = (col) => `(${col} LIKE '%"content_ds":"{{ds:%' OR ${col} LIKE '%"background_ds":"{{ds:%')`;
-  for (const w of db.prepare(`SELECT config, draft_config FROM widgets WHERE workspace_id = ? AND (${has('config')} OR ${has('draft_config')})`).all(workspaceId)) { scan(w.config); scan(w.draft_config); }
-  try { for (const d of db.prepare(`SELECT doc FROM slide_decks WHERE workspace_id = ? AND ${has('doc')}`).all(workspaceId)) scan(d.doc); } catch (_) { /* table absent in a stripped test db */ }
+  for (const w of db.prepare(BOUND_WIDGETS_SQL).all(workspaceId, CONTENT_DS_LIKE, BACKGROUND_DS_LIKE, CONTENT_DS_LIKE, BACKGROUND_DS_LIKE)) { scan(w.config); scan(w.draft_config); }
+  try { for (const d of db.prepare(BOUND_DECKS_SQL).all(workspaceId, CONTENT_DS_LIKE, BACKGROUND_DS_LIKE)) scan(d.doc); } catch (_) { /* table absent in a stripped test db */ }
   return out;
 }
 
@@ -521,8 +524,9 @@ function sweep({ now = Date.now() } = {}) {
   const out = { forgotten: 0, deleted: 0, kept: 0 };
   let stale = [];
   try {
-    stale = db.prepare(`SELECT * FROM data_source_images m WHERE m.last_seen_at < ?
-                           OR NOT EXISTS (SELECT 1 FROM data_sources s WHERE s.id = m.data_source_id)`).all(nowSec - LIMITS.graceSec);
+    stale = db.prepare(`SELECT * FROM data_source_images m WHERE (m.last_seen_at < ?
+                           OR NOT EXISTS (SELECT 1 FROM data_sources s WHERE s.id = m.data_source_id))
+                           AND m.workspace_id NOT IN (SELECT id FROM workspaces WHERE origin_node_id IS NOT NULL)`).all(nowSec - LIMITS.graceSec);
   } catch (_) { return out; }
   for (const m of stale) {
     // A field still showing it (the last good image of a failing field) keeps it alive.
@@ -535,7 +539,11 @@ function sweep({ now = Date.now() } = {}) {
       if (r === 'deleted') out.deleted++; else if (r === 'kept') out.kept++;
     }
   }
-  try { db.prepare('DELETE FROM data_source_image_fields WHERE data_source_id NOT IN (SELECT id FROM data_sources)').run(); } catch (_) { /* */ }
+  // Never on a copied workspace: its rows are the primary's, and arrive (and leave) by replication.
+  try {
+    db.prepare(`DELETE FROM data_source_image_fields WHERE data_source_id NOT IN (SELECT id FROM data_sources)
+                  AND workspace_id NOT IN (SELECT id FROM workspaces WHERE origin_node_id IS NOT NULL)`).run();
+  } catch (_) { /* */ }
   return out;
 }
 
@@ -545,16 +553,15 @@ function retire(db, contentId) {
   if (db.prepare('SELECT 1 FROM data_source_images WHERE content_id = ?').get(contentId)) return 'shared';
   if (db.prepare('SELECT 1 FROM data_source_image_fields f JOIN data_sources s ON s.id = f.data_source_id WHERE f.content_id = ?').get(contentId)) return 'shared';
   const like = `%${contentId}%`;
-  const uses = [
-    ['SELECT COUNT(*) AS n FROM playlist_items WHERE content_id = ?', contentId],
-    ['SELECT COUNT(*) AS n FROM playlists WHERE published_snapshot LIKE ?', like],
-    ['SELECT COUNT(*) AS n FROM schedules WHERE content_id = ?', contentId],
-    ['SELECT COUNT(*) AS n FROM video_walls WHERE content_id = ?', contentId],
-    ['SELECT COUNT(*) AS n FROM devices WHERE default_content_id = ?', contentId],
-    ['SELECT COUNT(*) AS n FROM assignments WHERE content_id = ?', contentId],
-    ['SELECT COUNT(*) AS n FROM widgets WHERE config LIKE ? OR draft_config LIKE ?', like, like],
-    ['SELECT COUNT(*) AS n FROM slide_decks WHERE doc LIKE ?', like],
-  ].reduce((n, [sql, ...args]) => { try { return n + db.prepare(sql).get(...args).n; } catch (_) { return n; } }, 0);
+  const count = (stmt) => { try { return stmt().n; } catch (_) { return 0; } };
+  const uses = count(() => db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE content_id = ?').get(contentId))
+    + count(() => db.prepare('SELECT COUNT(*) AS n FROM playlists WHERE published_snapshot LIKE ?').get(like))
+    + count(() => db.prepare('SELECT COUNT(*) AS n FROM schedules WHERE content_id = ?').get(contentId))
+    + count(() => db.prepare('SELECT COUNT(*) AS n FROM video_walls WHERE content_id = ?').get(contentId))
+    + count(() => db.prepare('SELECT COUNT(*) AS n FROM devices WHERE default_content_id = ?').get(contentId))
+    + count(() => db.prepare('SELECT COUNT(*) AS n FROM assignments WHERE content_id = ?').get(contentId))
+    + count(() => db.prepare('SELECT COUNT(*) AS n FROM widgets WHERE config LIKE ? OR draft_config LIKE ?').get(like, like))
+    + count(() => db.prepare('SELECT COUNT(*) AS n FROM slide_decks WHERE doc LIKE ?').get(like));
   if (uses > 0) return 'kept';
   const purge = require('../../routes/content').purgeContentRow;
   if (typeof purge !== 'function') return 'kept';
@@ -582,8 +589,9 @@ function requestFor(workspaceId, { delayMs = 2000 } = {}) {
 
 async function runFor(workspaceId) {
   const db = dbOf();
-  const { LOCAL_ROWS_SQL } = require('../replica-proxy');
-  const rows = db.prepare(`SELECT * FROM data_sources WHERE workspace_id = ? AND ${LOCAL_ROWS_SQL('data_sources')}`).all(workspaceId);
+  // Scale-out: a copied workspace's sources are fetched by its primary (service.js LOCAL_ROWS_SQL).
+  if (copiedWorkspace(db, workspaceId)) return [];
+  const rows = db.prepare('SELECT * FROM data_sources WHERE workspace_id = ?').all(workspaceId);
   const out = [];
   for (const row of rows) {
     let data = null;
