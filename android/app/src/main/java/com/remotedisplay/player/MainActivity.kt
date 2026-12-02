@@ -196,14 +196,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         config = ServerConfig(this)
-        suspendGate = SuspendGate(object : SuspendGate.Store {
-            override var suspended: Boolean
-                get() = config.suspended
-                set(v) { config.suspended = v }
-            override var suspendedMessage: String
-                get() = config.suspendedMessage
-                set(v) { config.suspendedMessage = v }
-        })
+        suspendGate = SuspendGate(config.suspendStore)
         // #473: a visitor's session cut off by a power cut or crash is wiped before anything loads.
         com.remotedisplay.player.kiosk.KioskSession.wipeIfDirty(this)
         // #device-owner: undo any prior restrictive permitted-accessibility policy set by an older
@@ -1923,7 +1916,9 @@ class MainActivity : AppCompatActivity() {
         wsService?.onGroupResync = { if (::groupSchedule.isInitialized) groupSchedule.resync() }
 
         // #109: PiP overlay show/clear (posted to the main thread by the service).
-        wsService?.onPipShow = { data -> if (::pipOverlay.isInitialized) pipOverlay.show(data) }
+        // A dashboard-pushed PiP is playback too: never over the suspension card (web pipShow and
+        // Tizen device:pip-show refuse it the same way).
+        wsService?.onPipShow = { data -> if (::pipOverlay.isInitialized && suspendGate.mayShowOverlay()) pipOverlay.show(data) }
         wsService?.onPipClear = { data -> if (::pipOverlay.isInitialized) pipOverlay.clearFrom(data) }
 
         // #129: real-time mute. Apply immediately if the toggled item is the one playing now;

@@ -43,6 +43,9 @@ class SuspendGate(
     /** Playback (any item, layout, campaign step, offline plan state) may start. */
     fun mayPlay(): Boolean = !store.suspended
 
+    /** A pushed overlay (PiP) may be shown. */
+    fun mayShowOverlay(): Boolean = !store.suspended
+
     /** The status card may be hidden. */
     fun mayHideCard(): Boolean = !store.suspended
 
@@ -68,6 +71,16 @@ class SuspendGate(
         store.suspended = false
         store.suspendedMessage = ""
         return Transition.EXIT
+    }
+
+    /**
+     * Forget the suspension: the device was unpaired or deleted (a terminal rejection). Its next
+     * pairing is a new screen as far as the plan goes, and the server says again if it is still
+     * over the limit. Not called on a transient rejection (the reclaim-settle hold), which keeps it.
+     */
+    fun clear() {
+        if (store.suspended) store.suspended = false
+        if (store.suspendedMessage.isNotEmpty()) store.suspendedMessage = ""
     }
 
     enum class Transition { NONE, ENTER, STAY, EXIT }

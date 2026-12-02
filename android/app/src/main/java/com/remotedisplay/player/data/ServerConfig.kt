@@ -311,6 +311,17 @@ class ServerConfig(context: Context) {
         get() = prefs.getString("suspended_message", "") ?: ""
         set(value) = prefs.edit().putString("suspended_message", value).apply()
 
+    /** The two fields above as a SuspendGate store (MainActivity's gate, the service's unpair). */
+    val suspendStore: com.remotedisplay.player.player.SuspendGate.Store
+        get() = object : com.remotedisplay.player.player.SuspendGate.Store {
+            override var suspended: Boolean
+                get() = this@ServerConfig.suspended
+                set(v) { this@ServerConfig.suspended = v }
+            override var suspendedMessage: String
+                get() = this@ServerConfig.suspendedMessage
+                set(v) { this@ServerConfig.suspendedMessage = v }
+        }
+
     // #234: last playing index + when it started. Lives here, not in PlaylistController, precisely
     // because the controller is rebuilt with every Activity — which is how a relaunch used to reset
     // playback to the first item and starve everything after it.

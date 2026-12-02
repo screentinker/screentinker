@@ -95,4 +95,24 @@ class SuspendGateTest {
         assertEquals(SuspendGate.Transition.NONE, g.onPayload(normalPayload().put("suspended", false)))
         assertTrue(g.mayPlay())
     }
+
+    @Test fun `a pushed PiP is refused while suspended and allowed again after`() {
+        val g = SuspendGate(MemStore())
+        assertTrue(g.mayShowOverlay())
+        g.onPayload(suspendedPayload())
+        assertFalse(g.mayShowOverlay())
+        g.onPayload(normalPayload())
+        assertTrue(g.mayShowOverlay())
+    }
+
+    @Test fun `unpair or delete clears the persisted suspension (a re-pair starts fresh)`() {
+        val store = MemStore()
+        SuspendGate(store).onPayload(suspendedPayload())
+        SuspendGate(store).clear()
+        assertFalse(store.suspended)
+        assertEquals("", store.suspendedMessage)
+        val afterRepair = SuspendGate(store)
+        assertTrue(afterRepair.mayPlay())
+        assertEquals("nothing to lift any more", SuspendGate.Transition.NONE, afterRepair.onPayload(normalPayload()))
+    }
 }
