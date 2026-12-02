@@ -22,6 +22,7 @@ const { resolveRss, validateRssConfig } = require('./rss-resolver');
 const { resolveTable, validateTableConfig } = require('./table-resolver');
 const { resolveSquare, validateSquareConfig } = require('./square-resolver');
 const { resolveShopify, validateShopifyConfig, shopifyDestination } = require('./shopify-resolver');
+const { resolveHomeAssistant, validateHomeAssistantConfig } = require('./homeassistant-resolver');
 
 const intervalOf = (floor, dflt = 15) => (c) => Math.max(floor, parseInt(c && c.interval_min, 10) || dflt);
 
@@ -67,6 +68,16 @@ const TYPES = {
     interval: intervalOf(2, 5),
     network: true,
     secretDestination: shopifyDestination,
+  },
+  // Home Assistant entity states, read-only (#1005, docs/home-assistant.md). The token is bound to
+  // the `url` origin by the route's same-origin rule, like REST. Five minutes by default, floored at
+  // one like REST: a LAN call per listed entity is cheap, and a minute is as live as a slide needs.
+  homeassistant: {
+    validate: validateHomeAssistantConfig,
+    resolve: resolveHomeAssistant,
+    fields: [{ name: 'access_token', type: 'password' }],
+    interval: intervalOf(1, 5),
+    network: true,
   },
 };
 

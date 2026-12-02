@@ -177,7 +177,7 @@ const INTEGRATIONS = [
   {
     id: 'data_sources', level: 'org', customerData: false,
     status(ctx) {
-      const n = count(ctx, 'data_sources', "type IN ('rest','csv','rss','sheets','ical')", wsScope(ctx));
+      const n = count(ctx, 'data_sources', "type IN ('rest','csv','rss','sheets','ical','homeassistant')", wsScope(ctx));
       return { enabled: n > 0, count: n };
     },
   },
