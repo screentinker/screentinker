@@ -2256,7 +2256,7 @@ export default {
   'cloud_folders.immich_intro': "Photos and videos in an Immich album sync the same way.",
   'cloud_folders.immich_url': "Immich server address",
   'cloud_folders.immich_key': "Immich API key",
-  'cloud_folders.immich_hint': "Create a key in Immich under Account Settings, API Keys, with the album.read, asset.read and asset.download permissions. It is stored encrypted with this album sync and is never shown again.",
+  'cloud_folders.immich_hint': "Create a key in Immich under Account Settings, API Keys, with the album.read, asset.read and asset.download permissions (and asset.view, so HEIC photos sync as JPEG). It is stored encrypted with this album sync and is never shown again.",
   'cloud_folders.immich_hint_self_hosted': "An Immich server on your own network must be allowed by the server administrator (OUTBOUND_ALLOW_HOSTS).",
   'cloud_folders.immich_hint_hosted': "The Immich server must be reachable from the internet.",
   'cloud_folders.immich_link': "Or paste the album's link",

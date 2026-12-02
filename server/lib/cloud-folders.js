@@ -8,7 +8,8 @@
  * with the workspace content library and, optionally, with a playlist of its own. A provider
  * supplies resolveFolder, listFolder and downloadFile; everything below is the same for all of them.
  * A provider with NEEDS_API_KEY (Immich) keeps its credential on the folder row itself
- * (api_key_enc, lib/secretbox) and gets the row as `folder` in listFolder/downloadFile options.
+ * (api_key_enc, lib/secretbox) and gets the row as `folder` in listFolder/downloadFile options;
+ * downloadFile also gets the listed file as `file` (lib/immich.js reads its `preview` flag).
  *
  *   new file upstream      -> downloaded and added exactly like an upload (lib/content-ingest)
  *   changed file upstream  -> downloaded and REPLACED through lib/content-replace, so the item keeps
@@ -666,7 +667,7 @@ async function syncFolderNow(folderId, { trigger = 'schedule' } = {}) {
       }
       let tmp = null;
       try {
-        tmp = await provider.downloadFile(folder.organization_id, folder.drive_id, f.id, { destDir: config.contentDir, maxBytes: Math.min(cap || Infinity, room == null ? Infinity : room), folder });
+        tmp = await provider.downloadFile(folder.organization_id, folder.drive_id, f.id, { destDir: config.contentDir, maxBytes: Math.min(cap || Infinity, room == null ? Infinity : room), folder, file: f });
         const file = { path: tmp.path, size: tmp.size, originalname: f.name };
         if (row && live) {
           const r = await replaceContentBytes({ content: live, file, actor, writer, reqOrIo: io });

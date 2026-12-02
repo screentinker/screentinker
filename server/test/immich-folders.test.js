@@ -74,6 +74,9 @@ let searchDrops = 0;   // the search leaves out this many of the album's assets 
 let redirectTo = null;
 let sharedStatus = 200;   // GET /api/albums?shared=true answers this (400: an older or stricter server)
 let countOverride = null; // the album's assetCount, when set (a large album)
+let sharedListsAll = false;   // Immich 3: ?shared=true answers every album the user can see, owned ones too
+let previewStatus = 200;      // GET /api/assets/{id}/thumbnail answers this (403: a key without asset.view)
+const PREVIEW_JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=', 'base64');
 const seen = { keys: new Set(), paths: [] };
 
 function resetAlbum() {
@@ -113,7 +116,7 @@ const immichServer = http.createServer((req, res) => {
     // ?shared=true the shared ones, the user's own shared album included.
     if (u.searchParams.get('shared') === 'true') {
       if (sharedStatus !== 200) return json(sharedStatus, { message: 'Bad request' });
-      return json(200, [albumDto(OTHER_ALBUM, false), albumDto(SHARED_ALBUM, false)]);
+      return json(200, [...(sharedListsAll ? [albumDto(ALBUM, false)] : []), albumDto(OTHER_ALBUM, false), albumDto(SHARED_ALBUM, false)]);
     }
     return json(200, [albumDto(OTHER_ALBUM, false), albumDto(ALBUM, false), { id: 'not-a-uuid', albumName: 'x' }]);
   }
@@ -136,6 +139,13 @@ const immichServer = http.createServer((req, res) => {
       json(200, { albums: { items: [], total: 0, count: 0, nextPage: null, facets: [] },
         assets: { items, total: ids.length, count: items.length, nextPage: page * 2 < ids.length ? String(page + 1) : null, facets: [] } });
     });
+    return undefined;
+  }
+  const t = /^\/api\/assets\/([0-9a-f-]+)\/thumbnail$/.exec(u.pathname);
+  if (req.method === 'GET' && t && assets[t[1]] && u.searchParams.get('size') === 'preview') {
+    if (previewStatus !== 200) return json(previewStatus, { message: 'Missing required permission: asset.view' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+    res.end(PREVIEW_JPEG);
     return undefined;
   }
   const o = /^\/api\/assets\/([0-9a-f-]+)\/original$/.exec(u.pathname);
@@ -488,4 +498,57 @@ test('the API key never appears in any API response, an export or a replica', as
 test('the engine sends Immich albums to lib/immich, and the provider is offered everywhere', () => {
   assert.equal(folders.providerOf('immich'), immich);
   assert.ok(folders.offeredProviders().includes('immich'));
+});
+
+test('Immich 3 lists owned albums on ?shared=true too: an album is "shared" only by Immich\'s own flag', async () => {
+  sharedListsAll = true;
+  try {
+    const r = await call('admin', 'POST', '/immich/albums', { base_url: IMMICH, api_key: KEY });
+    assert.equal(r.status, 200, r.text);
+    const own = r.body.albums.find((a) => a.id === ALBUM);
+    assert.equal(own.shared, false, 'an album nobody else sees is not shared, whichever list it was on');
+    assert.equal(r.body.albums.find((a) => a.id === SHARED_ALBUM).shared, true);
+  } finally { sharedListsAll = false; }
+});
+
+test('errors a person can act on: not an Immich address, a name that does not resolve, metadata without a hint', async () => {
+  const notImmich = await call('admin', 'POST', '/immich/albums', { base_url: `${IMMICH}/somewhere`, api_key: KEY });
+  assert.equal(notImmich.status, 400);
+  assert.match(notImmich.body.error, /does not answer like Immich/);
+  const dns = await call('admin', 'POST', '/immich/albums', { base_url: 'http://immich-test-name.invalid:2283', api_key: KEY });
+  assert.equal(dns.status, 400);
+  assert.match(dns.body.error, /Could not find a server by that name/, 'a typing mistake is not called a private address');
+  assert.doesNotMatch(dns.body.error, /OUTBOUND_ALLOW/);
+  const meta = await call('admin', 'POST', '/immich/albums', { base_url: 'http://169.254.169.254', api_key: KEY });
+  assert.equal(meta.status, 400);
+  assert.match(meta.body.error, /will not connect to that address/);
+  assert.doesNotMatch(meta.body.error, /OUTBOUND_ALLOW/, 'cloud metadata can never be allowed, so no hint that it could');
+});
+
+test('a HEIC photo is synced as Immich\'s JPEG preview, never as the original', async () => {
+  const heicId = uuid();
+  const heic = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(12)]);
+  assets[heicId] = { name: 'IMG_0002.HEIC', type: 'IMAGE', mime: 'image/heic', bytes: heic };
+  albumAssets.push(heicId);
+  seen.paths.length = 0;
+  try {
+    previewStatus = 403;
+    let out = await sync();
+    assert.equal(out.summary.failed, 1, 'a key without asset.view: the photo is not synced');
+    assert.match(out.summary.errors.join(' '), /IMG_0002\.jpg: .*asset\.view/);
+    assert.ok(!seen.paths.some((p) => p.includes(`${heicId}/original`)), 'the HEIC original is never downloaded');
+
+    previewStatus = 200;
+    out = await sync();
+    assert.equal(out.summary.added, 1, out.summary.errors.join(' '));
+    const row = db.prepare('SELECT c.filename, c.mime_type FROM cloud_folder_items i JOIN content c ON c.id = i.content_id WHERE i.folder_id = ? AND i.remote_id = ?').get(folderId, heicId);
+    assert.deepEqual({ ...row }, { filename: 'IMG_0002.jpg', mime_type: 'image/jpeg' });
+    assert.ok(seen.paths.includes(`GET /api/assets/${heicId}/thumbnail?size=preview`));
+    assert.ok(!seen.paths.some((p) => p.includes(`${heicId}/original`)));
+    assert.equal((await sync()).summary.unchanged, mappedCount(), 'the next sync downloads nothing');
+  } finally {
+    previewStatus = 200;
+    albumAssets = albumAssets.filter((id) => id !== heicId);
+  }
+  assert.equal((await sync()).summary.removed, 1);
 });
