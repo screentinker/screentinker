@@ -1132,6 +1132,22 @@ function loadPlaylistCache() {
     return [];
   }
 }
+const SUSPENDED_KEY = "rd_suspended" + SCREEN_SUFFIX;
+function saveSuspension(s) {
+  try {
+    if (s) localStorage.setItem(SUSPENDED_KEY, JSON.stringify(s));
+    else localStorage.removeItem(SUSPENDED_KEY);
+  } catch (e) {
+  }
+}
+function loadSuspension() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SUSPENDED_KEY) || "null");
+    return v && typeof v === "object" ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
 function mediaUrl(it) {
   if (!it) return "";
   if (it.remote_url) return it.remote_url;
@@ -2140,6 +2156,7 @@ let playOrderState = {};
 const zoneOrderState = {};
 let zoneTimers = {};
 let zoneState = null;
+let accountSuspension = null;
 let campaign = null;
 let campaignRun = null;
 let campaignPreloads = [];
@@ -2819,7 +2836,12 @@ if (VIEWER_MODE) {
     document.getElementById("setupScreen").style.display = "none";
     const cachedPlaylist = loadPlaylistCache();
     const layoutKnown = localStorage.getItem(LAYOUT_CACHE_KEY) !== null;
-    if (cachedPlaylist.length > 0 && layoutKnown) {
+    accountSuspension = loadSuspension();
+    if (accountSuspension) {
+      console.log("[suspended] restored the suspension card; the cached playlist stays parked");
+      isPlaying = false;
+      showSuspendedCard();
+    } else if (cachedPlaylist.length > 0 && layoutKnown) {
       console.log("Restored cached playlist:", cachedPlaylist.length, "items");
       playlist = cachedPlaylist;
       try {
@@ -3827,6 +3849,8 @@ function connect(serverUrl) {
   }
   function enterRepairMode(message) {
     clearShareForUnpaired();
+    accountSuspension = null;
+    saveSuspension(null);
     forgetBrand();
     delete config.deviceId;
     delete config.deviceToken;
@@ -4494,6 +4518,7 @@ function setTalkDucking(on) {
   }
 }
 function triggerFire(trigger, source, carriedLease) {
+  if (typeof accountSuspension !== "undefined" && accountSuspension) return false;
   const container = document.getElementById("pipContainer");
   if (!container) return false;
   let items = Array.isArray(trigger.items) ? trigger.items : [];
@@ -4977,6 +5002,7 @@ function pipTeardown() {
   });
 }
 function pipShow(p) {
+  if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   const container = document.getElementById("pipContainer");
   if (!p || !container) return;
   try {
@@ -5144,6 +5170,9 @@ function declaredCapabilities() {
      * applySlideAudio), which is what the capability asserts — a player that only renders the
      * widget iframe would make no sound, because the tracks are metadata on the item. */
     "playback.slide_audio",
+    // A suspended payload is honoured in full: playback stops, the card stays up and survives a
+    // reboot until a normal payload (see handlePlaylistUpdate), and its assignments are ignored.
+    "player.suspend_hold",
     // CSS transform in a browser; the host rotates the output on BrightSign. Both real.
     "display.rotation",
     // #964: the Identify overlay (showIdentify), drawn by this page itself.
@@ -5930,6 +5959,8 @@ function handlePlaylistUpdate(data) {
   if (typeof takeFx !== "undefined" && takeFx && takeFx.data !== data) takeFxClear();
   if (data && data.take_fx && !data.suspended && typeof takeFxRun === "function" && takeFxRun(data)) return;
   if (data.suspended) {
+    accountSuspension = { reason: data.reason || null, message: data.message || null, detail: data.detail || null };
+    saveSuspension(accountSuspension);
     teardownCurrentMedia();
     stopSlideVo();
     stopSlideBed();
@@ -5941,13 +5972,33 @@ function handlePlaylistUpdate(data) {
       deferredRotationDeadline = null;
     }
     if (campaign) stopCampaign();
+    try {
+      if (typeof triggerStop === "function") {
+        triggerHeld = [];
+        triggerStop("suspended");
+      }
+    } catch (e) {
+    }
+    try {
+      if (typeof pipClear === "function") pipClear();
+    } catch (e) {
+    }
+    try {
+      offlinePlayOpen = null;
+    } catch (e) {
+    }
     isPlaying = false;
     playlist = [];
-    document.getElementById("playerContainer").style.display = "none";
-    const overlay = document.getElementById("statusOverlay");
-    overlay.style.display = "flex";
-    overlay.innerHTML = '\n          <div style="text-align:center;max-width:500px">\n            <div style="font-size:64px;margin-bottom:16px">&#9888;</div>\n            <h2 style="color:#f59e0b;margin-bottom:8px">'.concat(data.message || "Account Suspended", '</h2>\n            <p style="color:#94a3b8;font-size:16px;margin-bottom:24px">').concat(data.detail || "Please upgrade your plan.", '</p>\n            <p style="color:#64748b;font-size:13px">Visit your dashboard to manage your subscription</p>\n          </div>\n        ');
+    showSuspendedCard();
     return;
+  }
+  if (typeof accountSuspension !== "undefined" && accountSuspension) {
+    console.log("[suspended] suspension lifted, resuming playback");
+    accountSuspension = null;
+    saveSuspension(null);
+    playlist = [];
+    const pc = document.getElementById("playerContainer");
+    if (pc) pc.style.display = "";
   }
   const newItems = data.assignments || [];
   if (data.playback_order && data.playback_order !== playbackOrder) {
@@ -6279,6 +6330,12 @@ function renderDefaultContent() {
   return true;
 }
 function showNothingScheduled() {
+  if (typeof accountSuspension !== "undefined" && accountSuspension) {
+    isPlaying = false;
+    clearTimeout(scheduleRetryTimer);
+    showSuspendedCard();
+    return;
+  }
   if (!renderDefaultContent()) {
     teardownCurrentMedia();
     showStatus(_t("nothing_scheduled"));
@@ -6295,6 +6352,7 @@ function showNothingScheduled() {
   }, 3e4);
 }
 function startPlaybackAt(idx) {
+  if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   if (typeof campaignActive === "function" && campaignActive()) return;
   clearTimeout(scheduleRetryTimer);
   if (scheduleAllows(playlist[idx])) {
@@ -6348,6 +6406,10 @@ function updateAudioGuideQR(item) {
   }
 }
 function playCurrentItem() {
+  if (typeof accountSuspension !== "undefined" && accountSuspension) {
+    isPlaying = false;
+    return;
+  }
   if (typeof campaignActive === "function" && campaignActive()) return;
   if (!playlist.length || !Number.isFinite(currentIndex)) {
     teardownCurrentMedia();
@@ -6396,6 +6458,7 @@ function nextItem() {
     console.log("[Kiosk] advance ignored \u2014 a visitor is using the interactive page");
     return;
   }
+  if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   if (typeof campaignActive === "function" && campaignActive()) return;
   const bySkip = typeof bundleSkipAdvancing !== "undefined" && bundleSkipAdvancing;
   if (!bySkip && typeof bundleSkipGuard !== "undefined" && bundleSkipGuard) bundleSkipGuard.ended(Date.now() - currentItemStartedAt);
@@ -7550,6 +7613,7 @@ function renderVideoBuffered(item) {
 }
 function renderContent(item) {
   var _a, _b;
+  if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   if (typeof campaignActive === "function" && campaignActive()) return;
   renderSeq++;
   if (fullscreenBundleReg) {
@@ -8603,6 +8667,7 @@ function runCampaignStep(from) {
   }
 }
 function startCampaign(c) {
+  if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   stopCampaign();
   if (advanceTimer) {
     clearTimeout(advanceTimer);
@@ -9385,7 +9450,39 @@ function stopStreaming() {
     streamTimer = null;
   }
 }
+function showSuspendedCard() {
+  const s = typeof accountSuspension !== "undefined" && accountSuspension || {};
+  const container = document.getElementById("playerContainer");
+  if (container) container.style.display = "none";
+  const overlay = document.getElementById("statusOverlay");
+  if (!overlay) return;
+  overlay.style.display = "flex";
+  overlay.innerHTML = "";
+  const box = document.createElement("div");
+  box.style.cssText = "text-align:center;max-width:500px";
+  const icon = document.createElement("div");
+  icon.style.cssText = "font-size:64px;margin-bottom:16px";
+  icon.textContent = "\u26A0";
+  const h = document.createElement("h2");
+  h.style.cssText = "color:#f59e0b;margin-bottom:8px";
+  h.textContent = s.message || "Account Suspended";
+  const p = document.createElement("p");
+  p.style.cssText = "color:#94a3b8;font-size:16px;margin-bottom:24px";
+  p.textContent = s.detail || "Please upgrade your plan.";
+  const hint = document.createElement("p");
+  hint.style.cssText = "color:#64748b;font-size:13px";
+  hint.textContent = "Visit your dashboard to manage your subscription";
+  box.appendChild(icon);
+  box.appendChild(h);
+  box.appendChild(p);
+  box.appendChild(hint);
+  overlay.appendChild(box);
+}
 function showStatus(msg) {
+  if (typeof accountSuspension !== "undefined" && accountSuspension) {
+    showSuspendedCard();
+    return;
+  }
   const overlay = document.getElementById("statusOverlay");
   if (!overlay) return;
   try {
@@ -9404,6 +9501,7 @@ function showStatus(msg) {
   text.textContent = msg;
 }
 function hideStatus() {
+  if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   document.getElementById("statusOverlay").style.display = "none";
 }
 function setDisplayPower(on) {

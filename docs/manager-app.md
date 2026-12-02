@@ -28,6 +28,9 @@ without an app update.
   Android's capture prompt, runs in a foreground service with a Stop notification, and needs
   Android 8+. Native (MediaProjection + libwebrtc), because a WebView cannot capture the screen.
   Details: [screen-share.md](screen-share.md#phones-camera-and-the-android-app).
+- **Fix remounted screens** (#980): scan the QR a screen shows on **Identify** and its page opens in
+  the app; **Copy or swap configuration** swaps it with the screen that belongs in that spot
+  ([copy-screen-configuration.md](copy-screen-configuration.md)).
 - **Opens in the browser instead:** Advanced, Admin and Account settings open in a Custom Tab (the
   phone's browser), as do links to other sites. Advanced turns on the Advanced view for that account
   in the browser (`#/switch-advanced`).

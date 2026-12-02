@@ -169,12 +169,14 @@
        * object when it carried no plan (a non-capable screen is untouched), otherwise a copy without
        * `offline_plan`, so the plan never rides into st_payload_cache or a replay. */
       ingestLive: function (payload) {
+        // The operator took the screen away: the plan must not hand it back while offline, and a
+        // plan riding on a suspended payload is never adopted (checked before offline_plan).
+        if (payload && typeof payload === 'object' && payload.suspended) {
+          try { if (committed || pending) clear(); } catch (e) { /* fail open */ }
+          return payload;
+        }
         if (!payload || typeof payload !== 'object' || !own(payload, 'offline_plan')) {
-          try {
-            // The operator took the screen away. The plan must not hand it back while offline.
-            if (payload && payload.suspended && (committed || pending)) clear();
-            else seed();
-          } catch (e) { /* fail open */ }
+          try { seed(); } catch (e) { /* fail open */ }
           return payload;
         }
         var render = {}, k, incoming;

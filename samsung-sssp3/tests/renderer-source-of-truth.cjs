@@ -48,6 +48,8 @@ for (const hook of ['nativeOfflinePlanTick', 'stSetWidgetOffline', 'data-st-widg
 }
 assert.match(renderer, /function enterRepairMode\(message\)[\s\S]*clearOwnedState/, 'remote revocation repair mode clears native tenant state');
 assert.match(renderer, /nativeOfflinePlanTick\(\)[\s\S]*config\.paired/, 'offline schedule execution requires a valid pairing');
+assert.match(renderer, /function nativeOfflinePlanTick\(\) \{[^}]*accountSuspension\) return;/, 'an offline plan tick never lifts or plays under a suspension card');
+assert.match(renderer, /removeItem\(SUSPENDED_KEY\);\s*if \(window\.__STNative && window\.__STNative\.ready\) window\.__STNative\.persistStorage\(\)/, 'the suspension flag reaches the native journal');
 assert.equal((renderer.match(/\bvar offlinePlayOpen = null\b/g) || []).length, 1,
   'the upstream offline proof-of-play state must not be shadowed by the old native preamble');
 for (const helper of ['schedule-eval', 'unpair-gate', 'play-order', 'offline-play-queue', 'trigger-resolve', 'media-mute', 'orientation-style', 'wall-geometry', 'player-media-health']) {

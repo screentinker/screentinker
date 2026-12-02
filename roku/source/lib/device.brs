@@ -67,13 +67,15 @@ end function
 function ST_Capabilities() as object
     ' The roku BASELINE (server/lib/player-capabilities.js) plus what this build adds on top: HLS,
     ' the weekly power schedule and screen on/off, both of which a Roku honours by blanking the
-    ' screen (an app cannot switch the TV off).
+    ' screen (an app cannot switch the TV off). player.suspend_hold: a suspended payload clears the
+    ' stage (no plays) and its card stays until a normal payload; nothing cached replays it.
     return [
         "playback.video", "playback.image", "playback.widget", "playback.bundle",
         "playback.zones", "playback.transitions", "playback.hls",
         "audio.mute", "system.restart_player",
         "display.power", "display.power_schedule",
-        "clock.tz_table", "render.server_raster"
+        "clock.tz_table", "render.server_raster",
+        "player.suspend_hold"
     ]
 end function
 

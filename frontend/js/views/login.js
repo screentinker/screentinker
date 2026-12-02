@@ -1000,7 +1000,8 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     const known = ['expired', 'bad_state', 'no_code', 'no_email', 'email_unverified',
       'verification_failed', 'provider_refused', 'provider_unavailable', 'unknown_provider',
       'registration_disabled', 'account_exists_local', 'subject_mismatch', 'server_error',
-      'domain_not_allowed', 'account_exists_other_provider', 'sso_required', 'saml_transient_nameid', 'account_disabled'];
+      'domain_not_allowed', 'account_exists_other_provider', 'sso_required', 'saml_transient_nameid', 'account_disabled',
+      'removed_from_org'];
     const key = known.includes(ssoError) ? `auth.sso_err_${ssoError}` : 'auth.sso_failed';
     showToast(t(key), 'error');
   }

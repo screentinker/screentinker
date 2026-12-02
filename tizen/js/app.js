@@ -34,7 +34,8 @@
     fp: 'st_fingerprint',
     code: 'st_pairing_code',
     payload: 'st_payload_cache', // A2: last renderable playlist-update, replayed on cold-start/offline
-    clock: 'st_clock_offset'     // #group-sync: cached server-clock offset (survives reboot/outage)
+    clock: 'st_clock_offset',    // #group-sync: cached server-clock offset (survives reboot/outage)
+    suspended: 'st_suspended'    // {reason,message,detail} while the account is suspended (survives reboot)
   };
 
   // ---- persistent state ----
@@ -557,7 +558,7 @@
 
     // #109: PiP overlay — a pushed floating layer above the playlist. The player
     // fetches the uri itself (same trust model as remote_url content).
-    socket.on('device:pip-show', function (d) { pipOverlay.show(d); });
+    socket.on('device:pip-show', function (d) { if (suspension) return; pipOverlay.show(d); });   // nothing plays while suspended
     socket.on('device:pip-clear', function (d) { pipOverlay.clear(d && d.pip_id); });
   }
 
@@ -1193,10 +1194,34 @@
         if (socket && socket.connected && authenticated) return;
         // The operator is on the server prompt or a pairing code is up: never pull the stage over it.
         if (!elSetup.classList.contains('hidden') || !elPairing.classList.contains('hidden')) return;
+        // Suspended: only a live, non-suspended payload may take the card down (never the plan).
+        if (suspension) return;
         var p = offlinePlan.tick(lastPayload);   // parsed only when an edge is crossed
         if (p) onPlaylist(p);
       } catch (e) { /* the screen keeps what it has */ }
     }, 1000);
+  }
+
+  /*
+   * Account suspension (trial expired / over the plan's screen limit). Held in memory and in
+   * LS.suspended so a reboot comes back on the card instead of replaying LS.payload (which is kept,
+   * as is the media cache: an upgrade resumes at once). Only a non-suspended payload clears it.
+   */
+  var suspension = null;
+  function readSuspension() { try { var v = JSON.parse(get(LS.suspended) || 'null'); return v && typeof v === 'object' ? v : null; } catch (e) { return null; } }
+  // message/detail are server strings: built with textContent, never markup.
+  function showSuspendedCard(s) {
+    elStage.innerHTML = '';
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.style.position = 'relative';
+    var h = document.createElement('h1');
+    h.textContent = s.message || 'Display suspended';
+    var sub = document.createElement('p');
+    sub.className = 'sub';
+    sub.textContent = s.detail || '';
+    card.appendChild(h); card.appendChild(sub);
+    elStage.appendChild(card);
   }
 
   function onPlaylist(payload) {
@@ -1211,22 +1236,28 @@
     player.setInteractiveAllowed(interactiveOk);
     applyBackground(payload.background_color);
     if (payload.suspended) {
+      // Its assignments (if any) are the server's paused page for players that ignore the flag:
+      // never rendered here, never cached, never swept against.
+      suspension = { reason: payload.reason || null, message: payload.message || null, detail: payload.detail || null };
+      set(LS.suspended, JSON.stringify(suspension));
+      // player.stop() ends playback, slide audio and proof-of-play with it.
       player.stop();
       zoneRenderer.clear();
       wallZones.clear();
       wallController.exit();
+      groupSync.exit();   // its clock tick must not drive the player under the card
+      try { pipOverlay.clear(); } catch (e) {}
       // #320: an operator's uploaded shaders ride in with the playlist, keyed by the ids the items
       // reference. Tizen resolves a shader from the same global the web player does, so merging is
       // the whole integration and the packaged .wgt needs no rebuild. Missing id -> hard cut, as before.
       mergeCustomShaders(payload.custom_shaders);
       applyOrientation(payload.orientation || 'landscape');
-      elStage.innerHTML = '<div class="card" style="position:relative"><h1>' +
-        esc(payload.message || 'Display suspended') + '</h1><p class="sub">' +
-        esc(payload.detail || '') + '</p></div>';
+      showSuspendedCard(suspension);
       show(elStage);
       stageOwner = ''; // suspended card owns the stage; force a repaint when we resume
       return;
     }
+    if (suspension) { suspension = null; del(LS.suspended); }   // lifted: resume normally below
     // A2: cache the last RENDERABLE payload so a reboot / WS-outage with no connectivity replays it
     // instead of showing the idle card. Only non-suspended payloads are cached.
     try { set(LS.payload, JSON.stringify(payload)); } catch (e) {}
@@ -1373,7 +1404,8 @@
     connect();
   }
   elReset.addEventListener('click', function () {
-    del(LS.url); del(LS.id); del(LS.token); del(LS.code); del(LS.payload);
+    del(LS.url); del(LS.id); del(LS.token); del(LS.code); del(LS.payload); del(LS.suspended);
+    suspension = null;
     clearOfflinePlan(); // #825
     deviceId = null; deviceToken = null; serverUrl = null;
     if (socket) { try { socket.disconnect(); } catch (e) {} }
@@ -1500,9 +1532,12 @@
     // whose schedule ended while the panel was off never flashes up. No plan, or no opinion from
     // it, is the A2 replay exactly as before.
     var _bp = null;
-    try { _bp = offlinePlan ? offlinePlan.boot(lastPayload) : null; } catch (e) { _bp = null; }
+    // Suspended when it went down: the card, not the cached playlist or the offline plan.
+    var _sp = readSuspension();
+    if (_sp) { try { onPlaylist({ suspended: true, reason: _sp.reason, message: _sp.message, detail: _sp.detail }); } catch (e) {} }
+    else try { _bp = offlinePlan ? offlinePlan.boot(lastPayload) : null; } catch (e) { _bp = null; }
     if (_bp) { try { onPlaylist(_bp); } catch (e) { _bp = null; } }
-    var _cp = _bp ? null : get(LS.payload);
+    var _cp = (_bp || _sp) ? null : get(LS.payload);
     if (_cp) { try { onPlaylist(JSON.parse(_cp)); } catch (e) {} }
     connect();                                      // paired — reconnect to playback
   } else if (serverUrl) {

@@ -286,6 +286,72 @@ router.get('/mine', requireAuth, (req, res) => {
   }) });
 });
 
+/**
+ * Take `userId` out of `org`: their organization membership, every workspace membership in it, and
+ * what they set up there under their own name. Shared by leaving and by an admin removing someone (#970).
+ * The caller has already applied every rule; this only does it.
+ *
+ * ⚠️ RELEASED IN EVERY WORKSPACE OF THE ORGANIZATION, not only the ones they were a member of: an org
+ * admin reaches all of them without a workspace_members row, and the screens and files they added
+ * there (and their folder syncs, Canva links, REST-hook subscriptions) used to stay theirs, counting
+ * against their plan and running under their name after they were gone (lib/user-deletion.js
+ * releaseWorkspaceMember hands them to the owner). Pending invites to them in this organization are
+ * cancelled too. Returns { wsIds (the workspaces they were a member of), released, invites }.
+ */
+function takeOutOf(req, org, userId) {
+  const wsIds = db.prepare(`SELECT wm.workspace_id AS id FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id
+                             WHERE w.organization_id = ? AND wm.user_id = ?`).all(org.id, userId).map((r) => r.id);
+  const allWs = db.prepare('SELECT id FROM workspaces WHERE organization_id = ?').all(org.id).map((r) => r.id);
+  let released = null, invites = 0;
+  db.transaction(() => {
+    // Membership first: releaseWorkspaceMember leaves an org owner/admin's rows alone.
+    db.prepare('DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?').run(org.id, userId);
+    if (wsIds.length) {
+      db.prepare(`DELETE FROM workspace_members WHERE user_id = ? AND workspace_id IN (${wsIds.map(() => '?').join(',')})`).run(userId, ...wsIds);
+    }
+    if (allWs.length) {
+      released = require('../lib/user-deletion').releaseWorkspaceMember(db, { userId, workspaceIds: allWs });
+      invites = cancelInvites(allWs, userId);
+    }
+  })();
+  if (released && released.devices_moved) planToScreens(req, [...released.owners, userId]);
+  leaveRooms(org.id, userId);
+  try { require('../ws/dashboardSocket').tellAccessChanged(userId); } catch (_) { /* best effort */ }
+  return { wsIds, released: released || emptyRelease(), invites };
+}
+const emptyRelease = () => ({ canva_links: 0, cloud_folders_paused: 0, subscriptions: 0, devices_moved: 0, content_moved: 0, owners: [] });
+
+/** Pending invites to this person's address in these workspaces: a removed person does not walk back in on one. */
+function cancelInvites(wsIds, userId) {
+  const u = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+  if (!u || !u.email || !wsIds.length) return 0;
+  return db.prepare(`DELETE FROM workspace_invites WHERE lower(email) = lower(?) AND workspace_id IN (${wsIds.map(() => '?').join(',')})`)
+    .run(u.email, ...wsIds).changes;
+}
+
+/** "3 screens and 2 files moved to the owner, 1 folder sync paused": for the activity log. */
+function describeRelease(r) {
+  const parts = [];
+  if (r.devices_moved) parts.push(`${r.devices_moved} screen${r.devices_moved === 1 ? '' : 's'}`);
+  if (r.content_moved) parts.push(`${r.content_moved} file${r.content_moved === 1 ? '' : 's'}`);
+  const out = [];
+  if (parts.length) out.push(`${parts.join(' and ')} moved to the owner`);
+  if (r.cloud_folders_paused) out.push(`${r.cloud_folders_paused} folder sync${r.cloud_folders_paused === 1 ? '' : 's'} paused`);
+  if (r.canva_links) out.push(`${r.canva_links} Canva link${r.canva_links === 1 ? '' : 's'} removed`);
+  if (r.subscriptions) out.push(`${r.subscriptions} subscription${r.subscriptions === 1 ? '' : 's'} removed`);
+  return out.length ? `; ${out.join(', ')}` : '';
+}
+const releaseCounts = (r) => ({ devices_moved: r.devices_moved, content_moved: r.content_moved, cloud_folders_paused: r.cloud_folders_paused, canva_links: r.canva_links, subscriptions: r.subscriptions });
+
+/** Their open dashboards leave the rooms of this organization's workspaces they can no longer reach. */
+function leaveRooms(orgId, userId) {
+  const sock = require('../ws/dashboardSocket');
+  for (const w of db.prepare('SELECT id FROM workspaces WHERE organization_id = ?').all(orgId)) {
+    // dropUserFromWorkspace re-checks access first, so a workspace they still reach keeps them.
+    try { sock.dropUserFromWorkspace(userId, w.id); } catch (_) { /* best effort: writes are re-checked live anyway */ }
+  }
+}
+
 router.post('/:orgId/leave', requireAuth, (req, res) => {
   const org = db.prepare('SELECT id, name, owner_user_id FROM organizations WHERE id = ?').get(req.params.orgId);
   if (!org || !peopleIn(org.id).some((p) => p.id === req.user.id)) return res.status(404).json({ error: 'Organization not found' });
@@ -315,25 +381,153 @@ router.post('/:orgId/leave', requireAuth, (req, res) => {
     }
   }
 
-  const wsIds = db.prepare(`SELECT wm.workspace_id AS id FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id
-                             WHERE w.organization_id = ? AND wm.user_id = ?`).all(org.id, me).map((r) => r.id);
-  let released = null;
-  db.transaction(() => {
-    db.prepare('DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?').run(org.id, me);
-    if (wsIds.length) {
-      db.prepare(`DELETE FROM workspace_members WHERE user_id = ? AND workspace_id IN (${wsIds.map(() => '?').join(',')})`).run(me, ...wsIds);
-      // What they set up under their own name goes with the membership, and the screens and files
-      // they added go to the owner (lib/user-deletion.js).
-      released = require('../lib/user-deletion').releaseWorkspaceMember(db, { userId: me, workspaceIds: wsIds });
-    }
-  })();
-  if (released && released.devices_moved) planToScreens(req, [...released.owners, me]);
-  for (const id of wsIds) { try { require('../ws/dashboardSocket').dropUserFromWorkspace(me, id); } catch (_) { /* best effort */ } }
-  try { require('../ws/dashboardSocket').tellAccessChanged(me); } catch (_) { /* best effort */ }
-  logActivity(me, 'org:member_left', `${org.name} (${wsIds.length} workspace${wsIds.length === 1 ? '' : 's'})`, null, getClientIp(req));
+  const { wsIds, released } = takeOutOf(req, org, me);
+  logActivity(me, 'org:member_left', `${org.name} (${wsIds.length} workspace${wsIds.length === 1 ? '' : 's'})${describeRelease(released)}`, null, getClientIp(req));
   const now = db.prepare('SELECT owner_user_id FROM organizations WHERE id = ?').get(org.id);
   res.json({ success: true, organization: { id: org.id, name: org.name }, left_workspaces: wsIds.length,
     owner: publicUser(db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(now.owner_user_id)) });
+});
+
+/*
+ * ORGANIZATION ROLES (#970).
+ *
+ * Someone's organization role (org_member or org_admin) could be read in Members > Whole
+ * organization but changed nowhere, and only an owner or org admin can create a workspace, so a
+ * self-hosted team whose owner was not around had no way to give anyone that power.
+ *
+ *   PUT    /api/organizations/:orgId/members/:userId/role  { role: 'org_member' | 'org_admin' }
+ *   DELETE /api/organizations/:orgId/members/:userId       take them out of the organization
+ *
+ * WHO: the owner, an org admin, or the instance operator (a platform admin). The same people who
+ * run its other settings. An org admin may promote and demote other org admins, and themself: the
+ * same rule a workspace admin has over workspace admins (routes/workspaces.js PUT /:id/members/:userId).
+ * The owner cannot be outranked by it, because:
+ * NEVER THE OWNER. Their role is not changed and they are not removed here; handing the organization
+ * over (POST /:orgId/ownership) is the only way the owner's role moves.
+ * NEVER HEADLESS. A change that would leave the organization with no owner or admin is refused
+ * (409 LAST_ORG_ADMIN). With an owner row present that cannot happen; it guards an organization
+ * whose owner row was lost.
+ * TO WHOM: a role is changed only for someone who already has an organization membership (the
+ * role endpoint never creates one; an invitation does). Removal is for anyone in the organization (an
+ * org member, or a member of one of its workspaces). Anyone else, a made-up id or a person in ANOTHER
+ * organization, is the same 404.
+ * A caller outside the organization gets the organization's 404 (loadOrg).
+ * Removing yourself is leaving (POST /:orgId/leave), refused here so it has one set of rules.
+ * Removing someone who is the only administrator of a workspace others are still in is refused
+ * (409 LAST_WORKSPACE_ADMIN), as leaving is.
+ * A copy of an organization owned by another server (scale-out) refuses, as a hand-over does.
+ *
+ * WHAT GOES WITH THE ACCESS. Demoting an org admin takes away every workspace they reached only as an
+ * admin; removing someone takes away all of them. In each of those workspaces the screens and files
+ * they added move to the owner and their integrations are paused or removed (takeOutOf / releaseLost,
+ * lib/user-deletion.js releaseWorkspaceMember), with the counts in the answer and the activity log.
+ * IT STAYS DONE. A person their organization's identity provider manages (SCIM on, an active
+ * provisioned account) is refused with 409 SCIM_MANAGED: provisioning would put them straight back,
+ * so the change belongs in the identity provider. A removed person is recorded in
+ * org_removed_members, so signing in through the organization's single sign-on does not re-add them
+ * (routes/auth.js) until an admin invites them again; their pending invites here are cancelled.
+ */
+const ORG_ROLES = ['org_member', 'org_admin'];
+function mayManageMembers(req, orgId) {
+  if (isPlatformRole(req.user.role)) return true;
+  const m = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(orgId, req.user.id);
+  return !!m && (m.role === 'org_owner' || m.role === 'org_admin');
+}
+/** The target, if they are in this organization; null for anyone else (the caller answers 404). */
+function memberOf(org, userId) {
+  const p = peopleIn(org.id).find((x) => x.id === userId);
+  return p ? { ...p, org_role: p.org_role || null } : null;
+}
+const isOwner = (org, target) => target.id === org.owner_user_id || target.org_role === 'org_owner';
+const NOT_A_MEMBER = { error: 'Member not found' };
+
+/** Provisioning (SCIM) is on for this organization and manages this person: changes belong in the identity provider. */
+function scimManaged(orgId, userId) {
+  try {
+    const on = db.prepare('SELECT enabled FROM org_scim_settings WHERE organization_id = ?').get(orgId);
+    if (!on || !on.enabled) return false;
+    return !!db.prepare('SELECT 1 FROM scim_users WHERE organization_id = ? AND user_id = ? AND active = 1').get(orgId, userId);
+  } catch { return false; }   // no SCIM tables: nobody is provisioned
+}
+const SCIM_MANAGED = (target, what) => ({
+  error: `${target.name || target.email} is managed by your identity provider (user provisioning). ${what} there, and it will be applied here.`,
+  code: 'SCIM_MANAGED',
+});
+
+/**
+ * After a demotion: in every workspace of the organization they are not a member of themselves,
+ * what they added moves to the owner and their integrations stop (lib/user-deletion.js). Runs inside
+ * the caller's transaction, after the role is already org_member (releaseWorkspaceMember skips admins).
+ */
+function releaseLost(orgId, userId) {
+  const lost = db.prepare(`SELECT w.id FROM workspaces w WHERE w.organization_id = ?
+      AND NOT EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = w.id AND wm.user_id = ?)`).all(orgId, userId).map((r) => r.id);
+  return lost.length ? require('../lib/user-deletion').releaseWorkspaceMember(db, { userId, workspaceIds: lost }) : emptyRelease();
+}
+
+router.put('/:orgId/members/:userId/role', requireAuth, loadOrg, (req, res) => {
+  const org = req.org;
+  if (!mayManageMembers(req, org.id)) return res.status(403).json({ error: 'Only the organization\'s owner or an organization admin can change organization roles.' });
+  if (copiedHere(org.id)) return res.status(409).json(COPIED);
+  const role = req.body && typeof req.body.role === 'string' ? req.body.role : '';
+  if (!ORG_ROLES.includes(role)) return res.status(400).json({ error: 'Role must be org_member or org_admin' });
+  const target = memberOf(org, req.params.userId);
+  // Only someone with an organization membership has a role to change: this never creates one.
+  if (!target || !target.org_role) return res.status(404).json(NOT_A_MEMBER);
+  if (isOwner(org, target)) {
+    return res.status(403).json({ error: 'The owner\'s role cannot be changed. Hand the organization to someone else first (Settings).', code: 'ORG_OWNER' });
+  }
+  if (target.org_role === role) return res.json({ user_id: target.id, role, changed: false });
+  if (scimManaged(org.id, target.id)) return res.status(409).json(SCIM_MANAGED(target, 'Change their access'));
+  if (role === 'org_member') {
+    const leaders = db.prepare("SELECT COUNT(*) AS c FROM organization_members WHERE organization_id = ? AND role IN ('org_owner','org_admin') AND user_id != ?").get(org.id, target.id).c;
+    if (leaders === 0) return res.status(409).json({ error: 'This organization would have no owner or admin left. Make someone else an org admin first.', code: 'LAST_ORG_ADMIN' });
+  }
+
+  let released = emptyRelease();
+  db.transaction(() => {
+    db.prepare('UPDATE organization_members SET role = ? WHERE organization_id = ? AND user_id = ?').run(role, org.id, target.id);
+    if (role === 'org_member') released = releaseLost(org.id, target.id);
+  })();
+  if (released.devices_moved) planToScreens(req, [...released.owners, target.id]);
+  // An org admin reaches every workspace; one who is not any more leaves the rooms of those they no longer reach.
+  if (role === 'org_member') leaveRooms(org.id, target.id);
+  try { require('../ws/dashboardSocket').tellAccessChanged(target.id); } catch (_) { /* best effort */ }
+  logActivity(req.user.id, 'org:member_role_changed', `${org.name}: ${target.email} from ${target.org_role} to ${role}${describeRelease(released)}`, null, getClientIp(req));
+  res.json({ user_id: target.id, role, changed: true, released: releaseCounts(released) });
+});
+
+router.delete('/:orgId/members/:userId', requireAuth, loadOrg, (req, res) => {
+  const org = req.org;
+  if (!mayManageMembers(req, org.id)) return res.status(403).json({ error: 'Only the organization\'s owner or an organization admin can remove someone from it.' });
+  if (copiedHere(org.id)) return res.status(409).json(COPIED);
+  const target = memberOf(org, req.params.userId);
+  if (!target) return res.status(404).json(NOT_A_MEMBER);
+  if (isOwner(org, target)) {
+    return res.status(403).json({ error: 'Cannot remove the organization owner. Hand the organization to someone else first (Settings).', code: 'ORG_OWNER' });
+  }
+  if (target.id === req.user.id) return res.status(400).json({ error: 'To leave this organization yourself, use Leave in Settings > Your organizations.', code: 'USE_LEAVE' });
+  if (scimManaged(org.id, target.id)) return res.status(409).json(SCIM_MANAGED(target, 'Remove them'));
+  if (target.org_role === 'org_admin') {
+    const leaders = db.prepare("SELECT COUNT(*) AS c FROM organization_members WHERE organization_id = ? AND role IN ('org_owner','org_admin') AND user_id != ?").get(org.id, target.id).c;
+    if (leaders === 0) return res.status(409).json({ error: 'This organization would have no owner or admin left. Make someone else an org admin first.', code: 'LAST_ORG_ADMIN' });
+  }
+  const blocking = headlessIfGone(org.id, target.id);
+  if (blocking.length) {
+    return res.status(409).json({
+      error: `${target.name || target.email} is the only administrator of ${blocking.map((w) => w.name).join(', ')}. Make someone else an administrator there first.`,
+      code: 'LAST_WORKSPACE_ADMIN', workspaces: blocking,
+    });
+  }
+  const { wsIds, released, invites } = takeOutOf(req, org, target.id);
+  // Signing in through the organization's single sign-on does not put them back; an invitation does.
+  db.prepare(`INSERT INTO org_removed_members (organization_id, user_id, removed_by) VALUES (?, ?, ?)
+              ON CONFLICT(organization_id, user_id) DO UPDATE SET removed_by = excluded.removed_by, removed_at = strftime('%s','now')`)
+    .run(org.id, target.id, req.user.id);
+  logActivity(req.user.id, 'org:member_removed',
+    `${org.name}: ${target.email} (${wsIds.length} workspace${wsIds.length === 1 ? '' : 's'})${describeRelease(released)}${invites ? `; ${invites} pending invite${invites === 1 ? '' : 's'} cancelled` : ''}`,
+    null, getClientIp(req));
+  res.json({ success: true, user_id: target.id, left_workspaces: wsIds.length, released: releaseCounts(released), invites_cancelled: invites });
 });
 
 module.exports = router;

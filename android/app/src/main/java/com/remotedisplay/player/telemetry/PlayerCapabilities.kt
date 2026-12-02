@@ -154,6 +154,10 @@ object PlayerCapabilities {
                 // baseline: an older APK never sees the plan (the server strips it), so this
                 // declaration is what earns it. Unconditional, like offline.cache above it.
                 "offline.schedule_plan",
+                // The player holds a suspension itself (SuspendGate): every engine stops, the card
+                // stays, no proof-of-play, no offline replay. Without it the server sends the
+                // one-item paused page instead of the suspended flag (server lib/paused-card.js).
+                "player.suspend_hold",
                 // 3.0 site cache: DownloadCoordinator tries the site's LAN cache box first and keeps
                 // the bytes only if they hash to the origin's sha256 (ContentCache.fetchFromSiteCache),
                 // falling back to the origin on any failure. Declared so the payload carries the box.

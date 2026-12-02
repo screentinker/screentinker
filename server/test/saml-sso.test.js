@@ -32,7 +32,7 @@ const { freePort } = require('./helpers/free-port');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let proc, BASE, DATA_DIR, LOG;
-let ADMIN, ORG, PROVIDER;
+let ADMIN, ORG, PROVIDER, PAT_TOKEN;
 const IDP_ENTITY = 'https://idp.acme.test/saml';
 const KEYS = {};
 
@@ -213,6 +213,7 @@ test('a signed response to our request signs the person in and joins them to the
   const c = await api('/api/auth/sso/claim', { method: 'POST', headers: { Cookie: `st_sso_claim=${claim[1]}` } });
   assert.equal(c.status, 200, JSON.stringify(c.body));
   assert.equal(c.body.user.email, 'pat@acme.test');
+  PAT_TOKEN = c.body.token;
   const u = q1('SELECT id, auth_provider, provider_id, name FROM users WHERE email = ?', 'pat@acme.test');
   assert.equal(u.auth_provider, PROVIDER.slug);
   assert.equal(u.provider_id, 'pat-0001');
@@ -227,6 +228,29 @@ test('a signed response to our request signs the person in and joins them to the
   run('INSERT INTO saml_requests (id, value, created_at) VALUES (?, ?, ?)', id, new Date().toISOString(), Date.now());
   assert.equal(ssoError((await postAcs(resp)).location), 'verification_failed');
   assert.ok(q1('SELECT 1 AS x FROM saml_used_assertions'), 'the assertion was recorded');
+});
+
+test('#970: someone an admin removed is not put back by signing in through the org SSO, until invited again', async () => {
+  const pat = q1('SELECT id FROM users WHERE email = ?', 'pat@acme.test');
+  assert.ok(PAT_TOKEN, 'the earlier sign-in gave Pat a session');
+  const rm = await api(`/api/organizations/${ORG}/members/${pat.id}`, auth(undefined, 'DELETE'));
+  assert.equal(rm.status, 200, JSON.stringify(rm.body));
+  assert.ok(q1('SELECT 1 AS x FROM org_removed_members WHERE organization_id = ? AND user_id = ?', ORG, pat.id), 'the removal is recorded');
+
+  const id = await startLogin();
+  const back = await postAcs(samlResponse({ inResponseTo: id }));
+  assert.equal(ssoError(back.location), 'removed_from_org', back.location);
+  assert.equal(q1('SELECT 1 AS x FROM organization_members WHERE organization_id = ? AND user_id = ?', ORG, pat.id), undefined, 'not re-added');
+  assert.equal(q1('SELECT 1 AS x FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id WHERE w.organization_id = ? AND wm.user_id = ?', ORG, pat.id), undefined);
+
+  // An admin inviting them again is the way back.
+  const inv = await api(`/api/workspaces/${ADMIN.ws}/invites`, auth({ email: 'pat@acme.test', role: 'workspace_viewer' }));
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  const acc = await api(`/api/auth/accept-invite/${inv.body.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${PAT_TOKEN}` } });
+  assert.equal(acc.status, 200, JSON.stringify(acc.body));
+  assert.equal(q1('SELECT 1 AS x FROM org_removed_members WHERE organization_id = ? AND user_id = ?', ORG, pat.id), undefined, 'accepting clears it');
+  const again = await postAcs(samlResponse({ inResponseTo: await startLogin() }));
+  assert.equal(again.location, '/app#/login?sso=1', again.location);
 });
 
 test('an unsolicited (IdP-initiated) response is refused', async () => {

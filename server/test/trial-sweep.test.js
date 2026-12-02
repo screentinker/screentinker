@@ -55,8 +55,10 @@ function mkUser({ plan_id = 'pro', trial_plan = 'pro', trial_started = null, str
 }
 function mkDevice(userId, createdAt) {
   const id = uid('d');
-  db.prepare('INSERT INTO devices (id, name, user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run(id, 'screen ' + id, userId, createdAt, createdAt);
+  // Declares the hold, so these screens get the `suspended` card shape (test/self-hosted-never-suspends
+  // covers the one-item paused page an undeclared, older player gets instead).
+  db.prepare('INSERT INTO devices (id, name, user_id, created_at, updated_at, capabilities) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, 'screen ' + id, userId, createdAt, createdAt, JSON.stringify(['player.suspend_hold']));
   return id;
 }
 const row = (id) => db.prepare('SELECT plan_id, trial_started, trial_expired_at, trial_ending_email_sent_at, trial_expired_email_sent_at FROM users WHERE id = ?').get(id);
@@ -211,7 +213,7 @@ test('after the downgrade the second screen gets a suspended "Trial Expired" pay
   const blocked = buildPlaylistPayload(second);
   assert.equal(blocked.suspended, true);
   assert.equal(blocked.reason, 'trial_expired');
-  assert.deepEqual(blocked.assignments, []);
+  assert.deepEqual(blocked.assignments.map((a) => a.widget_id), ['st-paused-card-trial'], 'only the reserved paused page');
 
   const playing = buildPlaylistPayload(first);
   assert.equal(playing.suspended, undefined);

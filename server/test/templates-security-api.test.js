@@ -3,7 +3,7 @@
 /*
  * Templates library — adversarial API / multi-tenancy / SSRF tests against a REAL server process.
  *
- * Spawns `node server.js` on port 3103 (TEMPLATES_SEC_PORT overrides) with a throwaway DATA_DIR,
+ * Spawns `node server.js` on a free port (helpers/free-port; TEMPLATES_SEC_PORT pins one) with a throwaway DATA_DIR,
  * TEST catalog keys only (TEMPLATE_CATALOG_PUBLIC_KEY), and drives it over HTTP with:
  *   platform_admin, org owner (org A), org admin (org A), workspace editor + viewer (ws A),
  *   platform_operator (support-session role), a user in ANOTHER org (org B / ws B),
@@ -27,8 +27,10 @@ const pkg = require('../lib/templates/package');
 const signing = require('../lib/templates/signing');
 const { freePort } = require('./helpers/free-port');
 
-const PORT = Number(process.env.TEMPLATES_SEC_PORT || 3103);
-const BASE = `http://127.0.0.1:${PORT}`;
+// A fixed port (3103) collided whenever two full suites ran at once: the second run's 31 tests all
+// failed with "port 3103 is busy". The port is drawn in before(), like every other server suite.
+let PORT = Number(process.env.TEMPLATES_SEC_PORT || 0);
+let BASE = '';
 const TMP = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'st-tpl-sec-'));
 const DATA_DIR = path.join(TMP, 'data');
 const CONTENT_DIR = path.join(DATA_DIR, 'uploads', 'content');
@@ -136,6 +138,8 @@ function stValues(html) {
 /* ------------------------------------------------------------------ boot + seed */
 
 before(async () => {
+  if (!PORT) PORT = await freePort();
+  BASE = `http://127.0.0.1:${PORT}`;
   // Refuse to reuse a port somebody else holds.
   await new Promise((resolve, reject) => {
     const s = http.createServer(); s.once('error', () => reject(new Error(`port ${PORT} is busy`)));

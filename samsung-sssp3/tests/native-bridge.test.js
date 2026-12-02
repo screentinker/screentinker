@@ -685,3 +685,39 @@ test('Samsung capture uses the LFD plugin and returns the captured image', () =>
   assert.ok(calls.some(x => x[0] === 'Execute' && x[1] === 'Move' && x[2] === '/tmp/capture_screen.jpg'));
   assert.ok(calls.some(x => x[0] === 'src' && /^file:\/\/\/mtd_down\/common\/screentinker\/capture-\d+-\d+\.jpg$/.test(x[1])));
 });
+test('a suspended payload is applied at once: no download, no plan write, and NO eviction of cached media', () => {
+  const e = environment({ 'http://example.test/uploads/content/a.png': '%PNG%DATA' }), activated = [];
+  const item = { ...image, file_size: 9 };
+  e.b.accept({ assignments: [item] }, p => activated.push(p));
+  const cachedPath = e.b._test.path(item);
+  assert.equal(e.files[cachedPath], '%PNG%DATA');
+  e.storage.st_offline_plan = JSON.stringify({ states: [] });
+  // The server's paused page rides along for players that ignore the flag: never fetched here.
+  const paused = { widget_id: 'st-paused-card', widget_type: 'paused', duration_sec: 3600 };
+  const suspended = { suspended: true, reason: 'device_limit', message: 'Device Limit Reached', assignments: [paused] };
+  e.b.accept(suspended, p => activated.push(p));
+  assert.equal(activated[activated.length - 1], suspended, 'handed straight to the renderer');
+  assert.equal(e.downloads.length, 0, 'nothing downloaded');
+  assert.equal(e.files[cachedPath], '%PNG%DATA', 'cached media kept for an instant resume after an upgrade');
+  assert.equal(e.storage.st_offline_plan, JSON.stringify({ states: [] }), 'the offline plan is not overwritten');
+});
+test('a suspension drops an in-flight download, so the older playlist cannot land over the card later', () => {
+  const e = environment(), activated = [];
+  e.b.accept({ assignments: [{ ...image, file_size: 9 }] }, p => activated.push(p));
+  let flushes = 0;
+  while (e.downloads.length === 0 && flushes++ < 8) for (const s of e.scheduled.splice(0)) if (s.ms) s.fn();
+  assert.equal(e.downloads.length, 1, 'a download is in flight');
+  const suspended = { suspended: true, assignments: [] };
+  e.b.accept(suspended, p => activated.push(p));
+  assert.deepEqual(activated, [suspended]);
+  e.files[e.downloads[0].destination] = true; e.done('1000?1');
+  assert.deepEqual(activated, [suspended], 'the finished download did not apply the old playlist');
+});
+test('the suspension flag is part of the durable native journal', () => {
+  const e = environment();
+  e.storage.rd_suspended = JSON.stringify({ reason: 'trial_expired' });
+  assert.ok(e.b.persistStorage());
+  delete e.storage.rd_suspended;
+  e.b.restoreStorage();
+  assert.equal(JSON.parse(e.storage.rd_suspended).reason, 'trial_expired', 'a reboot comes back suspended');
+});

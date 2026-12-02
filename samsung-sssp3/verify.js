@@ -73,6 +73,7 @@ const expectedCapabilities = [
   'playback.video', 'playback.image', 'playback.widget', 'playback.zones', 'playback.pip',
   'playback.sssp3_fit_renditions',
   'remote.screenshot', 'system.restart_player', 'sync.clock', 'clock.tz_table', 'offline.schedule_plan',
+  'player.suspend_hold',
 ];
 const renderer = readEntry(zip, 'renderer-main.js');
 const capabilityMatch = /function declaredCapabilities\(\)\s*\{\s*return (\[[^\]]*\])\.slice\(\);\s*\}/.exec(renderer);

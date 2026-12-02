@@ -101,7 +101,7 @@ const NOT_WORKSPACE_SCOPED = Object.freeze({
   // workspaces (lib/scim/provision.js filters origin_node_id IS NULL), so a copied one is never written.
   'scim.js': 'identity provisioning from an organization\'s IdP; never writes a copied workspace (lib/scim/provision.js)',
   'org-scim.js': 'organization-level provisioning settings; mappings refuse a copied workspace',
-  'org-ownership.js': 'organization-level (who owns it, who is in it); both mutating routes refuse an organization copied from another node (copiedHere), asserted below',
+  'org-ownership.js': 'organization-level (who owns it, who is in it, their organization role #970); every mutating route refuses an organization copied from another node (copiedHere), asserted below',
   'org-member-email.js': 'an org admin changing an SSO member\'s address (#965); refuses an organization copied from another node (copiedHere), asserted below',
   'subscription.js': 'billing, owner-only, not scaled (Phase D)',
   'stripe.js': 'webhook from Stripe, not a user write',
@@ -305,14 +305,15 @@ test('org-member-email.js: a copied organization\'s member addresses are changed
   assert.ok(guardAt < body.indexOf('applyAdminChange('), 'before it writes');
 });
 
-test('org-ownership.js: a copied organization is not handed over or left on this node', () => {
+test('org-ownership.js: a copied organization is not handed over, left, or has its members changed on this node', () => {
   const src = read('routes/org-ownership.js');
   assert.match(src, /function copiedHere\(orgId\)[\s\S]{0,200}origin_node_id IS NOT NULL/, 'it knows a copied organization by its workspaces');
-  for (const route of ["router.post('/:orgId/ownership'", "router.post('/:orgId/leave'"]) {
+  for (const route of ["router.post('/:orgId/ownership'", "router.post('/:orgId/leave'", "router.put('/:orgId/members/:userId/role'", "router.delete('/:orgId/members/:userId'"]) {
+    assert.ok(src.includes(route), route + ' exists');
     const body = src.slice(src.indexOf(route), src.indexOf(route) + 900);
     const guardAt = body.indexOf('copiedHere(');
     assert.ok(guardAt > 0, route + ' checks for a copy');
-    for (const write of ['handOver(', 'DELETE FROM', 'db.transaction']) {
+    for (const write of ['handOver(', 'takeOutOf(', 'DELETE FROM', 'UPDATE organization_members', 'INSERT INTO organization_members', 'db.transaction']) {
       const w = body.indexOf(write);
       if (w !== -1) assert.ok(guardAt < w, route + ': the check comes before ' + write);
     }

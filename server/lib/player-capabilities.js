@@ -277,6 +277,14 @@ const CAPABILITIES = [
   // disconnected. Kept opt-in because an older cache player only knows its last
   // playlist and must not be handed a potentially large plan it would ignore.
   'offline.schedule_plan',
+  /* The player HOLDS a suspension (hosted plan limit / lapsed trial): on `suspended: true` it stops
+   * every engine, keeps its own card up, logs no proof-of-play and does not replay its offline
+   * copy until a payload that is not suspended arrives (Android SuspendGate, the web player's
+   * handlePlaylistUpdate). A player that does not declare it is sent no `suspended` flag at all,
+   * just the one-item server-rendered paused page (lib/paused-card.js), because Android up to
+   * 3.2.6 kept cycling its cached playlist behind the card. In NO baseline: only a build that
+   * actually holds the suspension may claim it. */
+  'player.suspend_hold',
 ];
 
 const CAP_SET = new Set(CAPABILITIES);

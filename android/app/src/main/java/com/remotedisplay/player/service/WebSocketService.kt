@@ -983,6 +983,10 @@ class WebSocketService : Service() {
         Log.w("WebSocketService", "Server rejected device ($reason) — settle=${settleSec}s")
         pairingCodeLive = false // this registration was rejected — the local code is NOT pairable
         config.clearDeviceCredentials()
+        // A terminal rejection (unpaired, deleted, credentials gone) ends any plan suspension too:
+        // the next pairing is a fresh screen and the server says again if it is still over the
+        // limit. A transient hold keeps it, so the card cannot drop for a reclaim-settle retry.
+        if (settleSec <= 0) com.remotedisplay.player.player.SuspendGate(config.suspendStore).clear()
         if (settleSec > 0) repairHoldUntilMs = SystemClock.elapsedRealtime() + settleSec * 1000L
         if (!awaitingRepair) {
             awaitingRepair = true

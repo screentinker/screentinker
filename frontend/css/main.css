@@ -2426,6 +2426,10 @@ tr[hidden] { display: none; }
 .org-role-pill { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; color: #c4b5fd; background: rgba(139,92,246,.14); }
 .ws-chip { display: inline-block; margin: 0 4px 4px 0; padding: 2px 8px; border-radius: 6px; font-size: 12px; background: var(--bg-input); border: 1px solid var(--border); }
 .ws-chip em { font-style: normal; color: var(--text-muted); margin-left: 4px; }
+.org-owner-note { margin-top: 6px; font-size: 11px; }
+.org-owner-note a { color: var(--text-muted); }
+.org-member-actions { white-space: nowrap; }
+.org-member-actions .btn + .btn { margin-left: 6px; }
 .platform-subhead { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); margin: 4px 0 10px; }
 .platform-minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 20px; }
 .platform-mini { display: flex; flex-direction: column; gap: 1px; padding: 12px 14px; border-radius: var(--radius); background: var(--bg-card); border: 1px solid var(--border); text-decoration: none; color: inherit; }

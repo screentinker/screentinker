@@ -35,6 +35,9 @@ CAPABILITIES_ALWAYS = [
     # A meeting-room display's buttons work here: the engine passes #panel (player/engine.py) and the
     # screen is a touch panel. The server's no-show release waits for a screen that declares it.
     "room.panel",
+    # A suspended payload is honoured in full (player/engine.py on_payload): playback stops, the card
+    # holds across reconnects and reboots, its assignments are ignored and nothing is cached or pruned.
+    "player.suspend_hold",
 ]
 
 

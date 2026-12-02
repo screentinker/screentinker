@@ -996,6 +996,21 @@ function widgetIframeSandboxForWorkspace(workspaceId) {
 
 // Render widget as HTML page
 router.get('/:id/render', (req, res) => {
+  /*
+   * The reserved paused page a suspended screen plays (lib/paused-card.js). Not a widgets row: its
+   * text is one of two fixed strings chosen by the id itself, never by the query or a device lookup,
+   * so it renders nothing a caller controls and says nothing about any screen. No script runs.
+   */
+  const pausedCard = require('../lib/paused-card');
+  if (pausedCard.isPausedCardId(req.params.id)) {
+    const html = pausedCard.renderHtml(req.params.id);
+    if (!html) return res.status(404).send('Widget not found');
+    // security-ok(security-header-off): framed by the player's sandboxed iframe like every render; fixed text, CSP default-src 'none'
+    res.removeHeader('X-Frame-Options');
+    res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors *");
+    res.set('Cache-Control', 'no-cache');
+    return res.type('html').send(html);
+  }
   const widget = db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id);
   if (!widget) return res.status(404).send('Widget not found');
   // A weather, clock or radar widget set to follow the screen takes its place from the screen that

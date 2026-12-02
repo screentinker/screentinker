@@ -17,6 +17,7 @@ import { mountWifiNetworks } from '../components/wifi-networks.js';
 import { mountLedSettings, isLedScreen } from '../components/led-settings.js';
 import * as cui from '../components/corporate-ui.js';
 import { openDeviceMoveDialog } from '../components/device-move-dialog.js';
+import { openConfigCopyDialog } from '../components/device-config-copy-dialog.js';
 import { setupViewAccess } from '../components/view-access-card.js';
 import { mountDeviceSection as mountScreenVerify } from '../components/screen-verify.js';
 import { mountPreviewAtTime, renderGroupAt } from '../components/preview-at-time.js';
@@ -1001,6 +1002,9 @@ async function loadDevice(deviceId, activeTab = null) {
           ${can('remote.screen_share') ? `<button class="btn btn-secondary btn-sm" id="shareScreenBtn" style="display:none">&#128421;&#65039; ${t('screen_share.start')}</button>` : ''}
           ${device.android_version && !device.android_version.startsWith('Web/') && !isNativeDevice(device) && !isRokuDevice(device) ? `
           <button data-advanced-ui class="btn btn-secondary btn-sm" id="deviceOwnerBtn" title="${t('device.owner_provision.tip')}">${t('device.owner_provision.btn')}</button>` : ''}
+          ${/* #980: not data-advanced-ui, because the Manager app (Simple view) opens this page from an
+                Identify QR to fix remounted panels. Editors only; the server checks again. */ ''}
+          ${canEditWorkspace() && !device.mirror_of ? `<button class="btn btn-secondary btn-sm" id="configCopyBtn">${t('config_copy.button')}</button>` : ''}
           <button data-advanced-ui class="btn btn-secondary btn-sm" id="moveDeviceBtn">${t('move.button')}</button>
           <button data-advanced-ui class="btn btn-secondary btn-sm" id="blockDeviceBtn">${device.blocked ? 'Unblock' : 'Block'}</button>
           <button class="btn btn-danger btn-sm" id="deleteDeviceBtn">${t('device.remove')}</button>
@@ -3466,6 +3470,12 @@ function setupActions(device) {
     } catch (err) { showToast(err.message, 'error'); }
     finally { blockBtn.disabled = false; }
   });
+
+  // #980 copy or swap configuration with another screen (components/device-config-copy-dialog.js).
+  // Either way this screen's settings may have changed, so the page draws itself again.
+  document.getElementById('configCopyBtn')?.addEventListener('click', () => openConfigCopyDialog(device, {
+    onDone: () => { if (window.location.hash.startsWith(`#/device/${device.id}`)) loadDevice(device.id); },
+  }));
 
   // Move to another workspace of the organization (components/device-move-dialog.js). Once moved
   // the screen is no longer in this workspace, so the page goes back to the dashboard.

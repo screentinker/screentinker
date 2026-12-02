@@ -834,6 +834,9 @@ export const api = {
   // Move screens to another workspace of the same organization (admins of both).
   previewMoveDevices: (ids, workspaceId, { bring = false } = {}) => request(`/devices/move-workspace/preview?device_ids=${encodeURIComponent(ids.join(','))}&workspace_id=${encodeURIComponent(workspaceId)}${bring ? '&bring_playlist=1' : ''}`),
   moveDevices: (ids, workspaceId, opts = {}) => request('/devices/move-workspace', { method: 'POST', body: JSON.stringify({ device_ids: ids, workspace_id: workspaceId, ...opts }) }),
+  // #980: copy one screen's configuration onto another, or swap two (mode 'copy' | 'swap').
+  previewConfigCopy: (fromId, toId, mode, classes) => request(`/devices/config-copy/preview?from_device_id=${encodeURIComponent(fromId)}&to_device_id=${encodeURIComponent(toId)}&mode=${encodeURIComponent(mode)}${classes && classes.length ? `&classes=${encodeURIComponent(classes.join(','))}` : ''}`),
+  applyConfigCopy: (fromId, toId, mode, classes, opts = {}) => request('/devices/config-copy', { method: 'POST', body: JSON.stringify({ from_device_id: fromId, to_device_id: toId, mode, classes, ...opts }) }),
 
   // Playlists
   getPlaylists: () => request('/playlists'),
@@ -987,6 +990,9 @@ export const api = {
   getWorkspaceMembers: (id) => request(`/workspaces/${id}/members`),
   getOrganizationMembers: (workspaceId) => request(`/workspaces/${workspaceId}/organization-members`),
   // #965: an org admin changing the address of a person the organization's own SSO signs in.
+  // #970: an organization member's role (org_member / org_admin), and taking someone out of the organization.
+  setOrganizationMemberRole: (orgId, userId, role) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/role`, { method: 'PUT', body: JSON.stringify({ role }) }),
+  removeOrganizationMember: (orgId, userId) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
   changeMemberEmail: (orgId, userId, email) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/email`, { method: 'PUT', body: JSON.stringify({ email }) }),
   getWorkspaceInvites: (id) => request(`/workspaces/${id}/invites`),
 

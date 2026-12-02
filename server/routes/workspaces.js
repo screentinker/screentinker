@@ -130,6 +130,7 @@ router.get('/target-orgs', (req, res) => {
  * owner. Several orgs and no id is AMBIGUOUS and says so rather than guessing — picking "the first
  * one" would silently create the workspace in the wrong tenant.
  */
+const ORG_ADMIN_NEEDED_TO_CREATE = "Only an organization owner or admin can create a workspace. Ask your organization's owner or an org admin to make you an org admin (Members > Whole organization).";
 function resolveTargetOrg(req) {
   const requested = req.body && req.body.organization_id ? String(req.body.organization_id) : null;
 
@@ -150,7 +151,8 @@ function resolveTargetOrg(req) {
   ).all(req.user.id);
   if (owned.length === 1) return { organizationId: owned[0].organization_id };
   if (owned.length === 0) {
-    return { error: { status: 403, message: 'Only an organization owner or admin can create a workspace' } };
+    // #970: say who can grant it, and where; the role is changed in Members > Whole organization.
+    return { error: { status: 403, message: ORG_ADMIN_NEEDED_TO_CREATE, code: 'ORG_ADMIN_REQUIRED' } };
   }
   return { error: { status: 400, message: 'You administer more than one organization — specify organization_id' } };
 }
@@ -168,7 +170,7 @@ function resolveTargetOrg(req) {
  */
 router.post('/', (req, res) => {
   const target = resolveTargetOrg(req);
-  if (target.error) return res.status(target.error.status).json({ error: target.error.message });
+  if (target.error) return res.status(target.error.status).json({ error: target.error.message, ...(target.error.code ? { code: target.error.code } : {}) });
   const organizationId = target.organizationId;
   // A new workspace inside a copied organization is the primary's to create (see router.param above).
   if (isCopiedOrganization(organizationId)) return replicaProxy.proxyToPrimary(req, res, appConfig);
@@ -612,7 +614,25 @@ router.get('/:id/organization-members', (req, res) => {
   const rank = { org_owner: 0, org_admin: 1 };
   const members = [...people.values()].sort((a, b) =>
     (rank[a.org_role] ?? 2) - (rank[b.org_role] ?? 2) || String(a.name || a.email).localeCompare(String(b.name || b.email)));
-  res.json({ organization: org, workspaces, members });
+  // #970: who the caller may change the organization role of, or remove (routes/org-ownership.js
+  // PUT /:orgId/members/:userId/role, DELETE /:orgId/members/:userId). The owner is never one of them,
+  // and nobody is removed here by themself (that is leaving). Hints for the controls; those routes check again.
+  const canManage = isOrgAdmin || isPlatformRole(req.user.role);
+  const ownerId = (db.prepare('SELECT owner_user_id FROM organizations WHERE id = ?').get(orgId) || {}).owner_user_id;
+  // Someone their identity provider manages (SCIM on, an active provisioned account) is changed there.
+  let scimManaged = new Set();
+  try {
+    const on = db.prepare('SELECT enabled FROM org_scim_settings WHERE organization_id = ?').get(orgId);
+    if (on && on.enabled) scimManaged = new Set(db.prepare('SELECT user_id FROM scim_users WHERE organization_id = ? AND active = 1').all(orgId).map((r) => r.user_id));
+  } catch (_) { /* no SCIM tables */ }
+  for (const m of members) {
+    const owner = m.org_role === 'org_owner' || m.user_id === ownerId;
+    m.scim_managed = scimManaged.has(m.user_id);
+    // A role only for someone with an organization membership (the role endpoint never creates one).
+    m.role_editable = canManage && !owner && !!m.org_role && !m.scim_managed;
+    m.removable = canManage && !owner && m.user_id !== req.user.id && !m.scim_managed;
+  }
+  res.json({ organization: org, workspaces, members, can_manage_roles: canManage, viewer_user_id: req.user.id });
 });
 
 // GET /:id/invites - admin only. Pending (non-expired) rows.
