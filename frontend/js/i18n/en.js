@@ -9425,6 +9425,7 @@ export default {
   'slides.ds_no_data': "No data yet: sync this source first",
   'data_sources.images_line': "Slide images from this source: {n}.",
   'data_sources.images_warn': "Some could not be fetched; those keep their last good image:",
+  'data_sources.images_running': "Fetching slide images in the background. Screens update when they arrive.",
   // #940: a slide photo from a data source field (an image URL the server downloads)
   'slides.ds_image.source': "Source",
   'slides.ds_image.library': "Content library",

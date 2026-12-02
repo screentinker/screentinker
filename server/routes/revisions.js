@@ -107,7 +107,9 @@ router.get('/:type/:id/:rev/render', requireWorkspaceRead, (req, res) => {
   if (!rev || rev.resource_id !== req.params.id) return res.status(404).json({ error: 'Revision not found' });
   const state = revisions.parseJson(rev.state, {});
   const { renderWidgetHtml, imageResolverFor } = require('./widgets');
-  const html = renderWidgetHtml(state.widget_type || row.widget_type, state.config || {}, { resolveImage: imageResolverFor ? imageResolverFor(row) : undefined });
+  const type = state.widget_type || row.widget_type;
+  // #940: a slide's data-source images resolve in the widget's own workspace, as on the screen.
+  const html = renderWidgetHtml(type, state.config || {}, { resolveImage: imageResolverFor ? imageResolverFor(row) : undefined, workspaceId: type === 'slide' ? row.workspace_id : undefined });
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'private, no-store');
   res.send(html);

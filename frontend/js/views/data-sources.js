@@ -141,6 +141,8 @@ function renderDataSourcesList(container) {
         if (r && r.last_status === 'error') showToast(r.last_error || t('common.error'), 'error');
         else showToast(syncResultMessage(r), 'success');
         await loadDataSources();
+        // #940: the slide images download after the answer; refresh the card until the pass ends.
+        if (r && r.images_pending) pollImagePass(btn.dataset.id);
       } catch (err) {
         showToast(err.message, 'error');
         btn.disabled = false;
@@ -215,6 +217,7 @@ function sourceSummary(ds) {
  */
 function imageStatusLine(ds) {
   const st = ds.image_status;
+  if (st && typeof st === 'object' && st.running) return `<div class="ds-card-sub" role="status" style="margin:4px 0 0">${esc(t('data_sources.images_running'))}</div>`;
   if (!st || typeof st !== 'object' || !(st.fields > 0)) return '';
   const errs = Array.isArray(st.errors) ? st.errors.slice(0, 5) : [];
   const line = t('data_sources.images_line', { n: Number(st.images) || 0 });
@@ -260,6 +263,28 @@ function renderDataSourceCard(ds) {
         <button class="btn btn-sm btn-danger" data-act="del" data-id="${esc(ds.id)}" ${canWrite() ? '' : 'hidden'}>${esc(t('common.delete'))}</button>
       </div>
     </article>`;
+}
+
+/*
+ * After "Sync now" the image pass runs on the server in the background: reload the list every few
+ * seconds while this source's pass is running, at most ~2.5 minutes (the pass's own time budget).
+ */
+// One timer PER SOURCE: syncing a second card must not stop watching the first one's pass.
+const imagePollTimers = new Map();
+function pollImagePass(id, tries = 30) {
+  clearTimeout(imagePollTimers.get(id));
+  imagePollTimers.delete(id);
+  if (tries <= 0) return;
+  imagePollTimers.set(id, setTimeout(async () => {
+    imagePollTimers.delete(id);
+    if (!document.getElementById('dataSourcesContainer')) return;   // left the page
+    let list;
+    try { list = await api.getDataSources(); } catch (_) { return; }
+    const ds = (list || []).find((x) => x.id === id);
+    // Still running: ask again without repainting (an open variables drawer stays open).
+    if (ds && ds.image_status && ds.image_status.running) { pollImagePass(id, tries - 1); return; }
+    await loadDataSources();
+  }, 5000));
 }
 
 /*

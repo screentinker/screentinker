@@ -127,6 +127,15 @@ function boundFields(workspaceId, slug) {
   return out;
 }
 
+/** Would an image pass for this source do anything? (a bound field, or field rows to clear) */
+function hasImageWork(row) {
+  if (!row || !row.id || !row.workspace_id) return false;
+  const db = dbOf();
+  if (copiedWorkspace(db, row.workspace_id)) return false;
+  if (boundFields(row.workspace_id, row.slug).size) return true;
+  try { return !!db.prepare('SELECT 1 FROM data_source_image_fields WHERE data_source_id = ?').get(row.id); } catch (_) { return false; }
+}
+
 /* ============================== render side ============================== */
 
 /**
@@ -289,20 +298,22 @@ const tenantWindow = new Map();   // tenant -> [epoch ms of each attempt in the 
 /** May tenant `tenant` make one more attempt for `sourceId` now? Counts the attempt when it may. */
 function takeBudget(sourceId, tenant = 'none', now = Date.now()) {
   let total = 0;
-  let active = 0;
+  let busyTenants = 0;
   for (const [t, ts] of tenantWindow) {
     const live = ts.filter((x) => now - x < 60000);
-    if (live.length) { tenantWindow.set(t, live); total += live.length; active++; } else tenantWindow.delete(t);
+    if (live.length) { tenantWindow.set(t, live); total += live.length; busyTenants++; } else tenantWindow.delete(t);
   }
   const mine = tenantWindow.get(tenant) || [];
-  const tenants = active + (mine.length ? 0 : 1);
+  const tenants = busyTenants + (mine.length ? 0 : 1);
   const pool = LIMITS.globalPerMinute - LIMITS.reservePerMinute;
   const share = Math.min(LIMITS.perTenantPerMinute, Math.max(1, Math.floor(pool / tenants)));
   const src = (sourceWindow.get(sourceId) || []).filter((t) => now - t < 3600000);
-  sourceWindow.set(sourceId, src);
+  // An empty window is forgotten, so a source that stopped fetching leaves nothing behind.
+  if (src.length) sourceWindow.set(sourceId, src); else sourceWindow.delete(sourceId);
   if (src.length >= LIMITS.perSourcePerHour || mine.length >= share || total >= LIMITS.globalPerMinute) return false;
   // The shared pool is spent: only a tenant still under the floor may use the reserve.
   if (total >= pool && mine.length >= Math.min(LIMITS.reserveFloor, share)) return false;
+  sourceWindow.set(sourceId, src);
   mine.push(now);
   tenantWindow.set(tenant, mine);
   src.push(now);
@@ -417,12 +428,52 @@ function displayName(slug, url) {
 }
 
 // Written under contentDir as `<uuid>.part`, the shape ingest/replace take (lib/upload-sniff).
-function stage(buf) {
+// Asynchronous: contentDir can be a network share on-prem, and up to 10 MB written synchronously
+// there would stall every request this process serves.
+async function stage(buf) {
   const config = require('../../config');
   const p = path.join(config.contentDir, `${crypto.randomUUID()}.part`);
-  fs.mkdirSync(config.contentDir, { recursive: true });
-  fs.writeFileSync(p, buf, { mode: 0o644 });
+  await fs.promises.mkdir(config.contentDir, { recursive: true });
+  try { await fs.promises.writeFile(p, buf, { mode: 0o644 }); } catch (e) {
+    fs.promises.unlink(p).catch(() => { /* never created */ });
+    throw e;
+  }
   return p;
+}
+
+/*
+ * The columns a content draft takes from the BYTES (content-replace.js approval branch). A managed
+ * item can carry such a draft that THIS MODULE made, before replacements skipped approval:
+ * publishing it later would put an OLD feed picture back, and while it sits there the URL's
+ * validators describe bytes no screen shows. See fetchOneWithin.
+ *
+ * ⚠️ ONLY THE SYSTEM'S OWN DRAFT. A person may Replace a managed item by hand (PUT
+ * /api/content/:id/replace) while approval is on; that draft is waiting in the approval queue and
+ * must survive every pass, with the validators left alone. Told apart by history: a system replace
+ * never recorded a revision (keepHistory: false) and ingest records none, while every person's
+ * replace, restore or edit records one under their actor. Any revision other than the system's or
+ * the boot-time baseline snapshot means the draft may be a person's, so it is kept (the safe side). No table: kept too.
+ */
+const BYTE_DRAFT_KEYS = ['filepath', 'mime_type', 'file_size', 'thumbnail_path', 'width', 'height', 'duration_sec', 'byte_digest', 'bundle_entry'];
+function systemByteDraftOf(db, live) {
+  if (!live || !live.draft_json) return null;
+  let d = null;
+  try { d = JSON.parse(live.draft_json); } catch (_) { return null; }
+  if (!d || typeof d !== 'object' || !d.filepath) return null;
+  try {
+    if (db.prepare("SELECT 1 FROM revisions WHERE resource_type = 'content' AND resource_id = ? AND COALESCE(actor_kind, 'user') NOT IN ('system', 'baseline') LIMIT 1").get(live.id)) return null;
+  } catch (_) { return null; }
+  return d;
+}
+/** Drop the bytes part of a managed item's SYSTEM draft (its files too); any other pending edit stays. */
+function dropByteDraft(db, contentId) {
+  const live = db.prepare('SELECT * FROM content WHERE id = ?').get(contentId);
+  const d = systemByteDraftOf(db, live);
+  if (!d) return;
+  try { require('../revisions').disposeDraftFiles(db, contentId, d, live); } catch (_) { /* the orphan sweep is the fallback */ }
+  const rest = { ...d };
+  for (const k of BYTE_DRAFT_KEYS) delete rest[k];
+  db.prepare('UPDATE content SET draft_json = ? WHERE id = ?').run(Object.keys(rest).length ? JSON.stringify(rest) : null, contentId);
 }
 
 const ACTOR = { userId: null, kind: 'system', label: 'Data source images' };
@@ -430,6 +481,11 @@ const ACTOR = { userId: null, kind: 'system', label: 'Data source images' };
 /* ============================== the sync ============================== */
 
 const busy = new Set();
+// Source id -> the newest data that arrived while a pass for it was running. Run once more when
+// that pass ends, so a newer sync's images (a table edited during a deck-save pass, say) do not wait
+// for the next poll. Only the newest is kept: one follow-up pass, however many syncs came in.
+const again = new Map();
+const queued = new Set();   // follow-up passes scheduled but not started yet
 let io = null;
 function setIo(ref) { io = ref || null; }
 
@@ -451,12 +507,15 @@ async function syncImages(row, data, { now = Date.now() } = {}) {
   if (!row || !row.id || !row.workspace_id || !data || typeof data !== 'object') return null;
   const db = dbOf();
   if (copiedWorkspace(db, row.workspace_id)) return null;
-  if (busy.has(row.id)) return null;
+  if (busy.has(row.id)) { again.set(row.id, data); return null; }
   const fields = boundFields(row.workspace_id, row.slug);
   const prevRows = new Map(db.prepare('SELECT * FROM data_source_image_fields WHERE data_source_id = ?').all(row.id).map((r) => [r.field, r]));
   if (!fields.size && !prevRows.size) return null;
   busy.add(row.id);
   const summary = { at: Math.floor(now / 1000), fields: fields.size, images: 0, fetched: 0, unchanged: 0, failed: 0, skipped: 0, errors: [] };
+  // The card says a pass is running (it may now run after "Sync now" has answered); the previous
+  // pass's counts and warnings stay until this one replaces them.
+  markRunning(db, row.id, Math.floor(now / 1000));
   const warn = (msg) => { if (summary.errors.length < 10) summary.errors.push(String(msg).slice(0, 300)); };
   const changed = new Set();
   try {
@@ -553,15 +612,53 @@ async function syncImages(row, data, { now = Date.now() } = {}) {
     })();
     for (const id of orphans) { try { retire(db, id); } catch (_) { /* the sweep is the fallback */ } }
     summary.images = db.prepare('SELECT COUNT(*) AS n FROM data_source_image_fields WHERE data_source_id = ?').get(row.id).n;
-    try { db.prepare('UPDATE data_sources SET image_status = ? WHERE id = ?').run(JSON.stringify(summary), row.id); } catch (_) { /* */ }
+    writeStatus(db, row.id, summary);
     return { changedFields: [...changed], summary };
   } catch (e) {
     console.warn(`[data-source-images] ${row.slug}: ${e && e.message}`);
+    writeStatus(db, row.id, summary);   // clears the running mark too
     return { changedFields: [...changed], summary };
   } finally {
     busy.delete(row.id);
+    if (again.has(row.id)) {
+      const next = again.get(row.id);
+      again.delete(row.id);
+      // Counted as running from here until the follow-up pass marks itself busy (isRunning).
+      queued.add(row.id);
+      const t = setTimeout(() => {
+        queued.delete(row.id);
+        let fresh = null;
+        try { fresh = dbOf().prepare('SELECT * FROM data_sources WHERE id = ?').get(row.id); } catch (_) { fresh = null; }
+        if (fresh) passAndBump(fresh, next).catch((e) => console.warn(`[data-source-images] ${e && e.message}`));
+      }, 0);
+      t.unref?.();
+    }
   }
 }
+
+function markRunning(db, sourceId, atSec) {
+  try {
+    let prev = null;
+    try { prev = JSON.parse(db.prepare('SELECT image_status FROM data_sources WHERE id = ?').get(sourceId)?.image_status || 'null'); } catch (_) { prev = null; }
+    const st = prev && typeof prev === 'object' && !Array.isArray(prev) ? prev : {};
+    db.prepare('UPDATE data_sources SET image_status = ? WHERE id = ?').run(JSON.stringify({ ...st, running: true, started_at: atSec }), sourceId);
+  } catch (_) { /* a status line, never the pass */ }
+}
+
+/*
+ * The pass's result on the card. While a follow-up pass is due (a newer sync came in) the running
+ * mark stays, so the card keeps saying so instead of flickering to "done" between the two.
+ */
+function writeStatus(db, sourceId, summary) {
+  try {
+    if (!summary) return;
+    const out = again.has(sourceId) ? { ...summary, running: true, started_at: summary.at } : summary;
+    db.prepare('UPDATE data_sources SET image_status = ? WHERE id = ?').run(JSON.stringify(out), sourceId);
+  } catch (_) { /* a status line, never the pass */ }
+}
+
+/** True while an image pass for this source is running or queued to run again in this process. */
+const isRunning = (sourceId) => busy.has(sourceId) || again.has(sourceId) || queued.has(sourceId);
 
 const shortUrl = (u) => (u.length > 120 ? u.slice(0, 117) + '...' : u);
 
@@ -591,13 +688,21 @@ async function fetchOne(db, row, m, live, url, owner) {
 
 async function fetchOneWithin(db, row, m, live, url, owner, maxBytes) {
   const nowSec = Math.floor(Date.now() / 1000);
-  const validators = live && m.status === 'ok' && (m.etag || m.last_modified) ? { etag: m.etag || null, lastModified: m.last_modified || null } : null;
+  // ⚠️ No validators while the item has a SYSTEM byte draft: they were stored for bytes that never
+  // went live, and a 304 to them would keep the screens on the old picture for good. A person's
+  // pending replace says nothing about the feed's bytes: validators as usual.
+  const validators = live && m.status === 'ok' && !systemByteDraftOf(db, live) && (m.etag || m.last_modified) ? { etag: m.etag || null, lastModified: m.last_modified || null } : null;
   const got = await fetchImage(url, { validators, maxBytes });
+  // A full answer (extra.fetched) REPLACES the validators, even with none: an old ETag kept past a
+  // 200 that sent none would describe other bytes.
   const ok = (contentId, outcome, extra = {}) => {
+    const fetched = extra.fetched ? 1 : 0;
     db.prepare(`UPDATE data_source_images SET content_id = ?, status = 'ok', last_error = NULL, fail_count = 0, checked_at = ?,
-                  fetched_at = COALESCE(?, fetched_at), etag = COALESCE(?, etag), last_modified = COALESCE(?, last_modified)
+                  fetched_at = CASE WHEN ? = 1 THEN ? ELSE fetched_at END,
+                  etag = CASE WHEN ? = 1 THEN ? ELSE etag END,
+                  last_modified = CASE WHEN ? = 1 THEN ? ELSE last_modified END
                 WHERE data_source_id = ? AND url_hash = ?`)
-      .run(contentId, nowSec, extra.fetched ? nowSec : null, extra.etag || null, extra.lastModified || null, row.id, m.url_hash);
+      .run(contentId, nowSec, fetched, nowSec, fetched, extra.etag || null, fetched, extra.lastModified || null, row.id, m.url_hash);
     return { contentId, outcome };
   };
   if (got.notModified) {
@@ -607,7 +712,11 @@ async function fetchOneWithin(db, row, m, live, url, owner, maxBytes) {
   validateImage(got.buffer);
   const digest = crypto.createHash('sha256').update(got.buffer).digest('hex');
   const meta = { fetched: true, etag: got.etag, lastModified: got.lastModified };
-  if (live && live.byte_digest === digest) return ok(live.id, 'unchanged', meta);
+  if (live && live.byte_digest === digest) {
+    // Live already shows these bytes: a leftover SYSTEM byte draft is older, never to be published.
+    dropByteDraft(db, live.id);
+    return ok(live.id, 'unchanged', meta);
+  }
 
   // The same bytes already managed for this workspace (another URL, another source): share it.
   const twin = db.prepare(`SELECT c.id FROM content c WHERE c.workspace_id = ? AND c.byte_digest = ?
@@ -619,7 +728,7 @@ async function fetchOneWithin(db, row, m, live, url, owner, maxBytes) {
     .get(live.id, row.id, m.url_hash).n > 0;
   if (twin && (!live || twin.id !== live.id)) return { ...ok(twin.id, 'shared', meta), orphan: live && !sharedLive ? live.id : null };
 
-  const staged = stage(got.buffer);
+  const staged = await stage(got.buffer);
   try {
     const file = { path: staged, size: got.buffer.length, originalname: displayName(row.slug, url) };
     if (live && !sharedLive) {
@@ -627,8 +736,17 @@ async function fetchOneWithin(db, row, m, live, url, owner, maxBytes) {
       // keepHistory: false. A feed that changes its picture hourly would otherwise pile up retained
       // versions under .history, which the storage quota (content.file_size) never sees. The id stays
       // the same, so players keep their reference and re-cache on the revision bump.
-      const r = await require('../content-replace').replaceContentBytes({ content: live, file, actor: ACTOR, writer: null, reqOrIo: io, keepHistory: false });
+      //
+      // approval: false. The picture is live data from the source, like the text bound next to it,
+      // which is never held for review either (and a NEW address is ingested and shown at once). A
+      // draft here had no reviewer, and the validators stored with it made the next pass a 304 that
+      // kept the old picture on every screen until someone approved a draft nobody saw.
+      const r = await require('../content-replace').replaceContentBytes({ content: live, file, actor: ACTOR, writer: null, reqOrIo: io, keepHistory: false, approval: false });
       if (r.status !== 200) throw new ImageError((r.body && r.body.error) || 'The image could not be stored', 'store');
+      // Belt and braces: bytes that did not go live are not "replaced", and storing their validators
+      // would turn the next pass into a 304. An error here makes the next pass fetch in full.
+      if (r.body && r.body.draft) throw new ImageError('The new image is waiting for approval', 'draft');
+      dropByteDraft(db, live.id);
       return ok(live.id, 'replaced', meta);
     }
     const content = await require('../content-ingest').ingestUploadedFile({ file, userId: owner, workspaceId: row.workspace_id });
@@ -725,11 +843,16 @@ async function runFor(workspaceId) {
     let data = null;
     try { data = JSON.parse(row.cached_data || 'null'); } catch (_) { data = null; }
     if (!data) continue;
-    const r = await require('../outbound-ledger').withContext({ workspaceId }, () => syncImages(row, data));
-    if (r && r.changedFields.length) require('./service').bumpDependentWidgets(row, Math.floor(Date.now() / 1000), r.changedFields, null, { strictlyAfter: true });
-    out.push({ id: row.id, result: r });
+    out.push({ id: row.id, result: await passAndBump(row, data) });
   }
   return out;
+}
+
+/** One image pass outside a sync (save trigger, follow-up pass), bumping the slides it changed. */
+async function passAndBump(row, data) {
+  const r = await require('../outbound-ledger').withContext({ workspaceId: row.workspace_id }, () => syncImages(row, data));
+  if (r && r.changedFields.length) require('./service').bumpDependentWidgets(row, Math.floor(Date.now() / 1000), r.changedFields, null, { strictlyAfter: true });
+  return r;
 }
 
 let lastSweep = 0;
@@ -740,11 +863,11 @@ function maybeSweep(now = Date.now()) {
   try { return sweep({ now }); } catch (e) { console.warn(`[data-source-images] sweep: ${e && e.message}`); return null; }
 }
 
-function _reset() { reserved.clear(); busy.clear(); sourceWindow.clear(); tenantWindow.clear(); tenantCache.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
+function _reset() { reserved.clear(); busy.clear(); again.clear(); queued.clear(); sourceWindow.clear(); tenantWindow.clear(); tenantCache.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
 
 module.exports = {
   LIMITS, IMAGE_MIMES, BINDING_RE,
   parseBinding, normalizeBinding, boundFields, applyToSlideConfig, fieldImages,
-  syncImages, sweep, maybeSweep, requestFor, runFor, setIo, validateImage, checkUrl, urlHash, takeBudget, budgetUsed, tenantOf,
+  syncImages, sweep, maybeSweep, requestFor, runFor, setIo, isRunning, hasImageWork, validateImage, checkUrl, urlHash, takeBudget, budgetUsed, tenantOf,
   _reset,
 };

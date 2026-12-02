@@ -118,8 +118,17 @@ How it works (`server/lib/data-sources/images.js`):
   owned by the organization owner for the storage quota). The same address in several fields is one
   item; the same bytes at another address share it. Changed bytes at the same address are replaced
   through `lib/content-replace.js` with `keepHistory: false` (same id, revision bumped, the old file
-  deleted rather than kept under `.history`, where it would sit outside the storage quota), and the
-  slides showing it get a new revision.
+  deleted rather than kept under `.history`, where it would sit outside the storage quota) and
+  `approval: false`, and the slides showing it get a new revision. Not held for review when the
+  workspace requires approval: the picture is live data from the source, like the text bound next
+  to it, and a new address is shown at once too. (A system draft had no reviewer, and the next
+  conditional fetch answered 304 to its validators, so the screens kept the old picture.) A byte
+  draft the system left on a managed item is dropped and its validators are not sent; a person's
+  own pending Replace of the item (it has a revision under their name) is never touched.
+- **Sync now** answers once the data is stored; the image pass continues in the background
+  (`images_pending: true` in the answer, `image_status.running` on the card until it ends), under
+  the same limits as every other pass. A sync arriving while a pass for the same source runs is
+  not lost: that pass runs once more with the newest data when it ends.
 - The slide then references that item: it is in `widget_media`, so players cache it offline like
   any library photo, and the page never contains the remote address.
 - A failed download, a refused address or bytes that are not an image keep the field's last good

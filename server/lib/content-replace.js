@@ -56,8 +56,14 @@ function pushDevices(reqOrIo, deviceIds) {
  * `keepHistory: false` (lib/data-sources/images.js only): the old bytes are not retained under
  * .history and no revision is recorded. For a server-managed item refreshed from a feed, where the
  * history would grow outside the storage quota and nobody restores a previous feed picture.
+ *
+ * `approval: false` (lib/data-sources/images.js only): the new bytes go live even when the
+ * workspace requires approval. Approval reviews what a PERSON authored; live data a slide pulls
+ * from a source is not authored and is never held for review (release-policy.js says the same of
+ * text from a data source). A system draft of a feed picture had no reviewer and stranded the
+ * change: the next conditional fetch answered 304 and the screens kept the old picture (#1000).
  */
-async function replaceContentBytes({ content, file, actor, writer = null, reqOrIo = null, keepHistory = true }) {
+async function replaceContentBytes({ content, file, actor, writer = null, reqOrIo = null, keepHistory = true, approval = true }) {
   if (writer) {
     const guard = require('./corporate/guard');
     try { guard.assertMediaWritable(writer, 'content', content.id); } catch (e) {
@@ -71,7 +77,7 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   }
   const policy = require('./release-policy');
   const revisions = require('./revisions');
-  const approvalOn = !!(content.workspace_id && policy.approvalRequired(db, content.workspace_id));
+  const approvalOn = approval !== false && !!(content.workspace_id && policy.approvalRequired(db, content.workspace_id));
 
   // Same content-derived naming as the main ingest path (lib/upload-sniff) — the caller
   // does not choose the extension here either. A non-media upload 400s.
