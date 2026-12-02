@@ -84,6 +84,53 @@ widgets and HTML bundles, and for a slide you only want see-through in one playl
 For the full recipe, see
 [An overlay banner over a slideshow](layouts-and-campaigns.md#an-overlay-banner-over-a-slideshow).
 
+## Photos from a data source (#940)
+
+A photo element, a lettering element and the slide background can take their picture from a data
+source field instead of the content library. In the editor: **Source** > **From a data source**,
+then the **Field**. The slide stores one tag, for example:
+
+```json
+{ "kind": "image", "content_ds": "{{ds:events.row1_photo}}", "content_id": "<optional fallback>" }
+{ "background_ds": "{{ds:events.row1_photo}}" }
+```
+
+Example: a headless CMS connected as a REST API source `events` (table shape) returns rows with
+`name`, `date` and `photo` (`https://cms.example.com/assets/jazz-night.jpg`). One slide per event:
+background `{{ds:events.row1_photo}}`, text `{{ds:events.row1_name}}` and `{{ds:events.row1_date}}`.
+
+How it works (`server/lib/data-sources/images.js`):
+
+- Only fields some slide binds as an image are downloaded, by the server, when the source syncs
+  (before the new data is stored, so words and picture change together) and shortly after a deck
+  with a binding is saved. The value must be an `http(s)` address.
+- Every request goes through `lib/ssrf-guard.js` `guardedRequest`: public addresses only (cloud
+  metadata always refused; private ranges only where the operator opened them with
+  `OUTBOUND_ALLOW_HOSTS` / `OUTBOUND_ALLOW_PRIVATE`, see `docs/outbound-requests.md`), the socket
+  pinned to the vetted address, every redirect (at most 3) re-vetted, a 20 s deadline and a 10 s idle
+  timeout, at most 10 MB (less when the plan's storage is nearly full). No credential of the source
+  is sent.
+- The bytes must sniff as JPEG, PNG, GIF or WebP (the Content-Type is ignored) and declare at most
+  16384 px a side and 40 megapixels.
+- A good picture becomes an ordinary library item (tagged `data-source` and `data-source:<slug>`,
+  owned by the organization owner for the storage quota). The same address in several fields is one
+  item; the same bytes at another address share it. Changed bytes at the same address are replaced
+  through `lib/content-replace.js` (same id, revision bumped, previous version kept), and the slides
+  showing it get a new revision.
+- The slide then references that item: it is in `widget_media`, so players cache it offline like
+  any library photo, and the page never contains the remote address.
+- A failed download, a refused address or bytes that are not an image keep the field's last good
+  picture (else the element's own `content_id`, else nothing) and add a warning to the source's card
+  on the Data Sources page. A failing address is retried with back-off (1 minute, doubling, up to
+  6 hours).
+- Limits: 50 distinct addresses per source per sync, 300 downloads per source per hour, 120 per
+  server per minute, 3 at a time, 2 minutes per source per sync.
+- A picture no field has shown for 24 hours (or whose source was deleted) is deleted from the
+  library, unless something else uses it (a playlist, a schedule, another slide).
+- Scale-out: the node that syncs the source (the primary, for a copied workspace) fetches. The
+  field table `data_source_image_fields` replicates so a replica renders the same picture; the fetch
+  ledger `data_source_images` stays on the fetching node.
+
 ## Not included
 
 - **Rotation.** The renderer's entrance animations move elements with CSS transforms, so a

@@ -68,6 +68,8 @@ function pollDueDataSources() {
     // Scale-out: a copied data source is fetched by the primary; its cached_data arrives by
     // replication. The replica could not decrypt its credentials anyway.
     const rows = db.prepare(`SELECT id, workspace_id, slug, name, type, config, last_fetched_at, last_status FROM data_sources WHERE ${LOCAL_ROWS_SQL('data_sources')}`).all();
+    // #940: images no slide has shown for a while (or whose source is gone) are retired.
+    try { require('./images').maybeSweep(); } catch (_) { /* never stops the poller */ }
     for (const row of rows) {
       if (inFlight.has(row.id)) continue;
       let config = {};
@@ -87,7 +89,7 @@ function pollDueDataSources() {
 
 function startDataSourcesPoller(socketIo, intervalMs = 60000) {
   if (pollTimer) return;
-  if (socketIo) ioInstance = socketIo;
+  if (socketIo) { ioInstance = socketIo; try { require('./images').setIo(socketIo); } catch (_) { /* */ } }
   const initial = setTimeout(pollDueDataSources, 5000);
   initial.unref?.();
   pollTimer = setInterval(pollDueDataSources, intervalMs);
@@ -207,6 +209,20 @@ async function syncDataSourceRow(row, force) {
       }
     }
 
+    /*
+     * #940: the images slides bind from this data (lib/data-sources/images.js), fetched BEFORE the
+     * new data is stored, so a slide's words and its picture change in the same render. Fields whose
+     * image changed (a new item, or the same item replaced) move the slides that show them even when
+     * the data text did not change. Never fails the sync: a bad image keeps its last good one.
+     */
+    let imageFields = [];
+    try {
+      const img = await require('./images').syncImages(row, resolvedData);
+      if (img && Array.isArray(img.changedFields)) imageFields = img.changedFields;
+    } catch (e) {
+      console.warn(`[data-sources] images for "${row.slug}": ${e && e.message}`);
+    }
+
     // Stamped when the fetch FINISHED. The pre-queue timestamp made a source that waited
     // minutes for a slot look due again on the very next tick.
     const doneSec = Math.floor(Date.now() / 1000);
@@ -227,7 +243,10 @@ async function syncDataSourceRow(row, force) {
       // so those widgets just reload). See scalarFieldDeltas for the keying and what it leaves out.
       const deltaFields = row.cached_data ? scalarFieldDeltas(row.slug, keysChanged, resolvedData) : null;
       // Only the widgets that SHOW a changed field (#790). A first fill (no previous cache) moves them all.
-      slidesUpdated = bumpDependentWidgets(row, doneSec, row.cached_data ? keysChanged : null, deltaFields).length;
+      // An image field that changed moves its slides too; then no live field patch (it carries text only).
+      const imgOnly = imageFields.filter((k) => !keysChanged.includes(k));
+      const bumpKeys = row.cached_data ? (imgOnly.length ? [...keysChanged, ...imgOnly] : keysChanged) : null;
+      slidesUpdated = bumpDependentWidgets(row, doneSec, bumpKeys, imgOnly.length ? null : deltaFields).length;
     } else {
       // Data did not change: update heartbeat/fetch timestamp only, do not defeat immutable cache
       db.prepare(`
@@ -235,6 +254,7 @@ async function syncDataSourceRow(row, force) {
         SET last_fetched_at = ?, last_status = 'ok', last_error = NULL
         WHERE id = ?
       `).run(doneSec, row.id);
+      if (imageFields.length) slidesUpdated = bumpDependentWidgets(row, doneSec, imageFields).length;
     }
 
     return {

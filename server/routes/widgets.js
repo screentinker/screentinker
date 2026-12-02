@@ -931,7 +931,12 @@ function renderWidgetHtml(type, config, opts = {}) {
      * makes it possible to come back and change a headline without rebuilding the layout, and
      * therefore what makes editing one later work at all. See lib/slide-render.js.
      */
-    case 'slide': return slideRender.renderSlideHtml(config, {
+    /*
+     * #940: a photo bound to a data source field is resolved to the library item the server
+     * downloaded for it (lib/data-sources/images.js), before the renderer sees the config. Same
+     * object back for a slide without a binding, so its page is byte for byte what it was.
+     */
+    case 'slide': return slideRender.renderSlideHtml(opts.workspaceId ? require('../lib/data-sources/images').applyToSlideConfig(config, opts.workspaceId) : config, {
       resolveImage: opts.resolveImage, resolveFont: opts.resolveFont,
       resolveData: opts.resolveData, dataSources: opts.dataSources,
       fieldMarkers: opts.fieldMarkers,   // #790

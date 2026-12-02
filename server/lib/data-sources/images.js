@@ -1,0 +1,614 @@
+'use strict';
+
+/*
+ * #940: image URLs from a data source, shown as slide images and kept offline like library media.
+ *
+ * A slide photo, lettering artwork or background can be bound to a data source field instead of a
+ * library item: `content_ds: "{{ds:events.row1_photo}}"` on the element, `background_ds` on the
+ * slide. The field's value is an image URL (a headless CMS asset, a shop's product photo). The
+ * SERVER downloads it and keeps it as an ordinary library item, so:
+ *
+ *   - the slide references a local content id, it goes into widget_media, and every player caches
+ *     it for offline play exactly like an uploaded photo (lib/slide-media.js);
+ *   - the remote URL never reaches a player or the slide page.
+ *
+ * The binding is stored as the same `{{ds:slug.field}}` tag text uses ON PURPOSE: renaming a source
+ * rewrites it (slug-refs.js), and a sync that changes the field bumps the slides showing it
+ * (service.js showsChange / bumpDependentWidgets) with no second mechanism to keep in step.
+ *
+ * ⚠️ THE URL COMES FROM THIRD-PARTY DATA, SO EVERY FETCH IS AN SSRF SURFACE. Each one goes through
+ * lib/ssrf-guard guardedRequest: http/https only, no userinfo, every resolved address vetted (cloud
+ * metadata always refused, private ranges refused unless the operator opened them with
+ * OUTBOUND_ALLOW_HOSTS / OUTBOUND_ALLOW_PRIVATE), the socket pinned to the vetted address (no DNS
+ * rebinding), every redirect re-vetted, a deadline, an idle timeout and a byte cap. No credential
+ * of the data source is sent: the request carries no Authorization or Cookie at all.
+ *
+ * ⚠️ THE BYTES ARE NOT TRUSTED EITHER. Content-Type is ignored; the magic bytes must say JPEG, PNG,
+ * GIF or WebP (lib/upload-sniff), and the header must declare a canvas this server and a player can
+ * decode (lib/image-dims; no decompression bombs). Only then does the file go through the normal
+ * ingest (lib/content-ingest) or replace (lib/content-replace) path.
+ *
+ * Tables (db/database.js):
+ *   data_source_images        (source, sha256(url)) -> content_id, validators, status. The fetch
+ *                             ledger; written and read on the node that fetches only.
+ *   data_source_image_fields  (source, field) -> content_id. What a slide shows; replicated (scale-out)
+ *                             so a replica renders the same image the primary fetched.
+ *
+ * Failure keeps the last good image: a field's row changes only when its new URL produced a good
+ * image. A field with no good image yet falls back to the element's own library photo, if the author
+ * set one, else nothing (the slide's colour / an empty photo box). Never an error on the wall.
+ *
+ * Scale-out: only the node that syncs the source fetches (the poller and the refresh route already
+ * run on the primary for a copied workspace, service.js LOCAL_ROWS_SQL); a copied workspace is also
+ * refused here, belt and braces. Content rows and the field rows replicate.
+ */
+
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const dbOf = () => require('../../db/database').db;
+
+/* ============================== limits ============================== */
+
+const LIMITS = {
+  maxBytes: 10 * 1024 * 1024,        // one image
+  maxPixels: 40 * 1000 * 1000,       // declared canvas (decompression-bomb guard)
+  maxSide: 16384,
+  timeoutMs: 20000,                  // whole request
+  idleTimeoutMs: 10000,              // socket silent this long: give up
+  maxRedirects: 3,
+  urlsPerSync: 50,                   // distinct URLs one source may have fetched in one sync
+  fieldsPerSource: 200,              // bound fields considered per source
+  syncBudgetMs: 120000,              // wall time one source's image pass may take
+  perSourcePerHour: 300,             // fetch attempts per source per hour
+  globalPerMinute: 120,              // fetch attempts per process per minute
+  concurrency: 3,                    // fetches in flight per process
+  recheckSec: 3600,                  // an unchanged URL is re-checked (conditionally) at most hourly
+  retryBaseSec: 60,                  // a failed URL waits 60s, 120s, 240s ... up to retryMaxSec
+  retryMaxSec: 6 * 3600,
+  graceSec: 24 * 3600,               // an image no field uses any more is removed after this
+};
+
+// The image formats every player decodes. SVG is deliberately not here (a document, not a bitmap),
+// nor AVIF/HEIC (not decodable on older signage WebViews).
+const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+
+/* ============================== bindings ============================== */
+
+// Exactly one tag and nothing else, the renderer's slug/key pattern (slide-render.js).
+const BINDING_RE = /^\{\{ds:([a-zA-Z0-9_-]{1,64})\.([a-zA-Z0-9_]{1,100})\}\}$/;
+const MAX_BINDING = 180;
+
+/** A stored binding as `{ slug, field }`, or null when it is not exactly one valid tag. */
+function parseBinding(v) {
+  if (typeof v !== 'string' || v.length > MAX_BINDING) return null;
+  const m = BINDING_RE.exec(v);
+  return m ? { slug: m[1], field: m[2] } : null;
+}
+
+/** The binding normalised for storage (the tag), or null. */
+function normalizeBinding(v) {
+  const b = parseBinding(v);
+  return b ? `{{ds:${b.slug}.${b.field}}}` : null;
+}
+
+const hasBindings = (text) => typeof text === 'string' && (text.includes('"content_ds"') || text.includes('"background_ds"'));
+
+/*
+ * The fields of `slug` that some slide shows as an IMAGE, read from the stored text of the
+ * workspace's widgets (live and draft) and slide decks (so the editor can preview a binding before
+ * it is published). Only these are ever fetched: a URL that no slide binds as an image is data, not
+ * something this server downloads.
+ */
+function boundFields(workspaceId, slug) {
+  const out = new Set();
+  if (!workspaceId || !slug) return out;
+  const re = /"(?:content_ds|background_ds)":"\{\{ds:([a-zA-Z0-9_-]{1,64})\.([a-zA-Z0-9_]{1,100})\}\}"/g;
+  const want = String(slug).toLowerCase();
+  const scan = (text) => {
+    if (!hasBindings(text)) return;
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(text)) && out.size < LIMITS.fieldsPerSource) if (m[1].toLowerCase() === want) out.add(m[2]);
+  };
+  const db = dbOf();
+  // The LIKE runs in SQLite, so a workspace with no binding anywhere costs one scan and no parsing.
+  const has = (col) => `(${col} LIKE '%"content_ds":"{{ds:%' OR ${col} LIKE '%"background_ds":"{{ds:%')`;
+  for (const w of db.prepare(`SELECT config, draft_config FROM widgets WHERE workspace_id = ? AND (${has('config')} OR ${has('draft_config')})`).all(workspaceId)) { scan(w.config); scan(w.draft_config); }
+  try { for (const d of db.prepare(`SELECT doc FROM slide_decks WHERE workspace_id = ? AND ${has('doc')}`).all(workspaceId)) scan(d.doc); } catch (_) { /* table absent in a stripped test db */ }
+  return out;
+}
+
+/* ============================== render side ============================== */
+
+/**
+ * A slide config with its bindings resolved to the managed content ids, for the renderer and the
+ * widget_media list. Returns the SAME object when the slide has no binding, so a slide without one
+ * renders byte for byte as before. The workspace scope is the renderer's (imageResolverFor): only a
+ * source of this workspace is consulted, and the id it yields is still checked against the
+ * workspace by whoever turns it into a URL.
+ *
+ * A binding with no good image yet keeps the element's own content_id (the author's fallback photo).
+ */
+function applyToSlideConfig(cfg, workspaceId, db = dbOf()) {
+  if (!cfg || typeof cfg !== 'object' || !workspaceId) return cfg;
+  const tpl = cfg.template;
+  if (!tpl || typeof tpl !== 'object') return cfg;
+  const els = Array.isArray(tpl.elements) ? tpl.elements : [];
+  const bound = els.some((e) => e && typeof e === 'object' && parseBinding(e.content_ds)) || !!parseBinding(tpl.background_ds);
+  if (!bound) return cfg;
+  const memo = new Map();
+  const resolve = (tag) => {
+    const b = parseBinding(tag);
+    if (!b) return null;
+    const k = `${b.slug.toLowerCase()}.${b.field}`;
+    if (!memo.has(k)) {
+      let id = null;
+      try {
+        const r = db.prepare(`SELECT f.content_id FROM data_source_image_fields f JOIN data_sources s ON s.id = f.data_source_id
+                               WHERE s.workspace_id = ? AND lower(s.slug) = lower(?) AND f.field = ? AND f.workspace_id = ?`).get(workspaceId, b.slug, b.field, workspaceId);
+        id = r && r.content_id ? r.content_id : null;
+      } catch (_) { id = null; }
+      memo.set(k, id);
+    }
+    return memo.get(k);
+  };
+  const template = { ...tpl };
+  if (parseBinding(tpl.background_ds)) {
+    const id = resolve(tpl.background_ds);
+    if (id) template.background_content_id = id;
+  }
+  template.elements = els.map((e) => {
+    if (!e || typeof e !== 'object' || !parseBinding(e.content_ds)) return e;
+    const id = resolve(e.content_ds);
+    return id ? { ...e, content_id: id } : e;
+  });
+  return { ...cfg, template };
+}
+
+/** field -> { content_id, url } for the dashboard (editor preview), one source. */
+function fieldImages(sourceId, workspaceId) {
+  const out = {};
+  try {
+    const rows = dbOf().prepare(`SELECT f.field, f.content_id, c.filepath FROM data_source_image_fields f
+                                  JOIN content c ON c.id = f.content_id AND c.workspace_id = ?
+                                 WHERE f.data_source_id = ? AND f.workspace_id = ?`).all(workspaceId, sourceId, workspaceId);
+    for (const r of rows) out[r.field] = { content_id: r.content_id, url: r.filepath ? `/uploads/content/${encodeURIComponent(r.filepath)}` : null };
+  } catch (_) { /* table absent: nothing */ }
+  return out;
+}
+
+/* ============================== limits at runtime ============================== */
+
+let active = 0;
+const waiters = [];
+async function withSlot(fn) {
+  if (active >= LIMITS.concurrency) await new Promise((r) => waiters.push(r));
+  else active += 1;
+  try { return await fn(); } finally {
+    const next = waiters.shift();
+    if (next) next(); else active -= 1;
+  }
+}
+
+const sourceWindow = new Map();   // source id -> [epoch ms of each attempt in the last hour]
+let globalWindow = [];
+function takeBudget(sourceId, now = Date.now()) {
+  globalWindow = globalWindow.filter((t) => now - t < 60000);
+  const mine = (sourceWindow.get(sourceId) || []).filter((t) => now - t < 3600000);
+  if (globalWindow.length >= LIMITS.globalPerMinute || mine.length >= LIMITS.perSourcePerHour) {
+    sourceWindow.set(sourceId, mine);
+    return false;
+  }
+  globalWindow.push(now);
+  mine.push(now);
+  sourceWindow.set(sourceId, mine);
+  return true;
+}
+
+/* ============================== fetch + validate ============================== */
+
+class ImageError extends Error {
+  constructor(message, code) { super(message); this.name = 'ImageError'; this.code = code || 'image'; this.userMessage = message; }
+}
+
+/** Is this value an image URL we may try? (shape only; the guard does the rest) */
+function checkUrl(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  if (!s || s.length > 2000) return null;
+  let u;
+  try { u = new URL(s); } catch (_) { return null; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  if (u.username || u.password) return null;
+  return u.toString();
+}
+
+const urlHash = (url) => crypto.createHash('sha256').update(url).digest('hex');
+
+/** An operator-safe reason, never an internal address or port. */
+function describe(err) {
+  if (err && err.userMessage) return String(err.userMessage).slice(0, 200);
+  try { return require('./service').describeSyncError(err); } catch (_) { return 'The image could not be fetched'; }
+}
+
+/*
+ * One guarded GET. Resolves { notModified } or { buffer, etag, lastModified }. Throws on anything
+ * that is not a usable image.
+ */
+async function fetchImage(url, { validators = null, maxBytes }) {
+  const { guardedRequest } = require('../ssrf-guard');
+  let res;
+  try {
+    res = await guardedRequest(url, {
+      method: 'GET',
+      // No Authorization, no Cookie: a data source's credentials are for its API, never for the
+      // hosts its data points at.
+      headers: { 'User-Agent': 'ScreenTinker-DataSourceImage/1', Accept: 'image/jpeg,image/png,image/webp,image/gif;q=0.9,*/*;q=0.1' },
+      timeoutMs: LIMITS.timeoutMs,
+      idleTimeoutMs: LIMITS.idleTimeoutMs,
+      maxRedirects: LIMITS.maxRedirects,
+      maxBytes,
+      responseType: 'buffer',
+      validators,
+    });
+  } catch (err) {
+    if (err && err.code === 'size-limit') throw new ImageError(`The image is larger than ${Math.max(1, Math.round(maxBytes / 1048576))} MB`, 'size-limit');
+    throw err;
+  }
+  if (res.notModified) return { notModified: true };
+  return { buffer: res.buffer, etag: headerOf(res.headers, 'etag'), lastModified: headerOf(res.headers, 'last-modified') };
+}
+function headerOf(h, k) {
+  const v = h && h[k];
+  return typeof v === 'string' && v.length <= 200 ? v : null;
+}
+
+/** The bytes must BE an image we accept, whatever the server called them. Returns the mime. */
+function validateImage(buf) {
+  const { sniffMime } = require('../upload-sniff');
+  const mime = buf && buf.length ? sniffMime(buf.subarray(0, 4096)) : null;
+  if (!mime || !IMAGE_MIMES.has(mime)) throw new ImageError('The address did not return a JPEG, PNG, GIF or WebP image', 'not-image');
+  const dims = require('../image-dims').headerDims(buf, mime);
+  if (!dims || !(dims.width > 0) || !(dims.height > 0)) throw new ImageError('The image could not be read', 'not-image');
+  if (dims.width > LIMITS.maxSide || dims.height > LIMITS.maxSide || dims.width * dims.height > LIMITS.maxPixels) {
+    throw new ImageError(`The image is too large (${dims.width}x${dims.height} pixels)`, 'too-large');
+  }
+  return mime;
+}
+
+/* ============================== library items ============================== */
+
+// Whose storage allowance the bytes count against: the workspace's organization owner, which is the
+// subject the plan limits are read through (middleware/subscription limitSubject).
+function ownerOf(workspaceId) {
+  try {
+    const r = dbOf().prepare('SELECT o.owner_user_id AS u FROM workspaces w JOIN organizations o ON o.id = w.organization_id WHERE w.id = ?').get(workspaceId);
+    if (r && r.u && dbOf().prepare('SELECT 1 FROM users WHERE id = ?').get(r.u)) return r.u;
+  } catch (_) { /* */ }
+  return null;
+}
+
+function maxBytesFor(userId, workspaceId) {
+  const config = require('../../config');
+  let room = null;
+  try { room = require('../../middleware/subscription').storageRoomBytes(userId, workspaceId); } catch (_) { room = null; }
+  let cap = Math.min(LIMITS.maxBytes, config.maxFileSize || LIMITS.maxBytes);
+  if (room != null) cap = Math.min(cap, room);
+  return cap;
+}
+
+function displayName(slug, url) {
+  let base = 'image';
+  try { base = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || 'image'); } catch (_) { /* */ }
+  base = base.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+/, '').slice(0, 60) || 'image';
+  return `${slug}-${base}`.slice(0, 100);
+}
+
+// Written under contentDir as `<uuid>.part`, the shape ingest/replace take (lib/upload-sniff).
+function stage(buf) {
+  const config = require('../../config');
+  const p = path.join(config.contentDir, `${crypto.randomUUID()}.part`);
+  fs.mkdirSync(config.contentDir, { recursive: true });
+  fs.writeFileSync(p, buf, { mode: 0o644 });
+  return p;
+}
+
+const ACTOR = { userId: null, kind: 'system', label: 'Data source images' };
+
+/* ============================== the sync ============================== */
+
+const busy = new Set();
+let io = null;
+function setIo(ref) { io = ref || null; }
+
+function sourceGone(db, sourceId) {
+  return !db.prepare('SELECT 1 FROM data_sources WHERE id = ?').get(sourceId);
+}
+function copiedWorkspace(db, workspaceId) {
+  try { return !!db.prepare('SELECT 1 FROM workspaces WHERE id = ? AND origin_node_id IS NOT NULL').get(workspaceId); } catch (_) { return false; }
+}
+
+/**
+ * Fetch the images this source's data points at, for the fields slides bind as images, and point
+ * each field at its managed library item. `data` is the source's data as it is about to be stored.
+ *
+ * Never throws. Returns { changedFields: [...], summary } or null when there is nothing to do (no
+ * bound field, a copied workspace, or a pass already running for this source).
+ */
+async function syncImages(row, data, { now = Date.now() } = {}) {
+  if (!row || !row.id || !row.workspace_id || !data || typeof data !== 'object') return null;
+  const db = dbOf();
+  if (copiedWorkspace(db, row.workspace_id)) return null;
+  if (busy.has(row.id)) return null;
+  const fields = boundFields(row.workspace_id, row.slug);
+  const prevRows = new Map(db.prepare('SELECT * FROM data_source_image_fields WHERE data_source_id = ?').all(row.id).map((r) => [r.field, r]));
+  if (!fields.size && !prevRows.size) return null;
+  busy.add(row.id);
+  const summary = { at: Math.floor(now / 1000), fields: fields.size, images: 0, fetched: 0, unchanged: 0, failed: 0, skipped: 0, errors: [] };
+  const warn = (msg) => { if (summary.errors.length < 10) summary.errors.push(String(msg).slice(0, 300)); };
+  const changed = new Set();
+  try {
+    // field -> url (null = no image in the data)
+    const wanted = new Map();
+    for (const f of fields) {
+      const v = Object.prototype.hasOwnProperty.call(data, f) ? data[f] : undefined;
+      if (v === undefined || v === null || v === '') { wanted.set(f, null); continue; }
+      const url = checkUrl(v);
+      if (!url) { wanted.set(f, null); warn(`${f}: the value is not an http(s) image address`); continue; }
+      wanted.set(f, url);
+    }
+    const urls = [...new Set([...wanted.values()].filter(Boolean))];
+    if (urls.length > LIMITS.urlsPerSync) {
+      warn(`${urls.length} image addresses are bound; only the first ${LIMITS.urlsPerSync} are fetched per sync.`);
+      summary.skipped += urls.length - LIMITS.urlsPerSync;
+    }
+    const nowSec = Math.floor(now / 1000);
+    const deadline = Date.now() + LIMITS.syncBudgetMs;
+    const owner = ownerOf(row.workspace_id);
+    const result = new Map();   // url -> content id (good) | null
+    const orphans = new Set();  // items a URL moved away from (its bytes now match another item)
+    for (const url of urls.slice(0, LIMITS.urlsPerSync)) {
+      const hash = urlHash(url);
+      let m = db.prepare('SELECT * FROM data_source_images WHERE data_source_id = ? AND url_hash = ?').get(row.id, hash);
+      if (!m) {
+        db.prepare(`INSERT INTO data_source_images (data_source_id, url_hash, workspace_id, url, status, last_seen_at) VALUES (?, ?, ?, ?, 'pending', ?)`)
+          .run(row.id, hash, row.workspace_id, url, nowSec);
+        m = db.prepare('SELECT * FROM data_source_images WHERE data_source_id = ? AND url_hash = ?').get(row.id, hash);
+      } else {
+        db.prepare('UPDATE data_source_images SET last_seen_at = ? WHERE data_source_id = ? AND url_hash = ?').run(nowSec, row.id, hash);
+      }
+      const live = m.content_id ? db.prepare('SELECT * FROM content WHERE id = ? AND workspace_id = ?').get(m.content_id, row.workspace_id) : null;
+      // Fresh enough: no request at all.
+      if (live && m.status === 'ok' && m.checked_at && nowSec - m.checked_at < LIMITS.recheckSec) { result.set(url, live.id); summary.unchanged++; continue; }
+      // Backing off after failures (keeps whatever it had).
+      if (m.status === 'error' && m.checked_at) {
+        const wait = Math.min(LIMITS.retryMaxSec, LIMITS.retryBaseSec * 2 ** Math.min(16, Math.max(0, (m.fail_count || 1) - 1)));
+        if (nowSec - m.checked_at < wait) { result.set(url, live ? live.id : null); summary.skipped++; continue; }
+      }
+      if (Date.now() > deadline) { result.set(url, live ? live.id : null); summary.skipped++; continue; }
+      if (!takeBudget(row.id)) {
+        result.set(url, live ? live.id : null);
+        summary.skipped++;
+        if (!summary.rate_limited) { summary.rate_limited = true; warn('Too many image downloads in a short time; the rest are fetched on a later sync.'); }
+        continue;
+      }
+      try {
+        const id = await withSlot(() => fetchOne(db, row, m, live, url, owner));
+        result.set(url, id.contentId);
+        if (id.outcome === 'unchanged') summary.unchanged++; else summary.fetched++;
+        if (id.outcome === 'replaced') for (const [f, u] of wanted) if (u === url) changed.add(f);
+        if (id.orphan) orphans.add(id.orphan);
+      } catch (e) {
+        const msg = describe(e);
+        db.prepare(`UPDATE data_source_images SET status = 'error', last_error = ?, fail_count = fail_count + 1, checked_at = ? WHERE data_source_id = ? AND url_hash = ?`)
+          .run(msg, nowSec, row.id, hash);
+        result.set(url, live ? live.id : null);
+        summary.failed++;
+        warn(`${shortUrl(url)}: ${msg}`);
+      }
+    }
+
+    // Point each field at its image. A field whose URL failed keeps what it had (the last good one).
+    db.transaction(() => {
+      for (const [f, url] of wanted) {
+        const prev = prevRows.get(f);
+        if (!url) {
+          if (prev && prev.content_id) changed.add(f);
+          db.prepare('DELETE FROM data_source_image_fields WHERE data_source_id = ? AND field = ?').run(row.id, f);
+          continue;
+        }
+        const id = result.has(url) ? result.get(url) : null;
+        if (!id) continue;   // never good, or skipped: keep the previous row as it is
+        if (!prev || prev.content_id !== id) {
+          changed.add(f);
+          db.prepare(`INSERT INTO data_source_image_fields (data_source_id, field, workspace_id, url_hash, content_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(data_source_id, field) DO UPDATE SET url_hash = excluded.url_hash, content_id = excluded.content_id, updated_at = excluded.updated_at`)
+            .run(row.id, f, row.workspace_id, urlHash(url), id, nowSec);
+        } else if (prev.url_hash !== urlHash(url)) {
+          db.prepare('UPDATE data_source_image_fields SET url_hash = ? WHERE data_source_id = ? AND field = ?').run(urlHash(url), row.id, f);
+        }
+      }
+      // Fields no slide binds any more are forgotten; their images age out through the sweep.
+      for (const f of prevRows.keys()) {
+        if (!fields.has(f)) db.prepare('DELETE FROM data_source_image_fields WHERE data_source_id = ? AND field = ?').run(row.id, f);
+      }
+    })();
+    for (const id of orphans) { try { retire(db, id); } catch (_) { /* the sweep is the fallback */ } }
+    summary.images = db.prepare('SELECT COUNT(*) AS n FROM data_source_image_fields WHERE data_source_id = ?').get(row.id).n;
+    try { db.prepare('UPDATE data_sources SET image_status = ? WHERE id = ?').run(JSON.stringify(summary), row.id); } catch (_) { /* */ }
+    return { changedFields: [...changed], summary };
+  } catch (e) {
+    console.warn(`[data-source-images] ${row.slug}: ${e && e.message}`);
+    return { changedFields: [...changed], summary };
+  } finally {
+    busy.delete(row.id);
+  }
+}
+
+const shortUrl = (u) => (u.length > 120 ? u.slice(0, 117) + '...' : u);
+
+/*
+ * One URL: download, validate, and land it as a library item. Returns { contentId, outcome } where
+ * outcome is 'unchanged' | 'added' | 'replaced' | 'shared'. Throws for a refused fetch or file.
+ */
+async function fetchOne(db, row, m, live, url, owner) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const maxBytes = maxBytesFor(owner, row.workspace_id);
+  if (maxBytes <= 0) throw new ImageError('Not enough storage left on the plan for this image', 'quota');
+  const validators = live && m.status === 'ok' && (m.etag || m.last_modified) ? { etag: m.etag || null, lastModified: m.last_modified || null } : null;
+  const got = await fetchImage(url, { validators, maxBytes });
+  const ok = (contentId, outcome, extra = {}) => {
+    db.prepare(`UPDATE data_source_images SET content_id = ?, status = 'ok', last_error = NULL, fail_count = 0, checked_at = ?,
+                  fetched_at = COALESCE(?, fetched_at), etag = COALESCE(?, etag), last_modified = COALESCE(?, last_modified)
+                WHERE data_source_id = ? AND url_hash = ?`)
+      .run(contentId, nowSec, extra.fetched ? nowSec : null, extra.etag || null, extra.lastModified || null, row.id, m.url_hash);
+    return { contentId, outcome };
+  };
+  if (got.notModified) {
+    if (!live) throw new ImageError('The image could not be fetched', 'not-modified');
+    return ok(live.id, 'unchanged');
+  }
+  validateImage(got.buffer);
+  const digest = crypto.createHash('sha256').update(got.buffer).digest('hex');
+  const meta = { fetched: true, etag: got.etag, lastModified: got.lastModified };
+  if (live && live.byte_digest === digest) return ok(live.id, 'unchanged', meta);
+
+  // The same bytes already managed for this workspace (another URL, another source): share it.
+  const twin = db.prepare(`SELECT c.id FROM content c WHERE c.workspace_id = ? AND c.byte_digest = ?
+                             AND c.id IN (SELECT content_id FROM data_source_images WHERE workspace_id = ? AND content_id IS NOT NULL)
+                           ORDER BY c.created_at ASC LIMIT 1`).get(row.workspace_id, digest, row.workspace_id);
+  // Replace in place only when this URL is the item's ONLY user: the bytes behind a shared item
+  // belong to another URL too, and a replace would change that one's picture as well.
+  const sharedLive = live && db.prepare('SELECT COUNT(*) AS n FROM data_source_images WHERE content_id = ? AND NOT (data_source_id = ? AND url_hash = ?)')
+    .get(live.id, row.id, m.url_hash).n > 0;
+  if (twin && (!live || twin.id !== live.id)) return { ...ok(twin.id, 'shared', meta), orphan: live && !sharedLive ? live.id : null };
+
+  const staged = stage(got.buffer);
+  try {
+    const file = { path: staged, size: got.buffer.length, originalname: displayName(row.slug, url) };
+    if (live && !sharedLive) {
+      // ⚠️ Never written over in place: replace bumps the revision so every screen re-caches it.
+      const r = await require('../content-replace').replaceContentBytes({ content: live, file, actor: ACTOR, writer: null, reqOrIo: io });
+      if (r.status !== 200) throw new ImageError((r.body && r.body.error) || 'The image could not be stored', 'store');
+      return ok(live.id, 'replaced', meta);
+    }
+    const content = await require('../content-ingest').ingestUploadedFile({ file, userId: owner, workspaceId: row.workspace_id });
+    const slugTag = `data-source:${String(row.slug).toLowerCase()}`.slice(0, 40);
+    try { dbOf().prepare('UPDATE content SET tags = ? WHERE id = ?').run(JSON.stringify(['data-source', slugTag]), content.id); } catch (_) { /* tags are a convenience */ }
+    return ok(content.id, 'added', meta);
+  } catch (e) {
+    if (e && e.name === 'StorageWriteError' && typeof e.discard === 'function') e.discard();
+    throw e;
+  } finally {
+    // ingest/replace rename the .part on success; anything left is ours to remove.
+    fs.promises.unlink(staged).catch(() => { /* renamed or gone */ });
+  }
+}
+
+/* ============================== cleanup ============================== */
+
+/*
+ * Library items this feature created that nothing points at any more. A URL is forgotten once no
+ * field has shown it for graceSec (or its source is deleted); its item is deleted only when no other
+ * URL maps to it, no field row shows it, and nothing else in the product uses it (a person may have
+ * put it in a playlist or a slide by hand, in which case it stays, as an ordinary library item).
+ */
+function sweep({ now = Date.now() } = {}) {
+  const db = dbOf();
+  const nowSec = Math.floor(now / 1000);
+  const out = { forgotten: 0, deleted: 0, kept: 0 };
+  let stale = [];
+  try {
+    stale = db.prepare(`SELECT * FROM data_source_images m WHERE m.last_seen_at < ?
+                           OR NOT EXISTS (SELECT 1 FROM data_sources s WHERE s.id = m.data_source_id)`).all(nowSec - LIMITS.graceSec);
+  } catch (_) { return out; }
+  for (const m of stale) {
+    // A field still showing it (the last good image of a failing field) keeps it alive.
+    if (m.content_id && !sourceGone(db, m.data_source_id)
+        && db.prepare('SELECT 1 FROM data_source_image_fields WHERE data_source_id = ? AND content_id = ?').get(m.data_source_id, m.content_id)) continue;
+    db.prepare('DELETE FROM data_source_images WHERE data_source_id = ? AND url_hash = ?').run(m.data_source_id, m.url_hash);
+    out.forgotten++;
+    if (m.content_id) {
+      const r = retire(db, m.content_id);
+      if (r === 'deleted') out.deleted++; else if (r === 'kept') out.kept++;
+    }
+  }
+  try { db.prepare('DELETE FROM data_source_image_fields WHERE data_source_id NOT IN (SELECT id FROM data_sources)').run(); } catch (_) { /* */ }
+  return out;
+}
+
+function retire(db, contentId) {
+  const c = db.prepare('SELECT * FROM content WHERE id = ?').get(contentId);
+  if (!c) return 'gone';
+  if (db.prepare('SELECT 1 FROM data_source_images WHERE content_id = ?').get(contentId)) return 'shared';
+  if (db.prepare('SELECT 1 FROM data_source_image_fields f JOIN data_sources s ON s.id = f.data_source_id WHERE f.content_id = ?').get(contentId)) return 'shared';
+  const like = `%${contentId}%`;
+  const uses = [
+    ['SELECT COUNT(*) AS n FROM playlist_items WHERE content_id = ?', contentId],
+    ['SELECT COUNT(*) AS n FROM playlists WHERE published_snapshot LIKE ?', like],
+    ['SELECT COUNT(*) AS n FROM schedules WHERE content_id = ?', contentId],
+    ['SELECT COUNT(*) AS n FROM video_walls WHERE content_id = ?', contentId],
+    ['SELECT COUNT(*) AS n FROM devices WHERE default_content_id = ?', contentId],
+    ['SELECT COUNT(*) AS n FROM assignments WHERE content_id = ?', contentId],
+    ['SELECT COUNT(*) AS n FROM widgets WHERE config LIKE ? OR draft_config LIKE ?', like, like],
+    ['SELECT COUNT(*) AS n FROM slide_decks WHERE doc LIKE ?', like],
+  ].reduce((n, [sql, ...args]) => { try { return n + db.prepare(sql).get(...args).n; } catch (_) { return n; } }, 0);
+  if (uses > 0) return 'kept';
+  const purge = require('../../routes/content').purgeContentRow;
+  if (typeof purge !== 'function') return 'kept';
+  const affected = db.transaction(() => purge(c))();
+  try { require('../content-replace').pushDevices(io, affected || []); } catch (_) { /* */ }
+  return 'deleted';
+}
+
+/* ============================== triggers ============================== */
+
+/*
+ * A slide was saved with a binding: fetch what it needs now rather than at the source's next sync,
+ * from the source's cached data. Debounced per workspace, runs in the background, never throws.
+ */
+const pending = new Map();
+function requestFor(workspaceId, { delayMs = 2000 } = {}) {
+  if (!workspaceId || pending.has(workspaceId)) return;
+  const t = setTimeout(() => {
+    pending.delete(workspaceId);
+    runFor(workspaceId).catch((e) => console.warn(`[data-source-images] ${e && e.message}`));
+  }, delayMs);
+  t.unref?.();
+  pending.set(workspaceId, t);
+}
+
+async function runFor(workspaceId) {
+  const db = dbOf();
+  const { LOCAL_ROWS_SQL } = require('../replica-proxy');
+  const rows = db.prepare(`SELECT * FROM data_sources WHERE workspace_id = ? AND ${LOCAL_ROWS_SQL('data_sources')}`).all(workspaceId);
+  const out = [];
+  for (const row of rows) {
+    let data = null;
+    try { data = JSON.parse(row.cached_data || 'null'); } catch (_) { data = null; }
+    if (!data) continue;
+    const r = await require('../outbound-ledger').withContext({ workspaceId }, () => syncImages(row, data));
+    if (r && r.changedFields.length) require('./service').bumpDependentWidgets(row, Math.floor(Date.now() / 1000), r.changedFields);
+    out.push({ id: row.id, result: r });
+  }
+  return out;
+}
+
+let lastSweep = 0;
+/** Called by the data-source poller each tick: the sweep at most every 10 minutes. */
+function maybeSweep(now = Date.now()) {
+  if (now - lastSweep < 10 * 60 * 1000) return null;
+  lastSweep = now;
+  try { return sweep({ now }); } catch (e) { console.warn(`[data-source-images] sweep: ${e && e.message}`); return null; }
+}
+
+function _reset() { busy.clear(); sourceWindow.clear(); globalWindow = []; lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
+
+module.exports = {
+  LIMITS, IMAGE_MIMES, BINDING_RE,
+  parseBinding, normalizeBinding, boundFields, applyToSlideConfig, fieldImages,
+  syncImages, sweep, maybeSweep, requestFor, runFor, setIo, validateImage, checkUrl, urlHash, takeBudget,
+  _reset,
+};

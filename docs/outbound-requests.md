@@ -2,6 +2,8 @@
 
 Many features fetch a URL that someone typed in:
 - calendar (iCal) and HTTP data sources;
+- image addresses in a data source's data that a slide shows as a photo (#940: the server downloads
+  them into the library; see `docs/slides-editor.md`);
 - alert-channel and automation webhooks;
 - single sign-on (OIDC);
 - Canva;
