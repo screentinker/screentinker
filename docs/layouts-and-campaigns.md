@@ -73,6 +73,28 @@ with two or more zones).
   cleared, as it is when you choose **Each screen's own layout**. If the zone is later deleted from
   the layout, new items get no zone (the main zone) again.
 
+#### An overlay banner over a slideshow
+
+A banner across the top of the screen, with the slideshow showing through around its words:
+
+1. **Layout.** In the layout editor make two zones: **Full**, covering the whole screen, and
+   **Banner**, across the top (for example 100% wide, 15% high). Give **Banner** a higher
+   **Layer** than **Full** so it is drawn on top. A zone in a layout paints no colour of its
+   own, so only what plays in it covers the zone underneath.
+2. **Banner slide.** In **Slides**, make a deck whose shape matches the banner (a custom shape
+   like 20:3, or **4:1**), add your text, and on the **Slide** tab tick **Transparent background**.
+   Publish the deck.
+3. **Playlist.** Pick the layout on the playlist. Put the slideshow's photos and videos in
+   **Full**, and the banner slide in **Banner**. Publish.
+
+The words sit on the slideshow, with no box around them. To put the banner over a whole
+playlist rather than single items, use a campaign step (section 3) whose **Banner** zone plays the
+deck's playlist and whose **Full** zone plays the slideshow's playlist.
+
+Any widget or HTML bundle can be made see-through in one playlist with the item's **Transparent**
+tick instead. A slide's own setting applies everywhere the slide plays, and its tick shows as
+"Set in the slide".
+
 ### Which layout does a screen draw? (precedence)
 
 Decided in one place on the server (the `device_resolved_playlist` view), highest first:

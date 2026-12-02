@@ -1272,7 +1272,7 @@ function renderStage(container) {
     if (volWrap) volWrap.style.display = cur ? 'flex' : 'none';
     if (vol) vol.value = state.deck.doc.music_volume == null ? 0.4 : state.deck.doc.music_volume;
   }
-  stage.style.background = s.template.background || '#000';
+  stage.style.background = slideBackdrop(s);
   stage.innerHTML = '';
   /*
    * ⚠️ Built the same way the renderer builds it — photo, then scrim, then elements, all inside the
@@ -2166,7 +2166,7 @@ function renderStrip(container) {
   container.querySelector('#strip').innerHTML = d.doc.slides.map((s, i) => `
     <button data-slide="${i}" style="flex:0 0 auto;width:124px;padding:0;cursor:pointer;text-align:left;
       border:1px solid ${i === state.si ? 'var(--primary)' : 'var(--border)'};border-radius:4px;overflow:hidden;background:var(--surface)">
-      <div style="position:relative;aspect-ratio:${esc(aspectCss())};width:min(100%, calc(96px * ${aspectParts()[0]} / ${aspectParts()[1]}));margin:0 auto;container-type:size;background:${esc(s.template.background || '#000')}">
+      <div style="position:relative;aspect-ratio:${esc(aspectCss())};width:min(100%, calc(96px * ${aspectParts()[0]} / ${aspectParts()[1]}));margin:0 auto;container-type:size;background:${esc(slideBackdrop(s))}">
         ${contentUrl(s.template.background_content_id) ? `<div style="position:absolute;inset:0;background-size:cover;background-position:center;background-image:url(${esc(contentUrl(s.template.background_content_id))})"></div>` : ''}
         ${(s.template.background_dim || 0) > 0 && (contentUrl(s.template.background_content_id) || s.template.background_video_content_id) ? `<div style="position:absolute;inset:0;background:rgba(0,0,0,${s.template.background_dim})"></div>` : ''}
         ${elementsOf(s).map((e) => `<div style="position:absolute;overflow:hidden;${esc(styleFor(e))}">${
@@ -2324,6 +2324,16 @@ function tHtml(key, html) {
   return out;
 }
 
+/*
+ * "Transparent background": the slide paints no colour, so on a screen whatever is behind it shows
+ * (a zone underneath, the playlist or screen colour). The canvas and the filmstrip show a
+ * checkerboard there instead of a colour, the usual sign for "see-through". Stored as
+ * template.transparent_bg = true, or absent (server/lib/slide-deck.js keeps only `true`).
+ */
+const SLIDE_CHECKER = 'repeating-conic-gradient(#3a3f4b 0% 25%, #262a33 0% 50%) 50% / 16px 16px';
+function slideIsTransparent(s) { return !!(s && s.template && s.template.transparent_bg === true); }
+function slideBackdrop(s) { return slideIsTransparent(s) ? SLIDE_CHECKER : (s.template.background || '#000'); }
+
 function renderProps(container) {
   const host = container.querySelector('#props');
   const s = slide(); if (!s) { host.innerHTML = ''; return; }
@@ -2354,8 +2364,11 @@ function renderProps(container) {
              <p class="sl-note">${esc(t('slides.slide.vo_note'))}</p>` : ''}
          </div>`
       + `<div class="sl-group"><p class="sl-legend">${esc(t('slides.slide.background'))}</p>
-           <div class="sl-row"><label for="sBg">${esc(t('slides.slide.colour'))}</label>
-             <input type="color" class="sl-colour" id="sBg" value="${esc(s.template.background || '#000000')}"></div>
+           <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px;cursor:pointer">
+             <input type="checkbox" id="sBgClear" style="margin:0"${slideIsTransparent(s) ? ' checked' : ''}> ${esc(t('slides.slide.transparent'))}</label>
+           ${slideIsTransparent(s) ? `<p class="sl-note" id="sBgClearNote">${esc(t('slides.slide.transparent_note'))}</p>` : ''}
+           <div class="sl-row"${slideIsTransparent(s) ? ' style="display:none"' : ''}><label for="sBg">${esc(t('slides.slide.colour'))}</label>
+             <input type="color" class="sl-colour" id="sBg" value="${esc(s.template.background || '#000000')}"${slideIsTransparent(s) ? ' disabled' : ''}></div>
            <div class="sl-row"><label for="sBgImg">${esc(t('slides.slide.photo'))}</label>
              <select class="input" id="sBgImg"><option value="">${esc(t('slides.none_option'))}</option>${
                imageContent().map((c) => `<option value="${esc(c.id)}" ${
@@ -2369,7 +2382,7 @@ function renderProps(container) {
              <div class="sl-slide"><input type="range" id="sDim" min="0" max="0.9" step="0.05" value="${dim}">
                <input type="number" class="sl-num" id="sDimn" min="0" max="0.9" step="0.05" value="${dim.toFixed(2)}"></div></div>
              <p class="sl-note">${esc(t('slides.slide.dim_note'))}</p>` : ''}
-           <p class="sl-note">${esc(t('slides.slide.colour_note'))}</p>
+           ${slideIsTransparent(s) ? '' : `<p class="sl-note">${esc(t('slides.slide.colour_note'))}</p>`}
          </div>`
       + `<div class="sl-group" style="display:flex;gap:8px;flex-wrap:wrap">
            <button class="btn btn-secondary btn-sm" id="dupSlide">${esc(t('slides.slide.duplicate'))}</button>
@@ -2377,6 +2390,12 @@ function renderProps(container) {
 
     host.querySelector('#sName').oninput = (e) => { s.name = e.target.value; touchValue(container); };
     host.querySelector('#sBg').oninput = (e) => { s.template.background = e.target.value; touchValue(container); };
+    // Rebuilds the panel: the colour row hides and the hint shows. The colour itself is kept, so
+    // unticking brings back the one the slide had.
+    host.querySelector('#sBgClear').onchange = (e) => {
+      if (e.target.checked) s.template.transparent_bg = true; else delete s.template.transparent_bg;
+      state.dirty = true; paintAll(container);
+    };
     // Changing the photo shows or hides the Dim row, so this one genuinely rebuilds the panel.
     // Rebuilds the panel, because choosing a track reveals the volume row.
     host.querySelector('#sVo').onchange = (e) => {

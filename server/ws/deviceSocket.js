@@ -633,6 +633,10 @@ function refreshWidgetRevs(assignments, deviceId = null) {
         if (wl.followsScreen(facts.widget_type, cfg)) rev = Number(rev) + wl.revSalt(facts.widget_type, cfg, wl.screenPlace(db, deviceId, facts.workspace_id));
       }
       a.widget_rev = rev;
+      // A slide set to "Transparent background" in the slide editor is see-through on every
+      // player, as if its item were ticked (lib/backgrounds.js). Live, like the rev: toggling it
+      // reaches screens with the slide's next rev bump, without republishing any playlist.
+      require('../lib/backgrounds').applySlideTransparent(a, facts.widget_type, facts.config);
       /*
        * The photos and clips a slide shows (lib/slide-media.js), so a player can hold them offline
        * the way it holds playlist media. Live, like the rev: an edit that swaps a photo changes what

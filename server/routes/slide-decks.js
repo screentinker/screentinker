@@ -232,6 +232,27 @@ function publishDeckNow(deck, req) {
   db.prepare('UPDATE slide_decks SET doc = ?, playlist_id = ?, published_widget_ids = ?, updated_at = ? WHERE id = ?')
     .run(JSON.stringify(out.doc), out.playlistId, JSON.stringify(out.publishedWidgetIds), nowSec(), deck.id);
   require('./playlists').publishPlaylist(out.playlistId, req);
+  /*
+   * A slide edited here may also play outside this deck's playlist: added by hand to another
+   * playlist, or a banner in a layout zone. The deck's republish pushes only its own screens, so
+   * the others would keep the old page (and the old "Transparent background" flag, which is worked
+   * out live from the widget's config, ws/deviceSocket.js) until their next refresh. Same push as
+   * a widget edit (routes/widgets.js PUT). A screen already pushed gets an identical payload, which
+   * players treat as unchanged.
+   */
+  if (out.changedWidgetIds && out.changedWidgetIds.length) {
+    try {
+      const io = req && req.app && req.app.get('io');
+      if (io) {
+        const { buildPlaylistPayload } = require('../ws/deviceSocket');
+        const commandQueue = require('../lib/command-queue');
+        const { devicesPlayingWidget } = require('../lib/devices-playing');
+        const ids = new Set();
+        for (const w of out.changedWidgetIds) for (const d of devicesPlayingWidget(w)) ids.add(d);
+        for (const d of ids) commandQueue.queueOrEmitPlaylistUpdate(io.of('/device'), d, buildPlaylistPayload);
+      }
+    } catch (_) { /* best effort; the heartbeat refresh picks it up */ }
+  }
   return out;
 }
 

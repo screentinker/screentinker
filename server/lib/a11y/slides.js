@@ -135,6 +135,9 @@ function checkSlide(rawSlide, view, opts = {}) {
       } else if (photo) {
         // A dark enough scrim over an unreadable photo is still a known colour.
         bg = s.backgroundDim >= 0.95 ? { rgb: [0, 0, 0] } : { unknown: photo.unknown };
+      } else if (s.transparent) {
+        // A see-through slide: what is behind it decides the contrast, and we cannot see that.
+        bg = { unknown: 'transparent' };
       } else bg = { rgb: baseRgb };
       for (let j = 0; j < i; j++) {
         const o = s.elements[j];
