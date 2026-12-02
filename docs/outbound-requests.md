@@ -9,7 +9,8 @@ Many features fetch a URL that someone typed in:
 - Canva;
 - embedded renders and the media proxy;
 - plugin egress;
-- hosted AI endpoints.
+- hosted AI endpoints;
+- Immich album syncs ([immich.md](immich.md)).
 
 Every one of those requests goes through one guard (`server/lib/ssrf-guard.js`). The guard allows
 only http(s), resolves the host, refuses any **private, loopback or link-local** address, and pins the
@@ -62,4 +63,6 @@ loopback ports. That is fine for a single-household install and not for a shared
 
 - Every outbound request is also counted, host only, in the outbound connections ledger: see
   [trust.md](trust.md) (Platform → Data & privacy).
+- Home Assistant data sources ([home-assistant.md](home-assistant.md)): allow just the Home Assistant
+  host, e.g. `OUTBOUND_ALLOW_HOSTS=homeassistant.local`.
 - ONVIF cameras ([onvif-cameras.md](onvif-cameras.md)): with `OUTBOUND_ALLOW_PRIVATE` the server can search the LAN for cameras and talk to them itself; with an `OUTBOUND_ALLOW_HOSTS` list it can reach those cameras by address but won't search. Without either, cameras are reached through a screen on their network.

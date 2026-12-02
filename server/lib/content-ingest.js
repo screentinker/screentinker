@@ -41,10 +41,14 @@ function safeFilename(name) {
  * Best-effort by contract: a missing ffprobe or a decode failure yields nulls and a warning, never
  * a throw — the file itself is already stored and is worth more than its metadata.
  *
- * @returns {{width:number|null, height:number|null, durationSec:number|null, thumbnailPath:string|null}}
+ * takenAt (#1004): when the photo or video was taken, from EXIF or the container's creation
+ * date (lib/capture-date.js). null when the bytes do not say; callers store '' for that, so the
+ * boot backfill never reads the file again.
+ *
+ * @returns {{width:number|null, height:number|null, durationSec:number|null, thumbnailPath:string|null, takenAt:string|null}}
  */
 async function deriveMediaMetadata(sourcePath, filepath, mime) {
-  let width = null, height = null, durationSec = null, thumbnailPath = null;
+  let width = null, height = null, durationSec = null, thumbnailPath = null, takenAt = null;
   try {
     // SVG is deliberately NOT rasterised: it is already its own thumbnail. (It also used to be
     // the one format kept away from sharp, because rasterising went through librsvg — where the
@@ -52,6 +56,7 @@ async function deriveMediaMetadata(sourcePath, filepath, mime) {
     if (mime === 'image/svg+xml') {
       thumbnailPath = filepath;
     } else if (mime.startsWith('image/')) {
+      takenAt = await require('./capture-date').imageTakenAt(sourcePath, mime);
       const imageOps = require('./image-ops');
       const thumbName = `thumb_${filepath}`;
       // Measure and thumbnail from ONE decode. Asking separately costs two, and a decode is the
@@ -94,6 +99,7 @@ async function deriveMediaMetadata(sourcePath, filepath, mime) {
         );
         const info = JSON.parse(probe);
         if (info.format?.duration) durationSec = parseFloat(info.format.duration);
+        takenAt = require('./capture-date').videoDateFromTags(info.format?.tags);
         const videoStream = info.streams?.find(s => s.codec_type === 'video');
         if (videoStream) {
           // #170: honor the rotation/Display-Matrix so a portrait video isn't stored landscape.
@@ -117,7 +123,7 @@ async function deriveMediaMetadata(sourcePath, filepath, mime) {
   } catch (e) {
     console.warn('Thumbnail/metadata generation failed:', e.message);
   }
-  return { width, height, durationSec, thumbnailPath };
+  return { width, height, durationSec, thumbnailPath, takenAt };
 }
 
 // Process a multer-uploaded file (thumbnail + dimensions + duration) and insert a content
@@ -153,7 +159,7 @@ async function ingestUploadedFile({ file, userId, workspaceId, folderId = null, 
     }
   }
 
-  const { width, height, durationSec, thumbnailPath } = await deriveMediaMetadata(abs, filepath, mime);
+  const { width, height, durationSec, thumbnailPath, takenAt } = await deriveMediaMetadata(abs, filepath, mime);
 
   /*
    * ⚠️ byte_digest IS SET HERE TOO, AND THAT IS THE POINT OF THE COLUMN.
@@ -209,9 +215,9 @@ async function ingestUploadedFile({ file, userId, workspaceId, folderId = null, 
 
   db.transaction(() => {
     db.prepare(`
-      INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, thumbnail_path, width, height, folder_id, byte_digest, bundle_entry, is_active)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, ownerUserId, workspaceId, safeFilename(file.originalname), filepath, mime, file.size, durationSec, thumbnailPath, width, height, folderId || null, digest, bundleEntry, active ? 1 : 0);
+      INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, thumbnail_path, width, height, folder_id, byte_digest, bundle_entry, is_active, taken_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, ownerUserId, workspaceId, safeFilename(file.originalname), filepath, mime, file.size, durationSec, thumbnailPath, width, height, folderId || null, digest, bundleEntry, active ? 1 : 0, takenAt || '');
     plan.commit(id);
   })();
   // Only now, with the row committed and its remote copy recorded, may the local copy go.

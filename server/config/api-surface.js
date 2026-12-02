@@ -234,6 +234,11 @@ const JWT_ONLY_ROUTERS = [
    * something an API token should be able to queue. 404s when PLUGINS_ENABLED is unset.
    */
   { path: '/api/plugin-submissions', mod: './routes/plugin-submissions', tenancy: true },
+  /*
+   * #945 plugin dashboard pages: the sidebar's Plugins group, filtered by the caller's role in the
+   * active workspace. JWT only, read-only. 404s when PLUGINS_ENABLED is unset.
+   */
+  { path: '/api/plugin-pages', mod: './routes/plugin-pages', tenancy: true },
   // Templates library (lib/templates). JWT only: installing changes what code the server serves.
   { path: '/api/templates',   mod: './routes/templates',    tenancy: true },
   /*

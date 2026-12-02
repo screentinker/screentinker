@@ -231,7 +231,7 @@ router.post('/', (req, res) => {
   if (tzErr) return res.status(400).json({ error: tzErr });
   const feedErr = rssFeedCredentialsError(widget_type, config);
   if (feedErr) return res.status(400).json({ error: feedErr });
-  let storedConfig = cleanRssConfig(widget_type, config);
+  let storedConfig = cleanCalendarConfig(widget_type, cleanRssConfig(widget_type, config));
   if (widget_type === 'cloud-doc') {
     const cd = cloudDocConfig(config);
     if (cd.error) return res.status(400).json({ error: cd.error });
@@ -409,7 +409,7 @@ router.put('/:id', (req, res) => {
   if (tzErr) return res.status(400).json({ error: tzErr });
   const feedErr = rssFeedCredentialsError(widget.widget_type, config);
   if (feedErr) return res.status(400).json({ error: feedErr });
-  config = cleanRssConfig(widget.widget_type, config);
+  config = cleanCalendarConfig(widget.widget_type, cleanRssConfig(widget.widget_type, config));
   if (widget.widget_type === 'cloud-doc' && config) {
     const cd = cloudDocConfig(config);
     if (cd.error) return res.status(400).json({ error: cd.error });
@@ -925,6 +925,8 @@ function renderWidgetHtml(type, config, opts = {}) {
     case 'curbside': return require('../lib/curbside/widget').renderCurbsideWidget({ config });
     // Only reached by the editor's Preview: a saved widget's /render is handled above.
     case 'bi-dashboard': return require('../lib/bi/widget').previewHtml(config);
+    // The editor's Preview, with the caller's own workspace's calendars (a saved widget's /render is handled above).
+    case 'calendar': return require('../lib/calendar-widget').renderCalendarWidget(config, { resolveData: opts.resolveData });
     /*
      * ⚠️ THE ONLY WIDGET WHOSE CONTENT IS NOT BAKED INTO ITS CONFIG. A slide keeps its layout in
      * `config.template` and its words in `config.fields`, and they are joined here — which is what
@@ -1199,6 +1201,24 @@ router.get('/:id/render', (req, res) => {
       if (loc) initial = cs.widgetState(db, cs.current(db, loc));
     }
     return res.send(cw.renderCurbsideWidget({ widgetId: widget.id, origin, config, initial }));
+  }
+  /*
+   * The calendar widget (lib/calendar-widget.js, #1002): events from the widget's OWN workspace's
+   * iCal sources, baked into the page (a calendar change moves the rev), drawn with textContent.
+   * Anyone may send an invitation, so the same opaque-origin sandbox as the alert card and no
+   * connect-src at all: the page needs nothing but itself. Private: it shows a family's or a team's
+   * calendar, which a shared cache must not keep. One page for every player that plays it (ES5, and
+   * the zone arrives as an offset table, so no Intl time-zone data is needed). Samsung SSSP3 does not:
+   * its player plays only the widget types on its list (samsung-sssp3/app/native-bridge.js canRender),
+   * and the calendar is not on it yet (docs/calendar-widget.md).
+   */
+  if (widget.widget_type === 'calendar') {
+    const cal = require('../lib/calendar-widget');
+    res.setHeader('Content-Security-Policy', cal.CSP);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    if (req.query.rev && req.query.compat !== 'sssp1228') res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    return res.send(cal.renderCalendarWidget(config, { resolveData: dataResolverFor(widget) }));
   }
   /*
    * The news widget (renderRSS): items and pictures come from this server only, and its policy says
@@ -1789,6 +1809,12 @@ function ownMessages(list, { now = Date.now(), keepExpired = false } = {}) {
     out.push({ text, until });
   }
   return out;
+}
+
+// A calendar widget (lib/calendar-widget.js) is stored as cleaned: only slugs, colours and settings.
+function cleanCalendarConfig(type, config) {
+  if (type !== 'calendar' || !config || typeof config !== 'object' || Array.isArray(config)) return config;
+  return require('../lib/calendar-widget').normalizeConfig(config);
 }
 
 // Saved as cleaned (expired ones kept, so the editor can show them as expired).

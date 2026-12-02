@@ -36,6 +36,7 @@ function testErrorMessage(type, err) {
   if (type === 'rss') return 'Could not fetch the feed. Check the address and try again.';
   if (type === 'square') return 'Could not reach Square. Try again in a minute.';
   if (type === 'shopify') return 'Could not reach the Shopify store. Check the address and try again.';
+  if (type === 'homeassistant') return 'Could not reach Home Assistant. Check the address. One on your own network must also be allowed by the server administrator (docs/outbound-requests.md).';
   return 'Could not fetch or parse the data source. Check the URL and try again.';
 }
 
@@ -92,6 +93,13 @@ function sanitizeConfigForRole(cfg, req, type) {
   // A Google Sheet link IS the read grant for every tab of that spreadsheet, and a REST body can
   // carry credentials of its own: a read-only member sees the data, not the keys to the source.
   if (type === 'sheets' && safe.url) safe.url = 'https://docs.google.com/spreadsheets/d/***';
+  // A private calendar address carries its key in the PATH (Google ".../private-<key>/basic.ics",
+  // iCloud ".../published/2/<key>", Outlook ".../<key>/calendar.ics"), which the query redaction
+  // above does not touch: a read-only member sees the host only (#1002).
+  if (type === 'ical' && safe.url) {
+    const m = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)/i.exec(String(safe.url));
+    safe.url = m ? `${m[1]}/***` : '***';
+  }
   if (safe.body) safe.body = '[redacted]';
   if (safe.ics_data) safe.ics_data = '[redacted]';
   if (safe.raw_data) safe.raw_data = '[redacted]';

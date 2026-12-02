@@ -12,7 +12,45 @@ const FIELD_OPS = {
   type: ['is', 'not'],
   folder: ['in', 'not_in'],
   name: ['contains', 'not_contains'],
+  date: ['on_this_day', 'uploaded_on_this_day'],
 };
+const FALLBACKS = ['none', 'others', 'folder'];
+const hasDate = (rules) => !!(rules && Array.isArray(rules.rules) && rules.rules.some((r) => r.field === 'date'));
+
+// Every IANA zone this browser knows, for the "On this day" zone picker. Old browsers without
+// Intl.supportedValuesOf get the browser's own zone (plus whatever is saved), which is the common pick.
+function zoneList(extra) {
+  let zones = [];
+  try { zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []; } catch { zones = []; }
+  const set = new Set(zones);
+  try { const own = Intl.DateTimeFormat().resolvedOptions().timeZone; if (own) set.add(own); } catch { /* none */ }
+  if (extra) set.add(extra);
+  set.add('UTC');
+  return [...set].sort();
+}
+
+/**
+ * The "On this day" context line(s) for a resolve the server returned (smart.on_this_day), as
+ * plain strings: the caller puts them in with textContent.
+ */
+export function onThisDayNotes(info) {
+  if (!info) return [];
+  const out = [t('smart.otd.evaluated', { date: info.date, zone: info.zone })];
+  if (info.zone_source === 'screens' && Array.isArray(info.zones) && info.zones.length > 1) {
+    out[0] += ' ' + t('smart.otd.zone_mixed', { n: info.zones.length, zone: info.zone });
+  } else if (info.zone_source) {
+    out[0] += ' ' + t(`smart.otd.zone_${info.zone_source}`);
+  }
+  if (info.fallback_used) out.push(t(`smart.otd.fallback_used_${info.fallback_used}`));
+  return out;
+}
+
+/** "taken 2019" / "uploaded 2019" for an item the date rule picked, or ''. */
+export function memoryLabel(item) {
+  const m = item && item.memory;
+  if (!m || !Number.isInteger(m.year)) return '';
+  return t(m.source === 'taken' ? 'smart.otd.memory_taken' : 'smart.otd.memory_uploaded', { year: m.year });
+}
 const TYPES = ['image', 'video', 'audio', 'stream', 'youtube', 'web', 'other'];
 
 export const DEFAULT_RULES = { match: 'all', rules: [{ field: 'tag', op: 'has', value: '' }], sort: 'name', limit: 200, image_duration: 10 };
@@ -22,6 +60,7 @@ export function rulesSummary(rules, folders = []) {
   if (!rules || !Array.isArray(rules.rules) || !rules.rules.length) return '';
   const folderName = (id) => (folders.find((f) => f.id === id) || {}).name || id;
   const parts = rules.rules.map((r) => {
+    if (r.field === 'date') return t(`smart.sum.date.${r.op}`);
     const val = r.field === 'folder' ? folderName(r.value) : r.field === 'type' ? t(`smart.type.${r.value}`) : r.value;
     return t(`smart.sum.${r.field}.${r.op}`, { key: r.key || '', value: val == null ? '' : String(val) });
   });
@@ -59,7 +98,7 @@ export async function loadFolders() {
  */
 let modalOpen = false;
 
-export async function openSmartRulesModal({ title, initial, saveLabel, onSave, onCancel }) {
+export async function openSmartRulesModal({ title, initial, saveLabel, onSave, onCancel, playlistId }) {
   // The folder fetch happens before anything is shown, so a double click would open two modals.
   if (modalOpen) return;
   modalOpen = true;
@@ -84,6 +123,17 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
       </div>
       <div id="smRules" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px"></div>
       <button class="btn btn-secondary btn-sm" id="smAdd">${t('smart.add_rule')}</button>
+      <div id="smDateOpts" style="display:none;flex-wrap:wrap;gap:16px;margin-top:12px;font-size:13px;color:var(--text-secondary)">
+        <label>${t('smart.otd.timezone')}
+          <select id="smTz" class="input" style="width:auto;max-width:260px;margin-left:6px"></select>
+        </label>
+        <label>${t('smart.otd.fallback')}
+          <select id="smFallback" class="input" style="width:auto;margin-left:6px">
+            ${FALLBACKS.map((f) => `<option value="${f}">${t(`smart.otd.fallback_${f}`)}</option>`).join('')}
+          </select>
+        </label>
+        <select id="smFallbackFolder" class="input" style="width:auto;max-width:220px;display:none"></select>
+      </div>
       <div style="display:flex;flex-wrap:wrap;gap:16px;margin:16px 0;font-size:13px;color:var(--text-secondary)">
         <label>${t('smart.sort')}
           <select id="smSort" class="input" style="width:auto;margin-left:6px">
@@ -101,6 +151,7 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
       </div>
       <div style="background:var(--bg-input);border-radius:var(--radius);padding:12px;margin-bottom:12px">
         <div id="smCount" style="font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:6px"></div>
+        <div id="smOtd" style="font-size:12px;color:var(--text-secondary);margin-bottom:6px"></div>
         <div id="smPreview" style="font-size:12px;color:var(--text-muted);max-height:140px;overflow:auto"></div>
       </div>
       <div id="smError" style="color:var(--danger);font-size:13px;min-height:18px;margin-bottom:8px"></div>
@@ -122,6 +173,40 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
   $('smLimit').value = state.limit || 200;
   $('smImage').value = state.image_duration || 10;
 
+  // "On this day" options. Built with DOM calls: zone names and folder names go in as text.
+  const tzSel = $('smTz');
+  const autoOpt = document.createElement('option');
+  autoOpt.value = '';
+  autoOpt.textContent = t('smart.otd.timezone_auto');
+  tzSel.appendChild(autoOpt);
+  for (const z of zoneList(state.timezone)) {
+    const o = document.createElement('option');
+    o.value = z;
+    o.textContent = z;
+    tzSel.appendChild(o);
+  }
+  tzSel.value = state.timezone || '';
+  const folderSel = $('smFallbackFolder');
+  for (const f of folders) {
+    const o = document.createElement('option');
+    o.value = f.id;
+    o.textContent = '\u00a0\u00a0'.repeat(f.depth) + f.name;
+    folderSel.appendChild(o);
+  }
+  if (!folders.length) {
+    const o = document.createElement('option');
+    o.value = '';
+    o.textContent = t('smart.no_folders');
+    folderSel.appendChild(o);
+  }
+  $('smFallback').value = FALLBACKS.includes(state.fallback) ? state.fallback : 'none';
+  if (state.fallback_folder) folderSel.value = state.fallback_folder;
+  function paintDateOpts() {
+    const on = state.rules.some((r) => r.field === 'date');
+    $('smDateOpts').style.display = on ? 'flex' : 'none';
+    folderSel.style.display = on && $('smFallback').value === 'folder' ? '' : 'none';
+  }
+
   const valueInput = (r, i) => {
     if (r.field === 'type') {
       return `<select class="input sm-value" data-i="${i}" style="flex:1">${TYPES.map((ty) => `<option value="${ty}" ${r.value === ty ? 'selected' : ''}>${t(`smart.type.${ty}`)}</option>`).join('')}</select>`;
@@ -132,6 +217,7 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
         : `<option value="">${t('smart.no_folders')}</option>`}</select>`;
     }
     if (r.field === 'meta' && (r.op === 'exists' || r.op === 'missing')) return '<span style="flex:1"></span>';
+    if (r.field === 'date') return `<span style="flex:1;font-size:12px;color:var(--text-muted)">${esc(t(`smart.date_hint.${r.op}`))}</span>`;
     return `<input class="input sm-value" data-i="${i}" value="${esc(r.value || '')}" placeholder="${esc(t(r.field === 'tag' ? 'smart.ph_tag' : r.field === 'meta' ? 'smart.ph_meta_value' : 'smart.ph_name'))}" style="flex:1">`;
   };
 
@@ -154,10 +240,11 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
       const v = modal.querySelector(`select.sm-value[data-i="${i}"]`);
       if (v && v.value !== r.value) r.value = v.value;
     });
+    paintDateOpts();
   }
 
   function collect() {
-    return {
+    const out = {
       match: $('smMatch').value,
       sort: $('smSort').value,
       limit: Number($('smLimit').value) || 200,
@@ -165,7 +252,7 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
       rules: state.rules.map((r) => {
         const out = { field: r.field, op: r.op };
         if (r.field === 'meta') out.key = (r.key || '').trim();
-        if (!(r.field === 'meta' && (r.op === 'exists' || r.op === 'missing'))) {
+        if (r.field !== 'date' && !(r.field === 'meta' && (r.op === 'exists' || r.op === 'missing'))) {
           let v = String(r.value || '').trim();
           // Tags are shown as "#lobby" everywhere, so people type the '#'. Stored tags never have one.
           if (r.field === 'tag') v = v.replace(/^#+/, '').toLowerCase();
@@ -174,10 +261,20 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
         return out;
       }),
     };
+    if (hasDate(out)) {
+      out.timezone = tzSel.value || '';
+      out.fallback = $('smFallback').value;
+      if (out.fallback === 'folder') out.fallback_folder = folderSel.value;
+    }
+    return out;
   }
 
+  // A reason the rules cannot be previewed or saved yet, or ''.
   function incomplete(rules) {
-    return rules.rules.some((r) => (r.field === 'meta' && !r.key) || ('value' in r && !r.value));
+    if (rules.rules.some((r) => (r.field === 'meta' && !r.key) || ('value' in r && !r.value))) return t('smart.preview_incomplete');
+    if (rules.fallback === 'folder' && !rules.fallback_folder) return t('smart.preview_incomplete');
+    if (rules.fallback === 'others' && !rules.rules.some((r) => r.field !== 'date')) return t('smart.otd.fallback_others_needs_rule');
+    return '';
   }
 
   let previewTimer = null;
@@ -189,18 +286,24 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
       // Bump first, so a request already in flight for the old rules cannot land on top of this.
       const seq = ++previewSeq;
       $('smError').textContent = '';
-      if (incomplete(rules)) {
-        $('smCount').textContent = t('smart.preview_incomplete');
+      $('smOtd').textContent = '';
+      const why = incomplete(rules);
+      if (why) {
+        $('smCount').textContent = why;
         $('smPreview').innerHTML = '';
         return;
       }
       try {
-        const r = await api.smartPlaylistPreview(rules);
+        const r = await api.smartPlaylistPreview(rules, playlistId);
         if (seq !== previewSeq) return;
         $('smCount').textContent = t('smart.preview_count', { n: r.count });
+        $('smOtd').textContent = onThisDayNotes(r.on_this_day).join(' ');
         $('smPreview').innerHTML = r.items.length
-          ? r.items.map((it) => `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.filename)} <span style="opacity:0.6">· ${esc(t(`smart.type.${it.type}`))}</span></div>`).join('')
-          : `<div>${t('smart.preview_none')}</div>`;
+          ? r.items.map((it) => {
+            const mem = memoryLabel(it);
+            return `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.filename)} <span style="opacity:0.6">· ${esc(t(`smart.type.${it.type}`))}${mem ? ` · ${esc(mem)}` : ''}</span></div>`;
+          }).join('')
+          : `<div>${esc(r.on_this_day ? t('smart.otd.empty') : t('smart.preview_none'))}</div>`;
         $('smError').textContent = '';
       } catch (err) {
         if (seq !== previewSeq) return;
@@ -220,6 +323,8 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
       paintRules();
     } else if (e.target.classList.contains('sm-value')) {
       state.rules[i].value = e.target.value;
+    } else if (e.target.id === 'smFallback') {
+      paintDateOpts();
     }
     schedulePreview();
   });
@@ -252,7 +357,8 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
   $('smCancel').addEventListener('click', () => close());
   $('smSave').addEventListener('click', async () => {
     const rules = collect();
-    if (incomplete(rules)) { $('smError').textContent = t('smart.preview_incomplete'); return; }
+    const why = incomplete(rules);
+    if (why) { $('smError').textContent = why; return; }
     const btn = $('smSave');
     btn.disabled = true;
     try {

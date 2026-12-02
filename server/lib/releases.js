@@ -149,6 +149,7 @@ function releaseContentDraft(db, contentId, req, { actor } = {}) {
     retainedFile = revisions.retainContentFile(db, contentId, c.filepath, tag);
     retainedThumb = c.thumbnail_path && draft.thumbnail_path !== c.thumbnail_path ? revisions.retainContentFile(db, contentId, c.thumbnail_path, tag) : null;
   }
+  const newBytesUndated = !!(draft.filepath && draft.filepath !== c.filepath && typeof draft.taken_at !== 'string');
   db.transaction(() => {
     if (retainedFile) {
       // Every revision that described the old bytes now points at the retained copy.
@@ -159,6 +160,12 @@ function releaseContentDraft(db, contentId, req, { actor } = {}) {
     for (const k of CONTENT_DRAFT_COLS) if (k in draft && draft[k] !== undefined) { sets.push(`${k} = ?`); vals.push(draft[k]); }
     if ('expires_at' in draft && draft.expires_at !== undefined) sets.push('is_active = 1');   // same reset the details route does
     if (draft.filepath) { sets.push('filepath = ?'); vals.push(draft.filepath); }
+    // #1004: the capture date travels with the bytes it was read from. Not a revision field (it is
+    // derived, never edited), so it is applied here rather than through CONTENT_DRAFT_COLS. New
+    // bytes that came without one (a revision restore) must not keep the replaced file's date:
+    // NULL means "not read yet", and they are read just below, after the row has changed.
+    if (draft.filepath && typeof draft.taken_at === 'string') { sets.push('taken_at = ?'); vals.push(draft.taken_at); }
+    else if (newBytesUndated) sets.push('taken_at = NULL');
     if ('thumbnail_path' in draft) { sets.push('thumbnail_path = ?'); vals.push(draft.thumbnail_path || null); }
     sets.push('draft_json = NULL');
     sets.push("updated_at = MAX(CAST(strftime('%s','now') AS INTEGER), COALESCE(NULLIF(updated_at, 0), created_at) + 1)");
@@ -167,6 +174,16 @@ function releaseContentDraft(db, contentId, req, { actor } = {}) {
     policy.afterRelease(db, { type: 'content', id: contentId, gate, actor: actor || actorOf(req), summary: 'Published' });
   })();
   pushDevices(req, require('./devices-playing').devicesPlayingContent(contentId));
+  // #1004: async, off the request: one header read (an ffprobe for a video), then a smart refresh
+  // if the date puts the item on an "On this day" playlist. Started before settleSoon below; if the
+  // bytes have already left this disk for a bucket the read fails and the row stays NULL, which
+  // plays as the upload date.
+  if (newBytesUndated) {
+    require('./capture-date').rereadTakenAt({
+      db, contentId, filepath: draft.filepath, mime: draft.mime_type || c.mime_type, contentDir: config.contentDir,
+      onWorkspaceChanged: (ws) => require('./smart-playlist').notifyContentChanged(ws),
+    }).catch(() => {});
+  }
   // The released draft's bytes are a local file; if this workspace writes to a bucket they move
   // there now (lib/storage). Until that finishes — or if it fails — the local copy serves.
   if (draft.filepath && draft.filepath !== c.filepath) require('./storage/locations').settleSoon(contentId, { kinds: ['asset', 'thumb'] });

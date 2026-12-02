@@ -32,6 +32,8 @@ const TYPES = [
   // Point of sale (docs/pos-menus.md). Generic till / shop-bag icons: never a provider's logo.
   { type: 'square', accent: '#0f766e', icon: '<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M6 11V5h12v6M9 8h6M7 15h2M11 15h2M15 15h2M7 18h10"/>' },
   { type: 'shopify', accent: '#65a30d', icon: '<path d="M5 8h14l-1 12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/>' },
+  // Home Assistant entity states, read-only (docs/home-assistant.md). A generic house, not their logo.
+  { type: 'homeassistant', accent: '#0ea5e9', icon: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><circle cx="12" cy="14" r="2"/><path d="M12 16v4"/>' },
 ];
 const POS_TYPES = new Set(['square', 'shopify']);
 const PLUGIN_ICON = '<path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>';
@@ -201,6 +203,7 @@ function sourceSummary(ds) {
     case 'rest': return `${(c.method || 'GET').toUpperCase()} ${host(c.url)}${c.json_path ? ` · ${c.json_path}` : ''}`;
     case 'square': return `Square${c.environment === 'sandbox' ? ' (Sandbox)' : ''} · ${c.location_name || c.location_id || t('pos.all_locations')}`;
     case 'shopify': return `Shopify · ${c.store_domain || ''}${c.collections ? ` · ${c.collections}` : ''}`;
+    case 'homeassistant': return `${host(c.url)} · ${t('home_assistant.n_entities', { n: haEntities(c.entities).length })}`;
     default: return c.url ? String(c.url).replace(/^(https?|webcal):\/\//, '') : t('data_sources.inline_data');
   }
 }
@@ -280,6 +283,7 @@ function cardHeadline(type, d) {
   if (type === 'weather' && d.temperature != null) return kv(d.location || '', `${d.icon || ''} ${d.temperature}°${d.units || ''} · ${d.condition || ''}`);
   if (type === 'ical' && d.status) return kv(d.status, d.status_detail || d.next_title || '');
   if (type === 'rss' && d.item1_title) return kv(t('data_sources.hl_latest'), d.item1_title);
+  if (type === 'homeassistant' && d.entity_count != null) return kv(t('home_assistant.n_entities', { n: d.entity_count }), d.missing ? t('home_assistant.hl_missing', { ids: d.missing }) : t('home_assistant.hl_all_found'));
   if (TABULAR.has(type) && d.row_count != null) return kv(t('data_sources.hl_rows', { n: d.row_count }), d.columns || '');
   return '';
 }
@@ -497,9 +501,22 @@ function formHtml(type, cfg, isEdit) {
       </div>
       ${posOptions(cfg)}`;
     }
+    case 'homeassistant': return `
+      <div class="ds-callout">
+        <b>${esc(t('home_assistant.steps_title'))}</b>
+        <ol><li>${esc(t('home_assistant.step1'))}</li><li>${esc(t('home_assistant.step2'))}</li><li>${esc(t('home_assistant.step3'))}</li></ol>
+      </div>
+      ${field(esc(t('home_assistant.url')) + ' *', `<input id="f_url" class="input" type="url" autocomplete="off" spellcheck="false" placeholder="http://homeassistant.local:8123" value="${v('url')}">`, esc(t('home_assistant.url_hint')))}
+      ${field(esc(t('home_assistant.token')) + (isEdit ? '' : ' *'), `<input id="f_token" class="input" type="password" autocomplete="new-password" spellcheck="false" placeholder="${esc(isEdit ? t('data_sources.secret_saved') : '')}">`, esc(t('home_assistant.token_hint')))}
+      ${field(esc(t('home_assistant.entities')) + ' *', `<textarea id="f_entities" class="input ds-mono" rows="4" spellcheck="false" placeholder="sensor.kitchen_temperature&#10;weather.home&#10;person.alex">${esc(haEntities(cfg.entities).join('\n'))}</textarea>`, esc(t('home_assistant.entities_hint')))}
+      ${field(esc(t('data_sources.interval_label')), intervalSelect('f_interval', cfg.interval_min || 5, [1, 5, 15, 60]))}
+      <p class="ds-field-hint ds-lock">${esc(t('home_assistant.secret_note'))}</p>`;
     default: return '';
   }
 }
+
+/* "a.b, c.d" or ['a.b'] as a list (server: lib/data-sources/homeassistant-resolver.js entityList). */
+const haEntities = (v) => (Array.isArray(v) ? v : String(v || '').split(/[\s,;]+/)).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
 
 const listText = (v) => (Array.isArray(v) ? v.join(', ') : String(v || ''));
 
@@ -558,8 +575,9 @@ function icalFormHtml(cfg) {
           ${field(esc(t('data_sources.interval_label')), `<select id="dsIntervalInput" class="input">
               ${opt(1, t('data_sources.interval_1min'), cfg.interval_min || 15)}${opt(5, t('data_sources.interval_5min'), cfg.interval_min || 15)}
               ${opt(15, t('data_sources.interval_15min'), cfg.interval_min || 15)}${opt(60, t('data_sources.interval_1hr'), cfg.interval_min || 15)}</select>`)}
-          ${field(esc(t('data_sources.lookahead_label')), `<input type="number" id="dsLookaheadInput" class="input" value="${esc(cfg.lookahead_days || 14)}" min="1" max="90">`)}
+          ${field(esc(t('data_sources.lookahead_label')), `<input type="number" id="dsLookaheadInput" class="input" value="${esc(cfg.lookahead_days || 14)}" min="1" max="365">`)}
         </div>
+        ${field(esc(t('data_sources.max_events_label')), `<input type="number" id="dsMaxEventsInput" class="input" value="${esc(cfg.max_events || 10)}" min="1" max="200">`, esc(t('data_sources.max_events_hint')))}
         <div class="ds-row2">
           ${field(esc(t('data_sources.filter_include_label')), `<input type="text" id="dsFilterIncludeInput" class="input" placeholder="${esc(t('data_sources.filter_include_placeholder'))}" value="${esc(cfg.filter_include || cfg.filter_text || '')}">`)}
           ${field(esc(t('data_sources.filter_exclude_label')), `<input type="text" id="dsFilterExcludeInput" class="input" placeholder="${esc(t('data_sources.filter_exclude_placeholder'))}" value="${esc(cfg.filter_exclude || cfg.exclude_text || '')}">`)}
@@ -830,8 +848,9 @@ function openEditModal(ds, presetType, opts = {}) {
         locale: val('#dsLocaleInput'),
         timezone: val('#dsTzInput'),
         hide_private: $('#dsPrivacyInput').checked,
+        max_events: Math.max(1, Math.min(200, num('#dsMaxEventsInput', 10))),
         // Settable through the API but not on this form: carried over so saving here keeps them.
-        ...Object.fromEntries(['max_events', 'event_type']
+        ...Object.fromEntries(['event_type']
           .filter((k) => ds && ds.type === 'ical' && cfg[k] != null)
           .map((k) => [k, cfg[k]])),
       };
@@ -879,6 +898,10 @@ function openEditModal(ds, presetType, opts = {}) {
       else { c.client_id = val('#f_client_id'); c.client_secret = $('#f_client_secret').value.trim(); }
       return c;
     }
+    if (type === 'homeassistant') {
+      // A blank token on an edit means "keep the saved one" (the server merges it back).
+      return { url: val('#f_url'), access_token: $('#f_token').value.trim(), entities: haEntities($('#f_entities').value), interval_min: num('#f_interval', 5) };
+    }
     if (type === 'rest') {
       const auth = (overlay.querySelector('input[name="f_auth"]:checked') || {}).value || 'none';
       const c = { url: val('#f_url'), method: val('#f_method') || 'GET', json_path: val('#f_path'), response_format: val('#f_format') || 'auto', shape: val('#f_shape') || 'auto', auth_type: auth, ...tableOpts() };
@@ -897,6 +920,13 @@ function openEditModal(ds, presetType, opts = {}) {
     if (type === 'table') return c.columns.some((n) => n) ? null : t('data_sources.table_need_col');
     if (type === 'sheets' && !parseSheetLink(c.url)) return t('data_sources.sheets_url_bad');
     if (type === 'square') return c.access_token || isEdit ? null : t('pos.token_required');
+    if (type === 'homeassistant') {
+      if (!c.url) return t('data_sources.url_required');
+      if (!c.entities.length) return t('home_assistant.entities_required');
+      // Server rule (homeassistant-resolver.js minIntervalMin): one request per entity per sync.
+      if (c.entities.length > 10 && c.interval_min < 5) return t('home_assistant.interval_too_short');
+      return c.access_token || isEdit ? null : t('home_assistant.token_required');
+    }
     if (type === 'shopify') {
       if (!shopDomain(c.store_domain)) return t('pos.store_domain_bad');
       if (c.connect_with === 'client_credentials') return c.client_id && (c.client_secret || isEdit) ? null : t('pos.client_required');

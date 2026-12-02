@@ -165,14 +165,14 @@ async function deriveReferenceMetadata(contentId) {
   const tmp = path.join(tmpDir, `${crypto.randomBytes(8).toString('hex')}${path.extname(row.filepath)}`);
   try {
     const { digest } = await locations.downloadTo(row, 'asset', tmp, { maxBytes: config.maxFileSize });
-    const { width, height, durationSec, thumbnailPath } = await require('../content-ingest').deriveMediaMetadata(tmp, row.filepath, row.mime_type);
+    const { width, height, durationSec, thumbnailPath, takenAt } = await require('../content-ingest').deriveMediaMetadata(tmp, row.filepath, row.mime_type);
     let thumbPlan = null;
     if (thumbnailPath && thumbnailPath !== row.filepath) {
       thumbPlan = await locations.placeFiles({ workspaceId: row.workspace_id, files: [{ kind: 'thumb', abs: path.join(config.contentDir, thumbnailPath), basename: thumbnailPath }], mime: row.mime_type });
     }
     db.transaction(() => {
-      db.prepare('UPDATE content SET width = COALESCE(?, width), height = COALESCE(?, height), duration_sec = COALESCE(?, duration_sec), thumbnail_path = ?, byte_digest = COALESCE(byte_digest, ?) WHERE id = ?')
-        .run(width, height, durationSec, thumbnailPath && thumbnailPath !== row.filepath ? thumbnailPath : null, digest, contentId);
+      db.prepare('UPDATE content SET width = COALESCE(?, width), height = COALESCE(?, height), duration_sec = COALESCE(?, duration_sec), thumbnail_path = ?, byte_digest = COALESCE(byte_digest, ?), taken_at = COALESCE(taken_at, ?) WHERE id = ?')
+        .run(width, height, durationSec, thumbnailPath && thumbnailPath !== row.filepath ? thumbnailPath : null, digest, takenAt || '', contentId);
       db.prepare("UPDATE content_locations SET byte_digest = COALESCE(byte_digest, ?) WHERE content_id = ? AND kind = 'asset'").run(digest, contentId);
       if (thumbPlan) thumbPlan.commit(contentId);
     })();

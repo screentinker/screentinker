@@ -16,6 +16,11 @@
  *              share. Only when the operator set SERVER_FOLDER_ROOTS; otherwise every route here
  *              answers as if the provider did not exist. Browsing is org owners/admins only, like
  *              adding, and shows root LABELS and paths under them, never a host path.
+ *   /immich    Immich albums (lib/immich.js): POST /immich/albums lists the albums an Immich server
+ *              shows for a URL and API key, so the add form can offer them. Org owners/admins only,
+ *              like adding. The key is per sync and write-only: POST /folders takes it as api_key,
+ *              PUT /folders/:id replaces it (org owners/admins, checked against Immich first), and
+ *              nothing returns it (has_api_key). Every request goes through lib/ssrf-guard.js.
  */
 
 const express = require('express');
@@ -28,6 +33,7 @@ const m365 = require('../lib/m365');
 const gdrive = require('../lib/gdrive');
 const folders = require('../lib/cloud-folders');
 const serverFolder = require('../lib/server-folder');
+const immich = require('../lib/immich');
 
 function workspaceCtx(req, res, { write = false } = {}) {
   if (!req.workspaceId) { res.status(403).json({ error: 'No workspace context' }); return null; }
@@ -181,6 +187,18 @@ router.get('/local/browse', async (req, res) => {
   try { res.json(await serverFolder.browse(req.query.path)); } catch (e) { fail(res, e); }
 });
 
+/* ============================== Immich albums ============================== */
+
+router.post('/immich/albums', async (req, res) => {
+  const w = workspaceCtx(req, res, { write: true }); if (!w) return;
+  if (!isOrgAdmin(req, w.orgId)) return res.status(403).json({ error: 'Only an organization owner or admin can add an Immich album.' });
+  const b = req.body || {};
+  try {
+    const out = await immich.listAlbums(b.base_url, b.api_key);
+    res.json({ base_url: out.base, albums: out.albums });
+  } catch (e) { fail(res, e); }
+});
+
 /* ============================== folder syncs ============================== */
 
 function loadFolder(req, res) {
@@ -204,7 +222,7 @@ router.post('/folders', async (req, res) => {
   if (error) return res.status(400).json({ error });
   let row;
   try {
-    row = await folders.createFolder({ workspaceId: req.workspaceId, organizationId: w.orgId, userId: req.user.id, shareUrl: (req.body || {}).share_url, fields, provider });
+    row = await folders.createFolder({ workspaceId: req.workspaceId, organizationId: w.orgId, userId: req.user.id, shareUrl: (req.body || {}).share_url, fields, provider, apiKey: (req.body || {}).api_key });
   } catch (e) { return fail(res, e); }
   audit(req, 'cloud_folder.create', { folder_id: row.id, name: row.name, provider });
   // The first sync runs now, in the background; the list shows its outcome.
@@ -212,15 +230,36 @@ router.post('/folders', async (req, res) => {
   res.status(201).json(folders.present(row));
 });
 
-router.put('/folders/:id', (req, res) => {
+router.put('/folders/:id', async (req, res) => {
   const w = workspaceCtx(req, res, { write: true }); if (!w) return;
   const row = loadFolder(req, res); if (!row) return;
   const { fields, error } = folders.normaliseInput(req.body, row);
   if (error) return res.status(400).json({ error });
+  const b = req.body || {};
+  // A new API key (Immich): org owners/admins only, like adding, and only once Immich accepts it for
+  // this album. Absent or empty keeps the stored one (it is never sent back, so a form must not blank it).
+  let keyEnc = null;
+  if (b.api_key !== undefined && b.api_key !== null && b.api_key !== '') {
+    const provider = folders.PROVIDERS[row.provider];
+    if (!provider || !provider.NEEDS_API_KEY) return res.status(400).json({ error: 'This folder does not use an API key.' });
+    if (!isOrgAdmin(req, w.orgId)) return res.status(403).json({ error: 'Only an organization owner or admin can change the API key.' });
+    try {
+      const key = provider.validateApiKey(b.api_key);
+      const target = await provider.resolveFolder(w.orgId, row.share_url, { apiKey: key });
+      if (target.driveId !== row.drive_id || target.itemId !== row.item_id) return res.status(409).json({ error: 'That is a different album.' });
+      keyEnc = require('../lib/secretbox').encrypt(key);
+    } catch (e) { return fail(res, e); }
+  }
   const cols = Object.keys(fields).filter((k) => fields[k] !== null && fields[k] !== undefined);
-  if (cols.length) db.prepare(`UPDATE cloud_folders SET ${cols.map((c) => `${c} = @${c}`).join(', ')}, updated_at = strftime('%s','now') WHERE id = @id`).run({ ...fields, id: row.id });
-  audit(req, 'cloud_folder.update', { folder_id: row.id, fields: cols });
-  res.json(folders.present(db.prepare('SELECT * FROM cloud_folders WHERE id = ?').get(row.id)));
+  db.transaction(() => {
+    if (cols.length) db.prepare(`UPDATE cloud_folders SET ${cols.map((c) => `${c} = @${c}`).join(', ')}, updated_at = strftime('%s','now') WHERE id = @id`).run({ ...fields, id: row.id });
+    if (keyEnc) db.prepare("UPDATE cloud_folders SET api_key_enc = ?, updated_at = strftime('%s','now') WHERE id = ?").run(keyEnc, row.id);
+  })();
+  // Checking a new key waits on Immich: the folder may have been removed meanwhile.
+  const after = db.prepare('SELECT * FROM cloud_folders WHERE id = ?').get(row.id);
+  if (!after) return res.status(404).json({ error: 'Folder not found' });
+  audit(req, 'cloud_folder.update', { folder_id: row.id, fields: cols, ...(keyEnc ? { api_key_changed: true } : {}) });
+  res.json(folders.present(after));
 });
 
 router.delete('/folders/:id', (req, res) => {

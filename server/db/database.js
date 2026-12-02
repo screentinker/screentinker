@@ -3679,6 +3679,16 @@ const migrations = [
   'ALTER TABLE users ADD COLUMN pending_email TEXT',
   'ALTER TABLE users ADD COLUMN email_change_hash TEXT',
   'ALTER TABLE users ADD COLUMN email_change_expires INTEGER',
+  /*
+   * #1004: when a photo/video was TAKEN (EXIF DateTimeOriginal, or a video's creation date), for the
+   * "On this day" smart playlist rule. Format and the NULL vs '' distinction: lib/capture-date.js.
+   * Nullable and additive: NULL is "not read yet", and the rule falls back to the upload date.
+   */
+  'ALTER TABLE content ADD COLUMN taken_at TEXT',
+  // The boot capture-date backfill pages `WHERE taken_at IS NULL ORDER BY id`. Once a library has
+  // been read, this index is (nearly) empty, so every later boot costs one probe instead of a walk
+  // of the whole content table in the first page query.
+  'CREATE INDEX IF NOT EXISTS idx_content_taken_at_null ON content(id) WHERE taken_at IS NULL',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.
@@ -5794,6 +5804,16 @@ migrationStep('data source images', () => {
   db.exec('CREATE INDEX IF NOT EXISTS idx_ds_image_fields_ws ON data_source_image_fields(workspace_id)');
   // The last image pass of a source, for the Data Sources page (counts and warnings, no addresses).
   try { db.prepare('ALTER TABLE data_sources ADD COLUMN image_status TEXT').run(); } catch (_) { /* present */ }
+});
+
+migrationStep('Immich album sync', () => {
+  /*
+   * lib/immich.js: an Immich album synced like a folder (cloud_folders provider 'immich'). Its API key
+   * is per sync, on the row, encrypted with lib/secretbox. Never returned by the API (has_api_key),
+   * on the mesh replication BLOCKLIST, and dropped from trust exports by its `_enc` name. NULL for
+   * every other provider.
+   */
+  try { db.prepare('ALTER TABLE cloud_folders ADD COLUMN api_key_enc TEXT').run(); } catch (_) { /* present */ }
 });
 
 /*

@@ -1,8 +1,8 @@
 # Plugins
 
 A self-hosted ScreenTinker node can load **trusted local plugins**: extra widget types,
-data-source resolvers, optional API routes, and a small set of named hooks, without forking
-`routes/widgets.js`.
+data-source resolvers, optional API routes, a small set of named hooks, and pages in the dashboard
+sidebar, without forking `routes/widgets.js` or `frontend/`.
 
 > ### Trust model: this is not a sandbox
 >
@@ -28,7 +28,7 @@ Each invariant names the test that holds it up (`server/test/plugins-invariants.
 
 | # | Invariant | Guard |
 |---|---|---|
-| **P1** | **Off by default and invisible.** Plugins do not load unless `PLUGINS_ENABLED=true`. When off, there is no Admin → Plugins section (the endpoint 404s), no `/plugins/:id` static mount, no `/api/plugin-submissions`, and no `require()` of plugin code. | `test_plugins_off_by_default` |
+| **P1** | **Off by default and invisible.** Plugins do not load unless `PLUGINS_ENABLED=true`. When off, there is no Admin → Plugins section (the endpoint 404s), no `/plugins/:id` static mount, no `/plugins/_sdk.js`, no `/api/plugin-submissions`, no Plugins sidebar group (`/me` carries no `plugin_pages` flag, `/api/plugin-pages` 404s, `#/plugins/...` is not a route), and no `require()` of plugin code. | `test_plugins_off_by_default` |
 | **P2** | **Trusted local code only.** Plugins load from two directories, never from the content library, the inbox, URLs, or npm. (1) bundled `plugins/` at the repo root. (2) `$DATA_DIR/plugins/` (survives `git pull`). Path traversal and a `main` that realpath-escapes the plugin root are refused. | `test_path_traversal_refused`, `test_content_dir_is_not_a_plugin_root`, `loader never scans the inbox directory` |
 | **P3** | **Failure isolation.** A missing `plugin.json`, thrown `activate()`, or broken render must not prevent boot or blank a screen. The plugin is marked `error` and the rest continue. An unknown widget type still renders the existing placeholder page, HTTP 200. Hook handlers run on their own turn; a throw is logged, not propagated. | `test_broken_activate_does_not_prevent_load`, `test_unknown_type_is_degraded_not_thrown` |
 | **P4** | **No phone home.** The loader never fetches a registry, checks a licence, or phones screentinker.com. | `test_no_phone_home` |
@@ -105,6 +105,7 @@ plugins/<id>/
   index.js        required (CommonJS). `exports.activate = function (api) { ... }`
   README.md       required for bundled plugins
   public/         optional static files, served at /plugins/<id>/* when the plugin is loaded
+                  (dashboard page entries live here too)
 ```
 
 Same id in both roots: **data-dir wins**.
@@ -133,6 +134,96 @@ because plugins like `json-api` and `webhook` fetch an operator-supplied URL at 
 static list cannot express. So the allowlist is an opt-in guardrail an honest plugin uses to
 constrain itself, visible in the manifest a platform admin reviews at approval. It is **not** a
 boundary against a hostile plugin (see the trust-model note at the top).
+
+### Dashboard pages (optional)
+
+A plugin may add pages to the dashboard. They are **declared** in `plugin.json`; nothing is registered
+at runtime, and `activate()` cannot add one.
+
+```json
+"dashboard": {
+  "pages": [
+    {
+      "id": "tools",
+      "title": "Tools",
+      "icon": "wrench",
+      "entry": "public/tools.html",
+      "minRole": "editor",
+      "platformAdminOnly": false
+    }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `id` | Required. A slug, `^[a-z][a-z0-9-]{0,63}$`, unique within the plugin. Namespaced under the plugin id, so it cannot take over a core route (P5). |
+| `title` | Required. Text, up to 64 characters. Always shown as text, never as markup. |
+| `icon` | Optional. A name from a fixed set: `puzzle` (default), `wrench`, `chart`, `table`, `list`, `calendar`, `clock`, `bell`, `map`, `users`, `settings`, `file`, `link`, `box`, `terminal`, `star`. The dashboard draws it; a manifest can never supply SVG or HTML. An unknown name falls back to `puzzle` with a log line. |
+| `entry` | Required. A relative path under the plugin's `public/` to an `.html` file, e.g. `public/tools.html`. No `..`, no `.`, no absolute path, no URL or scheme, no query or fragment; letters, digits, `-`, `_` and `.` only. It must exist as a file inside `public/` when the plugin loads. |
+| `minRole` | Optional, default `viewer`. One of `viewer`, `editor`, `admin`: the person's band in the active workspace (any member, workspace editor or admin, workspace admin; org owners and admins count as admin, as everywhere else). |
+| `platformAdminOnly` | Optional, default `false`. `true` shows the page to platform admins only. |
+
+Unknown keys are ignored. Validation is **per page** (P3): a page that breaks a rule is dropped with
+a log line (`[plugins] <id>: dashboard page "tools" dropped: ...`) and the plugin, with its other
+pages, still loads. At most 20 pages per plugin.
+
+**Sidebar.** For every loaded and enabled plugin, the pages the person may see are listed under a
+**Plugins** group. Which pages are listed is decided by the server (`GET /api/plugin-pages`, JWT only,
+role-filtered against the active workspace), not by the dashboard. With `PLUGINS_ENABLED` unset
+there is no group in the document at all, and the dashboard never asks.
+
+**Route.** `#/plugins/<pluginId>/<pageId>` shows the page inside the dashboard shell, in an
+`<iframe>` at `/plugins/<pluginId>/<entry without "public/">`. The plugin's markup and scripts stay
+out of the dashboard document, so the dashboard's CSP is unchanged. A missing or broken entry file
+shows its error inside the frame; the dashboard keeps working.
+
+> #### The frame is not a sandbox
+>
+> The page is a **same-origin** frame. It can reach `window.parent`, the dashboard's DOM, and the
+> dashboard's storage, including the signed-in session. **A plugin page runs with the same trust as
+> the plugin's server code**, which an operator already has to trust to install it (see the trust
+> model at the top). That is why the frame has no `sandbox` attribute: a sandbox that keeps
+> `allow-same-origin` (which the page needs to call its own API with the session) does not stop any
+> of the above, and one without it breaks the page while protecting nothing the plugin's server code
+> could not already reach. Review a plugin's `public/` the same way you review its `index.js`.
+
+Visibility is a convenience, not the security check (P6). The entry is a static file under `/plugins/<id>/`,
+which (like every plugin `public/` file) is served without a session to anyone who can reach the
+server, so put nothing secret in it. Data belongs behind the plugin's router at `/api/plugins/<id>`
+(`requireAuth` + `resolveTenancy`), and that router must check roles itself.
+
+**Context.** The dashboard sends the page a small context by `postMessage`:
+
+```js
+{ type: 'st-plugin:context', v: 1,
+  context: { workspace_id, role, theme, locale } }   // role: viewer | editor | admin
+```
+
+It is sent when the frame loads, in answer to the page's `{ type: 'st-plugin:hello', v: 1 }`, and
+again when the theme changes (switching workspace reloads the dashboard, and the page with it). Both
+sides check `event.origin` (the dashboard's own origin) and `event.source` (the dashboard only
+answers its own frame; the page only listens to `window.parent`). The message **never carries a
+token**. To call its API, a page uses the session the same way the dashboard does.
+
+**Helper.** `/plugins/_sdk.js` (served only when plugins are on) does the handshake and the theme for
+you:
+
+```html
+<script src="/plugins/_sdk.js"></script>
+<script>
+  ScreenTinker.onContext((ctx) => { /* ctx.workspace_id, ctx.role, ctx.theme, ctx.locale */ });
+  ScreenTinker.api('/api/plugins/my-plugin/things').then((r) => r.json());
+</script>
+```
+
+It links the dashboard's `/css/variables.css` and sets `data-theme`, so `var(--bg-primary)`,
+`var(--text-primary)`, `var(--accent)` and the other tokens match the dashboard without copying its
+styles. `ScreenTinker.api()` only reaches paths under `/api/plugins/` on this origin: the address is
+checked after the browser resolves it, and encoded dots or slashes (`%2e`, `%2f`, `%5c`) and backslashes
+are refused, so `/api/plugins/%2e%2e/...` cannot climb out to another API.
+
+The bundled `plugins/hello-page` is a complete example.
 
 ### Secrets at rest
 
@@ -219,6 +310,8 @@ the stored value. Widget/data-source config of type `password` behaves the same.
   `content.uploaded` / `plugin.submitted` / `plugin.approved` / `plugin.rejected` to an HTTPS URL.
   Settings (URL, token, which events) apply immediately, no restart. Tick "When someone submits a
   plugin zip" if you want Discord/ntfy when an editor queues a package for you.
+- `plugins/hello-page` - dashboard page. A Plugins sidebar link that opens a page in the dashboard and
+  shows the context it was sent.
 
 ---
 
@@ -228,7 +321,8 @@ No stubs, no dormant paths, no disabled-in-UI versions.
 
 - Plugin marketplace, remote install, signed-package verify
 - Hot reload without process restart
-- Dashboard hash-routes / sidebar items contributed by plugins
+- Plugins changing existing dashboard views, or plugin code running inside the dashboard document
+  (plugin pages are frames, see "Dashboard pages")
 - WebSocket namespaces contributed by plugins
 - Android / Tizen / webOS / BrightSign native plugins
 - Replacing built-in widgets with plugin copies

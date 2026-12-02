@@ -7,6 +7,8 @@ build step.
 **Anything added here ships in the release tarball**, so it must carry its licence notice —
 a minified bundle usually has its headers stripped, which is exactly when the notice has to
 be kept as a separate file next to it. Record the licence below and add a `<name>.LICENSE`.
+Binary files (such as the pdf.js `.wasm` codecs) also get their source and sha256 recorded in
+[`docs/vendored-binaries.md`](../../docs/vendored-binaries.md).
 
 ## redoc.standalone.js
 - **Library:** Redoc — renders the OpenAPI reference served at `/docs`.
