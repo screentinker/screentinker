@@ -1,0 +1,29 @@
+{
+  "id": "kitchen-night",
+  "name": "Kitchen wall: Night mode",
+  "version": "1.0.0",
+  "kind": "slide",
+  "description": "A dim, low-glare screen for the evening: a large clock in warm amber on near-black, the date, a goodnight line and a reminder for tomorrow. Schedule it for the night hours in place of the daytime slides.",
+  "author": "ScreenTinker",
+  "homepage": "https://github.com/screentinker/templates/tree/main/templates/kitchen-night",
+  "license": "MIT",
+  "tags": ["home", "family", "kitchen", "night", "clock"],
+  "orientation": ["landscape"],
+  "min_server": "2.6.0",
+  "entry": "template.json",
+  "thumbnail": "thumbnail.png",
+  "params": [
+    { "name": "message", "type": "text", "label": "Goodnight line", "max": 56, "default": "Sleep well. Lights out at 9:30." },
+    { "name": "tomorrow", "type": "text", "label": "Reminder for tomorrow", "max": 70,
+      "help": "Typed in by hand for now. Leave empty to hide it.",
+      "default": "Tomorrow: school trip, pack a lunch" },
+    { "name": "timezone", "type": "timezone", "label": "Clock timezone", "help": "Leave empty to use the screen's own clock.", "default": "" },
+    { "name": "locale", "type": "locale", "label": "Date language", "help": "For example en-GB or de-DE. Leave empty for the screen's language.", "default": "" },
+    { "name": "clock_format", "type": "select", "label": "Clock format", "default": "12",
+      "options": [ { "value": "24", "label": "24-hour" }, { "value": "12", "label": "12-hour" } ] },
+    { "name": "background", "type": "color", "label": "Background colour", "default": "#05070A",
+      "help": "Near-black keeps the room dark. For a softer glow use #1A140F with text #F0C79B and accent #C2A487." },
+    { "name": "text_color", "type": "color", "label": "Clock and text colour", "default": "#C99A6B" },
+    { "name": "accent", "type": "color", "label": "Date and reminder colour", "default": "#9C8670" }
+  ]
+}
