@@ -433,7 +433,7 @@ const RELEASED_ROWS_SQL = `(SELECT NULL AS id, ${['content_id', 'widget_id', 'ch
  * Returns null to build from the live rows as before (approval off, or a published smart playlist at
  * the top level), { structure, playbackOrder } to build the released rows (published_structure, the
  * rows as last released), { unreleased } for a playlist never released (keepAlreadyLive below: only
- * what the playlists above it already show), or { items } for a finished list:
+ * what its parent already shows live, item by item), or { items } for a finished list:
  *   - smart: its published snapshot. That is what it plays: the refresh keeps it current, removing
  *     at once and adding only what the approval rules allow, while its rules re-run now would also
  *     match draft rules or content uploaded since.
@@ -479,31 +479,58 @@ function releasedSource(own, depth) {
  * the child was never published on its own because publishing its parent flattened it, and then
  * approval was turned on. Contributing nothing would blank those screens at the next system
  * republish (an expiry anywhere in the parent), and its current rows were never reviewed. So it
- * contributes what is ALREADY LIVE through the playlists above it: its current items (live rules
- * applied, so expired and deleted content still goes) restricted to the content and widgets those
- * playlists' published copies already show. Nothing new goes live, nothing live vanishes.
- * Attribution is by content/widget: the flat snapshot does not record which child an item came from.
+ * contributes only what is ALREADY LIVE through its parent, item by item:
+ *
+ *   each of its current items (live rules applied, so expired and deleted content still goes) is
+ *   kept only when the parent's live copy holds an EQUIVALENT occurrence (same content or widget,
+ *   same authored playback settings) not already claimed by an earlier item, and it is kept with
+ *   that live row's settings. A multiset: each live occurrence is used once.
+ *
+ * So a draft cannot add an item, re-place live content in a new position, or change a live item's
+ * duration, schedule, zone, mute or condition. Nothing new goes live, nothing live vanishes. The flat
+ * snapshot does not record which child a row came from, hence matching rather than attribution.
+ * The parent is the DIRECT one (the campaign, for a zone's playlist): its published snapshot, or its
+ * published campaign when it has one (zones that are not the fallback live only there).
  */
-function liveKeysOf(playlistIds) {
-  const keys = new Set();
-  const walk = (v) => {
-    if (Array.isArray(v)) { for (const x of v) walk(x); return; }
-    if (!v || typeof v !== 'object') return;
-    if (typeof v.content_id === 'string') keys.add('c:' + v.content_id);
-    if (typeof v.widget_id === 'string') keys.add('w:' + v.widget_id);
-    for (const k of Object.keys(v)) if (v[k] && typeof v[k] === 'object') walk(v[k]);
-  };
-  const cols = ['published_snapshot'];
-  for (const c of ['published_campaign', 'published_composable']) if (schemaProbe.hasColumn(db, 'playlists', c)) cols.push(c);
-  for (const id of playlistIds) {
-    const r = db.prepare(`SELECT ${cols.join(', ')} FROM playlists WHERE id = ?`).get(id);
-    if (!r) continue;
-    for (const c of cols) { if (r[c]) { try { walk(JSON.parse(r[c])); } catch (_) { /* unreadable copy: shows nothing */ } } }
+// Authored settings an equivalent occurrence must share exactly (not sort_order, a weave input, or
+// media columns that come from the content row).
+const LIVE_MATCH_FIELDS = ['duration_sec', 'muted', 'schedules', 'play_when', 'fit_mode', 'weight', 'log_play', 'play_to_end', 'transparent_bg', 'widget_type'];
+// Settings a nested row may INHERIT from the item referencing it (zone, play window): a draft value
+// must be unset or equal to the live one.
+const LIVE_INHERITED_FIELDS = ['zone_id', 'play_from', 'play_until'];
+
+function liveRowsOf(playlistId) {
+  const camp = require('../lib/campaign');
+  const hasCampaign = schemaProbe.hasColumn(db, 'playlists', 'published_campaign');
+  const r = db.prepare(`SELECT published_snapshot${hasCampaign ? ', published_campaign' : ''} FROM playlists WHERE id = ?`).get(playlistId);
+  if (!r) return [];
+  const parse = (t) => { try { return t ? JSON.parse(t) : null; } catch (_) { return null; } };
+  const snap = parse(r.published_snapshot);
+  const campaign = hasCampaign ? parse(r.published_campaign) : null;
+  if (campaign && Array.isArray(campaign.steps)) {
+    const out = [];
+    for (const st of campaign.steps) {
+      if (st && st.type === 'item' && st.item) out.push(st.item);
+      if (st && st.type === 'layout') for (const list of Object.values(st.zones || {})) for (const it of list || []) out.push(it);
+    }
+    // A transition widget is never a step (campaignOf), so it is only in the snapshot.
+    for (const it of Array.isArray(snap) ? snap : []) if (it && it.widget_type === 'transition') out.push(it);
+    return out.filter((it) => it && !camp.isMarker(it));
   }
-  return keys;
+  return (Array.isArray(snap) ? snap : []).filter((it) => it && !camp.isMarker(it));
 }
 
-function keepAlreadyLive(items, keys) {
+const sameValue = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+function equivalentLive(draft, live) {
+  if ((draft.content_id || null) !== (live.content_id || null)) return false;
+  if (!draft.content_id && (draft.widget_id || null) !== (live.widget_id || null)) return false;
+  if (!draft.content_id && !draft.widget_id) return false;
+  for (const f of LIVE_MATCH_FIELDS) if (!sameValue(draft[f], live[f])) return false;
+  for (const f of LIVE_INHERITED_FIELDS) if (draft[f] && !sameValue(draft[f], live[f])) return false;
+  return true;
+}
+
+function keepAlreadyLive(items, pool) {
   const camp = require('../lib/campaign');
   const out = [];
   for (const it of items) {
@@ -511,11 +538,20 @@ function keepAlreadyLive(items, keys) {
     if (camp.isMarker(it)) {
       const m = it[camp.MARK];
       const zones = {};
-      for (const [zid, list] of Object.entries(m.zones || {})) zones[zid] = keepAlreadyLive(list || [], keys);
+      for (const [zid, list] of Object.entries(m.zones || {})) zones[zid] = keepAlreadyLive(list || [], pool);
       out.push({ ...it, [camp.MARK]: { ...m, zones } });
       continue;
     }
-    if ((it.content_id && keys.has('c:' + it.content_id)) || (!it.content_id && it.widget_id && keys.has('w:' + it.widget_id))) out.push(it);
+    const i = pool.findIndex((live) => equivalentLive(it, live));
+    if (i < 0) continue;
+    const [live] = pool.splice(i, 1);
+    // The live row's authored settings; media columns stay current (they are the content's or the
+    // widget's own released state, which their own reviews cover).
+    const kept = { ...it };
+    for (const f of [...LIVE_MATCH_FIELDS, ...LIVE_INHERITED_FIELDS]) {
+      if (live[f] === undefined || live[f] === null) delete kept[f]; else kept[f] = JSON.parse(JSON.stringify(live[f]));
+    }
+    out.push(kept);
   }
   return out;
 }
@@ -553,12 +589,12 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   const released = own && !opts.current && (_depth > 0 || opts.released) ? releasedSource(own, _depth) : null;
   if (released && released.items) return released.items;
   if (released && released.unreleased) {
-    // Never released: only what the playlists above it already show (liveKeysOf). At the top level
-    // there is nothing above it, so nothing.
+    // Never released: only what its direct parent already shows live, item by item (keepAlreadyLive).
+    // At the top level there is no parent, so nothing.
     if (!ancestors.length) return [];
-    const keys = liveKeysOf(ancestors);
-    if (!keys.size) return [];
-    return keepAlreadyLive(buildSnapshotItemsInner(playlistId, _depth, _ancestors, { ...opts, current: true }), keys);
+    const pool = liveRowsOf(ancestors[ancestors.length - 1]);
+    if (!pool.length) return [];
+    return keepAlreadyLive(buildSnapshotItemsInner(playlistId, _depth, _ancestors, { ...opts, current: true }), pool);
   }
   if (released && released.playbackOrder) own.playback_order = released.playbackOrder;
   // A smart playlist's items come from its rules, never from playlist_items. Same output shape, so
@@ -1190,7 +1226,18 @@ function emptyChildReference(playlistId) {
   }
   for (const k of kids) {
     const n = gated ? buildSnapshotItems(k.id, 1, [playlistId]).length : buildSnapshotItems(k.id).length;
-    if (n === 0) return { name: k.name, unreleased: gated && !!k.never_published, releasedEmpty: gated && !k.never_published };
+    if (n === 0) {
+      // A released "On this day" child is empty on a day nothing matches and fills on others: not a
+      // reason to block its parent's review or release on that day. (Its released rules are checked,
+      // not its pool: with no photo of any date it is empty every day, as a published parent could
+      // already hold.)
+      if (gated && !k.never_published) {
+        const rules = (db.prepare('SELECT published_smart_rules FROM playlists WHERE id = ?').get(k.id) || {}).published_smart_rules;
+        const parsed = typeof rules === 'string' && rules.includes('"field":"date"') ? smartPlaylist.parseRules(rules) : null;
+        if (parsed && Array.isArray(parsed.rules) && parsed.rules.some((r) => r && r.field === 'date')) continue;
+      }
+      return { name: k.name, unreleased: gated && !!k.never_published, releasedEmpty: gated && !k.never_published };
+    }
   }
   return null;
 }

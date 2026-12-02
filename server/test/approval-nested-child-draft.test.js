@@ -184,6 +184,27 @@ before(async () => {
   F.hN3 = await newPlaylist('H never released child 3');
   await add(F.hN3, { content_id: 'h-solo', duration_sec: 10 });
 
+  // ── Re-review E: a never-released child next to a scheduled item of its parent.
+  for (const id of ['e2-k1', 'e2-y', 'e2-x']) addContentRow(id);
+  F.eN = await newPlaylist('E2 never released child');
+  F.eK1 = await add(F.eN, { content_id: 'e2-k1', duration_sec: 10 });
+  F.eP = await newPlaylist('E2 parent');
+  await add(F.eP, { child_playlist_id: F.eN });
+  const ey = await add(F.eP, { content_id: 'e2-y', duration_sec: 10 });
+  assert.equal((await call('PUT', `/api/playlists/${F.eP}/items/${ey.id}/schedules`, 'alice', { blocks: [{ days: [1], start: '08:00', end: '09:00' }] })).status, 200);
+  await add(F.eP, { content_id: 'e2-x', duration_sec: 10 });
+  await publishDirect(F.eP);
+  // ── Re-review F: a campaign whose side zone holds its own content (live only in published_campaign).
+  db.prepare("INSERT INTO layouts (id,user_id,workspace_id,name,width,height) VALUES ('l-f2',?,?,'Two',1920,1080)").run(users.alice, WS);
+  db.prepare("INSERT INTO layout_zones (id,layout_id,name,x_percent,y_percent,width_percent,height_percent,sort_order) VALUES ('zf-main','l-f2','Main',0,0,80,100,0)").run();
+  db.prepare("INSERT INTO layout_zones (id,layout_id,name,x_percent,y_percent,width_percent,height_percent,sort_order) VALUES ('zf-side','l-f2','Side',80,0,20,100,1)").run();
+  for (const id of ['f-main', 'f-side-exp', 'f-new']) addContentRow(id);
+  F.fC = await newPlaylist('F campaign');
+  await add(F.fC, { layout_ref_id: 'l-f2', duration_sec: 20 });
+  await add(F.fC, { content_id: 'f-main', duration_sec: 10, zone_id: 'zf-main' });
+  await add(F.fC, { content_id: 'f-side-exp', duration_sec: 10, zone_id: 'zf-side' });
+  await publishDirect(F.fC);
+
   const on = await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob, users.carol], require_approval: true });
   assert.equal(on.status, 200, JSON.stringify(on.json));
 });
@@ -491,4 +512,57 @@ test('Low 1: a mute toggle writes the released rows only in an approval workspac
   // Approval workspace: the released row follows the live toggle, so a rebuild keeps it.
   emitMuteChanged(req, { playlist_id: F.child, content_id: 'c-live' }, true);
   assert.equal(JSON.parse(structOf(F.child)).find((r) => r.content_id === 'c-live').muted, 1);
+});
+
+
+// ─── re-review: whole-item matching for never-released children, campaign side zones ────────────
+
+test('E: a never-released child\'s draft cannot re-place live content or change its live items\' settings', async () => {
+  const yRows = () => JSON.parse(row(F.eP).published_snapshot).filter((i) => i.content_id === 'e2-y').map((i) => ({ d: i.duration_sec, s: i.schedules || null }));
+  const before = yRows();
+  assert.equal(before.length, 1); assert.equal(before[0].d, 10); assert.ok(before[0].s && before[0].s.length === 1);
+  // Unreviewed draft in the never-released child: the parent's scheduled item, unscheduled, an hour
+  // long; its own live item made 99 s; and a second copy of that item.
+  await add(F.eN, { content_id: 'e2-y', duration_sec: 3600 });
+  assert.equal((await call('PUT', `/api/playlists/${F.eN}/items/${F.eK1.id}`, 'alice', { duration_sec: 99 })).status, 200);
+  await add(F.eN, { content_id: 'e2-k1', duration_sec: 10 });
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'e2-x'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.deepEqual(yRows(), before, 'the scheduled item is live once, with its live settings');
+  const k1 = JSON.parse(row(F.eP).published_snapshot).filter((i) => i.content_id === 'e2-k1');
+  assert.equal(k1.length, 1, 'each live occurrence is used once');
+  assert.equal(k1[0].duration_sec, 10, 'the live duration, not the draft one');
+  assert.ok(!row(F.eP).published_snapshot.includes('e2-x'), 'the expired item left');
+});
+
+test('F: expired content in a draft campaign\'s side zone (live only in its published campaign) leaves screens', async () => {
+  const r0 = row(F.fC);
+  assert.ok(r0.published_campaign.includes('f-side-exp')); assert.ok(!r0.published_snapshot.includes('f-side-exp'), 'not in the fallback');
+  await add(F.fC, { content_id: 'f-new', duration_sec: 10 });   // pending review
+  assert.equal(row(F.fC).status, 'draft');
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'f-side-exp'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  const r = row(F.fC);
+  assert.ok(!r.published_campaign.includes('f-side-exp'), 'the expired side-zone item left');
+  assert.ok(r.published_campaign.includes('f-main'));
+  assert.ok(!r.published_campaign.includes('f-new') && !r.published_snapshot.includes('f-new'), 'the draft item did not go live');
+  assert.equal(r.status, 'draft');
+});
+
+test('a released "On this day" child with no match today does not block its parent; another empty smart child does', async () => {
+  const otd = await newPlaylist('OTD child', 'alice', WS, { smart_rules: { rules: [{ field: 'date', op: 'on_this_day' }] } });
+  assert.equal((await release(otd)).status, 200);
+  assert.deepEqual(liveIds(otd), []);
+  const p = await newPlaylist('OTD parent');
+  await add(p, { content_id: 'c-parent', duration_sec: 10 });
+  await add(p, { child_playlist_id: otd });
+  const sub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: p });
+  assert.equal(sub.status, 201, JSON.stringify(sub.json));
+  const none = await newPlaylist('Nothing matches', 'alice', WS, { smart_rules: { rules: [{ field: 'tag', op: 'has', value: 'no-such-tag' }] } });
+  assert.equal((await release(none)).status, 200);
+  const q = await newPlaylist('Empty-smart parent');
+  await add(q, { content_id: 'c-parent', duration_sec: 10 });
+  await add(q, { child_playlist_id: none });
+  const sub2 = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: q });
+  assert.equal(sub2.status, 400); assert.equal(sub2.json.code, 'child_release_empty');
 });

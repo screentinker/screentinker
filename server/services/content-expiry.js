@@ -63,11 +63,21 @@ function sweepExpiredContent(socketIo = io) {
    */
   try {
     const like = (v) => `%${String(v).replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+    // The campaign too: a layout's side zones live only there (the snapshot keeps the main zone). And
+    // a corporate playlist's composable. Fixed SQL per schema shape (no column name from data).
+    const probe = require('../lib/corporate/schema-probe');
+    const hasCampaign = probe.hasColumn(db, 'playlists', 'published_campaign');
+    const hasComposable = probe.hasColumn(db, 'playlists', 'published_composable');
     const q = db.prepare(`SELECT p.id FROM playlists p JOIN workspaces w ON w.id = p.workspace_id
                            WHERE w.require_approval = 1 AND w.origin_node_id IS NULL AND p.published_snapshot IS NOT NULL
                              AND (p.smart_rules IS NULL OR p.status != 'published')
-                             AND p.published_snapshot LIKE ? ESCAPE '\\'`);
-    for (const cid of expired) for (const r of q.all(like(cid))) if (!affected.includes(r.id)) affected.push(r.id);
+                             AND (p.published_snapshot LIKE ? ESCAPE '\\'
+                                  ${hasCampaign ? "OR p.published_campaign LIKE ? ESCAPE '\\'" : ''}
+                                  ${hasComposable ? "OR p.published_composable LIKE ? ESCAPE '\\'" : ''})`);
+    for (const cid of expired) {
+      const args = [like(cid), ...(hasCampaign ? [like(cid)] : []), ...(hasComposable ? [like(cid)] : [])];
+      for (const r of q.all(...args)) if (!affected.includes(r.id)) affected.push(r.id);
+    }
   } catch (e) { console.error('[content-expiry] approval-workspace lookup failed', e); }
 
   // Deactivate in one statement (the once-only marker flip).
