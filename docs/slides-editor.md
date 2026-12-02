@@ -102,8 +102,10 @@ background `{{ds:events.row1_photo}}`, text `{{ds:events.row1_name}}` and `{{ds:
 How it works (`server/lib/data-sources/images.js`):
 
 - Only fields some slide binds as an image are downloaded, by the server, when the source syncs
-  (before the new data is stored, so words and picture change together) and shortly after a deck
-  with a binding is saved. The value must be an `http(s)` address.
+  and shortly after a deck with a binding is saved. The value must be an `http(s)` address. The
+  image pass runs AFTER the new data is stored, so a slow or hostile image host never delays the
+  text: when an address changes, the slide shows the new words over the last picture until the
+  download lands, then reloads once more with the new picture.
 - Every request goes through `lib/ssrf-guard.js` `guardedRequest`: public addresses only (cloud
   metadata always refused; private ranges only where the operator opened them with
   `OUTBOUND_ALLOW_HOSTS` / `OUTBOUND_ALLOW_PRIVATE`, see `docs/outbound-requests.md`), the socket
@@ -115,18 +117,31 @@ How it works (`server/lib/data-sources/images.js`):
 - A good picture becomes an ordinary library item (tagged `data-source` and `data-source:<slug>`,
   owned by the organization owner for the storage quota). The same address in several fields is one
   item; the same bytes at another address share it. Changed bytes at the same address are replaced
-  through `lib/content-replace.js` (same id, revision bumped, previous version kept), and the slides
-  showing it get a new revision.
+  through `lib/content-replace.js` with `keepHistory: false` (same id, revision bumped, the old file
+  deleted rather than kept under `.history`, where it would sit outside the storage quota), and the
+  slides showing it get a new revision.
 - The slide then references that item: it is in `widget_media`, so players cache it offline like
   any library photo, and the page never contains the remote address.
 - A failed download, a refused address or bytes that are not an image keep the field's last good
   picture (else the element's own `content_id`, else nothing) and add a warning to the source's card
   on the Data Sources page. A failing address is retried with back-off (1 minute, doubling, up to
   6 hours).
-- Limits: 50 distinct addresses per source per sync, 300 downloads per source per hour, 120 per
-  server per minute, 3 at a time, 2 minutes per source per sync.
+- Limits: 50 distinct addresses per source per sync, 300 downloads per source per hour, 2 minutes
+  per source per sync. Server-wide, 120 attempts a minute and 3 downloads at a time, shared FAIRLY
+  between workspaces: each workspace gets at most its share of the minute (120 divided by the
+  workspaces fetching, at least 5, at most 60) and one download at a time, freed slots go round-robin
+  by workspace, and refused or failed attempts count against the workspace that made them. A pass
+  waits for a slot only until its own time budget runs out. Downloads in flight reserve their room
+  in the plan's storage, so concurrent ones cannot pass the limit together. There is no cap on the
+  number of data sources per workspace: the per-workspace share bounds the image work however many
+  sources a workspace has.
+- Accepted, not changed: on a self-hosted server with `OUTBOUND_ALLOW_PRIVATE` (or a matching
+  `OUTBOUND_ALLOW_HOSTS`), feed data can make the server GET addresses on the LAN, as the news feed
+  image proxy can. Animated or oversized frames are left to the decode worker, as for uploads.
 - A picture no field has shown for 24 hours (or whose source was deleted) is deleted from the
-  library, unless something else uses it (a playlist, a schedule, another slide).
+  library, unless something else uses it (the library's own reference list,
+  `lib/content-library.js` REFERENCED_SQL: playlists, schedules, walls, corporate slot fallbacks,
+  other slides and widgets).
 - Scale-out: the node that syncs the source (the primary, for a copied workspace) fetches. The
   field table `data_source_image_fields` replicates so a replica renders the same picture; the fetch
   ledger `data_source_images` stays on the fetching node.

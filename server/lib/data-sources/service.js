@@ -209,20 +209,6 @@ async function syncDataSourceRow(row, force) {
       }
     }
 
-    /*
-     * #940: the images slides bind from this data (lib/data-sources/images.js), fetched BEFORE the
-     * new data is stored, so a slide's words and its picture change in the same render. Fields whose
-     * image changed (a new item, or the same item replaced) move the slides that show them even when
-     * the data text did not change. Never fails the sync: a bad image keeps its last good one.
-     */
-    let imageFields = [];
-    try {
-      const img = await require('./images').syncImages(row, resolvedData);
-      if (img && Array.isArray(img.changedFields)) imageFields = img.changedFields;
-    } catch (e) {
-      console.warn(`[data-sources] images for "${row.slug}": ${e && e.message}`);
-    }
-
     // Stamped when the fetch FINISHED. The pre-queue timestamp made a source that waited
     // minutes for a slot look due again on the very next tick.
     const doneSec = Math.floor(Date.now() / 1000);
@@ -243,10 +229,7 @@ async function syncDataSourceRow(row, force) {
       // so those widgets just reload). See scalarFieldDeltas for the keying and what it leaves out.
       const deltaFields = row.cached_data ? scalarFieldDeltas(row.slug, keysChanged, resolvedData) : null;
       // Only the widgets that SHOW a changed field (#790). A first fill (no previous cache) moves them all.
-      // An image field that changed moves its slides too; then no live field patch (it carries text only).
-      const imgOnly = imageFields.filter((k) => !keysChanged.includes(k));
-      const bumpKeys = row.cached_data ? (imgOnly.length ? [...keysChanged, ...imgOnly] : keysChanged) : null;
-      slidesUpdated = bumpDependentWidgets(row, doneSec, bumpKeys, imgOnly.length ? null : deltaFields).length;
+      slidesUpdated = bumpDependentWidgets(row, doneSec, row.cached_data ? keysChanged : null, deltaFields).length;
     } else {
       // Data did not change: update heartbeat/fetch timestamp only, do not defeat immutable cache
       db.prepare(`
@@ -254,7 +237,27 @@ async function syncDataSourceRow(row, force) {
         SET last_fetched_at = ?, last_status = 'ok', last_error = NULL
         WHERE id = ?
       `).run(doneSec, row.id);
-      if (imageFields.length) slidesUpdated = bumpDependentWidgets(row, doneSec, imageFields).length;
+    }
+
+    /*
+     * #940: the images slides bind from this data (lib/data-sources/images.js), AFTER the data is
+     * stored, so a slow or hostile image host can never hold back the text. A new picture therefore
+     * reaches the screen one step after its words (on a changed address the slide shows the new words
+     * over the last picture until the download lands, then reloads once more). Fields whose image
+     * changed move the slides showing them. Never fails the sync.
+     */
+    try {
+      const img = await require('./images').syncImages(row, resolvedData);
+      const imageFields = img && Array.isArray(img.changedFields) ? img.changedFields : [];
+      if (imageFields.length) {
+        // A revision strictly after the text bump above: the same second would be the same rev, and a
+        // screen that fetched the page in between would keep the old picture under it.
+        const at = Math.max(Math.floor(Date.now() / 1000), dataChanged ? doneSec + 1 : 0);
+        const n = bumpDependentWidgets(row, at, imageFields, null, { strictlyAfter: true }).length;
+        slidesUpdated = Math.max(slidesUpdated, n);
+      }
+    } catch (e) {
+      console.warn(`[data-sources] images for "${row.slug}": ${e && e.message}`);
     }
 
     return {
@@ -469,7 +472,11 @@ function scalarFieldDeltas(slug, keys, data) {
   return Object.keys(out).length ? out : null;
 }
 
-function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null) {
+/*
+ * `strictlyAfter` (#940 image passes): the revision becomes MAX(nowSec, current + 1), so a second
+ * bump inside the same second as the one before still gives the screens a new revision.
+ */
+function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, { strictlyAfter = false } = {}) {
   try {
     const slugLower = (row.slug || '').toLowerCase();
     if (!slugLower || !row.workspace_id) return [];
@@ -487,7 +494,8 @@ function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null) {
 
     const widgetIds = dependentWidgets.map(w => w.id);
     const placeholders = widgetIds.map(() => '?').join(',');
-    db.prepare(`UPDATE widgets SET updated_at = ? WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
+    if (strictlyAfter) db.prepare(`UPDATE widgets SET updated_at = MAX(?, updated_at + 1) WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
+    else db.prepare(`UPDATE widgets SET updated_at = ? WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
 
     // Push the revision change to all displays currently playing any of these widgets
     const io = ioInstance;

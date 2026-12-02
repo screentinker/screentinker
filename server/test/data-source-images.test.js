@@ -266,7 +266,7 @@ test('dedupe: one URL in two fields is one fetch and one item; another URL with 
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM content WHERE byte_digest = ? AND workspace_id = ?').get(crypto.createHash('sha256').update(RED).digest('hex'), WS).n >= 1, true);
 });
 
-test('changed bytes at the same URL: replaced in place, revision bumped, history kept', async () => {
+test('changed bytes at the same URL: replaced in place, revision bumped, and no history kept outside the quota', async () => {
   allow();
   changing = png(6, 2, [1, 2, 250]);
   const s = source(['photo']);
@@ -283,11 +283,22 @@ test('changed bytes at the same URL: replaced in place, revision bumped, history
   assert.notEqual(c1.filepath, c0.filepath, 'new bytes, new file: never written over in place');
   assert.ok(c1.updated_at > (c0.updated_at || c0.created_at), 'revision bumped, so every player re-caches it');
   assert.equal(c1.byte_digest, crypto.createHash('sha256').update(next).digest('hex'));
-  assert.ok(db.prepare("SELECT COUNT(*) AS n FROM revisions WHERE resource_type = 'content' AND resource_id = ?").get(id).n >= 1);
+  // More changes: still one file, no .history copies, no revision rows (all would sit outside the quota).
+  for (const colour of [[9, 8, 7], [7, 8, 9]]) {
+    await new Promise((r) => setTimeout(r, 1100));
+    changing = png(6, 2, colour);
+    await images.syncImages(s.row(), { photo: url('/changing.png') });
+  }
+  const histDir = path.join(require('../config').contentDir, '.history', id);
+  assert.equal(fs.existsSync(histDir) ? fs.readdirSync(histDir).length : 0, 0, 'nothing retained under .history');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM revisions WHERE resource_type = 'content' AND resource_id = ?").get(id).n, 0);
+  assert.ok(!fs.existsSync(path.join(require('../config').contentDir, c0.filepath)), 'the old file is gone, not kept');
+  const c3 = content(id);
+  assert.ok(fs.existsSync(path.join(require('../config').contentDir, c3.filepath)));
   // Unchanged bytes: nothing replaced, nothing bumped.
   const r2 = await images.syncImages(s.row(), { photo: url('/changing.png') });
   assert.deepEqual(r2.changedFields, []);
-  assert.equal(content(id).updated_at, c1.updated_at);
+  assert.equal(content(id).updated_at, c3.updated_at);
 });
 
 test('a 304 to the stored validators keeps the item without downloading it again', async () => {
@@ -384,8 +395,16 @@ test('cleanup: an image no field shows is removed after the grace period, unless
   const keptId = fieldRow(t.id, 'photo').content_id;
   db.prepare("INSERT INTO playlists (id, user_id, workspace_id, name) VALUES ('pl-940', ?, ?, 'P')").run(OWNER, WS);
   db.prepare("INSERT INTO playlist_items (playlist_id, content_id, sort_order) VALUES ('pl-940', ?, 0)").run(keptId);
-  // Not yet: inside the grace period.
-  assert.equal(images.sweep().forgotten, 0);
+  // A third image is only a corporate slot's fallback: the library's own reference list keeps it.
+  const u = source(['photo']);
+  changing = png(7, 3, [4, 5, 6]);
+  await images.syncImages(u.row(), { photo: url('/changing.png?corp') });
+  const corpId = fieldRow(u.id, 'photo').content_id;
+  db.prepare("INSERT INTO corporate_slots (id, organization_id, playlist_id, name, fallback_content_id) VALUES ('cs-940', 'org-940', 'pl-940', 'Slot', ?)").run(corpId);
+  db.prepare('DELETE FROM data_sources WHERE id = ?').run(u.id);
+  // Not yet: inside the grace period (the deleted source's rows go at once; its item is kept, in use).
+  images.sweep();
+  assert.ok(content(corpId));
   // The old URL ages out; the other source is deleted.
   db.prepare('DELETE FROM data_sources WHERE id = ?').run(t.id);
   const later = Date.now() + (images.LIMITS.graceSec + 60) * 1000;
@@ -398,6 +417,7 @@ test('cleanup: an image no field shows is removed after the grace period, unless
   assert.equal(content(oldId), null, 'the unused old image is gone');
   assert.ok(content(newId), 'the one a field shows stays');
   assert.ok(content(keptId), 'one a playlist uses stays, as an ordinary library item');
+  assert.ok(content(corpId), 'one a corporate slot falls back to stays too');
   assert.equal(mapping(t.id, url('/changing.png?kept')), null, 'its deleted source\'s rows are forgotten');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM data_source_image_fields WHERE data_source_id = ?').get(t.id).n, 0);
 });
@@ -486,7 +506,7 @@ test('XSS: a hostile field value never reaches the page; only the local file nam
 
 /* ================================ the sync path ================================ */
 
-test('a data source sync fetches first, then stores the data; an image change alone moves the slide', async () => {
+test('a data source sync fetches the bound images; an image change alone moves the slide', async () => {
   allow();
   const types = require('../lib/data-sources/builtin-types');
   const rest = require('../lib/data-sources/rest-resolver');
@@ -512,6 +532,103 @@ test('a data source sync fetches first, then stores the data; an image change al
     assert.equal(out.slides_updated, 1, 'but the slide showing the picture moves');
     assert.ok(db.prepare("SELECT updated_at FROM widgets WHERE id = 'w-rest'").get().updated_at > rev0);
     assert.equal(fieldRow('ds-rest', 'row1_photo').content_id, first.content_id, 'same item, replaced');
+  } finally { types.getBuiltinType('rest').resolve = realResolve; }
+});
+
+/* ================================ fairness ================================ */
+
+const WS_B = 'ws-940-b';
+function sourceIn(ws, fields) {
+  const id = `ds-${++seq}`;
+  const slug = `cms${seq}`;
+  db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config) VALUES (?, ?, ?, ?, 'manual', '{}')").run(id, ws, slug, 'CMS ' + seq);
+  db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config, updated_at) VALUES (?, ?, 'slide', 'S', ?, 100)")
+    .run(`w-${id}`, ws, JSON.stringify({ template: { elements: fields.map((f, i) => ({ slot: `p${i}`, kind: 'image', box: {}, content_ds: `{{ds:${slug}.${f}}}` })) }, fields: {} }));
+  return { id, row: () => db.prepare('SELECT * FROM data_sources WHERE id = ?').get(id) };
+}
+
+test('fair share: one workspace burning its minute budget (refused URLs included) leaves others theirs', async () => {
+  if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(WS_B)) db.prepare("INSERT INTO workspaces (id, organization_id, name) VALUES (?, 'org-940', 'B')").run(WS_B);
+  Object.assign(images.LIMITS, { perSourcePerHour: 10000, urlsPerSync: 500 });
+  const greedy = Array.from({ length: 80 }, (_, i) => 'f' + i);
+  const a = sourceIn(WS, greedy);
+  const data = Object.fromEntries(greedy.map((f, i) => [f, `http://10.9.9.${i + 1}/x.png?n=${Math.random()}`]));
+  const r = await images.syncImages(a.row(), data);
+  assert.equal(r.summary.failed + r.summary.skipped, 80);
+  assert.ok(r.summary.failed <= images.LIMITS.perWorkspacePerMinute, `refused attempts are charged to the workspace that made them (${r.summary.failed})`);
+  assert.equal(images.takeBudget('another-source-of-a', WS), false, 'workspace A is out of budget');
+  allow();
+  const b = sourceIn(WS_B, ['photo']);
+  const rb = await images.syncImages(b.row(), { photo: url('/u/fair-b.png') });
+  assert.equal(rb.summary.fetched, 1, 'workspace B still fetches');
+  assert.ok(fieldRow(b.id, 'photo').content_id);
+});
+
+test('fair share: one workspace\'s slow hosts hold one slot; another workspace is served meanwhile', async () => {
+  allow();
+  images.LIMITS.timeoutMs = 1500; images.LIMITS.idleTimeoutMs = 1500;
+  const a = sourceIn(WS, ['s1', 's2', 's3']);
+  const slowA = images.syncImages(a.row(), { s1: url('/slow.png?1'), s2: url('/slow.png?2'), s3: url('/slow.png?3') });
+  await new Promise((r) => setTimeout(r, 100));
+  const b = sourceIn(WS_B, ['photo']);
+  const t0 = Date.now();
+  const rb = await images.syncImages(b.row(), { photo: url('/u/fair-slots.png') });
+  assert.ok(Date.now() - t0 < 1000, `B did not wait for A's slow hosts (${Date.now() - t0} ms)`);
+  assert.ok(fieldRow(b.id, 'photo').content_id);
+  await slowA;
+});
+
+test('waiting for a slot is bounded by the pass\'s time budget', async () => {
+  allow();
+  Object.assign(images.LIMITS, { concurrency: 1, timeoutMs: 2000, idleTimeoutMs: 2000 });
+  const a = sourceIn(WS, ['s']);
+  const hog = images.syncImages(a.row(), { s: url('/slow.png?hog') });
+  await new Promise((r) => setTimeout(r, 100));
+  images.LIMITS.syncBudgetMs = 300;
+  const b = sourceIn(WS_B, ['photo']);
+  const t0 = Date.now();
+  const rb = await images.syncImages(b.row(), { photo: url('/u/bounded.png') });
+  assert.ok(Date.now() - t0 < 1200, `gave up waiting at its deadline (${Date.now() - t0} ms)`);
+  assert.equal(rb.summary.skipped, 1, 'fetched on a later pass instead');
+  await hog;
+});
+
+test('quota: downloads in flight reserve their room, so concurrent ones cannot pass the limit together', async () => {
+  allow();
+  Object.assign(images.LIMITS, { perWorkspaceConcurrency: 2, timeoutMs: 1500, idleTimeoutMs: 1500 });
+  const sub = require('../middleware/subscription');
+  const real = sub.storageRoomBytes;
+  sub.storageRoomBytes = () => 50 * 1024;
+  try {
+    const a = sourceIn(WS, ['s']);
+    const b = sourceIn(WS, ['photo']);
+    const first = images.syncImages(a.row(), { s: url('/slow.png?quota') });
+    await new Promise((r) => setTimeout(r, 100));
+    const rb = await images.syncImages(b.row(), { photo: url('/u/quota-2.png') });
+    assert.equal(rb.summary.failed, 1);
+    assert.match(mapping(b.id, url('/u/quota-2.png')).last_error, /storage/i, 'the room is promised to the download in flight');
+    await first;
+  } finally { sub.storageRoomBytes = real; }
+});
+
+test('the text is stored before the image pass: a slow image host never delays it', async () => {
+  allow();
+  images.LIMITS.timeoutMs = 1500; images.LIMITS.idleTimeoutMs = 1500;
+  const types = require('../lib/data-sources/builtin-types');
+  const rest = require('../lib/data-sources/rest-resolver');
+  const realResolve = types.getBuiltinType('rest').resolve;
+  types.getBuiltinType('rest').resolve = (cfg, ctx) => rest.resolveRest(cfg, { ...ctx, fetcher: async () => ({ text: JSON.stringify([{ name: 'Late night', photo: url('/slow.png?text-first') }]), contentType: 'application/json', status: 200 }) });
+  try {
+    const svc = require('../lib/data-sources/service');
+    db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config) VALUES ('ds-slowimg', ?, 'slowimg', 'S', 'rest', ?)")
+      .run(WS, JSON.stringify({ url: 'https://cms.example/api/x', shape: 'table' }));
+    db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config, updated_at) VALUES ('w-slowimg', ?, 'slide', 'S', ?, 100)")
+      .run(WS, JSON.stringify({ template: { elements: [], background_ds: '{{ds:slowimg.row1_photo}}' }, fields: {} }));
+    const pending = svc.syncDataSource('ds-slowimg', true);
+    await new Promise((r) => setTimeout(r, 300));
+    const cached = db.prepare("SELECT cached_data FROM data_sources WHERE id = 'ds-slowimg'").get().cached_data;
+    assert.match(String(cached), /Late night/, 'the words are stored while the picture is still downloading');
+    await pending;
   } finally { types.getBuiltinType('rest').resolve = realResolve; }
 });
 

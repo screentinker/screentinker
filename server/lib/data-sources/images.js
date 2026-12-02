@@ -62,8 +62,11 @@ const LIMITS = {
   fieldsPerSource: 200,              // bound fields considered per source
   syncBudgetMs: 120000,              // wall time one source's image pass may take
   perSourcePerHour: 300,             // fetch attempts per source per hour
-  globalPerMinute: 120,              // fetch attempts per process per minute
+  globalPerMinute: 120,              // fetch attempts per process per minute, shared fairly (takeBudget)
+  perWorkspacePerMinute: 60,         // never more than this for one workspace, even when alone
+  minWorkspacePerMinute: 5,          // a workspace's share never drops below this
   concurrency: 3,                    // fetches in flight per process
+  perWorkspaceConcurrency: 1,        // ... and per workspace, so slow hosts of one tenant hold one slot
   recheckSec: 3600,                  // an unchanged URL is re-checked (conditionally) at most hourly
   retryBaseSec: 60,                  // a failed URL waits 60s, 120s, 240s ... up to retryMaxSec
   retryMaxSec: 6 * 3600,
@@ -184,29 +187,104 @@ function fieldImages(sourceId, workspaceId) {
 
 /* ============================== limits at runtime ============================== */
 
+/*
+ * ⚠️ FAIR SHARE PER WORKSPACE, NOT FIRST COME FIRST SERVED. The fetch slots and the per-minute
+ * budget are process-wide, and a process serves many tenants. With a plain shared pool a few sources
+ * returning fresh (or instantly refused) URLs every sync used the whole minute budget, and a few
+ * slow-dripping hosts held every slot, so every other workspace's pictures stopped. So:
+ *
+ *   - slots: at most perWorkspaceConcurrency in flight per workspace, `concurrency` in all; a freed
+ *     slot goes to the next WORKSPACE in round-robin order, not the next caller;
+ *   - budget: a workspace may make at most its fair share of the global per-minute ceiling (the
+ *     ceiling divided by the workspaces that fetched in the last minute, never below
+ *     minWorkspacePerMinute, never above perWorkspacePerMinute). Every attempt counts, refused and
+ *     failed ones included, and it counts against the workspace that made it and no other;
+ *   - a caller waits for a slot only until its own deadline, then gives up (the picture is fetched on
+ *     a later pass; the data itself was stored before the image pass began, see service.js).
+ */
 let active = 0;
-const waiters = [];
-async function withSlot(fn) {
-  if (active >= LIMITS.concurrency) await new Promise((r) => waiters.push(r));
-  else active += 1;
-  try { return await fn(); } finally {
-    const next = waiters.shift();
-    if (next) next(); else active -= 1;
+const activeBy = new Map();     // workspace -> fetches in flight
+const waitQueues = new Map();   // workspace -> [{ resolve, timer }]
+let rrOrder = [];               // workspaces with waiters, round-robin
+
+class SlotTimeout extends Error {}
+
+function grantNext() {
+  let granted = true;
+  while (granted && active < LIMITS.concurrency) {
+    granted = false;
+    for (let i = 0; i < rrOrder.length; i++) {
+      const ws = rrOrder[i];
+      const q = waitQueues.get(ws);
+      if (!q || !q.length) { rrOrder.splice(i, 1); waitQueues.delete(ws); i--; continue; }
+      if ((activeBy.get(ws) || 0) >= LIMITS.perWorkspaceConcurrency) continue;
+      const w = q.shift();
+      clearTimeout(w.timer);
+      active += 1;
+      activeBy.set(ws, (activeBy.get(ws) || 0) + 1);
+      // To the back of the line: the next free slot goes to another workspace first.
+      rrOrder.splice(i, 1);
+      if (q.length) rrOrder.push(ws); else waitQueues.delete(ws);
+      w.resolve();
+      granted = true;
+      break;
+    }
   }
 }
 
-const sourceWindow = new Map();   // source id -> [epoch ms of each attempt in the last hour]
-let globalWindow = [];
-function takeBudget(sourceId, now = Date.now()) {
-  globalWindow = globalWindow.filter((t) => now - t < 60000);
-  const mine = (sourceWindow.get(sourceId) || []).filter((t) => now - t < 3600000);
-  if (globalWindow.length >= LIMITS.globalPerMinute || mine.length >= LIMITS.perSourcePerHour) {
-    sourceWindow.set(sourceId, mine);
-    return false;
+/** Run fn in a fetch slot for `ws`, waiting at most until `deadline` (epoch ms). Throws SlotTimeout. */
+async function withSlot(ws, deadline, fn) {
+  const mine = activeBy.get(ws) || 0;
+  if (active < LIMITS.concurrency && mine < LIMITS.perWorkspaceConcurrency && !(waitQueues.get(ws) || []).length) {
+    active += 1;
+    activeBy.set(ws, mine + 1);
+  } else {
+    const wait = deadline - Date.now();
+    if (wait <= 0) throw new SlotTimeout();
+    await new Promise((resolve, reject) => {
+      const entry = { resolve, timer: null };
+      entry.timer = setTimeout(() => {
+        const q = waitQueues.get(ws) || [];
+        const at = q.indexOf(entry);
+        if (at >= 0) q.splice(at, 1);
+        if (!q.length) { waitQueues.delete(ws); rrOrder = rrOrder.filter((x) => x !== ws); }
+        reject(new SlotTimeout());
+      }, wait);
+      entry.timer.unref?.();
+      if (!waitQueues.has(ws)) { waitQueues.set(ws, []); rrOrder.push(ws); }
+      waitQueues.get(ws).push(entry);
+    });
   }
-  globalWindow.push(now);
-  mine.push(now);
+  try { return await fn(); } finally {
+    active -= 1;
+    const n = (activeBy.get(ws) || 1) - 1;
+    if (n > 0) activeBy.set(ws, n); else activeBy.delete(ws);
+    grantNext();
+  }
+}
+
+const sourceWindow = new Map();      // source id -> [epoch ms of each attempt in the last hour]
+const workspaceWindow = new Map();   // workspace -> [epoch ms of each attempt in the last minute]
+function fairShare(now) {
+  let n = 0;
+  for (const [ws, ts] of workspaceWindow) {
+    const live = ts.filter((t) => now - t < 60000);
+    if (live.length) { workspaceWindow.set(ws, live); n++; } else workspaceWindow.delete(ws);
+  }
+  return n;
+}
+/** May `ws` make one more attempt for `sourceId` now? Counts the attempt when it may. */
+function takeBudget(sourceId, ws = 'none', now = Date.now()) {
+  const others = fairShare(now);
+  const mineWs = workspaceWindow.get(ws) || [];
+  const workspaces = Math.max(1, others + (mineWs.length ? 0 : 1));
+  const share = Math.min(LIMITS.perWorkspacePerMinute, Math.max(LIMITS.minWorkspacePerMinute, Math.floor(LIMITS.globalPerMinute / workspaces)));
+  const mine = (sourceWindow.get(sourceId) || []).filter((t) => now - t < 3600000);
   sourceWindow.set(sourceId, mine);
+  if (mineWs.length >= share || mine.length >= LIMITS.perSourcePerHour) return false;
+  mineWs.push(now);
+  workspaceWindow.set(ws, mineWs);
+  mine.push(now);
   return true;
 }
 
@@ -293,13 +371,14 @@ function ownerOf(workspaceId) {
   return null;
 }
 
-function maxBytesFor(userId, workspaceId) {
+/** { cap, limited }: the most one download may write now; limited = the plan has a storage limit. */
+function maxBytesFor(userId, workspaceId, inFlight = 0) {
   const config = require('../../config');
   let room = null;
   try { room = require('../../middleware/subscription').storageRoomBytes(userId, workspaceId); } catch (_) { room = null; }
   let cap = Math.min(LIMITS.maxBytes, config.maxFileSize || LIMITS.maxBytes);
-  if (room != null) cap = Math.min(cap, room);
-  return cap;
+  if (room != null) cap = Math.min(cap, room - inFlight);
+  return { cap, limited: room != null };
 }
 
 function displayName(slug, url) {
@@ -391,14 +470,20 @@ async function syncImages(row, data, { now = Date.now() } = {}) {
         if (nowSec - m.checked_at < wait) { result.set(url, live ? live.id : null); summary.skipped++; continue; }
       }
       if (Date.now() > deadline) { result.set(url, live ? live.id : null); summary.skipped++; continue; }
-      if (!takeBudget(row.id)) {
+      if (!takeBudget(row.id, row.workspace_id)) {
         result.set(url, live ? live.id : null);
         summary.skipped++;
         if (!summary.rate_limited) { summary.rate_limited = true; warn('Too many image downloads in a short time; the rest are fetched on a later sync.'); }
         continue;
       }
       try {
-        const id = await withSlot(() => fetchOne(db, row, m, live, url, owner));
+        let id;
+        try { id = await withSlot(row.workspace_id, deadline, () => fetchOne(db, row, m, live, url, owner)); } catch (e) {
+          if (!(e instanceof SlotTimeout)) throw e;
+          result.set(url, live ? live.id : null);
+          summary.skipped++;
+          continue;
+        }
         result.set(url, id.contentId);
         if (id.outcome === 'unchanged') summary.unchanged++; else summary.fetched++;
         if (id.outcome === 'replaced') for (const [f, u] of wanted) if (u === url) changed.add(f);
@@ -456,10 +541,28 @@ const shortUrl = (u) => (u.length > 120 ? u.slice(0, 117) + '...' : u);
  * One URL: download, validate, and land it as a library item. Returns { contentId, outcome } where
  * outcome is 'unchanged' | 'added' | 'replaced' | 'shared'. Throws for a refused fetch or file.
  */
+/*
+ * Storage room promised to downloads in flight, per quota subject: each fetch is capped at the room
+ * left MINUS what the others in flight may still write, so concurrent fetches cannot together pass
+ * the plan's limit.
+ */
+const reserved = new Map();
 async function fetchOne(db, row, m, live, url, owner) {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const maxBytes = maxBytesFor(owner, row.workspace_id);
+  const key = owner || `ws:${row.workspace_id}`;
+  const { cap: maxBytes, limited } = maxBytesFor(owner, row.workspace_id, reserved.get(key) || 0);
   if (maxBytes <= 0) throw new ImageError('Not enough storage left on the plan for this image', 'quota');
+  const hold = limited ? maxBytes : 0;   // only a limited plan has room to promise
+  if (hold) reserved.set(key, (reserved.get(key) || 0) + hold);
+  try { return await fetchOneWithin(db, row, m, live, url, owner, maxBytes); } finally {
+    if (hold) {
+      const left = (reserved.get(key) || 0) - hold;
+      if (left > 0) reserved.set(key, left); else reserved.delete(key);
+    }
+  }
+}
+
+async function fetchOneWithin(db, row, m, live, url, owner, maxBytes) {
+  const nowSec = Math.floor(Date.now() / 1000);
   const validators = live && m.status === 'ok' && (m.etag || m.last_modified) ? { etag: m.etag || null, lastModified: m.last_modified || null } : null;
   const got = await fetchImage(url, { validators, maxBytes });
   const ok = (contentId, outcome, extra = {}) => {
@@ -493,7 +596,10 @@ async function fetchOne(db, row, m, live, url, owner) {
     const file = { path: staged, size: got.buffer.length, originalname: displayName(row.slug, url) };
     if (live && !sharedLive) {
       // ⚠️ Never written over in place: replace bumps the revision so every screen re-caches it.
-      const r = await require('../content-replace').replaceContentBytes({ content: live, file, actor: ACTOR, writer: null, reqOrIo: io });
+      // keepHistory: false. A feed that changes its picture hourly would otherwise pile up retained
+      // versions under .history, which the storage quota (content.file_size) never sees. The id stays
+      // the same, so players keep their reference and re-cache on the revision bump.
+      const r = await require('../content-replace').replaceContentBytes({ content: live, file, actor: ACTOR, writer: null, reqOrIo: io, keepHistory: false });
       if (r.status !== 200) throw new ImageError((r.body && r.body.error) || 'The image could not be stored', 'store');
       return ok(live.id, 'replaced', meta);
     }
@@ -552,17 +658,11 @@ function retire(db, contentId) {
   if (!c) return 'gone';
   if (db.prepare('SELECT 1 FROM data_source_images WHERE content_id = ?').get(contentId)) return 'shared';
   if (db.prepare('SELECT 1 FROM data_source_image_fields f JOIN data_sources s ON s.id = f.data_source_id WHERE f.content_id = ?').get(contentId)) return 'shared';
-  const like = `%${contentId}%`;
-  const count = (stmt) => { try { return stmt().n; } catch (_) { return 0; } };
-  const uses = count(() => db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE content_id = ?').get(contentId))
-    + count(() => db.prepare('SELECT COUNT(*) AS n FROM playlists WHERE published_snapshot LIKE ?').get(like))
-    + count(() => db.prepare('SELECT COUNT(*) AS n FROM schedules WHERE content_id = ?').get(contentId))
-    + count(() => db.prepare('SELECT COUNT(*) AS n FROM video_walls WHERE content_id = ?').get(contentId))
-    + count(() => db.prepare('SELECT COUNT(*) AS n FROM devices WHERE default_content_id = ?').get(contentId))
-    + count(() => db.prepare('SELECT COUNT(*) AS n FROM assignments WHERE content_id = ?').get(contentId))
-    + count(() => db.prepare('SELECT COUNT(*) AS n FROM widgets WHERE config LIKE ? OR draft_config LIKE ?').get(like, like))
-    + count(() => db.prepare('SELECT COUNT(*) AS n FROM slide_decks WHERE doc LIKE ?').get(like));
-  if (uses > 0) return 'kept';
+  // The library's own "is this used anywhere" answer (lib/content-library.js REFERENCED_SQL), so a
+  // place added there (a corporate slot's fallback, say) is honoured here without a second list.
+  let used = true;
+  try { used = !!require('../content-library').usageFor(db, [c])[c.id].in_use; } catch (_) { used = true; }
+  if (used) return 'kept';
   const purge = require('../../routes/content').purgeContentRow;
   if (typeof purge !== 'function') return 'kept';
   const affected = db.transaction(() => purge(c))();
@@ -598,7 +698,7 @@ async function runFor(workspaceId) {
     try { data = JSON.parse(row.cached_data || 'null'); } catch (_) { data = null; }
     if (!data) continue;
     const r = await require('../outbound-ledger').withContext({ workspaceId }, () => syncImages(row, data));
-    if (r && r.changedFields.length) require('./service').bumpDependentWidgets(row, Math.floor(Date.now() / 1000), r.changedFields);
+    if (r && r.changedFields.length) require('./service').bumpDependentWidgets(row, Math.floor(Date.now() / 1000), r.changedFields, null, { strictlyAfter: true });
     out.push({ id: row.id, result: r });
   }
   return out;
@@ -612,7 +712,7 @@ function maybeSweep(now = Date.now()) {
   try { return sweep({ now }); } catch (e) { console.warn(`[data-source-images] sweep: ${e && e.message}`); return null; }
 }
 
-function _reset() { busy.clear(); sourceWindow.clear(); globalWindow = []; lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
+function _reset() { reserved.clear(); busy.clear(); sourceWindow.clear(); workspaceWindow.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
 
 module.exports = {
   LIMITS, IMAGE_MIMES, BINDING_RE,
