@@ -406,6 +406,70 @@ function buildSnapshotItems(playlistId, _depth = 0, _ancestors = null, opts = {}
   return items;
 }
 
+// A released playlist's rows, from its published_structure, in the columns the item query reads.
+const RELEASED_ROWS_SQL = `(SELECT NULL AS id, ${['content_id', 'widget_id', 'child_playlist_id', 'zone_id', 'sort_order', 'duration_sec', 'muted',
+  'play_from', 'play_until', 'enabled', 'log_play', 'fit_mode', 'play_when', 'weight', 'repeat_every_sec', 'play_to_end',
+  'slot_id', 'layout_ref_id', 'transparent_bg'].map((k) => `json_extract(j.value, '$.${k}') AS ${k}`).join(', ')},
+  json_extract(j.value, '$.schedules') AS _sched, json_extract(j.value, '$.zone_sources') AS _zsrc, CAST(j.key AS INTEGER) AS _k
+  FROM json_each(?) j)`;
+
+/*
+ * ⚠️ APPROVAL: what a NESTED playlist (a child, or a campaign zone's playlist) contributes to the
+ * playlist flattening it, when its workspace requires review. Not its draft: its last RELEASE.
+ *
+ * A parent's approval covers the parent; the child is stamped only by its published snapshot
+ * (lib/release-policy.js depsOf). Flattening the child's current rows let an unreviewed draft item
+ * ride an unrelated, approved parent change onto screens. The child's own release republishes its
+ * ancestors (publishPlaylist), so a released draft still reaches every parent with no extra step.
+ *
+ * Returns null to build from the live rows as before (approval off, or a hand-built child with no
+ * draft, whose rows ARE its release), { structure, playbackOrder } to build the released rows, or
+ * { items } for a finished list:
+ *   - never released: nothing. Its content was never reviewed anywhere (the publish route refuses a
+ *     parent holding such a child, so the operator is told; see emptyChildReference).
+ *   - smart: its published snapshot. That is what it plays: the refresh keeps it current, removing
+ *     at once and adding only what the approval rules allow, while its rules re-run now would also
+ *     match draft rules or content uploaded since.
+ *   - published before published_structure existed: its published snapshot.
+ * A finished list is re-filtered by the live rule below, so content deleted, deactivated or expired
+ * since the release is not resurrected from the copy.
+ */
+function releasedSource(own) {
+  if (!require('../lib/release-policy').approvalRequired(db, own.workspace_id)) return null;
+  const cols = ['status', 'published_snapshot'];
+  for (const c of ['published_structure', 'published_playback_order']) if (schemaProbe.hasColumn(db, 'playlists', c)) cols.push(c);
+  const r = db.prepare(`SELECT ${cols.join(', ')} FROM playlists WHERE id = ?`).get(own.id);
+  if (!r || (r.status === 'published' && !own.smart_rules)) return null;
+  let live = null;
+  try { live = JSON.parse(r.published_snapshot || 'null'); } catch (_) { live = null; }
+  if (!Array.isArray(live)) return { items: [] };
+  let structure = null;
+  try { structure = JSON.parse(r.published_structure || 'null'); } catch (_) { structure = null; }
+  // A smart playlist has no rows, so its structure is [] while its snapshot is not.
+  if (!Array.isArray(structure) || (!structure.length && live.length)) {
+    const flat = live.filter(releasedItemStillPlayable);
+    // Released as smart (no rows of its own): a smart item never carries a zone, so one here came
+    // from the child's own layout, which a nested child's items do not use (buildSnapshotItems).
+    if (Array.isArray(structure)) for (const it of flat) it.zone_id = null;
+    return { items: flat };
+  }
+  return { structure: r.published_structure, playbackOrder: r.published_playback_order || null };
+}
+
+// The live rule of the item query (#157 expiry, deactivation) for an item of a stored copy, plus the
+// row still existing: the playlist_items path never meets a deleted row, a stored copy can.
+function releasedItemStillPlayable(it) {
+  if (!it) return false;
+  if (it.content_id) {
+    const c = db.prepare('SELECT is_active, expires_at FROM content WHERE id = ?').get(it.content_id);
+    if (!c || Number(c.is_active ?? 1) !== 1) return false;
+    if (c.expires_at != null && Number(c.expires_at) <= Math.floor(Date.now() / 1000)) return false;
+  } else if (it.widget_id) {
+    if (!db.prepare('SELECT 1 FROM widgets WHERE id = ?').get(it.widget_id)) return false;
+  }
+  return true;
+}
+
 function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts = {}) {
   // A nesting cycle (A contains B contains A) would recurse here until the stack overflows and
   // publish/preview 500s. The old MAX_NEST_DEPTH guard was DEAD: this function recursed via
@@ -421,9 +485,13 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   // published_snapshot blob along each time. user_id is read only for a smart playlist, because the
   // embedded build's playlists table has no such column.
   const own = db.prepare('SELECT id, workspace_id, smart_rules, playback_order FROM playlists WHERE id = ?').get(playlistId);
+  // ⚠️ Nested (or asked for by emptyChildReference): in an approval workspace, the child's release.
+  const released = own && (_depth > 0 || opts.released) ? releasedSource(own) : null;
+  if (released && released.items) return released.items;
+  if (released && released.playbackOrder) own.playback_order = released.playbackOrder;
   // A smart playlist's items come from its rules, never from playlist_items. Same output shape, so
   // nesting, publish and the players cannot tell the difference (lib/smart-playlist.js).
-  if (own && own.smart_rules) {
+  if (own && own.smart_rules && !released) {
     let userId = null;
     try { userId = (db.prepare('SELECT user_id FROM playlists WHERE id = ?').get(playlistId) || {}).user_id || null; } catch (_) { userId = null; }
     return smartPlaylist.snapshotItems(db, { ...own, user_id: userId });
@@ -438,12 +506,15 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   const items = db.prepare(`
     SELECT pi.id AS _iid, pi.content_id, pi.widget_id, pi.child_playlist_id, pi.zone_id, pi.sort_order, pi.duration_sec, pi.muted,
            pi.play_from, pi.play_until, pi.enabled, pi.log_play, pi.fit_mode, pi.play_when, pi.weight, pi.repeat_every_sec, pi.play_to_end,
-           ${SNAPSHOT_MEDIA_COLS}${hasSlots ? ', pi.slot_id' : ''}${hasLayoutRef ? ', pi.layout_ref_id' : ''}${hasTransparentBg ? ', pi.transparent_bg' : ''}
-    FROM playlist_items pi
+           ${SNAPSHOT_MEDIA_COLS}${hasSlots ? ', pi.slot_id' : ''}${hasLayoutRef ? ', pi.layout_ref_id' : ''}${hasTransparentBg ? ', pi.transparent_bg' : ''}${released ? ', pi._sched, pi._zsrc, pi._k' : ''}
+    FROM ${released ? RELEASED_ROWS_SQL : 'playlist_items'} pi
     LEFT JOIN content c ON pi.content_id = c.id
     LEFT JOIN widgets w ON pi.widget_id = w.id
     LEFT JOIN playlists cp ON pi.child_playlist_id = cp.id
-    WHERE pi.playlist_id = ?
+    WHERE ${released
+    // A stored copy can name a row deleted since; the live table cannot (deletes take their items).
+    ? '(pi.content_id IS NULL OR c.id IS NOT NULL) AND (pi.widget_id IS NULL OR w.id IS NOT NULL)'
+    : 'pi.playlist_id = ?'}
       -- #157: a content-backed item is dropped from the snapshot once it's deactivated
       -- (is_active=0) or past its expiry (expires_at<=now). Widget items (content_id NULL)
       -- and dangling content (deleted row -> c.* NULL) are unaffected via COALESCE. This is
@@ -454,8 +525,18 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
       )
       -- Deactivated playlist items are dropped so old players (which ignore enabled) skip them too.
       AND COALESCE(pi.enabled, 1) = 1
-    ORDER BY pi.sort_order ASC
-  `).all(playlistId);
+    ORDER BY pi.sort_order ASC${released ? ', pi._k ASC' : ''}
+  `).all(released ? released.structure : playlistId);
+  if (released) {
+    // The released row's schedule blocks and zone sources ride in the copy, not in the tables
+    // decorateSnapshotItem and layoutItemsToMarkers read by row id (a released row has none).
+    for (const it of items) {
+      const blocks = it._sched ? JSON.parse(it._sched) : null;
+      if (Array.isArray(blocks) && blocks.length) it.schedules = blocks;
+      if (it._zsrc && it.layout_ref_id) it.__zone_sources = JSON.parse(it._zsrc);
+      delete it._sched; delete it._zsrc; delete it._k;
+    }
+  }
   // Local slots (corporate playlists only): their rows carry no content, so they skip the item
   // decoration and become a marker or their fallback below.
   const slotIds = hasSlots ? [...new Set(items.filter((it) => it.slot_id).map((it) => it.slot_id))] : [];
@@ -576,7 +657,7 @@ function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
     }
     const zoneIds = zonesByLayout.get(r.layout_ref_id) || [];
     if (!zoneIds.length) continue;   // layout deleted: skipped
-    const src = sources.get(r.__lid) || {};
+    const src = r.__zone_sources || sources.get(r.__lid) || {};
     const zones = {};
     for (const zid of zoneIds) {
       let list;
@@ -964,12 +1045,17 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
  */
 function emptyChildReference(playlistId) {
   const kids = db.prepare(`
-    SELECT DISTINCT p.id, p.name FROM playlist_items pi
+    SELECT DISTINCT p.id, p.name, p.published_snapshot IS NULL AS never_published FROM playlist_items pi
       JOIN playlists p ON p.id = pi.child_playlist_id
      WHERE pi.playlist_id = ?
   `).all(playlistId);
   for (const k of kids) {
-    if (buildSnapshotItems(k.id).length === 0) return k.name;
+    // `released`: judged on what the parent will actually flatten, which in an approval workspace is
+    // the child's last release (releasedSource), not its draft.
+    if (buildSnapshotItems(k.id, 0, null, { released: true }).length === 0) {
+      const gated = !!k.never_published && require('../lib/release-policy').approvalRequired(db, (db.prepare('SELECT workspace_id FROM playlists WHERE id = ?').get(k.id) || {}).workspace_id);
+      return { name: k.name, unreleased: gated };
+    }
   }
   return null;
 }
@@ -1550,9 +1636,16 @@ router.post('/:id/publish', requirePlaylistWrite, (req, res) => {
   // ⚠️ Refuse a nested reference that expands to nothing — a documented black screen on
   // BrightSign XD and Samsung Tizen. Named so the operator knows which playlist to fill.
   const empty = emptyChildReference(req.params.id);
+  if (empty && empty.unreleased) {
+    return res.status(400).json({
+      error: `"${empty.name}" is included here but has never been published, so it has nothing reviewed to play. `
+        + 'Submit and publish it first, or remove it from this playlist.',
+      code: 'child_unreleased',
+    });
+  }
   if (empty) {
     return res.status(400).json({
-      error: `"${empty}" is included here but has nothing to play. Add an item to it, or remove it `
+      error: `"${empty.name}" is included here but has nothing to play. Add an item to it, or remove it `
         + 'from this playlist — an empty nested playlist can leave some players on a black screen.',
     });
   }
