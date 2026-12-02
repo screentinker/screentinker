@@ -15,6 +15,7 @@ import { mountM365Settings, mountGoogleDriveSettings } from '../components/m365-
 import { mountBiConnections } from '../components/bi-connections-settings.js';
 import { mountSocialConnections } from '../components/social-connections-settings.js';
 import { mountRoomSettings } from '../components/room-settings.js';
+import { mountLanFenceSettings } from '../components/lan-fence-settings.js';
 import { mountScimSettings } from '../components/scim-settings.js';
 import { mountBrandKit } from '../components/brand-kit-editor.js';
 import { formatRow, buyPack, usd } from '../components/ai-hosted-picker.js';
@@ -158,6 +159,7 @@ export async function render(container) {
 
     <div class="settings-section" id="canvaSettingsCard" style="display:none"></div>
     <div class="settings-section" id="roomsCard" style="display:none"></div>
+    <div class="settings-section" id="lanFenceCard" style="display:none"></div>
 
     <div class="settings-section" id="ssoCard" style="display:none">
       <h3>${t('sso.title')}</h3>
@@ -1797,6 +1799,11 @@ export async function render(container) {
   if (canManageOrgSecurity) mountSocialConnections(document.getElementById('socialConnCard'));
   // Meeting-room calendar connections: org owners and admins (the server agrees, and says can_manage).
   if (canManageOrgSecurity) mountRoomSettings(document.getElementById('roomsCard'));
+  // #1007 trusted networks: workspace admins (and org admins); the server answers 403/404 to anyone
+  // else and the card stays hidden.
+  if (user.current_workspace_id && (canManageOrgSecurity || isPlatformAdmin(user) || user.current_workspace_role === 'workspace_admin')) {
+    mountLanFenceSettings(document.getElementById('lanFenceCard'), user.current_workspace_id);
+  }
   // SCIM provisioning belongs to the organization; the server answers 404 to anyone but its admins.
   if (canManageOrgSecurity && orgId) mountScimSettings(document.getElementById('scimCard'), orgId);
 

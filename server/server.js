@@ -1263,6 +1263,7 @@ app.get('/player/trigger-resolve.js', (req, res) => {
  */
 if (config.triggerIngress) {
   const triggerIngress = require('./lib/trigger-ingress');
+  const lanFence = require('./lib/lan-fence');
   const TRcore = require('./lib/trigger-resolve');
   // ⚠️ Required here, not assumed. server.js has no module-level `db`; every other consumer pulls
   // it in locally, and referencing a bare `db` threw a ReferenceError inside the UDP message
@@ -1285,6 +1286,9 @@ if (config.triggerIngress) {
     if (!target.ok) {
       return res.status(403).type('text/plain').send(target.reason + '\n');
     }
+    // #1007 LAN fence (lib/lan-fence.js): off unless the instance or the screen's workspace sets one.
+    const fenceWs = (triggerDb.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(target.deviceId) || {}).workspace_id;
+    if (lanFence.refuse(req, res, { scope: 'screens', workspaceId: fenceWs, deviceId: target.deviceId, what: 'trigger', text: true })) return;
     const deviceNs = app.get('io') && app.get('io').of('/device');
     const room = deviceNs && deviceNs.adapter.rooms.get(target.deviceId);
     if (!room || room.size === 0) {
@@ -1341,6 +1345,10 @@ if (config.triggerIngress) {
       // ⚠️ Silent on rejection. A datagram door on a LAN sees every stray broadcast; answering
       // would both amplify traffic and tell a prober which guesses were closer.
       if (!target.ok) return;
+      // #1007 LAN fence: the datagram's source address (no proxies here, but UDP sources can be forged,
+      // so this is defence in depth; docs/lan-fence.md says to firewall the port too).
+      const udpWs = (triggerDb.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(target.deviceId) || {}).workspace_id;
+      if (lanFence.refuseAddress(ip, { scope: 'screens', workspaceId: udpWs, deviceId: target.deviceId, what: 'trigger (UDP)' })) return;
       const deviceNs = app.get('io') && app.get('io').of('/device');
       const room = deviceNs && deviceNs.adapter.rooms.get(target.deviceId);
       if (!room || room.size === 0) return;
@@ -4191,6 +4199,10 @@ if (hasSsl) {
 
 // LAST in the chain: a route that throws still answers an /api caller in JSON (lib/api-errors.js).
 app.use(require('./lib/api-errors').apiErrorHandler);
+
+// #1007: read LAN_FENCE now, so a value that will be ignored (hosted) or holds nothing valid is
+// reported at boot rather than at the first fenced request.
+try { const f = require('./lib/lan-fence').instanceFence(); if (f) console.log(`[lan-fence] server fence on: ${f.cidrs.length} network(s), scopes ${f.scopes.join(',')}`); } catch (e) { console.warn('[lan-fence] LAN_FENCE could not be read:', e && e.message); }
 
 server.listen(listenPort, '0.0.0.0', () => {
   console.log(`

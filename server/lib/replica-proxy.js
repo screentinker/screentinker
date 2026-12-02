@@ -138,7 +138,15 @@ function proxyToPrimary(req, res, config, { timeoutMs = TIMEOUT_MS, transport } 
     headers[k] = v;
   }
   headers[HOP_HEADER] = '1';
-  headers['x-forwarded-for'] = [req.headers['x-forwarded-for'], req.ip].filter(Boolean).join(', ');
+  /*
+   * Append the TCP peer, as any proxy does, NOT req.ip. req.ip is already a reading of this header
+   * (through the app's trust list), so appending it repeated the client ("client, client" behind
+   * Cloudflare) and made the chain lie about its own hops. The primary walks the chain through its
+   * own trust lists: for its rate limits and logs the answer is the same as before, and its #1007
+   * LAN fence (lib/lan-fence.js) sees the real hops, through the replicas it was told to trust.
+   */
+  const peer = req.socket && req.socket.remoteAddress;
+  headers['x-forwarded-for'] = [req.headers['x-forwarded-for'], peer || req.ip].filter(Boolean).join(', ');
 
   // The body: express.json has usually consumed and parsed it. Re-serialise what it parsed;
   // stream anything it did not touch (multipart uploads reach multer per-route, so at this point

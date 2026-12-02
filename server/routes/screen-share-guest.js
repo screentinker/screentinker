@@ -25,6 +25,7 @@ const router = express.Router();
 router.use(require('../lib/backstop-limiter'));
 const { db } = require('../db/database');
 const share = require('../lib/screen-share');
+const lanFence = require('../lib/lan-fence');
 
 router.post('/join', express.json({ limit: '4kb' }), (req, res) => {
   if (!share.featureOn()) return res.status(404).json({ error: 'Screen sharing is not available on this server', reason: 'disabled' });
@@ -36,6 +37,9 @@ router.post('/join', express.json({ limit: '4kb' }), (req, res) => {
   // The code was spent above; whatever happens next, the screen shows a fresh one.
   const answer = (status, payload) => { share.pushCode(deviceId); return res.status(status).json(payload); };
   if (!device || !ws || !device.screen_share_guest) return answer(404, { error: 'That code is not valid. Check the code on the screen and try again.', reason: 'invalid_code' });
+  // #1007 LAN fence (lib/lan-fence.js), the `visitors` family. The code is already spent, so the
+  // screen shows a fresh one whatever the answer (answer() does that).
+  if (lanFence.refuse(req, res, { scope: 'visitors', workspaceId: ws.id, deviceId: device.id, what: 'screen share guest', respond: (status, body) => answer(status, { ...body, reason: body.code }) })) return;
   const avail = share.availability(device, ws);
   if (!avail.ok) return answer(409, { error: 'This screen cannot take a share right now', reason: avail.reason });
   // The code is the display's, shown on its mirrors too: whichever of them the guest read it from,

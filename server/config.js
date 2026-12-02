@@ -335,7 +335,20 @@ module.exports = {
    * app-wide trust list, which trusts every private address and would let any LAN host claim to be
    * inside an allowed range.
    */
-  viewTrustedProxies: String(process.env.VIEW_TRUSTED_PROXIES || '').split(',').map((s) => s.trim()).filter(Boolean),
+  // #1007: the word `cloudflare` stands for Cloudflare's published edge ranges (config/cloudflareIps.js),
+  // so an install behind Cloudflare need not paste them. Before, it was an invalid entry that made the
+  // whole list trust nothing, so no working configuration changes meaning.
+  viewTrustedProxies: String(process.env.VIEW_TRUSTED_PROXIES || '').split(',').map((s) => s.trim()).filter(Boolean)
+    .flatMap((s) => (s.toLowerCase() === 'cloudflare' ? require('./config/cloudflareIps').cloudflareIps : [s])),
+  /*
+   * #1007 LAN fence, the INSTANCE half (lib/lan-fence.js, docs/lan-fence.md): the networks that the
+   * login-free writes (triggers, inbound hooks, room panels, staff links, visitor pages) are accepted
+   * from. Comma-separated CIDRs or `private` / `lan` / `loopback`. Unset = no instance fence, exactly
+   * as before. Self-hosted only: on a hosted (multi-tenant) server it is ignored and each workspace
+   * sets its own. LAN_FENCE_SCOPES picks the families (default screens,automation,staff).
+   */
+  lanFence: String(process.env.LAN_FENCE || '').trim(),
+  lanFenceScopes: String(process.env.LAN_FENCE_SCOPES || '').trim(),
   // Issue #12: auto-create a personal org + Default workspace for self-service
   // signups (public register + OAuth). Defaults TRUE so single-tenant and the
   // hosted self-service flow are unaffected; set AUTO_CREATE_ORG_ON_SIGNUP=false

@@ -50,7 +50,8 @@ VIEW_TRUSTED_PROXIES=127.0.0.1,172.18.0.0/16
 ```
 
 Comma-separated addresses or CIDRs (the `proxy-addr` names `loopback`, `linklocal` and
-`uniquelocal` also work). Only list proxies you run. Cloudflare in front of the server is a proxy
+`uniquelocal` also work, and `cloudflare` stands for Cloudflare's published edge ranges). The same
+list is used by the [trusted networks](lan-fence.md) fence. Only list proxies you run. Cloudflare in front of the server is a proxy
 too: list its ranges only if you understand that anyone who can reach Cloudflare can then be judged
 by the address Cloudflare reports.
 

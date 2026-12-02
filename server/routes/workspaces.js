@@ -12,6 +12,7 @@ const orgWebrtc = require('../lib/org-webrtc');   // #talk: per-org talk flag + 
 const { ALLOWED_COMMANDS, deliverCommand, validateCommand } = require('../lib/device-command');
 const appConfig = require('../config');
 const replicaProxy = require('../lib/replica-proxy');
+const lanFence = require('../lib/lan-fence');
 const { logActivity, getClientIp } = require('../services/activity');
 const { sendEmail } = require('../services/email');
 const { releaseWorkspaceMember } = require('../lib/user-deletion');
@@ -474,6 +475,47 @@ router.put('/:id/pdf-settings', (req, res) => {
     ws.id
   );
   res.json({ organization_id: ws.organization_id, pdfMaxEdge: val });
+});
+
+// ==================== #1007 LAN fence ====================
+/*
+ * The networks this workspace's login-free writes are accepted from (lib/lan-fence.js,
+ * docs/lan-fence.md). Workspace admins (and org owners/admins, platform admin) only, both to read and
+ * to change: the list describes the site's network. Anyone who cannot see the workspace at all gets
+ * the same 404 as an unknown id, so a probe cannot tell the two apart. API tokens never reach this
+ * router (JWT only). A copied workspace's PUT is forwarded to the primary by router.param above.
+ * There is no corporate lock on it: corporate mandates govern playlists and screens, not workspace
+ * settings (docs/lan-fence.md says so).
+ */
+function lanFenceWorkspace(req, res) {
+  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(req.params.id);
+  if (!ws || !canAccessWorkspace(db, req.user, ws)) { res.status(404).json({ error: 'Workspace not found' }); return null; }
+  if (!canAdminWorkspace(db, req.user, ws)) { res.status(403).json({ error: 'Admin access required' }); return null; }
+  req.workspaceId = ws.id;
+  return ws;
+}
+
+router.get('/:id/lan-fence', (req, res) => {
+  const ws = lanFenceWorkspace(req, res); if (!ws) return;
+  res.json(lanFence.describe(ws.lan_fence));
+});
+
+router.put('/:id/lan-fence', (req, res) => {
+  const ws = lanFenceWorkspace(req, res); if (!ws) return;
+  const b = req.body || {};
+  if (typeof b.enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
+  const c = lanFence.normaliseEntries(b.cidrs === undefined ? [] : b.cidrs);
+  if (c.error) return res.status(400).json({ error: c.error, invalid: c.invalid || [] });
+  const sc = lanFence.normaliseScopes(b.scopes);
+  if (sc.error) return res.status(400).json({ error: sc.error });
+  if (b.enabled && !c.cidrs.length) return res.status(400).json({ error: 'Add at least one network before turning the fence on.' });
+  if (b.enabled && !sc.scopes.length) return res.status(400).json({ error: 'Choose at least one kind of request to fence.' });
+  const stored = (!b.enabled && !c.cidrs.length) ? null : JSON.stringify({ enabled: b.enabled, cidrs: c.cidrs, scopes: sc.scopes });
+  db.prepare('UPDATE workspaces SET lan_fence = ? WHERE id = ?').run(stored, ws.id);
+  logActivity(req.user.id, 'workspace_lan_fence_changed',
+    `enabled=${b.enabled} networks=${c.cidrs.join(',') || '-'} scopes=${sc.scopes.join(',') || '-'}`.slice(0, 500),
+    null, getClientIp(req), ws.id);
+  res.json(lanFence.describe(stored));
 });
 
 // ==================== Members / invites ====================
