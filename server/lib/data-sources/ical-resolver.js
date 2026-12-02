@@ -16,6 +16,56 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024; // refuse calendar feeds larger than 2 M
 // Most events listed as event_N_* keys. Each event is 9 keys, so 200 events stay well inside the
 // 3000-key cap a code template receives (templates/widget.js) with room for the summary keys.
 const MAX_EVENTS_CEILING = 200;
+// Most occurrences one recurring event may expand to in one fetch (see rulePerDayBound).
+const MAX_RRULE_CANDIDATES = 10000;
+/*
+ * And all the recurring events of one calendar together (#1002). Expansion costs about 0.1 ms an
+ * occurrence and runs on the server's event loop: a 1 MB feed of 1000 daily series read a year
+ * ahead held it for 43 s. Over budget, every series' window shrinks by the same factor (never below
+ * two days, so what is on today and tomorrow survives), and twice the budget stops expanding.
+ */
+const RRULE_BUDGET = 20000;
+const MIN_SCALED_WINDOW_MS = 2 * 86400000;
+
+/*
+ * The most occurrences a rule can produce in one day: its frequency's own (24 for HOURLY, 1440 for
+ * MINUTELY, 86400 for SECONDLY, else 1) unless BYHOUR / BYMINUTE / BYSECOND lists set the count of
+ * each, which they do for any frequency. An upper bound: INTERVAL and BYSETPOS only ever thin it.
+ */
+function rulePerDayBound(opts, freq) {
+  const n = (a, b) => {
+    const v = Array.isArray(a) ? a : Array.isArray(b) ? b : null;
+    return v && v.length ? v.length : null;
+  };
+  const sub = freq === 'HOURLY' ? 2 : freq === 'MINUTELY' ? 3 : freq === 'SECONDLY' ? 4 : 1;
+  const hours = n(opts.byHour, opts.byhour) || (sub >= 2 ? 24 : 1);
+  const minutes = n(opts.byMinute, opts.byminute) || (sub >= 3 ? 60 : 1);
+  const seconds = n(opts.bySecond, opts.bysecond) || (sub >= 4 ? 60 : 1);
+  return Math.max(1, hours * minutes * seconds);
+}
+
+// A rule's FREQ as a name (older rrule builds gave a number).
+const ruleFreqOf = (rrule) => {
+  const FREQ_NAMES = { 4: 'HOURLY', 5: 'MINUTELY', 6: 'SECONDLY' };
+  const rawFreq = rrule && (rrule.options?.freq ?? rrule.origOptions?.freq);
+  return String(FREQ_NAMES[rawFreq] || rawFreq || '').toUpperCase();
+};
+/*
+ * Roughly how many occurrences a rule produces per day: the time-of-day count above times the share
+ * of days it falls on (BYDAY of a week, days of a month, days of a year), over INTERVAL. Used only to
+ * share RRULE_BUDGET between the series of one calendar, so it errs high.
+ */
+function ruleDensity(opts, freq) {
+  const n = (a, b) => (Array.isArray(a) ? a.length : Array.isArray(b) ? b.length : 0);
+  const days = n(opts.byDay, opts.byweekday);
+  const monthDays = n(opts.byMonthDay, opts.bymonthday);
+  let share = 1;
+  if (freq === 'WEEKLY') share = Math.max(1, days) / 7;
+  else if (freq === 'MONTHLY') share = Math.max(1, monthDays + days * 5) / 28;
+  else if (freq === 'YEARLY') share = Math.max(1, n(opts.byMonth, opts.bymonth)) * Math.max(1, monthDays + days * 5 + n(opts.byYearDay, opts.byyearday) + n(opts.byWeekNo, opts.byweekno) * 7) / 365;
+  const interval = Math.max(1, Number(opts.interval) || 1);
+  return rulePerDayBound(opts, freq) * Math.min(1, share) / interval;
+}
 
 /**
  * Fetch a calendar feed over HTTPS/HTTP with the project's SSRF guard applied.
@@ -181,6 +231,21 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
 
   const flatEvents = [];
 
+  // RRULE_BUDGET: estimate what every series would expand to over its window, before expanding any.
+  const windowStart = new Date(now);
+  windowStart.setHours(0, 0, 0, 0);
+  const windowDays = Math.max(1, (endWindow.getTime() - windowStart.getTime()) / 86400000);
+  let estimated = 0;
+  for (const k in parsedEvents) {
+    if (!Object.prototype.hasOwnProperty.call(parsedEvents, k)) continue;
+    const ev = parsedEvents[k];
+    if (!ev || ev.type !== 'VEVENT' || !ev.rrule) continue;
+    try { estimated += ruleDensity(ev.rrule.options || {}, ruleFreqOf(ev.rrule)) * windowDays; } catch (_) { estimated += windowDays; }
+  }
+  const budgetScale = estimated > RRULE_BUDGET ? RRULE_BUDGET / estimated : 1;
+  let expanded = 0;
+  let budgetWarned = false;
+
   for (const k in parsedEvents) {
     if (!Object.prototype.hasOwnProperty.call(parsedEvents, k)) continue;
     const ev = parsedEvents[k];
@@ -238,19 +303,32 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
         const maxRruleExpansion = Math.max(50, maxEvents * 5);
         const durationMs = ev.end ? (new Date(ev.end).getTime() - new Date(ev.start).getTime()) : (isAllDay ? 86400000 : 3600000);
 
-        const FREQ_NAMES = { 4: 'HOURLY', 5: 'MINUTELY', 6: 'SECONDLY' };
-        const rawFreq = ev.rrule.options?.freq ?? ev.rrule.origOptions?.freq;
-        const freq = String(FREQ_NAMES[rawFreq] || rawFreq || '').toUpperCase();
+        const freq = ruleFreqOf(ev.rrule);
         const SPAN_MS = { HOURLY: 60 * 86400000, MINUTELY: 2 * 86400000, SECONDLY: 2 * 3600000 };
 
         const startOfToday = new Date(now);
         startOfToday.setHours(0, 0, 0, 0);
-        const seriesStart = SPAN_MS[freq]
+        // #1002: BYHOUR/BYMINUTE/BYSECOND lists multiply a DAILY (or YEARLY...) rule just as a high
+        // frequency does: FREQ=DAILY;BYHOUR=0..23;BYMINUTE=0..59;BYSECOND=0..59 is 86400 a day, and a
+        // month of it held the event loop for 24 s and took a gigabyte. The window is cut so a rule
+        // can produce at most MAX_RRULE_CANDIDATES occurrences, starting from now like the frequencies above.
+        const denseMs = Math.floor(MAX_RRULE_CANDIDATES / rulePerDayBound(ev.rrule.options || {}, freq) * 86400000);
+        const dense = !SPAN_MS[freq] && denseMs < endWindow.getTime() - startOfToday.getTime();
+        const seriesStart = SPAN_MS[freq] || dense
           ? new Date(now.getTime() - durationMs)
           : new Date(Math.min(startOfToday.getTime(), now.getTime() - durationMs));
-        const seriesEnd = SPAN_MS[freq]
-          ? new Date(Math.min(endWindow.getTime(), seriesStart.getTime() + SPAN_MS[freq]))
-          : endWindow;
+        let seriesEnd = new Date(Math.min(
+          SPAN_MS[freq] ? Math.min(endWindow.getTime(), seriesStart.getTime() + SPAN_MS[freq]) : endWindow.getTime(),
+          seriesStart.getTime() + denseMs,
+        ));
+        if (budgetScale < 1) {
+          const span = seriesEnd.getTime() - seriesStart.getTime();
+          seriesEnd = new Date(seriesStart.getTime() + Math.min(span, Math.max(MIN_SCALED_WINDOW_MS, span * budgetScale)));
+        }
+        if (expanded > 2 * RRULE_BUDGET) {
+          if (!budgetWarned) { budgetWarned = true; console.warn('[ical-resolver] recurring events over the expansion budget; the rest are left out'); }
+          continue;
+        }
         let dates;
         try {
           dates = ev.rrule.between(seriesStart, seriesEnd, true) || [];
@@ -258,6 +336,7 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
           const narrowEnd = new Date(Math.min(seriesEnd.getTime(), now.getTime() + 86400000));
           dates = ev.rrule.between(seriesStart, narrowEnd, true) || [];
         }
+        expanded += dates.length;
 
         const hasOverride = (d) => {
           if (!ev.recurrences) return false;

@@ -18,6 +18,7 @@
  *     package carries no binary assets (ST.asset(): fetched by the sandboxed frame, never cached).
  *     Image params, package files and ST.data are inlined into the page.
  *   - a template that is not usable renders black: nothing worth holding.
+ *   - calendar (#1002): the events are baked into the page, which fetches nothing (lib/calendar-widget.js).
  *
  * Stale data is accepted, as it is for slides: the page shows the values it was rendered with. A
  * data change, a revoke and a re-enable all move the widget's rev (data-sources/service.js
@@ -39,6 +40,7 @@ function offlineOf(db, facts) {
       return { offline: true, media: sm.slideMediaFor(db, facts.config, facts.workspace_id) };
     }
     if (facts.widget_type === 'template') return templateOffline(db, facts);
+    if (facts.widget_type === 'calendar') return { offline: true, media: null };
   } catch (_) { /* fall through: hold nothing */ }
   return NONE;
 }
