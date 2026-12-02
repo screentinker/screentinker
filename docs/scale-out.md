@@ -152,6 +152,14 @@ media is cached as configured.
 - **Status**: `scale_out.replica_of[].dial` on the replica shows `connected`, `last_error` and the
   retry `attempt` (jittered backoff, up to a minute).
 
+## Trusted networks (LAN fence) with replicas
+
+A replica judges a login-free write for a copied workspace (a staff link, a room display, a visitor
+page) itself, then forwards it to the primary and appends the address it saw to `X-Forwarded-For`.
+When a workspace turns on [trusted networks](lan-fence.md), the primary judges again, on that address
+only if it trusts the replica: list the replicas, and whatever sits in front of them, in `VIEW_TRUSTED_PROXIES` on the
+primary. Otherwise those writes are refused while the fence is on (it fails closed, never open).
+
 ## What an operator sees on a replica
 
 - Every dashboard page for a copied workspace, from the copy. GETs are answered locally and never

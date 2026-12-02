@@ -141,26 +141,94 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     const d = await browser.newPage();
     d.errors = [];
     d.on('pageerror', (e) => d.errors.push(e.message));
-    await d.goto(`${s2.base}/app#/pair?code=${code}`, { waitUntil: 'domcontentloaded' });
+    // Everything the dashboard page said, so a failure explains itself (see dashboardState below).
+    const dlog = [];
+    const note = (line) => { dlog.push(`${new Date().toISOString().slice(11, 23)} ${line}`); if (dlog.length > 200) dlog.shift(); };
+    d.on('console', (m) => note(`console.${m.type()}: ${m.text()}`));
+    d.on('requestfailed', (r) => note(`requestfailed ${r.url()} ${(r.failure() || {}).errorText || ''}`));
+    d.on('response', (r) => { if (r.status() >= 400) note(`HTTP ${r.status()} ${r.request().method()} ${r.url()}`); });
+    d.on('framenavigated', (f) => { if (f === d.mainFrame()) note(`navigated ${f.url()}`); });
+    // Requests the page started and has not seen finish or fail: what a stuck navigation waits on.
+    const pending = new Map();
+    d.on('request', (r) => { pending.set(r, Date.now()); if (r.isNavigationRequest()) note(`nav request ${r.method()} ${r.url()}`); });
+    d.on('requestfinished', (r) => pending.delete(r));
+    d.on('requestfailed', (r) => pending.delete(r));
+    // Service workers: the player's (root scope) and the dashboard's (/app). A navigation in a scope
+    // whose worker is mid-swap waits for it to activate, so the log says when each one moved.
+    const cdp = await d.createCDPSession();
+    cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      for (const v of versions) note(`sw ${v.scriptURL.replace(s2.base, '')} v${v.versionId} ${v.status}/${v.runningStatus}`);
+    });
+    cdp.on('ServiceWorker.workerErrorReported', ({ errorMessage }) => note(`sw error ${errorMessage.errorMessage} ${errorMessage.sourceURL}`));
+    await cdp.send('ServiceWorker.enable');
+    const within = (pr, ms) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error(`no answer in ${ms} ms`)), ms))]);
+    const dashboardState = async () => {
+      let page = null;
+      try {
+        page = await within(d.evaluate(() => ({
+          url: location.href,
+          readyState: document.readyState,
+          stash: (() => { try { return sessionStorage.getItem('st_pending_pair'); } catch (e) { return 'unreadable: ' + e.message; } })(),
+          token: !!localStorage.getItem('token'),
+          user: !!localStorage.getItem('user'),
+          overlays: [...document.querySelectorAll('.modal-overlay')].map((o) => `${o.id || '-'}.${o.className}[${o.style.display}]`),
+          pairCode: (document.getElementById('pairLinkCode') || {}).value,
+          app: ((document.getElementById('app') || {}).innerHTML || '').replace(/\s+/g, ' ').slice(0, 300),
+          sw: navigator.serviceWorker && navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
+        })), 5000);
+      } catch (e) { page = { evaluateFailed: e.message }; }
+      const now = Date.now();
+      const open = [...pending].map(([r, t]) => `${now - t} ms ${r.method()} ${r.url()}${r.isNavigationRequest() ? ' (navigation)' : ''}`);
+      let serverLog = '';
+      try { serverLog = require('node:fs').readFileSync(s2.dataDir + '.log', 'utf8').slice(-1500); } catch { /* */ }
+      return '\n--- dashboard page ---\n' + JSON.stringify(page, null, 1) + '\n--- page errors ---\n' + d.errors.join('\n')
+        + '\n--- requests still open ---\n' + open.join('\n')
+        + '\n--- page log ---\n' + dlog.join('\n') + '\n--- server log (tail) ---\n' + serverLog;
+    };
+    // A navigation that does not reach DOMContentLoaded fails with the state of the page, not a bare
+    // "Navigation timeout" (CI, Node 22.14.0, the signed-in load below).
+    const nav = async (url, how = 'goto') => {
+      note(`test ${how} ${url.replace(s2.base, '')}`);
+      try {
+        await (how === 'reload' ? d.reload({ waitUntil: 'domcontentloaded' }) : d.goto(url, { waitUntil: 'domcontentloaded' }));
+      } catch (e) {
+        throw new Error(`${how} ${url.replace(s2.base, '')}: ${e.message}` + await dashboardState());
+      }
+    };
+    const expectDialog = async (got, msg, want = code) => assert.equal(got, want, got === want ? msg : msg + await dashboardState());
+    await nav(`${s2.base}/app#/pair?code=${code}`);
     await waitFor(() => d.evaluate(() => location.hash.startsWith('#/login')), 15000);
     const stashed = await d.evaluate(() => JSON.parse(sessionStorage.getItem('st_pending_pair') || 'null'));
     assert.equal(await d.evaluate(() => localStorage.getItem('st_pending_pair')), null, 'never in localStorage');
     assert.equal(stashed && stashed.code, code, 'the code is kept across the sign-in');
     // Signing in ends with a fresh load of the dashboard (the SSO round trip included).
     await d.evaluate((tok) => { localStorage.setItem('token', tok); localStorage.setItem('rd_onboarded', '1'); }, s2.token);
-    await d.goto(`${s2.base}/app?signed-in=1#/`, { waitUntil: 'domcontentloaded' });
+    await nav(`${s2.base}/app?signed-in=1#/`);
     const dialogCode = () => waitFor(() => d.evaluate(() => {
       const m = document.getElementById('pairLinkModal');
       const i = document.getElementById('pairLinkCode');
       return m && i && i.value ? i.value : null;
     }), 45000);
-    assert.equal(await dialogCode(), code, 'the dialog opens with the code filled in');
+    await expectDialog(await dialogCode(), 'the dialog opens with the code filled in');
+
+    // The player and the dashboard keep separate service workers. Both used to take the root scope,
+    // so every dashboard load swapped out the player's worker, and a navigation that met the swap
+    // waited for it to activate: the signed-in load above timed out at 30 s in CI (Node 22.14.0).
+    const regs = await waitFor(() => d.evaluate(async () => {
+      const all = await navigator.serviceWorker.getRegistrations();
+      const list = all.map((r) => {
+        const w = r.active || r.waiting || r.installing;
+        return `${new URL(r.scope).pathname} ${w ? new URL(w.scriptURL).pathname : '-'}`;
+      }).sort();
+      return list.includes('/app /sw-admin.js') ? list : null;
+    }), 10000);
+    assert.deepEqual(regs, ['/ /sw.js', '/app /sw-admin.js'], 'one registration each: ' + JSON.stringify(regs));
 
     // The page can go away before the person answers (a sign-in's last load, a reload). The code was
     // deleted on first read and the next page found nothing (CI, Node 22.14.0): it is now kept until
     // the dialog is closed, and the next page opens the dialog again.
-    await d.reload({ waitUntil: 'domcontentloaded' });
-    assert.equal(await dialogCode(), code, 'a reload before answering opens the dialog again');
+    await nav(d.url(), 'reload');
+    await expectDialog(await dialogCode(), 'a reload before answering opens the dialog again');
     assert.equal(await d.evaluate(() => document.querySelectorAll('#pairLinkModal').length), 1, 'one dialog, not one per route()');
 
     // Nothing is paired just by opening the link.
@@ -173,7 +241,9 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     await d.click('#pairLinkConfirm');
     const paired = await waitFor(() => player(p, 'config.paired'), 20000);
     assert.ok(paired, 'Connect pairs the screen');
-    assert.equal(await d.evaluate(() => !!document.getElementById('pairLinkModal')), false, 'the dialog closes');
+    // The screen hears it is paired (over its socket) before this page has read the answer to its own
+    // request, which is what closes the dialog: wait for the close, do not sample it.
+    assert.equal(await waitFor(() => d.evaluate(() => !document.getElementById('pairLinkModal')), 10000), true, 'the dialog closes');
     assert.equal(await d.evaluate(() => sessionStorage.getItem('st_pending_pair')), null, 'the code is forgotten once used');
     assert.deepEqual(d.errors, [], 'the dashboard never threw');
 
@@ -181,7 +251,7 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     await d.setRequestInterception(true);
     const blockMe = (r) => (/\/api\/auth\/me(\?|$)/.test(r.url()) ? r.abort() : r.continue());
     d.on('request', blockMe);
-    await d.goto(`${s2.base}/app?nome=1#/pair?code=123456`, { waitUntil: 'domcontentloaded' });
+    await nav(`${s2.base}/app?nome=1#/pair?code=123456`);
     const disabled = await waitFor(() => d.evaluate(() => {
       const b = document.getElementById('pairLinkConfirm');
       return b && document.getElementById('pairLinkNoWs') ? String(b.disabled) : null;
@@ -191,9 +261,34 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     await d.setRequestInterception(false);
 
     // A malformed link never opens the dialog.
-    await d.goto(`${s2.base}/app?bad=1#/pair?code=12<b>3`, { waitUntil: 'domcontentloaded' });
+    await nav(`${s2.base}/app?bad=1#/pair?code=12<b>3`);
     await waitFor(() => d.evaluate(() => location.hash === '#/'), 15000);
     assert.equal(await d.evaluate(() => !!document.getElementById('pairLinkModal')), false, 'no dialog for a bad code');
+
+    // The Socket.IO client is a separate <script>. When that one request failed, io() threw at the
+    // top of app.js before route() ran, so a signed-in page stayed blank and the link opened nothing.
+    // That is one way to the CI failure on Node 22.14.0 (code still stashed, no dialog in 45 s); if it
+    // fails some other way, dashboardState() in the message says how.
+    let ioAsked = 0;
+    const failIoOnce = (r) => {
+      if (/\/socket\.io\/socket\.io\.js(\?|$)/.test(r.url()) && ioAsked++ === 0) return r.abort();
+      return r.continue();
+    };
+    await d.setRequestInterception(true);
+    d.on('request', failIoOnce);
+    d.errors.length = 0;
+    const noIoCode = code6();
+    await nav(`${s2.base}/app?noio=1#/pair?code=${noIoCode}`);
+    const noIoDialog = await waitFor(() => d.evaluate(() => {
+      const i = document.getElementById('pairLinkCode');
+      return document.getElementById('pairLinkModal') && i && i.value ? i.value : null;
+    }), 20000);
+    await expectDialog(noIoDialog, 'a failed Socket.IO client does not stop the page', noIoCode);
+    assert.ok(await waitFor(() => d.evaluate(() => typeof window.io === 'function'), 15000), 'the client is fetched again');
+    assert.ok(ioAsked >= 2, 'asked for the client again: ' + ioAsked);
+    assert.deepEqual(d.errors, [], 'nothing thrown');
+    d.off('request', failIoOnce);
+    await d.setRequestInterception(false);
   } finally {
     try { await browser.close(); } catch { /* */ }
     s2.stop();

@@ -1346,9 +1346,35 @@ window.addEventListener('hashchange', () => { if (isAuthenticated()) refreshCurr
 // applies it on every request; only this page's copy of them is old): re-read it and redraw.
 onSocket('access-changed', () => { if (isAuthenticated()) refreshCurrentUser().then(() => { updateSidebarUser(); route(); }); });
 
-// Register PWA service worker
+// Register PWA service worker, scoped to the dashboard (/app), NOT the whole origin.
+//
+// The web player registers /sw.js at the root scope '/' (it has to, to cache /uploads and
+// /api/content). When this worker was registered at '/' too, the two shared ONE registration: every
+// dashboard load replaced the player's worker with this one and every player load put the player's
+// back. Each swap (a) ran this worker's activate, which wiped the player's offline media along with
+// every other cache on the origin, and (b) held every navigation on the origin, the dashboard's own
+// included, until the new worker finished activating. That hold is what made pair-link-qr's
+// signed-in page load time out in CI (Node 22.14.0). Only a single-origin, single-browser setup
+// (a self-hosted server whose dashboard and player run in one browser, and the browser tests) ever
+// had both. Scoped to '/app', each has its own registration and neither touches the other.
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw-admin.js').catch(() => {});
+  const sw = navigator.serviceWorker;
+  sw.register('/sw-admin.js', { scope: '/app' }).catch(() => {});
+  // A browser that ran an older dashboard still has this worker holding the root scope: give the
+  // root back (the player re-registers its own worker on its next load).
+  if (typeof sw.getRegistrations === 'function') {
+    sw.getRegistrations().then((regs) => {
+      for (const reg of regs) {
+        const w = reg.active || reg.waiting || reg.installing;
+        let root = false, ours = false;
+        try {
+          root = new URL(reg.scope).pathname === '/';
+          ours = !!w && new URL(w.scriptURL).pathname === '/sw-admin.js';
+        } catch (e) { /* not a URL we can read: leave it */ }
+        if (root && ours) reg.unregister().catch(() => {});
+      }
+    }).catch(() => {});
+  }
 }
 
 // Mobile sidebar: open/close via hamburger, backdrop, nav tap, Escape

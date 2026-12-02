@@ -100,7 +100,11 @@ test('a dead primary answers 503 primary_unreachable with retry_after; a slow on
   // Dead: a port nothing listens on.
   const dead = http.createServer(); await new Promise((r) => dead.listen(0, '127.0.0.1', r));
   const deadUrl = `http://127.0.0.1:${dead.address().port}`; await new Promise((r) => dead.close(r));
-  const r1 = await replicaApp({ primaryUrl: deadUrl });
+  // The OS can hand the just-freed port straight back to the replica itself, which would then
+  // proxy to itself and answer 508 proxy_loop. Keep drawing until the two differ.
+  let r1 = await replicaApp({ primaryUrl: deadUrl });
+  for (let i = 0; i < 5 && r1.url === deadUrl; i++) { r1.close(); r1 = await replicaApp({ primaryUrl: deadUrl }); }
+  assert.notEqual(r1.url, deadUrl);
   try {
     const res = await fetch(`${r1.url}/api/x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     assert.equal(res.status, 503);

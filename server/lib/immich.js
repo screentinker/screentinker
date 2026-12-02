@@ -16,17 +16,30 @@
  *                trust exports (lib/secret-names.js matches `_enc`).
  *
  * Immich API used (sent with the `x-api-key` header):
- *   GET  /api/albums                      the albums the key's user OWNS (no `shared` parameter)
+ *   GET  /api/albums                      the albums the key's user owns (Immich 3 also answers the
+ *                                         albums shared with them here)
  *   GET  /api/albums?shared=true          albums shared with them (and their own shared ones): both
- *                                         lists are merged by id, as the Immich web app does
+ *                                         lists are merged by id, as the Immich web app does. An
+ *                                         album's `shared` flag is Immich's own, not which list it was in
  *   GET  /api/albums/{id}?withoutAssets=true  the album's assetCount, first on every sync
  *   GET  /api/albums/{id}                 the album and its assets (AlbumResponseDto.assets), for an
- *                                         album of at most LARGE_ALBUM assets
+ *                                         album of at most LARGE_ALBUM assets (Immich 3 answers no
+ *                                         assets here, so the search below lists the album)
  *   POST /api/search/metadata             { albumIds: [id] }, paged: used for a larger album, or when
  *                                         the album answer carries no asset list, or fewer assets
  *                                         than assetCount
  *   GET  /api/assets/{id}/original        the original file's bytes
- * The key needs album.read, asset.read and asset.download (or "all").
+ *   HEAD /api/assets/{id}/thumbnail?size=fullsize  for a HEIC/HEIF photo only, on every sync: 200
+ *                                         when Immich made a full-size JPEG/WebP copy of it (its
+ *                                         Image settings, "Full-size image", off by default), a
+ *                                         redirect to size=preview when it did not. The redirect is
+ *                                         NEVER followed (it could point at the HEIC original).
+ *   GET  /api/assets/{id}/thumbnail?size=fullsize|preview  that copy's bytes: no player's web view
+ *                                         decodes HEIC, so the screens get the copy Immich already
+ *                                         made, full size when there is one, else the preview (1440 px
+ *                                         on the short side by default)
+ * The key needs album.read, asset.read and asset.download (or "all"), plus asset.view for HEIC photos.
+ * Every one of these goes only to the Immich address the sync was set up with.
  *
  * ⚠️ EVERY REQUEST GOES THROUGH lib/ssrf-guard.js guardedRequest. Immich usually runs on the LAN, which
  * the guard refuses unless the operator opened it with OUTBOUND_ALLOW_HOSTS / OUTBOUND_ALLOW_PRIVATE
@@ -64,6 +77,16 @@ const KEY_RE = /^[\x21-\x7e]{16,256}$/;
 // What lib/upload-sniff.js accepts, so a listed file is one the library can take.
 const MEDIA_MIME_RE = /^(image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)|video\/(mp4|webm|quicktime))$/i;
 const MEDIA_EXT_RE = /\.(jpe?g|png|gif|webp|bmp|avif|heic|heif|mp4|m4v|webm|mov)$/i;
+// HEIC/HEIF photos (every iPhone's default): synced as Immich's converted copy, never as the original.
+const HEIC_MIME_RE = /^image\/(heic|heif)(-sequence)?$/i;
+const HEIC_EXT_RE = /\.(heic|heif)$/i;
+// What Immich serves as a converted copy (image.preview.format / image.fullsize.format: JPEG by
+// default, or WebP).
+const PREVIEW_MIME_RE = /^image\/(jpeg|webp)$/i;
+const PROBE_TIMEOUT_MS = 10000;
+const PROBE_PARALLEL = 4;
+const extFor = (type) => (/webp/i.test(String(type || '')) ? '.webp' : '.jpg');
+const typeOf = (h) => String((h && h['content-type']) || '').split(';')[0].trim();
 
 class ImmichError extends Error {
   constructor(message, { status = 400, code = 'immich_error' } = {}) { super(message); this.status = status; this.code = code; }
@@ -125,13 +148,30 @@ function transportError(e) {
   const ssrf = require('./ssrf-guard');
   if (e instanceof ImmichError) return e;
   if (e && e.code === 'ssrf') {
-    return new ImmichError(`This server will not connect to that address.${config.selfHosted ? ` ${ssrf.privateAddressHint()}` : ''}`, { status: 400, code: 'ssrf_refused' });
+    const reason = String(e.reason || '');
+    // A name that does not resolve is a typing mistake, not a private address: on a self-hosted
+    // server say so (on a shared one the answer stays the same either way, so it says nothing about
+    // which internal names exist).
+    if (config.selfHosted && (reason === 'dns-fail' || reason === 'no-address')) {
+      return new ImmichError('Could not find a server by that name. Check the Immich address (a typing mistake, or a name only your own computer knows; the IP address works too).', { status: 400, code: 'immich_dns' });
+    }
+    // Cloud metadata is never allowed, so no hint that an administrator could open it.
+    const ip = reason.startsWith('blocked-ip:') ? reason.slice('blocked-ip:'.length) : '';
+    const hint = config.selfHosted && !(ip && ssrf.isMetadataIp(ip)) ? ` ${ssrf.privateAddressHint()}` : '';
+    return new ImmichError(`This server will not connect to that address.${hint}`, { status: 400, code: 'ssrf_refused' });
   }
   if (e && e.code === 'timeout') return new ImmichError('Immich did not answer in time.', { status: 504, code: 'immich_timeout' });
   if (e && e.code === 'too-many-redirects') {
     return new ImmichError('Immich answered with a redirect. Enter the exact address Immich is served at (often https:// instead of http://, or without a path).', { status: 502, code: 'immich_redirect' });
   }
   if (e && e.code === 'size-limit') return new ImmichError('Immich\'s answer was too large.', { status: 502, code: 'immich_too_large' });
+  const c = String((e && e.code) || '');
+  if (c === 'EPROTO' || c.startsWith('ERR_SSL_')) {
+    return new ImmichError('Immich did not answer over https at that address. If you open Immich with http://, enter it with http://.', { status: 502, code: 'immich_tls' });
+  }
+  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS_/.test(c)) {
+    return new ImmichError('This server does not trust Immich\'s https certificate (a self-signed one, or one for another name). Use the address the certificate is for, or Immich\'s http:// address on your own network.', { status: 502, code: 'immich_cert' });
+  }
   return new ImmichError(`Could not reach Immich (${(e && e.code) || 'connection failed'}).`, { status: 502, code: 'immich_unreachable' });
 }
 
@@ -171,7 +211,16 @@ async function listAlbums(baseInput, apiKeyInput) {
   const base = normaliseBase(baseInput);
   const apiKey = validateApiKey(apiKeyInput);
   const notList = () => new ImmichError('Immich answered with something that is not an album list. Is that the Immich server\'s address?', { status: 502, code: 'immich_not_albums' });
-  const owned = await apiJson(base, apiKey, '/albums', { what: 'the album list' });
+  let owned;
+  try {
+    owned = await apiJson(base, apiKey, '/albums', { what: 'the album list' });
+  } catch (e) {
+    // Immich always has /api/albums: a 404 (or 400) there is some other server, or a path under one.
+    if (e instanceof ImmichError && e.code === 'immich_not_found') {
+      throw new ImmichError('That address does not answer like Immich (it has no album list). Enter the address you open Immich at, for example http://immich.lan:2283.', { status: 400, code: 'immich_not_immich' });
+    }
+    throw e;
+  }
   if (!Array.isArray(owned)) throw notList();
   let shared = [];
   try {
@@ -182,14 +231,18 @@ async function listAlbums(baseInput, apiKeyInput) {
     // Keep the owned albums: a key that works for /albums but not for ?shared=true is no reason to show none.
   }
   const byId = new Map();
-  const take = (a, isShared) => {
+  // Immich's own `shared` flag says whether an album is shared. Which list it came from does not:
+  // Immich 3 answers every album the user can see on both. Only an answer without the flag falls
+  // back to the list.
+  const take = (a, fromSharedList) => {
     if (!a || typeof a.id !== 'string' || !UUID_RE.test(a.id)) return;
     const id = a.id.toLowerCase();
+    const shared = typeof a.shared === 'boolean' ? a.shared : fromSharedList;
     const prev = byId.get(id);
-    if (prev) { prev.shared = prev.shared || isShared || !!a.shared; return; }
+    if (prev) { prev.shared = prev.shared || shared; return; }
     byId.set(id, {
       id, name: String(a.albumName || '').slice(0, 200) || 'Album',
-      asset_count: Number.isFinite(Number(a.assetCount)) ? Number(a.assetCount) : null, shared: isShared || !!a.shared,
+      asset_count: Number.isFinite(Number(a.assetCount)) ? Number(a.assetCount) : null, shared,
     });
   };
   for (const a of owned) take(a, false);
@@ -231,7 +284,13 @@ function toFile(a) {
   const media = (type === 'IMAGE' || type === 'VIDEO') && (mime ? MEDIA_MIME_RE.test(mime) : MEDIA_EXT_RE.test(name));
   const size = Number(a.exifInfo && a.exifInfo.fileSizeInByte) || 0;
   // The checksum is the original file's SHA-1: it changes exactly when the bytes do.
-  return { id: a.id.toLowerCase(), name, size, tag: String(a.checksum || a.fileModifiedAt || a.updatedAt || ''), mime, media };
+  const tag = String(a.checksum || a.fileModifiedAt || a.updatedAt || '');
+  // A HEIC/HEIF photo is synced as one of Immich's converted copies: which one, its name and its tag
+  // are settled by chooseCopies once the album is listed.
+  if (media && type === 'IMAGE' && (mime ? HEIC_MIME_RE.test(mime) : HEIC_EXT_RE.test(name))) {
+    return { id: a.id.toLowerCase(), name, stem: name.replace(HEIC_EXT_RE, '') || a.id, size, tag, mime, media, heic: true };
+  }
+  return { id: a.id.toLowerCase(), name, size, tag, mime, media };
 }
 
 /** Every asset of the album through the search API, paged. { assets, complete }. */
@@ -251,6 +310,65 @@ async function searchAlbum(base, key, albumId, maxMedia) {
     if (!Number.isInteger(page) || page < 1) return { assets, complete: false };
   }
   return { assets, complete: false };
+}
+
+/** HEAD one converted copy: { status, type, length }, or { redirect: true }. Throws on a transport error. */
+async function headCopy(base, key, id, size) {
+  const { guardedRequest } = require('./ssrf-guard');
+  try {
+    const r = await guardedRequest(`${base}/api/assets/${id}/thumbnail?size=${size}`, {
+      method: 'HEAD', headers: { 'x-api-key': key, Accept: 'image/jpeg, image/webp' },
+      maxRedirects: 0, timeoutMs: PROBE_TIMEOUT_MS, maxBytes: 64 * 1024, responseType: 'text', acceptAnyStatus: true,
+    });
+    return { status: r.statusCode, type: typeOf(r.headers), length: Number(r.headers && r.headers['content-length']) || 0 };
+  } catch (e) {
+    if (e && e.code === 'too-many-redirects') return { redirect: true };
+    throw e;
+  }
+}
+
+/*
+ * Which copy each HEIC/HEIF photo syncs as: the full-size one when Immich has it (a 200 with a JPEG
+ * or WebP type), else the preview (Immich redirects size=fullsize to size=preview when the setting
+ * is off or the photo was made before it was turned on; a redirect is never followed). The tag says
+ * which (`<checksum>:fullsize` / `:preview`), so turning the setting on (and regenerating) replaces
+ * a preview with the full-size copy once, and nothing is downloaded again while the answer stays
+ * the same. The name takes the copy's real extension. `size` is the copy's own (the HEAD's
+ * Content-Length, or 0 when unknown: the download's byte cap still applies), not the original's.
+ * A photo whose probe fails is `pending`: not copied this time, and not removed either. After one
+ * failed probe (Immich down or overloaded) the rest are pending without being asked, so a large
+ * album never waits PROBE_TIMEOUT_MS per photo.
+ */
+async function chooseCopies(base, key, files) {
+  const todo = files.filter((f) => f.heic);
+  let previewExt = null;   // one preview HEAD per listing: the format is a server-wide setting
+  const previewExtension = async (id) => {
+    if (previewExt) return previewExt;
+    try { const h = await headCopy(base, key, id, 'preview'); previewExt = h.status === 200 ? extFor(h.type) : '.jpg'; } catch { previewExt = '.jpg'; }
+    return previewExt;
+  };
+  let next = 0;
+  let broken = false;
+  const worker = async () => {
+    while (next < todo.length) {
+      const f = todo[next++];
+      const checksum = f.tag;
+      let h = null;
+      if (!broken) {
+        try { h = await headCopy(base, key, f.id, 'fullsize'); } catch { broken = true; }
+      }
+      if (h && h.status === 200 && PREVIEW_MIME_RE.test(h.type)) {
+        Object.assign(f, { convert: 'fullsize', name: `${f.stem}${extFor(h.type)}`, tag: `${checksum}:fullsize`, size: h.length });
+      } else if (h && (h.redirect || h.status === 404 || h.status === 403)) {
+        // 403: a key without asset.view; the download says so.
+        Object.assign(f, { convert: 'preview', name: `${f.stem}${await previewExtension(f.id)}`, tag: `${checksum}:preview`, size: 0 });
+      } else {
+        Object.assign(f, { convert: 'preview', name: `${f.stem}.jpg`, tag: `${checksum}:preview`, size: 0, pending: true });
+      }
+      delete f.stem; delete f.heic;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PROBE_PARALLEL, todo.length) }, worker));
 }
 
 /**
@@ -321,26 +439,53 @@ async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, folder = n
     files.push(f);
     if (f.media) media++;
   }
+  await chooseCopies(base, key, files);
   return { files, folders: [], complete, ...(incompleteReason && !complete ? { incompleteReason } : {}) };
 }
 
 /* ============================== download ============================== */
 
-/** Download one asset's original to `destDir`, refusing anything over `maxBytes`. Returns { path, size }. */
-async function downloadFile(_orgId, driveId, itemId, { destDir, maxBytes, folder = null } = {}) {
+/**
+ * Download one asset to `destDir`, refusing anything over `maxBytes`. Returns { path, size }. The
+ * original, or for a HEIC/HEIF photo (`file.convert`, from chooseCopies) Immich's full-size or
+ * preview JPEG/WebP copy.
+ */
+async function downloadFile(_orgId, driveId, itemId, { destDir, maxBytes, folder = null, file = null } = {}) {
   if (!UUID_RE.test(String(itemId))) throw new ImmichError('Not an Immich asset id.', { status: 400 });
   const base = normaliseBase(driveId);
   const key = apiKeyFor(folder);
+  const convert = file && (file.convert === 'fullsize' || file.convert === 'preview') ? file.convert : null;
+  const preview = !!convert;
   const { guardedRequest } = require('./ssrf-guard');
   let r;
   try {
-    r = await guardedRequest(`${base}/api/assets/${String(itemId).toLowerCase()}/original`, {
-      headers: { 'x-api-key': key, Accept: 'application/octet-stream' },
+    r = await guardedRequest(`${base}/api/assets/${String(itemId).toLowerCase()}/${convert ? `thumbnail?size=${convert}` : 'original'}`, {
+      headers: { 'x-api-key': key, Accept: preview ? 'image/jpeg, image/webp' : 'application/octet-stream' },
       maxRedirects: 0, timeoutMs: TIMEOUT_MS, idleTimeoutMs: DOWNLOAD_IDLE_MS, responseType: 'stream', acceptAnyStatus: true,
     });
-  } catch (e) { throw transportError(e); }
+  } catch (e) {
+    // The full-size copy went away since the listing (the setting turned off): never follow Immich's
+    // redirect; the next listing picks the preview.
+    if (convert === 'fullsize' && e && e.code === 'too-many-redirects') {
+      throw new ImmichError('Immich no longer has a full-size copy of this HEIC photo. The next sync takes its preview.', { status: 409, code: 'immich_no_fullsize' });
+    }
+    throw transportError(e);
+  }
   const res = r.res;
-  if (r.statusCode !== 200) { res.resume(); throw statusError(r.statusCode, 'that photo'); }
+  if (r.statusCode !== 200) {
+    res.resume();
+    if (preview && r.statusCode === 403) {
+      throw new ImmichError('A HEIC photo: screens cannot show HEIC, so Immich\'s JPEG copy is synced, and this API key may not read it. Give the key the asset.view permission too (or all).', { status: 400, code: 'immich_forbidden' });
+    }
+    if (preview && r.statusCode === 404) {
+      throw new ImmichError('A HEIC photo whose JPEG copy Immich has not made yet. The next sync tries again.', { status: 404, code: 'immich_no_preview' });
+    }
+    throw statusError(r.statusCode, 'that photo');
+  }
+  if (preview && !PREVIEW_MIME_RE.test(typeOf(res.headers))) {
+    res.destroy();
+    throw new ImmichError('Immich\'s copy of this HEIC photo is not a JPEG or WebP image.', { status: 502, code: 'immich_bad_preview' });
+  }
   const declared = Number(res.headers['content-length']);
   if (maxBytes && declared > maxBytes) { res.destroy(); throw new ImmichError('The file is larger than this server accepts.', { status: 413, code: 'too_large' }); }
   const dest = path.join(destDir, `${crypto.randomUUID()}.part`);

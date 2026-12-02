@@ -25,6 +25,7 @@ const { logActivity, getClientIp } = require('../services/activity');
 const { RoomSourceError } = require('../lib/rooms/http');
 const replicaProxy = require('../lib/replica-proxy');
 const appConfig = require('../config');
+const lanFence = require('../lib/lan-fence');
 
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -80,10 +81,24 @@ router.options('/:widgetId/action', (req, res) => { cors(res); res.status(204).e
  * resolveTenancy, whose interceptor would otherwise do it). Before the body parser on purpose: an
  * unparsed body is streamed to the primary as it came.
  */
+/*
+ * #1007 LAN fence (lib/lan-fence.js), the `screens` family. On a local workspace it runs AFTER the
+ * panel capability is verified, like every other fenced door after its secret: a caller holding only a
+ * widget id learns nothing and writes no activity row.
+ */
+function fenceRefused(req, res, workspaceId) {
+  return lanFence.refuse(req, res, { scope: 'screens', workspaceId, what: 'room display', respond: (status, body) => { cors(res); res.status(status).json(body); } });
+}
+
 function forwardIfCopy(req, res, next) {
   const w = db.prepare('SELECT workspace_id FROM widgets WHERE id = ?').get(String(req.params.widgetId));
   const ws = w ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(w.workspace_id) : null;
-  if (ws && replicaProxy.shouldIntercept(req, ws)) return replicaProxy.proxyToPrimary(req, res, appConfig);
+  if (ws && replicaProxy.shouldIntercept(req, ws)) {
+    // #1007: a replica cannot check the panel capability (device tokens are never copied), so it
+    // judges the sender it saw before forwarding; the primary judges again after the capability.
+    if (fenceRefused(req, res, ws.id)) return;
+    return replicaProxy.proxyToPrimary(req, res, appConfig);
+  }
   next();
 }
 
@@ -108,6 +123,7 @@ router.post('/:widgetId/seen', forwardIfCopy, express.text({ type: '*/*', limit:
   if (!widget) return res.status(404).json({ error: 'Not a room display' });
   const device = panelDevice(widget, parseBody(req));
   if (!device) return res.status(403).json({ error: 'This screen is not allowed to change the booking.' });
+  if (fenceRefused(req, res, widget.workspace_id)) return;
   if (room) svc.recordPresence(room, widget.id, device.id);
   res.status(204).end();
 });
@@ -120,6 +136,7 @@ router.post('/:widgetId/action', forwardIfCopy, express.text({ type: '*/*', limi
   const device = panelDevice(widget, b);
   // One answer for every way this can fail, so the endpoint does not confirm which ids exist.
   if (!device) return res.status(403).json({ error: 'This screen is not allowed to change the booking.' });
+  if (fenceRefused(req, res, widget.workspace_id)) return;
   if (limited(device.id)) return res.status(429).json({ error: 'Too many requests — wait a moment.' });
   if (!room) return res.status(409).json({ error: 'This room display has no room selected.' });
 

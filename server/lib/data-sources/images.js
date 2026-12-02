@@ -68,6 +68,8 @@ const LIMITS = {
   reserveFloor: 2,                   // ... so a newly active organization gets this many at once
   concurrency: 3,                    // fetches in flight per process
   perTenantConcurrency: 1,           // ... and per organization, so slow hosts of one tenant hold one slot
+  perHostConcurrency: 2,             // ... and per image host: politeness to a shared CDN, not attacker protection
+  fairWindowMs: 10 * 60 * 1000,      // slot time held in this window ranks who gets a freed slot (#1012)
   recheckSec: 3600,                  // an unchanged URL is re-checked (conditionally) at most hourly
   retryBaseSec: 60,                  // a failed URL waits 60s, 120s, 240s ... up to retryMaxSec
   retryMaxSec: 6 * 3600,
@@ -205,8 +207,11 @@ function fieldImages(sourceId, workspaceId) {
  * unfair: one account may make 25 workspaces. So the TENANT is the organization (the workspace
  * itself for one without):
  *
- *   - slots: at most perTenantConcurrency in flight per tenant, `concurrency` in all; a freed slot
- *     goes to the next TENANT in round-robin order, not the next caller;
+ *   - slots (lib/data-sources/fetch-slots.js, #1012): at most perTenantConcurrency in flight per
+ *     tenant, perHostConcurrency per image host (politeness, not a defence), `concurrency` in
+ *     all; a freed slot goes to the waiting TENANT that has held slots the least in the last fairWindowMs (round-robin among
+ *     equals), not the next caller. Round-robin by turn let ~18 accounts on slow-drip hosts keep a
+ *     victim waiting past its pass budget on every pass; by slot TIME its wait is one download;
  *   - budget: a hard ceiling of globalPerMinute attempts a minute in all. Of it, reservePerMinute is
  *     kept back: tenants share the rest (each at most (ceiling - reserve) / active tenants, never
  *     above perTenantPerMinute), and the reserve serves only tenants that have made fewer than
@@ -232,66 +237,14 @@ function tenantOf(workspaceId) {
   return t;
 }
 
-let active = 0;
-const activeBy = new Map();     // tenant -> fetches in flight
-const waitQueues = new Map();   // tenant -> [{ resolve, timer }]
-let rrOrder = [];               // tenants with waiters, round-robin
+// The slots themselves (lib/data-sources/fetch-slots.js, #1012): a freed slot goes to the waiting
+// tenant that has held slots the least lately, within the per-tenant and per-host caps.
+const { createSlots, SlotTimeout } = require('./fetch-slots');
+const slots = createSlots(() => ({ concurrency: LIMITS.concurrency, perTenant: LIMITS.perTenantConcurrency, perHost: LIMITS.perHostConcurrency, windowMs: LIMITS.fairWindowMs }));
+// The per-host key: the first URL's hostname, lowercase, without a trailing dot ("cdn.example." and
+// "cdn.example" are one host). A politeness cap only (fetch-slots.js), so redirects are not followed here.
+const hostOf = (url) => { try { return new URL(url).hostname.toLowerCase().replace(/\.+$/, ''); } catch (_) { return ''; } };
 
-class SlotTimeout extends Error {}
-
-function grantNext() {
-  let granted = true;
-  while (granted && active < LIMITS.concurrency) {
-    granted = false;
-    for (let i = 0; i < rrOrder.length; i++) {
-      const ws = rrOrder[i];
-      const q = waitQueues.get(ws);
-      if (!q || !q.length) { rrOrder.splice(i, 1); waitQueues.delete(ws); i--; continue; }
-      if ((activeBy.get(ws) || 0) >= LIMITS.perTenantConcurrency) continue;
-      const w = q.shift();
-      clearTimeout(w.timer);
-      active += 1;
-      activeBy.set(ws, (activeBy.get(ws) || 0) + 1);
-      // To the back of the line: the next free slot goes to another tenant first.
-      rrOrder.splice(i, 1);
-      if (q.length) rrOrder.push(ws); else waitQueues.delete(ws);
-      w.resolve();
-      granted = true;
-      break;
-    }
-  }
-}
-
-/** Run fn in a fetch slot for tenant `ws`, waiting at most until `deadline` (epoch ms). Throws SlotTimeout. */
-async function withSlot(ws, deadline, fn) {
-  const mine = activeBy.get(ws) || 0;
-  if (active < LIMITS.concurrency && mine < LIMITS.perTenantConcurrency && !(waitQueues.get(ws) || []).length) {
-    active += 1;
-    activeBy.set(ws, mine + 1);
-  } else {
-    const wait = deadline - Date.now();
-    if (wait <= 0) throw new SlotTimeout();
-    await new Promise((resolve, reject) => {
-      const entry = { resolve, timer: null };
-      entry.timer = setTimeout(() => {
-        const q = waitQueues.get(ws) || [];
-        const at = q.indexOf(entry);
-        if (at >= 0) q.splice(at, 1);
-        if (!q.length) { waitQueues.delete(ws); rrOrder = rrOrder.filter((x) => x !== ws); }
-        reject(new SlotTimeout());
-      }, wait);
-      entry.timer.unref?.();
-      if (!waitQueues.has(ws)) { waitQueues.set(ws, []); rrOrder.push(ws); }
-      waitQueues.get(ws).push(entry);
-    });
-  }
-  try { return await fn(); } finally {
-    active -= 1;
-    const n = (activeBy.get(ws) || 1) - 1;
-    if (n > 0) activeBy.set(ws, n); else activeBy.delete(ws);
-    grantNext();
-  }
-}
 
 const sourceWindow = new Map();      // source id -> [epoch ms of each attempt in the last hour]
 const tenantWindow = new Map();   // tenant -> [epoch ms of each attempt in the last minute]
@@ -565,7 +518,7 @@ async function syncImages(row, data, { now = Date.now() } = {}) {
       }
       try {
         let id;
-        try { id = await withSlot(tenantOf(row.workspace_id), deadline, () => fetchOne(db, row, m, live, url, owner)); } catch (e) {
+        try { id = await slots.withSlot(tenantOf(row.workspace_id), hostOf(url), deadline, () => fetchOne(db, row, m, live, url, owner)); } catch (e) {
           if (!(e instanceof SlotTimeout)) throw e;
           result.set(url, live ? live.id : null);
           summary.skipped++;
@@ -863,11 +816,12 @@ function maybeSweep(now = Date.now()) {
   try { return sweep({ now }); } catch (e) { console.warn(`[data-source-images] sweep: ${e && e.message}`); return null; }
 }
 
-function _reset() { reserved.clear(); busy.clear(); again.clear(); queued.clear(); sourceWindow.clear(); tenantWindow.clear(); tenantCache.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
+function _reset() { slots.reset(); reserved.clear(); busy.clear(); again.clear(); queued.clear(); sourceWindow.clear(); tenantWindow.clear(); tenantCache.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
 
 module.exports = {
+  hostOf,
   LIMITS, IMAGE_MIMES, BINDING_RE,
   parseBinding, normalizeBinding, boundFields, applyToSlideConfig, fieldImages,
-  syncImages, sweep, maybeSweep, requestFor, runFor, setIo, isRunning, hasImageWork, validateImage, checkUrl, urlHash, takeBudget, budgetUsed, tenantOf,
+  syncImages, sweep, maybeSweep, requestFor, runFor, setIo, isRunning, hasImageWork, slotStats: () => slots.stats(), validateImage, checkUrl, urlHash, takeBudget, budgetUsed, tenantOf,
   _reset,
 };

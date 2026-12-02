@@ -4711,6 +4711,9 @@ migrationStep('workspace and organization settings', () => {
   // uploader's browser (frontend/js/components/pdf-pages.js). Default 1920 (full HD) keeps existing
   // behaviour; an org admin can raise it (e.g. 3840 for 4K wall) without patching the client.
   try { db.prepare('ALTER TABLE organizations ADD COLUMN pdf_max_edge INTEGER NOT NULL DEFAULT 1920').run(); console.log('[migrate] organizations.pdf_max_edge added (default 1920)'); } catch (_) { /* present */ }
+  // #1007 LAN fence (lib/lan-fence.js): JSON {enabled, cidrs, scopes}; NULL = no fence, as before.
+  // Replicates with the rest of the row, so a scale-out replica enforces the same fence.
+  try { db.prepare('ALTER TABLE workspaces ADD COLUMN lan_fence TEXT').run(); console.log('[migrate] workspaces.lan_fence added (default off)'); } catch (_) { /* present */ }
 });
 
 migrationStep('smart playlists', () => {
