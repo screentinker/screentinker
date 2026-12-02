@@ -159,6 +159,9 @@ function releaseContentDraft(db, contentId, req, { actor } = {}) {
     for (const k of CONTENT_DRAFT_COLS) if (k in draft && draft[k] !== undefined) { sets.push(`${k} = ?`); vals.push(draft[k]); }
     if ('expires_at' in draft && draft.expires_at !== undefined) sets.push('is_active = 1');   // same reset the details route does
     if (draft.filepath) { sets.push('filepath = ?'); vals.push(draft.filepath); }
+    // #1004: the capture date travels with the bytes it was read from. Not a revision field (it is
+    // derived, never edited), so it is applied here rather than through CONTENT_DRAFT_COLS.
+    if (draft.filepath && typeof draft.taken_at === 'string') { sets.push('taken_at = ?'); vals.push(draft.taken_at); }
     if ('thumbnail_path' in draft) { sets.push('thumbnail_path = ?'); vals.push(draft.thumbnail_path || null); }
     sets.push('draft_json = NULL');
     sets.push("updated_at = MAX(CAST(strftime('%s','now') AS INTEGER), COALESCE(NULLIF(updated_at, 0), created_at) + 1)");

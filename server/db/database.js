@@ -3679,6 +3679,12 @@ const migrations = [
   'ALTER TABLE users ADD COLUMN pending_email TEXT',
   'ALTER TABLE users ADD COLUMN email_change_hash TEXT',
   'ALTER TABLE users ADD COLUMN email_change_expires INTEGER',
+  /*
+   * #1004: when a photo/video was TAKEN (EXIF DateTimeOriginal, or a video's creation date), for the
+   * "On this day" smart playlist rule. Format and the NULL vs '' distinction: lib/capture-date.js.
+   * Nullable and additive: NULL is "not read yet", and the rule falls back to the upload date.
+   */
+  'ALTER TABLE content ADD COLUMN taken_at TEXT',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.

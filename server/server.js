@@ -4285,6 +4285,17 @@ server.listen(listenPort, '0.0.0.0', () => {
   require('./lib/media-tools').startupCheck({ onRecovered: runThumbnailBackfill })
     .catch((e) => console.error(`[MEDIA] tooling check failed: ${e.message}`));
   setTimeout(runThumbnailBackfill, 15000).unref();
+  // #1004: capture dates (EXIF) for photos uploaded before content.taken_at existed, for the
+  // "On this day" smart playlist rule. Header reads only, paced; once per row ever.
+  setTimeout(() => {
+    require('./lib/capture-date').backfillCaptureDates({
+      db: require('./db/database').db,
+      contentDir: config.contentDir,
+      onWorkspaceChanged: (ws) => require('./lib/smart-playlist').notifyContentChanged(ws),
+    })
+      .then((s) => { if (s.found || s.none) console.log(`[MEDIA] capture date backfill: ${s.found} found, ${s.none} without one, ${s.missing} not on this disk (of ${s.scanned})`); })
+      .catch((e) => console.error(`[MEDIA] capture date backfill failed: ${e.message}`));
+  }, 45000).unref();
 });
 
 // If SSL is enabled, also start an HTTP server that redirects to HTTPS
