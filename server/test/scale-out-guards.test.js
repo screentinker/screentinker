@@ -260,7 +260,7 @@ test('test_no_builtin_primary_url: PRIMARY_URL has no default and nothing host-s
 /* ------------------------------------------------------------------------------------------ */
 
 test('test_replica_never_runs_primary_sweeps: every background writer filters to local rows, and a copied device is not swept', () => {
-  const rowSweeps = ['services/heartbeat', 'services/scheduler', 'services/content-expiry', 'services/threshold-alerts', 'services/alerts', 'lib/data-sources/service'];
+  const rowSweeps = ['services/heartbeat', 'services/scheduler', 'services/content-expiry', 'services/threshold-alerts', 'services/alerts', 'lib/data-sources/service', 'lib/capture-date'];
   for (const s of rowSweeps) assert.match(read(`${s}.js`), /LOCAL_ROWS_SQL\(/, `${s}.js must scope its sweep with LOCAL_ROWS_SQL`);
   // User-driven lifecycle sweeps (hosted-shaped) must skip the primary's users too — I8.
   for (const s of ['services/activationNudge', 'services/trialExpiry']) assert.match(read(`${s}.js`), /LOCAL_USERS_SQL\(/, `${s}.js must scope with LOCAL_USERS_SQL`);
@@ -282,6 +282,33 @@ test('test_replica_never_runs_primary_sweeps: every background writer filters to
   db.prepare("INSERT INTO devices (id, user_id, name, workspace_id, status) VALUES ('d-unfiled', ?, 'U', NULL, 'online')").run(userId);
   const swept = db.prepare(`SELECT id FROM devices WHERE status = 'online' AND ${LOCAL_ROWS_SQL('devices')} ORDER BY id`).all().map((r) => r.id);
   assert.deepEqual(swept, ['d-local', 'd-unfiled'], 'the copied device is invisible to a sweep');
+});
+
+test('test_replica_never_runs_primary_sweeps (#1004 capture-date backfill): a copied row is never written, even with its file on this disk', async () => {
+  // Runs after the test above, on the same real-schema database (and its copied workspace).
+  const { db } = require('../db/database');
+  const { backfillCaptureDates, backfillPageSql } = require('../lib/capture-date');
+  const sharp = require('sharp');
+  const copiedWs = db.prepare('SELECT id FROM workspaces WHERE origin_node_id IS NOT NULL').get().id;
+  const localWs = db.prepare("SELECT id FROM workspaces WHERE origin_node_id IS NULL AND name = 'local'").get().id;
+  const userId = db.prepare("SELECT id FROM users WHERE role = 'platform_admin'").get().id;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-otd-backfill-'));
+  const photo = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#123456' } })
+    .jpeg().withExif({ IFD2: { DateTimeOriginal: '2019:07:04 21:30:00' } }).toBuffer();
+  const ins = db.prepare("INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type) VALUES (?, ?, ?, 'p.jpg', ?, 'image/jpeg')");
+  for (const [id, ws] of [['c-otd-local', localWs], ['c-otd-copy', copiedWs], ['c-otd-unfiled', null]]) {
+    fs.writeFileSync(path.join(dir, `${id}.jpg`), photo);   // a replica's media cache holds the copied file too
+    ins.run(id, userId, ws, `${id}.jpg`);
+  }
+  // The page query rides the partial index, so a fully read library is not walked on every boot.
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${backfillPageSql()}`).all('', 500).map((r) => r.detail).join(' | ');
+  assert.match(plan, /idx_content_taken_at_null/, plan);
+  const stats = await backfillCaptureDates({ db, contentDir: dir, delayMs: 0 });
+  const taken = (id) => db.prepare('SELECT taken_at FROM content WHERE id = ?').get(id).taken_at;
+  assert.equal(taken('c-otd-local'), '2019-07-04 21:30:00');
+  assert.equal(taken('c-otd-unfiled'), '2019-07-04 21:30:00');
+  assert.equal(taken('c-otd-copy'), null, 'the copied row is the primary\'s: untouched');
+  assert.equal(stats.scanned, 2, 'the copied row is not even read');
 });
 
 /* ------------------------------------------------------------------------------------------ */
