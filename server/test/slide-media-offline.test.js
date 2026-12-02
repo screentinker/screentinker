@@ -80,7 +80,8 @@ test('remote content is listed with its URL (the player fetches it itself; nothi
 test('refreshWidgetRevs stamps widget_media on slide items, live, and strips it from anything else', () => {
   const src = read('ws/deviceSocket.js');
   const fn = src.slice(src.indexOf('function refreshWidgetRevs('), src.indexOf('\n}\n', src.indexOf('function refreshWidgetRevs(')));
-  assert.match(fn, /const off = require\('\.\.\/lib\/widget-offline'\)\.offlineOf\(db, facts\);/);
+  // The slide's config is handed over already parsed (parsed once per call), else the row as it is.
+  assert.match(fn, /const off = require\('\.\.\/lib\/widget-offline'\)\.offlineOf\(db, slidePc && slidePc\.ok \? \{ \.\.\.facts, config: slidePc\.value \} : facts\);/);
   assert.match(fn, /a\.widget_media = off\.media;/);
   // #948: and a replaced file moves the rev, after the rev is set, so the cached page is refetched.
   assert.match(fn, /a\.widget_rev = Number\(a\.widget_rev\) \+ sm\.mediaRevSalt\(a\.widget_media\);/);

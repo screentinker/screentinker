@@ -195,6 +195,13 @@ function sanitizeStored(templateIn, fieldsIn) {
     background_video_content_id: settled.backgroundVideoContentId,
     background_dim: settled.backgroundDim,
     /*
+     * "Transparent background" (lib/slide-render.js, lib/backgrounds.js). Boolean `true` or
+     * absent: normalizeSlide keeps only `true`, so a string, a number or `false` is dropped here.
+     * Absent when off, so a slide saved before this existed keeps its exact stored shape and its
+     * published widget config does not change (no rev bump, no screen reload for nothing).
+     */
+    ...(settled.transparent ? { transparent_bg: true } : {}),
+    /*
      * ⚠️ THE VOICEOVER ONLY. THE BED IS DELIBERATELY NOT STORED PER SLIDE.
      *
      * A voiceover belongs to a slide, so it is named here — and it has to be named, or it is
@@ -425,6 +432,10 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
 
     // ---------------------------------------------------------------- widgets, one per slide
     const ownedNow = [];
+    // Existing slide widgets whose config this publish changed: the caller pushes the screens that
+    // play them through any OTHER playlist (a banner zone, a hand-made loop), which this deck's own
+    // republish does not reach.
+    const changed = [];
     normalized.slides.forEach((s, i) => {
       /*
        * ⚠️ THE DECK'S BED IS STAMPED ONTO EVERY SLIDE, and that is what makes it continuous.
@@ -459,6 +470,7 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
         if (existing.config !== config || existing.name !== name) {
           db.prepare('UPDATE widgets SET name = ?, config = ?, updated_at = ? WHERE id = ?')
             .run(name, config, ts, existing.id);
+          if (existing.config !== config) changed.push(existing.id);
         }
         s.widget_id = existing.id;
       } else {
@@ -531,6 +543,7 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
       // The caller MUST persist this — it is the only record of what publish created, and the next
       // publish cannot work out what to remove without it.
       publishedWidgetIds: ownedNow.map((o) => o.widgetId),
+      changedWidgetIds: changed,
     };
   });
 

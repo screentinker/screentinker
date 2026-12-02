@@ -1307,6 +1307,10 @@ function previewPayload(playlistRow, orientationIn) {
   const raw = buildSnapshotItems(req.params.id, 0, null, { keepLayouts: true });
   const campaignObj = camp.campaignOf(raw);
   const assignments = campaignObj ? camp.fallbackOf(db, raw) : raw;
+  // A see-through slide previews as a screen shows it (ws/deviceSocket.js refreshWidgetRevs). The
+  // items here are read live, so widget_config is the slide's current config.
+  const slideClear = (l) => { for (const a of l) backgrounds.applySlideTransparent(a, a && a.widget_type, a && a.widget_config); return l; };
+  slideClear(assignments);
   const layout = playlistPreviewLayout(req.playlist, assignments);
   const orientation = PREVIEW_ORIENTATIONS.has(req.query.orientation) ? req.query.orientation : 'landscape';
   // 3.0: the portrait toggle shows the layout's portrait version, as a portrait screen would get it.
@@ -1323,7 +1327,7 @@ function previewPayload(playlistRow, orientationIn) {
     background_color: req.playlist.background_color || null,
   });
   if (campaignObj) {
-    const c = camp.payloadCampaign(db, campaignObj, { orientation }, (l) => l);
+    const c = camp.payloadCampaign(db, campaignObj, { orientation }, slideClear);
     if (c) out.campaign = c;
   }
   return out;

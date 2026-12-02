@@ -1504,8 +1504,22 @@ function playToEndToggle(item) {
 // widget sets, so the playlist, screen or zone colour shows behind it. A web page inside a URL widget
 // draws its own background, which no setting of ours can change; the hint says so.
 const BUNDLE_MIME = 'application/vnd.screentinker.bundle+zip';
+// A slide can be see-through by itself ("Transparent background" in the slide editor, stored as
+// template.transparent_bg = true). Screens then treat the item as ticked (server/lib/backgrounds.js),
+// so the tick shows checked and locked, with a pointer to where it is set.
+function slideSetsTransparent(item) {
+  if (item.widget_type !== 'slide' || !item.widget_config) return false;
+  try {
+    const c = typeof item.widget_config === 'string' ? JSON.parse(item.widget_config) : item.widget_config;
+    return !!(c && c.template && c.template.transparent_bg === true);
+  } catch (_) { return false; }
+}
 function transparentToggle(item) {
   if (!item.widget_id && item.mime_type !== BUNDLE_MIME) return '';
+  if (slideSetsTransparent(item)) {
+    return `<label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text-muted);white-space:nowrap" title="${esc(t('playlist.transparent_bg_from_slide_hint'))}">
+    <input type="checkbox" checked disabled>${esc(t('playlist.transparent_bg'))} <span style="opacity:.8">(${esc(t('playlist.transparent_bg_from_slide'))})</span></label>`;
+  }
   return `<label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text-muted);white-space:nowrap;cursor:pointer" title="${esc(t('playlist.transparent_bg_hint'))}">
     <input type="checkbox" class="item-transparent-bg" data-item-id="${item.id}" ${item.transparent_bg ? 'checked' : ''}>${esc(t('playlist.transparent_bg'))}</label>`;
 }

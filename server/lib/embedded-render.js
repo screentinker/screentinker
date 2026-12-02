@@ -432,6 +432,7 @@ async function renderWidgetOrHtml(html, profile, widgetType = '', options = {}) 
        */
       await guardRasterRequests(page, new URL(baseUrl).origin);
       await page.setViewport({ width: profile.width, height: profile.height });
+      await applyBackdrop(page, options.backdrop || null);
 
       const staticStyle = '<style>*, *::before, *::after { animation: none !important; transition: none !important; }</style>';
       let finalHtml = html;
@@ -710,6 +711,31 @@ function widgetConfigOf(item) {
   return (item && typeof item.widget_config === 'object' && item.widget_config) || {};
 }
 
+/*
+ * A see-through slide ("Transparent background", lib/backgrounds.js) or a ticked item paints no
+ * colour of its own, and a headless page captured as-is is WHITE there: an LED matrix lit fully
+ * white, an e-ink panel blank. Players show the zone, playlist or screen colour behind it, so the
+ * capture does too: the background colour this render was given, else black, never white.
+ * Returned as the CDP colour, or null when the item draws its own background.
+ */
+function transparentBackdrop(item, options = {}) {
+  if (!item || (!item.widget_id && !item.widget_type)) return null;
+  const clear = !!item.transparent_bg || require('./backgrounds').slideTransparent(item.widget_type, item.widget_config);
+  if (!clear) return null;
+  const hex = safeHexColor(options.backgroundColor || options.device?.background_color, '#000000').slice(1);
+  const full = hex.length === 3 || hex.length === 4 ? hex.slice(0, 3).split('').map((c) => c + c).join('') : hex.slice(0, 6);
+  return { r: parseInt(full.slice(0, 2), 16), g: parseInt(full.slice(2, 4), 16), b: parseInt(full.slice(4, 6), 16), a: 1 };
+}
+
+/** Paint `color` under whatever the page leaves transparent (same CDP call as renderPlayerFrame). */
+async function applyBackdrop(page, color) {
+  if (!color) return;
+  try {
+    const cdp = await page.createCDPSession();
+    await cdp.send('Emulation.setDefaultBackgroundColorOverride', { color });
+  } catch { /* an older Chromium without the override still renders, just on white */ }
+}
+
 /** Does this slide move? (an element with a motion block: lib/slide-render.js ANIMATIONS) */
 function slideHasMotion(item) {
   if (!item || item.widget_type !== 'slide') return false;
@@ -761,7 +787,7 @@ function crispForLed(rgba, width) {
 
 const SLIDE_CAPTURE_MAX_MS = 8000;
 const SLIDE_CAPTURE_MAX_FPS = 15;   // each frame is a screenshot; more is not worth the CPU
-async function captureAnimationFrames(html, profile, { fps = 10, maxMs = SLIDE_CAPTURE_MAX_MS, signal } = {}) {
+async function captureAnimationFrames(html, profile, { fps = 10, maxMs = SLIDE_CAPTURE_MAX_MS, signal, backdrop = null } = {}) {
   await acquirePageSlot(signal);
   let page = null;
   try {
@@ -771,6 +797,7 @@ async function captureAnimationFrames(html, profile, { fps = 10, maxMs = SLIDE_C
       const baseUrl = localBaseUrl();
       await guardRasterRequests(page, new URL(baseUrl).origin);   // tenant HTML: same SSRF rule as stills
       await page.setViewport({ width: profile.width, height: profile.height });
+      await applyBackdrop(page, backdrop);
       let finalHtml = html;
       // Tiny LED canvases (a matrix is often 8 or 16 px tall): at 5-7 px per glyph, anti-aliased
       // letters run into each other, so open up the tracking; and a text that comes to rest half a
@@ -838,7 +865,8 @@ async function render(item, content, screenProfile, options = {}) {
 
     try {
       const html = widgetHtmlFor(item, content, profile, type, config);
-      const png = await renderWidgetOrHtml(html, profile, type, options);
+      const backdrop = transparentBackdrop(item, options);
+      const png = await renderWidgetOrHtml(html, profile, type, backdrop ? { ...options, backdrop } : options);
       return { png };
     } catch (e) {
       if (e.code === 'BROWSER_UNAVAILABLE' || e.code === 'BROWSER_NOT_FOUND') {
@@ -1201,7 +1229,7 @@ async function renderAnimation(item, content, screenProfile, cap, options = {}) 
   if (slideHasMotion(item)) {
     if (!isBrowserAvailable()) return null;
     const html = widgetHtmlFor(item, content, profile, 'slide', widgetConfigOf(item));
-    const captured = await captureAnimationFrames(html, profile, { fps: Math.min(cap.maxFps, SLIDE_CAPTURE_MAX_FPS), signal: options.signal });
+    const captured = await captureAnimationFrames(html, profile, { fps: Math.min(cap.maxFps, SLIDE_CAPTURE_MAX_FPS), signal: options.signal, backdrop: transparentBackdrop(item, options) });
     if (!captured) return null;
     // Rendered at the screen's own size, so the fit is 1:1 (fitImageOntoCanvas skips the resize).
     return anim.buildFromFrames(captured, profile, cap, { fitMode: 'fill', backgroundColor: '#000000' }, fitImageOntoCanvas);
@@ -1232,6 +1260,7 @@ async function renderAnimation(item, content, screenProfile, cap, options = {}) 
 
 module.exports = {
   render,
+  transparentBackdrop,
   renderAnimation,
   slideHasMotion,
   crispForLed,

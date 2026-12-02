@@ -544,6 +544,14 @@ function normalizeSlide(raw) {
      */
     aspect: ASPECT_RE.test(tplIn.aspect) ? String(tplIn.aspect) : '16:9',
     /*
+     * "Transparent background": the slide draws no colour of its own, so whatever is behind it
+     * shows (a zone underneath, the playlist or screen colour). Only the boolean `true` counts, the
+     * one value lib/slide-deck.js stores, and the key is present only when it is on, so a slide
+     * without it normalizes to exactly the object it always did. lib/backgrounds.js reads the same
+     * stored key to tell players the item is see-through.
+     */
+    ...(tplIn.transparent_bg === true ? { transparent: true } : {}),
+    /*
      * ⚠️ A PHOTO BEHIND THE WORDS, AND A SCRIM IN FRONT OF IT.
      *
      * A background image without a way to darken it is a trap on a signage product: the photo an
@@ -1494,6 +1502,13 @@ function renderSlideHtml(rawConfig, opts = {}) {
     .replace('__AH__', String(ah > 0 ? ah : 9))
     .replace('__FILL__', opts.fill === true ? '1' : '0');
 
+  /*
+   * A see-through slide (slide.transparent) clears both the stage colour and the black letterbox
+   * on html/body, exactly what lib/backgrounds.js TRANSPARENT_CSS forces for a ticked item, so a
+   * banner slide over a zone shows that zone in its bars too, and a player that ignores the item
+   * flag still shows it see-through. The CSS comment below stays as it is: a slide without the
+   * setting must render byte-for-byte as before, since screens cache its page by widget_rev.
+   */
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -1501,7 +1516,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
   /* Black, not the slide's colour: this is what shows in the letterbox bars beside a slide whose
      shape is not the panel's, and a bar painted in the slide's own background reads as a broken
      layout rather than as the edge of the slide. */
-  html,body { margin:0; height:100%; overflow:hidden; background:#000; }
+  html,body { margin:0; height:100%; overflow:hidden; background:${slide.transparent ? 'transparent' : '#000'}; }
   /* ⚠️ container-type:size is what makes every cqw above mean anything on an engine that HAS
      container queries. Without it the units resolve against the viewport and a slide inside a ZONE
      renders at full-screen sizes. FIT_SCRIPT overwrites those sizes in px, so this is the path a
@@ -1509,7 +1524,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
      The width/height are the old full-box stage, and stay that way if the script never runs.
      overflow:hidden clips to the stage rather than to the page, so nothing spills into the bars. */
   .stage { position:relative; width:100%; height:100%; overflow:hidden;
-           background:${slide.background}; container-type:size; }
+           background:${slide.transparent ? 'transparent' : slide.background}; container-type:size; }
   .e { position:absolute; }
   /* Both fill the stage and sit beneath every element, in source order: photo, then scrim. */
   /* no-repeat matters: background-size:cover cannot compute a cover scale for an image with no

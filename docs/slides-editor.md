@@ -65,6 +65,25 @@ in-place text and the inspector's controls. Dragging a slider is one step, and s
 an arrow key down. The history keeps the last 100 steps and is cleared when you close the deck.
 Saving does not clear it.
 
+## Transparent background (overlay banners)
+
+On the **Slide** tab, under **Background**, tick **Transparent background**. The slide then has
+no colour of its own: on a screen, whatever is behind it shows through, such as a zone underneath
+(a banner over a slideshow), or the playlist's or the screen's background colour. The colour
+picker is hidden while it is on, and the canvas shows a checkerboard where the colour was. A photo
+or video set as the slide's background still shows, so leave those empty for a see-through banner.
+
+It reaches screens when you **Publish** the deck. Every playlist that plays the slide picks it up,
+including playlists you added the slide to by hand; they do not need publishing again. Untick it
+and publish to go back to the slide's colour.
+
+In a playlist, a slide with this setting shows its row's **Transparent** tick as ticked and
+greyed out, marked "Set in the slide". The per-item **Transparent** tick still exists for other
+widgets and HTML bundles, and for a slide you only want see-through in one playlist.
+
+For the full recipe, see
+[An overlay banner over a slideshow](layouts-and-campaigns.md#an-overlay-banner-over-a-slideshow).
+
 ## Not included
 
 - **Rotation.** The renderer's entrance animations move elements with CSS transforms, so a
@@ -75,7 +94,13 @@ Saving does not clear it.
 
 ## For administrators
 
-Nothing to configure. What a screen plays is unchanged. The deck format is unchanged.
+Nothing to configure. What a screen plays is unchanged. The deck format is unchanged, apart
+from one optional key: a slide with **Transparent background** stores `"transparent_bg": true` in
+its `template` (only the boolean `true` is kept; anything else is dropped on save). A slide
+without it stores and renders exactly as before, so no screen reloads for it. When it is on, the
+rendered page paints neither the slide colour nor the black letterbox, and the playlist payload
+sends that item with `transparent_bg: 1`, worked out from the widget's current config when the
+payload is built. Players handle it exactly as they handle the per-item tick.
 When a deck is opened, any two elements on one slide that share a field name ("slot") are
 given separate ones, with the words copied, so each shows exactly what it showed before.
 This becomes part of the deck the next time it is saved.
