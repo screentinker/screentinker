@@ -226,19 +226,28 @@ missing (Android's `OfflineGate`).
 Media from `widget_media` joins the `MediaCache` sweep (`SlideCache.withMedia`), so it is resumed,
 revision-keyed and pruned like playlist media. Page and fonts live in `tizen/js/slide-cache.js`
 (`wgt-private/st-slides`, one page per widget, rev and transparency, fonts stored as their `data:`
-URIs, treated as immutable). A page held with all its fonts is mounted as a `srcdoc` frame sandboxed to
+URIs, fetched again when a new page names one held for over a day, since a deploy can change a
+bundled face under the same name). A page is held only when it came from the URL asked for (no
+redirect), as `text/html`, and carries a marker every slide or code-template render has (the stage,
+or the `st-values` block), so a captive portal or proxy login is never stored; a font only when its
+bytes are a font. A page held with all its fonts is mounted as a `srcdoc` frame sandboxed to
 `allow-scripts`, like a held bundle, online and offline: `<base>` points everything not held at the
 server, fonts are inlined, and a held photo or clip is handed over the web player's way: its URL
 becomes `about:blank`, the page's own `MEDIA_SCRIPT` asks (`st-slide-media`) and the player answers
-with the file as a Blob (a sandboxed frame may not load `file://`, measured in Chrome). If no answer
+with the file as a Blob (a sandboxed frame may not load `file://`, measured in Chrome), read
+without blocking where Tizen allows it. Online only files up to 4 MB are handed over (a larger clip
+streams as before); offline up to 32 MB, for what failed to load. If no answer
 comes, the page puts the server URL back after 8s. `#st-end` (#976) is set by the page on its own
-`location.hash`, so it is no part of any key. Pruned only from a payload with assignments, never on
-an empty or suspended one; wiped when the screen is deleted. Tested in Node
+`location.hash`, so it is no part of any key. Slides of future intervals of an offline schedule plan
+(#818) are fetched and kept too. Pruned only when the current payload has assignments, never on an
+empty or suspended one; wiped when the screen is deleted. The #790 live-field-patch setting changes
+the page without a rev bump, but every data change does bump it, and Tizen applies no field patches,
+so a held page from before a toggle shows the same values. Tested in Node
 (`tizen-slide-cache.test.js`), the composed page in desktop Chrome (blob media, `data:` font, exit
 armed) and on the Tizen 7.0 TV emulator: app killed and relaunched with the server gone, the slide
 came back with its headline, photo and a 24 MB background clip playing and looping. Not yet on a
 panel, and not on 4.0 (no storage API there, by design). Not yet: skipping a slide offline while something
-is missing (Android's `OfflineGate`), and clips over 96 MB stay on the network.
+is missing (Android's `OfflineGate`), and clips over 32 MB stay on the network.
 
 **Slide fonts on the web player (#972).** The page survives in the browser's HTTP cache and the media
 comes over `postMessage` (#948), but a framed slide's fonts never did: Chrome keys the HTTP cache by the

@@ -25,8 +25,9 @@
  *         player's (#795/#948): its MEDIA_SCRIPT asks its parent for any [data-st-cid] it could not
  *         load (`st-slide-media`) and makes its own blob: URL from the bytes it is sent. So a held
  *         element's network URL is replaced by about:blank, the frame asks, answerMedia() reads the
- *         file from disk and posts it back. Nothing is downloaded online, nothing is missing
- *         offline. If no answer ever comes (an older panel that cannot read a Blob), RESTORE_SCRIPT
+ *         file from disk (without blocking where the platform can) and posts it back. Online only
+ *         files up to ONLINE_BLOB_BYTES are handed over this way (a larger clip streams as before);
+ *         offline anything up to MAX_BLOB_BYTES, when the frame asks for what failed to load. If no answer ever comes (an older panel that cannot read a Blob), RESTORE_SCRIPT
  *         puts the server URL back after a few seconds: never worse than before this existed.
  *       * #st-end (#976): a srcdoc has no address of its own to carry the fragment, so the page sets
  *         its own location.hash before EXIT_SCRIPT reads it. The fragment is never part of a key.
@@ -50,9 +51,20 @@
   var MAX_FONT_BYTES = 4 * 1024 * 1024;
   // A clip handed to a frame is read into memory first. Above this it stays a network URL: a panel
   // asked to hold half a gigabyte in a Blob is a panel that restarts.
-  var MAX_BLOB_BYTES = 96 * 1024 * 1024;
+  // Online, only a small file is handed over (it then costs no request at all); a larger clip
+  // streams from the server as it always did. Offline, anything up to the cap.
+  var MAX_BLOB_BYTES = 32 * 1024 * 1024;
+  var ONLINE_BLOB_BYTES = 4 * 1024 * 1024;
   // Blobs kept between mounts, so a looping playlist does not re-read the same clip every pass.
-  var BLOB_KEEP_BYTES = 160 * 1024 * 1024;
+  var BLOB_KEEP_BYTES = 48 * 1024 * 1024;
+  // A font held longer than this is fetched again when a new page names it (online only; the held
+  // copy stays if that fails). /fonts are served immutable, but a deploy can change a bundled
+  // face's bytes under the same name and there is no font version to key on.
+  var FONT_REFRESH_MS = 24 * 60 * 60 * 1000;
+  // What every page this player may hold contains: a slide (and a slide-kind template) renders its
+  // stage, a code template its values block (server/lib/slide-render.js, templates/render.js). A
+  // captive portal, a proxy login or an error page has neither.
+  var PAGE_MARKERS = ['<div class="stage"', '<script id="st-values" type="application/json">'];
   var RESTORE_MS = 8000;
 
   var ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -195,7 +207,9 @@
     out = h ? out.slice(0, h.index + h[0].length) + head + out.slice(h.index + h[0].length) : head + out;
 
     if (anyRestore) {
-      var script = RESTORE_SCRIPT.replace('__R__', JSON.stringify(restore).replace(/</g, '\\u003c'));
+      var json = JSON.stringify(restore).replace(/</g, '\\u003c');
+      // A function, so a `$&` or `$'` in a URL is text and not a replacement pattern.
+      var script = RESTORE_SCRIPT.replace('__R__', function () { return json; });
       var at = out.search(/<\/body>/i);
       out = at >= 0 ? out.slice(0, at) + script + out.slice(at) : out + script;
     }
@@ -220,11 +234,39 @@
     return (ext && FONT_MIME[ext.toLowerCase()]) || 'application/octet-stream';
   }
 
+  /* Did the answer come from the URL asked for? '' (an engine without responseURL) is not a no. */
+  function sameUrl(asked, got) {
+    if (!got) return true;
+    var m = /^[a-z][a-z0-9+.-]*:\/\/[^\/?#]*(.*)$/i.exec(asked);
+    var tail = m ? m[1] : asked;
+    return got.length >= tail.length && got.slice(got.length - tail.length) === tail
+      && /^[a-z][a-z0-9+.-]*:\/\/[^\/?#]*$/i.test(got.slice(0, got.length - tail.length));
+  }
+
+  function isPage(text) {
+    for (var i = 0; i < PAGE_MARKERS.length; i++) if (text.indexOf(PAGE_MARKERS[i]) >= 0) return true;
+    return false;
+  }
+
+  /* A font file, by its first bytes (x-user-defined text): WOFF2, WOFF, OpenType CFF or TrueType. */
+  function isFontBytes(text) {
+    if (!text || text.length < 4) return false;
+    var sig = '';
+    for (var i = 0; i < 4; i++) sig += String.fromCharCode(text.charCodeAt(i) & 0xff);
+    return sig === 'wOF2' || sig === 'wOFF' || sig === 'OTTO' || sig === 'true' || sig === '\u0000\u0001\u0000\u0000';
+  }
+
+  function isFontType(type) {
+    if (!type) return true;
+    return /^(font\/|application\/(x-)?font-|application\/octet-stream|application\/vnd\.ms-opentype)/i.test(type);
+  }
+
   /* ------------------------------------------------------------------ the store */
 
-  function SlideCache(backend, mediaCache) {
+  function SlideCache(backend, mediaCache, online) {
     this.backend = backend;
     this.media = mediaCache || function () { return null; };   // -> MediaCache | null
+    this.online = online || function () { return true; };      // -> is the server reachable now
     var idx = null;
     try { idx = backend.loadIndex(); } catch (e) { idx = null; }
     this.index = (idx && idx.pages && idx.fonts) ? idx : { pages: {}, fonts: {}, seq: 0 };
@@ -276,7 +318,10 @@
     var mc = this.media();
     if (!m || !mc || typeof mc.localInfo !== 'function') return null;
     var info = mc.localInfo(m.content_id, m.content_rev);
-    if (!info || !(info.size > 0) || info.size > MAX_BLOB_BYTES) return null;
+    if (!info || !(info.size > 0)) return null;
+    var online = true;
+    try { online = !!this.online(); } catch (e) { online = true; }
+    if (info.size > (online ? ONLINE_BLOB_BYTES : MAX_BLOB_BYTES)) return null;
     return { info: info, mime: m.mime_type, rev: m.content_rev };
   };
 
@@ -312,30 +357,32 @@
   };
 
   /*
-   * The page's MEDIA_SCRIPT asked for ids (st-slide-media). Answers with what is held, as Blobs.
-   * Returns { cid: Blob }, possibly empty. Never throws.
+   * The page's MEDIA_SCRIPT asked for ids (st-slide-media). Resolves { cid: Blob } with what is held,
+   * or null. One file at a time, read without blocking where the platform can (readBlob below).
+   * Never rejects.
    */
   SlideCache.prototype.answerMedia = function (ids) {
-    var files = {}, any = false;
-    for (var i = 0; i < ids.length && i < 48; i++) {
-      var cid = ids[i];
-      if (typeof cid !== 'string') continue;
-      var h = own(this.mediaById, cid) ? this.heldMedia(this.mediaById[cid]) : null;
-      if (!h) continue;
+    var self = this, files = {}, any = false;
+    var list = (ids || []).slice(0, 48);
+    function next(i) {
+      if (i >= list.length) return Promise.resolve(any ? files : null);
+      var cid = list[i];
+      var h = (typeof cid === 'string' && own(self.mediaById, cid)) ? self.heldMedia(self.mediaById[cid]) : null;
+      if (!h) return next(i + 1);
       var k = cid + '|' + h.rev;
-      var b = this.blobs[k];
-      if (!b) {
-        var blob = null;
-        try { blob = this.backend.readBlob(h.info.path, h.mime); } catch (e) { blob = null; }
-        if (!blob) continue;
-        b = this.blobs[k] = { blob: blob, size: h.info.size };
-        this.blobOrder.push(k);
-        this.trimBlobs(k);
-      }
-      files[cid] = b.blob;
-      any = true;
+      if (self.blobs[k]) { files[cid] = self.blobs[k].blob; any = true; return next(i + 1); }
+      var pending;
+      try { pending = self.backend.readBlob(h.info.path, h.mime); } catch (e) { pending = null; }
+      return Promise.resolve(pending).then(function (blob) {
+        if (blob) {
+          self.blobs[k] = { blob: blob, size: h.info.size };
+          self.blobOrder.push(k);
+          self.trimBlobs(k);
+          files[cid] = blob; any = true;
+        }
+      }, function () { /* this one is not handed over */ }).then(function () { return next(i + 1); });
     }
-    return any ? files : null;
+    return next(0);
   };
 
   SlideCache.prototype.trimBlobs = function (keep) {
@@ -367,13 +414,20 @@
    * caller runs this only from a payload with assignments; wipe() is the explicit delete.
    */
   SlideCache.prototype.prune = function (items) {
-    var keep = {}, keepFonts = {}, self = this;
-    (items || []).forEach(function (it) { if (holdsPage(it)) keep[keyOf(it)] = 1; });
+    var keep = {}, keepWidgets = {}, keepFonts = {}, self = this;
+    (items || []).forEach(function (it) { if (holdsPage(it)) { keep[keyOf(it)] = 1; keepWidgets[String(it.widget_id)] = 1; } });
     Object.keys(this.index.pages).forEach(function (key) {
       if (!keep[key]) { self.dropPage(key); return; }
       (self.index.pages[key].fonts || []).forEach(function (p) { keepFonts[p] = 1; });
     });
-    Object.keys(this.index.fonts).forEach(function (p) { if (!keepFonts[p]) self.dropFont(p); });
+    // A font also stays while a widget that used it is still played (`by`): an edit is a new rev
+    // and a new page, and its faces are almost always the same ones. Without this every edit
+    // re-downloaded every face, and an edit made while the new page cannot be fetched lost them.
+    Object.keys(this.index.fonts).forEach(function (p) {
+      var by = self.index.fonts[p].by || {};
+      var used = keepFonts[p] || Object.keys(by).some(function (w) { return keepWidgets[w]; });
+      if (!used) self.dropFont(p);
+    });
     var blobKeep = mediaIndex(items);
     Object.keys(this.blobs).forEach(function (k) { if (!own(blobKeep, k.split('|')[0])) delete self.blobs[k]; });
     this.blobOrder = this.blobOrder.filter(function (k) { return !!self.blobs[k]; });
@@ -404,13 +458,19 @@
   SlideCache.prototype.fetchPage = function (it, base, deviceId) {
     var self = this, key = keyOf(it);
     if (this.index.pages[key]) return Promise.resolve(true);
-    var pending;
-    try { pending = this.backend.httpGet(renderUrl(base, deviceId, it), false); } catch (e) { return Promise.resolve(false); }
+    var pending, url = renderUrl(base, deviceId, it);
+    try { pending = this.backend.httpGet(url, false); } catch (e) { return Promise.resolve(false); }
     return Promise.resolve(pending).then(function (res) {
       if (!res || res.status !== 200 || !res.text || res.text.length > MAX_PAGE_CHARS) return false;
-      // An error page, a captive portal or a proxy's login form is not a slide. The type header is
-      // CORS-safelisted, so it is always readable; when absent, the document has to look like one.
-      if (res.type ? !/^text\/html/i.test(res.type) : !/<html[\s>]/i.test(res.text)) return false;
+      /*
+       * ⚠️ A captive portal, a proxy's login form or an error page is not a slide, and a held page
+       * is used online too, until the rev moves: storing one would put a hotel's WiFi login on the
+       * screen for good. Three checks: no redirect, an HTML type (CORS-safelisted, so readable),
+       * and a marker every page this player may hold contains (PAGE_MARKERS).
+       */
+      if (!sameUrl(url, res.url)) return false;
+      if (res.type && !/^text\/html/i.test(res.type)) return false;
+      if (!isPage(res.text)) return false;
       var file = self.newName('p', '.html');
       var ok = false;
       try { ok = self.backend.writeText(file, res.text); } catch (e) { ok = false; }
@@ -422,53 +482,69 @@
     }, function () { return false; });
   };
 
-  /* Fetch and store one font (immutable, Cache-Control: immutable on the server). */
-  SlideCache.prototype.fetchFont = function (path, base) {
-    var self = this;
-    if (this.index.fonts[path] && this.index.fonts[path].file) return Promise.resolve(true);
-    var pending;
-    try { pending = this.backend.httpGet(String(base || '').replace(/\/+$/, '') + path, true); } catch (e) { return Promise.resolve(false); }
+  /*
+   * Fetch and store one font. A held one is kept unless `refresh` and it is older than
+   * FONT_REFRESH_MS; a failed refresh keeps it. Only a real font file is stored: a portal's HTML
+   * saved as data:font/woff2 would be trusted until the page goes.
+   */
+  SlideCache.prototype.fetchFont = function (path, base, refresh, widgetId) {
+    var self = this, held = this.index.fonts[path];
+    var now = this.backend.now ? this.backend.now() : Date.now();
+    if (held && widgetId && !(held.by && held.by[widgetId])) { held.by = held.by || {}; held.by[widgetId] = 1; this.save(); }
+    if (held && held.file && !(refresh && !(now - (held.at || 0) < FONT_REFRESH_MS))) return Promise.resolve(true);
+    var pending, url = String(base || '').replace(/\/+$/, '') + path;
+    try { pending = this.backend.httpGet(url, true); } catch (e) { return Promise.resolve(!!held); }
     return Promise.resolve(pending).then(function (res) {
-      if (!res || res.status !== 200 || !res.text || res.text.length > MAX_FONT_BYTES) return false;
+      if (!res || res.status !== 200 || !res.text || res.text.length > MAX_FONT_BYTES) return !!held;
+      if (!sameUrl(url, res.url) || !isFontType(res.type) || !isFontBytes(res.text)) return !!held;
       var b64 = binaryToBase64(res.text);
-      if (!b64) return false;
+      if (!b64) return !!held;
       var file = self.newName('f', '.txt');
       var ok = false;
       try { ok = self.backend.writeText(file, 'data:' + fontMime(path, res.type) + ';base64,' + b64); } catch (e) { ok = false; }
-      if (!ok) { try { self.backend.remove(file); } catch (e2) { /* best effort */ } return false; }
-      self.index.fonts[path] = { file: file };
+      if (!ok) { try { self.backend.remove(file); } catch (e2) { /* best effort */ } return !!held; }
+      if (held && held.file) { try { self.backend.remove(held.file); } catch (e3) { /* best effort */ } }
+      var by = (held && held.by) || {};
+      if (widgetId) by[widgetId] = 1;
+      self.index.fonts[path] = { file: file, at: now, by: by };
+      delete self.fontMem[path];
       self.save();
       return true;
-    }, function () { return false; });
+    }, function () { return !!held; });
   };
 
   /*
    * One pass: prune, then every held page not yet complete (page, then its fonts). Serialised, like
-   * MediaCache.sync, and never throws. `items` are a renderable payload's (and any schedule plan's).
+   * MediaCache.sync, and never throws. `items`: the renderable payload's assignments plus the slides
+   * a committed or pending offline schedule plan needs later (OfflinePlan cacheItems), so a slide in
+   * a future interval is held and kept too. `prune`: the caller's word that the CURRENT payload has
+   * assignments; an empty one (between playlists, or a snapshot that failed to parse) never prunes,
+   * even when plan items make `items` non-empty.
    */
-  SlideCache.prototype.sync = function (items, base, deviceId) {
+  SlideCache.prototype.sync = function (items, base, deviceId, prune) {
     if (this.busy || !base) return Promise.resolve();
     this.busy = true;
     var self = this;
     var list = (items || []).filter(holdsPage);
-    if ((items || []).length) { try { this.prune(items); } catch (e) { /* never blocks fetching */ } }
+    if (prune && (items || []).length) { try { this.prune(items); } catch (e) { /* never blocks fetching */ } }
     var seen = {};
     list = list.filter(function (it) { var k = keyOf(it); if (seen[k]) return false; seen[k] = 1; return true; });
 
-    function fonts(it) {
+    function fonts(it, fresh) {
       var p = self.index.pages[keyOf(it)];
       var paths = (p && p.fonts) || [];
       function step(i) {
         if (i >= paths.length) return Promise.resolve();
-        return self.fetchFont(paths[i], base).then(function () { return step(i + 1); });
+        return self.fetchFont(paths[i], base, fresh, String(it.widget_id)).then(function () { return step(i + 1); });
       }
       return step(0);
     }
     function item(i) {
       if (i >= list.length) return Promise.resolve();
       var it = list[i];
+      var fresh = !self.index.pages[keyOf(it)];
       return self.fetchPage(it, base, deviceId)
-        .then(function (ok) { return ok ? fonts(it) : null; })
+        .then(function (ok) { return ok ? fonts(it, fresh) : null; })
         .catch(function () { /* this page stalled; the rest continue */ })
         .then(function () { return item(i + 1); });
     }
@@ -543,21 +619,34 @@
       canReadBlob: function () {
         return usable && typeof Blob === 'function';
       },
-      // A held clip or photo for a sandboxed frame. `path` is MediaCache's (wgt-private/st-media/…).
+      now: function () { return Date.now(); },
+      /*
+       * A held clip or photo for a sandboxed frame, as a promise of a Blob (or null). `path` is
+       * MediaCache's (wgt-private/st-media/...). readBlobNonBlocking (Tizen 5.0) reads off the
+       * main thread; the synchronous readBlob is the fallback. Wrapping a Blob to set its type
+       * references the bytes, it does not copy them.
+       */
       readBlob: function (path, mime) {
-        if (!usable) return null;
-        var fh = null;
-        try {
-          if (!fsm.pathExists(path)) return null;
-          fh = fsm.openFile(path, 'r', false);
-          if (!fh) return null;
-          var raw = typeof fh.readBlob === 'function' ? fh.readBlob() : new Blob([fh.readData()]);
-          return mime ? new Blob([raw], { type: mime }) : raw;
-        } catch (e) {
-          return null;
-        } finally {
-          if (fh) { try { fh.close(); } catch (e2) { /* already gone */ } }
-        }
+        return new Promise(function (resolve) {
+          if (!usable) { resolve(null); return; }
+          var fh = null;
+          function done(raw) {
+            if (fh) { try { fh.close(); } catch (e2) { /* already gone */ } fh = null; }
+            try { resolve(raw ? (mime ? new Blob([raw], { type: mime }) : raw) : null); } catch (e3) { resolve(null); }
+          }
+          try {
+            if (!fsm.pathExists(path)) { resolve(null); return; }
+            fh = fsm.openFile(path, 'r', false);
+            if (!fh) { resolve(null); return; }
+            if (typeof fh.readBlobNonBlocking === 'function') {
+              fh.readBlobNonBlocking(function (b) { done(b); }, function () { done(null); });
+            } else if (typeof fh.readBlob === 'function') {
+              done(fh.readBlob());
+            } else {
+              done(null);
+            }
+          } catch (e) { done(null); }
+        });
       },
       httpGet: function (url, binary) {
         return new Promise(function (resolve) {
@@ -568,7 +657,7 @@
           xhr.onerror = function () { resolve(null); };
           xhr.ontimeout = function () { resolve(null); };
           xhr.onload = function () {
-            resolve({ status: xhr.status, text: xhr.responseText || '', type: xhr.getResponseHeader('Content-Type') || '' });
+            resolve({ status: xhr.status, text: xhr.responseText || '', type: xhr.getResponseHeader('Content-Type') || '', url: xhr.responseURL || '' });
           };
           try { xhr.send(null); } catch (e) { resolve(null); }
         });
@@ -577,11 +666,11 @@
   }
 
   /* The live instance, or null where the platform cannot store (Tizen 4.0): slides then stream. */
-  SlideCache.create = function (mediaCache) {
+  SlideCache.create = function (mediaCache, online) {
     try {
       var backend = tizenBackend();
       if (!backend.available()) return null;
-      return new SlideCache(backend, mediaCache);
+      return new SlideCache(backend, mediaCache, online);
     } catch (e) {
       return null;
     }
@@ -600,14 +689,20 @@
       var frames = win.document.querySelectorAll('iframe'), ours = false;
       for (var i = 0; i < frames.length; i++) if (frames[i].contentWindow === ev.source) { ours = true; break; }
       if (!ours) return;
-      var files = sc.answerMedia(d.ids);
-      if (files) { try { ev.source.postMessage({ type: 'st-slide-media-reply', files: files }, '*'); } catch (e) { /* frame gone */ } }
+      var src = ev.source;
+      Promise.resolve(sc.answerMedia(d.ids)).then(function (files) {
+        if (files) { try { src.postMessage({ type: 'st-slide-media-reply', files: files }, '*'); } catch (e) { /* frame gone */ } }
+      }, function () {});
     });
   };
 
   SlideCache.INDEX_KEY = INDEX_KEY;
   SlideCache.DIR = DIR;
   SlideCache.MAX_BLOB_BYTES = MAX_BLOB_BYTES;
+  SlideCache.ONLINE_BLOB_BYTES = ONLINE_BLOB_BYTES;
+  SlideCache.FONT_REFRESH_MS = FONT_REFRESH_MS;
+  SlideCache.sameUrl = sameUrl;
+  SlideCache.isFontBytes = isFontBytes;
   SlideCache.holdsPage = holdsPage;
   SlideCache.keyOf = keyOf;
   SlideCache.renderUrl = renderUrl;

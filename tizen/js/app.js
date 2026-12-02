@@ -56,7 +56,8 @@
       if (!window.SlideCache) return null;
       if (!window.__stMediaCache && window.MediaCache) window.__stMediaCache = window.MediaCache.create();
       if (!window.__stMediaCache) return null;
-      window.__stSlideCache = window.SlideCache.create(function () { return window.__stMediaCache || null; });
+      window.__stSlideCache = window.SlideCache.create(function () { return window.__stMediaCache || null; },
+        function () { return !!(socket && socket.connected && authenticated); });
       if (window.__stSlideCache) window.SlideCache.listen(window, function () { return window.__stSlideCache || null; });
     } catch (e) { window.__stSlideCache = null; }
     return window.__stSlideCache || null;
@@ -1263,8 +1264,11 @@
         var sc = slideCache();
         if (sc) { sc.setItems(mcItems); mcItems = window.SlideCache.withMedia(mcItems); }
         var scItems = mcItems;
+        // Prune only when THIS payload has assignments (the MediaCache rule): plan items alone never
+        // turn an empty payload into a prune.
+        var scPrune = !!(payload.assignments && payload.assignments.length);
         setTimeout(function () {
-          if (sc) { try { sc.sync(scItems, mcBase, deviceId); } catch (e) { /* never blocks media */ } }
+          if (sc) { try { sc.sync(scItems, mcBase, deviceId, scPrune); } catch (e) { /* never blocks media */ } }
           var swept = mc.sync(mcItems, function (it) {
             if (it.__path) return mcBase + it.__path;
             return mcBase + '/api/content/' + it.content_id + '/file'

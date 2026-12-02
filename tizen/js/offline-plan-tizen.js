@@ -46,9 +46,17 @@
 
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
+  /* A widget whose page the slide cache may hold (slide-cache.js holdsPage): a future interval's
+   * slide must be fetched and kept too, with its widget_media (#939). Never gates a commit. */
+  function holdsPage(it) {
+    return !!(it && it.widget_id && !it.content_id && (it.widget_type === 'slide'
+      || Object.prototype.toString.call(it.widget_media) === '[object Array]' || it.widget_offline === true));
+  }
+
   function cacheable(it) {
-    // Exactly what MediaCache.sync would fetch. A widget, a stream, a hold or a remote URL has no
-    // bytes this player can keep, so it cannot gate a plan (it is online-only today as well).
+    // Exactly what MediaCache.sync would fetch. A stream, a hold or a remote URL has no bytes this
+    // player can keep, so it cannot gate a plan. A held-able widget (holdsPage) is swept and kept by
+    // the slide cache, but does not gate a plan either: a page not yet held still plays online.
     return !!(it && it.content_id && !it.remote_url && it.mime_type !== 'application/x-st-hold');
   }
 
@@ -112,7 +120,8 @@
     }
 
     /* Every item the plan needs on disk, as the copies this TV would play. */
-    function deps(plan, base) {
+    // withPages: also the held-able widgets (for the sweep, not for completeness).
+    function deps(plan, base, withPages) {
       var out = [], states = (plan && plan.states) || [], i, j, p, items, orient;
       var wall = !!(base && base.wall_config);
       for (i = 0; i < states.length; i++) {
@@ -122,7 +131,7 @@
         if (p.default_content) items.push(p.default_content);
         orient = wall ? 'landscape' : (p.orientation || 'landscape');
         items = videoItems(items, orient) || [];
-        for (j = 0; j < items.length; j++) if (cacheable(items[j])) out.push(items[j]);
+        for (j = 0; j < items.length; j++) if (cacheable(items[j]) || (withPages && holdsPage(items[j]))) out.push(items[j]);
       }
       return out;
     }
@@ -213,7 +222,7 @@
         try {
           if (!committed && !pending) return current;
           var mc = cache(), out = [], cur = current || [], i, id, idx;
-          out = out.concat(deps(committed, base), deps(pending, base), cur);
+          out = out.concat(deps(committed, base, true), deps(pending, base, true), cur);
           // MediaCache never prunes on a payload that references no media (a server-side parse
           // failure looks exactly like that). Adding plan items would make it prune, so keep
           // everything already complete as well, which turns that sweep back into a non-prune.
