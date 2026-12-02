@@ -10,7 +10,8 @@
 //        unexpected error"), so videos never loaded on pages this SW controls
 //        (e.g. the web player, since this SW's scope is '/').
 // Changing this string is what makes the browser detect a new SW + run activate,
-// which deletes every cache key != CACHE below.
+// which deletes every other rd-admin-* cache key.
+// Registered with scope '/app' (js/app.js), never '/': the root scope is the web player's.
 const CACHE = 'rd-admin-v4';
 
 self.addEventListener('install', e => {
@@ -23,7 +24,11 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+  // Only this worker's own old buckets. Caches belong to the whole origin, not to a registration, and
+  // on a single-origin install the player's offline media (rd-content-v1, rd-player-*, ...) lives
+  // here too: deleting every other key wiped it each time the dashboard was opened in that browser.
+  e.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(k => k.startsWith('rd-admin-') && k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 
