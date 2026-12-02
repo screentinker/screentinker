@@ -43,6 +43,25 @@
   function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 
+  /*
+   * #939: the held slides (js/slide-cache.js), or null where the platform cannot store (Tizen 4.0),
+   * in which case slides stream from the server as before. Created with the media cache it reads
+   * a slide's photos and clips from; the player finds it at window.__stSlideCache.
+   */
+  var slideCacheTried = false;
+  function slideCache() {
+    if (slideCacheTried) return window.__stSlideCache || null;
+    slideCacheTried = true;
+    try {
+      if (!window.SlideCache) return null;
+      if (!window.__stMediaCache && window.MediaCache) window.__stMediaCache = window.MediaCache.create();
+      if (!window.__stMediaCache) return null;
+      window.__stSlideCache = window.SlideCache.create(function () { return window.__stMediaCache || null; });
+      if (window.__stSlideCache) window.SlideCache.listen(window, function () { return window.__stSlideCache || null; });
+    } catch (e) { window.__stSlideCache = null; }
+    return window.__stSlideCache || null;
+  }
+
   function uuid() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
       var r = (Math.random() * 16) | 0;
@@ -386,6 +405,7 @@
           if (window.__stMediaCache) window.__stMediaCache.prune([]);
         } catch (e) { /* best effort */ }
         try { if (window.BundleStore) window.BundleStore.prune([]); } catch (e) { /* best effort */ }
+        try { var dsc = slideCache(); if (dsc) dsc.wipe(); } catch (e) { /* best effort */ }
       }
       // FIX F — back off 3s before re-registering, symmetric with the auth-error path below,
       // so a repeatedly-unpaired device (e.g. MDM re-pair churn) can't tight-loop
@@ -1237,7 +1257,14 @@
         // every future interval needs, then lets the plan commit once all of it is on disk. Without
         // a plan this hands back mcItems untouched.
         if (offlinePlan) mcItems = offlinePlan.cacheItems(mcItems, payload);
+        // #939: a slide's page and fonts (slide-cache.js), and its widget_media added to what the
+        // media sweep downloads and keeps. Told synchronously, so a frame that asks for its media
+        // before the sweep runs is answered from what is already on disk.
+        var sc = slideCache();
+        if (sc) { sc.setItems(mcItems); mcItems = window.SlideCache.withMedia(mcItems); }
+        var scItems = mcItems;
         setTimeout(function () {
+          if (sc) { try { sc.sync(scItems, mcBase, deviceId); } catch (e) { /* never blocks media */ } }
           var swept = mc.sync(mcItems, function (it) {
             if (it.__path) return mcBase + it.__path;
             return mcBase + '/api/content/' + it.content_id + '/file'
