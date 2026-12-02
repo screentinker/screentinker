@@ -619,6 +619,12 @@ function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva })
     if (have.has('team_invites')) db.prepare('DELETE FROM team_invites WHERE invited_by = ?').run(targetId);
     if (have.has('workspace_invites')) db.prepare('DELETE FROM workspace_invites WHERE invited_by = ?').run(targetId);
 
+    // 2d) #970: an organization's removal of them goes with the account (org_removed_members cascades),
+    //     but the same removal held by their ADDRESS stays, so signing up again with it does not get
+    //     single sign-on to let them back in. Their current address is added here in case it changed
+    //     since the removal. Only a keyed hash of it is kept (lib/org-removed.js), never the address.
+    require('./org-removed').keepByEmail(db, targetId);
+
     // 3) Finally the user. Their own memberships (organization_members,
     //    workspace_members, team_members) CASCADE on this delete - and so does any
     //    workspace-LESS legacy folder of theirs (shared folders were reassigned in 2b).
