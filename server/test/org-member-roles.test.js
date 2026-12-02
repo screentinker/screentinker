@@ -75,6 +75,29 @@ function team(name) {
   return { o, w, owner, admin, member, wsOnly };
 }
 
+function screen(ws, by) {
+  const id = rid('d');
+  db.prepare(`INSERT INTO devices (id, name, status, user_id, workspace_id, device_token, client_type, created_at) VALUES (?, 'S', 'online', ?, ?, ?, 'apk', ?)`)
+    .run(id, by, ws, crypto.randomBytes(16).toString('hex'), clock++);
+  return id;
+}
+function file(ws, by) {
+  const id = rid('c');
+  db.prepare("INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size) VALUES (?, ?, ?, 'a.png', ?, 'image/png', 1)").run(id, by, ws, '/tmp/' + id);
+  return id;
+}
+function folderSync(ws, o, by) {
+  const id = rid('f');
+  db.prepare(`INSERT INTO cloud_folders (id, workspace_id, organization_id, user_id, name, share_url, drive_id, item_id) VALUES (?, ?, ?, ?, 'F', 'https://x', 'd', 'i')`).run(id, ws, o, by);
+  return id;
+}
+const ownerOf = (table, id) => db.prepare(`SELECT user_id FROM ${table} WHERE id = ?`).get(id).user_id;
+const folderOn = (id) => db.prepare('SELECT enabled FROM cloud_folders WHERE id = ?').get(id).enabled;
+function scimOn(o, u, active = 1) {
+  db.prepare('INSERT OR REPLACE INTO org_scim_settings (organization_id, enabled) VALUES (?, 1)').run(o);
+  db.prepare('INSERT INTO scim_users (id, organization_id, user_id, user_name, active) VALUES (?, ?, ?, ?, ?)').run(rid('su'), o, u, u + '@t.local', active);
+}
+
 let server, base;
 const req = (method, p, user, body) => fetch(base + p, { method, headers: { 'Content-Type': 'application/json', 'x-test-user': user }, body: body ? JSON.stringify(body) : undefined })
   .then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
@@ -129,14 +152,14 @@ test('only org_member and org_admin can be set', async () => {
   assert.equal(orgRole(t.o, t.member), 'org_member');
 });
 
-test('a workspace-only member can be made an org admin (they get an organization row)', async () => {
+test('the role endpoint never creates an organization membership: a workspace-only person is a 404 like an unknown id', async () => {
   const t = team('WsOnly');
   const r = await setRole(t.o, t.wsOnly, t.admin, 'org_admin');
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(orgRole(t.o, t.wsOnly), 'org_admin');
-  const again = await setRole(t.o, t.wsOnly, t.admin, 'org_admin');
-  assert.equal(again.status, 200);
-  assert.equal(again.body.changed, false, 'setting the role they have changes nothing');
+  assert.equal(r.status, 404, JSON.stringify(r.body));
+  assert.deepEqual(r.body, (await setRole(t.o, 'user-that-does-not-exist', t.admin, 'org_admin')).body);
+  assert.equal(orgRole(t.o, t.wsOnly), null, 'no row was made');
+  assert.equal((await setRole(t.o, t.wsOnly, t.admin, 'org_member')).status, 404);
+  assert.equal(orgRole(t.o, t.wsOnly), null);
 });
 
 test('targets in another organization, or that do not exist, are the same 404', async () => {
@@ -267,7 +290,7 @@ test('the Whole organization list says which rows the viewer may change', async 
   const row = (body, id) => ({ ...body.members.find((m) => m.user_id === id) });
   assert.deepEqual([row(byOwner.body, t.owner).role_editable, row(byOwner.body, t.owner).removable], [false, false], 'never the owner');
   assert.deepEqual([row(byOwner.body, t.admin).role_editable, row(byOwner.body, t.admin).removable], [true, true]);
-  assert.deepEqual([row(byOwner.body, t.wsOnly).role_editable, row(byOwner.body, t.wsOnly).org_role], [true, null]);
+  assert.deepEqual([row(byOwner.body, t.wsOnly).role_editable, row(byOwner.body, t.wsOnly).removable, row(byOwner.body, t.wsOnly).org_role], [false, true, null], 'no organization role to change, but removable');
   const byAdmin = await req('GET', `/api/workspaces/${t.w}/organization-members`, t.admin);
   assert.deepEqual([row(byAdmin.body, t.admin).role_editable, row(byAdmin.body, t.admin).removable], [true, false], 'their own role yes, removing themself no (that is leaving)');
   assert.equal((await req('GET', `/api/workspaces/${t.w}/organization-members`, operator)).body.can_manage_roles, true);
@@ -299,4 +322,80 @@ test('the Whole organization tab escapes every name and email it puts in markup'
   const list = src.slice(src.indexOf('async function renderOrgMembers('), src.indexOf('function orgRoleCell('));
   assert.match(list, /data-org-remove="\$\{esc\(m\.user_id\)\}" data-name="\$\{esc\(m\.name \|\| m\.email\)\}"/);
   assert.ok(!/innerHTML[^;]*\$\{m\.name/.test(list));
+});
+
+test('removing an org admin hands what they added in workspaces they reached only as admin to the owner', async () => {
+  const t = team('Release');
+  // The admin is not a member of t.w; they reached it as an org admin and added things there.
+  const d = screen(t.w, t.admin), c = file(t.w, t.admin), f = folderSync(t.w, t.o, t.admin);
+  const r = await remove(t.o, t.admin, t.owner);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([ownerOf('devices', d), ownerOf('content', c)], [t.owner, t.owner], 'screens and files are the owner\'s now');
+  assert.equal(folderOn(f), 0, 'their folder sync is paused');
+  assert.equal(r.body.released.devices_moved, 1);
+  assert.equal(r.body.released.content_moved, 1);
+  assert.equal(r.body.released.cloud_folders_paused, 1);
+  const log = db.prepare("SELECT details FROM activity_log WHERE action = 'org:member_removed' ORDER BY id DESC LIMIT 1").get();
+  assert.match(log.details, /Release: .+1 screen and 1 file moved to the owner, 1 folder sync paused/);
+});
+
+test('demoting an org admin releases the workspaces they lose, and keeps the ones they are a member of', async () => {
+  const t = team('Demote');
+  const w2 = rid('ws');
+  db.prepare('INSERT INTO workspaces (id, organization_id, name) VALUES (?, ?, ?)').run(w2, t.o, 'Mine');
+  joinWorkspace(w2, t.admin, 'workspace_editor');
+  const lostScreen = screen(t.w, t.admin), keptScreen = screen(w2, t.admin), lostFolder = folderSync(t.w, t.o, t.admin), keptFolder = folderSync(w2, t.o, t.admin);
+  const r = await setRole(t.o, t.admin, t.owner, 'org_member');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(ownerOf('devices', lostScreen), t.owner, 'in the workspace they lost');
+  assert.equal(ownerOf('devices', keptScreen), t.admin, 'not in the one they are still a member of');
+  assert.deepEqual([folderOn(lostFolder), folderOn(keptFolder)], [0, 1]);
+  assert.equal(r.body.released.devices_moved, 1);
+  assert.match(db.prepare("SELECT details FROM activity_log WHERE action = 'org:member_role_changed' ORDER BY id DESC LIMIT 1").get().details,
+    /from org_admin to org_member; 1 screen moved to the owner, 1 folder sync paused/);
+  // Promoting releases nothing.
+  const up = await setRole(t.o, t.admin, t.owner, 'org_admin');
+  assert.deepEqual(up.body.released, { devices_moved: 0, content_moved: 0, cloud_folders_paused: 0, canva_links: 0, subscriptions: 0 });
+});
+
+test('an org admin who leaves releases every workspace of the organization too (shared with removal)', async () => {
+  const t = team('Leave');
+  const d = screen(t.w, t.admin);
+  const r = await req('POST', `/api/organizations/${t.o}/leave`, t.admin, {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(ownerOf('devices', d), t.owner);
+});
+
+test('a removed person\'s pending invites in the organization are cancelled, and the removal is recorded', async () => {
+  const t = team('Invites'), other = team('Elsewhere');
+  const email = `${t.member}@t.local`;
+  const inv = (w) => db.prepare("INSERT INTO workspace_invites (id, workspace_id, email, role, invited_by, expires_at) VALUES (?, ?, ?, 'workspace_viewer', ?, strftime('%s','now') + 3600)").run(rid('i'), w, email, t.owner);
+  inv(t.w); inv(other.w);
+  const r = await remove(t.o, t.member, t.owner);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.invites_cancelled, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM workspace_invites WHERE email = ? AND workspace_id = ?').get(email, t.w).c, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM workspace_invites WHERE email = ? AND workspace_id = ?').get(email, other.w).c, 1, 'not another organization\'s');
+  const tomb = db.prepare('SELECT removed_by FROM org_removed_members WHERE organization_id = ? AND user_id = ?').get(t.o, t.member);
+  assert.equal(tomb && tomb.removed_by, t.owner, 'single sign-on will not re-add them (routes/auth.js, saml-sso.test.js)');
+});
+
+test('someone the identity provider manages (SCIM on) is changed there, not here', async () => {
+  const t = team('Scim');
+  scimOn(t.o, t.member);
+  scimOn(t.o, t.admin);
+  for (const r of [await remove(t.o, t.member, t.owner), await setRole(t.o, t.member, t.owner, 'org_admin'), await setRole(t.o, t.admin, t.owner, 'org_member')]) {
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.equal(r.body.code, 'SCIM_MANAGED');
+    assert.match(r.body.error, /managed by your identity provider/);
+  }
+  assert.deepEqual([orgRole(t.o, t.member), orgRole(t.o, t.admin)], ['org_member', 'org_admin'], 'nothing changed');
+  const list = await req('GET', `/api/workspaces/${t.w}/organization-members`, t.owner);
+  const m = list.body.members.find((x) => x.user_id === t.member);
+  assert.deepEqual([m.scim_managed, m.role_editable, m.removable], [true, false, false], 'the list says so');
+  // Someone provisioning deactivated, or with SCIM off, is not held by it.
+  db.prepare('UPDATE scim_users SET active = 0 WHERE organization_id = ? AND user_id = ?').run(t.o, t.member);
+  assert.equal((await setRole(t.o, t.member, t.owner, 'org_admin')).status, 200);
+  db.prepare('UPDATE org_scim_settings SET enabled = 0 WHERE organization_id = ?').run(t.o);
+  assert.equal((await setRole(t.o, t.admin, t.owner, 'org_member')).status, 200);
 });

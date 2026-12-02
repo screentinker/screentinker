@@ -619,10 +619,18 @@ router.get('/:id/organization-members', (req, res) => {
   // and nobody is removed here by themself (that is leaving). Hints for the controls; those routes check again.
   const canManage = isOrgAdmin || isPlatformRole(req.user.role);
   const ownerId = (db.prepare('SELECT owner_user_id FROM organizations WHERE id = ?').get(orgId) || {}).owner_user_id;
+  // Someone their identity provider manages (SCIM on, an active provisioned account) is changed there.
+  let scimManaged = new Set();
+  try {
+    const on = db.prepare('SELECT enabled FROM org_scim_settings WHERE organization_id = ?').get(orgId);
+    if (on && on.enabled) scimManaged = new Set(db.prepare('SELECT user_id FROM scim_users WHERE organization_id = ? AND active = 1').all(orgId).map((r) => r.user_id));
+  } catch (_) { /* no SCIM tables */ }
   for (const m of members) {
     const owner = m.org_role === 'org_owner' || m.user_id === ownerId;
-    m.role_editable = canManage && !owner;
-    m.removable = canManage && !owner && m.user_id !== req.user.id;
+    m.scim_managed = scimManaged.has(m.user_id);
+    // A role only for someone with an organization membership (the role endpoint never creates one).
+    m.role_editable = canManage && !owner && !!m.org_role && !m.scim_managed;
+    m.removable = canManage && !owner && m.user_id !== req.user.id && !m.scim_managed;
   }
   res.json({ organization: org, workspaces, members, can_manage_roles: canManage, viewer_user_id: req.user.id });
 });

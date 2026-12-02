@@ -446,13 +446,14 @@ function orgRoleCell(m, roleLabel, canManage) {
   }
   if (m.role_editable) {
     return `<select class="member-role-select" data-org-role="${esc(m.user_id)}" aria-label="${esc(t('members.org.role_for', { name: m.name || m.email }))}">
-      ${m.org_role ? '' : `<option value="" selected disabled>${esc(t('members.org.no_org_role'))}</option>`}
       ${ORG_ROLES.map((r) => `<option value="${esc(r)}"${r === m.org_role ? ' selected' : ''}>${esc(t('members.role.' + r))}</option>`).join('')}
     </select>`;
   }
-  return m.org_role
+  const pill = m.org_role
     ? `<span class="org-role-pill">${roleLabel(m.org_role)}</span>`
     : `<span style="color:var(--text-muted);font-size:12px">${esc(t('members.org.no_org_role'))}</span>`;
+  // Provisioned by the organization's identity provider: changed and removed there (the server refuses here).
+  return pill + (canManage && m.scim_managed ? `<div class="org-owner-note">${esc(t('members.org.scim_managed'))}</div>` : '');
 }
 
 /*

@@ -2831,6 +2831,21 @@ const migrations = [
      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  /*
+   * #970: someone an organization admin took out of the organization. Signing in through the
+   * organization's own single sign-on does not put them back (routes/auth.js), until an admin invites
+   * them again (accepting the invite clears the row). removed_by is not a foreign key, so deleting the
+   * admin who did it keeps the record. Not replicated (lib/mesh/replication.js TABLES): a copied
+   * organization's members are changed on its home server only.
+   */
+  `CREATE TABLE IF NOT EXISTS org_removed_members (
+     organization_id TEXT NOT NULL,
+     user_id         TEXT NOT NULL,
+     removed_by      TEXT,
+     removed_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+     PRIMARY KEY (organization_id, user_id),
+     FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
   // "Recent provisioning activity" in Settings. Pruned to the newest few hundred per organization.
   `CREATE TABLE IF NOT EXISTS scim_events (
      id              INTEGER PRIMARY KEY AUTOINCREMENT,

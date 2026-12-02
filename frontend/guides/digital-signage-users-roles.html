@@ -152,8 +152,34 @@
       <figcaption>Who can reach which workspace, across the organization.</figcaption>
     </figure>
     <h3 id="org-roles">Make someone an org admin</h3>
-    <p>The organization owner and org admins can change anyone's <strong>Organization role</strong> in this tab: pick <strong>Org admin</strong> or <strong>Org member</strong> in the menu on their row. An org admin reaches every workspace in the organization, can create new ones, and can make or unmake other org admins (themself included). Making an org admin an org member asks you to confirm first, because they lose every workspace they were not invited to themselves.</p>
-    <p>The owner's row cannot be changed here. To make someone else the owner, hand the organization over in <strong>Settings</strong>; the previous owner stays on as an org admin. <strong>Remove</strong> takes someone out of the whole organization and every workspace in it; the screens and content they added stay. To leave an organization yourself, use <strong>Leave</strong> in <strong>Settings</strong> instead. Someone who is the only Admin of a workspace other people are still in cannot be removed until another person there is made Admin.</p>
+    <p>The organization owner and org admins can change the <strong>Organization role</strong> of anyone who is an org member or org admin: pick <strong>Org admin</strong> or <strong>Org member</strong> in the menu on their row. An org admin reaches every workspace in the organization, can create new ones, and can make or unmake other org admins (themself included). Someone who is only a member of a workspace has no organization role to change here. Making an org admin an org member asks you to confirm first: they lose every workspace they were not invited to themselves, and in those workspaces the screens and files they added move to the owner, and their folder syncs, Canva links and automation subscriptions are paused or removed.</p>
+    <p>The owner's row cannot be changed here. To make someone else the owner, hand the organization over in <strong>Settings</strong>; the previous owner stays on as an org admin.</p>
+    <p><strong>Remove</strong> takes someone out of the whole organization: they lose every workspace in it, their pending invites there are cancelled, the screens and files they added move to the owner, and the integrations they set up are paused or removed. Their account stays. Signing in through your organization's single sign-on does not add them back; inviting them again does. To leave an organization yourself, use <strong>Leave</strong> in <strong>Settings</strong> instead. Someone who is the only Admin of a workspace other people are still in cannot be removed until another person there is made Admin. People your identity provider manages (user provisioning) are changed and removed in the identity provider, not here.</p>
+
+    <h2 id="approval">Make changes wait for approval</h2>
+    <p>If what appears on your screens has to be checked first, a workspace Admin can turn on <strong>Content approval</strong>, further down the members page. When it is on, publishing anything in the workspace (playlists, slide decks, widgets, layouts, replaced media) needs a reviewer's approval first. What is already on the screens keeps playing.</p>
+    <ol class="steps">
+      <li>Under <strong>Reviewers</strong>, tick the people who may approve. Only Admins and Editors can be reviewers.</li>
+      <li>Choose <strong>Save</strong>.</li>
+      <li>Tick <strong>Require approval before publishing</strong> and choose <strong>Save</strong> again.</li>
+    </ol>
+    <figure>
+      <img src="/assets/guides/users-roles/approval.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Content approval card on the members page. It explains that publishing needs approval from a reviewer when enabled. Require approval before publishing is unticked, with a note to assign at least one reviewer before enabling. Under Reviewers, Sam Rivera (admin) and Jordan Lee (editor) can be ticked, followed by a Save button.">
+      <figcaption>Pick reviewers first; the switch unlocks once one is saved.</figcaption>
+    </figure>
+    <p>From then on, an editor's changes stay a draft. They choose <strong>Submit for review</strong>, and the submission appears under <strong>Reviews</strong> in the sidebar (Advanced view). A reviewer can <strong>Approve</strong> it or <strong>Request changes</strong>, and once it is approved, <strong>Publish approved version</strong> puts it on the screens. Nobody can approve their own work, so the workspace needs at least two Admins or Editors before approval can be turned on.</p>
+
+    <h2 id="sign-in">Sign-in security</h2>
+    <p>Each person sets these up for their own account, in Advanced view under <strong>Settings</strong>:</p>
+    <ul>
+      <li><strong>Two-factor authentication</strong>: choose <strong>Enable two-factor authentication</strong>, scan the QR code with an authenticator app, enter the 6-digit code and choose <strong>Verify &amp; enable</strong>. Keep the recovery codes it shows you somewhere safe.</li>
+      <li><strong>Passkeys</strong>: choose <strong>Add a passkey</strong> to sign in with your fingerprint, face, device PIN or a security key instead of a password. A passkey also works in place of the two-factor code.</li>
+    </ul>
+    <p>Organization owners and admins also see <strong>Single sign-on</strong> in Settings. It lets your team sign in with your company's own identity provider (OpenID Connect or SAML 2.0). Once a domain is verified, you can turn on <strong>Require single sign-on</strong>, and passwords stop working for everyone at that domain. Make sure sign-in through your provider works first: turning it back off needs the approval of the people who run the server. With single sign-on in place, <strong>User provisioning (SCIM)</strong> can create and remove people for you and give them workspace access from their groups in your provider.</p>
+    <div class="callout self-hosted">
+      <span class="callout-title">On a self-hosted server</span>
+      <p>Passkeys need the server to have a host name, be served over HTTPS and have <code>APP_URL</code> set to that address. Settings tells you what is missing. Sign-in with Google or Microsoft for the whole server is set up by whoever runs it, not in Settings.</p>
+    </div>
 
     <h2 id="faq">FAQ</h2>
     <h3>Someone says their invite link does not work.</h3>
