@@ -44,6 +44,10 @@ function rewriteConfig(cfg, oldSlug, newSlug, dsParams = null) {
   walk(cfg);
   // Menu board (lib/menu-board.js): source: { slug }.
   if (cfg.source && typeof cfg.source === 'object' && sameSlug(cfg.source.slug, oldSlug)) { cfg.source.slug = newSlug; changed = true; }
+  // Calendar widget (lib/calendar-widget.js): sources: [{ slug }].
+  if (Array.isArray(cfg.sources)) {
+    for (const s of cfg.sources) if (s && typeof s === 'object' && sameSlug(s.slug, oldSlug)) { s.slug = newSlug; changed = true; }
+  }
   // Template widget (lib/templates/widget.js): values[param] = slug, ds_refs: [{ slug }].
   if (Array.isArray(cfg.ds_refs)) {
     const listed = cfg.ds_refs.some((r) => r && sameSlug(r.slug, oldSlug));

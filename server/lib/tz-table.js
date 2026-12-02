@@ -21,6 +21,13 @@
  * ever had two inside one hour, so hourly sampling cannot miss one. Minute precision is what the
  * schedules need (they are HH:MM).
  *
+ * A LONG TABLE (the self-contained widgets ask for 400 days) is sampled hourly only over the usual
+ * 97 hours and then once a DAY: ~500 samples instead of ~9600. With every sample also re-checking
+ * the zone (a new ICU formatter each), a 400-day table took ~0.4 s of the event loop, on a preview
+ * request any member can repeat with another zone (#1002); now about 2 ms. A day can only hide a
+ * change that is undone within the same day, which no zone in tzdata has ever scheduled; DST and its
+ * suspensions (Morocco's Ramadan) last weeks. The short table is sampled exactly as before.
+ *
  * ⚠️ ANCHORED TO THE HOUR, NOT TO THE MILLISECOND. The window starts and generated_ms is stamped at
  * `now` floored to the hour, so every payload built within the same hour carries a byte-identical
  * table. A table stamped with Date.now() would make every rebuild of the playlist payload differ
@@ -35,6 +42,7 @@
 
 const HOUR_MS = 3600 * 1000;
 const MIN_MS = 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const BEFORE_MS = 24 * HOUR_MS;
 const AFTER_MS = 73 * HOUR_MS;   // 72 h past `now` from an anchor up to an hour earlier
 
@@ -70,7 +78,12 @@ function formatterFor(zone) {
  * at instant `ms`.
  */
 function offsetMinutes(zone, ms) {
-  const z = validZone(zone) || 'UTC';
+  return offsetIn(validZone(zone) || 'UTC', ms);
+}
+
+// offsetMinutes for a zone already checked: validZone builds a formatter (~35 us), and a table
+// asks for hundreds of offsets in the same zone.
+function offsetIn(z, ms) {
   const at = Math.floor(ms / 1000) * 1000;   // the wall clock has no milliseconds to compare
   const p = {};
   for (const part of formatterFor(z).formatToParts(new Date(at))) p[part.type] = part.value;
@@ -86,7 +99,7 @@ function offsetMinutes(zone, ms) {
 function transitionMinute(zone, lo, hi, before) {
   while (hi - lo > MIN_MS) {
     const mid = lo + Math.floor((hi - lo) / MIN_MS / 2) * MIN_MS;
-    if (offsetMinutes(zone, mid) === before) lo = mid; else hi = mid;
+    if (offsetIn(zone, mid) === before) lo = mid; else hi = mid;
   }
   return hi;
 }
@@ -112,19 +125,23 @@ function tzTable(zone, nowMs = Date.now(), afterMs = AFTER_MS) {
   const start = anchor - BEFORE_MS;
   const end = anchor + horizon;
 
-  let current = offsetMinutes(z, start);
+  let current = offsetIn(z, start);
   const spans = [{ from_ms: start, offset_min: current }];
-  for (let t = start; t < end; t += HOUR_MS) {
-    const next = offsetMinutes(z, t + HOUR_MS);
-    // A loop rather than one search so that two changes inside one hour (none exists in tzdata)
+  const hourlyUntil = anchor + AFTER_MS;
+  const last = start + Math.ceil((end - start) / HOUR_MS) * HOUR_MS;   // the last hourly sample
+  for (let t = start; t < last;) {
+    const to = Math.min(last, t + (t < hourlyUntil ? HOUR_MS : DAY_MS));
+    const next = offsetIn(z, to);
+    // A loop rather than one search so that two changes inside one step (none exists in tzdata)
     // would still each get a span: every pass starts from the minute the previous one found.
     let lo = t;
     while (next !== current) {
-      const at = transitionMinute(z, lo, t + HOUR_MS, current);
-      current = offsetMinutes(z, at);
+      const at = transitionMinute(z, lo, to, current);
+      current = offsetIn(z, at);
       spans.push({ from_ms: at, offset_min: current });
       lo = at;
     }
+    t = to;
   }
   const table = { zone: z, generated_ms: anchor, spans };
   if (tables.size >= TABLES_MAX) tables.clear();

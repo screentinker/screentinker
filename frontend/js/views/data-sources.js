@@ -575,8 +575,9 @@ function icalFormHtml(cfg) {
           ${field(esc(t('data_sources.interval_label')), `<select id="dsIntervalInput" class="input">
               ${opt(1, t('data_sources.interval_1min'), cfg.interval_min || 15)}${opt(5, t('data_sources.interval_5min'), cfg.interval_min || 15)}
               ${opt(15, t('data_sources.interval_15min'), cfg.interval_min || 15)}${opt(60, t('data_sources.interval_1hr'), cfg.interval_min || 15)}</select>`)}
-          ${field(esc(t('data_sources.lookahead_label')), `<input type="number" id="dsLookaheadInput" class="input" value="${esc(cfg.lookahead_days || 14)}" min="1" max="90">`)}
+          ${field(esc(t('data_sources.lookahead_label')), `<input type="number" id="dsLookaheadInput" class="input" value="${esc(cfg.lookahead_days || 14)}" min="1" max="365">`)}
         </div>
+        ${field(esc(t('data_sources.max_events_label')), `<input type="number" id="dsMaxEventsInput" class="input" value="${esc(cfg.max_events || 10)}" min="1" max="200">`, esc(t('data_sources.max_events_hint')))}
         <div class="ds-row2">
           ${field(esc(t('data_sources.filter_include_label')), `<input type="text" id="dsFilterIncludeInput" class="input" placeholder="${esc(t('data_sources.filter_include_placeholder'))}" value="${esc(cfg.filter_include || cfg.filter_text || '')}">`)}
           ${field(esc(t('data_sources.filter_exclude_label')), `<input type="text" id="dsFilterExcludeInput" class="input" placeholder="${esc(t('data_sources.filter_exclude_placeholder'))}" value="${esc(cfg.filter_exclude || cfg.exclude_text || '')}">`)}
@@ -847,8 +848,9 @@ function openEditModal(ds, presetType, opts = {}) {
         locale: val('#dsLocaleInput'),
         timezone: val('#dsTzInput'),
         hide_private: $('#dsPrivacyInput').checked,
+        max_events: Math.max(1, Math.min(200, num('#dsMaxEventsInput', 10))),
         // Settable through the API but not on this form: carried over so saving here keeps them.
-        ...Object.fromEntries(['max_events', 'event_type']
+        ...Object.fromEntries(['event_type']
           .filter((k) => ds && ds.type === 'ical' && cfg[k] != null)
           .map((k) => [k, cfg[k]])),
       };

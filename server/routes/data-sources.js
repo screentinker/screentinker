@@ -93,6 +93,13 @@ function sanitizeConfigForRole(cfg, req, type) {
   // A Google Sheet link IS the read grant for every tab of that spreadsheet, and a REST body can
   // carry credentials of its own: a read-only member sees the data, not the keys to the source.
   if (type === 'sheets' && safe.url) safe.url = 'https://docs.google.com/spreadsheets/d/***';
+  // A private calendar address carries its key in the PATH (Google ".../private-<key>/basic.ics",
+  // iCloud ".../published/2/<key>", Outlook ".../<key>/calendar.ics"), which the query redaction
+  // above does not touch: a read-only member sees the host only (#1002).
+  if (type === 'ical' && safe.url) {
+    const m = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)/i.exec(String(safe.url));
+    safe.url = m ? `${m[1]}/***` : '***';
+  }
   if (safe.body) safe.body = '[redacted]';
   if (safe.ics_data) safe.ics_data = '[redacted]';
   if (safe.raw_data) safe.raw_data = '[redacted]';
