@@ -1738,6 +1738,12 @@ const mcpRoute = require('./routes/mcp');
 app.use('/mcp', rateLimit(60000, 120, mcpRoute.rateLimited), mcpRoute);
 
 app.use('/api/auth', require('./routes/auth'));
+/*
+ * One read-only overview of every organization, workspace and screen the caller can reach
+ * (routes/org-overview.js). Mounted on its own path, ahead of the routers below, so it has its own
+ * limiter and its requests are not counted against the SSO and ownership budgets.
+ */
+app.use('/api/organizations/overview', rateLimit(60000, 120), require('./routes/org-overview'));
 // Per-organization SSO configuration. Mounted under /api/organizations so the org id is the
 // route's own subject, which is what the org_owner/org_admin check keys on.
 /*

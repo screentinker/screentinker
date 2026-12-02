@@ -1135,6 +1135,10 @@ export const api = {
   userDeletePreview: (id) => request(`/auth/users/${id}/delete-preview`),
   // #951: owner, organization admin or platform admin.
   renameOrganization: (id, name) => request(`/organizations/${encodeURIComponent(id)}/name`, { method: 'PUT', body: JSON.stringify({ name }) }),
+  // All organizations (routes/org-overview.js): a page of organizations > workspaces > screens, and
+  // the rest of one workspace's screens.
+  orgOverview: ({ page = 1, q = '', offline = false } = {}) => request(`/organizations/overview?${new URLSearchParams({ page: String(page), q, offline: offline ? '1' : '0' })}`),
+  orgOverviewScreens: (wsId, { cursor = null, offline = false } = {}) => request(`/organizations/overview/workspaces/${encodeURIComponent(wsId)}/screens?${new URLSearchParams({ offline: offline ? '1' : '0', ...(cursor ? { after_name: cursor.after_name, after_id: cursor.after_id } : {}) })}`),
   resetUserPassword: (id, password) => request(`/auth/users/${id}/password`, {
     method: 'PUT',
     body: JSON.stringify({ password }),

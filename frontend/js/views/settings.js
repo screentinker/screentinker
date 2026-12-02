@@ -5,7 +5,7 @@ import { mountCanvaSettings } from '../components/canva-settings.js';
 import * as whatsNew from '../components/whats-new.js';
 import { showToast } from '../components/toast.js';
 import { getLanguage, setLanguage, getAvailableLanguages, t } from '../i18n.js';
-import { esc, isPlatformAdmin, inManagerApp } from '../utils.js';
+import { esc, isPlatformAdmin, inManagerApp, showOrgOverview } from '../utils.js';
 import { passkeysSupported, suggestedPasskeyName } from '../lib/passkeys.js';
 import { addPasskey, unavailableMessage } from '../components/passkey-setup.js';
 import { resetBranding, applyAccent } from '../branding.js';
@@ -445,6 +445,8 @@ export async function render(container) {
     <!-- Leaving an organization, or (its owner) handing it over and leaving (components/leave-organization.js). -->
     <div class="settings-section" id="leaveOrganizationsCard">
       <h3>${t('org_leave.title')}</h3>
+      <p style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">${esc(t('orgov.what_is_org'))}</p>
+      ${showOrgOverview(user) ? `<p style="font-size:13px;margin-bottom:12px"><a href="#/organizations">${esc(t('orgov.see_all'))}</a></p>` : ''}
       <div id="leaveOrganizationsBody"></div>
     </div>
     <div class="settings-section" id="deleteAccountCard">

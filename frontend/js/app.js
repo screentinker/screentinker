@@ -53,13 +53,14 @@ import * as adminPlayerDebug from './views/admin-player-debug.js';
 import * as designer from './views/designer.js';
 import * as playlists from './views/playlists.js';
 import * as workspaceMembers from './views/workspace-members.js';
+import * as orgOverview from './views/org-overview.js';   // All organizations (#/organizations)
 import * as forcePasswordChange from './views/force-password-change.js';
 import * as noWorkspace from './views/no-workspace.js';
 import { markWorkspaceJoined } from './workspace-joined.js';
 import * as siteCaches from './views/site-caches.js';
 import { applyBranding } from './branding.js';
 import { t } from './i18n.js';
-import { isPlatformAdmin } from './utils.js';
+import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
 import * as simpleHome from './views/simple-home.js';
@@ -749,6 +750,7 @@ function route() {
     else if (hash.startsWith('#/platform/') && link.dataset.view === 'platform-' + hash.slice(11).split(/[/?]/)[0]) link.classList.add('active');
     else if (hash.startsWith('#/admin/player-debug') && link.dataset.view === 'platform-system') link.classList.add('active');
     else if ((hash === '#/members' || (hash.startsWith('#/workspace/') && hash.includes('/members'))) && link.dataset.view === 'members') link.classList.add('active');
+    else if (hash === '#/organizations' && link.dataset.view === 'organizations') link.classList.add('active');
     else if ((hash === '#/corporate' || hash.startsWith('#/corporate/')) && link.dataset.view === 'corporate') link.classList.add('active');
   });
 
@@ -921,6 +923,10 @@ function route() {
     if (!activeWs) { window.location.hash = '#/'; return; }
     currentView = workspaceMembers;
     workspaceMembers.render(app, activeWs);
+  } else if (hash === '#/organizations') {
+    // All organizations: every organization, workspace and screen this person can reach (read-only).
+    currentView = orgOverview;
+    orgOverview.render(app);
   } else if (hash.startsWith('#/workspace/') && hash.includes('/members')) {
     const wsId = hash.split('#/workspace/')[1].split('/')[0];
     currentView = workspaceMembers;
@@ -1025,6 +1031,12 @@ function updateSidebarUser() {
   // nav-groups.js hides a group whose every link is hidden, so hiding the items hides the group.
   const platformAdmin = isPlatformAdmin(user);
   document.querySelectorAll('.platform-nav').forEach((li) => { li.style.display = platformAdmin ? '' : 'none'; });
+
+  // All organizations: only worth a menu entry for someone who can reach more than one workspace
+  // (several businesses, or several locations) or who runs the platform. Single-workspace users
+  // already see everything on the Displays page.
+  const orgOverviewNav = document.getElementById('orgOverviewNavItem');
+  if (orgOverviewNav) orgOverviewNav.style.display = showOrgOverview(user) ? '' : 'none';
 
   // #116: hide the Subscription nav item when HIDE_BILLING is set (surfaced on /me).
   // Runs at boot from the cached user (no flash on warm loads) and again after /me.
