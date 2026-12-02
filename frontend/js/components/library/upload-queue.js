@@ -21,6 +21,7 @@ import { isPdf } from '../pdf-pages.js';
 import { esc } from '../../utils.js';
 import { t } from '../../i18n.js';
 import { confirmDialog } from './dialog.js';
+import { isHeic } from './content-meta.js';
 
 const items = [];
 const listeners = new Set();
@@ -44,7 +45,7 @@ export function activeCount() { return items.filter((i) => ['queued', 'uploading
  */
 export function enqueue(files, { folderId = null, folderLabel = '' } = {}) {
   for (const file of files) {
-    items.push({ id: ++seq, file, pdf: isPdf(file), folderId, folderLabel, state: 'queued', sent: 0, total: file.size || 0, note: '', error: '', controller: null });
+    items.push({ id: ++seq, file, pdf: isPdf(file), folderId, folderLabel, state: 'queued', sent: 0, total: file.size || 0, note: '', error: '', warn: '', controller: null });
   }
   collapsed = false;
   renderTray();
@@ -94,6 +95,10 @@ async function runOne(it) {
     }
     it.state = 'ready';
     it.controller = null;
+    // The upload worked, but a HEIC photo only plays on Android 9+ players (content-meta.js isHeic).
+    // Said here, on the file, and the tray stays up until it is dismissed: a toast would be gone
+    // before anyone wondered why a screen shows nothing.
+    it.warn = [].concat(created || []).some(isHeic) ? t('library.heic.hint') : '';
     renderTray();
     for (const fn of listeners) { try { fn({ item: it, created }); } catch (_) { /* a listener must not stop the queue */ } }
   } catch (err) {
@@ -111,7 +116,7 @@ function cancel(it) {
   if (it.controller) it.controller.abort();
 }
 function retry(it) {
-  it.state = 'queued'; it.sent = 0; it.error = '';
+  it.state = 'queued'; it.sent = 0; it.error = ''; it.warn = '';
   renderTray();
   pump();
 }
@@ -188,6 +193,7 @@ function renderTray() {
         </div>
         ${it.state === 'uploading' || it.state === 'processing' ? `<div class="lib-progress" role="progressbar" aria-label="${esc(it.file.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"${it.state === 'processing' ? ' aria-valuetext="' + esc(t('library.upload.processing')) + '"' : ''}><div class="lib-progress-fill${it.state === 'processing' ? ' is-indeterminate' : ''}" style="width:${it.state === 'processing' ? 100 : pct}%"></div></div>` : ''}
         <div class="lib-tray-meta"><span class="lib-dot is-${it.state === 'ready' ? 'ok' : it.state === 'failed' ? 'bad' : it.state === 'cancelled' ? 'muted' : 'busy'}" aria-hidden="true"></span>${esc(stateText(it))}${it.folderLabel ? ` · ${esc(t('library.upload.to_folder', { folder: it.folderLabel }))}` : ''}</div>
+        ${it.warn ? `<div class="lib-tray-meta lib-tray-warn" role="note">${esc(it.warn)}</div>` : ''}
       </li>`;
     }).join('')}</ul>`}`;
   // Re-rendering replaces the buttons; keep keyboard focus on the same control where it still exists.
@@ -196,7 +202,8 @@ function renderTray() {
     const again = tray.querySelector(sel) || tray.querySelector('[data-act="collapse"]');
     if (again) again.focus();
   }
-  // Everything finished and nothing failed: the tray has done its job.
+  // Everything finished and nothing failed or needs reading: the tray has done its job.
   clearTimeout(hideTimer);
-  if (!active && !failed) hideTimer = setTimeout(() => { if (!activeCount() && !items.some((i) => i.state === 'failed')) { items.length = 0; renderTray(); } }, 6000);
+  const mustStay = (i) => i.state === 'failed' || (i.state === 'ready' && i.warn);
+  if (!active && !items.some(mustStay)) hideTimer = setTimeout(() => { if (!activeCount() && !items.some(mustStay)) { items.length = 0; renderTray(); } }, 6000);
 }

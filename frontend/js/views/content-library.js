@@ -15,7 +15,7 @@ import { onvifSection, wireOnvifPanel } from '../components/library/onvif-panel.
 import { createInspector } from '../components/library/inspector.js';
 import * as uploads from '../components/library/upload-queue.js';
 import {
-  typeOf, statusOf, durationOf, dimensionsOf, detailLine, usageText, thumbOf, typeIcon, isStoredFile,
+  typeOf, statusOf, durationOf, dimensionsOf, detailLine, usageText, thumbOf, typeIcon, isStoredFile, isHeic,
 } from '../components/library/content-meta.js';
 
 /*
@@ -692,6 +692,8 @@ function renderResults() {
 const checkbox = (c) => `<input type="checkbox" class="lib-check content-select" data-select="${esc(c.id)}" ${state.selected.has(c.id) ? 'checked' : ''} aria-label="${esc(t('library.select_item', { name: c.filename }))}">`;
 const moreBtn = (c) => `<button type="button" class="lib-icon-btn lib-more" data-more="${esc(c.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('library.actions_for', { name: c.filename }))}">
   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`;
+// A HEIC photo plays on Android 9+ only (components/library/content-meta.js isHeic): say so on the item.
+const heicTag = (c) => (isHeic(c) ? `<span class="lib-warn-tag" title="${esc(t('library.heic.hint'))}">${esc(t('library.heic.badge'))}</span>` : '');
 const statusHtml = (c) => { const s = statusOf(c); return `<span class="lib-status"><span class="lib-dot is-${s.tone}" aria-hidden="true"></span>${esc(s.label)}</span>`; };
 function thumbHtml(c, size) {
   const th = thumbOf(c);
@@ -715,6 +717,7 @@ function gridHtml() {
       <div class="lib-card-body">
         <button type="button" class="lib-card-name" data-open="${esc(c.id)}" title="${esc(c.filename)}">${esc(c.filename)}</button>
         <div class="lib-card-meta">${esc(detailLine(c) || ty.label)}${state.canvaLinks.has(c.id) ? ` · ${esc(t('canva.linked_badge'))}` : ''}</div>
+        ${heicTag(c)}
         <div class="lib-card-foot">${statusHtml(c)}<span class="lib-card-usage">${esc(usageText(c))}</span>${moreBtn(c)}</div>
       </div>
     </li>`;
@@ -747,7 +750,7 @@ function tableHtml() {
       return `<tr class="lib-row${state.selected.has(c.id) ? ' is-selected' : ''}" data-id="${esc(c.id)}" draggable="${canWrite()}">
         <td class="lib-col-check">${checkbox(c)}</td>
         <td class="lib-col-name"><button type="button" class="lib-row-open" data-open="${esc(c.id)}" title="${esc(c.filename)}"><span class="lib-row-thumb">${thumbHtml(c, 20)}</span><span class="lib-row-name">${esc(c.filename)}</span></button></td>
-        <td class="lib-col-type">${esc(ty.label)}</td>
+        <td class="lib-col-type">${esc(ty.label)}${heicTag(c)}</td>
         <td class="lib-col-opt">${esc(durationOf(c) || '—')}</td>
         <td class="lib-col-opt">${esc(dimensionsOf(c) || '—')}</td>
         <td>${statusHtml(c)}</td>
@@ -1024,6 +1027,10 @@ async function playlistDialog(items) {
         // #632: this leaves the playlist with unpublished changes, and nothing here shows that.
         showToast(t('library.playlist.done_draft', { count: added, playlist: pl.name }), 'success', 7000);
       }
+      // Players skip a HEIC photo everywhere but Android 9+ (content-meta.js isHeic): say so while the
+      // operator is still looking, not after a screen shows nothing.
+      const skippedIds = new Set(skipped.map((s) => s.content_id));
+      if (added && items.some((c) => !skippedIds.has(c.id) && isHeic(c))) showToast(t('library.heic.playlist_added'), 'info', 12000);
       afterBulk(items.length > 1);
     } catch (err) {
       d.body.querySelector('[data-err]').textContent = t('library.playlist.failed', { error: nameForError(err.message, items) });

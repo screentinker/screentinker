@@ -16,7 +16,7 @@ import { t } from '../../i18n.js';
 import { showToast } from '../toast.js';
 import { confirmDialog, focusables } from './dialog.js';
 import { openMenu } from './menu.js';
-import { typeOf, statusOf, durationOf, dimensionsOf, formatSize, sourceOf, isStoredFile, BUNDLE_MIME, typeIcon } from './content-meta.js';
+import { typeOf, statusOf, durationOf, dimensionsOf, formatSize, sourceOf, isStoredFile, isHeic, BUNDLE_MIME, typeIcon } from './content-meta.js';
 import { creditLine } from '../stock-picker.js';
 
 const NARROW = '(max-width: 1100px)';
@@ -153,6 +153,7 @@ export function createInspector(host, opts) {
         <div class="lib-status"><span class="lib-dot is-${st.tone}" aria-hidden="true"></span>${esc(st.label)}</div>
         ${c.has_draft ? `<p class="lib-field-help">${esc(t('library.inspector.review_note'))}</p>` : ''}
         ${c.sync_problem ? `<p class="lib-field-help">${esc(t('library.inspector.attention_note'))}</p>` : ''}
+        ${isHeic(c) ? `<p class="lib-field-help lib-heic-note">${esc(t('library.heic.hint'))}</p>` : ''}
         <form class="lib-insp-form" data-form novalidate>
           <div class="lib-field">
             <label for="libInspName">${esc(t('library.inspector.name'))}</label>
