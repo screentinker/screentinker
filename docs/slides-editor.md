@@ -123,7 +123,8 @@ How it works (`server/lib/data-sources/images.js`):
   workspace requires approval: the picture is live data from the source, like the text bound next
   to it, and a new address is shown at once too. (A system draft had no reviewer, and the next
   conditional fetch answered 304 to its validators, so the screens kept the old picture.) A byte
-  draft left on a managed item is dropped and its validators are not sent.
+  draft the system left on a managed item is dropped and its validators are not sent; a person's
+  own pending Replace of the item (it has a revision under their name) is never touched.
 - **Sync now** answers once the data is stored; the image pass continues in the background
   (`images_pending: true` in the answer, `image_status.running` on the card until it ends), under
   the same limits as every other pass. A sync arriving while a pass for the same source runs is
@@ -138,7 +139,8 @@ How it works (`server/lib/data-sources/images.js`):
   per source per sync. Server-wide, a hard ceiling of 120 attempts a minute and 3 downloads at a
   time, shared FAIRLY between organizations (the tenant is the organization, so making more
   workspaces buys nothing; a workspace without one counts on its own): one download at a time per
-  organization and two per image host, a freed slot goes to the waiting organization that has held
+  organization and two per image host (politeness to shared CDNs, not a defence: subdomains and
+  redirects get around it), a freed slot goes to the waiting organization that has held
   slots the least in the last 10 minutes (round-robin among equals; `lib/data-sources/fetch-slots.js`,
   #1012), so however many accounts keep slow hosts busy, an organization that has not fetched lately
   waits for one download at most. Each organization gets at most its

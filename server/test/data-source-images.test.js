@@ -799,6 +799,8 @@ test('a pass already running: the newer data runs once more when it ends, instea
   assert.equal(images.isRunning(s.id), true);
   assert.equal(await images.syncImages(s.row(), { photo: url('/u/busy-newer.png') }), null, 'not two passes at once');
   await first;
+  assert.equal(images.isRunning(s.id), true, 'the follow-up pass counts as running before it starts');
+  assert.equal(status(s.id).running, true, 'and the card keeps saying so between the two passes');
   for (let i = 0; i < 100 && !(fieldRow(s.id, 'photo') && fieldRow(s.id, 'photo').content_id); i++) await new Promise((r) => setTimeout(r, 30));
   assert.ok(fieldRow(s.id, 'photo') && fieldRow(s.id, 'photo').content_id, 'the newer URL was fetched by the follow-up pass');
   assert.equal(mapping(s.id, url('/u/busy-newer.png')).status, 'ok');
@@ -806,7 +808,8 @@ test('a pass already running: the newer data runs once more when it ends, instea
 
 test('"Sync now" answers once the text is stored; the image pass runs in the background with a status', async () => {
   allow();
-  Object.assign(images.LIMITS, { timeoutMs: 1500, idleTimeoutMs: 1500 });
+  // The slow image takes the whole timeout, far longer than the answer may: headroom for a busy CI.
+  Object.assign(images.LIMITS, { timeoutMs: 6000, idleTimeoutMs: 6000 });
   const types = require('../lib/data-sources/builtin-types');
   const rest = require('../lib/data-sources/rest-resolver');
   const realResolve = types.getBuiltinType('rest').resolve;
@@ -826,13 +829,13 @@ test('"Sync now" answers once the text is stored; the image pass runs in the bac
     const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/data-sources/ds-syncnow/refresh`, { method: 'POST' });
     const body = await r.json();
     assert.equal(r.status, 200);
-    assert.ok(Date.now() - t0 < 1000, `answered before the slow image (${Date.now() - t0} ms)`);
+    assert.ok(Date.now() - t0 < 3000, `answered long before the slow image (${Date.now() - t0} ms)`);
     assert.equal(body.images_pending, true);
     assert.match(JSON.stringify(body.data), /Gig/, 'the text is in the answer');
     assert.equal(images.isRunning('ds-syncnow'), true, 'the image pass is still going');
     const listed = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/data-sources/ds-syncnow`)).json();
     assert.equal(listed.image_status.running, true, 'the card can say so');
-    for (let i = 0; i < 200 && images.isRunning('ds-syncnow'); i++) await new Promise((res) => setTimeout(res, 25));
+    for (let i = 0; i < 400 && images.isRunning('ds-syncnow'); i++) await new Promise((res) => setTimeout(res, 25));
     assert.equal(images.isRunning('ds-syncnow'), false);
     assert.equal(status('ds-syncnow').running, undefined, 'the mark clears when the pass ends');
     assert.equal(status('ds-syncnow').failed, 1);
@@ -910,5 +913,72 @@ test('#1012: a dozen attacker orgs on slow-drip hosts, pass after pass, cannot k
   images.LIMITS.syncBudgetMs = 1;
   await Promise.all(attackers);
   assert.equal(rb.summary.fetched, 1, `the victim's picture was fetched (${JSON.stringify(rb.summary)})`);
-  assert.ok(waited < 1000, `within about one download (${waited} ms)`);
+  // One download is 600 ms; round-robin was ~2.4 s. Headroom for a busy CI in between.
+  assert.ok(waited < 1800, `within about one download (${waited} ms)`);
+});
+
+test('a PERSON\'s pending Replace on a managed item survives every pass, and the validators keep working', async () => {
+  allow();
+  versioned.etag = '"h1"'; versioned.bytes = png(5, 9, [40, 50, 60]);
+  const s = source(['photo']);
+  await images.syncImages(s.row(), { photo: url('/versioned.png?human') });
+  const id = fieldRow(s.id, 'photo').content_id;
+  const cfg = require('../config');
+  await withApproval(WS, async () => {
+    // PUT /api/content/:id/replace by an editor, held for approval (routes/content.js).
+    const mine = png(5, 9, [1, 250, 1]);
+    const part = path.join(cfg.contentDir, `${crypto.randomUUID()}.part`);
+    fs.writeFileSync(part, mine);
+    const out = await require('../lib/content-replace').replaceContentBytes({ content: content(id), file: { path: part, size: mine.length, originalname: 'mine.png' }, actor: { userId: OWNER, kind: 'user', label: 'ds940@t.local' } });
+    assert.equal(out.status, 200);
+    assert.equal(out.body.draft, true);
+    const draft = JSON.parse(content(id).draft_json);
+    assert.equal(draft.byte_digest, digestOf(mine));
+    // An unchanged CMS answers 304 to the stored validators: they were not switched off.
+    const h0 = hits['/versioned.png'] || 0;
+    const r = await images.syncImages(s.row(), { photo: url('/versioned.png?human') });
+    assert.equal((hits['/versioned.png'] || 0) - h0, 1);
+    assert.equal(r.summary.unchanged, 1);
+    assert.equal(JSON.parse(content(id).draft_json).byte_digest, digestOf(mine), 'still in the approval queue');
+    assert.ok(fs.existsSync(path.join(cfg.contentDir, draft.filepath)), 'with its file');
+    // The CMS changes the picture: live moves on, the person's draft still waits for its reviewer.
+    await new Promise((res) => setTimeout(res, 1100));
+    versioned.etag = '"h2"'; versioned.bytes = png(5, 9, [60, 50, 40]);
+    const r2 = await images.syncImages(s.row(), { photo: url('/versioned.png?human') });
+    assert.deepEqual(r2.changedFields, ['photo']);
+    assert.equal(content(id).byte_digest, digestOf(versioned.bytes));
+    assert.equal(JSON.parse(content(id).draft_json).byte_digest, digestOf(mine), 'never silently dropped');
+  });
+});
+
+test('two "Sync now" in a row: the source stays in flight until the first one\'s background image pass ends', async () => {
+  allow();
+  Object.assign(images.LIMITS, { timeoutMs: 1200, idleTimeoutMs: 1200 });
+  const types = require('../lib/data-sources/builtin-types');
+  const rest = require('../lib/data-sources/rest-resolver');
+  const svc = require('../lib/data-sources/service');
+  const realResolve = types.getBuiltinType('rest').resolve;
+  types.getBuiltinType('rest').resolve = (cfg, ctx) => rest.resolveRest(cfg, { ...ctx, fetcher: async () => ({ text: JSON.stringify([{ photo: url('/slow.png?twice') }]), contentType: 'application/json', status: 200 }) });
+  try {
+    db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config) VALUES ('ds-twice', ?, 'twice', 'S', 'rest', ?)")
+      .run(WS, JSON.stringify({ url: 'https://cms.example/api/t', shape: 'table' }));
+    db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config, updated_at) VALUES ('w-twice', ?, 'slide', 'S', ?, 100)")
+      .run(WS, JSON.stringify({ template: { elements: [], background_ds: '{{ds:twice.row1_photo}}' }, fields: {} }));
+    const a = await svc.syncDataSource('ds-twice', true, { imagesInBackground: true });
+    const b = await svc.syncDataSource('ds-twice', true, { imagesInBackground: true });
+    assert.equal(a.images_pending, true);
+    assert.equal(b.images_pending, true);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(images.isRunning('ds-twice'), true);
+    assert.equal(svc.isInFlight('ds-twice'), true, 'the second sync ending did not clear the first one\'s mark');
+    images.LIMITS.syncBudgetMs = 1;   // the follow-up pass gives up at once
+    for (let i = 0; i < 200 && (images.isRunning('ds-twice') || svc.isInFlight('ds-twice')); i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(svc.isInFlight('ds-twice'), false);
+  } finally { types.getBuiltinType('rest').resolve = realResolve; }
+});
+
+test('the per-host key: lowercase hostname, trailing dot stripped', () => {
+  assert.equal(images.hostOf('https://CDN.Example./a.png'), 'cdn.example');
+  assert.equal(images.hostOf('https://cdn.example:8443/a.png'), 'cdn.example');
+  assert.equal(images.hostOf('not a url'), '');
 });

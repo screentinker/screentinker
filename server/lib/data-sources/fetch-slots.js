@@ -8,8 +8,11 @@
  *
  *   - concurrency       slots in all;
  *   - perTenant         slots one organization may hold at once;
- *   - perHost           slots one image HOST may hold at once, so one slow (or hostile) server
- *                       cannot hold them all, and a busy shared CDN is not hammered.
+ *   - perHost           slots one image HOST may hold at once. POLITENESS ONLY: a busy shared CDN
+ *                       is not hammered and one ordinary slow server does not take every slot.
+ *                       It is NOT protection against an attacker, who can spread over wildcard
+ *                       subdomains, a trailing dot or redirects (the key is the first URL's
+ *                       hostname). The protection is the per-tenant ranking below.
  *
  * ⚠️ WHO GETS A FREED SLOT: THE WAITING TENANT THAT HAS HELD SLOTS THE LEAST, NOT THE NEXT IN LINE.
  * #1000 handed freed slots round-robin by organization. That is fair per TURN, not per TIME: with
