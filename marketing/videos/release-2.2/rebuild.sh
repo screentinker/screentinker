@@ -41,9 +41,9 @@ echo "== 2. wipe instance =="; rm -rf "$ROOT/instance" "$ROOT/fleet.json"; mkdir
 echo "== 3. boot (creates schema) =="; start_server
 
 echo "== 4. bootstrap admin =="
-TOK=$(curl -s -X POST http://localhost:3011/api/auth/register -H 'Content-Type: application/json' \
-  -d '{"email":"demo@screentinker.test","password":"VideoCapture2026!","name":"Demo","createOrg":true}' \
-  | python3 -c "import sys,json;print(json.load(sys.stdin).get('token',''))")
+REG=$(curl -s -X POST http://localhost:3011/api/auth/register -H 'Content-Type: application/json' \
+  -d '{"email":"demo@screentinker.test","password":"VideoCapture2026!","name":"Demo","createOrg":true}')
+TOK=$(python3 -c "import sys,json;print(json.load(sys.stdin).get('token',''))" <<<"$REG")
 [ -n "$TOK" ] || { echo "  !! register failed"; exit 1; }
 echo "$TOK" > "$ROOT/.token"; echo "  token ok"
 
@@ -102,11 +102,11 @@ setsid node register_devices.js < /dev/null > devices.log 2>&1 & disown
 for i in $(seq 1 25); do grep -q "devices online" devices.log 2>/dev/null && break; sleep 1; done
 sed 's/^/  /' devices.log
 echo "== 16. final state =="
-curl -s http://localhost:3011/api/devices -H "Authorization: Bearer $(cat $ROOT/.token)" \
- | python3 -c "
+DEVS=$(curl -s http://localhost:3011/api/devices -H "Authorization: Bearer $(cat $ROOT/.token)")
+python3 -c "
 import sys,json
 d=json.load(sys.stdin); d=d if isinstance(d,list) else d.get('devices',[])
 print(f'  devices: {len(d)}')
-for x in d: print(f\"    {x.get('name','?'):20s} {x.get('status','?'):8s} preview={'yes' if x.get('screenshot_path') else 'NO'}\")"
+for x in d: print(f\"    {x.get('name','?'):20s} {x.get('status','?'):8s} preview={'yes' if x.get('screenshot_path') else 'NO'}\")" <<<"$DEVS"
 echo
 echo "READY for capture.py"
