@@ -443,21 +443,32 @@ async function stage(buf) {
 
 /*
  * The columns a content draft takes from the BYTES (content-replace.js approval branch). A managed
- * item can carry such a draft from before replacements skipped approval: publishing it later would
- * put an OLD feed picture back, and while it sits there the URL's validators describe bytes no
- * screen shows. See fetchOneWithin.
+ * item can carry such a draft that THIS MODULE made, before replacements skipped approval:
+ * publishing it later would put an OLD feed picture back, and while it sits there the URL's
+ * validators describe bytes no screen shows. See fetchOneWithin.
+ *
+ * ⚠️ ONLY THE SYSTEM'S OWN DRAFT. A person may Replace a managed item by hand (PUT
+ * /api/content/:id/replace) while approval is on; that draft is waiting in the approval queue and
+ * must survive every pass, with the validators left alone. Told apart by history: a system replace
+ * never recorded a revision (keepHistory: false) and ingest records none, while every person's
+ * replace, restore or edit records one under their actor. Any revision other than the system's or
+ * the boot-time baseline snapshot means the draft may be a person's, so it is kept (the safe side). No table: kept too.
  */
 const BYTE_DRAFT_KEYS = ['filepath', 'mime_type', 'file_size', 'thumbnail_path', 'width', 'height', 'duration_sec', 'byte_digest', 'bundle_entry'];
-function byteDraftOf(live) {
+function systemByteDraftOf(db, live) {
   if (!live || !live.draft_json) return null;
   let d = null;
   try { d = JSON.parse(live.draft_json); } catch (_) { return null; }
-  return d && typeof d === 'object' && d.filepath ? d : null;
+  if (!d || typeof d !== 'object' || !d.filepath) return null;
+  try {
+    if (db.prepare("SELECT 1 FROM revisions WHERE resource_type = 'content' AND resource_id = ? AND COALESCE(actor_kind, 'user') NOT IN ('system', 'baseline') LIMIT 1").get(live.id)) return null;
+  } catch (_) { return null; }
+  return d;
 }
-/** Drop the bytes part of a managed item's draft (its files too); any other pending edit stays. */
+/** Drop the bytes part of a managed item's SYSTEM draft (its files too); any other pending edit stays. */
 function dropByteDraft(db, contentId) {
   const live = db.prepare('SELECT * FROM content WHERE id = ?').get(contentId);
-  const d = byteDraftOf(live);
+  const d = systemByteDraftOf(db, live);
   if (!d) return;
   try { require('../revisions').disposeDraftFiles(db, contentId, d, live); } catch (_) { /* the orphan sweep is the fallback */ }
   const rest = { ...d };
@@ -474,6 +485,7 @@ const busy = new Set();
 // that pass ends, so a newer sync's images (a table edited during a deck-save pass, say) do not wait
 // for the next poll. Only the newest is kept: one follow-up pass, however many syncs came in.
 const again = new Map();
+const queued = new Set();   // follow-up passes scheduled but not started yet
 let io = null;
 function setIo(ref) { io = ref || null; }
 
@@ -600,20 +612,23 @@ async function syncImages(row, data, { now = Date.now() } = {}) {
     })();
     for (const id of orphans) { try { retire(db, id); } catch (_) { /* the sweep is the fallback */ } }
     summary.images = db.prepare('SELECT COUNT(*) AS n FROM data_source_image_fields WHERE data_source_id = ?').get(row.id).n;
-    try { db.prepare('UPDATE data_sources SET image_status = ? WHERE id = ?').run(JSON.stringify(summary), row.id); } catch (_) { /* */ }
+    writeStatus(db, row.id, summary);
     return { changedFields: [...changed], summary };
   } catch (e) {
     console.warn(`[data-source-images] ${row.slug}: ${e && e.message}`);
-    // Clears the running mark too.
-    try { db.prepare('UPDATE data_sources SET image_status = ? WHERE id = ?').run(JSON.stringify(summary), row.id); } catch (_) { /* */ }
+    writeStatus(db, row.id, summary);   // clears the running mark too
     return { changedFields: [...changed], summary };
   } finally {
     busy.delete(row.id);
     if (again.has(row.id)) {
       const next = again.get(row.id);
       again.delete(row.id);
+      // Counted as running from here until the follow-up pass marks itself busy (isRunning).
+      queued.add(row.id);
       const t = setTimeout(() => {
-        const fresh = dbOf().prepare('SELECT * FROM data_sources WHERE id = ?').get(row.id);
+        queued.delete(row.id);
+        let fresh = null;
+        try { fresh = dbOf().prepare('SELECT * FROM data_sources WHERE id = ?').get(row.id); } catch (_) { fresh = null; }
         if (fresh) passAndBump(fresh, next).catch((e) => console.warn(`[data-source-images] ${e && e.message}`));
       }, 0);
       t.unref?.();
@@ -630,8 +645,20 @@ function markRunning(db, sourceId, atSec) {
   } catch (_) { /* a status line, never the pass */ }
 }
 
-/** True while an image pass for this source is running in this process (tests, the refresh route). */
-const isRunning = (sourceId) => busy.has(sourceId);
+/*
+ * The pass's result on the card. While a follow-up pass is due (a newer sync came in) the running
+ * mark stays, so the card keeps saying so instead of flickering to "done" between the two.
+ */
+function writeStatus(db, sourceId, summary) {
+  try {
+    if (!summary) return;
+    const out = again.has(sourceId) ? { ...summary, running: true, started_at: summary.at } : summary;
+    db.prepare('UPDATE data_sources SET image_status = ? WHERE id = ?').run(JSON.stringify(out), sourceId);
+  } catch (_) { /* a status line, never the pass */ }
+}
+
+/** True while an image pass for this source is running or queued to run again in this process. */
+const isRunning = (sourceId) => busy.has(sourceId) || again.has(sourceId) || queued.has(sourceId);
 
 const shortUrl = (u) => (u.length > 120 ? u.slice(0, 117) + '...' : u);
 
@@ -661,9 +688,10 @@ async function fetchOne(db, row, m, live, url, owner) {
 
 async function fetchOneWithin(db, row, m, live, url, owner, maxBytes) {
   const nowSec = Math.floor(Date.now() / 1000);
-  // ⚠️ No validators while the item has a byte draft: they were stored for bytes that never went
-  // live, and a 304 to them would keep the screens on the old picture for good.
-  const validators = live && m.status === 'ok' && !byteDraftOf(live) && (m.etag || m.last_modified) ? { etag: m.etag || null, lastModified: m.last_modified || null } : null;
+  // ⚠️ No validators while the item has a SYSTEM byte draft: they were stored for bytes that never
+  // went live, and a 304 to them would keep the screens on the old picture for good. A person's
+  // pending replace says nothing about the feed's bytes: validators as usual.
+  const validators = live && m.status === 'ok' && !systemByteDraftOf(db, live) && (m.etag || m.last_modified) ? { etag: m.etag || null, lastModified: m.last_modified || null } : null;
   const got = await fetchImage(url, { validators, maxBytes });
   // A full answer (extra.fetched) REPLACES the validators, even with none: an old ETag kept past a
   // 200 that sent none would describe other bytes.
@@ -685,8 +713,8 @@ async function fetchOneWithin(db, row, m, live, url, owner, maxBytes) {
   const digest = crypto.createHash('sha256').update(got.buffer).digest('hex');
   const meta = { fetched: true, etag: got.etag, lastModified: got.lastModified };
   if (live && live.byte_digest === digest) {
-    // Live already shows these bytes: a leftover byte draft is older, never to be published.
-    if (byteDraftOf(live)) dropByteDraft(db, live.id);
+    // Live already shows these bytes: a leftover SYSTEM byte draft is older, never to be published.
+    dropByteDraft(db, live.id);
     return ok(live.id, 'unchanged', meta);
   }
 
@@ -718,7 +746,7 @@ async function fetchOneWithin(db, row, m, live, url, owner, maxBytes) {
       // Belt and braces: bytes that did not go live are not "replaced", and storing their validators
       // would turn the next pass into a 304. An error here makes the next pass fetch in full.
       if (r.body && r.body.draft) throw new ImageError('The new image is waiting for approval', 'draft');
-      if (byteDraftOf(live)) dropByteDraft(db, live.id);
+      dropByteDraft(db, live.id);
       return ok(live.id, 'replaced', meta);
     }
     const content = await require('../content-ingest').ingestUploadedFile({ file, userId: owner, workspaceId: row.workspace_id });
@@ -835,7 +863,7 @@ function maybeSweep(now = Date.now()) {
   try { return sweep({ now }); } catch (e) { console.warn(`[data-source-images] sweep: ${e && e.message}`); return null; }
 }
 
-function _reset() { reserved.clear(); busy.clear(); again.clear(); sourceWindow.clear(); tenantWindow.clear(); tenantCache.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
+function _reset() { reserved.clear(); busy.clear(); again.clear(); queued.clear(); sourceWindow.clear(); tenantWindow.clear(); tenantCache.clear(); lastSweep = 0; for (const t of pending.values()) clearTimeout(t); pending.clear(); }
 
 module.exports = {
   LIMITS, IMAGE_MIMES, BINDING_RE,

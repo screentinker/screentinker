@@ -266,20 +266,17 @@ function renderDataSourceCard(ds) {
 }
 
 /*
- * What "Sync now" did. A changed source re-renders every slide bound to it, so "synced" alone hides
- * the one thing an operator chasing a reloading slide needs: whether this sync changed anything,
- * and if so which variables. A key that changes on every sync (a timestamp, a request id) is why
- * a slide reloads with "the same" data (#790).
- */
-/*
  * After "Sync now" the image pass runs on the server in the background: reload the list every few
  * seconds while this source's pass is running, at most ~2.5 minutes (the pass's own time budget).
  */
-let imagePollTimer = null;
+// One timer PER SOURCE: syncing a second card must not stop watching the first one's pass.
+const imagePollTimers = new Map();
 function pollImagePass(id, tries = 30) {
-  clearTimeout(imagePollTimer);
+  clearTimeout(imagePollTimers.get(id));
+  imagePollTimers.delete(id);
   if (tries <= 0) return;
-  imagePollTimer = setTimeout(async () => {
+  imagePollTimers.set(id, setTimeout(async () => {
+    imagePollTimers.delete(id);
     if (!document.getElementById('dataSourcesContainer')) return;   // left the page
     let list;
     try { list = await api.getDataSources(); } catch (_) { return; }
@@ -287,9 +284,15 @@ function pollImagePass(id, tries = 30) {
     // Still running: ask again without repainting (an open variables drawer stays open).
     if (ds && ds.image_status && ds.image_status.running) { pollImagePass(id, tries - 1); return; }
     await loadDataSources();
-  }, 5000);
+  }, 5000));
 }
 
+/*
+ * What "Sync now" did. A changed source re-renders every slide bound to it, so "synced" alone hides
+ * the one thing an operator chasing a reloading slide needs: whether this sync changed anything,
+ * and if so which variables. A key that changes on every sync (a timestamp, a request id) is why
+ * a slide reloads with "the same" data (#790).
+ */
 function syncResultMessage(r) {
   if (!r || r.changed !== true) return t('data_sources.synced_unchanged');
   const keys = Array.isArray(r.changed_keys) ? r.changed_keys : [];

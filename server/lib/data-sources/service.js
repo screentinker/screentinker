@@ -60,7 +60,12 @@ let ioInstance = null;
 // Sources with a sync in flight. The poller re-selected every stale row on each tick, so fifty
 // black-holing feeds (10s each, four at a time) queued fifty MORE waiters every minute behind
 // the ones still waiting; an operator's own refresh then sat minutes behind background retries.
-const inFlight = new Set();
+// A COUNT per source, not a flag: "Sync now" hands its image pass to the background (below), and a
+// second sync of the same source that finishes first must not clear the mark while the first
+// one's pass is still running.
+const inFlight = new Map();
+const enterFlight = (id) => inFlight.set(id, (inFlight.get(id) || 0) + 1);
+const leaveFlight = (id) => { const n = (inFlight.get(id) || 1) - 1; if (n > 0) inFlight.set(id, n); else inFlight.delete(id); };
 
 function pollDueDataSources() {
   try {
@@ -170,7 +175,7 @@ async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}
     };
   }
 
-  inFlight.add(row.id);
+  enterFlight(row.id);
   // Set when the image pass was handed to the background: it releases inFlight when it ends, so the
   // poller does not start this source again while its images are still downloading.
   let handedOff = false;
@@ -281,7 +286,7 @@ async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}
       if (work) {
         handedOff = true;
         imagesPending = true;
-        imagePass().finally(() => inFlight.delete(row.id));
+        imagePass().finally(() => leaveFlight(row.id));
       }
     } else {
       slidesUpdated = Math.max(slidesUpdated, await imagePass());
@@ -327,7 +332,7 @@ async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}
       data: staleData,
     };
   } finally {
-    if (!handedOff) inFlight.delete(row.id);
+    if (!handedOff) leaveFlight(row.id);
   }
 }
 
@@ -593,6 +598,7 @@ function getWorkspaceDataMapSync(workspaceId) {
 
 module.exports = {
   syncDataSource,
+  isInFlight: (id) => inFlight.has(id),   // tests, diagnostics
   bumpDependentWidgets,
   showsChange,
   changedKeys,
