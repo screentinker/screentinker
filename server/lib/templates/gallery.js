@@ -29,6 +29,7 @@ const CATEGORIES = [
   { id: 'data', label: 'Data & Dashboards' },
   { id: 'utilities', label: 'Utilities' },
   { id: 'interactive', label: 'Interactive' },
+  { id: 'home', label: 'Home & Family' },
 ];
 
 /*
@@ -38,6 +39,11 @@ const CATEGORIES = [
 const PLACED = {
   'event-countdown': ['corporate', 'retail'],
   'guest-wifi': ['retail', 'utilities'],
+  // #1009 "Kitchen wall" pack: their tags also say calendar/weather/clock, which are not the point.
+  'kitchen-dinner-board': ['home'],
+  'kitchen-night': ['home'],
+  'kitchen-photo-frame': ['home'],
+  'kitchen-today': ['home'],
   'kpi-dashboard': ['data', 'corporate'],
   leaderboard: ['data', 'corporate'],
   'lobby-welcome': ['corporate'],
@@ -56,6 +62,7 @@ const TAG_RULES = [
   ['corporate', ['corporate', 'lobby', 'reception', 'office', 'meeting-room', 'internal-comms', 'welcome']],
   ['data', ['data-source', 'kpi', 'dashboard', 'metrics', 'rss', 'google-sheets', 'ical', 'calendar']],
   ['interactive', ['game', 'interactive', 'kiosk', 'touch']],
+  ['home', ['home', 'family', 'kitchen']],
 ];
 
 function categoriesFor(t) {
@@ -143,9 +150,14 @@ function renderCard(c) {
       </article>`;
 }
 
-function renderFilters() {
+/*
+ * Only the filters that would show something. A category added here before its templates are
+ * published (Home & Family, #1009) would otherwise be a button that empties the grid.
+ */
+function renderFilters(list = []) {
+  const used = new Set(list.flatMap((c) => c.categories || []));
   return [`<button type="button" class="tg-filter is-active" data-filter="all" aria-pressed="true">All</button>`]
-    .concat(CATEGORIES.map((c) => `<button type="button" class="tg-filter" data-filter="${c.id}" aria-pressed="false">${esc(c.label)}</button>`))
+    .concat(CATEGORIES.filter((c) => used.has(c.id)).map((c) => `<button type="button" class="tg-filter" data-filter="${c.id}" aria-pressed="false">${esc(c.label)}</button>`))
     .join('\n        ');
 }
 
@@ -167,7 +179,7 @@ function renderPage(shell, list) {
   if (i < 0 || j < i || fi < 0 || fj < fi) return shell;
   let out = shell.slice(0, i + START.length) + list.map(renderCard).join('') + '\n      ' + shell.slice(j);
   const fi2 = out.indexOf(FSTART), fj2 = out.indexOf(FEND);
-  out = out.slice(0, fi2 + FSTART.length) + '\n        ' + renderFilters() + '\n        ' + out.slice(fj2);
+  out = out.slice(0, fi2 + FSTART.length) + '\n        ' + renderFilters(list) + '\n        ' + out.slice(fj2);
   return out;
 }
 

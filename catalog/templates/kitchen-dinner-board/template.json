@@ -1,0 +1,546 @@
+{
+ "template": {
+  "aspect": "16:9",
+  "background": "{{param:background}}",
+  "elements": [
+   {
+    "slot": "title",
+    "kind": "head",
+    "box": {
+     "x": 4,
+     "y": 6.5,
+     "w": 56
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 4.2,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "slideU",
+     "delay": 0,
+     "duration": 0.9,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "date",
+    "kind": "date",
+    "date_format": "weekday",
+    "tz": "{{param:timezone}}",
+    "locale": "{{param:locale}}",
+    "box": {
+     "x": 60,
+     "y": 9,
+     "w": 36
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.4,
+     "weight": 700,
+     "font": "archivo",
+     "align": "right"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 1.2,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "week_card",
+    "kind": "box",
+    "box": {
+     "x": 4,
+     "y": 20,
+     "w": 56,
+     "h": 74
+    },
+    "style": {
+     "color": "{{param:card_color}}",
+     "radius_cqw": 1.2
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0,
+     "duration": 0.6,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "mon_day",
+    "kind": "stat",
+    "box": {
+     "x": 7,
+     "y": 23.5,
+     "w": 12
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.6,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.08,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "mon_meal",
+    "kind": "body",
+    "box": {
+     "x": 19.5,
+     "y": 23.5,
+     "w": 38
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.6,
+     "weight": 500,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.16,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "mon_rule",
+    "kind": "rule",
+    "box": {
+     "x": 7,
+     "y": 32.1,
+     "w": 50,
+     "h": 0.25
+    },
+    "style": {
+     "color": "{{param:rule_color}}"
+    }
+   },
+   {
+    "slot": "tue_day",
+    "kind": "stat",
+    "box": {
+     "x": 7,
+     "y": 33.5,
+     "w": 12
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.6,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.24,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "tue_meal",
+    "kind": "body",
+    "box": {
+     "x": 19.5,
+     "y": 33.5,
+     "w": 38
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.6,
+     "weight": 500,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.32,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "tue_rule",
+    "kind": "rule",
+    "box": {
+     "x": 7,
+     "y": 42.1,
+     "w": 50,
+     "h": 0.25
+    },
+    "style": {
+     "color": "{{param:rule_color}}"
+    }
+   },
+   {
+    "slot": "wed_day",
+    "kind": "stat",
+    "box": {
+     "x": 7,
+     "y": 43.5,
+     "w": 12
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.6,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.4,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "wed_meal",
+    "kind": "body",
+    "box": {
+     "x": 19.5,
+     "y": 43.5,
+     "w": 38
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.6,
+     "weight": 500,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.48,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "wed_rule",
+    "kind": "rule",
+    "box": {
+     "x": 7,
+     "y": 52.1,
+     "w": 50,
+     "h": 0.25
+    },
+    "style": {
+     "color": "{{param:rule_color}}"
+    }
+   },
+   {
+    "slot": "thu_day",
+    "kind": "stat",
+    "box": {
+     "x": 7,
+     "y": 53.5,
+     "w": 12
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.6,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.56,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "thu_meal",
+    "kind": "body",
+    "box": {
+     "x": 19.5,
+     "y": 53.5,
+     "w": 38
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.6,
+     "weight": 500,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.64,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "thu_rule",
+    "kind": "rule",
+    "box": {
+     "x": 7,
+     "y": 62.1,
+     "w": 50,
+     "h": 0.25
+    },
+    "style": {
+     "color": "{{param:rule_color}}"
+    }
+   },
+   {
+    "slot": "fri_day",
+    "kind": "stat",
+    "box": {
+     "x": 7,
+     "y": 63.5,
+     "w": 12
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.6,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.72,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "fri_meal",
+    "kind": "body",
+    "box": {
+     "x": 19.5,
+     "y": 63.5,
+     "w": 38
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.6,
+     "weight": 500,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.8,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "fri_rule",
+    "kind": "rule",
+    "box": {
+     "x": 7,
+     "y": 72.1,
+     "w": 50,
+     "h": 0.25
+    },
+    "style": {
+     "color": "{{param:rule_color}}"
+    }
+   },
+   {
+    "slot": "sat_day",
+    "kind": "stat",
+    "box": {
+     "x": 7,
+     "y": 73.5,
+     "w": 12
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.6,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.88,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "sat_meal",
+    "kind": "body",
+    "box": {
+     "x": 19.5,
+     "y": 73.5,
+     "w": 38
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.6,
+     "weight": 500,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.96,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "sat_rule",
+    "kind": "rule",
+    "box": {
+     "x": 7,
+     "y": 82.1,
+     "w": 50,
+     "h": 0.25
+    },
+    "style": {
+     "color": "{{param:rule_color}}"
+    }
+   },
+   {
+    "slot": "sun_day",
+    "kind": "stat",
+    "box": {
+     "x": 7,
+     "y": 83.5,
+     "w": 12
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.6,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 1.04,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "sun_meal",
+    "kind": "body",
+    "box": {
+     "x": 19.5,
+     "y": 83.5,
+     "w": 38
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.6,
+     "weight": 500,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 1.12,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "notes_card",
+    "kind": "box",
+    "box": {
+     "x": 63,
+     "y": 20,
+     "w": 33,
+     "h": 74
+    },
+    "style": {
+     "color": "{{param:card_color}}",
+     "radius_cqw": 1.2
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0,
+     "duration": 0.6,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "notes_title",
+    "kind": "head",
+    "box": {
+     "x": 66,
+     "y": 24,
+     "w": 27
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.8,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 1.28,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "notes_rule",
+    "kind": "rule",
+    "box": {
+     "x": 66,
+     "y": 31,
+     "w": 6,
+     "h": 0.5
+    },
+    "style": {
+     "color": "{{param:accent}}"
+    },
+    "motion": {
+     "animation": "wipe",
+     "delay": 1.36,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "notes",
+    "kind": "body",
+    "box": {
+     "x": 66,
+     "y": 35,
+     "w": 27
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.3,
+     "weight": 400,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 1.44,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   }
+  ]
+ },
+ "fields": {
+  "title": "{{param:title}}",
+  "mon_day": "{{param:mon_label}}",
+  "mon_meal": "{{param:mon_meal}}",
+  "tue_day": "{{param:tue_label}}",
+  "tue_meal": "{{param:tue_meal}}",
+  "wed_day": "{{param:wed_label}}",
+  "wed_meal": "{{param:wed_meal}}",
+  "thu_day": "{{param:thu_label}}",
+  "thu_meal": "{{param:thu_meal}}",
+  "fri_day": "{{param:fri_label}}",
+  "fri_meal": "{{param:fri_meal}}",
+  "sat_day": "{{param:sat_label}}",
+  "sat_meal": "{{param:sat_meal}}",
+  "sun_day": "{{param:sun_label}}",
+  "sun_meal": "{{param:sun_meal}}",
+  "notes_title": "{{param:notes_title}}",
+  "notes": "{{param:notes}}"
+ }
+}

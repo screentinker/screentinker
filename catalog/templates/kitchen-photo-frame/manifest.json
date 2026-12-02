@@ -1,0 +1,33 @@
+{
+  "id": "kitchen-photo-frame",
+  "name": "Kitchen wall: Photo memories",
+  "version": "1.0.0",
+  "kind": "slide",
+  "description": "One of your photos in a mounted frame with a caption and a small clock, for the kitchen or hallway. Make one per photo and put them in a playlist for a slideshow of family memories.",
+  "author": "ScreenTinker",
+  "homepage": "https://github.com/screentinker/templates/tree/main/templates/kitchen-photo-frame",
+  "license": "MIT",
+  "tags": ["home", "family", "kitchen", "photo", "memories", "clock"],
+  "orientation": ["landscape"],
+  "min_server": "2.6.0",
+  "entry": "template.json",
+  "thumbnail": "thumbnail.png",
+  "params": [
+    { "name": "photo", "type": "image", "label": "Photo", "help": "A photo from your content library. The sample is a drawn lake scene; replace it.", "default": "tpl:photo.svg" },
+    { "name": "photo_fit", "type": "select", "label": "Photo fit", "default": "cover",
+      "help": "Fill crops the edges to fill the frame. Whole photo shows all of it, for portrait photos.",
+      "options": [ { "value": "cover", "label": "Fill the frame" }, { "value": "contain", "label": "Whole photo" } ] },
+    { "name": "label", "type": "text", "label": "Small heading", "max": 24, "default": "Memories" },
+    { "name": "caption", "type": "text", "label": "Caption", "max": 48, "default": "Summer at the lake" },
+    { "name": "when", "type": "text", "label": "When or where", "max": 60, "default": "Last August, our first swim of the year" },
+    { "name": "timezone", "type": "timezone", "label": "Clock timezone", "help": "Leave empty to use the screen's own clock.", "default": "" },
+    { "name": "locale", "type": "locale", "label": "Date language", "help": "For example en-GB or de-DE. Leave empty for the screen's language.", "default": "" },
+    { "name": "clock_format", "type": "select", "label": "Clock format", "default": "12",
+      "options": [ { "value": "24", "label": "24-hour" }, { "value": "12", "label": "12-hour" } ] },
+    { "name": "background", "type": "color", "label": "Background colour", "default": "#14181D",
+      "help": "Dark by default. For a light wall use #EFE8DC with frame #FFFFFF, text #1E2A32 and accent #9A3F18." },
+    { "name": "frame_color", "type": "color", "label": "Frame colour", "default": "#F4EEE3" },
+    { "name": "text_color", "type": "color", "label": "Text colour", "default": "#F4EEE3" },
+    { "name": "accent", "type": "color", "label": "Accent colour", "default": "#F2B36B" }
+  ]
+}
