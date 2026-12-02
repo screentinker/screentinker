@@ -41,7 +41,17 @@ function releasePlaylist(db, playlistId, reqOrIo, { actor, source = 'dashboard' 
   const pl = db.prepare('SELECT id, workspace_id FROM playlists WHERE id = ?').get(playlistId);
   if (!pl) { const e = new Error('Playlist not found'); e.status = 404; throw e; }
   const gate = policy.assertReleasable(db, { workspaceId: pl.workspace_id, type: 'playlist', id: playlistId });
-  const { publishPlaylist } = require('../routes/playlists');
+  const { publishPlaylist, emptyChildRefusal } = require('../routes/playlists');
+  /*
+   * ⚠️ APPROVAL: the nested-playlist check the publish route runs, here too, so a release started
+   * from the approvals queue (or any other path) cannot put a parent live with a nested playlist
+   * that plays nothing (never released, or its release has nothing left). Approval workspaces only:
+   * elsewhere every caller keeps exactly its old behaviour.
+   */
+  if (gate.mode === 'approved') {
+    const empty = emptyChildRefusal(playlistId);
+    if (empty) throw new policy.ReleaseError(empty.error, empty.code || 'child_empty', empty.status);
+  }
   // `release`: this is the playlist's own release, past the gate (routes/playlists.js systemRepublishMode).
   const result = publishPlaylist(playlistId, reqOrIo, undefined, { release: true });
   const rev = policy.afterRelease(db, { type: 'playlist', id: playlistId, gate, actor: actor || actorOf(reqOrIo), summary: 'Published' });

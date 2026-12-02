@@ -400,7 +400,10 @@ function contentIdsOf(snapshotJson) {
 function refreshNow(db, publish, workspaceId, opts = {}) {
   const { LOCAL_ROWS_SQL } = require('./replica-proxy');
   const policy = require('./release-policy');
-  const build = opts.build || ((id) => require('../routes/playlists').buildSnapshotItems(id));
+  // `released`: in an approval workspace a non-smart target (a parent) is judged on its released rows,
+  // as its republish will build it (routes/playlists.js systemRepublishMode): an unreviewed row in it
+  // is not an "addition" that holds back a removal. A published smart playlist builds as always.
+  const build = opts.build || ((id) => require('../routes/playlists').buildSnapshotItems(id, 0, null, { released: true }));
   const scope = workspaceId ? ' AND p.workspace_id = ?' : '';
   const args = workspaceId ? [workspaceId] : [];
 

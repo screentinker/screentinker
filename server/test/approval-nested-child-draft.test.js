@@ -156,6 +156,34 @@ before(async () => {
   await add(F.oParent, { child_playlist_id: F.oChild }, 'other', WS2);
   await publishDirect(F.oParent, 'other', WS2);
 
+  // ── Upgrade history (reviewer's H1): built while approval was OFF, the usual way. The children are
+  // never published on their own, because publishing the parent flattened them.
+  for (const id of ['h-n1', 'h-n2', 'h-x', 'h-a1', 'h-m', 'h-z1', 'h-solo', 'h-late']) addContentRow(id);
+  F.hN = await newPlaylist('H never released child');
+  await add(F.hN, { content_id: 'h-n1', duration_sec: 10 });
+  await add(F.hN, { content_id: 'h-n2', duration_sec: 10 });
+  F.hP = await newPlaylist('H lobby');
+  await add(F.hP, { child_playlist_id: F.hN });
+  await add(F.hP, { content_id: 'h-x', duration_sec: 10 });
+  await publishDirect(F.hP);
+  F.hA = await newPlaylist('H released sibling');
+  await add(F.hA, { content_id: 'h-a1', duration_sec: 10 });
+  await publishDirect(F.hA);
+  F.hN2 = await newPlaylist('H never released child 2');
+  await add(F.hN2, { content_id: 'h-m', duration_sec: 10 });
+  F.hQ = await newPlaylist('H lobby 2');
+  await add(F.hQ, { child_playlist_id: F.hN2 });
+  await add(F.hQ, { child_playlist_id: F.hA });
+  await publishDirect(F.hQ);
+  F.hZ = await newPlaylist('H never released zone');
+  await add(F.hZ, { content_id: 'h-z1', duration_sec: 10 });
+  F.hC = await newPlaylist('H campaign');
+  await add(F.hC, { content_id: 'c-parent', duration_sec: 10 });
+  await add(F.hC, { layout_ref_id: 'l-nd', duration_sec: 20, zone_sources: { 'z-nd-1': F.hZ } });
+  await publishDirect(F.hC);
+  F.hN3 = await newPlaylist('H never released child 3');
+  await add(F.hN3, { content_id: 'h-solo', duration_sec: 10 });
+
   const on = await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob, users.carol], require_approval: true });
   assert.equal(on.status, 200, JSON.stringify(on.json));
 });
@@ -235,12 +263,14 @@ test('a child that was never released contributes nothing, and the publish says 
   await add(p, { child_playlist_id: n });
   const refused = await call('POST', `/api/playlists/${p}/publish`, 'alice');
   assert.equal(refused.status, 400);
+  assert.equal(refused.json.code, 'child_unreleased');
   assert.match(refused.json.error, /never been published/);
-  // A path without that check (approvals publish, system work) still ships none of its items.
+  // M2: refused at submit, so no approval is spent on something that could never be released.
   const sub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: p });
-  assert.equal((await call('POST', `/api/approvals/${sub.json.id}/approve`, 'bob')).status, 200);
-  releases.releasePlaylist(db, p, null, { actor: { userId: users.alice, kind: 'user' } });
-  assert.deepEqual(liveIds(p), ['c-parent']);
+  assert.equal(sub.status, 400); assert.equal(sub.json.code, 'child_unreleased');
+  // A system republish of the never-released parent puts nothing live either.
+  publishPlaylist(p, null);
+  assert.equal(liveIds(p), null);
 });
 
 test('a workspace without approval keeps live editing: the parent flattens the child as it is now', async () => {
@@ -333,4 +363,132 @@ test('without approval a system republish is what it always was: current rows go
   rawInsert(F.oParent, 'o-sync');
   publishPlaylist(F.oParent, null);
   assert.ok(liveIds(F.oParent).includes('o-sync'));
+});
+
+
+// ─── review fixes: upgrade history, queue publish, drafts, folder sync ──────────────────────────
+
+test('H1 A: after approval is turned on, an expiry sweep keeps a never-released child\'s live items (and adds none)', async () => {
+  assert.equal(row(F.hN).published_snapshot, null);
+  assert.deepEqual(liveIds(F.hP), ['h-n1', 'h-n2', 'h-x']);
+  await add(F.hN, { content_id: 'h-late', duration_sec: 10 });   // a draft addition nobody reviewed
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'h-x'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.deepEqual(liveIds(F.hP), ['h-n1', 'h-n2'], 'the expired item left; the child\'s live items stayed; its draft did not arrive');
+  // And a never-released child's own expiry still goes.
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'h-n2'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.deepEqual(liveIds(F.hP), ['h-n1']);
+});
+
+test('H1 A2: a released sibling\'s ancestor republish keeps the never-released sibling on screens', async () => {
+  assert.deepEqual(liveIds(F.hQ), ['h-a1', 'h-m']);
+  addContentRow('h-a2');
+  await add(F.hA, { content_id: 'h-a2', duration_sec: 10 });
+  assert.equal((await release(F.hA)).status, 200);
+  assert.deepEqual(liveIds(F.hQ), ['h-a1', 'h-a2', 'h-m']);
+  // The parent's own release is not refused for it either: the child plays what is already live.
+  await changeOrder(F.hQ, 'shuffle');
+  assert.equal((await release(F.hQ)).status, 200);
+  assert.deepEqual(liveIds(F.hQ), ['h-a1', 'h-a2', 'h-m']);
+});
+
+test('H1 zones: a campaign zone playing a never-released playlist keeps what it shows, and a new one is refused', async () => {
+  assert.ok(row(F.hC).published_campaign.includes('h-z1'));
+  publishPlaylist(F.hC, null);   // any system republish
+  assert.ok(row(F.hC).published_campaign.includes('h-z1'), 'the zone still plays its live item');
+  // A new campaign whose zone plays a never-released playlist: nothing of it is live, so refused.
+  addContentRow('h-z2');
+  const z = await newPlaylist('H new zone'); await add(z, { content_id: 'h-z2', duration_sec: 10 });
+  const c = await newPlaylist('H new campaign');
+  await add(c, { content_id: 'c-parent', duration_sec: 10 });
+  await add(c, { layout_ref_id: 'l-nd', duration_sec: 20, zone_sources: { 'z-nd-1': z } });
+  const r = await call('POST', `/api/playlists/${c}/publish`, 'alice');
+  assert.equal(r.status, 400); assert.equal(r.json.code, 'child_unreleased');
+});
+
+test('M1 B: the approvals queue\'s publish refuses a parent whose child was never released', async () => {
+  const solo = await newPlaylist('H only a child');
+  await add(solo, { child_playlist_id: F.hN3 });
+  // Submitted through the library (the route refuses it now), approved through the route.
+  const sub = require('../lib/approvals').submit(db, { type: 'playlist', id: solo, workspaceId: WS, actor: { userId: users.alice, kind: 'user' } });
+  assert.equal((await call('POST', `/api/approvals/${sub.id}/approve`, 'bob')).status, 200);
+  const pub = await call('POST', `/api/approvals/${sub.id}/publish`, 'alice');
+  assert.equal(pub.status, 400, JSON.stringify(pub.json)); assert.equal(pub.json.code, 'child_unreleased');
+  assert.equal(row(solo).published_snapshot, null); assert.equal(row(solo).status, 'draft');
+});
+
+test('M3 C: a parent waiting for review loses expired content from its live copy, and stays a draft', async () => {
+  addContentRow('d-exp'); addContentRow('d-keep'); addContentRow('d-new');
+  const p = await newPlaylist('D draft parent');
+  await add(p, { content_id: 'd-exp', duration_sec: 10 });
+  await add(p, { content_id: 'd-keep', duration_sec: 10 });
+  assert.equal((await release(p)).status, 200);
+  await add(p, { content_id: 'd-new', duration_sec: 10 });   // pending review
+  db.prepare("DELETE FROM playlist_items WHERE playlist_id = ? AND content_id = 'd-exp'").run(p);   // and the draft removed it
+  assert.equal(row(p).status, 'draft');
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'd-exp'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.deepEqual(liveIds(p), ['d-keep'], 'expired item gone, draft item not live');
+  assert.equal(row(p).status, 'draft', 'the draft still waits for review');
+  assert.ok(row(p).published_structure.includes('d-exp'), 'the released rows are unchanged');
+});
+
+test('M3 C: a child\'s removal reaches a parent waiting for review', async () => {
+  addContentRow('dc-a'); addContentRow('dc-b'); addContentRow('dc-new');
+  const child = await newPlaylist('DC child');
+  await add(child, { content_id: 'dc-a', duration_sec: 10 }); await add(child, { content_id: 'dc-b', duration_sec: 10 });
+  assert.equal((await release(child)).status, 200);
+  const p = await newPlaylist('DC parent'); await add(p, { child_playlist_id: child });
+  assert.equal((await release(p)).status, 200);
+  await add(p, { content_id: 'dc-new', duration_sec: 10 });
+  assert.equal(row(p).status, 'draft');
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'dc-a'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.deepEqual(liveIds(p), ['dc-b']);
+  assert.equal(row(p).status, 'draft');
+});
+
+test('M3 D: removal-only refresh is not held back by a parent\'s raw row; a smart child with pending rules loses expired items too', async () => {
+  addContentRow('e-day', WS, ['e1']); addContentRow('e-keep', WS, ['e1']); addContentRow('e-sync');
+  const s = await newPlaylist('E smart', 'alice', WS, { smart_rules: { rules: [{ field: 'tag', op: 'has', value: 'e1' }] } });
+  assert.equal((await release(s)).status, 200);
+  const p = await newPlaylist('E parent');
+  await add(p, { content_id: 'c-parent', duration_sec: 10 });
+  await add(p, { child_playlist_id: s });
+  assert.equal((await release(p)).status, 200);
+  assert.equal((await call('PUT', `/api/playlists/${s}`, 'alice', { smart_rules: { rules: [{ field: 'tag', op: 'has', value: 'zzz' }] } })).status, 200);
+  assert.equal(row(s).status, 'draft');
+  rawInsert(p, 'e-sync');
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'e-day'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.deepEqual(liveIds(s), ['e-keep'], 'the smart child\'s own screens lose the expired item, its draft rules stay unreleased');
+  assert.equal(row(s).status, 'draft');
+  assert.equal(row(s).published_smart_rules.includes('e1'), true);
+  assert.deepEqual(liveIds(p), ['c-parent', 'e-keep'], 'the parent: no expired item, no raw row');
+});
+
+test('Low 4: a released child whose items all expired is refused with a release message, not "add an item"', async () => {
+  addContentRow('l4-a');
+  const child = await newPlaylist('L4 child'); await add(child, { content_id: 'l4-a', duration_sec: 10 });
+  assert.equal((await release(child)).status, 200);
+  const p = await newPlaylist('L4 parent'); await add(p, { content_id: 'c-parent', duration_sec: 10 }); await add(p, { child_playlist_id: child });
+  db.prepare("UPDATE content SET is_active = 0 WHERE id = 'l4-a'").run();
+  const r = await call('POST', `/api/playlists/${p}/publish`, 'alice');
+  assert.equal(r.status, 400); assert.equal(r.json.code, 'child_release_empty');
+  assert.match(r.json.error, /Publish a new version/);
+});
+
+test('Low 1: a mute toggle writes the released rows only in an approval workspace', async () => {
+  const { emitMuteChanged } = require('../lib/mute-sync');
+  const req = { app: { get: () => ({ of: () => nsp }) } };
+  const structOf = (id) => row(id).published_structure;
+  // Open workspace: the column is untouched (byte-identical to before this change).
+  const openBefore = structOf(F.oChild);
+  db.prepare("UPDATE playlist_items SET muted = 1 WHERE playlist_id = ? AND content_id = 'o-live'").run(F.oChild);
+  emitMuteChanged(req, { playlist_id: F.oChild, content_id: 'o-live' }, true);
+  assert.equal(structOf(F.oChild), openBefore);
+  // Approval workspace: the released row follows the live toggle, so a rebuild keeps it.
+  emitMuteChanged(req, { playlist_id: F.child, content_id: 'c-live' }, true);
+  assert.equal(JSON.parse(structOf(F.child)).find((r) => r.content_id === 'c-live').muted, 1);
 });

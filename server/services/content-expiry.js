@@ -51,6 +51,25 @@ function sweepExpiredContent(socketIo = io) {
     }
   } catch (_) { /* no corporate tables */ }
 
+  /*
+   * ⚠️ APPROVAL workspaces: also every playlist whose LIVE copy plays the content, whatever its status
+   * or current rows. A parent waiting for review still shows its last release, and a draft that
+   * removed the item still has it live; a smart playlist with pending rule edits likewise. Their
+   * republish there is rebuilt from what was released (routes/playlists.js systemRepublishMode), so
+   * this only takes the expired item off screens. A PUBLISHED smart playlist is left to the smart
+   * refresh below (its own gate). Without approval nothing changes: a draft's publish would put the
+   * draft live, so drafts are left alone as always. Local rows only (w.origin_node_id IS NULL, the
+   * LOCAL_ROWS_SQL rule): a copied workspace is the primary's to publish.
+   */
+  try {
+    const like = (v) => `%${String(v).replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+    const q = db.prepare(`SELECT p.id FROM playlists p JOIN workspaces w ON w.id = p.workspace_id
+                           WHERE w.require_approval = 1 AND w.origin_node_id IS NULL AND p.published_snapshot IS NOT NULL
+                             AND (p.smart_rules IS NULL OR p.status != 'published')
+                             AND p.published_snapshot LIKE ? ESCAPE '\\'`);
+    for (const cid of expired) for (const r of q.all(like(cid))) if (!affected.includes(r.id)) affected.push(r.id);
+  } catch (e) { console.error('[content-expiry] approval-workspace lookup failed', e); }
+
   // Deactivate in one statement (the once-only marker flip).
   db.prepare(`UPDATE content SET is_active = 0 WHERE id IN (${ph})`).run(...expired);
 

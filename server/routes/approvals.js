@@ -64,6 +64,15 @@ router.get('/mine', requireWorkspaceRead, (req, res) => {
 router.post('/submit', requireWorkspaceWrite, (req, res) => {
   const { resource_type: type, resource_id: id, note } = req.body || {};
   if (!revisions.RESOURCE_TYPES.includes(type) || !id) return res.status(400).json({ error: 'resource_type and resource_id are required' });
+  // A playlist whose nested playlist would play nothing could never be released (lib/releases.js):
+  // say so now, rather than after a reviewer's approval that the child's own release would stale.
+  if (type === 'playlist') {
+    const pl = db.prepare('SELECT workspace_id FROM playlists WHERE id = ?').get(String(id));
+    if (pl && pl.workspace_id === req.workspaceId && require('../lib/release-policy').approvalRequired(db, pl.workspace_id)) {
+      const empty = require('./playlists').emptyChildRefusal(String(id));
+      if (empty) return res.status(empty.status).json({ error: empty.error, code: empty.code || 'child_empty' });
+    }
+  }
   try {
     res.status(201).json(approvals.submit(db, { type, id: String(id), workspaceId: req.workspaceId, actor: actor(req), note, ip: req.ip }));
   } catch (e) { fail(res, e); }
