@@ -21,9 +21,7 @@ oldest first), the most items to include (up to 500) and how long each image sho
 The editor previews what matches as you change the rules. Rule changes go live when you **Publish**.
 Once published, the playlist updates by itself when content is added, tagged, expired or deleted.
 In a workspace that requires approval, newly matching content waits for an approved release, and
-content that stops matching comes off screens straight away (unless the playlist sits inside a
-published playlist with a change still waiting for review, such as files a folder sync added: then
-it waits for that review, so the waiting change is not put on screens with it). "On this day" playlists are the
+content that stops matching comes off screens straight away. "On this day" playlists are the
 exception: their daily change goes live by itself (see "Under approval" below).
 
 ## "On this day"
@@ -110,7 +108,9 @@ goes live without a review, the same way a data source's images do. Once the pla
   the library: the Reviews page says so, with the number of items and the first names.
 - A published playlist that contains it, or a playlist next to it inside one, must have no
   unreviewed change either (including files a folder sync added that wait for review), or the
-  daily change waits.
+  day's additions wait; removals still go live. Changes that need no review do not count: a
+  rename, content or a layout that was deleted, items renumbered in the same order, a renamed
+  head office slot.
 
 ### When nothing matches today
 

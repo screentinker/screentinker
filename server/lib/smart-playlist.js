@@ -424,9 +424,18 @@ function reviewedPool(db, playlistId) {
 }
 
 /*
- * Is this (hand-built) playlist's authored state exactly what a person last released? Compared with
- * its last published revision, name and description apart (they apply live, without review). No
- * published revision: not known to be released.
+ * Is this (hand-built) playlist's authored state what a person last released? Compared with its last
+ * published revision, leaving out what ordinary operations change WITHOUT a revision, so a parent
+ * does not stall its daily child for good:
+ *   - the name and description (they apply live);
+ *   - items whose content, widget, nested playlist or layout no longer exists, or whose content is
+ *     inactive (a delete removes the row and scrubs the snapshot, an expiry switches it off);
+ *   - the sort_order numbers themselves: only the items' relative order counts (a folder sync
+ *     renumbers 0..n on every pass);
+ *   - a zone or layout that no longer exists (a layout delete);
+ *   - a corporate slot's name (renamed in place).
+ * What remains is what a person would have to review: an item added, removed, reordered or changed.
+ * No published revision: not known to be released.
  */
 function releasedAsIs(db, pid) {
   const rv = require('./revisions');
@@ -434,7 +443,37 @@ function releasedAsIs(db, pid) {
     const rel = rv.lastPublished(db, 'playlist', pid);
     const cap = rel && rv.captureState(db, 'playlist', pid);
     if (!cap) return false;
-    const authored = (st) => { const { name, description, ...rest } = st || {}; return rv.hashState(rest); };   // eslint-disable-line no-unused-vars
+    const exists = new Map();
+    const tryPrep = (f) => { try { return f(); } catch (_) { return null; } };   // a table missing from a hand-built schema
+    const Q = {
+      content: tryPrep(() => db.prepare('SELECT 1 FROM content WHERE id = ? AND COALESCE(is_active, 1) = 1')),
+      widget: tryPrep(() => db.prepare('SELECT 1 FROM widgets WHERE id = ?')),
+      playlist: tryPrep(() => db.prepare('SELECT 1 FROM playlists WHERE id = ?')),
+      layout: tryPrep(() => db.prepare('SELECT 1 FROM layouts WHERE id = ?')),
+      zone: tryPrep(() => db.prepare('SELECT 1 FROM layout_zones WHERE id = ?')),
+    };
+    const has = (kind, id) => {
+      if (!id || !Q[kind]) return false;
+      const k = kind + '|' + id;
+      if (!exists.has(k)) exists.set(k, !!Q[kind].get(id));
+      return exists.get(k);
+    };
+    const CONTENT = 'content', WIDGET = 'widget', PLAYLIST = 'playlist', LAYOUT = 'layout', ZONE = 'zone';
+    const live = (it) => (it.content_id ? has(CONTENT, it.content_id) : true)
+      && (it.widget_id ? has(WIDGET, it.widget_id) : true)
+      && (it.child_playlist_id ? has(PLAYLIST, it.child_playlist_id) : true)
+      && (it.layout_ref_id ? has(LAYOUT, it.layout_ref_id) : true);
+    const authored = (st) => {
+      const { name, description, items, layout_id, ...rest } = st || {};   // eslint-disable-line no-unused-vars
+      const out = { ...rest };
+      if (layout_id && has(LAYOUT, layout_id)) out.layout_id = layout_id;
+      out.items = (Array.isArray(items) ? items : []).filter((it) => it && live(it)).map((it) => {
+        const { sort_order, slot_name, zone_id, ...keep } = it;   // eslint-disable-line no-unused-vars
+        if (zone_id && has(ZONE, zone_id)) keep.zone_id = zone_id;
+        return keep;
+      });
+      return rv.hashState(out);
+    };
     return authored(rv.parseJson(rel.state, null)) === authored(cap.state);
   } catch (_) { return false; }
 }
@@ -715,15 +754,9 @@ function refreshNow(db, publish, workspaceId, opts = {}) {
         const before = contentIdsOf(row && row.published_snapshot);
         const addsSomething = !before || [...after].some((cid) => !before.has(cid));
         if (addsSomething) continue;
-        /*
-         * ⚠️ Removal-only, but publishPlaylist republishes this playlist (a parent target is hand-
-         * built) and every published parent and campaign above it, flattening their CURRENT items.
-         * One with an unreviewed change while still 'published' (a folder sync's new files, waiting
-         * for review) would carry that change onto screens. Hold until it is reviewed. Names and
-         * descriptions are not part of the comparison (releasedAsIs), so a rename never holds.
-         */
-        const own = db.prepare('SELECT smart_rules FROM playlists WHERE id = ?').get(id);
-        if ((own && !own.smart_rules && !releasedAsIs(db, id)) || republishedAncestors(db, id).some((a) => !releasedAsIs(db, a))) continue;
+        // Removal-only goes live as it always has: expired, deleted, untagged content must come off
+        // screens. (A parent republished here flattens its current items; making every parent
+        // rebuild in a gated workspace use its last RELEASED state is a separate change.)
       }
       seen.add(id);
       // As system: a rule-driven refresh is bookkeeping, not the act of whoever's upload set it off.

@@ -946,7 +946,7 @@ test('"On this day" under approval, review fixes: unreviewed parent items, no re
   await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
 });
 
-test('"On this day" under approval, second review: a refused skip is judged on full matches, removal-only never republishes an unreviewed parent, pool bookkeeping', { skip: 86400000 - (Date.now() % 86400000) < 3 * 60 * 1000 && 'within 3 minutes of UTC midnight' }, async () => {
+test('"On this day" under approval, second review: a refused skip is judged on full matches, removals always go live, ordinary parent operations do not stall it, pool bookkeeping', { skip: 86400000 - (Date.now() % 86400000) < 3 * 60 * 1000 && 'within 3 minutes of UTC midnight' }, async () => {
   const smart = require('../lib/smart-playlist');
   const policy = require('../lib/release-policy');
   const { publishPlaylist } = require('../routes/playlists');
@@ -972,6 +972,10 @@ test('"On this day" under approval, second review: a refused skip is judged on f
   addPhoto('r1e-a', `2019-${today} 10:00:00`, 'r1e');
   addPhoto('r1e-evil', '', 'none');
   addPhoto('r1e-s', '', 'r1es');
+  addPhoto('q1-keep', '', 'r1es');
+  addPhoto('q1-exp', '', 'r1es');
+  const r1eC = require('crypto').randomUUID();
+  addPhoto(r1eC, '', 'none');
   const daily = (await call('POST', '/api/playlists', 'alice', { name: 'R1e memories', smart_rules: RULES })).json.id;
   const firstSub = await review(daily);
   const tagSmart = (await call('POST', '/api/playlists', 'alice', { name: 'R1e tagged', smart_rules: { rules: [{ field: 'tag', op: 'has', value: 'r1es' }] } })).json.id;
@@ -979,8 +983,13 @@ test('"On this day" under approval, second review: a refused skip is judged on f
   const parent = (await call('POST', '/api/playlists', 'alice', { name: 'R1e parent' })).json.id;
   assert.equal((await call('POST', `/api/playlists/${parent}/items`, 'alice', { child_playlist_id: daily })).status, 201);
   assert.equal((await call('POST', `/api/playlists/${parent}/items`, 'alice', { child_playlist_id: tagSmart })).status, 201);
+  assert.equal((await call('POST', `/api/playlists/${parent}/items`, 'alice', { content_id: r1eC })).status, 201);
+  // The parent plays in a layout zone (for the layout delete below).
+  db.prepare("INSERT INTO layouts (id,user_id,workspace_id,name,width,height) VALUES ('l-r1e',?,?,'R1e layout',1920,1080)").run(users.alice, WS);
+  db.prepare("INSERT INTO layout_zones (id,layout_id,name,x_percent,y_percent,width_percent,height_percent,sort_order) VALUES ('z-r1e','l-r1e','Main',0,0,100,100,0)").run();
+  db.prepare("UPDATE playlist_items SET zone_id = 'z-r1e' WHERE playlist_id = ?").run(parent);
   await review(parent);
-  assert.deepEqual(snapOf(parent).sort(), ['r1e-a', 'r1e-s']);
+  assert.deepEqual(snapOf(parent).sort(), ['q1-exp', 'q1-keep', 'r1e-a', 'r1e-s', r1eC].sort());
 
   // A folder sync's unreviewed file on the parent (status stays 'published').
   db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,9,10)').run(parent, 'r1e-evil');
@@ -993,25 +1002,51 @@ test('"On this day" under approval, second review: a refused skip is judged on f
   assert.deepEqual(snapOf(daily), ['r1e-a'], 'held: the new upload counts as an addition');
   assert.ok(!snapOf(parent).includes('r1e-evil'), 'the parent\'s unreviewed file stayed off screens');
 
-  // R1b (a hole on base too): the day simply empties, removal-only. The parent would be republished
-  // with its unreviewed file, so the removal waits until the parent is reviewed.
+  // Removal-only refreshes go live exactly as on base, dirty parent or not: expired, deleted and
+  // untagged content must come off screens. (The parent republished here still flattens its current
+  // items, the unreviewed file included: base behaviour, which the separate parent-release change
+  // addresses by rebuilding parents from their last released state.)
   db.prepare('UPDATE content SET expires_at = 1 WHERE id = ?').run('r1e-new');
   refresh();
-  assert.ok(!snapOf(parent).includes('r1e-evil'), 'removal-only did not republish the unreviewed parent');
-  assert.deepEqual(snapOf(daily), ['r1e-a']);
-  // The same for an ordinary smart playlist's removal under that parent.
+  assert.deepEqual(snapOf(daily), [], 'the empty day went live');
+  // Q1a: the expiry sweep takes an expired item off a smart playlist under that dirty parent.
+  db.prepare('UPDATE content SET expires_at = ? WHERE id = ?').run(nowSec - 10, 'q1-exp');
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.deepEqual(snapOf(tagSmart).sort(), ['q1-keep', 'r1e-s'], 'the expired item left the smart playlist\'s screens');
   db.prepare(`UPDATE content SET tags = '[]' WHERE id = 'r1e-s'`).run();
   refresh();
-  assert.ok(!snapOf(parent).includes('r1e-evil'));
-  assert.deepEqual(snapOf(tagSmart), ['r1e-s'], 'held with it');
+  assert.deepEqual(snapOf(tagSmart), ['q1-keep'], 'and an untagged one');
 
-  // R1d: once the parent is as reviewed again, a rename (live, unreviewed) does not hold anything.
+  // The parent as reviewed again; a rename (live, unreviewed) does not stop the daily change.
   db.prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND content_id = ?').run(parent, 'r1e-evil');
   assert.equal((await call('PUT', `/api/playlists/${parent}`, 'alice', { name: 'R1e parent, renamed' })).status, 200);
+  const nextDay = async (on, why) => {
+    db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${on ? today : otherDay} 10:00:00`, 'r1e-a');
+    refresh();
+    assert.deepEqual(snapOf(daily), on ? ['r1e-a'] : [], why);
+  };
+  await nextDay(true, 'after a rename');
+  // Ordinary operations that change the parent without a revision do not stall it either:
+  // a content delete (the row goes with the content, the snapshot is scrubbed)...
+  await nextDay(false, 'removal');
+  assert.equal((await call('DELETE', `/api/content/${r1eC}`, 'admin')).status, 200);
+  await nextDay(true, 'after a content delete in the parent');
+  assert.ok(snapOf(parent).includes('r1e-a'));
+  // ...a folder sync renumbering the items in the same order...
+  await nextDay(false, 'removal');
+  db.prepare('UPDATE playlist_items SET sort_order = sort_order * 3 + 7 WHERE playlist_id = ?').run(parent);
+  await nextDay(true, 'after the items were renumbered');
+  // ...and a layout delete (its zones and the playlist's layout go).
+  await nextDay(false, 'removal');
+  assert.equal((await call('DELETE', '/api/layouts/l-r1e', 'admin')).status, 200);
+  await nextDay(true, 'after a layout delete');
+  // A genuinely new item on the parent still holds the daily change (it would go live with it).
+  db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,99,10)').run(parent, 'r1e-evil');
+  await nextDay(false, 'removal goes live as on base');
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${today} 10:00:00`, 'r1e-a');
   refresh();
-  assert.deepEqual(snapOf(daily), [], 'the empty day went through');
-  assert.deepEqual(snapOf(tagSmart), [], 'and the untagged item came off');
-  assert.deepEqual(snapOf(parent), [], 'the parent republished');
+  assert.deepEqual(snapOf(daily), [], 'an addition waits while the parent has an unreviewed item');
+  db.prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND content_id = ?').run(parent, 'r1e-evil');
 
   // L2: an older published submission's pool is pruned, but what it added is still said.
   addPhoto('r1e-b', `2017-${otherDay} 10:00:00`, 'r1e');
