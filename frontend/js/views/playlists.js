@@ -6,7 +6,7 @@ import { openContentPicker } from '../components/content-picker.js';
 import { t, tn } from '../i18n.js';
 import { frameDeviceOutput, displayAspectRatio } from '../lib/device-frame.js';
 import { renderApprovalBar, approvalSettings } from '../components/approval-actions.js';
-import { openSmartRulesModal, rulesSummary, loadFolders, DEFAULT_RULES } from '../components/smart-rules.js';
+import { openSmartRulesModal, rulesSummary, loadFolders, DEFAULT_RULES, onThisDayNotes, memoryLabel } from '../components/smart-rules.js';
 import * as cui from '../components/corporate-ui.js';
 import { openSlotDialog } from '../components/corporate-slot-dialog.js';
 import { confirmAccessibility } from '../components/accessibility.js';
@@ -765,6 +765,7 @@ function renderDetailContent(container, playlist) {
       title: t('smart.title_edit', { name: playlist.name }),
       // ⚠️ Never the defaults while real rules exist: saving them would overwrite the playlist.
       initial: (playlist.smart && playlist.smart.rules) || parseStoredRules(playlist.smart_rules) || DEFAULT_RULES,
+      playlistId: playlist.id,
       onSave: async (rules) => {
         await api.updatePlaylist(playlist.id, { smart_rules: rules });
         showToast(t('smart.toast.saved'), 'info');
@@ -1448,13 +1449,22 @@ async function renderSmart(playlist) {
       <div style="font-size:13px;color:#c7d2fe;font-weight:600;margin-bottom:4px">✦ ${t('smart.panel_title')}</div>
       <div style="font-size:13px;color:var(--text-primary);margin-bottom:4px">${esc(rulesSummary(smart.rules, folders))}</div>
       <div style="font-size:12px;color:var(--text-muted)">${t('smart.panel_hint')}</div>`;
+    // #1004: which day and zone an "On this day" playlist is showing. Text only: the zone name is
+    // data from a screen's own report.
+    for (const line of onThisDayNotes(smart.on_this_day)) {
+      const el = document.createElement('div');
+      el.style.cssText = 'font-size:12px;color:var(--text-secondary);margin-top:4px';
+      el.textContent = line;
+      panel.appendChild(el);
+    }
   }
   if (!itemsEl) return;
   if (!smart.items.length) {
+    const otd = !!smart.on_this_day;
     itemsEl.innerHTML = `
       <div style="text-align:center;padding:40px;color:var(--text-muted);border:2px dashed var(--border);border-radius:var(--radius-lg)">
-        <p style="margin-bottom:8px">${t('smart.empty')}</p>
-        <p style="font-size:13px">${t('smart.empty_hint')}</p>
+        <p style="margin-bottom:8px">${t(otd ? 'smart.otd.empty' : 'smart.empty')}</p>
+        <p style="font-size:13px">${t(otd ? 'smart.otd.empty_hint' : 'smart.empty_hint')}</p>
       </div>`;
     return;
   }
@@ -1468,7 +1478,7 @@ async function renderSmart(playlist) {
       </div>
       <div style="flex:1;min-width:0">
         <div style="font-size:14px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.filename)}</div>
-        <div style="font-size:12px;color:var(--text-muted)">${esc(t(`smart.type.${it.type}`))}</div>
+        <div style="font-size:12px;color:var(--text-muted)">${esc(t(`smart.type.${it.type}`))}${memoryLabel(it) ? ` · ${esc(memoryLabel(it))}` : ''}</div>
       </div>
     </div>`).join('')}`;
   try { hydrateAuthImages(itemsEl); } catch { /* thumbnails are cosmetic */ }

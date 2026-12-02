@@ -93,6 +93,13 @@ function sanitizeConfigForRole(cfg, req, type) {
   // A Google Sheet link IS the read grant for every tab of that spreadsheet, and a REST body can
   // carry credentials of its own: a read-only member sees the data, not the keys to the source.
   if (type === 'sheets' && safe.url) safe.url = 'https://docs.google.com/spreadsheets/d/***';
+  // A private calendar address carries its key in the PATH (Google ".../private-<key>/basic.ics",
+  // iCloud ".../published/2/<key>", Outlook ".../<key>/calendar.ics"), which the query redaction
+  // above does not touch: a read-only member sees the host only (#1002).
+  if (type === 'ical' && safe.url) {
+    const m = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)/i.exec(String(safe.url));
+    safe.url = m ? `${m[1]}/***` : '***';
+  }
   if (safe.body) safe.body = '[redacted]';
   if (safe.ics_data) safe.ics_data = '[redacted]';
   if (safe.raw_data) safe.raw_data = '[redacted]';
@@ -215,6 +222,12 @@ router.get('/:id', (req, res) => {
 function imageFacts(row, wsId) {
   let status = null;
   try { status = row.image_status ? JSON.parse(row.image_status) : null; } catch (_) { status = null; }
+  // A pass cut short by a restart leaves its running mark behind; past any pass's time budget it is stale.
+  if (status && status.running) {
+    const images = require('../lib/data-sources/images');
+    const budgetSec = Math.ceil((images.LIMITS.syncBudgetMs + images.LIMITS.timeoutMs) / 1000) + 60;
+    if (!(Number(status.started_at) > Math.floor(Date.now() / 1000) - budgetSec)) { const { running: _r, started_at: _s, ...rest } = status; status = rest; }
+  }
   return { image_status: status, image_fields: require('../lib/data-sources/images').fieldImages(row.id, wsId) };
 }
 
@@ -489,7 +502,10 @@ router.post('/:id/refresh', requireWorkspaceWrite, async (req, res, next) => {
       return res.status(404).json({ error: 'Data source not found' });
     }
 
-    const synced = await syncDataSource(row, true);
+    // The data is fetched and stored before this answers; the slide images it points at (#940)
+    // download in the background, so a slow image host cannot hold the request past a proxy's
+    // timeout. images_pending says they are still coming; the card shows the pass running.
+    const synced = await syncDataSource(row, true, { imagesInBackground: true });
     res.json({
       status: 'ok',
       last_status: synced.last_status,
@@ -501,6 +517,7 @@ router.post('/:id/refresh', requireWorkspaceWrite, async (req, res, next) => {
       changed_keys: Array.isArray(synced.changed_keys) ? synced.changed_keys : [],
       // How many slides show a changed field and so reload. 0 = the change is in fields nobody shows.
       slides_updated: Number(synced.slides_updated) || 0,
+      images_pending: synced.images_pending === true,
       data: synced.data,
     });
   } catch (err) {

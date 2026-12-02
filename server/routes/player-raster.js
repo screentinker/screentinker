@@ -197,6 +197,7 @@ const RASTER_EXTRA_PERIODS = {
   'room-display': 60,     // meetings start and end
   queue: 15,              // "Now serving": the number changes when staff press Next
   curbside: 15,           // curbside pickup: cars arrive and are acknowledged
+  calendar: 300,          // the day, what has finished and the countdowns move with the clock
   'menu-board': 300,      // prices and 86'd items come from a data source
   template: 300,          // a template may bind data or draw the time
   'bi-dashboard': 300,

@@ -89,6 +89,20 @@ test('renderPage: live cards replace the fallback; every catalog string is escap
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
 });
 
+test('renderPage: a filter button only for a category that has a card (#1009 Home & Family)', () => {
+  const html = gallery.renderPage(SHELL, gallery.cards(INDEX, {}));
+  assert.ok(!html.includes('data-filter="home"'), 'no home templates published yet: no empty filter');
+  assert.ok(!html.includes('data-filter="interactive"'));
+  const withHome = { ...INDEX, templates: [...INDEX.templates,
+    { id: 'kitchen-today', name: 'Kitchen wall: Today', kind: 'slide', tags: ['home', 'weather', 'data-source'], versions: [{ version: '1.0.0', sha256: SHA('9'), network: [] }] },
+    { id: 'someone-elses', name: 'Chore chart', kind: 'slide', tags: ['family'], versions: [{ version: '1.0.0', sha256: SHA('8'), network: [] }] }] };
+  const by = Object.fromEntries(gallery.cards(withHome, {}).map((c) => [c.id, c]));
+  assert.deepEqual(by['kitchen-today'].categories, ['home'], 'hand-placed, not "data" from its data-source tag');
+  assert.equal(by['kitchen-today'].liveData, true, 'the data-source tag still shows the Live data chip');
+  assert.deepEqual(by['someone-elses'].categories, ['home'], 'placed by tag');
+  assert.ok(gallery.renderPage(SHELL, Object.values(by)).includes('data-filter="home"'));
+});
+
 test('renderPage: no cards (no catalog yet, or library off) -> the committed shell, untouched', () => {
   assert.equal(gallery.renderPage(SHELL, []), SHELL);
   assert.equal(gallery.renderPage('<html>no markers</html>', gallery.cards(INDEX, {})), '<html>no markers</html>');

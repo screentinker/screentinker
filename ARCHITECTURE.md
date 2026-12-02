@@ -82,7 +82,7 @@ The properties it adds, and what holds them:
 | The replica never applies a write for a copied workspace: it proxies (or refuses) every non-GET | `test_replica_refuses_or_proxies_every_non_get_for_remote_workspaces` (unit + two-process) |
 | The two routers outside the resolver that can name a workspace — `routes/workspaces.js` (rename, members, invites, create-in-org) and the import — forward to the primary too, and with the primary gone the replica's rows are byte-for-byte unchanged | `test_copied_workspace_rows_are_never_mutated_on_a_replica` |
 | `PRIMARY_URL` has no default and a failed proxy never tries another address (I9 for the write path) | `test_no_builtin_primary_url` |
-| One process owns the sweeps: heartbeat, scheduler, expiry, alerts, data sources, trial and nudge emails skip copied rows and the primary's users | `test_replica_never_runs_primary_sweeps` |
+| One process owns the sweeps: heartbeat, scheduler, expiry, alerts, data sources, the capture-date backfill, trial and nudge emails skip copied rows and the primary's users | `test_replica_never_runs_primary_sweeps` |
 | Primary down: reads keep answering from the copy, writes answer 503, lag reads `null` not `0` | `test_replica_serves_last_state_when_primary_down_and_reports_lag_unknown` |
 | Snapshot then incremental converges, including 200 rows published while the snapshot pages | `test_snapshot_then_incremental_converges` |
 | A dead primary is skipped, not waited on (the breaker module is finally called) | `test_circuit_breaker_is_constructed_by_the_replica_pull` |

@@ -1060,7 +1060,23 @@ router.post('/', (req, res) => {
 });
 
 const SMART_RULES_ERROR = 'smart_rules must be { match: "all"|"any", rules: [{ field, op, value }...] } with 1 to 20 rules '
-  + '(fields: tag, meta, type, folder, name)';
+  + '(fields: tag, meta, type, folder, name, date); a date rule takes an optional IANA timezone and a fallback '
+  + '("none", "others" with at least one other rule, or "folder" with fallback_folder)';
+
+// The editor's view of a resolve: the first 100 rows, each with its "On this day" year and date
+// source when the rules have a date rule, plus the day/zone it was evaluated for.
+function smartView(result, rules) {
+  return {
+    count: result.rows.length,
+    limit: rules.limit,
+    on_this_day: result.onThisDay,
+    items: result.rows.slice(0, 100).map((c) => ({
+      id: c.id, filename: c.filename, mime_type: c.mime_type, thumbnail_path: c.thumbnail_path,
+      duration_sec: c.duration_sec, type: smartPlaylist.contentType(c),
+      ...(result.memories.has(c.id) ? { memory: result.memories.get(c.id) } : {}),
+    })),
+  };
+}
 
 /*
  * What a rule set would select right now, for the editor's live preview. POST so a draft rule set
@@ -1072,15 +1088,19 @@ router.post('/smart-preview', (req, res) => {
   if (!ws || !resourceAccess(req, ws)) return res.status(403).json({ error: 'Access denied' });
   const rules = smartPlaylist.normalizeRules(req.body && req.body.smart_rules);
   if (!rules) return res.status(400).json({ error: SMART_RULES_ERROR });
-  const rows = smartPlaylist.matchContent(db, { workspace_id: req.workspaceId, user_id: req.user.id }, rules);
-  res.json({
-    count: rows.length,
-    limit: rules.limit,
-    items: rows.slice(0, 100).map((c) => ({
-      id: c.id, filename: c.filename, mime_type: c.mime_type, thumbnail_path: c.thumbnail_path,
-      duration_sec: c.duration_sec, type: smartPlaylist.contentType(c),
-    })),
-  });
+  // #1004: editing an existing playlist's rules, the "On this day" preview is evaluated in that
+  // playlist's screens' zone. The id is looked up in THIS workspace only: another workspace's id
+  // answers 404 exactly like an id that does not exist.
+  let target = { workspace_id: req.workspaceId, user_id: req.user.id };
+  const pid = req.body && req.body.playlist_id;
+  if (pid !== undefined && pid !== null && pid !== '') {
+    const own = typeof pid === 'string' && pid.length <= 64
+      ? db.prepare('SELECT id, workspace_id FROM playlists WHERE id = ? AND workspace_id = ?').get(pid, req.workspaceId)
+      : null;
+    if (!own) return res.status(404).json({ error: 'Playlist not found' });
+    target = { ...target, id: own.id };
+  }
+  res.json(smartView(smartPlaylist.resolveMatches(db, target, rules), rules));
 });
 
 /*
@@ -1217,15 +1237,9 @@ function editorPlaylistPayload(playlist) {
   let smart = null;
   if (playlist.smart_rules) {
     const rules = smartPlaylist.parseRules(playlist.smart_rules);
-    const rows = rules ? smartPlaylist.matchContent(db, playlist, rules) : [];
-    smart = {
-      rules,
-      count: rows.length,
-      items: rows.slice(0, 100).map((c) => ({
-        id: c.id, filename: c.filename, mime_type: c.mime_type, thumbnail_path: c.thumbnail_path,
-        duration_sec: c.duration_sec, type: smartPlaylist.contentType(c),
-      })),
-    };
+    const result = rules ? smartPlaylist.resolveMatches(db, playlist, rules) : { rows: [], onThisDay: null, memories: new Map() };
+    const view = smartView(result, rules || {});
+    smart = { rules, count: view.count, on_this_day: view.on_this_day, items: view.items };
   }
   const pausedCount = require('../lib/corporate/resolve').pausedCounts(db, playlist.workspace_id).get(playlistId) || 0;
   // Corporate: slot rows carry their slot (name, limits, fallback) so the editor can draw them as

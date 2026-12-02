@@ -25,6 +25,8 @@ const BUILTIN_WIDGET_TYPES = Object.freeze([
   'queue',
   // Curbside pickup (lib/curbside/widget.js).
   'curbside',
+  // Today and the next few days from iCal sources, with countdowns (lib/calendar-widget.js, #1002).
+  'calendar',
 ]);
 
 const RESERVED_WIDGET_TYPES = new Set([

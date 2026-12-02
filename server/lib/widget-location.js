@@ -9,6 +9,7 @@
  *   weather  location_source: 'screen'   the screen's latitude/longitude, labelled with its place
  *   clock    timezone_source: 'screen'   the screen's time zone
  *   radar    location_source: 'screen'   (the default for a radar; 'fixed' pins latitude/longitude)
+ *   calendar timezone_source: 'screen'   (the default for a calendar; 'fixed' uses its own zone, #1002)
  *
  * Resolved on the SERVER, in /api/widgets/:id/render, from the ?device=<id> every player already
  * appends (web, Android, Tizen, native). No player changes, so it works on screens in the field.
@@ -37,6 +38,7 @@ function followsScreen(type, cfg) {
   if (type === 'radar') return c.location_source !== 'fixed';
   if (type === 'weather') return c.location_source === 'screen';
   if (type === 'clock') return c.timezone_source === 'screen';
+  if (type === 'calendar') return c.timezone_source !== 'fixed';
   return false;
 }
 
@@ -86,14 +88,14 @@ function applyPlace(type, cfg, place) {
       if (place.label) c.label = place.label;
     }
   }
-  if (type === 'clock' && place.timezone) c.timezone = place.timezone;
+  if ((type === 'clock' || type === 'calendar') && place.timezone) c.timezone = place.timezone;
   return c;
 }
 
 /** 0 when the widget does not follow the screen (or the screen has no place); else 1..999999. */
 function revSalt(type, cfg, place) {
   if (!place || !followsScreen(type, cfg)) return 0;
-  const key = type === 'clock' ? String(place.timezone || '') : `${place.lat},${place.lon},${place.label}`;
+  const key = type === 'clock' || type === 'calendar' ? String(place.timezone || '') : `${place.lat},${place.lon},${place.label}`;
   if (key === '' || key === 'null,null,') return 0;
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }

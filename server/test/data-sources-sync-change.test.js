@@ -45,6 +45,13 @@ before(() => {
     db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config, updated_at) VALUES (?, 'ws-790', 'slide', 'S', ?, 100)")
       .run('w-' + id, JSON.stringify({ text: `{{ds:${id}.status}}` }));
   }
+  // #1002: a calendar widget and a template, both bound to the whole of one source.
+  db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config) VALUES ('ds-cal', 'ws-790', 'ds-cal', 'C', 'rest', ?)")
+    .run(JSON.stringify({ url: 'https://example.com/cal.json', shape: 'auto' }));
+  const calCfg = require('../lib/calendar-widget').normalizeConfig({ sources: [{ slug: 'ds-cal' }] });
+  db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config, updated_at) VALUES ('w-cal', 'ws-790', 'calendar', 'Cal', ?, 100)").run(JSON.stringify(calCfg));
+  db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config, updated_at) VALUES ('w-cal-tpl', 'ws-790', 'template', 'T', ?, 100)")
+    .run(JSON.stringify({ ds_refs: [{ slug: 'ds-cal' }] }));
 });
 
 for (const id of ['ds-obj', 'ds-tbl']) {
@@ -110,6 +117,45 @@ test('showsChange: tag keys, whole-source bindings and the fall-backs', () => {
   assert.equal(svc.showsChange(tags, 'menu', capped), true, 'the changed list was cut short');
   assert.equal(svc.showsChange(cfg({ ds_refs: [{ slug: 'menu' }] }), 'menu', ['stamp']), true, 'whole-source binding');
   assert.equal(svc.showsChange(cfg({ t: '{{ds:menu.{{param:x}}}}' }), 'menu', ['stamp']), true, 'a tag we cannot parse');
+});
+
+test('#1002: an iCal source\'s status and next-event fields move at every event start, the calendar widget only on its events', async () => {
+  // The keys the iCal resolver changes when an event starts (status, is_busy, current_*, next_*):
+  // more than MAX_CHANGED_KEYS, so the capped list alone could not tell.
+  const timeKeys = (busy) => Object.fromEntries(['status', 'status_detail', 'is_busy', 'current_title', 'current_time', 'current_start_iso',
+    'current_end_iso', 'next_title', 'next_time', 'next_date', 'next_start_iso', 'next_end_iso'].map((k) => [k, busy ? `${k}-busy` : `${k}-free`]));
+  const events = (title) => ({ event_count: 1, event_0_title: title, event_0_all_day: 'false', event_0_start_iso: '2026-12-02T14:00:00.000Z', event_0_end_iso: '2026-12-02T15:00:00.000Z', event_0_date: 'Today' });
+  BODY = JSON.stringify({ ...timeKeys(false), ...events('Dentist') });
+  await svc.syncDataSource('ds-cal', true);
+  const c0 = rev('w-cal');
+  const t0 = rev('w-cal-tpl');
+  await new Promise((r) => setTimeout(r, 1100));
+  BODY = JSON.stringify({ ...timeKeys(true), ...events('Dentist') });
+  const out = await svc.syncDataSource('ds-cal', true);
+  assert.equal(out.changed, true);
+  assert.equal(out.changed_keys.length, 10, 'the capped list the toast shows');
+  assert.equal(rev('w-cal'), c0, 'the calendar shows none of those fields: no reload');
+  assert.ok(rev('w-cal-tpl') > t0, 'a template bound to the whole source still moves, as before');
+  await new Promise((r) => setTimeout(r, 1100));
+  BODY = JSON.stringify({ ...timeKeys(true), ...events('Dentist (moved)') });
+  await svc.syncDataSource('ds-cal', true);
+  assert.ok(rev('w-cal') > c0, 'an event change moves the calendar');
+});
+
+test('#1002 showsChange for a calendar: only its event keys; null, or a capped list with nothing more, still moves it', () => {
+  const cal = JSON.stringify(require('../lib/calendar-widget').normalizeConfig({ sources: [{ slug: 'fam' }] }));
+  const status = ['status', 'is_busy', 'next_title', 'current_title'];
+  assert.equal(svc.showsChange(cal, 'fam', status, { widgetType: 'calendar' }), false);
+  assert.equal(svc.showsChange(cal, 'fam', ['status', 'event_2_start_iso'], { widgetType: 'calendar' }), true);
+  assert.equal(svc.showsChange(cal, 'fam', ['event_count'], { widgetType: 'calendar' }), true);
+  assert.equal(svc.showsChange(cal, 'fam', ['event_0_date', 'event_0_time'], { widgetType: 'calendar' }), false, 'display strings the page does not read');
+  assert.equal(svc.showsChange(cal, 'fam', null, { widgetType: 'calendar' }), true, 'first fill, delete, rename');
+  const capped = Array.from({ length: 10 }, (_, i) => 'next_' + i);
+  assert.equal(svc.showsChange(cal, 'fam', capped, { widgetType: 'calendar' }), true, 'cut short and no full list: maybe');
+  assert.equal(svc.showsChange(cal, 'fam', capped, { widgetType: 'calendar', allChanged: [...capped, 'status'] }), false);
+  assert.equal(svc.showsChange(cal, 'fam', capped, { widgetType: 'calendar', allChanged: [...capped, 'event_9_title'] }), true);
+  assert.equal(svc.showsChange(cal, 'fam', status), true, 'any other widget with a whole-source binding: as before');
+  assert.equal(svc.showsChange(cal, 'other', ['event_0_title'], { widgetType: 'calendar' }), false, 'not bound');
 });
 
 test('#790 scalarFieldDeltas: lowercased slug + exact key, scalars only, null when nothing patchable', () => {

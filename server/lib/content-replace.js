@@ -56,8 +56,14 @@ function pushDevices(reqOrIo, deviceIds) {
  * `keepHistory: false` (lib/data-sources/images.js only): the old bytes are not retained under
  * .history and no revision is recorded. For a server-managed item refreshed from a feed, where the
  * history would grow outside the storage quota and nobody restores a previous feed picture.
+ *
+ * `approval: false` (lib/data-sources/images.js only): the new bytes go live even when the
+ * workspace requires approval. Approval reviews what a PERSON authored; live data a slide pulls
+ * from a source is not authored and is never held for review (release-policy.js says the same of
+ * text from a data source). A system draft of a feed picture had no reviewer and stranded the
+ * change: the next conditional fetch answered 304 and the screens kept the old picture (#1000).
  */
-async function replaceContentBytes({ content, file, actor, writer = null, reqOrIo = null, keepHistory = true }) {
+async function replaceContentBytes({ content, file, actor, writer = null, reqOrIo = null, keepHistory = true, approval = true }) {
   if (writer) {
     const guard = require('./corporate/guard');
     try { guard.assertMediaWritable(writer, 'content', content.id); } catch (e) {
@@ -71,7 +77,7 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   }
   const policy = require('./release-policy');
   const revisions = require('./revisions');
-  const approvalOn = !!(content.workspace_id && policy.approvalRequired(db, content.workspace_id));
+  const approvalOn = approval !== false && !!(content.workspace_id && policy.approvalRequired(db, content.workspace_id));
 
   // Same content-derived naming as the main ingest path (lib/upload-sniff) — the caller
   // does not choose the extension here either. A non-media upload 400s.
@@ -124,7 +130,7 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   //     thumbnailed without .rotate(), re-introducing the EXIF-orientation bug (#170) that
   //     ingest fixes — a portrait photo came back landscape with blue bars;
   //   - both left width/height NULL for video, which is what the orientation-aware paths read.
-  const { width, height, durationSec, thumbnailPath } = await deriveMediaMetadata(abs, filepath, mime);
+  const { width, height, durationSec, thumbnailPath, takenAt } = await deriveMediaMetadata(abs, filepath, mime);
 
   // Bump the revision: this is the ONLY operation in the product that changes an asset's bytes
   // without changing its id, so it is the only thing that can make a player's cached copy wrong.
@@ -152,7 +158,7 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
     const prevDraft = revisions.parseJson(content.draft_json, null) || {};
     revisions.disposeDraftFiles(db, content.id, prevDraft, content);
     const { filepath: _f, thumbnail_path: _t, ...prevFields } = prevDraft;   // keep pending URL/caption edits, drop the old bytes
-    const draft = { ...prevFields, filepath, mime_type: mime, file_size: file.size, thumbnail_path: thumbnailPath, width, height, duration_sec: durationSec, byte_digest: newDigest, bundle_entry: bundleEntry };
+    const draft = { ...prevFields, filepath, mime_type: mime, file_size: file.size, thumbnail_path: thumbnailPath, width, height, duration_sec: durationSec, byte_digest: newDigest, bundle_entry: bundleEntry, taken_at: takenAt || '' };
     db.prepare('UPDATE content SET draft_json = ? WHERE id = ?').run(JSON.stringify(draft), content.id);
     if (keepHistory) revisions.recordCurrent(db, 'content', content.id, { actor, summary: 'Replaced file (draft)' });
     return reply(200, { ...db.prepare('SELECT * FROM content WHERE id = ?').get(content.id), draft: true, pending_review: true });
@@ -202,10 +208,10 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
     if (retainedThumb) db.prepare('UPDATE revisions SET thumb_ref = ? WHERE resource_type = ? AND resource_id = ? AND thumb_ref = ?').run(retainedThumb, 'content', content.id, content.thumbnail_path);
     db.prepare(`UPDATE content
                    SET filepath = ?, mime_type = ?, file_size = ?, thumbnail_path = ?, width = ?, height = ?,
-                       duration_sec = ?, byte_digest = ?, bundle_entry = ?,
+                       duration_sec = ?, byte_digest = ?, bundle_entry = ?, taken_at = ?,
                        updated_at = MAX(CAST(strftime('%s','now') AS INTEGER), COALESCE(NULLIF(updated_at, 0), created_at) + 1)
                  WHERE id = ?`)
-      .run(filepath, mime, file.size, thumbnailPath, width, height, durationSec, newDigest, bundleEntry, content.id);
+      .run(filepath, mime, file.size, thumbnailPath, width, height, durationSec, newDigest, bundleEntry, takenAt || '', content.id);
     // Copies of the OLD bytes that were not retained above are not this row's any more.
     const stale = db.prepare("SELECT * FROM content_locations WHERE content_id = ? AND kind IN ('asset','thumb')").all(content.id);
     db.prepare("DELETE FROM content_locations WHERE content_id = ? AND kind IN ('asset','thumb')").run(content.id);

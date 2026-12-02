@@ -502,6 +502,32 @@ test('restoring a URL revision and publishing it actually releases that URL (eve
   assert.equal(releasedState.captions_enabled, 0);
 });
 
+test('#1004: restoring older photo bytes does not keep the newer photo\'s capture date; the restored bytes are read on release', async () => {
+  const sharp = require('sharp');
+  const jpegTaken = (stamp, bg) => sharp({ create: { width: 8, height: 8, channels: 3, background: bg } })
+    .jpeg().withExif({ IFD2: { DateTimeOriginal: stamp } }).toBuffer();
+  const CJ = 'c-appr-otd';
+  seedFile('otd-v1.jpg', await jpegTaken('2019:07:04 21:30:00', '#102030'));
+  db.prepare("INSERT INTO content (id,user_id,workspace_id,filename,filepath,mime_type,file_size,taken_at,updated_at) VALUES (?,?,?,?,?,'image/jpeg',10,'2019-07-04 21:30:00',100)")
+    .run(CJ, users.alice, WS, 'otd.jpg', 'otd-v1.jpg');
+  revisions.recordCurrent(db, 'content', CJ, { actor: { userId: users.alice }, summary: 'Uploaded' });
+  // Replaced by a photo taken in 2021 (the replace path writes its date with the bytes).
+  const retained = revisions.retainContentFile(db, CJ, 'otd-v1.jpg', 'r1');
+  db.prepare('UPDATE revisions SET file_ref = ? WHERE resource_type = ? AND resource_id = ? AND file_ref = ?').run(retained, 'content', CJ, 'otd-v1.jpg');
+  seedFile('otd-v2.jpg', await jpegTaken('2021:12:25 08:00:00', '#302010'));
+  db.prepare("UPDATE content SET filepath = 'otd-v2.jpg', taken_at = '2021-12-25 08:00:00', updated_at = updated_at + 1 WHERE id = ?").run(CJ);
+  revisions.recordCurrent(db, 'content', CJ, { actor: { userId: users.alice }, summary: 'Replaced file' });
+
+  const oldRev = revisions.list(db, 'content', CJ).find((r) => r.file_ref === retained);
+  assert.equal((await call('POST', `/api/revisions/content/${CJ}/${oldRev.id}/restore`, 'bob')).status, 200);
+  assert.equal(JSON.parse(db.prepare('SELECT draft_json FROM content WHERE id = ?').get(CJ).draft_json).taken_at, undefined, 'a restore draft carries no date of its own');
+  assert.equal((await call('POST', `/api/revisions/content/${CJ}/publish-draft`, 'bob')).status, 200);
+  const taken = () => db.prepare('SELECT taken_at FROM content WHERE id = ?').get(CJ).taken_at;
+  assert.notEqual(taken(), '2021-12-25 08:00:00', 'the replaced photo\'s date is gone at release');
+  for (let i = 0; i < 100 && taken() !== '2019-07-04 21:30:00'; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(taken(), '2019-07-04 21:30:00', 'the restored bytes were read without waiting for a reboot');
+});
+
 test('discarding a draft keeps the bytes that history still references', async () => {
   const list = revisions.list(db, 'content', CID);
   const withBytes = list.filter((r) => r.file_ref && revisions.resolveFileRef(r.file_ref) && fs.existsSync(revisions.resolveFileRef(r.file_ref)));

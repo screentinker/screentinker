@@ -79,20 +79,43 @@ And for the whole source: `entity_count` (how many of the listed entities were f
 (the ids Home Assistant did not know, comma-separated) and `updated`.
 
 **Attributes.** Only these are passed on, and only when the entity has them:
-`device_class`, `icon`, `battery_level`, `current_temperature`, `temperature`, `target_temp_high`,
-`target_temp_low`, `current_humidity`, `humidity`, `hvac_action`, `hvac_mode`, `preset_mode`,
-`fan_mode`, `pressure`, `wind_speed`, `wind_bearing`, `wind_gust_speed`, `visibility`, `dew_point`,
-`cloud_coverage`, `uv_index`, `apparent_temperature`, `temperature_unit`, `pressure_unit`,
-`wind_speed_unit`, `visibility_unit`, `attribution`, `media_title`, `media_artist`,
-`media_album_name`, `media_series_title`, `app_name`, `source`, `volume_level`, `is_volume_muted`,
-`brightness`, `color_temp_kelvin`, `current_position`, `percentage`, `next_rising`, `next_setting`,
-`elevation`, `azimuth`, `remaining`, `duration`, `finishes_at`, `minimum`, `maximum`, `step`, `min`,
-`max`.
+`device_class`, `icon`, `battery_level`, `battery`, `action`, `current_temperature`, `temperature`,
+`target_temp_high`, `target_temp_low`, `current_humidity`, `humidity`, `hvac_action`, `hvac_mode`,
+`preset_mode`, `fan_mode`, `pressure`, `wind_speed`, `wind_bearing`, `wind_gust_speed`, `visibility`,
+`dew_point`, `cloud_coverage`, `uv_index`, `apparent_temperature`, `temperature_unit`,
+`pressure_unit`, `wind_speed_unit`, `visibility_unit`, `precipitation_unit`, `ozone`, `attribution`,
+`media_title`, `media_artist`, `media_album_name`, `media_series_title`, `media_season`,
+`media_episode`, `media_channel`, `app_name`, `source`, `volume_level`, `is_volume_muted`,
+`brightness`, `color_temp_kelvin`, `current_position`, `percentage`, `message`, `start_time`,
+`end_time`, `all_day`, `event_type`, `next_rising`, `next_setting`, `next_dawn`, `next_dusk`,
+`rising`, `elevation`, `azimuth`, `remaining`, `duration`, `finishes_at`, `minimum`, `maximum`,
+`step`, `min`, `max`.
+
+Some useful ones by kind of entity:
+
+| Entity | Fields |
+|---|---|
+| A sensor | `<prefix>` (`21.5 °C`), `_unit`, `_device_class` |
+| Weather | `_state` (the condition, e.g. `partlycloudy`), `_temperature`, `_humidity`, `_wind_speed`, `_temperature_unit` |
+| A thermostat (climate) | `_current_temperature`, `_temperature` (the target), `_target_temp_low` / `_target_temp_high`, `_hvac_action` |
+| A light | `_state` (`on`/`off`), `_brightness` (0 to 255) |
+| A media player | `_media_title`, `_media_artist`, `_media_album_name`, `_app_name` |
+| A calendar | `_state` (`on` during an event), `_message` (the current or next event's title), `_start_time`, `_end_time`, `_all_day` |
+| A person | `_state` (`home`, `not_home` or a zone's name) |
+| A zone | `_state` (how many people are in it) |
+| A binary sensor | `_state` (`on`/`off`), `_device_class` (`door`, `motion`, `moisture`...) |
+| The sun | `_next_rising`, `_next_setting`, `_next_dawn`, `_next_dusk` |
 
 Other attributes are left out on purpose: cameras and media players carry access tokens and
-picture links with tokens in them, and people and device trackers carry GPS coordinates. None of
-that belongs on a screen. For presence, use the state: `{{ds:home.person_alex_state}}` is `home` or
-`not_home` (or the name of a zone).
+picture links with tokens in them, people and device trackers carry GPS coordinates, and a zone
+carries the coordinates of the place it marks. A calendar event's description and location (often
+a meeting link, a dial-in code or an address) and a media player's content id (a path or URL) are
+left out too. None of that belongs on a screen. For presence, use the state:
+`{{ds:home.person_alex_state}}` is `home` or `not_home` (or the name of a zone).
+
+**Forecasts.** Home Assistant no longer puts the weather forecast on the weather entity (since
+2024.3 it is only answered to a service call, which this read-only source never makes). For a
+forecast on a slide, use ScreenTinker's built-in **Weather** data source.
 
 The data source's **Variables** drawer lists every field with its current value; click one to copy
 its tag.

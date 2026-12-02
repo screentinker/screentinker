@@ -60,7 +60,12 @@ let ioInstance = null;
 // Sources with a sync in flight. The poller re-selected every stale row on each tick, so fifty
 // black-holing feeds (10s each, four at a time) queued fifty MORE waiters every minute behind
 // the ones still waiting; an operator's own refresh then sat minutes behind background retries.
-const inFlight = new Set();
+// A COUNT per source, not a flag: "Sync now" hands its image pass to the background (below), and a
+// second sync of the same source that finishes first must not clear the mark while the first
+// one's pass is still running.
+const inFlight = new Map();
+const enterFlight = (id) => inFlight.set(id, (inFlight.get(id) || 0) + 1);
+const leaveFlight = (id) => { const n = (inFlight.get(id) || 1) - 1; if (n > 0) inFlight.set(id, n); else inFlight.delete(id); };
 
 function pollDueDataSources() {
   try {
@@ -127,7 +132,13 @@ function checkForcedSyncBudget(workspaceId, now = Date.now()) {
  * @param {boolean} [force=false] Force refresh ignoring cache interval
  * @returns {Promise<object>} Updated data source row with parsed cached_data
  */
-async function syncDataSource(sourceOrId, force = false) {
+/**
+ * @param {object} [opts]
+ * @param {boolean} [opts.imagesInBackground=false] Answer once the data is stored and let the
+ *   source's image pass (#940) finish in the background; the result says `images_pending`. For
+ *   "Sync now", which a person waits on: an image pass may take minutes on slow hosts.
+ */
+async function syncDataSource(sourceOrId, force = false, opts = {}) {
   const row = typeof sourceOrId === 'string'
     ? db.prepare('SELECT * FROM data_sources WHERE id = ?').get(sourceOrId)
     : sourceOrId;
@@ -137,10 +148,10 @@ async function syncDataSource(sourceOrId, force = false) {
   }
   // The outbound ledger attributes this refresh's requests to the source's workspace, including the
   // background poller's, which serves no request (lib/outbound-ledger.js).
-  return require('../outbound-ledger').withContext({ workspaceId: row.workspace_id || null }, () => syncDataSourceRow(row, force));
+  return require('../outbound-ledger').withContext({ workspaceId: row.workspace_id || null }, () => syncDataSourceRow(row, force, opts));
 }
 
-async function syncDataSourceRow(row, force) {
+async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}) {
   if (force && row.workspace_id && !checkForcedSyncBudget(row.workspace_id)) {
     throw Object.assign(new Error('Rate limit exceeded for manual syncs in this workspace'), { code: 'rate-limit' });
   }
@@ -164,7 +175,10 @@ async function syncDataSourceRow(row, force) {
     };
   }
 
-  inFlight.add(row.id);
+  enterFlight(row.id);
+  // Set when the image pass was handed to the background: it releases inFlight when it ends, so the
+  // poller does not start this source again while its images are still downloading.
+  let handedOff = false;
   try {
     let resolvedData = null;
 
@@ -214,7 +228,9 @@ async function syncDataSourceRow(row, force) {
     const doneSec = Math.floor(Date.now() / 1000);
     const cachedJson = JSON.stringify(resolvedData);
     const dataChanged = !row.cached_data || cachedJson !== row.cached_data;
-    const keysChanged = dataChanged ? changedKeys(row.cached_data, resolvedData) : [];
+    // All of them for the calendar widget (showsChange), the first MAX_CHANGED_KEYS for everything else.
+    const allKeysChanged = dataChanged ? changedKeys(row.cached_data, resolvedData, Infinity) : [];
+    const keysChanged = allKeysChanged.slice(0, MAX_CHANGED_KEYS);
     let slidesUpdated = 0;
 
     if (dataChanged) {
@@ -229,7 +245,7 @@ async function syncDataSourceRow(row, force) {
       // so those widgets just reload). See scalarFieldDeltas for the keying and what it leaves out.
       const deltaFields = row.cached_data ? scalarFieldDeltas(row.slug, keysChanged, resolvedData) : null;
       // Only the widgets that SHOW a changed field (#790). A first fill (no previous cache) moves them all.
-      slidesUpdated = bumpDependentWidgets(row, doneSec, row.cached_data ? keysChanged : null, deltaFields).length;
+      slidesUpdated = bumpDependentWidgets(row, doneSec, row.cached_data ? keysChanged : null, deltaFields, { allChanged: allKeysChanged }).length;
     } else {
       // Data did not change: update heartbeat/fetch timestamp only, do not defeat immutable cache
       db.prepare(`
@@ -245,19 +261,37 @@ async function syncDataSourceRow(row, force) {
      * reaches the screen one step after its words (on a changed address the slide shows the new words
      * over the last picture until the download lands, then reloads once more). Fields whose image
      * changed move the slides showing them. Never fails the sync.
+     *
+     * With imagesInBackground ("Sync now") the answer does not wait for it: the pass can take up to
+     * the image module's syncBudgetMs plus one download when hosts are slow or the shared fetch slots
+     * are busy, which is past what a proxy holds a request open for. The same pass runs, under the
+     * same per-organization slots and per-minute ceiling; only the caller stops waiting.
      */
-    try {
-      const img = await require('./images').syncImages(row, resolvedData);
-      const imageFields = img && Array.isArray(img.changedFields) ? img.changedFields : [];
-      if (imageFields.length) {
+    const imagePass = async () => {
+      try {
+        const img = await require('./images').syncImages(row, resolvedData);
+        const imageFields = img && Array.isArray(img.changedFields) ? img.changedFields : [];
+        if (!imageFields.length) return 0;
         // A revision strictly after the text bump above: the same second would be the same rev, and a
         // screen that fetched the page in between would keep the old picture under it.
         const at = Math.max(Math.floor(Date.now() / 1000), dataChanged ? doneSec + 1 : 0);
-        const n = bumpDependentWidgets(row, at, imageFields, null, { strictlyAfter: true }).length;
-        slidesUpdated = Math.max(slidesUpdated, n);
+        return bumpDependentWidgets(row, at, imageFields, null, { strictlyAfter: true }).length;
+      } catch (e) {
+        console.warn(`[data-sources] images for "${row.slug}": ${e && e.message}`);
+        return 0;
       }
-    } catch (e) {
-      console.warn(`[data-sources] images for "${row.slug}": ${e && e.message}`);
+    };
+    let imagesPending = false;
+    if (imagesInBackground) {
+      let work = false;
+      try { work = require('./images').hasImageWork(row); } catch (_) { work = false; }
+      if (work) {
+        handedOff = true;
+        imagesPending = true;
+        imagePass().finally(() => leaveFlight(row.id));
+      }
+    } else {
+      slidesUpdated = Math.max(slidesUpdated, await imagePass());
     }
 
     return {
@@ -272,6 +306,8 @@ async function syncDataSourceRow(row, force) {
       changed_keys: keysChanged,
       // Widgets that got a new revision, i.e. will reload on the screens playing them.
       slides_updated: slidesUpdated,
+      // The image pass is still running (imagesInBackground); its slides reload when it lands.
+      images_pending: imagesPending,
     };
   } catch (err) {
     console.warn(`[data-sources] Sync failed for "${row.name}" (${row.id}): ${err.message}`);
@@ -298,7 +334,7 @@ async function syncDataSourceRow(row, force) {
       data: staleData,
     };
   } finally {
-    inFlight.delete(row.id);
+    if (!handedOff) leaveFlight(row.id);
   }
 }
 
@@ -332,7 +368,7 @@ function keepUpdatedStamp(data, prevJson) {
  * source can change hundreds of row keys at once and the toast only needs the first few.
  */
 const MAX_CHANGED_KEYS = 10;
-function changedKeys(prevJson, next) {
+function changedKeys(prevJson, next, limit = MAX_CHANGED_KEYS) {
   let prev = {};
   try { prev = prevJson ? JSON.parse(prevJson) : {}; } catch (_) { prev = {}; }
   if (!prev || typeof prev !== 'object') prev = {};
@@ -344,7 +380,7 @@ function changedKeys(prevJson, next) {
     seen.add(k);
     if (JSON.stringify(next[k]) !== JSON.stringify(prev[k])) {
       out.push(k);
-      if (out.length >= MAX_CHANGED_KEYS) break;
+      if (out.length >= limit) break;
     }
   }
   return out;
@@ -415,14 +451,25 @@ function describeSyncError(err) {
  *     short, so a shown key may be missing from it);
  *   - a whole-source binding (`"slug":"<slug>"`: template ds_refs, table and menu bindings);
  *   - a `{{ds:slug.` that is not a plain `{{ds:slug.key}}` tag.
+ *
+ * Except the calendar widget (#1002), whose whole-source binding reads only the event list
+ * (lib/calendar-widget.js SHOWN_KEY_RE): it moves when one of those keys changed. `allChanged` is the
+ * uncapped list when the caller has it (a sync); without it a capped list still means "maybe".
  */
 const TAG_KEY_RE = /^[a-zA-Z0-9_]+\}\}/;
-function showsChange(config, slugLower, changed) {
+function showsChange(config, slugLower, changed, { widgetType = null, allChanged = null } = {}) {
   const cfg = String(config);
   const lower = cfg.toLowerCase();
   const tag = `{{ds:${slugLower}.`;
   const whole = lower.includes(`"slug":"${slugLower}"`);
   if (!whole && !lower.includes(tag)) return false;
+  if (widgetType === 'calendar' && whole && changed != null) {
+    const all = Array.isArray(allChanged) ? allChanged : changed.length < MAX_CHANGED_KEYS ? changed : null;
+    if (all) {
+      const { SHOWN_KEY_RE } = require('../calendar-widget');
+      return all.some((k) => SHOWN_KEY_RE.test(k));
+    }
+  }
   if (changed == null || changed.length >= MAX_CHANGED_KEYS || whole) return true;
   // A toLowerCase that changed the length (some non-ASCII letters) would misalign the indexes below.
   if (lower.length !== cfg.length) return true;
@@ -476,19 +523,19 @@ function scalarFieldDeltas(slug, keys, data) {
  * `strictlyAfter` (#940 image passes): the revision becomes MAX(nowSec, current + 1), so a second
  * bump inside the same second as the one before still gives the screens a new revision.
  */
-function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, { strictlyAfter = false } = {}) {
+function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, { strictlyAfter = false, allChanged = null } = {}) {
   try {
     const slugLower = (row.slug || '').toLowerCase();
     if (!slugLower || !row.workspace_id) return [];
     const candidateWidgets = db.prepare(`
-      SELECT id, config FROM widgets
+      SELECT id, widget_type, config FROM widgets
       WHERE workspace_id = ?
     `).all(row.workspace_id);
 
     // `{{ds:slug.` and not `{{ds:slug`: 'room' must not bump the widgets bound to 'room-b'.
     const dependentWidgets = candidateWidgets.filter(w => {
       if (!w.config) return false;
-      return showsChange(w.config, slugLower, changed);
+      return showsChange(w.config, slugLower, changed, { widgetType: w.widget_type, allChanged: changed == null ? null : allChanged });
     });
     if (dependentWidgets.length === 0) return [];
 
@@ -564,6 +611,7 @@ function getWorkspaceDataMapSync(workspaceId) {
 
 module.exports = {
   syncDataSource,
+  isInFlight: (id) => inFlight.has(id),   // tests, diagnostics
   bumpDependentWidgets,
   showsChange,
   changedKeys,

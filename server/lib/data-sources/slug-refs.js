@@ -44,6 +44,10 @@ function rewriteConfig(cfg, oldSlug, newSlug, dsParams = null) {
   walk(cfg);
   // Menu board (lib/menu-board.js): source: { slug }.
   if (cfg.source && typeof cfg.source === 'object' && sameSlug(cfg.source.slug, oldSlug)) { cfg.source.slug = newSlug; changed = true; }
+  // Calendar widget (lib/calendar-widget.js): sources: [{ slug }].
+  if (Array.isArray(cfg.sources)) {
+    for (const s of cfg.sources) if (s && typeof s === 'object' && sameSlug(s.slug, oldSlug)) { s.slug = newSlug; changed = true; }
+  }
   // Template widget (lib/templates/widget.js): values[param] = slug, ds_refs: [{ slug }].
   if (Array.isArray(cfg.ds_refs)) {
     const listed = cfg.ds_refs.some((r) => r && sameSlug(r.slug, oldSlug));
@@ -110,6 +114,24 @@ function rewriteReferences(workspaceId, oldSlug, newSlug) {
         } catch (_) { /* likewise */ }
       }
       if (changed) { upd.run(config, draft, w.id); changedIds.push(w.id); }
+    }
+    /*
+     * Slide decks too: a deck's document is what its slides are published FROM, so a deck left on
+     * the old slug would put the dead tags back on its next publish, and its data-source image
+     * bindings (#940, `content_ds` / `background_ds`) would stop resolving in the editor at once.
+     * Not counted in the return: the caller reports widgets.
+     */
+    let decks = [];
+    let updDeck = null;
+    try {
+      decks = db().prepare('SELECT id, doc FROM slide_decks WHERE workspace_id = ?').all(workspaceId).filter((d) => referencesSlug(d.doc, oldSlug));
+      updDeck = db().prepare("UPDATE slide_decks SET doc = ?, updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ? AND workspace_id = ?");
+    } catch (_) { decks = []; /* no deck table in a stripped test db */ }
+    for (const d of decks) {
+      try {
+        const doc = JSON.parse(d.doc || '{}');
+        if (rewriteConfig(doc, oldSlug, newSlug, [])) updDeck.run(JSON.stringify(doc), d.id, workspaceId);
+      } catch (_) { /* a document we cannot read is left as it is */ }
     }
   })();
   return changedIds;

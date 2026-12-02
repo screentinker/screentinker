@@ -115,3 +115,55 @@ test('a bounded long-horizon table carries an offline legacy clock across DST', 
   assert.equal(lookup(t, iso('2026-03-08T08:00:00Z')), -300);
   assert.equal(lookup(t, iso('2026-11-01T07:00:00Z')), -360);
 });
+
+/*
+ * #1002 review: a 400-day table used to sample every hour (~9600 ICU calls, ~0.4 s of the event loop,
+ * on a preview request any member can repeat with another zone). It now samples hourly over the
+ * usual window and daily after it; the answer must be the hourly one, found here independently.
+ */
+function hourlyReference(zone, nowMs, horizonMs) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const off = (ms) => {
+    const p = {};
+    for (const x of f.formatToParts(new Date(ms))) p[x.type] = x.value;
+    return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - ms) / 60000);
+  };
+  const anchor = Math.floor(nowMs / H) * H;
+  const start = anchor - 24 * H;
+  let cur = off(start);
+  const spans = [{ from_ms: start, offset_min: cur }];
+  for (let t = start; t < anchor + horizonMs; t += H) {
+    if (off(t + H) === cur) continue;
+    let lo = t; let hi = t + H;   // the first minute with the new offset
+    while (hi - lo > 60000) { const mid = lo + Math.floor((hi - lo) / 120000) * 60000; if (off(mid) === cur) lo = mid; else hi = mid; }
+    cur = off(hi);
+    spans.push({ from_ms: hi, offset_min: cur });
+  }
+  return spans;
+}
+
+test('a 400-day table equals hourly sampling (DST north and south, 30 and 45-minute offsets, no DST)', () => {
+  const now = iso('2026-12-02T10:17:00Z');
+  for (const zone of ['America/New_York', 'Europe/Berlin', 'Asia/Kolkata', 'Pacific/Chatham', 'Australia/Lord_Howe', 'Asia/Tokyo']) {
+    const t = tzTable(zone, now, 400 * 24 * H);
+    assert.deepEqual(t.spans, hourlyReference(zone, now, 400 * 24 * H), zone);
+  }
+  // Lord Howe's DST is 30 minutes: +10:30 to +11:00 on 4 April 2027 at 02:00 local (15:00Z on the 3rd).
+  const lh = tzTable('Australia/Lord_Howe', now, 400 * 24 * H);
+  assert.equal(lookup(lh, iso('2027-04-03T14:59:00Z')), 660);
+  assert.equal(lookup(lh, iso('2027-04-03T15:00:00Z')), 630);
+  assert.equal(tzTable('Asia/Kolkata', now, 400 * 24 * H).spans.length, 1, 'no DST: one span');
+});
+
+test('a 400-day table is cheap to build (a few hundred ICU calls, not ~9600)', () => {
+  const zones = ['America/Denver', 'Europe/Lisbon', 'Australia/Adelaide', 'America/Havana', 'Asia/Gaza'];
+  tzTable('Europe/Oslo', iso('2026-05-01T00:00:00Z'), 400 * 24 * H);   // warm ICU and the JIT
+  let worst = 0;
+  zones.forEach((zone, i) => {
+    const t0 = process.hrtime.bigint();
+    tzTable(zone, iso('2026-05-01T00:00:00Z') + i * H, 400 * 24 * H);   // a new hour each: no cache hit
+    worst = Math.max(worst, Number(process.hrtime.bigint() - t0) / 1e6);
+  });
+  // Hourly sampling took 330 to 390 ms on a laptop; this takes about 2 ms.
+  assert.ok(worst < 30, `${worst.toFixed(1)} ms`);
+});

@@ -281,9 +281,10 @@ Every server with the marketing homepage on also serves a public template galler
   published to the catalog appears here on the server's next catalog poll, with no release or
   redeploy. Revoked versions are hidden. Templates from other catalogs, and imported or unsigned
   ones, are never listed.
-- **Filters** (Corporate, Retail & Hospitality, Data & Dashboards, Utilities, Interactive): our own
-  templates are placed by hand in `server/lib/templates/gallery.js`; any other template is placed by
-  its `tags`, and lands in Utilities if none match.
+- **Filters** (Corporate, Retail & Hospitality, Data & Dashboards, Utilities, Interactive, Home &
+  Family): our own templates are placed by hand in `server/lib/templates/gallery.js`; any other
+  template is placed by its `tags` (`home`, `family` or `kitchen` mean Home & Family), and lands in
+  Utilities if none match. A filter with no template in it is not shown.
 - **"Interactive web preview"** appears only for a template that is **installed and active on this
   server** at the catalog's version. It frames `GET /api/templates/demo/<sha256>`, a public,
   logged-out render of that package with **its own defaults** plus demo weather for a `data_source`
