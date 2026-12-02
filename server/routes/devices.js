@@ -296,6 +296,56 @@ router.post('/move-workspace', (req, res) => {
   });
 });
 
+/*
+ * #980: copy one screen's configuration onto another, or swap two screens' configurations (a
+ * remounted panel gets the configuration of the position it now hangs in). lib/device-config-copy.js
+ * holds the allowlist and the rules: same workspace only, the caller must be able to edit both
+ * screens, API tokens need `full`, one transaction inside the corporate membership guard, and a
+ * screen copied from another server (scale-out) is refused here like a workspace move.
+ * Declared before GET '/:id' so 'config-copy' is never read as an id.
+ */
+function configCopyRequest(req, res, body) {
+  const lib = require('../lib/device-config-copy');
+  const v = lib.validate(db, req, body);
+  if (v.error) { res.status(v.status).json({ error: v.error, code: v.code }); return null; }
+  return v;
+}
+
+router.get('/config-copy/preview', requireScope('full'), (req, res) => {
+  const v = configCopyRequest(req, res, { from_device_id: req.query.from_device_id, to_device_id: req.query.to_device_id,
+    mode: req.query.mode, classes: req.query.classes });
+  if (!v) return;
+  res.json(require('../lib/device-config-copy').preview(db, v));
+});
+
+router.post('/config-copy', requireScope('full'), (req, res) => {
+  const v = configCopyRequest(req, res, req.body || {});
+  if (!v) return;
+  const lib = require('../lib/device-config-copy');
+  const corpGuard = require('../lib/corporate/guard');
+  const ids = [v.from.id, v.to.id];
+  const before = lib.audience(db, ids);
+  const result = corpGuard.guarded(req, res, () => corpGuard.assertNoMandateLoss(req, ids, () => lib.applyChange(db, v),
+    ({ name }) => `This ${v.mode === 'swap' ? 'swap' : 'copy'} would change what a screen plays (head office's "${name || ''}"). Ask your organization admin to do it.`));
+  if (!result) return;
+  const { audit } = require('../lib/audit');
+  const action = v.mode === 'swap' ? 'device.config_swap' : 'device.config_copy';
+  const details = { mode: v.mode, from_device_id: v.from.id, from_name: v.from.name, to_device_id: v.to.id, to_name: v.to.name,
+    classes: result.classes, rows: result.rows };
+  for (const id of ids) audit(action, { userId: req.user.id, workspaceId: v.from.workspace_id, deviceId: id, ip: req.ip || null, details });
+  const io = req.app.get('io');
+  // Tags and names are what dynamic groups match on: settle memberships as the system (a wall
+  // member leaves dynamic groups), then push both screens and everyone sharing a group or wall.
+  for (const id of ids) groupRules.reconcileDeviceAsSystem(db, io, id);
+  const after = lib.audience(db, ids);
+  const pushed = lib.notify(io, db, new Set([...before, ...after]), ids).pushed;
+  const fresh = (id) => {
+    const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
+    return d ? { ...stripSecretsForTokens(stripDeviceSecrets(d), req.viaToken), tags: parseTags(d.tags) } : null;
+  };
+  res.json({ success: true, mode: v.mode, classes: result.classes, from: fresh(v.from.id), to: fresh(v.to.id), pushed: pushed.length });
+});
+
 // List unclaimed provisioning devices (admin only).
 // #13: read-only, so platform_operator may view the pool too (cross-org staff
 // troubleshooting). Claiming a device is a separate workspace-scoped mutation.
