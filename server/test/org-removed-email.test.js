@@ -366,3 +366,44 @@ test('the refusal the login page shows tells them to ask their organization admi
   const login = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'views', 'login.js'), 'utf8');
   assert.match(login, /'removed_from_org'\]/, 'the login page knows the code');
 });
+
+test('a +tag on the address does not get a removed person back in, by either join path', async () => {
+  // Removed as pam@; the account is NOT deleted: pam+x@ is a different account, and the by-account
+  // record alone never matched it.
+  await joinThenRemove('pam@acme.test');
+  assert.equal((await signIn(ACME.slug, { email: 'pam+x@acme.test' })).error, 'removed_from_org', 'org SSO');
+  const viaDomain = await signIn('testidp', { email: 'Pam+Other@Acme.test' });
+  assert.ok(viaDomain.user, viaDomain.error);
+  assert.equal(memberOf(ACME.org, viaDomain.user.id), undefined, 'domain join');
+  assert.ok(get("SELECT 1 AS x FROM activity_log WHERE user_id = ? AND action = 'org_sso_refused_removed'", viaDomain.user.id), 'refusal audited');
+
+  // And the other way round: removed while signed in as a tagged address, back as the plain one.
+  const tagged = await joinThenRemove('quinn+work@acme.test');
+  deleteAccount(tagged);
+  assert.equal((await signIn(ACME.slug, { email: 'quinn@acme.test' })).error, 'removed_from_org');
+  assert.equal(orgRemoved.isRemovedFromOrg(db, ACME.org, { email: 'quinn+anything@acme.test' }), true);
+});
+
+test('dots are not stripped, and a +tag only matters before the @', async () => {
+  await joinThenRemove('rae.lee@acme.test');
+  assert.equal(orgRemoved.isRemovedFromOrg(db, ACME.org, { email: 'raelee@acme.test' }), false, 'dots kept');
+  assert.equal(orgRemoved.isRemovedFromOrg(db, ACME.org, { email: 'rae.lee+x@acme.test' }), true);
+  const other = await signIn(ACME.slug, { email: 'raelee@acme.test' });
+  assert.ok(other.user, other.error);
+  assert.equal(memberOf(ACME.org, other.user.id).role, 'org_member', 'a different mailbox joins');
+  assert.equal(orgRemoved.canonicalEmail(' A.B+c+d@X.Test '), 'a.b@x.test');
+  assert.equal(orgRemoved.canonicalEmail('+only@x.test'), '+only@x.test', 'a local part that is only a tag is kept');
+  assert.equal(orgRemoved.canonicalEmail('a@x+y.test'), 'a@x+y.test', 'nothing after the @ is touched');
+});
+
+test('an invitation to the tagged or plain form clears the removal of the mailbox', async () => {
+  const oldId = await joinThenRemove('sid@acme.test');
+  deleteAccount(oldId);
+  assert.equal((await signIn(ACME.slug, { email: 'sid+new@acme.test' })).error, 'removed_from_org');
+  const fresh = userByEmail('sid+new@acme.test');
+  const inv = `inv-${crypto.randomUUID()}`;
+  run("INSERT INTO workspace_invites (id, workspace_id, email, role, invited_by, expires_at) VALUES (?, ?, 'sid+new@acme.test', 'workspace_viewer', ?, ?)",
+    inv, ACME.ws, ACME.owner, now() + 3600);
+  assert.equal((await call('POST', `/api/auth/accept-invite/${inv}`, fresh.id, {})).status, 200);
+  assert.equal(orgRemoved.isRemovedFromOrg(db, ACME.org, { email: 'sid@acme.test' }), false);
+});

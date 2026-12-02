@@ -37,9 +37,28 @@ function normalizeEmail(email) {
   return String(email == null ? '' : email).trim().toLowerCase();
 }
 
-/** Keyed hash of a normalized address, or null for an empty one. */
-function emailKey(email) {
+/**
+ * The mailbox an address names, for matching a removal: normalized, and with a sub-address tag
+ * (`+anything` in the local part) dropped, so pam+x@acme.test is the same person as pam@acme.test.
+ * Without it, a removed pam@ could come back as pam+x@ through a provider that verifies such
+ * addresses (#1039 review). Dots are NOT removed: only some providers ignore them, and stripping them
+ * would merge distinct people elsewhere. A local part that is only a tag is left as it is.
+ */
+function canonicalEmail(email) {
   const e = normalizeEmail(email);
+  const at = e.lastIndexOf('@');
+  if (at < 1) return e;
+  const plus = e.indexOf('+');
+  return plus > 0 && plus < at ? e.slice(0, plus) + e.slice(at) : e;
+}
+
+/**
+ * Keyed hash of an address's mailbox (canonicalEmail), or null for an empty one. Every write and
+ * every lookup goes through this one function, so a removal recorded under any form of an address
+ * matches every other form of it.
+ */
+function emailKey(email) {
+  const e = canonicalEmail(email);
   if (!e) return null;
   return crypto.createHmac('sha256', String(config.jwtSecret || 'st')).update('org-removed-email:' + e).digest('hex');
 }
@@ -149,4 +168,4 @@ function refreshEmailKeys(db) {
   return n;
 }
 
-module.exports = { normalizeEmail, emailKey, maskEmail, recordRemoval, isRemovedFromOrg, clearRemoval, keepByEmail, refreshEmailKeys };
+module.exports = { normalizeEmail, canonicalEmail, emailKey, maskEmail, recordRemoval, isRemovedFromOrg, clearRemoval, keepByEmail, refreshEmailKeys };

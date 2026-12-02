@@ -2850,7 +2850,7 @@ const migrations = [
    * The same removals keyed on the person's ADDRESS (lib/org-removed.js), so they outlive the account:
    * org_removed_members cascades with it, and a removed person could otherwise delete their account,
    * sign up again with the same address and be let back in by single sign-on (#1035 review). Only a
-   * keyed hash of the normalized address is stored (HMAC-SHA256 under the JWT secret), never the
+   * keyed hash of the normalized address (a +tag dropped) is stored (HMAC-SHA256 under the JWT secret), never the
    * address: a deleted account's address must not survive in plain text. No foreign key to users:
    * user_id is the account the removal was of (an opaque id, kept after that account is deleted, like
    * removed_by), so re-inviting the person clears every address their removal was held under.
