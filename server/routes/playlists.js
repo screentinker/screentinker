@@ -400,8 +400,11 @@ function buildSnapshotItems(playlistId, _depth = 0, _ancestors = null, opts = {}
    * leaves the list untouched.
    */
   if (_depth === 0 && schemaProbe.hasColumn(db, 'playlists', 'layout_id')) {
-    const row = db.prepare('SELECT layout_id FROM playlists WHERE id = ?').get(playlistId);
-    if (row && row.layout_id) playlistLayout.fillMainZone(items, playlistLayout.loadLayout(db, row.layout_id));
+    // A build of the released state (opts.released, approval on) uses the released layout.
+    const releasedLayout = opts.released && schemaProbe.hasColumn(db, 'playlists', 'published_layout_id');
+    const row = db.prepare(`SELECT workspace_id, layout_id${releasedLayout ? ', published_layout_id' : ''} FROM playlists WHERE id = ?`).get(playlistId);
+    const layoutId = row && (releasedLayout && require('../lib/release-policy').approvalRequired(db, row.workspace_id) ? row.published_layout_id : row.layout_id);
+    if (layoutId) playlistLayout.fillMainZone(items, playlistLayout.loadLayout(db, layoutId));
   }
   return items;
 }
@@ -422,9 +425,14 @@ const RELEASED_ROWS_SQL = `(SELECT NULL AS id, ${['content_id', 'widget_id', 'ch
  * ride an unrelated, approved parent change onto screens. The child's own release republishes its
  * ancestors (publishPlaylist), so a released draft still reaches every parent with no extra step.
  *
- * Returns null to build from the live rows as before (approval off, or a hand-built child with no
- * draft, whose rows ARE its release), { structure, playbackOrder } to build the released rows, or
- * { items } for a finished list:
+ * Also asked at the TOP level (opts.released) by a system republish (publishPlaylist without
+ * `release`): an ancestor republish, a smart refresh, the expiry sweep. Those rebuild the playlist's
+ * own released rows too, never rows nobody reviewed (a folder sync inserts rows into a published
+ * playlist and leaves it 'published' while its release waits for review).
+ *
+ * Returns null to build from the live rows as before (approval off), { structure, playbackOrder } to
+ * build the released rows (published_structure, the rows as last released), or { items } for a
+ * finished list:
  *   - never released: nothing. Its content was never reviewed anywhere (the publish route refuses a
  *     parent holding such a child, so the operator is told; see emptyChildReference).
  *   - smart: its published snapshot. That is what it plays: the refresh keeps it current, removing
@@ -436,10 +444,10 @@ const RELEASED_ROWS_SQL = `(SELECT NULL AS id, ${['content_id', 'widget_id', 'ch
  */
 function releasedSource(own) {
   if (!require('../lib/release-policy').approvalRequired(db, own.workspace_id)) return null;
-  const cols = ['status', 'published_snapshot'];
+  const cols = ['published_snapshot'];
   for (const c of ['published_structure', 'published_playback_order']) if (schemaProbe.hasColumn(db, 'playlists', c)) cols.push(c);
   const r = db.prepare(`SELECT ${cols.join(', ')} FROM playlists WHERE id = ?`).get(own.id);
-  if (!r || (r.status === 'published' && !own.smart_rules)) return null;
+  if (!r) return null;
   let live = null;
   try { live = JSON.parse(r.published_snapshot || 'null'); } catch (_) { live = null; }
   if (!Array.isArray(live)) return { items: [] };
@@ -854,7 +862,24 @@ function pushToDevices(playlistId, reqOrIo, { skipCorporate = false } = {}) {
 // devices actually consume) + push to devices. POST /:id/publish AND the agency
 // auto-publish path both call this, so they can never drift (a "published" playlist that
 // wasn't snapshotted would be live-on-no-screen).
-function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
+/*
+ * ⚠️ APPROVAL: may this publish only re-flatten what was already released? Every publish that is not
+ * the playlist's own release (`release`: lib/releases.js after the gate, a slide deck's release, an
+ * experiment restoring its original) is a SYSTEM republish: an ancestor of a released child, a smart
+ * refresh, the expiry sweep, a deleted layout, a corporate reconcile. In an approval workspace that
+ * rebuilds the playlist's released rows (releasedSource) with each nested playlist's release, so
+ * removals still go live (expired, deactivated, deleted content leaves screens) while nothing
+ * unreviewed rides along. Returns null (build as always), 'skip' (never released: nothing of it is
+ * live, so a system republish has nothing to refresh), or 'released'.
+ * A smart playlist builds as always: its own refresh decides what may go live (lib/smart-playlist.js).
+ */
+function systemRepublishMode(playlistId) {
+  const row = db.prepare('SELECT workspace_id, smart_rules, published_snapshot IS NULL AS never FROM playlists WHERE id = ?').get(playlistId);
+  if (!row || row.smart_rules || !require('../lib/release-policy').approvalRequired(db, row.workspace_id)) return null;
+  return row.never ? 'skip' : 'released';
+}
+
+function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { release = false } = {}) {
   /*
    * ⚠️ CORPORATE: the publish permission lives HERE, not only at the route (critique H6). Approvals
    * publish, agency auto-publish, schedules and slide decks all reach this without passing
@@ -862,6 +887,9 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
    * system republishes (ancestors below, smart refresh, content expiry) run as system.
    */
   corpGuard.assertCanPublish(playlistId);
+  const system = release ? null : systemRepublishMode(playlistId);
+  if (system === 'skip') return { changed: false, items: 0 };
+  const fromRelease = system === 'released';
   /*
    * 3.0 campaigns: built ONCE with the layout markers kept, then split into the structure
    * (published_campaign, for players that declare layout.campaign) and the fallback every other
@@ -869,7 +897,7 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
    * exactly what it always was.
    */
   const camp = require('../lib/campaign');
-  const rawItems = buildSnapshotItems(playlistId, 0, null, { keepLayouts: true });
+  const rawItems = buildSnapshotItems(playlistId, 0, null, { keepLayouts: true, released: fromRelease });
   const campaignObj = camp.campaignOf(rawItems);
   const nextCampaign = campaignObj ? JSON.stringify(campaignObj) : null;
   const snapshotItems = campaignObj ? camp.fallbackOf(db, rawItems) : rawItems;
@@ -883,7 +911,7 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
    */
   const isCorporate = schemaProbe.hasColumn(db, 'playlists', 'corporate')
     && !!(db.prepare('SELECT corporate FROM playlists WHERE id = ?').get(playlistId) || {}).corporate;
-  const composable = isCorporate ? JSON.stringify(buildSnapshotItems(playlistId, 0, null, { keepSlots: true, noWeave: true })) : null;
+  const composable = isCorporate ? JSON.stringify(buildSnapshotItems(playlistId, 0, null, { keepSlots: true, noWeave: true, released: fromRelease })) : null;
   const corpFanout = require('../lib/corporate/fanout');
   // What the affected mandated screens compose to NOW, before this publish changes it (null when
   // nothing corporate is involved), so only screens whose loop really changes are pushed afterwards.
@@ -956,7 +984,13 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
   const nextLayout = layoutRow ? (layoutRow.layout_id || null) : null;
   const layoutSame = !layoutRow || (layoutRow.published_layout_id || null) === nextLayout;
   const campaignSame = !hasCampaignCol || ((db.prepare('SELECT published_campaign FROM playlists WHERE id = ?').get(playlistId) || {}).published_campaign || null) === nextCampaign;
-  if (prev && prev.status === 'published' && prev.published_snapshot === next && (prev.published_playback_order || 'sequential') === order
+  if (fromRelease) {
+    // A system republish from the released state: only the flattened output can change.
+    if (prev && prev.published_snapshot === next && (!hasComposable || (prev.published_composable || null) === composable) && campaignSame) {
+      corpFanout.afterPublish(corpCtx, reqOrIo);
+      return { changed: false, items: snapshotItems.length };
+    }
+  } else if (prev && prev.status === 'published' && prev.published_snapshot === next && (prev.published_playback_order || 'sequential') === order
       && (!hasComposable || (prev.published_composable || null) === composable) && layoutSame && campaignSame && bgSame) {
     /*
      * The resolved list is unchanged, so no device is touched and nothing restarts — that is the
@@ -985,8 +1019,17 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
   // The composable's pairing with this snapshot, so a snapshot some other version writes is noticed.
   const hasPair = hasComposable && schemaProbe.hasColumn(db, 'playlists', 'published_composable_of');
   const pair = composable ? require('../lib/corporate/digest').snapshotDigest(next) : null;
-  db.prepare(`UPDATE playlists SET status = 'published', published_snapshot = ?, published_structure = ?, published_playback_order = ?, published_smart_rules = smart_rules${hasComposable ? ', published_composable = ?' : ''}${hasPair ? ', published_composable_of = ?' : ''}${hasRev ? ', published_rev = published_rev + 1' : ''}${hasLayout ? ', published_layout_id = layout_id' : ''}${hasBg ? ', published_background_color = background_color' : ''}${hasCampaignCol ? ', published_campaign = ?' : ''}, updated_at = strftime('%s','now') WHERE id = ?`)
-    .run(...[next, structure, order, ...(hasComposable ? [composable] : []), ...(hasPair ? [pair] : []), ...(hasCampaignCol ? [nextCampaign] : []), playlistId]);
+  const composableCols = `${hasComposable ? ', published_composable = ?' : ''}${hasPair ? ', published_composable_of = ?' : ''}${hasRev ? ', published_rev = published_rev + 1' : ''}`;
+  const composableArgs = [...(hasComposable ? [composable] : []), ...(hasPair ? [pair] : [])];
+  if (fromRelease) {
+    // ⚠️ Only the flattened output. The status, the released rows, order, rules, layout and colour
+    // stay what was released: writing the current ones here would release them unreviewed.
+    db.prepare(`UPDATE playlists SET published_snapshot = ?${composableCols}${hasCampaignCol ? ', published_campaign = ?' : ''}, updated_at = strftime('%s','now') WHERE id = ?`)
+      .run(...[next, ...composableArgs, ...(hasCampaignCol ? [nextCampaign] : []), playlistId]);
+  } else {
+    db.prepare(`UPDATE playlists SET status = 'published', published_snapshot = ?, published_structure = ?, published_playback_order = ?, published_smart_rules = smart_rules${composableCols}${hasLayout ? ', published_layout_id = layout_id' : ''}${hasBg ? ', published_background_color = background_color' : ''}${hasCampaignCol ? ', published_campaign = ?' : ''}, updated_at = strftime('%s','now') WHERE id = ?`)
+      .run(...[next, structure, order, ...composableArgs, ...(hasCampaignCol ? [nextCampaign] : []), playlistId]);
+  }
   pushToDevices(playlistId, reqOrIo, { skipCorporate: isCorporate });
   corpFanout.afterPublish(corpCtx, reqOrIo);
   try {

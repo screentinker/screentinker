@@ -250,3 +250,87 @@ test('a workspace without approval keeps live editing: the parent flattens the c
   await publishDirect(F.oParent, 'other', WS2);
   assert.deepEqual(liveIds(F.oParent), ['o-draft', 'o-live', 'o-parent']);
 });
+
+// ─── system republishes (not the playlist's own release) ────────────────────────────────────────
+/*
+ * A parent can be republished without anyone releasing it: its smart child's refresh, the expiry
+ * sweep, a sibling's release. In an approval workspace that must rebuild the parent's own RELEASED
+ * rows, never rows nobody reviewed (a folder sync inserts rows into a published playlist directly,
+ * leaving it 'published'), while removals still go live.
+ */
+const smart = require('../lib/smart-playlist');
+const { publishPlaylist } = require('../routes/playlists');
+const rawInsert = (pl, cid) => db.prepare('INSERT INTO playlist_items (playlist_id, content_id, sort_order, duration_sec) VALUES (?, ?, 99, 10)').run(pl, cid);
+const refresh = () => smart.refreshNow(db, (id, seen) => publishPlaylist(id, null, seen), WS);
+
+test('⚠️ the expiry sweep republishes a parent from its release: the expired item leaves, an unreviewed synced row does not arrive', async () => {
+  addContentRow('q1-keep', WS, ['q1']); addContentRow('q1-exp', WS, ['q1']); addContentRow('q1-sync');
+  // Built and released before the unreviewed change (approval is on: through review).
+  const child = await newPlaylist('Q1 smart', 'alice', WS, { smart_rules: { rules: [{ field: 'tag', op: 'has', value: 'q1' }] } });
+  assert.equal((await release(child)).status, 200);
+  const parent = await newPlaylist('Q1 parent');
+  await add(parent, { content_id: 'c-parent', duration_sec: 10 });
+  await add(parent, { child_playlist_id: child });
+  assert.equal((await release(parent)).status, 200);
+  assert.deepEqual(liveIds(parent), ['c-parent', 'q1-exp', 'q1-keep']);
+
+  rawInsert(parent, 'q1-sync');   // a folder sync's new file, its release waiting for review
+  assert.equal(row(parent).status, 'published', 'the raw insert leaves the parent looking released');
+  db.prepare("UPDATE content SET expires_at = strftime('%s','now') - 5 WHERE id = 'q1-exp'").run();
+  require('../services/content-expiry').sweepExpiredContent(null);
+
+  assert.deepEqual(liveIds(child), ['q1-keep'], 'the removal went live on the child');
+  assert.deepEqual(liveIds(parent), ['c-parent', 'q1-keep'], 'and on the parent, without the unreviewed row');
+  // The released rows are still the released ones: the next release is what puts the sync live.
+  assert.ok(!row(parent).published_structure.includes('q1-sync'));
+  assert.equal((await release(parent)).status, 200);
+  assert.deepEqual(liveIds(parent), ['c-parent', 'q1-keep', 'q1-sync']);
+});
+
+test('a smart child refresh that empties it republishes the parent without the parent\'s unreviewed row', async () => {
+  addContentRow('r1-day', WS, ['r1']); addContentRow('r1-sync');
+  const child = await newPlaylist('R1 smart', 'alice', WS, { smart_rules: { rules: [{ field: 'tag', op: 'has', value: 'r1' }] } });
+  assert.equal((await release(child)).status, 200);
+  const parent = await newPlaylist('R1 parent');
+  await add(parent, { content_id: 'c-parent', duration_sec: 10 });
+  await add(parent, { child_playlist_id: child });
+  assert.equal((await release(parent)).status, 200);
+  assert.deepEqual(liveIds(parent), ['c-parent', 'r1-day']);
+
+  rawInsert(parent, 'r1-sync');
+  db.prepare("UPDATE content SET tags = '[]' WHERE id = 'r1-day'").run();   // the day's match goes away
+  refresh();
+  assert.deepEqual(liveIds(child), [], 'removal-only: the child empties');
+  assert.deepEqual(liveIds(parent), ['c-parent'], 'the parent drops the child\'s item and gains nothing');
+});
+
+test('a sibling\'s release republishes the parent from its release too', async () => {
+  addContentRow('s-a'); addContentRow('s-b'); addContentRow('s-sync');
+  const a = await newPlaylist('Sibling A'); await add(a, { content_id: 's-a', duration_sec: 10 }); assert.equal((await release(a)).status, 200);
+  const parent = await newPlaylist('Sibling parent');
+  await add(parent, { child_playlist_id: a });
+  await add(parent, { content_id: 'c-parent', duration_sec: 10 });
+  assert.equal((await release(parent)).status, 200);
+  rawInsert(parent, 's-sync');
+  await add(a, { content_id: 's-b', duration_sec: 10 });
+  assert.equal((await release(a)).status, 200);
+  assert.deepEqual(liveIds(parent), ['c-parent', 's-a', 's-b'], 'the released child arrives, the unreviewed row does not');
+  assert.equal(row(parent).status, 'published');
+});
+
+test('a never-released playlist is not put live by a system republish', async () => {
+  addContentRow('n-x');
+  const p = await newPlaylist('Never live');
+  await add(p, { content_id: 'n-x', duration_sec: 10 });
+  const r = publishPlaylist(p, null);
+  assert.equal(r.changed, false);
+  assert.equal(row(p).published_snapshot, null);
+  assert.equal(row(p).status, 'draft');
+});
+
+test('without approval a system republish is what it always was: current rows go live', async () => {
+  addContentRow('o-sync', WS2);
+  rawInsert(F.oParent, 'o-sync');
+  publishPlaylist(F.oParent, null);
+  assert.ok(liveIds(F.oParent).includes('o-sync'));
+});

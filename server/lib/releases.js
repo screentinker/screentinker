@@ -42,7 +42,8 @@ function releasePlaylist(db, playlistId, reqOrIo, { actor, source = 'dashboard' 
   if (!pl) { const e = new Error('Playlist not found'); e.status = 404; throw e; }
   const gate = policy.assertReleasable(db, { workspaceId: pl.workspace_id, type: 'playlist', id: playlistId });
   const { publishPlaylist } = require('../routes/playlists');
-  const result = publishPlaylist(playlistId, reqOrIo);
+  // `release`: this is the playlist's own release, past the gate (routes/playlists.js systemRepublishMode).
+  const result = publishPlaylist(playlistId, reqOrIo, undefined, { release: true });
   const rev = policy.afterRelease(db, { type: 'playlist', id: playlistId, gate, actor: actor || actorOf(reqOrIo), summary: 'Published' });
   audit('release:playlist', { userId: actor && actor.userId, workspaceId: pl.workspace_id, details: { playlist_id: playlistId, source, submission_id: gate.submission ? gate.submission.id : null, changed: result && result.changed } });
   return { ...result, revision: rev, gate };
