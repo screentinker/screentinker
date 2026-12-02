@@ -429,7 +429,10 @@ test('render: the page draws in a DOM without errors (fake DOM)', () => {
     createTextNode: (s) => ({ textContent: String(s), children: [] }),
     getElementById: (id) => (id === 'root' ? root : id === 'cal-data' ? { textContent: json } : null),
   };
-  const ctx = { document: doc, window: { addEventListener() {} }, setInterval() {}, Date, Intl, JSON, Math, String };
+  // The page reads the clock to hide past events: pin it to the fixture's morning, or this fails after 19:00 UTC on 2026-12-02.
+  const NOW = Date.parse('2026-12-02T12:00:00Z');
+  class FixedDate extends Date { constructor(...a) { super(...(a.length ? a : [NOW])); } static now() { return NOW; } }
+  const ctx = { document: doc, window: { addEventListener() {} }, setInterval() {}, Date: FixedDate, Intl, JSON, Math, String };
   vm.runInNewContext(script, ctx);
   const text = root.textContent;
   for (const t of NASTY) assert.ok(text.includes(t.replace(/[\u2028\u2029]+/g, ' ')), 'drawn as text: ' + t);
