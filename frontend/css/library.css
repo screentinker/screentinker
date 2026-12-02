@@ -121,6 +121,10 @@
 .lib-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--text-muted); }
 .lib-dot.is-ok { background: var(--success); }
 .lib-dot.is-warn { background: var(--warning); }
+/* A HEIC photo: only Android 9+ players can show it (content-meta.js isHeic). */
+.lib-warn-tag { display: inline-block; margin-top: 4px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--warning); color: var(--warning); font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; vertical-align: middle; }
+.lib-col-type .lib-warn-tag { margin: 0 0 0 6px; }
+.lib-heic-note, .lib-tray-warn { color: var(--warning); }
 .lib-dot.is-bad { background: var(--danger); }
 .lib-dot.is-muted { background: var(--text-muted); }
 .lib-dot.is-busy { background: var(--accent); }
