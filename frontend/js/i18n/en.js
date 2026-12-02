@@ -9876,10 +9876,12 @@ export default {
   'home_assistant.token': 'Long-lived access token',
   'home_assistant.token_hint': 'Used only to read the states of the entities listed below. It is never sent anywhere but this address.',
   'home_assistant.entities': 'Entities to show',
-  'home_assistant.entities_hint': 'One entity id per line, up to 40. Only these are read; nothing else in Home Assistant is shown.',
+  'home_assistant.entities_hint': 'One entity id per line, up to 40. Only these are read; nothing else in Home Assistant is shown. With more than 10, the refresh is every 5 minutes or longer.',
+  'home_assistant.interval_too_short': 'With more than 10 entities the refresh interval must be at least 5 minutes: each sync asks Home Assistant once per entity.',
   'home_assistant.secret_note': 'The token is stored encrypted and is never shown again, not even to you. Home Assistant tokens can do everything your user can, so consider a separate Home Assistant user for your screens.',
   'home_assistant.token_required': 'Paste the long-lived access token.',
   'home_assistant.entities_required': 'List at least one entity id, e.g. sensor.kitchen_temperature.',
   'home_assistant.n_entities': '{n} entities',
   'home_assistant.hl_missing': 'Not found: {ids}',
+  'home_assistant.hl_all_found': 'All found',
 };

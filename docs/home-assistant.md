@@ -134,7 +134,10 @@ by accident; `{{ds:home.sensor_kitchen_temperature_state}}` shows the raw state 
 ## How often it updates
 
 Every 5 minutes by default. You can choose every minute, 5, 15 or 60 minutes; it is never more often
-than once a minute. Each sync asks Home Assistant for each listed entity, one request per entity.
+than once a minute. Each sync asks Home Assistant for each listed entity, one request per entity,
+so with more than 10 entities on the list it is never more often than every 5 minutes. A sync that
+takes longer than 20 seconds in total (8 seconds per entity at most) stops, and the screens keep
+the last values until the next one.
 Only slides that show a field that changed reload.
 
 ## Security
@@ -144,14 +147,18 @@ Only slides that show a field that changed reload.
 - **The token** is stored encrypted, is never returned by the API (not even to you, the form shows
   it blank), never written to a log or the activity log, and never copied to a replica server.
   It is only ever sent to the address you entered: a redirect is refused rather than followed.
-  If you change the address, the saved token is dropped and you paste it again.
+  If you change the address to a different host, port or scheme (http/https), the saved token is
+  dropped and you paste it again. Changing only the path after the host keeps it.
 - A Home Assistant long-lived token can do everything its user can. Consider creating a separate,
   non-administrator Home Assistant user for your screens and making the token as that user.
 - **Values are shown as text.** Whatever an entity's state or name contains is escaped where it is
   shown, so it can never become markup or a link on a screen.
 - Every request goes through the server's outbound guard (`OUTBOUND_ALLOW_HOSTS`, see
-  [outbound-requests.md](outbound-requests.md)), with a 10 second timeout and a 256 KB answer limit
-  per entity. Cloud metadata addresses stay blocked whatever is configured.
+  [outbound-requests.md](outbound-requests.md)), with an 8 second timeout and a 256 KB answer limit
+  per entity, and 20 seconds for the whole sync. Cloud metadata addresses stay blocked whatever is
+  configured.
+- On a self-hosted server shared by several organizations, a host added to `OUTBOUND_ALLOW_HOSTS`
+  can be reached by every member of every organization on that server, not just yours.
 
 ## Troubleshooting
 
@@ -160,5 +167,6 @@ Only slides that show a field that changed reload.
 | The address is not allowed | Home Assistant is on a private network. An administrator adds it to `OUTBOUND_ALLOW_HOSTS` and restarts the server. |
 | Home Assistant did not accept the access token | The token was deleted or mistyped. Create a new one in your Home Assistant profile and paste it. |
 | Home Assistant answered with a redirect | Enter the exact address you open Home Assistant at, often `https://` rather than `http://`. |
-| Home Assistant does not know any of these entities | Check the ids under Settings → Devices & services → Entities. |
+| Home Assistant does not know any of these entities | Check the ids under Settings → Devices & services → Entities. If they are right, check the address: it is the Home Assistant base address, e.g. `http://homeassistant.local:8123`, not a dashboard page. |
+| Home Assistant answered too slowly | Home Assistant (or the network to it) took more than 20 seconds for the whole list. The screens keep the last values; shorten the list or check Home Assistant's load. |
 | A field stays empty | The entity is unavailable, or not found: see `missing` in the Variables drawer. |

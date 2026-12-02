@@ -151,7 +151,7 @@ test('mapping: display value, raw state, unit, name, availability, a fixed attri
   assert.equal(clash.climate_kitchen_temperature, '20');
 });
 
-test('wiring: registered, reserved from plugins, token declared secret, 5-minute default with a 1-minute floor', () => {
+test('wiring: registered, reserved from plugins, token declared secret, 5-minute default with a 1-minute floor (5 above 10 entities)', () => {
   const b = getBuiltinType('homeassistant');
   assert.ok(b && b.network && typeof b.resolve === 'function');
   assert.ok(RESERVED_DATA_SOURCE_TYPES.has('homeassistant'));
@@ -161,6 +161,100 @@ test('wiring: registered, reserved from plugins, token declared secret, 5-minute
   assert.equal(b.interval({ interval_min: 0 }), 5);
   assert.equal(b.interval({ interval_min: -3 }), 1);
   assert.equal(b.interval({ interval_min: 30 }), 30);
+  const ten = Array.from({ length: 10 }, (_, i) => `sensor.s${i}`);
+  const eleven = [...ten, 'sensor.s10'];
+  assert.equal(b.interval({ entities: ten, interval_min: 1 }), 1);
+  assert.equal(b.interval({ entities: eleven, interval_min: 1 }), 5, 'enforced at schedule time, even for a config saved before the rule');
+  assert.equal(b.interval({ entities: eleven.join(', '), interval_min: 2 }), 5);
+  assert.equal(b.interval({ entities: eleven, interval_min: 15 }), 15);
+});
+
+test('validation: more than 10 entities need a refresh of 5 minutes or longer', () => {
+  const ten = Array.from({ length: 10 }, (_, i) => `sensor.s${i}`);
+  const eleven = [...ten, 'sensor.s10'];
+  const base = { url: 'http://homeassistant.local:8123' };
+  assert.equal(ha.validateHomeAssistantConfig({ ...base, entities: ten, interval_min: 1 }), null);
+  assert.match(ha.validateHomeAssistantConfig({ ...base, entities: eleven, interval_min: 1 }), /more than 10 entities the refresh interval must be at least 5 minutes/);
+  assert.match(ha.validateHomeAssistantConfig({ ...base, entities: eleven, interval_min: '4' }), /at least 5 minutes/);
+  assert.equal(ha.validateHomeAssistantConfig({ ...base, entities: eleven, interval_min: 5 }), null);
+  assert.equal(ha.validateHomeAssistantConfig({ ...base, entities: eleven }), null, 'no interval = the 5-minute default');
+});
+
+/* ── deadlines, with a fake fetcher (ctx.fetcher) ────────────────────────────────── */
+
+const { UserFacingError } = require('../lib/data-sources/http');
+const idsN = (n) => Array.from({ length: n }, (_, i) => `sensor.s${i}`);
+const answer = (url) => {
+  const id = decodeURIComponent(url.split('/api/states/')[1]);
+  return { text: JSON.stringify({ entity_id: id, state: '1', attributes: {} }), contentType: 'application/json', status: 200 };
+};
+
+test('deadline: one sync ends by the overall deadline however slowly Home Assistant answers, and starts nothing after it', async () => {
+  const calls = [];
+  // Never answers: only the overall deadline can end this sync.
+  const fetcher = (url, opts) => { calls.push({ url, timeoutMs: opts.timeoutMs }); return new Promise(() => {}); };
+  const t0 = Date.now();
+  await assert.rejects(
+    ha.resolveHomeAssistant({ url: 'http://ha.example', access_token: TOKEN, entities: idsN(40) }, { fetcher, deadlineMs: 300 }),
+    (e) => {
+      assert.ok(e instanceof UserFacingError);
+      assert.equal(e.code, 'timeout');
+      assert.match(e.userMessage, /answered too slowly/);
+      assert.match(e.userMessage, /keep the last values/);
+      return true;
+    },
+  );
+  const took = Date.now() - t0;
+  assert.ok(took >= 250 && took < 2000, `ended at the deadline (${took} ms)`);
+  assert.equal(calls.length, 4, 'four in flight at most, and nothing started once they stalled');
+  for (const c of calls) assert.ok(c.timeoutMs > 0 && c.timeoutMs <= 300, `each GET's own timeout fits in the time left (${c.timeoutMs})`);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(calls.length, 4, 'no request starts after the deadline');
+});
+
+test('deadline: slow but steady answers past the deadline fail the sync instead of holding the fetch slot', async () => {
+  let started = 0;
+  const fetcher = (url) => { started += 1; return new Promise((r) => setTimeout(() => r(answer(url)), 60)); };
+  // 40 entities, four at a time, 60 ms each = about 600 ms; the deadline is 250 ms.
+  await assert.rejects(
+    ha.resolveHomeAssistant({ url: 'http://ha.example', access_token: TOKEN, entities: idsN(40) }, { fetcher, deadlineMs: 250 }),
+    (e) => e.code === 'timeout',
+  );
+  const atDeadline = started;
+  assert.ok(atDeadline < 40, `stopped early (${atDeadline} started)`);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(started, atDeadline, 'nothing more started after the deadline');
+});
+
+test('deadline: each GET is capped at GET_TIMEOUT_MS, a per-request timeout reads as too slow, and a fast list is unaffected', async () => {
+  const seenTimeouts = [];
+  const fast = (url, opts) => { seenTimeouts.push(opts.timeoutMs); return Promise.resolve(answer(url)); };
+  const out = await ha.resolveHomeAssistant({ url: 'http://ha.example', access_token: TOKEN, entities: idsN(40) }, { fetcher: fast, now: NOW });
+  assert.equal(out.data.entity_count, 40);
+  assert.equal(seenTimeouts.length, 40);
+  for (const ms of seenTimeouts) assert.ok(ms > 0 && ms <= ha.GET_TIMEOUT_MS, String(ms));
+  assert.ok(ha.GET_TIMEOUT_MS < 10000 && ha.DEADLINE_MS <= 25000);
+
+  const timesOut = () => Promise.reject(new UserFacingError('The server did not respond in time.', 'timeout'));
+  await assert.rejects(
+    ha.resolveHomeAssistant({ url: 'http://ha.example', access_token: TOKEN, entities: idsN(3) }, { fetcher: timesOut }),
+    (e) => e.code === 'timeout' && /answered too slowly/.test(e.userMessage),
+  );
+});
+
+test('not found: every entity 404ing hints that the address may be wrong; some 404ing does not', async () => {
+  const notFound = () => Promise.reject(new UserFacingError('The server said 404 Not Found, check the URL.', 'upstream-status'));
+  await assert.rejects(
+    ha.resolveHomeAssistant({ url: 'http://ha.example/lovelace/0', access_token: TOKEN, entities: idsN(3) }, { fetcher: notFound }),
+    (e) => e.code === 'not-found' && /does not know any of these entities/.test(e.userMessage) && /check the address/.test(e.userMessage) && /http:\/\/homeassistant\.local:8123/.test(e.userMessage),
+  );
+  // One 404 and one answer about a different entity: the ids are the likelier problem, no hint.
+  let n = 0;
+  const mixed = () => (n++ === 0 ? notFound() : Promise.resolve({ text: JSON.stringify({ entity_id: 'lock.other', state: 'x' }), contentType: 'application/json', status: 200 }));
+  await assert.rejects(
+    ha.resolveHomeAssistant({ url: 'http://ha.example', access_token: TOKEN, entities: idsN(2) }, { fetcher: mixed }),
+    (e) => e.code === 'not-found' && !/check the address/.test(e.userMessage),
+  );
 });
 
 /* ── against the fake Home Assistant ─────────────────────────────────────────────── */
@@ -216,6 +310,11 @@ test('redirects are refused and the token is never sent to the redirect target',
     await assert.rejects(ha.resolveHomeAssistant(cfg({ entities: ['sensor.kitchen_temperature'] })), (e) => e.code === 'redirect' && /redirect/.test(e.userMessage));
   } finally { mode = 'ok'; }
   assert.ok(!seen.some((s) => s.url.startsWith('/elsewhere')), 'not followed');
+});
+
+test('a dashboard page as the address: every entity 404s, and the message points at the address', async () => {
+  ALLOW();
+  await assert.rejects(ha.resolveHomeAssistant(cfg({ url: `${HA}/lovelace/0` })), (e) => e.code === 'not-found' && /check the address/.test(e.userMessage));
 });
 
 test('size cap and a non-Home-Assistant answer', async () => {
@@ -296,6 +395,14 @@ test('HTTP: a loopback Home Assistant is refused at save time until an administr
   assert.equal(r.status, 400);
   assert.match(r.body.error, /not allowed/);
   assert.match(r.body.error, /OUTBOUND_ALLOW_HOSTS/, 'self-hosted: says how to allow it');
+  assert.ok(!r.text.includes(TOKEN));
+});
+
+test('HTTP: saving more than 10 entities with a 1-minute refresh is refused with a clear message', async () => {
+  ALLOW();
+  const r = await api('POST', '/api/data-sources', { name: 'Busy', slug: 'busy-home', type: 'homeassistant', config: cfg({ entities: idsN(11), interval_min: 1 }) });
+  assert.equal(r.status, 400, r.text);
+  assert.match(r.body.error, /more than 10 entities the refresh interval must be at least 5 minutes/);
   assert.ok(!r.text.includes(TOKEN));
 });
 

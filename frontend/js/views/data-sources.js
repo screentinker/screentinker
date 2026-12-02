@@ -267,7 +267,7 @@ function cardHeadline(type, d) {
   if (type === 'weather' && d.temperature != null) return kv(d.location || '', `${d.icon || ''} ${d.temperature}°${d.units || ''} · ${d.condition || ''}`);
   if (type === 'ical' && d.status) return kv(d.status, d.status_detail || d.next_title || '');
   if (type === 'rss' && d.item1_title) return kv(t('data_sources.hl_latest'), d.item1_title);
-  if (type === 'homeassistant' && d.entity_count != null) return kv(t('home_assistant.n_entities', { n: d.entity_count }), d.missing ? t('home_assistant.hl_missing', { ids: d.missing }) : '');
+  if (type === 'homeassistant' && d.entity_count != null) return kv(t('home_assistant.n_entities', { n: d.entity_count }), d.missing ? t('home_assistant.hl_missing', { ids: d.missing }) : t('home_assistant.hl_all_found'));
   if (TABULAR.has(type) && d.row_count != null) return kv(t('data_sources.hl_rows', { n: d.row_count }), d.columns || '');
   return '';
 }
@@ -905,6 +905,8 @@ function openEditModal(ds, presetType, opts = {}) {
     if (type === 'homeassistant') {
       if (!c.url) return t('data_sources.url_required');
       if (!c.entities.length) return t('home_assistant.entities_required');
+      // Server rule (homeassistant-resolver.js minIntervalMin): one request per entity per sync.
+      if (c.entities.length > 10 && c.interval_min < 5) return t('home_assistant.interval_too_short');
       return c.access_token || isEdit ? null : t('home_assistant.token_required');
     }
     if (type === 'shopify') {
