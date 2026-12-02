@@ -170,7 +170,10 @@ function entityFields(id, st) {
     [`${p}_changed`]: st && typeof st.last_changed === 'string' ? clip(st.last_changed) : '',
   };
   const extra = {};
+  // A person's `source` is the device_tracker entity locating them (a phone's id): media players only.
+  const domain = id.split('.')[0];
   for (const a of ATTRIBUTES) {
+    if (a === 'source' && (domain === 'person' || domain === 'device_tracker')) continue;
     if (!Object.prototype.hasOwnProperty.call(attrs, a)) continue;
     const v = attrs[a];
     if (v === null || v === undefined || !scalar(v)) continue;

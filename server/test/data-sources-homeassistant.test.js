@@ -160,7 +160,7 @@ test('mapping: calendar, sun, doorbell, tracker battery and climate fields; coor
     ['event.doorbell', { state: '2026-12-02T08:59:00+00:00', attributes: { event_type: 'ring', event_types: ['ring'], device_class: 'doorbell' } }],
     ['device_tracker.alex_phone', { state: 'home', attributes: { battery: 64, latitude: 51.5, longitude: -0.12, gps_accuracy: 12, source_type: 'gps' } }],
     ['zone.home', { state: '2', attributes: { latitude: 51.5, longitude: -0.12, radius: 100, passive: false, persons: ['person.alex'], icon: 'mdi:home', friendly_name: 'Home' } }],
-    ['person.sam', { state: 'not_home', attributes: { user_id: 'abc123', id: 'sam', device_trackers: ['device_tracker.sam_phone'], in_zones: [] } }],
+    ['person.sam', { state: 'not_home', attributes: { user_id: 'abc123', id: 'sam', source: 'device_tracker.sam_phone', device_trackers: ['device_tracker.sam_phone'], in_zones: [] } }],
     ['media_player.tv', { state: 'playing', attributes: { media_series_title: 'Bluey', media_season: '3', media_episode: '12', media_channel: 'BBC One',
       media_content_id: 'https://cdn.example/stream.m3u8?sig=SECRET', entity_picture: '/api/media_player_proxy/media_player.tv?token=SECRET' } }],
     ['alarm_control_panel.house', { state: 'armed_away', attributes: { changed_by: 'Alex Example', code_format: 'number' } }],
