@@ -19,6 +19,7 @@ import { sendCommand } from '../socket.js';
 import * as cui from './corporate-ui.js';
 
 const MAX_LIST = 60;
+const PARTS = ['label', 'content', 'display', 'behaviour', 'groups', 'schedules', 'triggers', 'wall'];
 
 function caps(d) { return Array.isArray(d && d.capabilities) ? d.capabilities : null; }
 
@@ -44,6 +45,16 @@ function fmtValue(kind, v) {
   }
   if (v === null || v === undefined || v === '') return none;
   return esc(String(v));
+}
+
+/** Where rule-based groups really leave the two screens (preview's groups result), as HTML. */
+function groupsResultHtml(pv, thisIsFrom, device, other) {
+  const g = pv.classes.find((c) => c.key === 'groups');
+  const f = g && g.fields.find((x) => x.result);
+  if (!f) return '';
+  const mine = thisIsFrom ? f.result.from : f.result.to;
+  const theirs = thisIsFrom ? f.result.to : f.result.from;
+  return `<br>${esc(device.name || '')}: ${fmtValue('rows', mine)}<br>${esc(other.name || '')}: ${fmtValue('rows', theirs)}`;
 }
 
 const STYLE = `
@@ -113,6 +124,7 @@ export async function openConfigCopyDialog(device, { onDone } = {}) {
   let pv = null;
   let seq = 0;
   let ackImpact = false;
+  let chosen = null;   // the ticked parts; null = the default for the mode
 
   const mode = () => (m.overlay.querySelector('input[name="ccMode"]:checked') || {}).value || 'swap';
   // Copy to = this screen's configuration onto the other; copy from = the other's onto this one.
@@ -158,7 +170,7 @@ export async function openConfigCopyDialog(device, { onDone } = {}) {
     if (item && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(item.dataset.id); }
   });
   search.addEventListener('input', drawList);
-  m.overlay.querySelectorAll('input[name="ccMode"]').forEach((r) => r.addEventListener('change', refresh));
+  m.overlay.querySelectorAll('input[name="ccMode"]').forEach((r) => r.addEventListener('change', () => refresh()));
 
   function selectedClasses() {
     return [...box.querySelectorAll('input[data-class]')].filter((c) => c.checked).map((c) => c.dataset.class);
@@ -166,7 +178,7 @@ export async function openConfigCopyDialog(device, { onDone } = {}) {
 
   function syncBtn() {
     const n = pv ? selectedClasses().length : 0;
-    btn.disabled = !pv || !n;
+    btn.disabled = !pv || !n || !!pv.problem;
     btn.textContent = t(apiMode() === 'swap' ? 'config_copy.confirm.swap' : 'config_copy.confirm.copy');
   }
 
@@ -181,41 +193,53 @@ export async function openConfigCopyDialog(device, { onDone } = {}) {
     const head = (d, isFrom) => t(apiMode() === 'copy' && !isFrom ? 'config_copy.col.replaced_on' : 'config_copy.col.now_on', { name: d.name || '' });
     const parts = pv.classes.map((c) => {
       const changed = c.fields.filter((f) => !f.same);
-      const rows = changed.map((f) => `<tr><td class="cc-field">${esc(t(`config_copy.field.${f.key}`))}</td>
+      // Workspace admins' settings differ but an editor's change leaves them: shown, marked.
+      const locked = c.fields.filter((f) => f.admin_only);
+      const rows = [...changed.map((f) => ({ f, isLocked: false })), ...locked.map((f) => ({ f, isLocked: true }))]
+        .map(({ f, isLocked }) => `<tr><td class="cc-field">${esc(t(`config_copy.field.${f.key}`))}${isLocked ? `<br><span class="cc-none">${esc(t('config_copy.admin_only'))}</span>` : ''}</td>
           <td>${fmtValue(f.kind, cell(f, 'this'))}</td><td>${fmtValue(f.kind, cell(f, 'other'))}</td></tr>`).join('');
-      const same = c.fields.length - changed.length;
+      const same = c.fields.length - changed.length - locked.length;
       return `<div class="cc-part${c.selected && changed.length ? '' : ' off'}">
         <label class="cc-part-head"><input type="checkbox" data-class="${esc(c.key)}" ${c.selected && changed.length ? 'checked' : ''} ${changed.length ? '' : 'disabled'}>
           <span>${esc(t(`config_copy.class.${c.key}`))}</span>
           <span class="cc-count">${esc(changed.length ? t('config_copy.changes', { n: changed.length }) : t('config_copy.no_changes'))}</span></label>
-        ${changed.length ? `<table class="cc-table"><thead><tr><th>${esc(t('config_copy.col.field'))}</th>
+        ${changed.length || locked.length ? `<table class="cc-table"><thead><tr><th>${esc(t('config_copy.col.field'))}</th>
           <th>${esc(head(device, thisIsFrom))}</th><th>${esc(head(other, !thisIsFrom))}</th></tr></thead>
           <tbody>${rows}</tbody></table>` : ''}
         ${changed.length && same ? `<div class="cc-same">${esc(t('config_copy.same_hidden', { n: same }))}</div>` : ''}
       </div>`;
     }).join('');
-    const notes = (pv.notes || []).map((n) => `<div class="corp-notice">${esc(t(`config_copy.note.${n}`, { names: (pv.head_office || []).map((h) => h.name).join(', ') }))}</div>`).join('');
-    box.innerHTML = `<div class="corp-notice">${esc(what)}</div>${notes}${parts}<div id="ccImpact"></div>`;
+    const notes = (pv.notes || []).map((n) => `<div class="corp-notice">${esc(t(`config_copy.note.${n}`, { names: (pv.head_office || []).map((h) => h.name).join(', ') }))}${n === 'groups_follow_rules' ? groupsResultHtml(pv, thisIsFrom, device, other) : ''}</div>`).join('');
+    // A refusal the real change would hit (a wall and a group at once, a head office rule): said
+    // now, and the confirm button stays off until the parts are changed.
+    const problem = pv.problem ? `<div class="corp-notice corp-notice-danger">${esc(pv.problem.error)}</div>` : '';
+    box.innerHTML = `<div class="corp-notice">${esc(what)}</div>${problem}${notes}${parts}<div id="ccImpact"></div>`;
     box.querySelectorAll('input[data-class]').forEach((cb) => cb.addEventListener('change', () => {
       cb.closest('.cc-part').classList.toggle('off', !cb.checked);
+      // The outcome depends on the parts (walls and groups, head office rules): ask again.
+      chosen = selectedClasses();
       syncBtn();
+      if (chosen.length) refresh(true);
     }));
     syncBtn();
   }
 
-  async function refresh() {
+  async function refresh(keepParts = false) {
     pv = null; ackImpact = false;
+    if (!keepParts) chosen = null;
     syncBtn();
     if (!other) { box.textContent = t('config_copy.pick_first'); return; }
     const mine = ++seq;
-    box.textContent = t('common.loading');
+    if (!keepParts) box.textContent = t('common.loading');
     try {
       const dir = direction();
-      const r = await api.previewConfigCopy(dir.from, dir.to, apiMode());
+      // A copy starts without the label part (two screens with one name is rarely what is meant)
+      // and never offers the wall seat.
+      const wanted = chosen || PARTS.filter((p) => (apiMode() === 'swap' ? true : p !== 'label' && p !== 'wall'));
+      const r = await api.previewConfigCopy(dir.from, dir.to, apiMode(), wanted);
       if (mine !== seq) return;
       pv = r;
-      // A copy starts without the label part: two screens with one name is rarely what is meant.
-      if (apiMode() === 'copy') for (const c of pv.classes) if (c.key === 'label') c.selected = false;
+      for (const c of pv.classes) c.selected = wanted.includes(c.key);
       drawPreview();
     } catch (e) {
       if (mine !== seq) return;

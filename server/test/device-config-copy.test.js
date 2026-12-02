@@ -291,15 +291,57 @@ test('a swap moves wall seats: remounted wall panels take each other\'s cell (sa
   assert.equal(seatOf(bar), null); assert.equal(dev(bar).wall_id, null);
   assert.deepEqual(seatOf(loose), { wall_id: w1, grid_col: 1, rotation: 180, canvas_x: 1920 });
   assert.equal(dev(loose).wall_id, w1);
-  // Walls and groups exclude each other: with "groups" unticked, the screen taking a seat still
-  // leaves its groups, as joining a wall by hand does.
+});
+
+test('walls and groups exclude each other: a change that would leave a wall panel in a group is refused, never silently resolved', async () => {
+  const w = crypto.randomUUID();
+  db.prepare('INSERT INTO video_walls (id, user_id, workspace_id, name, grid_cols, grid_rows) VALUES (?, ?, ?, ?, 1, 1)').run(w, U, WS, 'Foyer wall');
+  const panel = mkDevice('Foyer panel');
+  db.prepare('INSERT INTO video_wall_devices (wall_id, device_id, grid_col, grid_row) VALUES (?, ?, 0, 0)').run(w, panel);
+  db.prepare('UPDATE devices SET wall_id = ? WHERE id = ?').run(w, panel);
   const g = mkGroup('Bar side');
-  const spare2 = mkDevice('Spare 2');
-  db.prepare('INSERT INTO device_group_members (device_id, group_id) VALUES (?, ?)').run(spare2, g);
-  r = await swap(loose, spare2, { classes: ['wall'] });
+  const grouped = mkDevice('Bar screen');
+  db.prepare('INSERT INTO device_group_members (device_id, group_id) VALUES (?, ?)').run(grouped, g);
+  const before = [configOf(panel), configOf(grouped)];
+  // Swap with only "groups": the wall panel would take G while still on the wall.
+  for (const classes of [['groups'], ['wall']]) {
+    const pv = await call('GET', `/api/devices/config-copy/preview?from_device_id=${panel}&to_device_id=${grouped}&mode=swap&classes=${classes.join(',')}`);
+    assert.equal(pv.status, 200, JSON.stringify(pv.body));
+    assert.equal(pv.body.problem && pv.body.problem.code, 'CONFIG_COPY_WALL_GROUPS', `preview warns (${classes})`);
+    const r = await swap(panel, grouped, { classes });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.equal(r.body.code, 'CONFIG_COPY_WALL_GROUPS');
+    assert.deepEqual([configOf(panel), configOf(grouped)], before, `nothing written (${classes})`);
+  }
+  // Copying groups onto a wall panel is refused the same way.
+  const c = await copy(grouped, panel, { classes: ['groups'] });
+  assert.equal(c.body.code, 'CONFIG_COPY_WALL_GROUPS');
+  // Both parts together is consistent: the grouped screen takes the seat, the panel takes the group.
+  const r = await swap(panel, grouped, { classes: ['groups', 'wall'] });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(seatOf(spare2).wall_id, w1);
-  assert.deepEqual(rows('SELECT group_id FROM device_group_members WHERE device_id = ?', spare2), []);
+  assert.deepEqual(configOf(panel).groups, [g]);
+  assert.equal(configOf(panel).wall.length, 0);
+  assert.equal(configOf(grouped).wall[0].wall_id, w);
+  assert.deepEqual(configOf(grouped).groups, []);
+});
+
+test('admin-only settings (screen sharing, accessibility) are left alone by an editor and changed by an admin', async () => {
+  const a = mkDevice('Room A', WS, { screen_share_guest: 1, screen_share_multi: 1, a11y_viewing_distance_m: 6, a11y_screen_diagonal_in: 65, orientation: 'portrait' });
+  const b = mkDevice('Room B', WS, { screen_share_guest: 0, screen_share_multi: 0, a11y_viewing_distance_m: null, a11y_screen_diagonal_in: null, orientation: 'landscape' });
+  const pv = await call('GET', `/api/devices/config-copy/preview?from_device_id=${a}&to_device_id=${b}&mode=copy`, null, jwt(E));
+  const fields = pv.body.classes.flatMap((c) => c.fields);
+  for (const k of ['screen_share_guest', 'screen_share_multi', 'a11y_viewing_distance_m', 'a11y_screen_diagonal_in']) {
+    assert.equal(fields.find((f) => f.key === k).admin_only, true, `${k} marked admin only for an editor`);
+  }
+  let r = await copy(a, b, {}, jwt(E));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  let d = dev(b);
+  assert.equal(d.orientation, 'portrait', 'the rest is copied');
+  assert.deepEqual([d.screen_share_guest, d.screen_share_multi, d.a11y_viewing_distance_m, d.a11y_screen_diagonal_in], [0, 0, null, null], 'an editor changes no admin-only setting');
+  r = await copy(a, b, {}, jwt(U));
+  assert.equal(r.status, 200);
+  d = dev(b);
+  assert.deepEqual([d.screen_share_guest, d.screen_share_multi, d.a11y_viewing_distance_m, d.a11y_screen_diagonal_in], [1, 1, 6, 65], 'a workspace admin copies them');
 });
 
 test('a failure part way through rolls the whole swap back (one transaction)', async () => {

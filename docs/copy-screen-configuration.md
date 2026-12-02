@@ -34,6 +34,11 @@ another workspace, [move it](corporate-playlists.md) there first, then copy or s
 | Triggers | which triggers target the screen |
 | Video wall position | swap only: the wall seat (cell, rotation, canvas position) and the wall's leader role |
 
+Screen sharing (meeting-room code, several presenters) and the accessibility viewing distance and
+diagonal are workspace-admin settings, as on their own pages: a workspace admin's copy or swap
+changes them (a new meeting-room code appears or the old one is withdrawn), an editor's leaves them
+as they are and the dialog marks them "Workspace admins only".
+
 A copy **shares** the playlist, layout and default content: it points the other screen at the same
 ones, it does not duplicate them. Editing that playlist later changes both screens. A copy starts
 with the name part unticked, since two screens with one name is rarely what is meant.
@@ -49,7 +54,12 @@ the screen and which workspace it is in never change either; that is a workspace
 
 The trigger listener (HTTP/UDP ports) and the local API are reached at the panel's own address with
 its own secret, so they stay with the panel. Endpoints carry credentials in their headers, so a
-copy never duplicates them; a swap moves them, since the rows simply change screens.
+copy never duplicates them; a swap moves them, since the rows simply change screens. That adds no
+new exposure: an editor can already edit or repoint a screen's endpoints.
+
+Also not moved: site cache assignments (a cache serves the LAN a panel is on; reassign it on the Site
+caches page if a panel moved sites) and A/B test locations (`experiment_units.device_ids`, part of
+the test's design and results).
 
 The full list, with the reason for each column, is `server/lib/device-config-copy.js`
 (`COPY_COLUMNS`, `ROW_TABLES`, `NEVER_COPY`). A test fails when a new `devices` column is in neither
@@ -60,15 +70,26 @@ list, so every new setting is classified before it ships.
 A wall seat describes a position on the wall, not the panel in it, so a swap moves it: two panels
 of one wall exchange cells; panels of two walls exchange walls; and if only one of the two is on a
 wall, the other takes its seat and the first leaves the wall. The wall's leader role moves with the
-seat. Walls and groups exclude each other, so a screen that takes a wall seat leaves its groups, as
-it does when it joins a wall by hand. A copy never touches walls, because a seat holds one screen.
+seat. A copy never touches walls, because a seat holds one screen.
+
+Walls and groups exclude each other. A change that would leave a screen on a wall and in a group is
+refused (`CONFIG_COPY_WALL_GROUPS`), never resolved by quietly dropping groups: swap "Groups" and
+"Video wall position" together, or untick "Groups" when copying onto a wall panel. The dialog says
+so before you confirm. Rule-based groups follow the tags, name and time zone the screens end up
+with; when that differs from the groups shown, the dialog lists where each screen really lands.
 
 ## Head office, scale-out and mirrors
 
-- The change runs inside the head office (corporate) guard, like moving a screen between groups: if
-  it would change which head office playlist a screen plays, an organization admin has to do it.
-  Head office's own rules that name a screen (a device mandate, an emergency scope, slot content)
-  stay with that screen. The dialog says when head office drives one of the two screens.
+- The change runs inside the head office (corporate) guard as the person making it, rule-based
+  group moves included: if it would change which head office playlist a screen plays (copying tags
+  in or out of a mandated group, say), an organization admin has to do it (`CORPORATE_MEMBERSHIP`),
+  as with a tag edit on the screen's page. On a screen head office drives, its own playlist, layout
+  and default content (`CORPORATE_OVERRIDE`), content schedules (`CORPORATE_SCHEDULE`) and store
+  power schedules (`CORPORATE_DEVICE_CONTROL`) are the organization admins' to change, as on their
+  own pages.
+- Head office's own rules that name a screen (a device mandate, an emergency scope, slot content, a
+  power schedule an org admin set) stay with that screen. A screen holds one power schedule, so when
+  one of the screens has head office's, power schedules are left alone on both.
 - A workspace copied from another server (scale-out) is refused: its screens are managed on their
   home server.
 - A display-link mirror plays what its original plays, so it cannot be either side.
@@ -83,6 +104,6 @@ POST /api/devices/config-copy   { from_device_id, to_device_id, mode: "copy" | "
 `classes` picks parts: `label`, `content`, `display`, `behaviour`, `groups`, `schedules`, `triggers`,
 `wall` (swap only). Omitted, every part applies. A copy writes A onto B; a swap exchanges them.
 API tokens need the `full` scope. Refusals carry a `code`: `CONFIG_COPY_OTHER_WORKSPACE`,
-`CONFIG_COPY_MIRROR`, `CONFIG_COPY_WALL`, `CONFIG_COPY_REPLICATED`, `CONFIG_COPY_SAME`, or a
+`CONFIG_COPY_MIRROR`, `CONFIG_COPY_WALL`, `CONFIG_COPY_WALL_GROUPS`, `CONFIG_COPY_REPLICATED`, `CONFIG_COPY_SAME`, or a
 corporate code from the head office guard. Both screens get a `device.config_copy` or
 `device.config_swap` entry in the activity log.

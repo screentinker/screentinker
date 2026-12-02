@@ -835,7 +835,7 @@ export const api = {
   previewMoveDevices: (ids, workspaceId, { bring = false } = {}) => request(`/devices/move-workspace/preview?device_ids=${encodeURIComponent(ids.join(','))}&workspace_id=${encodeURIComponent(workspaceId)}${bring ? '&bring_playlist=1' : ''}`),
   moveDevices: (ids, workspaceId, opts = {}) => request('/devices/move-workspace', { method: 'POST', body: JSON.stringify({ device_ids: ids, workspace_id: workspaceId, ...opts }) }),
   // #980: copy one screen's configuration onto another, or swap two (mode 'copy' | 'swap').
-  previewConfigCopy: (fromId, toId, mode) => request(`/devices/config-copy/preview?from_device_id=${encodeURIComponent(fromId)}&to_device_id=${encodeURIComponent(toId)}&mode=${encodeURIComponent(mode)}`),
+  previewConfigCopy: (fromId, toId, mode, classes) => request(`/devices/config-copy/preview?from_device_id=${encodeURIComponent(fromId)}&to_device_id=${encodeURIComponent(toId)}&mode=${encodeURIComponent(mode)}${classes && classes.length ? `&classes=${encodeURIComponent(classes.join(','))}` : ''}`),
   applyConfigCopy: (fromId, toId, mode, classes, opts = {}) => request('/devices/config-copy', { method: 'POST', body: JSON.stringify({ from_device_id: fromId, to_device_id: toId, mode, classes, ...opts }) }),
 
   // Playlists

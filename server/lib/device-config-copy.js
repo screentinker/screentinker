@@ -71,7 +71,9 @@ const ROW_TABLES = Object.freeze({
   groups: [{ table: 'device_group_members', owner: 'device_id', id: null }],
   schedules: [
     { table: 'schedules', owner: 'device_id', id: 'text' },
-    { table: 'display_power_schedules', owner: 'device_id', id: 'text' },
+    // ⚠️ A power schedule head office's admin set (set_by_org_admin = 1) is head office's: it stays
+    // with its screen, is never deleted by a copy and never moved by a swap.
+    { table: 'display_power_schedules', owner: 'device_id', id: 'text', where: 'IFNULL(set_by_org_admin, 0) = 0' },
   ],
   behaviour: [
     { table: 'device_languages', owner: 'device_id', id: null },
@@ -82,6 +84,10 @@ const ROW_TABLES = Object.freeze({
   triggers: [{ table: 'trigger_assignments', owner: 'target_id', where: "target_type = 'device'", id: null }],
   wall: [{ table: 'video_wall_devices', owner: 'device_id', id: 'int', swapOnly: true }],
 });
+
+/* Settings only a workspace admin may change on their own routes (routes/screen-share.js guest and
+ * multi, routes/accessibility.js screens). An editor's copy or swap leaves them as they are. */
+const ADMIN_ONLY = new Set(['screen_share_guest', 'screen_share_multi', 'a11y_viewing_distance_m', 'a11y_screen_diagonal_in']);
 
 const CLASSES = Object.freeze(['label', 'content', 'display', 'behaviour', 'groups', 'schedules', 'triggers', 'wall']);
 const SWAP_ONLY_CLASSES = new Set(['wall']);
@@ -123,7 +129,9 @@ const NEVER_COPY = Object.freeze({
 const NOT_MOVED = Object.freeze({
   device_wifi_networks: 'Wi-Fi passwords stay with the panel that uses them; a swapped list could strand a panel off its network',
   energy_device_settings: 'wattage describes the panel, not where it hangs',
-  corporate: "head office's rows that name a screen (a device mandate, an emergency scope, slot content) belong to head office",
+  corporate: "head office's rows that name a screen (a device mandate, an emergency scope, slot content, an org admin's power schedule) belong to head office",
+  site_cache_assignments: 'a site cache serves the LAN a panel is on; reassign it on the Site caches page if a panel moved sites',
+  'experiment_units.device_ids': "an A/B test's locations are part of the test's design and its results; changing them mid-test would mix two locations' numbers",
 });
 
 /* The only tables this module ever names in SQL text: the ROW_TABLES above plus the three it
@@ -149,6 +157,28 @@ function columnsOf(db, table) {
 function columnsFor(db, cls) {
   const have = new Set(columnsOf(db, 'devices'));
   return Object.keys(COPY_COLUMNS[cls] || {}).filter((c) => have.has(c));
+}
+
+/** The columns this caller may write: admin-only settings drop out for a non-admin. */
+function writableColumns(db, cls, v) {
+  return columnsFor(db, cls).filter((c) => v.isAdmin || !ADMIN_ONLY.has(c));
+}
+
+/*
+ * A screen holds one power schedule (unique index), and one set by head office's admin stays with
+ * its screen. So when a screen this change writes (or, on a swap, either screen) has head office's
+ * power schedule, power schedules are left as they are for both, and the preview says so.
+ */
+function hqPowerKept(db, v) {
+  const ids = v.mode === 'swap' ? [v.from.id, v.to.id] : [v.to.id];
+  try {
+    return ids.filter((id) => db.prepare('SELECT 1 FROM display_power_schedules WHERE device_id = ? AND set_by_org_admin = 1').get(id));
+  } catch (_) { return []; }
+}
+
+/** A refusal raised inside the transaction (rolls it back); the route answers it as JSON. */
+class ConfigCopyRefusal extends Error {
+  constructor(status, code, message) { super(message); this.name = 'ConfigCopyRefusal'; this.status = status; this.code = code; }
 }
 
 function applicableClasses(mode) {
@@ -231,7 +261,9 @@ function validate(db, req, body) {
   for (const d of devices) {
     if (d.mirror_of) return refuse(400, 'CONFIG_COPY_MIRROR', `"${d.name}" mirrors another screen and plays what it plays, so it has no configuration of its own to copy or swap`);
   }
-  return { from, to, mode, classes, workspace };
+  const { canAdminWorkspace } = require('./permissions');
+  const isAdmin = !!canAdminWorkspace(db, req.user, workspace);
+  return { from, to, mode, classes, workspace, isAdmin };
 }
 
 /* ── Preview ────────────────────────────────────────────────────────────────────────────────── */
@@ -268,7 +300,7 @@ function rowSummary(db, cls, device) {
     case 'schedules':
       return [
         ...safe(() => db.prepare('SELECT title FROM schedules WHERE device_id = ? ORDER BY start_time').all(id).map((r) => ({ kind: 'schedule', name: r.title || '' }))),
-        ...safe(() => db.prepare('SELECT name FROM display_power_schedules WHERE device_id = ? ORDER BY name').all(id).map((r) => ({ kind: 'power', name: r.name || '' }))),
+        ...safe(() => db.prepare('SELECT name FROM display_power_schedules WHERE device_id = ? AND IFNULL(set_by_org_admin, 0) = 0 ORDER BY name').all(id).map((r) => ({ kind: 'power', name: r.name || '' }))),
       ];
     case 'behaviour':
       return [
@@ -292,7 +324,7 @@ const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * is the FROM screen's value and `to` the TO screen's, as they are now. A copy makes `to` equal
  * `from`; a swap exchanges them. Endpoints (swap only) are left out of a copy's behaviour list.
  */
-function preview(db, v) {
+function preview(db, v, req) {
   const { from, to, mode } = v;
   const classes = [];
   for (const cls of applicableClasses(mode)) {
@@ -302,7 +334,9 @@ function preview(db, v) {
       if (kind === 'hidden') continue;
       const a = displayValue(db, kind, from[col]);
       const b = displayValue(db, kind, to[col]);
-      fields.push({ key: col, kind, from: a, to: b, same: sameValue(a, b) });
+      // A workspace admin's setting: shown, but an editor's change leaves it alone.
+      const locked = ADMIN_ONLY.has(col) && !v.isAdmin;
+      fields.push({ key: col, kind, from: a, to: b, same: locked || sameValue(a, b), ...(locked && !sameValue(a, b) ? { admin_only: true } : {}) });
     }
     if (ROW_TABLES[cls]) {
       const keep = (list) => (mode === 'copy' ? list.filter((x) => !(x && x.kind === 'endpoint')) : list);
@@ -320,6 +354,16 @@ function preview(db, v) {
   }
   const corp = headOfficeOf(db, [from, to]);
   if (corp.length) notes.push('head_office');
+  if (classes.some((c) => c.fields.some((f) => f.admin_only))) notes.push('admin_only');
+  if (hqPowerKept(db, v).length) notes.push('hq_power_kept');
+  const dry = dryRun(db, v, req);
+  // Dynamic groups follow their rules: say where the screens really end up when that differs.
+  const groups = classes.find((c) => c.key === 'groups');
+  if (groups && !dry.problem) {
+    const f = groups.fields.find((x) => x.key === 'rows.groups');
+    const intended = mode === 'swap' ? { from: f.to, to: f.from } : { from: f.from, to: v.classes.includes('groups') ? f.from : f.to };
+    if (!sameValue(dry.groups, intended)) { f.result = dry.groups; notes.push('groups_follow_rules'); }
+  }
   return {
     mode,
     from: { id: from.id, name: from.name },
@@ -327,7 +371,78 @@ function preview(db, v) {
     classes,
     notes,
     head_office: corp,
+    problem: dry.problem,
   };
+}
+
+/** The refusal text when a change would move a screen onto or off head office's playlist. */
+function membershipText(v) {
+  return ({ name }) => `This ${v.mode === 'swap' ? 'swap' : 'copy'} would change what a screen plays (head office's "${name || ''}"). Ask your organization admin to do it.`;
+}
+
+/**
+ * Run the real change in a transaction that is always rolled back: what the screens' groups end up
+ * as, and the first refusal (a wall/group conflict, or a head office rule this caller may not
+ * change), so the dialog can say so before anyone confirms.
+ */
+function dryRun(db, v, req) {
+  const ROLLBACK = new Error('config-copy-preview-rollback');
+  const out = { groups: null, problem: null };
+  try {
+    db.transaction(() => {
+      try {
+        if (req) {
+          const guard = require('./corporate/guard');
+          corporateChecks(db, req, v);
+          guard.assertNoMandateLoss(req, [v.from.id, v.to.id], () => applyChange(db, v), membershipText(v), { dryRun: true });
+          req.corpMembershipImpact = null;
+        } else applyChange(db, v);
+        out.groups = { from: rowSummary(db, 'groups', v.from), to: rowSummary(db, 'groups', v.to) };
+      } catch (e) {
+        if (e && (e.name === 'ConfigCopyRefusal' || e.name === 'CorporateError')) out.problem = { code: e.code, error: e.message };
+        else throw e;
+      }
+      throw ROLLBACK;
+    })();
+  } catch (e) { if (e !== ROLLBACK) throw e; }
+  return out;
+}
+
+/* Rows of a table as comparable content (no ids, owner or timestamps). */
+function rowContent(db, spec, deviceId) {
+  return JSON.stringify(rowsOf(db, spec, deviceId).map((r) => {
+    const o = { ...r };
+    for (const k of ['id', spec.owner, 'created_at', 'updated_at']) delete o[k];
+    return o;
+  }).map((o) => JSON.stringify(o)).sort());
+}
+
+/**
+ * The head office checks the per-field routes make, for each screen this change writes:
+ *   - its own playlist, layout or default content on a mandated screen: CORPORATE_OVERRIDE, as
+ *     PUT /api/devices/:id refuses a layout change there;
+ *   - its content schedules on a mandated screen: CORPORATE_SCHEDULE, as routes/schedules.js;
+ *   - its store power schedules on a mandated screen: CORPORATE_DEVICE_CONTROL, as
+ *     routes/display-power-schedules.js.
+ * Org admins pass (the guard decides). Throws the guard's CorporateError.
+ */
+function corporateChecks(db, req, v) {
+  const guard = require('./corporate/guard');
+  const { from, to, mode, classes } = v;
+  const pairs = mode === 'swap' ? [[from, to], [to, from]] : [[to, from]];   // [screen written, its new source]
+  const contentCols = classes.includes('content') ? columnsFor(db, 'content') : [];
+  const sched = ROW_TABLES.schedules;
+  for (const [target, src] of pairs) {
+    if (contentCols.some((c) => (target[c] ?? null) !== (src[c] ?? null))) guard.assertNotMandated(req, target.id);
+    if (classes.includes('schedules')) {
+      if (rowContent(db, sched[0], target.id) !== rowContent(db, sched[0], src.id)) {
+        guard.assertNotMandated(req, target.id, { storeCode: 'CORPORATE_SCHEDULE', authorCode: 'CORPORATE_SCHEDULE' });
+      }
+      if (!hqPowerKept(db, v).length && rowContent(db, sched[1], target.id) !== rowContent(db, sched[1], src.id)) {
+        guard.assertDeviceRouteControl(req, target.id, 'set a power schedule on it');
+      }
+    }
+  }
 }
 
 /* Screens head office drives (a device or group mandate): their own playlist is stored but head
@@ -402,7 +517,7 @@ function applyChange(db, v) {
     const a = fresh(from.id);
     const b = fresh(to.id);
     const cols = [];
-    for (const cls of classes) cols.push(...columnsFor(db, cls));
+    for (const cls of classes) cols.push(...writableColumns(db, cls, v));
     const resetsReboot = cols.includes('reboot_schedule') && columnsOf(db, 'devices').includes('reboot_last_date');
     if (mode === 'copy') {
       const values = pick(a, cols);
@@ -419,6 +534,7 @@ function applyChange(db, v) {
     for (const cls of classes) {
       for (const spec of ROW_TABLES[cls] || []) {
         if (mode === 'copy' && spec.swapOnly) continue;
+        if (spec.table === 'display_power_schedules' && hqPowerKept(db, v).length) { rows[spec.table] = 0; continue; }
         rows[spec.table] = mode === 'copy' ? copyRows(db, spec, a.id, b.id) : swapRows(db, spec, a.id, b.id);
       }
     }
@@ -436,17 +552,25 @@ function applyChange(db, v) {
       }
     }
     if (classes.includes('wall') && mode === 'swap') swapLeader(db, 'video_walls', a.id, b.id, a.workspace_id);
-    if (classes.includes('wall') || classes.includes('groups')) {
-      // Walls and groups exclude each other (routes/video-walls.js): a screen that holds a wall seat
-      // leaves its groups, as it would joining the wall by hand. Bites when a swap takes a seat with
-      // "groups" unticked, or a copy gives groups to a screen on a wall.
-      for (const id of mode === 'swap' ? [a.id, b.id] : [b.id]) {
-        if (!db.prepare('SELECT 1 FROM video_wall_devices WHERE device_id = ?').get(id)) continue;
-        const left = db.prepare('DELETE FROM device_group_members WHERE device_id = ?').run(id).changes;
-        if (left) db.prepare('UPDATE device_groups SET leader_device_id = NULL WHERE leader_device_id = ?').run(id);
-      }
+    const written = mode === 'swap' ? [a, b] : [b];
+    // Walls and groups exclude each other (routes/video-walls.js). A change that would leave a screen
+    // on a wall AND in a group is refused, never silently resolved by dropping its groups: that is
+    // a swap with "Video wall position" but not "Groups" (or the reverse) between a wall panel and a
+    // grouped screen, or a copy of groups onto a wall panel.
+    for (const d of written) {
+      if (!db.prepare('SELECT 1 FROM video_wall_devices WHERE device_id = ?').get(d.id)) continue;
+      if (!db.prepare('SELECT 1 FROM device_group_members WHERE device_id = ?').get(d.id)) continue;
+      throw new ConfigCopyRefusal(409, 'CONFIG_COPY_WALL_GROUPS',
+        `"${d.name}" would end up on a video wall and in a group, and a screen on a wall cannot be in a group. `
+        + (mode === 'swap' ? 'Swap "Groups" and "Video wall position" together.' : 'Untick "Groups" to copy the rest.'));
     }
-    return { classes, rows };
+    // Dynamic groups follow the new tags, names and time zones (and a wall seat) here, inside the
+    // same transaction and the same corporate guard as everything else, exactly as PUT does.
+    const groupRules = require('./device-group-rules');
+    const ops = [];
+    for (const d of written) ops.push(...groupRules.planDevice(db, d.id));
+    if (ops.length) groupRules.applyOps(db, ops);
+    return { classes, rows, groupOps: ops };
   };
   return db.inTransaction ? run() : db.transaction(run)();
 }
@@ -496,6 +620,6 @@ function notify(io, db, ids, twoScreens, opts = {}) {
 }
 
 module.exports = {
-  COPY_COLUMNS, ROW_TABLES, NEVER_COPY, NOT_MOVED, CLASSES, SWAP_ONLY_CLASSES,
-  validate, preview, applyChange, audience, notify, applicableClasses, columnsFor,
+  COPY_COLUMNS, ROW_TABLES, NEVER_COPY, NOT_MOVED, CLASSES, SWAP_ONLY_CLASSES, ADMIN_ONLY,
+  validate, preview, applyChange, corporateChecks, membershipText, audience, notify, applicableClasses, columnsFor, ConfigCopyRefusal,
 };
