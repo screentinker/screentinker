@@ -446,6 +446,45 @@ function ssoOnlyForEmail(email) {
 }
 
 /**
+ * #998: the organization that has PROVED it owns this address's domain, for a first sign-in through
+ * an instance-wide provider (routes/auth.js domainJoinTarget).
+ *
+ * Same rule as forEmail: VERIFIED domains of ENABLED providers only, so an organization's claim
+ * means something only once DNS has said so, and a disabled provider gathers nobody. The domain must
+ * also belong to the same organization as the provider it is filed under (a row that disagrees with
+ * itself names nobody).
+ *
+ * Exact match only. `sub.acme.com` does not join an organization that verified `acme.com`: domain
+ * verification proves one name, and that is all routing (forEmail) honours too.
+ *
+ * Nothing is decrypted here (unlike forEmail, which builds a usable provider), because the question
+ * is "who owns this domain", not "how do I talk to their identity provider".
+ */
+function orgForVerifiedDomain(email) {
+  const conn = db();
+  if (!conn) return null;
+  const addr = String(email || '');
+  const at = addr.lastIndexOf('@');
+  if (at === -1) return null;
+  const domain = trimTrailing(addr.slice(at + 1).toLowerCase().trim(), '.');
+  if (!domain) return null;
+  try {
+    return conn.prepare(`
+      SELECT o.id AS organization_id, o.name AS organization_name, o.sso_only, d.domain
+        FROM org_sso_domains d
+        JOIN org_sso_providers p ON p.id = d.provider_id AND p.organization_id = d.organization_id
+        JOIN organizations o ON o.id = d.organization_id
+       WHERE d.domain = ? AND d.verified_at IS NOT NULL AND p.enabled = 1
+    `).get(domain) || null;
+  } catch (e) {
+    // No per-org SSO tables means no organization can own a domain here; anything else is drift and
+    // surfaces (the caller's try turns it into a failed sign-in, never a silent personal workspace).
+    if (/no such table: (org_sso_domains|org_sso_providers|organizations)/i.test(e.message)) return null;
+    throw e;
+  }
+}
+
+/**
  * Must THIS USER use single sign-on?
  *
  * ⚠️ Membership, not just the address. ssoOnlyForEmail() answers about a DOMAIN, and a review used
@@ -495,5 +534,5 @@ function ssoOnlyForUser(user) {
 
 module.exports = {
   list, get, publicList, getOrgProvider, ownerOf, forEmail, anyOrgSso,
-  ssoOnlyForEmail, ssoOnlyForUser, emailIsVerified, DEFAULT_SCOPES, SLUG_RE,
+  ssoOnlyForEmail, ssoOnlyForUser, orgForVerifiedDomain, emailIsVerified, DEFAULT_SCOPES, SLUG_RE,
 };

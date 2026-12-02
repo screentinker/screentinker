@@ -173,6 +173,31 @@ Once a domain is verified, your provider is trusted to assert addresses in it ev
 `email_verified` (as Entra does) — the DNS proof stands in for the claim. A provider that has
 verified nothing assumes nothing.
 
+### Joining your organization on first sign-in
+
+Anyone who signs in through your provider for the first time becomes a member of your organization
+(organization member, and viewer in its first workspace). An admin can raise their role afterwards.
+
+Someone at one of your **verified** domains who uses the instance's own button instead (the
+operator's "Sign in with Google", Microsoft or other provider) joins your organization the same way,
+rather than getting an empty workspace of their own, when **all** of these hold:
+
+- the address's domain is exactly one you verified (`acme.com` does not cover `eng.acme.com`), and
+  your provider is enabled
+- the instance's provider states `email_verified: true` (an omitted claim is not enough here)
+- for Google, the account is managed by your Google Workspace for that domain (Google's `hd`
+  claim), not a personal Google account registered on a work address
+- it is their first sign-in, or they are not in any organization yet. Existing accounts are never
+  moved or added to a second organization
+- they have no pending invitation (the invitation decides where they go)
+- they were not removed from your organization by an admin (an invitation lets them back)
+- your organization does not provision people through SCIM (with SCIM, your identity provider
+  decides who is a member)
+
+Otherwise they sign in exactly as before. Public mail domains (gmail.com, outlook.com and so on)
+never join anyone. If your organization **requires** SSO, the instance's buttons are refused for
+your domains altogether; see below.
+
 ---
 
 ## Organization admin: SAML 2.0

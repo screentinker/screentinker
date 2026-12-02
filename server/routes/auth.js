@@ -26,6 +26,8 @@ const jwt = require('jsonwebtoken');
 const oidc = require('../lib/oidc');
 const oidcProviders = require('../lib/oidc-providers');
 const saml = require('../lib/saml');
+const { isPublicEmailDomain } = require('../lib/public-email-domains');
+const GOOGLE_ISSUER = 'https://accounts.google.com';
 const passkeys = require('../lib/passkeys');
 
 // Phase 2.1: find or create the user's default org+workspace. Returns the
@@ -2397,6 +2399,107 @@ function scimDeactivated(orgId, userId) {
   }
 }
 
+/**
+ * Make someone a member of an organization because its single sign-on vouched for them: an
+ * org_member, and a viewer in its first workspace. Least privilege on purpose; an admin promotes.
+ * Never changes an existing membership (INSERT OR IGNORE), so nobody is demoted or promoted by
+ * signing in.
+ */
+function addSsoMember(orgId, user, tag) {
+  db.transaction(() => {
+    db.prepare("INSERT OR IGNORE INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'org_member')")
+      .run(orgId, user.id);
+    /*
+     * ⚠️ And a WORKSPACE, or they land somewhere else entirely.
+     *
+     * ensureDefaultOrgForUser (after this) looks for a workspace_members row, not an
+     * organization_members one — so writing only the org membership left it finding nothing and
+     * minting the user a brand-new personal organization, which then became their CURRENT one.
+     * The customer's Members page still read "Members (1)": their staff signed in successfully
+     * and were invisible to the admin, managing a private org of their own.
+     */
+    const target = db.prepare(
+      'SELECT id FROM workspaces WHERE organization_id = ? ORDER BY created_at LIMIT 1'
+    ).get(orgId);
+    if (target) {
+      db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_viewer')")
+        .run(target.id, user.id);
+    } else {
+      console.warn(`[${tag}] org ${orgId} has no workspace; ${user.email} has no place to land`);
+    }
+  })();
+}
+
+/** Does this organization take its members from SCIM provisioning? */
+function scimEnabled(orgId) {
+  try {
+    return !!db.prepare('SELECT 1 FROM org_scim_settings WHERE organization_id = ? AND enabled = 1').get(orgId);
+  } catch (e) {
+    if (/no such table/i.test(e.message)) return false;
+    throw e;
+  }
+}
+
+/**
+ * #998: should a sign-in through an INSTANCE-WIDE provider join the organization that owns the
+ * address's domain? Returns `{ orgId, domain }` to join, or `{ reason }` (and for a removed member
+ * `domain` and `orgIdSkipped`) to leave everything as it was.
+ *
+ * Every condition is a refusal, and a refusal is the old behaviour (a personal workspace where the
+ * instance creates them, none where it does not), never a failed sign-in: the operator's provider
+ * authenticated this person, the question is only where they land.
+ *
+ *  - The provider must say `email_verified: true` OUT LOUD. The login itself tolerates an omitted
+ *    claim for an operator's provider that is configured to assume it (Entra omits it), but an
+ *    Entra `email` is an editable attribute in whatever tenant issued it, and here it would decide
+ *    which CUSTOMER someone belongs to. Omitted means "not proven" for this purpose.
+ *  - From Google, only a Workspace-managed account of that very domain (the `hd` claim; see below).
+ *  - Only a VERIFIED domain of an ENABLED organization provider (oidcProviders.orgForVerifiedDomain),
+ *    exact match, never a consumer mail domain. A verified domain is the organization saying "people
+ *    at this address are ours", the same statement that makes its own provider join them.
+ *  - Only someone with NO membership anywhere: a brand-new account, or one the instance left
+ *    org-less. An existing user is never moved or added to a second organization by signing in.
+ *  - Not with a pending invite: an explicit invitation decides where they go.
+ *  - Not someone an admin removed (#970), until they are invited back.
+ *  - Not into an organization that provisions through SCIM: there the identity provider decides who
+ *    is a member, and someone it did not provision is not one.
+ *  - Not into an SSO-only organization (already refused before this; restated so a reorder cannot
+ *    turn this into a way around its provider).
+ */
+function domainJoinTarget({ user, claims, email, provider }) {
+  if (!claims || claims.email_verified !== true) return { reason: 'email_not_asserted_verified' };
+  // Not trimmed: the caller already normalised it, and anything still carrying whitespace is refused.
+  const addr = String(email || '').toLowerCase();
+  if (!ASSERTED_EMAIL_RE.test(addr)) return { reason: 'malformed_email' };
+  const domain = addr.slice(addr.lastIndexOf('@') + 1);
+  if (isPublicEmailDomain(domain)) return { reason: 'public_domain' };
+  /*
+   * Google verifies a CONSUMER account created on any address by mailing it once, and that account
+   * outlives the mailbox: an ex-employee's personal Google login on their old work address still
+   * says email_verified:true years later. Only an account the domain's own Google Workspace manages
+   * carries `hd` (hosted domain), and that is the one the company can switch off. So for Google,
+   * `hd` must name exactly this domain.
+   */
+  if (provider && provider.issuer === GOOGLE_ISSUER && String(claims.hd || '').toLowerCase() !== domain) {
+    return { reason: 'google_not_workspace_managed' };
+  }
+
+  const member = db.prepare(`SELECT 1 FROM workspace_members WHERE user_id = ?
+                             UNION ALL SELECT 1 FROM organization_members WHERE user_id = ? LIMIT 1`).get(user.id, user.id);
+  if (member) return { reason: 'has_membership' };
+  if (hasPendingInvite(addr)) return { reason: 'invited' };
+
+  const owner = oidcProviders.orgForVerifiedDomain(addr);
+  if (!owner) return { reason: 'no_verified_domain' };
+  const orgId = owner.organization_id;
+  if (owner.sso_only) return { reason: 'sso_only' };
+  if (removedFromOrg(orgId, user.id)) return { reason: 'removed', domain, orgIdSkipped: orgId };
+  if (scimDeactivated(orgId, user.id)) return { reason: 'scim_deactivated' };
+  if (scimEnabled(orgId)) return { reason: 'scim_managed' };
+  if (!db.prepare('SELECT 1 FROM workspaces WHERE organization_id = ? LIMIT 1').get(orgId)) return { reason: 'no_workspace' };
+  return { orgId, domain };
+}
+
 async function completeFederatedLogin(req, res, { provider, claims, link = null, tag = 'oidc', app = null }) {
   const email = String(claims.email || '').toLowerCase().trim();
   const linking = !!link;
@@ -2522,30 +2625,28 @@ async function completeFederatedLogin(req, res, { provider, claims, link = null,
         return fail(res, { sso_error: 'removed_from_org' });
       }
       if (!already) {
-        db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'org_member')")
-          .run(provider.organizationId, user.id);
-        /*
-         * ⚠️ And a WORKSPACE, or they land somewhere else entirely.
-         *
-         * ensureDefaultOrgForUser (below) looks for a workspace_members row, not an
-         * organization_members one — so writing only the org membership left it finding nothing and
-         * minting the user a brand-new personal organization, which then became their CURRENT one.
-         * The customer's Members page still read "Members (1)": their staff signed in successfully
-         * and were invisible to the admin, managing a private org of their own. That is precisely
-         * the outcome the comment above says this code exists to prevent.
-         */
-        const target = db.prepare(
-          'SELECT id FROM workspaces WHERE organization_id = ? ORDER BY created_at LIMIT 1'
-        ).get(provider.organizationId);
-        if (target) {
-          db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_viewer')")
-            .run(target.id, user.id);
-        } else {
-          console.warn(`[${tag}] org ${provider.organizationId} has no workspace; ${user.email} has no place to land`);
-        }
+        addSsoMember(provider.organizationId, user, tag);
         // (userId, action, details, deviceId, ipAddress, workspaceId) — the org id is NOT the 4th
         // arg; it was landing in device_id, which has no FK to catch it.
         logActivity(user.id, 'org_sso_joined', `via ${provider.name} org=${provider.organizationId}`, null, getClientIp(req));
+      }
+    } else {
+      /*
+       * #998: an INSTANCE provider (the operator's Google / Microsoft / generic OIDC button) said
+       * nothing about tenancy, so a first sign-in here always minted a personal organization, even
+       * for someone whose company had set up SSO on this server and PROVED its domain. They arrived
+       * in an empty workspace of their own while their colleagues were one organization over.
+       *
+       * Now such a person joins the organization that owns their domain, on the same terms as its
+       * own provider would have given them. domainJoinTarget holds every condition; anything it
+       * does not like falls through to exactly the old behaviour.
+       */
+      const join = domainJoinTarget({ user, claims, email, provider });
+      if (join.orgId) {
+        addSsoMember(join.orgId, user, tag);
+        logActivity(user.id, 'org_sso_joined', `via ${provider.name} (verified domain ${join.domain}) org=${join.orgId}`, null, getClientIp(req));
+      } else if (join.reason === 'removed') {
+        logActivity(user.id, 'org_sso_refused_removed', `via ${provider.name} (verified domain ${join.domain}) org=${join.orgIdSkipped}`, null, getClientIp(req));
       }
     }
 
@@ -2846,6 +2947,7 @@ module.exports.emailAllowedForProvider = emailAllowedForProvider;
 module.exports.upsertFederatedUser = upsertFederatedUser;
 module.exports.isOrphanedFederated = isOrphanedFederated;
 module.exports.scimDeactivated = scimDeactivated;
+module.exports.domainJoinTarget = domainJoinTarget;
 // 3.0 content requests: the SSO gate of a request form (routes/request-public.js) and its finish, for tests.
 module.exports.beginRequesterSso = beginRequesterSso;
 module.exports.finishRequesterSso = finishRequesterSso;
