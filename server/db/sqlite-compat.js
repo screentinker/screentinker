@@ -114,15 +114,38 @@ class Statement {
   expand() { throw new Error('sqlite-compat: .expand() is not implemented (no call sites use it)'); }
 }
 
+/*
+ * ⚠️ BUSY TIMEOUT: better-sqlite3 waits up to 5000 ms for a lock held by another connection before
+ * it reports SQLITE_BUSY. node:sqlite waits 0 ms: a second connection that meets a write in
+ * progress throws "database is locked" at once. Every caller of `new Database(path)` that does not
+ * set its own pragma (the mesh read worker, the db scripts, and any test that opens a running
+ * server's file) was written against the 5 s behaviour, so the facade supplies it (#1013). Callers
+ * that set busy_timeout themselves (database.js, the freshness and WAL workers) are unaffected.
+ */
+const DEFAULT_TIMEOUT_MS = 5000;
+
+function busyTimeout(options) {
+  if (options.timeout === undefined) return DEFAULT_TIMEOUT_MS;
+  const t = options.timeout;
+  // better-sqlite3 rejects these too. Also keeps the value safe to put into the PRAGMA text below.
+  if (!Number.isInteger(t) || t < 0 || t > 0x7fffffff) {
+    throw new TypeError('sqlite-compat: the "timeout" option must be a non-negative integer (ms)');
+  }
+  return t;
+}
+
 class Database {
   constructor(filename, options = {}) {
+    const timeout = busyTimeout(options);
     this._db = new DatabaseSync(filename, {
       // See the header. Default OFF to match what this database has always run with; the swap to
       // node:sqlite must not quietly change what DELETE does.
       enableForeignKeyConstraints: options.enableForeignKeyConstraints === true,
       ...(options.readonly || options.readOnly ? { readOnly: true } : {}),
-      ...(typeof options.timeout === 'number' ? { timeout: options.timeout } : {}),
     });
+    // A PRAGMA rather than DatabaseSync's own `timeout` option: that option is newer than the
+    // earliest node:sqlite that sqlite-driver.js falls back to (Node 22.13), and the PRAGMA is not.
+    this._db.exec(`PRAGMA busy_timeout = ${timeout}`);
     this.name = filename;
     this.open = true;
     this._txDepth = 0;

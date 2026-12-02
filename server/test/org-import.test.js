@@ -93,6 +93,9 @@ db.prepare("INSERT INTO request_forms (id,workspace_id,code,title,targets) VALUE
 db.prepare("INSERT INTO qr_links (id,workspace_id,code,name,target_url) VALUES (?,'ws-a1','QRALPHA','Menu','https://example.com')").run(QR);
 db.prepare("INSERT INTO activity_log (user_id,action,details,workspace_id) VALUES (?, 'alpha_did_a_thing', '{\"x\":1}', 'ws-a1')").run(U.ownerA);
 db.prepare("INSERT INTO org_sso_providers (id,organization_id,slug,name,issuer,client_id,client_secret_enc,enabled) VALUES (?,'org-a','alpha-okta','Okta','https://alpha.okta.example','cid','SSOCIPHERSECRET',1)").run(id());
+// An Immich album sync: its API key (api_key_enc) never arrives on the new server.
+db.prepare("INSERT INTO cloud_folders (id,workspace_id,organization_id,provider,name,share_url,drive_id,item_id,api_key_enc,enabled) VALUES (?,'ws-a1','org-a','immich','Family wall',?,'https://photos.example.com','0b9f5a8e-1c2d-4e3f-8a9b-0c1d2e3f4a5b','IMMICHKEYCIPHER',1)")
+  .run(id(), 'https://photos.example.com/albums/0b9f5a8e-1c2d-4e3f-8a9b-0c1d2e3f4a5b');
 
 const app = express();
 app.use(express.json());
@@ -254,6 +257,11 @@ test('an organization admin imports an export into a NEW organization: every ref
   assert.equal(sso.enabled, 0);
   assert.ok(!sso.client_secret_enc);
   assert.notEqual(sso.slug, 'alpha-okta', 'a slug that is taken here gets a fresh one');
+  const [album] = inNew('cloud_folders', "AND provider = 'immich'");
+  assert.ok(album, 'the Immich album sync is imported');
+  assert.equal(album.api_key_enc, null, 'no API key travels');
+  assert.equal(album.enabled, 0);
+  assert.match(album.last_error, /Immich API key again/);
   const [exp] = inNew('experiments');
   assert.equal(exp.slot_item_id, items[0].id, 'an integer reference to a playlist item is rewritten');
   assert.equal(JSON.parse(exp.variants)[0].content_id, content.id);

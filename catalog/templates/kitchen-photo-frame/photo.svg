@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800" width="1000" height="800">
+  <!-- Sample picture for the Photo memories template: an original drawing of a lake at sunset,
+       made only of shapes and gradients for this template. MIT, like the rest of the folder. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3E6E9E"/>
+      <stop offset="0.55" stop-color="#E9A86B"/>
+      <stop offset="1" stop-color="#F6D29A"/>
+    </linearGradient>
+    <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E7B27C"/>
+      <stop offset="0.35" stop-color="#5D86A8"/>
+      <stop offset="1" stop-color="#24435E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFF1C9" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FFF1C9" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1000" height="800" fill="url(#sky)"/>
+  <circle cx="640" cy="330" r="170" fill="url(#glow)"/>
+  <circle cx="640" cy="335" r="62" fill="#FFE3A3"/>
+  <path d="M0 470 C 120 380 230 360 330 420 C 410 370 500 330 600 400 C 700 350 840 330 1000 420 L 1000 520 L 0 520 Z" fill="#7C6A8E" opacity="0.75"/>
+  <path d="M0 500 C 150 430 260 440 380 480 C 520 430 640 450 760 490 C 860 460 940 460 1000 480 L 1000 530 L 0 530 Z" fill="#4E5B78"/>
+  <rect y="520" width="1000" height="280" fill="url(#lake)"/>
+  <g fill="#FFE3A3" opacity="0.7">
+    <rect x="590" y="545" width="100" height="5" rx="2.5"/>
+    <rect x="605" y="570" width="70" height="5" rx="2.5"/>
+    <rect x="615" y="598" width="50" height="4" rx="2"/>
+    <rect x="625" y="628" width="30" height="4" rx="2"/>
+  </g>
+  <path d="M0 520 L 0 800 L 260 800 C 230 700 180 600 120 540 C 80 525 40 520 0 520 Z" fill="#2F4A3A"/>
+  <g fill="#1F3328">
+    <path d="M70 540 L 100 400 L 130 540 Z"/>
+    <path d="M120 545 L 160 360 L 200 545 Z"/>
+    <path d="M20 535 L 45 430 L 70 535 Z"/>
+  </g>
+  <g fill="#5A3E2B">
+    <rect x="230" y="640" width="330" height="18" rx="4"/>
+    <rect x="270" y="650" width="10" height="70"/>
+    <rect x="390" y="650" width="10" height="70"/>
+    <rect x="520" y="650" width="10" height="70"/>
+  </g>
+  <path d="M760 690 L 880 690 L 860 712 L 780 712 Z" fill="#B5543A"/>
+  <rect x="816" y="640" width="4" height="50" fill="#5A3E2B"/>
+  <path d="M820 642 L 856 682 L 820 682 Z" fill="#F4EEE3"/>
+</svg>

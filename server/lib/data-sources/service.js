@@ -228,7 +228,9 @@ async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}
     const doneSec = Math.floor(Date.now() / 1000);
     const cachedJson = JSON.stringify(resolvedData);
     const dataChanged = !row.cached_data || cachedJson !== row.cached_data;
-    const keysChanged = dataChanged ? changedKeys(row.cached_data, resolvedData) : [];
+    // All of them for the calendar widget (showsChange), the first MAX_CHANGED_KEYS for everything else.
+    const allKeysChanged = dataChanged ? changedKeys(row.cached_data, resolvedData, Infinity) : [];
+    const keysChanged = allKeysChanged.slice(0, MAX_CHANGED_KEYS);
     let slidesUpdated = 0;
 
     if (dataChanged) {
@@ -243,7 +245,7 @@ async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}
       // so those widgets just reload). See scalarFieldDeltas for the keying and what it leaves out.
       const deltaFields = row.cached_data ? scalarFieldDeltas(row.slug, keysChanged, resolvedData) : null;
       // Only the widgets that SHOW a changed field (#790). A first fill (no previous cache) moves them all.
-      slidesUpdated = bumpDependentWidgets(row, doneSec, row.cached_data ? keysChanged : null, deltaFields).length;
+      slidesUpdated = bumpDependentWidgets(row, doneSec, row.cached_data ? keysChanged : null, deltaFields, { allChanged: allKeysChanged }).length;
     } else {
       // Data did not change: update heartbeat/fetch timestamp only, do not defeat immutable cache
       db.prepare(`
@@ -366,7 +368,7 @@ function keepUpdatedStamp(data, prevJson) {
  * source can change hundreds of row keys at once and the toast only needs the first few.
  */
 const MAX_CHANGED_KEYS = 10;
-function changedKeys(prevJson, next) {
+function changedKeys(prevJson, next, limit = MAX_CHANGED_KEYS) {
   let prev = {};
   try { prev = prevJson ? JSON.parse(prevJson) : {}; } catch (_) { prev = {}; }
   if (!prev || typeof prev !== 'object') prev = {};
@@ -378,7 +380,7 @@ function changedKeys(prevJson, next) {
     seen.add(k);
     if (JSON.stringify(next[k]) !== JSON.stringify(prev[k])) {
       out.push(k);
-      if (out.length >= MAX_CHANGED_KEYS) break;
+      if (out.length >= limit) break;
     }
   }
   return out;
@@ -449,14 +451,25 @@ function describeSyncError(err) {
  *     short, so a shown key may be missing from it);
  *   - a whole-source binding (`"slug":"<slug>"`: template ds_refs, table and menu bindings);
  *   - a `{{ds:slug.` that is not a plain `{{ds:slug.key}}` tag.
+ *
+ * Except the calendar widget (#1002), whose whole-source binding reads only the event list
+ * (lib/calendar-widget.js SHOWN_KEY_RE): it moves when one of those keys changed. `allChanged` is the
+ * uncapped list when the caller has it (a sync); without it a capped list still means "maybe".
  */
 const TAG_KEY_RE = /^[a-zA-Z0-9_]+\}\}/;
-function showsChange(config, slugLower, changed) {
+function showsChange(config, slugLower, changed, { widgetType = null, allChanged = null } = {}) {
   const cfg = String(config);
   const lower = cfg.toLowerCase();
   const tag = `{{ds:${slugLower}.`;
   const whole = lower.includes(`"slug":"${slugLower}"`);
   if (!whole && !lower.includes(tag)) return false;
+  if (widgetType === 'calendar' && whole && changed != null) {
+    const all = Array.isArray(allChanged) ? allChanged : changed.length < MAX_CHANGED_KEYS ? changed : null;
+    if (all) {
+      const { SHOWN_KEY_RE } = require('../calendar-widget');
+      return all.some((k) => SHOWN_KEY_RE.test(k));
+    }
+  }
   if (changed == null || changed.length >= MAX_CHANGED_KEYS || whole) return true;
   // A toLowerCase that changed the length (some non-ASCII letters) would misalign the indexes below.
   if (lower.length !== cfg.length) return true;
@@ -510,19 +523,19 @@ function scalarFieldDeltas(slug, keys, data) {
  * `strictlyAfter` (#940 image passes): the revision becomes MAX(nowSec, current + 1), so a second
  * bump inside the same second as the one before still gives the screens a new revision.
  */
-function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, { strictlyAfter = false } = {}) {
+function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, { strictlyAfter = false, allChanged = null } = {}) {
   try {
     const slugLower = (row.slug || '').toLowerCase();
     if (!slugLower || !row.workspace_id) return [];
     const candidateWidgets = db.prepare(`
-      SELECT id, config FROM widgets
+      SELECT id, widget_type, config FROM widgets
       WHERE workspace_id = ?
     `).all(row.workspace_id);
 
     // `{{ds:slug.` and not `{{ds:slug`: 'room' must not bump the widgets bound to 'room-b'.
     const dependentWidgets = candidateWidgets.filter(w => {
       if (!w.config) return false;
-      return showsChange(w.config, slugLower, changed);
+      return showsChange(w.config, slugLower, changed, { widgetType: w.widget_type, allChanged: changed == null ? null : allChanged });
     });
     if (dependentWidgets.length === 0) return [];
 

@@ -189,5 +189,5 @@ function revOf(obj) {
 
 module.exports = {
   POLL_MS, MAX_CIDRS, mintToken, hashToken, looksLikeToken, parseCidr, normaliseCidrs, parseStoredCidrs,
-  ipInCidrs, viewerIp, resolve, sanitizeForViewer, revOf, VIEWER_FIELDS,
+  ipInCidrs, viewerIp, trustFn, resolve, sanitizeForViewer, revOf, VIEWER_FIELDS,
 };

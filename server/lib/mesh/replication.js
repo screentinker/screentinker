@@ -70,6 +70,12 @@ const BLOCKLIST = Object.freeze({
   // talks to; a replica only serves the stream URL to screens, which it already has.
   content: ['onvif_secret'],
   /*
+   * An Immich album sync's API key (lib/immich.js). cloud_folders is not in TABLES today (syncs run
+   * on the primary); listed so the key stays behind if the table is ever replicated, and so trust
+   * exports (lib/trust/export.js reads this list too) drop it by name as well as by pattern.
+   */
+  cloud_folders: ['api_key_enc'],
+  /*
    * ⚠️ Not a secret — a BELT. A slot placement references corporate_slots, which is not replicated
    * (corporate state does not travel in v1), so a copied row carrying one would violate the foreign
    * key on the replica. The HQ workspace cannot be shared at all (lib/corporate/guard.js

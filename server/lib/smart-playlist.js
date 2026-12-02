@@ -2,7 +2,7 @@
 
 /*
  * Smart playlists: a playlist whose items are chosen by rules over the content library (tags,
- * key=value meta, type, folder, name) instead of being added by hand.
+ * key=value meta, type, folder, name, "on this day") instead of being added by hand.
  *
  * ⚠️ RESOLVED AT PUBLISH, LIKE NESTING. buildSnapshotItems() asks this module for the matching
  * content and turns it into ordinary snapshot items, so NO PLAYER LEARNS WHAT A RULE IS: offline
@@ -21,9 +21,12 @@
 const { parseTags, parseMeta } = require('./content-tags');
 const { resolveItemDuration } = require('./item-duration');
 
-const FIELDS = ['tag', 'meta', 'type', 'folder', 'name'];
+const FIELDS = ['tag', 'meta', 'type', 'folder', 'name', 'date'];
 const TYPES = ['image', 'video', 'audio', 'stream', 'youtube', 'web', 'other'];
 const SORTS = ['name', 'newest', 'oldest'];
+// #1004: what an "On this day" playlist plays on a day nothing matches. 'others' = the same rules
+// without the date rule; 'folder' = everything in one folder (an album) and its subfolders.
+const FALLBACKS = ['none', 'others', 'folder'];
 const MAX_RULES = 20;
 const MAX_LIMIT = 500;
 const DEFAULT_LIMIT = 200;
@@ -35,7 +38,24 @@ const OPS = {
   type:   ['is', 'not'],
   folder: ['in', 'not_in'],
   name:   ['contains', 'not_contains'],
+  // #1004 (lib/on-this-day.js): photos and videos from today's month and day in earlier years, by
+  // capture date where the library has one (else upload date), or by upload date only.
+  date:   ['on_this_day', 'uploaded_on_this_day'],
 };
+
+// The operator's zone name when it is a real IANA zone, else null. NOT canonicalised: ICU would
+// turn Asia/Kolkata into Asia/Calcutta (and Europe/Kyiv into Europe/Kiev), a name the operator
+// never chose. Only the letter case is fixed ('europe/berlin' -> 'Europe/Berlin'), when ICU's name
+// is the same one. Raw UTC offsets ('+05:00') are not zones here.
+function validZone(tz) {
+  if (typeof tz !== 'string' || !tz || tz.length > 64 || /^[+-]/.test(tz)) return null;
+  const { isRealTimezone } = require('./device-timezone');
+  if (!isRealTimezone(tz)) return null;
+  try {
+    const c = new Intl.DateTimeFormat('en', { timeZone: tz }).resolvedOptions().timeZone;
+    return typeof c === 'string' && c.toLowerCase() === tz.toLowerCase() ? c : tz;
+  } catch (_) { return null; }
+}
 
 function str(v, max) {
   return v == null ? '' : String(v).trim().slice(0, max);
@@ -69,6 +89,8 @@ function normalizeRules(v) {
     } else if (field === 'type') {
       out.value = str(r.value, 20).toLowerCase();
       if (!TYPES.includes(out.value)) return false;
+    } else if (field === 'date') {
+      // No value: the date is today's, wherever the playlist is evaluated.
     } else if (field === 'tag') {
       out.value = str(r.value, 40).toLowerCase();
       if (!out.value) return false;
@@ -85,7 +107,26 @@ function normalizeRules(v) {
   limit = Number.isFinite(limit) && limit >= 1 ? Math.min(MAX_LIMIT, Math.floor(limit)) : DEFAULT_LIMIT;
   let imageSec = Number(obj.image_duration);
   imageSec = Number.isFinite(imageSec) && imageSec >= 1 ? Math.min(86400, Math.floor(imageSec)) : DEFAULT_IMAGE_SEC;
-  return { match, rules, sort, limit, image_duration: imageSec };
+  const out = { match, rules, sort, limit, image_duration: imageSec };
+  // The date options exist only on a rule set with a date rule, so every rule set saved before
+  // #1004 normalises to exactly the JSON it always did (a changed string would read as an edit).
+  if (rules.some((r) => r.field === 'date')) {
+    // '' = automatic: the playlist's screens' zone (lib/on-this-day.js evaluationZone).
+    let tz = '';
+    if (obj.timezone != null && obj.timezone !== '') {
+      tz = validZone(String(obj.timezone).trim());
+      if (!tz) return false;
+    }
+    const fallback = FALLBACKS.includes(obj.fallback) ? obj.fallback : 'none';
+    out.timezone = tz;
+    out.fallback = fallback;
+    if (fallback === 'others' && !rules.some((r) => r.field !== 'date')) return false;
+    if (fallback === 'folder') {
+      out.fallback_folder = str(obj.fallback_folder, 64);
+      if (!out.fallback_folder) return false;
+    }
+  }
+  return out;
 }
 
 function parseRules(raw) {
@@ -135,6 +176,14 @@ function ruleMatches(rule, c, tags, meta, ctx) {
       const hit = String(c.filename || '').toLowerCase().includes(String(rule.value).toLowerCase());
       return rule.op === 'contains' ? hit : !hit;
     }
+    case 'date': {
+      // Photos and videos only: an "On this day" wall is memories, not last year's menu board.
+      const ty = contentType(c);
+      if ((ty !== 'image' && ty !== 'video') || !ctx || typeof ctx.onThisDay !== 'function') return false;
+      const hit = ctx.onThisDay(c, rule.op);
+      if (hit && ctx.memories) ctx.memories.set(c.id, hit);
+      return !!hit;
+    }
     default:
       return false;
   }
@@ -161,7 +210,8 @@ function sortRows(rows, sort) {
 
 // Each folder a rule names, mapped to itself plus every folder below it.
 function folderSetsFor(db, playlist, rules) {
-  const wanted = [...new Set(rules.rules.filter((r) => r.field === 'folder').map((r) => r.value))];
+  const wanted = [...new Set(rules.rules.filter((r) => r.field === 'folder').map((r) => r.value)
+    .concat(rules.fallback === 'folder' && rules.fallback_folder ? [rules.fallback_folder] : []))];
   const sets = new Map();
   if (!wanted.length) return sets;
   let rows = [];
@@ -214,13 +264,60 @@ function playableRows(db, playlist) {
   return rows;
 }
 
-function matchContent(db, playlist, rulesOverride) {
+// Screen zones per workspace, shared by every date playlist of one refresh (lib/on-this-day.js).
+let zoneCache = null;
+// The zone each date playlist was evaluated in during the current refresh (playlist id -> zone),
+// and the union kept from the last ones: what the midnight timer aims at (armMidnight below). It
+// is a by-product of the refresh, so arming the timer costs no query of its own.
+let refreshZones = null;
+let armedZones = new Map();
+
+const hasDateRule = (rules) => !!(rules && Array.isArray(rules.rules) && rules.rules.some((r) => r.field === 'date'));
+// A stored smart_rules string with a date rule. The substring test first: normalizeRules writes
+// compact JSON, so a rule set without it cannot hold one, and most are never parsed here.
+const isDateRules = (raw) => typeof raw === 'string' && raw.includes('"field":"date"') && hasDateRule(parseRules(raw));
+// Candidates only (the same substring); isDateRules decides.
+const DATE_PLAYLISTS_SQL = `SELECT id, workspace_id, smart_rules FROM playlists WHERE smart_rules LIKE '%"field":"date"%' ORDER BY id`;
+
+/**
+ * What a rule set selects right now, with the "On this day" context when it has a date rule:
+ *   { rows, onThisDay: null | { date: 'YYYY-MM-DD', zone, zone_source, zones, fallback_used },
+ *     memories: Map(content id -> { year, source: 'taken'|'uploaded' }) }
+ * `opts.now` (ms) fixes the clock, for tests and the editor.
+ */
+function resolveMatches(db, playlist, rulesOverride, opts = {}) {
   const rules = rulesOverride || parseRules(playlist && playlist.smart_rules);
-  if (!rules) return [];
+  if (!rules) return { rows: [], onThisDay: null, memories: new Map() };
   const rows = playableRows(db, playlist);
   const ctx = { folderSets: folderSetsFor(db, playlist, rules) };
-  const hits = rows.filter((c) => contentMatches(rules, c, ctx));
-  return sortRows(hits, rules.sort).slice(0, rules.limit);
+  let info = null;
+  if (hasDateRule(rules)) {
+    const otd = require('./on-this-day');
+    const z = otd.evaluationZone(db, playlist, rules, opts.zoneCache || zoneCache);
+    if (refreshZones && playlist && playlist.id) refreshZones.set(playlist.id, z.zone);
+    ctx.onThisDay = otd.makeMatcher(z.zone, opts.now);
+    ctx.memories = new Map();
+    const d = ctx.onThisDay.day;
+    info = {
+      date: `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`,
+      zone: z.zone, zone_source: z.source, zones: z.zones, fallback_used: null,
+    };
+  }
+  let hits = rows.filter((c) => contentMatches(rules, c, ctx));
+  if (!hits.length && info && rules.fallback === 'others') {
+    const rest = { ...rules, rules: rules.rules.filter((r) => r.field !== 'date') };
+    hits = rest.rules.length ? rows.filter((c) => contentMatches(rest, c, ctx)) : [];
+    info.fallback_used = 'others';
+  } else if (!hits.length && info && rules.fallback === 'folder') {
+    const set = ctx.folderSets.get(rules.fallback_folder) || new Set([rules.fallback_folder]);
+    hits = rows.filter((c) => c.folder_id && set.has(c.folder_id));
+    info.fallback_used = 'folder';
+  }
+  return { rows: sortRows(hits, rules.sort).slice(0, rules.limit), onThisDay: info, memories: ctx.memories || new Map() };
+}
+
+function matchContent(db, playlist, rulesOverride, opts) {
+  return resolveMatches(db, playlist, rulesOverride, opts).rows;
 }
 
 /**
@@ -307,17 +404,46 @@ function refreshNow(db, publish, workspaceId, opts = {}) {
   const scope = workspaceId ? ' AND p.workspace_id = ?' : '';
   const args = workspaceId ? [workspaceId] : [];
 
+  // opts.only (Set of smart playlist ids): the midnight run (#1004) refreshes just the date
+  // playlists, a few at a time, rather than every smart playlist of every workspace at once.
+  const only = opts.only instanceof Set ? opts.only : null;
+  // opts.skipDate: the regular sweep while the midnight run is working through the date playlists
+  // in batches. Re-resolving them all here at once would undo the batching.
+  const skipDate = !!opts.skipDate;
+  // The date playlists, and the parents that republish on behalf of a draft date child (such a
+  // parent waits for the midnight run too, even if it also nests another draft smart child).
+  const skipIds = new Set();
+  const skipParents = new Set();
+  if (skipDate) {
+    for (const r of db.prepare(DATE_PLAYLISTS_SQL).all()) if (isDateRules(r.smart_rules)) skipIds.add(r.id);
+    const parentsOf = db.prepare('SELECT DISTINCT playlist_id FROM playlist_items WHERE child_playlist_id = ?');
+    for (const id of skipIds) for (const r of parentsOf.all(id)) skipParents.add(r.playlist_id);
+  }
+  let onlyParents = null;
+  if (only) {
+    onlyParents = new Set();
+    const parentsOf = db.prepare('SELECT DISTINCT playlist_id FROM playlist_items WHERE child_playlist_id = ?');
+    for (const id of only) for (const r of parentsOf.all(id)) onlyParents.add(r.playlist_id);
+  }
   const targets = new Map();   // playlist id -> workspace id
   for (const r of db.prepare(`SELECT p.id, p.workspace_id FROM playlists p
                                WHERE p.smart_rules IS NOT NULL AND p.status = 'published'
-                                 AND ${LOCAL_ROWS_SQL('p')}${scope}`).all(...args)) targets.set(r.id, r.workspace_id);
+                                 AND ${LOCAL_ROWS_SQL('p')}${scope}`).all(...args)) {
+    if (only && !only.has(r.id)) continue;
+    if (skipDate && skipIds.has(r.id)) continue;
+    targets.set(r.id, r.workspace_id);
+  }
   for (const r of db.prepare(`SELECT DISTINCT parent.id, parent.workspace_id
                                 FROM playlists p
                                 JOIN playlist_items pi ON pi.child_playlist_id = p.id
                                 JOIN playlists parent ON parent.id = pi.playlist_id
                                WHERE p.smart_rules IS NOT NULL AND p.status != 'published'
                                  AND parent.status = 'published'
-                                 AND ${LOCAL_ROWS_SQL('p')}${scope}`).all(...args)) targets.set(r.id, r.workspace_id);
+                                 AND ${LOCAL_ROWS_SQL('p')}${scope}`).all(...args)) {
+    if (onlyParents && !onlyParents.has(r.id)) continue;
+    if (skipDate && skipParents.has(r.id)) continue;
+    targets.set(r.id, r.workspace_id);
+  }
 
   const gated = new Map();
   // One `seen` for the whole refresh: two smart children of one parent republish that parent ONCE
@@ -325,6 +451,13 @@ function refreshNow(db, publish, workspaceId, opts = {}) {
   const seen = new Set();
   let changed = 0;
   contentCache = new Map();
+  zoneCache = new Map();
+  refreshZones = new Map();
+  // Only a full sweep sees every date playlist, so only it may replace the remembered zones; any
+  // narrower refresh adds to them. A zone left over from a deleted playlist costs at most one
+  // early midnight run that publishes nothing (publishPlaylist is change-triggered).
+  const fullSweep = !workspaceId && !only && !skipDate;
+  let completed = false;
   try {
     for (const [id, ws] of targets) {
       if (seen.has(id)) continue;
@@ -342,8 +475,13 @@ function refreshNow(db, publish, workspaceId, opts = {}) {
       // head office workspace triggered it (lib/corporate/actor.js).
       try { if (require('./corporate/actor').runAsSystem(() => publish(id, seen)).changed) changed++; } catch (e) { console.warn(`[smart-playlist] refresh ${id} failed: ${e && e.message}`); }
     }
+    completed = true;
   } finally {
     contentCache = null;
+    zoneCache = null;
+    const seenZones = refreshZones;
+    refreshZones = null;
+    armedZones = fullSweep && completed ? seenZones : new Map([...armedZones, ...seenZones]);
   }
   return { checked: targets.size, changed };
 }
@@ -376,6 +514,80 @@ function notifyContentChanged(workspaceId) {
   try { scheduleRefresh(require('../db/database').db, defaultPublish, workspaceId || null); } catch (_) { /* never fail a content write */ }
 }
 
+/*
+ * #1004: "On this day" playlists change at local midnight. The 5-minute sweep below would catch
+ * that within five minutes on its own; this timer makes it punctual without any per-minute work.
+ *
+ * ONE timer for the whole server, armed for the earliest next local midnight among the zones the
+ * date playlists were evaluated in by the last refresh (armedZones), re-armed after every sweep so
+ * new playlists and changed screen zones are picked up. ⚠️ ARMING RUNS NO QUERY: the zones are a
+ * by-product of the sweep that just ran, so the re-arm costs one nextLocalMidnight per distinct
+ * zone (a few Intl calls each), however many date playlists and screens there are. Until the first
+ * sweep after boot there are no zones and no timer; that sweep (within five minutes) arms it.
+ *
+ * When it fires, only date playlists are re-resolved, MIDNIGHT_BATCH at a time with a pause
+ * between batches, so a thousand family walls in one zone do not all republish (and send every
+ * screen to fetch new photos) in the same second. The regular sweep leaves date playlists alone
+ * while that runs (skipDate). publishPlaylist is change-triggered: a playlist whose zone has not
+ * reached midnight yet produces the same snapshot and writes nothing, so firing for the earliest
+ * zone is harmless to the others.
+ */
+const MIDNIGHT_BATCH = 20;
+const MIDNIGHT_PAUSE_MS = 1000;
+const MIDNIGHT_JITTER_MS = 20 * 1000;
+let midnightTimer = null;
+let midnightRunning = false;
+
+// Every LOCAL playlist with a date rule (a copied workspace is the primary's to publish; refreshNow
+// leaves it out too). Read once per midnight run, not per sweep.
+function datePlaylists(db) {
+  const copied = new Set(db.prepare('SELECT id FROM workspaces WHERE origin_node_id IS NOT NULL').all().map((w) => w.id));
+  return db.prepare(DATE_PLAYLISTS_SQL).all()
+    .filter((r) => !(r.workspace_id && copied.has(r.workspace_id)) && isDateRules(r.smart_rules));
+}
+
+/** ms until the earliest next local midnight among `zones` (default: the last refresh's), or null. */
+function nextMidnightDelay(nowMs = Date.now(), zones = armedZones.values()) {
+  const otd = require('./on-this-day');
+  let next = Infinity;
+  for (const z of new Set(zones)) next = Math.min(next, otd.nextLocalMidnight(z, nowMs));
+  return Number.isFinite(next) ? Math.max(0, next - nowMs) : null;
+}
+
+async function midnightRun(db, publish) {
+  if (midnightRunning) return;
+  midnightRunning = true;
+  try {
+    const ids = datePlaylists(db).map((p) => p.id);
+    for (let i = 0; i < ids.length; i += MIDNIGHT_BATCH) {
+      if (i) await new Promise((r) => { const t = setTimeout(r, MIDNIGHT_PAUSE_MS); if (t.unref) t.unref(); });
+      try { refreshNow(db, publish, null, { only: new Set(ids.slice(i, i + MIDNIGHT_BATCH)) }); } catch (e) { console.warn(`[smart-playlist] midnight refresh failed: ${e && e.message}`); }
+    }
+  } finally {
+    midnightRunning = false;
+  }
+}
+
+function armMidnight() {
+  if (midnightTimer) { clearTimeout(midnightTimer); midnightTimer = null; }
+  let delay = null;
+  try { delay = nextMidnightDelay(); } catch (e) { delay = null; }
+  if (delay == null) return;
+  // A few seconds past midnight (never before it), spread so two servers do not move in lockstep.
+  const wait = delay + 2000 + require('crypto').randomInt(MIDNIGHT_JITTER_MS);
+  midnightTimer = setTimeout(require('./corporate/actor').bindSystem(() => {
+    midnightTimer = null;
+    midnightRun(require('../db/database').db, defaultPublish).finally(armMidnight);
+  }), wait);
+  if (midnightTimer.unref) midnightTimer.unref();
+}
+
+/** The regular sweep: every smart playlist, except date ones while the midnight run has them. */
+function sweep(db, publish) {
+  try { refreshNow(db, publish, null, { skipDate: midnightRunning }); } catch (e) { console.warn(`[smart-playlist] sweep failed: ${e && e.message}`); }
+  if (!midnightRunning) armMidnight();
+}
+
 const SWEEP_MS = 5 * 60 * 1000;
 function start(io) {
   liveIo = io || null;
@@ -383,9 +595,7 @@ function start(io) {
   started = true;
   // Backstop for a write path that forgot to notify (an import, a mesh sync, a direct DB fix-up).
   // publishPlaylist is change-triggered, so a sweep that finds nothing new writes nothing.
-  const t = setInterval(() => {
-    try { refreshNow(require('../db/database').db, defaultPublish, null); } catch (e) { console.warn(`[smart-playlist] sweep failed: ${e && e.message}`); }
-  }, SWEEP_MS);
+  const t = setInterval(() => sweep(require('../db/database').db, defaultPublish), SWEEP_MS);
   if (t.unref) t.unref();
 }
 
@@ -402,6 +612,7 @@ function smartAddError(db, playlistId) {
 
 module.exports = {
   smartAddError, SMART_ADD_ERROR,
-  normalizeRules, parseRules, contentMatches, contentType, matchContent, snapshotItems,
-  refreshNow, scheduleRefresh, notifyContentChanged, start, FIELDS, TYPES, OPS, MAX_LIMIT,
+  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems,
+  refreshNow, scheduleRefresh, notifyContentChanged, start, FIELDS, TYPES, OPS, MAX_LIMIT, FALLBACKS,
+  nextMidnightDelay, midnightRun, sweep,
 };

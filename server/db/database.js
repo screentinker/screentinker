@@ -3679,6 +3679,16 @@ const migrations = [
   'ALTER TABLE users ADD COLUMN pending_email TEXT',
   'ALTER TABLE users ADD COLUMN email_change_hash TEXT',
   'ALTER TABLE users ADD COLUMN email_change_expires INTEGER',
+  /*
+   * #1004: when a photo/video was TAKEN (EXIF DateTimeOriginal, or a video's creation date), for the
+   * "On this day" smart playlist rule. Format and the NULL vs '' distinction: lib/capture-date.js.
+   * Nullable and additive: NULL is "not read yet", and the rule falls back to the upload date.
+   */
+  'ALTER TABLE content ADD COLUMN taken_at TEXT',
+  // The boot capture-date backfill pages `WHERE taken_at IS NULL ORDER BY id`. Once a library has
+  // been read, this index is (nearly) empty, so every later boot costs one probe instead of a walk
+  // of the whole content table in the first page query.
+  'CREATE INDEX IF NOT EXISTS idx_content_taken_at_null ON content(id) WHERE taken_at IS NULL',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.
@@ -4701,6 +4711,9 @@ migrationStep('workspace and organization settings', () => {
   // uploader's browser (frontend/js/components/pdf-pages.js). Default 1920 (full HD) keeps existing
   // behaviour; an org admin can raise it (e.g. 3840 for 4K wall) without patching the client.
   try { db.prepare('ALTER TABLE organizations ADD COLUMN pdf_max_edge INTEGER NOT NULL DEFAULT 1920').run(); console.log('[migrate] organizations.pdf_max_edge added (default 1920)'); } catch (_) { /* present */ }
+  // #1007 LAN fence (lib/lan-fence.js): JSON {enabled, cidrs, scopes}; NULL = no fence, as before.
+  // Replicates with the rest of the row, so a scale-out replica enforces the same fence.
+  try { db.prepare('ALTER TABLE workspaces ADD COLUMN lan_fence TEXT').run(); console.log('[migrate] workspaces.lan_fence added (default off)'); } catch (_) { /* present */ }
 });
 
 migrationStep('smart playlists', () => {
@@ -5791,6 +5804,16 @@ migrationStep('data source images', () => {
   db.exec('CREATE INDEX IF NOT EXISTS idx_ds_image_fields_ws ON data_source_image_fields(workspace_id)');
   // The last image pass of a source, for the Data Sources page (counts and warnings, no addresses).
   try { db.prepare('ALTER TABLE data_sources ADD COLUMN image_status TEXT').run(); } catch (_) { /* present */ }
+});
+
+migrationStep('Immich album sync', () => {
+  /*
+   * lib/immich.js: an Immich album synced like a folder (cloud_folders provider 'immich'). Its API key
+   * is per sync, on the row, encrypted with lib/secretbox. Never returned by the API (has_api_key),
+   * on the mesh replication BLOCKLIST, and dropped from trust exports by its `_enc` name. NULL for
+   * every other provider.
+   */
+  try { db.prepare('ALTER TABLE cloud_folders ADD COLUMN api_key_enc TEXT').run(); } catch (_) { /* present */ }
 });
 
 /*

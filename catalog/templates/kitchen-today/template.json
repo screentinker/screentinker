@@ -1,0 +1,404 @@
+{
+ "template": {
+  "aspect": "16:9",
+  "background": "{{param:background}}",
+  "elements": [
+   {
+    "slot": "date",
+    "kind": "date",
+    "date_format": "weekday",
+    "tz": "{{param:timezone}}",
+    "locale": "{{param:locale}}",
+    "box": {
+     "x": 4,
+     "y": 7,
+     "w": 54
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.6,
+     "weight": 700,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.08,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "clock",
+    "kind": "clock",
+    "clock_format": "{{param:clock_format}}",
+    "tz": "{{param:timezone}}",
+    "locale": "{{param:locale}}",
+    "box": {
+     "x": 3.6,
+     "y": 12,
+     "w": 54.4
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 10,
+     "weight": 500,
+     "font": "oswald"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.16,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "weather_card",
+    "kind": "box",
+    "box": {
+     "x": 4,
+     "y": 35,
+     "w": 54,
+     "h": 29
+    },
+    "style": {
+     "color": "{{param:card_color}}",
+     "radius_cqw": 1.2
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0,
+     "duration": 0.6,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "weather_icon",
+    "kind": "stat",
+    "box": {
+     "x": 5.5,
+     "y": 39.5,
+     "w": 11
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 6,
+     "weight": 400,
+     "font": "inter",
+     "align": "center"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.24,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "weather_temp",
+    "kind": "stat",
+    "box": {
+     "x": 17,
+     "y": 38,
+     "w": 20
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 7.5,
+     "weight": 600,
+     "font": "oswald"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.32,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "weather_condition",
+    "kind": "head",
+    "box": {
+     "x": 37,
+     "y": 39.5,
+     "w": 19.5
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.4,
+     "weight": 700,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.4,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "weather_range",
+    "kind": "body",
+    "box": {
+     "x": 17,
+     "y": 54,
+     "w": 39.5
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2,
+     "weight": 600,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.48,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "countdown1_card",
+    "kind": "box",
+    "box": {
+     "x": 4,
+     "y": 68,
+     "w": 26.5,
+     "h": 26
+    },
+    "style": {
+     "color": "{{param:card_color}}",
+     "radius_cqw": 1.2
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0,
+     "duration": 0.6,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "countdown1_label",
+    "kind": "body",
+    "box": {
+     "x": 6,
+     "y": 71.5,
+     "w": 22.5
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2,
+     "weight": 600,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.56,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "countdown1",
+    "kind": "countdown",
+    "target": "{{param:countdown1_target}}",
+    "locale": "{{param:locale}}",
+    "box": {
+     "x": 6,
+     "y": 80,
+     "w": 22.5
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 3.2,
+     "weight": 500,
+     "font": "oswald"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.64,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "countdown2_card",
+    "kind": "box",
+    "box": {
+     "x": 31.5,
+     "y": 68,
+     "w": 26.5,
+     "h": 26
+    },
+    "style": {
+     "color": "{{param:card_color}}",
+     "radius_cqw": 1.2
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0,
+     "duration": 0.6,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "countdown2_label",
+    "kind": "body",
+    "box": {
+     "x": 33.5,
+     "y": 71.5,
+     "w": 22.5
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2,
+     "weight": 600,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.72,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "countdown2",
+    "kind": "countdown",
+    "target": "{{param:countdown2_target}}",
+    "locale": "{{param:locale}}",
+    "box": {
+     "x": 33.5,
+     "y": 80,
+     "w": 22.5
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 3.2,
+     "weight": 500,
+     "font": "oswald"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.8,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "events_card",
+    "kind": "box",
+    "box": {
+     "x": 61,
+     "y": 7,
+     "w": 35,
+     "h": 87
+    },
+    "style": {
+     "color": "{{param:card_color}}",
+     "radius_cqw": 1.2
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0,
+     "duration": 0.6,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "events_title",
+    "kind": "head",
+    "box": {
+     "x": 64,
+     "y": 11.5,
+     "w": 29
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2.8,
+     "weight": 800,
+     "font": "archivo"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 0.88,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "events_rule",
+    "kind": "rule",
+    "box": {
+     "x": 64,
+     "y": 19,
+     "w": 6,
+     "h": 0.5
+    },
+    "style": {
+     "color": "{{param:accent}}"
+    },
+    "motion": {
+     "animation": "wipe",
+     "delay": 0.96,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "events",
+    "kind": "body",
+    "box": {
+     "x": 64,
+     "y": 23,
+     "w": 29
+    },
+    "style": {
+     "color": "{{param:text_color}}",
+     "size_cqw": 2.2,
+     "weight": 400,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 1.04,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   },
+   {
+    "slot": "sample_note",
+    "kind": "body",
+    "box": {
+     "x": 64,
+     "y": 84,
+     "w": 29
+    },
+    "style": {
+     "color": "{{param:accent}}",
+     "size_cqw": 2,
+     "weight": 600,
+     "font": "inter"
+    },
+    "motion": {
+     "animation": "fade",
+     "delay": 1.12,
+     "duration": 0.8,
+     "easing": "soft"
+    }
+   }
+  ]
+ },
+ "fields": {
+  "weather_icon": "{{ds:{{param:weather}}.icon}}",
+  "weather_temp": "{{ds:{{param:weather}}.temperature}}{{param:units_label}}",
+  "weather_condition": "{{ds:{{param:weather}}.condition}}",
+  "weather_range": "{{param:high_label}} {{ds:{{param:weather}}.day0_high}}{{param:units_label}}  ·  {{param:low_label}} {{ds:{{param:weather}}.day0_low}}{{param:units_label}}",
+  "countdown1_label": "{{param:countdown1_label}}",
+  "countdown1": "{{param:countdown1_done}}",
+  "countdown2_label": "{{param:countdown2_label}}",
+  "countdown2": "{{param:countdown2_done}}",
+  "events_title": "{{param:events_title}}",
+  "events": "{{param:events}}",
+  "sample_note": "{{param:sample_note}}"
+ }
+}
