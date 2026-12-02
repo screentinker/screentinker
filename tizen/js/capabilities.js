@@ -107,7 +107,11 @@
       'system.restart_player',
 
       // Clock/schedule-derived group sync, no leader.
-      'sync.clock'
+      'sync.clock',
+
+      // A suspended payload is honoured in full (app.js onPlaylist): playback stops, the card holds
+      // across reboots and offline plan ticks, its assignments are ignored and nothing is cached.
+      'player.suspend_hold'
     ];
 
     /*

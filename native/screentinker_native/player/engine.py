@@ -366,6 +366,12 @@ class PlaybackEngine:
         self.slide_media = {}
         self.payload = None
         self.playing = False
+        # {reason, message, detail} while the account is suspended (trial expired / over the screen
+        # limit), else None. Persisted so a reboot comes back on the card, not the cached playlist
+        # (which is kept, with its media: an upgrade resumes at once). Only a live, non-suspended
+        # payload clears it.
+        s = self.config.get("suspended")
+        self.suspension = s if isinstance(s, dict) else None
         # Wall zones (a wall with a layout): the visible zones, their items, the shared-clock tick.
         self.wz_zones = []
         self.wz_buckets = {}
@@ -428,11 +434,22 @@ class PlaybackEngine:
     def on_payload(self, p, from_cache=False):
         if not isinstance(p, dict):
             return
-        self.payload = p
         if p.get("suspended"):
+            # Its assignments (if any) are the server's paused page for players that ignore the flag:
+            # never rendered, cached, downloaded or pruned against here.
+            # stop_all() first: the item on screen closes its play (a real play that just ended).
             self.stop_all()
-            self.app.show_status(p.get("message") or "This display is suspended", p.get("detail") or "")
+            self.suspension = {"reason": p.get("reason"), "message": p.get("message"), "detail": p.get("detail")}
+            self.config.set("suspended", self.suspension)
+            self.show_suspension()
             return
+        if self.suspension:
+            if from_cache:
+                self.show_suspension()      # a cached playlist never lifts it; only the server does
+                return
+            self.suspension = None
+            self.config.set("suspended", None)
+        self.payload = p
         self.timezone = p.get("timezone") or None
         self.controller.set_timezone(self.timezone)
         self.stage.set("background", p.get("background_color") or "black")
@@ -565,6 +582,8 @@ class PlaybackEngine:
             self.acked.add(cid)
             self.app.emit("device:content-ack", {"device_id": self.config.device_id, "content_id": cid,
                                                  "status": "ready" if ok else "failed"})
+        if self.suspension:
+            return          # a late download must not restart a zone or the player under the card
         if ok and self.playing and self.mode == "single":
             self.controller.start_if_needed()
         if ok and self.mode == "zones":
@@ -1080,7 +1099,13 @@ class PlaybackEngine:
 
     # ------------------------------------------------------------------ proof of play
     def _on_play_log(self, event, it, completed):
+        if self.suspension:
+            return          # no proof-of-play while suspended
         self.app.play_event(event, it, completed)
+
+    def show_suspension(self):
+        s = self.suspension or {}
+        self.app.show_status(s.get("message") or "This display is suspended", s.get("detail") or "")
 
     # ------------------------------------------------------------------ wall + group sync
     def _apply_wall(self, wc, relay=True):
@@ -1162,6 +1187,8 @@ class PlaybackEngine:
                                     "sent_at": int(time.time() * 1000)})
 
     def on_wall_sync(self, d):
+        if self.suspension:
+            return          # the leader's index must not mount an item under the card
         if self.mode == "wallzones":
             return            # each zone keeps its own place on the shared clock
         if not self.wall or self.wall["leader"] or (d or {}).get("wall_id") != self.wall["id"]:
@@ -1444,6 +1471,10 @@ class PlaybackEngine:
         self.controller.remove_content(cid)
 
     def restore_cached(self):
+        if self.suspension:
+            log.info("suspended at shutdown: showing the card, not the cached playlist")
+            self.show_suspension()
+            return False
         p = self.config.get("cached_payload")
         if isinstance(p, dict) and p.get("assignments"):
             log.info("restoring cached playlist (%d items)", len(p["assignments"]))

@@ -68,7 +68,7 @@ function makeEl(id) {
     id, style: {}, value: '', textContent: '', className: '', innerHTML: '', children: [],
     classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) },
     _h: {}, addEventListener(t, f) { (this._h[t] = this._h[t] || []).push(f); }, removeEventListener() {},
-    click() { (this._h.click || []).forEach((f) => f({})); }, focus() {}, appendChild(c) { return c; },
+    click() { (this._h.click || []).forEach((f) => f({})); }, focus() {}, appendChild(c) { this.children.push(c); return c; },
     setAttribute() {}, getAttribute() { return null; }, querySelectorAll() { return []; },
   };
 }
@@ -495,4 +495,57 @@ test('the boundary uses the trusted server-clock offset, not the raw device cloc
   h.advance(0);
   h.advance(1000, 1000);                        // server 10:00:00
   assert.deepEqual(h.last().ids, [], 'switched to the gap at the server\'s 10:00');
+});
+
+/* ---------------------------------------------- account suspension (trial / screen limit) ---- */
+
+const PAUSED = { widget_id: 'st-paused-card', widget_type: 'paused', duration_sec: 3600 };
+const SUSPENDED = { suspended: true, reason: 'device_limit', message: 'Device Limit Reached', detail: 'Upgrade your plan.', assignments: [PAUSED] };
+const stageText = (h) => {
+  const walk = (n) => (n.textContent || '') + ' ' + (n.children || []).map(walk).join(' ');
+  return walk(h.sandbox.document.getElementById('stage'));
+};
+
+test('suspended: the card (as text), its assignments ignored, and no payload cache, sweep or plan', async () => {
+  const h = await withCommittedPlan(abPlan());
+  const cachedPayload = h.store.get('st_payload_cache');
+  const cachedFiles = Object.keys(h.files).sort();
+  const before = h.shown.length;
+  h.live(Object.assign({}, SUSPENDED, { message: '<img src=x onerror=alert(1)>', offline_plan: abPlan() }));
+  await h.sweep();
+  assert.equal(h.shown.length, before, 'the paused item is never rendered beside the card');
+  assert.match(stageText(h), /<img src=x onerror=alert\(1\)>/, 'message shown literally via textContent');
+  assert.equal(h.sandbox.document.getElementById('stage').innerHTML, '', 'no markup string');
+  assert.equal(h.store.get('st_payload_cache'), cachedPayload, 'the offline playlist copy is not overwritten');
+  assert.deepEqual(Object.keys(h.files).sort(), cachedFiles, 'no media swept: an upgrade resumes instantly');
+  assert.equal(h.store.get('st_offline_plan'), undefined, 'a plan riding on a suspended payload is not adopted');
+  assert.ok(h.log.some((e) => e[0] === 'group' && e[1] === 'exit'), 'group sync let go');
+  assert.ok(h.log.some((e) => e[0] === 'pip' && e[1] === 'clear'), 'a pushed PiP cleared');
+  assert.ok(h.log.some((e) => e[0] === 'player' && e[1] === 'stop'), 'player (and its proof-of-play) stopped');
+});
+
+test('a reboot while suspended comes back on the card, offline, not on the cached playlist', async () => {
+  const first = await withCommittedPlan(abPlan());
+  first.live(SUSPENDED);
+  assert.ok(first.store.get('st_suspended'), 'persisted');
+  const h = boot({ storage: Object.fromEntries(first.store), now: T0 + 0.5 * H });
+  assert.deepEqual(h.shown, [], 'nothing replayed from st_payload_cache or a plan');
+  assert.match(stageText(h), /Device Limit Reached/);
+  h.advance(3 * H);
+  assert.deepEqual(h.shown, [], 'the offline driver never takes the card down');
+});
+
+test('a reconnect with a normal payload lifts the suspension and plays it', async () => {
+  const first = await withCommittedPlan(abPlan());
+  first.live(SUSPENDED);
+  const h = boot({ storage: Object.fromEntries(first.store), now: T0 + 0.5 * H });
+  h.connect(livePayload(undefined, { assignments: [item('b')] }));
+  assert.deepEqual(h.last().ids, ['b']);
+  assert.equal(h.store.get('st_suspended'), undefined, 'the flag is cleared');
+});
+
+test('Tizen declares player.suspend_hold', async () => {
+  const h = boot({ storage: PAIRED });
+  h.connect();
+  assert.ok(h.declared().includes('player.suspend_hold'));
 });

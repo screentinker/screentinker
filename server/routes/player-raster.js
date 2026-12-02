@@ -314,7 +314,17 @@ router.get('/raster', deviceTokenAuth, async (req, res) => {
   let editRev;
   let id;
   let kind;
-  if (p.widgetId) {
+  if (p.widgetId && require('../lib/paused-card').isPausedCardId(p.widgetId)) {
+    // The reserved paused page (lib/paused-card.js): not a widgets row, the same fixed page for
+    // every screen, so a raster player (Roku) shows a suspended screen's card like any other widget.
+    const pausedCard = require('../lib/paused-card');
+    if (!pausedCard.reasonFor(p.widgetId)) return send(res, 404, { error: 'not_found' });
+    kind = 'widget';
+    id = p.widgetId;
+    editRev = pausedCard.RENDER_REV;
+    item = { widget_id: id, widget_type: 'paused', widget_config: null, scoped: false };
+    source = { path: `/api/widgets/${encodeURIComponent(id)}/render` };
+  } else if (p.widgetId) {
     kind = 'widget';
     const row = db.prepare('SELECT id, workspace_id, widget_type, config, updated_at FROM widgets WHERE id = ?').get(p.widgetId);
     if (!row || !mayRender(device, row, 'widget')) return send(res, 404, { error: 'not_found' });

@@ -864,7 +864,12 @@ async function render(item, content, screenProfile, options = {}) {
     }
 
     try {
-      const html = widgetHtmlFor(item, content, profile, type, config);
+      // The reserved paused page (a suspended screen, lib/paused-card.js) is not a widgets row: its
+      // fixed HTML, never a type renderer.
+      const pausedCard = require('./paused-card');
+      const html = pausedCard.isPausedCardId(item.widget_id)
+        ? pausedCard.renderHtml(item.widget_id)
+        : widgetHtmlFor(item, content, profile, type, config);
       const backdrop = transparentBackdrop(item, options);
       const png = await renderWidgetOrHtml(html, profile, type, backdrop ? { ...options, backdrop } : options);
       return { png };
