@@ -426,7 +426,7 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   if (own && own.smart_rules) {
     let userId = null;
     try { userId = (db.prepare('SELECT user_id FROM playlists WHERE id = ?').get(playlistId) || {}).user_id || null; } catch (_) { userId = null; }
-    return smartPlaylist.snapshotItems(db, { ...own, user_id: userId });
+    return smartPlaylist.snapshotItems(db, { ...own, user_id: userId }, { nested: _depth > 0 });
   }
   // slot_id is selected LAST and deleted from ordinary rows, so a playlist without slots produces a
   // snapshot byte-identical to one built before the column existed.

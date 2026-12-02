@@ -107,6 +107,34 @@ function namesFor(workspaceId, states) {
   return out;
 }
 
+/*
+ * An "On this day" playlist's review covers its POOL (every item its rules can pick on any day,
+ * lib/release-policy.js depsOf), not just today's matches in the diff. What joined the pool since
+ * the last released review (or, with none, what is not live yet) is what this approval would let
+ * play on its day without another review, so the reviewer is shown it. null for anything else.
+ */
+const POOL_NAMES_MAX = 50;
+function poolSummary(req, s) {
+  if (s.resource_type !== 'playlist') return null;
+  const deps = revisions.parseJson(s.deps, null);
+  if (!deps || !Array.isArray(deps.pool)) return null;
+  let before = null;
+  try {
+    const prev = db.prepare(`SELECT deps FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published' AND id != ?
+                              ORDER BY published_at DESC LIMIT 1`).get(s.resource_id, s.id);
+    const pd = prev ? revisions.parseJson(prev.deps, null) : null;
+    if (pd && Array.isArray(pd.pool)) before = new Set(pd.pool);
+  } catch (_) { before = null; }
+  if (!before) {
+    const row = db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(s.resource_id);
+    before = new Set((revisions.parseJson(row && row.published_snapshot, []) || []).map((i) => i && i.content_id).filter(Boolean));
+  }
+  const added = deps.pool.filter((id) => !before.has(id));
+  const name = db.prepare('SELECT filename FROM content WHERE id = ? AND workspace_id = ?');
+  const names = added.slice(0, POOL_NAMES_MAX).map((id) => { const r = name.get(id, req.workspaceId); return r ? r.filename : null; }).filter(Boolean);
+  return { total: deps.pool.length, added: added.length, names };
+}
+
 router.get('/:id', requireWorkspaceRead, (req, res) => {
   const s = loadSubmission(req, res);
   if (!s) return;
@@ -121,6 +149,7 @@ router.get('/:id', requireWorkspaceRead, (req, res) => {
     live_state: live ? revisions.redactState(live) : null,
     diff_from_live: state ? revisions.diffFromLive(s.resource_type, live, state) : null,
     names: namesFor(req.workspaceId, [state, live]),
+    pool: poolSummary(req, s),
     authors: [...approvals.authorsOf(db, s)],
     is_reviewer: approvals.isReviewer(db, req.workspaceId, req.user.id),
     ...publishRight(req, s),

@@ -51,7 +51,26 @@ function stable(value) {
   }
   return JSON.stringify(value === undefined ? null : value);
 }
-function hashState(state) { return crypto.createHash('sha256').update(stable(state)).digest('hex'); }
+/*
+ * #1004 follow-up: an "On this day" playlist's items are the day's matches of its rules, which change
+ * at every midnight by themselves and go live without a review (lib/smart-playlist.js
+ * dateRefreshSkipsApproval). They are live data, like a data source's feed, so they stay in the
+ * state (the reviewer still sees them) but out of its hash. Otherwise a person's pending submission
+ * of such a playlist would go stale overnight and could never be approved and released.
+ */
+function hashState(state) {
+  if (state && typeof state === 'object' && !Array.isArray(state) && typeof state.smart_rules === 'string'
+      && require('./smart-playlist').changesDaily(state.smart_rules)) {
+    const { items, ...authored } = state;   // eslint-disable-line no-unused-vars
+    return crypto.createHash('sha256').update(stable(authored)).digest('hex');
+  }
+  return crypto.createHash('sha256').update(stable(state)).digest('hex');
+}
+
+// Does a stored revision hold exactly this state (items included, whatever the hash leaves out)?
+function sameState(rev, state) {
+  try { return stable(JSON.parse(rev.state)) === stable(JSON.parse(JSON.stringify(state))); } catch (_) { return false; }
+}
 
 function parseJson(text, fallback) {
   if (text == null) return fallback;
@@ -260,7 +279,9 @@ function record(db, { type, id, workspaceId, actor = {}, summary = '', state, fi
   if (!state) throw new Error('state required');
   const hash = hashState(state);
   const prev = latest(db, type, id);
-  if (!force && prev && prev.state_hash === hash && (prev.file_ref || null) === (fileRef || null) && !publishedAt) return prev;
+  // sameState as well as the hash: a daily playlist's hash leaves its items out (hashState), and a
+  // revision whose stored items are another day's would show a reviewer the wrong photos.
+  if (!force && prev && prev.state_hash === hash && sameState(prev, state) && (prev.file_ref || null) === (fileRef || null) && !publishedAt) return prev;
   if (!force && !publishedAt && !isBaseline && canCoalesce(db, prev, { actor, summary, fileRef, submissionId })) {
     db.prepare('UPDATE revisions SET state = ?, state_hash = ?, thumb_ref = ? WHERE id = ?')
       .run(JSON.stringify(state), hash, thumbRef || null, prev.id);
@@ -309,7 +330,8 @@ function markPublished(db, type, id, { actor, summary = 'Published', submissionI
   if (!cap) return null;
   const hash = hashState(cap.state);
   const now = nowSec();
-  const match = db.prepare('SELECT * FROM revisions WHERE resource_type = ? AND resource_id = ? AND state_hash = ? ORDER BY rev_no DESC LIMIT 1').get(type, id, hash);
+  const match = db.prepare('SELECT * FROM revisions WHERE resource_type = ? AND resource_id = ? AND state_hash = ? ORDER BY rev_no DESC LIMIT 5').all(type, id, hash)
+    .find((r) => sameState(r, cap.state));
   if (match) {
     db.prepare('UPDATE revisions SET published_at = ?, published_by = ?, submission_id = COALESCE(submission_id, ?) WHERE id = ?')
       .run(now, actor && actor.userId || null, submissionId, match.id);

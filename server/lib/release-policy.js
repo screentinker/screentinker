@@ -44,7 +44,16 @@ function depsOf(db, type, id) {
     try {
       const r = db.prepare(`SELECT updated_at${table === 'playlists' ? ', published_snapshot' : ''} FROM ${table} WHERE id = ?`).get(rid);
       if (!r) return 'missing';
-      return table === 'playlists' ? revisions.hashState(r.published_snapshot || '') : String(r.updated_at || 0);
+      if (table !== 'playlists') return String(r.updated_at || 0);
+      const p = db.prepare('SELECT status, smart_rules, published_smart_rules FROM playlists WHERE id = ?').get(rid) || {};
+      /*
+       * A released "On this day" child republishes itself every midnight (lib/smart-playlist.js
+       * dateRefreshSkipsApproval), so its snapshot is no stamp: a pending approval of the parent
+       * would go stale overnight. Its released rules are; its pool is covered by its own review.
+       */
+      if (p.status === 'published' && p.smart_rules && p.smart_rules === p.published_smart_rules
+          && require('./smart-playlist').changesDaily(p.published_smart_rules)) return 'daily:' + revisions.hashState(p.published_smart_rules);
+      return revisions.hashState(r.published_snapshot || '');
     } catch (_) { return 'missing'; }
   };
   if (type === 'playlist') {
@@ -59,10 +68,24 @@ function depsOf(db, type, id) {
      * the approved release onto screens unreviewed. With it, a change in the matches makes the
      * approval stale, exactly as editing a hand-built playlist's items does.
      */
+    /*
+     * An "On this day" playlist's matches change at every midnight and go live by themselves
+     * (lib/smart-playlist.js dateRefreshSkipsApproval), so today's matches would make a pending
+     * approval stale overnight. Its review covers its POOL instead: every item its rules can pick on
+     * any day. The pool does not change at midnight, and anything that joins it later (an upload, a
+     * tag, a move into the folder) makes the approval stale, and is kept off screens by the daily
+     * refresh until a review (gatedDateLimit reads `pool` back from the published submission).
+     */
     try {
       const row = db.prepare('SELECT * FROM playlists WHERE id = ?').get(id);
-      if (row && row.smart_rules) {
-        for (const c of require('./smart-playlist').matchContent(db, row)) out.content[c.id] = String(c.updated_at || 0);
+      const sp = require('./smart-playlist');
+      if (row && row.smart_rules && sp.changesDaily(row.smart_rules)) {
+        // Membership only (ids): an unrelated edit, expiry or removal in a large library must not
+        // make a person's pending change stale; only an item JOINING the pool does (depsChanged).
+        // A visual change to a pool item is a content draft with its own review.
+        out.pool = sp.datePool(db, row).map((c) => c.id).sort();
+      } else if (row && row.smart_rules) {
+        for (const c of sp.matchContent(db, row)) out.content[c.id] = String(c.updated_at || 0);
       }
     } catch (_) { /* a playlist without the column (embedded schema) has no rules */ }
   } else if (type === 'slide_deck') {
@@ -87,6 +110,11 @@ function depsChanged(before, now) {
   for (const kind of ['content', 'widget', 'playlist']) {
     const a = (before && before[kind]) || {}, b = (now && now[kind]) || {};
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[k] !== b[k]) changed.push(`${kind}:${k}`);
+  }
+  // An "On this day" pool (depsOf): only an item that joined it since the review counts.
+  if (now && Array.isArray(now.pool)) {
+    const was = new Set(Array.isArray(before && before.pool) ? before.pool : []);
+    for (const k of now.pool) if (!was.has(k)) changed.push(`content:${k}`);
   }
   return changed;
 }
