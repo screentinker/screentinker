@@ -42,6 +42,9 @@ function slideContentIds(rawConfig) {
 function slideMediaFor(db, rawConfig, workspaceId) {
   let cfg = rawConfig;
   if (typeof cfg === 'string') { try { cfg = JSON.parse(cfg || '{}'); } catch (_) { return []; } }
+  // #940: a photo bound to a data source field is the library item downloaded for it, cached like
+  // any other (lib/data-sources/images.js). A slide without a binding is untouched.
+  if (workspaceId) { try { cfg = require('./data-sources/images').applyToSlideConfig(cfg, workspaceId, db); } catch (_) { /* as authored */ } }
   const ids = slideContentIds(cfg);
   if (!ids.length) return [];
   const sql = `SELECT id, filepath, remote_url, mime_type, COALESCE(NULLIF(updated_at, 0), created_at) AS rev

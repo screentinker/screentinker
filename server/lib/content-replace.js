@@ -52,7 +52,12 @@ function pushDevices(reqOrIo, deviceIds) {
   } catch (e) { /* silent */ }
 }
 
-async function replaceContentBytes({ content, file, actor, writer = null, reqOrIo = null }) {
+/*
+ * `keepHistory: false` (lib/data-sources/images.js only): the old bytes are not retained under
+ * .history and no revision is recorded. For a server-managed item refreshed from a feed, where the
+ * history would grow outside the storage quota and nobody restores a previous feed picture.
+ */
+async function replaceContentBytes({ content, file, actor, writer = null, reqOrIo = null, keepHistory = true }) {
   if (writer) {
     const guard = require('./corporate/guard');
     try { guard.assertMediaWritable(writer, 'content', content.id); } catch (e) {
@@ -149,7 +154,7 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
     const { filepath: _f, thumbnail_path: _t, ...prevFields } = prevDraft;   // keep pending URL/caption edits, drop the old bytes
     const draft = { ...prevFields, filepath, mime_type: mime, file_size: file.size, thumbnail_path: thumbnailPath, width, height, duration_sec: durationSec, byte_digest: newDigest, bundle_entry: bundleEntry };
     db.prepare('UPDATE content SET draft_json = ? WHERE id = ?').run(JSON.stringify(draft), content.id);
-    revisions.recordCurrent(db, 'content', content.id, { actor, summary: 'Replaced file (draft)' });
+    if (keepHistory) revisions.recordCurrent(db, 'content', content.id, { actor, summary: 'Replaced file (draft)' });
     return reply(200, { ...db.prepare('SELECT * FROM content WHERE id = ?').get(content.id), draft: true, pending_review: true });
   }
 
@@ -187,8 +192,8 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
 
   const prev = revisions.latest(db, 'content', content.id);
   const tag = prev ? `r${prev.rev_no}` : 'r0';
-  const retainedFile = revisions.retainContentFile(db, content.id, content.filepath, tag);
-  const retainedThumb = revisions.retainContentFile(db, content.id, content.thumbnail_path, tag);
+  const retainedFile = keepHistory ? revisions.retainContentFile(db, content.id, content.filepath, tag) : null;
+  const retainedThumb = keepHistory ? revisions.retainContentFile(db, content.id, content.thumbnail_path, tag) : null;
   if (!retainedFile) unlinkIfUnreferenced(content.filepath, content.id, 'filepath');
   if (!retainedThumb) unlinkIfUnreferenced(content.thumbnail_path, content.id, 'thumbnail_path');
 
@@ -207,7 +212,7 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
     storageLocations.queueRelease(stale);
     db.prepare('UPDATE content SET storage_profile_id = NULL, object_key = NULL WHERE id = ?').run(content.id);
     storagePlan.commit(content.id);
-    revisions.recordCurrent(db, 'content', content.id, { actor, summary: 'Replaced file' });
+    if (keepHistory) revisions.recordCurrent(db, 'content', content.id, { actor, summary: 'Replaced file' });
   })();
   storagePlan.cleanup();
 

@@ -194,6 +194,9 @@ function sanitizeStored(templateIn, fieldsIn) {
     background_content_id: settled.backgroundContentId,
     background_video_content_id: settled.backgroundVideoContentId,
     background_dim: settled.backgroundDim,
+    // #940: the background photo from a data source field. Only when set, like transparent_bg below,
+    // so a slide without one keeps its exact stored shape (no rev bump, no reload for nothing).
+    ...(settled.backgroundDs ? { background_ds: settled.backgroundDs } : {}),
     /*
      * "Transparent background" (lib/slide-render.js, lib/backgrounds.js). Boolean `true` or
      * absent: normalizeSlide keeps only `true`, so a string, a number or `false` is dropped here.
@@ -223,6 +226,8 @@ function sanitizeStored(templateIn, fieldsIn) {
       kind: e.kind,
       box: { x: e.x, y: e.y, w: e.w, ...(e.h == null ? {} : { h: e.h }) },
       content_id: e.contentId,
+      // #940: a photo / lettering bound to a data source field. Only when set (see background_ds).
+      ...(e.contentDs ? { content_ds: e.contentDs } : {}),
       style: {
         color: e.style.color,
         font: e.style.font,
