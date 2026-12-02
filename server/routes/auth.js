@@ -2445,6 +2445,11 @@ function scimEnabled(orgId) {
  * address's domain? Returns `{ orgId, domain }` to join, or `{ reason }` (and for a removed member
  * `domain` and `orgIdSkipped`) to leave everything as it was.
  *
+ * Both sides must have agreed: the OPERATOR, by marking the provider as one whose word decides
+ * membership (`domainJoin`: Google, gated on `hd`; a generic provider only with
+ * OIDC_<SLUG>_DOMAIN_JOIN; Microsoft never), and the ORGANIZATION, by turning on
+ * `organizations.sso_domain_join` (Settings, Single sign-on). Verifying a domain alone only routes.
+ *
  * Every condition is a refusal, and a refusal is the old behaviour (a personal workspace where the
  * instance creates them, none where it does not), never a failed sign-in: the operator's provider
  * authenticated this person, the question is only where they land.
@@ -2467,7 +2472,13 @@ function scimEnabled(orgId) {
  *    turn this into a way around its provider).
  */
 function domainJoinTarget({ user, claims, email, provider }) {
+  if (!provider || provider.organizationId || provider.domainJoin !== true) return { reason: 'provider_not_trusted_for_join' };
   if (!claims || claims.email_verified !== true) return { reason: 'email_not_asserted_verified' };
+  /*
+   * ASCII only, judged on what the provider SENT. Lowercasing first would let a look-alike through:
+   * the Kelvin sign (U+212A) lowercases to `k`, so `x@\u212Araft.test` would become `x@kraft.test`.
+   */
+  if (!/^[\x21-\x7e]+$/.test(String(claims.email || '').trim())) return { reason: 'non_ascii_email' };
   // Not trimmed: the caller already normalised it, and anything still carrying whitespace is refused.
   const addr = String(email || '').toLowerCase();
   if (!ASSERTED_EMAIL_RE.test(addr)) return { reason: 'malformed_email' };
@@ -2493,6 +2504,7 @@ function domainJoinTarget({ user, claims, email, provider }) {
   if (!owner) return { reason: 'no_verified_domain' };
   const orgId = owner.organization_id;
   if (owner.sso_only) return { reason: 'sso_only' };
+  if (!owner.sso_domain_join) return { reason: 'org_not_opted_in' };
   if (removedFromOrg(orgId, user.id)) return { reason: 'removed', domain, orgIdSkipped: orgId };
   if (scimDeactivated(orgId, user.id)) return { reason: 'scim_deactivated' };
   if (scimEnabled(orgId)) return { reason: 'scim_managed' };

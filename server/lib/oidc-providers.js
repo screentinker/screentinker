@@ -57,6 +57,13 @@ function fromEnv(env, slug) {
     // Escape hatch for an IdP that verifies addresses but does not say so in the token. Off unless
     // the operator sets it, and it only ever covers an ABSENT claim — see emailIsVerified().
     assumeEmailVerified: /^(1|true|yes)$/i.test((env[envKey(slug, 'ASSUME_EMAIL_VERIFIED')] || '').trim()),
+    /*
+     * #998: may a first sign-in through this provider join the organization that verified the
+     * address's domain (routes/auth.js domainJoinTarget)? Off unless the operator says so: a generic
+     * provider may be self-service, or a broker for consumer logins, and either can call a personal
+     * account on a work address "verified". The operator knows which kind it is; nothing here can.
+     */
+    domainJoin: /^(1|true|yes)$/i.test((env[envKey(slug, 'DOMAIN_JOIN')] || '').trim()),
     source: 'env',
   };
 }
@@ -117,6 +124,9 @@ function list(env = process.env) {
       scopes: DEFAULT_SCOPES,
       // Google DOES send email_verified. Nothing to assume, so it stays strict.
       assumeEmailVerified: false,
+      // #998: Google may join a verified-domain organization, gated on its `hd` claim naming that
+      // domain (only a Workspace-managed account carries it). See routes/auth.js domainJoinTarget.
+      domainJoin: true,
       source: 'env',
     });
     seen.add('google');
@@ -166,6 +176,11 @@ function list(env = process.env) {
          * email_verified:false is still refused — see emailIsVerified().
          */
         assumeEmailVerified: true,
+        /*
+         * #998: never joins an organization by domain. Entra's `email` is an attribute any admin of
+         * this tenant can set to anything, and the claim that would vouch for it is never sent.
+         */
+        domainJoin: false,
         source: 'env',
       });
       seen.add('microsoft');
@@ -470,7 +485,7 @@ function orgForVerifiedDomain(email) {
   if (!domain) return null;
   try {
     return conn.prepare(`
-      SELECT o.id AS organization_id, o.name AS organization_name, o.sso_only, d.domain
+      SELECT o.id AS organization_id, o.name AS organization_name, o.sso_only, o.sso_domain_join, d.domain
         FROM org_sso_domains d
         JOIN org_sso_providers p ON p.id = d.provider_id AND p.organization_id = d.organization_id
         JOIN organizations o ON o.id = d.organization_id
