@@ -142,10 +142,10 @@ test('the same slug in another organization shows that organization\'s calendar 
   const page = await api(null, 'GET', `/api/widgets/${r.json.id}/render`);
   assert.match(page.text, /B-ONLY-EVENT/);
   assert.doesNotMatch(page.text, /A-ONLY-EVENT/);
-  // Refused like every widget of another workspace (checkWidgetRead/Write answer 403 there today), and nothing leaks.
+  // Refused like every widget of another workspace: "not found", as for an unknown id, and nothing leaks.
   for (const [m, body] of [['GET'], ['PUT', { config: { sources: [] } }]]) {
     const x = await api(U.b, m, `/api/widgets/${W.a}`, body);
-    assert.ok(x.status === 403 || x.status === 404, `${m}: ${x.status}`);
+    assert.equal(x.status, 404, `${m}: ${x.status}`);
     assert.doesNotMatch(x.text, /A-ONLY-EVENT|family/);
   }
   // The editor's preview reads the caller's own workspace too.
