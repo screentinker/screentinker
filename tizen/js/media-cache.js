@@ -64,6 +64,17 @@
   };
 
   /*
+   * The same match as localUrl, with the on-disk path and size: what a held slide needs to hand a
+   * sandboxed frame the bytes (tizen/js/slide-cache.js). Null exactly when localUrl is null.
+   */
+  MediaCache.prototype.localInfo = function (contentId, rev) {
+    var uri = this.localUrl(contentId, rev);
+    if (!uri) return null;
+    var e = this.index[contentId];
+    return e.path ? { path: e.path, uri: uri, size: e.total || e.bytes || 0 } : null;
+  };
+
+  /*
    * Bring [contentId] a little closer to being cached. One call = one attempt: it transfers what
    * the link allows and returns, leaving the rest for the next sweep. Never throws.
    *

@@ -1704,9 +1704,13 @@ PlaylistPlayer.prototype.renderWidget = function (item, single) {
   // lib/slide-render.js EXIT_SCRIPT). Only where the solo timer below ends the item: never held,
   // never on a wall or in a synced group (every screen there must look the same). In the fragment,
   // so it is never sent and is part of no cache key.
+  var endMs = null;
   if (!single && !this.scheduleDriven && !this.wallActive() && this.items.length > 1) {
-    src += '#st-end=' + (Date.now() + this.durationMs(item));
+    endMs = Date.now() + this.durationMs(item);
+    src += '#st-end=' + endMs;
   }
+  // #939: a slide held on the panel (page, fonts, media) plays from there, online and offline.
+  var held = stHeldWidget(item, this.getBase(), endMs);
   // Anti-flash (#directory-board, parity with the web player): build the new iframe hidden ON TOP of the
   // current content and reveal it on load, THEN drop everything else — so a widget/directory-board
   // reload never black-flashes the stage (playCurrent skipped the pre-clear for widgets).
@@ -1723,7 +1727,7 @@ PlaylistPlayer.prototype.renderWidget = function (item, single) {
   };
   f.addEventListener('load', reveal, { once: true });
   setTimeout(reveal, 4000); // fallback: reveal even if a blocked widget never fires load
-  f.src = src;
+  if (held) stMountHeld(f, held); else f.src = src;
   this.stage.appendChild(f);
   // "Now serving" chime: silent for a wall follower, under the operator's live mute or the item's
   // own, and once this frame's item is no longer the one playing (the anti-flash swap above keeps
@@ -2155,7 +2159,10 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
       }
     } else if (a.widget_type || (a.widget_id && !a.content_id)) {
       // st-end for a slide's exits: only a rotating zone reaches an end (see renderWidget).
-      var wf = zrFrame(this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : '') + (multi ? '#st-end=' + (Date.now() + dur) : ''));
+      var wEnd = multi ? Date.now() + dur : null;
+      var wHeld = stHeldWidget(a, this.getBase(), wEnd);   // #939
+      var wf = zrFrame(wHeld ? null : this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : '') + (wEnd ? '#st-end=' + wEnd : ''));
+      if (wHeld) stMountHeld(wf, wHeld);
       zone.el.appendChild(wf);
       // "Now serving" chime: the zone item's live mute, then its own flag (zones are never a wall).
       stRegisterChimeFrame(wf, function () { return StQueueChime.silent({ follower: false, liveMuted: stLiveMuteFor(a), itemMuted: !!a.muted }); });
@@ -2225,8 +2232,29 @@ function zrFrame(src, allow, vertical) {
   f.setAttribute('allowfullscreen', '');
   if (allow) f.setAttribute('allow', allow);
   if (vertical) f.style.cssText = 'position:absolute;top:0;bottom:0;left:0;right:0;margin:auto;height:100%;width:auto;aspect-ratio:9/16;max-width:100%;border:0';
-  f.src = src;
+  if (src) f.src = src;   // null: the caller mounts a held page (stMountHeld)
   return f;
+}
+
+/*
+ * #939: a widget page held on the panel (js/slide-cache.js), as { html, sandbox }, or null when it
+ * is not (yet) held, the platform cannot hold it, or anything at all goes wrong: the caller then
+ * loads the server URL exactly as before. `endMs` is the #st-end moment or null.
+ */
+function stHeldWidget(item, base, endMs) {
+  try {
+    var sc = (typeof window !== 'undefined') ? window.__stSlideCache : null;
+    return sc ? sc.mountSpec(item, base, endMs) : null;
+  } catch (e) { return null; }
+}
+/*
+ * ⚠️ SANDBOXED, like a held bundle (renderBundle): a srcdoc frame would otherwise share this app's
+ * origin and its Tizen privileges. The sandbox goes on before srcdoc so the first document is
+ * already in it.
+ */
+function stMountHeld(f, held) {
+  f.setAttribute('sandbox', held.sandbox || 'allow-scripts');
+  f.srcdoc = held.html;
 }
 function zrYoutubeId(url) {
   if (!url) return null;
@@ -2728,7 +2756,9 @@ WallZoneRenderer.prototype.element = function (zs, a, opts) {
   var fit = WallZoneRenderer.fit(a, zs.zone);
   if (stIsHold(a)) return null;   // never a URL: hold://… has no file
   if (a.widget_id && !a.content_id) {
-    var wzf = zrFrame(this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : ''));
+    var wzHeld = stHeldWidget(a, this.getBase(), null);   // #939 (a wall never ends a slide early)
+    var wzf = zrFrame(wzHeld ? null : this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : ''));
+    if (wzHeld) stMountHeld(wzf, wzHeld);
     // "Now serving" chime: the wall's audio rule (one panel voices each zone), then the live mute
     // and the item's flag, exactly as WallZoneRenderer.muted decides for this zone's video.
     stRegisterChimeFrame(wzf, function () { return StQueueChime.silent({ follower: !zs.audio, liveMuted: stLiveMuteFor(a), itemMuted: !!a.muted }); });

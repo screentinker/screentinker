@@ -207,7 +207,7 @@ from the playlist sweep with the URL the WebViews load, and answered to them thr
 `shouldInterceptRequest`. `OfflineGate` passes over a slide only while one of the three is missing,
 or when it shows remote media nothing can hold. Verified on an Android 14 TV emulator with the server
 unreachable, fullscreen and in a zone, warm and after a cold start: page, Inter font and background
-video served from disk, the clip looping, nothing skipped. Tizen does not hold slides yet.
+video served from disk, the clip looping, nothing skipped. Tizen holds them too since #939 (below).
 
 **Slides offline on the native player (#969).** The same three, Windows, Linux and Pi alike (one engine):
 media from `widget_media` through `DownloadCoordinator` into `ContentCache`, page and fonts in
@@ -220,6 +220,34 @@ downloading. QtWebEngine 6.8.3 applies the request's Range to the whole file the
 after a cold start with the server gone: page, Inter font, photo and a 5 MB background video from disk,
 no request to the server, the clip playing. Not yet: skipping a slide offline while something is
 missing (Android's `OfflineGate`).
+
+**Slides offline on Tizen (#939).** The same three, on Tizen 5.0 and later (the synchronous
+`tizen.filesystem` API `MediaCache` already needs; on 4.0 slides stream from the server as before).
+Media from `widget_media` joins the `MediaCache` sweep (`SlideCache.withMedia`), so it is resumed,
+revision-keyed and pruned like playlist media. Page and fonts live in `tizen/js/slide-cache.js`
+(`wgt-private/st-slides`, one page per widget, rev and transparency, fonts stored as their `data:`
+URIs, fetched again when a new page names one held for over a day, since a deploy can change a
+bundled face under the same name). A page is held only when it came from the URL asked for (no
+redirect), as `text/html`, and carries a marker every slide or code-template render has (the stage,
+or the `st-values` block), so a captive portal or proxy login is never stored; a font only when its
+bytes are a font. A page held with all its fonts is mounted as a `srcdoc` frame sandboxed to
+`allow-scripts`, like a held bundle, online and offline: `<base>` points everything not held at the
+server, fonts are inlined, and a held photo or clip is handed over the web player's way: its URL
+becomes `about:blank`, the page's own `MEDIA_SCRIPT` asks (`st-slide-media`) and the player answers
+with the file as a Blob (a sandboxed frame may not load `file://`, measured in Chrome), read
+without blocking where Tizen allows it. Online only files up to 4 MB are handed over (a larger clip
+streams as before); offline up to 32 MB, for what failed to load. If no answer
+comes, the page puts the server URL back after 8s. `#st-end` (#976) is set by the page on its own
+`location.hash`, so it is no part of any key. Slides of future intervals of an offline schedule plan
+(#818) are fetched and kept too. Pruned only when the current payload has assignments, never on an
+empty or suspended one; wiped when the screen is deleted. The #790 live-field-patch setting changes
+the page without a rev bump, but every data change does bump it, and Tizen applies no field patches,
+so a held page from before a toggle shows the same values. Tested in Node
+(`tizen-slide-cache.test.js`), the composed page in desktop Chrome (blob media, `data:` font, exit
+armed) and on the Tizen 7.0 TV emulator: app killed and relaunched with the server gone, the slide
+came back with its headline, photo and a 24 MB background clip playing and looping. Not yet on a
+panel, and not on 4.0 (no storage API there, by design). Not yet: skipping a slide offline while something
+is missing (Android's `OfflineGate`), and clips over 32 MB stay on the network.
 
 **Slide fonts on the web player (#972).** The page survives in the browser's HTTP cache and the media
 comes over `postMessage` (#948), but a framed slide's fonts never did: Chrome keys the HTTP cache by the

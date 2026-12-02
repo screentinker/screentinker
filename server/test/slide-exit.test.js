@@ -230,10 +230,13 @@ test('web player: a rotating fullscreen widget and a rotating zone pass st-end i
   }
 });
 
-test('Tizen: fullscreen and zone widgets pass st-end', () => {
+test('Tizen: fullscreen and zone widgets pass st-end (to the server URL and to a held page, #939)', () => {
   const js = read('tizen', 'js', 'player.js');
-  assert.match(js, /src \+= '#st-end=' \+ \(Date\.now\(\) \+ this\.durationMs\(item\)\)/);
-  assert.match(js, /\(multi \? '#st-end=' \+ \(Date\.now\(\) \+ dur\) : ''\)/);
+  assert.match(js, /endMs = Date\.now\(\) \+ this\.durationMs\(item\);\s*src \+= '#st-end=' \+ endMs;/);
+  assert.match(js, /stHeldWidget\(item, this\.getBase\(\), endMs\)/);
+  assert.match(js, /var wEnd = multi \? Date\.now\(\) \+ dur : null;/);
+  assert.match(js, /\(wEnd \? '#st-end=' \+ wEnd : ''\)/);
+  assert.match(js, /stHeldWidget\(a, this\.getBase\(\), wEnd\)/);
 });
 
 test('Android and the native player build the same fragment', () => {
