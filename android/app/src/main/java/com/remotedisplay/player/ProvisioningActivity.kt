@@ -16,6 +16,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -38,6 +39,8 @@ class ProvisioningActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var pairingSection: View
     private lateinit var serverSection: View
+    private lateinit var pairingQr: ImageView
+    private lateinit var pairingQrHint: View
 
     private val handler = Handler(Looper.getMainLooper())
     // Fix 1: revert to URL entry if a connect attempt hangs (almost always a wrong/unreachable URL).
@@ -100,6 +103,8 @@ class ProvisioningActivity : AppCompatActivity() {
         progressBar = findViewById(R.id.progressBar)
         pairingSection = findViewById(R.id.pairingSection)
         serverSection = findViewById(R.id.serverSection)
+        pairingQr = findViewById(R.id.pairingQr)
+        pairingQrHint = findViewById(R.id.pairingQrHint)
 
         // Pre-fill if previously entered, OR if an external caller passed a URL
         // (e.g. MainActivity settings → "Change server").
@@ -223,8 +228,30 @@ class ProvisioningActivity : AppCompatActivity() {
             connectBtn.visibility = View.GONE
             pairingSection.visibility = View.VISIBLE
             pairingCodeText.text = code
+            renderPairQr()
             statusText.text = if (repairMode) "This device was unpaired.\nEnter this code on the dashboard to re-pair." else ""
         }
+    }
+
+    /**
+     * #962: beside the code, a QR of the dashboard deep link for it (scan, then confirm on the phone).
+     * Drawn from the rows the server sent in device:registered; none (no public server address, an
+     * older server) hides it and the code stands alone.
+     */
+    private fun renderPairQr() {
+        val rows = wsService?.getPairQrRows()
+        val dm = resources.displayMetrics
+        val target = (minOf(dm.widthPixels, dm.heightPixels) * 0.32f).toInt()
+        val bmp = if (rows != null) com.remotedisplay.player.remote.QrBitmap.draw(rows, target) else null
+        if (bmp == null) {
+            pairingQr.setImageDrawable(null)
+            pairingQr.visibility = View.GONE
+            pairingQrHint.visibility = View.GONE
+            return
+        }
+        pairingQr.setImageBitmap(bmp)
+        pairingQr.visibility = View.VISIBLE
+        pairingQrHint.visibility = View.VISIBLE
     }
 
     // Fix 2: while the server's reclaim-settle hold is active (nothing to show yet), tick a live
@@ -271,6 +298,7 @@ class ProvisioningActivity : AppCompatActivity() {
                 connectBtn.visibility = View.GONE
                 pairingSection.visibility = View.VISIBLE
                 pairingCodeText.text = wsService?.getPairingCode() ?: "------"
+                renderPairQr()
                 // The instruction is shown once, inside the pairing section; a re-pair adds a short
                 // note in statusText, a fresh setup leaves it blank.
                 statusText.text = if (repairMode) "This device was unpaired.\nEnter this code on the dashboard to re-pair." else ""

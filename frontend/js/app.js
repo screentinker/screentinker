@@ -48,6 +48,7 @@ import * as admin from './views/admin.js';
 import * as privacy from './views/privacy.js';   // 3.0 "Your data, provably" (#/privacy)
 import * as deleteAccount from './views/delete-account.js'; // self-service account deletion (#/delete-account)
 import { DELETE_ACCOUNT_ROUTES, stashReturnRoute, takeReturnRoute } from './components/delete-account.js';
+import { isPairRoute, parsePairHash, stashPendingPair, takePendingPair, openPairLinkDialog } from './components/pair-link.js';   // #962
 import * as orgImport from './views/org-import.js';   // 3.0 move an organization to another server (#/org-import)
 import * as adminPlayerDebug from './views/admin-player-debug.js';
 import * as designer from './views/designer.js';
@@ -559,6 +560,8 @@ function route() {
     // The public /delete-account page links straight to the deletion card: keep that destination
     // across the sign-in (allowlisted routes only; components/delete-account.js).
     if (DELETE_ACCOUNT_ROUTES.includes(hash)) stashReturnRoute(hash);
+    // #962: a scanned pairing QR keeps its code across the sign-in (SSO round trips included).
+    if (isPairRoute(hash)) stashPendingPair(parsePairHash(hash));
     window.location.hash = '#/login';
     return;
   }
@@ -641,6 +644,24 @@ function route() {
   if (isAuthenticated()) {
     const back = takeReturnRoute();
     if (back && back !== hash) { window.location.hash = back; return; }
+  }
+
+  /*
+   * #962: a pairing QR deep link (#/pair?code=123456), arriving now or stashed across a sign-in.
+   * The hash becomes the dashboard (no history entry, so Back does not reopen it) and the dialog
+   * ASKS: nothing is paired until the person presses Connect (components/pair-link.js).
+   */
+  if (isAuthenticated()) {
+    const onPairRoute = isPairRoute(hash);
+    const pairCode = onPairRoute ? parsePairHash(hash) : takePendingPair();
+    if (onPairRoute || pairCode) {
+      if (onPairRoute) {
+        history.replaceState(null, '', window.location.pathname + window.location.search + '#/');
+        hash = '#/';
+      }
+      if (pairCode) openPairLinkDialog(pairCode);
+      else showToast(t('pair_link.invalid'), 'error');
+    }
   }
 
   // 3.0: the Manager app's "Advanced" lands here in the phone's browser: turn Advanced on for this

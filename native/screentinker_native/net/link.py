@@ -29,6 +29,7 @@ import time
 
 import socketio
 
+from ..logic import pair_link
 from ..platform import deviceinfo, ops
 from ..version import VERSION
 
@@ -307,6 +308,10 @@ class DeviceLink:
             self._repair_backoff = 0.0
             self._repair_hold_until = 0.0
         log.info("registered as %s (%s)", dev_id, d.get("status") or "active")
+        # #962: the QR deep link beside the pairing code (None = show the code alone).
+        on_pair_link = getattr(self.h, "on_pair_link", None)
+        if on_pair_link:
+            on_pair_link(None if self.config.is_paired else pair_link.parse(d.get("pair_link")))
         self.h.on_registered(dev_id, self.config.is_paired)
         self._start_heartbeat()
         await self._flush_connectivity_report()

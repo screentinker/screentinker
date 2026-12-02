@@ -172,9 +172,15 @@
       <li>In <strong>Advanced</strong> view, go to <strong>Screens</strong> and press <strong>Add screen</strong>. Type the code in <strong>Pairing Code</strong>, add a <strong>Screen name (optional)</strong>, and press <strong>Connect screen</strong>. Then open the screen and choose what it plays on its <strong>Playlist</strong> tab.</li>
     </ul>
     <p>On the hosted service, how many screens you can connect depends on your plan. When you reach the limit, ScreenTinker offers to upgrade.</p>
+
+    <h3 id="scan">Connect with your phone instead of typing the code</h3>
+    <p>Next to its code, the pairing screen also shows a QR code. Scan it with your phone's camera and it opens the dashboard with that screen's code already filled in. Sign in if you are asked to; you come straight back to it afterwards. Check that the code matches the one on the screen, choose the workspace if you have more than one, and press <strong>Connect screen</strong>.</p>
+    <p>Scanning never connects a screen by itself: nothing happens until you press <strong>Connect screen</strong>. Only connect a screen you can see in front of you. The code is still there for anyone without a phone, and typing it works exactly as before.</p>
+    <p>The QR code is shown by the web player (including BrightSign and smart TV browsers), the Android app, the Samsung Tizen app, the Raspberry Pi and Windows player, and the Roku channel. Other players show the code alone.</p>
     <div class="callout self-hosted">
       <span class="callout-title">On a self-hosted server</span>
       <p>The server address to type into the player apps is your own server's address. The setup guide and the <strong>Add screen</strong> window both show it under <strong>Server URL</strong>. For running your own server, see <a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage</a>.</p>
+      <p>The pairing QR code points at your server's public address: <code>APP_URL</code> when it is set, otherwise the address the player connected to. A player connected to <code>localhost</code> shows no QR code, because a phone cannot reach it. Set <code>APP_URL</code> to the address your phones can open.</p>
     </div>
 
     <h2 id="faq">FAQ</h2>

@@ -69,6 +69,9 @@
   var elSetupStatus = document.getElementById('setupStatus');
   var elPairCode = document.getElementById('pairCode');
   var elPairStatus = document.getElementById('pairStatus');
+  var elPairQr = document.getElementById('pairQr');
+  var elPairQrCanvas = document.getElementById('pairQrCanvas');
+  var pairLink = null;   // #962: device:registered's pair_link ({ url, qr: { rows } }) while unpaired
   var elReset = document.getElementById('resetBtn');
   var elToast = document.getElementById('toast');
 
@@ -359,7 +362,9 @@
       }
       startHeartbeat();
       reportCapabilities(); // #125: surface the fleet-control backend to the dashboard
+      pairLink = (data && data.pair_link) || null;   // #962
       if (data.status === 'provisioning') showPairing();
+      else drawPairQr();
     });
 
     // v4 degrade-safe ARM: the watchdog arms ONLY after the first app-level device:heartbeat-ack.
@@ -577,7 +582,45 @@
 
   function showPairing() {
     elPairCode.textContent = pairingCode();
+    drawPairQr();
     show(elPairing);
+  }
+
+  /*
+   * #962: beside the code, a QR of the dashboard deep link that opens the pair dialog with it filled
+   * in (the person still confirms there). The server builds it (server/lib/pair-link.js) and sends
+   * module rows of '0'/'1', so no QR library is needed here. Anything malformed, or no link (an
+   * older server, no public address), hides it and the code stands alone. ES5: runs on Tizen 4.
+   */
+  function pairQrRows(link) {
+    if (!link || typeof link.url !== 'string' || !/^https?:\/\/[^\s#]+\/app#\/pair\?code=[0-9]{6}$/.test(link.url)) return null;
+    var rows = link.qr && link.qr.rows;
+    if (!rows || typeof rows.length !== 'number') return null;
+    var n = rows.length;
+    if (!n || n > 200) return null;
+    for (var i = 0; i < n; i++) {
+      if (typeof rows[i] !== 'string' || rows[i].length !== n || /[^01]/.test(rows[i])) return null;
+    }
+    return rows;
+  }
+  function drawPairQr() {
+    if (!elPairQr || !elPairQrCanvas) return;
+    var rows = pairQrRows(pairLink);
+    var g = rows && elPairQrCanvas.getContext ? elPairQrCanvas.getContext('2d') : null;
+    if (!rows || !g) { elPairQr.classList.add('hidden'); return; }
+    var n = rows.length, quiet = 4, cells = n + quiet * 2;
+    var short = Math.min(window.innerWidth || 1920, window.innerHeight || 1080);
+    var scale = Math.max(1, Math.floor((short * 0.26) / cells));
+    elPairQrCanvas.width = elPairQrCanvas.height = cells * scale;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, cells * scale, cells * scale);
+    g.fillStyle = '#000000';
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        if (rows[y].charAt(x) === '1') g.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+      }
+    }
+    elPairQr.classList.remove('hidden');
   }
 
   function startHeartbeat() {

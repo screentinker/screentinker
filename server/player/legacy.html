@@ -210,6 +210,12 @@
     .pairing-code { font-size: 7.2rem; font-weight: 700; color: #3b82f6; font-family: monospace;
       letter-spacing: 1.2rem; margin: 2.4rem 0; }
     .pairing-hint { color: #64748b; font-size: 1.4rem; }
+    /* #962: the code and, beside it, a QR of the dashboard deep link. Flex without `gap` (Chrome 84+):
+       legacy.html runs on Chrome 53-era panels, so the spacing is margins. Wraps under on portrait. */
+    .pairing-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; }
+    .pairing-main, .pairing-qr { margin: 0 3.2rem; }
+    .pairing-main > p:first-child { color: #94a3b8; font-size: 1.8rem; }
+    .pairing-qr canvas { display: block; margin: 0 auto 1.2rem; border-radius: 0.8rem; }
     .status-msg { color: #94a3b8; font-size: 1.4rem; margin-top: 1.6rem; }
     .spinner { width: 4rem; height: 4rem; border: 0.3rem solid #334155; border-top-color: #3b82f6;
       border-radius: 50%; animation: spin 1s linear infinite; margin: 2.4rem auto; }
@@ -313,9 +319,18 @@
       <button id="connectBtn">Connect</button>
     </div>
     <div id="pairingSection" style="display:none;text-align:center">
-      <p>Pairing Code</p>
-      <div class="pairing-code" id="pairingCode">------</div>
-      <p class="pairing-hint">Enter this code in the dashboard to pair this display</p>
+      <div class="pairing-row">
+        <div class="pairing-main">
+          <p>Pairing Code</p>
+          <div class="pairing-code" id="pairingCode">------</div>
+          <p class="pairing-hint">Enter this code in the dashboard to pair this display</p>
+        </div>
+        <!-- #962: filled by showPairQr() from device:registered's pair_link; hidden without one. -->
+        <div class="pairing-qr" id="pairingQr" style="display:none">
+          <div id="pairingQrCanvas"></div>
+          <p class="pairing-hint" data-i18n="pairing_scan">Or scan with your phone to pair</p>
+        </div>
+      </div>
       <p class="pairing-hint" id="enrolKeyNotice" style="display:none;color:#fbbf24;max-width:40rem;margin:1.2rem auto 0"></p>
     </div>
     <div class="spinner" id="setupSpinner" style="display:none"></div>
@@ -413,6 +428,7 @@ const PLAYER_I18N = {
     connect: "Connect",
     pairing_code: "Pairing Code",
     pairing_hint: "Enter this code in the dashboard to pair this display",
+    pairing_scan: "Or scan with your phone to pair",
     connecting: "Connecting...",
     connecting_muted: "Connecting (audio muted)...",
     info_title: "ScreenTinker Web Player",
@@ -3773,6 +3789,7 @@ function connect(serverUrl) {
       document.getElementById("setupSpinner").style.display = "none";
       document.getElementById("pairingSection").style.display = "block";
       document.getElementById("pairingCode").textContent = config.pairingCode || "------";
+      showPairQr(data.pair_link);
       document.getElementById("setupStatus").textContent = "";
     }
     startHeartbeat();
@@ -5062,6 +5079,20 @@ function drawIdentifyQr(qr, px) {
   c.style.width = c.style.height = cells * scale + "px";
   c.style.imageRendering = "pixelated";
   return c;
+}
+function showPairQr(link) {
+  const box = document.getElementById("pairingQr");
+  const slot = document.getElementById("pairingQrCanvas");
+  if (!box || !slot) return;
+  while (slot.firstChild) slot.removeChild(slot.firstChild);
+  const short = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
+  const c = link && typeof link.url === "string" && link.url ? drawIdentifyQr(link.qr, Math.round(short * 0.34)) : null;
+  if (!c) {
+    box.style.display = "none";
+    return;
+  }
+  slot.appendChild(c);
+  box.style.display = "";
 }
 function showIdentify(p) {
   hideIdentify();

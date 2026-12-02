@@ -281,7 +281,13 @@ class App:
         self.flush_audience()
 
     def on_paired(self, device_id, name):
+        self.on_ui(lambda: self.stage.set("pairingQr", ""))
         self.on_ui(lambda: self._status_changed("paired", name))
+
+    def on_pair_link(self, rows):
+        """#962: the QR deep link beside the pairing code (logic/pair_link.py); None hides it."""
+        text = "\n".join(rows) if rows else ""
+        self.on_ui(lambda: self.stage.set("pairingQr", text))
 
     def on_unpaired(self, reason):
         self.stop_audience()

@@ -41,6 +41,7 @@ const loopLag = require('../services/loop-lag');
 const incidentClassify = require('../lib/incident-classify'); // offline-cause log: disconnect-reason + connectivity classification
 const pluginHooks = require('../lib/plugins/hooks');
 const { playerBrandForDevice } = require('../lib/branding'); // #674: device:paired carries the workspace brand
+const pairLink = require('../lib/pair-link');   // #962: QR deep link beside the pairing code
 const playerTermination = require('../lib/mesh/player-termination'); // scale-out C2: players on a replica
 
 // Debounce window for marking a device offline on socket disconnect. Brief
@@ -3439,7 +3440,8 @@ module.exports = function setupDeviceSocket(io) {
                   evictPriorSocket(existing.device_id, socket.id);
                   db.prepare("UPDATE devices SET status = 'online', last_heartbeat = strftime('%s','now'), ip_address = ?, updated_at = strftime('%s','now'), offline_reason = NULL, offline_reason_at = NULL, offline_detail = NULL WHERE id = ?")
                     .run(getClientIp(socket), existing.device_id);
-                  socket.emit('device:registered', { device_id: existing.device_id, device_token: newToken, status: 'online' });
+                  socket.emit('device:registered', { device_id: existing.device_id, device_token: newToken, status: 'online',
+                    pair_link: pairLink.forSocket(pairing_code, socket.handshake) || undefined });   // #962
                   // No device:paired — the row is unclaimed; the player stays on the pairing screen
                   // showing its (still-valid) code for the operator to claim.
                   currentDeviceId = existing.device_id;
@@ -3619,7 +3621,9 @@ module.exports = function setupDeviceSocket(io) {
           // it also cleared the #341 no-progress counter (it used to) a display in the reinstall
           // loop reset that counter on each post-install reconnect and was offered forever.
           try { require('../lib/ota-breaker').forgiveDevice(device_id); } catch (_) { /* non-fatal */ }
-          socket.emit('device:registered', { device_id, device_token: tokenToSend, status: 'online' });
+          // #962: a screen that is still unclaimed keeps its code, so it keeps its QR deep link too.
+          const pairLinkOut = !device.user_id && device.pairing_code ? pairLink.forSocket(device.pairing_code, socket.handshake) : null;
+          socket.emit('device:registered', { device_id, device_token: tokenToSend, status: 'online', pair_link: pairLinkOut || undefined });
           // 3.0 screen share: remember the address this screen reaches us on (its QR) and send its
           // meeting-room code if it shows one. No-op for every screen with the code off.
           try { require('../lib/screen-share').onDeviceRegistered(device_id, socket.handshake); } catch (_) { /* never block register */ }
@@ -3763,7 +3767,10 @@ module.exports = function setupDeviceSocket(io) {
         heartbeat.registerConnection(id, socket.id);
         persistIdentity(id, data);   // FIX 3: capture v4 identity on first provision (degrades for old clients)
         socket.join(id);
-        socket.emit('device:registered', { device_id: id, device_token: newToken, status: 'provisioning' });
+        // #962: the dashboard deep link + its QR, drawn beside the code (lib/pair-link.js). Null when
+        // this server has no public address a phone could reach; the player then shows the code alone.
+        socket.emit('device:registered', { device_id: id, device_token: newToken, status: 'provisioning',
+          pair_link: pairLink.forSocket(pairing_code, socket.handshake) || undefined });
 
         // Newly-provisioned devices have no workspace_id yet (they'll get one
         // on pair claim). emitToDeviceWorkspace silently drops when there's no
