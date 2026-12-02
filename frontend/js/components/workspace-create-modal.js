@@ -134,7 +134,7 @@ export function openWorkspaceCreateModal() {
     } else {
       orgSlot.innerHTML = `
         <div class="form-group">
-          <div style="color:var(--danger);font-size:12px">${t('switcher.create_org_none')}</div>
+          <div style="color:var(--danger);font-size:12px">${t('switcher.create_org_none')} ${esc(t('switcher.create_org_ask'))}</div>
         </div>`;
       saveBtn.disabled = true;
     }

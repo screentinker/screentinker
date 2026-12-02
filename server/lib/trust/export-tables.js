@@ -214,6 +214,7 @@ const EXPORTED = {
 // Not the organization's data (instance configuration, shared caches, other people's), or not data
 // at all (transient state a restart would rebuild). Each one says why.
 const EXCLUDED = {
+  org_removed_members: 'who an admin took out of the organization on this server (#970): it only stops this server\'s single sign-on re-adding them, and the people it names are not exported as members',
   app_settings: 'instance configuration, not an organization\'s',
   a11y_media_checks: 'cached results of the accessibility checks on media: recomputed automatically',
   content_video_variants: 'TV-safe re-encoded copies of tall videos (lib/video-variants.js): a cache, made again on demand on the new server',

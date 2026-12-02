@@ -1693,6 +1693,9 @@ router.post('/accept-invite/:inviteId', requireAuth, (req, res) => {
         .run(ws.organization_id, req.user.id, orgRole, invite.invited_by);
     }
     db.prepare('DELETE FROM workspace_invites WHERE id = ?').run(invite.id);
+    // #970: an admin invited them back, so the organization's single sign-on lets them in again.
+    try { db.prepare('DELETE FROM org_removed_members WHERE organization_id = ? AND user_id = ?').run(ws.organization_id, req.user.id); }
+    catch (e) { if (!/no such table/i.test(e.message)) throw e; }
     // Joining someone's workspace is not a first run: the first-run guide walks you through pairing
     // a first screen in a workspace of your OWN, which an invitee does not need (app.js
     // maybeStartFirstRun). Same stamp as PUT /me { onboarded: true }; never cleared.
@@ -2372,6 +2375,16 @@ router.get('/oidc/:slug/callback', asyncRoute(async (req, res) => {
  * account a "link" flow started from (OIDC only).
  */
 /** 3.0: is this person provisioned into the organization by SCIM and currently deactivated there? */
+/** #970: removed from this organization by an admin (routes/org-ownership.js), and not invited back since. */
+function removedFromOrg(orgId, userId) {
+  try {
+    return !!db.prepare('SELECT 1 FROM org_removed_members WHERE organization_id = ? AND user_id = ?').get(orgId, userId);
+  } catch (e) {
+    if (/no such table/i.test(e.message)) return false;
+    throw e;
+  }
+}
+
 function scimDeactivated(orgId, userId) {
   try {
     return !!db.prepare('SELECT 1 FROM scim_users WHERE organization_id = ? AND user_id = ? AND active = 0').get(orgId, userId);
@@ -2499,6 +2512,12 @@ async function completeFederatedLogin(req, res, { provider, claims, link = null,
       const already = db.prepare(
         'SELECT 1 FROM organization_members WHERE organization_id = ? AND user_id = ?'
       ).get(provider.organizationId, user.id);
+      // #970: an admin took this person out of the organization. Signing in through its single
+      // sign-on does not put them back; an admin inviting them again does (accept-invite clears it).
+      if (!already && removedFromOrg(provider.organizationId, user.id)) {
+        logActivity(user.id, 'org_sso_refused_removed', `via ${provider.name} org=${provider.organizationId}`, null, getClientIp(req));
+        return fail(res, { sso_error: 'removed_from_org' });
+      }
       if (!already) {
         db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'org_member')")
           .run(provider.organizationId, user.id);
