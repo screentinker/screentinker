@@ -886,3 +886,29 @@ test('renaming a source rewrites slide deck documents too, image bindings includ
   assert.ok(after.updated_at > 100);
   assert.match(db.prepare("SELECT doc FROM slide_decks WHERE id = 'deck-other-ws'").get().doc, new RegExp(`\\{\\{ds:${s.slug}\\.`), 'another workspace is never touched');
 });
+
+test('#1012: a dozen attacker orgs on slow-drip hosts, pass after pass, cannot keep a victim org waiting past one download', async () => {
+  allow();
+  // Every URL here is on 127.0.0.1, so the per-host cap is opened: this is about organizations.
+  Object.assign(images.LIMITS, { timeoutMs: 600, idleTimeoutMs: 600, perHostConcurrency: 10, retryBaseSec: 0, perSourcePerHour: 10000, perTenantPerMinute: 1000, globalPerMinute: 100000, reservePerMinute: 0 });
+  let stop = false;
+  const attackers = Array.from({ length: 12 }, (_, i) => {
+    const [ws] = orgWithWorkspaces(`org-1012-att-${i}`, 1);
+    const a = sourceIn(ws, ['s']);
+    return (async () => { let n = 0; while (!stop) await images.syncImages(a.row(), { s: url(`/slow.png?att-${i}-${n++}`) }); })();
+  });
+  // Steady state: every attacker has held a slot (12 / 3 rounds of 600 ms) and keeps coming back.
+  await new Promise((r) => setTimeout(r, 2900));
+  assert.equal(images.slotStats().active, 3, 'every slot is held by an attacker');
+  // Round-robin by turn: ~12 / 3 x 600 ms = 2.4 s, past this pass's 1.5 s budget, on every pass.
+  images.LIMITS.syncBudgetMs = 1500;
+  const b = sourceIn(victimWorkspace(), ['photo']);
+  const t0 = Date.now();
+  const rb = await images.syncImages(b.row(), { photo: url('/u/1012-victim.png') });
+  const waited = Date.now() - t0;
+  stop = true;
+  images.LIMITS.syncBudgetMs = 1;
+  await Promise.all(attackers);
+  assert.equal(rb.summary.fetched, 1, `the victim's picture was fetched (${JSON.stringify(rb.summary)})`);
+  assert.ok(waited < 1000, `within about one download (${waited} ms)`);
+});

@@ -138,7 +138,10 @@ How it works (`server/lib/data-sources/images.js`):
   per source per sync. Server-wide, a hard ceiling of 120 attempts a minute and 3 downloads at a
   time, shared FAIRLY between organizations (the tenant is the organization, so making more
   workspaces buys nothing; a workspace without one counts on its own): one download at a time per
-  organization, freed slots go round-robin by organization, and each organization gets at most its
+  organization and two per image host, a freed slot goes to the waiting organization that has held
+  slots the least in the last 10 minutes (round-robin among equals; `lib/data-sources/fetch-slots.js`,
+  #1012), so however many accounts keep slow hosts busy, an organization that has not fetched lately
+  waits for one download at most. Each organization gets at most its
   share of 80 attempts a minute (80 divided by the organizations fetching, at most 30). The other 40
   are kept for organizations that have made fewer than 2 attempts this minute, so a newly active
   organization gets its first attempts at once even when the others used everything (while fewer
