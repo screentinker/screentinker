@@ -5037,6 +5037,7 @@ export default {
   'pair_link.switch_confirm': 'Switch workspace',
   'pair_link.invalid': 'That pairing link is not valid. Type the 6-digit code shown on the screen instead.',
   'pair_link.failed': 'Could not connect the screen',
+  'pair_link.no_workspace': 'Could not check which workspace this screen would join. Reload the page, or sign in again, then scan the code again.',
 
   // Workspace switcher (Phase 3 MVP). devices_count is the only count exposed
   // today; matching pattern for users/playlists/etc. when those land later.

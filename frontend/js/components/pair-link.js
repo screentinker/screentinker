@@ -14,8 +14,11 @@
  * The code is validated strictly (six ASCII digits) before it is used anywhere, and it is only ever
  * put on the page with textContent / input.value, never as markup.
  *
- * Signed out: the code is stashed (localStorage, 15 minutes) so it survives the sign-in, single
- * sign-on round trips included, and the dialog opens once the session exists.
+ * Signed out: the code is stashed (sessionStorage, 15 minutes) so it survives the sign-in, single
+ * sign-on round trips included, and the dialog opens once the session exists. sessionStorage, not
+ * localStorage: every sign-in flow (password, OIDC, SAML) returns in the SAME tab via a redirect,
+ * so the tab's own storage is enough, and a code can never linger for another tab or a later
+ * session on a shared computer. It is consumed as soon as it is read.
  */
 import { api } from '../api.js';
 import { t } from '../i18n.js';
@@ -48,13 +51,13 @@ export function pairHash(code) {
 /** Keep the code across a sign-in. Only a valid code is ever stored. */
 export function stashPendingPair(code) {
   if (!CODE_RE.test(String(code || ''))) return;
-  try { localStorage.setItem(STASH_KEY, JSON.stringify({ code: String(code), at: Date.now() })); } catch (_) { /* private mode: the link just has to be opened again */ }
+  try { sessionStorage.setItem(STASH_KEY, JSON.stringify({ code: String(code), at: Date.now() })); } catch (_) { /* storage off: the link just has to be opened again */ }
 }
 
 /** The stashed code if still fresh and valid; consumed either way. */
 export function takePendingPair() {
   let v = null;
-  try { v = JSON.parse(localStorage.getItem(STASH_KEY) || 'null'); localStorage.removeItem(STASH_KEY); } catch (_) { return null; }
+  try { v = JSON.parse(sessionStorage.getItem(STASH_KEY) || 'null'); sessionStorage.removeItem(STASH_KEY); } catch (_) { return null; }
   if (!v || typeof v.code !== 'string' || !CODE_RE.test(v.code) || !(Date.now() - Number(v.at) < STASH_TTL_MS)) return null;
   return v.code;
 }
@@ -80,13 +83,16 @@ export async function openPairLinkDialog(code) {
   const currentId = me && me.current_workspace_id;
   const current = all.find((w) => w.id === currentId) || null;
   const targets = all.filter(canPairInto);
-  const canHere = !current || canPairInto(current);
+  // ⚠️ Without /me we cannot say which workspace the screen would join, so we do not offer to pair
+  // at all: a screen must never land in a workspace the person was not shown.
+  const known = !!(me && currentId && current);
+  const canHere = known && canPairInto(current);
 
   const options = targets.map((w) => {
     const label = w.organization_name && w.organization_name !== w.name ? `${w.name} (${w.organization_name})` : w.name;
     return `<option value="${esc(w.id)}"${w.id === currentId ? ' selected' : ''}>${esc(label || w.id)}</option>`;
   }).join('');
-  const needsPick = !canHere && targets.length > 0;
+  const needsPick = known && !canHere && targets.length > 0;
 
   const m = openModal({
     title: t('pair_link.title'),
@@ -96,7 +102,8 @@ export async function openPairLinkDialog(code) {
         <label for="pairLinkCode">${esc(t('add_display.pairing_code'))}</label>
         <input type="text" id="pairLinkCode" class="pairing-input" readonly inputmode="numeric" autocomplete="off">
       </div>
-      ${targets.length > 1 || needsPick ? `
+      ${!known ? `<p class="corp-notice" id="pairLinkNoWs">${esc(t('pair_link.no_workspace'))}</p>` : ''}
+      ${known && (targets.length > 1 || needsPick) ? `
       <div class="form-group">
         <label for="pairLinkWs">${esc(t('pair_link.workspace'))}</label>
         <select id="pairLinkWs" class="input" style="width:100%">
@@ -110,7 +117,7 @@ export async function openPairLinkDialog(code) {
         <input type="text" id="pairLinkName" class="input" maxlength="120" placeholder="${esc(t('add_display.name_placeholder'))}">
       </div>
       <p class="corp-help">${esc(t('pair_link.warning'))}</p>
-      ${!canHere && !targets.length ? `<p class="corp-notice">${esc(t('common.read_only_note'))}</p>` : ''}`,
+      ${known && !canHere && !targets.length ? `<p class="corp-notice">${esc(t('common.read_only_note'))}</p>` : ''}`,
     footer: `<button type="button" class="btn btn-secondary" data-corp-close>${esc(t('common.cancel'))}</button>
              <button type="button" class="btn btn-primary" id="pairLinkConfirm">${esc(t('pair_link.confirm'))}</button>`,
     onClose: () => { if (openDialog === m) openDialog = null; },
@@ -128,14 +135,14 @@ export async function openPairLinkDialog(code) {
     const switching = !!(sel && picked && picked !== currentId);
     if (hint) hint.style.display = switching ? '' : 'none';
     btn.textContent = switching ? t('pair_link.switch_confirm') : t('pair_link.confirm');
-    btn.disabled = sel ? !picked : !canHere;
+    btn.disabled = !known || (sel ? !picked : !canHere);
   };
   if (sel) sel.addEventListener('change', sync);
   sync();
 
   btn.addEventListener('click', async () => {
     const picked = sel ? sel.value : currentId;
-    if (!picked && sel) return;
+    if (!known || !picked) return;
     btn.disabled = true;
     // Another workspace: switching mints a new session for it and reloads, and the same deep link
     // opens this dialog again there, so the person confirms in the workspace the screen will join.

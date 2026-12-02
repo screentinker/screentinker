@@ -12,7 +12,7 @@ import re
 
 from . import identify
 
-URL_RE = re.compile(r"^https?://[^\s#]+/app#/pair\?code=[0-9]{6}$")
+URL_RE = re.compile(r"https?://[^\s#]+/app#/pair\?code=[0-9]{6}")
 
 
 def parse(link):
@@ -20,6 +20,6 @@ def parse(link):
     if not isinstance(link, dict):
         return None
     url = link.get("url")
-    if not isinstance(url, str) or not URL_RE.match(url):
+    if not isinstance(url, str) or not URL_RE.fullmatch(url):   # fullmatch: no trailing newline
         return None
     return identify.parse_rows(link.get("qr"))

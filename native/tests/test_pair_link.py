@@ -22,6 +22,7 @@ def test_anything_else_shows_the_code_alone():
     assert pair_link.parse({"url": "https://x/app#/pair?code=12345", "qr": {"rows": ["1"]}}) is None
     assert pair_link.parse({"url": "https://x/app#/device/1", "qr": {"rows": ["1"]}}) is None
     assert pair_link.parse({"url": "file:///app#/pair?code=123456", "qr": {"rows": ["1"]}}) is None
+    assert pair_link.parse({"url": GOOD + "\n", "qr": {"rows": ["1"]}}) is None
 
 
 def test_the_app_has_the_hook():

@@ -143,7 +143,8 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     d.on('pageerror', (e) => d.errors.push(e.message));
     await d.goto(`${s2.base}/app#/pair?code=${code}`, { waitUntil: 'domcontentloaded' });
     await waitFor(() => d.evaluate(() => location.hash.startsWith('#/login')), 15000);
-    const stashed = await d.evaluate(() => JSON.parse(localStorage.getItem('st_pending_pair') || 'null'));
+    const stashed = await d.evaluate(() => JSON.parse(sessionStorage.getItem('st_pending_pair') || 'null'));
+    assert.equal(await d.evaluate(() => localStorage.getItem('st_pending_pair')), null, 'never in localStorage');
     assert.equal(stashed && stashed.code, code, 'the code is kept across the sign-in');
     // Signing in ends with a fresh load of the dashboard (the SSO round trip included).
     await d.evaluate((tok) => { localStorage.setItem('token', tok); localStorage.setItem('rd_onboarded', '1'); }, s2.token);
@@ -167,6 +168,19 @@ test('browser: the web player shows the QR beside its code, and the deep link on
     assert.ok(paired, 'Connect pairs the screen');
     assert.equal(await d.evaluate(() => !!document.getElementById('pairLinkModal')), false, 'the dialog closes');
     assert.deepEqual(d.errors, [], 'the dashboard never threw');
+
+    // /me unavailable: the dialog cannot say which workspace, so Connect stays disabled.
+    await d.setRequestInterception(true);
+    const blockMe = (r) => (/\/api\/auth\/me(\?|$)/.test(r.url()) ? r.abort() : r.continue());
+    d.on('request', blockMe);
+    await d.goto(`${s2.base}/app?nome=1#/pair?code=123456`, { waitUntil: 'domcontentloaded' });
+    const disabled = await waitFor(() => d.evaluate(() => {
+      const b = document.getElementById('pairLinkConfirm');
+      return b && document.getElementById('pairLinkNoWs') ? String(b.disabled) : null;
+    }), 20000);
+    assert.equal(disabled, 'true', 'no workspace shown, so Connect is disabled');
+    d.off('request', blockMe);
+    await d.setRequestInterception(false);
 
     // A malformed link never opens the dialog.
     await d.goto(`${s2.base}/app?bad=1#/pair?code=12<b>3`, { waitUntil: 'domcontentloaded' });

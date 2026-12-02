@@ -12,7 +12,7 @@
  * ⚠️ NOTHING NEW IS DISCLOSED. The QR encodes the code that is already on the screen in large type,
  * plus this server's public address. Like Identify (lib/identify.js), the QR travels to the player
  * as module rows of '0'/'1', so every player can draw it with the grid renderer it already has.
- * GET /api/provision/pair-qr.png serves the same link as an image for players that cannot draw a
+ * GET /api/pair-qr.png serves the same link as an image for players that cannot draw a
  * grid; it does not look the code up, so it is no oracle for which codes exist.
  */
 
