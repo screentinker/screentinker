@@ -61,23 +61,33 @@ const TOKEN_RE = /^[A-Za-z0-9_\-.]{20,2048}$/;
  * The attributes passed on. A fixed list rather than "every attribute": a camera or media player
  * carries `access_token` and an `entity_picture` URL with a token in it, a person or device tracker
  * carries GPS coordinates. None of those belongs on a screen, so only these names are read.
+ * Left out on purpose, besides those: a zone's latitude/longitude/radius (where the home is), a
+ * person's user_id and device_trackers, a calendar event's description and location (meeting links,
+ * dial-in codes, addresses), media_content_id (a path or URL, sometimes signed) and an alarm
+ * panel's changed_by (a person's name). Weather forecasts are not an attribute any more (Home
+ * Assistant 2024.3 moved them behind a service call, which this read-only source never makes).
  */
 const ATTRIBUTES = Object.freeze([
   'device_class', 'icon',
-  // sensors, batteries, climate
-  'battery_level', 'current_temperature', 'temperature', 'target_temp_high', 'target_temp_low',
+  // sensors, batteries (device trackers say `battery`), climate, humidifiers
+  'battery_level', 'battery', 'action', 'current_temperature', 'temperature', 'target_temp_high', 'target_temp_low',
   'current_humidity', 'humidity', 'hvac_action', 'hvac_mode', 'preset_mode', 'fan_mode',
   // weather
   'pressure', 'wind_speed', 'wind_bearing', 'wind_gust_speed', 'visibility', 'dew_point',
   'cloud_coverage', 'uv_index', 'apparent_temperature', 'temperature_unit', 'pressure_unit',
-  'wind_speed_unit', 'visibility_unit', 'attribution',
+  'wind_speed_unit', 'visibility_unit', 'precipitation_unit', 'ozone', 'attribution',
   // media players
-  'media_title', 'media_artist', 'media_album_name', 'media_series_title', 'app_name', 'source',
+  'media_title', 'media_artist', 'media_album_name', 'media_series_title', 'media_season', 'media_episode',
+  'media_channel', 'app_name', 'source',
   'volume_level', 'is_volume_muted',
   // lights, covers, fans
   'brightness', 'color_temp_kelvin', 'current_position', 'percentage',
+  // calendars: the current or next event (its title and times; never its description or location)
+  'message', 'start_time', 'end_time', 'all_day',
+  // events (a doorbell's last press)
+  'event_type',
   // sun, timers, counters, inputs
-  'next_rising', 'next_setting', 'elevation', 'azimuth', 'remaining', 'duration', 'finishes_at',
+  'next_rising', 'next_setting', 'next_dawn', 'next_dusk', 'rising', 'elevation', 'azimuth', 'remaining', 'duration', 'finishes_at',
   'minimum', 'maximum', 'step', 'min', 'max',
 ]);
 

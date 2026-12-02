@@ -151,6 +151,49 @@ test('mapping: display value, raw state, unit, name, availability, a fixed attri
   assert.equal(clash.climate_kitchen_temperature, '20');
 });
 
+// Attribute shapes as a real Home Assistant (2026.11, the demo integration) answers them.
+test('mapping: calendar, sun, doorbell, tracker battery and climate fields; coordinates, ids and links never', () => {
+  const states = new Map([
+    ['calendar.family', { state: 'on', attributes: { message: 'Swimming', all_day: false, start_time: '2026-12-02 17:00:00', end_time: '2026-12-02 18:00:00',
+      location: '12 Example Road', description: 'Zoom https://example.zoom.us/j/1?pwd=SECRET passcode 4321', friendly_name: 'Family' } }],
+    ['sun.sun', { state: 'below_horizon', attributes: { next_dawn: '2026-12-03T06:40:00+00:00', next_dusk: '2026-12-02T16:30:00+00:00', next_rising: '2026-12-03T07:10:00+00:00', rising: true, elevation: -12.5 } }],
+    ['event.doorbell', { state: '2026-12-02T08:59:00+00:00', attributes: { event_type: 'ring', event_types: ['ring'], device_class: 'doorbell' } }],
+    ['device_tracker.alex_phone', { state: 'home', attributes: { battery: 64, latitude: 51.5, longitude: -0.12, gps_accuracy: 12, source_type: 'gps' } }],
+    ['zone.home', { state: '2', attributes: { latitude: 51.5, longitude: -0.12, radius: 100, passive: false, persons: ['person.alex'], icon: 'mdi:home', friendly_name: 'Home' } }],
+    ['person.sam', { state: 'not_home', attributes: { user_id: 'abc123', id: 'sam', device_trackers: ['device_tracker.sam_phone'], in_zones: [] } }],
+    ['media_player.tv', { state: 'playing', attributes: { media_series_title: 'Bluey', media_season: '3', media_episode: '12', media_channel: 'BBC One',
+      media_content_id: 'https://cdn.example/stream.m3u8?sig=SECRET', entity_picture: '/api/media_player_proxy/media_player.tv?token=SECRET' } }],
+    ['alarm_control_panel.house', { state: 'armed_away', attributes: { changed_by: 'Alex Example', code_format: 'number' } }],
+    ['weather.home', { state: 'rainy', attributes: { temperature: 7.2, precipitation_unit: 'mm', ozone: 31 } }],
+    ['humidifier.bedroom', { state: 'on', attributes: { action: 'humidifying', humidity: 55, current_humidity: 41 } }],
+  ]);
+  const d = ha.mapStates([...states.keys()], states, NOW);
+  assert.equal(d.calendar_family_message, 'Swimming');
+  assert.equal(d.calendar_family_start_time, '2026-12-02 17:00:00');
+  assert.equal(d.calendar_family_end_time, '2026-12-02 18:00:00');
+  assert.equal(d.calendar_family_all_day, false);
+  assert.equal(d.sun_sun_next_dawn, '2026-12-03T06:40:00+00:00');
+  assert.equal(d.sun_sun_next_dusk, '2026-12-02T16:30:00+00:00');
+  assert.equal(d.sun_sun_rising, true);
+  assert.equal(d.event_doorbell_event_type, 'ring');
+  assert.equal(d.device_tracker_alex_phone_battery, 64);
+  assert.equal(d.zone_home, '2', 'a zone\'s state is how many people are in it');
+  assert.equal(d.media_player_tv_media_season, '3');
+  assert.equal(d.media_player_tv_media_episode, '12');
+  assert.equal(d.media_player_tv_media_channel, 'BBC One');
+  assert.equal(d.weather_home_precipitation_unit, 'mm');
+  assert.equal(d.humidifier_bedroom_action, 'humidifying');
+  const all = JSON.stringify(d);
+  for (const secret of ['12 Example Road', 'SECRET', 'passcode', 'abc123', 'Alex Example', 'sam_phone']) assert.ok(!all.includes(secret), secret);
+  for (const k of Object.keys(d)) {
+    assert.doesNotMatch(k, /_(latitude|longitude|gps_accuracy|radius|location|description|user_id|device_trackers|media_content_id|entity_picture|changed_by|access_token)$/, k);
+  }
+  for (const a of ['latitude', 'longitude', 'gps_accuracy', 'radius', 'location', 'description', 'user_id', 'id', 'device_trackers', 'persons',
+    'media_content_id', 'entity_picture', 'access_token', 'changed_by', 'forecast']) {
+    assert.ok(!ha.ATTRIBUTES.includes(a), `${a} is never on the attribute list`);
+  }
+});
+
 test('wiring: registered, reserved from plugins, token declared secret, 5-minute default with a 1-minute floor (5 above 10 entities)', () => {
   const b = getBuiltinType('homeassistant');
   assert.ok(b && b.network && typeof b.resolve === 'function');
