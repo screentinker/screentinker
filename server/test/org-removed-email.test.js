@@ -336,3 +336,33 @@ test('deleting the organization deletes its removals by address too', () => {
   assert.equal(get('SELECT 1 AS x FROM organizations WHERE id = ?', T.org), undefined, 'the organization is gone');
   assert.equal(emailRows(T.org).length, 0, 'and its removals by address with it');
 });
+
+test('the removal\'s activity entry names the person by id and a masked address, never the address', async () => {
+  const oldId = await joinThenRemove('dora.long@acme.test');
+  const log = get("SELECT details FROM activity_log WHERE action = 'org:member_removed' ORDER BY id DESC LIMIT 1");
+  assert.ok(log.details.includes(`user ${oldId} (d***@acme.test)`), log.details);
+  assert.ok(!/dora/i.test(log.details), 'the address itself is not in the entry');
+  deleteAccount(oldId);
+  // Only this entry is pinned: other entries about the person (their own sign-ins) are theirs and
+  // outside this change.
+  const removals = db.prepare("SELECT details FROM activity_log WHERE action = 'org:member_removed'").all();
+  assert.ok(!removals.some((r) => /dora/i.test(r.details)), 'no removal entry spells it out after the account is deleted');
+});
+
+test('maskEmail keeps the first character and the domain only', () => {
+  assert.equal(orgRemoved.maskEmail(' Zed.Alpha@Acme.Test '), 'z***@acme.test');
+  assert.equal(orgRemoved.maskEmail('a@b.test'), 'a***@b.test');
+  assert.equal(orgRemoved.maskEmail('no-at-sign'), '***');
+  assert.equal(orgRemoved.maskEmail('@acme.test'), '***');
+  assert.equal(orgRemoved.maskEmail(null), '***');
+});
+
+test('the refusal the login page shows tells them to ask their organization admin for an invitation', () => {
+  const en = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'i18n', 'en.js'), 'utf8');
+  const m = /'auth\.sso_err_removed_from_org':\s*'([^']+)'/.exec(en);
+  assert.ok(m, 'the string exists');
+  assert.match(m[1], /ask your organization admin to invite you/i);
+  // Rendered through showToast, which escapes (frontend/js/components/toast.js esc(message)).
+  const login = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'views', 'login.js'), 'utf8');
+  assert.match(login, /'removed_from_org'\]/, 'the login page knows the code');
+});

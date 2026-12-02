@@ -524,9 +524,12 @@ router.delete('/:orgId/members/:userId', requireAuth, loadOrg, (req, res) => {
   // Signing in through the organization's single sign-on does not put them back; an invitation does.
   // By the account and by the address, so deleting the account and signing up again does not undo it
   // (lib/org-removed.js; the address is kept only as a keyed hash).
-  require('../lib/org-removed').recordRemoval(db, { orgId: org.id, userId: target.id, email: target.email, removedBy: req.user.id });
+  const orgRemoved = require('../lib/org-removed');
+  orgRemoved.recordRemoval(db, { orgId: org.id, userId: target.id, email: target.email, removedBy: req.user.id });
+  // The person by id and a masked address, never the address itself: this entry outlives their
+  // account, and deleting the account must not leave the address readable here.
   logActivity(req.user.id, 'org:member_removed',
-    `${org.name}: ${target.email} (${wsIds.length} workspace${wsIds.length === 1 ? '' : 's'})${describeRelease(released)}${invites ? `; ${invites} pending invite${invites === 1 ? '' : 's'} cancelled` : ''}`,
+    `${org.name}: user ${target.id} (${orgRemoved.maskEmail(target.email)}) (${wsIds.length} workspace${wsIds.length === 1 ? '' : 's'})${describeRelease(released)}${invites ? `; ${invites} pending invite${invites === 1 ? '' : 's'} cancelled` : ''}`,
     null, getClientIp(req));
   res.json({ success: true, user_id: target.id, left_workspaces: wsIds.length, released: releaseCounts(released), invites_cancelled: invites });
 });

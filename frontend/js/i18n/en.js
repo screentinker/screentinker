@@ -6899,7 +6899,7 @@ export default {
   'pos.menu_ds_hint': 'Items, prices and sold-out marks come from your store and update on every sync. Prices arrive already formatted, so the currency setting above is only used if the source is set to “Number only”.',
   // 3.0: SCIM user provisioning
   'auth.sso_err_account_disabled': 'This account has been deactivated by your organization. Ask your administrator if you think that is a mistake.',
-  'auth.sso_err_removed_from_org': 'An administrator removed you from this organization. Ask them to invite you again if you need access.',
+  'auth.sso_err_removed_from_org': 'An administrator removed this address from this organization. To get access, ask your organization admin to invite you.',
   'scim.title': 'User provisioning (SCIM)',
   'scim.blurb': 'Let your identity provider (Okta, Microsoft Entra ID and others) create, update and remove people here automatically, and give them workspace access from their groups. Provisioned people sign in with your single sign-on and never have a password here.',
   'scim.needs_sso': 'Set up single sign-on with a verified domain first (above). Provisioned people sign in through it, and only addresses at its verified domains can be provisioned.',

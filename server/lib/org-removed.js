@@ -44,6 +44,18 @@ function emailKey(email) {
   return crypto.createHmac('sha256', String(config.jwtSecret || 'st')).update('org-removed-email:' + e).digest('hex');
 }
 
+/**
+ * An address as the activity log may name it: the first character, then ***, then @domain
+ * ("a***@acme.test"). The log outlives the account it names (lib/user-deletion.js only unlinks the
+ * person's own rows), so an entry about removing someone must not spell out their address.
+ */
+function maskEmail(email) {
+  const e = normalizeEmail(email);
+  const at = e.lastIndexOf('@');
+  if (at < 1) return '***';
+  return `${e[0]}***${e.slice(at)}`;
+}
+
 const missingTable = (e) => /no such table/i.test(e && e.message);
 
 /** Record (or refresh) a removal: by account and by address, together. */
@@ -137,4 +149,4 @@ function refreshEmailKeys(db) {
   return n;
 }
 
-module.exports = { normalizeEmail, emailKey, recordRemoval, isRemovedFromOrg, clearRemoval, keepByEmail, refreshEmailKeys };
+module.exports = { normalizeEmail, emailKey, maskEmail, recordRemoval, isRemovedFromOrg, clearRemoval, keepByEmail, refreshEmailKeys };
