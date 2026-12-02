@@ -54,7 +54,7 @@ async function go(wsId, hash) {
 }
 
 function counts(o) {
-  return h('div', { class: 'org-ov-counts' },
+  return h('span', { class: 'org-ov-counts' },
     h('span', { text: tn('orgov.screens', o.screen_count) }),
     h('span', { class: 'org-ov-online' }, h('span', { class: 'status-dot online', 'aria-hidden': 'true' }), t('orgov.online_n', { n: o.online_count })),
     h('span', { class: o.offline_count ? 'org-ov-offline has' : 'org-ov-offline' }, h('span', { class: 'status-dot offline', 'aria-hidden': 'true' }), t('orgov.offline_n', { n: o.offline_count })));
@@ -74,16 +74,58 @@ function screenRow(s, wsId) {
   h('span', { class: 'org-ov-screen-meta', text: s.status === 'online' ? badge.label : `${badge.label} · ${ago(s.last_heartbeat)}` })));
 }
 
-function workspaceBlock(w, offline) {
+/*
+ * Which workspaces start expanded. A choice made on this page (sessionStorage, per workspace) wins,
+ * except that "only offline" opens every workspace with something offline and a search opens the
+ * workspaces whose name it matched: both are what the person just asked to see. Otherwise a page of
+ * at most COLLAPSE_OVER workspaces is all open (small setups look unchanged) and a bigger one shows
+ * only the workspace you are in.
+ */
+const COLLAPSE_OVER = 6;
+const EXPANDED_KEY = 'orgov.expanded';
+function storedExpanded() {
+  try { return JSON.parse(sessionStorage.getItem(EXPANDED_KEY) || '{}') || {}; } catch { return {}; }
+}
+function rememberExpanded(wsId, open) {
+  try {
+    const all = storedExpanded();
+    all[wsId] = open;
+    sessionStorage.setItem(EXPANDED_KEY, JSON.stringify(all));
+  } catch { /* private window or storage blocked: the default next time */ }
+}
+const fold = (v) => String(v || '').normalize('NFKC').toLowerCase();
+export function startsExpanded(w, { total, offline, q, current, stored }) {
+  if (offline && w.offline_count > 0) return true;
+  if (q && fold(w.name).includes(fold(q))) return true;
+  if (stored && typeof stored[w.id] === 'boolean') return stored[w.id];
+  return total <= COLLAPSE_OVER || w.id === current;
+}
+
+function workspaceBlock(w, offline, view) {
   const current = w.id === currentWorkspaceId();
+  let open = startsExpanded(w, { ...view, current: currentWorkspaceId(), stored: view.stored });
   const list = h('ul', { class: 'org-ov-screens' }, w.screens.map((s) => screenRow(s, w.id)));
+  const bodyId = 'orgOvWs-' + String(w.id).replace(/[^A-Za-z0-9_-]/g, '_');
+  const body = h('div', { class: 'org-ov-ws-body', id: bodyId },
+    w.screen_count === 0 ? h('p', { class: 'org-ov-empty', text: t('orgov.no_screens') }) : list);
+  const toggle = h('button', { type: 'button', class: 'org-ov-ws-toggle', 'aria-controls': bodyId },
+    h('span', { class: 'org-ov-chevron', 'aria-hidden': 'true' }),
+    h('span', { class: 'org-ov-ws-title' },
+      h('span', { class: 'org-ov-ws-label', text: w.name }),
+      current ? h('span', { class: 'org-ov-chip', text: t('orgov.current') }) : null),
+    counts(w));
   const block = h('div', { class: 'org-ov-ws' + (current ? ' is-current' : ''), 'data-workspace-id': w.id },
     h('div', { class: 'org-ov-ws-head' },
-      h('button', { type: 'button', class: 'org-ov-ws-name', title: t('orgov.open_ws'), onclick: () => go(w.id, '#/') },
-        h('span', { text: w.name }),
-        current ? h('span', { class: 'org-ov-chip', text: t('orgov.current') }) : null),
-      counts(w)),
-    w.screen_count === 0 ? h('p', { class: 'org-ov-empty', text: t('orgov.no_screens') }) : list);
+      toggle,
+      h('button', { type: 'button', class: 'btn btn-secondary btn-sm org-ov-ws-open', title: t('orgov.open_ws'), 'aria-label': t('orgov.open_ws') + ': ' + w.name, onclick: () => go(w.id, '#/') }, t('orgov.open'))),
+    body);
+  const apply = () => {
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    block.classList.toggle('is-collapsed', !open);
+    body.hidden = !open;
+  };
+  toggle.addEventListener('click', () => { open = !open; rememberExpanded(w.id, open); apply(); });
+  apply();
 
   // The first screens came with the page; the rest of this workspace's come on request, after the
   // last one shown (a keyset cursor: a screen changing status between clicks is never skipped or
@@ -108,12 +150,12 @@ function workspaceBlock(w, offline) {
         showToast((e && e.message) || t('orgov.load_failed'), 'error');
       }
     });
-    block.append(more);
+    body.append(more);
   }
   return block;
 }
 
-function orgCard(o, offline) {
+function orgCard(o, offline, view) {
   const role = o.your_role === 'org_owner' ? t('members.role.org_owner')
     : o.your_role === 'org_admin' ? t('members.role.org_admin') : null;
   return h('section', { class: 'org-ov-org', 'data-org-id': o.id },
@@ -126,7 +168,7 @@ function orgCard(o, offline) {
         counts(o))),
     o.partial ? h('p', { class: 'org-ov-note', text: t('orgov.partial') }) : null,
     o.workspaces.length
-      ? h('div', { class: 'org-ov-ws-grid' }, o.workspaces.map((w) => workspaceBlock(w, offline)))
+      ? h('div', { class: 'org-ov-ws-grid' }, o.workspaces.map((w) => workspaceBlock(w, offline, view)))
       : h('p', { class: 'org-ov-empty', text: offline ? t('orgov.none_offline_here') : t('orgov.no_workspaces') }));
 }
 
@@ -154,7 +196,11 @@ async function load() {
     list.replaceChildren(h('div', { class: 'empty-state' },
       h('p', { text: st.q || st.offline ? t('orgov.no_match') : t('orgov.none') })));
   } else {
-    list.replaceChildren(...r.organizations.map((o) => orgCard(o, st.offline)));
+    const view = {
+      total: r.organizations.reduce((n, o) => n + o.workspaces.length, 0),
+      offline: st.offline, q: st.q, stored: storedExpanded(),
+    };
+    list.replaceChildren(...r.organizations.map((o) => orgCard(o, st.offline, view)));
   }
   const from = r.total ? (r.page - 1) * r.per_page + 1 : 0;
   const to = (r.page - 1) * r.per_page + r.organizations.length;

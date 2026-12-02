@@ -9042,6 +9042,7 @@ export default {
   'orgov.online_n': '{n} online',
   'orgov.offline_n': '{n} offline',
   'orgov.open_ws': 'Switch to this workspace',
+  'orgov.open': 'Open',
   'orgov.current': 'You are here',
   'orgov.no_screens': 'No screens yet.',
   'orgov.no_workspaces': 'No workspaces yet.',

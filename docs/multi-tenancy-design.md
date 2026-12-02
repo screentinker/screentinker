@@ -360,7 +360,9 @@ billing. Someone who runs several businesses (or a platform admin hosting many) 
 `#/organizations` (sidebar: Workspace > All organizations, shown once you can reach more than one
 workspace; also linked from Platform > Organizations and Settings > Your organizations). It is
 read-only: organization cards, their workspaces, each workspace's screens with an online dot, and
-"only offline screens". Choosing a workspace switches to it; choosing a screen switches and opens it.
+"only offline screens". A workspace header expands or collapses it (more than six on the page: only
+the current one starts open; offline filter and a name match open theirs; the choice is kept for the
+session). Its Open button switches to it; choosing a screen switches and opens it.
 
 - API: `GET /api/organizations/overview?page=&q=&offline=` and
   `GET /api/organizations/overview/workspaces/:id/screens?after_name=&after_id=&limit=&offline=`

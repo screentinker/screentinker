@@ -2381,10 +2381,17 @@ tr[hidden] { display: none; }
 .org-ov-ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; padding: 12px; }
 .org-ov-ws { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--bg-primary); min-width: 0; }
 .org-ov-ws.is-current { border-color: var(--accent); }
-.org-ov-ws-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-.org-ov-ws-name { all: unset; display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; cursor: pointer; color: var(--text-primary); overflow-wrap: anywhere; }
-.org-ov-ws-name:hover > span:first-child, .org-ov-ws-name:focus-visible > span:first-child { color: var(--accent); text-decoration: underline; }
-.org-ov-ws-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.org-ov-ws-head { display: flex; align-items: flex-start; gap: 8px; }
+.org-ov-ws:not(.is-collapsed) .org-ov-ws-head { margin-bottom: 8px; }
+.org-ov-ws-toggle { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: 14px 1fr; column-gap: 6px; row-gap: 4px; cursor: pointer; color: var(--text-primary); border-radius: 4px; }
+.org-ov-ws-toggle .org-ov-counts { grid-column: 2; }
+.org-ov-ws-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.org-ov-ws-toggle:hover .org-ov-ws-label { color: var(--accent); }
+.org-ov-chevron { width: 8px; height: 8px; margin: 5px 0 0 2px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); transform: rotate(45deg); transition: transform var(--transition); }
+.org-ov-ws-toggle[aria-expanded="false"] .org-ov-chevron { transform: rotate(-45deg); }
+.org-ov-ws-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.org-ov-ws-open { flex: 0 0 auto; }
+.org-ov-ws-body[hidden] { display: none; }
 .org-ov-screens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .org-ov-screen { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-top: 1px solid var(--border); cursor: pointer; font-size: 13px; color: var(--text-primary); }
 .org-ov-screen:hover, .org-ov-screen:focus-visible { background: var(--bg-card-hover); }

@@ -64,3 +64,31 @@ test('every string the page uses is in en.js, and the organization explanation i
   for (const k of keys) assert.ok(en.includes(`'${k}':`), `en.js is missing ${k}`);
   assert.match(en, /'orgov\.what_is_org': 'An organization is one business: its workspaces, screens, people and billing\.'/);
 });
+
+test('workspaces collapse: a real button with aria-expanded, remembered per session, and the default rules', () => {
+  // The header toggle is a <button> that says whether it is open and which region it controls.
+  assert.match(view, /h\('button', \{ type: 'button', class: 'org-ov-ws-toggle', 'aria-controls': bodyId \}/);
+  assert.match(view, /toggle\.setAttribute\('aria-expanded', open \? 'true' : 'false'\)/);
+  assert.match(view, /body\.hidden = !open/);
+  // Switching is its own control, so expanding never navigates.
+  assert.match(view, /class: 'btn btn-secondary btn-sm org-ov-ws-open'[^\n]*onclick: \(\) => go\(w\.id, '#\/'\)/);
+  // sessionStorage, every access guarded.
+  const store = view.slice(view.indexOf('function storedExpanded'), view.indexOf('const fold ='));
+  assert.equal((store.match(/sessionStorage\./g) || []).length, 2);
+  assert.equal((store.match(/try \{/g) || []).length, 2);
+
+  // The rules themselves, run from the source.
+  const src = view.slice(view.indexOf('const COLLAPSE_OVER'), view.indexOf('function storedExpanded'))
+    + view.slice(view.indexOf('const fold ='), view.indexOf('function workspaceBlock')).replace('export function', 'function');
+  const startsExpanded = new Function(`${src}; return startsExpanded;`)();
+  const w = (id, name, off = 0) => ({ id, name, offline_count: off });
+  const base = { total: 4, offline: false, q: '', current: 'cur', stored: {} };
+  assert.equal(startsExpanded(w('a', 'Camarillo'), base), true, 'six or fewer: all open');
+  assert.equal(startsExpanded(w('a', 'Camarillo'), { ...base, total: 7 }), false, 'more than six: collapsed');
+  assert.equal(startsExpanded(w('cur', 'Here'), { ...base, total: 40 }), true, 'except the one you are in');
+  assert.equal(startsExpanded(w('a', 'Camarillo', 2), { ...base, total: 40, offline: true }), true, 'offline filter opens ones with offline screens');
+  assert.equal(startsExpanded(w('a', 'Camarillo', 0), { ...base, total: 40, offline: true }), false);
+  assert.equal(startsExpanded(w('a', 'CAFÉ Ventura'), { ...base, total: 40, q: 'café' }), true, 'a search matching the workspace name opens it, any case');
+  assert.equal(startsExpanded(w('a', 'Camarillo'), { ...base, total: 40, stored: { a: true } }), true, 'remembered open');
+  assert.equal(startsExpanded(w('cur', 'Here'), { ...base, total: 2, stored: { cur: false } }), false, 'remembered closed');
+});
