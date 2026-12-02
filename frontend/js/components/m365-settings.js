@@ -13,8 +13,9 @@
  *                      textContent only.
  *                      Immich albums (provider 'immich') need no org setup: an org owner/admin enters the
  *                      Immich address and an API key, picks an album from the list Immich returns
- *                      (POST /m365/immich/albums), and the key is stored with that one sync. Album
- *                      names come from Immich and are untrusted: the picker is built with textContent.
+ *                      (owned and shared, POST /m365/immich/albums) or pastes the album's link, and the
+ *                      key is stored with that one sync. Album names come from Immich and are
+ *                      untrusted: the picker is built with textContent.
  *                      Any editor can sync, pause or stop one; only org owners/admins (can_manage)
  *                      see the Add form — the server refuses everyone else.
  *
@@ -161,6 +162,12 @@ export async function mountGoogleDriveSettings(host) {
 
 /* ============================== folder syncs ============================== */
 
+// This server is self-hosted (from the cached /me answer): only then is the operator's
+// OUTBOUND_ALLOW_HOSTS something the person can ask about.
+function selfHosted() {
+  try { return (JSON.parse(localStorage.getItem('user') || 'null') || {}).self_hosted === true; } catch { return false; }
+}
+
 const PROVIDER_NAME = { m365: 'SharePoint / OneDrive', google: 'Google Drive', get local() { return t('cloud_folders.provider_local'); }, get immich() { return t('cloud_folders.provider_immich'); } };
 
 function summaryLine(f) {
@@ -179,6 +186,8 @@ function summaryLine(f) {
   if (s.subfolder_playlists_created && s.subfolder_playlists_created.length) bits.push(t('cloud_folders.created_playlists', { n: s.subfolder_playlists_created.length }));
   if (s.subfolder_playlists_frozen && s.subfolder_playlists_frozen.length) bits.push(t('cloud_folders.frozen_playlists', { n: s.subfolder_playlists_frozen.length }));
   if (s.waiting_review) bits.push(t('cloud_folders.waiting_review', { n: s.waiting_review }));
+  // An incomplete listing removes nothing: say so, the reason is under Details.
+  if (s.listing_complete === false) bits.push(t('cloud_folders.removals_paused'));
   if (s.failed) bits.push(`${s.failed} failed`);
   if (s.playlist === 'pending_review') bits.push('playlist waiting for review');
   return `Synced ${when(f.last_sync_at)}${bits.length ? ' — ' + bits.join(', ') : ' — no changes'}`;
@@ -264,10 +273,13 @@ export async function openCloudFolders({ onChange } = {}) {
               <input type="url" class="input" data-cf-i="base_url" spellcheck="false" placeholder="https://photos.example.com"></div>
             <div class="form-group"><label>${esc(t('cloud_folders.immich_key'))}</label>
               <input type="password" class="input" data-cf-i="api_key" autocomplete="new-password" spellcheck="false">
-              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('cloud_folders.immich_hint'))}</div></div>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('cloud_folders.immich_hint'))} ${esc(t(selfHosted() ? 'cloud_folders.immich_hint_self_hosted' : 'cloud_folders.immich_hint_hosted'))}</div></div>
             <div><button type="button" class="btn btn-secondary btn-sm" data-cf="immich-load">${esc(t('cloud_folders.immich_load'))}</button></div>
             <div class="form-group"><label>${esc(t('cloud_folders.immich_album'))}</label>
               <select class="input" data-cf-i="album" style="background:var(--bg-input)" disabled></select></div>
+            <div class="form-group"><label>${esc(t('cloud_folders.immich_link'))}</label>
+              <input type="url" class="input" data-cf-i="album_link" spellcheck="false" placeholder="https://photos.example.com/albums/…">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('cloud_folders.immich_link_hint'))}</div></div>
           </div>
           <div class="form-group"><label>Name (optional)</label><input type="text" class="input" data-cf-f="name" placeholder="The folder's own name"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -288,7 +300,8 @@ export async function openCloudFolders({ onChange } = {}) {
       const input = body.querySelector('[data-cf-f="share_url"]');
       const hint = body.querySelector('[data-cf-hint]');
       if (!input || !hint) return;
-      // A server folder is picked, not pasted; so is an Immich album (from the list Immich returns).
+      // A server folder is picked, not pasted. An Immich album is picked from the list Immich returns,
+      // or its link is pasted in the Immich block's own field (it needs the API key next to it).
       body.querySelector('[data-cf-link]').style.display = p === 'local' || p === 'immich' ? 'none' : '';
       body.querySelector('[data-cf-local]').style.display = p === 'local' ? '' : 'none';
       body.querySelector('[data-cf-immich]').style.display = p === 'immich' ? 'grid' : 'none';
@@ -414,10 +427,12 @@ export async function openCloudFolders({ onChange } = {}) {
     const provider = v('provider') ? v('provider').value : 'm365';
     if (provider === 'local' && !localPath) { showToast(t('cloud_folders.local_choose'), 'error'); return; }
     const album = body.querySelector('[data-cf-i="album"]');
-    if (provider === 'immich' && (!immichBase || !album || !album.value)) { showToast(t('cloud_folders.immich_choose'), 'error'); return; }
+    // A pasted album link (it carries the server's address) is used instead of the picker.
+    const albumLink = provider === 'immich' ? (body.querySelector('[data-cf-i="album_link"]')?.value || '').trim() : '';
+    if (provider === 'immich' && !albumLink && (!immichBase || !album || !album.value)) { showToast(t('cloud_folders.immich_choose'), 'error'); return; }
     const payload = {
       provider,
-      share_url: provider === 'local' ? localPath : provider === 'immich' ? `${immichBase}/albums/${album.value}` : v('share_url').value.trim(),
+      share_url: provider === 'local' ? localPath : provider === 'immich' ? (albumLink || `${immichBase}/albums/${album.value}`) : v('share_url').value.trim(),
       ...(provider === 'immich' ? { api_key: body.querySelector('[data-cf-i="api_key"]').value.trim() } : {}),
       name: v('name').value.trim() || undefined,
       interval_min: parseInt(v('interval_min').value, 10) || 15,

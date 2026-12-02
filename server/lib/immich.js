@@ -16,10 +16,15 @@
  *                trust exports (lib/secret-names.js matches `_enc`).
  *
  * Immich API used (sent with the `x-api-key` header):
- *   GET  /api/albums                      albums the key's user owns or that are shared with them
- *   GET  /api/albums/{id}                 the album and its assets (AlbumResponseDto.assets)
- *   POST /api/search/metadata             { albumIds: [id] }, paged: used when the album answer
- *                                         carries no asset list, or fewer assets than assetCount
+ *   GET  /api/albums                      the albums the key's user OWNS (no `shared` parameter)
+ *   GET  /api/albums?shared=true          albums shared with them (and their own shared ones): both
+ *                                         lists are merged by id, as the Immich web app does
+ *   GET  /api/albums/{id}?withoutAssets=true  the album's assetCount, first on every sync
+ *   GET  /api/albums/{id}                 the album and its assets (AlbumResponseDto.assets), for an
+ *                                         album of at most LARGE_ALBUM assets
+ *   POST /api/search/metadata             { albumIds: [id] }, paged: used for a larger album, or when
+ *                                         the album answer carries no asset list, or fewer assets
+ *                                         than assetCount
  *   GET  /api/assets/{id}/original        the original file's bytes
  * The key needs album.read, asset.read and asset.download (or "all").
  *
@@ -30,9 +35,9 @@
  * no reason to redirect its own API.
  *
  * Only IMAGE and VIDEO assets whose type the library accepts are media; anything else (RAW files,
- * audio, "other") is listed as not media, so it is counted and skipped. Trashed, offline and hidden
- * assets (a live photo's motion part) are not listed at all: they leave the playlist like a photo
- * taken out of the album.
+ * audio, "other") is listed as not media, so it is counted and skipped. Trashed, offline, hidden
+ * (a live photo's motion part) and locked assets are not listed at all: they leave the playlist like
+ * a photo taken out of the album.
  */
 
 const fs = require('fs');
@@ -47,6 +52,9 @@ const DOWNLOAD_IDLE_MS = 60 * 1000;
 // An album answer carries every asset with its EXIF block, a few KB each: this holds several thousand.
 // A larger album is listed through the paged search API instead (listFolder).
 const MAX_JSON_BYTES = 16 * 1024 * 1024;
+// Above this many assets an album is listed straight through the paged search API, without
+// downloading the full album answer first.
+const LARGE_ALBUM = 1000;
 const SEARCH_PAGE = 250;
 const MAX_PAGES = 100;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -153,16 +161,40 @@ async function apiJson(base, apiKey, p, { method = 'GET', body = null, what = 't
 
 /* ============================== albums ============================== */
 
-/** The albums the key's user can see (owned and shared), by name: [{ id, name, asset_count, shared }]. */
+/**
+ * The albums the key's user can see, by name: [{ id, name, asset_count, shared }]. Immich answers
+ * GET /api/albums with the OWNED albums only; albums shared with the user (the "screens" user of
+ * docs/immich.md) come from GET /api/albums?shared=true. Both are asked and merged by id. If the
+ * second call fails (an older or stricter server), the owned list is still answered.
+ */
 async function listAlbums(baseInput, apiKeyInput) {
   const base = normaliseBase(baseInput);
   const apiKey = validateApiKey(apiKeyInput);
-  const body = await apiJson(base, apiKey, '/albums', { what: 'the album list' });
-  if (!Array.isArray(body)) throw new ImmichError('Immich answered with something that is not an album list. Is that the Immich server\'s address?', { status: 502, code: 'immich_not_albums' });
-  const albums = body.filter((a) => a && typeof a.id === 'string' && UUID_RE.test(a.id)).map((a) => ({
-    id: a.id.toLowerCase(), name: String(a.albumName || '').slice(0, 200) || 'Album',
-    asset_count: Number.isFinite(Number(a.assetCount)) ? Number(a.assetCount) : null, shared: !!a.shared,
-  }));
+  const notList = () => new ImmichError('Immich answered with something that is not an album list. Is that the Immich server\'s address?', { status: 502, code: 'immich_not_albums' });
+  const owned = await apiJson(base, apiKey, '/albums', { what: 'the album list' });
+  if (!Array.isArray(owned)) throw notList();
+  let shared = [];
+  try {
+    const body = await apiJson(base, apiKey, '/albums?shared=true', { what: 'the shared album list' });
+    if (Array.isArray(body)) shared = body;
+  } catch (e) {
+    if (!(e instanceof ImmichError)) throw e;
+    // Keep the owned albums: a key that works for /albums but not for ?shared=true is no reason to show none.
+  }
+  const byId = new Map();
+  const take = (a, isShared) => {
+    if (!a || typeof a.id !== 'string' || !UUID_RE.test(a.id)) return;
+    const id = a.id.toLowerCase();
+    const prev = byId.get(id);
+    if (prev) { prev.shared = prev.shared || isShared || !!a.shared; return; }
+    byId.set(id, {
+      id, name: String(a.albumName || '').slice(0, 200) || 'Album',
+      asset_count: Number.isFinite(Number(a.assetCount)) ? Number(a.assetCount) : null, shared: isShared || !!a.shared,
+    });
+  };
+  for (const a of owned) take(a, false);
+  for (const a of shared) take(a, true);
+  const albums = [...byId.values()];
   albums.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   return { base, albums };
 }
@@ -191,7 +223,8 @@ function cleanName(v, id) {
 function toFile(a) {
   if (!a || typeof a.id !== 'string' || !UUID_RE.test(a.id)) return null;
   // Not in the album as far as a screen is concerned: trashed, its file missing, or a hidden part.
-  if (a.isTrashed || a.isOffline || a.visibility === 'hidden' || a.isVisible === false) return null;
+  // A locked asset (Immich's locked folder) is private to its owner: never put on a screen.
+  if (a.isTrashed || a.isOffline || a.visibility === 'hidden' || a.visibility === 'locked') return null;
   const name = cleanName(a.originalFileName, a.id);
   const mime = String(a.originalMimeType || '');
   const type = String(a.type || '').toUpperCase();
@@ -221,44 +254,60 @@ async function searchAlbum(base, key, albumId, maxMedia) {
 }
 
 /**
- * The album's assets as files: { files, folders: [], complete }. Same contract as the other
- * providers' listFolder; an album has no subfolders. `folder` (the cloud_folders row) carries the key.
+ * The album's assets as files: { files, folders: [], complete, incompleteReason? }. Same contract as
+ * the other providers' listFolder; an album has no subfolders. `folder` (the cloud_folders row)
+ * carries the key.
  *
- * ⚠️ COMPLETE ONLY WHEN EVERY ASSET WAS SEEN. The album answer's asset list is used when it holds
- * assetCount assets; otherwise (a server that leaves assets out of the album answer, or a short
- * list) the search API pages through the album. If that cannot be done either, the listing is
- * marked incomplete, so a sync adds and updates but removes nothing.
+ * The album is asked for WITHOUT its assets first (a few hundred bytes). An album of more than
+ * LARGE_ALBUM assets is listed straight through the paged search API; a smaller one is fetched with
+ * its assets, and listed through the search only if that answer has none or fewer than assetCount.
+ *
+ * ⚠️ COMPLETE ONLY WHEN EVERY ASSET WAS SEEN. A search that finds fewer assets than the album counts
+ * (Immich's metadata search leaves out archived or locked assets, depending on its version) or that
+ * cannot be done is marked incomplete, so a sync adds and updates but removes nothing, and
+ * `incompleteReason` tells the folder's summary why removals are paused.
  */
 async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, folder = null } = {}) {
   if (!UUID_RE.test(String(itemId))) throw new ImmichError('The stored album id is not valid.', { status: 500 });
   const base = normaliseBase(driveId);
   const key = apiKeyFor(folder);
   const what = 'the album';
+  const sameAlbum = (a) => a && String(a.id || '').toLowerCase() === String(itemId).toLowerCase();
   const nothingRemoved = (e) => { if (e instanceof ImmichError && !/Nothing was removed/.test(e.message)) e.message += ' Nothing was removed.'; return e; };
   let album;
   try {
-    try { album = await apiJson(base, key, `/albums/${itemId}`, { what }); }
-    catch (e) {
-      if (!(e instanceof ImmichError) || e.code !== 'immich_too_large') throw e;
-      album = await apiJson(base, key, `/albums/${itemId}?withoutAssets=true`, { what });
-      if (album && typeof album === 'object') delete album.assets;
+    album = await apiJson(base, key, `/albums/${itemId}?withoutAssets=true`, { what });
+    if (sameAlbum(album) && !(Number(album.assetCount) > LARGE_ALBUM)) {
+      try {
+        const full = await apiJson(base, key, `/albums/${itemId}`, { what });
+        if (sameAlbum(full)) album = full;
+      } catch (e) {
+        // Too large to read in one answer: the search API pages through it below.
+        if (!(e instanceof ImmichError) || e.code !== 'immich_too_large') throw e;
+      }
     }
   } catch (e) { throw nothingRemoved(e); }
-  if (!album || String(album.id || '').toLowerCase() !== String(itemId).toLowerCase()) throw new ImmichError('Immich answered with a different album. Nothing was removed.', { status: 502, code: 'immich_bad_album' });
+  if (!sameAlbum(album)) throw new ImmichError('Immich answered with a different album. Nothing was removed.', { status: 502, code: 'immich_bad_album' });
   const count = Number(album.assetCount);
   let assets = Array.isArray(album.assets) ? album.assets : null;
   let complete = true;
+  let incompleteReason = null;
   if (!assets || (Number.isFinite(count) && assets.length < count)) {
     try {
       const s = await searchAlbum(base, key, String(itemId), maxMedia);
       assets = s.assets;
+      const found = new Set(assets.map((a) => a && a.id)).size;
       // The search may leave out assets the album holds (archived ones, depending on the Immich
       // version): unless it found as many as the album counts, it removes nothing.
-      complete = s.complete && (!Number.isFinite(count) || new Set(assets.map((a) => a && a.id)).size >= count);
+      complete = s.complete && (!Number.isFinite(count) || found >= count);
+      if (s.complete && !complete) {
+        incompleteReason = `Immich's search listed ${found} of the album's ${count} items (archived or locked items are not listed by it), so removals are paused: nothing is removed from this album until every item is listed.`;
+      }
     } catch (e) {
       if (e instanceof ImmichError && (e.code === 'immich_auth' || e.code === 'immich_forbidden')) throw e;
       if (!assets) throw new ImmichError(`Immich did not list the album's photos (${e && e.message}). Nothing was removed.`, { status: 502, code: 'immich_no_assets' });
       complete = false;   // a short album answer and no search: add what is there, remove nothing
+      incompleteReason = `Immich listed only ${assets.length} of the album's ${count} items, so removals are paused: nothing is removed from this album until every item is listed.`;
     }
   }
   const files = [];
@@ -272,7 +321,7 @@ async function listFolder(_orgId, driveId, itemId, { maxMedia = 1000, folder = n
     files.push(f);
     if (f.media) media++;
   }
-  return { files, folders: [], complete };
+  return { files, folders: [], complete, ...(incompleteReason && !complete ? { incompleteReason } : {}) };
 }
 
 /* ============================== download ============================== */

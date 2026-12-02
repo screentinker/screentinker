@@ -41,7 +41,9 @@ folder → From: Immich album**:
    `https://photos.example.com` or `http://192.168.1.20:2283`. An album link from the browser's
    address bar works too.
 2. **Immich API key**: the key from step 1.
-3. **Load albums**, choose the album, and **Add folder**. The first sync starts at once.
+3. **Load albums**, choose the album, and **Add folder**. The first sync starts at once. The list
+   holds the user's own albums and the albums shared with them. Instead of choosing, you can paste
+   the album's link (from the browser's address bar in Immich) into **Or paste the album's link**.
 
 The key is stored **encrypted** with that one album sync (several albums may use different
 servers or keys). No answer from ScreenTinker ever contains it: the dashboard only knows whether a
@@ -74,14 +76,17 @@ a proxy that redirects `http://` to `https://`, enter the `https://` address.
 | This server will not connect to that address | Immich is on a private network: see above. |
 | Immich answered with a redirect | Enter the exact address Immich is served at (often `https://`). |
 | N not media (skipped) | RAW, audio or other files in the album. Nothing to do. |
+| removals paused (listing incomplete) | Immich's search listed fewer items than the album holds (archived or locked items are not listed by it). New and changed photos still sync; photos taken out of the album stay until every item is listed. Unarchive the album's items, or move them out of the locked folder. |
 
 A failed sync never removes anything: the screens keep showing what they had.
 
 ## For developers
 
 `server/lib/immich.js` (provider `immich` in `server/lib/cloud-folders.js`). Immich API calls, with
-the `x-api-key` header: `GET /api/albums`, `GET /api/albums/{id}` (its `assets`), `POST
-/api/search/metadata` with `albumIds` as a paged fallback when the album answer carries no asset list
-(or fewer than `assetCount`), and `GET /api/assets/{id}/original`. A file's change tag is the asset's
+the `x-api-key` header: `GET /api/albums` and `GET /api/albums?shared=true` (owned and shared albums,
+merged by id), `GET /api/albums/{id}?withoutAssets=true` (the `assetCount`), `GET /api/albums/{id}`
+(its `assets`, for an album of at most 1000 items), `POST /api/search/metadata` with `albumIds`, paged,
+for a larger album or when the album answer carries no asset list (or fewer than `assetCount`), and
+`GET /api/assets/{id}/original`. A file's change tag is the asset's
 checksum. The key lives in `cloud_folders.api_key_enc` (lib/secretbox), on the mesh replication
 blocklist, and is dropped from trust exports.

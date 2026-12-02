@@ -987,7 +987,9 @@ const HOOKS = {
   org_scim_settings(r, row) { row.enabled = 0; return row; },
   cloud_folders(r, row) {
     row.enabled = 0; row.sync_lease_until = null;
-    // An Immich album's API key is not in the export (it is a secret): it is entered again here.
+    // An Immich album's API key is not in the export (it is a secret): it is entered again here. A
+    // hand-edited archive that carries one anyway does not bring it in.
+    row.api_key_enc = null;
     row.last_error = row.provider === 'immich' ? 'Imported from another server: enter the Immich API key again (Change API key), then switch the album on.'
       : 'Imported from another server: reconnect Microsoft 365, then switch the folder on.';
     return row;

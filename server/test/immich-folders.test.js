@@ -64,6 +64,7 @@ let KEY = 'immich-key-' + crypto.randomBytes(16).toString('hex');
 const OTHER_KEY = 'immich-other-' + crypto.randomBytes(16).toString('hex');
 const ALBUM = uuid();
 const OTHER_ALBUM = uuid();
+const SHARED_ALBUM = uuid();   // owned by someone else, shared with the key's user
 const ID = { a: uuid(), b: uuid(), raw: uuid(), trashed: uuid(), hidden: uuid(), c: uuid(), d: uuid() };
 let assets;         // id -> asset (+ bytes)
 let albumAssets;    // ordered ids in ALBUM
@@ -71,6 +72,8 @@ let mode = 'inline';   // 'inline': the album answer carries assets; 'omit': onl
 let searchFails = false;
 let searchDrops = 0;   // the search leaves out this many of the album's assets (archived ones, on some versions)
 let redirectTo = null;
+let sharedStatus = 200;   // GET /api/albums?shared=true answers this (400: an older or stricter server)
+let countOverride = null; // the album's assetCount, when set (a large album)
 const seen = { keys: new Set(), paths: [] };
 
 function resetAlbum() {
@@ -93,18 +96,27 @@ const dto = (id) => {
 };
 const albumDto = (id, withAssets) => ({
   // Immich counts what is not in the trash.
-  id, albumName: id === ALBUM ? 'Family wall' : 'Holiday', assetCount: id === ALBUM ? albumAssets.filter((x) => !assets[x].isTrashed).length : 0, shared: id !== ALBUM,
+  id, albumName: id === ALBUM ? 'Family wall' : id === SHARED_ALBUM ? 'Shared with me' : 'Holiday',
+  assetCount: id === ALBUM ? (countOverride ?? albumAssets.filter((x) => !assets[x].isTrashed).length) : 0, shared: id !== ALBUM,
   ...(withAssets ? { assets: id === ALBUM ? albumAssets.map(dto) : [] } : {}),
 });
 
 const immichServer = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
-  seen.paths.push(`${req.method} ${u.pathname}`);
+  seen.paths.push(`${req.method} ${u.pathname}${u.search}`);
   if (req.headers['x-api-key']) seen.keys.add(req.headers['x-api-key']);
   const json = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
   if (redirectTo) { res.writeHead(302, { Location: redirectTo }); res.end(); return; }
   if (req.headers['x-api-key'] !== KEY) return json(401, { message: 'Invalid API key', statusCode: 401 });
-  if (req.method === 'GET' && u.pathname === '/api/albums') return json(200, [albumDto(OTHER_ALBUM, false), albumDto(ALBUM, false), { id: 'not-a-uuid', albumName: 'x' }]);
+  if (req.method === 'GET' && u.pathname === '/api/albums') {
+    // Like Immich: without `shared` only the OWNED albums (OTHER_ALBUM is owned and shared out);
+    // ?shared=true the shared ones, the user's own shared album included.
+    if (u.searchParams.get('shared') === 'true') {
+      if (sharedStatus !== 200) return json(sharedStatus, { message: 'Bad request' });
+      return json(200, [albumDto(OTHER_ALBUM, false), albumDto(SHARED_ALBUM, false)]);
+    }
+    return json(200, [albumDto(OTHER_ALBUM, false), albumDto(ALBUM, false), { id: 'not-a-uuid', albumName: 'x' }]);
+  }
   const m = /^\/api\/albums\/([0-9a-f-]+)$/.exec(u.pathname);
   if (req.method === 'GET' && m) {
     if (m[1] !== ALBUM && m[1] !== OTHER_ALBUM) return json(400, { message: 'Not found or no album.read access' });
@@ -202,10 +214,23 @@ test('listing albums: org owners/admins only; a wrong key is Immich\'s refusal, 
   const r = await call('admin', 'POST', '/immich/albums', { base_url: `${IMMICH}/`, api_key: KEY });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.base_url, IMMICH);
-  assert.deepEqual(r.body.albums.map((a) => a.name), ['Family wall', 'Holiday'], 'by name; an id that is not a UUID is dropped');
+  assert.deepEqual(r.body.albums.map((a) => a.name), ['Family wall', 'Holiday', 'Shared with me'],
+    'owned and shared albums by name, an album in both lists once; an id that is not a UUID is dropped');
   assert.equal(r.body.albums[0].id, ALBUM);
   assert.equal(r.body.albums[0].asset_count, 4);
+  assert.equal(r.body.albums[0].shared, false);
+  assert.equal(r.body.albums[2].id, SHARED_ALBUM, 'an album only shared with the user is listed');
+  assert.equal(r.body.albums[2].shared, true);
+  assert.equal(r.body.albums[1].shared, true);
   assert.ok(seen.keys.has(KEY), 'the key was sent as x-api-key');
+
+  // A server that refuses ?shared=true still lists the owned albums.
+  sharedStatus = 400;
+  try {
+    const old = await call('admin', 'POST', '/immich/albums', { base_url: IMMICH, api_key: KEY });
+    assert.equal(old.status, 200, old.text);
+    assert.deepEqual(old.body.albums.map((a) => a.name), ['Family wall', 'Holiday']);
+  } finally { sharedStatus = 200; }
 });
 
 test('adding an album: the key is checked, stored encrypted, and the album syncs its photos and videos', async () => {
@@ -280,6 +305,7 @@ test('an album answer without assets is listed through the paged search API', as
     const short = await sync();
     assert.equal(short.status, 'ok', short.error);
     assert.equal(short.summary.listing_complete, false);
+    assert.match(short.summary.errors.join(' '), /listed 3 of the album's 4 items/, 'the summary says why nothing is removed');
     assert.equal(short.summary.removed, 0, 'nothing removed from a short search');
     searchDrops = 0;
 
@@ -290,6 +316,30 @@ test('an album answer without assets is listed through the paged search API', as
     assert.match(bad.error, /did not list the album's photos/);
     assert.equal(mappedCount(), n, 'nothing removed');
   } finally { mode = 'inline'; searchFails = false; searchDrops = 0; }
+});
+
+test('a large album is listed through the search without its full album answer; a short count pauses removals', async () => {
+  countOverride = 1001;
+  seen.paths.length = 0;
+  try {
+    const n = mappedCount();
+    const out = await sync();
+    assert.equal(out.status, 'ok', out.error);
+    assert.ok(seen.paths.includes(`GET /api/albums/${ALBUM}?withoutAssets=true`), 'the count is asked first');
+    assert.ok(!seen.paths.includes(`GET /api/albums/${ALBUM}`), 'the full album answer is never downloaded');
+    assert.ok(seen.paths.includes('POST /api/search/metadata'));
+    assert.equal(out.summary.unchanged, 2);
+    // The search finds 4 of 1001 (archived items, say): nothing removed, and the summary says why.
+    assert.equal(out.summary.listing_complete, false);
+    assert.equal(out.summary.removed, 0);
+    assert.equal(mappedCount(), n);
+    assert.match(out.summary.errors.join(' '), /listed 4 of the album's 1001 items.*removals are paused/);
+    assert.doesNotMatch(out.summary.errors.join(' '), /too large to list/);
+  } finally { countOverride = null; }
+  seen.paths.length = 0;
+  const small = await sync();
+  assert.equal(small.summary.listing_complete, true);
+  assert.ok(seen.paths.includes(`GET /api/albums/${ALBUM}`), 'a small album is read with its assets');
 });
 
 test('a refused key or a deleted album fails the sync and removes nothing; a new key (admins only) fixes it', async () => {

@@ -441,6 +441,8 @@ async function listTree(provider, folder, { maxMedia, heartbeat }) {
   const filesByTop = new Map();
   const ignored = { hidden: 0, links: 0, settling: 0, hardlinks: 0, bad_names: 0 };
   const errors = [];
+  // Why a provider's own listing was incomplete (lib/immich.js incompleteReason), for the summary.
+  const incompleteReasons = [];
   const seen = new Set([String(folder.item_id)]);
   // `top`: the stable id of the immediate subfolder a node is under (null for the synced folder).
   const queue = [{ id: folder.item_id, path: '', depth: 0, top: null }];
@@ -460,7 +462,10 @@ async function listTree(provider, folder, { maxMedia, heartbeat }) {
       continue;
     }
     if (heartbeat) heartbeat();
-    if (!listing.complete) complete = false;
+    if (!listing.complete) {
+      complete = false;
+      if (listing.incompleteReason && incompleteReasons.length < 5) incompleteReasons.push(String(listing.incompleteReason));
+    }
     // Optional provider counts (lib/server-folder.js): skipped names, links, files still being copied.
     for (const k of Object.keys(ignored)) ignored[k] += Number(listing[k]) || 0;
     if (node.depth === 0) topFolders = (listing.folders || []).map((f) => ({ id: String(f.id), name: String(f.name || '') }));
@@ -479,7 +484,7 @@ async function listTree(provider, folder, { maxMedia, heartbeat }) {
     }
     if (media >= maxMedia) { if (queue.length) complete = false; break; }
   }
-  return { files, complete, skippedFolders, tooDeep, errors, cutShort: listed > MAX_SUBFOLDERS, ignored, topFolders, filesByTop };
+  return { files, complete, incompleteReasons, skippedFolders, tooDeep, errors, cutShort: listed > MAX_SUBFOLDERS, ignored, topFolders, filesByTop };
 }
 
 /*
@@ -589,6 +594,7 @@ async function syncFolderNow(folderId, { trigger = 'schedule' } = {}) {
     const complete = listing.complete && allMedia.length <= MAX_FILES;
     summary.listing_complete = complete;
     if (allMedia.length > MAX_FILES) summary.errors.push(`Only the first ${MAX_FILES} media files are synced, and nothing is removed while the folder holds more.`);
+    else if (!complete && listing.incompleteReasons.length) summary.errors.push(...listing.incompleteReasons);
     else if (!complete) summary.errors.push('The folder is too large to list in full, so nothing is removed this time.');
     summary.skipped_other = listing.files.filter((f) => !f.media).length;
 
