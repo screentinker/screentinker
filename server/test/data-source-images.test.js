@@ -65,6 +65,7 @@ const GREEN = png(5, 5, [0, 255, 0]);
 
 /* ── the CMS ───────────────────────────────────────────────────────────────────────────── */
 let changing = RED;
+const versioned = { etag: '"v1"', bytes: RED };
 let failing = false;
 const hits = {};
 const server = http.createServer((req, res) => {
@@ -78,6 +79,11 @@ const server = http.createServer((req, res) => {
   if (p === '/changing.png') {
     if (failing) { res.statusCode = 500; return res.end('oops'); }
     res.setHeader('Content-Type', 'image/png'); return res.end(changing);
+  }
+  // A CMS that answers conditional requests for whatever it serves NOW (versioned.etag / bytes).
+  if (p === '/versioned.png') {
+    if (req.headers['if-none-match'] === versioned.etag) { res.statusCode = 304; return res.end(); }
+    res.setHeader('ETag', versioned.etag); res.setHeader('Content-Type', 'image/png'); return res.end(versioned.bytes);
   }
   if (p === '/etag.png') {
     if (req.headers['if-none-match'] === '"v1"') { res.statusCode = 304; return res.end(); }
@@ -716,4 +722,167 @@ test('source guard: every outbound request in the feature goes through ssrf-guar
   assert.match(src, /guardedRequest\(url,/);
   // No credential is forwarded to the image host.
   assert.doesNotMatch(src.slice(src.indexOf('async function fetchImage')), /Authorization|Cookie|auth_token/);
+});
+
+/* ================================ follow-ups to #1000 ================================ */
+
+const digestOf = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+function withApproval(ws, fn) {
+  db.prepare('UPDATE workspaces SET require_approval = 1 WHERE id = ?').run(ws);
+  return Promise.resolve().then(fn).finally(() => db.prepare('UPDATE workspaces SET require_approval = 0 WHERE id = ?').run(ws));
+}
+
+test('"require approval" on: a changed picture at the same URL goes live (data, not authored), no draft', async () => {
+  allow();
+  changing = png(9, 2, [11, 22, 33]);
+  const s = source(['photo']);
+  await images.syncImages(s.row(), { photo: url('/changing.png?approval') });
+  const id = fieldRow(s.id, 'photo').content_id;
+  const c0 = content(id);
+  await withApproval(WS, async () => {
+    await new Promise((r) => setTimeout(r, 1100));
+    const next = png(9, 2, [33, 22, 11]);
+    changing = next;
+    const r = await images.syncImages(s.row(), { photo: url('/changing.png?approval') });
+    assert.deepEqual(r.changedFields, ['photo'], 'the slides showing it move');
+    const c1 = content(id);
+    assert.equal(c1.byte_digest, digestOf(next), 'the LIVE bytes are the new picture');
+    assert.equal(c1.draft_json, null, 'no draft that nobody would see');
+    assert.ok(c1.updated_at > (c0.updated_at || c0.created_at), 'revision bumped');
+  });
+});
+
+test('a 304 never strands a pending change: a leftover byte draft makes the next pass fetch in full and go live', async () => {
+  allow();
+  versioned.etag = '"v1"'; versioned.bytes = png(4, 9, [1, 1, 200]);
+  const s = source(['photo']);
+  await images.syncImages(s.row(), { photo: url('/versioned.png') });
+  const id = fieldRow(s.id, 'photo').content_id;
+  assert.equal(mapping(s.id, url('/versioned.png')).etag, '"v1"');
+  // The state #1000 could leave behind with approval on: the CMS's new bytes sat in a system draft
+  // and their validators were stored, so every later pass got a 304 and the screens kept v1.
+  await new Promise((r) => setTimeout(r, 1100));
+  const v2 = png(4, 9, [200, 1, 1]);
+  versioned.etag = '"v2"'; versioned.bytes = v2;
+  const draftFile = `${crypto.randomUUID()}.png`;
+  fs.writeFileSync(path.join(require('../config').contentDir, draftFile), v2);
+  db.prepare('UPDATE content SET draft_json = ? WHERE id = ?').run(JSON.stringify({ filepath: draftFile, mime_type: 'image/png', byte_digest: digestOf(v2) }), id);
+  db.prepare('UPDATE data_source_images SET etag = ? WHERE data_source_id = ? AND url_hash = ?').run('"v2"', s.id, images.urlHash(url('/versioned.png')));
+  const r = await images.syncImages(s.row(), { photo: url('/versioned.png') });
+  assert.deepEqual(r.changedFields, ['photo'], 'not a 304: fetched in full and replaced');
+  const c = content(id);
+  assert.equal(c.byte_digest, digestOf(v2), 'the screens get v2');
+  assert.equal(c.draft_json, null, 'the stale draft is gone, so publishing it can never put an old picture back');
+  assert.ok(!fs.existsSync(path.join(require('../config').contentDir, draftFile)), 'and its file with it');
+  // From here on the validators are honest again: an unchanged URL is a 304.
+  const r2 = await images.syncImages(s.row(), { photo: url('/versioned.png') });
+  assert.deepEqual(r2.changedFields, []);
+  assert.equal(r2.summary.unchanged, 1);
+});
+
+test('a 200 without validators replaces the stored ones (an old ETag never outlives the bytes it named)', async () => {
+  allow();
+  changing = png(3, 9, [5, 6, 7]);
+  const s = source(['photo']);
+  await images.syncImages(s.row(), { photo: url('/changing.png?validators') });
+  db.prepare('UPDATE data_source_images SET etag = ? WHERE data_source_id = ? AND url_hash = ?').run('"stale"', s.id, images.urlHash(url('/changing.png?validators')));
+  await images.syncImages(s.row(), { photo: url('/changing.png?validators') });
+  assert.equal(mapping(s.id, url('/changing.png?validators')).etag, null);
+});
+
+test('a pass already running: the newer data runs once more when it ends, instead of waiting for the next poll', async () => {
+  allow();
+  Object.assign(images.LIMITS, { timeoutMs: 800, idleTimeoutMs: 800 });
+  const s = source(['photo']);
+  const first = images.syncImages(s.row(), { photo: url('/slow.png?busy') });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(images.isRunning(s.id), true);
+  assert.equal(await images.syncImages(s.row(), { photo: url('/u/busy-newer.png') }), null, 'not two passes at once');
+  await first;
+  for (let i = 0; i < 100 && !(fieldRow(s.id, 'photo') && fieldRow(s.id, 'photo').content_id); i++) await new Promise((r) => setTimeout(r, 30));
+  assert.ok(fieldRow(s.id, 'photo') && fieldRow(s.id, 'photo').content_id, 'the newer URL was fetched by the follow-up pass');
+  assert.equal(mapping(s.id, url('/u/busy-newer.png')).status, 'ok');
+});
+
+test('"Sync now" answers once the text is stored; the image pass runs in the background with a status', async () => {
+  allow();
+  Object.assign(images.LIMITS, { timeoutMs: 1500, idleTimeoutMs: 1500 });
+  const types = require('../lib/data-sources/builtin-types');
+  const rest = require('../lib/data-sources/rest-resolver');
+  const realResolve = types.getBuiltinType('rest').resolve;
+  types.getBuiltinType('rest').resolve = (cfg, ctx) => rest.resolveRest(cfg, { ...ctx, fetcher: async () => ({ text: JSON.stringify([{ name: 'Gig', photo: url('/slow.png?sync-now') }]), contentType: 'application/json', status: 200 }) });
+  const express = require('express');
+  const app = express();
+  app.use(express.json());
+  app.use('/api/data-sources', (req, _res, next) => { req.workspaceId = WS; req.orgRole = 'org_owner'; req.user = { id: OWNER }; next(); }, require('../routes/data-sources'));
+  const srv = app.listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  try {
+    db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config) VALUES ('ds-syncnow', ?, 'syncnow', 'S', 'rest', ?)")
+      .run(WS, JSON.stringify({ url: 'https://cms.example/api/x', shape: 'table' }));
+    db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config, updated_at) VALUES ('w-syncnow', ?, 'slide', 'S', ?, 100)")
+      .run(WS, JSON.stringify({ template: { elements: [], background_ds: '{{ds:syncnow.row1_photo}}' }, fields: {} }));
+    const t0 = Date.now();
+    const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/data-sources/ds-syncnow/refresh`, { method: 'POST' });
+    const body = await r.json();
+    assert.equal(r.status, 200);
+    assert.ok(Date.now() - t0 < 1000, `answered before the slow image (${Date.now() - t0} ms)`);
+    assert.equal(body.images_pending, true);
+    assert.match(JSON.stringify(body.data), /Gig/, 'the text is in the answer');
+    assert.equal(images.isRunning('ds-syncnow'), true, 'the image pass is still going');
+    const listed = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/data-sources/ds-syncnow`)).json();
+    assert.equal(listed.image_status.running, true, 'the card can say so');
+    for (let i = 0; i < 200 && images.isRunning('ds-syncnow'); i++) await new Promise((res) => setTimeout(res, 25));
+    assert.equal(images.isRunning('ds-syncnow'), false);
+    assert.equal(status('ds-syncnow').running, undefined, 'the mark clears when the pass ends');
+    assert.equal(status('ds-syncnow').failed, 1);
+    // A source with no image binding answers as before: nothing pending.
+    db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config) VALUES ('ds-syncnow2', ?, 'syncnow2', 'S', 'rest', ?)")
+      .run(WS, JSON.stringify({ url: 'https://cms.example/api/y', shape: 'table' }));
+    const r2 = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/data-sources/ds-syncnow2/refresh`, { method: 'POST' })).json();
+    assert.equal(r2.images_pending, false);
+    // A running mark left by a restart mid-pass is not shown for ever.
+    db.prepare("UPDATE data_sources SET image_status = ? WHERE id = 'ds-syncnow'").run(JSON.stringify({ fields: 1, images: 0, running: true, started_at: 1000 }));
+    const stale = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/data-sources/ds-syncnow`)).json();
+    assert.equal(stale.image_status.running, undefined);
+  } finally {
+    types.getBuiltinType('rest').resolve = realResolve;
+    srv.closeAllConnections?.(); srv.close();
+  }
+});
+
+test('a slide revision preview resolves its data-source image in the widget\'s workspace', async () => {
+  allow();
+  const s = source(['photo']);
+  await images.syncImages(s.row(), { photo: url('/u/rev-preview.png') });
+  const id = fieldRow(s.id, 'photo').content_id;
+  const revisions = require('../lib/revisions');
+  const rev = revisions.recordCurrent(db, 'widget', s.wid, { actor: { userId: OWNER, kind: 'user' }, summary: 't', force: true });
+  assert.ok(rev && rev.id, 'a revision to render');
+  const express = require('express');
+  const app = express();
+  app.use('/api/revisions', (req, _res, next) => { req.workspaceId = WS; req.orgRole = 'org_owner'; req.user = { id: OWNER }; next(); }, require('../routes/revisions'));
+  const srv = app.listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  try {
+    const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/revisions/widget/${s.wid}/${rev.id}/render`);
+    const html = await r.text();
+    assert.equal(r.status, 200, html.slice(0, 300));
+    assert.ok(html.includes(id), 'the bound picture, not the fallback, is in the preview');
+  } finally { srv.closeAllConnections?.(); srv.close(); }
+});
+
+test('renaming a source rewrites slide deck documents too, image bindings included', () => {
+  const slugRefs = require('../lib/data-sources/slug-refs');
+  const s = source(['photo']);
+  const doc = { slides: [{ template: { elements: [{ kind: 'image', content_ds: `{{ds:${s.slug}.photo}}` }], background_ds: `{{ds:${s.slug}.bg}}` }, fields: { h: `{{ds:${s.slug}.title}}` } }] };
+  db.prepare('INSERT INTO slide_decks (id, workspace_id, user_id, name, doc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 100, 100)').run('deck-rename', WS, OWNER, 'D', JSON.stringify(doc));
+  db.prepare('INSERT INTO slide_decks (id, workspace_id, user_id, name, doc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 100, 100)').run('deck-other-ws', WS_B, OWNER, 'D', JSON.stringify(doc));
+  slugRefs.rewriteReferences(WS, s.slug, 'renamed');
+  const after = db.prepare("SELECT doc, updated_at FROM slide_decks WHERE id = 'deck-rename'").get();
+  assert.doesNotMatch(after.doc, new RegExp(`\\{\\{ds:${s.slug}\\.`));
+  assert.match(after.doc, /"content_ds":"\{\{ds:renamed\.photo\}\}"/);
+  assert.match(after.doc, /"background_ds":"\{\{ds:renamed\.bg\}\}"/);
+  assert.ok(after.updated_at > 100);
+  assert.match(db.prepare("SELECT doc FROM slide_decks WHERE id = 'deck-other-ws'").get().doc, new RegExp(`\\{\\{ds:${s.slug}\\.`), 'another workspace is never touched');
 });

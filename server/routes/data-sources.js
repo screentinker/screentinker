@@ -215,6 +215,12 @@ router.get('/:id', (req, res) => {
 function imageFacts(row, wsId) {
   let status = null;
   try { status = row.image_status ? JSON.parse(row.image_status) : null; } catch (_) { status = null; }
+  // A pass cut short by a restart leaves its running mark behind; past any pass's time budget it is stale.
+  if (status && status.running) {
+    const images = require('../lib/data-sources/images');
+    const budgetSec = Math.ceil((images.LIMITS.syncBudgetMs + images.LIMITS.timeoutMs) / 1000) + 60;
+    if (!(Number(status.started_at) > Math.floor(Date.now() / 1000) - budgetSec)) { const { running: _r, started_at: _s, ...rest } = status; status = rest; }
+  }
   return { image_status: status, image_fields: require('../lib/data-sources/images').fieldImages(row.id, wsId) };
 }
 
@@ -489,7 +495,10 @@ router.post('/:id/refresh', requireWorkspaceWrite, async (req, res, next) => {
       return res.status(404).json({ error: 'Data source not found' });
     }
 
-    const synced = await syncDataSource(row, true);
+    // The data is fetched and stored before this answers; the slide images it points at (#940)
+    // download in the background, so a slow image host cannot hold the request past a proxy's
+    // timeout. images_pending says they are still coming; the card shows the pass running.
+    const synced = await syncDataSource(row, true, { imagesInBackground: true });
     res.json({
       status: 'ok',
       last_status: synced.last_status,
@@ -501,6 +510,7 @@ router.post('/:id/refresh', requireWorkspaceWrite, async (req, res, next) => {
       changed_keys: Array.isArray(synced.changed_keys) ? synced.changed_keys : [],
       // How many slides show a changed field and so reload. 0 = the change is in fields nobody shows.
       slides_updated: Number(synced.slides_updated) || 0,
+      images_pending: synced.images_pending === true,
       data: synced.data,
     });
   } catch (err) {

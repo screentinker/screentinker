@@ -127,7 +127,13 @@ function checkForcedSyncBudget(workspaceId, now = Date.now()) {
  * @param {boolean} [force=false] Force refresh ignoring cache interval
  * @returns {Promise<object>} Updated data source row with parsed cached_data
  */
-async function syncDataSource(sourceOrId, force = false) {
+/**
+ * @param {object} [opts]
+ * @param {boolean} [opts.imagesInBackground=false] Answer once the data is stored and let the
+ *   source's image pass (#940) finish in the background; the result says `images_pending`. For
+ *   "Sync now", which a person waits on: an image pass may take minutes on slow hosts.
+ */
+async function syncDataSource(sourceOrId, force = false, opts = {}) {
   const row = typeof sourceOrId === 'string'
     ? db.prepare('SELECT * FROM data_sources WHERE id = ?').get(sourceOrId)
     : sourceOrId;
@@ -137,10 +143,10 @@ async function syncDataSource(sourceOrId, force = false) {
   }
   // The outbound ledger attributes this refresh's requests to the source's workspace, including the
   // background poller's, which serves no request (lib/outbound-ledger.js).
-  return require('../outbound-ledger').withContext({ workspaceId: row.workspace_id || null }, () => syncDataSourceRow(row, force));
+  return require('../outbound-ledger').withContext({ workspaceId: row.workspace_id || null }, () => syncDataSourceRow(row, force, opts));
 }
 
-async function syncDataSourceRow(row, force) {
+async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}) {
   if (force && row.workspace_id && !checkForcedSyncBudget(row.workspace_id)) {
     throw Object.assign(new Error('Rate limit exceeded for manual syncs in this workspace'), { code: 'rate-limit' });
   }
@@ -165,6 +171,9 @@ async function syncDataSourceRow(row, force) {
   }
 
   inFlight.add(row.id);
+  // Set when the image pass was handed to the background: it releases inFlight when it ends, so the
+  // poller does not start this source again while its images are still downloading.
+  let handedOff = false;
   try {
     let resolvedData = null;
 
@@ -245,19 +254,37 @@ async function syncDataSourceRow(row, force) {
      * reaches the screen one step after its words (on a changed address the slide shows the new words
      * over the last picture until the download lands, then reloads once more). Fields whose image
      * changed move the slides showing them. Never fails the sync.
+     *
+     * With imagesInBackground ("Sync now") the answer does not wait for it: the pass can take up to
+     * the image module's syncBudgetMs plus one download when hosts are slow or the shared fetch slots
+     * are busy, which is past what a proxy holds a request open for. The same pass runs, under the
+     * same per-organization slots and per-minute ceiling; only the caller stops waiting.
      */
-    try {
-      const img = await require('./images').syncImages(row, resolvedData);
-      const imageFields = img && Array.isArray(img.changedFields) ? img.changedFields : [];
-      if (imageFields.length) {
+    const imagePass = async () => {
+      try {
+        const img = await require('./images').syncImages(row, resolvedData);
+        const imageFields = img && Array.isArray(img.changedFields) ? img.changedFields : [];
+        if (!imageFields.length) return 0;
         // A revision strictly after the text bump above: the same second would be the same rev, and a
         // screen that fetched the page in between would keep the old picture under it.
         const at = Math.max(Math.floor(Date.now() / 1000), dataChanged ? doneSec + 1 : 0);
-        const n = bumpDependentWidgets(row, at, imageFields, null, { strictlyAfter: true }).length;
-        slidesUpdated = Math.max(slidesUpdated, n);
+        return bumpDependentWidgets(row, at, imageFields, null, { strictlyAfter: true }).length;
+      } catch (e) {
+        console.warn(`[data-sources] images for "${row.slug}": ${e && e.message}`);
+        return 0;
       }
-    } catch (e) {
-      console.warn(`[data-sources] images for "${row.slug}": ${e && e.message}`);
+    };
+    let imagesPending = false;
+    if (imagesInBackground) {
+      let work = false;
+      try { work = require('./images').hasImageWork(row); } catch (_) { work = false; }
+      if (work) {
+        handedOff = true;
+        imagesPending = true;
+        imagePass().finally(() => inFlight.delete(row.id));
+      }
+    } else {
+      slidesUpdated = Math.max(slidesUpdated, await imagePass());
     }
 
     return {
@@ -272,6 +299,8 @@ async function syncDataSourceRow(row, force) {
       changed_keys: keysChanged,
       // Widgets that got a new revision, i.e. will reload on the screens playing them.
       slides_updated: slidesUpdated,
+      // The image pass is still running (imagesInBackground); its slides reload when it lands.
+      images_pending: imagesPending,
     };
   } catch (err) {
     console.warn(`[data-sources] Sync failed for "${row.name}" (${row.id}): ${err.message}`);
@@ -298,7 +327,7 @@ async function syncDataSourceRow(row, force) {
       data: staleData,
     };
   } finally {
-    inFlight.delete(row.id);
+    if (!handedOff) inFlight.delete(row.id);
   }
 }
 
