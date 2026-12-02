@@ -137,7 +137,16 @@ OIDC_OKTA_CLIENT_SECRET=…                  # optional — PKCE means a public 
 OIDC_OKTA_NAME=Okta                        # optional button label
 OIDC_OKTA_SCOPES=openid email profile      # optional
 OIDC_OKTA_ASSUME_EMAIL_VERIFIED=true       # only if it verifies addresses but omits the claim
+OIDC_OKTA_DOMAIN_JOIN=true                 # optional, see below
 ```
+
+`OIDC_<SLUG>_DOMAIN_JOIN=true` lets a first sign-in through this provider join an organization that
+verified the address's domain and opted in (see [Joining your organization on first
+sign-in](#joining-your-organization-on-first-sign-in)). Set it only for a provider whose users are
+all managed by their own organization's directory. Leave it off for a provider where people can
+sign themselves up, that brokers personal logins (Google, GitHub and so on), or that federates
+other organizations' identity providers (for example Auth0 or Okta with B2B connections): such a
+provider can call a personal account, or another customer's account, on a work address "verified".
 
 Redirect URI is `https://your-domain.example/api/auth/oidc/<slug>/callback`.
 
@@ -172,6 +181,43 @@ claimed by one organization only; a second claim is refused.
 Once a domain is verified, your provider is trusted to assert addresses in it even if it omits
 `email_verified` (as Entra does) — the DNS proof stands in for the claim. A provider that has
 verified nothing assumes nothing.
+
+### Joining your organization on first sign-in
+
+Anyone who signs in through your provider for the first time becomes a member of your organization
+(organization member, and viewer in its first workspace). An admin can raise their role afterwards.
+
+People at your verified domains can also join when they use the **instance's own** sign-in button
+instead of yours (the operator's "Sign in with Google", for example), rather than getting an empty
+workspace of their own. This is **off by default**. Turn it on in **Settings → Single sign-on → Add
+people at our verified domains when they sign in with this server's own buttons**. It then applies
+only when **all** of these hold:
+
+- the address's domain is exactly one you verified (`acme.com` does not cover `eng.acme.com`), and
+  your provider is enabled
+- the operator allows it for that button:
+  - **Google**: always, but only for an account your Google Workspace manages for that same domain
+    (Google's `hd` claim). A personal Google account registered on a work address does not join.
+    An address on a secondary or alias domain of your Workspace does not join either, because `hd`
+    names the primary domain.
+  - **Microsoft**: never. Entra does not say whether an address is verified, and its `email` can be
+    set to anything by an admin of that tenant.
+  - **any other provider**: only if the operator set `OIDC_<SLUG>_DOMAIN_JOIN=true`
+- the provider states `email_verified: true` (an omitted claim is not enough here)
+- it is their first sign-in, or they are not in any organization yet. Existing accounts are never
+  moved or added to a second organization
+- they have no pending invitation (the invitation decides where they go)
+- they were not removed from your organization by an admin (an invitation lets them back)
+- your organization does not provision people through SCIM (with SCIM, your identity provider
+  decides who is a member)
+
+Otherwise they sign in exactly as before. Public mail domains (gmail.com, outlook.com and so on)
+never join anyone. If your organization **requires** SSO, the instance's buttons are refused for
+your domains altogether; see below.
+
+> Joining through the instance's button does not pass through your identity provider, so its app
+> assignments, conditional access and MFA are not consulted. If you rely on those to decide who may
+> use ScreenTinker, leave this off and have people use **Sign in with single sign-on** instead.
 
 ---
 

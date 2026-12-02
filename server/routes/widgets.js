@@ -286,16 +286,27 @@ router.get('/clock-defaults', (req, res) => {
   res.json({ timezone: serverTimezone() });
 });
 
-// Phase 2.2d: workspace-aware access. Mirrors the device/content pattern.
+// Phase 2.2d: workspace-aware access.
 // Platform-template widgets (workspace_id IS NULL) are readable by anyone
 // authenticated and writable only by platform_admin.
+//
+// ⚠️ A WIDGET OF A WORKSPACE THE CALLER CANNOT REACH IS "NOT FOUND", THE SAME ANSWER AS AN UNKNOWN
+//    ID. A 403 there told the caller the id exists in some other tenant. 403 is kept only where the
+//    caller can see the widget and their role cannot change it (read-only member, a platform
+//    template without platform_admin): that says nothing they could not already read. (The public
+//    render/json routes answer for any id by design; ids are random UUIDs.)
+function widgetNotFound(res) {
+  res.status(404).json({ error: 'Widget not found' });
+  return null;
+}
+
 function checkWidgetRead(req, res) {
   const widget = db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id);
-  if (!widget) { res.status(404).json({ error: 'Widget not found' }); return null; }
+  if (!widget) return widgetNotFound(res);
   if (!widget.workspace_id) return widget;
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(widget.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) return widgetNotFound(res);
   return widget;
 }
 
@@ -311,7 +322,7 @@ function corpMediaRefused(req, res, widget) {
 
 function checkWidgetWrite(req, res) {
   const widget = db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id);
-  if (!widget) { res.status(404).json({ error: 'Widget not found' }); return null; }
+  if (!widget) return widgetNotFound(res);
   if (!widget.workspace_id) {
     if (!PLATFORM_ROLES.includes(req.user.role)) {
       res.status(403).json({ error: 'Platform admin required to modify shared widgets' }); return null;
@@ -320,7 +331,7 @@ function checkWidgetWrite(req, res) {
   }
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(widget.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) return widgetNotFound(res);
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }

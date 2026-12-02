@@ -923,6 +923,26 @@ router.post('/:orgId/sso-only', requireOrgAdmin, requireVerifiedAdmin, (req, res
 });
 
 /*
+ * #998: let people at our verified domains JOIN this organization when they first sign in through the
+ * instance's own providers (the operator's "Sign in with Google" and so on), rather than only through
+ * ours. Off by default, and a plain switch both ways: it only ever adds viewers, and turning it off
+ * removes nobody. The join itself has more conditions (routes/auth.js domainJoinTarget).
+ */
+router.get('/:orgId/sso-domain-join', requireOrgAdmin, (req, res) => {
+  const org = db.prepare('SELECT sso_domain_join FROM organizations WHERE id = ?').get(req.orgId);
+  res.json({ enabled: !!(org && org.sso_domain_join), verified_domains: verifiedDomainCount(req.orgId) });
+});
+
+router.put('/:orgId/sso-domain-join', requireOrgAdmin, requireVerifiedAdmin, (req, res) => {
+  const enabled = req.body && req.body.enabled;
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
+  db.prepare('UPDATE organizations SET sso_domain_join = ? WHERE id = ?').run(enabled ? 1 : 0, req.orgId);
+  logActivity(req.user.id, enabled ? 'org_sso_domain_join_enabled' : 'org_sso_domain_join_disabled',
+    `org=${req.orgId}`, null, getClientIp(req));
+  res.json({ enabled, verified_domains: verifiedDomainCount(req.orgId) });
+});
+
+/*
  * Turning it OFF is a REQUEST, not a switch.
  *
  * This is the direction that re-opens password login, so it is the direction an attacker who has

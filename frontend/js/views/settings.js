@@ -1389,6 +1389,14 @@ export async function render(container) {
       });
       if (r.ok) onlyState = await r.json();
     } catch { /* the providers still render; the toggle simply does not appear */ }
+    // #998: whether the instance's own sign-in buttons may add people at our verified domains.
+    let joinState = null;
+    try {
+      const r = await fetch(`/api/organizations/${orgId}/sso-domain-join`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      });
+      if (r.ok) joinState = await r.json();
+    } catch { /* as above: no toggle rather than no providers */ }
 
     const origin = `${window.location.protocol}//${window.location.host}`;
     listEl.innerHTML = providers.map((p) => `
@@ -1578,6 +1586,37 @@ export async function render(container) {
       if (cancelBtn) cancelBtn.addEventListener('click', async () => {
         const r = await post(`/api/organizations/${orgId}/sso-only/removal-request/${cancelBtn.dataset.req}`, null, 'DELETE');
         if (r) { showToast(t('sso.only_cancelled'), 'success'); await loadSso(); }
+      });
+    }
+
+    if (joinState) {
+      const jbox = document.createElement('div');
+      jbox.style.cssText = 'border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin-top:8px';
+      jbox.innerHTML = `
+        <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600">
+          <input type="checkbox" id="ssoDomainJoin" ${joinState.enabled ? 'checked' : ''}>
+          <span>${esc(t('sso.domain_join_label'))}</span>
+        </label>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${esc(t('sso.domain_join_help'))}</div>
+        ${joinState.verified_domains ? '' : `<div style="font-size:12px;color:var(--warning,#b45309);margin-top:4px">${esc(t('sso.domain_join_needs_domain'))}</div>`}`;
+      listEl.appendChild(jbox);
+      const cb = jbox.querySelector('#ssoDomainJoin');
+      cb.addEventListener('change', async () => {
+        const want = cb.checked;
+        cb.disabled = true;
+        try {
+          const r = await fetch(`/api/organizations/${orgId}/sso-domain-join`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+            body: JSON.stringify({ enabled: want }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) { cb.checked = !want; showToast(j.error || t('sso.only_failed'), 'error'); return; }
+          showToast(t(want ? 'sso.domain_join_on' : 'sso.domain_join_off'), 'success');
+        } catch {
+          cb.checked = !want;
+          showToast(t('sso.only_failed'), 'error');
+        } finally { cb.disabled = false; }
       });
     }
 
