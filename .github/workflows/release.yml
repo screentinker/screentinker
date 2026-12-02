@@ -38,6 +38,9 @@ jobs:
     name: Tests
     needs: verify
     runs-on: ubuntu-latest
+    # The whole suite unsharded, ~22 minutes. Bounded so a hang fails the release instead of
+    # holding it for GitHub's default six hours.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: server
@@ -49,7 +52,7 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       # The filter test needs fail2ban-regex installed, as in ci.yml.
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fail2ban
+      - run: ../.github/scripts/apt-install.sh fail2ban
       - run: npm ci
       - run: npm test
 

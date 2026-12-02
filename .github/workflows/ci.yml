@@ -25,6 +25,7 @@ jobs:
   sssp3-native:
     name: Samsung SSSP3 package (build and browser smoke)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -57,12 +58,29 @@ jobs:
   # `if: always()`: without it a failed shard would SKIP the aggregate, and a skipped required check
   # counts as passing, so a red suite would be mergeable.
   #
+  # ⚠️ TIMEOUTS. Every job here has a timeout-minutes; without one a stuck job holds its runner for
+  # GitHub's default six hours. A shard's test step takes 5-9 minutes, so 30 is about three times a
+  # normal shard with room for a slow apt mirror (bounded separately by .github/scripts/apt-install.sh).
+  # A shard that times out ends failed/cancelled, never success, so the `test "$RESULT" = success`
+  # check in the aggregate still fails it; that is why the aggregates compare against success rather
+  # than testing for failure.
+  #
+  # Inside the step, `--test-timeout=600000` in server/package.json names a hang before the job limit.
+  # On Node 22 it applies to each test AND to each test file's process as a whole, so a file that
+  # never exits (a test that never settles, or a server/socket/timer left open after the last test)
+  # fails as "not ok - <file>.test.js ... test timed out". On Node 24 it applies to each test only: a
+  # never-settling test is still named, but a file kept alive by a leaked handle after its tests pass
+  # is caught only by the job's timeout-minutes. Ten minutes is ~3.5x the slowest file measured
+  # (screen-share-e2e, ~170 s; display-links-e2e ~120 s; every other file under 80 s); keep it above
+  # the slowest file if a heavier e2e file is added. A test's own `{ timeout }` overrides it per test.
+  #
   # Each Node version has its own shard job rather than one node x shard matrix because `needs`
   # only reports a matrix job's combined result: a failure on 22.14.0 would also fail the Node 22
   # aggregate and point at the wrong runtime.
   unit-shards-22:
     name: Unit test shard ${{ matrix.shard }}/4 (node --test, Node 22)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -88,7 +106,7 @@ jobs:
           cache-dependency-path: server/package-lock.json
       # The filter test needs fail2ban-regex installed. ffmpeg: the stream-out tests (the mixer's
       # self-hosted streaming) skip without it, so without it here they would never run in CI.
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fail2ban ffmpeg
+      - run: ../.github/scripts/apt-install.sh fail2ban ffmpeg
       - run: npm ci
       - run: npm test -- --test-shard=${{ matrix.shard }}/4
 
@@ -97,6 +115,7 @@ jobs:
     needs: unit-shards-22
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Every shard passed
         env:
@@ -111,6 +130,7 @@ jobs:
   unit-shards-22-floor:
     name: Unit test shard ${{ matrix.shard }}/4 (node --test, Node 22.14.0)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -128,7 +148,7 @@ jobs:
           node-version: '22.14.0'
           cache: npm
           cache-dependency-path: server/package-lock.json
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fail2ban ffmpeg
+      - run: ../.github/scripts/apt-install.sh fail2ban ffmpeg
       - run: npm ci
       - run: npm test -- --test-shard=${{ matrix.shard }}/4
 
@@ -137,6 +157,7 @@ jobs:
     needs: unit-shards-22-floor
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Every shard passed
         env:
@@ -159,6 +180,7 @@ jobs:
   unit-node-sqlite-shards:
     name: Unit test shard ${{ matrix.shard }}/4 (node:sqlite fallback, Node 24)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -187,7 +209,7 @@ jobs:
       # two shows up as a failing assertion rather than as agreement between one driver and itself.
       # The filter test needs fail2ban-regex installed. ffmpeg: the stream-out tests (the mixer's
       # self-hosted streaming) skip without it, so without it here they would never run in CI.
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fail2ban ffmpeg
+      - run: ../.github/scripts/apt-install.sh fail2ban ffmpeg
       - run: npm ci
       - name: Confirm the fallback really is what the server picks here
         run: |
@@ -241,6 +263,7 @@ jobs:
     needs: unit-node-sqlite-shards
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Every shard passed
         env:
@@ -252,6 +275,8 @@ jobs:
   roku:
     name: Roku player (compile, vectors, protocol)
     runs-on: ubuntu-latest
+    # ~3 minutes normally; 25 leaves room for apt-install.sh's worst case (three bounded attempts).
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # brs-node (the BrightScript simulator) needs Node 22; the server runs on it too for the
@@ -276,7 +301,7 @@ jobs:
       # 501 and skipped; the run still checks pairing, the playlist, the native clock, the video
       # request, tz_table and the roku family. (ffmpeg makes the test video.)
       - name: Install ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        run: .github/scripts/apt-install.sh ffmpeg
       - name: Whole app in the simulator
         run: node roku/tests/run-app.js --seconds 80
         env:
@@ -286,6 +311,7 @@ jobs:
   openapi:
     name: OpenAPI spec lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -307,6 +333,7 @@ jobs:
   android-test:
     name: Android unit tests (Kotlin schedule evaluator vectors)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # gradle-wrapper.jar is a checked-in binary that every ./gradlew run executes. Verify it is a
@@ -345,6 +372,7 @@ jobs:
   licenses:
     name: Licence gate + SBOM (production deps)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -381,6 +409,7 @@ jobs:
   smoke:
     name: Boot smoke + version check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
