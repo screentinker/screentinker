@@ -36,6 +36,7 @@ function testErrorMessage(type, err) {
   if (type === 'rss') return 'Could not fetch the feed. Check the address and try again.';
   if (type === 'square') return 'Could not reach Square. Try again in a minute.';
   if (type === 'shopify') return 'Could not reach the Shopify store. Check the address and try again.';
+  if (type === 'homeassistant') return 'Could not reach Home Assistant. Check the address. One on your own network must also be allowed by the server administrator (docs/outbound-requests.md).';
   return 'Could not fetch or parse the data source. Check the URL and try again.';
 }
 
