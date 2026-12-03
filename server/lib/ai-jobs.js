@@ -33,7 +33,7 @@
  * Live build: a job carries ordered PARTS (seq 1, 2, 3...) that a poll reads with ?since=N, and
  * ASSETS (the Designer's generated pictures, which are not library content) that a part or the
  * result refers to as `ai-job-asset:<id>`; the page fetches each one once. Asset bytes are FILES
- * under config.aiJobsDir/<job_id>/<asset_id>.<ext>, never in the database; only their metadata is.
+ * under config.aiJobsDir/jobs/<job_id>/<asset_id>.<ext>, never in the database; only their metadata is.
  */
 
 const os = require('os');
@@ -68,7 +68,10 @@ const now = () => Math.floor(Date.now() / 1000);
 const newId = () => crypto.randomBytes(16).toString('hex');
 
 function db() { return require('../db/database').db; }
-function jobsDir() { return require('../config').aiJobsDir; }
+function baseDir() { return require('../config').aiJobsDir; }
+// Job folders live in a fixed subfolder, so the orphan sweep (which deletes unknown 32-hex folders)
+// can never reach anything else, even if AI_JOBS_DIR is pointed at a folder shared with other files.
+function jobsDir() { return path.join(baseDir(), 'jobs'); }
 
 /*
  * ⚠️ PATHS ARE BUILT FROM SERVER-MADE IDS ONLY, and checked again here: 32 lowercase hex for the job
@@ -97,8 +100,8 @@ function nodeId() {
   const env = String(process.env.AI_NODE_ID || '').trim();
   if (/^[A-Za-z0-9._:-]{1,100}$/.test(env)) return (nodeIdCache = env);
   try {
-    const file = path.join(jobsDir(), 'node-id');
-    fs.mkdirSync(jobsDir(), { recursive: true });
+    const file = path.join(baseDir(), 'node-id');
+    fs.mkdirSync(baseDir(), { recursive: true });
     try {
       // 'wx': two processes starting together cannot both write; the loser reads the winner's id.
       fs.writeFileSync(file, `node-${crypto.randomBytes(12).toString('hex')}\n`, { flag: 'wx' });

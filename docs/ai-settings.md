@@ -198,8 +198,8 @@ A job belongs to the server that started it: if that server restarts, its unfini
 marked failed ("the server restarted") and should be pressed again. The server's identity for this
 is kept in `ai-jobs/node-id` under `DATA_DIR`, so a container restarted on the same volume is the
 same server; set `AI_NODE_ID` to a distinct value on each process if several share one `DATA_DIR`.
-The Designer's pictures are kept as files in `DATA_DIR/ai-jobs/<job>/` (`AI_JOBS_DIR` moves the
-folder; never in the database, never served by a static route) and, with the job, deleted an hour after it finishes, or as soon as it is
+The Designer's pictures are kept as files in `DATA_DIR/ai-jobs/jobs/<job>/` (`AI_JOBS_DIR` moves the
+folder: give it a dedicated folder, not one under the uploads or content folders; never in the database, never served by a static route) and, with the job, deleted an hour after it finishes, or as soon as it is
 cancelled. A picture that cannot be kept fails the job with the actual reason (over 12 MB, the
 server's disk full, no permission on the folder) rather than leaving it out of the design.
 

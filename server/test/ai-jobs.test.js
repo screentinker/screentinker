@@ -264,7 +264,7 @@ test('live build: grid, then elements, then each image, in order; ?since returns
   // The stored result holds references, not the bytes.
   // The bytes are a FILE in the job's folder (not the database, not under any served directory).
   const config = require('../config');
-  const file = path.join(config.aiJobsDir, id, `${images[0].asset}.png`);
+  const file = path.join(config.aiJobsDir, 'jobs', id, `${images[0].asset}.png`);
   assert.equal(fs.readFileSync(file).toString('base64'), PNG_B64);
   assert.deepEqual(Object.keys(db.prepare('SELECT * FROM ai_job_assets WHERE id = ?').get(images[0].asset)).sort(), ['created_at', 'ext', 'id', 'job_id', 'mime', 'size']);
   for (const served of [config.uploadsDir, config.frontendDir, path.join(__dirname, '..', 'player')].filter(Boolean)) {
@@ -465,6 +465,9 @@ test('prune: finished jobs older than an hour and anything older than a day go, 
   // A folder whose job is gone (its workspace was deleted, say) is swept too.
   const orphan = aiJobs.jobDirOf(crypto.randomBytes(16).toString('hex'));
   fs.mkdirSync(orphan, { recursive: true });
+  // A hex-named folder beside jobs/ (AI_JOBS_DIR shared with other files) is never touched.
+  const outside = path.join(require('../config').aiJobsDir, crypto.randomBytes(16).toString('hex'));
+  fs.mkdirSync(outside, { recursive: true });
   const freshDone = insertJob({ status: 'done' });
   const ancient = insertJob({ node_id: 'gone-host:3001', status: 'failed', created_at: t - aiJobs.KEEP_ANY_SEC - 5 });
   aiJobs.prune();
@@ -473,6 +476,9 @@ test('prune: finished jobs older than an hour and anything older than a day go, 
   assert.equal(db.prepare('SELECT COUNT(*) n FROM ai_job_assets WHERE job_id = ?').get(oldDone).n, 0);
   assert.equal(fs.existsSync(dir), false, 'the job\'s files went with it');
   assert.equal(fs.existsSync(orphan), false, 'an orphan folder is swept');
+  assert.equal(path.basename(path.dirname(orphan)), 'jobs', 'job folders live under jobs/');
+  assert.equal(fs.existsSync(outside), true, 'nothing outside jobs/ is swept');
+  fs.rmSync(outside, { recursive: true, force: true });
   assert.equal(statusOf(freshDone).status, 'done');
   assert.equal(statusOf(ancient), undefined);
 });
@@ -660,6 +666,9 @@ test('AI_JOBS_DIR moves the job folder, as UPLOADS_DIR moves the uploads', () =>
   try {
     delete require.cache[key];
     assert.equal(require('../config').aiJobsDir, dir);
+    process.env.AI_JOBS_DIR = 'relative-ai-jobs';
+    delete require.cache[key];
+    assert.equal(require('../config').aiJobsDir, path.resolve('relative-ai-jobs'), 'a relative path is resolved');
   } finally {
     delete process.env.AI_JOBS_DIR;
     require.cache[key] = saved;
