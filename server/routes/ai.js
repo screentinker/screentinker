@@ -15,7 +15,7 @@ const { encrypt, decrypt } = require('../lib/secretbox');
 const { generateImage } = require('../lib/image-gen');
 const { stripTags } = require('../lib/strip-tags');
 const { aiFetch } = require('../lib/ai-fetch');
-const { chatCompletions } = require('../lib/ai-upstream');
+const { chatCompletions, scrubSecrets } = require('../lib/ai-upstream');
 const { vetRequestHost } = require('../lib/storage/endpoint-guard');
 const fs = require('fs');
 const path = require('path');
@@ -44,6 +44,11 @@ const canEdit = (req) => req.isPlatformAdmin || req.actingAs || ['workspace_admi
 
 // SSRF guard. Self-hosted instances may point at localhost/LAN (the whole point);
 // the hosted instance must not let a tenant admin reach the host's private network.
+/** True when a URL carries credentials (https://user:pass@host). An unparseable URL is not judged here. */
+function hasUserinfo(rawUrl) {
+  try { const u = new URL(rawUrl); return !!(u.username || u.password); } catch { return false; }
+}
+
 function endpointAllowed(rawUrl, workspaceId = null) {
   let u;
   try { u = new URL(rawUrl); } catch { return false; }
@@ -213,6 +218,9 @@ router.put('/settings', async (req, res) => {
   const image_provider = ['comfyui', 'openai', 'sdcpp'].includes(req.body && req.body.image_provider) ? req.body.image_provider : null;
   if (base_url && !endpointAllowed(base_url, req.workspaceId)) return res.status(400).json({ error: 'Endpoint URL not allowed (private/internal addresses are blocked on this instance).' });
   if (image_base_url && !endpointAllowed(image_base_url, req.workspaceId)) return res.status(400).json({ error: 'Image endpoint URL not allowed.' });
+  // A password in the URL would ride along into error messages and logs; the key field is for that.
+  if (base_url && hasUserinfo(base_url)) return res.status(400).json({ error: 'Endpoint URL must not contain a username or password. Put the key in the API key field.' });
+  if (image_base_url && hasUserinfo(image_base_url)) return res.status(400).json({ error: 'Image endpoint URL must not contain a username or password. Put the key in the API key field.' });
   // 3.0 Private AI: an organization that allows private AI only cannot save a cloud endpoint here.
   const pol = await privateAi.policyCheck(req.workspaceId, [base_url, image_base_url]);
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
@@ -235,7 +243,7 @@ router.put('/settings', async (req, res) => {
   `).run(req.workspaceId, base_url || null, api_key_enc, model || null, image_base_url || null, image_model || null, image_provider, image_api_key_enc);
   // 3.0 Private AI: this form is the bring-your-own endpoint; the local provider is saved by routes/ai-private.js.
   db.prepare('UPDATE ai_settings SET provider_kind = NULL, endpoint_private = NULL WHERE workspace_id = ?').run(req.workspaceId);
-  logActivity(req.user.id, 'ai_settings_update', `endpoint: ${base_url || '(none)'} model: ${model || '(none)'}`, null, getClientIp(req), req.workspaceId);
+  logActivity(req.user.id, 'ai_settings_update', `endpoint: ${base_url ? scrubSecrets(base_url) : '(none)'} model: ${model || '(none)'}`, null, getClientIp(req), req.workspaceId);
   res.json({ ok: true });
 });
 
@@ -433,7 +441,7 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
     });
   } catch (e) {
     clearTimeout(timer);
-    return { error: 'Could not reach the AI endpoint: ' + (e.name === 'AbortError' ? 'timed out' : e.message), status: 502 };
+    return { error: 'Could not reach the AI endpoint: ' + (e.name === 'AbortError' ? 'timed out' : scrubSecrets(e.message, key)), status: 502 };
   }
   clearTimeout(timer);
   if (!aiRes.ok) {
@@ -661,7 +669,8 @@ router.post('/generate-background', async (req, res) => {
      * status that guarantees nobody finds out why, so this reports 400 with the reason intact.
      */
     const why = String(e && e.message || e).slice(0, 200);
-    console.warn('[ai] background generation failed:', why);
+    // An upstream image failure was already logged (scrubbed, body-gated) by lib/image-gen.
+    if (!(e && e.upstreamLogged)) console.warn('[ai] background generation failed:', why);
     return res.status(400).json({ error: 'Image generation failed: ' + why });
   }
 
@@ -861,7 +870,8 @@ router.post('/generate-layered', async (req, res) => {
     backgroundId = content.id;
   } catch (e) {
     const why = String(e && e.message || e).slice(0, 200);
-    console.warn('[ai] layered background failed:', why);
+    // An upstream image failure was already logged (scrubbed, body-gated) by lib/image-gen.
+    if (!(e && e.upstreamLogged)) console.warn('[ai] layered background failed:', why);
     return res.status(400).json({ error: 'Background generation failed: ' + why });
   }
 
@@ -1088,7 +1098,7 @@ router.post('/generate-design', async (req, res) => {
     });
   } catch (e) {
     clearTimeout(timer);
-    return res.status(UPSTREAM_STATUS).json({ error: 'Could not reach the AI endpoint: ' + (e.name === 'AbortError' ? 'timed out' : e.message) });
+    return res.status(UPSTREAM_STATUS).json({ error: 'Could not reach the AI endpoint: ' + (e.name === 'AbortError' ? 'timed out' : scrubSecrets(e.message, key)) });
   }
   clearTimeout(timer);
   if (!aiRes.ok) {

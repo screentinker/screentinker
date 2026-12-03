@@ -27,10 +27,22 @@ const LOG_BODY_CHARS = 300;
 
 function scrubSecrets(text, key) {
   let s = String(text == null ? '' : text);
-  if (key && key !== 'none' && key.length >= 4) s = s.split(key).join('[redacted]');
+  if (key && key !== 'none' && key.length >= 4) {
+    s = s.split(key).join('[redacted]');
+    // The same key as it appears inside a JSON string, where "/" may be written "\/".
+    const jsonKey = key.split('/').join('\\/');
+    if (jsonKey !== key) s = s.split(jsonKey).join('[redacted]');
+  }
   return s
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
-    .replace(/\b(sk|xai)-[A-Za-z0-9_-]{8,}/g, '[redacted]');
+    // Credentials in a URL (https://user:pass@host): fetch quotes the URL when it refuses one.
+    .replace(/(\/\/)[^\s/@'"]+@/g, '$1[redacted]@')
+    // Bearer tokens, including JSON-escaped ones ("\/" for "/").
+    .replace(/(Bearer\s+)(?:\\\/|[A-Za-z0-9._~+/=-]){8,}/gi, '$1[redacted]')
+    .replace(/\b(sk|xai)-[A-Za-z0-9_-]{8,}/g, '[redacted]')
+    // Google API keys.
+    .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[redacted]')
+    // Azure-style 32-hex keys, only right after a key-ish label so ids elsewhere survive.
+    .replace(/((?:api[-_ ]?key|key|token)["']?\s*[:=]\s*["']?)[0-9a-fA-F]{32}\b/gi, '$1[redacted]');
 }
 
 function hostOf(url) {
@@ -74,7 +86,10 @@ function errorParam(text) {
 function isTemperatureRejection(status, text) {
   if (status !== 400) return false;
   const t = String(text || '');
-  if (errorParam(t) === 'temperature' && /unsupported|not supported|does not support|only the default/i.test(t)) return true;
+  const param = errorParam(t);
+  // An error about another param can still quote a prompt that says "temperature ... unsupported".
+  if (param && param !== 'temperature') return false;
+  if (param === 'temperature' && /unsupported|not supported|does not support|only the default/i.test(t)) return true;
   return /unsupported (value|parameter):\s*'?temperature\b/i.test(t)
     || /'?temperature'?\s+(is not supported|does not support|is unsupported)/i.test(t);
 }

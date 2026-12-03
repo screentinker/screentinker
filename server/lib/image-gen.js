@@ -196,7 +196,13 @@ async function openaiCompatGenerate(baseUrl, key, prompt, model, size, signal, d
   }
   if (!r.ok) {
     warnUpstreamFailure({ scope: 'image', workspaceId: opts.workspaceId, url: baseUrl, model, status: r.status, body: r.text, key, logBody: opts.logBody !== false });
-    throw new Error(`Image endpoint error ${r.status}: ${scrubSecrets(r.text, key).slice(0, 200)}`);
+    // Private AI (logBody false): status only, since the callers log and display this message and
+    // an error body can echo the prompt.
+    const err = new Error(opts.logBody === false
+      ? `Image endpoint error ${r.status}`
+      : `Image endpoint error ${r.status}: ${scrubSecrets(r.text, key).slice(0, 200)}`);
+    err.upstreamLogged = true;   // warnUpstreamFailure above already logged it
+    throw err;
   }
 
   const j = r.json;

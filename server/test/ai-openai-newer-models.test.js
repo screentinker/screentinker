@@ -145,6 +145,8 @@ test('isTemperatureRejection: the wording variants, and what it must not match',
   // An unrelated 400 that echoes a weather prompt must not buy a retry.
   assert.ok(!isTemperatureRejection(400, 'Unsupported model "x" for prompt: show the temperature in Leeds'));
   assert.ok(!isTemperatureRejection(400, JSON.stringify({ error: { message: 'unsupported value in messages: "temperature today"', param: 'messages' } })));
+  // Another param's error quoting a prompt that reads like the real rejection.
+  assert.ok(!isTemperatureRejection(400, JSON.stringify({ error: { message: "Unsupported value: 'temperature' does not support it, says the prompt", param: 'messages' } })));
 });
 
 test('a temperature word in an unrelated 400 is not retried', async () => {
@@ -202,6 +204,34 @@ test('scrubSecrets: the key, Bearer tokens and sk-/xai- shapes', () => {
   assert.ok(!s.includes('abcdefgh12345'));
   assert.ok(!s.includes('sk-proj-ABCDEFGH123'));
   assert.ok(!s.includes('xai-ABCDEFGH123'));
+});
+
+test('scrubSecrets: URL userinfo, JSON-escaped Bearer, Google keys, labelled 32-hex keys', () => {
+  const u = scrubSecrets('Request cannot be constructed from a URL that includes credentials: https://user:pa55word@llm.lan/v1/chat/completions');
+  assert.ok(!u.includes('pa55word') && !u.includes('user:'), u);
+  assert.match(u, /https:\/\/\[redacted\]@llm\.lan\/v1/);
+  const b = scrubSecrets('{"h":"Bearer ab\\/cdefgh\\/ijkl12345"}');
+  assert.ok(!b.includes('ijkl12345') && !b.includes('cdefgh'), b);
+  const slashKey = 'abc/def+ghi/jkl';
+  const j = scrubSecrets(`x ${slashKey} y ${slashKey.split('/').join('\\/')}`, slashKey);
+  assert.ok(!j.includes('def+ghi'), j);
+  const g = scrubSecrets('key AIzaSyA1234567890abcdefghijklmnopqrstuv here');
+  assert.ok(!g.includes('AIzaSyA1234567890'), g);
+  const hex = '0123456789abcdef0123456789abcdef';
+  const a = scrubSecrets(`api-key: ${hex} and "token":"${hex}" but id ${hex}`);
+  assert.equal(a.split(hex).length - 1, 1, 'labelled keys go, a bare id stays: ' + a);
+});
+
+test('⚠️ a password in base_url never reaches the log (fetch quotes the URL when it refuses it)', async () => {
+  const url = `http://user:hunter2pass@127.0.0.1:${srv.address().port}/v1/chat/completions`;
+  await assert.rejects(() => chatCompletions({ url, key: KEY, workspaceId: 'w', body: { model: 'm' } }), (e) => {
+    assert.match(String(e.message), /credentials/i, 'precondition: fetch names the URL in its error');
+    return true;
+  });
+  assert.equal(warned.length, 1);
+  assert.ok(!warned[0].includes('hunter2pass'), warned[0]);
+  assert.ok(!warned[0].includes('user:'), warned[0]);
+  assert.match(warned[0], /host=127\.0\.0\.1/);
 });
 
 test('a network failure is logged and rethrown, so callers keep their own wording', async () => {
@@ -320,7 +350,15 @@ test('sd.cpp keeps its exact dimensions and never takes the gpt-image retry', as
 
 test('image logBody false (private AI) keeps the body out of the log', async () => {
   stub.handler = () => [400, { error: { message: 'prompt "secret sign text" refused' } }];
-  await assert.rejects(() => generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: 'gpt-image-1', prompt: 'p', logBody: false }));
+  await assert.rejects(
+    () => generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: 'gpt-image-1', prompt: 'p', logBody: false }),
+    (e) => {
+      // The thrown message is logged and shown by routes, so it carries the status only.
+      assert.equal(e.message, 'Image endpoint error 400');
+      assert.equal(e.upstreamLogged, true);
+      return true;
+    },
+  );
   assert.equal(warned.length, 1);
   assert.match(warned[0], /status=400/);
   assert.ok(!warned[0].includes('secret sign text'));
@@ -408,6 +446,44 @@ test('⚠️ END TO END: POST /api/ai/generate-slide with a temperature-only mod
     assert.equal(chats.length, 2, 'one refusal, one retry');
     assert.ok(!('temperature' in chats[1].body));
     assert.equal(chats[0].auth, `Bearer ${KEY}`);
+  } finally {
+    server.close();
+  }
+});
+
+test('⚠️ AI settings refuse a URL with a username or password, and nothing is saved or audited', async () => {
+  const express = require('express');
+  const { db } = require('../db/database');
+  const { requireAuth, generateToken } = require('../middleware/auth');
+  const { resolveTenancy } = require('../lib/tenancy');
+  const O = 'org-newer-s', WS = 'ws-newer-settings', U = 'u-newer-admin';
+  db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUES (?,?,'x','user','ad')").run(U, 'ad@newer.local');
+  db.prepare('INSERT OR IGNORE INTO organizations (id,name,owner_user_id) VALUES (?,?,?)').run(O, 'Org S', U);
+  db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS, O, 'S');
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,'workspace_admin')").run(WS, U);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ai', requireAuth, resolveTenancy, require('../routes/ai'));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const user = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(U);
+  const put = (body) => fetch(`http://127.0.0.1:${server.address().port}/api/ai/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${generateToken(user, WS)}` },
+    body: JSON.stringify(body),
+  });
+  try {
+    let r = await put({ base_url: 'https://user:s3cretpw@llm.example.com/v1', model: 'm' });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /username or password/);
+    r = await put({ base_url: 'https://llm.example.com/v1', model: 'm', image_base_url: 'https://u:s3cretpw@img.example.com/v1', image_provider: 'openai' });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /username or password/);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM ai_settings WHERE workspace_id = ?').get(WS).n, 0, 'nothing saved');
+    r = await put({ base_url: 'https://llm.example.com/v1', model: 'm' });
+    assert.equal(r.status, 200, 'a clean URL still saves');
+    const audit = JSON.stringify(db.prepare("SELECT details FROM activity_log WHERE action = 'ai_settings_update'").all());
+    assert.ok(!audit.includes('s3cretpw'));
   } finally {
     server.close();
   }
