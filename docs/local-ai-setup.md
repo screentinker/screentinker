@@ -58,7 +58,7 @@ ollama ps
 Ollama exposes an OpenAI-compatible API at **`http://localhost:11434/v1`**. No API
 key is required (any value works).
 
-In **Designer → ⚙ AI settings**:
+In **Settings > AI** (Designer → ⚙ AI settings leads there), provider **Ollama**:
 
 | Field | Value |
 |---|---|
@@ -106,7 +106,7 @@ curl -s http://localhost:7860/v1/images/generations \
   | head -c 80
 ```
 
-In **Designer → ⚙ AI settings → AI images**:
+In **Settings > AI → AI images** (tick *Use a different key or endpoint for images*):
 
 | Field | Value |
 |---|---|

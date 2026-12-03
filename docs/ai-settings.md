@@ -30,6 +30,33 @@ Not an API: `gemini.google.com`, `aistudio.google.com`, `chatgpt.com` / `chat.op
 `claude.ai`, `copilot.microsoft.com`, `grok.com`. These are the chat websites; Save says which API
 URL to use instead (Copilot has no OpenAI-compatible API).
 
+## Settings > AI
+
+1. **Provider.** Picking one fills the endpoint URL. Azure asks for the resource name (or any URL on
+   the resource) and fills the v1 address. Ollama and LM Studio default to their usual ports; on a
+   hosted instance they move you to **Local / private**, where an operator allows the one host. A
+   saved endpoint shows under the provider its host belongs to; nothing saved is changed by opening
+   the page.
+2. **API key.** One key is used for text, images and speech-to-text. Tick **Use a different key or
+   endpoint for images** for a separate image server (sd.cpp, ComfyUI, or another provider). A saved
+   key is only ever sent to the address it was saved for: change the host and the key has to be
+   pasted again.
+3. **Discovery.** As soon as a key is pasted (or **Load models** is pressed) the endpoint's models
+   are listed and each one is classified (below). The text picker lists text models first, the rest
+   behind **Show all models**; the image picker lists image models. An **empty** model field gets a
+   sensible model filled in and says so; a model you chose is never changed, only a different one
+   suggested.
+4. **Test** sends one tiny real chat request ("Reply with the single word OK.") and shows either
+   **Working** or the provider's own error, for example a model name it does not know or a
+   parameter the model does not support. It runs by itself after discovery fills a model.
+5. **Save** stores the settings and lists any warnings under the form. Warnings never block a save.
+6. **Speech-to-text** (captions) uses the same endpoint and key unless **Use the same endpoint and key
+   as text** is unticked.
+
+Every "AI settings" button (Designer, Slides, Accessibility) and every "AI is not set up" notice
+links here (`#/settings?section=ai`). People who are not workspace admins are told to ask one.
+
+
 ## How models are classified
 
 `server/lib/ai-models.js` `classifyModel(id, meta)` returns `chat`, `image`, `speech`, `embedding`,

@@ -100,7 +100,7 @@ set up.
 
 ### Setting up a local AI server
 
-Open **AI settings**: the ⚙ next to *Generate* in Slides, or next to *AI generate* in the Designer.
+Open **Settings > AI** (the ⚙ next to *Generate* in Slides, or next to *AI generate* in the Designer, leads there).
 Then:
 
 1. Under **Where should AI run?**, choose **Local / private**.

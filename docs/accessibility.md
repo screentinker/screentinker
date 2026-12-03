@@ -70,9 +70,10 @@ Text size can only be judged against how far away people stand. On the Accessibi
 
 ### Captions
 
-1. A workspace admin sets up a speech-to-text service once, in the AI settings dialog (Accessibility
+1. A workspace admin sets up a speech-to-text service once, in **Settings > AI** (Accessibility
    → Captions → **Speech-to-text settings**, or the AI settings button in the Designer or Slides
-   editor) → **Speech-to-text (captions)**: base URL, model and, if needed, an API key. Any OpenAI-compatible `/v1/audio/transcriptions` endpoint works:
+   editor, lead there) → **Speech-to-text (captions)**. By default it uses the same endpoint and key
+   as text; otherwise: base URL, model and, if needed, an API key. Any OpenAI-compatible `/v1/audio/transcriptions` endpoint works:
    * OpenAI — `https://api.openai.com/v1`, model `whisper-1` (or `gpt-4o-transcribe`), your API key;
    * a local Whisper server — faster-whisper-server / Speaches (`http://host:8000/v1`, model e.g.
      `Systran/faster-whisper-small`), the whisper.cpp server, or LocalAI. No key needed for most.

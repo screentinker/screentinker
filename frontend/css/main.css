@@ -3338,6 +3338,23 @@ a.stock-credit:hover { text-decoration: underline; color: var(--text-secondary);
 .private-ai-sep { border: none; border-top: 1px solid var(--border); margin: 12px 0 10px; }
 .private-ai-off { text-align: center; }
 .private-ai-off .btn { margin-top: 10px; }
+.private-ai-off a.btn { display: inline-block; text-decoration: none; }
+/* Settings > AI (components/ai-settings.js) */
+#aiSettingsCard .input { width: 100%; max-width: 560px; }
+#aiSettingsCard h4 { font-size: 13px; margin: 16px 0 6px; }
+.ai-set-lead { color: var(--text-muted); font-size: 12px; margin-bottom: 10px; max-width: 70ch; }
+.ai-set-hint { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+.ai-set-hint a { color: var(--accent); }
+.ai-set-row { display: flex; gap: 6px; max-width: 560px; }
+.ai-set-row .input { flex: 1; min-width: 0; }
+.ai-set-row .btn { white-space: nowrap; }
+.ai-set-check { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 6px 0; cursor: pointer; }
+.ai-set-status { font-size: 13px; margin: 4px 0 10px; min-height: 1em; overflow-wrap: anywhere; }
+.ai-set-status.is-ok { color: var(--success); }
+.ai-set-status.is-error { color: var(--danger); }
+.ai-set-warnings { margin: 12px 0 0; padding: 10px 12px 10px 28px; border: 1px solid var(--warning); border-radius: var(--radius); font-size: 12px; max-width: 70ch; }
+.ai-set-warnings li { margin: 2px 0; overflow-wrap: anywhere; }
+.ai-set-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .translate-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .translate-head-actions .btn { white-space: nowrap; }
 [data-badge] { margin: 6px 0; }

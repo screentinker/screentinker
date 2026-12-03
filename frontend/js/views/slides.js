@@ -946,9 +946,9 @@ function renderEditor(container) {
   hostedCtl = null;
   mountHostedPicker(container.querySelector('#aiHostedRow')).then((ctl) => { hostedCtl = ctl; }).catch(() => {});
   container.querySelector('#aiCfgBtn').addEventListener('click', async () => {
-    const { openAiSettingsModal } = await import('../components/ai-settings-modal.js');
-    // 3.0 Private AI: the badge follows a change of provider.
-    openAiSettingsModal({ onClose: () => import('../components/private-ai.js').then((m) => { m.getPrivateAiStatus(true); m.decoratePrivateBadges(container); }) });
+    // AI is set up in Settings > AI (admins); everyone else is told who can.
+    const { goToAiSettings } = await import('../components/ai-settings.js');
+    goToAiSettings();
   });
   import('../components/private-ai.js').then((m) => m.decoratePrivateBadges(container)).catch(() => {});
   container.querySelectorAll('.tabBtn').forEach((b) => b.addEventListener('click', () => {

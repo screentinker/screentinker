@@ -1078,7 +1078,8 @@ export const api = {
   aiHostedUsage: () => request('/ai/hosted/usage'),
   aiHostedGenerate: (body) => request('/ai/hosted/generate', { method: 'POST', body: JSON.stringify(body) }),
   aiHostedCheckout: (pack_id) => request('/ai/hosted/checkout', { method: 'POST', body: JSON.stringify({ pack_id }) }),
-  aiListModels: (base_url, api_key) => request('/ai/models', { method: 'POST', body: JSON.stringify({ base_url, api_key }) }),
+  aiListModels: (base_url, api_key, which) => request('/ai/models', { method: 'POST', body: JSON.stringify({ base_url, api_key, ...(which ? { which } : {}) }) }),
+  aiTest: (body) => request('/ai/test', { method: 'POST', body: JSON.stringify(body ?? {}) }),
   /*
    * 3.0 Private AI (server/routes/ai-private.js, docs/private-ai.md): a local / private provider,
    * one allowed LAN host, the org's "only private AI", the AI starter set and auto-translate.

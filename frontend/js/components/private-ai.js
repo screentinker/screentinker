@@ -198,14 +198,15 @@ export function notConfiguredHtml(st) {
   return `<div class="private-ai-off">
     <p class="simple-lead">${esc(t('private_ai.off_title'))}</p>
     <p class="simple-muted">${esc(t(st && st.can_configure ? 'private_ai.off_admin' : 'private_ai.off_member'))}</p>
-    ${st && st.can_configure ? `<button type="button" class="btn btn-primary" data-open-ai-settings>${esc(t('private_ai.open_settings'))}</button>` : ''}
+    ${st && st.can_configure ? `<a class="btn btn-primary" href="#/settings?section=ai" data-open-ai-settings>${esc(t('ai_settings.set_up_in_settings'))}</a>` : ''}
   </div>`;
 }
 
-/** Wire the "Open AI settings" button notConfiguredHtml draws; `after` runs once the dialog is closed. */
-export function wireOpenSettings(root, after) {
-  root.querySelector('[data-open-ai-settings]')?.addEventListener('click', async () => {
-    const { openAiSettingsModal } = await import('./ai-settings-modal.js');
-    await openAiSettingsModal({ onClose: after });
-  });
+/*
+ * The "Set up AI in Settings" link notConfiguredHtml draws is a plain link to Settings > AI now, so
+ * there is nothing to wire. Kept so existing callers need no change; `after` is no longer called
+ * (the page is left, and re-renders on return).
+ */
+export function wireOpenSettings(root, after) { // eslint-disable-line no-unused-vars
+  void root;
 }
