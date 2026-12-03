@@ -189,7 +189,10 @@ function ensureEditorStyles() {
     .sl-group:first-child { border-top:0; margin-top:0; padding-top:0; }
     .sl-legend { font-size:10.5px; letter-spacing:.08em; text-transform:uppercase;
                  color:var(--text-muted); margin:0 0 7px; font-weight:600; }
-    .sl-row { display:grid; grid-template-columns:78px minmax(0,1fr); align-items:center; gap:8px; margin-bottom:7px; }
+    /* --sl-label and --sl-gap: anything lined up with the label column (a picker panel opened
+       under its control) reads them instead of repeating the numbers. */
+    .sl-row { --sl-label:78px; --sl-gap:8px; display:grid; grid-template-columns:var(--sl-label) minmax(0,1fr);
+              align-items:center; gap:var(--sl-gap); margin-bottom:7px; }
     .sl-row > label { font-size:12px; color:var(--text-muted); min-width:0; overflow-wrap:anywhere; line-height:1.25; }
     .sl-slide { display:flex; align-items:center; gap:7px; min-width:0; }
     .sl-slide input[type=range] { flex:1; min-width:0; accent-color:var(--primary); }
@@ -2512,7 +2515,7 @@ function renderProps(container) {
         : isText
         /*
          * ⚠️ ONE grid cell. .sl-row is a two-column grid (label | control), so a picker placed as a
-         * second child dropped into the 56px label column of the next row ("⚡ Ins▾").
+         * second child dropped into the label column of the next row ("⚡ Ins▾").
          *
          * And the keys are the ones each source ACTUALLY has, read from its last sync — the same
          * list the Data Sources page shows. A fixed calendar list offered status / next_title for
@@ -2694,7 +2697,7 @@ function renderProps(container) {
     const grp = (legend, inner) => `<div class="sl-group"><p class="sl-legend">${legend}</p>${inner}</div>`;
     /*
      * ⚠️ A SLIDER *AND* A NUMBER BOX FOR EVERY VALUE. Dragging is for finding a look; typing is for
-     * matching one. A 290px panel gives a slider about 120px of travel, so "x = 64%" is roughly the
+     * matching one. A 290px panel gives a slider about 100px of travel, so "x = 64%" is roughly the
      * best you can do by dragging — which is fine until two slides need the same margin and you
      * cannot say so.
      */
