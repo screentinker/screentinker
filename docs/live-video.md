@@ -49,7 +49,8 @@ player ──publish──▶ go2rtc ──restream──▶ dashboard
 
 | Port | What | Expose it? |
 |------|------|-----------|
-| **1984** | go2rtc HTTP API | **No.** Only ScreenTinker reaches it. The dashboard signals through ScreenTinker, which keeps this private. Never publish it to the internet. With `network_mode: host` go2rtc listens on the host's interfaces, so set `api.username` / `api.password` (always) or `listen: "127.0.0.1:1984"`. |
+| **1984** | go2rtc HTTP API | **No.** Only ScreenTinker reaches it. The dashboard signals through ScreenTinker, which keeps this private. Never publish it to the internet. With `network_mode: host` go2rtc listens on the host's interfaces, so `api.username` / `api.password` are what keep it closed. (`listen: "127.0.0.1:1984"` works only when ScreenTinker also uses host networking; a bridged container cannot reach a loopback-only go2rtc.) |
+| **8554** | go2rtc RTSP server | **No.** On by default and not used by live video. With `network_mode: host` it listens on every host interface with its own auth: set `rtsp: listen: ""` if unused, or `rtsp.username` / `rtsp.password`. |
 | **8555/tcp** | WebRTC over TCP | Works behind a reverse proxy and on plain-HTTP LANs. The safe default. |
 | **8555/udp** | WebRTC over UDP | Lower latency, but must be open end to end. |
 

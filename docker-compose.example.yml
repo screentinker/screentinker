@@ -19,7 +19,10 @@ services:
       # DISABLE_HOMEPAGE: "true"     # redirect / to the app instead of the landing page
       # ---- Live video (optional; see docs/live-video.md and the go2rtc service below) ----
       # LIVE_VIDEO_ENABLED: "true"           # server master gate; also enable per workspace + per device
-      # GO2RTC_URL: "http://go2rtc:1984"     # the sidecar's API, reached over the compose network only
+      # GO2RTC_URL: "http://host.docker.internal:1984"   # go2rtc's API. With the sample's network_mode: host
+      #                                      # go2rtc is on the host, so also add to this service:
+      #                                      #   extra_hosts: ["host.docker.internal:host-gateway"]
+      #                                      # Without host networking (both on the compose network): http://go2rtc:1984
       # GO2RTC_API_USERNAME: "screentinker"            # go2rtc's API auth is HTTP basic: must match
       # GO2RTC_API_PASSWORD: "a-long-random-string"    # api.username / api.password in go2rtc.yaml
       # GO2RTC_STUN_URLS: "stun:stun.l.google.com:19302"   # comma-separated; a public STUN helps most NATs
@@ -51,10 +54,14 @@ services:
 #   1984  go2rtc HTTP API. Only ScreenTinker should reach it; the dashboard signals through
 #         ScreenTinker, so never publish it in ports: or open it in a firewall. With
 #         network_mode: host (below) go2rtc listens on the HOST's interfaces, so api.username /
-#         api.password in go2rtc.yaml are what keep it closed (or set api.listen to
-#         "127.0.0.1:1984"), and the screentinker container reaches it at the host's address
-#         (GO2RTC_URL "http://host.docker.internal:1984" with extra_hosts
-#         ["host.docker.internal:host-gateway"]), not at http://go2rtc:1984.
+#         api.password in go2rtc.yaml are what keep it closed, and the screentinker container
+#         reaches it at the host's address (GO2RTC_URL "http://host.docker.internal:1984" with
+#         extra_hosts ["host.docker.internal:host-gateway"]), not at http://go2rtc:1984. Only if
+#         ScreenTinker ALSO uses host networking can you set api.listen to "127.0.0.1:1984"; a
+#         loopback-only go2rtc cannot be reached from a bridged container.
+#   8554  go2rtc's RTSP server, on by default. With network_mode: host it listens on every host
+#         interface with its own auth: set `rtsp: listen: ""` in go2rtc.yaml if unused, or
+#         rtsp.username / rtsp.password.
 #   8555  WebRTC. tcp works behind a reverse proxy and on plain-HTTP LANs; udp is lower latency but
 #         needs the port open end to end (a Cloudflare orange-cloud proxy drops UDP - see the docs).
 #

@@ -13,6 +13,12 @@ api:
   # know nothing else on the host can reach port 1984.
   local_auth: true
 
+# go2rtc's RTSP server (:8554) is on by default and live video does not use it. With
+# network_mode: host it listens on every host interface, so turn it off (or set rtsp.username /
+# rtsp.password if you use it).
+rtsp:
+  listen: ""
+
 webrtc:
   listen: ":8555"
   candidates:
