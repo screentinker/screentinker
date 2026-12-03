@@ -1,5 +1,6 @@
 import { api, assertLocalCallAllowed, getAuthHeaders } from '../api.js';
 import { showToast } from '../components/toast.js';
+import { markPreviewFrame } from '../components/frame-asset-bridge.js';
 import { t, getLanguage } from '../i18n.js';
 import { localName, localDescription, localParams, initialFormValues, langQuery } from '../lib/template-i18n.js';
 import {
@@ -960,7 +961,7 @@ export async function openUseModal({ tpl, widget = null, values: initialValues =
     return out;
   }
 
-  const frame = m.$('#tplPreviewFrame');
+  const frame = markPreviewFrame(m.$('#tplPreviewFrame'));
   const stateEl = m.$('#tplPreviewState');
   const errEl = m.$('#tplUseError');
   let timer = null;

@@ -103,12 +103,14 @@ test('the render epoch moved, so screens and previews fetch the new slide page',
 
 function loadNetworkAnswer(responses) {
   const code = 'var BLOB_VIDEO_MAX_BYTES = 1000;\n'
+    + extract(PLAYER, 'function bridgeSamePath(') + '\n'
     + extract(PLAYER, 'function slideMediaPath(') + '\n'
     + 'var slideMediaFetched = {};\n'
     + extract(PLAYER, 'async function answerSlideMediaFromNetwork(') + '\n'
     + 'this.slideMediaPath = slideMediaPath; this.answer = answerSlideMediaFromNetwork;';
   const calls = [];
   const ctx = {
+    location: { origin: 'https://sig.example', href: 'https://sig.example/player?preview=1' }, URL, decodeURI,
     fetch: async (url, opts) => {
       calls.push({ url, opts });
       const r = responses[url] || { status: 404 };

@@ -44,10 +44,24 @@ const RULES = [
   /^\/api\/templates\/asset\/[0-9a-f]{64}\/[^?#\\\s]+$/,
 ];
 
+/*
+ * ⚠️ A path counts only as written. The rules accept `%`, and the URL parser turns an encoded dot
+ * segment (`%2e%2e`) into `..` when a request is built, so /uploads/content/%2e%2e/%2e%2e/api/auth/me
+ * passed the rules and reached /api/auth/me. No literal `..` and no encoded dot, slash or backslash
+ * before the query, here, in the frame script below, and in both page halves (player/index.html,
+ * frontend/js/components/frame-asset-bridge.js), which also resolve the path and require it to stay
+ * the same. test/frame-bridge.test.js tries encoded traversal against all of them.
+ */
+const ENCODED_SEP = /%(?:2e|2f|5c)/i;
 function isBridgePath(p) {
-  if (typeof p !== 'string' || !p || p.length > 2048) return false;
+  if (typeof p !== 'string' || !p || p.length > 2048 || p.charAt(0) !== '/') return false;
   const q = p.indexOf('?');
-  if ((q < 0 ? p : p.slice(0, q)).indexOf('..') >= 0) return false;
+  const head = q < 0 ? p : p.slice(0, q);
+  if (head.indexOf('..') >= 0 || ENCODED_SEP.test(head)) return false;
+  try {
+    const u = new URL(p, 'http://localhost');
+    if (u.origin !== 'http://localhost' || decodeURI(u.pathname + u.search) !== decodeURI(p)) return false;
+  } catch { return false; }
   return RULES.some((r) => r.test(p));
 }
 
@@ -82,15 +96,19 @@ const SCRIPT = `<script data-st-frame-bridge>
     for (var j = 0; j < w.length; j++) { try { w[j](); } catch (e) {} }
   }
   function settled(cb) { if (state !== 0) cb(); else waiting.push(cb); }
+  /* Only a frame the page itself marked (a text widget's markup frame), never a site it embeds. */
   function isChild(w) {
     var f = document.getElementsByTagName ? document.getElementsByTagName('iframe') : [];
-    for (var n = 0; n < f.length; n++) if (f[n].contentWindow === w) return true;
+    for (var n = 0; n < f.length; n++) {
+      if (f[n].contentWindow === w) return !!(f[n].hasAttribute && f[n].hasAttribute('data-st-bridge'));
+    }
     return false;
   }
   function listed(p) {
     if (typeof p !== 'string' || p.charAt(0) !== '/' || p.length > 2048) return null;
-    var q = p.indexOf('?');
-    if ((q < 0 ? p : p.substring(0, q)).indexOf('..') >= 0) return null;
+    var q = p.indexOf('?'), head = q < 0 ? p : p.substring(0, q);
+    /* No dot segment, literal or encoded (the URL parser turns %2e%2e into ..). */
+    if (head.indexOf('..') >= 0 || /%(?:2e|2f|5c)/i.test(head)) return null;
     for (var k = 0; k < rules.length; k++) if (rules[k].test(p)) return p;
     return null;
   }

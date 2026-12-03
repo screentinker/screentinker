@@ -1123,9 +1123,27 @@
      * same-origin /uploads/content paths are fetched, which the frame shows anyway, and a clip
      * larger than the blob cap is left alone rather than pulled into memory.
      */
+    /*
+     * ⚠️ A path is fetched only as written. The rules accept `%`, and the URL parser turns an
+     * encoded dot segment (`%2e%2e`) into `..` when fetch() builds the request, so
+     * /uploads/content/%2e%2e/%2e%2e/api/auth/me would fetch /api/auth/me with the proxy's cookie.
+     * No literal `..`, no encoded dot, slash or backslash before the query, and the path must
+     * resolve to itself on this origin (the same check as the dashboard's and the frame's).
+     */
+    function bridgeSamePath(p) {
+      if (typeof p !== 'string' || p.charAt(0) !== '/') return false;
+      const q = p.indexOf('?');
+      const head = q < 0 ? p : p.slice(0, q);
+      if (head.indexOf('..') >= 0 || /%(?:2e|2f|5c)/i.test(head)) return false;
+      try {
+        const u = new URL(p, location.origin);
+        // Compared decoded: the parser percent-encodes a name like café.woff2, which is the same file.
+        return u.origin === location.origin && decodeURI(u.pathname + u.search) === decodeURI(p);
+      } catch (e) { return false; }
+    }
     function slideMediaPath(p) {
       if (typeof p !== 'string' || p.length > 512 || p.indexOf('/uploads/content/') !== 0) return null;
-      if (p.indexOf('..') >= 0 || /[\\#\s]/.test(p)) return null;
+      if (/[\\#\s]/.test(p) || !bridgeSamePath(p)) return null;
       const q = p.indexOf('?');
       if (q >= 0 && !/^\?rev=[A-Za-z0-9._-]{1,64}$/.test(p.slice(q))) return null;
       return p;
@@ -1170,15 +1188,25 @@
       /^\/api\/templates\/asset\/[0-9a-f]{64}\/[^?#\\\s]+$/,
     ];
     function frameBridgePath(p) {
-      if (typeof p !== 'string' || !p || p.length > 2048) return null;
-      const q = p.indexOf('?');
-      if ((q < 0 ? p : p.slice(0, q)).indexOf('..') >= 0) return null;
+      if (typeof p !== 'string' || !p || p.length > 2048 || !bridgeSamePath(p)) return null;
       return FRAME_BRIDGE_RULES.some((r) => r.test(p)) ? p : null;
     }
+    /*
+     * Only a frame this page mounted for one of its own pages: a srcdoc frame, or one whose src is
+     * on this server. A webpage item frames another site; that frame gets no answer at all.
+     */
+    function frameBridgeFrame(f) {
+      const src = f.getAttribute('src');
+      if (!src) return true;
+      try { return new URL(src, location.href).origin === location.origin; } catch (e) { return false; }
+    }
+    // At most this many fetches in flight for one frame, so it cannot run the tab out of memory.
+    var FRAME_BRIDGE_MAX_IN_FLIGHT = 4;
+    var frameBridgeInFlight = new WeakMap();
     window.addEventListener('message', (ev) => {
       const d = ev.data;
       if (!d || d.type !== 'st-frame-bridge' || !ev.source) return;
-      const ours = Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === ev.source);
+      const ours = Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === ev.source && frameBridgeFrame(f));
       if (!ours) return;
       if (d.op === 'hello') {
         try { ev.source.postMessage({ type: 'st-frame-bridge', op: 'ready', ok: previewSession() }, '*'); } catch (e) { /* frame gone */ }
@@ -1189,7 +1217,9 @@
     async function answerFrameBridge(win, d) {
       const reply = { type: 'st-frame-bridge', op: 'reply', id: d.id, ok: false };
       const p = typeof d.id === 'number' ? frameBridgePath(d.path) : null;
-      if (p) {
+      const running = frameBridgeInFlight.get(win) || 0;
+      if (p && running < FRAME_BRIDGE_MAX_IN_FLIGHT) {
+        frameBridgeInFlight.set(win, running + 1);
         try {
           const r = await fetch(p, { credentials: 'same-origin', redirect: 'error' });
           const ctype = r.headers.get('content-type') || '';
@@ -1199,7 +1229,9 @@
           } else {
             try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) { /* */ }
           }
-        } catch (e) { /* the frame keeps its own failure */ }
+        } catch (e) { /* the frame keeps its own failure */ } finally {
+          frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+        }
       }
       try { win.postMessage(reply, '*'); } catch (e) { /* frame gone */ }
     }
@@ -1253,7 +1285,7 @@
      */
     function slideFontPath(p) {
       return typeof p === 'string' && p.length < 512 && p.indexOf('/fonts/') === 0
-        && p.indexOf('..') < 0 && !/[?#\\]/.test(p) ? p : null;
+        && !/[?#\\]/.test(p) && bridgeSamePath(p) ? p : null;
     }
     window.addEventListener('message', (ev) => {
       const d = ev.data;

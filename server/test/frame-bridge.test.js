@@ -59,7 +59,7 @@ function withHandlers(Cls) {
  * `network(method, url)` answers the frame's own requests: { status, body } (status 0 = refused).
  * `page(path)` is what a helping parent fetches: { status, body, ctype } or null.
  */
-function frame({ parent = 'yes', network, page = () => null }) {
+function frame({ parent = 'yes', network, page = () => null, children = [] }) {
   const listeners = { message: [] };
   const posted = [];
   const timers = [];
@@ -94,7 +94,10 @@ function frame({ parent = 'yes', network, page = () => null }) {
   }
   const anchor = { _h: '', set href(v) { this._h = new URL(v, BASE).href; }, get href() { return this._h; },
     get protocol() { return new URL(this._h).protocol; }, get host() { return new URL(this._h).host; } };
+  // The page's own iframes: { win, marked } (marked = the data-st-bridge attribute the page sets).
+  const iframes = children.map((c) => ({ contentWindow: c.win, hasAttribute: (n) => !!c.marked && n === 'data-st-bridge' }));
   const document = {
+    getElementsByTagName: (t) => (t === 'iframe' ? iframes : []),
     createElement: () => Object.create(anchor),
     addEventListener: (t, fn, cap) => docListeners.push({ t, fn, cap }),
     createEvent: () => new Event('x'),
@@ -102,7 +105,8 @@ function frame({ parent = 'yes', network, page = () => null }) {
   class FR { addEventListener() {} readAsText(b) { b.text().then((t) => { this.result = t; this.onload(); }); } readAsArrayBuffer(b) { b.arrayBuffer().then((t) => { this.result = t; this.onload(); }); } readAsDataURL(b) { b.arrayBuffer().then((t) => { this.result = 'data:;base64,' + Buffer.from(t).toString('base64'); this.onload(); }); } }
   const ctx = { window: win, document, setTimeout: (f, ms) => { timers.push(ms); return setTimeout(f, Math.min(ms, 30)); }, Event, FileReader: FR, URL, Object, JSON, String, RegExp, Blob };
   vm.runInNewContext(BODY, ctx);
-  return { win, posted, docListeners, realFetch, XHR, timers };
+  const fromChild = (child, data) => listeners.message.forEach((fn) => fn({ data, source: child }));
+  return { win, posted, docListeners, realFetch, XHR, timers, fromChild };
 }
 const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const DATA = '/api/widgets/b1/data.json';
@@ -318,4 +322,156 @@ test('dashboard: answers its own frames, from the list only, without the token',
   assert.equal(calls.length, 1, 'an off-list path is never fetched');
   await answerFrameAssetRequest({ source: { postMessage: () => replies.push('stranger') }, data: { type: 'st-frame-bridge', op: 'hello' } }, { fetchFn, isOurFrame });
   assert.equal(replies.length, 3, 'a window it did not mount gets nothing');
+});
+
+/* ------------------------------------------------------------------ review of #1067 ------------ */
+
+// Encoded dot segments: the URL parser turns %2e%2e into .. when the request is built.
+const HASH = 'a'.repeat(64);
+const TRAVERSAL = [
+  '/uploads/content/%2e%2e/%2e%2e/api/auth/me',
+  '/uploads/content/%2E%2e/%2e%2E/api/auth/me?rev=1',
+  '/uploads/content/.%2e/.%2E/api/auth/me',
+  '/uploads/content/%2e./%2e./api/auth/me',
+  '/uploads/content/%2e%2e%2f%2e%2e%2fapi/auth/me',
+  '/uploads/content/a%5c..%5capi',
+  '/uploads/content/..%2fapi',
+  '/fonts/%2E%2e/api/auth/me',
+  '/fonts/%2e%2e/%2e%2e/api/auth/me',
+  `/api/templates/asset/${HASH}/%2e%2e/%2e%2e/%2e%2e/%2e%2e/api/auth/me`,
+  '/uploads/content/../../api/auth/me',
+];
+// Still fine: a name the parser percent-encodes, and an encoded space.
+const STILL_OK_MEDIA = ['/uploads/content/caf%C3%A9.png', '/uploads/content/a%20b.png', '/uploads/content/café.png', '/uploads/content/a.png?rev=3'];
+const STILL_OK_FONTS = ['/fonts/inter.woff2', '/fonts/caf%C3%A9.woff2'];
+
+/* The player's own copies, run as they are written in player/index.html. */
+function playerPathFns() {
+  const p = read('player/index.html');
+  const cut = (from, to) => { const i = p.indexOf(from); const j = p.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return p.slice(i, j); };
+  const src = [
+    cut('function bridgeSamePath(p) {', 'var slideMediaFetched'),
+    cut('var FRAME_BRIDGE_RULES = [', '/*\n     * Only a frame this page mounted'),
+    cut('function slideFontPath(p) {', 'window.addEventListener'),
+  ].join('\n').replace(/\r\n/g, '\n');
+  const ctx = { location: { origin: 'https://sig.example', href: 'https://sig.example/player?preview=1' }, URL, decodeURI };
+  vm.runInNewContext(src + '\nthis.fns = { bridgeSamePath, slideMediaPath, frameBridgePath, slideFontPath };', ctx);
+  return ctx.fns;
+}
+
+test('encoded dot segments never pass: the server, the player and the dashboard copies', async () => {
+  const dash = await import(pathToFileURL(path.join(ROOT, '..', 'frontend', 'js', 'components', 'frame-asset-bridge.js')).href);
+  const pl = playerPathFns();
+  for (const p of TRAVERSAL) {
+    assert.equal(FB.isBridgePath(p), false, 'server ' + p);
+    assert.equal(dash.frameBridgePath(p), null, 'dashboard bridge ' + p);
+    assert.equal(dash.mediaPath(p), null, 'dashboard media ' + p);
+    assert.equal(dash.fontPath(p), null, 'dashboard font ' + p);
+    assert.equal(pl.frameBridgePath(p), null, 'player bridge ' + p);
+    assert.equal(pl.slideMediaPath(p), null, 'player media ' + p);
+    assert.equal(pl.slideFontPath(p), null, 'player font ' + p);
+  }
+  for (const p of STILL_OK_MEDIA) {
+    assert.ok(FB.isBridgePath(p), 'server ' + p);
+    assert.equal(dash.frameBridgePath(p), p, 'dashboard bridge ' + p);
+    assert.equal(dash.mediaPath(p), p, 'dashboard media ' + p);
+    assert.equal(pl.frameBridgePath(p), p, 'player bridge ' + p);
+    assert.equal(pl.slideMediaPath(p), p, 'player media ' + p);
+  }
+  for (const p of STILL_OK_FONTS) {
+    assert.equal(dash.fontPath(p), p, 'dashboard font ' + p);
+    assert.equal(pl.slideFontPath(p), p, 'player font ' + p);
+  }
+  // The news and board polls keep their encoded query strings.
+  for (const p of ['/api/news-feeds/items?m=feed&u=https%3A%2F%2Fx&s=abc_-', '/api/widgets/b1/queue.json?since=3']) {
+    assert.ok(FB.isBridgePath(p), p);
+    assert.equal(dash.frameBridgePath(p), p, p);
+    assert.equal(pl.frameBridgePath(p), p, p);
+  }
+});
+
+test('the frame script refuses encoded traversal, and relays only for a frame the page marked', async () => {
+  const marked = { postMessage: (m) => got.marked.push(m) };
+  const stranger = { postMessage: (m) => got.stranger.push(m) };
+  const got = { marked: [], stranger: [] };
+  const f = frame({ parent: 'yes', network: () => ({ status: 0 }), page: () => ({ body: 'x' }),
+    children: [{ win: marked, marked: true }, { win: stranger, marked: false }] });
+  await tick();
+  // A site the page embeds (no data-st-bridge) is not answered at all.
+  f.fromChild(stranger, { type: 'st-frame-bridge', op: 'hello' });
+  f.fromChild(stranger, { type: 'st-frame-bridge', op: 'get', id: 1, path: DATA });
+  await tick();
+  assert.deepEqual(got.stranger, []);
+  // The marked frame is relayed, but never with an encoded dot segment.
+  f.fromChild(marked, { type: 'st-frame-bridge', op: 'hello' });
+  for (let i = 0; i < TRAVERSAL.length; i++) f.fromChild(marked, { type: 'st-frame-bridge', op: 'get', id: 10 + i, path: TRAVERSAL[i] });
+  await tick();
+  assert.equal(f.posted.filter((m) => m.op === 'get').length, 0, 'nothing encoded reaches the page');
+  assert.deepEqual(JSON.parse(JSON.stringify(got.marked[0])), { type: 'st-frame-bridge', op: 'ready', ok: true });
+  assert.equal(got.marked.filter((m) => m.op === 'reply' && m.ok === false).length, TRAVERSAL.length);
+  f.fromChild(marked, { type: 'st-frame-bridge', op: 'get', id: 99, path: DATA });
+  await tick();
+  assert.equal(f.posted.filter((m) => m.op === 'get').length, 1, 'a listed path is still relayed');
+  // The text widget marks its markup frame, so its relay keeps working.
+  assert.match(read('routes/widgets.js'), /<iframe sandbox="allow-scripts" srcdoc="\$\{escapeHtml\(innerBridged\)\}" data-st-bridge><\/iframe>/);
+});
+
+test('dashboard: only frames it marked as previews, whatever any other frame asks', async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, '..', 'frontend', 'js', 'components', 'frame-asset-bridge.js')).href);
+  const preview = { contentWindow: { id: 'preview' } };
+  const designerUrl = { contentWindow: { id: 'external' } };
+  const saved = globalThis.document;
+  globalThis.document = { querySelectorAll: () => [preview, designerUrl] };
+  try {
+    assert.equal(mod.markPreviewFrame(preview), preview);
+    assert.equal(mod.isPreviewFrame(preview.contentWindow), true);
+    assert.equal(mod.isPreviewFrame(designerUrl.contentWindow), false, 'a frame of another site');
+    assert.equal(mod.isPreviewFrame({ id: 'gone' }), false);
+  } finally { if (saved === undefined) delete globalThis.document; else globalThis.document = saved; }
+  const src = read('../frontend/js/components/frame-asset-bridge.js');
+  assert.match(src, /answerFrameAssetRequest\(ev, \{ isOurFrame: isPreviewFrame \}\)/);
+  assert.ok(!/ok: true[^\n]*\n[^\n]*isOurFrame = \(src\) => Array/.test(src));
+  // Every preview the dashboard mounts marks its frame where it makes it.
+  for (const f of ['components/history-modal.js', 'views/reviews.js', 'views/kiosk.js', 'views/templates.js', 'views/widgets.js']) {
+    assert.match(read('../frontend/js/' + f), /markPreviewFrame\(/, f);
+  }
+});
+
+test('dashboard: at most MAX_IN_FLIGHT fetches at once for one frame', async () => {
+  const { answerFrameAssetRequest, MAX_IN_FLIGHT } = await import(pathToFileURL(path.join(ROOT, '..', 'frontend', 'js', 'components', 'frame-asset-bridge.js')).href);
+  assert.ok(MAX_IN_FLIGHT >= 2 && MAX_IN_FLIGHT <= 8);
+  const release = [];
+  let calls = 0;
+  let held = true;
+  const fetchFn = () => { calls++; if (!held) return Promise.resolve(new Response('{}', { status: 200 })); return new Promise((res) => release.push(() => res(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })))); };
+  const replies = [];
+  const win = { postMessage: (m) => replies.push(m) };
+  const other = { postMessage: (m) => replies.push({ other: true, ...m }) };
+  const isOurFrame = () => true;
+  const ask = (src, id) => answerFrameAssetRequest({ source: src, data: { type: 'st-frame-bridge', op: 'get', id, path: DATA } }, { fetchFn, isOurFrame });
+  const running = [];
+  for (let i = 1; i <= MAX_IN_FLIGHT + 2; i++) running.push(ask(win, i));
+  await tick(10);
+  assert.equal(calls, MAX_IN_FLIGHT, 'the ones over the cap are not fetched');
+  assert.deepEqual(replies.map((r) => [r.id, r.ok]), [[MAX_IN_FLIGHT + 1, false], [MAX_IN_FLIGHT + 2, false]]);
+  running.push(ask(other, 50));
+  await tick(10);
+  assert.equal(calls, MAX_IN_FLIGHT + 1, 'the cap is per frame');
+  held = false;
+  release.splice(0).forEach((r) => r());
+  await Promise.all(running);
+  assert.equal(replies.filter((r) => r.ok).length, MAX_IN_FLIGHT + 1);
+  await ask(win, 60).then(() => {});
+  assert.equal(calls, MAX_IN_FLIGHT + 2, 'a finished fetch frees its slot');
+});
+
+test('player: answers only frames of its own pages, with the same per-frame cap', () => {
+  const p = read('player/index.html');
+  const h = p.slice(p.indexOf('function frameBridgeFrame(f) {'), p.indexOf('async function answerFrameBridge('));
+  assert.match(h, /if \(!src\) return true;/, 'a srcdoc frame is the player\'s own');
+  assert.match(h, /new URL\(src, location\.href\)\.origin === location\.origin/, 'a webpage item framing another site is not');
+  assert.match(h, /f\.contentWindow === ev\.source && frameBridgeFrame\(f\)/);
+  const a = p.slice(p.indexOf('async function answerFrameBridge('), p.indexOf('async function answerFrameBridge(') + 1600);
+  assert.match(a, /running < FRAME_BRIDGE_MAX_IN_FLIGHT/);
+  assert.match(a, /finally \{\s*frameBridgeInFlight\.set\(win/);
 });

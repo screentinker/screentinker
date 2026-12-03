@@ -2243,7 +2243,7 @@ function renderText(c, _iframeSandbox = 'allow-scripts', legacyDataFrame = false
   * { margin:0; padding:0; }
   html, body { width:100vw; height:100vh; overflow:hidden; background:${safeCss(c.background, 'transparent')}; }
   iframe { width:100%; height:100%; border:0; display:block; }
-</style></head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(innerBridged)}"></iframe></body></html>`;
+</style></head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(innerBridged)}" data-st-bridge></iframe></body></html>`;
 }
 
 function renderWebpage(c, iframeSandbox = 'allow-scripts', origin, legacy = false) {

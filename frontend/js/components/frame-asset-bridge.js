@@ -10,18 +10,38 @@
  * dashboard: the page is a same-origin client WITH the proxy's cookie, so it fetches those files and
  * hands the bytes back.
  *
- * Only to a frame this page mounted, only same-origin /uploads/content and /fonts paths (which the
- * frame shows anyway), each fetched once per page load (small files are kept for the next preview),
- * and nothing over the size cap. Without a proxy nothing has failed, nothing is asked for, and
+ * Only to a preview frame this page marked (markPreviewFrame), only same-origin /uploads/content
+ * and /fonts paths exactly as written (which the frame shows anyway), each fetched once per page
+ * load (small files are kept for the next preview), and nothing over the size cap. Without a proxy nothing has failed, nothing is asked for, and
  * nothing happens.
  */
 
 const MAX_BYTES = 128 * 1024 * 1024;
 const fetched = new Map();   // path -> Promise<Blob|null>
 
+/*
+ * ⚠️ A path is fetched only as written. The rules accept `%`, and the URL parser turns an encoded
+ * dot segment (`%2e%2e`) into `..` when fetch() builds the request: /uploads/content/%2e%2e/%2e%2e/
+ * api/auth/me passed and fetched /api/auth/me with the proxy's cookie. So no literal `..`, no
+ * encoded dot, slash or backslash before the query, and the path must resolve to itself on this
+ * origin. The player and the frame script do the same (test/frame-bridge.test.js).
+ */
+export function samePath(p) {
+  if (typeof p !== 'string' || p.charAt(0) !== '/') return false;
+  const q = p.indexOf('?');
+  const head = q < 0 ? p : p.slice(0, q);
+  if (head.indexOf('..') >= 0 || /%(?:2e|2f|5c)/i.test(head)) return false;
+  const origin = (typeof location !== 'undefined' && location.origin && location.origin !== 'null') ? location.origin : 'http://localhost';
+  try {
+    const u = new URL(p, origin);
+    // Compared decoded: the parser percent-encodes a name like café.woff2, which is the same file.
+    return u.origin === origin && decodeURI(u.pathname + u.search) === decodeURI(p);
+  } catch { return false; }
+}
+
 export function mediaPath(p) {
   if (typeof p !== 'string' || p.length > 512 || p.indexOf('/uploads/content/') !== 0) return null;
-  if (p.indexOf('..') >= 0 || /[\\#\s]/.test(p)) return null;
+  if (/[\\#\s]/.test(p) || !samePath(p)) return null;
   const q = p.indexOf('?');
   if (q >= 0 && !/^\?rev=[A-Za-z0-9._-]{1,64}$/.test(p.slice(q))) return null;
   return p;
@@ -29,7 +49,7 @@ export function mediaPath(p) {
 
 export function fontPath(p) {
   return typeof p === 'string' && p.length < 512 && p.indexOf('/fonts/') === 0
-    && p.indexOf('..') < 0 && !/[?#\\\s]/.test(p) ? p : null;
+    && !/[?#\\\s]/.test(p) && samePath(p) ? p : null;
 }
 
 const KEEP_BYTES = 8 * 1024 * 1024;
@@ -72,11 +92,17 @@ export const FRAME_BRIDGE_RULES = [
 ];
 
 export function frameBridgePath(p) {
-  if (typeof p !== 'string' || !p || p.length > 2048) return null;
-  const q = p.indexOf('?');
-  if ((q < 0 ? p : p.slice(0, q)).indexOf('..') >= 0) return null;
+  if (typeof p !== 'string' || !p || p.length > 2048 || !samePath(p)) return null;
   return FRAME_BRIDGE_RULES.some((r) => r.test(p)) ? p : null;
 }
+
+/*
+ * At most this many fetches in flight for one frame, so a frame cannot have this page pull blob
+ * after blob of up to MAX_BYTES at once and run the tab out of memory. A widget asks for a handful
+ * at a time; one over the cap gets "no" at once and keeps its own failure.
+ */
+export const MAX_IN_FLIGHT = 4;
+const inFlight = new WeakMap();   // frame window -> fetches running for it
 
 async function answerBridge(ev, d, fetchFn) {
   if (d.op === 'hello') {
@@ -86,7 +112,10 @@ async function answerBridge(ev, d, fetchFn) {
   if (d.op !== 'get') return;
   const reply = { type: 'st-frame-bridge', op: 'reply', id: d.id, ok: false };
   const p = typeof d.id === 'number' ? frameBridgePath(d.path) : null;
-  if (p) {
+  const src = ev.source;
+  const running = inFlight.get(src) || 0;
+  if (p && running < MAX_IN_FLIGHT) {
+    inFlight.set(src, running + 1);
     try {
       // Not cached here: a board's data.json is polled for changes.
       const r = await fetchFn(p, { credentials: 'same-origin', redirect: 'error' });
@@ -97,9 +126,11 @@ async function answerBridge(ev, d, fetchFn) {
       } else {
         try { if (r.body && r.body.cancel) r.body.cancel(); } catch { /* */ }
       }
-    } catch { /* the frame keeps its own failure */ }
+    } catch { /* the frame keeps its own failure */ } finally {
+      inFlight.set(src, (inFlight.get(src) || 1) - 1);
+    }
   }
-  try { ev.source.postMessage(reply, '*'); } catch { /* frame gone */ }
+  try { src.postMessage(reply, '*'); } catch { /* frame gone */ }
 }
 
 /* Answer one message. Exported for the tests; `fetchFn` and `isOurFrame` are injected there. */
@@ -129,10 +160,25 @@ export async function answerFrameAssetRequest(ev, { fetchFn = fetch, isOurFrame 
   if (any) { try { ev.source.postMessage({ type: 'st-slide-fonts-reply', files }, '*'); } catch { /* frame gone */ } }
 }
 
+/*
+ * ⚠️ ONLY THE PREVIEW FRAMES THIS DASHBOARD MOUNTS. The dashboard also frames pages that are not
+ * ours (a designer URL element, a remote URL in the content library, plugin pages). Those get
+ * nothing: a preview frame is marked where it is made (markPreviewFrame), and every other frame is
+ * ignored whatever it asks, its hello included.
+ */
+const previewFrames = new WeakSet();
+export function markPreviewFrame(frame) {
+  if (frame) previewFrames.add(frame);
+  return frame;
+}
+export function isPreviewFrame(win) {
+  if (!win || typeof document === 'undefined') return false;
+  return Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => previewFrames.has(f) && f.contentWindow === win);
+}
+
 let installed = false;
 export function installFrameAssetBridge() {
   if (installed || typeof window === 'undefined') return;
   installed = true;
-  const isOurFrame = (src) => Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === src);
-  window.addEventListener('message', (ev) => { answerFrameAssetRequest(ev, { isOurFrame }); });
+  window.addEventListener('message', (ev) => { answerFrameAssetRequest(ev, { isOurFrame: isPreviewFrame }); });
 }

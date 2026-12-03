@@ -149,8 +149,10 @@ describe('dashboard preview behind a login proxy', { skip: SKIP }, () => {
       await page.evaluate((t) => localStorage.setItem('token', t), srv.token);
       await page.goto(proxy.base + '/app', { waitUntil: 'networkidle2' });
       // Mounted exactly as the dashboard's previews mount a widget: sandboxed to allow-scripts.
-      await page.evaluate((src) => {
-        const f = document.createElement('iframe');
+      // Marked as a preview where it is made, as the dashboard's own previews are (markPreviewFrame).
+      await page.evaluate(async (src) => {
+        const { markPreviewFrame } = await import('/js/components/frame-asset-bridge.js');
+        const f = markPreviewFrame(document.createElement('iframe'));
         f.setAttribute('sandbox', 'allow-scripts');
         f.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999';
         f.src = src;
@@ -162,6 +164,33 @@ describe('dashboard preview behind a login proxy', { skip: SKIP }, () => {
       }, 30000);
       assert.ok(shown, `the dashboard did not fill in the photo: ${JSON.stringify(await slideState(page))}\nlog:\n${page.logs.slice(-15).join('\n')}`);
       assert.ok(shown.img.blob, 'handed over by the dashboard page');
+    } finally { await ctx.close(); }
+  });
+
+  test('the dashboard does not answer a frame it did not mark (a designer URL element, a plugin page)', async () => {
+    const photo = await srv.upload(pngFile(), 'image/png');
+    const w = await srv.api('POST', '/widgets', { widget_type: 'slide', name: 'Stranger', config: { template: {
+      background: '#203040',
+      elements: [{ kind: 'image', slot: 'p', content_id: photo.id, box: { x: 5, y: 5, w: 40, h: 40 } }] }, fields: {} } });
+    const ctx = await browser.createBrowserContext();
+    const page = await playerPage(ctx);
+    try {
+      await page.goto(proxy.base + '/__proxy_login');
+      await page.evaluate((t) => localStorage.setItem('token', t), srv.token);
+      await page.goto(proxy.base + '/app', { waitUntil: 'networkidle2' });
+      await page.evaluate((src) => {
+        const f = document.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-scripts');
+        f.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999';
+        f.src = src;
+        document.body.appendChild(f);
+      }, `/api/widgets/${w.id}/render?rev=${Date.now()}`);
+      // Give it the time the marked frame needs, then check it is still without the photo.
+      await waitFor(async () => { const s = await slideState(page); return s && s.img ? s : null; }, 15000);
+      await new Promise((r) => setTimeout(r, 4000));
+      const s = await slideState(page);
+      assert.ok(s && s.img, 'the slide page rendered');
+      assert.ok(!(s.img.w > 0 && s.img.blob), `an unmarked frame was answered: ${JSON.stringify(s)}`);
     } finally { await ctx.close(); }
   });
 
@@ -233,9 +262,10 @@ x.send();
       await page.goto(proxy.base + '/__proxy_login');
       await page.evaluate((t) => localStorage.setItem('token', t), srv.token);
       await page.goto(proxy.base + '/app', { waitUntil: 'networkidle2' });
-      await page.evaluate((srcs) => {
+      await page.evaluate(async (srcs) => {
+        const { markPreviewFrame } = await import('/js/components/frame-asset-bridge.js');
         for (const src of srcs) {
-          const f = document.createElement('iframe');
+          const f = markPreviewFrame(document.createElement('iframe'));
           f.setAttribute('sandbox', 'allow-scripts');   // as the dashboard mounts them
           f.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999';
           f.src = src;

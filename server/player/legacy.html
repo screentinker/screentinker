@@ -1194,9 +1194,21 @@ window.addEventListener("message", (ev) => {
   if (!navigator.serviceWorker) return;
   answerSlideMedia(ev.source, d.ids.slice(0, 48));
 });
+function bridgeSamePath(p) {
+  if (typeof p !== "string" || p.charAt(0) !== "/") return false;
+  const q = p.indexOf("?");
+  const head = q < 0 ? p : p.slice(0, q);
+  if (head.indexOf("..") >= 0 || /%(?:2e|2f|5c)/i.test(head)) return false;
+  try {
+    const u = new URL(p, location.origin);
+    return u.origin === location.origin && decodeURI(u.pathname + u.search) === decodeURI(p);
+  } catch (e) {
+    return false;
+  }
+}
 function slideMediaPath(p) {
   if (typeof p !== "string" || p.length > 512 || p.indexOf("/uploads/content/") !== 0) return null;
-  if (p.indexOf("..") >= 0 || /[\\#\s]/.test(p)) return null;
+  if (/[\\#\s]/.test(p) || !bridgeSamePath(p)) return null;
   const q = p.indexOf("?");
   if (q >= 0 && !/^\?rev=[A-Za-z0-9._-]{1,64}$/.test(p.slice(q))) return null;
   return p;
@@ -1245,15 +1257,24 @@ var FRAME_BRIDGE_RULES = [
   /^\/api\/templates\/asset\/[0-9a-f]{64}\/[^?#\\\s]+$/
 ];
 function frameBridgePath(p) {
-  if (typeof p !== "string" || !p || p.length > 2048) return null;
-  const q = p.indexOf("?");
-  if ((q < 0 ? p : p.slice(0, q)).indexOf("..") >= 0) return null;
+  if (typeof p !== "string" || !p || p.length > 2048 || !bridgeSamePath(p)) return null;
   return FRAME_BRIDGE_RULES.some((r) => r.test(p)) ? p : null;
 }
+function frameBridgeFrame(f) {
+  const src = f.getAttribute("src");
+  if (!src) return true;
+  try {
+    return new URL(src, location.href).origin === location.origin;
+  } catch (e) {
+    return false;
+  }
+}
+var FRAME_BRIDGE_MAX_IN_FLIGHT = 4;
+var frameBridgeInFlight = /* @__PURE__ */ new WeakMap();
 window.addEventListener("message", (ev) => {
   const d = ev.data;
   if (!d || d.type !== "st-frame-bridge" || !ev.source) return;
-  const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source);
+  const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source && frameBridgeFrame(f));
   if (!ours) return;
   if (d.op === "hello") {
     try {
@@ -1268,7 +1289,9 @@ function answerFrameBridge(win, d) {
   return __async(this, null, function* () {
     const reply = { type: "st-frame-bridge", op: "reply", id: d.id, ok: false };
     const p = typeof d.id === "number" ? frameBridgePath(d.path) : null;
-    if (p) {
+    const running = frameBridgeInFlight.get(win) || 0;
+    if (p && running < FRAME_BRIDGE_MAX_IN_FLIGHT) {
+      frameBridgeInFlight.set(win, running + 1);
       try {
         const r = yield fetch(p, { credentials: "same-origin", redirect: "error" });
         const ctype = r.headers.get("content-type") || "";
@@ -1287,6 +1310,8 @@ function answerFrameBridge(win, d) {
           }
         }
       } catch (e) {
+      } finally {
+        frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
       }
     }
     try {
@@ -1339,7 +1364,7 @@ function answerSlideMedia(win, ids) {
   });
 }
 function slideFontPath(p) {
-  return typeof p === "string" && p.length < 512 && p.indexOf("/fonts/") === 0 && p.indexOf("..") < 0 && !/[?#\\]/.test(p) ? p : null;
+  return typeof p === "string" && p.length < 512 && p.indexOf("/fonts/") === 0 && !/[?#\\]/.test(p) && bridgeSamePath(p) ? p : null;
 }
 window.addEventListener("message", (ev) => {
   const d = ev.data;
