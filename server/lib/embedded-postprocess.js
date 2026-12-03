@@ -32,7 +32,9 @@ const { parseColorToRgba, safeHexColor, fitImageOntoCanvas } = require('./embedd
 // Jimp 2's PNG encoder picks the colour type itself (palette / greyscale / RGB) from the pixels,
 // where Jimp 1 always wrote 8-bit RGBA. PNGs from here go to devices and are compared
 // byte-for-byte in tests, so pin RGBA (PNG colour type 6) to keep the output identical to 1.x.
-const PNG_RGBA = Object.freeze({ colorType: 6 });
+// icc: false because Jimp 2 also re-embeds a source's ICC profile (an iCCP chunk) on encode; with
+// it off, Jimp converts the pixels to sRGB instead, so a device gets plain untagged sRGB as before.
+const PNG_RGBA = Object.freeze({ colorType: 6, icc: false });
 
 // ─── Dithering algorithms ──────────────────────────────────────────────────────
 
@@ -598,7 +600,12 @@ async function encodeColour(pngBuffer, { width, height, format = 'jpeg', quality
     return { buffer: await img.getBuffer('image/png', PNG_RGBA), contentType: 'image/png' };
   }
   const q = Math.max(1, Math.min(100, Math.round(Number(quality) || 85)));
-  return { buffer: await img.getBuffer('image/jpeg', { quality: q }), contentType: 'image/jpeg' };
+  // Jimp 2 defaults to 4:2:0 chroma subsampling below quality 90; Jimp 1 always wrote 4:4:4.
+  // These frames are mostly text and UI on a TV, where 4:2:0 fringes coloured text, so keep 4:4:4.
+  return {
+    buffer: await img.getBuffer('image/jpeg', { quality: q, chromaSubsampling: '4:4:4', icc: false }),
+    contentType: 'image/jpeg',
+  };
 }
 
 module.exports = { postprocess, encodeColour, UnpackableWidthError, packGray4, toRGB888, toRGB565 };

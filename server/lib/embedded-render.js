@@ -22,7 +22,9 @@ const { assertSafeUrl, guardedRequest, SsrfError } = require('./ssrf-guard');
 // Jimp 2's PNG encoder picks the colour type itself (palette / greyscale / RGB) from the pixels,
 // where Jimp 1 always wrote 8-bit RGBA. PNGs from here go to devices and are compared
 // byte-for-byte in tests, so pin RGBA (PNG colour type 6) to keep the output identical to 1.x.
-const PNG_RGBA = Object.freeze({ colorType: 6 });
+// icc: false because Jimp 2 also re-embeds a source's ICC profile (an iCCP chunk) on encode; with
+// it off, Jimp converts the pixels to sRGB instead, so a device gets plain untagged sRGB as before.
+const PNG_RGBA = Object.freeze({ colorType: 6, icc: false });
 
 // Server-side fetches of an operator-supplied remote_url must go through guardedRequest, which vets
 // the URL, PINS the socket to the vetted IP (defeating DNS-rebinding) and re-vets every redirect hop.
