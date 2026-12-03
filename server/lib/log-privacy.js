@@ -197,12 +197,15 @@ function scrubOwnRows(db, userId, all) {
  * `have` is the set of existing table names; `extraAddresses` are addresses known to the caller only
  * (a SCIM user name whose row it already removed). Returns { addresses, activity_log, scim_events, revisions, names }.
  */
-function scrubPerson(db, userId, have, { extraAddresses = [] } = {}) {
+function scrubPerson(db, userId, have, { extraAddresses = [], batch = null } = {}) {
   const out = { addresses: 0, activity_log: 0, scim_events: 0, revisions: 0, names: 0 };
   const { all, shared: addrs } = knownAddresses(db, userId, have, extraAddresses);
   out.addresses = all.size;
   if (have.has('activity_log')) out.activity_log += scrubOwnRows(db, userId, all);
-  if (addrs.size) {
+  // A batch of deletions (lib/account-cleanup.js) scans everybody's rows ONCE for all of them, after
+  // the batch (scrubBatch): one full scan per account would stall the server for a minute on a big log.
+  if (batch) { for (const a of addrs) batch.add(a); }
+  else if (addrs.size) {
     const re = addressPattern(addrs);
     for (const t of Object.keys(SCRUB_SELECT)) if (have.has(t)) out[t] += scrubTable(db, t, addrs, re);
   }
@@ -213,4 +216,111 @@ function scrubPerson(db, userId, have, { extraAddresses = [] } = {}) {
   return out;
 }
 
-module.exports = { personRef, maskEmail, addressPattern, maskMatches, knownAddresses, scrubPerson };
+// The batch form: one pass over every row that has an '@' at all, matching whole address tokens
+// against the set in JS. Cost does not grow with the number of addresses.
+const BATCH_SELECT = Object.freeze({
+  activity_log: "SELECT id AS rid, details AS a, NULL AS b FROM activity_log WHERE instr(details, '@') > 0",
+  scim_events: "SELECT id AS rid, resource AS a, detail AS b FROM scim_events WHERE instr(resource, '@') > 0 OR instr(detail, '@') > 0",
+  revisions: "SELECT id AS rid, actor_label AS a, NULL AS b FROM revisions WHERE instr(actor_label, '@') > 0",
+});
+
+function maskTokens(text, set) {
+  if (typeof text !== 'string' || !text) return text;
+  ADDRESS_RE.lastIndex = 0;
+  return text.replace(ADDRESS_RE, (m) => (set.has(m.toLowerCase()) ? maskEmail(m) : m));
+}
+
+/**
+ * Mask every address in `addresses` (lowercased, gathered by scrubPerson's `batch`) wherever it is
+ * still spelled out, in one scan per table. Run it in a transaction. Returns { table: rowsChanged }.
+ */
+function scrubBatch(db, addresses) {
+  const out = {};
+  if (!addresses || !addresses.size) return out;
+  const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
+  for (const t of Object.keys(BATCH_SELECT)) {
+    if (!have.has(t)) continue;
+    const upd = db.prepare(SCRUB_UPDATE[t]);
+    let n = 0;
+    for (const r of db.prepare(BATCH_SELECT[t]).all()) {   // .all(): no writes while a cursor is open
+      const a = maskTokens(r.a, addresses), b = maskTokens(r.b, addresses);
+      if (a === r.a && b === r.b) continue;
+      if (t === 'scim_events') upd.run(a, b, r.rid); else upd.run(a, r.rid);
+      n++;
+    }
+    out[t] = n;
+  }
+  return out;
+}
+
+/*
+ * ONE-TIME (db/database.js): stale-account cleanup rows written before this release listed the
+ * addresses (`emails=a@x,b@y`), and cut the list at 1500 characters, so the last entry could be a
+ * fragment no deletion can recognise as anyone's address. Every entry, and the cut fragment, is
+ * masked once; new rows list `users=user <id> (a***@x)`. Returns the number of rows changed.
+ */
+const CLEANUP_ACTIONS = ['cleanup_stale_accounts', 'cleanup_stale_accounts_warned'];
+function maskListEntry(item) {
+  const v = item.trim();
+  if (!v || v.includes('***')) return item;
+  if (v.indexOf('@') > 0) return maskEmail(v);
+  return `${v[0]}***`;
+}
+function maskLegacyCleanupLists(db) {
+  const rows = db.prepare(`SELECT id, details FROM activity_log WHERE action IN (?, ?) AND details LIKE '%emails=%'`).all(...CLEANUP_ACTIONS);
+  const upd = db.prepare('UPDATE activity_log SET details = ? WHERE id = ?');
+  let n = 0;
+  for (const r of rows) {
+    const i = r.details.indexOf('emails=');
+    const head = r.details.slice(0, i + 'emails='.length);
+    const next = head + r.details.slice(head.length).split(',').map(maskListEntry).join(',');
+    if (next !== r.details) { upd.run(next, r.id); n++; }
+  }
+  return n;
+}
+
+/*
+ * READING: a reference to an account that still exists shows its live address again.
+ *
+ * Rows name people as "user <id> (p***@acme.test)". While that account exists, an admin who could
+ * see who it is should not have to look the id up, so the activity view (services/activity.js
+ * getActivity) and the SCIM events list swap the masked part for the live address, for viewers
+ * `canSee` allows. Once the account is gone there is nothing to look up and the masked form stays.
+ */
+const REF_RE = /\buser ([A-Za-z0-9][A-Za-z0-9_.:-]{0,99}) \(([^()\s@]*\*\*\*@[^()\s]+)\)/g;
+
+/** The account ids referenced in `texts` (personRef form). */
+function referencedIds(texts) {
+  const ids = new Set();
+  for (const t of texts) {
+    if (typeof t !== 'string' || !t.includes('***@')) continue;
+    REF_RE.lastIndex = 0;
+    for (const m of t.matchAll(REF_RE)) ids.add(m[1]);
+  }
+  return ids;
+}
+
+/**
+ * Live { id: email } for the referenced accounts that exist and `canSee(id)` allows. One query per
+ * 500 ids.
+ */
+function liveAddresses(db, ids, canSee = () => true) {
+  const out = new Map();
+  const list = [...ids].filter((id) => canSee(id));
+  for (let i = 0; i < list.length; i += 500) {
+    const chunk = list.slice(i, i + 500);
+    for (const r of db.prepare(`SELECT id, email FROM users WHERE id IN (${chunk.map(() => '?').join(',')})`).all(...chunk)) {
+      if (r.email) out.set(r.id, r.email);
+    }
+  }
+  return out;
+}
+
+/** `text` with each reference to an account in `live` showing its live address. */
+function revealRefs(text, live) {
+  if (typeof text !== 'string' || !live.size || !text.includes('***@')) return text;
+  REF_RE.lastIndex = 0;
+  return text.replace(REF_RE, (m, id) => (live.has(id) ? `user ${id} (${live.get(id)})` : m));
+}
+
+module.exports = { personRef, maskEmail, addressPattern, maskMatches, knownAddresses, scrubPerson, scrubBatch, maskLegacyCleanupLists, referencedIds, liveAddresses, revealRefs };

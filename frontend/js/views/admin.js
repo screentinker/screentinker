@@ -914,7 +914,7 @@ async function loadUsers() {
         </tr></thead>
         <tbody>
           ${users.map(u => `
-            <tr style="border-bottom:1px solid var(--border)" data-filter-text="${esc([u.name, u.email, workspaceSummary(u)].filter(Boolean).join(' ').toLowerCase())}" data-filter-kind="${isPlatformStaffRole(u.role) ? 'platform' : 'user'}">
+            <tr style="border-bottom:1px solid var(--border)" data-filter-text="${esc([u.id, u.name, u.email, workspaceSummary(u)].filter(Boolean).join(' ').toLowerCase())}" data-filter-kind="${isPlatformStaffRole(u.role) ? 'platform' : 'user'}">
               <!-- ESCAPED: these come from self-registration and from an identity provider's
                    email claim, so they are attacker-chosen. A reviewer registered an address whose
                    local part was an img tag with an onerror handler, anonymously, and got script

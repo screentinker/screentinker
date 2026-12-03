@@ -79,10 +79,11 @@ router.put('/:orgId/members/:userId/email', requireAuth, requireOrgAdmin, (req, 
     throw e;
   }
   const org = db.prepare('SELECT name FROM organizations WHERE id = ?').get(orgId) || { name: '' };
-  // Masked (lib/log-privacy.js): both rows outlive the account they describe.
-  const { personRef, maskEmail } = require('../lib/log-privacy');
-  logActivity(req.user.id, 'org:member_email_changed', `${org.name}: ${personRef(target.id, target.email)} to ${maskEmail(email)}`, null, getClientIp(req));
-  logActivity(target.id, 'auth:email_changed', `from ${maskEmail(target.email)} to ${maskEmail(email)} by an organization admin`, null, getClientIp(req));
+  // ⚠️ Plain on purpose: the person's own auth:email_changed row is how lib/log-privacy.js learns
+  // their old address, so that a deletion can still find it elsewhere. Both rows are masked when the
+  // account is deleted (the admin's row by text, from the addresses learned from theirs).
+  logActivity(req.user.id, 'org:member_email_changed', `${org.name}: ${target.email} to ${email}`, null, getClientIp(req));
+  logActivity(target.id, 'auth:email_changed', `from ${target.email} to ${email} by an organization admin`, null, getClientIp(req));
   sendEmailChangedNotice({ name: target.name, oldEmail: target.email, newEmail: email, by: { org: org.name || 'your organization' } })
     .catch((e) => console.warn('[org-member-email] notice failed:', e && e.message));
   emailChange.syncStripeEmail(target.id, email);

@@ -6055,6 +6055,26 @@ const V3_EXISTING_USERS_ID = 'v3_0_existing_users';
   }
 })();
 
+/*
+ * Stale-account cleanup rows used to list the addresses of the accounts they deleted or warned, cut
+ * at 1500 characters (a cut address cannot be found by a later account deletion). Masked once
+ * (lib/log-privacy.js maskLegacyCleanupLists); new rows name accounts by id and masked address.
+ */
+const CLEANUP_LIST_MASK_ID = 'activity_cleanup_lists_masked';
+(function maskCleanupLists() {
+  try {
+    if (db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(CLEANUP_LIST_MASK_ID)) return;
+    const n = db.transaction(() => {
+      const changed = require('../lib/log-privacy').maskLegacyCleanupLists(db);
+      db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(CLEANUP_LIST_MASK_ID);
+      return changed;
+    })();
+    if (n) console.log(`[migrate] ${n} account-cleanup log row(s): addresses masked`);
+  } catch (e) {
+    console.error(`[migrate] masking account-cleanup log rows failed (will retry next boot): ${e.message}`);
+  }
+})();
+
 // 3.0: remember that this install has been upgraded (the self-hosted sponsor ask treats an upgraded
 // install as an established one; routes/auth.js accountSummary).
 if (_bootUpgraded) {
@@ -6076,6 +6096,17 @@ try {
     db.exec('CREATE INDEX IF NOT EXISTS idx_activity_log_ws_time ON activity_log(workspace_id, created_at)');
   }
 } catch (e) { console.error(`[migrate] could not create idx_activity_log_ws_time: ${e.message}`); }
+/*
+ * Deleting an account clears activity_log.acting_user_id (lib/user-deletion.js) and the foreign key
+ * on it is checked when the users row goes: without an index each was a scan of the whole log, two
+ * per deleted account (about 50 ms at a million rows; a 500-account stale cleanup spent half a
+ * minute there). Partial: the column is NULL on nearly every row.
+ */
+try {
+  if (db.prepare('PRAGMA table_info(activity_log)').all().some((c) => c.name === 'acting_user_id')) {
+    db.exec('CREATE INDEX IF NOT EXISTS idx_activity_log_acting_user ON activity_log(acting_user_id) WHERE acting_user_id IS NOT NULL');
+  }
+} catch (e) { console.error(`[migrate] could not create idx_activity_log_acting_user: ${e.message}`); }
 // Payment is moving from the person to the organization (lib/org-billing.js). Step 1: the
 // organization's copy of its owner's billing state is filled and kept in step by triggers. Nothing
 // reads it yet; `users` stays the source of truth. LAST, so every column it copies already exists.

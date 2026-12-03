@@ -142,9 +142,11 @@ function logSuccessfulLogin(userId, email, ip) {
     const ws = db.prepare(
       'SELECT workspace_id FROM workspace_members WHERE user_id = ? ORDER BY joined_at ASC LIMIT 1'
     ).get(userId);
-    // The row is theirs by user_id; the address only masked (lib/log-privacy.js): it outlives the account.
+    // ⚠️ The address stays plain in the person's OWN row: it is how lib/log-privacy.js learns every
+    // address they signed in with, to find it in other rows when the account is deleted (a failed
+    // login typed with an old one). Their own rows are masked at that point (scrubOwnRows).
     db.prepare('INSERT INTO activity_log (user_id, action, details, ip_address, workspace_id) VALUES (?, ?, ?, ?, ?)')
-      .run(userId, 'auth:login_success', email ? maskEmail(email) : null, ip, ws?.workspace_id || null);
+      .run(userId, 'auth:login_success', email, ip, ws?.workspace_id || null);
   } catch {}
   stampLastLogin(userId);
 }
@@ -472,7 +474,7 @@ router.post('/login', (req, res) => {
   // #472). A different answer for the right password during the lock lets an attacker keep
   // guessing straight through it and stop on the changed answer: the lock would stop nothing.
   if (loginLockout.isLocked(user.id)) {
-    loginLockout.warnLocked(user.id, `${email} (user ${user.id})`);
+    loginLockout.warnLocked(user.id, personRef(user.id, user.email));
     logFailedLogin(email, getClientIp(req), 'Locked out (too many failed passwords)', AUTH_METHOD.PASSWORD);
     return res.status(401).json({ error: 'Invalid email or password' });
   }
@@ -499,7 +501,7 @@ router.post('/login', (req, res) => {
     const rec = loginLockout.recordFailure(user.id);
     if (rec.lockedUntil) {
       logActivity(null, 'auth:login_locked', `${personRef(user.id, user.email)} - locked after repeated failures`, null, getClientIp(req));
-      loginLockout.warnLocked(user.id, `${email} (user ${user.id})`);
+      loginLockout.warnLocked(user.id, personRef(user.id, user.email));
     }
     logFailedLogin(email, getClientIp(req), 'Wrong password', AUTH_METHOD.PASSWORD);
     return res.status(401).json({ error: 'Invalid email or password' });
@@ -716,7 +718,7 @@ router.post('/forgot-password', (req, res) => {
         if (!emailSvc.isConfigured()) {
           // Loud, because the user will wait for an email that can never arrive and the
           // generic response cannot tell them.
-          console.error(`[password-reset] NO EMAIL TRANSPORT CONFIGURED — reset requested for ${email} cannot be delivered.`);
+          console.error(`[password-reset] NO EMAIL TRANSPORT CONFIGURED: reset requested for ${personRef(user.id, user.email)} cannot be delivered.`);
         } else {
           const token = passwordReset.issue(user.id);
           sendPasswordResetEmail(user, token, req).catch(e =>
@@ -751,11 +753,11 @@ router.post('/reset-password', (req, res) => {
    */
   if (isOrphanedFederated(u)) {
     db.prepare("UPDATE users SET auth_provider = 'local', provider_id = NULL WHERE id = ?").run(userId);
-    console.log(`[password-reset] ${u.email} reclaimed from deleted provider ${u.auth_provider}`);
+    console.log(`[password-reset] ${personRef(u.id, u.email)} reclaimed from deleted provider ${u.auth_provider}`);
     logActivity(userId, 'auth:federated_account_reclaimed', `was ${u.auth_provider}`, null, getClientIp(req));
   }
   logActivity(userId, 'auth:password_reset_completed', null, null, getClientIp(req));
-  console.log(`[password-reset] password changed for ${u ? u.email : userId}`);
+  console.log(`[password-reset] password changed for ${personRef(userId, u && u.email)}`);
   // No session on purpose — see above.
   return res.json({ ok: true, message: 'Password updated. You can now sign in.' });
 });
@@ -1357,7 +1359,8 @@ router.post('/me/email', requireAuth, (req, res) => {
   const token = emailChange.request(user.id, email);
   sendEmailChangeConfirm(user, email, token, req).catch((e) => console.warn('[email-change] confirm mail failed:', e && e.message));
   sendEmailChangeRequestedNotice(user, email).catch((e) => console.warn('[email-change] notice mail failed:', e && e.message));
-  logActivity(user.id, 'auth:email_change_requested', `to ${maskEmail(email)}`, null, getClientIp(req));
+  // Plain in their own row on purpose (see logSuccessfulLogin): masked when the account is deleted.
+  logActivity(user.id, 'auth:email_change_requested', `to ${email}`, null, getClientIp(req));
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   res.json({ ok: true, pending: emailChange.pending(fresh) });
 });
@@ -1393,7 +1396,8 @@ router.post('/confirm-email-change', express.urlencoded({ extended: false, limit
     return res.redirect(303, `/app#/login?email_change_error=${r.code === 'email_taken' ? 'taken' : 'invalid'}`);
   }
   const user = db.prepare('SELECT name FROM users WHERE id = ?').get(r.userId) || {};
-  logActivity(r.userId, 'auth:email_changed', `from ${maskEmail(r.oldEmail)} to ${maskEmail(r.newEmail)}`, null, getClientIp(req));
+  // Plain in their own row on purpose (see logSuccessfulLogin): masked when the account is deleted.
+  logActivity(r.userId, 'auth:email_changed', `from ${r.oldEmail} to ${r.newEmail}`, null, getClientIp(req));
   sendEmailChangedNotice({ name: user.name, oldEmail: r.oldEmail, newEmail: r.newEmail }).catch((e) => console.warn('[email-change] changed notice failed:', e && e.message));
   emailChange.syncStripeEmail(r.userId, r.newEmail);
   return res.redirect(303, '/app#/login?email_changed=1');
@@ -2299,7 +2303,7 @@ router.post('/oidc/unlink', requireAuth, (req, res) => {
   db.prepare("UPDATE users SET auth_provider = 'local', provider_id = NULL, password_hash = ? WHERE id = ?")
     .run(bcrypt.hashSync(password, 10), user.id);
   logActivity(user.id, 'auth:sso_unlinked', `was ${was}`, null, getClientIp(req));
-  console.log(`[oidc] ${was} unlinked from ${user.email} (password set)`);
+  console.log(`[oidc] ${was} unlinked from ${personRef(user.id, user.email)} (password set)`);
   res.json({ ok: true, auth_provider: 'local' });
 });
 
@@ -2438,7 +2442,7 @@ function addSsoMember(orgId, user, tag) {
       db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_viewer')")
         .run(target.id, user.id);
     } else {
-      console.warn(`[${tag}] org ${orgId} has no workspace; ${user.email} has no place to land`);
+      console.warn(`[${tag}] org ${orgId} has no workspace; ${personRef(user.id, user.email)} has no place to land`);
     }
   })();
 }
@@ -2561,12 +2565,12 @@ async function completeFederatedLogin(req, res, { provider, claims, link = null,
    */
   const enforcedOrg = oidcProviders.ssoOnlyForEmail(email);
   if (enforcedOrg && enforcedOrg.slug !== provider.slug) {
-    console.warn(`[${tag}] ${provider.slug} asserted ${email}, but that organization requires ${enforcedOrg.slug}`);
+    console.warn(`[${tag}] ${provider.slug} asserted ${maskEmail(email)}, but that organization requires ${enforcedOrg.slug}`);
     return backToApp(res, { sso_error: 'sso_required' });
   }
 
   if (!emailAllowedForProvider(provider, email)) {
-    console.warn(`[${tag}] ${provider.slug} asserted ${email}, outside its verified domains [${provider.emailDomains}]`);
+    console.warn(`[${tag}] ${provider.slug} asserted ${maskEmail(email)}, outside its verified domains [${provider.emailDomains}]`);
     return backToApp(res, { sso_error: 'domain_not_allowed' });
   }
   /*
@@ -2600,7 +2604,7 @@ async function completeFederatedLogin(req, res, { provider, claims, link = null,
     const target = db.prepare('SELECT id, email, auth_provider FROM users WHERE id = ?').get(link);
     if (!target) return backToSettings(res, { sso_error: 'server_error' });
     if (target.email.toLowerCase() !== email) {
-      console.warn(`[${tag}] link refused: ${provider.slug} asserted ${email} for account ${target.email}`);
+      console.warn(`[${tag}] link refused: ${provider.slug} asserted ${maskEmail(email)} for account ${personRef(target.id, target.email)}`);
       return backToSettings(res, { sso_error: 'link_email_mismatch' });
     }
     // Someone else already signed in with this provider identity. Two accounts must never share one
@@ -2612,7 +2616,7 @@ async function completeFederatedLogin(req, res, { provider, claims, link = null,
     db.prepare('UPDATE users SET auth_provider = ?, provider_id = ?, password_hash = NULL, avatar_url = COALESCE(?, avatar_url) WHERE id = ?')
       .run(provider.slug, String(claims.sub), claims.picture || null, target.id);
     logActivity(target.id, 'auth:sso_linked', `provider=${provider.slug}`, null, getClientIp(req));
-    console.log(`[${tag}] ${provider.slug} linked to ${target.email} (password cleared)`);
+    console.log(`[${tag}] ${provider.slug} linked to ${personRef(target.id, target.email)} (password cleared)`);
     return backToSettings(res, { sso_linked: provider.slug });
   }
 
@@ -2826,7 +2830,7 @@ function upsertFederatedUser({ claims, email, provider, req }) {
     if (existing.password_hash && ssoOnlyAdoption) {
       // The password is dead by policy; clear it rather than leave a credential nobody may use.
       db.prepare('UPDATE users SET password_hash = NULL WHERE id = ?').run(existing.id);
-      console.log(`[oidc] ${provider.slug} adopted ${email} (organization requires SSO for its verified domain)`);
+      console.log(`[oidc] ${provider.slug} adopted ${personRef(existing.id, email)} (organization requires SSO for its verified domain)`);
     }
     /*
      * `password_hash IS NULL` was the wrong test for "safe to relink". Every SSO-created account has

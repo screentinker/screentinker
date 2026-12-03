@@ -159,29 +159,37 @@ function purge(db, { ids, inactiveDays, actingAdminId, now = Math.floor(Date.now
   const skipped = [];
   let filesRemoved = 0;
   let bytesFreed = 0;
-  for (const id of unique) {
-    const user = db.prepare('SELECT id, email FROM users WHERE id = ?').get(id);
-    if (!user) { skipped.push({ id, reason: 'Account no longer exists' }); continue; }
-    const row = stillRows.get(id);
-    if (!row) { skipped.push({ id, email: user.email, reason: 'No longer stale (active again, paired a screen, subscribed, or joined a shared organization)' }); continue; }
-    if (!skipNotice) {
-      const st = noticeStatus(row, now);
-      if (st === 'not_warned') { skipped.push({ id, email: user.email, reason: 'Not warned yet: send the notice first' }); continue; }
-      if (st === 'notice') { skipped.push({ id, email: user.email, reason: `Notice period runs until ${new Date(row.cleanup_delete_after * 1000).toISOString().slice(0, 10)}` }); continue; }
+  // Their addresses, masked in everybody's log rows in ONE pass after the loop (lib/log-privacy.js
+  // scrubBatch): a full scan per account was a minute of frozen server for a batch of 500.
+  const addresses = new Set();
+  try {
+    for (const id of unique) {
+      const user = db.prepare('SELECT id, email FROM users WHERE id = ?').get(id);
+      if (!user) { skipped.push({ id, reason: 'Account no longer exists' }); continue; }
+      const row = stillRows.get(id);
+      if (!row) { skipped.push({ id, email: user.email, reason: 'No longer stale (active again, paired a screen, subscribed, or joined a shared organization)' }); continue; }
+      if (!skipNotice) {
+        const st = noticeStatus(row, now);
+        if (st === 'not_warned') { skipped.push({ id, email: user.email, reason: 'Not warned yet: send the notice first' }); continue; }
+        if (st === 'notice') { skipped.push({ id, email: user.email, reason: `Notice period runs until ${new Date(row.cleanup_delete_after * 1000).toISOString().slice(0, 10)}` }); continue; }
+      }
+      // The cascade removes the deleted orgs' files itself once its transaction commits (audit F23:
+      // it used to be rows only, so this was the one caller that unlinked anything, and it missed
+      // subtitles and the .history copies). `unlink` is passed through for the tests.
+      let files;
+      try {
+        files = deleteUserCascade(db, { targetId: id, actingAdminId, unlink, scrubBatch: addresses });
+      } catch (e) {
+        skipped.push({ id, email: user.email, reason: e instanceof OrgHasOtherMembersError ? 'Owns an organization with other members' : 'Could not be deleted' });
+        continue;
+      }
+      deleted.push({ id, email: user.email });
+      filesRemoved += files.files_removed;
+      bytesFreed += files.bytes_freed;
     }
-    // The cascade removes the deleted orgs' files itself once its transaction commits (audit F23:
-    // it used to be rows only, so this was the one caller that unlinked anything, and it missed
-    // subtitles and the .history copies). `unlink` is passed through for the tests.
-    let files;
-    try {
-      files = deleteUserCascade(db, { targetId: id, actingAdminId, unlink });
-    } catch (e) {
-      skipped.push({ id, email: user.email, reason: e instanceof OrgHasOtherMembersError ? 'Owns an organization with other members' : 'Could not be deleted' });
-      continue;
-    }
-    deleted.push({ id, email: user.email });
-    filesRemoved += files.files_removed;
-    bytesFreed += files.bytes_freed;
+  } finally {
+    // Also when the loop stops early: every account already deleted gets its addresses masked.
+    if (addresses.size) db.transaction(() => require('./log-privacy').scrubBatch(db, addresses))();
   }
   return { inactive_days: days, deleted, skipped, files_removed: filesRemoved, bytes_freed: bytesFreed };
 }

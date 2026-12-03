@@ -27,6 +27,8 @@ router.get('/', (req, res) => {
     deviceId: device_id || null,
     limit: Math.min(parseInt(limit) || 50, 200),
     offset: parseInt(offset) || 0,
+    // Who may see the live address behind a "user <id> (p***@...)" reference (services/activity.js).
+    viewer: isAdmin ? { all: true } : runsWorkspace ? { workspaceId: req.workspaceId, selfId: req.user.id } : { selfId: req.user.id },
   });
 
   res.json(activity);

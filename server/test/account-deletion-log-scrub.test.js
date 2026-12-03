@@ -201,3 +201,64 @@ test('on a log of ~100k rows the scrub stays quick', () => {
   assert.equal(out.activity_log, 100);
   assert.ok(ms < 5000, `took ${ms} ms`);
 });
+
+test('a batch of deletions (stale-account cleanup) masks everybody\'s rows in ONE pass, and only for deletes that committed', () => {
+  const { scrubBatch } = require('../lib/log-privacy');
+  const { OrgHasOtherMembersError } = require('../lib/user-deletion');
+  const admin = person('admin4', 'admin4@delta.test');
+  const people = Array.from({ length: 20 }, (_, i) => person('b' + i, `batch.${i}@delta.test`));
+  const own = people.map((u, i) => log(u, 'auth:login_success', `batch.${i}@delta.test`));
+  const theirs = people.map((u, i) => log(admin, 'org:member_role_changed', `Delta: batch.${i}@delta.test from org_member to org_admin`));
+  // One who owns an organization with another member: the cascade refuses, the account stays.
+  const keeper = person('keeper', 'keeper@delta.test');
+  const { o } = organization(keeper, 'Kept');
+  db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'org_member')").run(o, admin);
+  const keeperRow = log(admin, 'org:member_role_changed', 'Kept: keeper@delta.test from org_member to org_admin');
+
+  const found = new Set();
+  for (const u of [...people, keeper]) {
+    try { deleteUserCascade(db, { targetId: u, actingAdminId: admin, scrubBatch: found }); } catch (e) { if (!(e instanceof OrgHasOtherMembersError)) throw e; }
+  }
+  assert.ok(own.every((id) => /^b\*\*\*@delta\.test$/.test(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(id).details)), 'their own rows are masked by each delete');
+  assert.ok(theirs.every((id) => db.prepare('SELECT details FROM activity_log WHERE id = ?').get(id).details.includes('@delta.test from')), 'everybody else\'s wait for the batch pass');
+  assert.ok(!found.has('keeper@delta.test'), 'a refused delete hands over nothing');
+
+  const out = db.transaction(() => scrubBatch(db, found))();
+  assert.equal(out.activity_log, 20);
+  for (const id of theirs) assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(id).details, 'Delta: b***@delta.test from org_member to org_admin');
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(keeperRow).details, 'Kept: keeper@delta.test from org_member to org_admin', 'the live account is untouched');
+});
+
+test('legacy cleanup rows: every listed address and a fragment cut at 1500 characters are masked once', () => {
+  const { maskLegacyCleanupLists } = require('../lib/log-privacy');
+  const filler = Array.from({ length: 200 }, (_, i) => `x${i}@a.test`).join(',');
+  const cut = (`deleted=201 skipped=0 days=180 files=0 notice=required emails=${filler},r3.longlocalpart@acme.test`).slice(0, 1500);
+  const id = log(null, 'cleanup_stale_accounts', cut);
+  const other = log(null, 'auth:login_failed', 'x1@a.test - Wrong password');
+  maskLegacyCleanupLists(db);
+  const d = db.prepare('SELECT details FROM activity_log WHERE id = ?').get(id).details;
+  assert.ok(d.startsWith('deleted=201 skipped=0 days=180 files=0 notice=required emails=x***@a.test,x***@a.test'), d.slice(0, 120));
+  assert.ok(!/[A-Za-z0-9._%+-]@/.test(d), 'no address left');
+  assert.ok(!d.includes('r3.long') && !d.includes('longlocal'), 'nor the cut fragment');
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(other).details, 'x1@a.test - Wrong password', 'other actions untouched');
+});
+
+test('reading: a workspace admin sees the live address of its members only; nobody sees a deleted one', () => {
+  const { getActivity } = require('../services/activity');
+  const owner = person('wsowner', 'wsowner@eps.test');
+  const { w } = organization(owner, 'Eps');
+  const member = person('mem', 'member.live@eps.test');
+  const outsider = person('out', 'outsider.live@eps.test');
+  db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_editor')").run(w, member);
+  const rm = log(owner, 'admin_x', `target: ${personRef(member, 'member.live@eps.test')}`, w);
+  const ro = log(owner, 'admin_y', `target: ${personRef(outsider, 'outsider.live@eps.test')}`, w);
+  const read = (viewer) => Object.fromEntries(getActivity({ workspaceId: w, limit: 200, viewer }).map((r) => [r.id, r.details]));
+  const asWsAdmin = read({ workspaceId: w, selfId: owner });
+  assert.equal(asWsAdmin[rm], `target: user ${member} (member.live@eps.test)`, 'a member of the workspace: live');
+  assert.equal(asWsAdmin[ro], `target: user ${outsider} (o***@eps.test)`, 'someone outside it: still masked');
+  assert.equal(read({ all: true })[ro], `target: user ${outsider} (outsider.live@eps.test)`, 'the instance operator sees everyone');
+  assert.equal(read(null)[rm], `target: user ${member} (m***@eps.test)`, 'no viewer, no reveal');
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(rm).details, `target: user ${member} (m***@eps.test)`, 'the stored row is never changed by reading');
+  deleteUserCascade(db, { targetId: member, actingAdminId: owner });
+  assert.equal(read({ all: true })[rm], `target: user ${member} (m***@eps.test)`, 'deleted: masked for everyone');
+});
