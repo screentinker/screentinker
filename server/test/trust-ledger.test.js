@@ -211,6 +211,7 @@ test('uninstalled, nothing is recorded and fetch is the original', async () => {
 const ALLOWED = {
   'lib/ssrf-guard.js': 'chokepoint',
   'lib/ai-fetch.js': 'chokepoint',
+  'lib/ai-fetch-local.js': 'chokepoint',   // ai-fetch's self-hosted transport (no 300 s client clock)
   'lib/bi/http.js': 'chokepoint',
   'lib/storage/endpoint-guard.js': 'chokepoint',
   'lib/outbound-ledger.js': 'chokepoint',

@@ -24,6 +24,8 @@ const read = (p) => fs.readFileSync(path.join(FE, p), 'utf8');
 const EN = read('js/i18n/en.js');
 const defined = new Set([...EN.matchAll(/^\s*'([^']+)'\s*:/gm)].map((m) => m[1]));
 const SRC = read('js/components/ai-settings.js');
+// The provider presets live in one list shared with the "Which AI should I use?" guide.
+const PRESETS = read('js/lib/ai-providers.js');
 const LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'ai-models.js'), 'utf8');
 const CAPTIONS = fs.readFileSync(path.join(__dirname, '..', 'lib', 'a11y', 'captions.js'), 'utf8');
 // routes/ai.js, plus the speech-to-text save's warnings (only saveStt: captions has error codes too).
@@ -39,14 +41,14 @@ test('every warning code the server sends has English words (with and without a 
 });
 
 test('every provider and model kind has a label', () => {
-  const ids = [...SRC.matchAll(/\{ id: '([a-z]+)', base:/g)].map((m) => m[1]);
+  const ids = [...PRESETS.matchAll(/\{\s*id: '([a-z]+)', base:/g)].map((m) => m[1]);
   assert.ok(ids.length >= 9);
   for (const id of ids) assert.ok(defined.has(`ai_settings.provider.${id}`), id);
   for (const k of aiModels.KINDS) assert.ok(defined.has(`ai_settings.kind.${k}`), k);
 });
 
 test('the provider presets are addresses the server accepts without advice', () => {
-  const bases = [...SRC.matchAll(/base: '(https?:\/\/[^']+)'/g)].map((m) => m[1]);
+  const bases = [...PRESETS.matchAll(/base: '(https?:\/\/[^']+)'/g)].map((m) => m[1]);
   assert.ok(bases.includes('https://generativelanguage.googleapis.com/v1beta/openai'));
   for (const b of bases) assert.deepEqual(aiModels.urlWarnings(b, 'base_url'), [], b);
 });
@@ -103,7 +105,7 @@ test('⚠️ endpoint text never reaches the page as markup', () => {
 
 test('the help links open safely', () => {
   assert.match(SRC, /id="aiKeyHelp" target="_blank" rel="noopener noreferrer"/);
-  for (const m of SRC.matchAll(/keyUrl: '([^']*)'/g)) if (m[1]) assert.match(m[1], /^https:\/\//);
+  for (const m of PRESETS.matchAll(/keyUrl: '([^']*)'/g)) if (m[1]) assert.match(m[1], /^https:\/\//);
 });
 
 /* ---------------------------------------------------------------- choosing models */

@@ -95,15 +95,24 @@ export async function mountPrivateAiSettings(host, { legacy = [] } = {}) {
   show();
   host.querySelectorAll('input[name="aiMode"]').forEach((r) => r.addEventListener('change', () => { mode = r.value; show(); }));
 
+  /*
+   * Once the policy save settles (saved, or refused and the box put back), say what is now in force,
+   * so the rest of Settings > AI (the "Which AI should I use?" guide) follows without a reload.
+   */
+  const policySettled = (onlyPrivate, saved) => host.dispatchEvent(new CustomEvent('private-ai:policy', {
+    bubbles: true, detail: { only_private: !!onlyPrivate, saved: !!saved },
+  }));
   host.querySelector('[data-policy]')?.addEventListener('change', async (e) => {
     const on = e.target.checked;
     try {
       await api.privateAiPolicy(on);
       showToast(t(on ? 'private_ai.policy_saved_on' : 'private_ai.policy_saved_off'), 'success');
       getPrivateAiStatus(true);
+      policySettled(on, true);
     } catch (err) {
       e.target.checked = !on;
       showToast((err && err.message) || t('private_ai.save_failed'), 'error');
+      policySettled(!on, false);
     }
   });
 

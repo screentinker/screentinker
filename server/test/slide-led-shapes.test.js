@@ -60,7 +60,7 @@ test('the LED grid is kept when it is a real LED size, and dropped otherwise', (
 
 test('the editor caps a tall canvas by height and draws the grid under the selection handles', () => {
   assert.match(EDITOR, /stage\.style\.width = `min\(100%, calc\(72vh \* \$\{aw\} \/ \$\{ah\}\)\)`/);
-  assert.match(EDITOR, /paintLedGrid\(stage\);\s*\n\s*\/\/ Selection chrome goes on last/);
+  assert.match(EDITOR, /paintLedGrid\(stage\);\s*\n(?:\s*\/\/[^\n]*\n|\s*if \(liveLayer\)[^\n]*\n)*\s*\/\/ Selection chrome goes on last/);
   assert.match(EDITOR, /pointer-events:none;z-index:4;/, 'the grid never takes a click, and sits below the overlay (z-index 5)');
   assert.match(EDITOR, /const LED_GRID_MAX_SIDE = 512;\s*\nconst LED_GRID_MAX_LEDS = 16384;/);
 });
