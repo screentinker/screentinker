@@ -13,7 +13,7 @@
  *      workspace can never name, and therefore never subscribe to, another's stream. The name is
  *      derived deterministically and sanitised to the charset go2rtc accepts.
  *
- *   3. THE ADMIN PORT STAYS PRIVATE. The browser never gets GO2RTC_URL or a token; it signals
+ *   3. THE ADMIN PORT STAYS PRIVATE. The browser never gets GO2RTC_URL or its credentials; it signals
  *      through a ScreenTinker route that proxies to go2rtc (routes/devices live endpoints). This
  *      module is server-side only.
  */
@@ -68,22 +68,41 @@ function baseUrl() {
 }
 function enabled() { return !!baseUrl(); }
 
-// Auth to go2rtc's own API, if the operator protected it. Never leaves the server.
-function adminHeaders() {
-  const h = {};
-  if (config.go2rtcApiToken) h.Authorization = `Bearer ${config.go2rtcApiToken}`;
-  else if (config.go2rtcBasicAuth) h.Authorization = `Basic ${Buffer.from(config.go2rtcBasicAuth).toString('base64')}`;
-  return h;
+// Auth to go2rtc's own API. go2rtc's only API auth is HTTP basic (api.username / api.password in
+// go2rtc.yaml, plus api.local_auth for loopback callers); it has no token setting and ignores a
+// Bearer header. Never leaves the server, and the password is never logged.
+//
+// Precedence: GO2RTC_API_USERNAME + GO2RTC_API_PASSWORD; then GO2RTC_API_USERNAME with the deprecated
+// GO2RTC_API_TOKEN as its password; then GO2RTC_BASIC_AUTH ("user:pass"). GO2RTC_API_TOKEN alone
+// sends nothing: it never did anything go2rtc checks, and startupCheck() says so at boot.
+function credentials() {
+  const user = config.go2rtcApiUsername;
+  if (user) {
+    const pass = config.go2rtcApiPassword != null ? config.go2rtcApiPassword : config.go2rtcApiToken;
+    return { user, pass: pass || '' };
+  }
+  if (config.go2rtcBasicAuth) {
+    const raw = String(config.go2rtcBasicAuth);
+    const i = raw.indexOf(':');
+    return i < 0 ? { user: raw, pass: '' } : { user: raw.slice(0, i), pass: raw.slice(i + 1) };
+  }
+  return null;
+}
+function authHeaders() {
+  const c = credentials();
+  return c ? { Authorization: `Basic ${Buffer.from(`${c.user}:${c.pass}`).toString('base64')}` } : {};
 }
 
 // Every network call funnels through here so "go2rtc is optional and may be down" is expressed
 // once: a short timeout, and null (never a throw) on any failure. A caller that gets null falls
 // back to snapshots.
-async function call(method, path, { body, headers, raw } = {}) {
+async function call(method, path, { body, headers, raw, noAuth } = {}) {
   const base = baseUrl();
   if (!base) return null;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), config.go2rtcTimeoutMs);
+  // noAuth: startupCheck's probe asks whether go2rtc answers WITHOUT credentials.
+  const adminHeaders = noAuth ? () => ({}) : authHeaders;
   try {
     const res = await fetch(base + path, {
       method,
@@ -91,7 +110,9 @@ async function call(method, path, { body, headers, raw } = {}) {
       body: body != null ? body : undefined,
       signal: ctrl.signal,
     });
-    if (!res.ok) return raw ? { ok: false, status: res.status } : null;
+    // A failed raw call keeps a short slice of the body: putStream/deleteStream need it to tell
+    // go2rtc's "applied, but could not save my config" 400 from a real refusal.
+    if (!res.ok) return raw ? { ok: false, status: res.status, text: (await res.text().catch(() => '')).slice(0, 300) } : null;
     if (raw) return { ok: true, status: res.status, text: await res.text(), contentType: res.headers.get('content-type') || '' };
     const ct = res.headers.get('content-type') || '';
     return ct.includes('application/json') ? res.json() : res.text();
@@ -114,6 +135,34 @@ async function healthy() {
 }
 function _resetHealth() { healthCache = { at: 0, ok: false }; }   // tests
 
+/*
+ * go2rtc applies a stream PUT/DELETE in memory FIRST and only then patches go2rtc.yaml. When that
+ * save fails it answers 400 with the save error even though the change took effect. Seen against
+ * go2rtc 1.9.15 and 1.10.0:
+ *   - "open /config/go2rtc.yaml: read-only file system"   the config is mounted :ro (our compose sample)
+ *   - "... permission denied"                             the file is not writable by go2rtc's user
+ *   - "config file disabled"                              go2rtc was started without a config file
+ *   - "yaml: line 5: did not find expected key"           its YAML patcher cannot edit `streams: {}`
+ *   - "yaml: path not exist"                              DELETE of a stream that was never saved
+ * Only those bodies are worth a second look, and even then the answer comes from GET /api/streams,
+ * never from the body: a 400 for a bad source ("streams: source not supported") or anything else
+ * is still a failure.
+ */
+const CONFIG_SAVE_FAILURE = /read-only file system|permission denied|config file disabled|^yaml: /i;
+function isConfigSaveFailure(r) {
+  return !!(r && !r.ok && r.status === 400 && CONFIG_SAVE_FAILURE.test(String(r.text || '').trim()));
+}
+let saveFailureLogged = false;
+function noteSaveFailure(r) {
+  if (saveFailureLogged) return;
+  saveFailureLogged = true;
+  console.log(`[go2rtc] go2rtc could not save its config (${String(r.text || '').trim().slice(0, 120)}); stream changes still apply in memory and are verified with GET /api/streams. Expected with a read-only go2rtc.yaml.`);
+}
+async function listStreams() {
+  const streams = await call('GET', '/api/streams');
+  return streams && typeof streams === 'object' ? streams : null;
+}
+
 // Register or update a stream's source. go2rtc's API is PUT /api/streams?name=&src=. Called only
 // by the server, only when a device is (re)publishing. Returns true on success, false/absent
 // otherwise — never throws.
@@ -121,17 +170,28 @@ async function putStream(name, src) {
   if (!name || !src) return false;
   const q = `?name=${encodeURIComponent(name)}&src=${encodeURIComponent(src)}`;
   const r = await call('PUT', '/api/streams' + q, { raw: true });
-  return !!(r && r.ok);
+  if (r && r.ok) return true;
+  if (!isConfigSaveFailure(r)) return false;
+  noteSaveFailure(r);
+  // A save failure means go2rtc got PAST its source validation and already stored streams[name]
+  // with this source (a bad source 400s earlier with a different body). So existence is the check.
+  // Comparing producer URLs would not work anyway: go2rtc masks user:pass@ and env: values in the
+  // GET answer, and a dialled producer reports its connection, not {url}.
+  return hasStream(name);
 }
 async function deleteStream(name) {
   if (!name) return false;
   const r = await call('DELETE', '/api/streams?src=' + encodeURIComponent(name), { raw: true });
-  return !!(r && r.ok);
+  if (r && r.ok) return true;
+  if (!isConfigSaveFailure(r)) return false;
+  noteSaveFailure(r);
+  const streams = await listStreams();
+  return !!streams && !Object.prototype.hasOwnProperty.call(streams, name);
 }
 async function hasStream(name) {
   if (!name) return false;
-  const streams = await call('GET', '/api/streams');
-  return !!(streams && typeof streams === 'object' && Object.prototype.hasOwnProperty.call(streams, name));
+  const streams = await listStreams();
+  return !!(streams && Object.prototype.hasOwnProperty.call(streams, name));
 }
 
 // go2rtc's WHIP publish (POST /api/webrtc?dst=NAME) returns 404 for a stream that does not exist,
@@ -143,8 +203,7 @@ async function hasStream(name) {
 async function ensureStream(name) {
   if (!name) return false;
   if (await hasStream(name)) return true;
-  const r = await call('PUT', '/api/streams?name=' + encodeURIComponent(name) + '&src=webrtc:', { raw: true });
-  return !!(r && r.ok);
+  return putStream(name, 'webrtc:');
 }
 
 // Is a publisher ACTUALLY connected to this stream right now? A stream created by ensureStream
@@ -212,8 +271,67 @@ function turnCredentials(secret, ttlSec, now = Date.now()) {
   return { username, credential };
 }
 
+/*
+ * Boot-time check, called once from server.js after listen. Never throws, never blocks serving, and
+ * never logs a credential. Two things it catches:
+ *   1. env that looks like protection but is not (GO2RTC_API_TOKEN: go2rtc has no token setting);
+ *   2. a go2rtc API that answers WITHOUT credentials, which is what anyone who followed our old docs
+ *      (`api: token:` in go2rtc.yaml) is running. Anyone who can reach that port can create, delete
+ *      and watch every stream.
+ * Returns the messages it logged (tests read them).
+ */
+function configWarnings() {
+  const out = [];
+  if (config.go2rtcApiToken && !config.go2rtcApiUsername && config.go2rtcBasicAuth) {
+    out.push('[go2rtc] GO2RTC_API_TOKEN is ignored (go2rtc has no token setting; GO2RTC_BASIC_AUTH is what is sent); remove it.');
+  } else if (config.go2rtcApiToken && !config.go2rtcApiUsername) {
+    out.push('[go2rtc] ⚠️ GO2RTC_API_TOKEN does nothing: go2rtc has no token setting and never checked it. If your go2rtc.yaml has `api: token:`, its API is NOT protected. Set api.username and api.password in go2rtc.yaml and GO2RTC_API_USERNAME / GO2RTC_API_PASSWORD here (see docs/live-video.md).');
+  } else if (config.go2rtcApiToken && config.go2rtcApiPassword == null) {
+    out.push('[go2rtc] GO2RTC_API_TOKEN is deprecated; using it as the password for GO2RTC_API_USERNAME. Rename it to GO2RTC_API_PASSWORD.');
+  } else if (config.go2rtcApiToken) {
+    out.push('[go2rtc] GO2RTC_API_TOKEN is ignored (GO2RTC_API_PASSWORD is set); remove it.');
+  }
+  if (config.go2rtcApiUsername && config.go2rtcApiPassword == null && !config.go2rtcApiToken) {
+    out.push(`[go2rtc] ⚠️ GO2RTC_API_USERNAME is set without GO2RTC_API_PASSWORD, so an empty password is sent${config.go2rtcBasicAuth ? ' (GO2RTC_BASIC_AUTH is ignored once GO2RTC_API_USERNAME is set)' : ''}. Set GO2RTC_API_PASSWORD.`);
+  }
+  if (!config.go2rtcApiUsername && config.go2rtcApiPassword) {
+    out.push('[go2rtc] ⚠️ GO2RTC_API_PASSWORD is set without GO2RTC_API_USERNAME, so no credentials are sent to go2rtc. Set both.');
+  }
+  return out;
+}
+function isLoopbackHost(u) {
+  try { const h = new URL(u).hostname.replace(/^\[|\]$/g, ''); return h === 'localhost' || h === '::1' || /^127\./.test(h); } catch (_) { return false; }
+}
+function hostOf(u) { try { return new URL(u).host; } catch (_) { return '(invalid GO2RTC_URL)'; } }
+async function startupCheck({ log = console } = {}) {
+  const msgs = [];
+  const say = (level, m) => { msgs.push(m); try { log[level](m); } catch (_) { /* logging must not throw */ } };
+  try {
+    if (!enabled()) return msgs;
+    for (const m of configWarnings()) say('warn', m);
+    const host = hostOf(baseUrl());
+    const anon = await call('GET', '/api/streams', { raw: true, noAuth: true });
+    if (!anon) {
+      say('log', `[go2rtc] not reachable at ${host} at boot; live video falls back to snapshots until it is.`);
+    } else if (anon.ok && credentials() && isLoopbackHost(baseUrl())) {
+      say('warn', `[go2rtc] go2rtc at ${host} answered GET /api/streams without credentials. ScreenTinker reaches it over loopback, and go2rtc skips the password for loopback callers unless api.local_auth is true, so this check cannot tell whether other hosts are refused. Set api.local_auth: true in go2rtc.yaml to make it certain.`);
+    } else if (anon.ok) {
+      say('error', `[go2rtc] ⚠️⚠️ go2rtc's API at ${host} answered GET /api/streams WITHOUT credentials: anyone who can reach it can create, delete and watch streams. Set api.username and api.password in go2rtc.yaml (plus api.local_auth: true if ScreenTinker reaches it over localhost), then GO2RTC_API_USERNAME / GO2RTC_API_PASSWORD here. See docs/live-video.md.`);
+    } else if (anon.status === 401) {
+      if (!credentials()) {
+        say('error', `[go2rtc] go2rtc at ${host} requires credentials but none are configured: set GO2RTC_API_USERNAME / GO2RTC_API_PASSWORD. Live video stays on snapshots until then.`);
+      } else {
+        const authed = await call('GET', '/api/streams', { raw: true });
+        if (authed && authed.status === 401) say('error', `[go2rtc] go2rtc at ${host} rejected GO2RTC_API_USERNAME / GO2RTC_API_PASSWORD (401). Check they match api.username / api.password in go2rtc.yaml.`);
+        else if (authed && authed.ok) say('log', `[go2rtc] API at ${host} requires credentials and accepted ours.`);
+      }
+    }
+  } catch (_) { /* never let a diagnostic stop the server */ }
+  return msgs;
+}
+
 module.exports = {
   streamName, streamBelongsTo, talkStreamName, talkStreamBelongsTo, broadcastTalkStreamName, enabled, healthy, iceServers, turnCredentials,
-  putStream, deleteStream, hasStream, ensureStream, hasActiveProducer, webrtcExchange,
-  _call: call, _resetHealth, _adminHeaders: adminHeaders,
+  putStream, deleteStream, hasStream, ensureStream, hasActiveProducer, webrtcExchange, startupCheck, configWarnings,
+  _call: call, _resetHealth, _adminHeaders: authHeaders, _isConfigSaveFailure: isConfigSaveFailure,
 };

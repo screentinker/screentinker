@@ -746,8 +746,14 @@ module.exports = {
   // The server is the ONLY thing that talks to this URL; the browser signals through a proxied
   // ScreenTinker route, so the admin API port (1984) is never exposed to a dashboard user.
   go2rtcUrl: process.env.GO2RTC_URL || null,
+  // go2rtc protects its API with HTTP basic auth: api.username / api.password in go2rtc.yaml. Set the
+  // same two values here. go2rtc has NO token setting, so GO2RTC_API_TOKEN never protected anything;
+  // it is kept only as a deprecated alias for the password (used when GO2RTC_API_USERNAME is set and
+  // GO2RTC_API_PASSWORD is not). lib/go2rtc.js warns at boot about both. Never logged.
+  go2rtcApiUsername: process.env.GO2RTC_API_USERNAME || null,
+  go2rtcApiPassword: process.env.GO2RTC_API_PASSWORD || null,
   go2rtcApiToken: process.env.GO2RTC_API_TOKEN || null,
-  go2rtcBasicAuth: process.env.GO2RTC_BASIC_AUTH || null,   // "user:pass" if go2rtc's API is basic-auth'd
+  go2rtcBasicAuth: process.env.GO2RTC_BASIC_AUTH || null,   // "user:pass", the older spelling of the two above
   go2rtcTimeoutMs: parseInt(process.env.GO2RTC_TIMEOUT_MS) || 4000,
   go2rtcHealthTtlMs: parseInt(process.env.GO2RTC_HEALTH_TTL_MS) || 5000,
   // ICE handed to the browser. STUN helps every NAT; TURN is only needed when host candidates and
