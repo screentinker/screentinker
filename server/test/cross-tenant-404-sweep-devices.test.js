@@ -31,7 +31,7 @@ const fs = require('node:fs');
 const express = require('express');
 const { db } = require('../db/database');
 const { requireAuth, generateToken } = require('../middleware/auth');
-const { hashToken } = require('../middleware/apiToken');
+const { hashToken, bearerAuth, tokenScopeGate } = require('../middleware/apiToken');
 const { resolveTenancy } = require('../lib/tenancy');
 
 const OA = 'o-xd-a', OB = 'o-xd-b';
@@ -168,7 +168,12 @@ before(async () => {
   app.use(express.json());
   const io = { of: () => ({ to: () => ({ emit() {} }), emit() {}, in: () => ({ fetchSockets: async () => [] }), sockets: new Map(), adapter: { rooms: new Map() } }), to: () => ({ emit() {} }), emit() {} };
   app.set('io', io);
-  const authed = (p, mod) => app.use(p, requireAuth, resolveTenancy, require(mod));
+  // Every router twice: under /api with a session, and under /t/api with an API token, mounted the
+  // way server.js mounts the token-reachable routers.
+  const authed = (p, mod) => {
+    app.use(p, requireAuth, resolveTenancy, require(mod));
+    app.use('/t' + p, bearerAuth, resolveTenancy, tokenScopeGate, require(mod));
+  };
   authed('/api/devices', '../routes/devices');
   authed('/api/groups', '../routes/device-groups');
   authed('/api/device-led', '../routes/device-led');
@@ -298,6 +303,33 @@ test('an id of another tenant named in a body answers like an unknown id, and ch
   assert.equal(snapshot(), before, 'nothing was changed');
 });
 
+test('an API token bound to another workspace gets the unknown-id answer, even when its owner can reach the row', async () => {
+  // The org owner reaches WSA as a user, but a token they minted for WSA2 must not: the specific
+  // "reachable" 403s would otherwise tell it which ids exist there.
+  const tokens = [['org owner token bound to the sibling workspace', mintApiToken(OWNER, WSA2, 'full'), own[SIBLING]],
+    ['another org token', mintApiToken(OTHER, WSB, 'full'), own[OTHER]]];
+  const before = snapshot();
+  for (const [label, secret, o] of tokens) {
+    for (const [name, method, p, body, foreignId] of BY_ID) {
+      const unknown = await call('Bearer:' + secret, method, '/t' + p(UNKNOWN, o), body && body(UNKNOWN, o));
+      const foreign = await call('Bearer:' + secret, method, '/t' + p(foreignId, o), body && body(foreignId, o));
+      assert.equal(foreign.status, unknown.status, `${name}, ${label}: status leaks existence (${foreign.text})`);
+      assert.equal(mask(foreign.text, foreignId), mask(unknown.text, UNKNOWN), `${name}, ${label}: body leaks existence`);
+      assert.equal(foreign.type, unknown.type, `${name}, ${label}`);
+    }
+    for (const [p, error] of [[`/api/devices/${D}`, 'Device not found'], [`/api/groups/${G}/devices`, 'group not found'],
+      [`/api/layouts/${L}`, 'Layout not found'], [`/api/walls/${VW}`, 'Wall not found'], [`/api/schedules/device/${D}`, 'Device not found']]) {
+      const res = await call('Bearer:' + secret, 'GET', '/t' + p);
+      assert.equal(res.status, 404, `${label} ${p}: ${res.text}`);
+      assert.deepEqual(res.json, { error });
+    }
+    // Named in a body: the owner's sibling-bound token cannot learn the victim's screen exists.
+    const add = await call('Bearer:' + secret, 'POST', `/t/api/groups/${o.g}/devices`, { device_id: D });
+    assert.equal(add.status, 404, add.text);
+  }
+  assert.equal(snapshot(), before);
+});
+
 test('an API token of another workspace gets the unknown-id answer from the embedded API', async () => {
   for (const o of Object.values(own)) {
     const foreign = await call('Bearer:' + o.token, 'GET', `/api/embedded/info?device_id=${D}`);
@@ -305,6 +337,7 @@ test('an API token of another workspace gets the unknown-id answer from the embe
     assert.equal(unknown.status, 404, unknown.text);
     assert.equal(foreign.status, 404, foreign.text);
     assert.equal(foreign.text, unknown.text);
+    assert.equal(foreign.type, unknown.type);
   }
 });
 
@@ -319,6 +352,8 @@ test('another store of the organization gets the unknown-id answer for slot cont
     const fill = (id) => ({ scope_kind: 'device', scope_id: id });
     const unknown = await call(SIBLING, 'POST', `/api/corporate/slots/${SLOT}/fills`, fill(UNKNOWN), headers);
     const foreign = await call(SIBLING, 'POST', `/api/corporate/slots/${SLOT}/fills`, fill(DW), headers);
+    assert.equal(unknown.status, 400, unknown.text);
+    assert.equal(unknown.json.code, 'CORPORATE_FILL_SCOPE');
     assert.equal(foreign.status, unknown.status, foreign.text);
     assert.equal(mask(foreign.text, DW), mask(unknown.text, UNKNOWN));
     assert.doesNotMatch(foreign.text, new RegExp(VW));
@@ -380,6 +415,9 @@ test('an org owner reaches a sibling workspace, and keeps the specific 403 acros
   await expect403('PUT', `/api/walls/${VW}/devices`, { devices: [{ device_id: o.d, grid_col: 0, grid_row: 0 }] }, `Device ${o.d} is not in this workspace`);
   await expect403('PUT', `/api/schedules/${S}`, { device_id: o.d }, 'device is not in this workspace');
   await expect403('DELETE', `/api/transitions/custom/${o.sh}`, undefined, 'Not your transition');
+  const T = { start_time: '2026-03-01T09:00:00', end_time: '2026-03-01T10:00:00', title: 'x' };
+  await expect403('POST', '/api/schedules', { ...T, device_id: D, playlist_id: o.p }, 'playlist is not in this workspace');
+  await expect403('POST', '/api/schedules', { ...T, device_id: o.d, playlist_id: P }, 'playlist is not in this workspace');
   // Moving a sibling store's screen into the victim store: the org owner administers both, so the
   // config copy between workspaces keeps its own specific refusal.
   const cc = await call(OWNER, 'GET', `/api/devices/config-copy/preview?mode=copy&from_device_id=${D}&to_device_id=${o.d}`);
@@ -401,6 +439,24 @@ test('platform staff and the owner still reach everything', async () => {
   assert.equal(db.prepare('SELECT name FROM devices WHERE id = ?').get(D).name, 'Renamed');
   const fill = await call(OWNER, 'GET', `/api/corporate/fills/${FILL}/preview`);
   assert.equal(fill.status, 200, fill.text);
+});
+
+test('a schedule moved onto a wall panel of its own workspace still gets the wall-panel answer', async () => {
+  // PUT now checks ownership first; a reachable panel must still reach the wall-panel refusal.
+  const r = await call(OWNER, 'PUT', `/api/schedules/${S}`, { device_id: DW });
+  assert.equal(r.status, 409, r.text);
+  assert.equal(r.json.code, 'WALL_PANEL');
+  assert.equal(r.json.wall_id, VW);
+});
+
+test('a platform operator reaches every workspace too', async () => {
+  const OP = 'u-xd-operator';
+  db.prepare("INSERT INTO users (id, email, password_hash, role) VALUES (?, 'xdop@t.local', 'x', 'platform_operator')").run(OP);
+  homeWs[OP] = WSA;
+  for (const p of [`/api/devices/${D}`, `/api/layouts/${L}`, `/api/walls/${VW}`, `/api/groups/${G}/devices`]) {
+    const r = await call(OP, 'GET', p, undefined, { 'X-Workspace-Id': WSA });
+    assert.equal(r.status, 200, `${p}: ${r.text}`);
+  }
 });
 
 test('a screen reading its own content with its device token is unaffected', async () => {
