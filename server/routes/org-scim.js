@@ -173,8 +173,9 @@ router.get('/:orgId/scim/events', requireOrgAdmin, (req, res) => {
   // member of this organization, its admins see their live address.
   const lp = require('../lib/log-privacy');
   const member = db.prepare('SELECT 1 FROM organization_members WHERE organization_id = ? AND user_id = ?');
-  const live = lp.liveAddresses(db, lp.referencedIds(events.map((e) => e.detail)), (id) => !!member.get(req.orgId, id));
-  res.json({ events: live.size ? events.map((e) => ({ ...e, detail: lp.revealRefs(e.detail, live) })) : events });
+  const eligible = (e) => lp.REVEAL_SCIM_EVENTS.has(e.action);   // events this route wrote with personRef
+  const live = lp.liveAddresses(db, lp.referencedIds(events.filter(eligible).map((e) => e.detail)), (id) => !!member.get(req.orgId, id));
+  res.json({ events: live.size ? events.map((e) => (eligible(e) ? { ...e, detail: lp.revealRefs(e.detail, live) } : e)) : events });
 });
 
 /** Who provisioning manages, so an admin can see the effect without opening the IdP. */

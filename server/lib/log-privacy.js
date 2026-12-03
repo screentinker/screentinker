@@ -216,19 +216,14 @@ function scrubPerson(db, userId, have, { extraAddresses = [], batch = null } = {
   return out;
 }
 
-// The batch form: one pass over every row that has an '@' at all, matching whole address tokens
-// against the set in JS. Cost does not grow with the number of addresses.
+// The batch form: one pass over every row that has an '@' at all (instr is cheap), then the
+// whole-address pattern of the batch in JS.
 const BATCH_SELECT = Object.freeze({
   activity_log: "SELECT id AS rid, details AS a, NULL AS b FROM activity_log WHERE instr(details, '@') > 0",
   scim_events: "SELECT id AS rid, resource AS a, detail AS b FROM scim_events WHERE instr(resource, '@') > 0 OR instr(detail, '@') > 0",
   revisions: "SELECT id AS rid, actor_label AS a, NULL AS b FROM revisions WHERE instr(actor_label, '@') > 0",
 });
 
-function maskTokens(text, set) {
-  if (typeof text !== 'string' || !text) return text;
-  ADDRESS_RE.lastIndex = 0;
-  return text.replace(ADDRESS_RE, (m) => (set.has(m.toLowerCase()) ? maskEmail(m) : m));
-}
 
 /**
  * Mask every address in `addresses` (lowercased, gathered by scrubPerson's `batch`) wherever it is
@@ -238,12 +233,15 @@ function scrubBatch(db, addresses) {
   const out = {};
   if (!addresses || !addresses.size) return out;
   const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
+  // The same whole-address pattern as a single delete: an RFC-legal local part (b'atch@, a/b@, ...)
+  // is matched as the address it is, not cut where a narrower character class stops.
+  const re = addressPattern(addresses);
   for (const t of Object.keys(BATCH_SELECT)) {
     if (!have.has(t)) continue;
     const upd = db.prepare(SCRUB_UPDATE[t]);
     let n = 0;
     for (const r of db.prepare(BATCH_SELECT[t]).all()) {   // .all(): no writes while a cursor is open
-      const a = maskTokens(r.a, addresses), b = maskTokens(r.b, addresses);
+      const a = maskMatches(r.a, re), b = maskMatches(r.b, re);
       if (a === r.a && b === r.b) continue;
       if (t === 'scim_events') upd.run(a, b, r.rid); else upd.run(a, r.rid);
       n++;
@@ -251,6 +249,28 @@ function scrubBatch(db, addresses) {
     out[t] = n;
   }
   return out;
+}
+
+/**
+ * Batch deletions (lib/user-deletion.js with scrubBatch): the rows of workspaces this delete is about
+ * to remove are masked NOW, while they still carry their workspace_id. Clearing that column hides a
+ * later update from the mesh replication triggers (lib/mesh/replication.js), so the batch pass after
+ * the loop would not reach a replica's copy of them. Indexed by idx_activity_log_ws_time.
+ */
+function scrubWorkspaceRows(db, wsIds, addresses) {
+  if (!wsIds.length || !addresses.size) return 0;
+  const re = addressPattern(addresses);
+  const upd = db.prepare('UPDATE activity_log SET details = ? WHERE id = ?');
+  let n = 0;
+  for (let i = 0; i < wsIds.length; i += 500) {
+    const chunk = wsIds.slice(i, i + 500);
+    const rows = db.prepare(`SELECT id, details FROM activity_log WHERE workspace_id IN (${chunk.map(() => '?').join(',')}) AND instr(details, '@') > 0`).all(...chunk);
+    for (const r of rows) {
+      const d = maskMatches(r.details, re);
+      if (d !== r.details) { upd.run(d, r.id); n++; }
+    }
+  }
+  return n;
 }
 
 /*
@@ -316,11 +336,28 @@ function liveAddresses(db, ids, canSee = () => true) {
   return out;
 }
 
-/** `text` with each reference to an account in `live` showing its live address. */
+/*
+ * Only rows the SERVER wrote with personRef are revealed, never a generic "METHOD /path" request row
+ * or anything else whose text a user typed: a playlist named "user <id> (z***@z.z)" must not turn into
+ * that person's live address. Inside these rows a reference is still only revealed when the live
+ * address has the masked form stored there (first character and domain), so text an admin typed into
+ * one (an organization name) cannot point it at somebody else.
+ */
+const REVEAL_ACTIONS = Object.freeze(new Set([
+  'admin_create_user', 'admin_set_user_workspace', 'admin_enabled_email_alerts', 'admin_disabled_email_alerts',
+  'admin_add_user_workspace', 'admin_set_user_workspace_role', 'admin_remove_user_workspace',
+  'password_reset_for_user', 'delete_user', 'cleanup_stale_accounts', 'cleanup_stale_accounts_warned',
+  'org:member_role_changed', 'org:ownership_transferred', 'org:member_removed',
+  'auth:login_failed', 'auth:login_locked',
+]));
+// The org SCIM events list (routes/org-scim.js): the acting admin, in these events' detail.
+const REVEAL_SCIM_EVENTS = Object.freeze(new Set(['settings.enabled', 'settings.disabled', 'token.created', 'token.revoked']));
+
+/** `text` with each reference to an account in `live` whose live address fits the stored hint, showing it. */
 function revealRefs(text, live) {
   if (typeof text !== 'string' || !live.size || !text.includes('***@')) return text;
   REF_RE.lastIndex = 0;
-  return text.replace(REF_RE, (m, id) => (live.has(id) ? `user ${id} (${live.get(id)})` : m));
+  return text.replace(REF_RE, (m, id, hint) => (live.has(id) && maskEmail(live.get(id)) === hint.toLowerCase() ? `user ${id} (${live.get(id)})` : m));
 }
 
-module.exports = { personRef, maskEmail, addressPattern, maskMatches, knownAddresses, scrubPerson, scrubBatch, maskLegacyCleanupLists, referencedIds, liveAddresses, revealRefs };
+module.exports = { personRef, maskEmail, addressPattern, maskMatches, knownAddresses, scrubPerson, scrubBatch, scrubWorkspaceRows, maskLegacyCleanupLists, referencedIds, liveAddresses, revealRefs, REVEAL_ACTIONS, REVEAL_SCIM_EVENTS };

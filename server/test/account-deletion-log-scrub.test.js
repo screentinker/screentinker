@@ -243,22 +243,105 @@ test('legacy cleanup rows: every listed address and a fragment cut at 1500 chara
   assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(other).details, 'x1@a.test - Wrong password', 'other actions untouched');
 });
 
-test('reading: a workspace admin sees the live address of its members only; nobody sees a deleted one', () => {
+test('reading: a workspace admin sees exactly whom its member list shows; only server-written references, only when the hint fits', () => {
   const { getActivity } = require('../services/activity');
   const owner = person('wsowner', 'wsowner@eps.test');
-  const { w } = organization(owner, 'Eps');
+  const { o, w } = organization(owner, 'Eps');
+  const wsB = rid('wsB');
+  db.prepare('INSERT INTO workspaces (id, organization_id, name) VALUES (?, ?, ?)').run(wsB, o, 'Eps B');
+  const wsAdmin = person('wsadm', 'wsadm@eps.test');
+  db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_admin')").run(w, wsAdmin);
   const member = person('mem', 'member.live@eps.test');
-  const outsider = person('out', 'outsider.live@eps.test');
   db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_editor')").run(w, member);
-  const rm = log(owner, 'admin_x', `target: ${personRef(member, 'member.live@eps.test')}`, w);
-  const ro = log(owner, 'admin_y', `target: ${personRef(outsider, 'outsider.live@eps.test')}`, w);
-  const read = (viewer) => Object.fromEntries(getActivity({ workspaceId: w, limit: 200, viewer }).map((r) => [r.id, r.details]));
-  const asWsAdmin = read({ workspaceId: w, selfId: owner });
-  assert.equal(asWsAdmin[rm], `target: user ${member} (member.live@eps.test)`, 'a member of the workspace: live');
-  assert.equal(asWsAdmin[ro], `target: user ${outsider} (o***@eps.test)`, 'someone outside it: still masked');
-  assert.equal(read({ all: true })[ro], `target: user ${outsider} (outsider.live@eps.test)`, 'the instance operator sees everyone');
-  assert.equal(read(null)[rm], `target: user ${member} (m***@eps.test)`, 'no viewer, no reveal');
-  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(rm).details, `target: user ${member} (m***@eps.test)`, 'the stored row is never changed by reading');
+  const orgAdmin = person('oadm', 'orgadmin.live@eps.test');
+  db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'org_admin')").run(o, orgAdmin);
+  // An SSO/SCIM org member who is only in workspace B: workspace A's member list does not show them.
+  const ssoMember = person('sso', 'secret.sso@hidden.test');
+  db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'org_member')").run(o, ssoMember);
+  db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_viewer')").run(wsB, ssoMember);
+  const outsider = person('out', 'outsider.live@eps.test');
+
+  const rm = log(owner, 'admin_add_user_workspace', `target: ${personRef(member, 'member.live@eps.test')}, workspace: ${w}, role: workspace_editor`, w);
+  const ra = log(owner, 'admin_set_user_workspace_role', `target: ${personRef(orgAdmin, 'orgadmin.live@eps.test')}, workspace: ${w}, role: workspace_admin`, w);
+  const rs = log(owner, 'admin_remove_user_workspace', `target: ${personRef(ssoMember, 'secret.sso@hidden.test')}, workspace: ${w}`, w);
+  const ro = log(owner, 'admin_remove_user_workspace', `target: ${personRef(outsider, 'outsider.live@eps.test')}, workspace: ${w}`, w);
+  // User-typed text in a generic request row (a playlist name), crafted to look like a reference.
+  const typed = log(wsAdmin, 'POST /api/playlists', `name: user ${ssoMember} (s***@hidden.test)`, w);
+  const typedOp = log(wsAdmin, 'POST /api/playlists', `name: user ${member} (m***@eps.test)`, w);
+  // A reference inside a server-written row whose hint does not fit the account it names.
+  const spoof = log(owner, 'org:member_removed', `Eps: user ${member} (z***@z.z) (1 workspace)`, w);
+
+  const read = (viewer) => Object.fromEntries(getActivity({ workspaceId: w, alsoUserId: wsAdmin, limit: 500, viewer }).map((r) => [r.id, r.details]));
+  const asWsAdmin = read({ workspaceId: w, selfId: wsAdmin });
+  assert.equal(asWsAdmin[rm], `target: user ${member} (member.live@eps.test), workspace: ${w}, role: workspace_editor`, 'a direct member: live');
+  assert.equal(asWsAdmin[ra], `target: user ${orgAdmin} (orgadmin.live@eps.test), workspace: ${w}, role: workspace_admin`, 'an org admin (shown in the list as via org): live');
+  assert.equal(asWsAdmin[rs], `target: user ${ssoMember} (s***@hidden.test), workspace: ${w}`, 'an org member only in another workspace: masked');
+  assert.equal(asWsAdmin[ro], `target: user ${outsider} (o***@eps.test), workspace: ${w}`, 'someone outside the organization: masked');
+  assert.equal(asWsAdmin[typed], `name: user ${ssoMember} (s***@hidden.test)`, 'typed text is never revealed');
+  const asOperator = read({ all: true });
+  assert.equal(asOperator[typedOp], `name: user ${member} (m***@eps.test)`, 'not even to the operator, for someone they may see');
+  assert.equal(asOperator[spoof], `Eps: user ${member} (z***@z.z) (1 workspace)`, 'a reference whose hint does not fit stays as written');
+  assert.equal(asOperator[rs], `target: user ${ssoMember} (secret.sso@hidden.test), workspace: ${w}`, 'the instance operator sees everyone');
+  assert.equal(read(null)[rm], `target: user ${member} (m***@eps.test), workspace: ${w}, role: workspace_editor`, 'no viewer, no reveal');
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(rm).details, `target: user ${member} (m***@eps.test), workspace: ${w}, role: workspace_editor`, 'reading never changes the row');
   deleteUserCascade(db, { targetId: member, actingAdminId: owner });
-  assert.equal(read({ all: true })[rm], `target: user ${member} (m***@eps.test)`, 'deleted: masked for everyone');
+  assert.equal(read({ all: true })[rm], `target: user ${member} (m***@eps.test), workspace: ${w}, role: workspace_editor`, 'deleted: masked for everyone');
+});
+
+test('the batch path matches an RFC-legal local part as a whole address (both drivers)', () => {
+  const { scrubBatch } = require('../lib/log-privacy');
+  const odd = ["b'atch_x@zeta.test", 'a/b=c?d^e`f{g|h}i~j!k#l$m&n*o@zeta.test'];
+  const ids = odd.map((a, i) => person('odd' + i, a));
+  const rows = odd.map((a) => log(null, 'admin_x', `target: ${a}, x`));
+  const near = log(null, 'admin_x', "target: xb'atch_x@zeta.test, x");
+  const found = new Set();
+  for (const id of ids) deleteUserCascade(db, { targetId: id, actingAdminId: null, scrubBatch: found });
+  db.transaction(() => scrubBatch(db, found))();
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(rows[0]).details, 'target: b***@zeta.test, x');
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(rows[1]).details, 'target: a***@zeta.test, x');
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(near).details, "target: xb'atch_x@zeta.test, x", 'a longer address is not hers');
+});
+
+test('stale cleanup: one pass per 50 accounts; the tenant rows are masked before they lose their workspace; a failing pass is reported', () => {
+  const lp = require('../lib/log-privacy');
+  const cleanup = require('../lib/account-cleanup');
+  const admin = person('admin5', 'admin5@theta.test');
+  const OLD = Math.floor(Date.now() / 1000) - 400 * 86400;
+  const ids = [];
+  for (let i = 0; i < 60; i++) {
+    const id = person('st' + i, `stale.${i}@theta.test`);
+    db.prepare('UPDATE users SET created_at = ?, last_login = NULL WHERE id = ?').run(OLD, id);
+    ids.push(id);
+  }
+  // The first one owns an organization: a row in its workspace, written by the admin, names them.
+  const { w } = organization(ids[0], 'Theta');
+  const tenantRow = log(admin, 'admin_x', 'about stale.0@theta.test', w);
+  const otherRows = ids.map((_, i) => log(admin, 'admin_x', `about stale.${i}@theta.test`));
+
+  const real = lp.scrubBatch;
+  const calls = [];
+  const seenTenant = [];
+  lp.scrubBatch = (d, set) => {
+    calls.push(set.size);
+    if (!seenTenant.length) seenTenant.push({ ...db.prepare('SELECT details, workspace_id FROM activity_log WHERE id = ?').get(tenantRow) });   // plain object: node:sqlite rows have a null prototype
+    return real(d, set);
+  };
+  try {
+    const out = cleanup.purge(db, { ids, inactiveDays: 180, actingAdminId: admin, skipNotice: true });
+    assert.equal(out.deleted.length, 60, JSON.stringify(out.skipped.slice(0, 2)));
+  } finally { lp.scrubBatch = real; }
+  assert.deepEqual(calls, [50, 10], 'a pass after every 50 deleted accounts, and one for the rest');
+  assert.deepEqual(seenTenant[0], { details: 'about s***@theta.test', workspace_id: null }, 'the tenant\'s row was masked inside the delete, before workspace_id went');
+  for (const id of otherRows) assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(id).details, 'about s***@theta.test');
+
+  // A pass that fails is an error of the cleanup (on success), logged as well.
+  const again = person('stx', 'stale.x@theta.test');
+  db.prepare('UPDATE users SET created_at = ?, last_login = NULL WHERE id = ?').run(OLD, again);
+  lp.scrubBatch = () => { throw new Error('disk full'); };
+  const errors = [];
+  const ce = console.error; console.error = (m) => errors.push(String(m));
+  try {
+    assert.throws(() => cleanup.purge(db, { ids: [again], inactiveDays: 180, actingAdminId: admin, skipNotice: true }), /disk full/);
+  } finally { lp.scrubBatch = real; console.error = ce; }
+  assert.ok(errors.some((m) => /masking deleted accounts' addresses in the logs failed: disk full/.test(m)));
 });

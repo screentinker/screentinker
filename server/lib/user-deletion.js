@@ -547,6 +547,9 @@ function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva, e
       const wsIds = db.prepare(
         `SELECT id FROM workspaces WHERE organization_id IN (${inClause(soloOrgIds.length)})`
       ).all(...soloOrgIds).map(r => r.id);
+      // Batch mode: the tenant's own rows are masked before purgeWorkspaces clears their workspace_id
+      // (mesh replicas only hear of updates to rows that still have one; log-privacy scrubWorkspaceRows).
+      if (batchFound && batchFound.size && have.has('activity_log')) require('./log-privacy').scrubWorkspaceRows(db, wsIds, batchFound);
       gone = purgeWorkspaces(db, wsIds, have, side);
       purgeOrgIntegrations(db, soloOrgIds, have);
 
