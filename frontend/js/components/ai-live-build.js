@@ -29,7 +29,11 @@ export const POLL_MS = 2000;
  * pictures nobody receives. On pagehide, and before a workspace switch, every job registered with
  * cancelOnLeave is sent a keepalive DELETE carrying the token it was STARTED with: after a switch
  * the stored token belongs to another workspace, and that DELETE would be a 404. The server also
- * cancels a design or slide job nobody polls for 30 s, for the cases a browser never reports.
+ * cancels a design or slide job nobody polls for 150 s, for the cases a browser never reports.
+ *
+ * pagehide cancels even when event.persisted is true (the page going into the back/forward cache):
+ * a page that may never come back must not keep paying. So Back after leaving shows "Generation
+ * cancelled" rather than a generation that resumes. That is intended.
  */
 const tracked = new Map();   // jobId -> { token, cancelOnLeave }
 let pagehideHooked = false;

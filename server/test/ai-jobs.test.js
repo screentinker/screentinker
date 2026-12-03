@@ -626,3 +626,43 @@ test('a design keeps at most 2 pictures plus its background on every path, insid
   assert.equal(normalizeDesign(many, { laidOut: true }).elements.filter((e) => e.type === 'image').length, 2);
   assert.ok(2 + 1 <= aiJobs.MAX_ASSETS);
 });
+
+test('a picture the server cannot write fails the job with THAT reason, not "over 12 MB"', async () => {
+  const config = require('../config');
+  const saved = config.aiJobsDir;
+  const ro = fs.mkdtempSync(path.join(os.tmpdir(), 'st-ai-jobs-ro-'));
+  fs.chmodSync(ro, 0o500);   // no write permission: EACCES
+  config.aiJobsDir = ro;
+  try {
+    withImages();
+    stub.answer = planned;
+    const start = await call('POST', '/api/ai/generate-design', 'editor', { prompt: 'autumn sale', async: true });
+    const done = await waitJob(start.json.job_id);
+    assert.equal(done.json.status, 'failed');
+    assert.equal(done.json.code, 'asset_refused');
+    assert.match(done.json.error, /cannot write to its AI job folder/);
+    assert.doesNotMatch(done.json.error, /MB/);
+  } finally {
+    config.aiJobsDir = saved;
+    fs.chmodSync(ro, 0o700);
+    fs.rmSync(ro, { recursive: true, force: true });
+  }
+  assert.match(aiJobs.refusalMessage('disk_full'), /disk is full/);
+  assert.match(aiJobs.refusalMessage('too_large'), /over 12 MB/);
+  assert.match(aiJobs.refusalMessage('write_failed', { code: 'EIO' }), /\(EIO\)/);
+});
+
+test('AI_JOBS_DIR moves the job folder, as UPLOADS_DIR moves the uploads', () => {
+  const key = require.resolve('../config');
+  const saved = require.cache[key];
+  const dir = path.join(os.tmpdir(), 'st-ai-jobs-elsewhere');
+  process.env.AI_JOBS_DIR = dir;
+  try {
+    delete require.cache[key];
+    assert.equal(require('../config').aiJobsDir, dir);
+  } finally {
+    delete process.env.AI_JOBS_DIR;
+    require.cache[key] = saved;
+  }
+  assert.equal(aiJobs.UNPOLLED_SEC, 150, 'pagehide covers close and reload; the timer only catches lost tabs');
+});

@@ -44,7 +44,12 @@ const crypto = require('crypto');
 const MAX_ACTIVE_PER_WORKSPACE = 2;
 const HEARTBEAT_MS = 10000;
 const STALE_SEC = 180;
-const UNPOLLED_SEC = 30;                         // 15 missed polls at 2 s
+/*
+ * 150 s, not less: pagehide already cancels on close, reload and navigation (frontend
+ * components/ai-live-build.js), so this only has to catch a crashed or lost tab, and iOS suspends a
+ * hidden page without pagehide (it comes back and polls again well within this).
+ */
+const UNPOLLED_SEC = 150;
 const CANCEL_WHEN_UNPOLLED = ['design', 'slide'];
 const KEEP_FINISHED_SEC = 3600;      // results are kept an hour after the job ends
 const KEEP_ANY_SEC = 24 * 3600;      // and nothing at all is kept past a day
@@ -171,22 +176,43 @@ function addPart(id, part) {
   } catch (e) { console.warn('[ai-jobs] part write failed:', e && e.message); return null; }
 }
 
+/** Why a picture could not be stored, in words the person can act on (the cause, not a guess). */
+function refusalMessage(code, err) {
+  const mb = Math.round(MAX_ASSET_BYTES / 1048576);
+  switch (code) {
+    case 'too_large': return `A generated picture is over ${mb} MB and could not be kept. Try again, or use a smaller image size.`;
+    case 'too_many': return `More than ${MAX_ASSETS} generated pictures; the rest could not be kept. Ask for fewer pictures.`;
+    case 'not_image': return 'The image endpoint answered with something that is not a picture.';
+    case 'disk_full': return 'A generated picture could not be saved: the server\'s disk is full. Ask the server administrator to free some space.';
+    case 'no_access': return 'A generated picture could not be saved: the server cannot write to its AI job folder (AI_JOBS_DIR). Ask the server administrator to check its permissions.';
+    case 'write_failed': return `A generated picture could not be saved on the server (${(err && err.code) || 'write error'}).`;
+    default: return 'A generated picture could not be kept.';
+  }
+}
+
 /**
- * Store a data: URL as an asset FILE of the job; returns `ai-job-asset:<id>`, or null when refused
- * (not an image, over MAX_ASSET_BYTES, past MAX_ASSETS, or the job is no longer running).
+ * Store a data: URL as an asset FILE of the job: { ref: 'ai-job-asset:<id>' }, or
+ * { error, code } saying why not (not an image, over MAX_ASSET_BYTES, past MAX_ASSETS, a disk error,
+ * or the job is no longer running).
  */
-function addAsset(id, dataUrl) {
+function storeAsset(id, dataUrl) {
   const local = running.get(id);
-  if (local && local.assetsByUrl.has(dataUrl)) return local.assetsByUrl.get(dataUrl);
+  if (local && local.assetsByUrl.has(dataUrl)) return { ref: local.assetsByUrl.get(dataUrl) };
+  const refuse = (code, err) => {
+    const out = { error: refusalMessage(code, err), code };
+    if (local) local.lastAssetError = out;
+    return out;
+  };
   const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,/.exec(String(dataUrl || ''));
-  if (!m) return null;
+  if (!m) return refuse('not_image');
   const bytes = Buffer.from(dataUrl.slice(m[0].length), 'base64');
-  if (!bytes.length || bytes.length > MAX_ASSET_BYTES) return null;
+  if (!bytes.length) return refuse('not_image');
+  if (bytes.length > MAX_ASSET_BYTES) return refuse('too_large');
   const d = db();
   const job = d.prepare('SELECT status FROM ai_jobs WHERE id = ?').get(id);
-  if (!job || !ACTIVE.includes(job.status)) return null;
+  if (!job || !ACTIVE.includes(job.status)) return refuse('not_running');
   const n = d.prepare('SELECT COUNT(*) AS n FROM ai_job_assets WHERE job_id = ?').get(id).n;
-  if (n >= MAX_ASSETS) return null;
+  if (n >= MAX_ASSETS) return refuse('too_many');
   const aid = newId();
   const ext = EXT_OF[m[1]];
   try {
@@ -196,11 +222,23 @@ function addAsset(id, dataUrl) {
   } catch (e) {
     console.warn('[ai-jobs] asset write failed:', e && e.message);
     try { fs.rmSync(assetPathOf(id, aid, ext), { force: true }); } catch { /* */ }
-    return null;
+    const c = e && e.code;
+    return refuse(c === 'ENOSPC' || c === 'EDQUOT' ? 'disk_full' : (c === 'EACCES' || c === 'EPERM' || c === 'EROFS' ? 'no_access' : 'write_failed'), e);
   }
   const ref = ASSET_REF + aid;
   if (local) local.assetsByUrl.set(dataUrl, ref);
-  return ref;
+  return { ref };
+}
+
+/** storeAsset, as the reference or null (the shape job.asset() hands the routes). */
+function addAsset(id, dataUrl) {
+  return storeAsset(id, dataUrl).ref || null;
+}
+
+/** Why the last picture of a job running here could not be stored ({ error, code }), or null. */
+function lastAssetError(id) {
+  const local = running.get(id);
+  return (local && local.lastAssetError) || null;
 }
 
 class AssetRefused extends Error {}
@@ -213,9 +251,9 @@ class AssetRefused extends Error {}
 function extractAssets(id, value) {
   if (typeof value === 'string') {
     if (value.startsWith('data:image/') && value.length > 256) {
-      const ref = addAsset(id, value);
-      if (!ref) throw new AssetRefused(`A generated picture could not be kept (over ${Math.round(MAX_ASSET_BYTES / 1048576)} MB, or more than ${MAX_ASSETS}). Try again, or ask for fewer or smaller pictures.`);
-      return ref;
+      const r = storeAsset(id, value);
+      if (!r.ref) throw new AssetRefused(r.error);
+      return r.ref;
     }
     return value;
   }
@@ -295,6 +333,7 @@ async function run(id, work) {
       progress: (p) => setProgress(id, p),
       part: (p) => addPart(id, p),
       asset: (dataUrl) => addAsset(id, dataUrl),
+      assetError: () => lastAssetError(id),
     };
     let out;
     try { out = await work(ctx); } catch (e) {
@@ -448,7 +487,7 @@ module.exports = {
   MAX_ACTIVE_PER_WORKSPACE, HEARTBEAT_MS, STALE_SEC, UNPOLLED_SEC, CANCEL_WHEN_UNPOLLED, KEEP_FINISHED_SEC, KEEP_ANY_SEC,
   MAX_PARTS, MAX_PART_BYTES, MAX_RESULT_BYTES, MAX_ASSETS, MAX_ASSET_BYTES, ASSET_REF,
   JobError, nodeId, bootId: () => BOOT_ID, jobDirOf,
-  create, run, getRow, view, getAsset, cancel, touchPolled, bootSweep, prune, expireStale, addPart, addAsset,
+  create, run, getRow, view, getAsset, cancel, touchPolled, bootSweep, prune, expireStale, addPart, addAsset, storeAsset, refusalMessage,
   isRunningHere: (id) => running.has(id),
   _beat: beat,
 };

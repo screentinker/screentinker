@@ -187,7 +187,7 @@ A status line says what is happening (planning, writing, images 2 of 4). **Cance
 and every request it still had in flight to your endpoint. A design or a slide is also cancelled
 when you leave the Designer or the slide editor, close or reload the tab, or switch workspace (the
 page sends the cancel as it goes, with the session it started the job with), and in any case once
-nobody has asked about it for 30 seconds (a crashed browser, a lost network). A layered slide keeps
+nobody has asked about it for 150 seconds (a crashed browser, a lost network; closing, reloading and leaving are reported by the page at once). Coming Back to the page afterwards shows "Generation cancelled": the cancel on leaving is sent even when the browser keeps the page in its back/forward cache, on purpose. A layered slide keeps
 running in all of these cases, so the pictures it makes still land in the content library. The
 slide editor runs one generation at a time: Generate and Generate layers are both disabled while
 either runs.
@@ -198,10 +198,10 @@ A job belongs to the server that started it: if that server restarts, its unfini
 marked failed ("the server restarted") and should be pressed again. The server's identity for this
 is kept in `ai-jobs/node-id` under `DATA_DIR`, so a container restarted on the same volume is the
 same server; set `AI_NODE_ID` to a distinct value on each process if several share one `DATA_DIR`.
-The Designer's pictures are kept as files in `DATA_DIR/ai-jobs/<job>/` (never in the database, never
-served by a static route) and, with the job, deleted an hour after it finishes, or as soon as it is
-cancelled. A picture that cannot be kept (over 12 MB) fails the job with that reason rather than
-leaving it out of the design.
+The Designer's pictures are kept as files in `DATA_DIR/ai-jobs/<job>/` (`AI_JOBS_DIR` moves the
+folder; never in the database, never served by a static route) and, with the job, deleted an hour after it finishes, or as soon as it is
+cancelled. A picture that cannot be kept fails the job with the actual reason (over 12 MB, the
+server's disk full, no permission on the folder) rather than leaving it out of the design.
 
 On a scale-out replica the press is forwarded to the primary like any other change, and the
 replica forwards the polls to the primary too, so the job is followed where it runs.
@@ -281,7 +281,7 @@ sends it); the URL checks always run.
   route below (the dashboard turns it into the `data:` URL the synchronous answer carries before
   applying the design). `failed` and `cancelled` add `error`, `code` and `error_status`. Each poll
   (and asset fetch) also tells the server somebody is still waiting: a design or slide job nobody
-  polls for 30 seconds is cancelled (`code: "abandoned"`); a layered one is not.
+  polls for 150 seconds is cancelled (`code: "abandoned"`); a layered one is not.
   `progress` is `{ stage }`, with `stage` one of `queued`, `planning`, `filling`, `reviewing`,
   `fallback`, `images` (with `done` and `total`) and `done`.
 - Parts: `{ type: "grid", regions: [{ id, x, y, w, h }] }` (percent of the canvas);
@@ -294,7 +294,7 @@ sends it); the URL checks always run.
 - `DELETE /api/ai/jobs/:id` cancels: `{ id, status }`. A finished job keeps its status.
 - Another workspace's job, part or asset answers 404, exactly like one that does not exist. A
   client that disconnects does not cancel a background job by itself; `DELETE` does, and so does
-  no poll for 30 seconds (design and slide only).
+  no poll for 150 seconds (design and slide only).
 
 Keys follow their host, never the other way round: an image or speech-to-text request with no key
 of its own uses the text key only when its endpoint is on the text endpoint's origin, and moving

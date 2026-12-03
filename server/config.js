@@ -189,7 +189,8 @@ module.exports = {
    * not in the database, which is backed up and sensitive to large writes. Next to the private test
    * database under node --test, so a test run never writes into the source tree.
    */
-  aiJobsDir: testRunnerDbPath() ? path.join(path.dirname(testRunnerDbPath()), 'ai-jobs') : path.join(DATA_DIR, 'ai-jobs'),
+  // AI_JOBS_DIR moves it, as UPLOADS_DIR moves the uploads.
+  aiJobsDir: process.env.AI_JOBS_DIR || (testRunnerDbPath() ? path.join(path.dirname(testRunnerDbPath()), 'ai-jobs') : path.join(DATA_DIR, 'ai-jobs')),
   // ⚠️ NOT under contentDir. Fonts are not playlist content — they are never listed in the library,
   // never assigned to a screen, and are served from their own mount with headers a font needs and
   // content does not (see the /fonts mount in server.js).

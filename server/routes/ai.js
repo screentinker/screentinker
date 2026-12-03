@@ -1770,7 +1770,9 @@ async function designWork(req, prompt, ctx, { row, imgBase, imagesAvailable, pri
     await Promise.all(jobs);
     if (signal.aborted) return { aborted: true };
     if (refused) {
-      return { status: 400, body: { error: `A generated picture could not be kept (over ${Math.round(aiJobs.MAX_ASSET_BYTES / 1048576)} MB). Try again, or use a smaller image size.`, code: 'asset_refused' } };
+      // The real cause (too large, disk full, no permission...), not a guess at it.
+      const why = (job.assetError && job.assetError()) || { error: aiJobs.refusalMessage('unknown') };
+      return { status: 400, body: { error: why.error, code: 'asset_refused' } };
     }
   }
   // drop image elements that never got a src (no endpoint, or generation failed)
