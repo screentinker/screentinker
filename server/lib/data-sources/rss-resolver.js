@@ -29,8 +29,17 @@ const MAX_ITEMS = 50;
 // with one source per template can raise this with RSS_MAX_BYTES (accepts bytes or a suffix:
 // RSS_MAX_BYTES=8MB). parseSize() returns the default on an unparseable value rather than 0 or
 // NaN, so a typo in an env file never silently rejects every feed.
+//
+// Hard upper bound. RSS_MAX_BYTES is configured per server, but workspace users pick the feed
+// URLs themselves, so a typo like RSS_MAX_BYTES=1TB would otherwise let any chosen feed make this
+// server buffer up to V8's string limit per sync. 32 MB is far above the per-template 6 MB budget
+// anyway, so the cap is a guardrail against misconfiguration, not a useful operating value.
 const DEFAULT_RSS_MAX_BYTES = 2 * 1024 * 1024;
-const RSS_MAX_BYTES = parseSize(process.env.RSS_MAX_BYTES, DEFAULT_RSS_MAX_BYTES);
+const MAX_RSS_MAX_BYTES = 32 * 1024 * 1024;
+const _requested = parseSize(process.env.RSS_MAX_BYTES, DEFAULT_RSS_MAX_BYTES);
+const RSS_MAX_BYTES = _requested > MAX_RSS_MAX_BYTES
+  ? (console.warn(`[rss-resolver] RSS_MAX_BYTES=${process.env.RSS_MAX_BYTES} (${_requested} bytes) exceeds the ${MAX_RSS_MAX_BYTES}-byte cap; clamping to ${MAX_RSS_MAX_BYTES} bytes.`), MAX_RSS_MAX_BYTES)
+  : _requested;
 
 function validateRssConfig(c) {
   if (!c || typeof c !== 'object') return 'Config must be an object';
