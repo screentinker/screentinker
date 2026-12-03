@@ -153,9 +153,10 @@ sudo systemctl daemon-reload && sudo systemctl enable --now sd-server
 
 No local hardware? Use the cloud (you pay OpenAI directly):
 
-- **Text:** endpoint `https://api.openai.com/v1`, model e.g. `gpt-4o-mini`, paste your key.
+- **Text:** endpoint `https://api.openai.com/v1`, model e.g. `gpt-6.2-astra`, paste your key.
 - **Images:** provider **OpenAI / OpenAI-compatible**, endpoint `https://api.openai.com/v1`,
-  model e.g. `gpt-image-1`.
+  model e.g. `gpt-image-2.6-sunburst` (`gpt-image-1` and `dall-e-3` are retired; see
+  [ai-providers.md](ai-providers.md)).
 
 If your **text** endpoint is local (no key) but **images** are OpenAI, put the
 OpenAI key in the separate **Image API key** field. When that field is blank, the

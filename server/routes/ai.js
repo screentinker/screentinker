@@ -14,7 +14,7 @@ const config = require('../config');
 const { encrypt, decrypt } = require('../lib/secretbox');
 const { generateImage } = require('../lib/image-gen');
 const { stripTags } = require('../lib/strip-tags');
-const { aiFetch } = require('../lib/ai-fetch');
+const { aiFetch, isTimeoutError } = require('../lib/ai-fetch');
 const { chatCompletions, scrubSecrets, sameOrigin } = require('../lib/ai-upstream');
 const { vetRequestHost } = require('../lib/storage/endpoint-guard');
 const fs = require('fs');
@@ -27,6 +27,13 @@ const { trimTrailing } = require('../lib/trim-trailing');
 const privateAi = require('../lib/private-ai');
 // Model discovery, classification and the advice shown after Save (docs/ai-settings.md).
 const aiModels = require('../lib/ai-models');
+// Planned layouts for generate-design / generate-slide: grid, roles, our own coordinates (lib/ai-layout.js).
+const aiLayout = require('../lib/ai-layout');
+// Settings > AI "AI model speed" and env AI_TIMEOUT_SCALE: one multiplier over every AI timeout here.
+const aiTimeout = require('../lib/ai-timeout');
+// Background generation (async: true): job rows, parts of the live build, and the boot sweep.
+const aiJobs = require('../lib/ai-jobs');
+const replicaProxy = require('../lib/replica-proxy');
 
 /*
  * ⚠️ NOT 502, THOUGH THAT IS WHAT THESE FAILURES ARE. Cloudflare REPLACES a 502 body with its own
@@ -81,7 +88,7 @@ function designSystemPrompt(imagesAvailable) {
 ELEMENT is one of:
 {"type":"text","x":N,"y":N,"text":"STRING","fontSize":N,"color":"#RRGGBB","bold":true|false}
 {"type":"shape","x":N,"y":N,"width":N,"height":N,"color":"#RRGGBB","opacity":N}${imgLine}
-x, y, width, height are PERCENTAGES of the canvas (0-100). fontSize is a number where a big headline is about 90 and body text about 36. Use 3 to 6 elements: one bold headline, 1-2 supporting lines, and 0-2 shapes as colored accent bands behind/beside the text. Pick a tasteful, high-contrast palette that fits the request. Keep every element within 0-95 on both axes.${imgRules} Output JSON only.`;
+x, y, width, height are PERCENTAGES of the canvas (0-100). fontSize is a number where a big headline is about 90 and body text about 36. Use one text element per piece of information (at most 20 elements): never join several values into one line with separators like "|". Shapes can be colored panels or accent bands behind/beside the text. Pick a tasteful, high-contrast palette that fits the request. Keep every element within 0-95 on both axes.${imgRules} Output JSON only.`;
 }
 
 const clampN = (n, lo, hi, d) => { n = Number(n); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -111,11 +118,21 @@ function fitText(el) {
 
 // Never trust raw model output: cap count, clamp ranges, fix px-vs-% (models
 // often emit pixels), strip any HTML from text, validate colors, fit to canvas.
-function normalizeDesign(raw) {
+//
+// `laidOut`: the elements came from lib/ai-layout (planned path), which already fitted every text
+// to its own box with its own (narrower, more accurate) width estimate and placed regions so they
+// cannot overlap. fitText's conservative estimate would push right-aligned text left and
+// deoverlapTexts would push side-by-side values (home and away scores) down, so both are skipped;
+// every other check still runs. The planned path may also carry decorative panels on top of the 20
+// content elements, so its cap is 20 + the panel and accent allowances.
+function normalizeDesign(raw, opts = {}) {
+  const laidOut = !!(opts && opts.laidOut);
   const out = { background: hex(raw && raw.background, '#111827'), elements: [] };
   const bgPrompt = cleanText(raw && raw.background_prompt);
   if (bgPrompt) out.background_prompt = bgPrompt;
-  const els = Array.isArray(raw && raw.elements) ? raw.elements.slice(0, 20) : [];
+  // lib/ai-layout settle() keeps a planned design within MAX_DESIGN_ELEMENTS, so this cap never cuts it.
+  const cap = laidOut ? aiLayout.MAX_DESIGN_ELEMENTS : 20;
+  const els = Array.isArray(raw && raw.elements) ? raw.elements.slice(0, cap) : [];
   for (const e of els) {
     if (!e || typeof e !== 'object') continue;
     if (e.type === 'image') {
@@ -136,7 +153,7 @@ function normalizeDesign(raw) {
         fontSize: clampN(e.fontSize, 12, 200, 48), fontFamily: 'Arial',
         color: hex(e.color, '#FFFFFF'), bold: !!e.bold, shadow: !!e.shadow,
       };
-      fitText(el);
+      if (!laidOut) fitText(el);
       out.elements.push(el);
     } else if (e.type === 'shape') {
       let w = Number(e.width), h = Number(e.height);
@@ -160,7 +177,7 @@ function normalizeDesign(raw) {
   const shapes = out.elements.filter((e) => e.type === 'shape');
   const images = out.elements.filter((e) => e.type === 'image').slice(0, 2);
   const texts = out.elements.filter((e) => e.type === 'text');
-  deoverlapTexts(texts);
+  if (!laidOut) deoverlapTexts(texts);
   out.elements = [...shapes, ...images, ...texts];
   return out;
 }
@@ -252,6 +269,13 @@ router.get('/settings', (req, res) => {
     has_image_key: !!(row && row.image_api_key_enc),
     configured: !!(row && row.base_url && row.model),
     image_configured: !!(row && row.image_base_url && row.image_provider),
+    // Settings > AI "Review layouts with a second AI pass" (lib/ai-layout critique). Off by default.
+    layout_review: layoutReviewOn(req.workspaceId),
+    // Settings > AI "AI model speed" (lib/ai-timeout): the workspace's choice (null = instance
+    // default), the instance default from AI_TIMEOUT_SCALE, and the multiplier in effect.
+    timeout_scale: aiTimeout.storedScale(req.workspaceId),
+    timeout_scale_default: aiTimeout.envScale(),
+    timeout_scale_effective: aiTimeout.scaleFor(req.workspaceId),
     warnings: isWorkspaceAdmin(req) ? [...storedUrlWarnings(row), ...aiModels.settingsWarnings(row || {})] : [],
   });
 });
@@ -263,7 +287,7 @@ router.get('/settings', (req, res) => {
 async function discoveryForWarnings(workspaceId, s, keys) {
   const privateHosts = privateAi.privateHostsFor(workspaceId);
   const list = async (baseUrl, apiKey) => {
-    try { return await aiModels.discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs: 6000 }); }
+    try { return await aiModels.discoverModels({ baseUrl, apiKey, privateHosts, workspaceId, timeoutMs: aiTimeout.scaled(6000, workspaceId) }); }
     catch (e) { return { error: scrubSecrets(String((e && e.message) || e), apiKey).slice(0, 200) }; }
   };
   const wantImage = s.image_provider === 'openai' && s.image_base_url && s.image_base_url !== s.base_url
@@ -358,6 +382,48 @@ router.put('/settings', async (req, res) => {
   res.json({ ok: true, warnings: [...keyWarnings, ...aiModels.settingsWarnings(saved, lists)] });
 });
 
+/*
+ * PUT /api/ai/settings/layout (workspace admin): { layout_review?: bool, timeout_scale?: 1|2|4|null }.
+ *
+ * Its own route rather than a field of PUT /settings because the Local / private provider saves
+ * through routes/ai-private.js and never reaches that one, and both switches apply to both. Under
+ * /settings so the save limiter in server.js covers it. Creates the row when there is none yet.
+ *
+ * Each field is saved only when it is in the body, so the page can send one without the other. A
+ * body with neither is the old shape ({} meant "review off") and still means that.
+ *
+ * timeout_scale is "AI model speed" (lib/ai-timeout): 1, 2 or 4, or null for the instance default.
+ * Anything else is refused: below 1x is for the operator's env var only.
+ */
+router.put('/settings/layout', (req, res) => {
+  if (!isWorkspaceAdmin(req)) return res.status(403).json({ error: 'Workspace admin required' });
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const hasReview = Object.prototype.hasOwnProperty.call(b, 'layout_review');
+  const hasScale = Object.prototype.hasOwnProperty.call(b, 'timeout_scale');
+  let scale = null;
+  if (hasScale && b.timeout_scale != null && b.timeout_scale !== '') {
+    scale = aiTimeout.workspaceChoice(b.timeout_scale);
+    if (scale == null) return res.status(400).json({ error: `timeout_scale must be one of ${aiTimeout.WORKSPACE_CHOICES.join(', ')}, or null for the default.` });
+  }
+  const on = b.layout_review === true ? 1 : 0;
+  const tx = db.transaction(() => {
+    db.prepare("INSERT INTO ai_settings (workspace_id, updated_at) VALUES (?, strftime('%s','now')) ON CONFLICT(workspace_id) DO NOTHING").run(req.workspaceId);
+    if (hasReview || !hasScale) db.prepare("UPDATE ai_settings SET layout_review = ?, updated_at = strftime('%s','now') WHERE workspace_id = ?").run(on, req.workspaceId);
+    if (hasScale) db.prepare("UPDATE ai_settings SET timeout_scale = ?, updated_at = strftime('%s','now') WHERE workspace_id = ?").run(scale, req.workspaceId);
+  });
+  tx();
+  const parts = [];
+  if (hasReview || !hasScale) parts.push(`layout review: ${on ? 'on' : 'off'}`);
+  if (hasScale) parts.push(`model speed: ${scale == null ? 'default' : scale + 'x'}`);
+  logActivity(req.user.id, 'ai_settings_update', parts.join(', '), null, getClientIp(req), req.workspaceId);
+  res.json({
+    ok: true,
+    layout_review: layoutReviewOn(req.workspaceId),
+    timeout_scale: aiTimeout.storedScale(req.workspaceId),
+    timeout_scale_effective: aiTimeout.scaleFor(req.workspaceId),
+  });
+});
+
 // POST /api/ai/models: list the models the entered endpoint offers, each one classified
 // (chat / image / speech / embedding / moderation / other), with a suggested pick.
 // Admin only. Uses the posted key, or the saved one for the same origin (savedKeyFor).
@@ -373,7 +439,7 @@ router.post('/models', async (req, res) => {
   const key = typedKey(req.body && req.body.api_key) || savedKeyFor(req.workspaceId, base_url, which) || 'none';
   let found;
   try {
-    found = await aiModels.discoverModels({ baseUrl: base_url, apiKey: key, privateHosts: privateAi.privateHostsFor(req.workspaceId) });
+    found = await aiModels.discoverModels({ baseUrl: base_url, apiKey: key, privateHosts: privateAi.privateHostsFor(req.workspaceId), workspaceId: req.workspaceId, timeoutMs: aiTimeout.scaled(15000, req.workspaceId) });
   } catch (e) {
     return res.status(UPSTREAM_STATUS).json({ error: scrubSecrets(String((e && e.message) || e), key).slice(0, 300) });
   }
@@ -412,7 +478,7 @@ router.post('/test', async (req, res) => {
   const key = typedKey(req.body && req.body.api_key) || savedKeyFor(req.workspaceId, base_url, 'chat') || 'none';
   const url = base_url + '/chat/completions';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), aiTimeout.scaled(30000, req.workspaceId));
   const started = Date.now();
   let r;
   try {
@@ -425,7 +491,7 @@ router.post('/test', async (req, res) => {
     });
   } catch (e) {
     clearTimeout(timer);
-    const why = e && e.name === 'AbortError' ? 'timed out' : scrubSecrets(String((e && e.message) || e), key);
+    const why = isTimeoutError(e) ? 'timed out' : scrubSecrets(String((e && e.message) || e), key);
     return res.json({ ok: false, status: null, error: ('Could not reach the endpoint: ' + why).slice(0, 300) });
   }
   clearTimeout(timer);
@@ -483,15 +549,16 @@ const SLIDE_KINDS = Object.keys(SLIDE_RENDER.KINDS || {})
  * Sizes are cqw (percent of the container's width), never px: a slide is authored once and lands on
  * panels from 720p to 4K.
  */
-function slideSystemPrompt() {
-  return `You are a presentation designer. The slide is 16:9. Respond with ONLY a JSON object (no prose, no markdown fences) shaped exactly:
+function slideSystemPrompt(ctx) {
+  const shape = ctx ? `${ctx.width}x${ctx.height} (${ctx.orientation}), read from about ${ctx.viewingDistanceM} m away` : '16:9';
+  return `You are a presentation designer. The slide is ${shape}. Respond with ONLY a JSON object (no prose, no markdown fences) shaped exactly:
 {"background":"#RRGGBB","elements":[ELEMENT,...],"fields":{"SLOT":"TEXT",...}}
 ELEMENT is:
 {"slot":"SLOT","kind":"${SLIDE_KINDS.join('|')}","box":{"x":N,"y":N,"w":N,"h":N},"style":{"color":"#RRGGBB","size_cqw":N,"weight":N,"align":"left|center|right","opacity":N,"radius_cqw":N},"motion":{"animation":"ANIM","delay":N,"duration":N}}
 SLOT is a short lowercase identifier like "title" or "point_1"; every TEXT element's slot must also appear in "fields" with its wording. "rule" and "box" are decoration and take no field.
 box.x/y/w/h are PERCENTAGES of the slide (0-100). size_cqw is text size as a percent of slide width: a headline is about 6, body about 3, a big stat about 12. weight is 100-900.
 ANIM is one of: ${SLIDE_ANIMATIONS.join(', ')}. Use motion sparingly — at most half the elements, delays under 1.5s.
-Use 2 to 6 elements: one "head", 1-4 "body" or "stat", and 0-2 "rule"/"box" as accent bands. Keep everything within 2-96 on both axes, pick a high-contrast palette, and put every word in "fields". Output JSON only.`;
+Use one text element per piece of information (at most 20 elements): never join several values into one string with separators like "|". Use "head" for the title, "stat" for big numbers and values, "body" for other text, and "rule"/"box" as accent bands or panels. Keep everything within 2-96 on both axes, pick a high-contrast palette, and put every word in "fields". Output JSON only.`;
 }
 
 /*
@@ -509,7 +576,9 @@ function normalizeSlideSpec(raw) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const KINDS = SLIDE_KINDS;
   const anims = SLIDE_ANIMATIONS;
-  const els = Array.isArray(src.elements) ? src.elements.slice(0, 8) : [];
+  // 20, not the renderer's 40: one element per data value needs more than the old 8, and 20 keeps a
+  // runaway answer legible. lib/slide-render MAX_ELEMENTS (40) still bounds what is rendered.
+  const els = Array.isArray(src.elements) ? src.elements.slice(0, 20) : [];
   const fieldsIn = (src.fields && typeof src.fields === 'object' && !Array.isArray(src.fields)) ? src.fields : {};
 
   const elements = [];
@@ -584,7 +653,7 @@ function normalizeSlideSpec(raw) {
  * message an operator can act on ("AI is not configured", "timed out", "returned non-JSON") and
  * flattening them into a 500 is how a misconfigured endpoint becomes an unexplainable failure.
  */
-async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }) {
+async function askModelForJson({ workspaceId, system, user, timeoutMs = aiTimeout.scaled(180000, workspaceId), signal = null }) {
   const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc, provider_kind FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
   if (!row || !row.base_url || !row.model) {
     return { error: 'AI is not set up yet. A workspace admin can set it up in Settings > AI.', status: 400 };
@@ -595,8 +664,18 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
 
   const key = decrypt(row.api_key_enc) || 'none';
   const url = row.base_url.replace(/\/+$/, '') + '/chat/completions';
+  /*
+   * Two ways to stop: our own timer (`timeout`, the caller may fall back) and `signal`, the person's
+   * request going away (`aborted`: nobody is waiting, so nothing further is sent upstream).
+   */
+  const cancelled = { error: 'The request was cancelled.', status: 499, aborted: true };
+  if (signal && signal.aborted) return cancelled;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const onAbort = () => controller.abort();
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  const done = () => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); };
   let aiRes;
   try {
     // lib/ai-upstream: drops `temperature` on one retry for models that only accept the default.
@@ -611,16 +690,28 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
       privateHosts: privateAi.privateHostsFor(workspaceId),
     });
   } catch (e) {
-    clearTimeout(timer);
-    return { error: 'Could not reach the AI endpoint: ' + (e.name === 'AbortError' ? 'timed out' : scrubSecrets(e.message, key)), status: 502 };
+    done();
+    if (signal && signal.aborted && !timedOut) return cancelled;
+    if (isTimeoutError(e)) return { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true };
+    return { error: 'Could not reach the AI endpoint: ' + scrubSecrets(e.message, key), status: 502 };
   }
-  clearTimeout(timer);
   if (!aiRes.ok) {
+    // Read under the same timer and signal: an error body that never ends must not hold the press.
     const t = await aiRes.text().catch(() => '');
+    done();
+    if (timedOut) return { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true };
+    if (signal && signal.aborted) return cancelled;
     return { error: `AI endpoint error ${aiRes.status}: ${t.slice(0, 150)}`, status: 502 };
   }
   let json;
-  try { json = await aiRes.json(); } catch { return { error: 'AI returned non-JSON.', status: 502 }; }
+  // The body is read under the same timer and signal: a model that stalls mid-answer is a timeout too.
+  try { json = await aiRes.json(); } catch {
+    const stopped = timedOut ? { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true }
+      : (signal && signal.aborted ? cancelled : null);
+    done();
+    return stopped || { error: 'AI returned non-JSON.', status: 502 };
+  }
+  done();
   const content = (json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
   try {
     // Models wrap JSON in prose or fences no matter how firmly the prompt says not to; take the
@@ -628,8 +719,263 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
     const m = content.match(/\{[\s\S]*\}/);
     return { parsed: JSON.parse(m ? m[0] : content), row, key };
   } catch {
-    return { error: 'AI did not return a usable answer. Try rephrasing.', status: 502 };
+    // `junk`: the endpoint worked and answered with something that is not JSON. The planned path
+    // falls back on this (a different prompt may well work); an unreachable endpoint it does not.
+    return { error: 'AI did not return a usable answer. Try rephrasing.', status: 502, junk: true };
   }
+}
+
+/*
+ * ============ planned generation (lib/ai-layout.js): plan, fill, our coordinates ============
+ *
+ * ⚠️ AT MOST FOUR CHAT CALLS PER PRESS, ALL ON THE WORKSPACE'S OWN ENDPOINT. Plan, fill, the
+ * optional critique (Settings > AI, off by default) and, only if plan or fill failed, the old
+ * one-shot prompt. Every call goes through askModelForJson, so each one gets the same endpoint
+ * allowlist, private-AI policy, ai-fetch SSRF guard, key scrubbing and failure logging as the
+ * single call it replaces. Text generation is bring-your-own only (hosted credits pay for images,
+ * see lib/ai-hosted.js), so there is nothing to charge here; the per-route rate limits in server.js
+ * still count presses.
+ *
+ * ⚠️ THE TIME BUDGET KEEPS SLOW MODELS WORKING. The old path was one call with 180 s, and slow
+ * local models that fit in that must still work. So plan and fill are capped (planMs, fillMs), and
+ * whenever either fails or times out the one-shot fallback gets its FULL old budget (oneShotMs) on
+ * top, however long they took: a model that answered the old prompt in 170 s still does. The hard
+ * ceiling for a press is planMs + fillMs + oneShotMs (5.5 minutes); the review only runs after a
+ * fill that worked, with at least minReviewMs left, inside the same ceiling. When the person's
+ * request goes away (tab closed, a proxy cutting at 100 s), the in-flight upstream call is aborted
+ * and nothing more is sent.
+ *
+ * These are the 1x numbers. generateSign multiplies every one of them by the workspace's "AI model
+ * speed" (lib/ai-timeout, env AI_TIMEOUT_SCALE), so a 2x workspace gets 120 s to plan, 360 s for the
+ * one-shot and an 11-minute ceiling. budgetFor() is that scaled copy.
+ */
+const LAYOUT_BUDGET = {
+  planMs: 60000,        // pass 1
+  fillMs: 90000,        // pass 2
+  oneShotMs: 180000,    // the old single prompt, ALWAYS with its full old budget
+  critiqueMs: 45000,    // the optional review (only after a fill that worked, so never before a fallback)
+  minReviewMs: 45000,   // the review only starts with at least this much of the press left
+};
+
+/** LAYOUT_BUDGET scaled for this workspace's "AI model speed" (read on every press). */
+function budgetFor(workspaceId) {
+  return aiTimeout.scaleBudget(LAYOUT_BUDGET, workspaceId);
+}
+
+/** Canvas, orientation and viewing distance for a generate-* request: the request, then the workspace. */
+function layoutContextFor(req, target, imagesAvailable, overrides = {}) {
+  const b = { ...(req.body || {}), ...overrides };
+  let distance = Number(b.viewing_distance_m) || null;
+  let diagonal = Number(b.screen_diagonal_in) || null;
+  if (!distance || !diagonal) {
+    try {
+      const a = db.prepare('SELECT viewing_distance_m, screen_diagonal_in FROM a11y_settings WHERE workspace_id = ?').get(req.workspaceId);
+      if (a) { distance = distance || Number(a.viewing_distance_m) || null; diagonal = diagonal || Number(a.screen_diagonal_in) || null; }
+    } catch { /* no a11y table in a test fixture: defaults */ }
+  }
+  // The Designer canvas is always 1920x1080 (designer.js), whatever the request says.
+  const design = target === 'design';
+  return aiLayout.layoutContext({
+    width: design ? 1920 : Number(b.width) || null,
+    height: design ? 1080 : Number(b.height) || null,
+    viewingDistanceM: distance, screenDiagonalIn: diagonal, target, imagesAvailable,
+  });
+}
+
+/** Settings > AI "Review layouts with a second AI pass" (default off). */
+function layoutReviewOn(workspaceId) {
+  try {
+    const r = db.prepare('SELECT layout_review FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
+    return !!(r && r.layout_review);
+  } catch { return false; }
+}
+
+/** An AbortSignal that fires when the person's request goes away before we answered. */
+function clientGone(res) {
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+  return ac.signal;
+}
+
+/*
+ * ============ background generation (lib/ai-jobs.js) ============
+ *
+ * Every generate-* route below is split in two: the quick checks that answer at once (who may, is
+ * there a prompt, is an endpoint configured), then `work(job)`, the long part. `work` resolves to
+ * { status, body } (the exact answer the route always gave) or { aborted: true } (nobody to answer).
+ *
+ * Without `async`, dispatch() runs `work` inside the request, exactly as before: a client that goes
+ * away aborts it (clientGone), and the parts and progress hooks do nothing.
+ *
+ * With `async: true` in the body (or ?async=1), dispatch() creates a job row, answers 202 {job_id}
+ * and runs `work` in the background with the JOB's AbortController: a client that goes away does
+ * NOT stop it; only DELETE /api/ai/jobs/:id does. The per-route rate limits in server.js still count
+ * every press, and at most aiJobs.MAX_ACTIVE_PER_WORKSPACE run per workspace (429 beyond).
+ */
+const NO_JOB = Object.freeze({ progress() {}, part() { return null; }, asset() { return null; } });
+
+function wantsAsync(req) {
+  const q = req.query && req.query.async;
+  return (req.body && req.body.async === true) || q === '1' || q === 'true';
+}
+
+async function dispatch(req, res, kind, work) {
+  if (!wantsAsync(req)) {
+    const out = await work({ ...NO_JOB, signal: clientGone(res) });
+    if (!out || out.aborted) return; // nobody is waiting for the answer
+    return res.status(out.status || 200).json(out.body);
+  }
+  let id;
+  try {
+    id = aiJobs.create({ workspaceId: req.workspaceId, userId: req.user && req.user.id, kind });
+  } catch (e) {
+    if (e instanceof aiJobs.JobError) return res.status(e.status).json({ error: e.message, code: e.code });
+    throw e;
+  }
+  res.status(202).json({ job_id: id, status: 'queued' });
+  // Detached: run() never rejects, and the catch is the belt to that brace (an unhandled rejection ends the server).
+  setImmediate(() => { aiJobs.run(id, work).catch((e) => console.error('[ai] background job failed to run:', e && e.message)); });
+}
+
+/** generateSign's stage reports, as job progress and (for the grid) a part of the live build. */
+const signReporter = (job) => (r) => {
+  job.progress({ stage: r.stage });
+  if (r.grid) job.part({ type: 'grid', regions: r.grid });
+};
+
+/* The public address of a library file, as the editor builds it (frontend contentUrl). */
+const contentFileUrl = (content) => (content && content.filepath ? `/uploads/content/${encodeURIComponent(content.filepath)}` : null);
+
+/*
+ * GET /api/ai/jobs/:id[?since=N] (editor+): status, progress, the parts after `since`, and the
+ * result (done) or the error (failed / cancelled). Another workspace's job is a 404, like one that
+ * does not exist. On a scale-out replica the job lives in the PRIMARY's database (the POST that
+ * created it was forwarded there), so the read is forwarded too.
+ */
+router.get('/jobs/:id', (req, res) => {
+  if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
+  if (req.workspace && replicaProxy.isCopiedWorkspace(req.workspace)) return replicaProxy.proxyToPrimary(req, res, config);
+  const row = aiJobs.getRow(req.params.id, req.workspaceId);
+  if (!row) return res.status(404).json({ error: 'Job not found' });
+  // Somebody is still waiting: a design or slide nobody polls is cancelled (lib/ai-jobs.js).
+  aiJobs.touchPolled(row.id);
+  res.set('Cache-Control', 'no-store');
+  res.json(aiJobs.view(row, req.query && req.query.since));
+});
+
+/* GET /api/ai/jobs/:id/assets/:assetId (editor+): one generated picture of a job, as bytes. */
+router.get('/jobs/:id/assets/:assetId', (req, res) => {
+  if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
+  if (req.workspace && replicaProxy.isCopiedWorkspace(req.workspace)) return replicaProxy.proxyToPrimary(req, res, config);
+  const a = aiJobs.getAsset(req.params.id, req.params.assetId, req.workspaceId);
+  let bytes = null;
+  // The path comes from validated, server-made ids only (lib/ai-jobs.js getAsset).
+  if (a) { try { bytes = require('fs').readFileSync(a.file); } catch { bytes = null; } }
+  if (!bytes) return res.status(404).json({ error: 'Not found' });
+  aiJobs.touchPolled(req.params.id);
+  res.set('Content-Type', a.mime);
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Content-Security-Policy', "default-src 'none'");
+  res.send(bytes);
+});
+
+/* DELETE /api/ai/jobs/:id (editor+): cancel. A finished job stays as it finished. */
+router.delete('/jobs/:id', (req, res) => {
+  if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
+  const row = aiJobs.cancel(req.params.id, req.workspaceId);
+  if (!row) return res.status(404).json({ error: 'Job not found' });
+  if (row.status === 'cancelled') logActivity(req.user.id, 'ai_job_cancelled', `${row.kind} generation cancelled`, null, getClientIp(req), req.workspaceId);
+  res.json({ id: row.id, status: row.status });
+});
+
+/**
+ * Generate a sign: planned first, the one-shot prompt as the fallback.
+ *
+ *   oneShotSystem   the route's existing single prompt
+ *   acceptOneShot   (parsed) => true when the route's own normalizer keeps something of it
+ *
+ * Returns one of:
+ *   { layout, lint, archetype, reviewed, dropped }   planned, ready for toDesign / toSlide
+ *   { oneShot: parsed }                              a one-shot answer for the route's normalizer
+ *   { error, status, code?, timeout?, aborted? }     a failure to report (aborted: nobody is listening)
+ */
+async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, acceptOneShot, report = () => {} }) {
+  const B = budgetFor(workspaceId);
+  const deadline = Date.now() + B.planMs + B.fillMs + B.oneShotMs;
+  const left = () => deadline - Date.now();
+  // Each pass has a fixed cap that fits in the ceiling by construction: plan and fill can use at most
+  // planMs + fillMs, which leaves the one-shot its whole oneShotMs.
+  const ask = (system, user, capMs) => askModelForJson({ workspaceId, system, user, timeoutMs: capMs, signal });
+  const oneShot = async () => {
+    report({ stage: 'fallback' });
+    const out = await ask(oneShotSystem, prompt, B.oneShotMs);
+    if (out.timeout) return { ...out, error: 'The AI endpoint took too long to answer. Try again, or use a faster model.' };
+    return out.error ? out : { oneShot: out.parsed };
+  };
+  // A finished answer in THIS route's schema, with something left after its normalizer.
+  const usable = (p) => !!p && aiLayout.looksOneShot(p, ctx.target) && acceptOneShot(p);
+  const fatal = (o) => !!(o.aborted || (o.error && !o.junk && !o.timeout));
+  const archetype = aiLayout.detectArchetype(prompt);
+
+  report({ stage: 'planning' });
+  const p1 = await ask(aiLayout.planPrompt(ctx, archetype), prompt, B.planMs);
+  if (fatal(p1)) return p1;
+  if (usable(p1.parsed)) return { oneShot: p1.parsed };
+  // A plan that times out means a slow model: give it the old single prompt and the old budget.
+  if (p1.timeout) return oneShot();
+  let plan = p1.parsed ? aiLayout.normalizePlan(p1.parsed) : null;
+  // A junk plan for a recognised sign type still has a good grid to fill: the starter one.
+  if (!plan && archetype) plan = aiLayout.normalizePlan(archetype.grid);
+  if (!plan) return oneShot();
+
+  // The live build's first picture: the region grid, as faint outlines (background jobs only).
+  report({ stage: 'filling', grid: aiLayout.regionRects(plan, ctx).map(({ id, x, y, w, h }) => ({ id, x, y, w, h })) });
+  const p2 = await ask(aiLayout.fillPrompt(ctx, plan), prompt, B.fillMs);
+  if (fatal(p2)) return p2;
+  if (usable(p2.parsed)) return { oneShot: p2.parsed };
+  const fill = p2.parsed ? aiLayout.normalizeFill(p2.parsed, plan, ctx) : null;
+  if (!fill) return oneShot();
+
+  let out = aiLayout.settle(plan, fill, ctx);
+  let reviewed = false;
+  // Optional critique: edits words, sizes and colours only; the layout is settled again after.
+  if (layoutReviewOn(workspaceId) && left() >= B.minReviewMs) {
+    report({ stage: 'reviewing' });
+    const p3 = await ask(aiLayout.critiquePrompt(), JSON.stringify(aiLayout.critiqueView(out.layout, out.lint, ctx)), Math.min(B.critiqueMs, left()));
+    if (p3.aborted) return p3;
+    if (p3.parsed) {
+      const c = aiLayout.applyCritique(out.fill, p3.parsed);
+      if (c.applied) {
+        const dropped = out.dropped;
+        out = aiLayout.settle(plan, c.fill, ctx);
+        out.dropped = [...dropped, ...out.dropped];
+      }
+      reviewed = true;
+    }
+    // A failed or slow critique costs nothing: the settled layout above stands.
+  }
+  return { layout: out.layout, lint: out.lint, dropped: out.dropped, archetype, reviewed };
+}
+
+/* What the editor is told about a planned layout. Extra key: older editors ignore it. */
+function layoutSummary(planned) {
+  const notes = [];
+  const small = new Set(planned.lint.issues.filter((i) => i.code === 'too_small').map((i) => i.id)).size;
+  const cut = new Set(planned.lint.issues.filter((i) => i.code === 'text_cut').map((i) => i.id)).size;
+  const dropped = (planned.dropped || []).length;
+  if (small) notes.push(`${small} text element${small === 1 ? '' : 's'} may be too small to read from the viewing distance.`);
+  if (cut) notes.push(`${cut} text element${cut === 1 ? ' was' : 's were'} shortened to fit.`);
+  if (dropped) notes.push(`${dropped} element${dropped === 1 ? ' was' : 's were'} left out for lack of room.`);
+  return {
+    planned: true,
+    archetype: planned.archetype ? planned.archetype.id : null,
+    regions: planned.layout.regions.length,
+    reviewed: !!planned.reviewed,
+    fixes: planned.lint.fixed,
+    dropped,
+    notes,
+  };
 }
 
 /*
@@ -644,14 +990,35 @@ router.post('/generate-slide', async (req, res) => {
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
-  const out = await askModelForJson({
-    workspaceId: req.workspaceId,
-    system: slideSystemPrompt(),
-    user: prompt,
-  });
-  if (out.error) return res.status(out.status || 502).json({ error: out.error });
+  const ctx = layoutContextFor(req, 'slide', false);
+  return dispatch(req, res, 'slide', (job) => slideWork(req, prompt, ctx, job));
+});
 
-  const spec = normalizeSlideSpec(out.parsed);
+/** The long part of /generate-slide (see dispatch). Resolves {status, body} or {aborted}. */
+async function slideWork(req, prompt, ctx, job) {
+  /*
+   * Planned first (lib/ai-layout.js): the model plans a grid and fills it by role, our code places
+   * everything. A failed or slow plan or fill falls back to the one-shot prompt, so nothing that
+   * worked before stops working.
+   */
+  const planned = await generateSign({
+    workspaceId: req.workspaceId, prompt, ctx, signal: job.signal,
+    oneShotSystem: slideSystemPrompt(ctx),
+    acceptOneShot: (p) => Object.values(normalizeSlideSpec(p).fields).some((v) => String(v || '').trim()),
+    report: signReporter(job),
+  });
+  if (planned.aborted) return { aborted: true }; // nobody is waiting for the answer
+  // Never 502: Cloudflare replaces a 502 body, and the reason is the point (see UPSTREAM_STATUS).
+  if (planned.error) return { status: planned.status && planned.status !== 502 ? planned.status : UPSTREAM_STATUS, body: { error: planned.error, ...(planned.code ? { code: planned.code } : {}) } };
+
+  let spec;
+  let layoutInfo = { planned: false };
+  if (planned.layout) {
+    spec = aiLayout.toSlide(planned.layout);
+    layoutInfo = layoutSummary(planned);
+  } else {
+    spec = normalizeSlideSpec(planned.oneShot);
+  }
   /*
    * ⚠️ COUNT WORDS, NOT ELEMENTS. A model that answers entirely in `image` elements has every one
    * of them demoted to `body` (an image needs a content_id no model can know), leaving text
@@ -660,7 +1027,7 @@ router.post('/generate-slide', async (req, res) => {
    */
   const withWords = Object.values(spec.fields).filter((v) => String(v || '').trim()).length;
   if (!spec.template.elements.length || !withWords) {
-    return res.status(UPSTREAM_STATUS).json({ error: 'AI returned an empty slide. Try a more specific prompt.' });
+    return { status: UPSTREAM_STATUS, body: { error: 'AI returned an empty slide. Try a more specific prompt.' } };
   }
 
   /*
@@ -699,11 +1066,13 @@ router.post('/generate-slide', async (req, res) => {
     if (Object.prototype.hasOwnProperty.call(spec.fields, e.slot)) fields[e.slot] = spec.fields[e.slot];
   }
 
+  // The live build: the finished words and shapes, so the stage can bring them in one by one.
+  job.part({ type: 'elements', target: 'slide', template, fields });
   logActivity(req.user.id, 'ai_generate_slide',
     `Generated a slide from a prompt (${template.elements.length} elements)`, null, getClientIp(req), req.workspaceId);
 
-  res.json({ template, fields, elements: template.elements.length, settle_sec: SLIDE_RENDER.settleTime(settled) });
-});
+  return { status: 200, body: { template, fields, elements: template.elements.length, settle_sec: SLIDE_RENDER.settleTime(settled), layout: layoutInfo } };
+}
 
 // POST /api/ai/generate-design — editor+; proxies the workspace's endpoint
 /*
@@ -739,7 +1108,7 @@ router.post('/generate-slide', async (req, res) => {
  * Throws with the upstream's own words. Callers translate that into a status — see UPSTREAM_STATUS
  * for why it is not 502.
  */
-async function generateAndIngest({ row, prompt, width, height, name, userId, workspaceId, transform, produce }) {
+async function generateAndIngest({ row, prompt, width, height, name, userId, workspaceId, transform, produce, signal = null }) {
   /*
    * `produce` lets the HOSTED path (routes/ai-hosted.js) supply the bytes from a platform provider
    * while reusing every step below — the same sniff, ingest and content row an upload gets — so a
@@ -753,9 +1122,11 @@ async function generateAndIngest({ row, prompt, width, height, name, userId, wor
     prompt,
     width,
     height,
-    timeoutMs: 180000,
+    timeoutMs: aiTimeout.scaled(180000, workspaceId),
     privateHosts: privateAi.privateHostsFor(workspaceId),
     workspaceId,
+    // The person's request going away aborts a paid image nobody will receive (lib/image-gen).
+    signal,
     logBody: privateAi.upstreamBodyLoggable(workspaceId, row, row.image_base_url),
   });
   if (!dataUrl || dataUrl.indexOf('base64,') < 0) throw new Error('The image endpoint returned no image.');
@@ -958,8 +1329,9 @@ function placeClear(box) {
 const MAX_BACKDROP_SPREAD = 70;
 const MAX_OPAQUE = 0.985;
 
-function layeredSystemPrompt(maxObjects) {
+function layeredSystemPrompt(maxObjects, ctx) {
   return 'You plan a digital-signage slide as SEPARATE LAYERS so each part can animate on its own.\n'
+    + (ctx ? aiLayout.canvasLine(ctx) + '\n' : '')
     + 'Answer with ONE JSON object and nothing else:\n'
     + '{"background_prompt":"...","headline":"...","subhead":"...",'
     + '"lettering":{"style":"...","backdrop":"green|magenta|blue"},'
@@ -1005,16 +1377,36 @@ router.post('/generate-layered', async (req, res) => {
   const pol = await privateAi.policyCheck(req.workspaceId, [row.image_base_url]);
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
 
+  return dispatch(req, res, 'layered', (job) => layeredWork(req, prompt, row, job));
+});
+
+/** The long part of /generate-layered (see dispatch). Resolves {status, body} or {aborted}. */
+async function layeredWork(req, prompt, row, job) {
   const want = clampN(req.body && req.body.objects, 1, MAX_OBJECTS, 3);
   const W = clampN(req.body && req.body.width, 256, 4096, 1792);
   const H = clampN(req.body && req.body.height, 256, 4096, 1024);
 
+  /*
+   * ⚠️ CHECKED BEFORE EVERY PAID CALL, AND PASSED INTO EACH ONE. The image calls run one after
+   * another and a proxy's 100 s cut usually lands in the middle of them; without this the server
+   * kept generating (and paying for) every remaining layer for a request nobody was waiting on.
+   * In a background job this is the job's own signal: only a cancel stops it, not a closed tab.
+   */
+  const gone = job.signal;
+  job.progress({ stage: 'planning' });
   const plan = await askModelForJson({
     workspaceId: req.workspaceId,
-    system: layeredSystemPrompt(want),
+    // Canvas, orientation and viewing distance, as the planned generators get them. This route keeps
+    // its single plan call: its text is two fixed roles in a reserved zone, and every extra press
+    // already costs up to six image generations.
+    // W x H are image-generation pixels; the canvas the sign is read on is described at 1080 on its short side.
+    system: layeredSystemPrompt(want, layoutContextFor(req, 'slide', false,
+      { width: Math.round(W * 1080 / Math.min(W, H)), height: Math.round(H * 1080 / Math.min(W, H)) })),
     user: prompt,
+    signal: gone,
   });
-  if (plan.error) return res.status(plan.status === 400 ? 400 : UPSTREAM_STATUS).json({ error: plan.error });
+  if (plan.aborted) return { aborted: true }; // nobody is waiting: do not start the paid image calls
+  if (plan.error) return { status: plan.status === 400 ? 400 : UPSTREAM_STATUS, body: { error: plan.error } };
 
   const p = plan.parsed && typeof plan.parsed === 'object' ? plan.parsed : {};
   const objects = (Array.isArray(p.objects) ? p.objects : []).slice(0, want)
@@ -1027,6 +1419,34 @@ router.post('/generate-layered', async (req, res) => {
   const notes = [];
 
   /*
+   * The live build: the composition as planned, before any picture exists. Each object is a box
+   * that will fill when its image lands; the words are set in type for now (the lettering, when it
+   * arrives, replaces the headline in place).
+   */
+  const previewHeadline = String(p.headline || '').slice(0, SLIDE_RENDER.MAX_FIELD_CHARS);
+  const previewSubhead = String(p.subhead || '').slice(0, SLIDE_RENDER.MAX_FIELD_CHARS);
+  const wantLetteringPreview = !!(previewHeadline && req.body && req.body.lettering !== false);
+  const imagesTotal = 1 + objects.length + (wantLetteringPreview ? 1 : 0);
+  let imagesDone = 0;
+  const imageLanded = () => { imagesDone++; job.progress({ stage: 'images', done: imagesDone, total: imagesTotal }); };
+  job.part({
+    type: 'elements', target: 'slide', background_image: true,
+    template: {
+      background: '#101318', background_dim: 0.28,
+      elements: [
+        ...objects.map((o, i) => ({
+          slot: `obj_${i}`, key: `obj_${i}`, kind: 'image', fit: 'contain',
+          box: placeClear({ x: clampN(o.x, -20, 110, 60), y: clampN(o.y, -20, 110, 40), w: clampN(o.w, 5, 100, 30), h: clampN(o.h, 5, 100, 40) }),
+        })),
+        ...(previewHeadline ? [{ slot: 'headline', key: 'headline', kind: 'head', box: { x: 5, y: 24, w: 60 }, style: { color: '#FFFFFF', size_cqw: 10, weight: 900, align: 'left' } }] : []),
+        ...(previewSubhead ? [{ slot: 'subhead', kind: 'body', box: { x: 5, y: 58, w: 56 }, style: { color: '#FFFFFF', size_cqw: subheadSize(previewSubhead), weight: 600, align: 'left' } }] : []),
+      ],
+    },
+    fields: { ...(previewHeadline ? { headline: previewHeadline } : {}), ...(previewSubhead ? { subhead: previewSubhead } : {}) },
+  });
+  job.progress({ stage: 'images', done: 0, total: imagesTotal });
+
+  /*
    * ⚠️ THE BACKGROUND FIRST, AND A FAILURE HERE IS FATAL WHILE AN OBJECT FAILURE IS NOT.
    * Losing one object costs a layer; losing the background costs the slide, and continuing would
    * hand back cut-outs floating on a flat colour that nobody asked for.
@@ -1037,15 +1457,18 @@ router.post('/generate-layered', async (req, res) => {
       row, prompt: `${bgPrompt}. No text, no words, no lettering anywhere in the image.`,
       width: W, height: H,
       name: `ai-layer-bg-${prompt.slice(0, 32).replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'slide'}.png`,
-      userId: req.user.id, workspaceId: req.workspaceId,
+      userId: req.user.id, workspaceId: req.workspaceId, signal: gone,
     });
     backgroundId = content.id;
+    job.part({ type: 'image', key: 'background', content_id: content.id, url: contentFileUrl(content) });
+    imageLanded();
   } catch (e) {
+    if (gone.aborted) return { aborted: true };
     // Scrubbed: an older saved row can still carry user:password@ in image_base_url.
     const why = scrubSecrets(String(e && e.message || e)).slice(0, 200);
     // An upstream image failure was already logged (scrubbed, body-gated) by lib/image-gen.
     if (!(e && e.upstreamLogged)) console.warn('[ai] layered background failed:', why);
-    return res.status(400).json({ error: 'Background generation failed: ' + why });
+    return { status: 400, body: { error: 'Background generation failed: ' + why } };
   }
 
   /*
@@ -1055,6 +1478,7 @@ router.post('/generate-layered', async (req, res) => {
    * hosts this product is expected to run on.
    */
   for (let i = 0; i < objects.length; i++) {
+    if (gone.aborted) return { aborted: true };
     const o = objects[i];
     const backdrop = Object.prototype.hasOwnProperty.call(CHROMA, o.backdrop) ? o.backdrop : 'green';
     const subject = String(o.subject).slice(0, 300);
@@ -1066,7 +1490,7 @@ router.post('/generate-layered', async (req, res) => {
         prompt: objectPrompt(subject, backdrop),
         width: 1024, height: 1024,
         name: `ai-layer-${subject.slice(0, 32).replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'object'}.png`,
-        userId: req.user.id, workspaceId: req.workspaceId,
+        userId: req.user.id, workspaceId: req.workspaceId, signal: gone,
         transform: async (tmpPath) => {
           const r = await ops.cutout(tmpPath, tmpPath, {});
           if (!r.written) return { reject: r.reason };
@@ -1082,8 +1506,12 @@ router.post('/generate-layered', async (req, res) => {
     } catch (e) {
       // One layer lost is a slide with fewer layers, which is still a slide. Reported, never silent.
       notes.push(`"${subject.slice(0, 60)}" was skipped: ${String(e && e.message || e).slice(0, 120)}`);
+      job.part({ type: 'image', key: `obj_${i}`, failed: true });
+      imageLanded();
       continue;
     }
+    job.part({ type: 'image', key: `obj_${i}`, content_id: content.id, url: contentFileUrl(content) });
+    imageLanded();
 
     elements.push({
       slot: `obj_${i}`,
@@ -1121,6 +1549,7 @@ router.post('/generate-layered', async (req, res) => {
    * same words — set in a bundled font, correctly spelled, on every panel. A missing headline is
    * not an acceptable outcome for a slide whose whole purpose is to say one thing.
    */
+  if (gone.aborted) return { aborted: true };
   let letteringDone = false;
   const wantLettering = headline && req.body && req.body.lettering !== false;
   if (wantLettering) {
@@ -1135,7 +1564,7 @@ router.post('/generate-layered', async (req, res) => {
         // backdrop that is about to be thrown away.
         width: 1024, height: 512,
         name: `ai-lettering-${headline.slice(0, 32).replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'headline'}.png`,
-        userId: req.user.id, workspaceId: req.workspaceId,
+        userId: req.user.id, workspaceId: req.workspaceId, signal: gone,
         transform: async (tmpPath) => {
           const r = await ops.cutout(tmpPath, tmpPath, {});
           if (!r.written) return { reject: r.reason };
@@ -1154,6 +1583,8 @@ router.post('/generate-layered', async (req, res) => {
       });
       fields.headline = headline;
       letteringDone = true;
+      job.part({ type: 'image', key: 'headline', kind: 'lettering', content_id: content.id, url: contentFileUrl(content) });
+      imageLanded();
       /*
        * ⚠️ SAID OUT LOUD, EVERY TIME. Nothing here can verify that the picture spells the headline
        * correctly, and a misspelled word set two feet tall is the worst thing this feature can
@@ -1162,6 +1593,7 @@ router.post('/generate-layered', async (req, res) => {
       notes.push(`The headline is generated lettering — check it reads "${headline}" before publishing.`);
     } catch (e) {
       notes.push(`Lettering fell back to type: ${String(e && e.message || e).slice(0, 120)}`);
+      imageLanded();
     }
   }
 
@@ -1211,7 +1643,7 @@ router.post('/generate-layered', async (req, res) => {
     `${prompt.slice(0, 90)} (${elements.filter((e) => e.kind === 'image').length} layers)`,
     null, getClientIp(req), req.workspaceId);
 
-  res.json({
+  return { status: 200, body: {
     template: {
       background: settled.background,
       background_content_id: settled.backgroundContentId,
@@ -1235,8 +1667,8 @@ router.post('/generate-layered', async (req, res) => {
     generated: elements.filter((e) => e.kind === 'image').length,
     requested: objects.length,
     notes,
-  });
-});
+  } };
+}
 
 router.post('/generate-design', async (req, res) => {
   if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
@@ -1252,63 +1684,96 @@ router.post('/generate-design', async (req, res) => {
   const pol = await privateAi.policyCheck(req.workspaceId, [row.base_url, imagesAvailable ? imgBase : null]);
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
   const privateHosts = privateAi.privateHostsFor(req.workspaceId);
+  const ctx = layoutContextFor(req, 'design', imagesAvailable);
+  return dispatch(req, res, 'design', (job) => designWork(req, prompt, ctx, { row, imgBase, imagesAvailable, privateHosts }, job));
+});
 
-  const key = decrypt(row.api_key_enc) || 'none';
-  const url = row.base_url.replace(/\/+$/, '') + '/chat/completions';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 180000); // local models can be slow
-  let aiRes;
-  try {
-    aiRes = await chatCompletions({
-      url, key, workspaceId: req.workspaceId, scope: 'chat',
-      logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, url),
-      body: {
-        model: row.model, temperature: 0.6, stream: false,
-        messages: [{ role: 'system', content: designSystemPrompt(imagesAvailable) }, { role: 'user', content: prompt }],
-      },
-      signal: controller.signal,
-      privateHosts,
-    });
-  } catch (e) {
-    clearTimeout(timer);
-    return res.status(UPSTREAM_STATUS).json({ error: 'Could not reach the AI endpoint: ' + (e.name === 'AbortError' ? 'timed out' : scrubSecrets(e.message, key)) });
+/** The long part of /generate-design (see dispatch). Resolves {status, body} or {aborted}. */
+async function designWork(req, prompt, ctx, { row, imgBase, imagesAvailable, privateHosts }, job) {
+  /*
+   * Planned first (lib/ai-layout.js), on the Designer's fixed 1920x1080 canvas. Junk from the plan
+   * or fill pass falls back to the one-shot prompt, exactly as it ran before. Upstream failures are
+   * UPSTREAM_STATUS (400) here, as they always were on this route: see the note on that constant.
+   */
+  const signal = job.signal;
+  const planned = await generateSign({
+    workspaceId: req.workspaceId, prompt, ctx, signal,
+    oneShotSystem: designSystemPrompt(imagesAvailable),
+    acceptOneShot: (p) => { const d = normalizeDesign(p); return d.elements.length > 0 || !!d.background_prompt; },
+    report: signReporter(job),
+  });
+  if (planned.aborted) return { aborted: true }; // nobody is waiting for the answer
+  if (planned.error) {
+    return { status: planned.status === 502 ? UPSTREAM_STATUS : (planned.status || UPSTREAM_STATUS),
+      body: { error: planned.junk ? 'AI did not return a usable design. Try rephrasing.' : planned.error, ...(planned.code ? { code: planned.code } : {}) } };
   }
-  clearTimeout(timer);
-  if (!aiRes.ok) {
-    const t = await aiRes.text().catch(() => '');
-    return res.status(UPSTREAM_STATUS).json({ error: `AI endpoint error ${aiRes.status}: ${t.slice(0, 150)}` });
+  let design;
+  let layoutInfo = { planned: false };
+  if (planned.layout) {
+    design = normalizeDesign(aiLayout.toDesign(planned.layout, ctx), { laidOut: true });
+    layoutInfo = layoutSummary(planned);
+  } else {
+    design = normalizeDesign(planned.oneShot);
   }
-  let json;
-  try { json = await aiRes.json(); } catch { return res.status(UPSTREAM_STATUS).json({ error: 'AI returned non-JSON.' }); }
-  const content = (json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
-  let parsed;
-  try {
-    const m = content.match(/\{[\s\S]*\}/);
-    parsed = JSON.parse(m ? m[0] : content);
-  } catch { return res.status(UPSTREAM_STATUS).json({ error: 'AI did not return a usable design. Try rephrasing.' }); }
-  const design = normalizeDesign(parsed);
-  if (!design.elements.length && !design.background_prompt) return res.status(UPSTREAM_STATUS).json({ error: 'AI returned an empty design. Try a more specific prompt.' });
+  if (!design.elements.length && !design.background_prompt) return { status: UPSTREAM_STATUS, body: { error: 'AI returned an empty design. Try a more specific prompt.' } };
 
   // Phase 2: generate the AI background + foreground images (best-effort: a failed
   // image never fails the whole design — the text/shapes still come back).
   const imageEls = design.elements.filter((e) => e.type === 'image');
-  if (imagesAvailable && (design.background_prompt || imageEls.length)) {
+  const willImages = !!(imagesAvailable && (design.background_prompt || imageEls.length));
+  /*
+   * The live build: every text and shape where it will sit, and a box for each picture still to come
+   * (keyed, so the picture can land in it). No image prompt goes out: the page has no use for it.
+   */
+  const keyOf = new Map(imageEls.map((el, i) => [el, `img_${i}`]));
+  job.part({
+    type: 'elements', target: 'design', background: design.background,
+    background_image: !!(willImages && design.background_prompt),
+    elements: design.elements.map((e) => (e.type === 'image'
+      ? (willImages ? { type: 'image', key: keyOf.get(e), x: e.x, y: e.y, width: e.width, height: e.height } : null)
+      : e)).filter(Boolean),
+  });
+  // Nobody to hand the pictures to: do not pay for them.
+  if (signal.aborted) return { aborted: true };
+  if (willImages) {
+    const imagesTotal = (design.background_prompt ? 1 : 0) + imageEls.length;
+    let imagesDone = 0;
+    // A finished picture: stored with the job (a reference, not base64 on every poll) and shown in its box.
+    let refused = false;
+    const landed = (key, src) => {
+      imagesDone++;
+      job.progress({ stage: 'images', done: imagesDone, total: imagesTotal });
+      const ref = src ? job.asset(src) : null;
+      // In a background job a picture that cannot be stored fails the job (below) rather than
+      // vanishing from a design the synchronous route would have returned whole. (NO_JOB.asset is
+      // always null, so this only counts in a job.)
+      if (src && !ref && job.isJob === true) refused = true;
+      job.part({ type: 'image', key, ...(ref ? { asset: ref.slice(aiJobs.ASSET_REF.length) } : { failed: !src }) });
+    };
+    job.progress({ stage: 'images', done: 0, total: imagesTotal });
     // Separate image key if set, else fall back to the text key (all-OpenAI setups).
     // The image key, or the text key only on the text endpoint's own origin (imageKeyFor).
     const imgKey = imageKeyFor(row) || 'none';
-    const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: 180000, privateHosts, workspaceId: req.workspaceId, logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, imgBase) };
+    // `signal`: the person leaving aborts the image calls still in flight (they run in parallel).
+    const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: aiTimeout.scaled(180000, req.workspaceId), privateHosts, workspaceId: req.workspaceId, logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, imgBase), signal };
     const jobs = [];
     if (design.background_prompt) {
       jobs.push(generateImage({ ...common, prompt: design.background_prompt, width: 1024, height: 576 })
-        .then((src) => { design.backgroundImage = src; })
-        .catch((e) => { design.image_warning = 'Background image failed: ' + scrubSecrets(String(e && e.message || e), imgKey).slice(0, 200); }));
+        .then((src) => { design.backgroundImage = src; landed('background', src); })
+        .catch((e) => { design.image_warning = 'Background image failed: ' + scrubSecrets(String(e && e.message || e), imgKey).slice(0, 200); landed('background', null); }));
     }
     for (const el of imageEls) {
       jobs.push(generateImage({ ...common, prompt: el.image_prompt, width: 768, height: 768 })
-        .then((src) => { el.src = src; })
-        .catch(() => { el._failed = true; }));
+        .then((src) => { el.src = src; landed(keyOf.get(el), src); })
+        .catch(() => { el._failed = true; landed(keyOf.get(el), null); }));
     }
     await Promise.all(jobs);
+    if (signal.aborted) return { aborted: true };
+    if (refused) {
+      // The real cause (too large, disk full, no permission...), not a guess at it.
+      const why = (job.assetError && job.assetError()) || { error: aiJobs.refusalMessage('unknown') };
+      return { status: 400, body: { error: why.error, code: 'asset_refused' } };
+    }
   }
   // drop image elements that never got a src (no endpoint, or generation failed)
   design.elements = design.elements.filter((e) => e.type !== 'image' || e.src);
@@ -1316,8 +1781,8 @@ router.post('/generate-design', async (req, res) => {
   delete design.background_prompt;
 
   logActivity(req.user.id, 'ai_generate_design', `prompt: ${prompt.slice(0, 80)}${imagesAvailable ? ' (+images)' : ''}`, null, getClientIp(req), req.workspaceId);
-  res.json(design);
-});
+  return { status: 200, body: { ...design, layout: layoutInfo } };
+}
 
 module.exports = router;
 // Exposed for unit tests (security-critical: untrusted-LLM-output normalization
@@ -1326,3 +1791,7 @@ module.exports.normalizeDesign = normalizeDesign;
 module.exports.endpointAllowed = endpointAllowed;
 module.exports.generateAndIngest = generateAndIngest;
 module.exports.imageKeyFor = imageKeyFor;
+// Tests shrink the planned-generation time budget to exercise its timeouts quickly.
+module.exports._layoutBudget = LAYOUT_BUDGET;
+// The budget a press actually gets, scaled by the workspace's "AI model speed".
+module.exports._budgetFor = budgetFor;

@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken } from '../components/ai-live-build.js';
 import { esc, canWrite } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
@@ -751,6 +752,7 @@ function renderEditor(container) {
           </svg>
         </button>
         <span id="aiStatus" style="font-size:12px;color:var(--text-muted);margin-left:4px"></span>
+        <button class="btn btn-secondary btn-sm" id="aiCancelBtn" type="button" hidden>${esc(t('ai.job.cancel'))}</button>
         <span data-private-ai-badge></span>
       </div>
       <!-- Hosted AI (ScreenTinker credits). Stays hidden unless the server has a platform image
@@ -1373,6 +1375,8 @@ function renderStage(container) {
     stage.appendChild(d);
   });
   paintLedGrid(stage);
+  // A generation in progress keeps building on top (only on its own slide): the repaint above emptied the stage.
+  if (liveLayer) liveLayer.attach();
   // Selection chrome goes on last, above every element; the nodes themselves stay listener-free.
   paintOutlines(container);
   paintOverlay(container);
@@ -3150,6 +3154,91 @@ async function publish(container) {
 let aiBusy = false;
 let aiBgBusy = false;   // an image generation costs money per click; never let two run
 let aiLayerBusy = false; // and this one is up to FIVE generations per click
+let liveLayer = null;     // the live build of the running job, put back on the stage by renderStage
+
+/*
+ * Run a generation as a background job (server/lib/ai-jobs.js) with the live build on the stage.
+ *
+ * `start()` is the API call with { async: true }. An older server that still answers in one go is
+ * taken as it is. While the job runs the slide builds itself over the stage (components/ai-live-
+ * build.js); `finish(result)` then applies it exactly as the synchronous answer always was, and
+ * the preview is removed only after that, so the finished slide does not jump.
+ *
+ * `cancelOnLeave`: leaving the editor cancels the job (a slide nobody will receive), or, for a
+ * layered slide, leaves it running so its pictures still land in the content library.
+ * Resolves the result, or null when it was cancelled or the editor was left.
+ */
+async function runAiJob(container, { start, cancelOnLeave, say, target }) {
+  // The token this job is started with: a cancel sent after a workspace switch must still carry it.
+  const token = localStorage.getItem('token');
+  let out = await start();
+  if (!out || !out.job_id) return out;          // an older server: the answer itself
+  const jobId = out.job_id;
+  const stage = container.querySelector('#stage');
+  const cancelBtn = container.querySelector('#aiCancelBtn');
+  let cancelled = false;
+  let ended = false;
+  // Closing the tab or switching workspace cancels a slide job; a layered one keeps going.
+  const untrack = trackJob(jobId, { token, cancelOnLeave });
+  /*
+   * Only on the slide it is for: the operator can click another slide while this runs. renderStage
+   * empties the stage on every repaint, and puts this layer back (liveLayer below) when it belongs.
+   */
+  const live = createLiveStage({
+    host: stage, kind: 'slide', styleFor: (e) => (e && e.box ? styleFor(e) : ''),
+    onScreen: () => !target || slide() === target,
+  });
+  liveLayer = live;
+  const onCancel = () => {
+    cancelled = true;
+    cancelBtn.disabled = true;
+    cancelJobWithToken(jobId, token);
+  };
+  if (cancelBtn) { cancelBtn.hidden = false; cancelBtn.disabled = false; cancelBtn.onclick = onCancel; }
+  try {
+    const job = await pollJob({
+      getJob: api.aiJob, jobId,
+      isAlive: () => container.isConnected && !cancelled,
+      onUpdate: (j) => { live.apply(j.parts); say(progressText(j.progress, t)); },
+    });
+    ended = true;
+    if (job.status === 'detached') {
+      if (!cancelled && cancelOnLeave) cancelJobWithToken(jobId, token);
+      if (cancelled) say(t('ai.job.cancelled'));
+      return null;
+    }
+    if (job.status === 'cancelled') { say(t('ai.job.cancelled')); return null; }
+    if (job.status !== 'done') throw new Error(job.error || t('slides.ai.failed'));
+    out = job.result || {};
+    out.__live = live;                            // finish() paints, then the preview goes
+    return out;
+  } catch (e) {
+    // A poll that failed for good: the job would run on, unwatched. Stop it unless it is a layered
+    // one, whose pictures still land in the library.
+    if (!ended && cancelOnLeave) cancelJobWithToken(jobId, token);
+    throw e;
+  } finally {
+    untrack();
+    if (cancelBtn) { cancelBtn.hidden = true; cancelBtn.onclick = null; }
+    if (!out || !out.__live) { live.destroy(); if (liveLayer === live) liveLayer = null; }
+  }
+}
+
+/** Take the preview away once the finished slide has been painted under it. */
+function endLive(out) {
+  if (out && out.__live) { if (liveLayer === out.__live) liveLayer = null; out.__live.destroy(); delete out.__live; }
+}
+
+/*
+ * ⚠️ ONE AI JOB AT A TIME IN THE EDITOR. Generate and Generate layers share the Cancel button and the
+ * live layer, so while either runs both are disabled (and both flags refuse a second start).
+ */
+function aiButtonsBusy(container, busy) {
+  for (const id of ['#aiGenBtn', '#aiLayerBtn']) {
+    const b = container.querySelector(id);
+    if (b) b.disabled = !!busy;
+  }
+}
 /*
  * The hosted-images picker for the open editor, or null (hosted AI off / not loaded yet). Only the
  * single-image background uses it: layered generation is several images plus a text-model plan,
@@ -3264,7 +3353,7 @@ async function aiGenerateLayered(container) {
     statusEl.style.color = bad ? 'var(--danger, #e05252)' : 'var(--text-muted)';
   };
   if (!prompt) { say('Describe the scene first.', true); promptEl.focus(); return; }
-  if (aiLayerBusy) return;
+  if (aiLayerBusy || aiBusy) return;
   if (!state.deck.doc.slides.length) { say('Add a slide first.', true); return; }
 
   const OBJECTS = 3;
@@ -3280,12 +3369,21 @@ async function aiGenerateLayered(container) {
   const target = state.deck.doc.slides[state.si];
 
   aiLayerBusy = true;
-  btn.disabled = true;
+  aiButtonsBusy(container, true);
   const label = btn.textContent;
   btn.textContent = 'Generating…';
   say(`Generating ${OBJECTS + 1} images and cutting the objects out — this takes a few minutes.`);
+  let out = null;
   try {
-    const out = await api.aiGenerateLayered(prompt, aspectPixels(), OBJECTS);
+    /*
+     * In the background (it takes minutes, well past a proxy's 100 s), building itself on the stage.
+     * Leaving the editor does NOT cancel it: the pictures it makes land in the content library.
+     */
+    out = await runAiJob(container, {
+      start: () => api.aiGenerateLayered(prompt, aspectPixels(), OBJECTS, { async: true }),
+      cancelOnLeave: false, say, target,
+    });
+    if (out === null) return;
     if (!out || !out.template) throw new Error('nothing came back');
     const idx = state.deck.doc.slides.indexOf(target);
     if (idx < 0) { say('That slide is gone — nothing changed.', true); return; }
@@ -3309,8 +3407,9 @@ async function aiGenerateLayered(container) {
   } catch (e) {
     say(String((e && e.message) || e).slice(0, 200), true);
   } finally {
+    endLive(out);
     aiLayerBusy = false;
-    btn.disabled = false;
+    aiButtonsBusy(container, false);
     btn.textContent = label;
   }
 }
@@ -3323,7 +3422,7 @@ async function aiGenerate(container) {
    * second call read `label` from the DOM AFTER the first had set it to "Generating…", so `finally`
    * restored that as the resting text for ever.
    */
-  if (aiBusy) return;
+  if (aiBusy || aiLayerBusy) return;
   const promptEl = container.querySelector('#aiPrompt');
   const statusEl = container.querySelector('#aiStatus');
   const btn = container.querySelector('#aiGenBtn');
@@ -3358,14 +3457,20 @@ async function aiGenerate(container) {
   if (!untouched && !window.confirm(t('slides.ai.replace_warn'))) return;
 
   aiBusy = true;
-  btn.disabled = true;
+  aiButtonsBusy(container, true);
   btn.textContent = t('slides.ai.working');
   say('');
   /* The slide is identified by ID, not by object, for the re-check after the await below. */
   const targetId = s.id;
   const targetDeckId = state.deck && state.deck.id;
+  let out = null;
   try {
-    const out = await api.aiGenerateSlide(prompt);
+    // In the background, building itself on the stage; leaving the editor cancels it.
+    out = await runAiJob(container, {
+      start: () => api.aiGenerateSlide(prompt, canvasPixels(), { async: true }),
+      cancelOnLeave: true, say, target: s,
+    });
+    if (out === null) return;
 
     /*
      * ⚠️ THE USER HAS HAD UP TO 180 SECONDS TO MOVE. Writing to the captured slide object would
@@ -3412,9 +3517,10 @@ async function aiGenerate(container) {
     // and each needs a different action from the person reading it.
     say((err && err.message) || t('slides.ai.failed'), true);
   } finally {
+    endLive(out);
     aiBusy = false;
     // Read the resting label from i18n rather than from a variable captured mid-flight.
-    btn.disabled = false;
+    aiButtonsBusy(container, false);
     btn.textContent = t('slides.ai.generate');
   }
 }
@@ -3463,6 +3569,19 @@ function aspectParts() { return deckAspect().split(':').map(Number); }
 
 /** CSS wants `16/9`, the stored value is `16:9`. */
 function aspectCss() { return deckAspect().replace(':', '/'); }
+
+/*
+ * The screen resolution the deck is laid out for, as the AI layout planner sizes text against it:
+ * 1080 on the short side (1920x1080 for 16:9, 1080x1920 portrait), the long side from the deck's
+ * aspect. Not aspectPixels(), which is an image-generation size and would make prompts say
+ * 1792x1008 and size text against that.
+ */
+function canvasPixels() {
+  const [w, h] = aspectParts();
+  const ratio = Math.max(w, h) / Math.min(w, h);
+  const long = Math.min(8192, Math.round(1080 * ratio));
+  return w >= h ? { width: long, height: 1080 } : { width: 1080, height: long };
+}
 
 /*
  * Pixel dimensions to ask an image generator for, in the deck's shape. The routes accept 256 to 4096

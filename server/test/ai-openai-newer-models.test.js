@@ -438,7 +438,9 @@ test('⚠️ END TO END: POST /api/ai/generate-slide with a temperature-only mod
   app.use('/api/ai', requireAuth, resolveTenancy, require('../routes/ai'));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
-  const slide = JSON.stringify({ background: '#102030', elements: [{ kind: 'text', slot: 'title', text: 'Hello', x: 10, y: 10, w: 80, h: 20 }] });
+  // A finished slide in the slide schema (box + fields), so the planner takes it as the answer and
+  // this test still measures exactly one refusal and one retry.
+  const slide = JSON.stringify({ background: '#102030', elements: [{ kind: 'head', slot: 'title', box: { x: 10, y: 10, w: 80 } }], fields: { title: 'Hello' } });
   stub.handler = (url, body) => ('temperature' in body ? [400, TEMP_400] : chatOk(slide));
   try {
     const user = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(U);
