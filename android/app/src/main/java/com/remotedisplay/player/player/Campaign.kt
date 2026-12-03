@@ -16,7 +16,7 @@ import org.json.JSONObject
  */
 sealed class CampaignStep {
     abstract val durationMs: Long
-    /** The object carrying this step's own gates (schedules / play window / enabled). */
+    /** The object carrying this step's own gates (schedules / play window / enabled / play_when with its `_ds`). */
     abstract val gate: JSONObject
 
     /** A whole layout: its zones (already in this screen's orientation version) and each zone's items. */

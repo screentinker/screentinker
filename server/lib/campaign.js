@@ -128,8 +128,14 @@ function campaignOf(items) {
  * per-item pipeline (revision refresh, unsupported-media strip, weather/area filter, file URLs,
  * data-source bag), so a zone item is treated exactly as the same item in a playlist would be.
  * Layout steps whose layout no longer exists are skipped. Null when nothing playable is left.
+ *
+ * `gateStep(step)` does the same for a LAYOUT STEP's own gate (#977): its play_when is the layout
+ * item's, and without this a data condition reached the player with no `_ds`, so it failed open and
+ * the layout always played; a weather / area / screens condition was never resolved at all. It
+ * returns the step (with `_ds` attached, a server-side condition resolved and stripped) or null to
+ * leave the step out. Omitted, steps go out as they are.
  */
-function payloadCampaign(db, campaign, device, processList) {
+function payloadCampaign(db, campaign, device, processList, gateStep) {
   if (!campaign || !Array.isArray(campaign.steps)) return null;
   const pl = require('./playlist-layout');
   const variant = require('./layout-variants').canvasVariant(device);
@@ -146,7 +152,9 @@ function payloadCampaign(db, campaign, device, processList) {
         if (list.length) { zones[z.id] = list; any = true; }
       }
       const { zones: _z, layout_id: _l, ...rest } = s;   // eslint-disable-line no-unused-vars
-      steps.push({ ...rest, layout_id: layout.id, layout, zones, ...(any ? {} : { empty: true }) });
+      let step = { ...rest, layout_id: layout.id, layout, zones, ...(any ? {} : { empty: true }) };
+      if (gateStep && step.play_when) step = gateStep(step);
+      if (step) steps.push(step);
     } else if (s.type === 'item' && s.item) {
       const list = processList([{ ...s.item }]);
       if (list.length) steps.push({ type: 'item', item: list[0] });

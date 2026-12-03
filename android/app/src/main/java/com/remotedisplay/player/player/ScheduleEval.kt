@@ -99,6 +99,30 @@ object ScheduleEval {
         }
     }
 
+    /**
+     * An item's whole play_when, by its type: a tag condition against the item's tags, a meta
+     * condition against its meta, anything else against the data bag the server attached (`_ds`).
+     * The ONE place the players decide this (#977: zones and campaign steps had no play_when gate,
+     * while the full-screen playlist and the wall each had their own copy).
+     */
+    fun playWhenOk(cond: Condition?, tags: List<String>, meta: JSONObject?, dataBag: JSONObject?): Boolean = when (cond?.type) {
+        null -> true
+        "tag" -> tagOk(cond, tags)
+        "meta" -> conditionOk(cond, meta ?: JSONObject())
+        else -> conditionOk(cond, dataBag)
+    }
+
+    /** The same, read off an item (or a campaign step) as the server sent it. FAILS OPEN on a throw. */
+    fun playWhenOk(item: JSONObject): Boolean = try {
+        val cond = parseCondition(item.optJSONObject("play_when"))
+        if (cond == null) true
+        else {
+            val t = item.optJSONArray("tags")
+            val tags = if (t == null) emptyList() else (0 until t.length()).map { t.optString(it, "").trim() }.filter { it.isNotEmpty() }
+            playWhenOk(cond, tags, item.optJSONObject("meta"), item.optJSONObject("_ds"))
+        }
+    } catch (e: Throwable) { true }
+
     private fun getPath(obj: JSONObject?, path: String?): Any? {
         if (obj == null) return null
         var cur: Any? = obj

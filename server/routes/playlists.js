@@ -1726,7 +1726,12 @@ function previewPayload(playlistRow, orientationIn) {
     background_color: req.playlist.background_color || null,
   });
   if (campaignObj) {
-    const c = camp.payloadCampaign(db, campaignObj, { orientation }, slideClear);
+    // #977: zone items and steps carry the data-source bag here too, as on a screen, so a data
+    // condition skips in the preview exactly where it skips on the screen.
+    const { attachDataSourceBag } = require('../ws/deviceSocket');
+    const ws = req.playlist.workspace_id || null;
+    const withBag = (l) => { attachDataSourceBag(l, ws); return l; };
+    const c = camp.payloadCampaign(db, campaignObj, { orientation }, (l) => withBag(slideClear(l)), (step) => withBag([step])[0]);
     if (c) out.campaign = c;
   }
   return out;

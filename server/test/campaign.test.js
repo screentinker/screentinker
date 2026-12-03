@@ -276,3 +276,68 @@ test('the site cache and offline pinning see every campaign item', () => {
   const ids = new Set(items.map((x) => x.content_id));
   for (const c of [W.img1, W.img2, W.side, W.video, W.top]) assert.ok(ids.has(c), c);
 });
+
+/*
+ * #977: a layout step's own play_when. The step reached the player with the condition but no `_ds`,
+ * so it failed open and the layout always played (web, Android); a weather / area condition on a
+ * layout item was never resolved at all. Zone items and full-screen steps already had their bag.
+ */
+test('#977: a layout step carries the data bag its condition needs, on a screen, in the preview and in "what will this screen show"', () => {
+  const ds = uid('ds');
+  db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config, cached_data) VALUES (?, ?, 'karte', 'Karte', 'manual', '{}', ?)")
+    .run(ds, W.ws, JSON.stringify({ angebot: '', preis: 4.5 }));
+  const when = JSON.stringify({ slug: 'karte', path: 'angebot', op: 'truthy' });
+  const setWhen = (id, w) => db.prepare('UPDATE playlist_items SET play_when = ? WHERE id = ?').run(w, id);
+  const L = layout('Angebot', [['A', 0, 0, 60, 100], ['B', 60, 0, 40, 100]]);
+  const P = playlist('Karte campaign');
+  setWhen(item(P, { layout: L.id, dur: 10 }), when);
+  item(P, { content: W.img1, zone: L.zones.A, dur: 4 });
+  setWhen(item(P, { content: W.img2, zone: L.zones.A, dur: 4 }), when);
+  item(P, { content: W.side, dur: 5 });
+  setWhen(item(P, { content: W.top, dur: 5 }), when);
+  playlists.publishPlaylist(P, null);
+  const SE = require('../lib/schedule-eval');
+  const gateOf = (s) => (s.type === 'layout' ? s : s.item);
+
+  const steps = payload(device('karte', { playlist: P })).campaign.steps;
+  assert.deepEqual(steps.map((s) => s.type), ['layout', 'item', 'item']);
+  assert.equal(steps[0].play_when.slug, 'karte');
+  assert.deepEqual(steps[0]._ds, { angebot: '', preis: 4.5 }, 'the layout step has the bag');
+  assert.deepEqual(steps.map((s) => SE.conditionOk(gateOf(s).play_when, gateOf(s)._ds, gateOf(s))), [false, true, false], 'so the layout step is skipped like the full-screen one');
+  const zoneA = steps[0].zones[L.zones.A];
+  assert.deepEqual(zoneA.map((x) => SE.conditionOk(x.play_when, x._ds, x)), [true, false], 'zone items as before');
+
+  // The dashboard preview builds the campaign itself: same bags there.
+  const pv = playlists.previewPayload(db.prepare('SELECT * FROM playlists WHERE id = ?').get(P), 'landscape').campaign.steps;
+  assert.deepEqual(pv[0]._ds, { angebot: '', preis: 4.5 });
+  assert.deepEqual(pv[0].zones[L.zones.A][1]._ds, { angebot: '', preis: 4.5 });
+  assert.deepEqual(pv[2].item._ds, { angebot: '', preis: 4.5 });
+
+  // "What will this screen show?" reads the payload, so it now says why the layout does not play.
+  const s = sim.simulate(device('karte-sim', { playlist: P }), Date.parse('2026-03-09T12:00:00Z'));
+  assert.deepEqual(s.campaign.steps.map((x) => [x.plays, x.reason || null]), [[false, 'condition'], [true, null], [false, 'condition']]);
+
+  // The offer comes back: the layout plays again.
+  db.prepare('UPDATE data_sources SET cached_data = ? WHERE id = ?').run(JSON.stringify({ angebot: 'Suppe', preis: 4.5 }), ds);
+  const again = payload(device('karte-2', { playlist: P })).campaign.steps[0];
+  assert.equal(SE.conditionOk(again.play_when, again._ds, again), true);
+});
+
+test('#977: an area condition on a layout item is resolved on the server, like on any item', () => {
+  const L = layout('Regional', [['A', 0, 0, 60, 100], ['B', 60, 0, 40, 100]]);
+  const P = playlist('Regional campaign');
+  const step = item(P, { layout: L.id, dur: 10 });
+  db.prepare('UPDATE playlist_items SET play_when = ? WHERE id = ?')
+    .run(JSON.stringify({ type: 'geo', op: 'within', lat: 52.52, lon: 13.4, radius_km: 20 }), step);
+  item(P, { content: W.img1, zone: L.zones.A });
+  item(P, { content: W.video });
+  playlists.publishPlaylist(P, null);
+  // Nobody placed this screen: an area condition fails closed, so the layout step is left out.
+  assert.deepEqual(payload(device('nowhere', { playlist: P })).campaign.steps.map((s) => s.type), ['item']);
+  // Inside the area: the step plays, and the condition the players do not know is stripped.
+  const inside = device('berlin', { playlist: P });
+  db.prepare('UPDATE devices SET latitude = 52.5, longitude = 13.41 WHERE id = ?').run(inside);
+  const steps = payload(inside).campaign.steps;
+  assert.deepEqual(steps.map((s) => s.type), ['layout', 'item']);
+  assert.equal('play_when' in steps[0], false);
+});
