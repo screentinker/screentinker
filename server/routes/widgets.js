@@ -1522,7 +1522,8 @@ router.post('/preview', (req, res) => {
   // origin whose localStorage holds the session.
   if (widget_type === 'cloud-doc') res.setHeader('Content-Security-Policy', require('../lib/cloud-docs').RENDER_CSP);
   else res.setHeader('Content-Security-Policy', `sandbox ${PREVIEW_IFRAME_SANDBOX}`);
-  res.send(widget_type === 'slide' || widget_type === 'cloud-doc' ? html : require('../lib/frame-bridge').inject(html));   // see the render route
+  if (widget_type !== 'slide' && widget_type !== 'cloud-doc') html = require('../lib/frame-bridge').inject(html);   // see the render route
+  res.send(html);
 });
 
 // Preview sessions — ephemeral store so the preview iframe loads via src (not srcdoc)
@@ -1576,7 +1577,8 @@ router.get('/preview-session/:id', (req, res) => {
   // iframe); this keeps the wrapper, and anything a future widget type emits, opaque as well.
   if (entry.widget_type === 'cloud-doc') res.setHeader('Content-Security-Policy', require('../lib/cloud-docs').RENDER_CSP);
   else res.setHeader('Content-Security-Policy', `sandbox ${PREVIEW_IFRAME_SANDBOX}`);
-  res.send(entry.widget_type === 'slide' || entry.widget_type === 'cloud-doc' ? html : require('../lib/frame-bridge').inject(html));   // see the render route
+  if (entry.widget_type !== 'slide' && entry.widget_type !== 'cloud-doc') html = require('../lib/frame-bridge').inject(html);   // see the render route
+  res.send(html);
 });
 
 function renderClock(c, legacy = false) {
