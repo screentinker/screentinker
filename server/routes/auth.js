@@ -107,8 +107,11 @@ function logFailedLogin(email, ip, reason, method = null) {
     // kept as typed: that is the evidence of guessing or enumeration, and no person's record.
     const typed = typeof email === 'string' ? email : String(email == null ? '' : email);
     const acct = typed.includes('@') ? db.prepare('SELECT id, email FROM users WHERE email = ?').get(typed.trim().toLowerCase()) : null;
+    // What was typed is quoted, so it can never pose as a server-written "user <id> (...)" reference
+    // (services/activity.js reveals one only at the start of a failed-login row).
+    const who = acct ? personRef(acct.id, acct.email) : `typed "${typed.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
     db.prepare('INSERT INTO activity_log (user_id, action, details, ip_address) VALUES (NULL, ?, ?, ?)')
-      .run('auth:login_failed', `${acct ? personRef(acct.id, acct.email) : typed} - ${reason}`, ip);
+      .run('auth:login_failed', `${who} - ${reason}`, ip);
   } catch {}
 }
 

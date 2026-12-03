@@ -90,7 +90,7 @@ test('new writes name an account by id and masked address', async () => {
   // An address with no account behind it stays as typed: no person to protect, and it is the evidence.
   const stranger = `nobody.${tag}@else.test`;
   await call('POST', '/api/auth/login', null, { email: stranger, password: 'nope-nope-1' });
-  assert.equal(lastRow('auth:login_failed').details, `${stranger} - User not found`);
+  assert.equal(lastRow('auth:login_failed').details, `typed "${stranger}" - User not found`, 'quoted, so it cannot pose as a reference');
 
   // A platform admin creates an account with a name: neither the address nor the name is in a row.
   const ws = db.prepare('SELECT workspace_id FROM workspace_members WHERE user_id = ?').get(idOf(ADMIN)).workspace_id;
@@ -108,6 +108,13 @@ test('a platform admin reads a live account readable; the stored row stays maske
   const made = list.find((r) => r.action === 'admin_create_user');
   assert.equal(made.details, `target: user ${added} (${ADDED}), role: workspace_editor`, 'the live address, for an admin');
   assert.ok(list.some((r) => r.action === 'auth:login_failed' && r.details === `user ${pam} (${PAM}) - Wrong password`), 'a failed login on a live account too');
+  // Somebody types a forged reference to her into the login form: it is stored quoted and never revealed.
+  const forged = `user ${pam} (p***@acme.test)`;
+  await call('POST', '/api/auth/login', null, { email: forged, password: 'nope-nope-1' });
+  const after = (await call('GET', '/api/activity?limit=200', adminToken)).json;
+  const row = after.find((r) => r.action === 'auth:login_failed' && r.details.includes('typed "user '));
+  assert.ok(row, 'the forged attempt is logged');
+  assert.ok(!row.details.includes(PAM), `not revealed: ${row.details}`);
   // Pam herself sees only her own rows, and nobody else's address behind a reference.
   const own = (await call('GET', '/api/activity?limit=200', pamToken)).json;
   assert.ok(!own.some((r) => String(r.details).includes(ADDED)));
@@ -127,7 +134,7 @@ test('after deleting her own account, no row spells out her address; the rows ar
   assert.equal(confirmed.status, 303);
   assert.equal(db.prepare('SELECT email FROM users WHERE id = ?').get(pam).email, PAM_NEW, 'address changed');
   await call('POST', '/api/auth/login', null, { email: PAM_OLD, password: 'nope-nope-1' });
-  assert.equal(lastRow('auth:login_failed').details, `${PAM_OLD} - User not found`, 'kept as typed while it is nobody\'s');
+  assert.equal(lastRow('auth:login_failed').details, `typed "${PAM_OLD}" - User not found`, 'kept as typed while it is nobody\'s');
   pamToken = (await call('POST', '/api/auth/login', null, { email: PAM_NEW, password: PW })).json.token;
 
   const total = db.prepare('SELECT COUNT(*) n FROM activity_log').get().n;

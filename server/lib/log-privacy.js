@@ -353,11 +353,18 @@ const REVEAL_ACTIONS = Object.freeze(new Set([
 // The org SCIM events list (routes/org-scim.js): the acting admin, in these events' detail.
 const REVEAL_SCIM_EVENTS = Object.freeze(new Set(['settings.enabled', 'settings.disabled', 'token.created', 'token.revoked']));
 
-/** `text` with each reference to an account in `live` whose live address fits the stored hint, showing it. */
-function revealRefs(text, live) {
+// Rows whose reference is always the first thing in the text: anything later in them was typed.
+const REVEAL_AT_START = Object.freeze(new Set(['auth:login_failed', 'auth:login_locked']));
+
+/**
+ * `text` with each reference to an account in `live` whose live address fits the stored hint, showing
+ * it. With `action` in REVEAL_AT_START only a reference at the very start counts.
+ */
+function revealRefs(text, live, action = null) {
   if (typeof text !== 'string' || !live.size || !text.includes('***@')) return text;
+  const atStart = REVEAL_AT_START.has(action);
   REF_RE.lastIndex = 0;
-  return text.replace(REF_RE, (m, id, hint) => (live.has(id) && maskEmail(live.get(id)) === hint.toLowerCase() ? `user ${id} (${live.get(id)})` : m));
+  return text.replace(REF_RE, (m, id, hint, offset) => ((!atStart || offset === 0) && live.has(id) && maskEmail(live.get(id)) === hint.toLowerCase() ? `user ${id} (${live.get(id)})` : m));
 }
 
 module.exports = { personRef, maskEmail, addressPattern, maskMatches, knownAddresses, scrubPerson, scrubBatch, scrubWorkspaceRows, maskLegacyCleanupLists, referencedIds, liveAddresses, revealRefs, REVEAL_ACTIONS, REVEAL_SCIM_EVENTS };

@@ -302,7 +302,7 @@ test('the batch path matches an RFC-legal local part as a whole address (both dr
   assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(near).details, "target: xb'atch_x@zeta.test, x", 'a longer address is not hers');
 });
 
-test('stale cleanup: one pass per 50 accounts; the tenant rows are masked before they lose their workspace; a failing pass is reported', () => {
+test('stale cleanup: one pass per 50 accounts; the tenant rows are masked before they lose their workspace; a failing pass is reported', async () => {
   const lp = require('../lib/log-privacy');
   const cleanup = require('../lib/account-cleanup');
   const admin = person('admin5', 'admin5@theta.test');
@@ -334,14 +334,46 @@ test('stale cleanup: one pass per 50 accounts; the tenant rows are masked before
   assert.deepEqual(seenTenant[0], { details: 'about s***@theta.test', workspace_id: null }, 'the tenant\'s row was masked inside the delete, before workspace_id went');
   for (const id of otherRows) assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(id).details, 'about s***@theta.test');
 
-  // A pass that fails is an error of the cleanup (on success), logged as well.
+  // A pass that fails after the deletions worked: the accounts ARE deleted, so the route still
+  // records the cleanup and answers success, with a warning (routes/admin.js); the failure is logged.
   const again = person('stx', 'stale.x@theta.test');
   db.prepare('UPDATE users SET created_at = ?, last_login = NULL WHERE id = ?').run(OLD, again);
+  db.prepare("UPDATE users SET role = 'platform_admin' WHERE id = ?").run(admin);
+  const express = require('express'), http = require('node:http');
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.user = { id: admin, role: 'platform_admin' }; next(); });
+  app.use('/api/admin', require('../routes/admin'));
+  const server = http.createServer(app);
   lp.scrubBatch = () => { throw new Error('disk full'); };
   const errors = [];
   const ce = console.error; console.error = (m) => errors.push(String(m));
+  let res;
   try {
-    assert.throws(() => cleanup.purge(db, { ids: [again], inactiveDays: 180, actingAdminId: admin, skipNotice: true }), /disk full/);
-  } finally { lp.scrubBatch = real; console.error = ce; }
+    await new Promise((r) => server.listen(0, r));
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/cleanup/stale-accounts`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [again], days: 180, confirm: 'DELETE 1 WITHOUT NOTICE', skip_notice: true }) });
+    res = { status: r.status, json: await r.json() };
+  } finally { lp.scrubBatch = real; console.error = ce; await new Promise((r) => server.close(r)); }
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  assert.equal(res.json.deleted.length, 1);
+  assert.match(res.json.warning, /masking their addresses in the logs failed: disk full/);
+  const audit = db.prepare("SELECT details FROM activity_log WHERE action = 'cleanup_stale_accounts' ORDER BY id DESC LIMIT 1").get();
+  assert.ok(audit && /deleted=1 .*log_scrub=failed/.test(audit.details), audit && audit.details);
   assert.ok(errors.some((m) => /masking deleted accounts' addresses in the logs failed: disk full/.test(m)));
+});
+
+test('a failed-login row reveals only a reference at its start: typed text, quoted or not, never', () => {
+  const { getActivity } = require('../services/activity');
+  const v = person('vic', 'victim.r9@corp.test');
+  const quoted = log(null, 'auth:login_failed', `typed "user ${v} (v***@corp.test)" - User not found`);
+  const inner = log(null, 'auth:login_locked', `typed "x" user ${v} (v***@corp.test) - locked after repeated failures`);
+  const real = log(null, 'auth:login_failed', `${personRef(v, 'victim.r9@corp.test')} - Wrong password`);
+  // By action: the 100k-row test above wrote rows in the same second, and ties have no order.
+  const shown = Object.fromEntries(['auth:login_failed', 'auth:login_locked']
+    .flatMap((action) => getActivity({ viewer: { all: true }, action, limit: 200 })).map((r) => [r.id, r.details]));
+  assert.equal(shown[quoted], `typed "user ${v} (v***@corp.test)" - User not found`);
+  assert.equal(shown[inner], `typed "x" user ${v} (v***@corp.test) - locked after repeated failures`);
+  assert.equal(shown[real], `user ${v} (victim.r9@corp.test) - Wrong password`, 'the server-written one still reads live');
 });

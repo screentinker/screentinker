@@ -1152,7 +1152,7 @@ router.post('/cleanup/stale-accounts', requirePlatformAdmin, (req, res) => {
       unlink: (rel, column) => unlinkIfUnreferenced(rel, '__deleted_account__', column),
     });
     logActivity(req.user.id, 'cleanup_stale_accounts',
-      `deleted=${out.deleted.length} skipped=${out.skipped.length} days=${out.inactive_days} files=${out.files_removed} notice=${skipNotice ? 'skipped' : 'required'} ` +
+      `deleted=${out.deleted.length} skipped=${out.skipped.length} days=${out.inactive_days} files=${out.files_removed} notice=${skipNotice ? 'skipped' : 'required'} ${out.warning ? 'log_scrub=failed ' : ''}` +
       `users=${out.deleted.map((d) => personRef(d.id, d.email)).join(',').slice(0, 1500)}`, null, getClientIp(req));
     res.json(out);
   } catch (err) {

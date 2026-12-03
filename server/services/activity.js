@@ -135,7 +135,7 @@ function revealLiveRefs(rows, viewer) {
   } else canSee = (id) => id === viewer.selfId;
   const live = lp.liveAddresses(db, ids, canSee);
   if (!live.size) return rows;
-  return rows.map((r) => (eligible(r) ? { ...r, details: lp.revealRefs(r.details, live) } : r));
+  return rows.map((r) => (eligible(r) ? { ...r, details: lp.revealRefs(r.details, live, r.action) } : r));
 }
 
 /*

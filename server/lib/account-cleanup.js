@@ -172,6 +172,7 @@ function purge(db, { ids, inactiveDays, actingAdminId, now = Math.floor(Date.now
     pending = 0;
   };
   let failed = false;
+  let scrubError = null;
   try {
     for (const id of unique) {
       const user = db.prepare('SELECT id, email FROM users WHERE id = ?').get(id);
@@ -204,12 +205,16 @@ function purge(db, { ids, inactiveDays, actingAdminId, now = Math.floor(Date.now
   } finally {
     // Also when the loop stops early: every account already deleted gets its addresses masked. A
     // failure here never replaces the loop's own error; on success it is the caller's error.
+    // A failure here never replaces the loop's own error. After a loop that worked, the accounts ARE
+    // deleted: the caller still records and reports that, with the warning (routes/admin.js).
     try { flush(); } catch (e) {
       console.error(`[account-cleanup] masking deleted accounts' addresses in the logs failed: ${e.message}`);
-      if (!failed) throw e;
+      if (!failed) scrubError = e.message;
     }
   }
-  return { inactive_days: days, deleted, skipped, files_removed: filesRemoved, bytes_freed: bytesFreed };
+  const out = { inactive_days: days, deleted, skipped, files_removed: filesRemoved, bytes_freed: bytesFreed };
+  if (scrubError) out.warning = `Accounts were deleted, but masking their addresses in the logs failed: ${scrubError}`;
+  return out;
 }
 
 /**
