@@ -173,13 +173,11 @@ async function putStream(name, src) {
   if (r && r.ok) return true;
   if (!isConfigSaveFailure(r)) return false;
   noteSaveFailure(r);
-  // The stream must exist AND carry this source: a stream left over under the same name with a
-  // different source is not a successful update.
-  const streams = await listStreams();
-  const st = streams && Object.prototype.hasOwnProperty.call(streams, name) ? streams[name] : null;
-  if (!st) return false;
-  const producers = Array.isArray(st.producers) ? st.producers : [];
-  return producers.length === 0 || producers.some((p) => p && p.url === src);
+  // A save failure means go2rtc got PAST its source validation and already stored streams[name]
+  // with this source (a bad source 400s earlier with a different body). So existence is the check.
+  // Comparing producer URLs would not work anyway: go2rtc masks user:pass@ and env: values in the
+  // GET answer, and a dialled producer reports its connection, not {url}.
+  return hasStream(name);
 }
 async function deleteStream(name) {
   if (!name) return false;
@@ -284,17 +282,25 @@ function turnCredentials(secret, ttlSec, now = Date.now()) {
  */
 function configWarnings() {
   const out = [];
-  if (config.go2rtcApiToken && !config.go2rtcApiUsername) {
+  if (config.go2rtcApiToken && !config.go2rtcApiUsername && config.go2rtcBasicAuth) {
+    out.push('[go2rtc] GO2RTC_API_TOKEN is ignored (go2rtc has no token setting; GO2RTC_BASIC_AUTH is what is sent); remove it.');
+  } else if (config.go2rtcApiToken && !config.go2rtcApiUsername) {
     out.push('[go2rtc] ⚠️ GO2RTC_API_TOKEN does nothing: go2rtc has no token setting and never checked it. If your go2rtc.yaml has `api: token:`, its API is NOT protected. Set api.username and api.password in go2rtc.yaml and GO2RTC_API_USERNAME / GO2RTC_API_PASSWORD here (see docs/live-video.md).');
   } else if (config.go2rtcApiToken && config.go2rtcApiPassword == null) {
     out.push('[go2rtc] GO2RTC_API_TOKEN is deprecated; using it as the password for GO2RTC_API_USERNAME. Rename it to GO2RTC_API_PASSWORD.');
   } else if (config.go2rtcApiToken) {
     out.push('[go2rtc] GO2RTC_API_TOKEN is ignored (GO2RTC_API_PASSWORD is set); remove it.');
   }
+  if (config.go2rtcApiUsername && config.go2rtcApiPassword == null && !config.go2rtcApiToken) {
+    out.push(`[go2rtc] ⚠️ GO2RTC_API_USERNAME is set without GO2RTC_API_PASSWORD, so an empty password is sent${config.go2rtcBasicAuth ? ' (GO2RTC_BASIC_AUTH is ignored once GO2RTC_API_USERNAME is set)' : ''}. Set GO2RTC_API_PASSWORD.`);
+  }
   if (!config.go2rtcApiUsername && config.go2rtcApiPassword) {
     out.push('[go2rtc] ⚠️ GO2RTC_API_PASSWORD is set without GO2RTC_API_USERNAME, so no credentials are sent to go2rtc. Set both.');
   }
   return out;
+}
+function isLoopbackHost(u) {
+  try { const h = new URL(u).hostname.replace(/^\[|\]$/g, ''); return h === 'localhost' || h === '::1' || /^127\./.test(h); } catch (_) { return false; }
 }
 function hostOf(u) { try { return new URL(u).host; } catch (_) { return '(invalid GO2RTC_URL)'; } }
 async function startupCheck({ log = console } = {}) {
@@ -307,6 +313,8 @@ async function startupCheck({ log = console } = {}) {
     const anon = await call('GET', '/api/streams', { raw: true, noAuth: true });
     if (!anon) {
       say('log', `[go2rtc] not reachable at ${host} at boot; live video falls back to snapshots until it is.`);
+    } else if (anon.ok && credentials() && isLoopbackHost(baseUrl())) {
+      say('warn', `[go2rtc] go2rtc at ${host} answered GET /api/streams without credentials. ScreenTinker reaches it over loopback, and go2rtc skips the password for loopback callers unless api.local_auth is true, so this check cannot tell whether other hosts are refused. Set api.local_auth: true in go2rtc.yaml to make it certain.`);
     } else if (anon.ok) {
       say('error', `[go2rtc] ⚠️⚠️ go2rtc's API at ${host} answered GET /api/streams WITHOUT credentials: anyone who can reach it can create, delete and watch streams. Set api.username and api.password in go2rtc.yaml (plus api.local_auth: true if ScreenTinker reaches it over localhost), then GO2RTC_API_USERNAME / GO2RTC_API_PASSWORD here. See docs/live-video.md.`);
     } else if (anon.status === 401) {

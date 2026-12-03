@@ -48,9 +48,13 @@ services:
 # docs/go2rtc.example.yaml, with api.username / api.password set), then enable live video per
 # workspace and per device in Settings.
 #
-#   1984  go2rtc HTTP API. Reached only by the screentinker container over the compose network,
-#         NEVER published to the host or the internet - the dashboard signals through ScreenTinker,
-#         which keeps this admin port private. Do not add it to ports:.
+#   1984  go2rtc HTTP API. Only ScreenTinker should reach it; the dashboard signals through
+#         ScreenTinker, so never publish it in ports: or open it in a firewall. With
+#         network_mode: host (below) go2rtc listens on the HOST's interfaces, so api.username /
+#         api.password in go2rtc.yaml are what keep it closed (or set api.listen to
+#         "127.0.0.1:1984"), and the screentinker container reaches it at the host's address
+#         (GO2RTC_URL "http://host.docker.internal:1984" with extra_hosts
+#         ["host.docker.internal:host-gateway"]), not at http://go2rtc:1984.
 #   8555  WebRTC. tcp works behind a reverse proxy and on plain-HTTP LANs; udp is lower latency but
 #         needs the port open end to end (a Cloudflare orange-cloud proxy drops UDP - see the docs).
 #

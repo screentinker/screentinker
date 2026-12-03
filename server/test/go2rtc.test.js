@@ -65,14 +65,17 @@ test('admin auth is HTTP basic from GO2RTC_API_USERNAME/PASSWORD, and never in I
   process.env.GO2RTC_TURN_URL = 'turn:turn.example:3478';
   process.env.GO2RTC_TURN_USER = 'u'; process.env.GO2RTC_TURN_PASS = 'p';
   delete require.cache[require.resolve('../config')]; delete require.cache[require.resolve('../lib/go2rtc')];
-  const g = require('../lib/go2rtc');
-  assert.equal(g._adminHeaders().Authorization, 'Basic ' + Buffer.from('stadmin:secret-pw').toString('base64'));
-  const ice = g.iceServers();
-  assert.ok(ice.some((s) => /stun:/.test(s.urls)), 'a STUN server is always offered');
-  const turn = ice.find((s) => /turn:/.test(s.urls));
-  assert.equal(turn.username, 'u'); assert.equal(turn.credential, 'p');
-  assert.ok(!JSON.stringify(ice).includes('secret-pw'), 'the go2rtc admin password never reaches ICE');
-  for (const k of ['GO2RTC_URL', 'GO2RTC_API_USERNAME', 'GO2RTC_API_PASSWORD', 'GO2RTC_TURN_URL', 'GO2RTC_TURN_USER', 'GO2RTC_TURN_PASS']) delete process.env[k];
+  try {
+    const g = require('../lib/go2rtc');
+    assert.equal(g._adminHeaders().Authorization, 'Basic ' + Buffer.from('stadmin:secret-pw').toString('base64'));
+    const ice = g.iceServers();
+    assert.ok(ice.some((s) => /stun:/.test(s.urls)), 'a STUN server is always offered');
+    const turn = ice.find((s) => /turn:/.test(s.urls));
+    assert.equal(turn.username, 'u'); assert.equal(turn.credential, 'p');
+    assert.ok(!JSON.stringify(ice).includes('secret-pw'), 'the go2rtc admin password never reaches ICE');
+  } finally {
+    for (const k of ['GO2RTC_URL', 'GO2RTC_API_USERNAME', 'GO2RTC_API_PASSWORD', 'GO2RTC_TURN_URL', 'GO2RTC_TURN_USER', 'GO2RTC_TURN_PASS']) delete process.env[k];
+  }
 });
 
 // go2rtc has no `token` setting and ignores a Bearer header, so GO2RTC_API_TOKEN never protected
@@ -95,6 +98,12 @@ test('GO2RTC_API_TOKEN: never a Bearer header; a deprecated password alias only 
     assert.match(g.configWarnings().join('\n'), /deprecated/);
     g = load({ GO2RTC_API_TOKEN: 'tok', GO2RTC_API_USERNAME: 'admin', GO2RTC_API_PASSWORD: 'pw' });
     assert.equal(g._adminHeaders().Authorization, b64('admin:pw'), 'an explicit password wins over the token');
+    g = load({ GO2RTC_API_TOKEN: 'tok', GO2RTC_BASIC_AUTH: 'u:p' });
+    assert.equal(g._adminHeaders().Authorization, b64('u:p'));
+    assert.doesNotMatch(g.configWarnings().join('\n'), /NOT protected/, 'no false alarm when basic auth is sent');
+    g = load({ GO2RTC_API_USERNAME: 'admin', GO2RTC_BASIC_AUTH: 'u:p' });
+    assert.equal(g._adminHeaders().Authorization, b64('admin:'));
+    assert.match(g.configWarnings().join('\n'), /without GO2RTC_API_PASSWORD.*GO2RTC_BASIC_AUTH is ignored/);
     g = load({ GO2RTC_BASIC_AUTH: 'u:p:with:colons' });
     assert.equal(g._adminHeaders().Authorization, b64('u:p:with:colons'), 'GO2RTC_BASIC_AUTH still works');
     g = load({ GO2RTC_API_PASSWORD: 'pw' });
@@ -275,6 +284,16 @@ test('startup check: protected API with wrong or missing credentials says so; no
     g = loadAgainst(stub.url, {});
     msgs = await g.startupCheck({ log: quiet });
     assert.match(msgs.join('\n'), /requires credentials but none are configured/);
+    // Loopback + credentials + an open answer: go2rtc may just be skipping auth for loopback
+    // (local_auth false), so this is a pointed warning, not the "API is open" alarm.
+    const open = await stubGo2rtc();
+    try {
+      const logged = [];
+      g = loadAgainst(open.url, { GO2RTC_API_USERNAME: 'stadmin', GO2RTC_API_PASSWORD: 'right' });
+      msgs = await g.startupCheck({ log: { log() {}, warn: (m) => logged.push(m), error: (m) => logged.push('ERROR ' + m) } });
+      assert.match(msgs.join('\n'), /local_auth/);
+      assert.ok(!logged.some((m) => m.startsWith('ERROR')), 'no false "open API" error for a loopback caller');
+    } finally { open.server.close(); }
     clearEnv();
     delete require.cache[require.resolve('../config')]; delete require.cache[require.resolve('../lib/go2rtc')];
     assert.deepEqual(await require('../lib/go2rtc').startupCheck({ log: quiet }), [], 'no sidecar, nothing to say');
@@ -307,12 +326,12 @@ test('read-only path does not paper over real failures', async () => {
       // A genuine 400 (bad source) is a failure even though a stream of that name already exists.
       stub.streams.st_old = { producers: [{ url: 'rtsp://cam/1' }] };
       assert.equal(await g.putStream('st_old', 'bogus'), false, 'source not supported stays a failure');
-      // A save-failure 400 whose GET shows a DIFFERENT source is not a successful update.
+      // A save-failure 400 whose GET does not list the stream is not a success.
       global.fetch = async (url, opts) => {
         if (opts.method === 'PUT') return { ok: false, status: 400, headers: { get: () => 'text/plain' }, text: async () => 'open /config/go2rtc.yaml: read-only file system\n' };
         return realFetch(url, opts);
       };
-      assert.equal(await g.putStream('st_old', 'rtsp://cam/2'), false, 'stream exists but not with this source');
+      assert.equal(await g.putStream('st_never_made', 'rtsp://cam/2'), false, 'not listed, so not created');
       // A save-failure 400 on DELETE while GET still lists the stream is a failure.
       global.fetch = async (url, opts) => {
         if (opts.method === 'DELETE') return { ok: false, status: 400, headers: { get: () => 'text/plain' }, text: async () => 'open /config/go2rtc.yaml: read-only file system\n' };
