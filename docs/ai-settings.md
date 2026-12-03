@@ -9,6 +9,10 @@ key is stored encrypted and never returned. Workspace admins set it up; everyone
 A server on your own network that should never leave it is set up as **Local / private** instead;
 see [private-ai.md](private-ai.md). Running the models yourself: [local-ai-setup.md](local-ai-setup.md).
 
+Not sure which provider to pick? [ai-providers.md](ai-providers.md) compares them (what each can power
+in ScreenTinker, cost model, where your data goes, setup), and the same comparison is in Settings > AI
+under **Which AI should I use?**
+
 ## The right endpoint URL
 
 The endpoint URL is the API's **base**: the part before `/chat/completions`, `/models` or
