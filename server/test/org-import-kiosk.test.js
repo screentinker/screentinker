@@ -62,6 +62,7 @@ const WIDGETS = {
   absEnd: { type: 'webpage', config: { url: `http://10.0.0.5:3001/api/kiosk/${K1}/render` } },
   absFrag: { type: 'webpage', config: { url: `https://old.example.com/api/kiosk/${K1}/render#top` } },
   absSlash: { type: 'webpage', config: { url: `https://old.example.com/api/kiosk/${K1}/render/` } },
+  absUpper: { type: 'webpage', config: { url: `https://old.example.com/api/kiosk/${K1.toUpperCase()}/render` } },
   tpl: { type: 'webpage', config: { url: `/api/kiosk/${TPL}/render`, note: `ref ${FOREIGN}` } },
   otherOrg: { type: 'webpage', config: { url: `/api/kiosk/${KO}/render` } },
   ghost: { type: 'webpage', config: { url: `/api/kiosk/${GHOST}/render` } },
@@ -149,6 +150,7 @@ test('an absolute kiosk URL loses the source origin where the renderer accepts a
   assert.equal(urlOf(widgets.abs), `/api/kiosk/${page.id}/render?lang=en`);
   assert.equal(urlOf(widgets.absEnd), `/api/kiosk/${page.id}/render`);
   assert.equal(urlOf(widgets.absFrag), `/api/kiosk/${page.id}/render`, 'the fragment goes with the origin');
+  assert.equal(urlOf(widgets.absUpper), `/api/kiosk/${page.id}/render`, 'an id written in capitals is the same page');
   // "/render/" made relative would fail the renderer's check, so the origin stays (as in #1045).
   assert.equal(urlOf(widgets.absSlash), `https://old.example.com/api/kiosk/${page.id}/render/`);
 });

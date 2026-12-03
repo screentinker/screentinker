@@ -457,7 +457,7 @@ class Restorer {
     if (!this.templateKiosk) this.templateKiosk = this.db.prepare('SELECT 1 FROM kiosk_pages WHERE id = ? AND workspace_id IS NULL');
     const keep = new Set();
     const relinked = relinkKioskUrls(rawConfig, (pid) => {
-      const next = pages.get(String(pid));
+      const next = pages.get(String(pid)) || pages.get(String(pid).toLowerCase());
       if (next) { keep.add(String(next).toLowerCase()); return next; }
       if (this.templateKiosk.get(pid)) keep.add(String(pid).toLowerCase());
       return null;
