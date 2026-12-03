@@ -213,7 +213,7 @@ router.get('/:id/render', (req, res) => {
         const url = btn.dataset.url;
         const page = btn.dataset.page;
         if (action === 'url' && url) openSite(url);
-        else if (action === 'page' && page) { const to = siteUrl(page); if (to) window.location.href = to; }
+        else if (action === 'page' && page) goToPage(page);
         else if (action === 'back') window.history.back();
         // Visual feedback
         btn.style.transform = 'scale(0.95)';
@@ -249,6 +249,22 @@ router.get('/:id/render', (req, res) => {
       if (!u) return;
       document.getElementById('siteFrame').src = u;
       document.getElementById('siteView').style.display = 'flex';
+    }
+    /*
+     * "Go to page": a page on this server replaces this one. Another site opens like "Open URL"
+     * instead, under the Back bar. That frame is ours, and the dashboard previews answer only the
+     * frame they mounted, so a kiosk button cannot turn that frame into another site's
+     * (frontend/js/components/frame-asset-bridge.js markPreviewFrame). A site that refuses to be
+     * framed was blank here before too: this page is itself a frame on a screen.
+     */
+    function goToPage(raw) {
+      const to = siteUrl(raw);
+      if (!to) return;
+      let here = false;
+      // From href: in the sandboxed frame location.origin is "null", the address is still real.
+      try { here = new URL(to).origin === new URL(window.location.href).origin; } catch (e) { /* not a URL */ }
+      if (here) window.location.href = to;
+      else openSite(to);
     }
     function closeSite() {
       const view = document.getElementById('siteView');

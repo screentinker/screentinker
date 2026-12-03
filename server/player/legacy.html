@@ -1188,7 +1188,7 @@ var slideMediaIndex = /* @__PURE__ */ new Map();
 window.addEventListener("message", (ev) => {
   const d = ev.data;
   if (!d || d.type !== "st-slide-media" || !Array.isArray(d.ids) || !ev.source) return;
-  const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source);
+  const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source && frameBridgeFrame(f));
   if (!ours) return;
   if (previewSession() && d.urls && typeof d.urls === "object") answerSlideMediaFromNetwork(ev.source, d.urls);
   if (!navigator.serviceWorker) return;
@@ -1263,8 +1263,15 @@ function frameBridgePath(p) {
 function frameBridgeFrame(f) {
   const src = f.getAttribute("src");
   if (!src) return true;
+  let origin;
   try {
-    return new URL(src, location.href).origin === location.origin;
+    origin = new URL(src, location.href).origin;
+  } catch (e) {
+    return false;
+  }
+  if (origin === location.origin) return true;
+  try {
+    return !!config.serverUrl && new URL(config.serverUrl, location.href).origin === origin;
   } catch (e) {
     return false;
   }
@@ -1369,7 +1376,7 @@ function slideFontPath(p) {
 window.addEventListener("message", (ev) => {
   const d = ev.data;
   if (!d || d.type !== "st-slide-fonts" || !Array.isArray(d.paths) || !ev.source) return;
-  const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source);
+  const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source && frameBridgeFrame(f));
   if (!ours) return;
   answerSlideFonts(ev.source, d.paths.slice(0, 16), Array.isArray(d.need) ? d.need : []);
 });

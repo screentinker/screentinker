@@ -468,9 +468,27 @@ test('dashboard: at most MAX_IN_FLIGHT fetches at once for one frame', async () 
 test('player: answers only frames of its own pages, with the same per-frame cap', () => {
   const p = read('player/index.html');
   const h = p.slice(p.indexOf('function frameBridgeFrame(f) {'), p.indexOf('async function answerFrameBridge('));
-  assert.match(h, /if \(!src\) return true;/, 'a srcdoc frame is the player\'s own');
-  assert.match(h, /new URL\(src, location\.href\)\.origin === location\.origin/, 'a webpage item framing another site is not');
   assert.match(h, /f\.contentWindow === ev\.source && frameBridgeFrame\(f\)/);
+  // The slide media and slide font handlers use the same check (a webpage item must not get them).
+  for (const type of ['st-slide-media', 'st-slide-fonts']) {
+    const at = p.indexOf(`d.type !== '${type}'`);
+    assert.ok(at > 0, type);
+    assert.match(p.slice(at, at + 400), /f\.contentWindow === ev\.source && frameBridgeFrame\(f\)/, type);
+  }
+  // Run it: srcdoc and this server's frames yes (the configured server's too), another site no.
+  const fn = p.slice(p.indexOf('function frameBridgeFrame(f) {'), p.indexOf('// At most this many fetches in flight'));
+  const run = (src, serverUrl) => {
+    const ctx = { URL, location: { origin: 'http://10.0.0.5:3001', href: 'http://10.0.0.5:3001/player' }, config: { serverUrl } };
+    vm.runInNewContext(fn + '\nthis.ok = frameBridgeFrame({ getAttribute: () => ' + JSON.stringify(src) + ' });', ctx);
+    return ctx.ok;
+  };
+  assert.equal(run(null, ''), true, 'a srcdoc frame is the player\'s own');
+  assert.equal(run('/api/widgets/w/render', ''), true);
+  assert.equal(run('http://10.0.0.5:3001/api/widgets/w/render', ''), true);
+  assert.equal(run('https://sig.example/api/widgets/w/render', 'https://sig.example'), true, 'frames built from config.serverUrl');
+  assert.equal(run('https://evil.example/', 'https://sig.example'), false, 'a webpage item framing another site');
+  assert.equal(run('https://evil.example/', ''), false);
+  assert.equal(run('javascript:alert(1)', ''), false);
   const a = p.slice(p.indexOf('async function answerFrameBridge('), p.indexOf('async function answerFrameBridge(') + 1600);
   assert.match(a, /running < FRAME_BRIDGE_MAX_IN_FLIGHT/);
   assert.match(a, /finally \{\s*frameBridgeInFlight\.set\(win/);

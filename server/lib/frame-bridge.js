@@ -96,7 +96,9 @@ const SCRIPT = `<script data-st-frame-bridge>
     for (var j = 0; j < w.length; j++) { try { w[j](); } catch (e) {} }
   }
   function settled(cb) { if (state !== 0) cb(); else waiting.push(cb); }
-  /* Only a frame the page itself marked (a text widget's markup frame), never a site it embeds. */
+  /* Only a frame the page itself marked (a text widget's markup frame), never a site it embeds.
+     The author's markup can set data-st-bridge on an outside iframe too; that site then gets the
+     listed paths, which the author's own script in that page could read anyway. */
   function isChild(w) {
     var f = document.getElementsByTagName ? document.getElementsByTagName('iframe') : [];
     for (var n = 0; n < f.length; n++) {
