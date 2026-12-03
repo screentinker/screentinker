@@ -30,7 +30,8 @@
  * ⚠️ A REFERENCE NOT IN THE ARCHIVE IS DROPPED, NEVER KEPT. Kept as written it could name a row
  * that exists on this server and belongs to another organization (lib/trust/import-tables.js REFS).
  * Inside JSON, an id-shaped token that is not in the archive is replaced by a fresh one that names
- * nothing, except inside URLs (an external service's own ids).
+ * nothing, except inside URLs (an external service's own ids) and a platform template kiosk page
+ * that exists on this server, framed by a webpage widget (Restorer.kioskWidgetConfig).
  */
 
 const fs = require('fs');
@@ -41,6 +42,7 @@ const exportTables = require('./export-tables');
 const T = require('./import-tables');
 const archive = require('./import-archive');
 const { ImportError } = archive;
+const { relinkKioskUrls } = require('../kiosk-relink');
 
 const BATCH = 400;
 // Tables an import drops even when an archive carries them (see scan()).
@@ -346,6 +348,7 @@ class Restorer {
     this.maps = loadMaps(this.db, this.job.id);
     this.all = new Map();        // every old id -> new id, any table
     this.foreign = new Map();    // an id-shaped token that is not in the archive -> a fresh one
+    this.keep = null;            // ids kioskWidgetConfig keeps as written (see token())
     this.userMap = new Map();    // old user id -> new user id
     this.stats = {};
     this.progress = JSON.parse(this.job.progress || '{}');
@@ -396,6 +399,9 @@ class Restorer {
     if (this.all.has(tok)) return this.all.get(tok);
     const low = tok.toLowerCase();
     if (this.all.has(low)) return this.all.get(low);
+    // Set only while one webpage widget's config is rewritten (kioskWidgetConfig): the imported
+    // kiosk pages it now frames and the platform template pages verified on this server.
+    if (this.keep && this.keep.has(low)) return tok;
     if (!neutralize) return tok;
     if (!this.foreign.has(low)) this.foreign.set(low, uuid());
     return this.foreign.get(low);
@@ -428,9 +434,43 @@ class Restorer {
     if (this.all.has(v)) return this.all.get(v);
     const c = v.trimStart()[0];
     if (c === '{' || c === '[') {
-      try { return JSON.stringify(this.deep(JSON.parse(v))); } catch (_) { /* not JSON after all */ }
+      try { return JSON.stringify(this.deep(JSON.parse(v))); } catch (_) {
+        // Not JSON, or JSON too deeply nested to walk (deep() overflows the stack at some thousands
+        // of levels). It cannot be walked string by string, so it FAILS CLOSED: every id-shaped
+        // token not in the archive is replaced, with no exemption for URLs (a "://" anywhere in the
+        // text would otherwise exempt the whole value). The row is still restored.
+        return v.replace(UUID_RE, (tok) => this.token(tok, true));
+      }
     }
     return this.rewriteString(v, false);
+  }
+
+  /**
+   * A webpage widget's config (#1045 for the organization import). A "Kiosk: <name>" widget frames
+   * /api/kiosk/<page id>/render, and the general rewrite above gets two cases wrong:
+   *   - an absolute URL keeps the source server's origin, so on another server it frames nothing;
+   *   - a relative URL to a PLATFORM TEMPLATE page (workspace_id NULL, never exported) is not in
+   *     the archive, so its id is replaced by one that names nothing and the widget loses its page.
+   * So, as the workspace import does: a page in the archive is relinked to its imported copy (made
+   * relative when the URL then ends at /render, a query or a fragment), and a template id is kept,
+   * but ONLY when this server has a kiosk page with that id and workspace_id IS NULL. Any other id
+   * in a render URL (another organization's page, an unknown id) gets the general rule: replaced,
+   * so it names nothing. The rest of the config is rewritten exactly as any other JSON column.
+   */
+  kioskWidgetConfig(rawConfig, rewritten) {
+    if (typeof rawConfig !== 'string' || !/kiosk/i.test(rawConfig)) return rewritten;
+    const pages = this.maps.get('kiosk_pages') || new Map();
+    if (!this.templateKiosk) this.templateKiosk = this.db.prepare('SELECT 1 FROM kiosk_pages WHERE id = ? AND workspace_id IS NULL');
+    const keep = new Set();
+    const relinked = relinkKioskUrls(rawConfig, (pid) => {
+      const next = pages.get(String(pid)) || pages.get(String(pid).toLowerCase());
+      if (next) { keep.add(String(next).toLowerCase()); return next; }
+      if (this.templateKiosk.get(pid)) keep.add(String(pid).toLowerCase());
+      return null;
+    });
+    if (!keep.size) return rewritten;
+    this.keep = keep;
+    try { return this.loose(relinked); } finally { this.keep = null; }
   }
 
   /** A reference column to `target`: the new id, or undefined when it names nothing in the archive. */
@@ -1004,7 +1044,8 @@ const HOOKS = {
     if (!r.instance) { row.custom_domain = null; row.custom_css = null; }
     return row;
   },
-  widgets(r, row) {
+  widgets(r, row, raw) {
+    if (row.widget_type === 'webpage') row.config = r.kioskWidgetConfig(raw.config, row.config);
     let cfg = {};
     try { cfg = JSON.parse(row.config || '{}') || {}; } catch (_) { cfg = {}; }
     if (row.widget_type === 'template') {
