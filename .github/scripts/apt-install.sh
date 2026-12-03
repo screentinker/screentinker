@@ -22,8 +22,9 @@
 #     in its SHA256SUMS matches, the packages are installed from <dir>/archives with the apt lists
 #     saved in <dir>/lists, with no network at all;
 #   - otherwise (miss, mismatch, corrupt file, or a failed offline install) the dir is emptied and
-#     the retried download above fills it, then MANIFEST + SHA256SUMS are written and
-#     `save=true` goes to $GITHUB_OUTPUT so the action stores it.
+#     the retried download above fills it, then MANIFEST + SHA256SUMS are written. `save=true`
+#     goes to $GITHUB_OUTPUT only on a true miss (the dir started empty): after a restored entry
+#     failed, the key already exists and must not be re-saved from this run.
 # The .debs are only valid for the image they were resolved against (they fill exactly the gaps
 # in THAT image's installed set), which is why the image version is in both the cache key and the
 # MANIFEST. SHA256SUMS is an integrity check (corruption, partial restore), not provenance: the
@@ -42,6 +43,10 @@ ATTEMPTS=3
 
 CACHE_DIR="${APT_DEB_CACHE:-}"
 ARCHIVE_OPTS=()
+RESTORED=0
+if [ -n "$CACHE_DIR" ] && [ -d "$CACHE_DIR" ] && [ -n "$(ls -A "$CACHE_DIR" 2>/dev/null)" ]; then
+  RESTORED=1
+fi
 
 all_installed() {
   local p
@@ -112,7 +117,7 @@ if [ -n "$CACHE_DIR" ]; then
     (cd "$CACHE_DIR" && find archives lists -type f -print0 | sort -z | xargs -0 sha256sum -- > SHA256SUMS)
     printf '%s\n' "$MANIFEST" > "$CACHE_DIR/MANIFEST"
     echo "apt deb cache filled: $(find "$CACHE_DIR/archives" -name '*.deb' | wc -l) .debs + lists, $(du -sh "$CACHE_DIR" | cut -f1)"
-    if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
+    if [ "$RESTORED" = 0 ] && [ -n "${GITHUB_OUTPUT:-}" ]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
   else
     sudo find "$CACHE_DIR" -mindepth 1 -delete
   fi

@@ -57,6 +57,8 @@ jobs:
       - uses: ./.github/actions/apt-cached
         with:
           packages: fail2ban ffmpeg
+          # A tag's cache scope is never read again; on a miss, don't spend a save on it.
+          save: 'false'
       - run: npm ci
       - run: npm test
 
