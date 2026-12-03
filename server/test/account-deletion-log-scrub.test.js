@@ -36,7 +36,8 @@ const PAM = 'pam.smith@acme.test';
 const PAM_OLD = 'pam.old@acme.test';
 const PAM_PENDING = 'pam.next@acme.test';
 const PAM_SCIM = 'psmith@idp.acme.test';
-const PAM_ADDRESSES = [PAM, PAM_OLD, PAM_PENDING, PAM_SCIM];
+const PAM_CANCELLED = 'pam.cancelled@acme.test';    // a change she asked for and never confirmed
+const PAM_ADDRESSES = [PAM, PAM_OLD, PAM_PENDING, PAM_SCIM, PAM_CANCELLED];
 const XPAM = 'xpam.smith@acme.test';                // contains PAM: a different person
 const LONGER = 'pam.smith@acme.test.example';       // extends PAM: not PAM
 
@@ -101,6 +102,9 @@ test('after the delete no kept row spells out any address the person had; the ro
     log(pam, 'auth:email_change_requested', `to ${PAM_PENDING}`),
     log(null, 'scim_user_updated', JSON.stringify({ organization_id: o, scim_user: PAM_SCIM, user_id: pam })),
     log(admin, 'POST /api/admin/users', 'name: Pam Smith', w, pamCreated),
+    log(pam, 'auth:email_change_requested', `to ${PAM_CANCELLED}`),
+    log(null, 'auth:login_failed', `${PAM_CANCELLED} - User not found`),
+    log(pam, 'PUT /api/auth/me', 'name: Pam Smith'),
   ];
   // Everybody else's, including the near misses.
   const others = [
@@ -109,6 +113,8 @@ test('after the delete no kept row spells out any address the person had; the ro
     log(null, 'auth:login_failed', `x${PAM} - User not found`),
     log(admin, 'org:member_role_changed', `Acme: ${XPAM} from org_member to org_admin`),
     log(admin, 'POST /api/admin/users', 'name: Pam Smith', w, pamCreated - 86400),  // a namesake, created a day before
+    log(admin, 'POST /api/admin/users', 'name: Pam Smith', w, pamCreated + 60),     // and one a minute after
+    log(xpam, 'PUT /api/auth/me', 'name: Pam Smith'),
     log(admin, 'auth:login_success', 'admin@acme.test', w),
   ];
   const revHers = revision(w, pam, PAM);
@@ -141,6 +147,9 @@ test('after the delete no kept row spells out any address the person had; the ro
   assert.equal(d(10), 'to p***@acme.test', 'a pending address');
   assert.equal(JSON.parse(d(11)).scim_user, 'p***@idp.acme.test', 'a SCIM user name');
   assert.equal(d(12), 'name: [deleted account]', 'the name typed when an admin created the account');
+  assert.equal(d(13), 'to p***@acme.test', 'a change she never confirmed');
+  assert.equal(d(14), 'p***@acme.test - User not found', 'and that address wherever it was typed');
+  assert.equal(d(15), 'name: [deleted account]', 'her own rename');
   assert.equal(after[hers[0]].user_id, null, 'her own rows are unlinked as before');
   assert.equal(after[hers[6]].user_id, admin, 'the admin\'s row still says who acted');
 
@@ -157,10 +166,14 @@ test('an address that is someone else\'s NOW is not scrubbed from their rows, ev
   organization(admin, 'Beta');
   const gone = person('gone', 'gone.now@beta.test');
   const heir = person('heir', 'shared.once@beta.test');     // took over the address she left
-  log(gone, 'auth:email_changed', 'from shared.once@beta.test to gone.now@beta.test');
+  const hersRow = log(gone, 'auth:email_changed', 'from shared.once@beta.test to gone.now@beta.test');
+  const hersLogin = log(gone, 'auth:login_success', 'shared.once@beta.test');
   const heirs = log(heir, 'auth:login_success', 'shared.once@beta.test');
   deleteUserCascade(db, { targetId: gone, actingAdminId: admin });
   assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(heirs).details, 'shared.once@beta.test');
+  // In HER own rows it is still her old address, and goes masked like the rest.
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(hersRow).details, 'from s***@beta.test to g***@beta.test');
+  assert.equal(db.prepare('SELECT details FROM activity_log WHERE id = ?').get(hersLogin).details, 's***@beta.test');
 });
 
 test('personRef names an account by id and masked address', () => {

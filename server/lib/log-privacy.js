@@ -60,26 +60,30 @@ const likeArg = (addr) => '%' + addr.replace(/[\\%_]/g, '\\$&') + '%';
 
 const isAddress = (s) => { const at = s.indexOf('@'); return at > 0 && at < s.length - 1; };
 
-// Their own rows that recorded an address of theirs at the time (logins, email changes), from
-// before those rows were masked. An address changed long ago is still spelled out in other
-// people's rows (a failed login typed with it), and this is the only place it is known from.
-const OWN_ADDRESS_ACTIONS = ['auth:login_success', 'auth:email_changed'];
+// Their own rows that recorded an address of theirs at the time (logins, email changes, a change
+// they asked for and never confirmed), from before those rows were masked. An address changed long
+// ago is still spelled out in other people's rows (a failed login typed with it), and this is the
+// only place it is known from.
+const OWN_ADDRESS_ACTIONS = ['auth:login_success', 'auth:email_changed', 'auth:email_change_requested'];
 
 /**
  * Every address this account is known to have had, lowercased: the current one, a pending change,
- * a SCIM user name that is an address, and the addresses its own login and email-change rows
- * recorded. An address that is ANOTHER account's now is left out: masking it would rewrite that
- * person's entries.
+ * a SCIM user name that is an address (`extra`: a caller that already removed the SCIM row passes
+ * it), and the addresses its own login and email-change rows recorded.
+ * Returns { all, shared }: `shared` leaves out an address that is ANOTHER account's now, and is
+ * what may be masked in everybody's rows (masking it there would rewrite that person's entries);
+ * `all` is masked in the person's OWN rows only.
  */
-function knownAddresses(db, userId, have) {
+function knownAddresses(db, userId, have, extra = []) {
   const out = new Set();
   const add = (v) => {
     const e = normalizeEmail(v);
     if (e && isAddress(e)) out.add(e);
   };
   const u = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-  if (!u) return out;
+  if (!u) return { all: out, shared: new Set() };
   add(u.email);
+  for (const e of extra) add(e);
   if (u.pending_email) add(u.pending_email);
   if (have.has('scim_users')) {
     for (const r of db.prepare('SELECT user_name FROM scim_users WHERE user_id = ?').all(userId)) add(r.user_name);
@@ -95,11 +99,12 @@ function knownAddresses(db, userId, have) {
   const taken = hasPending
     ? db.prepare('SELECT 1 FROM users WHERE id != ? AND (lower(email) = ? OR lower(pending_email) = ?) LIMIT 1')
     : db.prepare('SELECT 1 FROM users WHERE id != ? AND lower(email) = ? LIMIT 1');
-  for (const e of [...out]) {
+  const shared = new Set(out);
+  for (const e of out) {
     if (e === normalizeEmail(u.email)) continue;   // unique: never another account's
-    if (hasPending ? taken.get(userId, e, e) : taken.get(userId, e)) out.delete(e);
+    if (hasPending ? taken.get(userId, e, e) : taken.get(userId, e)) shared.delete(e);
   }
-  return out;
+  return { all: out, shared };
 }
 
 /*
@@ -112,6 +117,12 @@ const SCRUB_SELECT = Object.freeze({
   scim_events: "SELECT id AS rid, resource AS a, detail AS b FROM scim_events WHERE EXISTS (SELECT 1 FROM json_each(?) j WHERE scim_events.resource LIKE j.value ESCAPE '\\' OR scim_events.detail LIKE j.value ESCAPE '\\')",
   revisions: "SELECT id AS rid, actor_label AS a, NULL AS b FROM revisions WHERE EXISTS (SELECT 1 FROM json_each(?) j WHERE revisions.actor_label LIKE j.value ESCAPE '\\')",
 });
+// The usual case is one address: a plain LIKE is about three times cheaper than the json_each form.
+const SCRUB_SELECT_ONE = Object.freeze({
+  activity_log: "SELECT id AS rid, details AS a, NULL AS b FROM activity_log WHERE details LIKE ? ESCAPE '\\'",
+  scim_events: "SELECT id AS rid, resource AS a, detail AS b FROM scim_events WHERE resource LIKE ? ESCAPE '\\' OR detail LIKE ? ESCAPE '\\'",
+  revisions: "SELECT id AS rid, actor_label AS a, NULL AS b FROM revisions WHERE actor_label LIKE ? ESCAPE '\\'",
+});
 const SCRUB_UPDATE = Object.freeze({
   activity_log: 'UPDATE activity_log SET details = ? WHERE id = ?',
   scim_events: 'UPDATE scim_events SET resource = ?, detail = ? WHERE id = ?',
@@ -120,7 +131,10 @@ const SCRUB_UPDATE = Object.freeze({
 
 /** Mask the addresses in one table's text (SCRUB_SELECT / SCRUB_UPDATE). Returns how many rows changed. */
 function scrubTable(db, table, addrs, re) {
-  const rows = db.prepare(SCRUB_SELECT[table]).all(JSON.stringify([...addrs].map(likeArg)));
+  const likes = [...addrs].map(likeArg);
+  const rows = likes.length === 1
+    ? db.prepare(SCRUB_SELECT_ONE[table]).all(...(table === 'scim_events' ? [likes[0], likes[0]] : [likes[0]]))
+    : db.prepare(SCRUB_SELECT[table]).all(JSON.stringify(likes));
   const upd = db.prepare(SCRUB_UPDATE[table]);
   let n = 0;
   for (const r of rows) {
@@ -136,20 +150,40 @@ function scrubTable(db, table, addrs, re) {
 // platform admin creating an account (POST /api/admin/users); it no longer does. Older rows are
 // found by the creation time of the account, which is when that request ran.
 const CREATED_ROW_ACTION = 'POST /api/admin/users';
-const CREATED_ROW_WINDOW = [-5, 300];
+// The request's row is written when it finishes, just after the INSERT: a few seconds at most. Only
+// the closest matching row is taken, so a namesake created minutes later keeps theirs.
+const CREATED_ROW_WINDOW = [0, 10];
 
 function scrubCreatedName(db, u) {
   const name = String(u.name || '').trim();
   if (!name || !Number.isFinite(Number(u.created_at))) return 0;
   const shown = name.length > 120 ? name.slice(0, 120) + '...' : name;
   const prefix = `name: ${shown}`;
-  const rows = db.prepare('SELECT id, details FROM activity_log WHERE created_at BETWEEN ? AND ? AND action = ?')
-    .all(Number(u.created_at) + CREATED_ROW_WINDOW[0], Number(u.created_at) + CREATED_ROW_WINDOW[1], CREATED_ROW_ACTION);
+  const at = Number(u.created_at);
+  const rows = db.prepare('SELECT id, details, created_at FROM activity_log WHERE created_at BETWEEN ? AND ? AND action = ? ORDER BY created_at, id')
+    .all(at + CREATED_ROW_WINDOW[0], at + CREATED_ROW_WINDOW[1], CREATED_ROW_ACTION);
   const upd = db.prepare('UPDATE activity_log SET details = ? WHERE id = ?');
   let n = 0;
-  for (const r of rows) {
-    const d = String(r.details || '');
-    if (d === prefix || d.startsWith(prefix + ', ')) { upd.run('name: [deleted account]' + d.slice(prefix.length), r.id); n++; }
+  const hit = rows.find((r) => { const d = String(r.details || ''); return d === prefix || d.startsWith(prefix + ', '); });
+  if (hit) { upd.run('name: [deleted account]' + String(hit.details).slice(prefix.length), hit.id); n++; }
+  // Their own renames (PUT /api/auth/me, when the request audit covered it): their rows, by index.
+  const own = db.prepare("SELECT id, details FROM activity_log WHERE user_id = ? AND action = 'PUT /api/auth/me' AND details LIKE 'name: %'").all(u.id);
+  for (const r of own) {
+    upd.run('name: [deleted account]', r.id);   // a profile update carries nothing else worth keeping
+    n++;
+  }
+  return n;
+}
+
+/** Mask every address in `all` in the person's own activity rows (idx_activity_log_user). */
+function scrubOwnRows(db, userId, all) {
+  if (!all.size) return 0;
+  const re = addressPattern(all);
+  const upd = db.prepare('UPDATE activity_log SET details = ? WHERE id = ?');
+  let n = 0;
+  for (const r of db.prepare("SELECT id, details FROM activity_log WHERE user_id = ? AND details LIKE '%@%'").all(userId)) {
+    const d = maskMatches(r.details, re);
+    if (d !== r.details) { upd.run(d, r.id); n++; }
   }
   return n;
 }
@@ -160,15 +194,17 @@ function scrubCreatedName(db, u) {
  * the user's row and SCIM identities, and on a mesh primary the replication triggers only carry an
  * update to an activity_log row whose workspace_id is still set (lib/mesh/replication.js), so the
  * rewritten text reaches the replicas before purgeWorkspaces clears that column.
- * `have` is the set of existing table names. Returns { addresses, activity_log, scim_events, revisions, names }.
+ * `have` is the set of existing table names; `extraAddresses` are addresses known to the caller only
+ * (a SCIM user name whose row it already removed). Returns { addresses, activity_log, scim_events, revisions, names }.
  */
-function scrubPerson(db, userId, have) {
+function scrubPerson(db, userId, have, { extraAddresses = [] } = {}) {
   const out = { addresses: 0, activity_log: 0, scim_events: 0, revisions: 0, names: 0 };
-  const addrs = knownAddresses(db, userId, have);
-  out.addresses = addrs.size;
+  const { all, shared: addrs } = knownAddresses(db, userId, have, extraAddresses);
+  out.addresses = all.size;
+  if (have.has('activity_log')) out.activity_log += scrubOwnRows(db, userId, all);
   if (addrs.size) {
     const re = addressPattern(addrs);
-    for (const t of Object.keys(SCRUB_SELECT)) if (have.has(t)) out[t] = scrubTable(db, t, addrs, re);
+    for (const t of Object.keys(SCRUB_SELECT)) if (have.has(t)) out[t] += scrubTable(db, t, addrs, re);
   }
   if (have.has('activity_log')) {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);

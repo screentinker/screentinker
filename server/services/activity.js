@@ -224,10 +224,10 @@ const brief = (v) => {
   return s.length > SUMMARY_PART_MAX ? s.slice(0, SUMMARY_PART_MAX) + '...' : s;
 };
 
-// Routes whose body.name is a PERSON's name (a platform admin creating an account). The row outlives
-// the account, and the explicit admin_create_user row names the person by id + masked address
-// (lib/log-privacy.js), so the name is left out here.
-const PERSON_NAME_ROUTE = /^\/api\/admin\/users(\/|$)/;
+// Routes whose body.name is a PERSON's name (a platform admin creating an account, someone renaming
+// themself). The row outlives the account, and the explicit admin_create_user row names the person
+// by id + masked address (lib/log-privacy.js), so the name is left out here.
+const PERSON_NAME_ROUTE = /^\/api\/(admin\/users|auth\/me)(\/|$)/;
 
 function summarizeAction(req) {
   const parts = [];

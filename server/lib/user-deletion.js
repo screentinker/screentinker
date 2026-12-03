@@ -505,7 +505,7 @@ function listOwnedOrgsWithSharing(db, userId) {
 // Throws OrgHasOtherMembersError if the user owns a shared org. Otherwise
 // deletes the user and resolves every reference in one transaction, then removes
 // the files of the content that went with their solo orgs ({ files_removed, bytes_freed }).
-function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva }) {
+function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva, extraAddresses = [] }) {
   const owned = listOwnedOrgsWithSharing(db, targetId);
   const shared = owned.filter(o => o.shared);
   if (shared.length > 0) {
@@ -533,7 +533,8 @@ function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva })
     //    activity_log details, version-history actor labels and SCIM events keep the row with the
     //    address masked. FIRST, while their row and workspaces still exist: it reads both, and a mesh
     //    replica only hears about an activity_log update while the row still has its workspace_id.
-    require('./log-privacy').scrubPerson(db, targetId, have);
+    //    extraAddresses: what the caller knows that the database no longer says (SCIM deletes its row first).
+    require('./log-privacy').scrubPerson(db, targetId, have, { extraAddresses });
 
     // 1) Hard-delete the orgs the user solely owns (and everything inside).
     if (soloOrgIds.length) {
