@@ -159,7 +159,11 @@ No local hardware? Use the cloud (you pay OpenAI directly):
 
 If your **text** endpoint is local (no key) but **images** are OpenAI, put the
 OpenAI key in the separate **Image API key** field. When that field is blank, the
-image endpoint reuses the main API key.
+image endpoint reuses the main API key, but only when it is on the same host as the
+text endpoint (a key is never sent to a different server).
+
+Other providers (Azure OpenAI, Gemini, OpenRouter, xAI, Anthropic), how models are
+listed and classified, and the warnings shown on Save: [ai-settings.md](ai-settings.md).
 
 ---
 

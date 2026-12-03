@@ -25,6 +25,8 @@ const { logActivity, getClientIp } = require('../services/activity');
 const { trimTrailing } = require('../lib/trim-trailing');
 // 3.0 Private AI (docs/private-ai.md): one allowed LAN host per org, and "only allow private AI".
 const privateAi = require('../lib/private-ai');
+// Model discovery, classification and the advice shown after Save (docs/ai-settings.md).
+const aiModels = require('../lib/ai-models');
 
 /*
  * ⚠️ NOT 502, THOUGH THAT IS WHAT THESE FAILURES ARE. Cloudflare REPLACES a 502 body with its own
@@ -192,21 +194,91 @@ function deoverlapTexts(texts) {
   }
 }
 
+/*
+ * ⚠️ A SAVED KEY GOES ONLY TO THE ORIGIN IT WAS SAVED FOR. Discovery and Test take a URL from the
+ * request; reusing the saved key for any URL would let anyone who can press "Load models" send the
+ * workspace's key to a server of their choosing and read it there. A different origin needs the
+ * key typed again.
+ */
+function sameOrigin(a, b) {
+  try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
+}
+
+/** The saved key that may be sent to `url`: the image key for its own endpoint, else the text key. */
+function savedKeyFor(workspaceId, url, which = 'chat') {
+  const row = db.prepare('SELECT base_url, api_key_enc, image_base_url, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
+  if (!row) return null;
+  if (which === 'image' && row.image_api_key_enc && row.image_base_url && sameOrigin(url, row.image_base_url)) return decrypt(row.image_api_key_enc) || null;
+  if (row.api_key_enc && row.base_url && sameOrigin(url, row.base_url)) return decrypt(row.api_key_enc) || null;
+  return null;
+}
+
+/*
+ * The key an image request uses: the image key, or (Settings > AI "one key for everything") the
+ * text key when the image endpoint is on the text endpoint's origin. Never the text key for a
+ * different host.
+ */
+function imageKeyFor(row) {
+  if (row.image_api_key_enc) return decrypt(row.image_api_key_enc) || '';
+  if (row.api_key_enc && row.base_url && row.image_base_url && sameOrigin(row.image_base_url, row.base_url)) return decrypt(row.api_key_enc) || '';
+  return '';
+}
+
+const typedKey = (v) => (typeof v === 'string' && v.length ? v.slice(0, 1000) : null);
+
+/** Advice about saved URLs that needs no network: shown when the settings page opens. */
+function storedUrlWarnings(row) {
+  if (!row) return [];
+  const out = [];
+  for (const [field, url] of [['base_url', row.base_url], ['image_base_url', row.image_base_url]]) {
+    if (url && aiModels.hasUserinfo(url)) out.push({ code: 'url_credentials', field, params: {} });
+  }
+  return out;
+}
+
 // GET /api/ai/settings — workspace members (never returns the key)
 router.get('/settings', (req, res) => {
   const row = db.prepare('SELECT base_url, model, image_base_url, image_model, image_provider, api_key_enc, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  // A URL saved with user:password@ (refused on new saves) is shown without them, so saving the
+  // form once stores it clean; the warning below says why.
+  const shown = (u) => {
+    if (!u) return '';
+    if (!aiModels.hasUserinfo(u)) return u;
+    try { const x = new URL(u); x.username = ''; x.password = ''; return trimTrailing(x.toString(), '/'); } catch { return ''; }
+  };
   res.json({
-    base_url: row ? row.base_url || '' : '',
+    base_url: row ? shown(row.base_url) : '',
     model: row ? row.model || '' : '',
-    image_base_url: row ? row.image_base_url || '' : '',
+    image_base_url: row ? shown(row.image_base_url) : '',
     image_model: row ? row.image_model || '' : '',
     image_provider: row ? row.image_provider || '' : '',
     has_key: !!(row && row.api_key_enc),
     has_image_key: !!(row && row.image_api_key_enc),
     configured: !!(row && row.base_url && row.model),
     image_configured: !!(row && row.image_base_url && row.image_provider),
+    warnings: isWorkspaceAdmin(req) ? [...storedUrlWarnings(row), ...aiModels.settingsWarnings(row || {})] : [],
   });
 });
+
+/*
+ * The model lists settingsWarnings needs, fetched for a Save that asked for them (`check: true`).
+ * Short timeouts and never fatal: a slow or broken endpoint costs a warning, not the save.
+ */
+async function discoveryForWarnings(workspaceId, s, keys) {
+  const privateHosts = privateAi.privateHostsFor(workspaceId);
+  const list = async (baseUrl, apiKey) => {
+    try { return await aiModels.discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs: 6000 }); }
+    catch (e) { return { error: scrubSecrets(String((e && e.message) || e), apiKey).slice(0, 200) }; }
+  };
+  const wantImage = s.image_provider === 'openai' && s.image_base_url && s.image_base_url !== s.base_url
+    && endpointAllowed(s.image_base_url, workspaceId);
+  const [chat, image] = await Promise.all([
+    s.base_url ? list(s.base_url, keys.chat) : null,
+    wantImage ? list(s.image_base_url, keys.image) : null,
+  ]);
+  // Many image servers have no /models; that is not worth a warning, so a failed image list is "not checked".
+  return { chat, image: image && !image.error ? image : null };
+}
 
 // PUT /api/ai/settings — workspace admin
 router.put('/settings', async (req, res) => {
@@ -244,34 +316,109 @@ router.put('/settings', async (req, res) => {
   // 3.0 Private AI: this form is the bring-your-own endpoint; the local provider is saved by routes/ai-private.js.
   db.prepare('UPDATE ai_settings SET provider_kind = NULL, endpoint_private = NULL WHERE workspace_id = ?').run(req.workspaceId);
   logActivity(req.user.id, 'ai_settings_update', `endpoint: ${base_url ? scrubSecrets(base_url) : '(none)'} model: ${model || '(none)'}`, null, getClientIp(req), req.workspaceId);
-  res.json({ ok: true });
+
+  /*
+   * Advice, never a refusal: the settings are already saved. URL and name checks always run; the
+   * checks against the endpoint's model list only when the page asks (`check: true`), because they
+   * cost a request to the endpoint.
+   */
+  const saved = { base_url, model, image_base_url, image_model, image_provider };
+  let lists = {};
+  if (req.body && req.body.check === true) {
+    const row = { base_url, image_base_url, api_key_enc, image_api_key_enc };
+    lists = await discoveryForWarnings(req.workspaceId, saved, {
+      chat: decrypt(api_key_enc) || 'none',
+      image: imageKeyFor(row) || 'none',
+    });
+  }
+  res.json({ ok: true, warnings: aiModels.settingsWarnings(saved, lists) });
 });
 
-// POST /api/ai/models — list the models the configured/entered endpoint offers,
-// for the settings dropdown. Admin only. Uses the posted key, or the saved one.
+// POST /api/ai/models: list the models the entered endpoint offers, each one classified
+// (chat / image / speech / embedding / moderation / other), with a suggested pick.
+// Admin only. Uses the posted key, or the saved one for the same origin (savedKeyFor).
 router.post('/models', async (req, res) => {
   if (!isWorkspaceAdmin(req)) return res.status(403).json({ error: 'Workspace admin required' });
   const base_url = trimTrailing(String(req.body && req.body.base_url || '').trim(), '/');
   if (!base_url) return res.status(400).json({ error: 'Endpoint base URL required' });
   if (!endpointAllowed(base_url, req.workspaceId)) return res.status(400).json({ error: 'Endpoint URL not allowed (private/internal addresses are blocked on this instance).' });
+  if (hasUserinfo(base_url)) return res.status(400).json({ error: 'Endpoint URL must not contain a username or password. Put the key in the API key field.' });
   const pol = await privateAi.policyCheck(req.workspaceId, [base_url]);
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
-  let key = (req.body && typeof req.body.api_key === 'string' && req.body.api_key.length) ? req.body.api_key : null;
-  if (!key) { const row = db.prepare('SELECT api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId); key = (row && decrypt(row.api_key_enc)) || 'none'; }
+  const which = req.body && req.body.which === 'image' ? 'image' : 'chat';
+  const key = typedKey(req.body && req.body.api_key) || savedKeyFor(req.workspaceId, base_url, which) || 'none';
+  let found;
+  try {
+    found = await aiModels.discoverModels({ baseUrl: base_url, apiKey: key, privateHosts: privateAi.privateHostsFor(req.workspaceId) });
+  } catch (e) {
+    return res.status(UPSTREAM_STATUS).json({ error: scrubSecrets(String((e && e.message) || e), key).slice(0, 300) });
+  }
+  const entries = found.models;
+  res.json({
+    models: entries.map((m) => m.id),   // the old shape, for older pages
+    entries,
+    dialect: found.dialect,
+    suggested: {
+      chat: aiModels.suggestChatModel(entries),
+      image: aiModels.suggestImageModel(entries),
+      speech: aiModels.suggestSpeechModel(entries),
+    },
+  });
+});
+
+/*
+ * POST /api/ai/test (admin): one tiny real chat request, so a wrong model, a dead key or "this
+ * model does not support temperature" shows up in Settings rather than in the first slide.
+ *
+ * ⚠️ ALWAYS 200, WITH ok TRUE OR FALSE. A failure here is the expected answer to a question, and a
+ * 4xx/5xx body is the part a proxy is most likely to replace; the provider's own words are the point.
+ * No temperature and no max_tokens: newer models reject both, and the test must not fail on
+ * something generation itself copes with (lib/ai-upstream retries temperature).
+ */
+router.post('/test', async (req, res) => {
+  if (!isWorkspaceAdmin(req)) return res.status(403).json({ error: 'Workspace admin required' });
+  const row = db.prepare('SELECT base_url, model FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId) || {};
+  const base_url = trimTrailing(String((req.body && req.body.base_url) || row.base_url || '').trim(), '/');
+  const model = String((req.body && req.body.model) || row.model || '').trim().slice(0, 200);
+  if (!base_url || !model) return res.status(400).json({ error: 'Enter the endpoint URL and a text model first.' });
+  if (!endpointAllowed(base_url, req.workspaceId)) return res.status(400).json({ error: 'Endpoint URL not allowed (private/internal addresses are blocked on this instance).' });
+  if (hasUserinfo(base_url)) return res.status(400).json({ error: 'Endpoint URL must not contain a username or password. Put the key in the API key field.' });
+  const pol = await privateAi.policyCheck(req.workspaceId, [base_url]);
+  if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
+  const key = typedKey(req.body && req.body.api_key) || savedKeyFor(req.workspaceId, base_url, 'chat') || 'none';
+  const url = base_url + '/chat/completions';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), 30000);
+  const started = Date.now();
   let r;
   try {
-    r = await aiFetch(base_url + '/models', { headers: { Authorization: `Bearer ${key}` }, signal: controller.signal, privateHosts: privateAi.privateHostsFor(req.workspaceId) });
+    r = await chatCompletions({
+      url, key, workspaceId: req.workspaceId, scope: 'test',
+      logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, url),
+      body: { model, stream: false, messages: [{ role: 'user', content: 'Reply with the single word OK.' }] },
+      signal: controller.signal,
+      privateHosts: privateAi.privateHostsFor(req.workspaceId),
+    });
   } catch (e) {
     clearTimeout(timer);
-    return res.status(UPSTREAM_STATUS).json({ error: 'Could not reach the endpoint: ' + (e.name === 'AbortError' ? 'timed out' : e.message) });
+    const why = e && e.name === 'AbortError' ? 'timed out' : scrubSecrets(String((e && e.message) || e), key);
+    return res.json({ ok: false, status: null, error: ('Could not reach the endpoint: ' + why).slice(0, 300) });
   }
   clearTimeout(timer);
-  if (!r.ok) { const t = await r.text().catch(() => ''); return res.status(UPSTREAM_STATUS).json({ error: `Endpoint error ${r.status}: ${t.slice(0, 120)}` }); }
-  let j; try { j = await r.json(); } catch { return res.status(UPSTREAM_STATUS).json({ error: 'Endpoint returned non-JSON.' }); }
-  const models = Array.isArray(j && j.data) ? j.data.map(m => m && m.id).filter(Boolean) : [];
-  res.json({ models: models.slice(0, 300) });
+  const ms = Date.now() - started;
+  if (!r.ok) {
+    // text() of a failed chatCompletions response is already scrubbed of the key.
+    const t = await r.text().catch(() => '');
+    let msg = t;
+    try { const j = JSON.parse(t); const e = j && (j.error || j); msg = (e && (e.message || (typeof e === 'string' ? e : ''))) || t; } catch { /* plain text */ }
+    return res.json({ ok: false, status: r.status, error: scrubSecrets(String(msg), key).replace(/\s+/g, ' ').slice(0, 300) || `HTTP ${r.status}` });
+  }
+  let j = null;
+  try { j = await r.json(); } catch { /* reported below */ }
+  const msg = j && j.choices && j.choices[0] && j.choices[0].message;
+  if (!msg) return res.json({ ok: false, status: 200, error: 'The endpoint answered, but not with a chat completion.' });
+  const reply = scrubSecrets(String(msg.content || ''), key).replace(/\s+/g, ' ').slice(0, 200);
+  res.json({ ok: true, ms, reply });
 });
 
 /*
@@ -577,7 +724,7 @@ async function generateAndIngest({ row, prompt, width, height, name, userId, wor
   const dataUrl = produce ? await produce() : await generateImage({
     provider: row.image_provider,
     baseUrl: row.image_base_url.replace(/\/+$/, ''),
-    apiKey: row.image_api_key_enc ? decrypt(row.image_api_key_enc) : '',
+    apiKey: imageKeyFor(row),
     model: row.image_model,
     prompt,
     width,
@@ -635,7 +782,7 @@ router.post('/generate-background', async (req, res) => {
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
-  const row = db.prepare('SELECT image_base_url, image_model, image_provider, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  const row = db.prepare('SELECT base_url, api_key_enc, image_base_url, image_model, image_provider, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
   const imgBase = row && row.image_base_url ? row.image_base_url.replace(/\/+$/, '') : '';
   if (!imgBase || !row.image_provider) {
     return res.status(400).json({ error: 'No image endpoint configured for this workspace.' });
@@ -668,7 +815,8 @@ router.post('/generate-background', async (req, res) => {
      * reached the origin and never reached the browser). The upstream failed, but 502 is the one
      * status that guarantees nobody finds out why, so this reports 400 with the reason intact.
      */
-    const why = String(e && e.message || e).slice(0, 200);
+    // Scrubbed: an older saved row can still carry user:password@ in image_base_url.
+    const why = scrubSecrets(String(e && e.message || e)).slice(0, 200);
     // An upstream image failure was already logged (scrubbed, body-gated) by lib/image-gen.
     if (!(e && e.upstreamLogged)) console.warn('[ai] background generation failed:', why);
     return res.status(400).json({ error: 'Image generation failed: ' + why });
@@ -825,7 +973,7 @@ router.post('/generate-layered', async (req, res) => {
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
-  const row = db.prepare('SELECT image_base_url, image_model, image_provider, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  const row = db.prepare('SELECT base_url, api_key_enc, image_base_url, image_model, image_provider, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
   if (!row || !row.image_base_url || !row.image_provider) {
     return res.status(400).json({ error: 'No image endpoint configured for this workspace.' });
   }
@@ -869,7 +1017,8 @@ router.post('/generate-layered', async (req, res) => {
     });
     backgroundId = content.id;
   } catch (e) {
-    const why = String(e && e.message || e).slice(0, 200);
+    // Scrubbed: an older saved row can still carry user:password@ in image_base_url.
+    const why = scrubSecrets(String(e && e.message || e)).slice(0, 200);
     // An upstream image failure was already logged (scrubbed, body-gated) by lib/image-gen.
     if (!(e && e.upstreamLogged)) console.warn('[ai] layered background failed:', why);
     return res.status(400).json({ error: 'Background generation failed: ' + why });
@@ -1127,7 +1276,7 @@ router.post('/generate-design', async (req, res) => {
     if (design.background_prompt) {
       jobs.push(generateImage({ ...common, prompt: design.background_prompt, width: 1024, height: 576 })
         .then((src) => { design.backgroundImage = src; })
-        .catch((e) => { design.image_warning = 'Background image failed: ' + e.message; }));
+        .catch((e) => { design.image_warning = 'Background image failed: ' + scrubSecrets(String(e && e.message || e), imgKey).slice(0, 200); }));
     }
     for (const el of imageEls) {
       jobs.push(generateImage({ ...common, prompt: el.image_prompt, width: 768, height: 768 })
@@ -1151,3 +1300,4 @@ module.exports = router;
 module.exports.normalizeDesign = normalizeDesign;
 module.exports.endpointAllowed = endpointAllowed;
 module.exports.generateAndIngest = generateAndIngest;
+module.exports.imageKeyFor = imageKeyFor;
