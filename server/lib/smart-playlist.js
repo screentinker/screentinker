@@ -276,8 +276,277 @@ const hasDateRule = (rules) => !!(rules && Array.isArray(rules.rules) && rules.r
 // A stored smart_rules string with a date rule. The substring test first: normalizeRules writes
 // compact JSON, so a rule set without it cannot hold one, and most are never parsed here.
 const isDateRules = (raw) => typeof raw === 'string' && raw.includes('"field":"date"') && hasDateRule(parseRules(raw));
+/*
+ * A stored rule set whose matches are decided by the day: it has a date rule and every match must
+ * satisfy one (match 'all', or nothing but date rules). Only such a playlist's daily change is
+ * treated as live data under approval (dateRefreshSkipsApproval, revisions.hashState,
+ * release-policy depsOf). With match 'any' and another rule, the date is not a constraint: a tag
+ * or folder rule alone would put content on screens, so that playlist is an ordinary smart one.
+ */
+function changesDaily(raw) {
+  if (!isDateRules(raw)) return false;
+  const r = parseRules(raw);
+  return r.match === 'all' || r.rules.every((x) => x.field === 'date');
+}
 // Candidates only (the same substring); isDateRules decides.
 const DATE_PLAYLISTS_SQL = `SELECT id, workspace_id, smart_rules FROM playlists WHERE smart_rules LIKE '%"field":"date"%' ORDER BY id`;
+
+/*
+ * #1004 follow-up: "On this day" under approval.
+ *
+ * A date playlist changes by itself every midnight. In a workspace that requires approval the
+ * ordinary smart refresh only ever REMOVES items, so such a playlist sat waiting for a review every
+ * day. What a reviewer approves for it is its rules AND its POOL: every library item those rules can
+ * pick on any day (datePool), recorded in the submission's deps (lib/release-policy.js depsOf). Which
+ * pool items play today is live data from that, like a data source's managed images (#1000/#1028).
+ * So a refresh of a date playlist goes live unreviewed when nothing unreviewed can ride along:
+ *
+ *   - the playlist is published with no draft of its own (status 'published', and the rules being
+ *     run are the released ones). A person's pending edit keeps it a draft: the refresh never
+ *     touches it, and the edit waits for its own review;
+ *   - it adds only items of the pool its last approved release reviewed (gatedDateLimit). A file
+ *     uploaded, synced, imported, tagged, renamed or moved into reach later waits for the next
+ *     approved release, so an editor cannot steer content onto screens through the rules. The same
+ *     limit applies wherever it is flattened into another playlist, whoever publishes that one;
+ *   - every published playlist the publish re-flattens (a parent, a campaign) holds no other
+ *     playlist with unreleased state: no draft, and no smart child (other than a released daily
+ *     one, limited the same way) whose current matches add to what it has live. Otherwise the
+ *     republished parent would carry that state onto screens.
+ */
+let refreshGate = null;   // during refreshNow: { gated: Map(workspace -> bool), limits: Map(playlist -> limit|null) }
+
+function workspaceGated(db, ws) {
+  if (!ws) return false;
+  if (!refreshGate) return !!require('./release-policy').approvalRequired(db, ws);
+  if (!refreshGate.gated.has(ws)) refreshGate.gated.set(ws, !!require('./release-policy').approvalRequired(db, ws));
+  return refreshGate.gated.get(ws);
+}
+
+// Published with no draft of its own: the rules a refresh would run are the ones a person released.
+function releasedRules(row) {
+  return !!(row && row.status === 'published' && row.smart_rules && row.smart_rules === row.published_smart_rules);
+}
+
+/*
+ * The library a DATE rule set chooses from: playable rows minus a data source's managed images
+ * (lib/data-sources/images.js). Those bytes are replaced live, without review, from a feed URL, and
+ * the replacement's EXIF capture date is read (content-replace.js): whoever controls the feed could
+ * serve any picture with today's date and have it play as a memory every day. They are feed
+ * pictures, not memories, so no date playlist picks them, with or without approval.
+ */
+function dateRows(db, playlist) {
+  const rows = playableRows(db, playlist);
+  if (!playlist || !playlist.workspace_id) return rows;
+  const key = `m:${playlist.workspace_id}`;
+  let managed = contentCache && contentCache.get(key);
+  if (!managed) {
+    try {
+      managed = new Set(db.prepare('SELECT content_id FROM data_source_images WHERE workspace_id = ? AND content_id IS NOT NULL')
+        .all(playlist.workspace_id).map((r) => r.content_id));
+    } catch (_) { managed = new Set(); }   // no data sources table (embedded schema, tests)
+    if (contentCache) contentCache.set(key, managed);
+  }
+  return managed.size ? rows.filter((c) => !managed.has(c.id)) : rows;
+}
+
+/**
+ * Every item a date playlist's rules can pick on SOME day: the date rule taken as "any photo or
+ * video", plus what its fallback can play (the other rules, or the folder). Uncapped (the cap is per
+ * day). This is what a review of such a playlist covers (release-policy depsOf).
+ */
+function datePool(db, playlist) {
+  const rules = parseRules(playlist && playlist.smart_rules);
+  if (!rules || !hasDateRule(rules)) return [];
+  const rows = dateRows(db, playlist);
+  const ctx = { folderSets: folderSetsFor(db, playlist, rules), onThisDay: () => true };
+  const rest = rules.fallback === 'others' ? { ...rules, rules: rules.rules.filter((r) => r.field !== 'date') } : null;
+  const folder = rules.fallback === 'folder' ? (ctx.folderSets.get(rules.fallback_folder) || new Set([rules.fallback_folder])) : null;
+  return rows.filter((c) => contentMatches(rules, c, ctx)
+    || (rest && rest.rules.length && contentMatches(rest, c, ctx))
+    || (folder && c.folder_id && folder.has(c.folder_id)));
+}
+
+/**
+ * In an approval-gated workspace, { allow } for a released daily playlist: the content it may play,
+ * what is live now plus the pool its last approved release reviewed (the published submission's
+ * deps.pool). No reviewed pool (released before this review model, or before approval was on): null,
+ * the ordinary add-only gate.
+ *
+ * Applied during a refresh, and whenever the playlist is flattened into ANOTHER one (`nested`): a
+ * parent's or campaign's release, or an ancestor republish, would otherwise carry the unlimited
+ * matches onto screens (the parent's review stamps a daily child by its rules only). Not applied to
+ * the playlist's own release, which the gate checked against the pool its approval covered.
+ * null outside those, outside a gated workspace, or for a playlist with a draft of its own.
+ */
+function gatedDateLimit(db, playlist, nested = false) {
+  if ((!refreshGate && !nested) || !playlist || !playlist.id || !workspaceGated(db, playlist.workspace_id)) return null;
+  if (refreshGate && refreshGate.limits.has(playlist.id)) return refreshGate.limits.get(playlist.id);
+  let limit = null;
+  try {
+    const row = db.prepare('SELECT status, smart_rules, published_smart_rules, published_snapshot FROM playlists WHERE id = ?').get(playlist.id);
+    const pool = releasedRules(row) ? reviewedPool(db, playlist.id) : null;
+    // No reviewed pool (released before this review model, or before approval was on): no limit,
+    // and dateRefreshSkipsApproval says no, so the ordinary add-only gate applies as it always did.
+    // Limiting to what is live would publish an empty day and keep it empty until a review.
+    if (pool) {
+      const allow = new Set(contentIdsOf(row.published_snapshot) || []);
+      for (const cid of pool) allow.add(cid);
+      limit = { allow };
+    }
+  } catch (_) { limit = { allow: new Set() }; }
+  if (refreshGate) refreshGate.limits.set(playlist.id, limit);
+  return limit;
+}
+
+/*
+ * The pool the playlist's last released review covered (deps.pool of its latest published
+ * submission), or null when it has none. A published submission never changes, so the parsed set is
+ * cached by submission id: the five-minute sweep does not re-parse a large library's pool each time.
+ */
+const poolCache = new Map();
+const POOL_CACHE_MAX = 64;
+function reviewedPool(db, playlistId) {
+  let sub;
+  try {
+    sub = require('./release-policy').latestPublishedSubmission(db, playlistId);
+  } catch (_) { return null; }
+  if (!sub) return null;
+  if (poolCache.has(sub.id)) return poolCache.get(sub.id);
+  let pool = null;
+  try {
+    const r = db.prepare("SELECT json_extract(deps, '$.pool') AS pool FROM submissions WHERE id = ?").get(sub.id);
+    const arr = r && r.pool ? JSON.parse(r.pool) : null;
+    pool = Array.isArray(arr) ? new Set(arr) : null;
+  } catch (_) { pool = null; }
+  if (poolCache.size >= POOL_CACHE_MAX) poolCache.delete(poolCache.keys().next().value);
+  poolCache.set(sub.id, pool);
+  return pool;
+}
+
+/*
+ * Is this (hand-built) playlist's authored state what a person last released? Compared with its last
+ * published revision, leaving out what ordinary operations change WITHOUT a revision, so a parent
+ * does not stall its daily child for good:
+ *   - the name and description (they apply live);
+ *   - items whose content, widget, nested playlist or layout no longer exists, or whose content is
+ *     inactive (a delete removes the row and scrubs the snapshot, an expiry switches it off);
+ *   - the sort_order numbers themselves: only the items' relative order counts (a folder sync
+ *     renumbers 0..n on every pass);
+ *   - a zone or layout that no longer exists (a layout delete);
+ *   - a corporate slot's name (renamed in place).
+ * What remains is what a person would have to review: an item added, removed, reordered or changed.
+ * No published revision: not known to be released.
+ */
+function releasedAsIs(db, pid) {
+  const rv = require('./revisions');
+  try {
+    const rel = rv.lastPublished(db, 'playlist', pid);
+    const cap = rel && rv.captureState(db, 'playlist', pid);
+    if (!cap) return false;
+    const exists = new Map();
+    const tryPrep = (f) => { try { return f(); } catch (_) { return null; } };   // a table missing from a hand-built schema
+    const Q = {
+      content: tryPrep(() => db.prepare('SELECT 1 FROM content WHERE id = ? AND COALESCE(is_active, 1) = 1')),
+      widget: tryPrep(() => db.prepare('SELECT 1 FROM widgets WHERE id = ?')),
+      playlist: tryPrep(() => db.prepare('SELECT 1 FROM playlists WHERE id = ?')),
+      layout: tryPrep(() => db.prepare('SELECT 1 FROM layouts WHERE id = ?')),
+      zone: tryPrep(() => db.prepare('SELECT 1 FROM layout_zones WHERE id = ?')),
+    };
+    const has = (kind, id) => {
+      if (!id || !Q[kind]) return false;
+      const k = kind + '|' + id;
+      if (!exists.has(k)) exists.set(k, !!Q[kind].get(id));
+      return exists.get(k);
+    };
+    const CONTENT = 'content', WIDGET = 'widget', PLAYLIST = 'playlist', LAYOUT = 'layout', ZONE = 'zone';
+    const live = (it) => (it.content_id ? has(CONTENT, it.content_id) : true)
+      && (it.widget_id ? has(WIDGET, it.widget_id) : true)
+      && (it.child_playlist_id ? has(PLAYLIST, it.child_playlist_id) : true)
+      && (it.layout_ref_id ? has(LAYOUT, it.layout_ref_id) : true);
+    const authored = (st) => {
+      const { name, description, items, layout_id, ...rest } = st || {};   // eslint-disable-line no-unused-vars
+      const out = { ...rest };
+      if (layout_id && has(LAYOUT, layout_id)) out.layout_id = layout_id;
+      out.items = (Array.isArray(items) ? items : []).filter((it) => it && live(it)).map((it) => {
+        const { sort_order, slot_name, zone_id, ...keep } = it;   // eslint-disable-line no-unused-vars
+        if (zone_id && has(ZONE, zone_id)) keep.zone_id = zone_id;
+        return keep;
+      });
+      return rv.hashState(out);
+    };
+    return authored(rv.parseJson(rel.state, null)) === authored(cap.state);
+  } catch (_) { return false; }
+}
+
+/*
+ * Every published playlist that publishPlaylist(id) would republish after it, transitively: the
+ * published parents that nest it and the published campaigns that play it in a zone, and theirs.
+ */
+function republishedAncestors(db, id) {
+  const parentsOf = db.prepare(`SELECT DISTINCT p.id FROM playlists p JOIN playlist_items pi ON pi.playlist_id = p.id
+                                 WHERE pi.child_playlist_id = ? AND p.status = 'published'`);
+  const statusOf = db.prepare('SELECT status FROM playlists WHERE id = ?');
+  const camp = require('./campaign');
+  const seen = new Set([id]);
+  const out = [];
+  const queue = [id];
+  while (queue.length) {
+    const cur = queue.shift();
+    const ups = parentsOf.all(cur).map((r) => r.id)
+      .concat(camp.campaignsUsing(db, cur).filter((a) => (statusOf.get(a) || {}).status === 'published'));
+    for (const anc of ups) {
+      if (seen.has(anc)) continue;
+      seen.add(anc);
+      out.push(anc);
+      queue.push(anc);
+    }
+  }
+  return out;
+}
+
+// The playlists a playlist holds: nested children and campaign zone sources.
+function childrenOf(db, pid) {
+  const out = new Set(db.prepare('SELECT child_playlist_id AS id FROM playlist_items WHERE playlist_id = ? AND child_playlist_id IS NOT NULL').all(pid).map((r) => r.id));
+  try {
+    for (const r of db.prepare(`SELECT s.playlist_id AS id FROM playlist_item_zone_sources s JOIN playlist_items pi ON pi.id = s.item_id
+                                 WHERE pi.playlist_id = ?`).all(pid)) out.add(r.id);
+  } catch (_) { /* no campaign tables */ }
+  return out;
+}
+
+/*
+ * May this date playlist's refresh go live in an approval-gated workspace? See the block above.
+ * `build` resolves a playlist's items as publish would (refreshNow's).
+ */
+function dateRefreshSkipsApproval(db, id, build) {
+  const own = db.prepare('SELECT status, smart_rules, published_smart_rules FROM playlists WHERE id = ?').get(id);
+  if (!releasedRules(own) || !changesDaily(own.smart_rules)) return false;
+  // Never reviewed under this model: the ordinary gate (see gatedDateLimit).
+  if (!reviewedPool(db, id)) return false;
+  const st = db.prepare('SELECT status, smart_rules, published_smart_rules, published_snapshot FROM playlists WHERE id = ?');
+  for (const anc of republishedAncestors(db, id)) {
+    // ⚠️ Not status alone: a cloud-folder sync adds items to a published playlist and leaves it
+    // 'published' while the change waits for review (lib/cloud-folders.js publishIfAllowed).
+    if (!releasedAsIs(db, anc)) return false;
+    for (const kid of childrenOf(db, anc)) {
+      if (kid === id) continue;
+      const k = st.get(kid);
+      if (!k) continue;
+      if (k.status !== 'published') return false;
+      if (k.smart_rules) {
+        if (k.smart_rules !== k.published_smart_rules) return false;
+        // A released daily sibling with a reviewed pool is built within it (gatedDateLimit): its
+        // day's change is as clean as this one's. Without one it is judged like any smart child.
+        if (changesDaily(k.smart_rules) && reviewedPool(db, kid)) continue;
+        const live = contentIdsOf(k.published_snapshot);
+        if (!live || build(kid).some((i) => i && i.content_id && !live.has(i.content_id))) return false;
+      } else if (!releasedAsIs(db, kid)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 /**
  * What a rule set selects right now, with the "On this day" context when it has a date rule:
@@ -288,7 +557,11 @@ const DATE_PLAYLISTS_SQL = `SELECT id, workspace_id, smart_rules FROM playlists 
 function resolveMatches(db, playlist, rulesOverride, opts = {}) {
   const rules = rulesOverride || parseRules(playlist && playlist.smart_rules);
   if (!rules) return { rows: [], onThisDay: null, memories: new Map() };
-  const rows = playableRows(db, playlist);
+  let rows = hasDateRule(rules) ? dateRows(db, playlist) : playableRows(db, playlist);
+  // An approval-gated refresh of a daily playlist adds only from the pool its last approved release
+  // reviewed (gatedDateLimit). A filtered copy: the cached rows are shared by the whole refresh.
+  const limit = hasDateRule(rules) && changesDaily(playlist && playlist.smart_rules) ? gatedDateLimit(db, playlist, !!opts.nested) : null;
+  if (limit) rows = rows.filter((c) => limit.allow.has(c.id));
   const ctx = { folderSets: folderSetsFor(db, playlist, rules) };
   let info = null;
   if (hasDateRule(rules)) {
@@ -324,10 +597,11 @@ function matchContent(db, playlist, rulesOverride, opts) {
  * Snapshot items for a smart playlist, the same shape buildSnapshotItems() produces from
  * playlist_items rows, so the rest of the publish path cannot tell the difference.
  */
-function snapshotItems(db, playlist) {
+function snapshotItems(db, playlist, opts = {}) {
   const rules = parseRules(playlist && playlist.smart_rules);
   if (!rules) return [];
-  return matchContent(db, playlist, rules).map((c, i) => {
+  // opts.nested: flattened into another playlist (buildSnapshotItems depth > 0), see gatedDateLimit.
+  return matchContent(db, playlist, rules, { nested: !!opts.nested }).map((c, i) => {
     const it = {
       content_id: c.id,
       widget_id: null,
@@ -383,7 +657,8 @@ function snapshotItems(db, playlist) {
  * ⚠️ APPROVAL-GATED workspaces publish only what someone approved, so there an automatic refresh
  * may only REMOVE items (expired, deactivated, deleted, untagged content must come off screens; the
  * #157 sweep does the same for ordinary playlists). A refresh that would ADD anything waits for a
- * normal approved release.
+ * normal approved release. Except a released "On this day" playlist, whose daily change is the
+ * point of its approved rules (dateRefreshSkipsApproval above).
  *
  * ⚠️ LOCAL ROWS ONLY. A workspace copied from another node (scale-out) is the primary's to publish;
  * a replica that republished it would fight the primary's snapshot on every sweep.
@@ -453,6 +728,7 @@ function refreshNow(db, publish, workspaceId, opts = {}) {
   contentCache = new Map();
   zoneCache = new Map();
   refreshZones = new Map();
+  refreshGate = { gated, limits: new Map() };
   // Only a full sweep sees every date playlist, so only it may replace the remembered zones; any
   // narrower refresh adds to them. A zone left over from a deleted playlist costs at most one
   // early midnight run that publishes nothing (publishPlaylist is change-triggered).
@@ -462,12 +738,25 @@ function refreshNow(db, publish, workspaceId, opts = {}) {
     for (const [id, ws] of targets) {
       if (seen.has(id)) continue;
       if (!gated.has(ws)) gated.set(ws, !!(ws && policy.approvalRequired(db, ws)));
-      if (gated.get(ws)) {
+      // A released "On this day" playlist goes live unreviewed (see dateRefreshSkipsApproval).
+      if (gated.get(ws) && !dateRefreshSkipsApproval(db, id, build)) {
+        // The ordinary gate. A daily playlist whose skip was refused is judged on its FULL matches:
+        // with the pool limit a new unreviewed match would be filtered out rather than count as an
+        // addition, and the change would pass as removal-only.
+        // Only for this check: anything that flattens it later in the refresh (a parent's
+        // republish) still builds it within its reviewed pool.
+        const had = refreshGate.limits.has(id), kept = refreshGate.limits.get(id);
+        refreshGate.limits.set(id, null);
+        let after;
+        try { after = new Set(build(id).map((i) => i && i.content_id).filter(Boolean)); }
+        finally { if (had) refreshGate.limits.set(id, kept); else refreshGate.limits.delete(id); }
         const row = db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(id);
         const before = contentIdsOf(row && row.published_snapshot);
-        const after = new Set(build(id).map((i) => i && i.content_id).filter(Boolean));
         const addsSomething = !before || [...after].some((cid) => !before.has(cid));
         if (addsSomething) continue;
+        // Removal-only goes live as it always has: expired, deleted, untagged content must come off
+        // screens. (A parent republished here flattens its current items; making every parent
+        // rebuild in a gated workspace use its last RELEASED state is a separate change.)
       }
       seen.add(id);
       // As system: a rule-driven refresh is bookkeeping, not the act of whoever's upload set it off.
@@ -479,6 +768,7 @@ function refreshNow(db, publish, workspaceId, opts = {}) {
   } finally {
     contentCache = null;
     zoneCache = null;
+    refreshGate = null;
     const seenZones = refreshZones;
     refreshZones = null;
     armedZones = fullSweep && completed ? seenZones : new Map([...armedZones, ...seenZones]);
@@ -613,6 +903,6 @@ function smartAddError(db, playlistId) {
 module.exports = {
   smartAddError, SMART_ADD_ERROR,
   normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems,
-  refreshNow, scheduleRefresh, notifyContentChanged, start, FIELDS, TYPES, OPS, MAX_LIMIT, FALLBACKS,
+  refreshNow, scheduleRefresh, notifyContentChanged, start, FIELDS, TYPES, OPS, MAX_LIMIT, FALLBACKS, isDateRules, changesDaily, datePool,
   nextMidnightDelay, midnightRun, sweep,
 };

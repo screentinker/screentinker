@@ -656,3 +656,424 @@ test('⚠️ smart playlist under approval: new matches never go live unreviewed
   assert.deepEqual(snap().map((i) => i.content_id), ['sm-a', 'sm-c']);
   await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
 });
+
+// ─── "On this day" under approval (#1004 follow-up) ─────────────────────────────────────────
+
+test('"On this day" under approval: the daily change goes live unreviewed; new or re-tagged content and a person\'s edit still wait; a pending edit survives midnight', { skip: 86400000 - (Date.now() % 86400000) < 3 * 60 * 1000 && 'within 3 minutes of UTC midnight' }, async () => {
+  const smart = require('../lib/smart-playlist');
+  const { publishPlaylist } = require('../routes/playlists');
+  const refresh = () => smart.refreshNow(db, (pid, seen) => publishPlaylist(pid, null, seen), WS);
+  const d = new Date();
+  const today = `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  const otherDay = today === '06-15' ? '06-16' : '06-15';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const addPhoto = (id, taken, created) => db.prepare("INSERT INTO content (id,user_id,workspace_id,filename,filepath,mime_type,taken_at,created_at) VALUES (?,?,?,?,?,'image/jpeg',?,?)")
+    .run(id, users.alice, WS, `${id}.jpg`, `appr-${id}.jpg`, taken, created);
+  const RULES = { match: 'all', rules: [{ field: 'date', op: 'on_this_day' }], sort: 'name', timezone: 'UTC', fallback: 'none' };
+  addPhoto('otd-a', `2019-${today} 10:00:00`, nowSec - 5000);
+  addPhoto('otd-b', `2018-${otherDay} 10:00:00`, nowSec - 5000);
+
+  assert.equal((await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob], require_approval: true })).status, 200);
+  const pl = await call('POST', '/api/playlists', 'alice', { name: 'Memories under review', smart_rules: RULES });
+  assert.equal(pl.status, 201);
+  const id = pl.json.id;
+  const row = () => db.prepare('SELECT * FROM playlists WHERE id = ?').get(id);
+  const live = () => JSON.parse(row().published_snapshot || '[]').map((i) => i.content_id);
+  const submitAndApprove = async () => {
+    const sub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: id });
+    assert.equal(sub.status, 201, JSON.stringify(sub.json));
+    return sub.json.id;
+  };
+  let subId = await submitAndApprove();
+  assert.equal((await call('POST', `/api/approvals/${subId}/approve`, 'bob', {})).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${id}/publish`, 'alice')).status, 200);
+  assert.deepEqual(live(), ['otd-a']);
+
+  // Midnight: another photo already in the library now matches. That goes live with no review.
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2018-${today} 10:00:00`, 'otd-b');
+  refresh();
+  assert.deepEqual(live(), ['otd-a', 'otd-b'], 'the day\'s change went live in an approval workspace');
+
+  // A photo uploaded AFTER the last release (a forged capture date, say) does not ride along.
+  addPhoto('otd-new', `2017-${today} 10:00:00`, nowSec + 60);
+  refresh();
+  assert.deepEqual(live(), ['otd-a', 'otd-b'], 'a new upload waits for an approved release');
+  assert.equal(revisions.hasDraft(db, 'playlist', id), true, 'and can be submitted for review');
+
+  // An ordinary (non-date) smart playlist is unchanged: its additions still wait.
+  const plain = await call('POST', '/api/playlists', 'alice', { name: 'Plain smart', smart_rules: { rules: [{ field: 'type', op: 'is', value: 'image' }] } });
+  const plainSub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: plain.json.id });
+  assert.equal((await call('POST', `/api/approvals/${plainSub.json.id}/approve`, 'bob', {})).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${plain.json.id}/publish`, 'alice')).status, 200);
+  const plainBefore = db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(plain.json.id).published_snapshot;
+  addPhoto('otd-plain-new', '', nowSec - 100);
+  refresh();
+  assert.equal(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(plain.json.id).published_snapshot, plainBefore, 'a plain smart playlist still waits');
+
+  // A person's edit to the same playlist still needs approval, and the refresh never publishes it.
+  const edited = { ...RULES, sort: 'newest' };
+  assert.equal((await call('PUT', `/api/playlists/${id}`, 'alice', { smart_rules: edited })).status, 200);
+  assert.equal(row().status, 'draft');
+  const direct = await call('POST', `/api/playlists/${id}/publish`, 'alice');
+  assert.equal(direct.status, 409);
+  assert.equal(direct.json.code, 'approval_required');
+  subId = await submitAndApprove();
+
+  // Midnight again while it waits: the matches change, the refresh leaves the draft alone.
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${otherDay} 10:00:00`, 'otd-a');
+  refresh();
+  assert.equal(row().status, 'draft', 'the pending edit is not overwritten');
+  assert.equal(JSON.parse(row().smart_rules).sort, 'newest');
+  assert.equal(JSON.parse(row().published_smart_rules).sort, 'name', 'screens still run the released rules');
+  assert.deepEqual(live(), ['otd-a', 'otd-b'], 'nothing was published from the draft');
+
+  // ...and the pending submission is still good: approved and released the next day, not stale.
+  const ok = await call('POST', `/api/approvals/${subId}/approve`, 'bob', {});
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  const rel = await call('POST', `/api/playlists/${id}/publish`, 'alice');
+  assert.equal(rel.status, 200, JSON.stringify(rel.json));
+  assert.equal(row().status, 'published');
+  assert.equal(JSON.parse(row().published_smart_rules).sort, 'newest');
+  assert.deepEqual(live().sort(), ['otd-b', 'otd-new'], 'the reviewed release brings the held upload too');
+
+  // A published parent that also nests a playlist with an unreleased draft is not republished by
+  // the daily change: that would put the sibling's draft on screens unreviewed.
+  const parent = await call('POST', '/api/playlists', 'admin', { name: 'Family loop' });
+  const sib = await call('POST', '/api/playlists', 'admin', { name: 'Sibling' });
+  db.prepare('INSERT INTO playlist_items (playlist_id,child_playlist_id,sort_order,duration_sec) VALUES (?,?,0,10), (?,?,1,10)').run(parent.json.id, id, parent.json.id, sib.json.id);
+  db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,0,10)').run(sib.json.id, CID);
+  await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
+  assert.equal((await call('POST', `/api/playlists/${sib.json.id}/publish`, 'admin')).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${parent.json.id}/publish`, 'admin')).status, 200);
+  await call('PUT', '/api/approvals/settings', 'admin', { require_approval: true });
+  const parentBefore = db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(parent.json.id).published_snapshot;
+  db.prepare("UPDATE playlists SET status = 'draft' WHERE id = ?").run(sib.json.id);   // a person's pending edit
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${today} 10:00:00`, 'otd-a');
+  refresh();
+  assert.deepEqual(live().sort(), ['otd-b', 'otd-new'], 'held while a sibling has a draft');
+  assert.equal(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(parent.json.id).published_snapshot, parentBefore);
+  // The sibling released again: the day's change goes through, parent included.
+  db.prepare("UPDATE playlists SET status = 'published' WHERE id = ?").run(sib.json.id);
+  refresh();
+  assert.deepEqual(live().sort(), ['otd-a', 'otd-b', 'otd-new']);
+  assert.ok(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(parent.json.id).published_snapshot.includes('otd-a'));
+
+  // A person's pending change to the PARENT survives the child's daily change: the parent's
+  // approval stamps the daily child by its released rules, not by its day's snapshot.
+  assert.equal((await call('PUT', `/api/playlists/${parent.json.id}`, 'alice', { playback_order: 'shuffle' })).status, 200);
+  const parentSub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: parent.json.id });
+  assert.equal(parentSub.status, 201, JSON.stringify(parentSub.json));
+  assert.equal((await call('POST', `/api/approvals/${parentSub.json.id}/approve`, 'bob', {})).status, 200);
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${otherDay} 10:00:00`, 'otd-a');
+  refresh();
+  assert.deepEqual(live().sort(), ['otd-b', 'otd-new'], 'the child changed at midnight');
+  const parentRel = await call('POST', `/api/playlists/${parent.json.id}/publish`, 'alice');
+  assert.equal(parentRel.status, 200, JSON.stringify(parentRel.json));
+
+  // Two "On this day" playlists in the same parent both still change (neither holds the other back).
+  const twin = await call('POST', '/api/playlists', 'alice', { name: 'Memories twin', smart_rules: RULES });
+  const twinSub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: twin.json.id });
+  assert.equal((await call('POST', `/api/approvals/${twinSub.json.id}/approve`, 'bob', {})).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${twin.json.id}/publish`, 'alice')).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${parent.json.id}/items`, 'alice', { child_playlist_id: twin.json.id })).status, 201);
+  const twinParentSub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: parent.json.id });
+  assert.equal((await call('POST', `/api/approvals/${twinParentSub.json.id}/approve`, 'bob', {})).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${parent.json.id}/publish`, 'alice')).status, 200);
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${today} 10:00:00`, 'otd-a');
+  refresh();
+  assert.ok(live().includes('otd-a'));
+  assert.ok(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(twin.json.id).published_snapshot.includes('otd-a'), 'the twin changed too');
+
+  // The rules cannot be steered: tagging an older photo into reach of "on this day AND tagged fam"
+  // waits for review, although its date matches today.
+  addPhoto('otd-fam', `2016-${today} 10:00:00`, nowSec - 9000);
+  addPhoto('otd-old', `2015-${today} 10:00:00`, nowSec - 9000);
+  db.prepare(`UPDATE content SET tags = '["otdfam"]' WHERE id = 'otd-fam'`).run();
+  const fam = await call('POST', '/api/playlists', 'alice', { name: 'Family memories', smart_rules: { ...RULES, rules: [...RULES.rules, { field: 'tag', op: 'has', value: 'otdfam' }] } });
+  const famId = fam.json.id;
+  const famLive = () => JSON.parse(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(famId).published_snapshot || '[]').map((i) => i.content_id);
+  const famSub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: famId });
+  assert.equal((await call('POST', `/api/approvals/${famSub.json.id}/approve`, 'bob', {})).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${famId}/publish`, 'alice')).status, 200);
+  assert.deepEqual(famLive(), ['otd-fam']);
+  assert.equal((await call('PUT', '/api/content/otd-old', 'alice', { tags: ['otdfam'] })).status, 200);
+  refresh();
+  assert.deepEqual(famLive(), ['otd-fam'], 'a newly tagged photo is not in the reviewed pool');
+
+  // ...and an editor cannot publish it in behind an unrelated approval: what joined the pool after
+  // the review makes that approval stale.
+  assert.equal((await call('PUT', `/api/playlists/${famId}`, 'alice', { smart_rules: { ...RULES, rules: [...RULES.rules, { field: 'tag', op: 'has', value: 'otdfam' }], image_duration: 20 } })).status, 200);
+  const famSub2 = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: famId });
+  assert.equal((await call('POST', `/api/approvals/${famSub2.json.id}/approve`, 'bob', {})).status, 200);
+  addPhoto('otd-late', `2014-${today} 10:00:00`, nowSec);
+  db.prepare(`UPDATE content SET tags = '["otdfam"]' WHERE id = 'otd-late'`).run();
+  const late = await call('POST', `/api/playlists/${famId}/publish`, 'alice');
+  assert.equal(late.status, 409);
+  assert.equal(late.json.code, 'deps_changed');
+  assert.deepEqual(famLive(), ['otd-fam']);
+
+  // The reviewer is shown what joined the pool since the last approved release.
+  const famDetail = await call('GET', `/api/approvals/${famSub2.json.id}`, 'bob');
+  assert.equal(famDetail.status, 200);
+  assert.equal(famDetail.json.pool.added, 1);
+  assert.deepEqual(famDetail.json.pool.names, ['otd-old.jpg']);
+  assert.equal(famDetail.json.deps, undefined, 'the raw deps stay hidden');
+
+  // A parent's release flattens the daily child within the child's reviewed pool: photos that
+  // joined its reach later (otd-fam, otd-old, otd-late) cannot ride a parent's unrelated approval.
+  const parentSnap = () => db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(parent.json.id).published_snapshot;
+  assert.equal((await call('PUT', `/api/playlists/${parent.json.id}`, 'alice', { playback_order: 'sequential' })).status, 200);
+  const parentSub2 = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: parent.json.id });
+  assert.equal((await call('POST', `/api/approvals/${parentSub2.json.id}/approve`, 'bob', {})).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${parent.json.id}/publish`, 'alice')).status, 200);
+  for (const cid of ['otd-fam', 'otd-old', 'otd-late']) {
+    assert.ok(!parentSnap().includes(cid), `${cid} is outside the child's reviewed pool`);
+    assert.ok(!live().includes(cid));
+  }
+  assert.ok(parentSnap().includes('otd-a'), 'the child\'s reviewed day is there');
+
+  // Reviewing the child brings them in; an unrelated pool item expiring meanwhile does not make
+  // that approval stale (only an item joining the pool does).
+  assert.equal((await call('PUT', `/api/playlists/${id}`, 'alice', { smart_rules: { ...RULES, sort: 'newest', image_duration: 15 } })).status, 200);
+  const childSub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: id });
+  assert.equal((await call('POST', `/api/approvals/${childSub.json.id}/approve`, 'bob', {})).status, 200);
+  db.prepare('UPDATE content SET expires_at = 1 WHERE id = ?').run('otd-plain-new');
+  const childRel = await call('POST', `/api/playlists/${id}/publish`, 'alice');
+  assert.equal(childRel.status, 200, JSON.stringify(childRel.json));
+  for (const cid of ['otd-fam', 'otd-old', 'otd-late']) assert.ok(parentSnap().includes(cid), `${cid} reviewed now`);
+
+  // "On this day OR tagged x" is not a daily playlist: a tag alone would put content on screens, so
+  // its additions wait like any smart playlist's (no date rule smuggled in to skip the review).
+  const anyPl = await call('POST', '/api/playlists', 'alice', { name: 'Any', smart_rules: { ...RULES, match: 'any', rules: [...RULES.rules, { field: 'tag', op: 'has', value: 'otdany' }] } });
+  const anySub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: anyPl.json.id });
+  assert.equal((await call('POST', `/api/approvals/${anySub.json.id}/approve`, 'bob', {})).status, 200);
+  assert.equal((await call('POST', `/api/playlists/${anyPl.json.id}/publish`, 'alice')).status, 200);
+  const anyBefore = db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(anyPl.json.id).published_snapshot;
+  db.prepare(`UPDATE content SET tags = '["otdany"]' WHERE id = ?`).run(CID);
+  refresh();
+  assert.equal(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(anyPl.json.id).published_snapshot, anyBefore, 'the tagged addition waits for review');
+  db.prepare('UPDATE content SET tags = NULL WHERE id = ?').run(CID);
+  await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
+});
+
+test('"On this day" under approval, review fixes: unreviewed parent items, no reviewed pool yet, pools pruned', { skip: 86400000 - (Date.now() % 86400000) < 3 * 60 * 1000 && 'within 3 minutes of UTC midnight' }, async () => {
+  const smart = require('../lib/smart-playlist');
+  const { publishPlaylist } = require('../routes/playlists');
+  const refresh = () => smart.refreshNow(db, (pid, seen) => publishPlaylist(pid, null, seen), WS);
+  const d = new Date();
+  const today = `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  const otherDay = today === '06-15' ? '06-16' : '06-15';
+  const nowSec = Math.floor(Date.now() / 1000);
+  // Tagged, so the photos the earlier test left in the library stay out of these playlists.
+  const addPhoto = (id, taken) => db.prepare("INSERT INTO content (id,user_id,workspace_id,filename,filepath,mime_type,taken_at,created_at,tags) VALUES (?,?,?,?,?,'image/jpeg',?,?,'[\"otdfix\"]')")
+    .run(id, users.alice, WS, `${id}.jpg`, `appr-${id}.jpg`, taken, nowSec - 5000);
+  const RULES = { match: 'all', rules: [{ field: 'date', op: 'on_this_day' }, { field: 'tag', op: 'has', value: 'otdfix' }], sort: 'name', timezone: 'UTC', fallback: 'none' };
+  const snapOf = (pid) => JSON.parse(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(pid).published_snapshot || '[]').map((i) => i.content_id);
+  const review = async (pid) => {
+    const sub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: pid });
+    assert.equal(sub.status, 201, JSON.stringify(sub.json));
+    assert.equal((await call('POST', `/api/approvals/${sub.json.id}/approve`, 'bob', {})).status, 200);
+    const pub = await call('POST', `/api/playlists/${pid}/publish`, 'alice');
+    assert.equal(pub.status, 200, JSON.stringify(pub.json));
+    return sub.json.id;
+  };
+  await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob], require_approval: true });
+
+  // F2: released before this review model (no reviewed pool): the ordinary gate, never an empty day.
+  addPhoto('r2-a', `2019-${today} 10:00:00`);
+  addPhoto('r2-b', `2018-${otherDay} 10:00:00`);
+  await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
+  const old = await call('POST', '/api/playlists', 'alice', { name: 'Old memories', smart_rules: RULES });
+  assert.equal((await call('POST', `/api/playlists/${old.json.id}/publish`, 'alice')).status, 200);
+  await call('PUT', '/api/approvals/settings', 'admin', { require_approval: true });
+  assert.deepEqual(snapOf(old.json.id), ['r2-a']);
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${otherDay} 10:00:00`, 'r2-a');
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2018-${today} 10:00:00`, 'r2-b');
+  refresh();
+  assert.deepEqual(snapOf(old.json.id), ['r2-a'], 'a day that adds waits for review, as before; it is not emptied');
+  // One review and it changes by itself from then on.
+  await review(old.json.id);
+  assert.deepEqual(snapOf(old.json.id), ['r2-b']);
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${today} 10:00:00`, 'r2-a');
+  refresh();
+  assert.deepEqual(snapOf(old.json.id).sort(), ['r2-a', 'r2-b']);
+
+  // F1: a published parent with an unreviewed item that a folder sync added (status stays
+  // 'published', lib/cloud-folders.js) is not republished by the child's daily change.
+  addPhoto('r1-evil', '');
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${otherDay} 10:00:00`, 'r2-a');
+  refresh();
+  assert.deepEqual(snapOf(old.json.id), ['r2-b']);
+  const parent = await call('POST', '/api/playlists', 'alice', { name: 'Synced loop' });
+  assert.equal((await call('POST', `/api/playlists/${parent.json.id}/items`, 'alice', { child_playlist_id: old.json.id })).status, 201);
+  await review(parent.json.id);
+  db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,5,10)').run(parent.json.id, 'r1-evil');
+  assert.equal(db.prepare('SELECT status FROM playlists WHERE id = ?').get(parent.json.id).status, 'published', 'the sync shape: still published');
+  const parentBefore = snapOf(parent.json.id);
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${today} 10:00:00`, 'r2-a');
+  refresh();
+  assert.deepEqual(snapOf(parent.json.id), parentBefore, 'the unreviewed item did not go live');
+  assert.ok(!snapOf(parent.json.id).includes('r1-evil'));
+  assert.deepEqual(snapOf(old.json.id), ['r2-b'], 'the daily change waits with it');
+  // The same for a hand-built SIBLING with such an item.
+  db.prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND content_id = ?').run(parent.json.id, 'r1-evil');
+  const sib = await call('POST', '/api/playlists', 'alice', { name: 'Synced sibling' });
+  db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,0,10)').run(sib.json.id, CID);
+  await review(sib.json.id);
+  assert.equal((await call('POST', `/api/playlists/${parent.json.id}/items`, 'alice', { child_playlist_id: sib.json.id })).status, 201);
+  await review(parent.json.id);
+  db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,1,10)').run(sib.json.id, 'r1-evil');
+  const before2 = snapOf(parent.json.id);
+  refresh();
+  assert.deepEqual(snapOf(parent.json.id), before2);
+  assert.ok(!snapOf(parent.json.id).includes('r1-evil'), 'the sibling\'s unreviewed item stayed off screens');
+  // Reviewed: the day goes through again.
+  await review(sib.json.id);
+  refresh();
+  assert.ok(snapOf(old.json.id).includes('r2-a'));
+
+  // F4: only open submissions and the latest published one keep a pool; the list never loads deps.
+  const pools = db.prepare("SELECT status, json_extract(deps, '$.pool') IS NOT NULL AS has_pool FROM submissions WHERE resource_id = ? ORDER BY submitted_at").all(old.json.id);
+  assert.equal(pools.filter((r) => r.has_pool).length, 1, JSON.stringify(pools));
+  assert.equal(pools.find((r) => r.has_pool).status, 'published');
+  await call('PUT', `/api/playlists/${old.json.id}`, 'alice', { smart_rules: { ...RULES, image_duration: 12 } });
+  const open = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: old.json.id });
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE resource_id = ? AND json_extract(deps, '$.pool') IS NOT NULL").get(old.json.id).n, 2, 'the open one and the live one');
+  const q = approvals.queue(db, WS, { status: 'all' });
+  assert.ok(q.length && q.every((r) => !('deps' in r) || r.deps === undefined));
+  await call('POST', `/api/approvals/${open.json.id}/withdraw`, 'alice', {});
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE resource_id = ? AND json_extract(deps, '$.pool') IS NOT NULL").get(old.json.id).n, 1, 'withdrawn: pool dropped');
+  await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
+});
+
+test('"On this day" under approval, second review: a refused skip is judged on full matches, removals always go live, ordinary parent operations do not stall it, pool bookkeeping', { skip: 86400000 - (Date.now() % 86400000) < 3 * 60 * 1000 && 'within 3 minutes of UTC midnight' }, async () => {
+  const smart = require('../lib/smart-playlist');
+  const policy = require('../lib/release-policy');
+  const { publishPlaylist } = require('../routes/playlists');
+  const refresh = () => smart.refreshNow(db, (pid, seen) => publishPlaylist(pid, null, seen), WS);
+  const d = new Date();
+  const today = `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  const otherDay = today === '06-15' ? '06-16' : '06-15';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const addPhoto = (id, taken, tag) => db.prepare("INSERT INTO content (id,user_id,workspace_id,filename,filepath,mime_type,taken_at,created_at,tags) VALUES (?,?,?,?,?,'image/jpeg',?,?,?)")
+    .run(id, users.alice, WS, `${id}.jpg`, `appr-${id}.jpg`, taken, nowSec - 5000, JSON.stringify([tag]));
+  const snapOf = (pid) => JSON.parse(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(pid).published_snapshot || '[]').map((i) => i.content_id);
+  const review = async (pid) => {
+    const sub = await call('POST', '/api/approvals/submit', 'alice', { resource_type: 'playlist', resource_id: pid });
+    assert.equal(sub.status, 201, JSON.stringify(sub.json));
+    assert.equal((await call('POST', `/api/approvals/${sub.json.id}/approve`, 'bob', {})).status, 200);
+    const pub = await call('POST', `/api/playlists/${pid}/publish`, 'alice');
+    assert.equal(pub.status, 200, JSON.stringify(pub.json));
+    return sub.json.id;
+  };
+  await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob], require_approval: true });
+  const RULES = { match: 'all', rules: [{ field: 'date', op: 'on_this_day' }, { field: 'tag', op: 'has', value: 'r1e' }], sort: 'name', timezone: 'UTC', fallback: 'none' };
+
+  addPhoto('r1e-a', `2019-${today} 10:00:00`, 'r1e');
+  addPhoto('r1e-evil', '', 'none');
+  addPhoto('r1e-s', '', 'r1es');
+  addPhoto('q1-keep', '', 'r1es');
+  addPhoto('q1-exp', '', 'r1es');
+  const r1eC = require('crypto').randomUUID();
+  addPhoto(r1eC, '', 'none');
+  const daily = (await call('POST', '/api/playlists', 'alice', { name: 'R1e memories', smart_rules: RULES })).json.id;
+  const firstSub = await review(daily);
+  const tagSmart = (await call('POST', '/api/playlists', 'alice', { name: 'R1e tagged', smart_rules: { rules: [{ field: 'tag', op: 'has', value: 'r1es' }] } })).json.id;
+  await review(tagSmart);
+  const parent = (await call('POST', '/api/playlists', 'alice', { name: 'R1e parent' })).json.id;
+  assert.equal((await call('POST', `/api/playlists/${parent}/items`, 'alice', { child_playlist_id: daily })).status, 201);
+  assert.equal((await call('POST', `/api/playlists/${parent}/items`, 'alice', { child_playlist_id: tagSmart })).status, 201);
+  assert.equal((await call('POST', `/api/playlists/${parent}/items`, 'alice', { content_id: r1eC })).status, 201);
+  // The parent plays in a layout zone (for the layout delete below).
+  db.prepare("INSERT INTO layouts (id,user_id,workspace_id,name,width,height) VALUES ('l-r1e',?,?,'R1e layout',1920,1080)").run(users.alice, WS);
+  db.prepare("INSERT INTO layout_zones (id,layout_id,name,x_percent,y_percent,width_percent,height_percent,sort_order) VALUES ('z-r1e','l-r1e','Main',0,0,100,100,0)").run();
+  db.prepare("UPDATE playlist_items SET zone_id = 'z-r1e' WHERE playlist_id = ?").run(parent);
+  await review(parent);
+  assert.deepEqual(snapOf(parent).sort(), ['q1-exp', 'q1-keep', 'r1e-a', 'r1e-s', r1eC].sort());
+
+  // A folder sync's unreviewed file on the parent (status stays 'published').
+  db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,9,10)').run(parent, 'r1e-evil');
+
+  // N1 / R1e: at midnight yesterday's only match leaves and a NEW upload matches today. The skip is
+  // refused (unreviewed parent); the ordinary check sees the new upload as an addition and holds.
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${otherDay} 10:00:00`, 'r1e-a');
+  addPhoto('r1e-new', `2018-${today} 10:00:00`, 'r1e');
+  refresh();
+  assert.deepEqual(snapOf(daily), ['r1e-a'], 'held: the new upload counts as an addition');
+  assert.ok(!snapOf(parent).includes('r1e-evil'), 'the parent\'s unreviewed file stayed off screens');
+
+  // Removal-only refreshes go live exactly as on base, dirty parent or not: expired, deleted and
+  // untagged content must come off screens. (The parent republished here still flattens its current
+  // items, the unreviewed file included: base behaviour, which the separate parent-release change
+  // addresses by rebuilding parents from their last released state.)
+  db.prepare('UPDATE content SET expires_at = 1 WHERE id = ?').run('r1e-new');
+  refresh();
+  assert.deepEqual(snapOf(daily), [], 'the empty day went live');
+  // Q1a: the expiry sweep takes an expired item off a smart playlist under that dirty parent.
+  db.prepare('UPDATE content SET expires_at = ? WHERE id = ?').run(nowSec - 10, 'q1-exp');
+  require('../services/content-expiry').sweepExpiredContent(null);
+  assert.deepEqual(snapOf(tagSmart).sort(), ['q1-keep', 'r1e-s'], 'the expired item left the smart playlist\'s screens');
+  db.prepare(`UPDATE content SET tags = '[]' WHERE id = 'r1e-s'`).run();
+  refresh();
+  assert.deepEqual(snapOf(tagSmart), ['q1-keep'], 'and an untagged one');
+
+  // The parent as reviewed again; a rename (live, unreviewed) does not stop the daily change.
+  db.prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND content_id = ?').run(parent, 'r1e-evil');
+  assert.equal((await call('PUT', `/api/playlists/${parent}`, 'alice', { name: 'R1e parent, renamed' })).status, 200);
+  const nextDay = async (on, why) => {
+    db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${on ? today : otherDay} 10:00:00`, 'r1e-a');
+    refresh();
+    assert.deepEqual(snapOf(daily), on ? ['r1e-a'] : [], why);
+  };
+  await nextDay(true, 'after a rename');
+  // Ordinary operations that change the parent without a revision do not stall it either:
+  // a content delete (the row goes with the content, the snapshot is scrubbed)...
+  await nextDay(false, 'removal');
+  assert.equal((await call('DELETE', `/api/content/${r1eC}`, 'admin')).status, 200);
+  await nextDay(true, 'after a content delete in the parent');
+  assert.ok(snapOf(parent).includes('r1e-a'));
+  // ...a folder sync renumbering the items in the same order...
+  await nextDay(false, 'removal');
+  db.prepare('UPDATE playlist_items SET sort_order = sort_order * 3 + 7 WHERE playlist_id = ?').run(parent);
+  await nextDay(true, 'after the items were renumbered');
+  // ...and a layout delete (its zones and the playlist's layout go).
+  await nextDay(false, 'removal');
+  assert.equal((await call('DELETE', '/api/layouts/l-r1e', 'admin')).status, 200);
+  await nextDay(true, 'after a layout delete');
+  // A genuinely new item on the parent still holds the daily change (it would go live with it).
+  db.prepare('INSERT INTO playlist_items (playlist_id,content_id,sort_order,duration_sec) VALUES (?,?,99,10)').run(parent, 'r1e-evil');
+  await nextDay(false, 'removal goes live as on base');
+  db.prepare('UPDATE content SET taken_at = ? WHERE id = ?').run(`2019-${today} 10:00:00`, 'r1e-a');
+  refresh();
+  assert.deepEqual(snapOf(daily), [], 'an addition waits while the parent has an unreviewed item');
+  db.prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND content_id = ?').run(parent, 'r1e-evil');
+
+  // L2: an older published submission's pool is pruned, but what it added is still said.
+  addPhoto('r1e-b', `2017-${otherDay} 10:00:00`, 'r1e');
+  await call('PUT', `/api/playlists/${daily}`, 'alice', { smart_rules: { ...RULES, image_duration: 11 } });
+  await review(daily);
+  const oldDetail = await call('GET', `/api/approvals/${firstSub}`, 'bob');
+  assert.equal(oldDetail.status, 200);
+  assert.equal(oldDetail.json.pool.total, null, 'its pool was pruned');
+  const n = JSON.parse(db.prepare('SELECT deps FROM submissions WHERE id = ?').get(firstSub).deps).pool_new;
+  assert.deepEqual(n.ids, ['r1e-a'], 'the first review added exactly the pool it saw');
+  assert.equal(oldDetail.json.pool.added, 1);
+
+  // L1 + L4: same-second releases keep the later pool; a malformed row does not stop the pruning.
+  const rev = db.prepare('SELECT id FROM revisions LIMIT 1').get().id;
+  const ins = db.prepare(`INSERT INTO submissions (id,workspace_id,resource_type,resource_id,revision_id,state_hash,deps,submitted_at,status,updated_at,published_at)
+                          VALUES (?,?,'playlist','tie-pl',?,'h',?,1,?,1,?)`);
+  ins.run('tie-old', WS, rev, JSON.stringify({ pool: ['x'] }), 'published', 500);
+  ins.run('tie-new', WS, rev, JSON.stringify({ pool: ['y'] }), 'published', 500);
+  ins.run('tie-bad', WS, rev, '{"pool":[', 'superseded', null);
+  ins.run('tie-sup', WS, rev, JSON.stringify({ pool: ['z'], content: {} }), 'superseded', null);
+  assert.equal(policy.latestPublishedSubmission(db, 'tie-pl').id, 'tie-new');
+  policy.prunePools(db, 'playlist', 'tie-pl');
+  const depsOfSub = (id) => db.prepare('SELECT deps FROM submissions WHERE id = ?').get(id).deps;
+  assert.deepEqual(JSON.parse(depsOfSub('tie-new')).pool, ['y'], 'the later of two same-second releases keeps its pool');
+  assert.equal(JSON.parse(depsOfSub('tie-old')).pool, undefined);
+  assert.equal(JSON.parse(depsOfSub('tie-sup')).pool, undefined, 'pruned despite the malformed row');
+  assert.equal(depsOfSub('tie-bad'), '{"pool":[', 'the malformed row is left alone');
+  db.prepare("DELETE FROM submissions WHERE resource_id = 'tie-pl'").run();
+  await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false });
+});

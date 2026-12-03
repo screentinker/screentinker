@@ -166,6 +166,21 @@ test('next local midnight: ordinary days, DST changes, a DST jump AT midnight, o
 });
 
 // ---------------------------------------------------------------------------------------------
+test('changesDaily: only a rule set that every match must satisfy by date is treated as daily live data under approval', () => {
+  const j = (o) => JSON.stringify(smart.normalizeRules(o));
+  const date = { field: 'date', op: 'on_this_day' };
+  const tag = { field: 'tag', op: 'has', value: 'family' };
+  assert.equal(smart.changesDaily(j({ rules: [date] })), true);
+  assert.equal(smart.changesDaily(j({ match: 'all', rules: [date, tag] })), true);
+  assert.equal(smart.changesDaily(j({ match: 'all', rules: [date, tag], fallback: 'others' })), true);
+  assert.equal(smart.changesDaily(j({ match: 'any', rules: [date, { field: 'date', op: 'uploaded_on_this_day' }] })), true);
+  // "on this day OR tagged family": tagging alone puts content on screens, so it is gated like any smart playlist.
+  assert.equal(smart.changesDaily(j({ match: 'any', rules: [date, tag] })), false);
+  assert.equal(smart.changesDaily(j({ rules: [tag] })), false);
+  assert.equal(smart.changesDaily(null), false);
+  assert.equal(smart.changesDaily('not json "field":"date"'), false);
+});
+
 test('normalizeRules: date rules, their options, and old rule sets unchanged', () => {
   const old = { match: 'all', rules: [{ field: 'tag', op: 'has', value: 'lobby' }], sort: 'name', limit: 200, image_duration: 10 };
   assert.deepEqual(smart.normalizeRules(old), old, 'no date rule: no new keys');
@@ -268,6 +283,39 @@ test('resolve: combined with other rules, and the two fallbacks for an empty day
   const none = smart.resolveMatches(db, pl, OTD, { now: emptyDay });
   assert.deepEqual(none.rows, []);
   assert.equal(none.onThisDay.fallback_used, null);
+});
+
+test('datePool: every item the rules can pick on some day, with what the fallback can play, uncapped', () => {
+  const db = memDb();
+  db.prepare("INSERT INTO content_folders (id, workspace_id, parent_id) VALUES ('album', 'wa', NULL)").run();
+  add(db, 'wa', 'fam-today.jpg', { taken: '2019-07-04 15:00:00', tags: ['family'] });
+  add(db, 'wa', 'fam-other.jpg', { taken: '2018-03-03 15:00:00', tags: ['family'] });
+  add(db, 'wa', 'work.jpg', { taken: '2018-03-03 15:00:00', tags: ['work'] });
+  add(db, 'wa', 'fam.html', { mime: 'text/html', tags: ['family'] });
+  add(db, 'wa', 'in-album.html', { mime: 'text/html', folder: 'album' });
+  add(db, 'wb', 'theirs.jpg', { taken: '2019-07-04 15:00:00', tags: ['family'] });
+  const pool = (rules) => smart.datePool(db, { id: 'p', workspace_id: 'wa', user_id: 'u', smart_rules: JSON.stringify(smart.normalizeRules(rules)) }).map((c) => c.filename).sort();
+  const date = { field: 'date', op: 'on_this_day' };
+  const fam = { field: 'tag', op: 'has', value: 'family' };
+  assert.deepEqual(pool({ rules: [date] }), ['fam-other.jpg', 'fam-today.jpg', 'work.jpg'], 'photos of any day, this workspace');
+  assert.deepEqual(pool({ rules: [date, fam] }), ['fam-other.jpg', 'fam-today.jpg']);
+  assert.deepEqual(pool({ rules: [date, fam], fallback: 'others' }), ['fam-other.jpg', 'fam-today.jpg', 'fam.html'], 'the fallback\'s other rules');
+  assert.deepEqual(pool({ rules: [date, fam], fallback: 'folder', fallback_folder: 'album' }), ['fam-other.jpg', 'fam-today.jpg', 'in-album.html'], 'the fallback folder');
+  assert.deepEqual(pool({ rules: [fam] }), [], 'no date rule, no pool');
+});
+
+test('a data source\'s managed images never match a date rule or join its pool (their bytes and capture date change live from a feed)', () => {
+  const db = memDb();
+  db.exec('CREATE TABLE data_source_images (data_source_id TEXT, url_hash TEXT, workspace_id TEXT, content_id TEXT)');
+  add(db, 'wa', 'memory.jpg', { taken: '2019-07-04 15:00:00' });
+  const feed = add(db, 'wa', 'feed-picture.jpg', { taken: '2019-07-04 15:00:00' });
+  db.prepare("INSERT INTO data_source_images (data_source_id, url_hash, workspace_id, content_id) VALUES ('ds', 'h', 'wa', ?)").run(feed);
+  const pl = { id: 'p1', workspace_id: 'wa', user_id: 'u', smart_rules: JSON.stringify(OTD) };
+  assert.deepEqual(smart.matchContent(db, pl, OTD, { now: NOW }).map((c) => c.filename), ['memory.jpg']);
+  assert.deepEqual(smart.datePool(db, pl).map((c) => c.filename), ['memory.jpg']);
+  // Other rules still see it: only date rules leave it out.
+  const plain = { match: 'all', rules: [{ field: 'type', op: 'is', value: 'image' }], sort: 'name', limit: 200, image_duration: 10 };
+  assert.deepEqual(smart.matchContent(db, pl, plain).map((c) => c.filename), ['feed-picture.jpg', 'memory.jpg']);
 });
 
 test('automatic zone: the majority of this playlist\'s screens (direct or via a parent), this workspace only', () => {

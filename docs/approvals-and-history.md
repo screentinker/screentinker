@@ -47,6 +47,7 @@ These are deliberately outside the approval workflow and are listed so nobody as
 - **Assignments and schedules**: assigning an already-published playlist to a screen, or changing a schedule slot, is a device operation, not a content release. The playlist itself had to be approved to be published.
 - **Mute sync, device settings, triggers**: device control, not content.
 - **External URLs and live data sources**: the URL or data-source binding is the authored state and is versioned. The page or feed behind it is live data and is not.
+- **"On this day" smart playlists**: a review covers the rules and the pool they can pick from on any day. Which pool items play on a given day is live data: the change at midnight goes live without a review, and does not make a pending submission of the playlist (or of a playlist containing it) stale. Content that joins the pool after the review waits for the next approved release, and makes an approval not yet published stale ([smart-playlists.md](smart-playlists.md#under-approval)).
 - **Mesh replication** applies whatever the source workspace released. Approval is a property of the source workspace.
 - **A slide deck's internal playlist** is the deck's release artefact; approval is on the deck.
 
