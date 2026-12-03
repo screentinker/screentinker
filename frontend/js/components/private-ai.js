@@ -67,7 +67,7 @@ export async function mountPrivateAiSettings(host, { legacy = [] } = {}) {
           <input id="paiBase" class="input" style="width:100%" value="${esc(st.base_url || '')}" placeholder="http://ollama.lan:11434/v1" autocomplete="off" spellcheck="false">
           <small class="private-ai-hint">${esc(t('private_ai.base_url_hint'))}</small></div>
         <div class="form-group"><label for="paiKey">${esc(t('private_ai.api_key'))}</label>
-          <input id="paiKey" class="input" type="password" autocomplete="off" style="width:100%" placeholder="${esc(st.has_key ? t('designer.ai.key_set') : t('private_ai.api_key_ph'))}"></div>
+          <input id="paiKey" name="st-ai-local-key" class="input" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" style="width:100%" placeholder="${esc(st.has_key ? t('designer.ai.key_set') : t('private_ai.api_key_ph'))}"></div>
         <button type="button" class="btn btn-secondary btn-sm" data-test>${esc(t('private_ai.test'))}</button>
         <div class="private-ai-result" data-result role="status"></div>
         <div class="form-group"><label for="paiModel">${esc(t('private_ai.text_model'))}</label>

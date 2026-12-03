@@ -945,10 +945,10 @@ function renderEditor(container) {
   });
   hostedCtl = null;
   mountHostedPicker(container.querySelector('#aiHostedRow')).then((ctl) => { hostedCtl = ctl; }).catch(() => {});
-  container.querySelector('#aiCfgBtn').addEventListener('click', async () => {
-    // AI is set up in Settings > AI (admins); everyone else is told who can.
-    const { goToAiSettings } = await import('../components/ai-settings.js');
-    goToAiSettings();
+  container.querySelector('#aiCfgBtn').addEventListener('click', () => {
+    // Settings > AI, in a new tab so the work open here is not lost. Synchronous, inside the click,
+    // so the browser treats it as the person's own action. Non-admins are told there who can set it up.
+    window.open('#/settings?section=ai', '_blank', 'noopener');
   });
   import('../components/private-ai.js').then((m) => m.decoratePrivateBadges(container)).catch(() => {});
   container.querySelectorAll('.tabBtn').forEach((b) => b.addEventListener('click', () => {

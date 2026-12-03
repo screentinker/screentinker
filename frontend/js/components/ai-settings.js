@@ -3,9 +3,10 @@
  * section (docs/private-ai.md, docs/local-ai-setup.md).
  *
  * Built to "just work": pick a provider (fills the API address), paste a key, and the section lists
- * the endpoint's models (POST /api/ai/models, each one classified chat / image / speech / ...),
- * pre-selects a sensible chat and image model ONLY where none is chosen, and runs a tiny real chat
- * call (POST /api/ai/test) so the admin sees "Working" or the provider's own error at once. Save
+ * the endpoint's models in a real picker grouped by kind (POST /api/ai/models, each one classified
+ * chat / image / speech / ...), chooses a sensible chat and image model (pickModels: an empty field,
+ * or one holding the wrong kind of model, and it always says what it chose and why), and runs a tiny
+ * real chat call (POST /api/ai/test) so the admin sees "Working" or the provider's own error. Save
  * returns non-blocking warnings (wrong kind of model, a website instead of an API, a typo'd model)
  * which are listed under the form.
  *
@@ -68,22 +69,98 @@ export function azureBaseUrl(input) {
   return `https://${host}/openai/v1`;
 }
 
-/** The parts of a model list a picker shows: chat models first, the rest only on "show all". */
-export function modelOptions(models, { want = 'chat', showAll = false } = {}) {
+/** Kinds in the order a picker lists them: the wanted kind first, then unknown names, then the rest. */
+export function groupModels(models, want = 'chat') {
+  const order = [want, 'other', 'chat', 'image', 'speech', 'embedding', 'moderation'].filter((k, i, a) => a.indexOf(k) === i);
   const list = Array.isArray(models) ? models : [];
-  const first = list.filter((m) => m.kind === want);
-  const rest = showAll ? list.filter((m) => m.kind !== want) : [];
-  return [...first, ...rest].map((m) => ({ value: m.id, label: m.kind === want ? '' : t(`ai_settings.kind.${m.kind}`) }));
+  return order.map((kind) => ({ kind, ids: list.filter((m) => m && m.kind === kind).map((m) => m.id) })).filter((g) => g.ids.length);
 }
 
-/** Fill a <datalist> with options, by property (never markup). */
-function fillDatalist(list, options) {
-  list.replaceChildren(...options.map((o) => {
-    const opt = document.createElement('option');
-    opt.value = o.value;
-    if (o.label) opt.label = o.label;
-    return opt;
-  }));
+/*
+ * What to select after a model list arrives. Pure (no DOM, no t()), so it is tested from source.
+ *
+ *   chat:   an EMPTY text model, or one the endpoint lists as image / speech / embedding / moderation
+ *           (a speech model there was a real support case), becomes the suggested chat model.
+ *           A chat model the admin chose stays; so does a name the list does not know.
+ *   images: with images Off and the endpoint offering image models (and no separate image endpoint),
+ *           images are turned on with the suggested image model (only when the admin asked for the
+ *           list, `enableImages`; opening the page never switches paid images on); an empty or wrong-kind image model
+ *           becomes the suggested one.
+ * Every change comes with a note saying what was chosen and why. Nothing is saved until Save.
+ */
+export function pickModels({ entries, suggested, model = '', imageProvider = '', imageModel = '', separateImages = false, enableImages = true } = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  const kindOf = (id) => {
+    const k = String(id || '').trim();
+    const hit = list.find((m) => m && m.id === k);
+    return hit ? hit.kind : null;
+  };
+  const wrong = (kind, want) => !!kind && kind !== want && kind !== 'other';
+  const sug = suggested || {};
+  const out = { model, imageProvider, imageModel, notes: [] };
+  const m = String(model || '').trim();
+  if (sug.chat) {
+    if (!m) {
+      out.model = sug.chat;
+      out.notes.push({ field: 'model', key: 'ai_settings.auto_chat', vars: { model: sug.chat } });
+    } else if (wrong(kindOf(m), 'chat')) {
+      out.model = sug.chat;
+      out.notes.push({ field: 'model', key: 'ai_settings.auto_chat_replaced', vars: { model: sug.chat, was: m, kind: kindOf(m) } });
+    } else if (m !== sug.chat) {
+      out.notes.push({ field: 'model', key: 'ai_settings.suggested', vars: { model: sug.chat } });
+    }
+  }
+  if (sug.image && !separateImages) {
+    const im = String(imageModel || '').trim();
+    if (!imageProvider) {
+      if (!enableImages) return out;
+      out.imageProvider = 'openai';
+      out.imageModel = sug.image;
+      out.notes.push({ field: 'image_model', key: 'ai_settings.auto_image_on', vars: { model: sug.image } });
+    } else if (imageProvider === 'openai' && !im) {
+      out.imageModel = sug.image;
+      out.notes.push({ field: 'image_model', key: 'ai_settings.auto_image', vars: { model: sug.image } });
+    } else if (imageProvider === 'openai' && wrong(kindOf(im), 'image')) {
+      out.imageModel = sug.image;
+      out.notes.push({ field: 'image_model', key: 'ai_settings.auto_image_replaced', vars: { model: sug.image, was: im, kind: kindOf(im) } });
+    }
+  }
+  return out;
+}
+
+/* The same, for a separate image endpoint's own list: only the image model is considered. */
+function pickImageModel(entries, suggested, imageModel) {
+  return pickModels({ entries, suggested: { image: suggested && suggested.image }, imageProvider: 'openai', imageModel });
+}
+
+/** Fill a <select> with a placeholder and one <optgroup> per kind, by property (never markup). */
+function fillSelect(sel, groups, current) {
+  const total = groups.reduce((n, g) => n + g.ids.length, 0);
+  const first = document.createElement('option');
+  first.value = '';
+  first.textContent = t('ai_settings.choose_model', { n: total });
+  const nodes = [first];
+  for (const g of groups) {
+    const og = document.createElement('optgroup');
+    og.label = t(`ai_settings.group.${g.kind}`);
+    for (const id of g.ids) {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = id;
+      og.appendChild(o);
+    }
+    nodes.push(og);
+  }
+  sel.replaceChildren(...nodes);
+  sel.value = groups.some((g) => g.ids.includes(current)) ? current : '';
+  sel.hidden = total === 0;
+}
+
+/** Say what was chosen and why, under the field it concerns. */
+function noteText(n) {
+  const vars = { ...n.vars };
+  if (vars.kind) vars.kind = t(`ai_settings.kind.${vars.kind}`);
+  return t(n.key, vars);
 }
 
 /** One warning from PUT/GET /api/ai/settings, in words. Params are endpoint/admin text: plain text only. */
@@ -128,19 +205,18 @@ export async function mountAiSettings(host) {
         <input id="aiAzureResource" class="input" autocomplete="off" spellcheck="false" placeholder="contoso  ·  contoso.openai.azure.com">
         <div class="ai-set-hint">${esc(t('ai_settings.azure_hint'))}</div></div>
       <div class="form-group"><label for="aiKey">${esc(t('ai_settings.api_key'))}</label>
-        <input id="aiKey" class="input" type="password" autocomplete="off" placeholder="${esc(cur.has_key ? t('designer.ai.key_set') : t('designer.ai.key_placeholder'))}">
+        <input id="aiKey" name="st-ai-text-key" class="input" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="${esc(cur.has_key ? t('designer.ai.key_set') : t('designer.ai.key_placeholder'))}">
         <div class="ai-set-hint"><a id="aiKeyHelp" target="_blank" rel="noopener noreferrer" hidden>${esc(t('ai_settings.get_key'))}</a></div></div>
       <div class="ai-set-status" id="aiStatus" role="status" aria-live="polite"></div>
       <div class="form-group"><label for="aiBaseUrl">${esc(t('designer.ai.base_url'))}</label>
         <input id="aiBaseUrl" class="input" value="${esc(cur.base_url || '')}" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1"></div>
-      <div class="form-group"><label for="aiModel">${esc(t('ai_settings.text_model'))}</label>
+      <div class="form-group"><label for="aiModelSelect">${esc(t('ai_settings.text_model'))}</label>
         <div class="ai-set-row">
-          <input id="aiModel" class="input" list="aiModelList" value="${esc(cur.model || '')}" autocomplete="off" spellcheck="false" placeholder="gpt-5.1  ·  llama3.1:8b">
+          <select id="aiModelSelect" class="input" hidden></select>
           <button class="btn btn-secondary btn-sm" id="aiLoadModels" type="button">${esc(t('designer.ai.load_models'))}</button>
         </div>
-        <datalist id="aiModelList"></datalist>
-        <label class="ai-set-check"><input type="checkbox" id="aiShowAll"> <span>${esc(t('ai_settings.show_all'))}</span></label>
-        <div class="ai-set-hint" id="aiModelMsg"></div></div>
+        <input id="aiModel" class="input ai-set-typed" value="${esc(cur.model || '')}" autocomplete="off" spellcheck="false" aria-label="${esc(t('ai_settings.type_model'))}" placeholder="${esc(t('ai_settings.type_model'))}: gpt-5.1, llama3.1:8b">
+        <div class="ai-set-hint" id="aiModelMsg" role="status"></div></div>
 
       <h4>${esc(t('designer.ai.images_title'))}</h4>
       <div class="form-group"><label for="aiImageProvider">${esc(t('designer.ai.image_provider'))}</label>
@@ -150,19 +226,19 @@ export async function mountAiSettings(host) {
           <option value="sdcpp">${esc(t('ai_settings.image_sdcpp'))}</option>
           <option value="comfyui">ComfyUI</option>
         </select></div>
-      <div class="form-group"><label for="aiImageModel">${esc(t('designer.ai.image_model'))}</label>
-        <input id="aiImageModel" class="input" list="aiImageModelList" value="${esc(cur.image_model || '')}" autocomplete="off" spellcheck="false" placeholder="gpt-image-1  ·  dall-e-3">
-        <datalist id="aiImageModelList"></datalist>
-        <div class="ai-set-hint" id="aiImageMsg"></div></div>
+      <div class="form-group"><label for="aiImageModelSelect">${esc(t('designer.ai.image_model'))}</label>
+        <select id="aiImageModelSelect" class="input" hidden></select>
+        <input id="aiImageModel" class="input ai-set-typed" value="${esc(cur.image_model || '')}" autocomplete="off" spellcheck="false" aria-label="${esc(t('ai_settings.type_model'))}" placeholder="${esc(t('ai_settings.type_model'))}: gpt-image-1, dall-e-3">
+        <div class="ai-set-hint" id="aiImageMsg" role="status"></div></div>
       <label class="ai-set-check"><input type="checkbox" id="aiSeparateImage"> <span>${esc(t('ai_settings.separate_images'))}</span></label>
       <div id="aiImageSeparate" hidden>
         <div class="form-group"><label for="aiImageBaseUrl">${esc(t('designer.ai.image_base_url'))}</label>
           <input id="aiImageBaseUrl" class="input" value="${esc(cur.image_base_url || '')}" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1  ·  http://localhost:8188"></div>
         <div class="form-group"><label for="aiImageKey">${esc(t('designer.ai.image_api_key'))}</label>
-          <input id="aiImageKey" class="input" type="password" autocomplete="off" placeholder="${esc(cur.has_image_key ? t('designer.ai.key_set') : t('ai_settings.image_key_ph'))}"></div>
+          <input id="aiImageKey" name="st-ai-image-key" class="input" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="${esc(cur.has_image_key ? t('designer.ai.key_set') : t('ai_settings.image_key_ph'))}"></div>
         <button class="btn btn-secondary btn-sm" id="aiLoadImageModels" type="button">${esc(t('ai_settings.load_image_models'))}</button>
       </div>
-      <p class="ai-set-hint" id="aiHostedNote" hidden>${esc(t('ai_settings.hosted_note'))} <a href="#/settings?section=ai-credits">${esc(t('ai_settings.hosted_link'))}</a></p>
+      <p class="ai-set-hint" id="aiHostedNote" hidden>${esc(t('ai_settings.hosted_note'))} <button type="button" class="btn-link" id="aiHostedLink">${esc(t('ai_settings.hosted_link'))}</button></p>
     </div>
 
     <h4>${esc(t('a11y.stt.title'))}</h4>
@@ -172,14 +248,15 @@ export async function mountAiSettings(host) {
       <div class="form-group"><label for="aiSttBaseUrl">${esc(t('a11y.stt.base_url'))}</label>
         <input id="aiSttBaseUrl" class="input" value="${esc(stt.base_url || '')}" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1  ·  http://localhost:8000/v1"></div>
       <div class="form-group"><label for="aiSttKey">${esc(t('a11y.stt.key'))}</label>
-        <input id="aiSttKey" class="input" type="password" autocomplete="off" placeholder="${esc(stt.has_key ? t('designer.ai.key_set') : t('a11y.stt.key_placeholder'))}"></div>
+        <input id="aiSttKey" name="st-ai-stt-key" class="input" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="${esc(stt.has_key ? t('designer.ai.key_set') : t('a11y.stt.key_placeholder'))}"></div>
     </div>
-    <div class="form-group"><label for="aiSttModel">${esc(t('a11y.stt.model'))}</label>
-      <input id="aiSttModel" class="input" list="aiSttModelList" value="${esc(stt.model || '')}" autocomplete="off" spellcheck="false" placeholder="whisper-1  ·  gpt-4o-mini-transcribe">
-      <datalist id="aiSttModelList"></datalist>
+    <div class="form-group"><label for="aiSttModelSelect">${esc(t('a11y.stt.model'))}</label>
+      <select id="aiSttModelSelect" class="input" hidden></select>
+      <input id="aiSttModel" class="input ai-set-typed" value="${esc(stt.model || '')}" autocomplete="off" spellcheck="false" aria-label="${esc(t('ai_settings.type_model'))}" placeholder="${esc(t('ai_settings.type_model'))}: whisper-1, gpt-4o-mini-transcribe">
       <div class="ai-set-hint">${esc(t('a11y.stt.privacy'))}</div></div>
 
     <ul class="ai-set-warnings" id="aiWarnings" hidden></ul>
+    <div class="ai-set-status" id="aiSaveStatus" role="status" aria-live="polite"></div>
     <div class="ai-set-actions">
       <button class="btn btn-secondary" id="aiTestBtn" type="button">${esc(t('ai_settings.test'))}</button>
       <button class="btn btn-primary" id="aiSaveBtn" type="button">${esc(t('common.save'))}</button>
@@ -218,6 +295,12 @@ export async function mountAiSettings(host) {
     el.textContent = text || '';
   }
 
+  function saveStatus(kind, text) {
+    const el = $('#aiSaveStatus');
+    el.className = `ai-set-status${kind ? ` is-${kind}` : ''}`;
+    el.textContent = text || '';
+  }
+
   function renderWarnings(list) {
     const ul = $('#aiWarnings');
     ul.replaceChildren(...(list || []).map((w) => {
@@ -240,10 +323,9 @@ export async function mountAiSettings(host) {
     if (p.local && !pstatus.self_hosted) hint.textContent = t('ai_settings.local_use_private');
     else if (!p.images) hint.textContent = t('ai_settings.no_images_here');
     if (!userChose) return;
-    if (p.base) $('#aiBaseUrl').value = p.base;
-    else if (p.id !== 'azure') $('#aiBaseUrl').value = '';
     // On a hosted instance a server on the admin's own network goes through "Local / private",
-    // where an operator allows its one host. Move there instead of saving an address the server refuses.
+    // where an operator allows its one host. Move there (before touching this form's address, which
+    // the server would refuse) instead of saving it here.
     if (p.local && !pstatus.self_hosted) {
       const radio = host.querySelector('input[name="aiMode"][value="local"]');
       if (radio && !radio.disabled) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -251,7 +333,8 @@ export async function mountAiSettings(host) {
       if (pb && !pb.value) pb.value = p.base;
       return;
     }
-    if (p.images && !$('#aiImageProvider').value && !$('#aiSeparateImage').checked) $('#aiImageProvider').value = 'openai';
+    if (p.base) $('#aiBaseUrl').value = p.base;
+    else if (p.id !== 'azure') $('#aiBaseUrl').value = '';
     state.models = null;
     discover();
   }
@@ -264,26 +347,44 @@ export async function mountAiSettings(host) {
   applyProvider({ userChose: false });
 
   /* ---------------------------------------------------------------- discovery */
-  function paintModels() {
-    fillDatalist($('#aiModelList'), modelOptions(state.models, { want: 'chat', showAll: $('#aiShowAll').checked }));
-    const imgs = $('#aiSeparateImage').checked ? state.imageModels : state.models;
-    fillDatalist($('#aiImageModelList'), modelOptions(imgs, { want: 'image', showAll: $('#aiShowAll').checked }));
-    fillDatalist($('#aiSttModelList'), modelOptions(state.models, { want: 'speech', showAll: false }));
+  /** A visible picker over a typed field: choosing fills the field; typing selects it when listed. */
+  function wirePicker(selId, inputId, onPick) {
+    const sel = $(selId);
+    const input = $(inputId);
+    sel.addEventListener('change', () => { if (sel.value) { input.value = sel.value; if (onPick) onPick(); } });
+    input.addEventListener('input', () => {
+      const v = input.value.trim();
+      sel.value = [...sel.options].some((o) => o.value === v) ? v : '';
+    });
   }
-  $('#aiShowAll').addEventListener('change', paintModels);
+  wirePicker('#aiModelSelect', '#aiModel', () => runTest());
+  wirePicker('#aiImageModelSelect', '#aiImageModel');
+  wirePicker('#aiSttModelSelect', '#aiSttModel');
 
-  /** Fill an EMPTY field with a suggestion and say so; a field the admin filled is only advised. */
-  function suggest(input, msgEl, id, words) {
-    if (!id) return;
-    if (!input.value.trim()) {
-      input.value = id;
-      msgEl.textContent = t(words.filled, { model: id });
-    } else if (input.value.trim() !== id) {
-      msgEl.textContent = t(words.other, { model: id });
+  function paintModels() {
+    const imgs = $('#aiSeparateImage').checked ? state.imageModels : state.models;
+    if (state.models) fillSelect($('#aiModelSelect'), groupModels(state.models, 'chat'), $('#aiModel').value.trim());
+    if (imgs) fillSelect($('#aiImageModelSelect'), groupModels(imgs, 'image'), $('#aiImageModel').value.trim());
+    else $('#aiImageModelSelect').hidden = true;
+    if (state.models) fillSelect($('#aiSttModelSelect'), groupModels(state.models, 'speech'), $('#aiSttModel').value.trim());
+  }
+
+  /** Apply pickModels' choices to the form and say what was chosen and why. */
+  function applyPicks(picked) {
+    $('#aiModel').value = picked.model || '';
+    if (picked.imageProvider !== $('#aiImageProvider').value) { $('#aiImageProvider').value = picked.imageProvider; syncImages(); }
+    $('#aiImageModel').value = picked.imageModel || '';
+    for (const field of ['model', 'image_model']) {
+      const el = field === 'model' ? $('#aiModelMsg') : $('#aiImageMsg');
+      const notes = picked.notes.filter((n) => n.field === field);
+      if (notes.length) el.textContent = notes.map(noteText).join(' ');
     }
   }
 
-  /** List the endpoint's models. `test`: run the Test call after (only on the admin's own action, never on page load: it costs a request on their bill). */
+  /**
+   * List the endpoint's models and choose good ones. `test`: run the Test call after (on the admin's
+   * own action only, never on page load: it is a request on their bill).
+   */
   async function discover({ test = true } = {}) {
     const base_url = $('#aiBaseUrl').value.trim();
     const msg = $('#aiModelMsg');
@@ -294,17 +395,17 @@ export async function mountAiSettings(host) {
       const r = await api.aiListModels(base_url, $('#aiKey').value || undefined);
       if (seq !== state.seq) return;
       state.models = r.entries || (r.models || []).map((id) => ({ id, kind: 'other' }));
-      paintModels();
       const n = state.models.filter((m) => m.kind === 'chat').length;
       msg.textContent = t('ai_settings.models_found', { n: state.models.length, chat: n });
       const sug = r.suggested || {};
-      suggest($('#aiModel'), msg, sug.chat, { filled: 'ai_settings.preselected', other: 'ai_settings.suggested' });
-      if (!$('#aiSeparateImage').checked && $('#aiImageProvider').value === 'openai') {
-        suggest($('#aiImageModel'), $('#aiImageMsg'), sug.image, { filled: 'ai_settings.preselected', other: 'ai_settings.suggested' });
-      } else if (!$('#aiSeparateImage').checked && !$('#aiImageProvider').value && sug.image && !$('#aiImageModel').value) {
-        $('#aiImageMsg').textContent = t('ai_settings.images_available', { model: sug.image });
-      }
+      applyPicks(pickModels({
+        entries: state.models, suggested: sug,
+        model: $('#aiModel').value, imageProvider: $('#aiImageProvider').value, imageModel: $('#aiImageModel').value,
+        separateImages: $('#aiSeparateImage').checked,
+        enableImages: test,
+      }));
       if (sug.speech && !$('#aiSttModel').value && $('#aiSttSame').checked) $('#aiSttModel').placeholder = sug.speech;
+      paintModels();
       if (test && $('#aiModel').value.trim()) runTest();
     } catch (e) {
       if (seq !== state.seq) return;
@@ -313,10 +414,15 @@ export async function mountAiSettings(host) {
     }
   }
   $('#aiLoadModels').addEventListener('click', () => discover());
+  // A pasted key lists and tests once; typing one by hand waits for a pause and never re-tests the same key.
   let keyTimer = null;
+  let lastKey = '';
   $('#aiKey').addEventListener('input', () => {
     clearTimeout(keyTimer);
-    keyTimer = setTimeout(() => { if ($('#aiKey').value.trim().length >= 8) discover(); }, 700);
+    keyTimer = setTimeout(() => {
+      const k = $('#aiKey').value.trim();
+      if (k.length >= 8 && k !== lastKey) { lastKey = k; discover(); }
+    }, 900);
   });
   $('#aiBaseUrl').addEventListener('change', () => discover());
 
@@ -328,9 +434,12 @@ export async function mountAiSettings(host) {
     try {
       const r = await api.aiListModels(base_url, $('#aiImageKey').value || undefined, 'image');
       state.imageModels = r.entries || [];
-      paintModels();
       msg.textContent = t('ai_settings.image_models_found', { n: state.imageModels.filter((m) => m.kind === 'image').length });
-      suggest($('#aiImageModel'), msg, (r.suggested || {}).image, { filled: 'ai_settings.preselected', other: 'ai_settings.suggested' });
+      const picked = pickImageModel(state.imageModels, r.suggested, $('#aiImageModel').value);
+      $('#aiImageModel').value = picked.imageModel || '';
+      const notes = picked.notes.filter((x) => x.field === 'image_model');
+      if (notes.length) msg.textContent = notes.map(noteText).join(' ');
+      paintModels();
     } catch (e) {
       msg.textContent = (e && e.message) || t('designer.ai.models_failed');
     }
@@ -346,6 +455,8 @@ export async function mountAiSettings(host) {
     $('#aiHostedNote').hidden = !(hosted && hosted.enabled);
     paintModels();
   }
+  // Scrolls instead of changing the address: a hash change re-renders Settings and drops this form.
+  $('#aiHostedLink').addEventListener('click', () => document.getElementById('aiCreditsSection')?.scrollIntoView({ block: 'start' }));
   $('#aiImageProvider').addEventListener('change', syncImages);
   $('#aiSeparateImage').addEventListener('change', syncImages);
   syncImages();
@@ -384,6 +495,10 @@ export async function mountAiSettings(host) {
     const { base, key } = textEndpoint();
     const same = $('#aiSttSame').checked;
     const model = $('#aiSttModel').value.trim();
+    // Nothing to save: "same" with no model and nothing saved before (no stray copy of the key).
+    if (same && !model && !stt.base_url) return;
+    // "Same endpoint and key": the server uses the text key for a speech endpoint on the text
+    // endpoint's origin, so a saved text key works without being typed again.
     const sttData = { base_url: same ? ((model && base) || '') : $('#aiSttBaseUrl').value.trim(), model };
     const sttKey = same ? key : $('#aiSttKey').value;
     if (sttKey) sttData.api_key = sttKey;
@@ -396,6 +511,7 @@ export async function mountAiSettings(host) {
     const btn = $('#aiSaveBtn');
     btn.disabled = true;
     try {
+      saveStatus('', '');
       if (localActive()) {
         if (await privateAi.save()) await saveStt();
         return;
@@ -429,7 +545,8 @@ export async function mountAiSettings(host) {
       showToast(t(warnings.length ? 'ai_settings.saved_with_warnings' : 'designer.ai.saved'), warnings.length ? 'info' : 'success');
       import('./private-ai.js').then((m) => m.getPrivateAiStatus(true)).catch(() => {});
     } catch (e) {
-      setStatus('error', (e && e.message) || t('designer.ai.save_failed'));
+      // Below the form, not in the provider block: "Local / private" hides that block.
+      saveStatus('error', (e && e.message) || t('designer.ai.save_failed'));
     } finally { btn.disabled = false; }
   });
 
@@ -439,8 +556,16 @@ export async function mountAiSettings(host) {
   if (cur.base_url && (cur.has_key || providerOf().local)) discover({ test: false });
 }
 
-/** Where every "AI settings" button now goes. Admins land on the section; others are told who can. */
-export async function goToAiSettings() {
+/**
+ * Where every "AI settings" button now goes. Admins land on the section; others are told who can.
+ * `newTab`: from an editor, open Settings in a new tab so unsaved work there is not lost.
+ */
+export async function goToAiSettings({ newTab = false } = {}) {
+  if (newTab) {
+    // Synchronously, inside the click, so the browser treats it as the person's own action.
+    window.open('#/settings?section=ai', '_blank', 'noopener');
+    return;
+  }
   let st = null;
   try { const m = await import('./private-ai.js'); st = await m.getPrivateAiStatus(); } catch { /* */ }
   if (st && st.can_configure === false) { showToast(t('private_ai.off_member'), 'info'); return; }

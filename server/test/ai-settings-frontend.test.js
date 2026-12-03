@@ -54,7 +54,9 @@ function fn(name) {
   assert.ok(start >= 0, name);
   const end = SRC.indexOf('\n}\n', start);
   const body = SRC.slice(start, end + 2).replace('export function', 'function');
-  return vm.runInNewContext(`${body}; ${name}`, { URL });
+  const f = vm.runInNewContext(`${body}; ${name}`, { URL });
+  // Results are copied into this realm, so deepEqual compares values, not another context's prototypes.
+  return (...args) => JSON.parse(JSON.stringify(f(...args)));
 }
 
 test('a saved endpoint maps onto its provider by host, and Azure input becomes the v1 address', () => {
@@ -88,9 +90,9 @@ test('⚠️ endpoint text never reaches the page as markup', () => {
   for (const h of holes) {
     assert.ok(/^esc\(/.test(h), `unescaped interpolation: \${${h}}`);
   }
-  // Model ids into options by property; warnings, errors, replies by textContent.
-  assert.match(SRC, /opt\.value = o\.value;/);
-  assert.match(SRC, /opt\.label = o\.label;/);
+  // Model ids into options by property; warnings, errors, replies, notes by textContent.
+  assert.match(SRC, /o\.value = id;\s*o\.textContent = id;/);
+  assert.match(SRC, /og\.label = t\(/);
   assert.match(SRC, /li\.textContent = warningText\(w\);/);
   assert.match(SRC, /el\.textContent = text \|\| '';/);
   assert.doesNotMatch(SRC, /insertAdjacentHTML|outerHTML|document\.write/);
@@ -101,13 +103,100 @@ test('the help links open safely', () => {
   for (const m of SRC.matchAll(/keyUrl: '([^']*)'/g)) if (m[1]) assert.match(m[1], /^https:\/\//);
 });
 
-test('a suggestion fills only an EMPTY field; a chosen model is only advised', () => {
-  const s = SRC.slice(SRC.indexOf('function suggest('), SRC.indexOf('async function discover'));
-  assert.match(s, /if \(!input\.value\.trim\(\)\) \{\s*input\.value = id;/);
-  assert.match(s, /else if \(input\.value\.trim\(\) !== id\) \{\s*msgEl\.textContent = /);
-  // Page load lists models but never spends a Test call on the admin's bill.
+/* ---------------------------------------------------------------- choosing models */
+
+const pickModels = () => fn('pickModels');
+const OPENAI = [
+  ['tts-1-hd-1106', 'speech'], ['whisper-1', 'speech'], ['text-embedding-3-small', 'embedding'], ['omni-moderation-latest', 'moderation'],
+  ['gpt-4o', 'chat'], ['gpt-5.1', 'chat'], ['gpt-image-1', 'image'], ['dall-e-3', 'image'], ['my-finetune', 'other'],
+].map(([id, kind]) => ({ id, kind }));
+const SUG = { chat: 'gpt-5.1', image: 'gpt-image-1', speech: 'whisper-1' };
+
+test('pickModels: an empty text model gets the suggested one, and says so', () => {
+  const r = pickModels()({ entries: OPENAI, suggested: SUG, model: '', imageProvider: 'openai', imageModel: 'dall-e-3' });
+  assert.equal(r.model, 'gpt-5.1');
+  assert.equal(r.imageModel, 'dall-e-3', 'a chosen image model stays');
+  assert.deepEqual(r.notes.map((n) => n.key), ['ai_settings.auto_chat']);
+});
+
+test('pickModels: THE CASE SEEN: a speech model in the text field is replaced, with the reason', () => {
+  for (const wrong of ['tts-1-hd-1106', 'whisper-1', 'text-embedding-3-small', 'omni-moderation-latest', 'gpt-image-1']) {
+    const r = pickModels()({ entries: OPENAI, suggested: SUG, model: wrong, imageProvider: 'openai', imageModel: 'gpt-image-1' });
+    assert.equal(r.model, 'gpt-5.1', wrong);
+    const n = r.notes.find((x) => x.field === 'model');
+    assert.equal(n.key, 'ai_settings.auto_chat_replaced');
+    assert.equal(n.vars.was, wrong);
+  }
+});
+
+test('pickModels: a chat model, or a name the list does not know, is kept and only advised', () => {
+  for (const kept of ['gpt-4o', 'my-finetune', 'not-in-the-list']) {
+    const r = pickModels()({ entries: OPENAI, suggested: SUG, model: kept, imageProvider: 'openai', imageModel: 'gpt-image-1' });
+    assert.equal(r.model, kept);
+    assert.ok(r.notes.every((n) => n.key !== 'ai_settings.auto_chat_replaced'));
+  }
+  const same = pickModels()({ entries: OPENAI, suggested: SUG, model: 'gpt-5.1', imageProvider: 'openai', imageModel: 'gpt-image-1' });
+  assert.deepEqual(same.notes, [], 'nothing to say when the choice is already the suggestion');
+});
+
+test('pickModels: images Off and the endpoint makes images -> on, with the newest image model, said', () => {
+  const r = pickModels()({ entries: OPENAI, suggested: SUG, model: 'gpt-5.1', imageProvider: '', imageModel: '' });
+  assert.equal(r.imageProvider, 'openai');
+  assert.equal(r.imageModel, 'gpt-image-1');
+  assert.deepEqual(r.notes.map((n) => n.key), ['ai_settings.auto_image_on']);
+  // ...but not when the page merely opened, and not for a separate image endpoint
+  const quiet = pickModels()({ entries: OPENAI, suggested: SUG, model: 'gpt-5.1', imageProvider: '', enableImages: false });
+  assert.equal(quiet.imageProvider, '');
+  const sep = pickModels()({ entries: OPENAI, suggested: SUG, model: 'gpt-5.1', imageProvider: '', separateImages: true });
+  assert.equal(sep.imageProvider, '');
+  // no image models offered: nothing turned on
+  const none = pickModels()({ entries: OPENAI.filter((m) => m.kind !== 'image'), suggested: { chat: 'gpt-5.1' }, model: 'gpt-5.1', imageProvider: '' });
+  assert.equal(none.imageProvider, '');
+});
+
+test('pickModels: an empty or wrong-kind image model gets the suggested one', () => {
+  const e = pickModels()({ entries: OPENAI, suggested: SUG, model: 'gpt-5.1', imageProvider: 'openai', imageModel: '' });
+  assert.equal(e.imageModel, 'gpt-image-1');
+  const w = pickModels()({ entries: OPENAI, suggested: SUG, model: 'gpt-5.1', imageProvider: 'openai', imageModel: 'gpt-4o' });
+  assert.equal(w.imageModel, 'gpt-image-1');
+  assert.equal(w.notes[0].key, 'ai_settings.auto_image_replaced');
+  // sd.cpp / ComfyUI checkpoints are never touched
+  const sd = pickModels()({ entries: OPENAI, suggested: SUG, model: 'gpt-5.1', imageProvider: 'sdcpp', imageModel: 'sd_xl_base_1.0' });
+  assert.equal(sd.imageModel, 'sd_xl_base_1.0');
+});
+
+test('every note the picker can write has English words', () => {
+  for (const m of SRC.matchAll(/key: '(ai_settings\.[a-z_]+)'/g)) assert.ok(defined.has(m[1]), m[1]);
+  for (const k of aiModels.KINDS) assert.ok(defined.has(`ai_settings.group.${k}`), k);
+});
+
+test('groupModels: the wanted kind first, then unknown names, then the rest', () => {
+  const g = fn('groupModels')(OPENAI, 'chat');
+  assert.deepEqual(g.map((x) => x.kind), ['chat', 'other', 'image', 'speech', 'embedding', 'moderation']);
+  assert.deepEqual(g[0].ids, ['gpt-4o', 'gpt-5.1']);
+  assert.equal(fn('groupModels')(OPENAI, 'image')[0].kind, 'image');
+});
+
+test('the pickers are real <select>s over a typed field, not a datalist', () => {
+  for (const id of ['aiModelSelect', 'aiImageModelSelect', 'aiSttModelSelect']) assert.match(SRC, new RegExp(`<select id="${id}"`));
+  assert.doesNotMatch(SRC, /<datalist|list="/);
+  assert.match(SRC, /wirePicker\('#aiModelSelect', '#aiModel'/);
+  // Page load lists models but never spends a Test call or switches paid images on.
   assert.match(SRC, /discover\(\{ test: false \}\);\n\}/);
+  assert.match(SRC, /enableImages: test,/);
   assert.match(SRC, /api\.aiSaveSettings\(\{ \.\.\.data, check: true \}\)/);
+});
+
+test('API key fields opt out of password managers', () => {
+  const inputs = [...SRC.matchAll(/<input id="(aiKey|aiImageKey|aiSttKey)"[^>]*>/g), ...read('js/components/private-ai.js').matchAll(/<input id="(paiKey)"[^>]*>/g)];
+  assert.equal(inputs.length, 4);
+  for (const [tag, id] of inputs) {
+    assert.match(tag, /autocomplete="new-password"/, id);
+    assert.match(tag, /data-1p-ignore/, id);
+    assert.match(tag, /data-lpignore="true"/, id);
+    const name = (tag.match(/name="([^"]+)"/) || [])[1];
+    assert.ok(name && !/pass/i.test(name), `${id} has a name without "password"`);
+  }
 });
 
 test('Settings mounts the section, and every old way in leads there', () => {
@@ -119,6 +208,10 @@ test('Settings mounts the section, and every old way in leads there', () => {
   assert.match(shim, /return goToAiSettings\(\);/);
   for (const v of ['js/views/designer.js', 'js/views/slides.js', 'js/views/accessibility.js', 'js/components/private-ai.js']) {
     assert.doesNotMatch(read(v), /openAiSettingsModal\(\{/, `${v} still opens the old dialog`);
+  }
+  // The editors open Settings in a new tab, so unsaved work there survives.
+  for (const v of ['js/views/designer.js', 'js/views/slides.js']) {
+    assert.match(read(v), /window\.open\('#\/settings\?section=ai', '_blank', 'noopener'\);/, v);
   }
   assert.match(read('js/components/private-ai.js'), /href="#\/settings\?section=ai"/);
   assert.match(SRC, /window\.location\.hash = '#\/settings\?section=ai';/);

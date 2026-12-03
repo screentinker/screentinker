@@ -1857,7 +1857,13 @@ export async function render(container) {
     const aiCard = document.getElementById('aiSettingsCard');
     const goTo = (el) => { if (el && el.style.display !== 'none') el.scrollIntoView({ block: 'start' }); };
     if (user.current_workspace_id && (isSuperAdmin || canManageOrgSecurity || user.current_workspace_role === 'workspace_admin')) {
-      mountAiSettings(aiCard).then(() => { if (section === 'ai') goTo(aiCard); }).catch(() => {});
+      mountAiSettings(aiCard).then(() => {
+        if (section !== 'ai') return;
+        if (aiCard.style.display === 'none') showToast(t('private_ai.off_member'), 'info');
+        else goTo(aiCard);
+      }).catch(() => {});
+    } else if (section === 'ai') {
+      showToast(t('private_ai.off_member'), 'info');
     }
     if (section === 'ai-credits') setTimeout(() => goTo(document.getElementById('aiCreditsSection')), 800);
   }

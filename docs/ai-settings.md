@@ -42,19 +42,29 @@ URL to use instead (Copilot has no OpenAI-compatible API).
    key is only ever sent to the address it was saved for: change the host and the key has to be
    pasted again.
 3. **Discovery.** As soon as a key is pasted (or **Load models** is pressed) the endpoint's models
-   are listed and each one is classified (below). The text picker lists text models first, the rest
-   behind **Show all models**; the image picker lists image models. An **empty** model field gets a
-   sensible model filled in and says so; a model you chose is never changed, only a different one
-   suggested.
+   are listed and each one is classified (below). Each model field gets a drop-down grouped by kind
+   (text models first in the text picker, image models first in the image picker), with a field
+   under it to type a name the list does not have. Models are then chosen for you, and a note under
+   the field says what was chosen and why:
+   - an **empty** text model, or one that is really an image, speech, embedding or moderation model
+     (for example `tts-1-hd`), becomes the newest general text model the endpoint offers;
+   - with images **Off** and an endpoint that makes images, images are turned on with the newest
+     `gpt-image-*` (then `dall-e-3`); an empty or wrong-kind image model gets the same choice;
+   - a text or image model you chose that fits is kept; at most a different one is suggested.
+   Nothing is saved until **Save**. Opening the page lists the models too, but never switches images
+   on and never runs a Test.
 4. **Test** sends one tiny real chat request ("Reply with the single word OK.") and shows either
    **Working** or the provider's own error, for example a model name it does not know or a
-   parameter the model does not support. It runs by itself after discovery fills a model.
+   parameter the model does not support. It runs by itself after a key is pasted or a model picked.
 5. **Save** stores the settings and lists any warnings under the form. Warnings never block a save.
 6. **Speech-to-text** (captions) uses the same endpoint and key unless **Use the same endpoint and key
    as text** is unticked.
 
+Key fields are marked so password managers do not fill a saved login password into them.
+
 Every "AI settings" button (Designer, Slides, Accessibility) and every "AI is not set up" notice
-links here (`#/settings?section=ai`). People who are not workspace admins are told to ask one.
+links here (`#/settings?section=ai`); from the Designer and Slides it opens in a new tab, so work in
+the editor is not lost. People who are not workspace admins are told to ask one.
 
 
 ## How models are classified

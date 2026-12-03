@@ -3348,6 +3348,9 @@ a.stock-credit:hover { text-decoration: underline; color: var(--text-secondary);
 .ai-set-row { display: flex; gap: 6px; max-width: 560px; }
 .ai-set-row .input { flex: 1; min-width: 0; }
 .ai-set-row .btn { white-space: nowrap; }
+.ai-set-typed { margin-top: 6px; }
+#aiSettingsCard select.input[hidden] { display: none; }
+#aiHostedLink { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
 .ai-set-check { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 6px 0; cursor: pointer; }
 .ai-set-status { font-size: 13px; margin: 4px 0 10px; min-height: 1em; overflow-wrap: anywhere; }
 .ai-set-status.is-ok { color: var(--success); }
