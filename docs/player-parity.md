@@ -267,8 +267,8 @@ the screen's zone on a correctly set panel. Elements with a condition get their 
 layer: Android 7's WebView (Chrome 53) left a black band where a hidden element had been painted
 without it. Tested on the web player (headless Chrome, `slide-visibility-e2e`), Android 7.0
 (WebView 53) and Android 14 (WebView 113) emulators, and the native player on Windows 11
-(PySide6 6.8.3, QtWebEngine on Chromium 122); Linux and the Pi run that same native engine but were
-not run here. Roku and other `render.server_raster` screens get a still frame of the page in
+(PySide6 6.8.3, QtWebEngine on Chromium 122) and on Debian 13 amd64 (the `.deb` installed with apt,
+distro PySide6 6.8.2, Chromium 122, under WSLg); not yet on a Pi, which runs that same package. Roku and other `render.server_raster` screens get a still frame of the page in
 the screen's zone, so a time condition changes there only at the frame's next refresh.
 
 **Bundle skip (#649).** A bundle may post `{ type: 'screentinker:skip', reason? }` to its parent
