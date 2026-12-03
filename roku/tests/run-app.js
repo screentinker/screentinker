@@ -112,7 +112,7 @@ function dropFirstRegisterProxy(target) {
     const queue = await srv.api('/queues', { method: 'POST', body: JSON.stringify({ name: 'Pharmacy', timezone: 'America/Chicago' }) });
     const qToken = String(queue.customer_path).split('/').pop();
     for (let i = 0; i < 3; i++) {
-      await fetch(`${srv.base}/api/public/queue/c/${qToken}/ticket`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: `roku-test-${i}` }) });
+      await srv.request(`${srv.base}/api/public/queue/c/${qToken}/ticket`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: `roku-test-${i}` }) });
     }
     const qw = await srv.widget('queue', 'Now serving', { queue_id: queue.id, chime: true, chime_volume: 60 });
     const qKey = String(qw.id).replace(/[^A-Za-z0-9-]/g, '').slice(0, 48);
