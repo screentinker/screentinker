@@ -6,6 +6,37 @@ const path = require('path');
 // mounted volume (used by the Docker image). UNSET resolves to exactly the legacy
 // paths: server/db/remote_display.db, server/uploads/, server/certs/.
 const DATA_DIR = process.env.DATA_DIR || __dirname;
+
+/*
+ * A test process never gets the in-repo database by default. The node test runner sets
+ * NODE_TEST_CONTEXT in every test-file process (and the servers those spawn inherit it). Many test
+ * files load db/database.js only indirectly (a lib module that requires it), never choose a path,
+ * and so used to share server/db/remote_display.db with every other such file in the shard: two of
+ * them booting at once raced the boot migrations, and the loser died with "database is locked".
+ * With neither DB_PATH nor DATA_DIR set, such a process gets a private database under the OS temp
+ * dir instead, removed when it exits. Production never runs with NODE_TEST_CONTEXT set.
+ *
+ * Keyed on the pid, not a random name: worker threads re-evaluate this module and must land on the
+ * same file. Computed once per thread (tests clear the require cache and load config again).
+ */
+function testRunnerDbPath() {
+  if (!process.env.NODE_TEST_CONTEXT || process.env.DB_PATH || process.env.DATA_DIR) return null;
+  const KEY = Symbol.for('screentinker.testRunnerDbPath');
+  if (globalThis[KEY]) return globalThis[KEY];
+  const fs = require('fs');
+  const os = require('os');
+  const dir = path.join(os.tmpdir(), `st-test-db-${process.pid}`);
+  let isMain = true;
+  try { isMain = require('worker_threads').isMainThread; } catch (_) { /* no worker_threads */ }
+  if (isMain) {
+    // A leftover from an earlier process that had this pid and was killed before its exit hook.
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* best effort */ }
+    process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* best effort */ } });
+  }
+  globalThis[KEY] = path.join(dir, 'remote_display.db');
+  return globalThis[KEY];
+}
+
 const uploadsDir = process.env.UPLOADS_DIR || path.join(DATA_DIR, 'uploads');
 const certsDir = process.env.CERTS_DIR || path.join(DATA_DIR, 'certs');
 
@@ -101,7 +132,7 @@ module.exports = {
   trafficMonthlyQuotaGb: Math.max(0, Number(process.env.TRAFFIC_MONTHLY_QUOTA_GB) || 0),
   httpsPort: process.env.HTTPS_PORT || 3443,
   dataDir: DATA_DIR,
-  dbPath: process.env.DB_PATH || path.join(DATA_DIR, 'db', 'remote_display.db'),
+  dbPath: process.env.DB_PATH || testRunnerDbPath() || path.join(DATA_DIR, 'db', 'remote_display.db'),
   uploadsDir,
   contentDir: path.join(uploadsDir, 'content'),
   // ⚠️ NOT under contentDir. Fonts are not playlist content — they are never listed in the library,

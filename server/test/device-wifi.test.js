@@ -32,6 +32,27 @@ const SSID = 'Depot Uplink';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/*
+ * Wait for a condition instead of a fixed sleep: the server is a child process, and on a loaded CI
+ * runner a socket event can take far longer than any fixed pause to be handled. Polls until `fn`
+ * returns a truthy value and returns it; throws (naming `what`) after `timeoutMs`.
+ */
+async function waitFor(fn, what, timeoutMs = 10000) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (Date.now() > until) throw new Error(`timed out after ${timeoutMs}ms waiting for ${what}`);
+    await sleep(20);
+  }
+}
+
+/*
+ * For the "nothing was sent" assertions only. Absence cannot be waited for, so these keep a pause;
+ * a slow runner can only make them pass vacuously, never fail spuriously.
+ */
+const QUIET_MS = 300;
+
 async function boot(extraEnv = {}) {
   const port = await freePort();
   const dataDir = path.join(os.tmpdir(), 'st-wifi-' + crypto.randomBytes(4).toString('hex'));
@@ -266,11 +287,12 @@ test('⚠️ editing without a password KEEPS it; going open drops it; open → 
 
 test('⚠️ never over a plain connection: the screen gets nothing and the rows say why', async () => {
   const dev = makeDevice(S);
+  // device:registered is emitted after the register handler stored device_info and joined the
+  // room, so the screen is online the moment connect() resolves.
   const { s, received } = await connect(S, dev, { https: false });
-  await sleep(300);
   const c = await addNet(S, dev.id, { ssid: 'Plain', security: 'wpa2', password: PASSWORD });
   assert.equal(c.body.delivery, 'insecure');
-  await sleep(300);
+  await sleep(QUIET_MS);
   assert.equal(received.length, 0, 'a password went out over a plain socket');
   const st = await getWifi(S, dev.id);
   assert.equal(st.body.connection.online, true);
@@ -283,21 +305,21 @@ test('⚠️ never over a plain connection: the screen gets nothing and the rows
 test('over TLS (a trusted proxy saying https) the list arrives, with the password, on change and on connect', async () => {
   const dev = makeDevice(S);
   let { s, received } = await connect(S, dev, { https: true });
-  await sleep(300);
   const st0 = await getWifi(S, dev.id);
   assert.equal(st0.body.supported, true);
   assert.equal(st0.body.mode, 'direct', 'device_info.wifi_mode is stored');
   assert.equal(st0.body.connection.tls, true);
   const c = await addNet(S, dev.id, { ssid: SSID, security: 'wpa2', password: PASSWORD, priority: 7 });
   assert.equal(c.body.delivery, 'delivered');
-  await sleep(300);
+  // The connect push (an empty list) and then this change.
+  await waitFor(() => received.length >= 2, 'the list pushed on change');
   const last = received[received.length - 1];
   assert.deepEqual(last.networks.map((n) => [n.ssid, n.security, n.password, n.priority, n.hidden]), [[SSID, 'wpa2', PASSWORD, 7, false]]);
   s.close();
-  await sleep(300);
   // On the next connect the list comes again, unasked.
   ({ s, received } = await connect(S, dev, { https: true }));
-  await sleep(500);
+  await waitFor(() => received.length >= 1, 'the list pushed on connect').catch(() => {});
+  await sleep(QUIET_MS); // and only once
   assert.equal(received.length, 1, 'no push on connect');
   assert.equal(received[0].networks[0].ssid, SSID);
   s.close();
@@ -306,10 +328,9 @@ test('over TLS (a trusted proxy saying https) the list arrives, with the passwor
 test('a screen without net.wifi is sent nothing (an older player would not understand the event)', async () => {
   const dev = makeDevice(S);
   const { s, received } = await connect(S, dev, { https: true, caps: ['playback.video'] });
-  await sleep(300);
   const c = await addNet(S, dev.id, { ssid: 'Old', security: 'open' });
   assert.equal(c.body.delivery, 'unsupported');
-  await sleep(300);
+  await sleep(QUIET_MS);
   assert.equal(received.length, 0);
   assert.equal((await getWifi(S, dev.id)).body.supported, false);
   s.close();
@@ -317,8 +338,8 @@ test('a screen without net.wifi is sent nothing (an older player would not under
 
 test('an unknown wifi_mode is stored as NULL, not trusted', async () => {
   const dev = makeDevice(S);
+  // device_info (wifi_mode included) is stored before device:registered is emitted.
   const { s } = await connect(S, dev, { https: true, mode: 'root-everything' });
-  await sleep(300);
   assert.equal(S.db.prepare('SELECT wifi_mode FROM devices WHERE id = ?').get(dev.id).wifi_mode, null);
   s.close();
 });
@@ -326,16 +347,18 @@ test('an unknown wifi_mode is stored as NULL, not trusted', async () => {
 test('⚠️ a password that cannot be decrypted stops the push instead of dropping that network', async () => {
   const dev = makeDevice(S);
   const { s, received } = await connect(S, dev, { https: true });
-  await sleep(300);
   const a = await addNet(S, dev.id, { ssid: 'Good', security: 'wpa2', password: PASSWORD });
   assert.equal(a.body.delivery, 'delivered');
   const b = await addNet(S, dev.id, { ssid: 'Broken', security: 'wpa2', password: PASSWORD });
+  assert.equal(b.body.delivery, 'delivered');
   S.db.prepare('UPDATE device_wifi_networks SET psk_enc = ? WHERE id = ?').run(Buffer.from('not a ciphertext at all, really').toString('base64'), b.body.network.id);
-  await sleep(300);
+  // Every push so far must have landed before counting, or a late one would look like a leak:
+  // the connect push, 'Good' and 'Broken'.
+  await waitFor(() => received.length >= 3, 'the three pushes before the password broke');
   const n = received.length;
   const c = await addNet(S, dev.id, { ssid: 'Third', security: 'open' });
   assert.equal(c.body.delivery, 'password_unreadable');
-  await sleep(300);
+  await sleep(QUIET_MS);
   assert.equal(received.length, n, 'a list without the broken network went out');
   s.close();
 });
@@ -362,8 +385,12 @@ test('the player\'s report updates ITS rows only, and only with known states and
   const other = makeDevice(S);
   const mine = (await addNet(S, dev.id, { ssid: 'Mine', security: 'open' })).body.network.id;
   const theirs = (await addNet(S, other.id, { ssid: 'Theirs', security: 'open' })).body.network.id;
-  const { s } = await connect(S, dev, { https: true });
-  await sleep(300);
+  const { s, received } = await connect(S, dev, { https: true });
+  const row = (id) => S.db.prepare('SELECT status, status_reason FROM device_wifi_networks WHERE id = ?').get(id);
+  // device:registered can reach this process while the server is still in the rest of its register
+  // handler, before the connect push. Wait until that push has gone out and marked the row 'sent':
+  // the report below is then handled after it (one thread), and 'sent' is the state to move from.
+  await waitFor(() => received.length >= 1 && row(mine).status === 'sent', 'the connect push');
   s.emit('device:wifi-result', {
     device_id: dev.id,
     results: [
@@ -371,14 +398,14 @@ test('the player\'s report updates ITS rows only, and only with known states and
       { id: theirs, state: 'applied' },
     ],
   });
-  await sleep(300);
-  const m = S.db.prepare('SELECT status, status_reason FROM device_wifi_networks WHERE id = ?').get(mine);
+  // One applyResult() call writes both rows synchronously, so once MINE has moved the report has
+  // been handled in full and THEIRS can be checked.
+  const m = await waitFor(() => { const r = row(mine); return r.status !== 'sent' && r; }, 'the first report to be applied');
   assert.deepEqual([m.status, m.status_reason], ['deferred', 'connected_network_in_use']);
   assert.notEqual(S.db.prepare('SELECT status FROM device_wifi_networks WHERE id = ?').get(theirs).status, 'applied',
     'a screen changed another screen\'s row');
   s.emit('device:wifi-result', { device_id: dev.id, results: [{ id: mine, state: 'pwned', reason: 'x' }, { id: mine, state: 'failed', reason: 'Free text <b>from the panel</b>' }] });
-  await sleep(300);
-  const m2 = S.db.prepare('SELECT status, status_reason FROM device_wifi_networks WHERE id = ?').get(mine);
+  const m2 = await waitFor(() => { const r = row(mine); return r.status !== 'deferred' && r; }, 'the second report to be applied');
   assert.deepEqual([m2.status, m2.status_reason], ['failed', null]);
   s.close();
 });
@@ -427,10 +454,9 @@ test('WIFI_ALLOW_INSECURE=1 lets a plain connection through, and says so at boot
   try {
     const dev = makeDevice(L);
     const { s, received } = await connect(L, dev, { https: false });
-    await sleep(300);
     const c = await addNet(L, dev.id, { ssid: 'LAN only', security: 'wpa2', password: PASSWORD });
     assert.equal(c.body.delivery, 'delivered');
-    await sleep(300);
+    await waitFor(() => received.length >= 2, 'the list pushed on change'); // after the connect push
     assert.equal(received[received.length - 1].networks[0].password, PASSWORD);
     assert.equal((await getWifi(L, dev.id)).body.connection.allow_insecure, true);
     assert.match(fs.readFileSync(L.log, 'utf8'), /WIFI_ALLOW_INSECURE is set/);
