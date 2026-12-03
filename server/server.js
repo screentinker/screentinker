@@ -941,6 +941,12 @@ app.get('/player/schedule-eval.js', (req, res) => {
   res.type('application/javascript').setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'lib', 'schedule-eval.js'));
 });
+// "Show when ..." on slide elements: the one evaluator the slide page inlines, served to the
+// slide editor so its preview decides exactly as the screen does.
+app.get('/player/slide-visibility.js', (req, res) => {
+  res.type('application/javascript').setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'lib', 'slide-visibility.js'));
+});
 app.get('/player/play-order.js', (req, res) => {
   res.type('application/javascript').setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'lib', 'play-order.js'));

@@ -10,6 +10,8 @@
  *   clock    timezone_source: 'screen'   the screen's time zone
  *   radar    location_source: 'screen'   (the default for a radar; 'fixed' pins latitude/longitude)
  *   calendar timezone_source: 'screen'   (the default for a calendar; 'fixed' uses its own zone, #1002)
+ *   slide    an element with "show when" (lib/slide-visibility.js): times and weekdays are read
+ *            in the screen's zone
  *
  * Resolved on the SERVER, in /api/widgets/:id/render, from the ?device=<id> every player already
  * appends (web, Android, Tizen, native). No player changes, so it works on screens in the field.
@@ -33,8 +35,16 @@ function stmtFor(db) {
   return s;
 }
 
+/* A slide follows the screen's zone when an element has a visibility condition. */
+function slideHasCondition(cfg) {
+  const els = cfg && cfg.template && Array.isArray(cfg.template.elements) ? cfg.template.elements : [];
+  const vis = require('./slide-visibility');
+  return els.some((e) => !!(e && typeof e === 'object' && vis.normalize(e.visible_when)));
+}
+
 function followsScreen(type, cfg) {
   const c = cfg || {};
+  if (type === 'slide') return slideHasCondition(c);
   if (type === 'radar') return c.location_source !== 'fixed';
   if (type === 'weather') return c.location_source === 'screen';
   if (type === 'clock') return c.timezone_source === 'screen';
@@ -95,7 +105,7 @@ function applyPlace(type, cfg, place) {
 /** 0 when the widget does not follow the screen (or the screen has no place); else 1..999999. */
 function revSalt(type, cfg, place) {
   if (!place || !followsScreen(type, cfg)) return 0;
-  const key = type === 'clock' || type === 'calendar' ? String(place.timezone || '') : `${place.lat},${place.lon},${place.label}`;
+  const key = type === 'clock' || type === 'calendar' || type === 'slide' ? String(place.timezone || '') : `${place.lat},${place.lon},${place.label}`;
   if (key === '' || key === 'null,null,') return 0;
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }

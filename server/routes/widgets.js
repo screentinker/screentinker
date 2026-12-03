@@ -953,6 +953,7 @@ function renderWidgetHtml(type, config, opts = {}) {
       resolveImage: opts.resolveImage, resolveFont: opts.resolveFont,
       resolveData: opts.resolveData, dataSources: opts.dataSources,
       fieldMarkers: opts.fieldMarkers,   // #790
+      timezone: opts.timezone,
     });
     default: {
       const plugin = pluginRegistry.getWidget(type);
@@ -1301,6 +1302,8 @@ router.get('/:id/render', (req, res) => {
     resolveData: dataResolverFor(widget),
     workspaceId: widget.workspace_id,
     fieldMarkers: liveFieldPatch,   // #790
+    // The screen's zone, for a slide whose elements show by time or weekday (lib/slide-visibility.js).
+    timezone: place && place.timezone ? place.timezone : null,
   }));
 });
 

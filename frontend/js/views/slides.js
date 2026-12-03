@@ -14,6 +14,7 @@ import {
   copyElements, pasteElements, duplicateSlide, createHistory,
 } from '../components/slide-arrange.js';
 import { fillCss, normalizeGradient } from '../components/slide-gradient.js';
+import { renderWhenPanel, previewVisibility, hasCondition, loadSlideVis } from '../components/slide-visibility-panel.js';
 
 /*
  * The slide deck editor.
@@ -152,6 +153,28 @@ function dataSourceKeys(ds, cap = 150) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return [];
   return Object.keys(data).filter((k) => /^[a-zA-Z0-9_]+$/.test(k)).slice(0, cap);
+}
+
+/* A field's current value as the editor knows it (last sync), raw, for the visibility preview. */
+function dsRawValue(tag) {
+  const m = /^\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}\}$/.exec(tag || '');
+  if (!m) return undefined;
+  const ds = DATA_SOURCES_LIST.find((x) => x.slug === m[1] || x.slug === m[1].toLowerCase());
+  if (!ds) return undefined;
+  let data = ds.data;
+  if (!data && ds.cached_data) {
+    try { data = typeof ds.cached_data === 'string' ? JSON.parse(ds.cached_data) : ds.cached_data; } catch (_) { data = null; }
+  }
+  return data && typeof data === 'object' ? data[m[2]] : undefined;
+}
+
+/* The first field of any synced source: a condition's starting field. */
+function firstAnyDsTag() {
+  for (const ds of DATA_SOURCES_LIST || []) {
+    const k = dataSourceKeys(ds)[0];
+    if (k) return `{{ds:${ds.slug}.${k}}}`;
+  }
+  return null;
 }
 
 const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -698,6 +721,7 @@ function renderEditor(container) {
     content: t('slides.tab_content'),
     style: t('slides.tab_style'),
     motion: t('slides.tab_motion'),
+    when: t('slides.tab_when'),
     slide: t('slides.tab_slide'),
   };
 
@@ -819,7 +843,7 @@ function renderEditor(container) {
       </div>
       <div class="settings-section" style="padding:0">
         <div style="display:flex;border-bottom:1px solid var(--border)" id="tabs">
-          ${['content', 'style', 'motion', 'slide'].map((tab) => `
+          ${['content', 'style', 'motion', 'when', 'slide'].map((tab) => `
             <button class="tabBtn" data-tab="${tab}" style="flex:1;padding:8px 2px;border:0;background:none;
               cursor:pointer;font-size:12px;font-weight:600;border-bottom:2px solid transparent">
               ${esc(tabLabels[tab] || (tab[0].toUpperCase() + tab.slice(1)))}</button>`).join('')}
@@ -987,6 +1011,8 @@ function renderEditor(container) {
 
   paintTabs(container);
   paintAll(container);
+  // The screens' visibility evaluator, for the canvas preview and the Condition tab.
+  loadSlideVis().then((V) => { if (V && container.isConnected) { renderStage(container); renderLayers(container); } });
 }
 
 function paintTabs(container) {
@@ -1207,6 +1233,21 @@ function paintLive(host, e) {
  * editor was spending its frame budget formatting dates.
  */
 let liveTimer = null;
+/*
+ * An element whose "show when" does not hold right now stays on the canvas, so it can still be
+ * selected and edited, but faded and outlined: what a screen would hide (Condition tab).
+ */
+function paintVisibility(node, e) {
+  const v = previewVisibility(e, dsRawValue);
+  const hidden = !!(v && !v.shown);
+  if (node.dataset.visHidden === (hidden ? '1' : '0')) return;
+  node.dataset.visHidden = hidden ? '1' : '0';
+  // A filter, not opacity: the element's own opacity (Style tab) is on the same node.
+  node.style.filter = hidden ? 'opacity(0.25)' : '';
+  node.style.outline = hidden ? '1px dashed var(--text-muted)' : '';
+  node.title = hidden ? t('slides.when.hidden_now') : '';
+}
+
 function ensureLiveTick() {
   if (liveTimer) return;
   liveTimer = setInterval(() => {
@@ -1214,6 +1255,8 @@ function ensureLiveTick() {
     const stage = document.getElementById('stage');
     if (!stage || !stage.isConnected) return;
     const els = elementsOf(s);
+    // A time condition flips on the clock, so the canvas follows it like the live kinds do.
+    stage.querySelectorAll('[data-ei]').forEach((node) => { const e = els[+node.dataset.ei]; if (e) paintVisibility(node, e); });
     stage.querySelectorAll('[data-live]').forEach((node, idx) => {
       // Index within the live subset, matched back to the element it was drawn from.
       const live = els.filter((x) => LIVE_KINDS.includes(x.kind));
@@ -1372,6 +1415,7 @@ function renderStage(container) {
     } else if (TEXT_KINDS.includes(e.kind)) {
       d.textContent = resolveInterpolatedText(s.fields[e.slot] || '');
     }
+    paintVisibility(d, e);
     stage.appendChild(d);
   });
   paintLedGrid(stage);
@@ -2282,6 +2326,7 @@ function renderLayers(container) {
       <span style="width:14px;text-align:center;color:var(--text-muted);font-size:12px">${KINDS[e.kind].icon}</span>
       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px">
         ${esc(TEXT_KINDS.includes(e.kind) ? (s.fields[e.slot] || KINDS[e.kind].label) : KINDS[e.kind].label)}</span>
+      ${hasCondition(e) ? `<span title="${esc(t('slides.when.has_condition'))}" style="font-size:11px;color:var(--text-muted)">◐</span>` : ''}
       <span style="font-size:10px;color:var(--text-muted);font-variant-numeric:tabular-nums">${
         !e.motion || e.motion.animation === 'none' ? '—' : `${e.motion.delay.toFixed(2)}+${e.motion.duration.toFixed(2)}`}</span>
     </button>`).join('');
@@ -2480,6 +2525,17 @@ function renderProps(container) {
     return;
   }
   const isText = TEXT_KINDS.includes(e.kind);
+
+  // "Show this element when ..." (components/slide-visibility-panel.js).
+  if (state.tab === 'when') {
+    renderWhenPanel(host, e, {
+      dsOptions: dsFieldOptions,
+      firstDsTag: firstAnyDsTag,
+      rawValue: dsRawValue,
+      changed: (rebuild) => (rebuild ? touch(container) : touchValue(container)),
+    });
+    return;
+  }
 
   if (state.tab === 'content') {
     host.innerHTML =
