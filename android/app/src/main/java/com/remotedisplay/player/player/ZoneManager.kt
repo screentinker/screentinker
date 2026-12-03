@@ -143,7 +143,7 @@ class ZoneManager(
 
     fun hasZones(): Boolean = zones.isNotEmpty()
 
-    /** 3.0 campaigns: the same schedule / window / enabled gate a zone item gets, for a whole step. */
+    /** 3.0 campaigns: the same schedule / window / enabled / play_when gate a zone item gets, for a whole step. */
     fun allows(a: JSONObject): Boolean = assignmentAllows(a)
 
     fun setupZones(zonesJson: JSONArray, layoutId: String? = null) {
@@ -275,7 +275,10 @@ class ZoneManager(
             if (a.isNull("play_from")) null else a.optString("play_from").ifEmpty { null },
             if (a.isNull("play_until")) null else a.optString("play_until").ifEmpty { null }
         )
+        // #977: play_when too, as the full-screen playlist and the wall do. A layout step carries the
+        // layout item's condition with the server's `_ds` bag, a zone item its own.
         return ScheduleEval.isItemActiveNow(blocks, System.currentTimeMillis(), effectiveTimezone, window)
+            && ScheduleEval.playWhenOk(a)
     }
 
     private fun zoneNextActive(assignments: List<JSONObject>, from: Int): Int {

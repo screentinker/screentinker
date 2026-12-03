@@ -313,14 +313,17 @@ A player tells the server it can play campaigns by declaring the capability `lay
   { "type": "layout", "layout_id": "…", "duration_sec": 30,
     "layout": { "id": "…", "name": "Lunch board", "width": 1920, "height": 1080, "zones": [ … ] },
     "zones": { "<zone id>": [ <items, each with zone_id> ] },
-    "schedules": [ … ], "play_from": "…", "play_until": "…", "play_when": { … } },
+    "schedules": [ … ], "play_from": "…", "play_until": "…", "play_when": { … }, "_ds": { … } },
   { "type": "item", "item": { …an ordinary assignment… } }
 ] }
 ```
 
 The layout in a step is the screen's orientation version (part 2). Zone items go through the same
 pipeline as playlist items (revision refresh, unsupported-media strip, weather/area conditions,
-file URLs, data-source values). Empty zones are left out; a step whose layout no longer exists is
+file URLs, data-source values). The layout step's own condition gets the same: a data condition
+carries its data-source values (`_ds`), so the player skips the whole layout when it is not met, and
+a weather / area condition is decided on the server, which leaves a step that fails out and strips
+the condition from one that passes. Empty zones are left out; a step whose layout no longer exists is
 left out. Players that do not declare the capability receive byte-for-byte what they did before
 (no `campaign` field at all), and a capable player gets no `campaign` field for an ordinary
 playlist. Play events: `play_start` may carry `layout_id` and `zone_id`; a new `layout_start`

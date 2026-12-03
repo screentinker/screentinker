@@ -1034,11 +1034,7 @@ class PlaylistController(
                     effectiveTimezone,
                     ScheduleEval.windowOf(item.playFrom, item.playUntil)
                 )) false
-            else when (item.playWhen?.type) {
-                "tag" -> ScheduleEval.tagOk(item.playWhen, item.tags)
-                "meta" -> ScheduleEval.conditionOk(item.playWhen, item.meta ?: org.json.JSONObject())
-                else -> ScheduleEval.conditionOk(item.playWhen, item.dataBag)
-            }
+            else ScheduleEval.playWhenOk(item.playWhen, item.tags, item.meta, item.dataBag)
         } catch (e: Throwable) { true }
 
     // #group-sync schedule engine. Lay the deterministic playlist (each active item occupies a

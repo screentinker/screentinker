@@ -134,4 +134,62 @@ describe('a campaign switches whole layouts in the web player', { skip: SKIP }, 
       assert.equal(await player(page, 'document.querySelectorAll("#playerContainer > .campaign-stage").length'), 0);
     } finally { await ctx.close(); }
   });
+
+  /*
+   * #977, the issue's own setup: a table `karte` whose `angebot` is empty, and a condition "only
+   * while angebot is set" on a layout step, on a zone item and on a full-screen step. Only the plain
+   * full-screen step may ever be on screen. The layout step used to play: it reached the player
+   * without the data bag, and a condition with no data fails open.
+   */
+  test('#977: a layout step whose data condition is not met is skipped, like a full-screen one', async () => {
+    const d = await srv.webPlayerDisplay('Karte screen');
+    const [zPlain, zCond, plain, cond] = [await image('zp.png'), await image('zc.png'), await image('ip.png'), await image('ic.png')];
+    const ds = await srv.api('POST', '/data-sources', { name: 'Karte', slug: 'karte', type: 'table',
+      config: { columns: ['key', 'value'], rows: [['angebot', ''], ['preis', '4.50']], key_column: 'key' } });
+    assert.equal(ds.slug, 'karte');
+    await srv.api('POST', `/data-sources/${ds.id}/refresh`);
+    const when = { slug: 'karte', path: 'angebot', op: 'truthy' };
+    const L = await srv.api('POST', '/layouts', { name: 'Angebot', zones: [
+      { name: 'A', x_percent: 0, y_percent: 0, width_percent: 60, height_percent: 100 },
+      { name: 'B', x_percent: 60, y_percent: 0, width_percent: 40, height_percent: 100 }] });
+    const zoneA = L.zones.find((z) => z.name === 'A').id;
+    const src = await srv.api('POST', '/playlists', { name: 'Zone A' });
+    await srv.api('POST', `/playlists/${src.id}/items`, { content_id: zPlain.id, duration_sec: 2 });
+    const zc = await srv.api('POST', `/playlists/${src.id}/items`, { content_id: zCond.id, duration_sec: 2 });
+    await srv.api('PUT', `/playlists/${src.id}/items/${zc.id}`, { play_when: when });
+    await srv.api('POST', `/playlists/${src.id}/publish`);
+
+    const pl = await srv.api('POST', '/playlists', { name: 'Karte campaign' });
+    const step = await srv.api('POST', `/playlists/${pl.id}/items`, { layout_ref_id: L.id, duration_sec: 3, zone_sources: { [zoneA]: src.id } });
+    await srv.api('PUT', `/playlists/${pl.id}/items/${step.id}`, { play_when: when });
+    await srv.api('POST', `/playlists/${pl.id}/items`, { content_id: plain.id, duration_sec: 2 });
+    const ic = await srv.api('POST', `/playlists/${pl.id}/items`, { content_id: cond.id, duration_sec: 2 });
+    await srv.api('PUT', `/playlists/${pl.id}/items/${ic.id}`, { play_when: when });
+    await srv.api('POST', `/playlists/${pl.id}/publish`);
+    await srv.api('POST', `/playlists/${pl.id}/assign`, { device_id: d.id });
+
+    const ctx = await browser.createBrowserContext();
+    const page = await playerPage(ctx);
+    try {
+      await page.goto(`${srv.base}/player?k=${encodeURIComponent(d.key)}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => player(page, 'campaignActive()'), 30000), 'the player adopted the campaign');
+      assert.equal(await player(page, 'campaign.steps.length'), 3);
+      assert.equal(await player(page, 'campaign.steps[0]._ds && campaign.steps[0]._ds.angebot'), '', 'the layout step carries the bag');
+      // Two full rounds of the campaign (3 + 2 + 2 s): only the plain full-screen step shows.
+      const steps = new Set(), imgs = new Set();
+      const until = Date.now() + 9000;
+      while (Date.now() < until) {
+        const s = await player(page, `(() => {
+          const st = [...document.querySelectorAll('#playerContainer > .campaign-stage')].pop();
+          return st ? { step: Number(st.dataset.step), imgs: [...st.querySelectorAll('img')].map((i) => i.src) } : null;
+        })()`);
+        if (s) { steps.add(s.step); for (const i of s.imgs) imgs.add(i); }
+        await sleep(150);
+      }
+      assert.deepEqual([...steps], [1], `steps on screen: ${JSON.stringify([...steps])}`);
+      for (const c of [zPlain, zCond, cond]) assert.equal([...imgs].some((i) => i.includes(c.filepath)), false, `${c.filepath} must not show`);
+      assert.ok([...imgs].some((i) => i.includes(plain.filepath)), 'the plain step shows');
+      assert.deepEqual(page.errors, [], 'the player threw');
+    } finally { await ctx.close(); }
+  });
 });

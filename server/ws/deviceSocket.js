@@ -1486,7 +1486,15 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
         attachDataSourceBag(l, device.workspace_id || null);
         return l;
       };
-      const c = require('../lib/campaign').payloadCampaign(db, JSON.parse(campaignRaw), device, processList);
+      // #977: a layout step's own play_when gets what a zone item's gets: a server-side condition
+      // resolved (left out when it fails, stripped when it passes) and the data-source bag attached.
+      const gateStep = (step) => {
+        const l = require('../lib/local-conditions').filterItems([step], device, opts.weather || undefined);
+        if (!l.length) return null;
+        attachDataSourceBag(l, device.workspace_id || null);
+        return l[0];
+      };
+      const c = require('../lib/campaign').payloadCampaign(db, JSON.parse(campaignRaw), device, processList, gateStep);
       if (c) assembled.campaign = c;
     } catch (e) {
       console.warn(`[campaign] structure for ${deviceId} skipped: ${e && e.message}`);
@@ -4187,6 +4195,7 @@ module.exports = function setupDeviceSocket(io) {
 // Used by the BrightSign HTTP capture route: that host cannot deliver over the device socket, but
 // its frame must still land through the same ingest as everyone else's.
 module.exports.ingestScreenshot = ingestScreenshot;
+module.exports.attachDataSourceBag = attachDataSourceBag;   // the dashboard preview's campaign (#977)
 module.exports.validateDeviceToken = validateDeviceToken;
 module.exports.__applyHardwareIdentity = applyHardwareIdentity;
 module.exports.__hasPendingOffline = (deviceId) => pendingOfflines.has(deviceId);
