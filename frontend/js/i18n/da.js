@@ -8672,8 +8672,6 @@ export default {
   'slides.ds_image.pending': "Gem for at hente billedet. Serveren henter det i baggrunden; indtil da, og hvis det ikke kan hentes, vises billedet nedenfor (eller intet).",
   'slides.ds_image.no_source': "Tilføj først en datakilde, og synkronisér den: der skal bruges et felt med en billed-URL.",
   'slides.none_option': "— ingen —",
-
-  'slides.media_missing': "Filen er ikke tilgængelig",
   'slides.qr.tracked_link': "Sporet link",
   'slides.qr.not_tracked': "Ikke sporet",
   'slides.qr.tracked_help': "Vælg et link fra QR-koder for at tælle scanninger. Koden indeholder så dets korte adresse, så linkets destination kan ændres senere uden at ændre denne slide.",

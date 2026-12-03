@@ -8957,8 +8957,6 @@ export default {
   'slides.ds_image.pending': "Salve para buscar a imagem. O servidor a baixa em segundo plano; até lá, e caso não seja possível baixá-la, a foto abaixo (ou nada) é exibida.",
   'slides.ds_image.no_source': "Adicione uma fonte de dados e sincronize-a primeiro: é preciso um campo com a URL de uma imagem.",
   'slides.none_option': "— nenhum —",
-
-  'slides.media_missing': "Arquivo indisponível",
   'slides.qr.tracked_link': "Link rastreado",
   'slides.qr.not_tracked': "Não rastreado",
   'slides.qr.tracked_help': "Escolha um link de Códigos QR para contar as leituras. O código passa a guardar o endereço curto, então o destino do link pode mudar depois sem alterar este slide.",

@@ -4411,8 +4411,6 @@ export default {
   'slides.ds_image.pending': "保存后即可获取图片。服务器会在后台下载；在此之前，或无法获取时，将显示下方的照片（或不显示任何内容）。",
   'slides.ds_image.no_source': "请先添加并同步数据源：需要一个包含图片 URL 的字段。",
   'slides.none_option': "— 无 —",
-
-  'slides.media_missing': "文件不可用",
   'slides.qr.tracked_link': "跟踪链接",
   'slides.qr.not_tracked': "不跟踪",
   'slides.qr.tracked_help': "从“二维码”中选择一个链接即可统计扫描次数。代码随后保存其短地址，因此以后可以更改链接目标而无需修改此幻灯片。",

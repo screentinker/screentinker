@@ -243,7 +243,7 @@ function ensureEditorStyles() {
     /* Media pickers (components/folder-select.js). In an inspector row the open browser also takes the
        label column, which leaves its rows some room in a 290px panel. In the deck bar it floats. */
     .sl-row > .fsel { grid-column:2; min-width:0; }
-    .sl-row > .fsel .fsel-panel { margin-left:-64px; }
+    .sl-row > .fsel .fsel-panel { margin-left:calc(-1 * (var(--sl-label, 56px) + var(--sl-gap, 8px))); }
     .sl-row:has(> .fsel) > label { align-self:start; margin-top:10px; }
     #deckMusicField { position:relative; }
     #deckMusicField .fsel { width:190px; }
@@ -892,13 +892,13 @@ function renderEditor(container) {
             restart in the middle.
           -->
           <div id="deckMusicField" style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
-            ${esc(t('slides.editor.music'))}
-            <select id="deckMusic" class="input" data-media-pick="audio" style="margin:0;padding:3px 6px;font-size:12px;max-width:170px">
+            <span id="deckMusicLabel">${esc(t('slides.deck_music'))}</span>
+            <select id="deckMusic" class="input" data-media-pick="audio" aria-labelledby="deckMusicLabel" style="margin:0;padding:3px 6px;font-size:12px;max-width:170px">
               <option value="">${esc(t('slides.none_option'))}</option>
             </select>
           </div>
           <label id="deckMusicVolWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
-            ${esc(t('slides.editor.music_level'))}
+            ${esc(t('slides.deck_music_level'))}
             <input type="range" id="deckMusicVol" min="0" max="1" step="0.05" style="width:80px">
           </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">

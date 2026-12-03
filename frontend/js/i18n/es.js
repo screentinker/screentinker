@@ -8874,8 +8874,6 @@ export default {
   'slides.ds_image.pending': "Guarda para obtener la imagen. El servidor la descarga en segundo plano; hasta entonces, y si no se puede obtener, se muestra la foto de abajo (o nada).",
   'slides.ds_image.no_source': "Primero añade una fuente de datos y sincronízala: se necesita un campo con una URL de imagen.",
   'slides.none_option': "— ninguno —",
-
-  'slides.media_missing': "Archivo no disponible",
   'slides.qr.tracked_link': "Enlace con seguimiento",
   'slides.qr.not_tracked': "Sin seguimiento",
   'slides.qr.tracked_help': "Elige un enlace de Códigos QR para contar los escaneos. El código guarda entonces su dirección corta, así que el destino del enlace puede cambiar más adelante sin cambiar esta diapositiva.",

@@ -6669,8 +6669,6 @@ export default {
   'slides.ds_image.pending': "Sla op om de afbeelding op te halen. De server downloadt haar op de achtergrond; tot dan, en als ze niet kan worden opgehaald, wordt de foto hieronder (of niets) getoond.",
   'slides.ds_image.no_source': "Voeg eerst een gegevensbron toe en synchroniseer die: er is een veld met een afbeeldings-URL nodig.",
   'slides.none_option': "— geen —",
-
-  'slides.media_missing': "Bestand niet beschikbaar",
   'slides.qr.tracked_link': "Gevolgde link",
   'slides.qr.not_tracked': "Niet gevolgd",
   'slides.qr.tracked_help': "Kies een link uit QR-codes om scans te tellen. De code bevat dan het korte adres, zodat de bestemming van de link later kan veranderen zonder deze dia aan te passen.",

@@ -110,6 +110,10 @@ test('slide media pickers: folders, old decks unchanged, missing files kept', { 
     assert.ok(await waitFor(() => page.$(field('deckMusic')).then(Boolean), 15000, 100), 'the music field is browsable');
     assert.equal(await valueOf('deckMusic'), 'File not available');
     assert.equal(await page.$eval('#deckMusic', (s) => s.value), 'missing-music-id', 'the id stays in the select');
+    // The visible button carries the field's name, not only its value (aria-labelledby: label, then itself).
+    const nameOf = (selectId) => page.$eval(`${field(selectId)} .fsel-trigger`, (b) => (b.getAttribute('aria-labelledby') || '')
+      .split(/\s+/).filter(Boolean).map((i) => document.getElementById(i).textContent.replace(/\s+/g, ' ').trim()).join(', '));
+    assert.match(await nameOf('deckMusic'), /^Music, .*File not available/);
 
     // --- Slide tab: background photo, background video, voiceover
     await page.click('.tabBtn[data-tab="slide"]');
@@ -118,6 +122,8 @@ test('slide media pickers: folders, old decks unchanged, missing files kept', { 
     assert.match(await placeOf('sBgImg'), /Winter/, 'with its folder');
     assert.equal(await valueOf('sBgVid'), 'File not available');
     assert.equal(await valueOf('sVo'), 'File not available');
+    const voLabel = await page.$eval('label[for="sVo"]', (l) => l.textContent.trim());
+    assert.ok((await nameOf('sVo')).startsWith(voLabel + ', '), 'the voiceover button is named by its row label');
     assert.equal(await page.$eval('#sBgImg', (s) => s.hidden), true, 'the plain select is hidden');
 
     await page.$eval(`${field('sBgImg')} .fsel-trigger`, (b) => b.click());
