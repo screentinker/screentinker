@@ -284,7 +284,7 @@ router.get('/settings', (req, res) => {
 async function discoveryForWarnings(workspaceId, s, keys) {
   const privateHosts = privateAi.privateHostsFor(workspaceId);
   const list = async (baseUrl, apiKey) => {
-    try { return await aiModels.discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs: aiTimeout.scaled(6000, workspaceId) }); }
+    try { return await aiModels.discoverModels({ baseUrl, apiKey, privateHosts, workspaceId, timeoutMs: aiTimeout.scaled(6000, workspaceId) }); }
     catch (e) { return { error: scrubSecrets(String((e && e.message) || e), apiKey).slice(0, 200) }; }
   };
   const wantImage = s.image_provider === 'openai' && s.image_base_url && s.image_base_url !== s.base_url
@@ -436,7 +436,7 @@ router.post('/models', async (req, res) => {
   const key = typedKey(req.body && req.body.api_key) || savedKeyFor(req.workspaceId, base_url, which) || 'none';
   let found;
   try {
-    found = await aiModels.discoverModels({ baseUrl: base_url, apiKey: key, privateHosts: privateAi.privateHostsFor(req.workspaceId), timeoutMs: aiTimeout.scaled(15000, req.workspaceId) });
+    found = await aiModels.discoverModels({ baseUrl: base_url, apiKey: key, privateHosts: privateAi.privateHostsFor(req.workspaceId), workspaceId: req.workspaceId, timeoutMs: aiTimeout.scaled(15000, req.workspaceId) });
   } catch (e) {
     return res.status(UPSTREAM_STATUS).json({ error: scrubSecrets(String((e && e.message) || e), key).slice(0, 300) });
   }

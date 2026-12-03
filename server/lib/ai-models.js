@@ -201,13 +201,13 @@ function namesFromOllama(j) {
  * Returns { models: [{id, kind}], dialect }. Throws an Error whose message is safe to show:
  * the upstream text is scrubbed of the key and anything key-shaped, and cut short.
  */
-async function discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs = 15000, fx = aiFetch }) {
+async function discoverModels({ baseUrl, apiKey, privateHosts, workspaceId = null, timeoutMs = 15000, fx = aiFetch }) {
   const base = trimTrailing(String(baseUrl || '').trim(), '/');
   const key = apiKey || 'none';
   const get = async (url) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try { return await fx(url, { headers: { Authorization: `Bearer ${key}` }, signal: controller.signal, privateHosts }); }
+    try { return await fx(url, { headers: { Authorization: `Bearer ${key}` }, signal: controller.signal, privateHosts, workspaceId }); }
     finally { clearTimeout(timer); }
   };
   let raw = null;

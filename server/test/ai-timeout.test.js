@@ -324,3 +324,92 @@ test('an undici header or body timeout counts as a timeout: the planned generati
     assert.equal(r.json.elements.find((e) => e.type === 'text').text, 'Fallback');
   } finally { fx._setTransport(null); }
 });
+
+/* ------------------------------------------------------------------ connect timeout, per-hop policy, ledger */
+
+test('self-hosted: a server that never answers the connect fails fast as a CONNECTION error, not a timeout', async () => {
+  const net = require('node:net');
+  const { selfHostedFetch, CONNECT_TIMEOUT_MS } = require('../lib/ai-fetch-local');
+  const fx = require('../lib/ai-fetch');
+  assert.equal(CONNECT_TIMEOUT_MS, 10000, 'about 10 s, as undici had, and not scaled');
+  // A socket that stays "connecting" for ever: a powered-off box that drops packets.
+  const blackhole = () => { const s = new net.Socket(); s.connecting = true; return s; };
+  const t0 = Date.now();
+  let err = null;
+  try {
+    await selfHostedFetch('http://192.0.2.1:11434/v1/chat/completions', { method: 'POST', body: '{}', connectTimeoutMs: 80, _createConnection: blackhole, signal: AbortSignal.timeout(5000) });
+  } catch (e) { err = e; }
+  assert.ok(err, 'it failed');
+  assert.ok(Date.now() - t0 < 2000, 'fast, not the caller\'s whole budget');
+  assert.equal(err.code, 'ECONNECT_TIMEOUT');
+  assert.notEqual(err.name, 'AbortError');
+  assert.equal(fx.isTimeoutError(err), false, 'not a timeout: the one-shot fallback must not start');
+  assert.match(err.message, /could not connect to 192\.0\.2\.1:11434/);
+  // And a connect that does complete clears the timer: a slow ANSWER is still only our caller's to end.
+  const slow = http.createServer((req, res) => setTimeout(() => { res.writeHead(200); res.end('ok'); }, 200));
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    const r = await selfHostedFetch(`http://127.0.0.1:${slow.address().port}/`, { connectTimeoutMs: 50 });
+    assert.equal(await r.text(), 'ok');
+  } finally { slow.close(); }
+  // undici's own connect timeout is not a timeout either (it never was: fail fast).
+  assert.equal(fx.isTimeoutError(new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'UND_ERR_CONNECT_TIMEOUT', name: 'ConnectTimeoutError' }) })), false);
+});
+
+test('"only private AI": a redirect hop to a public address is refused before anything is sent there', async () => {
+  const privateAi = require('../lib/private-ai');
+  const { aiFetch } = require('../lib/ai-fetch');
+  const seen = [];
+  const lan = http.createServer((req, res) => {
+    seen.push(req.url);
+    if (req.url === '/to-public') { res.writeHead(307, { Location: 'http://93.184.215.14:9/v1/chat/completions' }); return res.end(); }
+    if (req.url === '/to-lan') { res.writeHead(307, { Location: '/final' }); return res.end(); }
+    res.writeHead(200); res.end('lan');
+  });
+  await new Promise((r) => lan.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${lan.address().port}`;
+  privateAi.setOnlyPrivate('org-ai-timeout', true, 'u-to-ad');
+  try {
+    await assert.rejects(
+      aiFetch(`${base}/to-public`, { method: 'POST', body: '{"prompt":"secret"}', workspaceId: WS, signal: AbortSignal.timeout(5000) }),
+      (e) => e.code === 'REDIRECT_REFUSED' && /93\.184\.215\.14:9/.test(e.message) && /private AI only/.test(e.message));
+    // A hop that stays on the private network is followed as before.
+    const ok = await aiFetch(`${base}/to-lan`, { workspaceId: WS, signal: AbortSignal.timeout(5000) });
+    assert.equal(await ok.text(), 'lan');
+    assert.deepEqual(seen, ['/to-public', '/to-lan', '/final']);
+    // The chat call passes its workspace, so the check applies to generation too.
+    const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'ai-upstream.js'), 'utf8');
+    assert.match(src, /privateHosts,\s*\/\/[^\n]*\n\s*workspaceId,/);
+  } finally {
+    privateAi.setOnlyPrivate('org-ai-timeout', false, 'u-to-ad');
+    lan.close();
+  }
+  // Policy off: every hop is allowed; no workspace: no check at all.
+  const { policyHop } = require('../lib/ai-fetch');
+  assert.equal(await policyHop(WS)('http://93.184.215.14:9/'), true);
+  assert.equal(policyHop(null), null);
+});
+
+test('redirect hops keep the outbound-ledger feature captured at the first request', async () => {
+  const ledger = require('../lib/outbound-ledger');
+  const { selfHostedFetch } = require('../lib/ai-fetch-local');
+  const a = http.createServer((req, res) => {
+    if (req.url === '/start') { res.writeHead(302, { Location: '/next' }); return res.end(); }
+    res.writeHead(200); res.end('done');
+  });
+  await new Promise((r) => a.listen(0, '127.0.0.1', r));
+  const origCapture = ledger.captureContext;
+  const origWith = ledger.withContext;
+  const used = [];
+  ledger.captureContext = () => ({ feature: 'ai-design' });
+  ledger.withContext = (ctx, fn) => { used.push(ctx); return origWith(ctx, fn); };
+  try {
+    const r = await selfHostedFetch(`http://127.0.0.1:${a.address().port}/start`, {});
+    assert.equal(await r.text(), 'done');
+    assert.deepEqual(used, [{ feature: 'ai-design' }, { feature: 'ai-design' }], 'both hops ran in the captured context');
+  } finally {
+    ledger.captureContext = origCapture;
+    ledger.withContext = origWith;
+    a.close();
+  }
+});

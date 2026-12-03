@@ -154,7 +154,11 @@ On a self-hosted server the requests to your endpoint are made without Node's bu
 whose own 300-second header and body limits would otherwise end a slow local model's answer
 (Ollama, LM Studio and llama.cpp send nothing until the answer is complete) whatever this setting
 says. If the HTTP client does time out, that counts as a timeout: sign generation still falls back
-to the single prompt. Closing the page still stops the request to your
+to the single prompt. Connecting is still limited to 10 seconds, whatever the scale: a server that
+is switched off or unreachable is reported at once as "could not connect" (a connection error, so
+no fallback is tried against it). Redirects from your endpoint are followed, and with **Allow only
+private AI** on, every redirect target is checked like the endpoint itself: a redirect to an
+address outside your network is refused and nothing is sent there. Closing the page still stops the request to your
 endpoint at once, whatever the scale. Hosted AI image credits are unaffected: hosted providers keep
 their own timeout.
 

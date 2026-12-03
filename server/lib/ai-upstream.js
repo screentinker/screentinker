@@ -108,6 +108,8 @@ async function chatCompletions({ url, key, body, signal, privateHosts, workspace
     body: JSON.stringify(b),
     signal,
     privateHosts,
+    // Lets aiFetch hold every redirect hop to the organization's "only private AI" policy.
+    workspaceId,
   });
 
   const fail = (status, text) => {

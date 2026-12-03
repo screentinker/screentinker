@@ -330,7 +330,7 @@ function start(db, { content, workspaceId, lang, actorReq }) {
       try {
         const doFetch = transport || require('../ai-fetch').aiFetch;
         r = await doFetch(url, { method: 'POST', headers, body: mp.body, signal: ac.signal, maxBytes: 8 * 1024 * 1024,
-          privateHosts: privateAi.privateHostsFor(workspaceId) });
+          privateHosts: privateAi.privateHostsFor(workspaceId), workspaceId });
       } finally { clearTimeout(timer); }
       const text = await r.text();
       if (!r.ok) throw new Error(`The speech-to-text endpoint answered ${r.status}: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);

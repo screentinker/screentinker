@@ -233,13 +233,13 @@ const IMAGE_MODEL = /(stable-?diffusion|\bsd[-_ ]?(xl|1\.5|2|3|turbo)|sdxl|flux|
  * server root ({models:[{name}]}). Returns {models, text_models, image_models, dialect} or throws
  * with a message a person can act on.
  */
-async function listModels({ baseUrl, apiKey, privateHosts, timeoutMs = LIST_TIMEOUT_MS }) {
+async function listModels({ baseUrl, apiKey, privateHosts, workspaceId = null, timeoutMs = LIST_TIMEOUT_MS }) {
   const base = trimTrailing(String(baseUrl || '').trim(), '/');
   const headers = { Authorization: `Bearer ${apiKey || 'none'}` };
   const get = async (url) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try { return await aiFetch(url, { headers, signal: controller.signal, privateHosts }); }
+    try { return await aiFetch(url, { headers, signal: controller.signal, privateHosts, workspaceId }); }
     finally { clearTimeout(timer); }
   };
   let names = null;

@@ -233,7 +233,8 @@ async function generateImage(opts) {
   const onOuter = () => controller.abort();
   if (outer) outer.addEventListener('abort', onOuter, { once: true });
   // 3.0 Private AI: the one LAN host an operator allowed for this organization (lib/ai-fetch.js).
-  const fx = opts.privateHosts ? (u, o) => aiFetch(u, { ...o, privateHosts: opts.privateHosts }) : aiFetch;
+  // workspaceId: every redirect hop is held to the organization's "only private AI" policy (lib/ai-fetch).
+  const fx = (opts.privateHosts || opts.workspaceId) ? (u, o) => aiFetch(u, { ...o, privateHosts: opts.privateHosts, workspaceId: opts.workspaceId }) : aiFetch;
   try {
     if (provider === 'openai' || provider === 'sdcpp') {
       return await openaiCompatGenerate(baseUrl, apiKey || 'none', prompt, model, sizeFor(provider, width, height), controller.signal, { width, height }, fx,

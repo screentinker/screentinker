@@ -92,15 +92,17 @@ const { selfHostedFetch } = require('./ai-fetch-local');
 /*
  * Is this error a timeout of the HTTP client itself (not our AbortController)? undici's own
  * header and body timeouts (UND_ERR_HEADERS_TIMEOUT / UND_ERR_BODY_TIMEOUT, usually as the `cause`
- * of "fetch failed"), and a socket timeout. Callers report these as a timeout, which lets the
+ * of "fetch failed"). Callers report these as a timeout, which lets the
  * planned generation fall back to the one-shot prompt instead of treating them as fatal.
  */
 function isClientTimeout(e) {
   for (let x = e, i = 0; x && i < 4; x = x.cause, i++) {
     const code = String(x.code || '');
     const name = String(x.name || '');
-    if (code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT') return true;
-    if (name === 'HeadersTimeoutError' || name === 'BodyTimeoutError' || name === 'ConnectTimeoutError' || name === 'TimeoutError') return true;
+    // A CONNECT timeout is deliberately not here: a server that is not there is a connection error
+    // (fail fast), not a slow model (fall back). See lib/ai-fetch-local.js CONNECT_TIMEOUT_MS.
+    if (code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT') return true;
+    if (name === 'HeadersTimeoutError' || name === 'BodyTimeoutError' || name === 'TimeoutError') return true;
   }
   return false;
 }
@@ -109,12 +111,36 @@ let override = null;
 /** Tests point this at a pretend endpoint; null restores the real transport. */
 function _setTransport(fn) { override = fn || null; }
 
+/*
+ * ⚠️ "ONLY PRIVATE AI" ON EVERY REDIRECT HOP. The caller checked the first address against its
+ * organization's policy (lib/private-ai.js policyCheck); the self-hosted transport follows
+ * redirects, so each further address is checked the same way before anything is sent to it.
+ * Callers pass `workspaceId` for this; without it (or with the policy off) nothing changes.
+ */
+function policyHop(workspaceId) {
+  if (!workspaceId) return null;
+  // Read only when a redirect actually happens: most requests never need the policy at all.
+  return async (nextUrl) => {
+    const privateAi = require('./private-ai');
+    if (!privateAi.onlyPrivateForWorkspace(workspaceId)) return true;
+    const refused = await privateAi.policyCheck(workspaceId, [nextUrl]);
+    if (refused) {
+      let host = '';
+      try { host = new URL(nextUrl).host; } catch { /* */ }
+      throw Object.assign(new Error(`The AI server redirected to ${host || 'another address'}, which is not on a private network. Your organization allows private AI only, so the request was not sent there.`), { code: 'REDIRECT_REFUSED', status: 403 });
+    }
+    return true;
+  };
+}
+
 function aiFetch(url, opts) {
   if (override) return override(url, opts);
   if (config.selfHosted) {
-    // privateHosts is ours: on a self-hosted server every address is reachable anyway.
-    if (opts && opts.privateHosts) { const { privateHosts, ...rest } = opts; return selfHostedFetch(url, rest); } // eslint-disable-line no-unused-vars
-    return selfHostedFetch(url, opts);
+    // privateHosts and workspaceId are ours: on a self-hosted server every address is reachable
+    // anyway; workspaceId only feeds the per-hop policy check.
+    const { privateHosts, workspaceId, ...rest } = opts || {}; // eslint-disable-line no-unused-vars
+    const checkHop = policyHop(workspaceId);
+    return selfHostedFetch(url, checkHop ? { ...rest, checkHop } : rest);
   }
   return guardedFetch(url, opts);
 }
@@ -122,4 +148,4 @@ function aiFetch(url, opts) {
 /** A timeout of either kind: our own AbortController timer, or the HTTP client's own (isClientTimeout). */
 function isTimeoutError(e) { return !!(e && (e.name === 'AbortError' || isClientTimeout(e))); }
 
-module.exports = { aiFetch, guardedFetch, selfHostedFetch, isClientTimeout, isTimeoutError, _setTransport };
+module.exports = { aiFetch, guardedFetch, selfHostedFetch, isClientTimeout, isTimeoutError, policyHop, _setTransport };
