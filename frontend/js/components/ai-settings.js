@@ -21,22 +21,15 @@ import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { esc } from '../utils.js';
 import { showToast } from './toast.js';
+import { PROVIDERS, guideOptions, localBaseFor } from '../lib/ai-providers.js';
+import { renderProviderGuide } from './ai-provider-guide.js';
 
 /*
- * Providers and the OpenAI-compatible API address each one serves. `images`: the provider has an
+ * Providers, the OpenAI-compatible API address each one serves, and what the "Which AI should I
+ * use?" guide says about them: one list, in lib/ai-providers.js. `images`: the provider has an
  * OpenAI-style /images/generations endpoint at the same address.
  */
-export const PROVIDERS = [
-  { id: 'openai', base: 'https://api.openai.com/v1', images: true, keyUrl: 'https://platform.openai.com/api-keys' },
-  { id: 'azure', base: '', images: true, keyUrl: 'https://portal.azure.com/' },
-  { id: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', images: true, keyUrl: 'https://aistudio.google.com/apikey' },
-  { id: 'openrouter', base: 'https://openrouter.ai/api/v1', images: false, keyUrl: 'https://openrouter.ai/keys' },
-  { id: 'xai', base: 'https://api.x.ai/v1', images: true, keyUrl: 'https://console.x.ai/' },
-  { id: 'anthropic', base: 'https://api.anthropic.com/v1', images: false, keyUrl: 'https://console.anthropic.com/settings/keys' },
-  { id: 'ollama', base: 'http://localhost:11434/v1', images: false, local: true, keyUrl: '' },
-  { id: 'lmstudio', base: 'http://localhost:1234/v1', images: false, local: true, keyUrl: '' },
-  { id: 'other', base: '', images: true, keyUrl: '' },
-];
+export { PROVIDERS };
 
 /** Which preset a saved base URL belongs to, by its host. Never changes the saved value. */
 export function detectProvider(baseUrl) {
@@ -196,6 +189,7 @@ export async function mountAiSettings(host) {
   host.innerHTML = `
     <h3>${esc(t('ai_settings.title'))}</h3>
     <p class="ai-set-lead">${esc(t('ai_settings.lead'))}</p>
+    <div id="aiGuide"></div>
     <div id="aiPrivateBlock"></div>
     <div id="aiCustomBlock">
       <div class="form-group"><label for="aiProvider">${esc(t('ai_settings.provider'))}</label>
@@ -228,7 +222,7 @@ export async function mountAiSettings(host) {
         </select></div>
       <div class="form-group"><label for="aiImageModel">${esc(t('designer.ai.image_model'))}</label>
         <select id="aiImageModelSelect" class="input" hidden aria-label="${esc(t('designer.ai.image_model'))}"></select>
-        <input id="aiImageModel" class="input ai-set-typed" value="${esc(cur.image_model || '')}" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai_settings.type_model'))}: gpt-image-1, dall-e-3">
+        <input id="aiImageModel" class="input ai-set-typed" value="${esc(cur.image_model || '')}" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai_settings.type_model'))}: gpt-image-2.6-sunburst">
         <div class="ai-set-hint" id="aiImageMsg" role="status"></div></div>
       <label class="ai-set-check"><input type="checkbox" id="aiSeparateImage"> <span>${esc(t('ai_settings.separate_images'))}</span></label>
       <div id="aiImageSeparate" hidden>
@@ -252,7 +246,7 @@ export async function mountAiSettings(host) {
     </div>
     <div class="form-group"><label for="aiSttModel">${esc(t('a11y.stt.model'))}</label>
       <select id="aiSttModelSelect" class="input" hidden aria-label="${esc(t('a11y.stt.model'))}"></select>
-      <input id="aiSttModel" class="input ai-set-typed" value="${esc(stt.model || '')}" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai_settings.type_model'))}: whisper-1, gpt-4o-mini-transcribe">
+      <input id="aiSttModel" class="input ai-set-typed" value="${esc(stt.model || '')}" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai_settings.type_model'))}: whisper-1">
       <div class="ai-set-hint" id="aiSttMsg" role="status"></div>
       <div class="ai-set-hint">${esc(t('a11y.stt.privacy'))}</div></div>
 
@@ -288,6 +282,67 @@ export async function mountAiSettings(host) {
   } catch { /* the bring-your-own form still works on its own */ }
   const localActive = () => !!(privateAi && privateAi.isActive());
   const providerOf = () => PROVIDERS.find((p) => p.id === $('#aiProvider').value) || PROVIDERS[PROVIDERS.length - 1];
+
+  /* ---------------------------------------------------------------- "Which AI should I use?" */
+  /**
+   * "Use" in the guide: exactly what choosing the provider in the picker does (applyProvider fills
+   * the address, or moves a local server on a hosted instance to "Local / private"), then the field
+   * the admin needs next is scrolled to and focused: the key, Azure's resource name, or a local
+   * server's address.
+   */
+  function pickFromGuide(id) {
+    const p = PROVIDERS.find((x) => x.id === id);
+    if (!p) return;
+    if (localActive()) {
+      if (p.local) {
+        // Already on "Local / private": offer the usual address, never overwrite a typed one.
+        const pb = host.querySelector('#paiBase');
+        if (pb && !pb.value.trim()) pb.value = localBaseFor(p, pstatus);
+        if (pb) { pb.scrollIntoView({ block: 'center', behavior: 'smooth' }); pb.focus({ preventScroll: true }); }
+        return;
+      }
+      const custom = host.querySelector('input[name="aiMode"][value="custom"]');
+      if (!custom || custom.disabled) return;   // only-private: the guide does not offer it anyway
+      custom.checked = true;
+      custom.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    $('#aiProvider').value = id;
+    $('#aiProvider').dispatchEvent(new Event('change', { bubbles: true }));
+    let target = $('#aiKey');
+    if (localActive()) target = host.querySelector('#paiBase');
+    else if (id === 'azure') target = $('#aiAzureResource');
+    else if (p.local || !p.base) target = $('#aiBaseUrl');   // local, or "Other": the address comes first
+    if (!target) return;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    target.focus({ preventScroll: true });
+  }
+  function renderGuide(status, open) {
+    const options = guideOptions({ status, hostedImages: !!(hosted && hosted.enabled) && !status.only_private });
+    $('#aiGuide').replaceChildren(renderProviderGuide(document, {
+      t, options, open, onPick: pickFromGuide,
+      // Scrolls instead of changing the address: a hash change re-renders Settings and drops this form.
+      onHosted: () => document.getElementById('aiCreditsSection')?.scrollIntoView({ block: 'start' }),
+    }));
+  }
+  // Open on a workspace with no AI yet; a line to click otherwise.
+  renderGuide(pstatus, !cur.base_url && !pstatus.configured);
+  /*
+   * The org admin can switch "Only allow private AI" right here. private-ai.js says what is in force
+   * once the save settles: on a refused save that is the old value again, so the guide is redrawn
+   * either way. Turned off, hosted credits are asked for again (/hosted/status answers
+   * enabled:false while the policy is on), so the "No key" card comes back without a reload. The
+   * server enforces the policy regardless; this only stops the guide offering what would be refused.
+   */
+  host.addEventListener('private-ai:policy', async (e) => {
+    const onlyPrivate = !!(e.detail && e.detail.only_private);
+    pstatus = { ...pstatus, only_private: onlyPrivate };
+    if (!onlyPrivate && e.detail && e.detail.saved) {
+      try { hosted = await api.aiHostedStatus(); } catch { hosted = null; }
+      const note = $('#aiHostedNote');
+      if (note) note.hidden = !(hosted && hosted.enabled) || pstatus.only_private;
+    }
+    renderGuide(pstatus, $('#aiGuide details')?.open);
+  });
 
   /* ---------------------------------------------------------------- status line */
   function setStatus(kind, text) {
@@ -338,7 +393,7 @@ export async function mountAiSettings(host) {
       const radio = host.querySelector('input[name="aiMode"][value="local"]');
       if (radio && !radio.disabled) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
       const pb = host.querySelector('#paiBase');
-      if (pb && !pb.value) pb.value = p.base;
+      if (pb && !pb.value) pb.value = localBaseFor(p, pstatus);
       return;
     }
     state.models = null;

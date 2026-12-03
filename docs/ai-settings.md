@@ -9,22 +9,27 @@ key is stored encrypted and never returned. Workspace admins set it up; everyone
 A server on your own network that should never leave it is set up as **Local / private** instead;
 see [private-ai.md](private-ai.md). Running the models yourself: [local-ai-setup.md](local-ai-setup.md).
 
+Not sure which provider to pick? [ai-providers.md](ai-providers.md) compares them (what each can power
+in ScreenTinker, cost model, where your data goes, setup), and the same comparison is in Settings > AI
+under **Which AI should I use?**
+
 ## The right endpoint URL
 
 The endpoint URL is the API's **base**: the part before `/chat/completions`, `/models` or
-`/images/generations`. These are the ones that work:
+`/images/generations`. These are the ones that work (model names are examples checked on 2026-12-03;
+[ai-providers.md](ai-providers.md) has what each provider can power and the retirement dates):
 
 | Provider | Endpoint URL | Model names |
 |---|---|---|
-| OpenAI | `https://api.openai.com/v1` | `gpt-5.1`, `gpt-4o-mini`; images `gpt-image-1`, `dall-e-3` |
+| OpenAI | `https://api.openai.com/v1` | `gpt-6.2-astra`; images `gpt-image-2.6-sunburst`; captions `whisper-1` (until 2027-02-26) |
 | Azure OpenAI | `https://<resource>.openai.azure.com/openai/v1` (Foundry: `https://<resource>.services.ai.azure.com/openai/v1`) | your **deployment** names |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash`; images `imagen-4.0-generate-001` |
-| OpenRouter | `https://openrouter.ai/api/v1` | `openai/gpt-5.1`, `anthropic/claude-sonnet-4.5` (text only) |
-| xAI | `https://api.x.ai/v1` | `grok-4`; images `grok-2-image` |
-| Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-4-5` (text only) |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.8-flash`; images `gemini-2.5-flash-image` |
+| OpenRouter | `https://openrouter.ai/api/v1` | the maker's name first, e.g. `openai/<model>`, `anthropic/<model>` (text only) |
+| xAI | `https://api.x.ai/v1` | `grok-4.7`; images `grok-imagine-image-2.0` |
+| Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-5-5` (text only) |
 | Ollama | `http://<host>:11434/v1` | `llama3.1:8b` |
 | LM Studio | `http://<host>:1234/v1` | as shown in LM Studio |
-| Other OpenAI-compatible proxy | the proxy's base, usually ending `/v1` | as the proxy names them, e.g. `openai/gpt-5.1` |
+| Other OpenAI-compatible proxy | the proxy's base, usually ending `/v1` | as the proxy names them, e.g. `openai/<model>` |
 
 Not an API: `gemini.google.com`, `aistudio.google.com`, `chatgpt.com` / `chat.openai.com`,
 `claude.ai`, `copilot.microsoft.com`, `grok.com`. These are the chat websites; Save says which API

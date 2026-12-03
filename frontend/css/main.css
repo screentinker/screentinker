@@ -3360,6 +3360,37 @@ a.stock-credit:hover { text-decoration: underline; color: var(--text-secondary);
 .ai-set-warnings { margin: 12px 0 0; padding: 10px 12px 10px 28px; border: 1px solid var(--warning); border-radius: var(--radius); font-size: 12px; max-width: 70ch; }
 .ai-set-warnings li { margin: 2px 0; overflow-wrap: anywhere; }
 .ai-set-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+/* Settings > AI: "Which AI should I use?" (components/ai-provider-guide.js) */
+.ai-guide { margin: 4px 0 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-secondary); max-width: 960px; }
+.ai-guide-summary { cursor: pointer; padding: 10px 12px; font-weight: 600; font-size: 13px; color: var(--accent); }
+.ai-guide-body { padding: 0 12px 12px; }
+.ai-guide-policy { font-size: 12px; color: var(--text-secondary); margin: 6px 0; }
+.ai-guide-recs { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; }
+.ai-guide-rec { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); flex-wrap: wrap; }
+.ai-guide-rec-text { display: flex; flex-direction: column; gap: 2px; font-size: 12px; min-width: 0; flex: 1 1 220px; }
+.ai-guide-rec-text span { color: var(--text-muted); }
+.ai-guide-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+.ai-guide-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); font-size: 12px; min-width: 0; }
+.ai-guide-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.ai-guide-name { font-size: 13px; color: var(--text-primary); }
+.ai-guide-badge { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); white-space: nowrap; }
+.ai-guide-badge.is-easy { border-color: var(--success); color: var(--success); }
+.ai-guide-badge.is-advanced { border-color: var(--warning); color: var(--warning); }
+.ai-guide-caps { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px 10px; flex-wrap: wrap; }
+.ai-guide-cap { display: inline-flex; gap: 4px; align-items: baseline; }
+.ai-guide-cap-mark { font-weight: 700; width: 1em; text-align: center; }
+.ai-guide-cap.is-yes .ai-guide-cap-mark { color: var(--success); }
+.ai-guide-cap.is-no .ai-guide-cap-mark { color: var(--text-muted); }
+.ai-guide-cap.is-some .ai-guide-cap-mark { color: var(--warning); }
+.ai-guide-cap-val { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ai-guide-facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; }
+.ai-guide-facts dt { color: var(--text-muted); }
+.ai-guide-facts dd { margin: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ai-guide-models { font-family: ui-monospace, monospace; font-size: 11px; }
+.ai-guide-note { margin: 0; color: var(--text-muted); }
+.ai-guide-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+.ai-guide-link { color: var(--accent); font-size: 12px; }
+.ai-guide-foot { margin-top: 10px; }
 .translate-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .translate-head-actions .btn { white-space: nowrap; }
 [data-badge] { margin: 6px 0; }
