@@ -66,6 +66,9 @@ URL to use instead (Copilot has no OpenAI-compatible API).
    as text** is unticked.
 7. **Sign layouts: Review layouts with a second AI pass** (off by default). See below. Saved by its
    own request, so it also applies when the Local / private provider is chosen.
+8. **AI model speed**: **Normal (1x)**, **Slow, e.g. a local model on a CPU (2x)** or **Very slow
+   (4x)**, or the instance default. See [Timeouts](#timeouts). Saved with the layout review switch,
+   so it also applies to the Local / private provider.
 
 Key fields are marked so password managers do not fill a saved login password into them.
 
@@ -116,9 +119,42 @@ through the same endpoint checks. Slow models keep working: the plan gets 60 sec
 90, and whenever either fails or runs out of time the single prompt still gets its full old
 180-second budget on top, so a model that answered the old prompt in time still does. A press
 never takes longer than 5.5 minutes; the review only runs when at least 45 seconds of that are
-left. Closing the page stops the request to your endpoint, and any image generation still to come
+left. All of these are the 1x numbers: **AI model speed** multiplies them (see
+[Timeouts](#timeouts)). Closing the page stops the request to your endpoint, and any image generation still to come
 for that press. Generated text never uses hosted AI credits, which pay for
 images only.
+
+## Timeouts
+
+Every AI timeout is multiplied by one number, the **AI model speed** (`server/lib/ai-timeout.js`):
+
+| Call | At 1x |
+|---|---|
+| Sign generation: plan / fill / review / single-prompt fallback / ceiling | 60 s / 90 s / 45 s / 180 s / 5.5 min |
+| Layered slide plan, each image generation (Designer, backgrounds, layers) | 180 s each |
+| **Test** | 30 s |
+| Model discovery (**Load models**, the check on Save, Local / private) | 15 s (6 s for the check on Save) |
+| Local / private chat calls (starter content, suggestions) | 180 s |
+| Speech-to-text (captions) | 10 min |
+
+At 2x a sign gets 120 s to plan, 360 s for the fallback and an 11-minute ceiling; at 4x everything
+is four times as long. The scale is:
+
+1. the workspace's own choice in Settings > AI (1x, 2x or 4x), set by a workspace admin; else
+2. the instance default, the environment variable `AI_TIMEOUT_SCALE` (a number, clamped to 0.5 to 6;
+   for example `AI_TIMEOUT_SCALE=3` on a server whose only model runs on a CPU); else
+3. 1x.
+
+A workspace can only give its model more time. Shortening the defaults (down to 0.5x) is for the
+server operator, through `AI_TIMEOUT_SCALE`. Closing the page still stops the request to your
+endpoint at once, whatever the scale. Hosted AI image credits are unaffected: hosted providers keep
+their own timeout.
+
+⚠️ **A proxy in front of the server has its own limit.** The hosted service runs behind Cloudflare,
+which ends any single request after 100 seconds; many reverse proxies default to 60. A longer
+timeout here only helps a press that is not cut off by the proxy first, so on a self-hosted server
+behind nginx or similar, raise its `proxy_read_timeout` too. On the hosted service a press that
+needs more than 100 seconds only succeeds once generation runs in the background.
 
 ## How models are classified
 
@@ -170,8 +206,12 @@ sends it); the URL checks always run.
 - `POST /api/ai/models` `{ base_url, api_key?, which? }` returns `{ models: [id], entries: [{ id, kind }], dialect, suggested: { chat, image, speech } }`. `which: "image"` uses the saved image key. The saved key is used only when `base_url` is on the same origin it was saved for.
 - `POST /api/ai/test` `{ base_url?, model?, api_key? }` (defaults: the saved settings) returns `{ ok: true, ms, reply }` or `{ ok: false, status, error }`, always HTTP 200 so the provider's words survive a proxy.
 - `PUT /api/ai/settings` returns `{ ok: true, warnings }`.
-- `GET /api/ai/settings` includes `warnings` about the saved URLs (no network), and `layout_review`.
-- `PUT /api/ai/settings/layout` `{ layout_review: true|false }` turns the layout review pass on or off.
+- `GET /api/ai/settings` includes `warnings` about the saved URLs (no network), `layout_review`,
+  `timeout_scale` (the workspace's choice, `null` for the default), `timeout_scale_default` (from
+  `AI_TIMEOUT_SCALE`) and `timeout_scale_effective`.
+- `PUT /api/ai/settings/layout` `{ layout_review?: true|false, timeout_scale?: 1|2|4|null }` saves
+  whichever of the two is in the body (`null` returns the speed to the instance default; any other
+  value is refused with 400). An empty body turns the review off, as it always did.
 - `POST /api/ai/generate-slide` and `POST /api/ai/generate-design` (editor) accept optional
   `width`, `height` (slides only), `viewing_distance_m` and `screen_diagonal_in`, and
   answer with an extra `layout` object (`planned`, `archetype`, `regions`, `reviewed`, `fixes`, `dropped`, `notes`).

@@ -217,6 +217,7 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `SELF_HOSTED` | First user gets all features unlocked | `false` |
 | `OUTBOUND_ALLOW_HOSTS` | Hosts, `*.suffixes`, IPs or CIDRs that calendars, data sources, webhooks, OIDC and AI may reach on a private network (refused by default). Cloud metadata stays blocked. See [Outbound requests](docs/outbound-requests.md). | _(none)_ |
 | `OUTBOUND_ALLOW_PRIVATE` | Open every private-network range at once (single-tenant installs) | `false` |
+| `AI_TIMEOUT_SCALE` | Multiplies every AI timeout (sign and image generation, Test, model discovery, speech-to-text) for workspaces that have not chosen an **AI model speed** in Settings > AI. A number, clamped to `0.5`..`6`; `2` or `3` suits a model running on a CPU. Only this variable can go below 1. A reverse proxy's own read timeout still applies. See [AI timeouts](docs/ai-settings.md#timeouts). | `1` |
 | `HIDE_BILLING` | Hide the Subscription nav item + billing view; `#/billing` redirects to the dashboard (UI-only, opt-in) | `false` |
 | `DISABLE_REGISTRATION` | Block new account creation (including OAuth auto-signup). First-user setup on an empty DB is still allowed. | `false` |
 | `DISABLE_HOMEPAGE` | Redirect `/` to `/app` instead of serving the marketing landing page. For internal-only self-hosted deployments. | `false` |

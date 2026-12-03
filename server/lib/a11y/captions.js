@@ -321,7 +321,8 @@ function start(db, { content, workspaceId, lang, actorReq }) {
       const headers = { 'content-type': mp.type };
       if (key) headers.authorization = `Bearer ${key}`;
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), STT_TIMEOUT_MS);
+      // The 1x allowance, scaled by the workspace's "AI model speed" (lib/ai-timeout).
+      const timer = setTimeout(() => ac.abort(), require('../ai-timeout').scaled(STT_TIMEOUT_MS, workspaceId));
       let r;
       try {
         const doFetch = transport || require('../ai-fetch').aiFetch;

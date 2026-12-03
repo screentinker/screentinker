@@ -3713,6 +3713,11 @@ const migrations = [
    * NULL is off, which is the default.
    */
   'ALTER TABLE ai_settings ADD COLUMN layout_review INTEGER',
+  /*
+   * AI model speed (lib/ai-timeout.js, docs/ai-settings.md): a multiplier over every AI timeout, one
+   * of 1, 2 or 4. Nullable and additive: NULL is "use the instance default" (env AI_TIMEOUT_SCALE).
+   */
+  'ALTER TABLE ai_settings ADD COLUMN timeout_scale REAL',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.

@@ -233,12 +233,12 @@ const IMAGE_MODEL = /(stable-?diffusion|\bsd[-_ ]?(xl|1\.5|2|3|turbo)|sdxl|flux|
  * server root ({models:[{name}]}). Returns {models, text_models, image_models, dialect} or throws
  * with a message a person can act on.
  */
-async function listModels({ baseUrl, apiKey, privateHosts }) {
+async function listModels({ baseUrl, apiKey, privateHosts, timeoutMs = LIST_TIMEOUT_MS }) {
   const base = trimTrailing(String(baseUrl || '').trim(), '/');
   const headers = { Authorization: `Bearer ${apiKey || 'none'}` };
   const get = async (url) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), LIST_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try { return await aiFetch(url, { headers, signal: controller.signal, privateHosts }); }
     finally { clearTimeout(timer); }
   };
@@ -380,7 +380,8 @@ function extractJson(content) {
  * Errors come back as {error, status, code?}, never thrown, and never carry the prompt. Enforces
  * the organization policy and the outbound rules for private hosts before anything is sent.
  */
-async function chatJson({ workspaceId, system, user, temperature = 0.2, timeoutMs = CHAT_TIMEOUT_MS }) {
+// CHAT_TIMEOUT_MS is the 1x number; the workspace's "AI model speed" scales it (lib/ai-timeout).
+async function chatJson({ workspaceId, system, user, temperature = 0.2, timeoutMs = require('./ai-timeout').scaled(CHAT_TIMEOUT_MS, workspaceId) }) {
   const row = settingsRow(workspaceId);
   if (!row || !row.base_url || !row.model) {
     return { error: 'AI is not set up for this workspace.', status: 400, code: 'not_configured' };
@@ -430,7 +431,7 @@ module.exports = {
   allowedHosts, privateHostsFor, isHostAllowed, addAllowedHost, removeAllowedHost,
   classify, reachability,
   onlyPrivate, onlyPrivateForWorkspace, upstreamBodyLoggable, setOnlyPrivate, policyCheck, POLICY_ERROR,
-  settingsRow, status, listModels, extractJson, chatJson,
+  settingsRow, status, listModels, extractJson, chatJson, LIST_TIMEOUT_MS,
   IMAGE_MODEL,
   _setLookup,
 };

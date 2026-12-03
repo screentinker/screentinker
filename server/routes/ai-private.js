@@ -120,7 +120,8 @@ router.post('/test', async (req, res) => {
     if (row && row.provider_kind === 'local' && row.base_url === base) savedKey = require('../lib/secretbox').decrypt(row.api_key_enc);
   }
   try {
-    const list = await privateAi.listModels({ baseUrl: base, apiKey: key || savedKey, privateHosts: privateAi.privateHostsFor(req.workspaceId) });
+    const list = await privateAi.listModels({ baseUrl: base, apiKey: key || savedKey, privateHosts: privateAi.privateHostsFor(req.workspaceId),
+      timeoutMs: require('../lib/ai-timeout').scaled(privateAi.LIST_TIMEOUT_MS, req.workspaceId) });
     res.json({ ...base_info, reachable: true, ...list });
   } catch (e) {
     res.status(400).json({ ...base_info, reachable: false, error: e.message });
