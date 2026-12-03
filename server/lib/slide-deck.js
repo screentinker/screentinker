@@ -251,6 +251,8 @@ function sanitizeStored(templateIn, fieldsIn) {
       // Only when set, as with gradient: a deck saved before exits existed keeps its exact stored
       // shape, so its published widget config does not change and no screen reloads for nothing.
       ...(e.exit ? { exit: e.exit } : {}),
+      // "Show when ..." (lib/slide-visibility.js), already in its stored shape. Only when set.
+      ...(e.visibleWhen ? { visible_when: e.visibleWhen } : {}),
       ...storedCfg(e),
     })),
   };

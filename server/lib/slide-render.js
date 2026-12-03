@@ -33,6 +33,8 @@ const MAX_ELEMENTS = 40;
 const MAX_SLIDE_VIDEOS = 2;
 const MAX_FIELD_CHARS = 2000;
 const MAX_FIELDS = 60;
+// A value a visibility condition reads is compared, never shown: a date, a number, a status word.
+const MAX_VIS_VALUE = 500;
 
 /*
  * The entrance vocabulary, as CSS keyframe names.
@@ -90,6 +92,7 @@ const EASINGS = Object.freeze({
  */
 const slideFonts = require('./slide-fonts');
 const { FIX_HOUR_CYCLE_JS } = require('./hour-cycle');
+const slideVis = require('./slide-visibility');
 
 /*
  * ⚠️ FOUR FLAGS, AND `text` AND `glyphs` ARE NOT THE SAME QUESTION.
@@ -477,6 +480,12 @@ function normalizeSlide(raw) {
        * without one normalizes to exactly the object it always did.
        */
       ...(IMAGE_DS_KINDS.has(kind) && dsImages.normalizeBinding(src.content_ds) ? { contentDs: dsImages.normalizeBinding(src.content_ds) } : {}),
+      /*
+       * "Show this element when ...": a data field, a time or a weekday (lib/slide-visibility.js).
+       * Present only when set, so a slide without one normalizes to exactly the object it always
+       * did and its page stays byte for byte the same (screens cache it by widget_rev).
+       */
+      ...(slideVis.normalize(src.visible_when) ? { visibleWhen: slideVis.normalize(src.visible_when) } : {}),
       style: {
         color: color(style.color, '#FFFFFF'),
         /*
@@ -1149,6 +1158,51 @@ const PATCH_SCRIPT = `<script>
 </script>`;
 
 /*
+ * "Show this element when ..." on the screen itself (lib/slide-visibility.js).
+ *
+ * ⚠️ THE PAGE RE-EVALUATES; THE SERVER ONLY PAINTS THE FIRST FRAME. A slide page is cached for a
+ * year by its rev and re-rendered only when its data changes, so a condition like "now between
+ * start and end" decided once on the server would never flip at 14:00. The server marks hidden
+ * elements `vh` so the first paint is right (and stays right on an engine whose script never
+ * runs); this script then runs the same evaluator every second, in the screen's zone, and again
+ * when a data patch (#790) brings new values. No player change: everything is in the page.
+ *
+ * The evaluator's own source is inlined, so the screen runs exactly the code the tests cover.
+ * Values travel as JSON in an escaped attribute and are only ever compared, never inserted.
+ */
+const VIS_SOURCE = require('node:fs').readFileSync(require.resolve('./slide-visibility'), 'utf8');
+// security-ok(server-html-interp): VIS_SOURCE is this repository's own lib/slide-visibility.js read at load, no request data; the tests pin it free of any closing-tag sequence
+const VIS_SCRIPT = `<script>
+${VIS_SOURCE}
+(function(){
+  var V=window.STSlideVis, stage=document.querySelector('.stage');
+  if(!V||!stage) return;
+  var vals={}, tz=stage.getAttribute('data-st-tz')||'';
+  try{ vals=JSON.parse(stage.getAttribute('data-st-vv')||'{}')||{}; }catch(e){ vals={}; }
+  var els=document.querySelectorAll('[data-st-vc]'), conds=[];
+  for(var i=0;i<els.length;i++){ var c=null; try{ c=JSON.parse(els[i].getAttribute('data-st-vc')); }catch(e){} conds.push(c); }
+  function run(){
+    var now=new Date().getTime();
+    for(var i=0;i<els.length;i++){
+      var show=conds[i]?V.evaluate(conds[i],vals,now,tz):true, cls=' '+els[i].className+' ';
+      var hidden=cls.indexOf(' vh ')>=0;
+      if(show&&hidden) els[i].className=cls.replace(' vh ',' ').replace(/^\\s+|\\s+$/g,'');
+      else if(!show&&!hidden) els[i].className+=' vh';
+    }
+  }
+  run();
+  setInterval(run,1000);
+  window.addEventListener('message',function(ev){
+    var d=ev.data;
+    if(!d||d.type!=='st-ds-patch'||!d.fields||typeof d.fields!=='object') return;
+    var hit=false;
+    for(var k in d.fields){ if(Object.prototype.hasOwnProperty.call(d.fields,k)&&Object.prototype.hasOwnProperty.call(vals,k)){ vals[k]=d.fields[k]; hit=true; } }
+    if(hit) run();
+  });
+})();
+</script>`;
+
+/*
  * #790: like interpolateDataSources but returns the PIECES, so the renderer can wrap each
  * {{ds:slug.key}} value in its own <span data-ds="slug.key"> for live patching. Each piece is
  * escaped on its own at the call site, so the output is identical in text to the plain path, just
@@ -1270,6 +1324,31 @@ function renderSlideHtml(rawConfig, opts = {}) {
     const generic = f.format === 'otf' || f.format === 'ttf' ? 'sans-serif' : 'sans-serif';
     return `'${f.css_family}', ${generic}`;
   };
+
+  /*
+   * "Show this element when ..." (lib/slide-visibility.js). The values the conditions read, raw,
+   * keyed 'slug.key' like the #790 field patch, with null for a field that has no value yet so a
+   * later patch can still fill it. Only computed when an element has a condition: every other
+   * slide renders byte for byte as before.
+   */
+  const visConds = slide.elements.map((e) => e.visibleWhen || null);
+  const hasVis = visConds.some(Boolean);
+  const visTz = hasVis && typeof opts.timezone === 'string' && opts.timezone.length <= 64 && TZ_RE.test(opts.timezone)
+    ? opts.timezone : '';
+  const visNow = Number.isFinite(opts.now) ? opts.now : Date.now();
+  const visValues = {};
+  for (const c of visConds) {
+    for (const tag of slideVis.refs(c)) {
+      const k = slideVis.tagKey(tag);
+      if (!k || Object.prototype.hasOwnProperty.call(visValues, k)) continue;
+      const m = /^\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}\}$/.exec(tag);
+      let v;
+      try { v = resolveData && m ? resolveData(m[1], m[2]) : undefined; } catch (_) { v = undefined; }
+      if (typeof v === 'string') v = v.slice(0, MAX_VIS_VALUE);
+      else if (typeof v !== 'number' && typeof v !== 'boolean') v = null;
+      visValues[k] = v;
+    }
+  }
 
   // Decoders left for element videos once a background video has taken its one.
   let videoBudget = MAX_SLIDE_VIDEOS - (slide.backgroundVideoContentId ? 1 : 0);
@@ -1411,6 +1490,13 @@ function renderSlideHtml(rawConfig, opts = {}) {
     }
     return `<div class="e t" style="${css.filter(Boolean).join(';')}">${escapeHtml(fields[e.slot] || '')}</div>`;
   }).map((html, i) => {
+    // A condition rides as data on the element; `vh` hides it until (or while) it does not hold.
+    const cond = visConds[i];
+    if (cond) {
+      const shown = slideVis.evaluate(cond, visValues, visNow, visTz);
+      // security-ok(server-html-interp): the condition is normalizeSlide's output (allowlisted ops, tags matched by a strict regex, a 200-char value) and is escapeHtml'd as a whole
+      html = html.replace(/^<div class="e/, `<div data-st-vc="${escapeHtml(JSON.stringify(cond))}" class="e${shown ? '' : ' vh'}`);
+    }
     /*
      * An exit is carried as data and armed by EXIT_SCRIPT, never written into the style above: when
      * it starts depends on how long THIS mount of the slide stays up, which only the player knows
@@ -1423,7 +1509,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
     const attr = `data-st-x="${EXIT_ANIMATIONS[x.animation]}" data-st-xd="${x.duration}" data-st-xl="${x.lead}"`
       + ` data-st-xe="${escapeHtml(EASINGS[x.easing])}" data-st-xi="${m ? m.delay + m.duration : 0}"`;
     // security-ok(server-html-interp): attr is built from normalizeSlide's output only: a name from the fixed EXIT_ANIMATIONS map, clamped numbers, and an escapeHtml'd easing
-    return html.replace(/^<div class="e/, `<div ${attr} class="e`);
+    return html.replace(/^<div /, `<div ${attr} `);
   }).join('\n    ');
 
   /*
@@ -1539,7 +1625,13 @@ function renderSlideHtml(rawConfig, opts = {}) {
      overflow:hidden clips to the stage rather than to the page, so nothing spills into the bars. */
   .stage { position:relative; width:100%; height:100%; overflow:hidden;
            background:${slide.transparent ? 'transparent' : slide.background}; container-type:size; }
-  .e { position:absolute; }
+  .e { position:absolute; }${hasVis ? `
+  /* An element whose "show when" does not hold right now (lib/slide-visibility.js). Each one
+     with a condition sits on its own layer: Android 7's WebView (Chrome 53) left a black band
+     where an element on the stage's layer was taken away, because it did not repaint what was
+     under it. On its own layer there is nothing to repaint; the layer is simply dropped. */
+  [data-st-vc] { will-change:transform; backface-visibility:hidden; -webkit-backface-visibility:hidden; }
+  .e.vh { display:none !important; }` : ''}
   /* Both fill the stage and sit beneath every element, in source order: photo, then scrim. */
   /* no-repeat matters: background-size:cover cannot compute a cover scale for an image with no
      intrinsic size (an SVG logo/wordmark, or an image whose dimensions have not loaded yet), and
@@ -1583,14 +1675,17 @@ function renderSlideHtml(rawConfig, opts = {}) {
   @keyframes st-zoom-out    { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:scale(.86) } }
   @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}
 </style></head>
-<body><div class="stage">
+<body><div class="stage"${hasVis
+    // security-ok(server-html-interp): a zone matched by TZ_RE and a JSON object of data values, both escapeHtml'd into attributes; the page only compares them
+    ? ` data-st-tz="${escapeHtml(visTz)}" data-st-vv="${escapeHtml(JSON.stringify(visValues))}"` : ''}>
     ${bgLayers}
     ${body}
 </div>${fitScript}${slide.elements.some((e) => KINDS[e.kind].live) ? LIVE_SCRIPT : ''}${
   /data-st-cid=/.test(body) || /data-st-cid=/.test(bgLayers) ? MEDIA_SCRIPT : ''}${
   slide.elements.some((e) => e.exit) ? EXIT_SCRIPT : ''}${
   faces || customFaces ? FONT_SCRIPT : ''}${
-  fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}</body></html>`;
+  fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}${
+  hasVis ? VIS_SCRIPT : ''}</body></html>`;
 }
 
 module.exports = {
@@ -1602,5 +1697,5 @@ module.exports = {
   GRADIENT_TYPES, fillCss, gradientPaint,
   // Exported for tests: the QR matrix and the constant script are the two pieces whose properties
   // have to be asserted directly rather than inferred from a rendered document.
-  qrSvg, LIVE_SCRIPT, FONT_SCRIPT,
+  qrSvg, LIVE_SCRIPT, FONT_SCRIPT, VIS_SCRIPT,
 };

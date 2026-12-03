@@ -257,6 +257,20 @@ paths it uses (`FONT_SCRIPT`, `st-slide-fonts`); the player fetches them same-or
 worker, which keeps them (`rd-fonts-v1`, cache-first, spared by activate), and sends back those that
 failed; the frame adds them as `FontFace`s. `slide-media-offline-e2e` asserts the Inter face offline.
 
+**Slide element conditions ("show this element when").** No player code: the condition, the field
+values and the screen's zone travel in the slide page (`/api/widgets/:id/render?device=`), which
+decides the first frame on the server and then re-checks every second and on each #790 field patch
+with an inlined ES5 script (`server/lib/slide-visibility.js`). So every player that frames the
+page has it, offline included, since a held page keeps checking on its own clock. Engines without
+`Intl.DateTimeFormat#formatToParts` (Chrome 53 era) evaluate on the panel's local clock, which is
+the screen's zone on a correctly set panel. Elements with a condition get their own compositing
+layer: Android 7's WebView (Chrome 53) left a black band where a hidden element had been painted
+without it. Tested on the web player (headless Chrome, `slide-visibility-e2e`), Android 7.0
+(WebView 53) and Android 14 (WebView 113) emulators, and the native player on Windows 11
+(PySide6 6.8.3, QtWebEngine on Chromium 122); Linux and the Pi run that same native engine but were
+not run here. Roku and other `render.server_raster` screens get a still frame of the page in
+the screen's zone, so a time condition changes there only at the frame's next refresh.
+
 **Bundle skip (#649).** A bundle may post `{ type: 'screentinker:skip', reason? }` to its parent
 and the player moves on at once without counting a play ([html-bundles.md](html-bundles.md) has the
 contract). The rules — which message counts, the reason's shape, and the once-per-pass guard — are
