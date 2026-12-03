@@ -478,9 +478,11 @@ async function renderClients(panel) {
     const host = panel.querySelector('#batchContent');
     if (host.innerHTML) { host.innerHTML = ''; return; }
     host.innerHTML = '<div style="color:var(--text-muted);font-size:12px">Loading your content…</div>';
+    // ⚠️ getAllContent, not a bare GET /content (newest 100 only), #1068 and #417.
     let mine = [];
-    try { mine = await api.get('/content'); } catch (e) { mine = []; }
-    host.innerHTML = mine.length
+    let truncated = false;
+    try { ({ items: mine, truncated } = await api.getAllContent()); } catch (e) { mine = []; }
+    host.innerHTML = (truncated ? truncatedNote() : '') + (mine.length
       ? `<div style="max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:6px">
            ${mine.map((c) => `
              <label style="display:block;font-size:13px;margin:2px 0">
@@ -488,7 +490,7 @@ async function renderClients(panel) {
                <span style="color:var(--text-muted)">${esc(fmtBytes(c.file_size || 0))}</span>
              </label>`).join('')}
          </div>`
-      : '<div style="color:var(--text-muted);font-size:12px">Your library is empty.</div>';
+      : '<div style="color:var(--text-muted);font-size:12px">Your library is empty.</div>');
   });
 
   panel.querySelector('#batchSend')?.addEventListener('click', async () => {
@@ -571,8 +573,10 @@ async function renderClients(panel) {
       if (host.innerHTML) { host.innerHTML = ''; return; }   // toggle
 
       host.innerHTML = '<div style="color:var(--text-muted);font-size:12px">Loading your content…</div>';
+      // ⚠️ getAllContent, not a bare GET /content (newest 100 only), #1068 and #417.
       let mine = [];
-      try { mine = await api.get('/content'); } catch (e) { mine = []; }
+      let truncated = false;
+      try { ({ items: mine, truncated } = await api.getAllContent()); } catch (e) { mine = []; }
       // Remote and YouTube items travel as rows with no bytes; uploads are the interesting case.
       const spaces = (orgs || []).filter((o) => o.nodeId === nodeId);
 
@@ -584,6 +588,7 @@ async function renderClients(panel) {
               ${spaces.map((o) => `<option value="${esc(o.workspaceId || '')}">${esc(o.name)}</option>`).join('')}
             </select>
           </label>
+          ${truncated ? truncatedNote() : ''}
           ${mine.length ? `
             <div style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:6px">
               ${mine.map((c) => `
@@ -1240,6 +1245,11 @@ function writeGrantBlock(u, caps) {
         <div data-log-body style="margin-top:8px;font-size:12px;color:var(--text-muted)">Loading…</div>
       </details>
     </details>`;
+}
+
+// Shown above a content list that getAllContent cut at its ceiling, so it does not read as complete.
+function truncatedNote() {
+  return `<div style="color:var(--warning,#d97706);font-size:12px;margin-bottom:6px">${esc(t('playlist.library_truncated'))}</div>`;
 }
 
 /** Bytes for humans. Mirrors grants.describeBytes on the server so both sides read the same. */

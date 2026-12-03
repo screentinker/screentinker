@@ -386,7 +386,7 @@ function parseDirectoryImport(text) {
  * filtered down to images on the client — so a workspace whose last hundred uploads were videos
  * showed an EMPTY image picker while its library was full of images, and the search box could not
  * find them either because it only ever filtered what had already been fetched. Ask the server for
- * images, and ask it for as many as it will give.
+ * images, and page through all of them (api.getAllContent, #1068).
  */
 export function openContentPicker({ multiple = false, title, returnItem = false } = {}) {
   return new Promise(async (resolve) => {
@@ -402,6 +402,7 @@ export function openContentPicker({ multiple = false, title, returnItem = false 
         </div>
         <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px">${t('widget.picker.drop_hint')}</div>
         <div id="cpStatus" style="display:none;font-size:12px;margin-bottom:8px"></div>
+        <div id="cpTruncated" hidden style="font-size:12px;margin-bottom:8px;color:var(--warning,#d97706)"></div>
         <div id="cpList" style="flex:1;overflow-y:auto;min-height:200px"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap">
           <div style="font-size:12px;color:var(--text-muted)" id="cpSelCount"></div>
@@ -550,9 +551,15 @@ export function openContentPicker({ multiple = false, title, returnItem = false 
     updateCount();
     renderList();
 
-    // ⚠️ Images, and the server's maximum — see the note above this function.
-    try { items = await API('/content?type=image&limit=500'); } catch { items = []; }
+    // ⚠️ Images, and ALL of them (#1068): one page of 500 hid every older image from the picker
+    // and from its search. getAllContent pages to the same 5,000 ceiling as the playlist picker
+    // (#417) and says when it stopped there.
+    let truncated = false;
+    try { ({ items, truncated } = await api.getAllContent({ type: 'image' })); } catch { items = []; }
     items = (items || []).filter(i => (i.mime_type || '').startsWith('image/'));
+    // Its own line, not cpStatus: an upload clears cpStatus, and the list is still cut after one.
+    const truncEl = overlay.querySelector('#cpTruncated');
+    if (truncEl && truncated) { truncEl.textContent = t('playlist.library_truncated'); truncEl.hidden = false; }
     renderList();
   });
 }

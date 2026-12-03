@@ -91,7 +91,7 @@ const QR_LEVELS = [['L', 'slides.props.qr_level_l'], ['M', 'slides.props.qr_leve
 
 const state = {
   decks: [], deck: null, si: 0, ei: 0, tab: 'content',
-  dirty: false, saving: false, contentIndex: null,
+  dirty: false, saving: false, contentIndex: null, contentTruncated: false, contentTruncatedSaid: false,
   // The multi-selection, as element indices. `ei` is its primary member (the one the inspector
   // shows and the handles sit on); a `sel` that does not contain `ei` is stale and means [ei].
   sel: [],
@@ -679,6 +679,7 @@ async function openDeck(container, id) {
      */
     const repaired = state.deck.doc.slides.reduce((n, sl) => n + repairSlots(sl), 0);
     if (repaired) state.dirty = true;
+    if (state.contentTruncated) await backfillDeckContent();
     undoHistory.reset(snapshot());
     renderEditor(container);
   } catch (e) { showToast(e.message || 'Could not open the deck', 'error'); }
@@ -3662,15 +3663,64 @@ async function loadContent() {
      * filters were reduced to guessing from the filename — which fails outright for remote URLs,
      * where the name is whatever the operator typed and carries no extension at all.
      */
+    /*
+     * ⚠️ AND EVERY PAGE OF EACH KIND (#1068). One request of 500 per kind hid every older file:
+     * the field showed "none" for a slide that used one, and touching it lost the file. Paged by
+     * api.getAllContent up to the same 5,000 ceiling as the playlist picker (#417).
+     */
+    const empty = { items: [], truncated: false };
     const [images, videos, audios] = await Promise.all([
-      api.get('/content?type=image&limit=500').catch(() => []),
-      api.get('/content?type=video&limit=500').catch(() => []),
-      api.get('/content?type=audio&limit=500').catch(() => []),
+      api.getAllContent({ type: 'image' }).catch(() => empty),
+      api.getAllContent({ type: 'video' }).catch(() => empty),
+      api.getAllContent({ type: 'audio' }).catch(() => empty),
     ]);
+    const truncated = [images, videos, audios].some((r) => r && r.truncated);
+    state.contentTruncated = truncated;
     state.contentIndex = [images, videos, audios]
-      .flatMap((list) => (Array.isArray(list) ? list : []))
-      .map((c) => ({
-        id: c.id, filename: c.filename, filepath: c.filepath, remote_url: c.remote_url, mime_type: c.mime_type,
-      }));
+      .flatMap((r) => (r && Array.isArray(r.items) ? r.items : []))
+      .map(indexEntry);
+    if (truncated && !state.contentTruncatedSaid) {
+      state.contentTruncatedSaid = true;
+      showToast(t('playlist.library_truncated'), 'warning');
+    }
+    // A refresh replaces the index, so what the open deck needed from outside it is fetched again.
+    if (truncated && state.deck) await backfillDeckContent();
   } catch (e) { state.contentIndex = []; }
+}
+
+function indexEntry(c) {
+  return { id: c.id, filename: c.filename, filepath: c.filepath, remote_url: c.remote_url, mime_type: c.mime_type };
+}
+
+/*
+ * The content ids the open deck refers to: the deck's music bed, and per slide the background photo
+ * and video, the voiceover, and every photo or video element.
+ */
+function deckContentIds(deck) {
+  const ids = new Set();
+  const doc = deck && deck.doc;
+  if (!doc) return ids;
+  if (doc.music) ids.add(doc.music);
+  for (const sl of Array.isArray(doc.slides) ? doc.slides : []) {
+    const tpl = (sl && sl.template) || {};
+    if (tpl.background_content_id) ids.add(tpl.background_content_id);
+    if (tpl.background_video_content_id) ids.add(tpl.background_video_content_id);
+    if (tpl.audio && tpl.audio.vo) ids.add(tpl.audio.vo);
+    for (const e of elementsOf(sl)) if (e && e.content_id) ids.add(e.content_id);
+  }
+  return ids;
+}
+
+/*
+ * ⚠️ A FIELD MUST SHOW THE FILE IT HOLDS EVEN WHEN THE LIST WAS CUT (#1068). Past the 5,000 ceiling
+ * a slide can use a file the index does not have, and the field would read "none" again. Each such
+ * id is fetched on its own (GET /content/:id, workspace-checked by the server) and added to the
+ * index. Bounded, and a 404 (a deleted file) is simply left out, as before.
+ */
+async function backfillDeckContent() {
+  const have = new Set((state.contentIndex || []).map((c) => c.id));
+  const missing = [...deckContentIds(state.deck)].filter((id) => !have.has(id)).slice(0, 50);
+  if (!missing.length) return;
+  const found = await Promise.all(missing.map((id) => api.getContentItem(id).catch(() => null)));
+  for (const c of found) if (c && c.id && !have.has(c.id)) { have.add(c.id); state.contentIndex.push(indexEntry(c)); }
 }

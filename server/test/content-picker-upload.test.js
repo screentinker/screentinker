@@ -84,18 +84,17 @@ test('⚠️ every picker fetch is type-filtered, not the 100 newest rows of eve
    * the default limit, where the newest 100 rows of every kind crowd out the ones being offered.
    * That is the bug this test was written for, and it is what an empty picker looks like.
    */
+  /*
+   * #1068: and PAGED. One request of 500 hid every older file, so each picker now asks
+   * api.getAllContent({ type }) and never a single /content page (content-pickers-paging.test.js).
+   */
+  const typedAsks = (src) => [...src.matchAll(/api\.getAllContent\(\{\s*type:\s*'([a-z]+)'\s*\}\)/g)].map((m) => m[1]);
   for (const [name, src] of [['widgets.js', W], ['slides.js', S]]) {
-    const asks = [...src.matchAll(/['"]\/content(\?[^'"]*)?['"]/g)].map((m) => m[1] || '');
-    assert.ok(asks.length, `${name} no longer fetches /content at all`);
-    for (const qs of asks) {
-      assert.match(qs, /type=(image|video|audio)\b/,
-        `${name} fetches /content untyped, so other kinds crowd out the ones the picker offers`);
-      assert.match(qs, /limit=(\d+)/,
-        `${name} fetches /content without raising the limit off the 100 default`);
-      assert.ok(Number(qs.match(/limit=(\d+)/)[1]) > 100,
-        `${name} asks for ${qs} — the default 100 is the bug`);
-    }
+    assert.ok(typedAsks(src).length, `${name} no longer pages /content by type at all`);
+    assert.ok(!/['"`]\/content(\?[^'"`]*)?['"`]/.test(src),
+      `${name} fetches a single /content page again: untyped, or cut at one page`);
   }
+  assert.deepEqual(typedAsks(W), ['image'], 'the widget picker offers images');
 
   /*
    * And slides asks for all three. Each of these was empty on the screen at some point: the audio
@@ -103,10 +102,9 @@ test('⚠️ every picker fetch is type-filtered, not the 100 newest rows of eve
    * picker for the whole time it had shipped — nobody had noticed, because the index it read was
    * built for backgrounds and quietly never contained a video.
    */
-  const slideAsks = [...S.matchAll(/['"]\/content(\?[^'"]*)?['"]/g)].map((m) => m[1] || '').join(' ');
+  const slideAsks = typedAsks(S);
   for (const t of ['image', 'video', 'audio']) {
-    assert.match(slideAsks, new RegExp(`type=${t}\\b`),
-      `slides.js never asks for ${t} — that picker is empty on screen`);
+    assert.ok(slideAsks.includes(t), `slides.js never asks for ${t}, so that picker is empty on screen`);
   }
 });
 
