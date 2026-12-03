@@ -9,22 +9,27 @@ key is stored encrypted and never returned. Workspace admins set it up; everyone
 A server on your own network that should never leave it is set up as **Local / private** instead;
 see [private-ai.md](private-ai.md). Running the models yourself: [local-ai-setup.md](local-ai-setup.md).
 
+Not sure which provider to pick? [ai-providers.md](ai-providers.md) compares them (what each can power
+in ScreenTinker, cost model, where your data goes, setup), and the same comparison is in Settings > AI
+under **Which AI should I use?**
+
 ## The right endpoint URL
 
 The endpoint URL is the API's **base**: the part before `/chat/completions`, `/models` or
-`/images/generations`. These are the ones that work:
+`/images/generations`. These are the ones that work (model names are examples checked on 2026-12-03;
+[ai-providers.md](ai-providers.md) has what each provider can power and the retirement dates):
 
 | Provider | Endpoint URL | Model names |
 |---|---|---|
-| OpenAI | `https://api.openai.com/v1` | `gpt-5.1`, `gpt-4o-mini`; images `gpt-image-1`, `dall-e-3` |
+| OpenAI | `https://api.openai.com/v1` | `gpt-6.2-astra`; images `gpt-image-2.6-sunburst`; captions `whisper-1` (until 2027-02-26) |
 | Azure OpenAI | `https://<resource>.openai.azure.com/openai/v1` (Foundry: `https://<resource>.services.ai.azure.com/openai/v1`) | your **deployment** names |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash`; images `imagen-4.0-generate-001` |
-| OpenRouter | `https://openrouter.ai/api/v1` | `openai/gpt-5.1`, `anthropic/claude-sonnet-4.5` (text only) |
-| xAI | `https://api.x.ai/v1` | `grok-4`; images `grok-2-image` |
-| Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-4-5` (text only) |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.8-flash`; images `gemini-2.5-flash-image` |
+| OpenRouter | `https://openrouter.ai/api/v1` | the maker's name first, e.g. `openai/<model>`, `anthropic/<model>` (text only) |
+| xAI | `https://api.x.ai/v1` | `grok-4.7`; images `grok-imagine-image-2.0` |
+| Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-5-5` (text only) |
 | Ollama | `http://<host>:11434/v1` | `llama3.1:8b` |
 | LM Studio | `http://<host>:1234/v1` | as shown in LM Studio |
-| Other OpenAI-compatible proxy | the proxy's base, usually ending `/v1` | as the proxy names them, e.g. `openai/gpt-5.1` |
+| Other OpenAI-compatible proxy | the proxy's base, usually ending `/v1` | as the proxy names them, e.g. `openai/<model>` |
 
 Not an API: `gemini.google.com`, `aistudio.google.com`, `chatgpt.com` / `chat.openai.com`,
 `claude.ai`, `copilot.microsoft.com`, `grok.com`. These are the chat websites; Save says which API
@@ -59,6 +64,11 @@ URL to use instead (Copilot has no OpenAI-compatible API).
 5. **Save** stores the settings and lists any warnings under the form. Warnings never block a save.
 6. **Speech-to-text** (captions) uses the same endpoint and key unless **Use the same endpoint and key
    as text** is unticked.
+7. **Sign layouts: Review layouts with a second AI pass** (off by default). See below. Saved by its
+   own request, so it also applies when the Local / private provider is chosen.
+8. **AI model speed**: **Normal (1x)**, **Slow, e.g. a local model on a CPU (2x)** or **Very slow
+   (4x)**, or the instance default. See [Timeouts](#timeouts). Saved with the layout review switch,
+   so it also applies to the Local / private provider.
 
 Key fields are marked so password managers do not fill a saved login password into them.
 
@@ -66,6 +76,135 @@ Every "AI settings" button (Designer, Slides, Accessibility) and every "AI is no
 links here (`#/settings?section=ai`); from the Designer and Slides it opens in a new tab, so work in
 the editor is not lost. People who are not workspace admins are told to ask one.
 
+
+## How AI signs are laid out
+
+The Designer's **Generate** and the slide editor's **Generate with AI** no longer ask the model for
+coordinates. Models are bad at inventing percentages, and asked to, they write one big headline
+and cram every other value into a single line (a scoreboard came back as "00-00" plus
+"HOME | Q1 10:00 | AWAY | F 0-0"). Instead (`server/lib/ai-layout.js`):
+
+1. **Plan.** The model splits the canvas into rows (height weights) and each row into named
+   regions (width weights), one piece of information per region. For common sign types
+   (scoreboard, menu board, schedule, KPI board, welcome/wayfinding, promotion, countdown) a
+   starter grid picked by keywords in the prompt is offered as a hint.
+2. **Fill.** The model fills each region with elements that have a role (headline, label, value,
+   body, caption, item, accent), a relative size (xl/lg/md/sm), an alignment and the words. On
+   slides, changing values (scores, clock, prices, times) get a named field such as
+   `home_score`, which becomes the element's slot, so it can be edited or bound to a data source
+   later like any other slide field.
+3. **Layout.** ScreenTinker turns that into boxes: a safe margin, gutters and padding, every text
+   fitted to its box from its character widths, centred by construction, and the same size for
+   matching elements side by side (home and away).
+4. **Check.** A built-in check fixes text that does not fit, overlaps, falls below the readable
+   size or has poor contrast against what is behind it (WCAG ratios, and the size rule from
+   Accessibility). What it cannot fix is reported in the generator's `layout.notes`.
+5. **Review (optional).** With **Review layouts with a second AI pass** on, the model also sees
+   the finished layout as JSON (boxes, sizes, colours, the check's findings) and may shorten
+   words or change sizes and colours. It cannot move anything; the layout is computed and
+   checked again afterwards.
+
+Both passes are told the canvas size and orientation (the deck's shape at 1080 on its short side
+for slides, 1920x1080 for the Designer) and the viewing distance and screen size: from the
+request, then Settings > Accessibility, else 3 m and 55 inches.
+
+What does not fit is left out as whole elements, least important first (captions, then accents
+and body text), and listed in `layout.notes`; a text is never cut in half to meet a limit. The
+Designer draws each wrapped line as its own element, so a planned design stays within 34 elements.
+
+If the plan or the fill comes back unusable, generation falls back to the single prompt it used
+before, so nothing that worked stops working. A press makes at most four requests to your text
+endpoint (plan, fill, the optional review and the fallback), all on the workspace's own key and
+through the same endpoint checks. Slow models keep working: the plan gets 60 seconds and the fill
+90, and whenever either fails or runs out of time the single prompt still gets its full old
+180-second budget on top, so a model that answered the old prompt in time still does. A press
+never takes longer than 5.5 minutes; the review only runs when at least 45 seconds of that are
+left. All of these are the 1x numbers: **AI model speed** multiplies them (see
+[Timeouts](#timeouts)). Closing the page stops the request to your endpoint, and any image generation still to come
+for that press. Generated text never uses hosted AI credits, which pay for
+images only.
+
+## Timeouts
+
+Every AI timeout is multiplied by one number, the **AI model speed** (`server/lib/ai-timeout.js`):
+
+| Call | At 1x |
+|---|---|
+| Sign generation: plan / fill / review / single-prompt fallback / ceiling | 60 s / 90 s / 45 s / 180 s / 5.5 min |
+| Layered slide plan, each image generation (Designer, backgrounds, layers) | 180 s each |
+| **Test** | 30 s |
+| Model discovery (**Load models**, the check on Save, Local / private) | 15 s (6 s for the check on Save) |
+| Local / private chat calls (starter content, suggestions) | 180 s |
+| Speech-to-text (captions) | 10 min, and never longer: a slower setting does not lengthen it (below) |
+
+At 2x a sign gets 120 s to plan, 360 s for the fallback and an 11-minute ceiling; at 4x everything
+is four times as long. The scale is:
+
+1. the workspace's own choice in Settings > AI (1x, 2x or 4x), set by a workspace admin; else
+2. the instance default, the environment variable `AI_TIMEOUT_SCALE` (a number, clamped to 0.5 to 6;
+   for example `AI_TIMEOUT_SCALE=3` on a server whose only model runs on a CPU); else
+3. 1x.
+
+A workspace can only give its model more time. Shortening the defaults (down to 0.5x) is for the
+server operator, through `AI_TIMEOUT_SCALE`. Speech-to-text is the exception: captions run in two
+slots shared by the whole server, so its 10 minutes are never lengthened (the env var can still
+shorten them).
+
+On a self-hosted server the requests to your endpoint are made without Node's built-in fetch,
+whose own 300-second header and body limits would otherwise end a slow local model's answer
+(Ollama, LM Studio and llama.cpp send nothing until the answer is complete) whatever this setting
+says. If the HTTP client does time out, that counts as a timeout: sign generation still falls back
+to the single prompt. Connecting is still limited to 10 seconds, whatever the scale: a server that
+is switched off or unreachable is reported at once as "could not connect" (a connection error, so
+no fallback is tried against it). Redirects from your endpoint are followed, and with **Allow only
+private AI** on, every redirect target is checked like the endpoint itself: a redirect to an
+address outside your network is refused and nothing is sent there. Closing the page still stops the request to your
+endpoint at once, whatever the scale. Hosted AI image credits are unaffected: hosted providers keep
+their own timeout.
+
+⚠️ **A proxy in front of the server has its own limit.** The hosted service runs behind Cloudflare,
+which ends any single request after 100 seconds; many reverse proxies default to 60. A longer
+timeout here only helps a request that is not cut off by the proxy first. Sign generation in the
+Designer and the slide editor (including layered slides) runs in the background (below), so no
+proxy limit applies to it. For the other AI requests (Test, model discovery, captions) on a
+self-hosted server behind nginx or similar, raise its `proxy_read_timeout` too.
+
+## Background generation
+
+The Designer's **Generate**, the slide editor's **Generate with AI** and **Generate layers** run as
+background jobs (`server/lib/ai-jobs.js`). The press is answered at once with a job id and the page
+asks for the job's state every 2 seconds, so a generation that takes minutes (a layered slide, a
+slow local model) is no longer lost to a proxy that ends requests at 100 seconds.
+
+While it runs, **the sign builds itself on the canvas**: first the planned regions as faint
+outlines, then the words and shapes, entering one by one, then each picture fading in over a
+shimmering placeholder as it lands (for a layered slide: the background, then each object, then the
+lettering). With "reduce motion" set in the operating system, everything just appears. The finished
+sign then replaces the preview in place, and is applied exactly as before (Undo, the "moved on"
+check and the content library refresh all work the same).
+
+A status line says what is happening (planning, writing, images 2 of 4). **Cancel** stops the job
+and every request it still had in flight to your endpoint. A design or a slide is also cancelled
+when you leave the Designer or the slide editor, close or reload the tab, or switch workspace (the
+page sends the cancel as it goes, with the session it started the job with), and in any case once
+nobody has asked about it for 150 seconds (a crashed browser, a lost network; closing, reloading and leaving are reported by the page at once). Coming Back to the page afterwards shows "Generation cancelled": the cancel on leaving is sent even when the browser keeps the page in its back/forward cache, on purpose. A layered slide keeps
+running in all of these cases, so the pictures it makes still land in the content library. The
+slide editor runs one generation at a time: Generate and Generate layers are both disabled while
+either runs.
+
+Limits: at most 2 generations run at once per workspace (a third is refused with "already has 2 AI
+generations running"), and the per-minute limits on each generate button still count every press.
+A job belongs to the server that started it: if that server restarts, its unfinished jobs are
+marked failed ("the server restarted") and should be pressed again. The server's identity for this
+is kept in `ai-jobs/node-id` under `DATA_DIR`, so a container restarted on the same volume is the
+same server; set `AI_NODE_ID` to a distinct value on each process if several share one `DATA_DIR`.
+The Designer's pictures are kept as files in `DATA_DIR/ai-jobs/jobs/<job>/` (`AI_JOBS_DIR` moves the
+folder: give it a dedicated folder, not one under the uploads or content folders; never in the database, never served by a static route) and, with the job, deleted an hour after it finishes, or as soon as it is
+cancelled. A picture that cannot be kept fails the job with the actual reason (over 12 MB, the
+server's disk full, no permission on the folder) rather than leaving it out of the design.
+
+On a scale-out replica the press is forwarded to the primary like any other change, and the
+replica forwards the polls to the primary too, so the job is followed where it runs.
 
 ## How models are classified
 
@@ -117,13 +256,51 @@ sends it); the URL checks always run.
 - `POST /api/ai/models` `{ base_url, api_key?, which? }` returns `{ models: [id], entries: [{ id, kind }], dialect, suggested: { chat, image, speech } }`. `which: "image"` uses the saved image key. The saved key is used only when `base_url` is on the same origin it was saved for.
 - `POST /api/ai/test` `{ base_url?, model?, api_key? }` (defaults: the saved settings) returns `{ ok: true, ms, reply }` or `{ ok: false, status, error }`, always HTTP 200 so the provider's words survive a proxy.
 - `PUT /api/ai/settings` returns `{ ok: true, warnings }`.
-- `GET /api/ai/settings` includes `warnings` about the saved URLs (no network).
+- `GET /api/ai/settings` includes `warnings` about the saved URLs (no network), `layout_review`,
+  `timeout_scale` (the workspace's choice, `null` for the default), `timeout_scale_default` (from
+  `AI_TIMEOUT_SCALE`) and `timeout_scale_effective`.
+- `PUT /api/ai/settings/layout` `{ layout_review?: true|false, timeout_scale?: 1|2|4|null }` saves
+  whichever of the two is in the body (`null` returns the speed to the instance default; any other
+  value is refused with 400). An empty body turns the review off, as it always did.
+- `POST /api/ai/generate-slide` and `POST /api/ai/generate-design` (editor) accept optional
+  `width`, `height` (slides only), `viewing_distance_m` and `screen_diagonal_in`, and
+  answer with an extra `layout` object (`planned`, `archetype`, `regions`, `reviewed`, `fixes`, `dropped`, `notes`).
+
+### Background jobs (editor)
+
+- `POST /api/ai/generate-design`, `/generate-slide` or `/generate-layered` with `"async": true` in
+  the body (or `?async=1`) answers `202 { job_id, status: "queued" }`. The quick checks (prompt,
+  endpoint configured, editor role) still answer at once with their usual status. Without `async`
+  the routes answer exactly as before. `429 { code: "too_many_jobs" }` when the workspace already
+  has 2 unfinished jobs.
+- `GET /api/ai/jobs/:id?since=N` returns `{ id, kind, status, progress, seq, parts, created_at,
+  updated_at }`, `status` one of `queued`, `running`, `done`, `failed`, `cancelled`. `parts` are
+  the live-build parts with `seq` greater than `N` (all of them without `since`); `seq` is the last
+  one. `done` adds `result`, the body the synchronous route would have answered, except that each
+  Designer picture is a reference, the string `ai-job-asset:<asset>`: fetch it once from the asset
+  route below (the dashboard turns it into the `data:` URL the synchronous answer carries before
+  applying the design). `failed` and `cancelled` add `error`, `code` and `error_status`. Each poll
+  (and asset fetch) also tells the server somebody is still waiting: a design or slide job nobody
+  polls for 150 seconds is cancelled (`code: "abandoned"`); a layered one is not.
+  `progress` is `{ stage }`, with `stage` one of `queued`, `planning`, `filling`, `reviewing`,
+  `fallback`, `images` (with `done` and `total`) and `done`.
+- Parts: `{ type: "grid", regions: [{ id, x, y, w, h }] }` (percent of the canvas);
+  `{ type: "elements", target: "design", background, background_image, elements }` (Designer
+  elements, a picture still to come as `{ type: "image", key, x, y, width, height }`);
+  `{ type: "elements", target: "slide", background_image, template, fields }` (a picture still to
+  come has a `key`); `{ type: "image", key, asset | url | failed }`. A picture is never sent as
+  base64 in a part: `url` is a library file (`/uploads/content/...`, layered slides) and `asset`
+  is fetched from `GET /api/ai/jobs/:id/assets/:asset` with the session's bearer token (Designer).
+- `DELETE /api/ai/jobs/:id` cancels: `{ id, status }`. A finished job keeps its status.
+- Another workspace's job, part or asset answers 404, exactly like one that does not exist. A
+  client that disconnects does not cancel a background job by itself; `DELETE` does, and so does
+  no poll for 150 seconds (design and slide only).
 
 Keys follow their host, never the other way round: an image or speech-to-text request with no key
 of its own uses the text key only when its endpoint is on the text endpoint's origin, and moving
 any endpoint to another host without typing a key drops the saved key for it.
 
-`/api/ai/models`, `/api/ai/test`, `PUT /api/ai/settings` and `PUT /api/accessibility/stt` are limited to 20 requests a minute each: every one of them can be a request on the workspace's own metered key.
+`/api/ai/models`, `/api/ai/test`, `PUT /api/ai/settings` (and `/settings/layout`) and `PUT /api/accessibility/stt` are limited to 20 requests a minute each: every one of them can be a request on the workspace's own metered key.
 
 Every request goes through the same outbound guard as generation (`endpointAllowed`, the private-AI
 host rules, `lib/ai-fetch`). Keys are never returned or logged; upstream error text is scrubbed of

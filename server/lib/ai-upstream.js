@@ -21,7 +21,7 @@
  * hold a token on some self-hosted shims.
  */
 
-const { aiFetch } = require('./ai-fetch');
+const { aiFetch, isTimeoutError } = require('./ai-fetch');
 
 const LOG_BODY_CHARS = 300;
 
@@ -108,6 +108,8 @@ async function chatCompletions({ url, key, body, signal, privateHosts, workspace
     body: JSON.stringify(b),
     signal,
     privateHosts,
+    // Lets aiFetch hold every redirect hop to the organization's "only private AI" policy.
+    workspaceId,
   });
 
   const fail = (status, text) => {
@@ -116,7 +118,7 @@ async function chatCompletions({ url, key, body, signal, privateHosts, workspace
 
   let res;
   try { res = await send(body); } catch (e) { 
-    fail(e && e.name === 'AbortError' ? 'timeout' : 'network', e && e.message);
+    fail(isTimeoutError(e) ? 'timeout' : 'network', e && e.message);
     throw e;
   }
   if (res.ok) return res;
@@ -125,7 +127,7 @@ async function chatCompletions({ url, key, body, signal, privateHosts, workspace
   if (body && Object.prototype.hasOwnProperty.call(body, 'temperature') && isTemperatureRejection(res.status, text)) {
     const { temperature, ...rest } = body; // eslint-disable-line no-unused-vars
     try { res = await send(rest); } catch (e) {
-      fail(e && e.name === 'AbortError' ? 'timeout' : 'network', e && e.message);
+      fail(isTimeoutError(e) ? 'timeout' : 'network', e && e.message);
       throw e;
     }
     if (res.ok) return res;

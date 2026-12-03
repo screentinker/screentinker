@@ -15,6 +15,8 @@
  * here", and every caller can treat that like an install that never heard of head office.
  */
 import { api } from '../api.js';
+// A workspace switch reloads the page: background AI jobs that should not outlive it are cancelled first.
+import { abandonJobs as abandonAiJobs } from './ai-live-build.js';
 import { t, tn } from '../i18n.js';
 import { esc, hydrateAuthImages } from '../utils.js';
 import { showToast } from './toast.js';
@@ -267,6 +269,7 @@ export async function switchWorkspaceTo(wsId, hash) {
   if (!resp || !resp.token) throw new Error(t('corp.ctx.switch_failed'));
   localStorage.setItem('token', resp.token);
   if (hash) window.location.hash = hash;
+  abandonAiJobs();
   window.location.reload();
 }
 

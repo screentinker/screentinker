@@ -74,7 +74,9 @@ Text size can only be judged against how far away people stand. On the Accessibi
    → Captions → **Speech-to-text settings**, or the AI settings button in the Designer or Slides
    editor, lead there) → **Speech-to-text (captions)**. By default it uses the same endpoint and key
    as text; otherwise: base URL, model and, if needed, an API key. Any OpenAI-compatible `/v1/audio/transcriptions` endpoint works:
-   * OpenAI — `https://api.openai.com/v1`, model `whisper-1` (or `gpt-4o-transcribe`), your API key;
+   * OpenAI — `https://api.openai.com/v1`, model `whisper-1`, your API key (`gpt-4o-transcribe` returns
+     JSON only, not the WebVTT captions need; OpenAI shuts `whisper-1` down on 2027-02-26, see
+     [ai-providers.md](ai-providers.md));
    * a local Whisper server — faster-whisper-server / Speaches (`http://host:8000/v1`, model e.g.
      `Systran/faster-whisper-small`), the whisper.cpp server, or LocalAI. No key needed for most.
 2. On a video with sound, press **Generate captions** (Accessibility page or Media → Edit). It takes
