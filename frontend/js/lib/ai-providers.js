@@ -33,7 +33,8 @@ export const PROVIDERS = [
     id: 'azure', base: '', images: true, keyUrl: 'https://portal.azure.com/',
     caps: { text: 'yes', images: 'yes', speech: 'some' }, setup: 'medium', where: 'tenant', free: false,
     pricingUrl: 'https://azure.microsoft.com/en-us/pricing/details/azure-openai/',
-    models: { chat: '', image: 'gpt-image-2', speech: 'whisper' },
+    // Azure model names are the admin's own deployment names; nothing to show as an example.
+    models: { chat: '', image: '', speech: '' },
   },
   {
     id: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', images: true, keyUrl: 'https://aistudio.google.com/apikey',

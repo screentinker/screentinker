@@ -222,7 +222,7 @@ export async function mountAiSettings(host) {
         </select></div>
       <div class="form-group"><label for="aiImageModel">${esc(t('designer.ai.image_model'))}</label>
         <select id="aiImageModelSelect" class="input" hidden aria-label="${esc(t('designer.ai.image_model'))}"></select>
-        <input id="aiImageModel" class="input ai-set-typed" value="${esc(cur.image_model || '')}" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai_settings.type_model'))}: gpt-image-1, dall-e-3">
+        <input id="aiImageModel" class="input ai-set-typed" value="${esc(cur.image_model || '')}" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai_settings.type_model'))}: gpt-image-2.6-sunburst">
         <div class="ai-set-hint" id="aiImageMsg" role="status"></div></div>
       <label class="ai-set-check"><input type="checkbox" id="aiSeparateImage"> <span>${esc(t('ai_settings.separate_images'))}</span></label>
       <div id="aiImageSeparate" hidden>
@@ -326,10 +326,21 @@ export async function mountAiSettings(host) {
   }
   // Open on a workspace with no AI yet; a line to click otherwise.
   renderGuide(pstatus, !cur.base_url && !pstatus.configured);
-  // The org admin can switch "Only allow private AI" right here: the guide follows at once (the
-  // server enforces the policy either way; this only stops it offering what would be refused).
-  host.querySelector('#aiPrivateBlock [data-policy]')?.addEventListener('change', (e) => {
-    pstatus = { ...pstatus, only_private: !!e.target.checked };
+  /*
+   * The org admin can switch "Only allow private AI" right here. private-ai.js says what is in force
+   * once the save settles: on a refused save that is the old value again, so the guide is redrawn
+   * either way. Turned off, hosted credits are asked for again (/hosted/status answers
+   * enabled:false while the policy is on), so the "No key" card comes back without a reload. The
+   * server enforces the policy regardless; this only stops the guide offering what would be refused.
+   */
+  host.addEventListener('private-ai:policy', async (e) => {
+    const onlyPrivate = !!(e.detail && e.detail.only_private);
+    pstatus = { ...pstatus, only_private: onlyPrivate };
+    if (!onlyPrivate && e.detail && e.detail.saved) {
+      try { hosted = await api.aiHostedStatus(); } catch { hosted = null; }
+      const note = $('#aiHostedNote');
+      if (note) note.hidden = !(hosted && hosted.enabled) || pstatus.only_private;
+    }
     renderGuide(pstatus, $('#aiGuide details')?.open);
   });
 

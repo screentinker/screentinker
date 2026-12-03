@@ -13,7 +13,8 @@ your key can use and picks a sensible one (see [ai-settings.md](ai-settings.md))
 
 ## Short answers
 
-- **Easiest:** OpenAI. One key covers slides, images and captions.
+- **Easiest:** OpenAI. One key covers slides and images, and captions until `whisper-1` shuts down
+  on 2027-02-26 (see below).
 - **Must stay on-site:** Ollama for text, stable-diffusion.cpp (or ComfyUI) for images, Speaches
   for captions. Nothing leaves your network. On a self-hosted server choose **Ollama** in the
   provider picker, or use **Local / private** to get the "private" badge and the organization
@@ -45,7 +46,7 @@ speaks. "Depends" means it works for some deployments or servers and not others.
 
 | Provider | Slides & text | Images | Captions | Cost model | Your data | Setup |
 |---|---|---|---|---|---|---|
-| OpenAI | Yes | Yes | Yes (`whisper-1`) | Pay as you go: per token, per image, per minute. No free API tier | OpenAI cloud; API content not used for training by default, kept up to 30 days for abuse checks | Easy |
+| OpenAI | Yes | Yes | Yes (`whisper-1`, until 2027-02-26) | Pay as you go: per token, per image, per minute. No free API tier | OpenAI cloud; API content not used for training by default, kept up to 30 days for abuse checks | Easy |
 | Azure OpenAI | Yes | Yes | Depends (a whisper deployment) | Pay as you go on your Azure bill | Your own Azure tenant and region; not shared with OpenAI, not used for training | Some setup |
 | Google Gemini | Yes | Yes (paid key) | No | Free tier for some text models; paid per token / per image | Google cloud; free-tier content may be used to improve Google products, paid is not | Easy |
 | OpenRouter | Yes | No | No | Prepaid credits, per token at each model's price | Router to many providers; OpenRouter keeps no prompts by default, each provider has its own policy | Easy |
@@ -71,11 +72,18 @@ the key, wait for the model list, press **Test**, then **Save**.
 
 1. Create a key at <https://platform.openai.com/api-keys> and add billing.
 2. Choose **OpenAI**, paste the key. Text and image models are chosen for you.
-3. Captions: set the speech-to-text model to `whisper-1`. ScreenTinker asks for WebVTT captions,
-   which OpenAI's documentation shows only for `whisper-1`; OpenAI lists `whisper-1` as deprecated
-   with a shutdown date of **26 February 2027**. Plan to move captions to Speaches (below) or another
-   Whisper server before then.
-4. Image models (`gpt-image-*`) may require OpenAI's API organization verification first.
+3. Captions: set the speech-to-text model to `whisper-1`. ScreenTinker asks for WebVTT captions
+   (`response_format=vtt`). OpenAI's transcription reference lists `vtt` among the formats but says
+   supported formats depend on the model, and its `gpt-4o-transcribe` models return JSON only, so
+   use `whisper-1`. OpenAI's deprecations page shuts down `whisper-1`, `gpt-4o-transcribe` and
+   `gpt-4o-mini-transcribe` on **26 February 2027**, naming `gpt-transcribe` (or
+   `gpt-live-transcribe`) as the replacement. We have not yet confirmed that `gpt-transcribe`
+   returns WebVTT, so until we have, Speaches (below) is the safe fallback for captions after that
+   date.
+4. Image models (`gpt-image-*`) may require OpenAI's API organization verification first. On
+   OpenAI's own API, `gpt-image-2` shuts down on **10 February 2027** (replacements
+   `gpt-image-2.6-sunburst` / `gpt-image-2.6-flare`), and `gpt-image-1` and `dall-e-3` are already
+   retired; choose a current model from the list Settings shows.
 
 Examples (2026-12-03): text `gpt-6.2-astra`, images `gpt-image-2.6-sunburst`, captions `whisper-1`.
 
@@ -83,7 +91,10 @@ Examples (2026-12-03): text `gpt-6.2-astra`, images `gpt-image-2.6-sunburst`, ca
 
 1. In the Azure portal or Azure AI Foundry, create an Azure OpenAI (or Foundry) resource in the
    region you need, and **deploy** a chat model. For images, also deploy an image model
-   (`gpt-image-2` needs no access request; `gpt-image-1` and `gpt-image-1.5` are limited access).
+   (GPT-Image-2.5 Sunburst / Flare and GPT-Image-2 need no access request; `gpt-image-1` and
+   `gpt-image-1.5` are limited access). Azure retires models on its own schedule, separate from
+   OpenAI's (OpenAI's own API shuts `gpt-image-2` down on 10 February 2027), so prefer a 2.5 model
+   and check Azure's model retirement page.
    For captions, deploy a Whisper model where your region offers it.
 2. Copy a key from the resource's **Keys and Endpoint** page.
 3. Choose **Azure OpenAI**, type the resource name (or paste any URL on it): the address becomes
@@ -167,7 +178,10 @@ and `text` responses, not the `vtt` ScreenTinker asks for.
   deprecation, timestamp support): <https://developers.openai.com/api/docs/guides/speech-to-text>;
   image generation and organization verification:
   <https://developers.openai.com/api/docs/guides/image-generation>; pricing:
-  <https://developers.openai.com/api/docs/pricing>; data use: <https://openai.com/enterprise-privacy/>
+  <https://developers.openai.com/api/docs/pricing>; data use: <https://openai.com/enterprise-privacy/>;
+  deprecations (whisper-1 / gpt-4o-transcribe 2027-02-26, gpt-image-2 2027-02-10):
+  <https://developers.openai.com/api/docs/deprecations>; transcription formats:
+  <https://developers.openai.com/api/reference/resources/audio>
 - Azure OpenAI image generation (models, access requests, v1 endpoint):
   <https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/dall-e>; data privacy:
   <https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/data-privacy>; pricing:

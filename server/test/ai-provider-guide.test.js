@@ -31,6 +31,7 @@ const defined = new Set([...EN.matchAll(/^\s*'([^']+)'\s*:/gm)].map((m) => m[1])
 const SETTINGS = read('js/components/ai-settings.js');
 const GUIDE_SRC = read('js/components/ai-provider-guide.js');
 const LIB_SRC = read('js/lib/ai-providers.js');
+const PRIVATE = read('js/components/private-ai.js');
 const DOC = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'ai-providers.md'), 'utf8');
 
 const load = (p) => import(pathToFileURL(path.join(FE, p)).href);
@@ -279,8 +280,6 @@ test('Settings > AI mounts the guide and "Use" selects the provider, then goes t
   assert.match(SETTINGS, /guideOptions\(\{ status, hostedImages: !!\(hosted && hosted\.enabled\) && !status\.only_private \}\)/);
   assert.match(body, /p\.local \|\| !p\.base\) target = \$\('#aiBaseUrl'\)/, '"Other" and local servers go to the address');
   assert.match(body, /localBaseFor\(p, pstatus\)/, 'never localhost on a hosted server');
-  // Flipping "Only allow private AI" re-renders the guide.
-  assert.match(SETTINGS, /\[data-policy\]'\)\?\.addEventListener\('change'[\s\S]{0,200}only_private: !!e\.target\.checked[\s\S]{0,80}renderGuide\(/);
   assert.doesNotMatch(SETTINGS, /pb\.value = p\.base/, 'applyProvider suggests via localBaseFor too');
 });
 
@@ -294,4 +293,40 @@ test('docs/ai-providers.md has the same providers and is linked from the guide',
   }
   assert.doesNotMatch(DOC, /\u2014/, 'no em dashes');
   assert.match(DOC, /## Sources/);
+});
+
+test('"Only allow private AI" switched on the page: the guide follows what was saved, and hosted credits come back', () => {
+  // private-ai.js reports the policy in force once the save settles: the new value when saved, the
+  // old one (the box is put back) when refused.
+  const start = PRIVATE.indexOf("host.querySelector('[data-policy]')?.addEventListener('change'");
+  assert.ok(start > 0, 'the policy switch handler is gone');
+  const handler = PRIVATE.slice(start, PRIVATE.indexOf('\n  });', start));
+  const tryPart = handler.slice(handler.indexOf('try {'), handler.indexOf('} catch'));
+  const catchPart = handler.slice(handler.indexOf('} catch'));
+  assert.match(tryPart, /await api\.privateAiPolicy\(on\);[\s\S]*policySettled\(on, true\);/, 'saved: the new value');
+  assert.match(catchPart, /e\.target\.checked = !on;[\s\S]*policySettled\(!on, false\);/, 'refused: the value put back');
+  assert.match(PRIVATE, /host\.dispatchEvent\(new CustomEvent\('private-ai:policy', \{\s*bubbles: true, detail: \{ only_private: !!onlyPrivate, saved: !!saved \}/);
+
+  // ai-settings.js listens on its own host (the private block is inside it, so the event bubbles there).
+  const ls = SETTINGS.indexOf("host.addEventListener('private-ai:policy'");
+  assert.ok(ls > 0, 'Settings > AI no longer follows the policy switch');
+  const listener = SETTINGS.slice(ls, SETTINGS.indexOf('\n  });', ls));
+  assert.match(listener, /pstatus = \{ \.\.\.pstatus, only_private: onlyPrivate \};/);
+  assert.match(listener, /if \(!onlyPrivate && e\.detail && e\.detail\.saved\) \{[\s\S]*hosted = await api\.aiHostedStatus\(\);/, 'turned off: hosted status asked again');
+  assert.match(listener, /renderGuide\(pstatus,/, 'redrawn on every outcome, refused saves included');
+  assert.doesNotMatch(listener.slice(0, listener.indexOf('renderGuide(')), /return;/, 'no path skips the redraw');
+  // A stale hosted answer never offers credits to an only-private organization.
+  assert.match(SETTINGS, /hostedImages: !!\(hosted && hosted\.enabled\) && !status\.only_private/);
+});
+
+test('the guide re-renders correctly for each policy outcome', async () => {
+  const { guideOptions } = await load('js/lib/ai-providers.js');
+  const base = { self_hosted: true, only_private: false };
+  // What renderGuide computes for: policy on (saved), refused (still off), off again with credits.
+  const on = guideOptions({ status: { ...base, only_private: true }, hostedImages: false });
+  const refused = guideOptions({ status: base, hostedImages: true });
+  assert.deepEqual(on.providers.map((p) => p.id), ['ollama', 'lmstudio']);
+  assert.equal(on.hosted, false);
+  assert.ok(refused.providers.some((p) => p.id === 'openai'));
+  assert.equal(refused.hosted, true, 'credits back once the policy is off and hosted status says so');
 });
