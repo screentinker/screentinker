@@ -239,12 +239,11 @@ function validate(db, req, body) {
   let workspace = null;
   for (const id of [fromId, toId]) {
     const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
-    if (!d) return refuse(404, 'CONFIG_COPY_NOT_FOUND', 'Screen not found');
-    if (!d.workspace_id) return refuse(403, 'CONFIG_COPY_NO_WORKSPACE', 'Device not assigned to a workspace');
-    const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(d.workspace_id);
+    const ws = d && d.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(d.workspace_id);
     const ctx = ws && resourceAccess(req, ws);
-    // Same gate as PUT /api/devices/:id (checkDeviceOwnership): no reach, or a viewer, is refused.
-    if (!ctx) return refuse(403, 'CONFIG_COPY_ACCESS', 'Access denied');
+    // Same gate as PUT /api/devices/:id (checkDeviceOwnership): a screen the caller cannot reach (or
+    // one in no workspace) is "not found" like an unknown id (#1040); a viewer is refused.
+    if (!ctx) return refuse(404, 'CONFIG_COPY_NOT_FOUND', 'Screen not found');
     if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') return refuse(403, 'CONFIG_COPY_READ_ONLY', 'Read-only access');
     devices.push({ ...d });
     if (!workspace) workspace = ws;

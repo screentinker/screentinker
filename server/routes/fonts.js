@@ -127,8 +127,9 @@ router.delete('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM custom_fonts WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Font not found' });
   const ws = row.workspace_id ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(row.workspace_id) : null;
+  // Another tenant's font (or one in no workspace) answers like an unknown id (#1034, #1040).
   if (!ws || !resourceAccess(req, ws)) {
-    return res.status(403).json({ error: 'Access denied' });
+    return res.status(404).json({ error: 'Font not found' });
   }
 
   db.prepare('DELETE FROM custom_fonts WHERE id = ?').run(row.id);

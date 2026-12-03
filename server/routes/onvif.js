@@ -108,7 +108,8 @@ function cameraItem(req, res, { write = true } = {}) {
   } else {
     const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(c.workspace_id);
     const ctx = ws && resourceAccess(req, ws);
-    if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+    // Another tenant's camera answers like an unknown id (#1040); 403 stays for a template or a viewer.
+    if (!ctx) { res.status(404).json({ error: 'Camera not found' }); return null; }
     if (write && !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') { res.status(403).json({ error: 'Read-only access' }); return null; }
   }
   let o;

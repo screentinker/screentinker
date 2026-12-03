@@ -1936,9 +1936,10 @@ app.get('/api/devices/:id/screenshot', (req, res) => {
   // 'platform_admin', the name #14 migrated 'superadmin' to, so real platform admins were
   // denied; and it denied workspace members who administer the device everywhere else.
   // accessContext covers direct membership, org-level access and platform staff in one call.
-  if (!device.workspace_id) return res.status(403).json({ error: 'Access denied' });
-  const ws = sdb.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
-  if (!ws || !accessContext(user.id, user.role, ws)) return res.status(403).json({ error: 'Access denied' });
+  // A device of a workspace this user cannot reach (or in no workspace) answers like an unknown id:
+  // a 403 told any account which device ids exist in other tenants (#1034, #1040).
+  const ws = device.workspace_id && sdb.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  if (!ws || !accessContext(user.id, user.role, ws)) return res.status(404).json({ error: 'Device not found' });
   // Serve from memory if available (device online), otherwise from disk (offline snapshot)
   const deviceSocket = require('./ws/deviceSocket');
   const memScreenshot = deviceSocket.lastScreenshots?.[req.params.id];
@@ -1984,15 +1985,31 @@ function requesterCanAccessContent(req, content) {
   } catch { return false; }
 }
 
+/*
+ * ⚠️ THE PUBLIC CONTENT ROUTES ANSWER A ROW THEY WILL NOT SERVE EXACTLY LIKE AN UNKNOWN ID. They used
+ * to say 403 "Content not assigned to any playlist or widget" for an existing row and 404 for an
+ * unknown one, so anyone, without logging in, could tell which content ids exist in any tenant
+ * (#1034, #1040). Who may fetch is unchanged (isReferencedForPlayers, requesterCanAccessContent);
+ * only the refusal changed, and every answer that describes the row (no file, not a bundle) comes
+ * after the gate.
+ */
+function contentServable(db, content, req) {
+  return !!content && (isReferencedForPlayers(db, content) || requesterCanAccessContent(req, content));
+}
+function contentNotFound(res) {
+  return res.status(404).json({ error: 'Content not found' });
+}
+
 // Public content file serving (must be BEFORE protected routes)
 app.get('/api/content/:id/file', (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!content) return res.status(404).json({ error: 'Content not found' });
-  if (!content.filepath) return res.status(404).json({ error: 'No file (remote URL content)' });
   // In a playlist, a widget in the content's workspace, or a device's standby image — see
-  // lib/content-reference.js for why each, and for the workspace scoping.
-  if (!isReferencedForPlayers(db, content) && !requesterCanAccessContent(req, content)) return res.status(403).json({ error: 'Content not assigned to any playlist or widget' });
+  // lib/content-reference.js for why each, and for the workspace scoping. Anything else is "not
+  // found", exactly like an unknown id (contentServable), and that is decided before any answer
+  // that describes the row.
+  if (!contentServable(db, content, req)) return contentNotFound(res);
+  if (!content.filepath) return res.status(404).json({ error: 'No file (remote URL content)' });
   const safePath = path.resolve(config.contentDir, path.basename(content.filepath));
   if (!safePath.startsWith(path.resolve(config.contentDir))) return res.status(403).json({ error: 'Invalid path' });
   // Storage backends (lib/storage): no local file, but stored copies — stream from whichever answers.
@@ -2036,10 +2053,7 @@ app.get('/api/content/:id/file', (req, res) => {
 app.get('/api/content/:id/sssp3-fit/:renditionId', (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!content) return res.status(404).json({ error: 'Content not found' });
-  if (!isReferencedForPlayers(db, content) && !requesterCanAccessContent(req, content)) {
-    return res.status(403).json({ error: 'Content not assigned to any playlist or widget' });
-  }
+  if (!contentServable(db, content, req)) return contentNotFound(res);
   const file = require('./lib/sssp3-fit-rendition').resolveReady(content.id, req.params.renditionId);
   if (!file) return res.status(404).json({ error: 'Rendition not ready' });
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -2056,7 +2070,7 @@ app.get('/api/content/:id/sssp3-fit/:renditionId', (req, res) => {
  *
  * ⚠️ THIS EXISTS BECAUSE THE PUBLIC ROUTE CANNOT ANSWER IT. /bundle is gated on the content being
  * referenced by a playlist or a widget, because a player's frame carries no credentials — so a
- * freshly uploaded bundle, which is exactly the one an operator wants to look at, is a 403 there.
+ * freshly uploaded bundle, which is exactly the one an operator wants to look at, is refused there.
  * Relaxing that gate to allow previewing would make every uploaded archive world-readable by uuid.
  *
  * Same shape as the widget preview session (routes/widgets.js): an authenticated POST mints an
@@ -2109,13 +2123,10 @@ app.get('/api/content/:id/bundle-preview/:token', (req, res) => {
 app.get('/api/content/:id/bundle', async (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!content) return res.status(404).json({ error: 'Content not found' });
+  if (!contentServable(db, content, req)) return contentNotFound(res);
   const htmlBundle = require('./lib/html-bundle');
   if (content.mime_type !== htmlBundle.BUNDLE_MIME || !content.filepath) {
     return res.status(404).json({ error: 'Not an HTML bundle' });
-  }
-  if (!isReferencedForPlayers(db, content) && !requesterCanAccessContent(req, content)) {
-    return res.status(403).json({ error: 'Content not assigned to any playlist or widget' });
   }
 
   let safePath = path.resolve(config.contentDir, path.basename(content.filepath));
@@ -2192,12 +2203,12 @@ async function proxyRemoteThumbnail(url, res) {
 app.get('/api/content/:id/thumbnail', (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!content || !content.thumbnail_path) return res.status(404).json({ error: 'Thumbnail not found' });
   // Security: gate the same way as /file - only serve when the content is
   // referenced by a playlist or by a widget IN THE CONTENT'S WORKSPACE. Without
   // this, any anonymous caller holding a content UUID could pull any tenant's
   // thumbnail (the /file route already had this check; the thumbnail route did not).
-  if (!isReferencedForPlayers(db, content) && !requesterCanAccessContent(req, content)) return res.status(403).json({ error: 'Content not assigned to any playlist or widget' });
+  // Refused, it is the same answer as an unknown id or a row without a thumbnail.
+  if (!content || !content.thumbnail_path || !contentServable(db, content, req)) return res.status(404).json({ error: 'Thumbnail not found' });
   // YouTube (and any future remote-sourced) content stores thumbnail_path as a remote
   // http(s) URL, not a local file. Proxy it instead of resolving it to a local path that
   // doesn't exist (contentDir/hqdefault.jpg -> ENOENT spam). Local thumbnails are
@@ -2226,8 +2237,7 @@ app.get('/api/content/:id/variant/:kind', (req, res) => {
   const vv = require('./lib/video-variants');
   if (!vv.KINDS.includes(req.params.kind)) return res.status(404).json({ error: 'Not found' });
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!content || !content.filepath) return res.status(404).json({ error: 'Content not found' });
-  if (!isReferencedForPlayers(db, content) && !requesterCanAccessContent(req, content)) return res.status(403).json({ error: 'Content not assigned to any playlist or widget' });
+  if (!content || !content.filepath || !contentServable(db, content, req)) return contentNotFound(res);
   const v = db.prepare("SELECT filepath FROM content_video_variants WHERE content_id = ? AND kind = ? AND status = 'ready' AND source_file = ?")
     .get(content.id, req.params.kind, path.basename(content.filepath));
   if (!v || !v.filepath || !vv.FILE_RE.test(v.filepath)) return res.status(404).json({ error: 'No TV copy yet' });
@@ -2247,10 +2257,7 @@ app.get('/api/content/:id/variant/:kind', (req, res) => {
 app.get('/api/content/:id/image-as-video', (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!content || !content.filepath) return res.status(404).json({ error: 'Content not found' });
-  if (!isReferencedForPlayers(db, content) && !requesterCanAccessContent(req, content)) {
-    return res.status(403).json({ error: 'Content not assigned to any playlist or widget' });
-  }
+  if (!content || !content.filepath || !contentServable(db, content, req)) return contentNotFound(res);
   const revision = Number(req.query.rev);
   if (!Number.isSafeInteger(revision) || revision < 1) {
     return res.status(400).json({ error: 'A valid image-as-video variant revision is required' });

@@ -81,16 +81,16 @@ async function call(method, pathname, token, body) {
 
 test('F01: a token bound to wsA cannot read or write a wsB resource by id, even though its owner can', async () => {
   const tok = mint(U, WA);
-  assert.equal((await call('GET', '/api/devices/d-tb-b', tok)).status, 403, 'GET wsB device');
-  assert.equal((await call('PUT', '/api/devices/d-tb-b', tok, { name: 'pwned' })).status, 403, 'PUT wsB device');
+  // Devices, playlists and content answer an out-of-reach id like an unknown one (cross-tenant-404-sweep).
+  assert.equal((await call('GET', '/api/devices/d-tb-b', tok)).status, 404, 'GET wsB device');
+  assert.equal((await call('PUT', '/api/devices/d-tb-b', tok, { name: 'pwned' })).status, 404, 'PUT wsB device');
   assert.equal(db.prepare('SELECT name FROM devices WHERE id = ?').get('d-tb-b').name, 'orig-d-tb-b', 'the wsB device is untouched');
-  // Playlists and content answer an out-of-reach id like an unknown one (cross-tenant-404-sweep).
   assert.equal((await call('GET', '/api/playlists/pd-tb-b', tok)).status, 404, 'GET wsB playlist');
   assert.equal((await call('PUT', '/api/playlists/pd-tb-b', tok, { name: 'x' })).status, 404, 'PUT wsB playlist');
   assert.equal((await call('GET', '/api/content/cd-tb-b', tok)).status, 404, 'GET wsB content');
   assert.equal((await call('PUT', '/api/content/cd-tb-b', tok, { filename: 'x' })).status, 404, 'PUT wsB content');
   const sched = await call('POST', '/api/schedules', tok, { device_id: 'd-tb-b', playlist_id: 'pd-tb-b', title: 't', start_time: '2026-01-01T00:00:00Z', end_time: '2026-01-01T01:00:00Z' });
-  assert.ok(sched.status === 403 || sched.status === 404, `schedule targeting a wsB device must be refused, got ${sched.status}`);
+  assert.equal(sched.status, 404, `schedule targeting a wsB device must be refused as not found, got ${sched.status}`);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM schedules WHERE device_id = ?').get('d-tb-b').n, 0);
 });
 
@@ -105,7 +105,7 @@ test('F01: the same token is not over-blocked inside its own workspace', async (
 test('F01: an org_admin token bound to wsA does not reach wsB through act-as', async () => {
   const tok = mint('u-tb-orgadmin', WA);
   assert.equal((await call('GET', '/api/devices/d-tb-a', tok)).status, 200, 'act-as into the bound workspace still works');
-  assert.equal((await call('GET', '/api/devices/d-tb-b', tok)).status, 403);
+  assert.equal((await call('GET', '/api/devices/d-tb-b', tok)).status, 404);
 });
 
 test('F01: resourceAccess leaves JWT sessions exactly as accessContext had them', () => {

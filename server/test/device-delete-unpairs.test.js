@@ -78,7 +78,7 @@ test('deleting a display tells that display at once, with the reason a wipe is k
 
 test('a refused delete tells no display anything', async () => {
   sent.length = 0;
-  assert.equal(await del(theirs.dev, tokenFor(mine.u, mine.ws)), 403);
+  assert.equal(await del(theirs.dev, tokenFor(mine.u, mine.ws)), 404, 'like an unknown id');
   assert.deepEqual(toDevice(), []);
   assert.ok(db.prepare('SELECT 1 FROM devices WHERE id = ?').get(theirs.dev), 'their display survives');
 });

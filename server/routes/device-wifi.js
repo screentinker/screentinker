@@ -24,11 +24,10 @@ const wifi = require('../lib/device-wifi');
 /** The device if this person may see it, else null after answering. Same rule as GET /devices/:id. */
 function deviceForRead(req, res) {
   const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(req.params.deviceId);
-  if (!device) { res.status(404).json({ error: 'Device not found' }); return null; }
-  if (!device.workspace_id) { res.status(403).json({ error: 'Device not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  const ws = device && device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Device not found' }); return null; }
   device._ctx = ctx;
   return device;
 }

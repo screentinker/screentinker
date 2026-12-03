@@ -326,7 +326,9 @@ test('the public copy route uses the same player gate as /file (no new way to re
   const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   const route = src.slice(src.indexOf("app.get('/api/content/:id/variant/:kind'"));
   const body = route.slice(0, route.indexOf('\n});'));
-  assert.match(body, /isReferencedForPlayers\(db, content\) && !requesterCanAccessContent\(req, content\)/);
+  assert.match(body, /contentServable\(db, content, req\)/);
+  // contentServable is exactly the /file gate: a playlist/widget reference, or a requester who can access the content.
+  assert.match(src, /function contentServable\(db, content, req\) \{\n  return !!content && \(isReferencedForPlayers\(db, content\) \|\| requesterCanAccessContent\(req, content\)\);/);
   assert.match(body, /vv\.KINDS\.includes\(req\.params\.kind\)/, 'kind is allow-listed');
   assert.match(body, /source_file = \?/, 'only a copy of the CURRENT bytes');
   assert.match(body, /FILE_RE\.test/, 'only a file name this module made');

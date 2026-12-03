@@ -57,10 +57,11 @@ after(() => { try { proc && proc.kill('SIGKILL'); } catch (_) {} try { sqlite &&
 
 test('gated rendition endpoint enforces workspace access and no-store caching', async () => {
   const url = `/api/content/${id}/sssp3-fit/${renditionId}`;
+  // Refused exactly like an unknown id (cross-tenant-404-public-content).
   const denied = await request(null, url);
-  assert.equal(denied.status, 403);
+  assert.equal(denied.status, 404);
   const foreign = await request(outsider.token, url);
-  assert.equal(foreign.status, 403);
+  assert.equal(foreign.status, 404);
   const ok = await request(owner.token, url);
   assert.equal(ok.status, 200, ok.text);
   assert.equal(ok.headers.get('cache-control'), 'private, no-store');

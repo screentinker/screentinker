@@ -147,8 +147,12 @@ function validate(db, req, body) {
   if (ids.length > MAX_DEVICES) return { status: 400, error: `At most ${MAX_DEVICES} screens per move` };
   const toWsId = body.workspace_id ? String(body.workspace_id) : null;
   if (!toWsId) return { status: 400, error: 'workspace_id required' };
+  const { workspaceReachable } = require('./tenancy');
+  // ⚠️ A workspace, or a screen, the caller cannot reach answers exactly like an unknown id. The
+  // admin refusals below NAME the workspace and the screen, so reaching them for another tenant's
+  // id told any account those names (#1034, #1040).
   const target = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(toWsId);
-  if (!target) return { status: 404, error: 'Workspace not found' };
+  if (!target || !workspaceReachable(req, target.id)) return { status: 404, error: 'Workspace not found' };
   if (!canAdminWorkspace(db, req.user, target)) return { status: 403, error: `You need to be an admin of "${target.name}" to move screens into it` };
   const guard = require('./corporate/guard');
   if (guard.isReplicatedWorkspace(db, target.id)) return { status: 409, error: `"${target.name}" is shared with another server, so its screens are managed there`, code: 'MOVE_REPLICATED' };
@@ -158,8 +162,7 @@ function validate(db, req, body) {
   const devices = [];
   for (const id of ids) {
     const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
-    if (!d) return { status: 404, error: `Screen ${id} not found` };
-    if (!d.workspace_id) return { status: 403, error: 'Device not assigned to a workspace' };
+    if (!d || !workspaceReachable(req, d.workspace_id)) return { status: 404, error: `Screen ${id} not found` };
     if (d.workspace_id === target.id) continue;                 // already there: a no-op, not an error
     const src = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(d.workspace_id);
     if (!src || !canAdminWorkspace(db, req.user, src)) return { status: 403, error: `You need to be an admin of the workspace "${src ? src.name : ''}" that "${d.name}" is in` };

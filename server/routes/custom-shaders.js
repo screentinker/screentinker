@@ -21,7 +21,7 @@ router.use(require('../lib/backstop-limiter'));
 const crypto = require('crypto');
 const path = require('path');
 const { db } = require('../db/database');
-const { denyReadOnly } = require('../lib/tenancy');
+const { denyReadOnly, workspaceReachable } = require('../lib/tenancy');
 const { parseParams } = require(path.join(__dirname, '../../shared/Transitions/params.js'));
 const { MANIFEST } = require('../lib/transition-config');
 
@@ -134,7 +134,11 @@ router.post('/', (req, res) => {
 router.delete('/:id', (req, res) => {
   const row = db.prepare('SELECT id, workspace_id FROM custom_shaders WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
-  if (row.workspace_id !== req.workspaceId) return res.status(403).json({ error: 'Not your transition' });
+  if (row.workspace_id !== req.workspaceId) {
+    // Another tenant's transition answers like an unknown id; 403 only for a workspace the caller can reach.
+    if (!workspaceReachable(req, row.workspace_id)) return res.status(404).json({ error: 'Not found' });
+    return res.status(403).json({ error: 'Not your transition' });
+  }
   if (denyReadOnly(req, res)) return;   // scoped by workspace but not by role — a read-only member cannot delete
   db.prepare('DELETE FROM custom_shaders WHERE id = ?').run(row.id);
   // Widgets still naming it resolve to nothing, and the player hard-cuts. That is the same

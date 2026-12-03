@@ -103,7 +103,7 @@ test('the device owner can read its screenshot', async () => {
 
 test('an unrelated user cannot read a device in a workspace they are not in', async () => {
   const res = await shot(S.owned, S.outsider.token);
-  assert.equal(res.status, 403, 'no access path to that workspace');
+  assert.equal(res.status, 404, 'no access path to that workspace: answered like an unknown id');
 });
 
 test('a platform admin can read any device screenshot', async () => {

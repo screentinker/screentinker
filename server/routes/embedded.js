@@ -39,7 +39,7 @@ const fs      = require('fs');
 const { db, pruneTelemetry }  = require('../db/database');
 const { deviceTokenAuth }   = require('../middleware/deviceTokenAuth');
 const { bearerAuth }        = require('../middleware/apiToken');
-const { resolveTenancy }    = require('../lib/tenancy');
+const { resolveTenancy, workspaceReachable } = require('../lib/tenancy');
 const { resolveDevicePlaylist, resolvedLayoutId, resolveDeviceContext } = require('../lib/resolve-device-playlist');
 const { parseProfile, listPresets, getPreset, frameDimensions, frameOrientation } = require('../lib/embedded-profiles');
 const { cacheKey, toETag, isNotModified, get: cacheGet, set: cacheSet } = require('../lib/embedded-cache');
@@ -258,6 +258,9 @@ function resolveDevice(req, res) {
     return null;
   }
   if (device.workspace_id !== req.workspaceId) {
+    // Another tenant's device answers like an unknown id (#1040); a token reaches only its own
+    // workspace, so for a token that is every other workspace. 403 only for one the caller can reach.
+    if (!workspaceReachable(req, device.workspace_id)) { res.status(404).json({ error: 'Device not found' }); return null; }
     res.status(403).json({ error: 'Device belongs to a different workspace' });
     return null;
   }

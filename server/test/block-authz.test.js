@@ -59,8 +59,8 @@ test('block/unblock authz: owner allowed; cross-workspace, viewer, and anon deni
   // 1) anon -> 401
   assert.equal((await jf('/api/devices/authz-dev/block', post(null))).status, 401, 'unauthenticated cannot block');
 
-  // 2) cross-workspace user B (not a member of A's workspace) -> 403
-  assert.equal((await jf('/api/devices/authz-dev/block', post(jwtB))).status, 403, 'cross-workspace user cannot block');
+  // 2) cross-workspace user B (not a member of A's workspace) -> 404, like an unknown id
+  assert.equal((await jf('/api/devices/authz-dev/block', post(jwtB))).status, 404, 'cross-workspace user cannot block');
 
   // 3) owner A -> 200, and the DB reflects it
   const okBlock = await jf('/api/devices/authz-dev/block', post(jwtA));

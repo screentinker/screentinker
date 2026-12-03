@@ -20,7 +20,7 @@ const { PLATFORM_ROLES, ELEVATED_ROLES } = require('../middleware/auth');
 // Phase 2.2h: workspace-aware access. Templates (is_template=1) are the
 // platform-shared pair (NULL user_id, NULL workspace_id) and are visible
 // everywhere, writable only by platform_admin.
-const { denyReadOnly, resourceAccess } = require('../lib/tenancy');
+const { denyReadOnly, resourceAccess, workspaceReachable } = require('../lib/tenancy');
 const { SCREENS_ON_LAYOUT_SQL } = require('../lib/wall-layout');
 
 // List layouts in the caller's current workspace plus all templates.
@@ -60,13 +60,12 @@ function checkLayoutRead(req, res) {
   const layout = db.prepare('SELECT * FROM layouts WHERE id = ?').get(req.params.id);
   if (!layout) { res.status(404).json({ error: 'Layout not found' }); return null; }
   if (layout.is_template) return layout;
-  if (!layout.workspace_id) {
-    // Owned row with no workspace - treat as inaccessible (shouldn't exist post-migration).
-    res.status(403).json({ error: 'Layout not assigned to a workspace' }); return null;
-  }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(layout.workspace_id);
+  // ⚠️ A layout of a workspace the caller cannot reach (or an owned row in no workspace, which nobody
+  //    can) is "not found", the same answer as an unknown id (#1034, #1040). 403 stays where the
+  //    caller can see the layout and their role cannot change it (templates, read-only member).
+  const ws = layout.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(layout.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Layout not found' }); return null; }
   return layout;
 }
 
@@ -81,12 +80,10 @@ function checkLayoutWrite(req, res) {
     }
     return layout;
   }
-  if (!layout.workspace_id) {
-    res.status(403).json({ error: 'Layout not assigned to a workspace' }); return null;
-  }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(layout.workspace_id);
+  // Unreachable or in no workspace: "not found", like checkLayoutRead.
+  const ws = layout.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(layout.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Layout not found' }); return null; }
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }
@@ -524,12 +521,10 @@ router.post('/:id/duplicate', (req, res) => {
 //      same workspace as the device.
 router.put('/device/:deviceId', (req, res) => {
   const device = db.prepare('SELECT user_id, workspace_id FROM devices WHERE id = ?').get(req.params.deviceId);
-  if (!device) return res.status(404).json({ error: 'Device not found' });
-  if (!device.workspace_id) return res.status(403).json({ error: 'Device not assigned to a workspace' });
-
-  const deviceWs = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  const deviceWs = device && device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
   const ctx = deviceWs && resourceAccess(req, deviceWs);
-  if (!ctx) return res.status(403).json({ error: 'Access denied' });
+  if (!ctx) return res.status(404).json({ error: 'Device not found' });
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     return res.status(403).json({ error: 'Read-only access' });
   }
@@ -549,6 +544,8 @@ router.put('/device/:deviceId', (req, res) => {
     if (!layout) return res.status(400).json({ error: 'Invalid layout_id' });
     // Layout must be a template, or live in the device's workspace.
     if (!layout.is_template && layout.workspace_id !== device.workspace_id) {
+      // Another tenant's layout answers like an unknown one; 403 only for a workspace the caller can reach.
+      if (!workspaceReachable(req, layout.workspace_id)) return res.status(400).json({ error: 'Invalid layout_id' });
       return res.status(403).json({ error: 'Layout is not in this device\'s workspace and is not a template' });
     }
   }

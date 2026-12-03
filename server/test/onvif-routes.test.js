@@ -214,7 +214,7 @@ test('a screen without onvif.bridge, an offline one, and another workspace\'s ar
   const other = await post('/api/onvif/discover', { via: old.id }, reg2.body.token);
   assert.equal(other.status, 404, 'not visible from another workspace');
   const steal = await get(`/api/onvif/cameras/${S.camId}`, reg2.body.token);
-  assert.equal(steal.status, 403);
+  assert.equal(steal.status, 404, 'like an unknown camera');
 });
 
 test('onvif_relay is not a command anyone can send through the REST API', async (t) => {

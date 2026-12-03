@@ -209,7 +209,7 @@ test('the switch: workspace admins only, on the display, and only "several" wher
   await connectDevice(OLD, CAPS);
   assert.equal((await call('editor', 'PUT', `/api/screen-share/devices/${D.id}/multi`, { enabled: true })).status, 403);
   assert.equal((await call('viewer', 'PUT', `/api/screen-share/devices/${D.id}/multi`, { enabled: true })).status, 403);
-  assert.equal((await call('outsider', 'PUT', `/api/screen-share/devices/${D.id}/multi`, { enabled: true })).status, 403);
+  assert.equal((await call('outsider', 'PUT', `/api/screen-share/devices/${D.id}/multi`, { enabled: true })).status, 404);
   const mirror = await call('owner', 'PUT', `/api/screen-share/devices/${M.id}/multi`, { enabled: true });
   assert.equal(mirror.status, 409);
   assert.equal(mirror.body.reason, 'mirror');
@@ -358,9 +358,9 @@ test('control: the owner and the first presenter may spotlight and remove; anoth
   const st = await status(D);
   const cy = st.presenters.find((p) => p.shared_by === 'Cy');
   assert.equal((await call('viewer', 'PUT', `/api/screen-share/devices/${D.id}/spotlight`, { share_id: cy.share_id })).status, 403);
-  assert.equal((await call('outsider', 'PUT', `/api/screen-share/devices/${D.id}/spotlight`, { share_id: cy.share_id })).status, 403);
+  assert.equal((await call('outsider', 'PUT', `/api/screen-share/devices/${D.id}/spotlight`, { share_id: cy.share_id })).status, 404);
   assert.equal((await call('viewer', 'DELETE', `/api/screen-share/devices/${D.id}/presenters/${cy.share_id}`)).status, 403);
-  assert.equal((await call('outsider', 'DELETE', `/api/screen-share/devices/${D.id}/presenters/${cy.share_id}`)).status, 403);
+  assert.equal((await call('outsider', 'DELETE', `/api/screen-share/devices/${D.id}/presenters/${cy.share_id}`)).status, 404);
   assert.equal((await call('owner', 'PUT', `/api/screen-share/devices/${D.id}/spotlight`, { share_id: 'nope' })).status, 404);
   const sp = await call('editor', 'PUT', `/api/screen-share/devices/${D.id}/spotlight`, { share_id: cy.share_id });
   assert.equal(sp.status, 200);
