@@ -505,7 +505,7 @@ function listOwnedOrgsWithSharing(db, userId) {
 // Throws OrgHasOtherMembersError if the user owns a shared org. Otherwise
 // deletes the user and resolves every reference in one transaction, then removes
 // the files of the content that went with their solo orgs ({ files_removed, bytes_freed }).
-function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva }) {
+function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva, extraAddresses = [], scrubBatch = null }) {
   const owned = listOwnedOrgsWithSharing(db, targetId);
   const shared = owned.filter(o => o.shared);
   if (shared.length > 0) {
@@ -524,16 +524,32 @@ function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva })
   const side = { canva: collectCanvaTokens(db, have, { userId: targetId, orgIds: soloOrgIds }) };
 
   let gone = [];
+  // Handed to the batch only once this delete has COMMITTED: a refused or rolled-back delete leaves a
+  // live account, whose address must not be masked in anybody's rows.
+  const batchFound = scrubBatch ? new Set() : null;
   const run = db.transaction(() => {
     // FK checks deferred to COMMIT: order of our deletes no longer matters, only
     // that no dangling reference remains at the end.
     db.pragma('defer_foreign_keys = ON');
+
+    // 0) The logs that outlive the account stop spelling out the person's address (lib/log-privacy.js):
+    //    activity_log details, version-history actor labels and SCIM events keep the row with the
+    //    address masked. FIRST, while their row and workspaces still exist: it reads both, and a mesh
+    //    replica only hears about an activity_log update while the row still has its workspace_id.
+    //    extraAddresses: what the caller knows that the database no longer says (SCIM deletes its row first).
+    //    scrubBatch: a Set a batch caller (lib/account-cleanup.js) collects the addresses in, to scan
+    //    everybody's rows once for the whole batch (log-privacy scrubBatch); the person's own rows are
+    //    still masked here.
+    require('./log-privacy').scrubPerson(db, targetId, have, { extraAddresses, batch: batchFound });
 
     // 1) Hard-delete the orgs the user solely owns (and everything inside).
     if (soloOrgIds.length) {
       const wsIds = db.prepare(
         `SELECT id FROM workspaces WHERE organization_id IN (${inClause(soloOrgIds.length)})`
       ).all(...soloOrgIds).map(r => r.id);
+      // Batch mode: the tenant's own rows are masked before purgeWorkspaces clears their workspace_id
+      // (mesh replicas only hear of updates to rows that still have one; log-privacy scrubWorkspaceRows).
+      if (batchFound && batchFound.size && have.has('activity_log')) require('./log-privacy').scrubWorkspaceRows(db, wsIds, batchFound);
       gone = purgeWorkspaces(db, wsIds, have, side);
       purgeOrgIntegrations(db, soloOrgIds, have);
 
@@ -632,6 +648,7 @@ function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva })
   });
 
   run();
+  if (batchFound) for (const a of batchFound) scrubBatch.add(a);
   afterCommit(side, revokeCanva);
   // ⚠️ A deleted user's open dashboards authenticated at their handshake; close them so they stop
   // receiving live device events at once (writes are re-checked anyway). Lazy: avoids loading the

@@ -57,7 +57,8 @@ test('it writes the audit row, with a different action per direction', () => {
   assert.match(HANDLER, /logActivity\(/);
   assert.match(HANDLER, /admin_enabled_email_alerts/);
   assert.match(HANDLER, /admin_disabled_email_alerts/);
-  assert.match(HANDLER, /target: \$\{target\.email\}/, 'the row names who it was done to');
+  // By account id and masked address (lib/log-privacy.js personRef): the row outlives the account.
+  assert.match(HANDLER, /target: \$\{personRef\(target\.id, target\.email\)\}/, 'the row names who it was done to');
   assert.match(HANDLER, /getClientIp\(req\)/, 'and from where');
 });
 

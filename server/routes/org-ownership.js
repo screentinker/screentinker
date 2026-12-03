@@ -134,8 +134,9 @@ function handOver(req, org, targetId) {
   for (const id of [targetId, previousId]) { try { require('../ws/dashboardSocket').tellAccessChanged(id); } catch (_) { /* best effort */ } }
 
   const previous = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(previousId);
+  const { personRef } = require('../lib/log-privacy');
   logActivity(req.user.id, 'org:ownership_transferred',
-    `${org.name}: from ${previous ? previous.email : previousId} to ${target.email}`, null, getClientIp(req));
+    `${org.name}: from ${personRef(previousId, previous && previous.email)} to ${personRef(target.id, target.email)}`, null, getClientIp(req));
 
   // The organization's Stripe customer writes to its owner. Best effort, after the answer.
   if (orgPays) {
@@ -494,7 +495,7 @@ router.put('/:orgId/members/:userId/role', requireAuth, loadOrg, (req, res) => {
   // An org admin reaches every workspace; one who is not any more leaves the rooms of those they no longer reach.
   if (role === 'org_member') leaveRooms(org.id, target.id);
   try { require('../ws/dashboardSocket').tellAccessChanged(target.id); } catch (_) { /* best effort */ }
-  logActivity(req.user.id, 'org:member_role_changed', `${org.name}: ${target.email} from ${target.org_role} to ${role}${describeRelease(released)}`, null, getClientIp(req));
+  logActivity(req.user.id, 'org:member_role_changed', `${org.name}: ${require('../lib/log-privacy').personRef(target.id, target.email)} from ${target.org_role} to ${role}${describeRelease(released)}`, null, getClientIp(req));
   res.json({ user_id: target.id, role, changed: true, released: releaseCounts(released) });
 });
 

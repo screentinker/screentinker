@@ -97,7 +97,7 @@ router.put('/:orgId/scim', requireOrgAdmin, requireVerifiedAdmin, (req, res) => 
   if (wsId !== cur.default_workspace_id || role !== cur.default_role) prov.reconcileOrg(req.orgId);
   if (enabled !== !!cur.enabled) {
     auditFromReq(req, enabled ? 'scim_enabled' : 'scim_disabled', { organization_id: req.orgId });
-    prov.logEvent(req.orgId, enabled ? 'settings.enabled' : 'settings.disabled', null, req.user.email, 200);
+    prov.logEvent(req.orgId, enabled ? 'settings.enabled' : 'settings.disabled', null, require('../lib/log-privacy').personRef(req.user.id, req.user.email), 200);
   }
   if (wsId !== cur.default_workspace_id || role !== cur.default_role) {
     auditFromReq(req, 'scim_default_access_changed', { organization_id: req.orgId, default_workspace_id: wsId, default_role: role });
@@ -120,7 +120,7 @@ router.post('/:orgId/scim/tokens', requireOrgAdmin, requireVerifiedAdmin, (req, 
   db.prepare('INSERT INTO scim_tokens (id, organization_id, token_hash, prefix, name, created_by) VALUES (?, ?, ?, ?, ?, ?)')
     .run(id, req.orgId, hashToken(token), prefix, name, req.user.id);
   auditFromReq(req, 'scim_token_created', { organization_id: req.orgId, token_id: id, prefix });
-  prov.logEvent(req.orgId, 'token.created', prefix, req.user.email, 201);
+  prov.logEvent(req.orgId, 'token.created', prefix, require('../lib/log-privacy').personRef(req.user.id, req.user.email), 201);
   res.status(201).json({ id, prefix, name, token });
 });
 
@@ -129,7 +129,7 @@ router.delete('/:orgId/scim/tokens/:id', requireOrgAdmin, requireVerifiedAdmin, 
   if (!t) return res.status(404).json({ error: 'Not found' });
   if (!t.revoked_at) db.prepare("UPDATE scim_tokens SET revoked_at = strftime('%s','now') WHERE id = ?").run(t.id);
   auditFromReq(req, 'scim_token_revoked', { organization_id: req.orgId, token_id: t.id, prefix: t.prefix });
-  prov.logEvent(req.orgId, 'token.revoked', t.prefix, req.user.email, 200);
+  prov.logEvent(req.orgId, 'token.revoked', t.prefix, require('../lib/log-privacy').personRef(req.user.id, req.user.email), 200);
   res.json({ success: true });
 });
 
@@ -169,7 +169,13 @@ router.get('/:orgId/scim/events', requireOrgAdmin, (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
   const events = db.prepare('SELECT id, action, resource, detail, status, created_at FROM scim_events WHERE organization_id = ? ORDER BY id DESC LIMIT ?')
     .all(req.orgId, limit);
-  res.json({ events });
+  // The admin who acted is named "user <id> (a***@...)" (lib/log-privacy.js); while they are still a
+  // member of this organization, its admins see their live address.
+  const lp = require('../lib/log-privacy');
+  const member = db.prepare('SELECT 1 FROM organization_members WHERE organization_id = ? AND user_id = ?');
+  const eligible = (e) => lp.REVEAL_SCIM_EVENTS.has(e.action);   // events this route wrote with personRef
+  const live = lp.liveAddresses(db, lp.referencedIds(events.filter(eligible).map((e) => e.detail)), (id) => !!member.get(req.orgId, id));
+  res.json({ events: live.size ? events.map((e) => (eligible(e) ? { ...e, detail: lp.revealRefs(e.detail, live) } : e)) : events });
 });
 
 /** Who provisioning manages, so an admin can see the effect without opening the IdP. */

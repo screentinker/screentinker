@@ -32,7 +32,10 @@ function pushDevices(reqOrIo, deviceIds) {
 
 function actorOf(req, kind) {
   if (!req || !req.user) return { userId: null, kind: kind || 'system', label: null };
-  return { userId: req.user.id, kind: kind || (req.tokenScope ? 'api_token' : 'user'), label: req.user.email || null };
+  // The label is what version history shows once the account is gone (the dashboard reads the live
+  // name and address by userId while it exists), so only the masked address (lib/log-privacy.js).
+  const label = req.user.email ? require('./log-privacy').maskEmail(req.user.email) : null;
+  return { userId: req.user.id, kind: kind || (req.tokenScope ? 'api_token' : 'user'), label };
 }
 
 // ─── playlists ───────────────────────────────────────────────────────────────────────────────

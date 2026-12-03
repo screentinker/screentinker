@@ -82,7 +82,7 @@ let auditDrops = 0;
 function auditDropCount() { return auditDrops; }
 
 function getActivity(options = {}) {
-  const { userId, deviceId, workspaceId, alsoUserId, action, limit = 50, offset = 0 } = options;
+  const { userId, deviceId, workspaceId, alsoUserId, action, limit = 50, offset = 0, viewer = null } = options;
   let sql = `SELECT al.*, u.name as user_name, u.email as user_email
     FROM activity_log al LEFT JOIN users u ON al.user_id = u.id WHERE 1=1`;
   const params = [];
@@ -106,7 +106,36 @@ function getActivity(options = {}) {
   sql += ' ORDER BY al.created_at DESC LIMIT ? OFFSET ?';
   params.push(limit, offset);
 
-  return db.prepare(sql).all(...params);
+  const rows = db.prepare(sql).all(...params);
+  return viewer ? revealLiveRefs(rows, viewer) : rows;
+}
+
+/*
+ * Rows name people as "user <id> (p***@domain)" (lib/log-privacy.js personRef) because the row
+ * outlives the account. While the account exists, show its live address to a viewer who could see
+ * who that is anyway: the instance operator (viewer.all), whoever runs a workspace for the people
+ * its member list shows them (viewer.workspaceId), anyone for themself (viewer.selfId). Nobody else
+ * learns a live identity from a reference; a deleted account stays masked.
+ */
+function revealLiveRefs(rows, viewer) {
+  const lp = require('../lib/log-privacy');
+  // Only rows the server wrote with personRef (lib/log-privacy.js REVEAL_ACTIONS), never user-typed text.
+  const eligible = (r) => lp.REVEAL_ACTIONS.has(r.action);
+  const ids = lp.referencedIds(rows.filter(eligible).map((r) => r.details));
+  if (!ids.size) return rows;
+  let canSee;
+  if (viewer.all) canSee = () => true;
+  else if (viewer.workspaceId) {
+    // Exactly who the workspace's member list shows its admin (routes/workspaces.js listMembers): its
+    // direct members, and its organization's owners and admins. Not every org member.
+    const inWs = db.prepare(`SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?
+      UNION ALL SELECT 1 FROM organization_members om JOIN workspaces w ON w.organization_id = om.organization_id
+      WHERE w.id = ? AND om.user_id = ? AND om.role IN ('org_owner', 'org_admin') LIMIT 1`);
+    canSee = (id) => id === viewer.selfId || !!inWs.get(viewer.workspaceId, id, viewer.workspaceId, id);
+  } else canSee = (id) => id === viewer.selfId;
+  const live = lp.liveAddresses(db, ids, canSee);
+  if (!live.size) return rows;
+  return rows.map((r) => (eligible(r) ? { ...r, details: lp.revealRefs(r.details, live, r.action) } : r));
 }
 
 /*
@@ -224,9 +253,15 @@ const brief = (v) => {
   return s.length > SUMMARY_PART_MAX ? s.slice(0, SUMMARY_PART_MAX) + '...' : s;
 };
 
+// Routes whose body.name is a PERSON's name (a platform admin creating an account, someone renaming
+// themself). The row outlives the account, and the explicit admin_create_user row names the person
+// by id + masked address (lib/log-privacy.js), so the name is left out here.
+const PERSON_NAME_ROUTE = /^\/api\/(admin\/users|auth\/me)(\/|$)/;
+
 function summarizeAction(req) {
   const parts = [];
-  if (req.body?.name) parts.push(`name: ${brief(req.body.name)}`);
+  const personRoute = PERSON_NAME_ROUTE.test(`${req.baseUrl || ''}${req.route?.path || req.path || ''}`);
+  if (req.body?.name && !personRoute) parts.push(`name: ${brief(req.body.name)}`);
   if (req.body?.filename) parts.push(`file: ${brief(req.body.filename)}`);
   if (req.body?.pairing_code) parts.push('device paired');
   if (req.body?.plan_id) parts.push(`plan: ${brief(req.body.plan_id)}`);

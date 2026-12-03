@@ -339,8 +339,12 @@ router.delete('/Users/:id', (req, res) => {
   const su = loadUser(req);
   if (!su) return scimError(res, 404, 'Resource not found.');
   const outcome = prov.deleteUser(req.scimOrgId, su);
-  prov.logEvent(req.scimOrgId, 'user.delete', su.user_name, outcome, 204);
-  auditLifecycle(req, 'scim_user_removed', su, { outcome });
+  // The account is gone and its address was just masked in the logs (lib/log-privacy.js): these two
+  // rows, written after, name it masked too. A user name kept while the account lives is the
+  // organization's own directory identifier, needed to match the identity provider.
+  const gone = outcome === 'account_deleted' ? { ...su, user_name: require('../lib/log-privacy').maskEmail(su.user_name) } : su;
+  prov.logEvent(req.scimOrgId, 'user.delete', gone.user_name, outcome, 204);
+  auditLifecycle(req, 'scim_user_removed', gone, { outcome });
   send(res, 204);
 });
 

@@ -446,7 +446,8 @@ function deleteUser(orgId, su) {
     if (!hasAccessElsewhere(orgId, user.id)) {
       try {
         const org = db.prepare('SELECT owner_user_id FROM organizations WHERE id = ?').get(orgId);
-        deleteUserCascade(db, { targetId: user.id, actingAdminId: org ? org.owner_user_id : null });
+        // The scim_users row went above: its user name is handed over so the log scrub still knows it.
+        deleteUserCascade(db, { targetId: user.id, actingAdminId: org ? org.owner_user_id : null, extraAddresses: [su.user_name] });
         outcome = 'account_deleted';
       } catch (e) {
         if (!(e instanceof OrgHasOtherMembersError)) throw e;

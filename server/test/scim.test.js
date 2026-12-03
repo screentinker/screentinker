@@ -648,6 +648,22 @@ test('idempotent re-provision: delete then create again; an account with access 
   assert.equal(userRow('again@acme.test').disabled_at, null);
 });
 
+test('a SCIM delete that deletes the account leaves neither its address nor its user name in the logs', async () => {
+  // The user name (an Entra UPN) differs from the address; the scim_users row goes BEFORE the account,
+  // so the deletion is handed the user name (lib/scim/provision.js deleteUser, lib/log-privacy.js).
+  const UPN = 'Upn.Gone@acme.test', MAIL = 'mail.gone@acme.test';
+  const c = await scim('POST', '/Users', { body: entraUser(UPN, MAIL) });
+  assert.equal(c.status, 201, JSON.stringify(c.body));
+  await scim('PATCH', `/Users/${c.body.id}`, { body: patchOp({ op: 'replace', path: 'active', value: false }) });
+  await scim('PATCH', `/Users/${c.body.id}`, { body: patchOp({ op: 'replace', path: 'active', value: true }) });
+  assert.equal((await scim('DELETE', `/Users/${c.body.id}`)).status, 204);
+  assert.equal(userRow(MAIL), undefined, 'the account was deleted');
+  const named = (t) => /(?<![A-Za-z0-9._%+-])(upn\.gone|mail\.gone)@acme\.test(?![A-Za-z0-9-]|\.[A-Za-z0-9])/i.test(String(t || ''));
+  assert.deepEqual(db.prepare('SELECT action, resource, detail FROM scim_events').all().filter((r) => named(r.resource) || named(r.detail)), []);
+  assert.deepEqual(db.prepare('SELECT action, details FROM activity_log').all().filter((r) => named(r.details)), []);
+  assert.ok(db.prepare("SELECT 1 FROM scim_events WHERE action = 'user.delete' AND resource = 'u***@acme.test'").get(), 'the delete event names it masked');
+});
+
 test('recent provisioning activity is recorded for the org, and never contains a token', async () => {
   const ev = await admin('GET', `/${ORG_A}/scim/events?limit=200`);
   assert.equal(ev.status, 200);
