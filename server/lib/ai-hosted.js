@@ -14,7 +14,7 @@
 
 const config = require('../config');
 const credits = require('./ai-credits');
-const { nearestAspect } = require('./image-gen');
+const { nearestAspect, openaiDialectFor } = require('./image-gen');
 
 const PROVIDERS = {
   xai: { label: 'xAI Grok Imagine', keyEnv: 'XAI_API_KEY', baseUrl: () => config.aiHosted.xaiBaseUrl, dialect: 'xai' },
@@ -100,6 +100,13 @@ async function generate({ row, prompt, width, height, fetchImpl = fetch }) {
     body.response_format = 'b64_json';
     // 16:9-friendly by default; the deck's own shape when the editor says so.
     body.aspect_ratio = nearestAspect(width || 16, height || 9);
+  } else if (openaiDialectFor('openai', row.model) === 'gptimage') {
+    /*
+     * OpenAI's GPT image models reject `response_format` outright (they always answer b64_json).
+     * The rate card row is operator config, so a copied `response_format` there must not turn
+     * every paid generation into a 400. Size stays exactly as quoted: no silent tier change.
+     */
+    delete body.response_format;
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.aiHosted.providerTimeoutMs);
