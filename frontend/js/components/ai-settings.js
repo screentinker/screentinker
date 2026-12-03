@@ -545,6 +545,7 @@ export async function mountAiSettings(host) {
   }
 
   /** Speech-to-text has its own endpoint and save (routes/accessibility.js /stt). */
+  /** Resolves to the speech-to-text save's own warnings (key_cleared, stt_key_missing), or []. */
   async function saveStt() {
     const { base, key } = textEndpoint();
     const same = $('#aiSttSame').checked;
@@ -558,7 +559,10 @@ export async function mountAiSettings(host) {
     if (sttKey) sttData.api_key = sttKey;
     const changed = !!sttKey || sttData.base_url !== (stt.base_url || '') || sttData.model !== (stt.model || '');
     if (!changed) return;
-    stt = { ...stt, ...(await api.saveSttSettings(sttData)) };
+    const saved = await api.saveSttSettings(sttData);
+    const { warnings: sttWarnings, ...rest } = saved || {};
+    stt = { ...stt, ...rest };
+    return Array.isArray(sttWarnings) ? sttWarnings : [];
   }
 
   $('#aiSaveBtn').addEventListener('click', async () => {
@@ -567,7 +571,11 @@ export async function mountAiSettings(host) {
     try {
       saveStatus('', '');
       if (localActive()) {
-        if (await privateAi.save()) await saveStt();
+        if (await privateAi.save()) {
+          const sw = (await saveStt()) || [];
+          renderWarnings(sw);
+          keyPlaceholders();
+        }
         return;
       }
       const base_url = $('#aiBaseUrl').value.trim();
@@ -589,7 +597,7 @@ export async function mountAiSettings(host) {
         data.clear_image_key = true;   // "use the same key" was chosen over a separate saved one
       }
       const r = await api.aiSaveSettings({ ...data, check: true });
-      await saveStt();
+      const sttWarnings = (await saveStt()) || [];
       // What the server kept, not what was sent: a key dropped for a new host (key_cleared) must not
       // leave a "saved" placeholder behind.
       try { cur = { ...cur, ...(await api.aiGetSettings()) }; } catch { cur = { ...cur, ...data }; }
@@ -597,7 +605,7 @@ export async function mountAiSettings(host) {
       $('#aiImageKey').value = '';
       $('#aiSttKey').value = '';
       keyPlaceholders();
-      const warnings = (r && r.warnings) || [];
+      const warnings = [...((r && r.warnings) || []), ...sttWarnings];
       renderWarnings(warnings);
       showToast(t(warnings.length ? 'ai_settings.saved_with_warnings' : 'designer.ai.saved'), warnings.length ? 'info' : 'success');
       import('./private-ai.js').then((m) => m.getPrivateAiStatus(true)).catch(() => {});

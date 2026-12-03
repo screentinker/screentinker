@@ -25,11 +25,14 @@ const EN = read('js/i18n/en.js');
 const defined = new Set([...EN.matchAll(/^\s*'([^']+)'\s*:/gm)].map((m) => m[1]));
 const SRC = read('js/components/ai-settings.js');
 const LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'ai-models.js'), 'utf8');
-const ROUTE = fs.readFileSync(path.join(__dirname, '..', 'routes', 'ai.js'), 'utf8');
+const CAPTIONS = fs.readFileSync(path.join(__dirname, '..', 'lib', 'a11y', 'captions.js'), 'utf8');
+// routes/ai.js, plus the speech-to-text save's warnings (only saveStt: captions has error codes too).
+const ROUTE = fs.readFileSync(path.join(__dirname, '..', 'routes', 'ai.js'), 'utf8')
+  + CAPTIONS.slice(CAPTIONS.indexOf('function saveStt('), CAPTIONS.indexOf('return { ok: true, settings'));
 
 test('every warning code the server sends has English words (with and without a suggestion)', () => {
   const codes = new Set([...LIB.matchAll(/\{ code: '([a-z_]+)'/g), ...ROUTE.matchAll(/\{ code: '([a-z_]+)'/g)].map((m) => m[1]));
-  for (const c of ['not_api_site', 'missing_api_path', 'url_credentials', 'model_not_listed', 'image_model_wrong_kind']) assert.ok(codes.has(c), c);
+  for (const c of ['not_api_site', 'missing_api_path', 'url_credentials', 'model_not_listed', 'image_model_wrong_kind', 'image_key_missing', 'stt_key_missing', 'key_cleared']) assert.ok(codes.has(c), c);
   for (const c of codes) assert.ok(defined.has(`ai_settings.warn.${c}`), `ai_settings.warn.${c}`);
   for (const c of ['model_not_listed', 'text_model_wrong_kind', 'image_model_wrong_kind']) assert.ok(defined.has(`ai_settings.warn.${c}_suggest`), c);
   assert.ok(defined.has('ai_settings.warn.not_api_site_none'));
@@ -211,6 +214,12 @@ test('review fixes on #1062: Azure, page open, Test order, key state, STT, label
     assert.match(SRC, new RegExp(`<select id="${id}" class="input" hidden aria-label="\\$\\{esc\\(`), id);
   }
   for (const k of ['ai_settings.offer_wrong_kind', 'ai_settings.use_model', 'ai_settings.need_azure_resource']) assert.ok(defined.has(k), k);
+});
+
+test('speech-to-text save warnings are shown with the others', () => {
+  assert.match(SRC, /const \{ warnings: sttWarnings, \.\.\.rest \} = saved \|\| \{\};/);
+  assert.match(SRC, /const warnings = \[\.\.\.\(\(r && r\.warnings\) \|\| \[\]\), \.\.\.sttWarnings\];/);
+  assert.match(SRC, /renderWarnings\(sw\);/, 'in Local / private mode too');
 });
 
 test('API key fields opt out of password managers', () => {

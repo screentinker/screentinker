@@ -7850,6 +7850,8 @@ export default {
   'ai_settings.warn.azure_shape': 'For Azure OpenAI use the v1 address, {suggest}, and put the deployment name in the model field.',
   'ai_settings.warn.url_credentials': 'The saved endpoint URL contains a user name or password. Remove it and put the key in the API key field.',
   'ai_settings.warn.key_cleared': 'The endpoint moved to another server, so the saved key was not kept. Paste the key for the new server.',
+  'ai_settings.warn.image_key_missing': 'Images used the text key on the old server and now have no key. Paste a key for the image endpoint, or move it to the same server as text.',
+  'ai_settings.warn.stt_key_missing': 'Speech-to-text used the text key on the old server and now has no key. Paste a key for it, or tick "Use the same endpoint and key as text".',
   'ai_settings.warn.models_unlisted': 'The model list could not be checked: {error}',
   'ai_settings.warn.text_model_wrong_kind': '{model} looks like a {kind} model, not a text model.',
   'ai_settings.warn.text_model_wrong_kind_suggest': '{model} looks like a {kind} model, not a text model. Try {suggest}.',
