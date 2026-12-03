@@ -315,6 +315,22 @@ test('generate-design picks its image key through imageKeyFor (never the text ke
   assert.doesNotMatch(src, /decrypt\(row\.image_api_key_enc\) \|\| key/);
 });
 
+test('speech-to-text: the text key is reused only on the text origin, and an STT key never follows a host change', () => {
+  const captions = require('../lib/a11y/captions');
+  const { sttKeyFor } = captions;
+  assert.equal(sttKeyFor({ base_url: BASE, api_key_enc: encrypt(KEY), stt_base_url: BASE, stt_api_key_enc: null }), KEY);
+  assert.equal(sttKeyFor({ base_url: BASE, api_key_enc: encrypt(KEY), stt_base_url: IMG_BASE, stt_api_key_enc: null }), null);
+  assert.equal(sttKeyFor({ base_url: BASE, api_key_enc: encrypt(KEY), stt_base_url: IMG_BASE, stt_api_key_enc: encrypt(OTHER_KEY) }), OTHER_KEY);
+
+  saveRow({ base_url: BASE, api_key_enc: encrypt(KEY), model: 'gpt-5.1' });
+  let r = captions.saveStt(db, WS, { base_url: IMG_BASE, model: 'whisper-1', api_key: OTHER_KEY });
+  assert.equal(r.settings.has_key, true);
+  r = captions.saveStt(db, WS, { base_url: IMG_BASE.replace('/v1', '/v2'), model: 'whisper-1' });
+  assert.equal(r.settings.has_key, true, 'same origin keeps the key');
+  r = captions.saveStt(db, WS, { base_url: BASE, model: 'whisper-1' });
+  assert.equal(r.settings.has_key, false, 'a new host drops the old STT key');
+});
+
 /* ================================================================== GET */
 
 test('GET /settings: an older row with credentials in its URL is shown clean, with a warning, to admins only', async () => {

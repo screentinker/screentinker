@@ -81,6 +81,10 @@ sends it); the URL checks always run.
 - `PUT /api/ai/settings` returns `{ ok: true, warnings }`.
 - `GET /api/ai/settings` includes `warnings` about the saved URLs (no network).
 
+Keys follow their host, never the other way round: an image or speech-to-text request with no key
+of its own uses the text key only when its endpoint is on the text endpoint's origin, and moving
+any endpoint to another host without typing a key drops the saved key for it.
+
 Every request goes through the same outbound guard as generation (`endpointAllowed`, the private-AI
 host rules, `lib/ai-fetch`). Keys are never returned or logged; upstream error text is scrubbed of
 the key and anything key-shaped before it is shown or logged.

@@ -90,6 +90,23 @@ test('suggestChatModel: a local server gets its first chat model, never an embed
   assert.equal(m.suggestChatModel(null), null);
 });
 
+test('suggestChatModel on a real-sized OpenAI list: the newest flagship, never speech/embedding/-pro', () => {
+  const ids = ['tts-1-hd-1106', 'tts-1-hd', 'tts-1', 'tts-1-1106', 'whisper-1', 'gpt-4o-mini-tts', 'gpt-4o-transcribe',
+    'text-embedding-3-large', 'text-embedding-3-small', 'text-embedding-ada-002', 'omni-moderation-latest', 'omni-moderation-2024-09-26',
+    'dall-e-2', 'dall-e-3', 'gpt-image-1', 'gpt-image-1-mini', 'babbage-002', 'davinci-002', 'gpt-3.5-turbo', 'gpt-3.5-turbo-instruct',
+    'gpt-3.5-turbo-16k', 'gpt-4', 'gpt-4-0613', 'gpt-4-turbo', 'gpt-4-turbo-2024-04-09', 'gpt-4o', 'gpt-4o-2024-11-20', 'gpt-4o-mini',
+    'gpt-4o-audio-preview', 'gpt-4o-realtime-preview', 'gpt-4o-search-preview', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano',
+    'o1', 'o1-pro', 'o3', 'o3-mini', 'o3-pro', 'o3-deep-research', 'o4-mini', 'gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-5-pro',
+    'gpt-5-codex', 'gpt-5-chat-latest', 'gpt-5.1', 'gpt-5.1-2025-11-13', 'gpt-5.1-codex', 'gpt-5.1-chat-latest', 'gpt-realtime',
+    'gpt-audio', 'sora-2', 'computer-use-preview', 'chatgpt-4o-latest', 'gpt-oss-120b'];
+  const list = kinds(ids);
+  assert.equal(m.suggestChatModel(list), 'gpt-5.1');
+  assert.equal(m.suggestImageModel(list), 'gpt-image-1');
+  // whatever order the endpoint lists them in
+  assert.equal(m.suggestChatModel([...list].reverse()), 'gpt-5.1');
+  assert.equal(m.suggestChatModel(kinds(['gpt-5-pro', 'gpt-5', 'o3-pro'])), 'gpt-5');
+});
+
 test('suggestChatModel: a dated experiment is not a newer version', () => {
   assert.equal(m.suggestChatModel(kinds(['models/gemini-exp-1206', 'models/gemini-2.5-flash', 'models/gemini-2.5-pro'])), 'models/gemini-2.5-flash');
 });

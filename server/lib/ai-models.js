@@ -137,7 +137,11 @@ function suggestImageModel(models) {
 }
 
 const CHAT_TIERS = [[/^gpt-(?!oss)/, 'gpt-', 5], [/^claude/, 'claude', 4], [/^gemini/, 'gemini', 4], [/^grok/, 'grok', 3], [/^o\d/, 'o', 2]];
-const CHAT_SPECIAL = /search|audio|realtime|codex|instruct|transcribe|tts|deep-research|guard|-image|embed|vision|oss|nano/;
+/*
+ * Not offered as THE text model: specialised variants, and the -pro models (gpt-5-pro, o1-pro, o3-pro)
+ * that only answer on the Responses API and so fail on /chat/completions.
+ */
+const CHAT_SPECIAL = /search|audio|realtime|codex|instruct|transcribe|tts|deep-research|guard|-image|embed|vision|oss|nano|^(gpt-[\d.]+|o\d+)-pro\b/;
 
 /**
  * A current general chat model, when none is chosen: the newest of the well-known cloud families
@@ -160,6 +164,7 @@ function suggestChatModel(models) {
     if (/mini/.test(n)) score -= 200;
     if (DATED.test(n)) score -= 100;
     if (/preview|exp/.test(n)) score -= 50;
+    if (/-latest$/.test(n)) score -= 20;   // the plain alias over a rolling "chat-latest" one
     score -= i / 1e3;
     if (!best || score > best.score) best = { id: m.id, score };
   });
