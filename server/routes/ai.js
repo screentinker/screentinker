@@ -340,7 +340,9 @@ router.put('/settings', async (req, res) => {
       image: imageKeyFor(row) || 'none',
     });
   }
-  const keyWarnings = (req.body && (req.body.clear_key || req.body.clear_image_key)) ? [] : cleared.map((field) => ({ code: 'key_cleared', field, params: {} }));
+  // Not for a key the admin cleared on purpose in the same Save.
+  const meant = { base_url: !!(req.body && req.body.clear_key), image_base_url: !!(req.body && req.body.clear_image_key) };
+  const keyWarnings = cleared.filter((f) => !meant[f]).map((field) => ({ code: 'key_cleared', field, params: {} }));
   res.json({ ok: true, warnings: [...keyWarnings, ...aiModels.settingsWarnings(saved, lists)] });
 });
 
