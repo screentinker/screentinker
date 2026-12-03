@@ -251,6 +251,23 @@ test('inject: after the charset declaration, once, and never into a page that ru
   assert.ok(FB.allowsInlineScript(undefined));
 });
 
+test('inject: where it lands on odd pages, and linear time on hostile ones (no regex over author HTML)', () => {
+  const where = (page) => { const out = FB.inject(page); const i = out.indexOf(FB.SCRIPT); return out.slice(0, i) + '|' + out.slice(i + FB.SCRIPT.length); };
+  assert.equal(where('<HTML lang=de><HEAD><META CharSet="utf-8"></HEAD>'), '<HTML lang=de><HEAD><META CharSet="utf-8">|</HEAD>');
+  assert.equal(where('<html><header>x</header><head>y'), '<html><header>x</header><head>|y', '<header> is not <head>');
+  assert.equal(where('<metadata charset><html>x'), '<metadata charset><html>|x', '<metadata> is not <meta>');
+  assert.equal(where('<meta name=a><meta\ncharset=utf-8><p>'), '<meta name=a><meta\ncharset=utf-8>|<p>');
+  assert.equal(where('x'.repeat(1100) + '<meta charset=utf-8><head>z'), 'x'.repeat(1100) + '<meta charset=utf-8><head>|z', 'a charset past 1024 bytes: after <head>');
+  assert.equal(where('  <!doctype html>\n<p>'), '  <!doctype html>|\n<p>');
+  assert.equal(where('<p>plain'), '|<p>plain');
+  for (const hostile of ['<meta '.repeat(200000), '<meta charset'.repeat(100000), '<head '.repeat(200000), '<html '.repeat(200000)]) {
+    const t = process.hrtime.bigint();
+    FB.inject(hostile);
+    const ms = Number(process.hrtime.bigint() - t) / 1e6;
+    assert.ok(ms < 1000, `${hostile.slice(0, 12)}... x${hostile.length} took ${ms} ms`);
+  }
+});
+
 test('⚠️ a code template keeps its st-values marker in the first 8 KB (Android, native find held pages by it)', () => {
   const r = read('lib/templates/render.js');
   const prelude = r.slice(r.indexOf('const prelude ='), r.indexOf('const doc = prelude + html;'));

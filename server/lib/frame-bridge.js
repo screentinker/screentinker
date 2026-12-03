@@ -276,19 +276,47 @@ function allowsInlineScript(csp) {
  * very top), so it is in place before any of the page's own scripts make a request. A page that has
  * it already is returned unchanged.
  */
+/*
+ * The index just past the first `<name>` or `<name ...>` tag in `lower` (the page, lower-cased) that
+ * starts before `limit` and whose text passes `want`; -1 if there is none. Plain indexOf scans that
+ * only move forward: linear in the page whatever the author wrote. (A regular expression here took
+ * polynomial time on a page of repeated "<meta ".)
+ */
+const SPACE = ' \t\n\r\f';
+function tagEnd(lower, name, limit, want) {
+  const open = '<' + name;
+  let from = 0;
+  for (;;) {
+    const i = lower.indexOf(open, from);
+    if (i < 0 || i >= limit) return -1;
+    const c = lower.charAt(i + open.length);
+    if (c !== '>' && (!c || SPACE.indexOf(c) < 0)) { from = i + open.length; continue; }   // <metadata>, <header>
+    const end = c === '>' ? i + open.length : lower.indexOf('>', i);
+    if (end < 0) return -1;
+    if (!want || want(lower.slice(i, end))) return end + 1;
+    from = end + 1;
+  }
+}
+
 function inject(html) {
   // The element itself, not the name: a text widget carries an escaped copy inside its srcdoc.
   if (typeof html !== 'string' || html.indexOf('<script data-st-frame-bridge>') >= 0) return html;
+  const at = (n) => html.slice(0, n) + SCRIPT + html.slice(n);
+  const lower = html.toLowerCase();
   // After the charset declaration, never before it: a browser looks for it in the first 1024 bytes,
   // and this script is bigger than that.
-  const charset = /<meta\s[^>]*charset[^>]*>/i.exec(html);
-  if (charset && charset.index < 1024) return html.slice(0, charset.index + charset[0].length) + SCRIPT + html.slice(charset.index + charset[0].length);
-  const head = /<head(?:\s[^>]*)?>/i.exec(html);
-  if (head) return html.slice(0, head.index + head[0].length) + SCRIPT + html.slice(head.index + head[0].length);
-  const root = /<html(?:\s[^>]*)?>/i.exec(html);
-  if (root) return html.slice(0, root.index + root[0].length) + SCRIPT + html.slice(root.index + root[0].length);
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  if (doctype) return html.slice(0, doctype[0].length) + SCRIPT + html.slice(doctype[0].length);
+  const charset = tagEnd(lower, 'meta', 1024, (tag) => tag.indexOf('charset') >= 0);
+  if (charset > 0) return at(charset);
+  const head = tagEnd(lower, 'head', Infinity);
+  if (head > 0) return at(head);
+  const root = tagEnd(lower, 'html', Infinity);
+  if (root > 0) return at(root);
+  let lead = 0;
+  while (lead < lower.length && SPACE.indexOf(lower.charAt(lead)) >= 0) lead++;
+  if (lower.startsWith('<!doctype', lead)) {
+    const end = lower.indexOf('>', lead);
+    if (end > 0) return at(end + 1);
+  }
   return SCRIPT + html;
 }
 
