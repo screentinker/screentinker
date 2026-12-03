@@ -6,7 +6,10 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 
-const PATH_ENV = ['DATA_DIR', 'DB_PATH', 'UPLOADS_DIR', 'CERTS_DIR', 'PLUGINS_ENABLED', 'PLUGINS_DIR', 'BUNDLED_PLUGINS_DIR', 'PLUGIN_INBOX_DIR'];
+// NODE_TEST_CONTEXT too: under the test runner, with nothing set, config.js gives a test process a
+// private temp database instead (see config.js testRunnerDbPath). Cleared here so this file checks
+// what a production process (never under the runner) resolves.
+const PATH_ENV = ['NODE_TEST_CONTEXT', 'DATA_DIR', 'DB_PATH', 'UPLOADS_DIR', 'CERTS_DIR', 'PLUGINS_ENABLED', 'PLUGINS_DIR', 'BUNDLED_PLUGINS_DIR', 'PLUGIN_INBOX_DIR'];
 const serverDir = path.join(__dirname, '..'); // config.js lives in server/
 
 function loadConfig(overrides) {

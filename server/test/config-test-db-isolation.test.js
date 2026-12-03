@@ -19,7 +19,7 @@ const DEFAULT_DB = path.join(SERVER, 'db', 'remote_display.db');
 /** config.dbPath as a fresh node process computes it, with exactly this environment. */
 function dbPathWith(env) {
   const clean = { ...process.env };
-  delete clean.DB_PATH; delete clean.DATA_DIR; delete clean.NODE_TEST_CONTEXT;
+  delete clean.DB_PATH; delete clean.DATA_DIR; delete clean.NODE_TEST_CONTEXT; delete clean.ST_TEST_DB_DIR;
   const out = execFileSync(process.execPath, ['-e', `
     const c = require(${JSON.stringify(path.join(SERVER, 'config.js'))});
     if (process.env.NODE_TEST_CONTEXT && !process.env.DB_PATH && !process.env.DATA_DIR) {
@@ -37,9 +37,16 @@ test('under the test runner, no DB_PATH and no DATA_DIR means a private temp dat
   const r = dbPathWith({ NODE_TEST_CONTEXT: 'child-v8' });
   assert.notEqual(path.resolve(r.main), DEFAULT_DB);
   assert.equal(path.dirname(path.dirname(r.main)), os.tmpdir());
-  assert.match(r.main, new RegExp(`st-test-db-${r.pid}`), 'one per process');
+  assert.match(path.basename(path.dirname(r.main)), /^st-test-db-/);
+  assert.notEqual(path.dirname(dbPathWith({ NODE_TEST_CONTEXT: 'child-v8' }).main), path.dirname(r.main), 'one per process');
   assert.equal(r.worker, r.main, 'a worker thread re-evaluating config lands on the same file');
   assert.equal(fs.existsSync(path.dirname(r.main)), false, 'removed when the process exits');
+});
+
+test('a child process that inherits the parent\'s ST_TEST_DB_DIR still gets its own database', () => {
+  const r = dbPathWith({ NODE_TEST_CONTEXT: 'child-v8', ST_TEST_DB_DIR: `${process.pid}:${os.tmpdir()}/st-test-db-parent` });
+  assert.notEqual(path.dirname(r.main), path.join(os.tmpdir(), 'st-test-db-parent'));
+  assert.equal(r.worker, r.main);
 });
 
 test('an explicit DB_PATH or DATA_DIR still wins under the test runner', () => {

@@ -316,6 +316,13 @@ test('over TLS (a trusted proxy saying https) the list arrives, with the passwor
   const last = received[received.length - 1];
   assert.deepEqual(last.networks.map((n) => [n.ssid, n.security, n.password, n.priority, n.hidden]), [[SSID, 'wpa2', PASSWORD, 7, false]]);
   s.close();
+  // Let the server see this socket go first: a second register for the same screen while the first
+  // socket is still live, within the session-settle window, is soft-refused (#148 patch2).
+  const until = Date.now() + 10000;
+  while ((await getWifi(S, dev.id)).body.connection.online) {
+    assert.ok(Date.now() < until, 'the server never saw the first socket close');
+    await sleep(20);
+  }
   // On the next connect the list comes again, unasked.
   ({ s, received } = await connect(S, dev, { https: true }));
   await waitFor(() => received.length >= 1, 'the list pushed on connect').catch(() => {});

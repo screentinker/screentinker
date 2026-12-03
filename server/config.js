@@ -16,21 +16,24 @@ const DATA_DIR = process.env.DATA_DIR || __dirname;
  * With neither DB_PATH nor DATA_DIR set, such a process gets a private database under the OS temp
  * dir instead, removed when it exits. Production never runs with NODE_TEST_CONTEXT set.
  *
- * Keyed on the pid, not a random name: worker threads re-evaluate this module and must land on the
- * same file. Computed once per thread (tests clear the require cache and load config again).
+ * One fresh directory per process (mkdtemp, so two processes can never share or delete each
+ * other's, even across pid namespaces sharing one /tmp). Worker threads re-evaluate this module and
+ * must land on the same file, so the choice is handed to them in ST_TEST_DB_DIR as "<pid>:<dir>";
+ * a spawned child inherits that variable too, but has another pid and makes its own. Computed once
+ * per thread (tests clear the require cache and load config again).
  */
 function testRunnerDbPath() {
   if (!process.env.NODE_TEST_CONTEXT || process.env.DB_PATH || process.env.DATA_DIR) return null;
   const KEY = Symbol.for('screentinker.testRunnerDbPath');
   if (globalThis[KEY]) return globalThis[KEY];
-  const fs = require('fs');
-  const os = require('os');
-  const dir = path.join(os.tmpdir(), `st-test-db-${process.pid}`);
-  let isMain = true;
-  try { isMain = require('worker_threads').isMainThread; } catch (_) { /* no worker_threads */ }
-  if (isMain) {
-    // A leftover from an earlier process that had this pid and was killed before its exit hook.
-    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* best effort */ }
+  const handed = /^(\d+):(.+)$/.exec(process.env.ST_TEST_DB_DIR || '');
+  let dir;
+  if (handed && Number(handed[1]) === process.pid) {
+    dir = handed[2];
+  } else {
+    const fs = require('fs');
+    dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'st-test-db-'));
+    process.env.ST_TEST_DB_DIR = `${process.pid}:${dir}`;
     process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* best effort */ } });
   }
   globalThis[KEY] = path.join(dir, 'remote_display.db');
