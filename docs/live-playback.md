@@ -183,6 +183,15 @@ Then add a live stream in ScreenTinker pointed at
 `http://<bridge-host>:1984/api/stream.m3u8?src=lobby_cam`. Now every player type can show the camera,
 and the camera only ever sees the single pull from the bridge.
 
+> **Credentials and this bridge.** Screens fetch `/api/stream.m3u8` (and its segments) from the bridge
+> **without credentials**; a player has no way to send go2rtc's login. So if you set `api.username` /
+> `api.password` on this bridge, playback stops with 401s. Either keep this bridge unauthenticated and
+> its port 1984 reachable only from the screens' private network (never the internet), or run a
+> separate unauthenticated go2rtc just for playback and keep the protected one for live view.
+> `api.local_auth` does not help here: it only decides whether go2rtc asks callers on 127.0.0.1 for the
+> password, and screens are never on the bridge's loopback. This is a different go2rtc from the live
+> *view* sidecar in [live-video.md](live-video.md), which should always have a username and password.
+
 > HLS adds a few seconds of latency versus native RTSP. For a lobby/overview camera that is fine; for
 > a low-latency spot on a single Android panel, prefer native `video/rtsp`.
 
