@@ -57,11 +57,26 @@ function warnUpstreamFailure({ scope, workspaceId, url, model, status, body, key
   console.warn(parts.join(' '));
 }
 
-/** A 400 that says the temperature value (or the parameter itself) is not accepted. */
+/** The `param` an OpenAI-style error body names, if it is JSON and names one. */
+function errorParam(text) {
+  try {
+    const j = JSON.parse(text);
+    const e = j && (j.error || j);
+    return e && typeof e.param === 'string' ? e.param : null;
+  } catch { return null; }
+}
+
+/*
+ * A 400 that says the temperature value (or the parameter itself) is not accepted. Tight on
+ * purpose: signage prompts say "temperature" all the time (weather slides), and an endpoint that
+ * echoes the prompt in an unrelated 400 must not buy a pointless retry.
+ */
 function isTemperatureRejection(status, text) {
-  return status === 400
-    && /temperature/i.test(text || '')
-    && /unsupported|not supported|does not support|only the default|unknown|unrecognized/i.test(text || '');
+  if (status !== 400) return false;
+  const t = String(text || '');
+  if (errorParam(t) === 'temperature' && /unsupported|not supported|does not support|only the default/i.test(t)) return true;
+  return /unsupported (value|parameter):\s*'?temperature\b/i.test(t)
+    || /'?temperature'?\s+(is not supported|does not support|is unsupported)/i.test(t);
 }
 
 /**
@@ -107,9 +122,10 @@ async function chatCompletions({ url, key, body, signal, privateHosts, workspace
   return {
     ok: false,
     status,
-    text: async () => text,
-    json: async () => JSON.parse(text),
+    // Scrubbed: callers show part of this to whoever pressed the button, not only the key's owner.
+    text: async () => scrubSecrets(text, key),
+    json: async () => JSON.parse(scrubSecrets(text, key)),
   };
 }
 
-module.exports = { chatCompletions, warnUpstreamFailure, scrubSecrets, isTemperatureRejection, hostOf };
+module.exports = { chatCompletions, warnUpstreamFailure, scrubSecrets, isTemperatureRejection, errorParam, hostOf };

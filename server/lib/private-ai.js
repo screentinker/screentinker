@@ -162,6 +162,19 @@ function onlyPrivateForWorkspace(workspaceId) {
   return onlyPrivate(orgOfWorkspace(workspaceId));
 }
 
+/*
+ * May a failed upstream call's error BODY go to the server log? Not for a local (private AI)
+ * endpoint, and not anywhere in an organization that allows only private AI: an error body can
+ * echo the prompt, and docs/private-ai.md promises the server log never holds one. Status, host
+ * and model are still logged either way.
+ */
+function upstreamBodyLoggable(workspaceId, row, url) {
+  const r = row && Object.prototype.hasOwnProperty.call(row, 'provider_kind') ? row : settingsRow(workspaceId);
+  if (r && r.provider_kind === 'local') return false;
+  if (url && isHostAllowed(workspaceId, url)) return false;   // an operator-allowed private host
+  return !onlyPrivateForWorkspace(workspaceId);
+}
+
 function setOnlyPrivate(orgId, on, userId) {
   db.prepare(`INSERT INTO org_ai_policy (org_id, only_private, updated_by, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(org_id) DO UPDATE SET only_private = excluded.only_private, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
@@ -415,7 +428,7 @@ module.exports = {
   hostKey, hostOfUrl, validAllowHost, orgOfWorkspace,
   allowedHosts, privateHostsFor, isHostAllowed, addAllowedHost, removeAllowedHost,
   classify, reachability,
-  onlyPrivate, onlyPrivateForWorkspace, setOnlyPrivate, policyCheck, POLICY_ERROR,
+  onlyPrivate, onlyPrivateForWorkspace, upstreamBodyLoggable, setOnlyPrivate, policyCheck, POLICY_ERROR,
   settingsRow, status, listModels, extractJson, chatJson,
   IMAGE_MODEL,
   _setLookup,

@@ -2,7 +2,7 @@
 
 // Every request here goes to an admin-configured endpoint, or to a URL one returned: lib/ai-fetch.
 const { aiFetch } = require('./ai-fetch');
-const { warnUpstreamFailure, scrubSecrets } = require('./ai-upstream');
+const { warnUpstreamFailure, scrubSecrets, errorParam } = require('./ai-upstream');
 
 // #41 Phase 2: text-to-image for AI signage. Two backends, both BYO/self-hostable:
 //  - 'comfyui'  -> local ComfyUI (SDXL) via its prompt/history/view API
@@ -172,26 +172,30 @@ async function openaiCompatGenerate(baseUrl, key, prompt, model, size, signal, d
   let r = await attempt(first);
   /*
    * The one retry, only from the default dialect and only for a 400:
-   *   - names response_format, or names size while listing the GPT image sizes -> GPT image dialect
-   *     (an OpenAI gpt-image-* model reached under a name we did not recognise, or no name);
+   *   - OpenAI only: the error is about response_format, or about size while listing the GPT image
+   *     sizes -> GPT image dialect (a gpt-image-* model under a name we did not recognise, or none);
    *   - names size as not supported (xAI: `Argument not supported: size`; other shims word it
-   *     differently, so the phrasing match is loose) -> xAI dialect.
+   *     differently, so the phrasing match is loose) -> xAI dialect, as before. Matched on the first
+   *     200 characters as before, and never when a JSON error names a different param.
    * GPT image is checked first: OpenAI's "Invalid value ... size" would otherwise match the loose
    * xAI test and be retried in a dialect OpenAI does not speak.
    */
   if (!r.ok && r.status === 400 && first === 'default') {
     const t = r.text || '';
-    const unsupported = /not supported|unsupported|unknown|unexpected|invalid|unrecognized/i;
-    if (/response_format/i.test(t) && unsupported.test(t)) {
+    const head = t.slice(0, 200);
+    const param = errorParam(t);
+    const openai = opts.provider === 'openai';
+    if (openai && (param === 'response_format'
+      || (!param && /(unknown|unsupported|unrecognized|not supported)[^.]{0,40}response_format/i.test(t)))) {
       r = await attempt('gptimage');
-    } else if (/size/i.test(t) && /1536x1024|1024x1536/.test(t)) {
+    } else if (openai && (param === 'size' || (!param && /size/i.test(t))) && /1536x1024|1024x1536/.test(t)) {
       r = await attempt('gptimage');
-    } else if (/size/i.test(t) && unsupported.test(t)) {
+    } else if ((!param || param === 'size') && /size/i.test(head) && /not supported|unsupported|unknown|unexpected|invalid/i.test(head)) {
       r = await attempt('xai');
     }
   }
   if (!r.ok) {
-    warnUpstreamFailure({ scope: 'image', workspaceId: opts.workspaceId, url: baseUrl, model, status: r.status, body: r.text, key });
+    warnUpstreamFailure({ scope: 'image', workspaceId: opts.workspaceId, url: baseUrl, model, status: r.status, body: r.text, key, logBody: opts.logBody !== false });
     throw new Error(`Image endpoint error ${r.status}: ${scrubSecrets(r.text, key).slice(0, 200)}`);
   }
 
@@ -217,7 +221,7 @@ async function generateImage(opts) {
   try {
     if (provider === 'openai' || provider === 'sdcpp') {
       return await openaiCompatGenerate(baseUrl, apiKey || 'none', prompt, model, sizeFor(provider, width, height), controller.signal, { width, height }, fx,
-        { dialect: openaiDialectFor(provider, model), workspaceId: opts.workspaceId });
+        { dialect: openaiDialectFor(provider, model), provider, workspaceId: opts.workspaceId, logBody: opts.logBody });
     }
     return await comfyGenerate(baseUrl, prompt, model, width, height, controller.signal, fx);
   } catch (e) {

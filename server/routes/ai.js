@@ -406,7 +406,7 @@ function normalizeSlideSpec(raw) {
  * flattening them into a 500 is how a misconfigured endpoint becomes an unexplainable failure.
  */
 async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }) {
-  const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
+  const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc, provider_kind FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
   if (!row || !row.base_url || !row.model) {
     return { error: 'AI is not configured. Set an endpoint and model in AI settings first.', status: 400 };
   }
@@ -423,6 +423,7 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
     // lib/ai-upstream: drops `temperature` on one retry for models that only accept the default.
     aiRes = await chatCompletions({
       url, key, workspaceId, scope: 'chat',
+      logBody: privateAi.upstreamBodyLoggable(workspaceId, row, url),
       body: {
         model: row.model, temperature: 0.6, stream: false,
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
@@ -576,6 +577,7 @@ async function generateAndIngest({ row, prompt, width, height, name, userId, wor
     timeoutMs: 180000,
     privateHosts: privateAi.privateHostsFor(workspaceId),
     workspaceId,
+    logBody: privateAi.upstreamBodyLoggable(workspaceId, row, row.image_base_url),
   });
   if (!dataUrl || dataUrl.indexOf('base64,') < 0) throw new Error('The image endpoint returned no image.');
 
@@ -1058,7 +1060,7 @@ router.post('/generate-design', async (req, res) => {
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
-  const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc, provider_kind FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
   if (!row || !row.base_url || !row.model) return res.status(400).json({ error: 'AI is not configured. Set an endpoint and model in AI settings first.' });
   if (!endpointAllowed(row.base_url, req.workspaceId)) return res.status(400).json({ error: 'Configured endpoint is not allowed.' });
 
@@ -1076,6 +1078,7 @@ router.post('/generate-design', async (req, res) => {
   try {
     aiRes = await chatCompletions({
       url, key, workspaceId: req.workspaceId, scope: 'chat',
+      logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, url),
       body: {
         model: row.model, temperature: 0.6, stream: false,
         messages: [{ role: 'system', content: designSystemPrompt(imagesAvailable) }, { role: 'user', content: prompt }],
@@ -1109,7 +1112,7 @@ router.post('/generate-design', async (req, res) => {
   if (imagesAvailable && (design.background_prompt || imageEls.length)) {
     // Separate image key if set, else fall back to the text key (all-OpenAI setups).
     const imgKey = decrypt(row.image_api_key_enc) || key;
-    const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: 180000, privateHosts, workspaceId: req.workspaceId };
+    const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: 180000, privateHosts, workspaceId: req.workspaceId, logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, imgBase) };
     const jobs = [];
     if (design.background_prompt) {
       jobs.push(generateImage({ ...common, prompt: design.background_prompt, width: 1024, height: 576 })
