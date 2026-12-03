@@ -468,14 +468,16 @@ const importUpload = multer({ dest: IMPORT_UPLOAD_DIR, limits: { fileSize: 2 * 1
  * such id that `kioskMap` (exported page id -> imported page id) knows, in every string of the
  * config; an id it does not know (a platform template page) is left exactly as written. A rewritten
  * URL loses its origin: the page now lives on THIS server, and an absolute URL naming the server
- * the export came from would frame an id that does not exist there. Returns the config text
+ * the export came from would frame an id that does not exist there. A fragment straight after
+ * /render is dropped with it (the widget renderer accepts a relative kiosk path only when it ends
+ * there or at a query string; it never needs one). Returns the config text
  * unchanged when there is nothing to rewrite or it is not JSON.
  */
-const KIOSK_RENDER_RE = /(https?:\/\/[^/?#\s"'\\]+)?(\/api\/kiosk\/)([^/?#\s"'\\]+)(\/render)/gi;
+const KIOSK_RENDER_RE = /(https?:\/\/[^/?#\s"'\\]+)?(\/api\/kiosk\/)([^/?#\s"'\\]+)(\/render)(#[^\s"']*)?/gi;
 function relinkKioskUrls(configText, kioskMap) {
-  if (typeof configText !== 'string' || !configText.includes('kiosk')) return configText;   // escaped slashes too
+  if (typeof configText !== 'string' || !/kiosk/i.test(configText)) return configText;   // escaped slashes too
   let changed = false;
-  const fix = (str) => str.replace(KIOSK_RENDER_RE, (all, _origin, pre, id, post) => {
+  const fix = (str) => str.replace(KIOSK_RENDER_RE, (all, _origin, pre, id, post, _fragment) => {
     const next = Object.prototype.hasOwnProperty.call(kioskMap, id) ? kioskMap[id] : null;
     if (typeof next !== 'string' || !next) return all;
     changed = true;

@@ -96,6 +96,7 @@ before(async () => {
     w('Kiosk: relative', 'webpage', { url: `/api/kiosk/${ids.page}/render` });
     w('Kiosk: absolute', 'webpage', { url: `https://signage.example.com/api/kiosk/${ids.page}/render`, zoom: 90 });
     w('Kiosk: localhost query', 'webpage', { url: `http://localhost:3001/api/kiosk/${ids.page2}/render?t=123` });
+    w('Kiosk: fragment', 'webpage', { url: `HTTPS://Old.Example.com/API/KIOSK/${ids.page2}/RENDER#top` });
     w('Kiosk: template', 'webpage', { url: `/api/kiosk/${ids.template}/render` });
     w('Plain webpage', 'webpage', { url: 'https://example.org/menu' });
     // Not a webpage widget: its text happens to carry a kiosk path and is not touched.
@@ -133,6 +134,9 @@ test('⚠️ same server: imported kiosk widgets frame the IMPORTED pages, not t
   assert.equal(w['Kiosk: absolute'].config.zoom, 90, 'the rest of the config is kept');
   assert.equal(w['Kiosk: localhost query'].config.url, `/api/kiosk/${menu.id}/render?t=123`,
     'the query string survives the relink');
+  // A hand-edited fragment or upper-case path: relinked to a URL the widget renderer accepts (it takes
+  // a relative kiosk path only when it ends at /render or a query string).
+  assert.match(w['Kiosk: fragment'].config.url, new RegExp(`^/API/KIOSK/${menu.id}/RENDER$`));
 
   // The kiosk page's own widget lookup (routes/kiosk.js kioskWidgetIds) now finds the copy: saving
   // the imported page re-revs the imported widget, and the source page's save does not.
