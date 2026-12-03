@@ -233,5 +233,14 @@ test('no view lists the library from ONE page of GET /content (#1068)', () => {
     assert.match(src, /content\.list_truncated/, `${rel} must say when the list was cut`);
   }
   // The slide editor names the files a deck uses even when they are beyond the list.
-  assert.match(read('views/slides.js'), /api\.getContentItem\(id\)/);
+  const slides = read('views/slides.js');
+  assert.match(slides, /api\.getContentItem\(id\)/);
+  // Only a 404 marks a file as gone; offline or a 429 must not hide it for the life of the page.
+  assert.match(slides, /err\.status === 404\) contentGone\.add\(id\)/, 'a transient failure is remembered as "gone"');
+  // Every refresh of the index (the AI background and cut-out buttons) brings those files back.
+  const refreshes = slides.split('await loadContent();').slice(1);
+  assert.ok(refreshes.length >= 3, 'the index is refreshed in fewer places than expected: re-check this guard');
+  for (const after of refreshes.slice(1)) {
+    assert.match(after.slice(0, 200), /loadDeckContent\(container\)/, 'a refresh of the index drops the deck\'s backfilled files');
+  }
 });

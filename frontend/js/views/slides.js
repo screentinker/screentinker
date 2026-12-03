@@ -3219,6 +3219,8 @@ async function aiGenerateBackground(container) {
      * so they would not offer it either.
      */
     await loadContent();
+    // The refresh replaced the index, which drops the files this deck uses beyond the list (#1068).
+    loadDeckContent(container).catch(() => {});
     /*
      * A readable default scrim. Text sits over this, and a photo at full brightness behind pale
      * type is the single most common way a generated background makes a slide unreadable — the
@@ -3292,6 +3294,7 @@ async function aiGenerateLayered(container) {
     // The new cut-outs are content created seconds ago, so the cached index cannot resolve them and
     // every layer would render as an empty placeholder. Same trap as the background button.
     await loadContent();
+    loadDeckContent(container).catch(() => {});   // and bring back the deck's files beyond the list
     touch(container);
     paintAll(container);
     /*
@@ -3699,7 +3702,8 @@ function deckContentIds(deck) {
   return [...ids].filter((id) => typeof id === 'string');
 }
 
-// Ids looked up once and not found (deleted, or not in this workspace): not asked for again.
+// Ids the server answered 404 for (deleted, or not in this workspace): not asked for again. A
+// failure for any other reason (offline, 429, a 5xx) is not remembered, so the next open retries.
 const contentGone = new Set();
 
 /*
@@ -3714,7 +3718,10 @@ async function loadDeckContent(container) {
   const have = new Set(state.contentIndex.map((c) => c.id));
   const missing = deckContentIds(deck).filter((id) => !have.has(id) && !contentGone.has(id)).slice(0, 100);
   if (!missing.length) return;
-  const rows = await Promise.all(missing.map((id) => api.getContentItem(id).catch(() => { contentGone.add(id); return null; })));
+  const rows = await Promise.all(missing.map((id) => api.getContentItem(id).catch((err) => {
+    if (err && err.status === 404) contentGone.add(id);
+    return null;
+  })));
   const found = rows.filter((c) => c && c.id && !have.has(c.id)).map(indexRow);
   if (!found.length || state.deck !== deck) return;
   state.contentIndex.push(...found);
