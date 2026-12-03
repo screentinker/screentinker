@@ -1,4 +1,6 @@
 import { api } from '../api.js';
+// A workspace switch reloads the page: background AI jobs that should not outlive it are cancelled first.
+import { abandonJobs as abandonAiJobs } from './ai-live-build.js';
 import { showToast } from './toast.js';
 import { t, tn } from '../i18n.js';
 
@@ -272,7 +274,7 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
         (o) => `remote:${o.nodeId}:${o.workspaceId || ''}` === wsId);
       if (!org) return;
       localStorage.setItem(REMOTE_ORG_KEY, JSON.stringify(org));
-      window.location.reload();
+      abandonAiJobs(); window.location.reload();
       return;
     }
     /*
@@ -290,7 +292,7 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
     const wasRemote = !!picked;
     clearRemoteOrg();
     if (wasRemote && wsId === (me?.current_workspace_id)) {
-      window.location.reload();
+      abandonAiJobs(); window.location.reload();
       return;
     }
 
@@ -298,7 +300,7 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
       const resp = await api.switchWorkspace(wsId);
       if (resp?.token) {
         localStorage.setItem('token', resp.token);
-        window.location.reload();
+        abandonAiJobs(); window.location.reload();
       } else {
         showToast('Switch returned no token', 'error');
       }
