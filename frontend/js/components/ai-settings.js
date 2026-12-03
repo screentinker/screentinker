@@ -597,7 +597,9 @@ export async function mountAiSettings(host) {
         data.clear_image_key = true;   // "use the same key" was chosen over a separate saved one
       }
       const r = await api.aiSaveSettings({ ...data, check: true });
-      const sttWarnings = (await saveStt()) || [];
+      // An array when the speech-to-text save ran, undefined when there was nothing to save.
+      const sttRan = await saveStt();
+      const sttWarnings = Array.isArray(sttRan) ? sttRan : [];
       // What the server kept, not what was sent: a key dropped for a new host (key_cleared) must not
       // leave a "saved" placeholder behind.
       try { cur = { ...cur, ...(await api.aiGetSettings()) }; } catch { cur = { ...cur, ...data }; }
@@ -605,7 +607,13 @@ export async function mountAiSettings(host) {
       $('#aiImageKey').value = '';
       $('#aiSttKey').value = '';
       keyPlaceholders();
-      const warnings = [...((r && r.warnings) || []), ...sttWarnings];
+      /*
+       * The settings PUT judges speech-to-text by where it was BEFORE this Save; when the STT save
+       * ran (it may have moved STT along with text, key and all), its own warnings are the ones that
+       * count, so the settings' stt_key_missing is dropped rather than shown wrongly.
+       */
+      const fromSettings = ((r && r.warnings) || []).filter((w) => !(Array.isArray(sttRan) && w && w.code === 'stt_key_missing'));
+      const warnings = [...fromSettings, ...sttWarnings];
       renderWarnings(warnings);
       showToast(t(warnings.length ? 'ai_settings.saved_with_warnings' : 'designer.ai.saved'), warnings.length ? 'info' : 'success');
       import('./private-ai.js').then((m) => m.getPrivateAiStatus(true)).catch(() => {});

@@ -218,8 +218,27 @@ test('review fixes on #1062: Azure, page open, Test order, key state, STT, label
 
 test('speech-to-text save warnings are shown with the others', () => {
   assert.match(SRC, /const \{ warnings: sttWarnings, \.\.\.rest \} = saved \|\| \{\};/);
-  assert.match(SRC, /const warnings = \[\.\.\.\(\(r && r\.warnings\) \|\| \[\]\), \.\.\.sttWarnings\];/);
+  assert.match(SRC, /const warnings = \[\.\.\.fromSettings, \.\.\.sttWarnings\];/);
   assert.match(SRC, /renderWarnings\(sw\);/, 'in Local / private mode too');
+});
+
+test('when the STT save ran, its warnings replace the settings PUT\'s stt_key_missing', () => {
+  // Evaluate the Save handler's merge on its own: the same two lines, with the inputs varied.
+  const ranLine = 'const sttWarnings = Array.isArray(sttRan) ? sttRan : [];';
+  assert.ok(SRC.includes('const sttRan = await saveStt();') && SRC.includes(ranLine));
+  const start = SRC.indexOf('const fromSettings = ');
+  const endMark = 'const warnings = [...fromSettings, ...sttWarnings];';
+  const end = SRC.indexOf(endMark);
+  assert.ok(start > 0 && end > start);
+  const body = ranLine + SRC.slice(start, end + endMark.length);
+  const merge = vm.runInNewContext(`(function (input, r) { const sttRan = input.sttRan; ${body}; return JSON.stringify(warnings.map((w) => w.code)); })`, {});
+  const put = { warnings: [{ code: 'stt_key_missing' }, { code: 'image_key_missing' }] };
+  // STT moved with text and saved its key: no false "no key"
+  assert.equal(merge({ sttRan: [] }, put), '["image_key_missing"]');
+  // STT save ran and itself found no key: its own warning is shown, once
+  assert.equal(merge({ sttRan: [{ code: 'stt_key_missing' }] }, put), '["image_key_missing","stt_key_missing"]');
+  // STT had nothing to save: the settings PUT's warning stands
+  assert.equal(merge({ sttRan: undefined }, put), '["stt_key_missing","image_key_missing"]');
 });
 
 test('API key fields opt out of password managers', () => {
