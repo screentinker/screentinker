@@ -67,6 +67,19 @@ function endpointAllowed(url, workspaceId) {
   return require('../../routes/ai').endpointAllowed(url, workspaceId);
 }
 
+const { sameOrigin } = require('../ai-upstream');
+
+/*
+ * The key a transcription request sends: the speech-to-text key, or (Settings > AI "same endpoint
+ * and key as text") the text key when the speech endpoint is on the text endpoint's origin. Never
+ * the text key for another host.
+ */
+function sttKeyFor(row) {
+  if (row.stt_api_key_enc) return decrypt(row.stt_api_key_enc) || null;
+  if (row.api_key_enc && row.base_url && row.stt_base_url && sameOrigin(row.stt_base_url, row.base_url)) return decrypt(row.api_key_enc) || null;
+  return null;
+}
+
 /** Admin-only (the route checks). Absent fields keep their value; clear_key removes the key. */
 function saveStt(db, workspaceId, body) {
   const b = body && typeof body === 'object' ? body : {};
@@ -76,15 +89,30 @@ function saveStt(db, workspaceId, body) {
   if (base && !endpointAllowed(base, workspaceId)) return { ok: false, error: 'Endpoint URL not allowed (private/internal addresses are blocked on this instance).' };
   // No control characters: the model name is written into a multipart body as a field value.
   const model = b.model !== undefined ? String(b.model || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120) : (cur.stt_model || '');
+  const warnings = [];
+  const typedKey = typeof b.api_key === 'string' && b.api_key.length > 0;
   let keyEnc = cur.stt_api_key_enc || null;
-  if (typeof b.api_key === 'string' && b.api_key.length) keyEnc = encrypt(b.api_key.slice(0, 500));
+  // ⚠️ A saved key does not follow the endpoint to another host (the rule PUT /api/ai/settings keeps).
+  if (keyEnc && base && !typedKey && !b.clear_key && !sameOrigin(base, cur.stt_base_url || '')) {
+    keyEnc = null;
+    warnings.push({ code: 'key_cleared', field: 'stt_base_url', params: {} });
+  }
+  if (typedKey) keyEnc = encrypt(b.api_key.slice(0, 500));
   if (b.clear_key) keyEnc = null;
+  // No key of its own and not on the text endpoint's origin: transcription goes out with none.
+  if (base && !keyEnc && !b.clear_key) {
+    let text = null;
+    try { text = db.prepare('SELECT base_url, api_key_enc FROM ai_settings WHERE workspace_id = ?').get(workspaceId); } catch { /* */ }
+    const textKeyHere = !!(text && text.api_key_enc && text.base_url && sameOrigin(base, text.base_url));
+    const hadOne = !!cur.stt_api_key_enc || !!(text && text.api_key_enc && text.base_url && cur.stt_base_url && sameOrigin(cur.stt_base_url, text.base_url));
+    if (!textKeyHere && hadOne && !warnings.length) warnings.push({ code: 'stt_key_missing', field: 'stt_base_url', params: {} });
+  }
   db.prepare(`INSERT INTO ai_settings (workspace_id, stt_base_url, stt_model, stt_api_key_enc, updated_at)
               VALUES (?,?,?,?,strftime('%s','now'))
               ON CONFLICT(workspace_id) DO UPDATE SET stt_base_url = excluded.stt_base_url, stt_model = excluded.stt_model,
                 stt_api_key_enc = excluded.stt_api_key_enc, updated_at = excluded.updated_at`)
     .run(workspaceId, base || null, model || null, keyEnc);
-  return { ok: true, settings: getStt(db, workspaceId) };
+  return { ok: true, settings: getStt(db, workspaceId), warnings };
 }
 
 /* ---------------------------------------------------------------- VTT */
@@ -277,7 +305,7 @@ function start(db, { content, workspaceId, lang, actorReq }) {
       audio = await extractAudio(file);
       const bytes = await fs.promises.readFile(audio.file);
       if (bytes.length > MAX_UPLOAD_BYTES) throw Object.assign(new Error('The audio is too long to send in one piece (over 25 MB).'), { code: 'too_long' });
-      const row = db.prepare('SELECT stt_base_url, stt_model, stt_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(workspaceId) || {};
+      const row = db.prepare('SELECT stt_base_url, stt_model, stt_api_key_enc, base_url, api_key_enc FROM ai_settings WHERE workspace_id = ?').get(workspaceId) || {};
       const base = String(row.stt_base_url || '').replace(/\/+$/, '');
       if (!base) throw new Error('Speech-to-text is not set up any more.');
       // Vetted again now, as the chat features do: the allow list or the org policy may have changed
@@ -286,7 +314,7 @@ function start(db, { content, workspaceId, lang, actorReq }) {
       if (!endpointAllowed(base, workspaceId)) throw new Error('The speech-to-text endpoint is not allowed on this instance.');
       const pol = await privateAi.policyCheck(workspaceId, [base]);
       if (pol) throw new Error(pol.error);
-      const key = row.stt_api_key_enc ? decrypt(row.stt_api_key_enc) : null;
+      const key = sttKeyFor(row);
       const url = /\/audio\/transcriptions$/.test(base) ? base : `${base}/audio/transcriptions`;
       const mp = multipart({ model: row.stt_model || 'whisper-1', response_format: 'vtt', language: lang && /^[a-z]{2,3}$/i.test(lang) ? lang.toLowerCase() : '' },
         { name: audio.name, mime: audio.mime, bytes });
@@ -329,6 +357,6 @@ function safeHost(u) { try { return new URL(u).host; } catch { return null; } }
 
 module.exports = {
   getStt, saveStt, start, jobState, attachVtt, readVtt, normalizeEdited,
-  normalizeTranscript, parseCues, buildVtt, _setTransport,
+  normalizeTranscript, parseCues, buildVtt, _setTransport, sttKeyFor,
   MAX_VTT_BYTES,
 };

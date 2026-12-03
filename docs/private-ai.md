@@ -19,6 +19,9 @@ With private AI you can:
 When no AI server is set up, these features are hidden or show a short explanation. They never
 show an error.
 
+A cloud provider instead (OpenAI, Azure OpenAI, Gemini, OpenRouter and others), with the right
+endpoint URLs, model discovery and the warnings shown on Save: [ai-settings.md](ai-settings.md).
+
 ---
 
 ## For everyone

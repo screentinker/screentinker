@@ -223,10 +223,10 @@ function status(workspaceId) {
 
 /* ============================================================ model listing */
 
-/** A model name that is an image generator, by the names those servers actually use. */
+const { classifyModel } = require('./ai-models');
+
+/** A model name that is an image generator (kept for callers; the pickers use lib/ai-models). */
 const IMAGE_MODEL = /(stable-?diffusion|\bsd[-_ ]?(xl|1\.5|2|3|turbo)|sdxl|flux|dall-?e|gpt-image|imagen|kandinsky|playground-v|pixart|image-gen|txt2img)/i;
-/** Not a chat model: embeddings and speech, which a text dropdown should not offer first. */
-const NOT_TEXT = /(embed|embedding|whisper|tts|rerank|bge-|nomic-embed|clip)/i;
 
 /**
  * GET {base}/models (OpenAI shape: {data:[{id}]}); if that fails, Ollama's own /api/tags at the
@@ -276,8 +276,9 @@ async function listModels({ baseUrl, apiKey, privateHosts }) {
   const models = [...new Set(names.map((n) => n.slice(0, 200)))].slice(0, 300);
   return {
     models,
-    text_models: models.filter((m) => !IMAGE_MODEL.test(m) && !NOT_TEXT.test(m)),
-    image_models: models.filter((m) => IMAGE_MODEL.test(m)),
+    // One classifier for every model picker (lib/ai-models). An unrecognised name stays offered for text.
+    text_models: models.filter((m) => { const k = classifyModel(m); return k === 'chat' || (k === 'other' && !/rerank|clip/i.test(m)); }),
+    image_models: models.filter((m) => classifyModel(m) === 'image'),
     dialect,
   };
 }

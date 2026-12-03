@@ -2435,6 +2435,20 @@ app.use('/api/ai/hosted/checkout', rateLimit(60000, 10));
  * server with a long budget; a starter set or a translation is several model calls per press.
  */
 app.use('/api/ai/private/test', rateLimit(60000, 20));
+/*
+ * Settings > AI (docs/ai-settings.md): listing models, the Test call and a Save with check:true are
+ * each a request on the workspace's own metered key. A person loads a list or tests a handful of
+ * times; a held button or a script should not run up their bill behind the 6000/min backstop.
+ */
+app.use('/api/ai/models', rateLimit(60000, 20));
+app.use('/api/ai/test', rateLimit(60000, 20));
+{
+  // Saves only (GET is the page loading). app.use with a method check, not app.put: these are
+  // limiters in front of the tenancy-guarded routers, not routes of their own.
+  const saveLimit = (limiter) => (req, res, next) => (req.method === 'PUT' ? limiter(req, res, next) : next());
+  app.use('/api/ai/settings', saveLimit(rateLimit(60000, 20)));
+  app.use('/api/accessibility/stt', saveLimit(rateLimit(60000, 20)));
+}
 app.use('/api/ai/private/starter', rateLimit(60000, 6));
 app.use('/api/ai/private/translate', rateLimit(60000, 4));
 {
