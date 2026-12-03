@@ -4056,7 +4056,7 @@ export default {
   'designer.ai.image_off': 'Off (text + shapes only)',
   'designer.ai.image_base_url': 'Image endpoint URL',
   'designer.ai.image_model': 'Image model',
-  'designer.ai.image_model_ph': 'optional — e.g. dall-e-3; blank for sd.cpp / ComfyUI',
+  'designer.ai.image_model_ph': 'optional, e.g. gpt-image-2.6-sunburst; blank for sd.cpp / ComfyUI',
   'designer.ai.image_api_key': 'Image API key (optional)',
   'designer.ai.image_key_ph': 'blank = reuse the key above',
   'designer.ai.image_key_hint': 'Only if your image provider needs a different key than your text endpoint (e.g. local LLM + OpenAI images). Blank reuses the key above; local sd.cpp / ComfyUI need none.',
