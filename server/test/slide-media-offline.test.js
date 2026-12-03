@@ -156,6 +156,24 @@ test('the script swaps only what has not loaded, only on a reply from its parent
   assert.equal(els[2].src, 'blob:vv', 'the video with no data is swapped');
 });
 
+test('a swapped video that an element condition hides (vh) is not started', () => {
+  const s = mediaScript(render({ elements: [el('video', 'a'), el('video', 'b')] }));
+  let plays = [];
+  const box = (cls) => ({ nodeType: 1, className: cls, parentNode: { nodeType: 1, className: 'stage', parentNode: { nodeType: 9 } } });
+  const mk = (cid, parent) => ({ nodeType: 1, className: '', parentNode: parent, tagName: 'VIDEO', src: '/uploads/content/' + cid,
+    style: {}, readyState: 0, getAttribute: () => cid, play: () => { plays.push(cid); return { catch() {} }; } });
+  const els = [mk('a', box('e vh')), mk('b', box('e'))];
+  let listener;
+  const parent = { postMessage() {} };
+  const win = { parent, postMessage() {}, addEventListener: (t, fn) => { if (t === 'message') listener = fn; } };
+  vm.runInNewContext(s, { window: win, document: { querySelectorAll: () => els }, URL: { createObjectURL: (b) => 'blob:' + b.name },
+    Image: function () { return { complete: false, naturalWidth: 0 }; }, setTimeout() {} });
+  listener({ source: parent, data: { type: 'st-slide-media-reply', files: { a: { name: 'a' }, b: { name: 'b' } } } });
+  assert.equal(els[0].src, 'blob:a', 'the hidden one is swapped too, ready for when it shows');
+  assert.equal(els[1].src, 'blob:b');
+  assert.deepEqual(plays, ['b'], 'only the visible one is started');
+});
+
 test('a top-level slide (Android, native: they serve the URLs from their own caches) asks nobody', () => {
   const s = mediaScript(render({ elements: [el('image', 'p')] }));
   const win = { postMessage() {}, addEventListener() { throw new Error('listened'); } };

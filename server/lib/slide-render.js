@@ -900,6 +900,12 @@ const MEDIA_SCRIPT = `<script>
     var m = /url\\(["']?([^"')]+)/.exec(el.style.backgroundImage || ''); if (!m) return false;
     var probe = new Image(); probe.src = m[1]; return probe.complete && probe.naturalWidth > 0;
   }
+  function hiddenByCondition(el) {
+    for (var n = el; n && n.nodeType === 1; n = n.parentNode) {
+      if ((' ' + n.className + ' ').indexOf(' vh ') >= 0) return true;
+    }
+    return false;
+  }
   window.addEventListener('message', function (ev) {
     var d = ev.data;
     if (!d || d.type !== 'st-slide-media-reply' || ev.source !== window.parent || !d.files) return;
@@ -909,7 +915,8 @@ const MEDIA_SCRIPT = `<script>
       var u; try { u = URL.createObjectURL(b); } catch (e) { continue; }
       if (el.tagName === 'IMG' || el.tagName === 'VIDEO') {
         el.src = u;
-        if (el.tagName === 'VIDEO' && el.play) { try { var p = el.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+        // Not a video an element condition hides (class vh): it stays paused until shown.
+        if (el.tagName === 'VIDEO' && el.play && !hiddenByCondition(el)) { try { var p = el.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
       } else el.style.backgroundImage = 'url("' + u + '")';
     }
   });
@@ -1199,7 +1206,10 @@ ${VIS_SOURCE}
       var hidden=cls.indexOf(' vh ')>=0;
       if(show&&hidden) els[i].className=cls.replace(' vh ',' ').replace(/^\\s+|\\s+$/g,'');
       else if(!show&&!hidden) els[i].className+=' vh';
+      // Hidden: paused again every tick (a no-op once paused), so nothing that starts it meanwhile
+      // (the offline media swap, an autoplay retry) keeps it running out of sight.
       if(was[i]!==show){ was[i]=show; media(els[i],show); }
+      else if(!show) media(els[i],false);
     }
   }
   run();

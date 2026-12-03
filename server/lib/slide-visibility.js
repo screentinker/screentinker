@@ -193,10 +193,10 @@
            * hour12: false, not hourCycle: 'h23'. Chrome < 73 (Tizen 5, webOS 5, old WebViews) ignores
            * hourCycle, so en-US stayed on its 12-hour clock and 14:00 read as "02". `% 24` covers
            * engines that show midnight as 24; a dayPeriod part, should an engine still give one,
-           * is folded back in so the hour is never 12 hours off.
+           * is folded back in so the hour is never 12 hours off (early V8 named it "dayperiod").
            */
-          var h = (+p.hour) % 24;
-          if (p.dayPeriod) h = h % 12 + (/^p/i.test(p.dayPeriod) ? 12 : 0);
+          var h = (+p.hour) % 24, period = p.dayPeriod || p.dayperiod;
+          if (period) h = h % 12 + (/^p/i.test(period) ? 12 : 0);
           return { y: +p.year, mo: +p.month, d: +p.day, h: h, mi: +p.minute, s: +p.second, dow: DOW_SHORT[p.weekday] };
         }
       } catch (e) { /* unknown zone: the panel's own clock below */ }

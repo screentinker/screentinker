@@ -134,12 +134,15 @@ test('time of day: daily windows read in the screen zone, across midnight and ac
  * `ignore` lists the options that engine drops: Chrome < 73 drops hourCycle, so en-US falls
  * back to its 12-hour clock unless hour12 says otherwise.
  */
-function loadWithIntl(ignore) {
+function loadWithIntl(ignore, lowerDayPeriod) {
   const Real = Intl.DateTimeFormat;
   function DTF(loc, o) {
     const opts = Object.assign({}, o);
     for (const k of ignore) delete opts[k];
-    return new Real(loc, opts);
+    const f = new Real(loc, opts);
+    if (!lowerDayPeriod) return f;
+    // Early V8 named the part "dayperiod".
+    return { formatToParts: (d) => f.formatToParts(d).map((x) => (x.type === 'dayPeriod' ? { type: 'dayperiod', value: x.value } : x)) };
   }
   const fakeIntl = { DateTimeFormat: DTF };
   const mod = { exports: {} };
@@ -149,10 +152,10 @@ function loadWithIntl(ignore) {
 
 test('the hour is right on engines that ignore hourCycle (Chrome < 73) or give a dayPeriod', () => {
   const lunch = { kind: 'time', op: 'between', from: { time: '13:00' }, to: { time: '17:00' } };
-  for (const ignore of [['hourCycle'], ['hourCycle', 'hour12']]) {
-    const OV = loadWithIntl(ignore);
+  for (const [ignore, lower] of [[['hourCycle']], [['hourCycle', 'hour12']], [['hourCycle', 'hour12'], true]]) {
+    const OV = loadWithIntl(ignore, lower);
     const e = (raw, now, tz) => OV.evaluate(OV.normalize(raw), {}, now, tz);
-    const label = ignore.join('+');
+    const label = ignore.join('+') + (lower ? ' (dayperiod)' : '');
     assert.equal(OV.parts(at('2026-01-15T14:30:00Z'), 'UTC').h, 14, label);
     assert.equal(OV.parts(at('2026-01-15T00:30:00Z'), 'UTC').h, 0, label);
     assert.equal(OV.parts(at('2026-01-15T12:30:00Z'), 'UTC').h, 12, label);
@@ -285,13 +288,19 @@ test('the page script re-evaluates on the clock and on a data patch, in the page
   const el = { className: 'e t vh', attrs: { 'data-st-vc': JSON.stringify(V.normalize(s.template.elements[0].visible_when)) },
     getAttribute(n) { return this.attrs[n]; }, getElementsByTagName: (t) => (t === 'video' ? [video] : []) };
   const stage = { getAttribute: (n) => ({ 'data-st-tz': '', 'data-st-vv': '{"raum.status":"besetzt"}' }[n]) };
-  let onMessage = null; let ticks = 0;
+  let onMessage = null; let ticks = 0; let tick = null;
   const win = { addEventListener: (t, f) => { if (t === 'message') onMessage = f; } };
   const doc = { querySelector: () => stage, querySelectorAll: () => [el] };
-  new Function('window', 'document', 'self', 'setInterval', script)(win, doc, win, () => { ticks++; });
+  new Function('window', 'document', 'self', 'setInterval', script)(win, doc, win, (f) => { ticks++; tick = f; });
   assert.equal(ticks, 1, 'a once-a-second timer');
   assert.equal(el.className, 'e t vh');
   assert.equal(video.paused, true, 'a hidden video gives its decoder back');
+  // Something starts it while hidden (the offline media swap, an autoplay retry): the next tick pauses it.
+  video.play();
+  tick();
+  assert.equal(video.paused, true, 'paused again on the next tick');
+  assert.equal(el.className, 'e t vh');
+  video.plays = 0;
   onMessage({ data: { type: 'st-ds-patch', id: 1, fields: { 'raum.status': 'frei', 'other.key': 'x' } } });
   assert.equal(el.className, 'e t');
   assert.equal(video.paused, false, 'and plays again once shown');
