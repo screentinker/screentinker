@@ -1258,6 +1258,20 @@ export async function fetchAiJobAssetUrl(jobId, assetId) {
   return URL.createObjectURL(await r.blob());
 }
 
+// The same picture as a durable data: URL, for the finished design (it is saved with the design,
+// so it must not be a blob: URL that dies with the page; the synchronous answer carries data: too).
+export async function fetchAiJobAssetDataUrl(jobId, assetId) {
+  const r = await fetch(`${API_BASE}/ai/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(assetId)}`, { headers: getAuthHeaders() });
+  if (!r.ok) throw new Error('Image unavailable');
+  const blob = await r.blob();
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ''));
+    fr.onerror = () => reject(new Error('Image unavailable'));
+    fr.readAsDataURL(blob);
+  });
+}
+
 export async function fetchRevisionRender(type, id, rev) {
   const r = await fetch(`${API_BASE}/revisions/${type}/${id}/${rev}/render`, { headers: getAuthHeaders() });
   if (!r.ok) throw new Error('Preview unavailable');

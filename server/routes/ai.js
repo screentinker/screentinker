@@ -833,7 +833,8 @@ async function dispatch(req, res, kind, work) {
     throw e;
   }
   res.status(202).json({ job_id: id, status: 'queued' });
-  setImmediate(() => { aiJobs.run(id, work); });
+  // Detached: run() never rejects, and the catch is the belt to that brace (an unhandled rejection ends the server).
+  setImmediate(() => { aiJobs.run(id, work).catch((e) => console.error('[ai] background job failed to run:', e && e.message)); });
 }
 
 /** generateSign's stage reports, as job progress and (for the grid) a part of the live build. */
@@ -856,6 +857,8 @@ router.get('/jobs/:id', (req, res) => {
   if (req.workspace && replicaProxy.isCopiedWorkspace(req.workspace)) return replicaProxy.proxyToPrimary(req, res, config);
   const row = aiJobs.getRow(req.params.id, req.workspaceId);
   if (!row) return res.status(404).json({ error: 'Job not found' });
+  // Somebody is still waiting: a design or slide nobody polls is cancelled (lib/ai-jobs.js).
+  aiJobs.touchPolled(row.id);
   res.set('Cache-Control', 'no-store');
   res.json(aiJobs.view(row, req.query && req.query.since));
 });
@@ -865,12 +868,16 @@ router.get('/jobs/:id/assets/:assetId', (req, res) => {
   if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
   if (req.workspace && replicaProxy.isCopiedWorkspace(req.workspace)) return replicaProxy.proxyToPrimary(req, res, config);
   const a = aiJobs.getAsset(req.params.id, req.params.assetId, req.workspaceId);
-  if (!a) return res.status(404).json({ error: 'Not found' });
+  let bytes = null;
+  // The path comes from validated, server-made ids only (lib/ai-jobs.js getAsset).
+  if (a) { try { bytes = require('fs').readFileSync(a.file); } catch { bytes = null; } }
+  if (!bytes) return res.status(404).json({ error: 'Not found' });
+  aiJobs.touchPolled(req.params.id);
   res.set('Content-Type', a.mime);
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Cache-Control', 'private, no-store');
   res.set('Content-Security-Policy', "default-src 'none'");
-  res.send(Buffer.from(a.bytes));
+  res.send(bytes);
 });
 
 /* DELETE /api/ai/jobs/:id (editor+): cancel. A finished job stays as it finished. */
@@ -1732,10 +1739,15 @@ async function designWork(req, prompt, ctx, { row, imgBase, imagesAvailable, pri
     const imagesTotal = (design.background_prompt ? 1 : 0) + imageEls.length;
     let imagesDone = 0;
     // A finished picture: stored with the job (a reference, not base64 on every poll) and shown in its box.
+    let refused = false;
     const landed = (key, src) => {
       imagesDone++;
       job.progress({ stage: 'images', done: imagesDone, total: imagesTotal });
       const ref = src ? job.asset(src) : null;
+      // In a background job a picture that cannot be stored fails the job (below) rather than
+      // vanishing from a design the synchronous route would have returned whole. (NO_JOB.asset is
+      // always null, so this only counts in a job.)
+      if (src && !ref && job.isJob === true) refused = true;
       job.part({ type: 'image', key, ...(ref ? { asset: ref.slice(aiJobs.ASSET_REF.length) } : { failed: !src }) });
     };
     job.progress({ stage: 'images', done: 0, total: imagesTotal });
@@ -1757,6 +1769,9 @@ async function designWork(req, prompt, ctx, { row, imgBase, imagesAvailable, pri
     }
     await Promise.all(jobs);
     if (signal.aborted) return { aborted: true };
+    if (refused) {
+      return { status: 400, body: { error: `A generated picture could not be kept (over ${Math.round(aiJobs.MAX_ASSET_BYTES / 1048576)} MB). Try again, or use a smaller image size.`, code: 'asset_refused' } };
+    }
   }
   // drop image elements that never got a src (no endpoint, or generation failed)
   design.elements = design.elements.filter((e) => e.type !== 'image' || e.src);

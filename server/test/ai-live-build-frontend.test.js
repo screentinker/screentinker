@@ -187,7 +187,7 @@ test('the Designer, the slide editor and layered slides ask for a background job
   assert.doesNotMatch(src, /^import /m, 'no imports: runs under the fake DOM');
   const designer = fs.readFileSync(path.join(FE, 'views', 'designer.js'), 'utf8');
   assert.match(designer, /aiGenerateDesign\(prompt, \{ async: true \}\)/);
-  assert.match(designer, /api\.aiCancelJob\(run\.jobId\)/);
+  assert.match(designer, /cancelJobWithToken\(run\.jobId, run\.token\)/);
   assert.match(designer, /id="aiCancelBtn"/);
   const slides = fs.readFileSync(path.join(FE, 'views', 'slides.js'), 'utf8');
   assert.match(slides, /aiGenerateSlide\(prompt, canvasPixels\(\), \{ async: true \}\),\s*cancelOnLeave: true/);
@@ -197,4 +197,103 @@ test('the Designer, the slide editor and layered slides ask for a background job
   assert.match(api, /aiJob: \(id, since\) =>/);
   assert.match(api, /aiCancelJob: \(id\) =>/);
   assert.match(api, /export async function fetchAiJobAssetUrl/);
+});
+
+/* ------------------------------------------------------------------ review fixes */
+
+test('leaving the page cancels followed jobs with the token each was STARTED with; layered is left running', () => {
+  const listeners = {};
+  const win = { addEventListener: (type, fn) => { listeners[type] = fn; } };
+  const sent = [];
+  const fetchImpl = (url, opts) => { sent.push({ url, opts }); return Promise.resolve({ ok: true }); };
+  const A = 'a'.repeat(32); const B = 'b'.repeat(32); const C = 'c'.repeat(32);
+  L.trackJob(A, { token: 'token-of-workspace-1', cancelOnLeave: true, win });
+  L.trackJob(B, { token: 'token-of-workspace-1', cancelOnLeave: false, win });   // layered
+  const untrack = L.trackJob(C, { token: 't', cancelOnLeave: true, win });
+  untrack();                                                                    // finished: forgotten
+  assert.equal(typeof listeners.pagehide, 'function', 'a pagehide listener is installed');
+  // The stored token has meanwhile become another workspace's (a switch): the cancel still uses the job's own.
+  const out = L.abandonJobs({ fetchImpl });
+  assert.deepEqual(out, [A]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, `/api/ai/jobs/${A}`);
+  assert.equal(sent[0].opts.method, 'DELETE');
+  assert.equal(sent[0].opts.keepalive, true, 'survives the unload');
+  assert.deepEqual(sent[0].opts.headers, { Authorization: 'Bearer token-of-workspace-1' });
+  assert.equal(L._trackedJobs.has(A), false);
+  assert.equal(L._trackedJobs.has(B), true, 'the layered job is not cancelled');
+  L._trackedJobs.clear();
+  assert.equal(L.cancelJobWithToken('../x', 't', { fetchImpl }), false, 'only a real job id is ever put in a URL');
+});
+
+test('the finished result: references become durable data: URLs, each fetched once; a blob: never gets in', async () => {
+  const A = 'a'.repeat(32);
+  let fetches = 0;
+  const toData = async () => { fetches++; return 'data:image/png;base64,AAAA'; };
+  const r = await L.resolveAssetRefs({ backgroundImage: `ai-job-asset:${A}`, elements: [{ type: 'image', src: `ai-job-asset:${A}` }, { type: 'text', text: 'ai-job-asset:nope' }] }, toData);
+  assert.equal(r.backgroundImage, 'data:image/png;base64,AAAA');
+  assert.equal(r.elements[0].src, 'data:image/png;base64,AAAA');
+  assert.equal(r.elements[1].text, 'ai-job-asset:nope', 'only a real reference is replaced');
+  assert.equal(fetches, 1);
+  await assert.rejects(L.resolveAssetRefs(`ai-job-asset:${A}`, async () => 'blob:http://x/1'), /could not be loaded/);
+});
+
+test('a picture fetched after the preview was destroyed is released at once', async () => {
+  const doc = fakeDocument();
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const revoked = [];
+  const realRevoke = URL.revokeObjectURL;
+  URL.revokeObjectURL = (u) => revoked.push(u);
+  let release;
+  try {
+    const live = L.createLiveStage({ host, kind: 'design', doc, reducedMotion: true, assetUrl: () => new Promise((r) => { release = r; }) });
+    live.apply([{ type: 'elements', target: 'design', elements: [{ type: 'image', key: 'k', x: 1, y: 1, width: 5, height: 5 }] }, { type: 'image', key: 'k', asset: 'a'.repeat(32) }]);
+    live.destroy();
+    release('blob:late');
+    await tick(); await tick();
+    assert.deepEqual(revoked, ['blob:late']);
+  } finally { URL.revokeObjectURL = realRevoke; }
+});
+
+test('slides: the layer comes back after the stage repaints, and only on the slide it belongs to', () => {
+  const doc = fakeDocument();
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  let onItsSlide = true;
+  const live = L.createLiveStage({ host, kind: 'slide', doc, reducedMotion: true, onScreen: () => onItsSlide });
+  assert.equal(live.root.parentNode, host);
+  host.replaceChildren();               // renderStage empties the stage
+  live.attach();                        // ...and puts the layer back at its end
+  assert.equal(live.root.parentNode, host);
+  onItsSlide = false;                   // the operator clicked another slide
+  live.attach();
+  assert.equal(live.root.parentNode, null);
+  live.apply([{ type: 'grid', regions: [] }]);
+  assert.equal(live.root.parentNode, null, 'a poll does not put it on the wrong slide');
+  onItsSlide = true;
+  live.apply([]);
+  assert.equal(live.root.parentNode, host);
+  live.destroy();
+});
+
+test('views: tokens captured at start, cancel on a failed poll, one job at a time in the slide editor, cancel before a workspace switch', () => {
+  const designer = fs.readFileSync(path.join(FE, 'views', 'designer.js'), 'utf8');
+  assert.match(designer, /token: localStorage\.getItem\('token'\)/);
+  assert.match(designer, /trackJob\(run\.jobId, \{ token: run\.token, cancelOnLeave: true \}\)/);
+  assert.match(designer, /if \(run\.jobId && !run\.ended\) cancelJobWithToken\(run\.jobId, run\.token\)/);
+  assert.match(designer, /resolveAssetRefs\(job\.result/);
+  const slides = fs.readFileSync(path.join(FE, 'views', 'slides.js'), 'utf8');
+  assert.match(slides, /const token = localStorage\.getItem\('token'\);\s*let out = await start\(\);/);
+  assert.match(slides, /if \(!ended && cancelOnLeave\) cancelJobWithToken\(jobId, token\)/);
+  assert.match(slides, /if \(aiBusy \|\| aiLayerBusy\) return;/);
+  assert.match(slides, /if \(aiLayerBusy \|\| aiBusy\) return;/);
+  assert.equal((slides.match(/aiButtonsBusy\(container, true\)/g) || []).length, 2, 'both starts disable both buttons');
+  assert.match(slides, /if \(liveLayer\) liveLayer\.attach\(\);/);
+  for (const f of ['workspace-switcher.js', 'corporate-ui.js']) {
+    const src = fs.readFileSync(path.join(FE, 'components', f), 'utf8');
+    const reloads = (src.match(/window\.location\.reload\(\)/g) || []).length;
+    const guarded = (src.match(/abandonAiJobs\(\);\s*window\.location\.reload\(\)/g) || []).length;
+    assert.ok(reloads > 0 && reloads === guarded, `${f}: every reload cancels the page's AI jobs first`);
+  }
 });

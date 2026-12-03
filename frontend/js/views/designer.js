@@ -1,5 +1,5 @@
-import { api, assertLocalCallAllowed, fetchAiJobAssetUrl } from '../api.js';
-import { createLiveStage, pollJob, progressText } from '../components/ai-live-build.js';
+import { api, assertLocalCallAllowed, fetchAiJobAssetUrl, fetchAiJobAssetDataUrl } from '../api.js';
+import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken, resolveAssetRefs } from '../components/ai-live-build.js';
 import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t } from '../i18n.js';
@@ -149,13 +149,13 @@ export function render(container, widgetId) {
    * builds itself over the preview (components/ai-live-build.js); the finished design is then
    * loaded exactly as before. Leaving the Designer cancels it: nobody would receive the result.
    */
-  let aiRun = null;   // { jobId, cancelled } while a generation is in flight
-  aiCancelBtn.onclick = async () => {
+  let aiRun = null;   // { jobId, token, cancelled, ended } while a generation is in flight
+  aiCancelBtn.onclick = () => {
     const run = aiRun;
     if (!run || !run.jobId) return;
     run.cancelled = true;
     aiCancelBtn.disabled = true;
-    try { await api.aiCancelJob(run.jobId); } catch { /* it may have finished meanwhile */ }
+    cancelJobWithToken(run.jobId, run.token);
   };
   aiGenBtn.onclick = async () => {
     if (aiRun) return;   // one at a time: Enter or a double click must not start a second job
@@ -163,15 +163,19 @@ export function render(container, widgetId) {
     const status = document.getElementById('aiStatus');
     if (!prompt) { status.textContent = t('designer.ai.need_prompt'); return; }
     const wrap = document.getElementById('previewWrap');
-    const run = { jobId: null, cancelled: false };
+    // The token this job is started with: a cancel sent after a workspace switch must still carry it.
+    const run = { jobId: null, token: localStorage.getItem('token'), cancelled: false, ended: false };
     aiRun = run;
     let live = null;
+    let untrack = null;
     aiGenBtn.disabled = true; aiGenBtn.textContent = t('designer.ai.generating');
     status.textContent = t('designer.ai.contacting');
     try {
       let design = await api.aiGenerateDesign(prompt, { async: true });
       if (design && design.job_id) {
         run.jobId = design.job_id;
+        // Closing the tab or switching workspace cancels it (components/ai-live-build.js).
+        untrack = trackJob(run.jobId, { token: run.token, cancelOnLeave: true });
         aiCancelBtn.hidden = false; aiCancelBtn.disabled = false;
         live = createLiveStage({ host: wrap, kind: 'design', assetUrl: (a) => fetchAiJobAssetUrl(run.jobId, a) });
         const job = await pollJob({
@@ -179,15 +183,18 @@ export function render(container, widgetId) {
           isAlive: () => wrap.isConnected && !run.cancelled,
           onUpdate: (j) => { live.apply(j.parts); status.textContent = progressText(j.progress, t); },
         });
+        run.ended = job.status !== 'detached';
         if (job.status === 'detached') {
           // Left the Designer: stop the work too. A cancel from the button already did.
-          if (!run.cancelled) api.aiCancelJob(run.jobId).catch(() => {});
+          if (!run.cancelled) cancelJobWithToken(run.jobId, run.token);
+          run.ended = true;
           if (run.cancelled && wrap.isConnected) status.textContent = t('ai.job.cancelled');
           return;
         }
         if (job.status === 'cancelled') { status.textContent = t('ai.job.cancelled'); return; }
         if (job.status !== 'done') throw new Error(job.error || t('designer.ai.failed'));
-        design = job.result || {};
+        // Pictures arrive as references; the design keeps durable data: URLs, as the synchronous answer has.
+        design = await resolveAssetRefs(job.result || {}, (a) => fetchAiJobAssetDataUrl(run.jobId, a));
       }
       elements = []; selectedIdx = -1;
       if (design.backgroundImage) {
@@ -203,10 +210,13 @@ export function render(container, widgetId) {
         ? t('designer.ai.done_imgwarn', { n: (design.elements || []).length })
         : t('designer.ai.done', { n: (design.elements || []).length });
     } catch (err) {
+      // A poll that failed for good leaves the job running on the server: stop it, nobody will apply it.
+      if (run.jobId && !run.ended) cancelJobWithToken(run.jobId, run.token);
       status.textContent = (err && err.message) || t('designer.ai.failed');
     } finally {
       // After the finished design was drawn underneath, so taking the preview away is not a jump.
       if (live) live.destroy();
+      if (untrack) untrack();
       aiRun = null;
       aiCancelBtn.hidden = true;
       aiGenBtn.disabled = false; aiGenBtn.textContent = t('designer.ai.generate');

@@ -12,30 +12,40 @@
  * (a replica, which has its own database, forwards job reads to the primary: routes/ai.js). The work
  * itself runs in the process that accepted it, which holds the AbortController.
  *
- * ⚠️ OWNERSHIP. Each job records `node_id` (host and port: stable across restarts of the same
- * server) and `boot_id` (random per process start). At boot, bootSweep() fails this node's
- * unfinished jobs from an EARLIER boot (they cannot be resumed: the upstream calls died with the
- * process) and never touches a job of another node. A node that vanished for good is caught by
- * the heartbeat instead: a running job's updated_at moves every HEARTBEAT_MS, and one that has not
- * moved for STALE_SEC is failed by whoever looks at it next.
+ * ⚠️ OWNERSHIP. Each job records `node_id` and `boot_id` (random per process start). node_id is
+ * AI_NODE_ID, or an id generated once into <aiJobsDir>/node-id, so a container that restarts on
+ * the same data volume is the same node. At boot, bootSweep() fails this node's unfinished jobs
+ * from an EARLIER boot (the upstream calls died with the process) and never touches a job of
+ * another node. A node that vanished for good is caught by the heartbeat instead: a running job's
+ * updated_at moves every HEARTBEAT_MS, and one that has not moved for STALE_SEC is failed by
+ * whoever looks at it next. Two processes sharing one DATA_DIR need distinct AI_NODE_ID values.
  *
  * ⚠️ CANCEL. DELETE /api/ai/jobs/:id marks the row cancelled. The owning process aborts at once when
  * the DELETE lands on it, or at its next heartbeat when it landed on another process. A finished
  * job is never overwritten: every terminal write is `WHERE status IN ('queued','running')`.
  *
- * ⚠️ A CLIENT DISCONNECT DOES NOT CANCEL. The job outlives the request by design.
+ * ⚠️ A CLIENT DISCONNECT DOES NOT CANCEL, BUT NOBODY POLLING DOES. The job outlives the request by
+ * design, so a closed tab, a reload or a workspace switch would otherwise leave it running and
+ * paying for pictures nobody receives. Every poll stamps last_polled_at; a design or slide job that
+ * nobody has polled for UNPOLLED_SEC is cancelled by its owner's heartbeat. Layered jobs are exempt:
+ * their pictures land in the content library, which is worth finishing for.
  *
  * Live build: a job carries ordered PARTS (seq 1, 2, 3...) that a poll reads with ?since=N, and
  * ASSETS (the Designer's generated pictures, which are not library content) that a part or the
- * result refers to as `ai-job-asset:<id>` instead of carrying megabytes of base64 on every poll.
+ * result refers to as `ai-job-asset:<id>`; the page fetches each one once. Asset bytes are FILES
+ * under config.aiJobsDir/<job_id>/<asset_id>.<ext>, never in the database; only their metadata is.
  */
 
 const os = require('os');
+const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 
 const MAX_ACTIVE_PER_WORKSPACE = 2;
-const HEARTBEAT_MS = 20000;
+const HEARTBEAT_MS = 10000;
 const STALE_SEC = 180;
+const UNPOLLED_SEC = 30;                         // 15 missed polls at 2 s
+const CANCEL_WHEN_UNPOLLED = ['design', 'slide'];
 const KEEP_FINISHED_SEC = 3600;      // results are kept an hour after the job ends
 const KEEP_ANY_SEC = 24 * 3600;      // and nothing at all is kept past a day
 const MAX_PARTS = 120;
@@ -46,23 +56,55 @@ const MAX_ASSET_BYTES = 12 * 1024 * 1024;
 const ACTIVE = ['queued', 'running'];
 const ASSET_REF = 'ai-job-asset:';
 const ID_RE = /^[a-f0-9]{32}$/;
+const EXT_OF = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' });
 
 const BOOT_ID = crypto.randomBytes(8).toString('hex');
 const now = () => Math.floor(Date.now() / 1000);
 const newId = () => crypto.randomBytes(16).toString('hex');
 
-let nodeIdCache = null;
-/** This server's identity for job ownership: host and port, the same across restarts. */
-function nodeId() {
-  if (!nodeIdCache) {
-    let port = '';
-    try { port = String(require('../config').port || ''); } catch { /* */ }
-    nodeIdCache = `${os.hostname()}:${port}`;
-  }
-  return nodeIdCache;
+function db() { return require('../db/database').db; }
+function jobsDir() { return require('../config').aiJobsDir; }
+
+/*
+ * ⚠️ PATHS ARE BUILT FROM SERVER-MADE IDS ONLY, and checked again here: 32 lowercase hex for the job
+ * and the asset, an extension from EXT_OF. Nothing from a request reaches the filesystem otherwise.
+ */
+function jobDirOf(jobId) {
+  if (!ID_RE.test(String(jobId || ''))) throw new Error('bad job id');
+  return path.join(jobsDir(), jobId);
+}
+function assetPathOf(jobId, assetId, ext) {
+  if (!ID_RE.test(String(assetId || '')) || !Object.values(EXT_OF).includes(ext)) throw new Error('bad asset id');
+  return path.join(jobDirOf(jobId), `${assetId}.${ext}`);
+}
+function removeJobFiles(jobId) {
+  try { fs.rmSync(jobDirOf(jobId), { recursive: true, force: true }); } catch (e) { console.warn('[ai-jobs] could not remove job files:', e && e.message); }
 }
 
-function db() { return require('../db/database').db; }
+let nodeIdCache = null;
+/**
+ * This server's identity for job ownership: AI_NODE_ID, or an id generated once and kept in
+ * <aiJobsDir>/node-id, so the same server after a restart (a container on the same volume included)
+ * is the same node. Host and port only if that file cannot be written.
+ */
+function nodeId() {
+  if (nodeIdCache) return nodeIdCache;
+  const env = String(process.env.AI_NODE_ID || '').trim();
+  if (/^[A-Za-z0-9._:-]{1,100}$/.test(env)) return (nodeIdCache = env);
+  try {
+    const file = path.join(jobsDir(), 'node-id');
+    fs.mkdirSync(jobsDir(), { recursive: true });
+    try {
+      // 'wx': two processes starting together cannot both write; the loser reads the winner's id.
+      fs.writeFileSync(file, `node-${crypto.randomBytes(12).toString('hex')}\n`, { flag: 'wx' });
+    } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    const id = fs.readFileSync(file, 'utf8').trim();
+    if (/^[A-Za-z0-9._:-]{1,100}$/.test(id)) return (nodeIdCache = id);
+  } catch (e) { console.warn('[ai-jobs] node id file unavailable, using host and port:', e && e.message); }
+  let port = '';
+  try { port = String(require('../config').port || ''); } catch { /* */ }
+  return (nodeIdCache = `${os.hostname()}:${port}`);
+}
 
 /** Jobs this process is running: id -> { controller, assetsByUrl } */
 const running = new Map();
@@ -86,9 +128,9 @@ function create({ workspaceId, userId, kind }) {
     if (n >= MAX_ACTIVE_PER_WORKSPACE) {
       throw new JobError(429, `This workspace already has ${MAX_ACTIVE_PER_WORKSPACE} AI generations running. Wait for one to finish, or cancel one, and try again.`, 'too_many_jobs');
     }
-    d.prepare(`INSERT INTO ai_jobs (id, workspace_id, user_id, kind, status, node_id, boot_id, progress_json, seq, created_at, updated_at)
-               VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?, ?)`)
-      .run(id, workspaceId, userId || null, kind, nodeId(), BOOT_ID, JSON.stringify({ stage: 'queued' }), t, t);
+    d.prepare(`INSERT INTO ai_jobs (id, workspace_id, user_id, kind, status, node_id, boot_id, progress_json, seq, created_at, updated_at, last_polled_at)
+               VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?, ?, ?)`)
+      .run(id, workspaceId, userId || null, kind, nodeId(), BOOT_ID, JSON.stringify({ stage: 'queued' }), t, t, t);
   })();
   return id;
 }
@@ -129,7 +171,10 @@ function addPart(id, part) {
   } catch (e) { console.warn('[ai-jobs] part write failed:', e && e.message); return null; }
 }
 
-/** Store a data: URL as an asset of the job; returns `ai-job-asset:<id>`, or null when refused. */
+/**
+ * Store a data: URL as an asset FILE of the job; returns `ai-job-asset:<id>`, or null when refused
+ * (not an image, over MAX_ASSET_BYTES, past MAX_ASSETS, or the job is no longer running).
+ */
 function addAsset(id, dataUrl) {
   const local = running.get(id);
   if (local && local.assetsByUrl.has(dataUrl)) return local.assetsByUrl.get(dataUrl);
@@ -138,46 +183,46 @@ function addAsset(id, dataUrl) {
   const bytes = Buffer.from(dataUrl.slice(m[0].length), 'base64');
   if (!bytes.length || bytes.length > MAX_ASSET_BYTES) return null;
   const d = db();
+  const job = d.prepare('SELECT status FROM ai_jobs WHERE id = ?').get(id);
+  if (!job || !ACTIVE.includes(job.status)) return null;
   const n = d.prepare('SELECT COUNT(*) AS n FROM ai_job_assets WHERE job_id = ?').get(id).n;
   if (n >= MAX_ASSETS) return null;
   const aid = newId();
-  d.prepare('INSERT INTO ai_job_assets (id, job_id, mime, bytes, created_at) VALUES (?, ?, ?, ?, ?)').run(aid, id, m[1], bytes, now());
+  const ext = EXT_OF[m[1]];
+  try {
+    fs.mkdirSync(jobDirOf(id), { recursive: true });
+    fs.writeFileSync(assetPathOf(id, aid, ext), bytes);
+    d.prepare('INSERT INTO ai_job_assets (id, job_id, mime, ext, size, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(aid, id, m[1], ext, bytes.length, now());
+  } catch (e) {
+    console.warn('[ai-jobs] asset write failed:', e && e.message);
+    try { fs.rmSync(assetPathOf(id, aid, ext), { force: true }); } catch { /* */ }
+    return null;
+  }
   const ref = ASSET_REF + aid;
   if (local) local.assetsByUrl.set(dataUrl, ref);
   return ref;
 }
 
-/** Replace every data:image URL in `value` (deeply) with an asset reference. */
+class AssetRefused extends Error {}
+
+/**
+ * Replace every data:image URL in `value` (deeply) with an asset reference. A picture that cannot be
+ * stored is NOT dropped quietly (the synchronous answer would have had it): it throws AssetRefused
+ * and the job fails with that reason.
+ */
 function extractAssets(id, value) {
   if (typeof value === 'string') {
-    if (value.startsWith('data:image/') && value.length > 256) return addAsset(id, value) || null;
+    if (value.startsWith('data:image/') && value.length > 256) {
+      const ref = addAsset(id, value);
+      if (!ref) throw new AssetRefused(`A generated picture could not be kept (over ${Math.round(MAX_ASSET_BYTES / 1048576)} MB, or more than ${MAX_ASSETS}). Try again, or ask for fewer or smaller pictures.`);
+      return ref;
+    }
     return value;
   }
   if (Array.isArray(value)) return value.map((v) => extractAssets(id, v));
   if (value && typeof value === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(value)) out[k] = extractAssets(id, v);
-    return out;
-  }
-  return value;
-}
-
-/** Replace asset references of THIS job with data: URLs again (the shape the synchronous route answers). */
-function inlineAssets(jobId, value, cache = new Map()) {
-  if (typeof value === 'string') {
-    if (!value.startsWith(ASSET_REF)) return value;
-    const aid = value.slice(ASSET_REF.length);
-    if (!ID_RE.test(aid)) return value;
-    if (!cache.has(aid)) {
-      const a = db().prepare('SELECT mime, bytes FROM ai_job_assets WHERE id = ? AND job_id = ?').get(aid, jobId);
-      cache.set(aid, a ? `data:${a.mime};base64,${Buffer.from(a.bytes).toString('base64')}` : null);
-    }
-    return cache.get(aid) || value;
-  }
-  if (Array.isArray(value)) return value.map((v) => inlineAssets(jobId, v, cache));
-  if (value && typeof value === 'object') {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) out[k] = inlineAssets(jobId, v, cache);
     return out;
   }
   return value;
@@ -194,39 +239,63 @@ function finish(id, f) {
     .run(f.status, f.result_json || null, f.progress_json || null, f.error || null, f.error_code || null, f.error_status || null, now(), id).changes;
 }
 
+/** Drop a job's pictures (files and rows): a cancelled job's result will never be read. */
+function dropAssets(id) {
+  try { db().prepare('DELETE FROM ai_job_assets WHERE job_id = ?').run(id); } catch (e) { console.warn('[ai-jobs] asset rows not removed:', e && e.message); }
+  removeJobFiles(id);
+}
+
+const ABANDONED = { status: 'cancelled', error: 'Cancelled: nobody was waiting for the result any more.', error_code: 'abandoned', error_status: 499 };
+
+function beat() {
+  if (!running.size) { clearInterval(heartbeat); heartbeat = null; return; }
+  const d = db();
+  for (const [id, local] of running) {
+    try {
+      const row = d.prepare('SELECT status, kind, last_polled_at FROM ai_jobs WHERE id = ?').get(id);
+      // Cancelled through another process, or deleted: stop the work here.
+      if (!row || !ACTIVE.includes(row.status)) { local.controller.abort(); continue; }
+      // Nobody is polling a design or a slide any more (tab closed, reloaded, switched away): stop paying for it.
+      if (CANCEL_WHEN_UNPOLLED.includes(row.kind) && (row.last_polled_at || 0) < now() - UNPOLLED_SEC) {
+        finish(id, ABANDONED);
+        local.controller.abort();
+        continue;
+      }
+      d.prepare('UPDATE ai_jobs SET updated_at = ? WHERE id = ?').run(now(), id);
+    } catch (e) { console.warn('[ai-jobs] heartbeat failed:', e && e.message); }
+  }
+}
+
 function ensureHeartbeat() {
   if (heartbeat) return;
-  heartbeat = setInterval(() => {
-    if (!running.size) { clearInterval(heartbeat); heartbeat = null; return; }
-    const d = db();
-    for (const [id, local] of running) {
-      try {
-        const row = d.prepare('SELECT status FROM ai_jobs WHERE id = ?').get(id);
-        // Cancelled through another process, or deleted: stop the work here.
-        if (!row || !ACTIVE.includes(row.status)) { local.controller.abort(); continue; }
-        d.prepare('UPDATE ai_jobs SET updated_at = ? WHERE id = ?').run(now(), id);
-      } catch (e) { console.warn('[ai-jobs] heartbeat failed:', e && e.message); }
-    }
-  }, HEARTBEAT_MS);
+  heartbeat = setInterval(beat, HEARTBEAT_MS);
   if (heartbeat.unref) heartbeat.unref();
+}
+
+/** Best effort: whatever went wrong, the job must not sit "running" until the stale sweep. */
+function failNow(id, message, code) {
+  try { finish(id, { status: 'failed', error: message, error_code: code, error_status: 400 }); }
+  catch (e) { console.error(`[ai-jobs] job ${id} could not even be marked failed:`, e && e.message); }
 }
 
 /**
  * Run `work` for job `id` in this process. `work({ signal, progress, part, asset })` resolves to
- * `{ status, body }` (status 200: the result) or `{ aborted: true }`. Never throws.
+ * `{ status, body }` (status 200: the result) or `{ aborted: true }`. Never throws, never rejects:
+ * dispatch() runs it detached, and an unhandled rejection would end the server.
  */
 async function run(id, work) {
   const controller = new AbortController();
-  running.set(id, { controller, assetsByUrl: new Map() });
-  ensureHeartbeat();
-  db().prepare(`UPDATE ai_jobs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'queued'`).run(now(), id);
-  const ctx = {
-    signal: controller.signal,
-    progress: (p) => setProgress(id, p),
-    part: (p) => addPart(id, p),
-    asset: (dataUrl) => addAsset(id, dataUrl),
-  };
   try {
+    running.set(id, { controller, assetsByUrl: new Map() });
+    ensureHeartbeat();
+    db().prepare(`UPDATE ai_jobs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'queued'`).run(now(), id);
+    const ctx = {
+      isJob: true,
+      signal: controller.signal,
+      progress: (p) => setProgress(id, p),
+      part: (p) => addPart(id, p),
+      asset: (dataUrl) => addAsset(id, dataUrl),
+    };
     let out;
     try { out = await work(ctx); } catch (e) {
       console.error(`[ai-jobs] job ${id} threw:`, e && e.message);
@@ -234,14 +303,20 @@ async function run(id, work) {
     }
     if (controller.signal.aborted || (out && out.aborted)) {
       finish(id, { status: 'cancelled', error: 'Cancelled.', error_code: 'cancelled', error_status: 499 });
+      dropAssets(id);
       return;
     }
     const status = (out && out.status) || 200;
     const body = (out && out.body) || {};
     if (status >= 200 && status < 300) {
-      const json = JSON.stringify(extractAssets(id, body));
+      let json;
+      try { json = JSON.stringify(extractAssets(id, body)); } catch (e) {
+        if (!(e instanceof AssetRefused)) throw e;
+        failNow(id, e.message, 'asset_refused');
+        return;
+      }
       if (json.length > MAX_RESULT_BYTES) {
-        finish(id, { status: 'failed', error: 'The result was too large to keep. Try a simpler prompt.', error_code: 'result_too_large', error_status: 400 });
+        failNow(id, 'The result was too large to keep. Try a simpler prompt.', 'result_too_large');
         return;
       }
       finish(id, { status: 'done', result_json: json, progress_json: JSON.stringify({ stage: 'done' }) });
@@ -254,7 +329,9 @@ async function run(id, work) {
       });
     }
   } catch (e) {
-    console.error(`[ai-jobs] job ${id} could not be finished:`, e && e.message);
+    console.error(`[ai-jobs] job ${id} could not be run to the end:`, e && e.message);
+    failNow(id, 'The generation failed unexpectedly.', 'internal');
+    controller.abort();
   } finally {
     running.delete(id);
   }
@@ -271,7 +348,16 @@ function getRow(id, workspaceId) {
   return row || null;
 }
 
-/** What GET /api/ai/jobs/:id answers. */
+/** Someone is still waiting for this job (a poll or an asset fetch). */
+function touchPolled(id) {
+  try { db().prepare(`UPDATE ai_jobs SET last_polled_at = ? WHERE id = ? AND status IN ('queued','running')`).run(now(), id); }
+  catch (e) { console.warn('[ai-jobs] poll stamp failed:', e && e.message); }
+}
+
+/**
+ * What GET /api/ai/jobs/:id answers. A done job's `result` keeps its pictures as
+ * `ai-job-asset:<id>` references (each fetched once from /assets/:id), never base64 on every poll.
+ */
 function view(row, since = 0) {
   const s = Math.max(0, Math.floor(Number(since) || 0));
   const parts = db().prepare('SELECT seq, part_json FROM ai_job_parts WHERE job_id = ? AND seq > ? ORDER BY seq').all(row.id, s)
@@ -281,7 +367,7 @@ function view(row, since = 0) {
   try { progress = row.progress_json ? JSON.parse(row.progress_json) : null; } catch { /* */ }
   const out = { id: row.id, kind: row.kind, status: row.status, progress, seq: row.seq, parts, created_at: row.created_at, updated_at: row.updated_at };
   if (row.status === 'done') {
-    try { out.result = inlineAssets(row.id, JSON.parse(row.result_json || 'null')); } catch { out.result = null; }
+    try { out.result = JSON.parse(row.result_json || 'null'); } catch { out.result = null; }
   }
   if (row.status === 'failed' || row.status === 'cancelled') {
     out.error = row.error || null;
@@ -291,11 +377,13 @@ function view(row, since = 0) {
   return out;
 }
 
-/** One asset of one job of this workspace, or null. */
+/** One asset of one job of this workspace: { mime, file } or null. Ids are validated before any path is built. */
 function getAsset(jobId, assetId, workspaceId) {
   if (!ID_RE.test(String(jobId || '')) || !ID_RE.test(String(assetId || ''))) return null;
-  return db().prepare(`SELECT a.mime, a.bytes FROM ai_job_assets a JOIN ai_jobs j ON j.id = a.job_id
-                        WHERE a.id = ? AND a.job_id = ? AND j.workspace_id = ?`).get(assetId, jobId, workspaceId) || null;
+  const a = db().prepare(`SELECT a.mime, a.ext FROM ai_job_assets a JOIN ai_jobs j ON j.id = a.job_id
+                           WHERE a.id = ? AND a.job_id = ? AND j.workspace_id = ?`).get(assetId, jobId, workspaceId);
+  if (!a) return null;
+  try { return { mime: a.mime, file: assetPathOf(jobId, assetId, a.ext) }; } catch { return null; }
 }
 
 /** Cancel a job of this workspace. Returns the row after, or null when there is no such job. */
@@ -306,6 +394,7 @@ function cancel(id, workspaceId) {
     finish(id, { status: 'cancelled', error: 'Cancelled.', error_code: 'cancelled', error_status: 499 });
     const local = running.get(id);
     if (local) local.controller.abort();
+    dropAssets(id);
   }
   return getRow(id, workspaceId);
 }
@@ -324,7 +413,11 @@ function bootSweep() {
   } catch (e) { console.error('[ai-jobs] boot sweep failed:', e && e.message); return 0; }
 }
 
-/** Housekeeping: stale jobs failed, finished jobs over an hour old and anything over a day deleted. */
+/**
+ * Housekeeping: stale jobs failed; finished jobs over an hour old and anything over a day deleted
+ * with their parts, asset rows and files; and any job folder whose job no longer exists (a deleted
+ * workspace's, say) removed.
+ */
 function prune() {
   const d = db();
   try {
@@ -339,14 +432,23 @@ function prune() {
         d.prepare('DELETE FROM ai_jobs WHERE id = ?').run(id);
       }
     })();
-    return { stale, deleted: ids.length };
-  } catch (e) { console.error('[ai-jobs] prune failed:', e && e.message); return { stale: 0, deleted: 0 }; }
+    for (const id of ids) if (ID_RE.test(id)) removeJobFiles(id);
+    let orphans = 0;
+    let names = [];
+    try { names = fs.readdirSync(jobsDir()); } catch { /* no folder yet */ }
+    for (const name of names) {
+      if (!ID_RE.test(name) || running.has(name)) continue;
+      if (!d.prepare('SELECT 1 FROM ai_jobs WHERE id = ?').get(name)) { removeJobFiles(name); orphans++; }
+    }
+    return { stale, deleted: ids.length, orphans };
+  } catch (e) { console.error('[ai-jobs] prune failed:', e && e.message); return { stale: 0, deleted: 0, orphans: 0 }; }
 }
 
 module.exports = {
-  MAX_ACTIVE_PER_WORKSPACE, HEARTBEAT_MS, STALE_SEC, KEEP_FINISHED_SEC, KEEP_ANY_SEC,
+  MAX_ACTIVE_PER_WORKSPACE, HEARTBEAT_MS, STALE_SEC, UNPOLLED_SEC, CANCEL_WHEN_UNPOLLED, KEEP_FINISHED_SEC, KEEP_ANY_SEC,
   MAX_PARTS, MAX_PART_BYTES, MAX_RESULT_BYTES, MAX_ASSETS, MAX_ASSET_BYTES, ASSET_REF,
-  JobError, nodeId, bootId: () => BOOT_ID,
-  create, run, getRow, view, getAsset, cancel, bootSweep, prune, expireStale, addPart, addAsset,
+  JobError, nodeId, bootId: () => BOOT_ID, jobDirOf,
+  create, run, getRow, view, getAsset, cancel, touchPolled, bootSweep, prune, expireStale, addPart, addAsset,
   isRunningHere: (id) => running.has(id),
+  _beat: beat,
 };

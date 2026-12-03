@@ -20,6 +20,83 @@
  */
 
 export const POLL_MS = 2000;
+
+/* ------------------------------------------------------------------ jobs this page started */
+
+/*
+ * ⚠️ A JOB OUTLIVES THE PAGE, SO THE PAGE SAYS WHEN IT IS GOING. A closed tab, a reload or a
+ * workspace switch (which reloads) would leave a design or slide job running, and paying for
+ * pictures nobody receives. On pagehide, and before a workspace switch, every job registered with
+ * cancelOnLeave is sent a keepalive DELETE carrying the token it was STARTED with: after a switch
+ * the stored token belongs to another workspace, and that DELETE would be a 404. The server also
+ * cancels a design or slide job nobody polls for 30 s, for the cases a browser never reports.
+ */
+const tracked = new Map();   // jobId -> { token, cancelOnLeave }
+let pagehideHooked = false;
+
+/** Register a job this page is following; returns the function that forgets it. */
+export function trackJob(jobId, { token, cancelOnLeave, win = globalThis.window } = {}) {
+  tracked.set(jobId, { token: token || null, cancelOnLeave: !!cancelOnLeave });
+  if (!pagehideHooked && win && typeof win.addEventListener === 'function') {
+    pagehideHooked = true;
+    win.addEventListener('pagehide', () => abandonJobs());
+  }
+  return () => tracked.delete(jobId);
+}
+
+/** DELETE one job with the token it was started with (keepalive, so it survives an unload). */
+export function cancelJobWithToken(jobId, token, { fetchImpl = globalThis.fetch, apiBase = '/api' } = {}) {
+  if (!/^[a-f0-9]{32}$/.test(String(jobId || ''))) return false;
+  try {
+    const p = fetchImpl(`${apiBase}/ai/jobs/${jobId}`, {
+      method: 'DELETE', keepalive: true,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+    return true;
+  } catch { return false; }
+}
+
+/** Cancel every followed job that should not outlive the page. Called on pagehide and before a workspace switch. */
+export function abandonJobs(opts = {}) {
+  const sent = [];
+  for (const [jobId, j] of tracked) {
+    if (!j.cancelOnLeave) continue;
+    if (cancelJobWithToken(jobId, j.token, opts)) sent.push(jobId);
+    tracked.delete(jobId);
+  }
+  return sent;
+}
+
+export const _trackedJobs = tracked;
+
+/* ------------------------------------------------------------------ the finished result */
+
+const REF_RE = /^ai-job-asset:([a-f0-9]{32})$/;
+
+/**
+ * A done job's result keeps its pictures as `ai-job-asset:<id>` references. Before the result is
+ * applied, each one is replaced with a DURABLE data: URL (what the synchronous answer carries and
+ * what a saved design stores), never a blob: URL that dies with the page. `toDataUrl(assetId)` is
+ * the fetch; each asset is fetched once.
+ */
+export async function resolveAssetRefs(value, toDataUrl, cache = new Map()) {
+  if (typeof value === 'string') {
+    const m = REF_RE.exec(value);
+    if (!m) return value;
+    if (!cache.has(m[1])) cache.set(m[1], Promise.resolve(toDataUrl(m[1])));
+    const url = await cache.get(m[1]);
+    if (typeof url !== 'string' || !url.startsWith('data:image/')) throw new Error('A generated picture could not be loaded.');
+    return url;
+  }
+  if (Array.isArray(value)) return Promise.all(value.map((v) => resolveAssetRefs(v, toDataUrl, cache)));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = await resolveAssetRefs(v, toDataUrl, cache);
+    return out;
+  }
+  return value;
+}
 const STAGGER_MS = 100;
 const TERMINAL = ['done', 'failed', 'cancelled'];
 
@@ -94,7 +171,7 @@ export async function pollJob({ getJob, jobId, onUpdate, isAlive = () => true, i
  * apply(parts) draws new parts; destroy() removes the layer (the finished design is painted under
  * it first, so taking it away is not a jump). The layer is re-attached if the host repainted.
  */
-export function createLiveStage({ host, kind, styleFor, assetUrl, doc = globalThis.document, reducedMotion = prefersReducedMotion() }) {
+export function createLiveStage({ host, kind, styleFor, assetUrl, onScreen = () => true, doc = globalThis.document, reducedMotion = prefersReducedMotion() }) {
   if (doc && doc.head && !doc.getElementById('aiLiveCss')) {
     const st = doc.createElement('style');
     st.id = 'aiLiveCss';
@@ -226,6 +303,8 @@ export function createLiveStage({ host, kind, styleFor, assetUrl, doc = globalTh
     if (typeof part.url === 'string' && part.url.startsWith('/uploads/content/')) src = part.url;
     else if (typeof part.asset === 'string' && /^[a-f0-9]{32}$/.test(part.asset) && typeof assetUrl === 'function') {
       try { src = await assetUrl(part.asset); } catch { src = null; }
+      // Destroyed while it was fetched: nobody will show it, so give the memory back now.
+      if (src && destroyed) { try { URL.revokeObjectURL(src); } catch { /* */ } return; }
       if (src) objectUrls.push(src);
     }
     if (!src || destroyed || !/^(\/uploads\/content\/|blob:)/.test(src)) return;
@@ -256,12 +335,21 @@ export function createLiveStage({ host, kind, styleFor, assetUrl, doc = globalTh
     boxes.delete(part.key);
   }
 
+  /** Put the layer back if the host was repainted, and only while it belongs on screen (its slide). */
+  function attach() {
+    if (destroyed) return;
+    const show = !!onScreen();
+    if (show && root.parentNode !== host && host && host.isConnected !== false) host.appendChild(root);
+    else if (!show && root.parentNode) root.remove();
+  }
+
   return {
     root,
+    attach,
     /** Draw the parts in order (each `elements` part replaces the elements drawn before it). */
     apply(parts) {
       if (destroyed) return;
-      if (!root.isConnected && host && host.appendChild && host.isConnected !== false) host.appendChild(root);
+      attach();
       for (const p of Array.isArray(parts) ? parts : []) {
         if (!p || typeof p !== 'object') continue;
         if (p.type === 'grid') drawGrid(p);

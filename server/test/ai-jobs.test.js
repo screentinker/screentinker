@@ -148,6 +148,20 @@ async function call(method, p, who, body) {
   return { status: r.status, json, bytes, headers: r.headers };
 }
 
+/** Replace ai-job-asset references with data: URLs fetched from the asset route, as the dashboard does. */
+async function resolveRefs(jobId, v) {
+  if (typeof v === 'string') {
+    const m = /^ai-job-asset:([a-f0-9]{32})$/.exec(v);
+    if (!m) return v;
+    const a = await call('GET', `/api/ai/jobs/${jobId}/assets/${m[1]}`, 'editor');
+    assert.equal(a.status, 200);
+    return `data:${a.headers.get('content-type')};base64,${a.bytes.toString('base64')}`;
+  }
+  if (Array.isArray(v)) return Promise.all(v.map((x) => resolveRefs(jobId, x)));
+  if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = await resolveRefs(jobId, x); return o; }
+  return v;
+}
+
 /** Poll until the job is no longer queued/running. */
 async function waitJob(id, who = 'editor', ms = 8000) {
   const end = Date.now() + ms;
@@ -186,7 +200,11 @@ test('design: an async job runs to done with the same result as the synchronous 
   assert.match(start.json.job_id, /^[a-f0-9]{32}$/);
   const done = await waitJob(start.json.job_id);
   assert.equal(done.json.status, 'done', JSON.stringify(done.json));
-  assert.deepEqual(done.json.result, sync.json, 'the background result is the synchronous answer, images inlined again');
+  // Pictures come back as references, fetched once each; resolved, the result IS the synchronous answer.
+  assert.match(done.json.result.backgroundImage, /^ai-job-asset:[a-f0-9]{32}$/);
+  assert.doesNotMatch(JSON.stringify(done.json.result), /base64/, 'no base64 on a poll');
+  const resolved = await resolveRefs(start.json.job_id, done.json.result);
+  assert.deepEqual(resolved, sync.json, 'the background result is the synchronous answer');
   assert.deepEqual(done.json.progress, { stage: 'done' });
 });
 
@@ -244,6 +262,14 @@ test('live build: grid, then elements, then each image, in order; ?since returns
   assert.equal((await call('GET', `/api/ai/jobs/${id}/assets/${images[0].asset}`, 'other')).status, 404);
   assert.equal((await call('GET', `/api/ai/jobs/${id}/assets/${'0'.repeat(32)}`, 'editor')).status, 404);
   // The stored result holds references, not the bytes.
+  // The bytes are a FILE in the job's folder (not the database, not under any served directory).
+  const config = require('../config');
+  const file = path.join(config.aiJobsDir, id, `${images[0].asset}.png`);
+  assert.equal(fs.readFileSync(file).toString('base64'), PNG_B64);
+  assert.deepEqual(Object.keys(db.prepare('SELECT * FROM ai_job_assets WHERE id = ?').get(images[0].asset)).sort(), ['created_at', 'ext', 'id', 'job_id', 'mime', 'size']);
+  for (const served of [config.uploadsDir, config.frontendDir, path.join(__dirname, '..', 'player')].filter(Boolean)) {
+    assert.ok(path.relative(served, file).startsWith('..'), `not under ${served}`);
+  }
   const stored = db.prepare('SELECT result_json FROM ai_jobs WHERE id = ?').get(id).result_json;
   assert.doesNotMatch(stored, /base64/);
   assert.match(stored, /ai-job-asset:[a-f0-9]{32}/);
@@ -431,13 +457,22 @@ test('prune: finished jobs older than an hour and anything older than a day go, 
   const t = Math.floor(Date.now() / 1000);
   const oldDone = insertJob({ status: 'done', updated_at: t - aiJobs.KEEP_FINISHED_SEC - 5 });
   db.prepare("INSERT INTO ai_job_parts (job_id, seq, part_json, created_at) VALUES (?, 1, '{}', ?)").run(oldDone, t);
-  db.prepare("INSERT INTO ai_job_assets (id, job_id, mime, bytes, created_at) VALUES (?, ?, 'image/png', x'00', ?)").run(crypto.randomBytes(16).toString('hex'), oldDone, t);
+  const aid = crypto.randomBytes(16).toString('hex');
+  db.prepare("INSERT INTO ai_job_assets (id, job_id, mime, ext, size, created_at) VALUES (?, ?, 'image/png', 'png', 1, ?)").run(aid, oldDone, t);
+  const dir = aiJobs.jobDirOf(oldDone);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${aid}.png`), 'x');
+  // A folder whose job is gone (its workspace was deleted, say) is swept too.
+  const orphan = aiJobs.jobDirOf(crypto.randomBytes(16).toString('hex'));
+  fs.mkdirSync(orphan, { recursive: true });
   const freshDone = insertJob({ status: 'done' });
   const ancient = insertJob({ node_id: 'gone-host:3001', status: 'failed', created_at: t - aiJobs.KEEP_ANY_SEC - 5 });
   aiJobs.prune();
   assert.equal(statusOf(oldDone), undefined);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM ai_job_parts WHERE job_id = ?').get(oldDone).n, 0);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM ai_job_assets WHERE job_id = ?').get(oldDone).n, 0);
+  assert.equal(fs.existsSync(dir), false, 'the job\'s files went with it');
+  assert.equal(fs.existsSync(orphan), false, 'an orphan folder is swept');
   assert.equal(statusOf(freshDone).status, 'done');
   assert.equal(statusOf(ancient), undefined);
 });
@@ -461,4 +496,133 @@ test('the migration is idempotent: the tables exist and creating them again is a
   db.exec(sql);
   const cols = db.prepare('PRAGMA table_info(ai_jobs)').all().map((c) => c.name);
   for (const c of ['id', 'workspace_id', 'user_id', 'kind', 'status', 'node_id', 'boot_id', 'progress_json', 'result_json', 'error', 'seq', 'created_at', 'updated_at']) assert.ok(cols.includes(c), c);
+});
+
+/* ------------------------------------------------------------------ review fixes */
+
+test('a database error when a job starts does not take the server down: the job ends failed', async () => {
+  const id = aiJobs.create({ workspaceId: WS, userId: 'u-job-ed', kind: 'slide' });
+  const realPrepare = db.prepare;
+  let thrown = 0;
+  db.prepare = function (sql, ...rest) {
+    if (/SET status = 'running'/.test(sql) && !thrown++) throw new Error('SQLITE_BUSY: database is locked');
+    return realPrepare.call(this, sql, ...rest);
+  };
+  const unhandled = [];
+  const onUnhandled = (e) => unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  let worked = false;
+  try {
+    await aiJobs.run(id, async () => { worked = true; return { status: 200, body: {} }; });
+    await sleep(20);
+  } finally {
+    db.prepare = realPrepare;
+    process.off('unhandledRejection', onUnhandled);
+  }
+  assert.equal(thrown, 1);
+  assert.equal(worked, false);
+  assert.deepEqual(statusOf(id), { status: 'failed', error_code: 'internal' }, 'failed at once, not running until the stale sweep');
+  assert.deepEqual(unhandled, []);
+  assert.equal(aiJobs.isRunningHere(id), false);
+  // And dispatch() catches whatever run() might reject with.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'routes', 'ai.js'), 'utf8');
+  assert.match(src, /aiJobs\.run\(id, work\)\.catch\(/);
+});
+
+test('a picture that cannot be kept fails the job with the reason; it is never dropped quietly', async () => {
+  const id = aiJobs.create({ workspaceId: WS, userId: 'u-job-ed', kind: 'design' });
+  const big = 'data:image/png;base64,' + Buffer.alloc(aiJobs.MAX_ASSET_BYTES + 10).toString('base64');
+  await aiJobs.run(id, async () => ({ status: 200, body: { backgroundImage: big, elements: [] } }));
+  const r = (await call('GET', `/api/ai/jobs/${id}`, 'editor')).json;
+  assert.equal(r.status, 'failed');
+  assert.equal(r.code, 'asset_refused');
+  assert.match(r.error, /could not be kept/);
+});
+
+test('a design or slide job nobody polls is cancelled (upstream stopped); a layered one keeps running', async () => {
+  stub.answer = (kind) => ({ slow: 1500, then: planned(kind) });
+  const d = await call('POST', '/api/ai/generate-design', 'editor', { prompt: 'x', async: true });
+  const id = d.json.job_id;
+  await sleep(100);
+  assert.equal(aiJobs.isRunningHere(id), true);
+  // Polled recently: the heartbeat leaves it alone.
+  aiJobs._beat();
+  assert.equal(statusOf(id).status, 'running');
+  // Nobody has asked for longer than UNPOLLED_SEC (a closed tab).
+  db.prepare('UPDATE ai_jobs SET last_polled_at = ? WHERE id = ?').run(Math.floor(Date.now() / 1000) - aiJobs.UNPOLLED_SEC - 5, id);
+  aiJobs._beat();
+  assert.deepEqual(statusOf(id), { status: 'cancelled', error_code: 'abandoned' });
+  for (let i = 0; i < 100 && aiJobs.isRunningHere(id); i++) await sleep(10);
+  assert.equal(aiJobs.isRunningHere(id), false, 'the work was stopped');
+  await sleep(50);
+  assert.equal(stub.cutOff, 1, 'and the in-flight upstream call with it');
+
+  // A poll keeps a job alive: GET stamps last_polled_at.
+  const fresh = insertJob({ kind: 'slide', last_polled_at: 1 });
+  await call('GET', `/api/ai/jobs/${fresh}`, 'editor');
+  assert.ok(db.prepare('SELECT last_polled_at FROM ai_jobs WHERE id = ?').get(fresh).last_polled_at > Date.now() / 1000 - 5);
+  db.prepare("UPDATE ai_jobs SET status = 'done' WHERE id = ?").run(fresh);
+
+  // Layered is exempt: its pictures land in the content library.
+  withImages();
+  stub.calls.length = 0; stub.cutOff = 0;
+  stub.answer = (kind) => (kind === 'layered' ? { slow: 600, then: { background_prompt: 'a forest', headline: '', objects: [] } } : null);
+  const l = await call('POST', '/api/ai/generate-layered', 'editor', { prompt: 'x', objects: 1, lettering: false, async: true });
+  await sleep(100);
+  db.prepare('UPDATE ai_jobs SET last_polled_at = 0 WHERE id = ?').run(l.json.job_id);
+  aiJobs._beat();
+  assert.equal(statusOf(l.json.job_id).status, 'running');
+  const end = Date.now() + 5000;
+  while (aiJobs.isRunningHere(l.json.job_id) && Date.now() < end) await sleep(20);
+  assert.equal(statusOf(l.json.job_id).status, 'done');
+});
+
+test('cancel removes the job\'s picture files', async () => {
+  const id = aiJobs.create({ workspaceId: WS, userId: 'u-job-ed', kind: 'design' });
+  let release;
+  const p = aiJobs.run(id, async (job) => {
+    job.asset(`data:image/png;base64,${PNG_B64}`);
+    await new Promise((r) => { release = r; job.signal.addEventListener('abort', r); });
+    return { aborted: true };
+  });
+  await sleep(20);
+  assert.equal(fs.readdirSync(aiJobs.jobDirOf(id)).length, 1);
+  assert.equal((await call('DELETE', `/api/ai/jobs/${id}`, 'editor')).json.status, 'cancelled');
+  await p;
+  assert.equal(fs.existsSync(aiJobs.jobDirOf(id)), false);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM ai_job_assets WHERE job_id = ?').get(id).n, 0);
+  release && release();
+});
+
+test('asset and job ids from a request never reach the filesystem unless they are server-made hex', async () => {
+  assert.throws(() => aiJobs.jobDirOf('../../etc'), /bad job id/);
+  assert.throws(() => aiJobs.jobDirOf('A'.repeat(32)), /bad job id/);
+  for (const bad of ['..%2F..%2Fdb', '..', 'a'.repeat(31)]) {
+    assert.equal((await call('GET', `/api/ai/jobs/${'a'.repeat(32)}/assets/${bad}`, 'editor')).status, 404);
+  }
+});
+
+test('node id: generated once into the ai-jobs folder and kept; AI_NODE_ID overrides it', () => {
+  const config = require('../config');
+  const file = path.join(config.aiJobsDir, 'node-id');
+  const id = aiJobs.nodeId();
+  assert.match(id, /^node-[a-f0-9]{24}$/);
+  assert.equal(fs.readFileSync(file, 'utf8').trim(), id, 'persisted, so a restart (or a container on the same volume) is the same node');
+  // A fresh copy of the module (a restart) reads the same id; AI_NODE_ID wins when set.
+  const key = require.resolve('../lib/ai-jobs');
+  const saved = require.cache[key];
+  const fresh = () => { delete require.cache[key]; try { return require('../lib/ai-jobs'); } finally { require.cache[key] = saved; } };
+  assert.equal(fresh().nodeId(), id);
+  process.env.AI_NODE_ID = 'worker-b';
+  try { assert.equal(fresh().nodeId(), 'worker-b'); } finally { delete process.env.AI_NODE_ID; }
+  process.env.AI_NODE_ID = '../bad id';
+  try { assert.equal(fresh().nodeId(), id, 'an unusable AI_NODE_ID is ignored'); } finally { delete process.env.AI_NODE_ID; }
+});
+
+test('a design keeps at most 2 pictures plus its background on every path, inside the asset cap', () => {
+  const { normalizeDesign } = require('../routes/ai');
+  const many = { elements: Array.from({ length: 20 }, (_, i) => ({ type: 'image', image_prompt: `p${i}`, x: 1, y: 1, width: 10, height: 10 })), background_prompt: 'bg' };
+  assert.equal(normalizeDesign(many).elements.filter((e) => e.type === 'image').length, 2);
+  assert.equal(normalizeDesign(many, { laidOut: true }).elements.filter((e) => e.type === 'image').length, 2);
+  assert.ok(2 + 1 <= aiJobs.MAX_ASSETS);
 });

@@ -5880,8 +5880,9 @@ migrationStep('AI background jobs', () => {
    * same database can answer a poll. `node_id` + `boot_id` say which process runs a job: a boot marks
    * its OWN node's unfinished jobs from an earlier boot failed, and never touches another node's.
    * Parts are the live build (seq increases per job; a poll asks for parts after the last one it has).
-   * Assets hold the Designer's generated pictures, which are not library content, so a poll carries
-   * a reference instead of megabytes of base64. Everything is deleted an hour after it finishes.
+   * Assets are the Designer's generated pictures, which are not library content: only their metadata
+   * is here, the bytes are files under config.aiJobsDir. last_polled_at lets an unwatched design or
+   * slide job be cancelled. Everything is deleted an hour after it finishes.
    */
   db.exec(`
     CREATE TABLE IF NOT EXISTS ai_jobs (
@@ -5899,7 +5900,8 @@ migrationStep('AI background jobs', () => {
       error_status  INTEGER,
       seq           INTEGER NOT NULL DEFAULT 0,
       created_at    INTEGER NOT NULL,
-      updated_at    INTEGER NOT NULL
+      updated_at    INTEGER NOT NULL,
+      last_polled_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_ai_jobs_ws_status ON ai_jobs(workspace_id, status);
     CREATE INDEX IF NOT EXISTS idx_ai_jobs_node_status ON ai_jobs(node_id, status);
@@ -5915,7 +5917,8 @@ migrationStep('AI background jobs', () => {
       id         TEXT PRIMARY KEY,
       job_id     TEXT NOT NULL REFERENCES ai_jobs(id) ON DELETE CASCADE,
       mime       TEXT NOT NULL,
-      bytes      BLOB NOT NULL,
+      ext        TEXT NOT NULL,
+      size       INTEGER NOT NULL,
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_ai_job_assets_job ON ai_job_assets(job_id);
