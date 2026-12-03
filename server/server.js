@@ -2469,7 +2469,15 @@ app.use('/api/ai/private/translate', rateLimit(60000, 4));
       if (n) console.warn(`[ai-hosted] refunded ${n} abandoned reservation(s)`);
       require('./lib/ai-hosted').warnIfRateCardStale();
     } catch (e) { console.error('[ai-hosted] housekeeping failed:', e && e.message); }
+    // Background AI jobs (lib/ai-jobs.js): fail the ones whose process stopped, delete old ones.
+    require('./lib/ai-jobs').prune();
   };
+  /*
+   * Background AI jobs this node left unfinished before a restart cannot be resumed: say so now,
+   * so a page still polling one gets "the server restarted" instead of a spinner. Only this node's
+   * jobs (lib/ai-jobs.js bootSweep): another server on the same database keeps its own.
+   */
+  require('./lib/ai-jobs').bootSweep();
   setTimeout(aiHousekeeping, 30000).unref();
   setInterval(aiHousekeeping, 10 * 60 * 1000).unref();
 }

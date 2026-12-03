@@ -91,7 +91,7 @@ function captureContext() {
 
 // Files that only pass a request through. A frame in one of these says nothing about WHY.
 const PASS_THROUGH = new Set([
-  'lib/outbound-ledger.js', 'lib/ssrf-guard.js', 'lib/ai-fetch.js', 'lib/data-sources/http.js',
+  'lib/outbound-ledger.js', 'lib/ssrf-guard.js', 'lib/ai-fetch.js', 'lib/ai-fetch-local.js', 'lib/data-sources/http.js',
   'lib/bi/http.js', 'lib/storage/endpoint-guard.js', 'lib/remote-url.js', 'lib/http-target-guard.js',
 ]);
 

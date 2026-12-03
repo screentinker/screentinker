@@ -162,3 +162,15 @@ test('junk dimensions still yield a valid ratio', () => {
     assert.ok(typeof a === 'string' && a.includes(':'), `got ${a} for ${w}x${h}`);
   }
 });
+
+test('an already-aborted signal is refused before anything is sent, and leaves no timer behind', async () => {
+  const timers = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+  const before = timers();
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    () => generateImage({ provider: 'openai', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'none', model: 'm', prompt: 'p', timeoutMs: 180000, signal: ac.signal }),
+    (e) => e.cancelled === true && /cancelled/.test(e.message),
+  );
+  assert.equal(timers(), before, 'no 180 s timer was left running');
+});
