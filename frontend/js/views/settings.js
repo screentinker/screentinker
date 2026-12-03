@@ -16,6 +16,7 @@ import { mountBiConnections } from '../components/bi-connections-settings.js';
 import { mountSocialConnections } from '../components/social-connections-settings.js';
 import { mountRoomSettings } from '../components/room-settings.js';
 import { mountLanFenceSettings } from '../components/lan-fence-settings.js';
+import { mountAiSettings } from '../components/ai-settings.js';
 import { mountScimSettings } from '../components/scim-settings.js';
 import { mountBrandKit } from '../components/brand-kit-editor.js';
 import { formatRow, buyPack, usd } from '../components/ai-hosted-picker.js';
@@ -160,6 +161,10 @@ export async function render(container) {
     <div class="settings-section" id="canvaSettingsCard" style="display:none"></div>
     <div class="settings-section" id="roomsCard" style="display:none"></div>
     <div class="settings-section" id="lanFenceCard" style="display:none"></div>
+    <!-- Settings > AI (components/ai-settings.js): provider, models, images, speech-to-text and
+         "Local / private". Workspace admins only, as PUT /api/ai/settings is; linked as
+         #/settings?section=ai from every AI feature and the old AI settings buttons. -->
+    <div class="settings-section" id="aiSettingsCard" style="display:none"></div>
 
     <div class="settings-section" id="ssoCard" style="display:none">
       <h3>${t('sso.title')}</h3>
@@ -1845,6 +1850,23 @@ export async function render(container) {
   }
   // SCIM provisioning belongs to the organization; the server answers 404 to anyone but its admins.
   if (canManageOrgSecurity && orgId) mountScimSettings(document.getElementById('scimCard'), orgId);
+  // Settings > AI: workspace admins (the server's can_configure has the last word; the card hides
+  // itself otherwise). Deep links: #/settings?section=ai, and ?section=ai-credits for the credits card.
+  {
+    const section = new URLSearchParams(window.location.hash.split('?')[1] || '').get('section');
+    const aiCard = document.getElementById('aiSettingsCard');
+    const goTo = (el) => { if (el && el.style.display !== 'none') el.scrollIntoView({ block: 'start' }); };
+    if (user.current_workspace_id && (isSuperAdmin || canManageOrgSecurity || user.current_workspace_role === 'workspace_admin')) {
+      mountAiSettings(aiCard).then(() => {
+        if (section !== 'ai') return;
+        if (aiCard.style.display === 'none') showToast(t('private_ai.off_member'), 'info');
+        else goTo(aiCard);
+      }).catch(() => {});
+    } else if (section === 'ai') {
+      showToast(t('private_ai.off_member'), 'info');
+    }
+    if (section === 'ai-credits') setTimeout(() => goTo(document.getElementById('aiCreditsSection')), 800);
+  }
 
 
   document.getElementById('createTokenBtn')?.addEventListener('click', async () => {

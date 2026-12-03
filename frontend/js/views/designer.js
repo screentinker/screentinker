@@ -133,11 +133,10 @@ export function render(container, widgetId) {
   };
 
   // AI generate (#41): prompt -> validated design spec -> load onto the canvas.
-  document.getElementById('aiSettingsBtn').onclick = async () => {
-    // Shared with the Slides editor — one workspace, one AI configuration, one dialog.
-    const { openAiSettingsModal } = await import('../components/ai-settings-modal.js');
-    // 3.0 Private AI: the badge follows a change of provider.
-    openAiSettingsModal({ onClose: () => import('../components/private-ai.js').then((m) => { m.getPrivateAiStatus(true); m.decoratePrivateBadges(document); }) });
+  document.getElementById('aiSettingsBtn').onclick = () => {
+    // Settings > AI, in a new tab so the work open here is not lost. Synchronous, inside the click,
+    // so the browser treats it as the person's own action. Non-admins are told there who can set it up.
+    window.open('#/settings?section=ai', '_blank', 'noopener');
   };
   import('../components/private-ai.js').then((m) => m.decoratePrivateBadges(document)).catch(() => {});
   const aiGenBtn = document.getElementById('aiGenerateBtn');

@@ -17,7 +17,7 @@ import { esc } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { a11yIssueHtml, applyA11yFix, a11yEditHref, invalidateA11yBadges } from '../components/accessibility.js';
 import { generateCaptions, openCaptionsEditor } from '../components/captions.js';
-import { openAiSettingsModal } from '../components/ai-settings-modal.js';
+import { goToAiSettings } from '../components/ai-settings.js';
 
 let report = null;
 let alive = 0;
@@ -208,7 +208,7 @@ function wire(app, body) {
       refresh(app);
     } catch (err) { showToast(err.message, 'error'); }
   });
-  document.getElementById('a11ySttSettings')?.addEventListener('click', () => openAiSettingsModal());
+  document.getElementById('a11ySttSettings')?.addEventListener('click', () => goToAiSettings());
 }
 
 export function cleanup() { report = null; alive++; }

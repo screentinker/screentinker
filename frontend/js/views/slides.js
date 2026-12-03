@@ -945,10 +945,10 @@ function renderEditor(container) {
   });
   hostedCtl = null;
   mountHostedPicker(container.querySelector('#aiHostedRow')).then((ctl) => { hostedCtl = ctl; }).catch(() => {});
-  container.querySelector('#aiCfgBtn').addEventListener('click', async () => {
-    const { openAiSettingsModal } = await import('../components/ai-settings-modal.js');
-    // 3.0 Private AI: the badge follows a change of provider.
-    openAiSettingsModal({ onClose: () => import('../components/private-ai.js').then((m) => { m.getPrivateAiStatus(true); m.decoratePrivateBadges(container); }) });
+  container.querySelector('#aiCfgBtn').addEventListener('click', () => {
+    // Settings > AI, in a new tab so the work open here is not lost. Synchronous, inside the click,
+    // so the browser treats it as the person's own action. Non-admins are told there who can set it up.
+    window.open('#/settings?section=ai', '_blank', 'noopener');
   });
   import('../components/private-ai.js').then((m) => m.decoratePrivateBadges(container)).catch(() => {});
   container.querySelectorAll('.tabBtn').forEach((b) => b.addEventListener('click', () => {

@@ -587,7 +587,7 @@ function normalizeSlideSpec(raw) {
 async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }) {
   const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc, provider_kind FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
   if (!row || !row.base_url || !row.model) {
-    return { error: 'AI is not configured. Set an endpoint and model in AI settings first.', status: 400 };
+    return { error: 'AI is not set up yet. A workspace admin can set it up in Settings > AI.', status: 400 };
   }
   if (!endpointAllowed(row.base_url, workspaceId)) return { error: 'Configured endpoint is not allowed.', status: 400 };
   const pol = await privateAi.policyCheck(workspaceId, [row.base_url]);
@@ -1244,7 +1244,7 @@ router.post('/generate-design', async (req, res) => {
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
   const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc, provider_kind FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
-  if (!row || !row.base_url || !row.model) return res.status(400).json({ error: 'AI is not configured. Set an endpoint and model in AI settings first.' });
+  if (!row || !row.base_url || !row.model) return res.status(400).json({ error: 'AI is not set up yet. A workspace admin can set it up in Settings > AI.' });
   if (!endpointAllowed(row.base_url, req.workspaceId)) return res.status(400).json({ error: 'Configured endpoint is not allowed.' });
 
   const imgBase = row.image_base_url ? row.image_base_url.replace(/\/+$/, '') : '';

@@ -67,7 +67,7 @@ export async function mountPrivateAiSettings(host, { legacy = [] } = {}) {
           <input id="paiBase" class="input" style="width:100%" value="${esc(st.base_url || '')}" placeholder="http://ollama.lan:11434/v1" autocomplete="off" spellcheck="false">
           <small class="private-ai-hint">${esc(t('private_ai.base_url_hint'))}</small></div>
         <div class="form-group"><label for="paiKey">${esc(t('private_ai.api_key'))}</label>
-          <input id="paiKey" class="input" type="password" autocomplete="off" style="width:100%" placeholder="${esc(st.has_key ? t('designer.ai.key_set') : t('private_ai.api_key_ph'))}"></div>
+          <input id="paiKey" name="st-ai-local-key" class="input" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" style="width:100%" placeholder="${esc(st.has_key ? t('designer.ai.key_set') : t('private_ai.api_key_ph'))}"></div>
         <button type="button" class="btn btn-secondary btn-sm" data-test>${esc(t('private_ai.test'))}</button>
         <div class="private-ai-result" data-result role="status"></div>
         <div class="form-group"><label for="paiModel">${esc(t('private_ai.text_model'))}</label>
@@ -198,14 +198,15 @@ export function notConfiguredHtml(st) {
   return `<div class="private-ai-off">
     <p class="simple-lead">${esc(t('private_ai.off_title'))}</p>
     <p class="simple-muted">${esc(t(st && st.can_configure ? 'private_ai.off_admin' : 'private_ai.off_member'))}</p>
-    ${st && st.can_configure ? `<button type="button" class="btn btn-primary" data-open-ai-settings>${esc(t('private_ai.open_settings'))}</button>` : ''}
+    ${st && st.can_configure ? `<a class="btn btn-primary" href="#/settings?section=ai" data-open-ai-settings>${esc(t('ai_settings.set_up_in_settings'))}</a>` : ''}
   </div>`;
 }
 
-/** Wire the "Open AI settings" button notConfiguredHtml draws; `after` runs once the dialog is closed. */
-export function wireOpenSettings(root, after) {
-  root.querySelector('[data-open-ai-settings]')?.addEventListener('click', async () => {
-    const { openAiSettingsModal } = await import('./ai-settings-modal.js');
-    await openAiSettingsModal({ onClose: after });
-  });
+/*
+ * The "Set up AI in Settings" link notConfiguredHtml draws is a plain link to Settings > AI now, so
+ * there is nothing to wire. Kept so existing callers need no change; `after` is no longer called
+ * (the page is left, and re-renders on return).
+ */
+export function wireOpenSettings(root, after) { // eslint-disable-line no-unused-vars
+  void root;
 }
