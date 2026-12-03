@@ -424,7 +424,8 @@ router.post('/:orgId/leave', requireAuth, (req, res) => {
  * IT STAYS DONE. A person their organization's identity provider manages (SCIM on, an active
  * provisioned account) is refused with 409 SCIM_MANAGED: provisioning would put them straight back,
  * so the change belongs in the identity provider. A removed person is recorded in
- * org_removed_members, so signing in through the organization's single sign-on does not re-add them
+ * org_removed_members and, by a keyed hash of their address, org_removed_emails (which outlives their
+ * account), so signing in through the organization's single sign-on does not re-add them
  * (routes/auth.js) until an admin invites them again; their pending invites here are cancelled.
  */
 const ORG_ROLES = ['org_member', 'org_admin'];
@@ -521,11 +522,14 @@ router.delete('/:orgId/members/:userId', requireAuth, loadOrg, (req, res) => {
   }
   const { wsIds, released, invites } = takeOutOf(req, org, target.id);
   // Signing in through the organization's single sign-on does not put them back; an invitation does.
-  db.prepare(`INSERT INTO org_removed_members (organization_id, user_id, removed_by) VALUES (?, ?, ?)
-              ON CONFLICT(organization_id, user_id) DO UPDATE SET removed_by = excluded.removed_by, removed_at = strftime('%s','now')`)
-    .run(org.id, target.id, req.user.id);
+  // By the account and by the address, so deleting the account and signing up again does not undo it
+  // (lib/org-removed.js; the address is kept only as a keyed hash).
+  const orgRemoved = require('../lib/org-removed');
+  orgRemoved.recordRemoval(db, { orgId: org.id, userId: target.id, email: target.email, removedBy: req.user.id });
+  // The person by id and a masked address, never the address itself: this entry outlives their
+  // account, and deleting the account must not leave the address readable here.
   logActivity(req.user.id, 'org:member_removed',
-    `${org.name}: ${target.email} (${wsIds.length} workspace${wsIds.length === 1 ? '' : 's'})${describeRelease(released)}${invites ? `; ${invites} pending invite${invites === 1 ? '' : 's'} cancelled` : ''}`,
+    `${org.name}: user ${target.id} (${orgRemoved.maskEmail(target.email)}) (${wsIds.length} workspace${wsIds.length === 1 ? '' : 's'})${describeRelease(released)}${invites ? `; ${invites} pending invite${invites === 1 ? '' : 's'} cancelled` : ''}`,
     null, getClientIp(req));
   res.json({ success: true, user_id: target.id, left_workspaces: wsIds.length, released: releaseCounts(released), invites_cancelled: invites });
 });

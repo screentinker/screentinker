@@ -2846,6 +2846,24 @@ const migrations = [
      PRIMARY KEY (organization_id, user_id),
      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  /*
+   * The same removals keyed on the person's ADDRESS (lib/org-removed.js), so they outlive the account:
+   * org_removed_members cascades with it, and a removed person could otherwise delete their account,
+   * sign up again with the same address and be let back in by single sign-on (#1035 review). Only a
+   * keyed hash of the normalized address (a +tag dropped) is stored (HMAC-SHA256 under the JWT secret), never the
+   * address: a deleted account's address must not survive in plain text. No foreign key to users:
+   * user_id is the account the removal was of (an opaque id, kept after that account is deleted, like
+   * removed_by), so re-inviting the person clears every address their removal was held under.
+   * Cascades with the organization. Not replicated, like org_removed_members.
+   */
+  `CREATE TABLE IF NOT EXISTS org_removed_emails (
+     organization_id TEXT NOT NULL,
+     email_hash      TEXT NOT NULL,
+     user_id         TEXT,
+     removed_by      TEXT,
+     removed_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+     PRIMARY KEY (organization_id, email_hash),
+     FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE)`,
   // "Recent provisioning activity" in Settings. Pruned to the newest few hundred per organization.
   `CREATE TABLE IF NOT EXISTS scim_events (
      id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3850,6 +3868,15 @@ try {
     if (n > 0) console.log(`[migrate] offline-alert backfill: ${n} device(s) marked as already-alerted`);
   }
 } catch { /* schema_migrations or column not ready yet; next boot retries */ }
+
+// #970 removals by address (lib/org-removed.js): every removal whose account still exists gets its
+// org_removed_emails row. Fills the table on an upgrade, and re-derives the keyed hashes after a
+// JWT_SECRET change. Every boot on purpose (not schema_migrations): idempotent, and the table is a
+// handful of rows.
+try {
+  const n = require('../lib/org-removed').refreshEmailKeys(db);
+  if (n > 0) console.log(`[migrate] org_removed_emails: recorded ${n} removal(s) by address`);
+} catch (e) { console.warn(`[migrate] org_removed_emails backfill deferred: ${e && e.message}`); }
 
 // One-time: seed the one-trial-per-screen ledger from the screens already on trialing or
 // lapsed-unpaid accounts (lib/trial-screens.js). Hosted only: a self-hosted server has no trials
