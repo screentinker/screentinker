@@ -1056,11 +1056,15 @@ export const api = {
   aiSaveSettings: (data) => request('/ai/settings', { method: 'PUT', body: JSON.stringify(data) }),
   // Settings > AI "Review layouts with a second AI pass" (server/lib/ai-layout.js critique).
   aiSaveLayoutSettings: (data) => request('/ai/settings/layout', { method: 'PUT', body: JSON.stringify(data) }),
-  aiGenerateDesign: (prompt) => request('/ai/generate-design', { method: 'POST', body: JSON.stringify({ prompt }) }),
+  /*
+   * opts.async: answer 202 {job_id} at once and run in the background (server/lib/ai-jobs.js), then
+   * poll aiJob. A proxy such as Cloudflare ends a request at 100 s; a background job has no such limit.
+   */
+  aiGenerateDesign: (prompt, opts) => request('/ai/generate-design', { method: 'POST', body: JSON.stringify({ prompt, ...(opts && opts.async ? { async: true } : {}) }) }),
   /* A whole SLIDE from a sentence: {template, fields}, ready to drop onto the editor's canvas.
    * Shaped differently from generate-design because a slide keeps layout and words apart. */
   // dims: the deck's shape ({ width, height }), so the planned layout is built for that canvas.
-  aiGenerateSlide: (prompt, dims) => request('/ai/generate-slide', { method: 'POST', body: JSON.stringify({ prompt, ...(dims || {}) }) }),
+  aiGenerateSlide: (prompt, dims, opts) => request('/ai/generate-slide', { method: 'POST', body: JSON.stringify({ prompt, ...(dims || {}), ...(opts && opts.async ? { async: true } : {}) }) }),
   // Generates a picture AND ingests it into the content library, returning a real content_id — a
   // slide references its background by id because the file has to reach a screen and be playable
   // with the WAN down, which an inline data: URL never could.
@@ -1069,9 +1073,12 @@ export const api = {
    * A background PLUS cut-out objects, each its own animatable element. One press is up to five
    * paid generations upstream, so the caller must be single-flight about it.
    */
-  aiGenerateLayered: (prompt, dims, objects) => request('/ai/generate-layered', {
-    method: 'POST', body: JSON.stringify({ prompt, ...(dims || {}), objects }),
+  aiGenerateLayered: (prompt, dims, objects, opts) => request('/ai/generate-layered', {
+    method: 'POST', body: JSON.stringify({ prompt, ...(dims || {}), objects, ...(opts && opts.async ? { async: true } : {}) }),
   }),
+  // A background generation: status, progress, the live-build parts after `since`, then the result.
+  aiJob: (id, since) => request(`/ai/jobs/${encodeURIComponent(id)}${since ? `?since=${encodeURIComponent(since)}` : ''}`),
+  aiCancelJob: (id) => request(`/ai/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /*
    * ScreenTinker-hosted images, paid in ORG credits (server/routes/ai-hosted.js). The caller always
    * names provider/model/resolution/quality — the server has no default — and sends a fresh
@@ -1243,6 +1250,14 @@ export async function downloadEnergyFile(pathAndQuery) {
 // Raw, authenticated fetches for history previews: a widget revision rendered as HTML (for an
 // srcdoc iframe) and a content revision's retained bytes (for an object URL). Both need the
 // bearer header, which an <img src> or <iframe src> cannot carry.
+// A Designer picture of a background AI job (server/lib/ai-jobs.js), as an object URL: it needs the
+// bearer header, which an <img src> cannot carry.
+export async function fetchAiJobAssetUrl(jobId, assetId) {
+  const r = await fetch(`${API_BASE}/ai/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(assetId)}`, { headers: getAuthHeaders() });
+  if (!r.ok) throw new Error('Image unavailable');
+  return URL.createObjectURL(await r.blob());
+}
+
 export async function fetchRevisionRender(type, id, rev) {
   const r = await fetch(`${API_BASE}/revisions/${type}/${id}/${rev}/render`, { headers: getAuthHeaders() });
   if (!r.ok) throw new Error('Preview unavailable');

@@ -5872,6 +5872,56 @@ migrationStep('released rows follow live mute', () => {
   try { require('../lib/released-mute').runBackfillOnce(db); } catch (e) { console.warn('[migrate] released mute sync skipped:', e && e.message); }
 });
 
+migrationStep('AI background jobs', () => {
+  /*
+   * lib/ai-jobs.js (docs/ai-settings.md "Background generation"): a generate-* request sent with
+   * async answers 202 at once and runs here instead of inside the HTTP request, which a proxy such as
+   * Cloudflare cuts at 100 s. The status lives in the database, not in memory, so any process on the
+   * same database can answer a poll. `node_id` + `boot_id` say which process runs a job: a boot marks
+   * its OWN node's unfinished jobs from an earlier boot failed, and never touches another node's.
+   * Parts are the live build (seq increases per job; a poll asks for parts after the last one it has).
+   * Assets hold the Designer's generated pictures, which are not library content, so a poll carries
+   * a reference instead of megabytes of base64. Everything is deleted an hour after it finishes.
+   */
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_jobs (
+      id            TEXT PRIMARY KEY,
+      workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      user_id       TEXT,
+      kind          TEXT NOT NULL,
+      status        TEXT NOT NULL DEFAULT 'queued',
+      node_id       TEXT NOT NULL,
+      boot_id       TEXT NOT NULL,
+      progress_json TEXT,
+      result_json   TEXT,
+      error         TEXT,
+      error_code    TEXT,
+      error_status  INTEGER,
+      seq           INTEGER NOT NULL DEFAULT 0,
+      created_at    INTEGER NOT NULL,
+      updated_at    INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_jobs_ws_status ON ai_jobs(workspace_id, status);
+    CREATE INDEX IF NOT EXISTS idx_ai_jobs_node_status ON ai_jobs(node_id, status);
+    CREATE INDEX IF NOT EXISTS idx_ai_jobs_updated ON ai_jobs(updated_at);
+    CREATE TABLE IF NOT EXISTS ai_job_parts (
+      job_id     TEXT NOT NULL REFERENCES ai_jobs(id) ON DELETE CASCADE,
+      seq        INTEGER NOT NULL,
+      part_json  TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (job_id, seq)
+    );
+    CREATE TABLE IF NOT EXISTS ai_job_assets (
+      id         TEXT PRIMARY KEY,
+      job_id     TEXT NOT NULL REFERENCES ai_jobs(id) ON DELETE CASCADE,
+      mime       TEXT NOT NULL,
+      bytes      BLOB NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_job_assets_job ON ai_job_assets(job_id);
+  `);
+});
+
 migrationStep('Immich album sync', () => {
   /*
    * lib/immich.js: an Immich album synced like a folder (cloud_folders provider 'immich'). Its API key

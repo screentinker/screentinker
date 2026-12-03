@@ -1,4 +1,5 @@
-import { api, assertLocalCallAllowed } from '../api.js';
+import { api, assertLocalCallAllowed, fetchAiJobAssetUrl } from '../api.js';
+import { createLiveStage, pollJob, progressText } from '../components/ai-live-build.js';
 import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t } from '../i18n.js';
@@ -68,6 +69,7 @@ export function render(container, widgetId) {
           </div>
           <textarea id="aiPrompt" rows="2" class="input" placeholder="${t('designer.ai.placeholder')}" style="width:100%;resize:vertical;font-size:12px"></textarea>
           <button class="btn btn-primary btn-sm" id="aiGenerateBtn" style="width:100%;justify-content:center;margin-top:6px">${t('designer.ai.generate')}</button>
+          <button class="btn btn-secondary btn-sm" id="aiCancelBtn" type="button" hidden style="width:100%;justify-content:center;margin-top:6px">${esc(t('ai.job.cancel'))}</button>
           <div id="aiStatus" style="font-size:11px;color:var(--text-muted);margin-top:6px"></div>
           <div data-private-ai-badge style="margin-top:6px"></div>
         </div>
@@ -140,14 +142,53 @@ export function render(container, widgetId) {
   };
   import('../components/private-ai.js').then((m) => m.decoratePrivateBadges(document)).catch(() => {});
   const aiGenBtn = document.getElementById('aiGenerateBtn');
+  const aiCancelBtn = document.getElementById('aiCancelBtn');
+  /*
+   * Generation runs as a background job (server/lib/ai-jobs.js): the request answers at once with a
+   * job id, so a proxy that cuts requests at 100 s cannot lose the result. While it runs the sign
+   * builds itself over the preview (components/ai-live-build.js); the finished design is then
+   * loaded exactly as before. Leaving the Designer cancels it: nobody would receive the result.
+   */
+  let aiRun = null;   // { jobId, cancelled } while a generation is in flight
+  aiCancelBtn.onclick = async () => {
+    const run = aiRun;
+    if (!run || !run.jobId) return;
+    run.cancelled = true;
+    aiCancelBtn.disabled = true;
+    try { await api.aiCancelJob(run.jobId); } catch { /* it may have finished meanwhile */ }
+  };
   aiGenBtn.onclick = async () => {
+    if (aiRun) return;   // one at a time: Enter or a double click must not start a second job
     const prompt = document.getElementById('aiPrompt').value.trim();
     const status = document.getElementById('aiStatus');
     if (!prompt) { status.textContent = t('designer.ai.need_prompt'); return; }
+    const wrap = document.getElementById('previewWrap');
+    const run = { jobId: null, cancelled: false };
+    aiRun = run;
+    let live = null;
     aiGenBtn.disabled = true; aiGenBtn.textContent = t('designer.ai.generating');
     status.textContent = t('designer.ai.contacting');
     try {
-      const design = await api.aiGenerateDesign(prompt);
+      let design = await api.aiGenerateDesign(prompt, { async: true });
+      if (design && design.job_id) {
+        run.jobId = design.job_id;
+        aiCancelBtn.hidden = false; aiCancelBtn.disabled = false;
+        live = createLiveStage({ host: wrap, kind: 'design', assetUrl: (a) => fetchAiJobAssetUrl(run.jobId, a) });
+        const job = await pollJob({
+          getJob: api.aiJob, jobId: run.jobId,
+          isAlive: () => wrap.isConnected && !run.cancelled,
+          onUpdate: (j) => { live.apply(j.parts); status.textContent = progressText(j.progress, t); },
+        });
+        if (job.status === 'detached') {
+          // Left the Designer: stop the work too. A cancel from the button already did.
+          if (!run.cancelled) api.aiCancelJob(run.jobId).catch(() => {});
+          if (run.cancelled && wrap.isConnected) status.textContent = t('ai.job.cancelled');
+          return;
+        }
+        if (job.status === 'cancelled') { status.textContent = t('ai.job.cancelled'); return; }
+        if (job.status !== 'done') throw new Error(job.error || t('designer.ai.failed'));
+        design = job.result || {};
+      }
       elements = []; selectedIdx = -1;
       if (design.backgroundImage) {
         bgImageDataUrl = design.backgroundImage;           // AI-generated backdrop
@@ -164,6 +205,10 @@ export function render(container, widgetId) {
     } catch (err) {
       status.textContent = (err && err.message) || t('designer.ai.failed');
     } finally {
+      // After the finished design was drawn underneath, so taking the preview away is not a jump.
+      if (live) live.destroy();
+      aiRun = null;
+      aiCancelBtn.hidden = true;
       aiGenBtn.disabled = false; aiGenBtn.textContent = t('designer.ai.generate');
     }
   };

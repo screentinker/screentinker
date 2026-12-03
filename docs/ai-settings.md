@@ -164,9 +164,38 @@ their own timeout.
 
 ⚠️ **A proxy in front of the server has its own limit.** The hosted service runs behind Cloudflare,
 which ends any single request after 100 seconds; many reverse proxies default to 60. A longer
-timeout here only helps a press that is not cut off by the proxy first, so on a self-hosted server
-behind nginx or similar, raise its `proxy_read_timeout` too. On the hosted service a press that
-needs more than 100 seconds only succeeds once generation runs in the background.
+timeout here only helps a request that is not cut off by the proxy first. Sign generation in the
+Designer and the slide editor (including layered slides) runs in the background (below), so no
+proxy limit applies to it. For the other AI requests (Test, model discovery, captions) on a
+self-hosted server behind nginx or similar, raise its `proxy_read_timeout` too.
+
+## Background generation
+
+The Designer's **Generate**, the slide editor's **Generate with AI** and **Generate layers** run as
+background jobs (`server/lib/ai-jobs.js`). The press is answered at once with a job id and the page
+asks for the job's state every 2 seconds, so a generation that takes minutes (a layered slide, a
+slow local model) is no longer lost to a proxy that ends requests at 100 seconds.
+
+While it runs, **the sign builds itself on the canvas**: first the planned regions as faint
+outlines, then the words and shapes, entering one by one, then each picture fading in over a
+shimmering placeholder as it lands (for a layered slide: the background, then each object, then the
+lettering). With "reduce motion" set in the operating system, everything just appears. The finished
+sign then replaces the preview in place, and is applied exactly as before (Undo, the "moved on"
+check and the content library refresh all work the same).
+
+A status line says what is happening (planning, writing, images 2 of 4). **Cancel** stops the job
+and every request it still had in flight to your endpoint. Leaving the Designer or the slide editor
+cancels a design or a slide; a layered slide keeps running when you leave, so the pictures it makes
+still land in the content library.
+
+Limits: at most 2 generations run at once per workspace (a third is refused with "already has 2 AI
+generations running"), and the per-minute limits on each generate button still count every press.
+A job belongs to the server that started it: if that server restarts, its unfinished jobs are
+marked failed ("the server restarted") and should be pressed again. Jobs and their pictures are
+deleted an hour after they finish.
+
+On a scale-out replica the press is forwarded to the primary like any other change, and the
+replica forwards the polls to the primary too, so the job is followed where it runs.
 
 ## How models are classified
 
@@ -227,6 +256,31 @@ sends it); the URL checks always run.
 - `POST /api/ai/generate-slide` and `POST /api/ai/generate-design` (editor) accept optional
   `width`, `height` (slides only), `viewing_distance_m` and `screen_diagonal_in`, and
   answer with an extra `layout` object (`planned`, `archetype`, `regions`, `reviewed`, `fixes`, `dropped`, `notes`).
+
+### Background jobs (editor)
+
+- `POST /api/ai/generate-design`, `/generate-slide` or `/generate-layered` with `"async": true` in
+  the body (or `?async=1`) answers `202 { job_id, status: "queued" }`. The quick checks (prompt,
+  endpoint configured, editor role) still answer at once with their usual status. Without `async`
+  the routes answer exactly as before. `429 { code: "too_many_jobs" }` when the workspace already
+  has 2 unfinished jobs.
+- `GET /api/ai/jobs/:id?since=N` returns `{ id, kind, status, progress, seq, parts, created_at,
+  updated_at }`, `status` one of `queued`, `running`, `done`, `failed`, `cancelled`. `parts` are
+  the live-build parts with `seq` greater than `N` (all of them without `since`); `seq` is the last
+  one. `done` adds `result`, the body the synchronous route would have answered (Designer pictures
+  included as `data:` URLs); `failed` and `cancelled` add `error`, `code` and `error_status`.
+  `progress` is `{ stage }`, with `stage` one of `queued`, `planning`, `filling`, `reviewing`,
+  `fallback`, `images` (with `done` and `total`) and `done`.
+- Parts: `{ type: "grid", regions: [{ id, x, y, w, h }] }` (percent of the canvas);
+  `{ type: "elements", target: "design", background, background_image, elements }` (Designer
+  elements, a picture still to come as `{ type: "image", key, x, y, width, height }`);
+  `{ type: "elements", target: "slide", background_image, template, fields }` (a picture still to
+  come has a `key`); `{ type: "image", key, asset | url | failed }`. A picture is never sent as
+  base64 in a part: `url` is a library file (`/uploads/content/...`, layered slides) and `asset`
+  is fetched from `GET /api/ai/jobs/:id/assets/:asset` with the session's bearer token (Designer).
+- `DELETE /api/ai/jobs/:id` cancels: `{ id, status }`. A finished job keeps its status.
+- Another workspace's job, part or asset answers 404, exactly like one that does not exist. A
+  client that disconnects does not cancel a background job; only `DELETE` does.
 
 Keys follow their host, never the other way round: an image or speech-to-text request with no key
 of its own uses the text key only when its endpoint is on the text endpoint's origin, and moving

@@ -31,6 +31,9 @@ const aiModels = require('../lib/ai-models');
 const aiLayout = require('../lib/ai-layout');
 // Settings > AI "AI model speed" and env AI_TIMEOUT_SCALE: one multiplier over every AI timeout here.
 const aiTimeout = require('../lib/ai-timeout');
+// Background generation (async: true): job rows, parts of the live build, and the boot sweep.
+const aiJobs = require('../lib/ai-jobs');
+const replicaProxy = require('../lib/replica-proxy');
 
 /*
  * ⚠️ NOT 502, THOUGH THAT IS WHAT THESE FAILURES ARE. Cloudflare REPLACES a 502 body with its own
@@ -794,6 +797,91 @@ function clientGone(res) {
   return ac.signal;
 }
 
+/*
+ * ============ background generation (lib/ai-jobs.js) ============
+ *
+ * Every generate-* route below is split in two: the quick checks that answer at once (who may, is
+ * there a prompt, is an endpoint configured), then `work(job)`, the long part. `work` resolves to
+ * { status, body } (the exact answer the route always gave) or { aborted: true } (nobody to answer).
+ *
+ * Without `async`, dispatch() runs `work` inside the request, exactly as before: a client that goes
+ * away aborts it (clientGone), and the parts and progress hooks do nothing.
+ *
+ * With `async: true` in the body (or ?async=1), dispatch() creates a job row, answers 202 {job_id}
+ * and runs `work` in the background with the JOB's AbortController: a client that goes away does
+ * NOT stop it; only DELETE /api/ai/jobs/:id does. The per-route rate limits in server.js still count
+ * every press, and at most aiJobs.MAX_ACTIVE_PER_WORKSPACE run per workspace (429 beyond).
+ */
+const NO_JOB = Object.freeze({ progress() {}, part() { return null; }, asset() { return null; } });
+
+function wantsAsync(req) {
+  const q = req.query && req.query.async;
+  return (req.body && req.body.async === true) || q === '1' || q === 'true';
+}
+
+async function dispatch(req, res, kind, work) {
+  if (!wantsAsync(req)) {
+    const out = await work({ ...NO_JOB, signal: clientGone(res) });
+    if (!out || out.aborted) return; // nobody is waiting for the answer
+    return res.status(out.status || 200).json(out.body);
+  }
+  let id;
+  try {
+    id = aiJobs.create({ workspaceId: req.workspaceId, userId: req.user && req.user.id, kind });
+  } catch (e) {
+    if (e instanceof aiJobs.JobError) return res.status(e.status).json({ error: e.message, code: e.code });
+    throw e;
+  }
+  res.status(202).json({ job_id: id, status: 'queued' });
+  setImmediate(() => { aiJobs.run(id, work); });
+}
+
+/** generateSign's stage reports, as job progress and (for the grid) a part of the live build. */
+const signReporter = (job) => (r) => {
+  job.progress({ stage: r.stage });
+  if (r.grid) job.part({ type: 'grid', regions: r.grid });
+};
+
+/* The public address of a library file, as the editor builds it (frontend contentUrl). */
+const contentFileUrl = (content) => (content && content.filepath ? `/uploads/content/${encodeURIComponent(content.filepath)}` : null);
+
+/*
+ * GET /api/ai/jobs/:id[?since=N] (editor+): status, progress, the parts after `since`, and the
+ * result (done) or the error (failed / cancelled). Another workspace's job is a 404, like one that
+ * does not exist. On a scale-out replica the job lives in the PRIMARY's database (the POST that
+ * created it was forwarded there), so the read is forwarded too.
+ */
+router.get('/jobs/:id', (req, res) => {
+  if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
+  if (req.workspace && replicaProxy.isCopiedWorkspace(req.workspace)) return replicaProxy.proxyToPrimary(req, res, config);
+  const row = aiJobs.getRow(req.params.id, req.workspaceId);
+  if (!row) return res.status(404).json({ error: 'Job not found' });
+  res.set('Cache-Control', 'no-store');
+  res.json(aiJobs.view(row, req.query && req.query.since));
+});
+
+/* GET /api/ai/jobs/:id/assets/:assetId (editor+): one generated picture of a job, as bytes. */
+router.get('/jobs/:id/assets/:assetId', (req, res) => {
+  if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
+  if (req.workspace && replicaProxy.isCopiedWorkspace(req.workspace)) return replicaProxy.proxyToPrimary(req, res, config);
+  const a = aiJobs.getAsset(req.params.id, req.params.assetId, req.workspaceId);
+  if (!a) return res.status(404).json({ error: 'Not found' });
+  res.set('Content-Type', a.mime);
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Content-Security-Policy', "default-src 'none'");
+  res.send(Buffer.from(a.bytes));
+});
+
+/* DELETE /api/ai/jobs/:id (editor+): cancel. A finished job stays as it finished. */
+router.delete('/jobs/:id', (req, res) => {
+  if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
+  const row = aiJobs.cancel(req.params.id, req.workspaceId);
+  if (!row) return res.status(404).json({ error: 'Job not found' });
+  if (row.status === 'cancelled') logActivity(req.user.id, 'ai_job_cancelled', `${row.kind} generation cancelled`, null, getClientIp(req), req.workspaceId);
+  res.json({ id: row.id, status: row.status });
+});
+
 /**
  * Generate a sign: planned first, the one-shot prompt as the fallback.
  *
@@ -805,7 +893,7 @@ function clientGone(res) {
  *   { oneShot: parsed }                              a one-shot answer for the route's normalizer
  *   { error, status, code?, timeout?, aborted? }     a failure to report (aborted: nobody is listening)
  */
-async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, acceptOneShot }) {
+async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, acceptOneShot, report = () => {} }) {
   const B = budgetFor(workspaceId);
   const deadline = Date.now() + B.planMs + B.fillMs + B.oneShotMs;
   const left = () => deadline - Date.now();
@@ -813,6 +901,7 @@ async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, a
   // planMs + fillMs, which leaves the one-shot its whole oneShotMs.
   const ask = (system, user, capMs) => askModelForJson({ workspaceId, system, user, timeoutMs: capMs, signal });
   const oneShot = async () => {
+    report({ stage: 'fallback' });
     const out = await ask(oneShotSystem, prompt, B.oneShotMs);
     if (out.timeout) return { ...out, error: 'The AI endpoint took too long to answer. Try again, or use a faster model.' };
     return out.error ? out : { oneShot: out.parsed };
@@ -822,6 +911,7 @@ async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, a
   const fatal = (o) => !!(o.aborted || (o.error && !o.junk && !o.timeout));
   const archetype = aiLayout.detectArchetype(prompt);
 
+  report({ stage: 'planning' });
   const p1 = await ask(aiLayout.planPrompt(ctx, archetype), prompt, B.planMs);
   if (fatal(p1)) return p1;
   if (usable(p1.parsed)) return { oneShot: p1.parsed };
@@ -832,6 +922,8 @@ async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, a
   if (!plan && archetype) plan = aiLayout.normalizePlan(archetype.grid);
   if (!plan) return oneShot();
 
+  // The live build's first picture: the region grid, as faint outlines (background jobs only).
+  report({ stage: 'filling', grid: aiLayout.regionRects(plan, ctx).map(({ id, x, y, w, h }) => ({ id, x, y, w, h })) });
   const p2 = await ask(aiLayout.fillPrompt(ctx, plan), prompt, B.fillMs);
   if (fatal(p2)) return p2;
   if (usable(p2.parsed)) return { oneShot: p2.parsed };
@@ -842,6 +934,7 @@ async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, a
   let reviewed = false;
   // Optional critique: edits words, sizes and colours only; the layout is settled again after.
   if (layoutReviewOn(workspaceId) && left() >= B.minReviewMs) {
+    report({ stage: 'reviewing' });
     const p3 = await ask(aiLayout.critiquePrompt(), JSON.stringify(aiLayout.critiqueView(out.layout, out.lint, ctx)), Math.min(B.critiqueMs, left()));
     if (p3.aborted) return p3;
     if (p3.parsed) {
@@ -891,19 +984,25 @@ router.post('/generate-slide', async (req, res) => {
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
   const ctx = layoutContextFor(req, 'slide', false);
+  return dispatch(req, res, 'slide', (job) => slideWork(req, prompt, ctx, job));
+});
+
+/** The long part of /generate-slide (see dispatch). Resolves {status, body} or {aborted}. */
+async function slideWork(req, prompt, ctx, job) {
   /*
    * Planned first (lib/ai-layout.js): the model plans a grid and fills it by role, our code places
    * everything. A failed or slow plan or fill falls back to the one-shot prompt, so nothing that
    * worked before stops working.
    */
   const planned = await generateSign({
-    workspaceId: req.workspaceId, prompt, ctx, signal: clientGone(res),
+    workspaceId: req.workspaceId, prompt, ctx, signal: job.signal,
     oneShotSystem: slideSystemPrompt(ctx),
     acceptOneShot: (p) => Object.values(normalizeSlideSpec(p).fields).some((v) => String(v || '').trim()),
+    report: signReporter(job),
   });
-  if (planned.aborted) return; // nobody is waiting for the answer
+  if (planned.aborted) return { aborted: true }; // nobody is waiting for the answer
   // Never 502: Cloudflare replaces a 502 body, and the reason is the point (see UPSTREAM_STATUS).
-  if (planned.error) return res.status(planned.status && planned.status !== 502 ? planned.status : UPSTREAM_STATUS).json({ error: planned.error, ...(planned.code ? { code: planned.code } : {}) });
+  if (planned.error) return { status: planned.status && planned.status !== 502 ? planned.status : UPSTREAM_STATUS, body: { error: planned.error, ...(planned.code ? { code: planned.code } : {}) } };
 
   let spec;
   let layoutInfo = { planned: false };
@@ -921,7 +1020,7 @@ router.post('/generate-slide', async (req, res) => {
    */
   const withWords = Object.values(spec.fields).filter((v) => String(v || '').trim()).length;
   if (!spec.template.elements.length || !withWords) {
-    return res.status(UPSTREAM_STATUS).json({ error: 'AI returned an empty slide. Try a more specific prompt.' });
+    return { status: UPSTREAM_STATUS, body: { error: 'AI returned an empty slide. Try a more specific prompt.' } };
   }
 
   /*
@@ -960,11 +1059,13 @@ router.post('/generate-slide', async (req, res) => {
     if (Object.prototype.hasOwnProperty.call(spec.fields, e.slot)) fields[e.slot] = spec.fields[e.slot];
   }
 
+  // The live build: the finished words and shapes, so the stage can bring them in one by one.
+  job.part({ type: 'elements', target: 'slide', template, fields });
   logActivity(req.user.id, 'ai_generate_slide',
     `Generated a slide from a prompt (${template.elements.length} elements)`, null, getClientIp(req), req.workspaceId);
 
-  res.json({ template, fields, elements: template.elements.length, settle_sec: SLIDE_RENDER.settleTime(settled), layout: layoutInfo });
-});
+  return { status: 200, body: { template, fields, elements: template.elements.length, settle_sec: SLIDE_RENDER.settleTime(settled), layout: layoutInfo } };
+}
 
 // POST /api/ai/generate-design — editor+; proxies the workspace's endpoint
 /*
@@ -1269,6 +1370,11 @@ router.post('/generate-layered', async (req, res) => {
   const pol = await privateAi.policyCheck(req.workspaceId, [row.image_base_url]);
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
 
+  return dispatch(req, res, 'layered', (job) => layeredWork(req, prompt, row, job));
+});
+
+/** The long part of /generate-layered (see dispatch). Resolves {status, body} or {aborted}. */
+async function layeredWork(req, prompt, row, job) {
   const want = clampN(req.body && req.body.objects, 1, MAX_OBJECTS, 3);
   const W = clampN(req.body && req.body.width, 256, 4096, 1792);
   const H = clampN(req.body && req.body.height, 256, 4096, 1024);
@@ -1277,8 +1383,10 @@ router.post('/generate-layered', async (req, res) => {
    * ⚠️ CHECKED BEFORE EVERY PAID CALL, AND PASSED INTO EACH ONE. The image calls run one after
    * another and a proxy's 100 s cut usually lands in the middle of them; without this the server
    * kept generating (and paying for) every remaining layer for a request nobody was waiting on.
+   * In a background job this is the job's own signal: only a cancel stops it, not a closed tab.
    */
-  const gone = clientGone(res);
+  const gone = job.signal;
+  job.progress({ stage: 'planning' });
   const plan = await askModelForJson({
     workspaceId: req.workspaceId,
     // Canvas, orientation and viewing distance, as the planned generators get them. This route keeps
@@ -1290,8 +1398,8 @@ router.post('/generate-layered', async (req, res) => {
     user: prompt,
     signal: gone,
   });
-  if (plan.aborted) return; // nobody is waiting: do not start the paid image calls
-  if (plan.error) return res.status(plan.status === 400 ? 400 : UPSTREAM_STATUS).json({ error: plan.error });
+  if (plan.aborted) return { aborted: true }; // nobody is waiting: do not start the paid image calls
+  if (plan.error) return { status: plan.status === 400 ? 400 : UPSTREAM_STATUS, body: { error: plan.error } };
 
   const p = plan.parsed && typeof plan.parsed === 'object' ? plan.parsed : {};
   const objects = (Array.isArray(p.objects) ? p.objects : []).slice(0, want)
@@ -1302,6 +1410,34 @@ router.post('/generate-layered', async (req, res) => {
   const elements = [];
   const fields = {};
   const notes = [];
+
+  /*
+   * The live build: the composition as planned, before any picture exists. Each object is a box
+   * that will fill when its image lands; the words are set in type for now (the lettering, when it
+   * arrives, replaces the headline in place).
+   */
+  const previewHeadline = String(p.headline || '').slice(0, SLIDE_RENDER.MAX_FIELD_CHARS);
+  const previewSubhead = String(p.subhead || '').slice(0, SLIDE_RENDER.MAX_FIELD_CHARS);
+  const wantLetteringPreview = !!(previewHeadline && req.body && req.body.lettering !== false);
+  const imagesTotal = 1 + objects.length + (wantLetteringPreview ? 1 : 0);
+  let imagesDone = 0;
+  const imageLanded = () => { imagesDone++; job.progress({ stage: 'images', done: imagesDone, total: imagesTotal }); };
+  job.part({
+    type: 'elements', target: 'slide', background_image: true,
+    template: {
+      background: '#101318', background_dim: 0.28,
+      elements: [
+        ...objects.map((o, i) => ({
+          slot: `obj_${i}`, key: `obj_${i}`, kind: 'image', fit: 'contain',
+          box: placeClear({ x: clampN(o.x, -20, 110, 60), y: clampN(o.y, -20, 110, 40), w: clampN(o.w, 5, 100, 30), h: clampN(o.h, 5, 100, 40) }),
+        })),
+        ...(previewHeadline ? [{ slot: 'headline', key: 'headline', kind: 'head', box: { x: 5, y: 24, w: 60 }, style: { color: '#FFFFFF', size_cqw: 10, weight: 900, align: 'left' } }] : []),
+        ...(previewSubhead ? [{ slot: 'subhead', kind: 'body', box: { x: 5, y: 58, w: 56 }, style: { color: '#FFFFFF', size_cqw: subheadSize(previewSubhead), weight: 600, align: 'left' } }] : []),
+      ],
+    },
+    fields: { ...(previewHeadline ? { headline: previewHeadline } : {}), ...(previewSubhead ? { subhead: previewSubhead } : {}) },
+  });
+  job.progress({ stage: 'images', done: 0, total: imagesTotal });
 
   /*
    * ⚠️ THE BACKGROUND FIRST, AND A FAILURE HERE IS FATAL WHILE AN OBJECT FAILURE IS NOT.
@@ -1317,13 +1453,15 @@ router.post('/generate-layered', async (req, res) => {
       userId: req.user.id, workspaceId: req.workspaceId, signal: gone,
     });
     backgroundId = content.id;
+    job.part({ type: 'image', key: 'background', content_id: content.id, url: contentFileUrl(content) });
+    imageLanded();
   } catch (e) {
-    if (gone.aborted) return;
+    if (gone.aborted) return { aborted: true };
     // Scrubbed: an older saved row can still carry user:password@ in image_base_url.
     const why = scrubSecrets(String(e && e.message || e)).slice(0, 200);
     // An upstream image failure was already logged (scrubbed, body-gated) by lib/image-gen.
     if (!(e && e.upstreamLogged)) console.warn('[ai] layered background failed:', why);
-    return res.status(400).json({ error: 'Background generation failed: ' + why });
+    return { status: 400, body: { error: 'Background generation failed: ' + why } };
   }
 
   /*
@@ -1333,7 +1471,7 @@ router.post('/generate-layered', async (req, res) => {
    * hosts this product is expected to run on.
    */
   for (let i = 0; i < objects.length; i++) {
-    if (gone.aborted) return;
+    if (gone.aborted) return { aborted: true };
     const o = objects[i];
     const backdrop = Object.prototype.hasOwnProperty.call(CHROMA, o.backdrop) ? o.backdrop : 'green';
     const subject = String(o.subject).slice(0, 300);
@@ -1361,8 +1499,12 @@ router.post('/generate-layered', async (req, res) => {
     } catch (e) {
       // One layer lost is a slide with fewer layers, which is still a slide. Reported, never silent.
       notes.push(`"${subject.slice(0, 60)}" was skipped: ${String(e && e.message || e).slice(0, 120)}`);
+      job.part({ type: 'image', key: `obj_${i}`, failed: true });
+      imageLanded();
       continue;
     }
+    job.part({ type: 'image', key: `obj_${i}`, content_id: content.id, url: contentFileUrl(content) });
+    imageLanded();
 
     elements.push({
       slot: `obj_${i}`,
@@ -1400,7 +1542,7 @@ router.post('/generate-layered', async (req, res) => {
    * same words — set in a bundled font, correctly spelled, on every panel. A missing headline is
    * not an acceptable outcome for a slide whose whole purpose is to say one thing.
    */
-  if (gone.aborted) return;
+  if (gone.aborted) return { aborted: true };
   let letteringDone = false;
   const wantLettering = headline && req.body && req.body.lettering !== false;
   if (wantLettering) {
@@ -1434,6 +1576,8 @@ router.post('/generate-layered', async (req, res) => {
       });
       fields.headline = headline;
       letteringDone = true;
+      job.part({ type: 'image', key: 'headline', kind: 'lettering', content_id: content.id, url: contentFileUrl(content) });
+      imageLanded();
       /*
        * ⚠️ SAID OUT LOUD, EVERY TIME. Nothing here can verify that the picture spells the headline
        * correctly, and a misspelled word set two feet tall is the worst thing this feature can
@@ -1442,6 +1586,7 @@ router.post('/generate-layered', async (req, res) => {
       notes.push(`The headline is generated lettering — check it reads "${headline}" before publishing.`);
     } catch (e) {
       notes.push(`Lettering fell back to type: ${String(e && e.message || e).slice(0, 120)}`);
+      imageLanded();
     }
   }
 
@@ -1491,7 +1636,7 @@ router.post('/generate-layered', async (req, res) => {
     `${prompt.slice(0, 90)} (${elements.filter((e) => e.kind === 'image').length} layers)`,
     null, getClientIp(req), req.workspaceId);
 
-  res.json({
+  return { status: 200, body: {
     template: {
       background: settled.background,
       background_content_id: settled.backgroundContentId,
@@ -1515,8 +1660,8 @@ router.post('/generate-layered', async (req, res) => {
     generated: elements.filter((e) => e.kind === 'image').length,
     requested: objects.length,
     notes,
-  });
-});
+  } };
+}
 
 router.post('/generate-design', async (req, res) => {
   if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
@@ -1532,23 +1677,28 @@ router.post('/generate-design', async (req, res) => {
   const pol = await privateAi.policyCheck(req.workspaceId, [row.base_url, imagesAvailable ? imgBase : null]);
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
   const privateHosts = privateAi.privateHostsFor(req.workspaceId);
+  const ctx = layoutContextFor(req, 'design', imagesAvailable);
+  return dispatch(req, res, 'design', (job) => designWork(req, prompt, ctx, { row, imgBase, imagesAvailable, privateHosts }, job));
+});
 
+/** The long part of /generate-design (see dispatch). Resolves {status, body} or {aborted}. */
+async function designWork(req, prompt, ctx, { row, imgBase, imagesAvailable, privateHosts }, job) {
   /*
    * Planned first (lib/ai-layout.js), on the Designer's fixed 1920x1080 canvas. Junk from the plan
    * or fill pass falls back to the one-shot prompt, exactly as it ran before. Upstream failures are
    * UPSTREAM_STATUS (400) here, as they always were on this route: see the note on that constant.
    */
-  const ctx = layoutContextFor(req, 'design', imagesAvailable);
-  const signal = clientGone(res);
+  const signal = job.signal;
   const planned = await generateSign({
     workspaceId: req.workspaceId, prompt, ctx, signal,
     oneShotSystem: designSystemPrompt(imagesAvailable),
     acceptOneShot: (p) => { const d = normalizeDesign(p); return d.elements.length > 0 || !!d.background_prompt; },
+    report: signReporter(job),
   });
-  if (planned.aborted) return; // nobody is waiting for the answer
+  if (planned.aborted) return { aborted: true }; // nobody is waiting for the answer
   if (planned.error) {
-    return res.status(planned.status === 502 ? UPSTREAM_STATUS : (planned.status || UPSTREAM_STATUS))
-      .json({ error: planned.junk ? 'AI did not return a usable design. Try rephrasing.' : planned.error, ...(planned.code ? { code: planned.code } : {}) });
+    return { status: planned.status === 502 ? UPSTREAM_STATUS : (planned.status || UPSTREAM_STATUS),
+      body: { error: planned.junk ? 'AI did not return a usable design. Try rephrasing.' : planned.error, ...(planned.code ? { code: planned.code } : {}) } };
   }
   let design;
   let layoutInfo = { planned: false };
@@ -1558,14 +1708,37 @@ router.post('/generate-design', async (req, res) => {
   } else {
     design = normalizeDesign(planned.oneShot);
   }
-  if (!design.elements.length && !design.background_prompt) return res.status(UPSTREAM_STATUS).json({ error: 'AI returned an empty design. Try a more specific prompt.' });
+  if (!design.elements.length && !design.background_prompt) return { status: UPSTREAM_STATUS, body: { error: 'AI returned an empty design. Try a more specific prompt.' } };
 
   // Phase 2: generate the AI background + foreground images (best-effort: a failed
   // image never fails the whole design — the text/shapes still come back).
   const imageEls = design.elements.filter((e) => e.type === 'image');
+  const willImages = !!(imagesAvailable && (design.background_prompt || imageEls.length));
+  /*
+   * The live build: every text and shape where it will sit, and a box for each picture still to come
+   * (keyed, so the picture can land in it). No image prompt goes out: the page has no use for it.
+   */
+  const keyOf = new Map(imageEls.map((el, i) => [el, `img_${i}`]));
+  job.part({
+    type: 'elements', target: 'design', background: design.background,
+    background_image: !!(willImages && design.background_prompt),
+    elements: design.elements.map((e) => (e.type === 'image'
+      ? (willImages ? { type: 'image', key: keyOf.get(e), x: e.x, y: e.y, width: e.width, height: e.height } : null)
+      : e)).filter(Boolean),
+  });
   // Nobody to hand the pictures to: do not pay for them.
-  if (signal.aborted) return;
-  if (imagesAvailable && (design.background_prompt || imageEls.length)) {
+  if (signal.aborted) return { aborted: true };
+  if (willImages) {
+    const imagesTotal = (design.background_prompt ? 1 : 0) + imageEls.length;
+    let imagesDone = 0;
+    // A finished picture: stored with the job (a reference, not base64 on every poll) and shown in its box.
+    const landed = (key, src) => {
+      imagesDone++;
+      job.progress({ stage: 'images', done: imagesDone, total: imagesTotal });
+      const ref = src ? job.asset(src) : null;
+      job.part({ type: 'image', key, ...(ref ? { asset: ref.slice(aiJobs.ASSET_REF.length) } : { failed: !src }) });
+    };
+    job.progress({ stage: 'images', done: 0, total: imagesTotal });
     // Separate image key if set, else fall back to the text key (all-OpenAI setups).
     // The image key, or the text key only on the text endpoint's own origin (imageKeyFor).
     const imgKey = imageKeyFor(row) || 'none';
@@ -1574,16 +1747,16 @@ router.post('/generate-design', async (req, res) => {
     const jobs = [];
     if (design.background_prompt) {
       jobs.push(generateImage({ ...common, prompt: design.background_prompt, width: 1024, height: 576 })
-        .then((src) => { design.backgroundImage = src; })
-        .catch((e) => { design.image_warning = 'Background image failed: ' + scrubSecrets(String(e && e.message || e), imgKey).slice(0, 200); }));
+        .then((src) => { design.backgroundImage = src; landed('background', src); })
+        .catch((e) => { design.image_warning = 'Background image failed: ' + scrubSecrets(String(e && e.message || e), imgKey).slice(0, 200); landed('background', null); }));
     }
     for (const el of imageEls) {
       jobs.push(generateImage({ ...common, prompt: el.image_prompt, width: 768, height: 768 })
-        .then((src) => { el.src = src; })
-        .catch(() => { el._failed = true; }));
+        .then((src) => { el.src = src; landed(keyOf.get(el), src); })
+        .catch(() => { el._failed = true; landed(keyOf.get(el), null); }));
     }
     await Promise.all(jobs);
-    if (signal.aborted) return;
+    if (signal.aborted) return { aborted: true };
   }
   // drop image elements that never got a src (no endpoint, or generation failed)
   design.elements = design.elements.filter((e) => e.type !== 'image' || e.src);
@@ -1591,8 +1764,8 @@ router.post('/generate-design', async (req, res) => {
   delete design.background_prompt;
 
   logActivity(req.user.id, 'ai_generate_design', `prompt: ${prompt.slice(0, 80)}${imagesAvailable ? ' (+images)' : ''}`, null, getClientIp(req), req.workspaceId);
-  res.json({ ...design, layout: layoutInfo });
-});
+  return { status: 200, body: { ...design, layout: layoutInfo } };
+}
 
 module.exports = router;
 // Exposed for unit tests (security-critical: untrusted-LLM-output normalization
