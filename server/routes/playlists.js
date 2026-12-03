@@ -1326,6 +1326,7 @@ function emptyChildReference(playlistId) {
 }
 
 // Released rules decided by the day: a date rule that every match must satisfy.
+// TODO(#1036): once merged, use smartPlaylist.changesDaily(raw) here instead of this local copy.
 function releasedDaily(playlistId) {
   const raw = (db.prepare('SELECT published_smart_rules FROM playlists WHERE id = ?').get(playlistId) || {}).published_smart_rules;
   const r = typeof raw === 'string' && raw.includes('"field":"date"') ? smartPlaylist.parseRules(raw) : null;

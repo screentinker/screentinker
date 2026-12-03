@@ -709,3 +709,22 @@ test('I: an empty date child is exempt only when its rules are decided by the da
   assert.equal(r2.status, 400); assert.equal(r2.json.code, 'child_release_empty');
   assert.equal(row(p2).published_snapshot, null, 'not put live empty');
 });
+
+test('H: the startup backfill is recorded only when it succeeded, and retried at the next start', () => {
+  const rm = require('../lib/released-mute');
+  db.prepare('DELETE FROM schema_migrations WHERE id = ?').run(rm.BACKFILL_ID);
+  const real = rm.syncReleasedMute;
+  const warned = [];
+  const orig = console.warn;
+  rm.syncReleasedMute = () => { throw new Error('disk on fire'); };
+  console.warn = (...a) => { warned.push(a.join(' ')); };
+  try {
+    assert.deepEqual(rm.runBackfillOnce(db), { ran: true, ok: false });
+  } finally { rm.syncReleasedMute = real; console.warn = orig; }
+  assert.equal(db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(rm.BACKFILL_ID), undefined, 'a failed run is not recorded');
+  assert.ok(warned.some((w) => /retry at the next start/.test(w)));
+  const next = rm.runBackfillOnce(db);
+  assert.equal(next.ok, true);
+  assert.ok(db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(rm.BACKFILL_ID), 'the next run succeeds and is recorded');
+  assert.deepEqual(rm.runBackfillOnce(db), { ran: false }, 'and is not run again');
+});

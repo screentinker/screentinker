@@ -60,4 +60,24 @@ function syncReleasedMute(db, { workspaceId = null } = {}) {
   return changed;
 }
 
-module.exports = { syncReleasedMute };
+/*
+ * The one-time startup run (db/database.js). Recorded in schema_migrations ONLY when the sync
+ * succeeded: a run that threw is logged and retried at the next start, and never blocks boot.
+ * Calls through module.exports so a test can make the sync fail once.
+ */
+const BACKFILL_ID = 'released_mute_from_snapshot_v1';
+function runBackfillOnce(db) {
+  if (db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(BACKFILL_ID)) return { ran: false };
+  let n;
+  try {
+    n = module.exports.syncReleasedMute(db);
+  } catch (e) {
+    console.warn(`[migrate] released mute sync failed, will retry at the next start: ${e && e.message}`);
+    return { ran: true, ok: false };
+  }
+  if (n > 0) console.log(`[migrate] released rows: mute synced from the live copy for ${n} playlist(s)`);
+  db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(BACKFILL_ID);
+  return { ran: true, ok: true, changed: n };
+}
+
+module.exports = { syncReleasedMute, runBackfillOnce, BACKFILL_ID };

@@ -5812,13 +5812,8 @@ migrationStep('data source images', () => {
  * (lib/released-mute.js). Idempotent; turning approval on later runs the same sync for that workspace.
  */
 migrationStep('released rows follow live mute', () => {
-  const ID = 'released_mute_from_snapshot_v1';
-  if (db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) return;
-  try {
-    const n = require('../lib/released-mute').syncReleasedMute(db);
-    if (n > 0) console.log(`[migrate] released rows: mute synced from the live copy for ${n} playlist(s)`);
-  } catch (e) { console.warn('[migrate] released mute sync skipped:', e && e.message); }
-  db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(ID);
+  // Recorded only on success; a failure is logged and retried at the next start (never blocks boot).
+  try { require('../lib/released-mute').runBackfillOnce(db); } catch (e) { console.warn('[migrate] released mute sync skipped:', e && e.message); }
 });
 
 migrationStep('Immich album sync', () => {
