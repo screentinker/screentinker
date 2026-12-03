@@ -2,6 +2,7 @@
 
 // Every request here goes to an admin-configured endpoint, or to a URL one returned: lib/ai-fetch.
 const { aiFetch } = require('./ai-fetch');
+const { warnUpstreamFailure, scrubSecrets, errorParam } = require('./ai-upstream');
 
 // #41 Phase 2: text-to-image for AI signage. Two backends, both BYO/self-hostable:
 //  - 'comfyui'  -> local ComfyUI (SDXL) via its prompt/history/view API
@@ -68,6 +69,28 @@ function sizeFor(provider, width, height) {
 }
 
 /*
+ * ⚠️ OPENAI'S OWN IMAGE MODELS DO NOT SHARE ONE VOCABULARY (developers.openai.com/api/reference/
+ * resources/images, read 2026-12-02):
+ *   - GPT image models (gpt-image-*) take 1024x1024, 1536x1024, 1024x1536 or auto, and REJECT
+ *     `response_format`: they always answer with b64_json.
+ *   - dall-e-3 takes 1792x1024 / 1024x1792 / 1024x1024 with response_format (the old behaviour).
+ *   - dall-e-2 tops out at 1024x1024.
+ * So the dialect follows the model name when it says which family it is. An unnamed or unknown
+ * model gets the old request first, and one retry in the GPT image dialect if the 400 says so.
+ */
+function openaiDialectFor(provider, model) {
+  if (provider !== 'openai') return 'default';
+  const m = String(model || '').trim().toLowerCase();
+  if (/^(chatgpt-|gpt-)image/.test(m)) return 'gptimage';
+  if (/^dall-e-2/.test(m)) return 'dalle2';
+  return 'default';
+}
+
+function gptImageSize(width, height) {
+  return width > height ? '1536x1024' : (height > width ? '1024x1536' : '1024x1024');
+}
+
+/*
  * ⚠️ "OpenAI-COMPATIBLE" IS A SPECTRUM, AND `size` IS WHERE IT BREAKS FIRST.
  *
  * xAI answers `400 {"error":"Argument not supported: size"}` — it rejects the ARGUMENT, not the
@@ -102,8 +125,10 @@ function nearestAspect(width, height) {
   return best;
 }
 
-async function openaiCompatGenerate(baseUrl, key, prompt, model, size, signal, dims, fx = aiFetch) {
-  const attempt = async (withSize) => {
+async function openaiCompatGenerate(baseUrl, key, prompt, model, size, signal, dims, fx = aiFetch, opts = {}) {
+  const width = dims && dims.width;
+  const height = dims && dims.height;
+  const attempt = async (mode) => {
     /*
      * ⚠️ THE RETRY IS NOT "SEND LESS", IT IS "SPEAK THE OTHER DIALECT". Dropping `size` alone got a
      * picture but surrendered all control of its shape, which for a slide background is most of
@@ -112,16 +137,25 @@ async function openaiCompatGenerate(baseUrl, key, prompt, model, size, signal, d
      *
      * resolution '2k' because this fills a screen — on a 1080p panel the 1k variant is visibly
      * soft, and the difference is about two cents an image.
+     *
+     * 'gptimage': OpenAI's GPT image models. Their own size set, and no response_format at all.
      */
-    const body = withSize
-      ? { prompt, n: 1, size, response_format: 'b64_json' }
-      : {
+    let body;
+    if (mode === 'xai') {
+      body = {
         prompt,
         n: 1,
         response_format: 'b64_json',
-        aspect_ratio: nearestAspect(dims && dims.width, dims && dims.height),
+        aspect_ratio: nearestAspect(width, height),
         resolution: '2k',
       };
+    } else if (mode === 'gptimage') {
+      body = { prompt, n: 1, size: gptImageSize(width || 1024, height || 1024) };
+    } else if (mode === 'dalle2') {
+      body = { prompt, n: 1, size: '1024x1024', response_format: 'b64_json' };
+    } else {
+      body = { prompt, n: 1, size, response_format: 'b64_json' };
+    }
     if (model) body.model = model;   // omit for sd.cpp (uses its loaded checkpoint)
     const res = await fx(baseUrl + '/images/generations', {
       method: 'POST',
@@ -129,21 +163,47 @@ async function openaiCompatGenerate(baseUrl, key, prompt, model, size, signal, d
       body: JSON.stringify(body),
       signal,
     });
-    const text = res.ok ? null : (await res.text().catch(() => '')).slice(0, 200);
+    const text = res.ok ? null : await res.text().catch(() => '');
     if (!res.ok) return { ok: false, status: res.status, text };
     return { ok: true, json: await res.json() };
   };
 
-  let r = await attempt(true);
+  const first = opts.dialect || 'default';
+  let r = await attempt(first);
   /*
-   * The one retry. xAI says `Argument not supported: size`; other shims word it differently, so
-   * this matches on the argument name plus a "not supported / unknown / unexpected" phrasing rather
-   * than an exact string, and only ever for a 400.
+   * The one retry, only from the default dialect and only for a 400:
+   *   - OpenAI only: the error is about response_format, or about size while listing the GPT image
+   *     sizes -> GPT image dialect (a gpt-image-* model under a name we did not recognise, or none);
+   *   - names size as not supported (xAI: `Argument not supported: size`; other shims word it
+   *     differently, so the phrasing match is loose) -> xAI dialect, as before. Matched on the first
+   *     200 characters as before, and never when a JSON error names a different param.
+   * GPT image is checked first: OpenAI's "Invalid value ... size" would otherwise match the loose
+   * xAI test and be retried in a dialect OpenAI does not speak.
    */
-  if (!r.ok && r.status === 400 && /size/i.test(r.text || '') && /not supported|unsupported|unknown|unexpected|invalid/i.test(r.text || '')) {
-    r = await attempt(false);
+  if (!r.ok && r.status === 400 && first === 'default') {
+    const t = r.text || '';
+    const head = t.slice(0, 200);
+    const param = errorParam(t);
+    const openai = opts.provider === 'openai';
+    if (openai && (param === 'response_format'
+      || (!param && /(unknown|unsupported|unrecognized|not supported)[^.]{0,40}response_format/i.test(t)))) {
+      r = await attempt('gptimage');
+    } else if (openai && (param === 'size' || (!param && /size/i.test(t))) && /1536x1024|1024x1536/.test(t)) {
+      r = await attempt('gptimage');
+    } else if ((!param || param === 'size') && /size/i.test(head) && /not supported|unsupported|unknown|unexpected|invalid/i.test(head)) {
+      r = await attempt('xai');
+    }
   }
-  if (!r.ok) throw new Error(`Image endpoint error ${r.status}: ${r.text}`);
+  if (!r.ok) {
+    warnUpstreamFailure({ scope: 'image', workspaceId: opts.workspaceId, url: baseUrl, model, status: r.status, body: r.text, key, logBody: opts.logBody !== false });
+    // Private AI (logBody false): status only, since the callers log and display this message and
+    // an error body can echo the prompt.
+    const err = new Error(opts.logBody === false
+      ? `Image endpoint error ${r.status}`
+      : `Image endpoint error ${r.status}: ${scrubSecrets(r.text, key).slice(0, 200)}`);
+    err.upstreamLogged = true;   // warnUpstreamFailure above already logged it
+    throw err;
+  }
 
   const j = r.json;
   const b64 = j && j.data && j.data[0] && j.data[0].b64_json;
@@ -166,7 +226,8 @@ async function generateImage(opts) {
   const fx = opts.privateHosts ? (u, o) => aiFetch(u, { ...o, privateHosts: opts.privateHosts }) : aiFetch;
   try {
     if (provider === 'openai' || provider === 'sdcpp') {
-      return await openaiCompatGenerate(baseUrl, apiKey || 'none', prompt, model, sizeFor(provider, width, height), controller.signal, { width, height }, fx);
+      return await openaiCompatGenerate(baseUrl, apiKey || 'none', prompt, model, sizeFor(provider, width, height), controller.signal, { width, height }, fx,
+        { dialect: openaiDialectFor(provider, model), provider, workspaceId: opts.workspaceId, logBody: opts.logBody });
     }
     return await comfyGenerate(baseUrl, prompt, model, width, height, controller.signal, fx);
   } catch (e) {
@@ -177,4 +238,4 @@ async function generateImage(opts) {
   }
 }
 
-module.exports = { generateImage, nearestAspect };
+module.exports = { generateImage, nearestAspect, openaiDialectFor, gptImageSize };

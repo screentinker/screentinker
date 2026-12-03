@@ -31,6 +31,7 @@ const { db } = require('../db/database');
 const config = require('../config');
 const { decrypt } = require('./secretbox');
 const { aiFetch } = require('./ai-fetch');
+const { chatCompletions } = require('./ai-upstream');
 const { isNeverAllowed, isPrivateOrLoopback } = require('./storage/endpoint-guard');
 const { isBlockedFor, isBlockedIp } = require('./ssrf-guard');
 const { trimTrailing } = require('./trim-trailing');
@@ -159,6 +160,19 @@ function onlyPrivate(orgId) {
 
 function onlyPrivateForWorkspace(workspaceId) {
   return onlyPrivate(orgOfWorkspace(workspaceId));
+}
+
+/*
+ * May a failed upstream call's error BODY go to the server log? Not for a local (private AI)
+ * endpoint, and not anywhere in an organization that allows only private AI: an error body can
+ * echo the prompt, and docs/private-ai.md promises the server log never holds one. Status, host
+ * and model are still logged either way.
+ */
+function upstreamBodyLoggable(workspaceId, row, url) {
+  const r = row && Object.prototype.hasOwnProperty.call(row, 'provider_kind') ? row : settingsRow(workspaceId);
+  if (r && r.provider_kind === 'local') return false;
+  if (url && isHostAllowed(workspaceId, url)) return false;   // an operator-allowed private host
+  return !onlyPrivateForWorkspace(workspaceId);
 }
 
 function setOnlyPrivate(orgId, on, userId) {
@@ -379,13 +393,19 @@ async function chatJson({ workspaceId, system, user, temperature = 0.2, timeoutM
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res;
   try {
-    res = await aiFetch(trimTrailing(row.base_url, '/') + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${decrypt(row.api_key_enc) || 'none'}` },
-      body: JSON.stringify({
+    /*
+     * lib/ai-upstream: one retry without `temperature` for models that only accept the default.
+     * logBody false: an upstream error body can echo the request, and the request is the content,
+     * so the server log gets status, host and model only.
+     */
+    res = await chatCompletions({
+      url: trimTrailing(row.base_url, '/') + '/chat/completions',
+      key: decrypt(row.api_key_enc) || 'none',
+      workspaceId, scope: 'private-ai chat', logBody: false,
+      body: {
         model: row.model, temperature, stream: false,
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      }),
+      },
       signal: controller.signal,
       privateHosts: privateHostsFor(workspaceId),
     });
@@ -408,7 +428,7 @@ module.exports = {
   hostKey, hostOfUrl, validAllowHost, orgOfWorkspace,
   allowedHosts, privateHostsFor, isHostAllowed, addAllowedHost, removeAllowedHost,
   classify, reachability,
-  onlyPrivate, onlyPrivateForWorkspace, setOnlyPrivate, policyCheck, POLICY_ERROR,
+  onlyPrivate, onlyPrivateForWorkspace, upstreamBodyLoggable, setOnlyPrivate, policyCheck, POLICY_ERROR,
   settingsRow, status, listModels, extractJson, chatJson,
   IMAGE_MODEL,
   _setLookup,
