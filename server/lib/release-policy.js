@@ -44,7 +44,16 @@ function depsOf(db, type, id) {
     try {
       const r = db.prepare(`SELECT updated_at${table === 'playlists' ? ', published_snapshot' : ''} FROM ${table} WHERE id = ?`).get(rid);
       if (!r) return 'missing';
-      return table === 'playlists' ? revisions.hashState(r.published_snapshot || '') : String(r.updated_at || 0);
+      if (table !== 'playlists') return String(r.updated_at || 0);
+      const p = db.prepare('SELECT status, smart_rules, published_smart_rules FROM playlists WHERE id = ?').get(rid) || {};
+      /*
+       * A released "On this day" child republishes itself every midnight (lib/smart-playlist.js
+       * dateRefreshSkipsApproval), so its snapshot is no stamp: a pending approval of the parent
+       * would go stale overnight. Its released rules are; its pool is covered by its own review.
+       */
+      if (p.status === 'published' && p.smart_rules && p.smart_rules === p.published_smart_rules
+          && require('./smart-playlist').changesDaily(p.published_smart_rules)) return 'daily:' + revisions.hashState(p.published_smart_rules);
+      return revisions.hashState(r.published_snapshot || '');
     } catch (_) { return 'missing'; }
   };
   if (type === 'playlist') {
@@ -59,10 +68,24 @@ function depsOf(db, type, id) {
      * the approved release onto screens unreviewed. With it, a change in the matches makes the
      * approval stale, exactly as editing a hand-built playlist's items does.
      */
+    /*
+     * An "On this day" playlist's matches change at every midnight and go live by themselves
+     * (lib/smart-playlist.js dateRefreshSkipsApproval), so today's matches would make a pending
+     * approval stale overnight. Its review covers its POOL instead: every item its rules can pick on
+     * any day. The pool does not change at midnight, and anything that joins it later (an upload, a
+     * tag, a move into the folder) makes the approval stale, and is kept off screens by the daily
+     * refresh until a review (gatedDateLimit reads `pool` back from the published submission).
+     */
     try {
       const row = db.prepare('SELECT * FROM playlists WHERE id = ?').get(id);
-      if (row && row.smart_rules) {
-        for (const c of require('./smart-playlist').matchContent(db, row)) out.content[c.id] = String(c.updated_at || 0);
+      const sp = require('./smart-playlist');
+      if (row && row.smart_rules && sp.changesDaily(row.smart_rules)) {
+        // Membership only (ids): an unrelated edit, expiry or removal in a large library must not
+        // make a person's pending change stale; only an item JOINING the pool does (depsChanged).
+        // A visual change to a pool item is a content draft with its own review.
+        out.pool = sp.datePool(db, row).map((c) => c.id).sort();
+      } else if (row && row.smart_rules) {
+        for (const c of sp.matchContent(db, row)) out.content[c.id] = String(c.updated_at || 0);
       }
     } catch (_) { /* a playlist without the column (embedded schema) has no rules */ }
   } else if (type === 'slide_deck') {
@@ -87,6 +110,11 @@ function depsChanged(before, now) {
   for (const kind of ['content', 'widget', 'playlist']) {
     const a = (before && before[kind]) || {}, b = (now && now[kind]) || {};
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[k] !== b[k]) changed.push(`${kind}:${k}`);
+  }
+  // An "On this day" pool (depsOf): only an item that joined it since the review counts.
+  if (now && Array.isArray(now.pool)) {
+    const was = new Set(Array.isArray(before && before.pool) ? before.pool : []);
+    for (const k of now.pool) if (!was.has(k)) changed.push(`content:${k}`);
   }
   return changed;
 }
@@ -129,6 +157,58 @@ function assertReleasable(db, { workspaceId, type, id }) {
   return { mode: 'approved', submission: sub };
 }
 
+/*
+ * An "On this day" playlist's submission carries its reviewed pool (deps.pool, one id per item the
+ * rules can pick). Only the open submissions and the LATEST published one are ever read again (the
+ * gate, the Reviews page, gatedDateLimit), so the pool is dropped from every other: the storage is
+ * then one pool per playlist plus the ones waiting for review, not one per submission ever made.
+ */
+function prunePools(db, type, id) {
+  if (type !== 'playlist' || !id) return;
+  let keep, rows;
+  try {
+    keep = latestPublishedSubmission(db, id);
+    // LIKE, not json_extract: one malformed deps row must not stop the others being pruned.
+    rows = db.prepare(`SELECT id, deps FROM submissions WHERE resource_type = 'playlist' AND resource_id = ?
+                         AND status NOT IN ('submitted', 'changes_requested', 'approved') AND deps LIKE '%"pool"%'`).all(id);
+  } catch (e) { console.warn(`[release-policy] pool prune failed: ${e && e.message}`); return; }
+  const upd = db.prepare('UPDATE submissions SET deps = ? WHERE id = ?');
+  for (const r of rows) {
+    if (keep && r.id === keep.id) continue;
+    try {
+      const d = JSON.parse(r.deps);
+      if (!d || typeof d !== 'object' || !('pool' in d)) continue;
+      delete d.pool;
+      upd.run(JSON.stringify(d), r.id);
+    } catch (_) { /* a malformed row is left as it is; the rest are still pruned */ }
+  }
+}
+
+/*
+ * The playlist's latest published submission ({ id, deps }), the one whose pool is the reviewed
+ * pool. Two releases in the same second: the later row wins (rowid), everywhere this is asked.
+ */
+function latestPublishedSubmission(db, playlistId) {
+  return db.prepare(`SELECT id, deps FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published'
+                      ORDER BY published_at DESC, rowid DESC LIMIT 1`).get(playlistId) || null;
+}
+
+/*
+ * What a new submission of a daily playlist adds to its reviewed pool, stored on the submission
+ * (deps.pool_new: { count, ids (first 50) }) when it is made, so the Reviews page can say what is
+ * new even after the previous pool has been pruned. No previous reviewed pool: all of it is new.
+ */
+function poolNewSince(db, playlistId, pool) {
+  let before = null;
+  try {
+    const prev = latestPublishedSubmission(db, playlistId);
+    const pd = prev ? JSON.parse(prev.deps || 'null') : null;
+    if (pd && Array.isArray(pd.pool)) before = new Set(pd.pool);
+  } catch (_) { before = null; }
+  const added = before ? pool.filter((cid) => !before.has(cid)) : pool;
+  return { count: added.length, ids: added.slice(0, 50) };
+}
+
 /** Record the release: the revision is marked published and the submission, if any, closed. */
 function afterRelease(db, { type, id, gate, actor, summary = 'Published' }) {
   const submissionId = gate && gate.submission ? gate.submission.id : null;
@@ -137,6 +217,7 @@ function afterRelease(db, { type, id, gate, actor, summary = 'Published' }) {
     const now = Math.floor(Date.now() / 1000);
     db.prepare(`UPDATE submissions SET status = 'published', published_at = ?, published_by = ?, updated_at = ?, version = version + 1 WHERE id = ? AND status = 'approved'`)
       .run(now, actor && actor.userId || null, now, submissionId);
+    prunePools(db, type, id);
   }
   return rev;
 }
@@ -198,4 +279,4 @@ function liveDeleteRefusal(db, { workspaceId, kind, id, label, user }) {
     + 'Remove it from the playlist and publish that for review, or ask a reviewer or admin to delete it.';
 }
 
-module.exports = { ReleaseError, approvalRequired, mayChangeLiveUnreviewed, liveReferences, liveDeleteRefusal, depsOf, depsChanged, assertReleasable, afterRelease };
+module.exports = { ReleaseError, prunePools, poolNewSince, latestPublishedSubmission, approvalRequired, mayChangeLiveUnreviewed, liveReferences, liveDeleteRefusal, depsOf, depsChanged, assertReleasable, afterRelease };

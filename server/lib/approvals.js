@@ -150,6 +150,13 @@ function resourceOf(db, type, id) {
  * without an account. Freshly uploaded content has no draft — its live state IS its current state —
  * so "nothing to submit" does not apply: what is under review is whether it may go on screens at all.
  */
+// depsOf, plus what a daily playlist's submission adds to its reviewed pool (Reviews page).
+function depsWithPoolNew(db, type, id) {
+  const deps = policy.depsOf(db, type, id);
+  if (type === 'playlist' && Array.isArray(deps.pool)) deps.pool_new = policy.poolNewSince(db, id, deps.pool);
+  return deps;
+}
+
 function submit(db, { type, id, workspaceId, actor, note, ip, requestId = null }) {
   const row = resourceOf(db, type, id);
   if (row.workspace_id !== workspaceId) throw new ApprovalError('Not found', 404);
@@ -167,7 +174,7 @@ function submit(db, { type, id, workspaceId, actor, note, ip, requestId = null }
       .run(now, type, id);
     sub = {
       id: crypto.randomUUID(), workspace_id: workspaceId, resource_type: type, resource_id: id, revision_id: rev.id, state_hash: hash,
-      deps: JSON.stringify(policy.depsOf(db, type, id)), note: note ? String(note).slice(0, 2000) : null,
+      deps: JSON.stringify(depsWithPoolNew(db, type, id)), note: note ? String(note).slice(0, 2000) : null,
       submitted_by: actor && actor.userId || null, submitted_at: now, status: 'submitted', updated_at: now, request_id: requestId || null,
     };
     db.prepare(`INSERT INTO submissions (id, workspace_id, resource_type, resource_id, revision_id, state_hash, deps, note, submitted_by, submitted_at, status, updated_at, request_id)
@@ -175,6 +182,7 @@ function submit(db, { type, id, workspaceId, actor, note, ip, requestId = null }
     db.prepare('UPDATE revisions SET submission_id = ? WHERE id = ?').run(sub.id, rev.id);
   });
   txn();
+  policy.prunePools(db, type, id);
   audit('approval:submitted', { userId: actor && actor.userId, workspaceId, ip, details: { submission_id: sub.id, resource_type: type, resource_id: id } });
   return getSubmission(db, sub.id);
 }
@@ -200,6 +208,7 @@ function withdraw(db, { submissionId, actor, isAdmin, ip }) {
   if (sub.submitted_by !== (actor && actor.userId) && !isAdmin) throw new ApprovalError('Only the submitter or a workspace admin can withdraw this', 403);
   const now = nowSec();
   db.prepare(`UPDATE submissions SET status = 'withdrawn', updated_at = ?, version = version + 1 WHERE id = ? AND status IN ('submitted','changes_requested','approved')`).run(now, submissionId);
+  policy.prunePools(db, sub.resource_type, sub.resource_id);
   audit('approval:withdrawn', { userId: actor && actor.userId, workspaceId: sub.workspace_id, ip, details: { submission_id: submissionId } });
   return getSubmission(db, submissionId);
 }
@@ -276,6 +285,9 @@ function resourceName(db, type, id) {
   } catch (_) { return null; }
 }
 
+const QUEUE_COLS = 'id, workspace_id, resource_type, resource_id, revision_id, state_hash, note, submitted_by, submitted_at, '
+  + 'status, reviewer_id, decided_at, comment, published_at, published_by, version, updated_at, request_id';
+
 function queue(db, workspaceId, { status = 'open', userId = null } = {}) {
   // Positional parameters, built alongside the clauses: node:sqlite refuses a named parameter the
   // statement does not mention, and better-sqlite3 silently allows it, so the fallback driver in
@@ -284,8 +296,10 @@ function queue(db, workspaceId, { status = 'open', userId = null } = {}) {
   if (status === 'open') clauses.push("s.status IN ('submitted','changes_requested','approved')");
   else if (status !== 'all') { clauses.push('s.status = ?'); params.push(status); }
   if (userId) { clauses.push('s.submitted_by = ?'); params.push(userId); }
+  // `s` is the submissions row WITHOUT deps: deps can hold an "On this day" playlist's whole reviewed
+  // pool (one id per library photo, lib/release-policy.js depsOf), and the list never shows it.
   const rows = db.prepare(`SELECT s.*, su.email AS submitter_email, su.name AS submitter_name, ru.email AS reviewer_email, ru.name AS reviewer_name, r.rev_no, ${REQUEST_COLS}
-                             FROM submissions s LEFT JOIN users su ON su.id = s.submitted_by LEFT JOIN users ru ON ru.id = s.reviewer_id
+                             FROM (SELECT ${QUEUE_COLS} FROM submissions) s LEFT JOIN users su ON su.id = s.submitted_by LEFT JOIN users ru ON ru.id = s.reviewer_id
                              LEFT JOIN revisions r ON r.id = s.revision_id LEFT JOIN content_requests cr ON cr.id = s.request_id
                             WHERE ${clauses.join(' AND ')}
                             ORDER BY s.submitted_at DESC LIMIT 200`).all(...params);

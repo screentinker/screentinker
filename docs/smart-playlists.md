@@ -21,7 +21,8 @@ oldest first), the most items to include (up to 500) and how long each image sho
 The editor previews what matches as you change the rules. Rule changes go live when you **Publish**.
 Once published, the playlist updates by itself when content is added, tagged, expired or deleted.
 In a workspace that requires approval, newly matching content waits for an approved release, and
-content that stops matching comes off screens straight away.
+content that stops matching comes off screens straight away. "On this day" playlists are the
+exception: their daily change goes live by itself (see "Under approval" below).
 
 ## "On this day"
 
@@ -41,7 +42,8 @@ today's month and day in earlier years.
     until you replace the file.
 - **uploaded on this day in earlier years** always uses the upload or sync date.
 
-Only photos and videos match a date rule. Combine it with other rules as usual, for example
+Only photos and videos match a date rule. Images a data source manages (a picture from a feed URL)
+never do: their bytes are replaced from the feed, so they are not memories. Combine it with other rules as usual, for example
 **Date** taken on this day **and** **Folder** is "Family".
 
 Synced folders (Google Drive, SharePoint and OneDrive, a server folder) work exactly like uploads:
@@ -71,6 +73,45 @@ are updated in small batches, so screens do not all fetch their new photos in th
 **29 February**: in a year without one, photos from 29 February show on 28 February, together with
 that day's own. In a leap year they show on the 29th.
 
+### Under approval
+
+In a workspace that requires approval, a review of an "On this day" playlist covers its rules and
+its **pool**: every photo and video the rules can pick on some day (and whatever the fallback for an
+empty day can play). Which of them play today is decided by the date, so the change at midnight
+goes live without a review, the same way a data source's images do. Once the playlist is published:
+
+- The day's change goes live by itself, within the reviewed pool, including the fallback for an
+  empty day. The review shows how many items the pool holds and lists the ones that joined it since
+  the last approved release, since each of them can play on its day without another look.
+- Content that joins the pool later (an upload, a synced or imported file, a photo tagged, renamed
+  or moved so the rules now pick it) is not added by the daily change. It shows as an unpublished
+  change on the playlist and goes live with the next approved release. If it joins between an
+  approval and the publish, the approval is stale and the playlist has to be submitted again.
+- A change a person makes (the rules, the time zone, the fallback, the image duration) is a draft
+  and waits for review as usual. While it waits, screens keep the released rules, each day's
+  update leaves the draft alone, and the submission does not go stale at midnight. A pending
+  review of a playlist that contains the "On this day" playlist does not go stale at midnight either,
+  and an edit, expiry or removal of a pool item does not make it stale; only an item joining does.
+- Inside another playlist (or a campaign zone), it plays the same reviewed pool, whoever publishes
+  that playlist.
+- If the playlist is inside another published playlist that also holds an unpublished change
+  (a draft playlist, or a smart playlist with new matches waiting for review), the daily change
+  waits too, so that change is not carried onto screens with it.
+- This applies only when the date decides every match ("all rules" match, or only date rules).
+  A playlist that matches "on this day **or** tagged x" is an ordinary smart playlist under
+  approval: its additions wait for review.
+- An "On this day" playlist with no review under this model yet (published before approval was
+  turned on, or before this release) keeps the ordinary approval behaviour: its daily additions
+  wait for a review. Submit it once and approve it; from then on it changes by itself. A review of
+  such a playlist that was waiting when the server was upgraded has to be submitted again.
+- The first review approves the whole pool, which for a date-only rule is every photo and video in
+  the library: the Reviews page says so, with the number of items and the first names.
+- A published playlist that contains it, or a playlist next to it inside one, must have no
+  unreviewed change either (including files a folder sync added that wait for review), or the
+  day's additions wait; removals still go live. Changes that need no review do not count: a
+  rename, content or a layout that was deleted, items renumbered in the same order, a renamed
+  head office slot.
+
 ### When nothing matches today
 
 **When nothing matches today** chooses what plays on a day with no memories:
@@ -84,9 +125,8 @@ that day's own. In a leap year they show on the 29th.
 ### Limits
 
 - Screens that are offline keep the day's list they last received until they reconnect.
-- In a workspace that requires approval, a smart playlist refresh may only remove items, so an
-  "On this day" playlist there changes only when a release is approved. Use it in a workspace
-  without approval for a wall that changes by itself every day.
+- In a workspace that requires approval, content that comes into reach of the rules after the
+  playlist's last review waits for the next approved release (see below).
 - Capture dates are read from JPEG/TIFF EXIF and video creation dates. Other formats use the upload
   date. A camera with a wrong clock gives a wrong date; the upload date is used when the file has
   none at all.

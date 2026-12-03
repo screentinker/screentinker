@@ -369,8 +369,8 @@ test('PUT /api/widgets/:id cannot repoint the template, inject keys, or store ba
     const b = await api(U.editor, 'PUT', `/api/widgets/${W.slideA}`, { config: { values: bad } });
     assert.equal(b.status, 400, `BUG: PUT accepted ${JSON.stringify(bad).slice(0, 60)}`);
   }
-  // Cross-org / viewer writes.
-  assert.equal((await api(U.otherB, 'PUT', `/api/widgets/${W.slideA}`, { config: { values: {} } })).status, 403);
+  // Cross-org writes answer like an unknown id (no existence leak); a viewer's are refused.
+  assert.equal((await api(U.otherB, 'PUT', `/api/widgets/${W.slideA}`, { config: { values: {} } })).status, 404);
   assert.equal((await api(U.viewer, 'PUT', `/api/widgets/${W.slideA}`, { config: { values: {} } })).status, 403);
   // Restore A's widget values for later tests.
   const back = await api(U.editor, 'PUT', `/api/widgets/${W.slideA}`, { config: { values: { logo: U.imgA.id, feed: 'secrets' } } });
@@ -746,7 +746,7 @@ test('duplicate: viewer and another org are refused; the copy never lands in the
   const v = await api(U.viewer, 'POST', `/api/widgets/${W.slideA}/duplicate`, {});
   assert.equal(v.status, 403, 'BUG: a viewer duplicated a widget');
   const b = await api(U.otherB, 'POST', `/api/widgets/${W.slideA}/duplicate`, {}, { 'X-Workspace-Id': wsA });
-  assert.ok(b.status === 403 || b.status === 404, `BUG: org B duplicated org A's widget (${b.status})`);
+  assert.equal(b.status, 404, `BUG: org B duplicated org A's widget, or learnt it exists (${b.status})`);
   const count = sqlite.prepare('SELECT COUNT(*) n FROM widgets WHERE workspace_id = ?').get(wsB).n;
   const again = await api(U.otherB, 'POST', `/api/widgets/${W.slideA}/duplicate`, {});
   assert.notEqual(again.status, 201);

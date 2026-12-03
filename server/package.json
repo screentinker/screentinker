@@ -9,7 +9,7 @@
     "dev": "node --watch --env-file-if-exists=.env server.js",
     "build:legacy-player": "node scripts/build-legacy-player.js",
     "build:certified-hardware": "node scripts/build-certified-hardware.js",
-    "test": "node --test --test-concurrency=2",
+    "test": "node --test --test-concurrency=2 --test-timeout=600000",
     "smoke": "node smoke-ui.js"
   },
   "engines": {

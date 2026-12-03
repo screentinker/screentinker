@@ -4254,6 +4254,24 @@ try {
 }
 
 /*
+ * #998: `organizations.sso_domain_join`, an organization's opt-in to people at its VERIFIED domains
+ * joining it when they first sign in through one of the INSTANCE's own providers (the operator's
+ * Google button and so on), not only through the organization's own. Off by default: verifying a
+ * domain used to mean "route these people to our provider" and nothing more, and an upgrade must not
+ * quietly turn it into "anyone the operator's provider vouches for becomes a member". Same placement
+ * as sso_only above, for the same reason.
+ */
+try {
+  const orgCols = db.prepare('PRAGMA table_info(organizations)').all().map((c) => c.name);
+  if (orgCols.length && !orgCols.includes('sso_domain_join')) {
+    db.exec('ALTER TABLE organizations ADD COLUMN sso_domain_join INTEGER NOT NULL DEFAULT 0');
+    console.log('[migrate] added organizations.sso_domain_join');
+  }
+} catch (e) {
+  console.error('[migrate] could not add organizations.sso_domain_join:', e.message);
+}
+
+/*
  * Two more that once sat in the migrations array and hit the same wall on a fresh install: they
  * need what the multi-tenancy phase creates (organizations; devices.workspace_id), so each printed
  * a `[migrate] FAILED` line on first boot. Both are guarded on what they touch rather than on

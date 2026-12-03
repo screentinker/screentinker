@@ -116,6 +116,43 @@ function namesFor(workspaceId, states) {
   return out;
 }
 
+/*
+ * An "On this day" playlist's review covers its POOL (every item its rules can pick on any day,
+ * lib/release-policy.js depsOf), not just today's matches in the diff. What joined the pool since
+ * the last released review (all of it on a first review) is what this approval lets play on its day
+ * without another review, so the reviewer is shown it. null for anything else.
+ */
+const POOL_NAMES_MAX = 50;
+function poolSummary(req, s) {
+  if (s.resource_type !== 'playlist') return null;
+  const deps = revisions.parseJson(s.deps, null);
+  if (!deps) return null;
+  const pool = Array.isArray(deps.pool) ? deps.pool : null;
+  // What this submission added, as recorded when it was made (deps.pool_new): it survives the
+  // previous pool being pruned. A submission made before that record: worked out from the previous
+  // reviewed pool while it is still there, otherwise not said at all (never guessed).
+  let newIds = null, added = null;
+  if (deps.pool_new && Number.isFinite(Number(deps.pool_new.count))) {
+    added = Number(deps.pool_new.count);
+    newIds = Array.isArray(deps.pool_new.ids) ? deps.pool_new.ids : [];
+  } else if (pool) {
+    try {
+      const prev = db.prepare(`SELECT deps FROM submissions WHERE resource_type = 'playlist' AND resource_id = ? AND status = 'published' AND id != ?
+                                ORDER BY published_at DESC, rowid DESC LIMIT 1`).get(s.resource_id, s.id);
+      const pd = prev ? revisions.parseJson(prev.deps, null) : null;
+      if (pd && Array.isArray(pd.pool)) {
+        const before = new Set(pd.pool);
+        newIds = pool.filter((id) => !before.has(id));
+        added = newIds.length;
+      }
+    } catch (_) { added = null; }
+  }
+  if (!pool && added == null) return null;
+  const name = db.prepare('SELECT filename FROM content WHERE id = ? AND workspace_id = ?');
+  const names = (newIds || []).slice(0, POOL_NAMES_MAX).map((id) => { const r = name.get(id, req.workspaceId); return r ? r.filename : null; }).filter(Boolean);
+  return { total: pool ? pool.length : null, added, names };
+}
+
 router.get('/:id', requireWorkspaceRead, (req, res) => {
   const s = loadSubmission(req, res);
   if (!s) return;
@@ -130,6 +167,7 @@ router.get('/:id', requireWorkspaceRead, (req, res) => {
     live_state: live ? revisions.redactState(live) : null,
     diff_from_live: state ? revisions.diffFromLive(s.resource_type, live, state) : null,
     names: namesFor(req.workspaceId, [state, live]),
+    pool: poolSummary(req, s),
     authors: [...approvals.authorsOf(db, s)],
     is_reviewer: approvals.isReviewer(db, req.workspaceId, req.user.id),
     ...publishRight(req, s),
