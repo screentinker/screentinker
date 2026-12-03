@@ -222,6 +222,15 @@ async function generateImage(opts) {
   const height = opts.height || 1024;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs || 180000);
+  /*
+   * `signal`: the caller's own reason to stop, usually the person's request going away. A paid
+   * image nobody will receive is aborted rather than finished. Reported as a cancellation, not as
+   * a timeout, so callers can tell the two apart.
+   */
+  const outer = opts.signal || null;
+  if (outer && outer.aborted) throw Object.assign(new Error('image generation cancelled'), { cancelled: true });
+  const onOuter = () => controller.abort();
+  if (outer) outer.addEventListener('abort', onOuter, { once: true });
   // 3.0 Private AI: the one LAN host an operator allowed for this organization (lib/ai-fetch.js).
   const fx = opts.privateHosts ? (u, o) => aiFetch(u, { ...o, privateHosts: opts.privateHosts }) : aiFetch;
   try {
@@ -231,10 +240,12 @@ async function generateImage(opts) {
     }
     return await comfyGenerate(baseUrl, prompt, model, width, height, controller.signal, fx);
   } catch (e) {
+    if (outer && outer.aborted) throw Object.assign(new Error('image generation cancelled'), { cancelled: true });
     if (e.name === 'AbortError') throw new Error('image generation timed out');
     throw e;
   } finally {
     clearTimeout(timer);
+    if (outer) outer.removeEventListener('abort', onOuter);
   }
 }
 

@@ -824,8 +824,12 @@ function settle(plan, fill, ctx) {
     if (!v) return { layout, lint, fill: f, dropped };
     for (const r of Object.values(f.regions)) {
       const e = r.elements.find((x) => x.id === v.id);
-      if (e) dropped.push({ id: e.id, role: e.role, why: v.why, text: e.text || e.image_prompt || '' });
+      if (!e) continue;
+      dropped.push({ id: e.id, role: e.role, why: v.why, text: e.text || e.image_prompt || '' });
       r.elements = r.elements.filter((x) => x.id !== v.id);
+      // A panel left with nothing on it is an empty coloured box: it goes with its last element
+      // (and frees a Designer element for the budget).
+      if (!r.elements.length) r.fill = null;
     }
   }
   // Unreachable in practice (each round removes one of at most ~40 elements); fail safe.

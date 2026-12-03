@@ -484,3 +484,23 @@ test('no planned image is smaller than the Designer keeps (5%): it is dropped in
   assert.ok(out.dropped.some((x) => x.role === 'image' && x.why === 'image_too_small'));
   assert.ok(out.layout.images.some((im) => im.regionId === 'main'), 'a big enough image stays');
 });
+
+test('a panel goes with the last element of its region when that is dropped for the budget', () => {
+  const ctx = designCtx();
+  const ids = Array.from({ length: 18 }, (_, i) => `r${i + 1}`);
+  const plan = L.normalizePlan({ rows: Array.from({ length: 6 }, (_, ri) => ({ regions: ids.slice(ri * 3, ri * 3 + 3).map((id) => ({ id })) })) });
+  const regions = {};
+  ids.forEach((id, i) => {
+    regions[id] = i < 3
+      ? { fill: '#334455', elements: [{ role: 'caption', text: `Note ${i + 1}` }] }
+      : { elements: [{ role: 'body', text: `Freshly roasted single origin coffee from small farms, batch ${i + 1}` }] };
+  });
+  const fill = L.normalizeFill({ background: '#000000', regions }, plan, ctx);
+  const out = L.settle(plan, fill, ctx);
+  assert.ok(L.designElementCount(out.layout) <= L.MAX_DESIGN_ELEMENTS);
+  assert.ok(out.dropped.length >= 1 && out.dropped.every((x) => x.role === 'caption'), JSON.stringify(out.dropped));
+  for (const p of out.layout.panels) {
+    assert.ok(out.layout.texts.some((t) => t.regionId === p.regionId), `an empty panel was left in ${p.regionId}`);
+  }
+  assert.equal(out.layout.panels.length, 3 - out.dropped.length, 'each emptied region lost its panel');
+});

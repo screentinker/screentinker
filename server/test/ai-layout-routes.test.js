@@ -21,6 +21,8 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
 
+// A 1x1 PNG, for the image endpoint.
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 // Built at runtime so no key-shaped literal sits in the source.
 const KEY = ['sk', 'stub', crypto.randomBytes(10).toString('hex')].join('-');
 
@@ -41,8 +43,8 @@ const srv = http.createServer((req, res) => {
   req.on('end', () => {
     let body = {};
     try { body = JSON.parse(raw || '{}'); } catch { /* */ }
-    const kind = kindOf(body);
-    stub.calls.push({ url: req.url, kind, body });
+    const kind = req.url.endsWith('/images/generations') ? 'image' : kindOf(body);
+    stub.calls.push({ url: req.url, kind, body, t: Date.now() });
     let a = stub.answer ? stub.answer(kind, body) : null;
     // { slow: ms, then: answer } answers late, like a slow local model. A caller that gives up
     // closes the connection first, which is counted.
@@ -52,6 +54,7 @@ const srv = http.createServer((req, res) => {
     setTimeout(() => {
       if (res.destroyed) return;
       if (a && a.status) { res.writeHead(a.status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'boom' } })); return; }
+      if (kind === 'image') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ created: 1, data: [{ b64_json: PNG_B64 }] })); return; }
       const content = a == null ? '' : (typeof a === 'string' ? a : JSON.stringify(a));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }));
@@ -105,7 +108,7 @@ beforeEach(() => {
   stub.answer = null;
   stub.cutOff = 0;
   Object.assign(BUDGET, BUDGET_DEFAULT);
-  db.prepare('UPDATE ai_settings SET layout_review = NULL WHERE workspace_id = ?').run(WS);
+  db.prepare('UPDATE ai_settings SET layout_review = NULL, image_base_url = NULL, image_provider = NULL, image_model = NULL WHERE workspace_id = ?').run(WS);
   try { db.prepare('DELETE FROM a11y_settings WHERE workspace_id = ?').run(WS); } catch { /* */ }
 });
 
@@ -375,7 +378,7 @@ test('design: a busy sign keeps every label whole and stays within the cap (lowe
 /* ------------------------------------------------------------------ time budget and disconnects */
 
 test('a slow plan falls back to the one-shot prompt with its own budget (slow local models still work)', async () => {
-  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 3000, critiqueMs: 300, minFallbackMs: 400, minStartMs: 50 });
+  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 3000, critiqueMs: 300 });
   stub.answer = (kind) => (kind === 'plan' ? { slow: 1500, then: SCOREBOARD_PLAN } : { slow: 600, then: ONE_SHOT_SLIDE });
   const r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -384,24 +387,43 @@ test('a slow plan falls back to the one-shot prompt with its own budget (slow lo
   assert.ok(stub.cutOff >= 1, 'the timed-out plan call was cut off upstream');
 });
 
-test('a slow fill falls back while there is budget, and ends with a clear timeout when there is not', async () => {
-  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 3000, critiqueMs: 300, minFallbackMs: 400, minStartMs: 50 });
-  stub.answer = (kind) => (kind === 'fill' ? { slow: 1500, then: SCOREBOARD_FILL } : kind === 'plan' ? SCOREBOARD_PLAN : ONE_SHOT_SLIDE);
+test('IMPORTANT: a slow fill never starves the fallback: the one-shot gets its full old budget', async () => {
+  /*
+   * The reported scenario, scaled down: a plan that only just fits its cap (43 of 60 s), a fill
+   * that would need 170 s (cut at its cap), and the old single prompt that the model used to answer
+   * in ~160 of 180 s. Before the fix the fallback got only what was left of a shared deadline.
+   */
+  withBudget({ planMs: 600, fillMs: 600, oneShotMs: 1800, critiqueMs: 300 });
+  stub.answer = (kind) => (kind === 'plan' ? { slow: 430, then: SCOREBOARD_PLAN }
+    : kind === 'fill' ? { slow: 1700, then: SCOREBOARD_FILL } : { slow: 1600, then: ONE_SHOT_SLIDE });
+  const t0 = Date.now();
   let r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill', 'oneshot']);
+  assert.equal(Object.values(r.json.fields)[0], 'Hello');
+  assert.ok(stub.cutOff >= 1, 'the slow fill was cut off upstream');
+  assert.ok(Date.now() - t0 < 600 + 600 + 1800 + 500, 'within the hard ceiling');
 
+  // A one-shot slower than its own budget ends with a clear message, never a bare 502.
   stub.calls.length = 0;
-  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 400, critiqueMs: 300, minFallbackMs: 2000, minStartMs: 50 });
-  r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
-  assert.equal(r.status, 502);
+  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 400, critiqueMs: 300 });
+  stub.answer = (kind) => (kind === 'plan' ? 'junk' : { slow: 1500, then: ONE_SHOT_SLIDE });
+  r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'something lovely' });
+  assert.equal(r.status, 400, 'UPSTREAM_STATUS: a proxy keeps the reason');
   assert.match(r.json.error, /took too long/);
-  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill'], 'no call starts without the budget for it');
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'oneshot']);
+});
+
+test('generate-slide reports upstream failures as 400 with the reason (a 502 body is replaced by Cloudflare)', async () => {
+  stub.answer = () => ({ status: 500 });
+  const r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /AI endpoint error 500/);
 });
 
 test('the optional review is skipped when little budget remains', async () => {
   db.prepare('UPDATE ai_settings SET layout_review = 1 WHERE workspace_id = ?').run(WS);
-  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 300, critiqueMs: 300, minFallbackMs: 5000, minStartMs: 50 });
+  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 300, critiqueMs: 300, minReviewMs: 5000 });
   stub.answer = scoreboard;
   const r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -427,4 +449,45 @@ test('when the person goes away, the upstream call is aborted and nothing more i
     assert.equal(stub.cutOff, 1, `${route}: the in-flight plan call was cut off`);
     assert.deepEqual(stub.calls.map((c) => c.kind), ['plan'], `${route}: no fill after the person left`);
   }
+});
+
+/* ------------------------------------------------------------------ paid images stop when the person leaves */
+
+function withImages() {
+  db.prepare("UPDATE ai_settings SET image_base_url = ?, image_provider = 'openai', image_model = 'stub-image-1' WHERE workspace_id = ?").run(BASE, WS);
+}
+function leaveAfter(route, body, ms) {
+  const ac = new AbortController();
+  const p = fetch(`http://127.0.0.1:${PORT}${route}`, {
+    method: 'POST', signal: ac.signal,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokens.editor}` },
+    body: JSON.stringify(body),
+  }).catch((e) => e);
+  return sleep(ms).then(() => { const at = Date.now(); ac.abort(); return p.then(() => at); });
+}
+
+test('generate-layered: leaving after the first image stops every later image call', async () => {
+  withImages();
+  stub.answer = (kind) => (kind === 'image' ? { slow: 500, then: null } : {
+    background_prompt: 'a basketball court at night', headline: '', subhead: '',
+    objects: [{ subject: 'a basketball', backdrop: 'magenta', x: 70, y: 40, w: 20, h: 30 }, { subject: 'a whistle', backdrop: 'magenta', x: 70, y: 10, w: 10, h: 10 }],
+  });
+  const leftAt = await leaveAfter('/api/ai/generate-layered', { prompt: 'a basketball poster', objects: 2 }, 1000);
+  await sleep(2500);
+  const images = stub.calls.filter((c) => c.kind === 'image');
+  assert.ok(images.length >= 1, 'the background image was requested');
+  assert.ok(images.length < 3, `${images.length} image calls: the later layers were still generated`);
+  assert.equal(images.filter((c) => c.t > leftAt + 50).length, 0, 'no image call started after the person left');
+});
+
+test('generate-design: leaving during the image phase aborts the image calls in flight', async () => {
+  withImages();
+  stub.answer = (kind) => (kind === 'plan' ? { rows: [{ regions: [{ id: 'main' }] }] }
+    : kind === 'fill' ? { background: '#000000', background_prompt: 'a calm lake at dawn', regions: { main: { elements: [{ role: 'headline', text: 'Hello' }] } } }
+    : { slow: 1500, then: null });
+  await leaveAfter('/api/ai/generate-design', { prompt: 'a calm lake' }, 400);
+  await sleep(800);
+  const images = stub.calls.filter((c) => c.kind === 'image');
+  assert.equal(images.length, 1);
+  assert.equal(stub.cutOff, 1, 'the background image call was cut off upstream');
 });

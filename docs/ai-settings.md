@@ -107,10 +107,12 @@ Designer draws each wrapped line as its own element, so a planned design stays w
 If the plan or the fill comes back unusable, generation falls back to the single prompt it used
 before, so nothing that worked stops working. A press makes at most four requests to your text
 endpoint (plan, fill, the optional review and the fallback), all on the workspace's own key and
-through the same endpoint checks. Slow models keep working: the plan gets 60 seconds, and if it
-takes longer the press goes straight to the single prompt with its old 180-second budget. A slow
-fill falls back the same way while there is time left, the review is skipped when there is not,
-and closing the page stops the request to your endpoint. Generated text never uses hosted AI credits, which pay for
+through the same endpoint checks. Slow models keep working: the plan gets 60 seconds and the fill
+90, and whenever either fails or runs out of time the single prompt still gets its full old
+180-second budget on top, so a model that answered the old prompt in time still does. A press
+never takes longer than 5.5 minutes; the review only runs when at least 45 seconds of that are
+left. Closing the page stops the request to your endpoint, and any image generation still to come
+for that press. Generated text never uses hosted AI credits, which pay for
 images only.
 
 ## How models are classified
