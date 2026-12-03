@@ -31,6 +31,7 @@ const { db } = require('../db/database');
 const config = require('../config');
 const { decrypt } = require('./secretbox');
 const { aiFetch } = require('./ai-fetch');
+const { chatCompletions } = require('./ai-upstream');
 const { isNeverAllowed, isPrivateOrLoopback } = require('./storage/endpoint-guard');
 const { isBlockedFor, isBlockedIp } = require('./ssrf-guard');
 const { trimTrailing } = require('./trim-trailing');
@@ -379,13 +380,19 @@ async function chatJson({ workspaceId, system, user, temperature = 0.2, timeoutM
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res;
   try {
-    res = await aiFetch(trimTrailing(row.base_url, '/') + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${decrypt(row.api_key_enc) || 'none'}` },
-      body: JSON.stringify({
+    /*
+     * lib/ai-upstream: one retry without `temperature` for models that only accept the default.
+     * logBody false: an upstream error body can echo the request, and the request is the content,
+     * so the server log gets status, host and model only.
+     */
+    res = await chatCompletions({
+      url: trimTrailing(row.base_url, '/') + '/chat/completions',
+      key: decrypt(row.api_key_enc) || 'none',
+      workspaceId, scope: 'private-ai chat', logBody: false,
+      body: {
         model: row.model, temperature, stream: false,
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      }),
+      },
       signal: controller.signal,
       privateHosts: privateHostsFor(workspaceId),
     });

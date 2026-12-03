@@ -15,6 +15,7 @@ const { encrypt, decrypt } = require('../lib/secretbox');
 const { generateImage } = require('../lib/image-gen');
 const { stripTags } = require('../lib/strip-tags');
 const { aiFetch } = require('../lib/ai-fetch');
+const { chatCompletions } = require('../lib/ai-upstream');
 const { vetRequestHost } = require('../lib/storage/endpoint-guard');
 const fs = require('fs');
 const path = require('path');
@@ -419,13 +420,13 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let aiRes;
   try {
-    aiRes = await aiFetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
+    // lib/ai-upstream: drops `temperature` on one retry for models that only accept the default.
+    aiRes = await chatCompletions({
+      url, key, workspaceId, scope: 'chat',
+      body: {
         model: row.model, temperature: 0.6, stream: false,
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      }),
+      },
       signal: controller.signal,
       privateHosts: privateAi.privateHostsFor(workspaceId),
     });
@@ -574,6 +575,7 @@ async function generateAndIngest({ row, prompt, width, height, name, userId, wor
     height,
     timeoutMs: 180000,
     privateHosts: privateAi.privateHostsFor(workspaceId),
+    workspaceId,
   });
   if (!dataUrl || dataUrl.indexOf('base64,') < 0) throw new Error('The image endpoint returned no image.');
 
@@ -1072,13 +1074,12 @@ router.post('/generate-design', async (req, res) => {
   const timer = setTimeout(() => controller.abort(), 180000); // local models can be slow
   let aiRes;
   try {
-    aiRes = await aiFetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
+    aiRes = await chatCompletions({
+      url, key, workspaceId: req.workspaceId, scope: 'chat',
+      body: {
         model: row.model, temperature: 0.6, stream: false,
         messages: [{ role: 'system', content: designSystemPrompt(imagesAvailable) }, { role: 'user', content: prompt }],
-      }),
+      },
       signal: controller.signal,
       privateHosts,
     });
@@ -1108,7 +1109,7 @@ router.post('/generate-design', async (req, res) => {
   if (imagesAvailable && (design.background_prompt || imageEls.length)) {
     // Separate image key if set, else fall back to the text key (all-OpenAI setups).
     const imgKey = decrypt(row.image_api_key_enc) || key;
-    const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: 180000, privateHosts };
+    const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: 180000, privateHosts, workspaceId: req.workspaceId };
     const jobs = [];
     if (design.background_prompt) {
       jobs.push(generateImage({ ...common, prompt: design.background_prompt, width: 1024, height: 576 })

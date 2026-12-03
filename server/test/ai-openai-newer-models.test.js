@@ -1,0 +1,327 @@
+'use strict';
+
+/*
+ * Newer OpenAI models against the requests ScreenTinker sends, through a STUB OpenAI-compatible
+ * server on 127.0.0.1. No real provider is ever called and no real key exists here.
+ *
+ * Chat: newer chat models answer `temperature: 0.6` with
+ *     400 "Unsupported value: 'temperature' does not support 0.6 with this model.
+ *          Only the default (1) value is supported."
+ * so AI slide generation failed outright. lib/ai-upstream retries ONCE without temperature.
+ *
+ * Images: GPT image models reject `response_format` and only take 1024x1024 / 1536x1024 /
+ * 1024x1536 (or auto), so the dall-e-3 request (1792x1024 + response_format) was a 400.
+ *
+ * Logging: an upstream failure is one console.warn with workspace, host, model, status and a
+ * scrubbed slice of the body, and NEVER the key.
+ */
+
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+process.env.DATA_DIR = path.join(os.tmpdir(), 'st-ai-newer-' + crypto.randomBytes(4).toString('hex'));
+process.env.JWT_SECRET = 'test-secret-ai-newer-models';
+process.env.NODE_ENV = 'test';
+process.env.SELF_HOSTED = 'true';   // plain fetch to the loopback stub, as a self-hosted instance does
+
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+
+const { chatCompletions, scrubSecrets, isTemperatureRejection } = require('../lib/ai-upstream');
+const { generateImage, openaiDialectFor } = require('../lib/image-gen');
+
+// Looks like a real key so the scrubber's pattern is exercised too. It is not one.
+const KEY = 'sk-test-' + crypto.randomBytes(12).toString('hex');
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const TEMP_400 = {
+  error: {
+    message: "Unsupported value: 'temperature' does not support 0.6 with this model. Only the default (1) value is supported.",
+    type: 'invalid_request_error', param: 'temperature', code: 'unsupported_value',
+  },
+};
+
+/* ------------------------------------------------------------------ the stub server */
+
+const stub = { calls: [], handler: null };
+const srv = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', (c) => { raw += c; });
+  req.on('end', () => {
+    let body = {};
+    try { body = JSON.parse(raw || '{}'); } catch { /* */ }
+    stub.calls.push({ method: req.method, url: req.url, body, auth: req.headers.authorization || '' });
+    const [code, obj] = stub.handler ? stub.handler(req.url, body, stub.calls.length) : [404, { error: 'nope' }];
+    res.writeHead(code, { 'Content-Type': 'application/json' });
+    res.end(typeof obj === 'string' ? obj : JSON.stringify(obj));
+  });
+});
+let BASE;
+
+/* ------------------------------------------------------------------ console capture */
+
+const warned = [];
+const origWarn = console.warn;
+
+before(async () => {
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  BASE = `http://127.0.0.1:${srv.address().port}/v1`;
+  console.warn = (...a) => { warned.push(a.map(String).join(' ')); };
+});
+after(() => {
+  console.warn = origWarn;
+  srv.close();
+  try { fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }); } catch { /* */ }
+});
+beforeEach(() => { stub.calls.length = 0; stub.handler = null; warned.length = 0; });
+
+const chatOk = (content) => [200, { choices: [{ message: { role: 'assistant', content } }] }];
+const chat = (body) => chatCompletions({ url: BASE + '/chat/completions', key: KEY, workspaceId: 'ws-newer', body });
+
+/* ================================================================== chat */
+
+test('THE BUG: temperature rejected with a 400 -> retried once without it, and succeeds', async () => {
+  stub.handler = (url, body) => ('temperature' in body ? [400, TEMP_400] : chatOk('{"ok":true}'));
+  const res = await chat({ model: 'gpt-6.1-terra', temperature: 0.6, stream: false, messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(res.ok, true);
+  const j = await res.json();
+  assert.equal(j.choices[0].message.content, '{"ok":true}');
+  assert.equal(stub.calls.length, 2, 'exactly one retry');
+  assert.equal(stub.calls[0].body.temperature, 0.6, 'the first attempt keeps the temperature local models want');
+  assert.ok(!('temperature' in stub.calls[1].body), 'the retry drops it');
+  assert.equal(stub.calls[1].body.model, 'gpt-6.1-terra', 'everything else survives the retry');
+  assert.deepEqual(stub.calls[1].body.messages, stub.calls[0].body.messages);
+  assert.equal(warned.length, 0, 'a recovered request is not a failure');
+});
+
+test('a model that accepts temperature costs one call', async () => {
+  stub.handler = () => chatOk('{}');
+  const res = await chat({ model: 'llama3.1:8b', temperature: 0.6, messages: [] });
+  assert.equal(res.ok, true);
+  assert.equal(stub.calls.length, 1);
+});
+
+test('⚠️ other 400s are NOT retried', async () => {
+  stub.handler = () => [400, { error: { message: 'The model `nope` does not exist', param: 'model' } }];
+  const res = await chat({ model: 'nope', temperature: 0.6, messages: [] });
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /does not exist/, 'the body is still readable by the caller');
+  assert.equal(stub.calls.length, 1, 'no retry for an unrelated 400');
+});
+
+test('a 401 or 500 that mentions temperature is not retried either (400 only)', async () => {
+  for (const code of [401, 500]) {
+    stub.calls.length = 0;
+    stub.handler = () => [code, TEMP_400];
+    const res = await chat({ model: 'm', temperature: 0.6, messages: [] });
+    assert.equal(res.status, code);
+    assert.equal(stub.calls.length, 1, `${code} must not be retried`);
+  }
+});
+
+test('⚠️ at most ONE retry, even if the retry is refused the same way', async () => {
+  stub.handler = () => [400, TEMP_400];
+  const res = await chat({ model: 'gpt-6.1-terra', temperature: 0.6, messages: [] });
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 400);
+  assert.equal(stub.calls.length, 2, 'one try plus one retry, never a loop');
+  assert.equal(warned.length, 1, 'the final failure is logged once');
+});
+
+test('a request without temperature is not retried on a temperature-shaped 400', async () => {
+  stub.handler = () => [400, TEMP_400];
+  await chat({ model: 'm', messages: [] });
+  assert.equal(stub.calls.length, 1);
+});
+
+test('isTemperatureRejection: the wording variants, and what it must not match', () => {
+  assert.ok(isTemperatureRejection(400, JSON.stringify(TEMP_400)));
+  assert.ok(isTemperatureRejection(400, "Unsupported parameter: 'temperature' is not supported with this model."));
+  assert.ok(!isTemperatureRejection(400, 'temperature must be between 0 and 2'), 'a range error is a real error');
+  assert.ok(!isTemperatureRejection(400, 'Unsupported value: messages'));
+  assert.ok(!isTemperatureRejection(429, JSON.stringify(TEMP_400)));
+});
+
+/* ================================================================== logging */
+
+test('⚠️ a failure is logged with status, model, host and workspace, and NEVER the key', async () => {
+  // An endpoint that echoes the Authorization header back, the worst case for a log line.
+  stub.handler = (url, body, n) => [401, { error: { message: `Incorrect API key provided: Bearer ${KEY}. Key ${KEY} rejected.` } }];
+  const res = await chat({ model: 'gpt-6.1-terra', temperature: 0.6, messages: [] });
+  assert.equal(res.status, 401);
+  assert.equal(warned.length, 1);
+  const line = warned[0];
+  assert.match(line, /status=401/);
+  assert.match(line, /model=gpt-6\.1-terra/);
+  assert.match(line, new RegExp(`host=127\\.0\\.0\\.1:${srv.address().port}`));
+  assert.ok(!line.includes('/v1/chat/completions'), 'the host only, never the path');
+  assert.match(line, /workspace=ws-newer/);
+  assert.match(line, /Incorrect API key provided/, 'the upstream reason is there to act on');
+  assert.ok(!line.includes(KEY), 'the key reached the log');
+  assert.ok(!line.includes(KEY.slice(0, 16)), 'part of the key reached the log');
+  assert.ok(stub.calls[0].auth === `Bearer ${KEY}`, 'the key does reach the endpoint itself');
+});
+
+test('the logged body is capped at ~300 characters', async () => {
+  stub.handler = () => [400, 'x'.repeat(5000)];
+  await chat({ model: 'm', messages: [] });
+  const body = warned[0].split('body=')[1] || '';
+  assert.ok(body.length <= 300, `logged ${body.length} chars`);
+});
+
+test('logBody false (private AI) logs status/host/model but none of the body', async () => {
+  stub.handler = () => [400, { error: 'your prompt "secret sign text" was refused' }];
+  await chatCompletions({ url: BASE + '/chat/completions', key: KEY, workspaceId: 'w', logBody: false, body: { model: 'm', messages: [] } });
+  assert.equal(warned.length, 1);
+  assert.match(warned[0], /status=400/);
+  assert.ok(!warned[0].includes('secret sign text'));
+});
+
+test('scrubSecrets: the key, Bearer tokens and sk-/xai- shapes', () => {
+  const s = scrubSecrets(`a ${KEY} b Bearer abcdefgh12345 c sk-proj-ABCDEFGH123 d xai-ABCDEFGH123`, KEY);
+  assert.ok(!s.includes(KEY));
+  assert.ok(!s.includes('abcdefgh12345'));
+  assert.ok(!s.includes('sk-proj-ABCDEFGH123'));
+  assert.ok(!s.includes('xai-ABCDEFGH123'));
+});
+
+test('a network failure is logged and rethrown, so callers keep their own wording', async () => {
+  const dead = http.createServer();
+  await new Promise((r) => dead.listen(0, '127.0.0.1', r));
+  const port = dead.address().port;
+  await new Promise((r) => dead.close(r));
+  await assert.rejects(() => chatCompletions({ url: `http://127.0.0.1:${port}/v1/chat/completions`, key: KEY, workspaceId: 'w', body: { model: 'm' } }));
+  assert.equal(warned.length, 1);
+  assert.match(warned[0], /status=network/);
+  assert.ok(!warned[0].includes(KEY));
+});
+
+/* ================================================================== source guard */
+
+test('⚠️ every /chat/completions call goes through the helper', () => {
+  const root = path.join(__dirname, '..');
+  const files = [];
+  for (const dir of ['lib', 'routes', 'ws', 'services']) {
+    const walk = (d) => {
+      let ents = [];
+      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (e.name.endsWith('.js')) files.push(p);
+      }
+    };
+    walk(path.join(root, dir));
+  }
+  const offenders = files.filter((f) => {
+    const src = fs.readFileSync(f, 'utf8');
+    return /['"`]\/chat\/completions['"`]/.test(src) && !/chatCompletions\(/.test(src);
+  });
+  assert.deepEqual(offenders.map((f) => path.relative(root, f)), [], 'a chat call bypasses lib/ai-upstream');
+});
+
+/* ================================================================== images */
+
+const imgOk = () => [200, { created: 1, data: [{ b64_json: PNG_B64 }] }];
+
+test('dialect by model name', () => {
+  assert.equal(openaiDialectFor('openai', 'gpt-image-1'), 'gptimage');
+  assert.equal(openaiDialectFor('openai', 'gpt-image-1-mini'), 'gptimage');
+  assert.equal(openaiDialectFor('openai', 'GPT-Image-2'), 'gptimage');
+  assert.equal(openaiDialectFor('openai', 'dall-e-3'), 'default');
+  assert.equal(openaiDialectFor('openai', 'dall-e-2'), 'dalle2');
+  assert.equal(openaiDialectFor('openai', ''), 'default');
+  assert.equal(openaiDialectFor('openai', null), 'default');
+  assert.equal(openaiDialectFor('sdcpp', 'gpt-image-1'), 'default', 'sd.cpp keeps its exact dimensions');
+});
+
+test('⚠️ a gpt-image model gets a valid size and NO response_format, first time', async () => {
+  for (const [w, h, size] of [[1024, 576, '1536x1024'], [768, 1024, '1024x1536'], [768, 768, '1024x1024'], [1792, 1024, '1536x1024']]) {
+    stub.calls.length = 0;
+    stub.handler = (url, body) => ('response_format' in body ? [400, { error: { message: "Unknown parameter: 'response_format'." } }] : imgOk());
+    const out = await generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: 'gpt-image-1', prompt: 'leaves', width: w, height: h });
+    assert.ok(out.startsWith('data:image/png;base64,'), 'b64_json is still parsed');
+    assert.equal(stub.calls.length, 1, 'no wasted first attempt');
+    assert.equal(stub.calls[0].url, '/v1/images/generations');
+    assert.equal(stub.calls[0].body.size, size, `${w}x${h}`);
+    assert.ok(!('response_format' in stub.calls[0].body));
+    assert.equal(stub.calls[0].body.model, 'gpt-image-1');
+  }
+});
+
+test('dall-e-3 keeps the current request exactly', async () => {
+  stub.handler = () => imgOk();
+  await generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: 'dall-e-3', prompt: 'p', width: 1024, height: 576 });
+  assert.equal(stub.calls.length, 1);
+  assert.equal(stub.calls[0].body.size, '1792x1024');
+  assert.equal(stub.calls[0].body.response_format, 'b64_json');
+});
+
+test('dall-e-2 never asks for more than 1024x1024', async () => {
+  stub.handler = () => imgOk();
+  await generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: 'dall-e-2', prompt: 'p', width: 1024, height: 576 });
+  assert.equal(stub.calls[0].body.size, '1024x1024');
+});
+
+test('no model named: the current request first, then ONE retry in the gpt-image dialect on response_format', async () => {
+  stub.handler = (url, body) => ('response_format' in body ? [400, { error: { message: "Unknown parameter: 'response_format'.", param: 'response_format' } }] : imgOk());
+  const out = await generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: '', prompt: 'p', width: 1024, height: 576 });
+  assert.ok(out.startsWith('data:image/png;base64,'));
+  assert.equal(stub.calls.length, 2);
+  assert.equal(stub.calls[0].body.size, '1792x1024');
+  assert.equal(stub.calls[1].body.size, '1536x1024');
+  assert.ok(!('response_format' in stub.calls[1].body));
+  assert.ok(!('aspect_ratio' in stub.calls[1].body), 'not the xAI dialect');
+  assert.ok(!('model' in stub.calls[1].body), 'no model invented');
+});
+
+test('unknown model: an OpenAI size rejection listing the gpt-image sizes retries in that dialect, not xAI\'s', async () => {
+  const sizeErr = { error: { message: "Invalid value: '1792x1024'. Supported values are: '1024x1024', '1024x1536', '1536x1024', and 'auto'.", param: 'size' } };
+  stub.handler = (url, body) => (body.size === '1792x1024' ? [400, sizeErr] : imgOk());
+  await generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: 'some-new-image-model', prompt: 'p', width: 1024, height: 576 });
+  assert.equal(stub.calls.length, 2);
+  assert.equal(stub.calls[1].body.size, '1536x1024');
+  assert.ok(!('resolution' in stub.calls[1].body));
+});
+
+test('xAI\'s `Argument not supported: size` still gets the aspect_ratio dialect', async () => {
+  stub.handler = (url, body) => ('size' in body ? [400, { code: '400', error: 'Argument not supported: size' }] : imgOk());
+  await generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: 'grok-imagine-image', prompt: 'p', width: 1792, height: 1024 });
+  assert.equal(stub.calls.length, 2);
+  assert.equal(stub.calls[1].body.aspect_ratio, '16:9');
+});
+
+test('⚠️ a gpt-image 400 is not retried, and the failure log never carries the key', async () => {
+  stub.handler = () => [400, { error: { message: `Your request was rejected by the safety system. key=${KEY}` } }];
+  await assert.rejects(
+    () => generateImage({ provider: 'openai', baseUrl: BASE, apiKey: KEY, model: 'gpt-image-1', prompt: 'p', workspaceId: 'ws-img' }),
+    (e) => /400/.test(e.message) && !e.message.includes(KEY),
+  );
+  assert.equal(stub.calls.length, 1);
+  assert.equal(warned.length, 1);
+  assert.match(warned[0], /status=400/);
+  assert.match(warned[0], /model=gpt-image-1/);
+  assert.match(warned[0], /workspace=ws-img/);
+  assert.match(warned[0], /host=127\.0\.0\.1/);
+  assert.ok(!warned[0].includes(KEY));
+});
+
+/* ================================================================== hosted (platform keys) */
+
+test('hosted openai dialect: a gpt-image rate-card row never sends response_format', async () => {
+  const hosted = require('../lib/ai-hosted');
+  process.env.OPENAI_API_KEY = KEY;
+  const sent = [];
+  const fetchImpl = async (u, o) => { sent.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: PNG_B64 }] }) }; };
+  try {
+    const out = await hosted.generate({
+      row: { provider: 'openai', model: 'gpt-image-1', request: { size: '1536x1024', quality: 'low', response_format: 'b64_json' } },
+      prompt: 'p', fetchImpl,
+    });
+    assert.ok(out.startsWith('data:image/png;base64,'));
+    assert.ok(!('response_format' in sent[0]));
+    assert.equal(sent[0].size, '1536x1024', 'the quoted size is sent unchanged');
+  } finally { delete process.env.OPENAI_API_KEY; }
+});
