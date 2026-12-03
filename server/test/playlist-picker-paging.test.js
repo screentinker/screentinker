@@ -174,12 +174,11 @@ test('no view fetches "the whole library" through the 100-item endpoint', () => 
    * partial library with nothing saying so, and each would have been reported as its own unrelated
    * bug — the picker already was.
    *
-   * The one deliberate exception is getting-started.js, which asks only "is there any content at
-   * all"; one page answers that, and paging to find out would be strictly worse. It is named here
-   * so the exemption is a decision rather than an oversight.
+   * getting-started.js was the one deliberate exception (it asks only "is there any content at
+   * all"). Since #1068 it asks that with one row of getLibraryPage, so there is no exception left.
    */
   const root = path.join(__dirname, '..', '..', 'frontend', 'js');
-  const EXEMPT = ['components/getting-started.js'];
+  const EXEMPT = [];
 
   const offenders = [];
   const walk = (dir) => {

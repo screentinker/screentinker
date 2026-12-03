@@ -257,14 +257,14 @@ export async function mount(host, opts = {}) {
     const [d, c, p, corp] = await Promise.all([
       devices || api.getDevices().catch(() => []),
       /*
-       * ⚠️ A BARE getContent() ON PURPOSE, and the only one left in the app. Everywhere else this
-       * shape was a bug (#417): the endpoint caps at 100, so a caller that wanted the whole library
-       * silently got its newest slice. Here the ONLY question is "does this workspace have any
-       * content yet", which computeSteps answers from length > 0 — so one page is not merely
-       * enough, it is the cheaper right answer. Paging a 5,000-item library to decide whether it is
-       * non-empty would be ten requests to learn something the first one already told us.
+       * ⚠️ ONE ROW, ON PURPOSE. The ONLY question here is "does this workspace have any content
+       * yet", which computeSteps answers from length > 0. Paging the library (getAllContent) would
+       * be up to ten requests to learn what the first row already says, and a bare getContent()
+       * fetched 100 rows for the same answer, in the one shape that is a bug everywhere else (#417,
+       * #1068). The Content Library's own page call, limited to one row, asks exactly the question.
+       * It hides expired content like the bare list did, so the answer is unchanged.
        */
-      content || api.getContent().catch(() => []),
+      content || api.getLibraryPage({ limit: 1 }).then((r) => (r && Array.isArray(r.items) ? r.items : [])).catch(() => []),
       playlists || api.getPlaylists().catch(() => []),
       // Which screens head office drives (empty on every install that never uses the feature).
       (api.getCorporateWorkspace ? api.getCorporateWorkspace() : Promise.resolve(null)).catch(() => null),
