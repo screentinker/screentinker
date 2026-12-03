@@ -51,8 +51,14 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: server/package-lock.json
-      # The filter test needs fail2ban-regex installed, as in ci.yml.
-      - run: ../.github/scripts/apt-install.sh fail2ban
+      # The filter test needs fail2ban-regex installed, as in ci.yml. ffmpeg too, as in ci.yml: the
+      # same package list means the same cache key, so a tag restores the .debs main already cached
+      # instead of asking the mirror (and the ffmpeg tests run here instead of skipping).
+      - uses: ./.github/actions/apt-cached
+        with:
+          packages: fail2ban ffmpeg
+          # A tag's cache scope is never read again; on a miss, don't spend a save on it.
+          save: 'false'
       - run: npm ci
       - run: npm test
 

@@ -1,0 +1,96 @@
+name: apt install, cached
+description: >
+  Installs Ubuntu packages from a .deb cache (actions/cache) keyed by the runner image, and only
+  asks the apt mirror (through .github/scripts/apt-install.sh's bounded retries) on a cache miss.
+
+# ⚠️ WHY. On 2026-12-02 the runner's Ubuntu mirror trickled or stalled all day: `apt-get install
+# fail2ban ffmpeg` took 17 minutes, then #1038's bounded retries failed jobs outright ("apt could
+# not fetch fail2ban ffmpeg in 3 attempts"). With this, a job touches the mirror only when the
+# runner image changes (about weekly) or the package list does.
+#
+# KEY: runner image (ImageOS + ImageVersion) + arch + package list + CACHE_VERSION. The .debs fill
+# exactly the gaps in ONE image's installed set, so there are deliberately no restore-keys: a
+# cache from another image must never be installed. Bump CACHE_VERSION to throw every entry away.
+#
+# TRUST. A run restores caches from its own ref's scope and from its base / default branch's.
+# Any pushed branch writes a scope that PRs targeting it can read: here that means pushes to the
+# PR bases (main, 2.0.0, v3.0). A pull_request run (fork or not) writes only its own PR-scoped
+# entry, which nothing else reads, and a tag run's scope is never read again (so release.yml passes
+# save: false). No workflow here uses pull_request_target, workflow_run or issue_comment, so
+# untrusted code has no route to a cache that a base branch reads. ⚠️ SHA256SUMS is
+# written by the same run that downloads the files: it catches corruption and partial restores,
+# NOT a poisoned entry (apt does not re-check the cached lists' signatures at install time), so
+# whoever can push to those branches can put code on later runners, which they could do by editing
+# a workflow anyway. Any check failure, or a failed offline install, falls back to the mirror, so
+# a corrupt entry costs time, not a wrong install. Nothing here needs a secret.
+
+inputs:
+  packages:
+    description: Space-separated package names, e.g. "fail2ban ffmpeg"
+    required: true
+  save:
+    description: >
+      Save the cache on a miss. Set "false" where the scope is never read again (a tag run).
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: apt cache key
+      id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        CACHE_VERSION: v1
+      run: |
+        set -euo pipefail
+        # Split on whitespace into an array, with no globbing (a "*" must not expand to file names).
+        read -r -a list <<< "$PACKAGES"
+        if [ "${#list[@]}" -eq 0 ]; then echo "::error::apt-cached: no packages given"; exit 1; fi
+        pkgs=$(printf '%s\n' "${list[@]}" | sort -u | tr '\n' ' ' | sed 's/ $//')
+        echo "packages=$pkgs" >> "$GITHUB_OUTPUT"
+        if [ -z "${ImageOS:-}" ] || [ -z "${ImageVersion:-}" ]; then
+          # Not a GitHub-hosted image: no way to know which .debs fit, so no cache.
+          echo "::notice::no ImageOS/ImageVersion on this runner; installing without the apt cache"
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "enabled=true" >> "$GITHUB_OUTPUT"
+        echo "dir=$HOME/.apt-deb-cache" >> "$GITHUB_OUTPUT"
+        echo "key=apt-debs-$CACHE_VERSION-$ImageOS-$ImageVersion-$RUNNER_ARCH-${pkgs// /_}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the apt cache
+      id: restore
+      if: steps.key.outputs.enabled == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      env:
+        # A cache download that stalls gives up and counts as a miss instead of holding the job.
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'
+      with:
+        path: ~/.apt-deb-cache
+        key: ${{ steps.key.outputs.key }}
+
+    - name: Install the packages
+      id: install
+      shell: bash
+      env:
+        APT_DEB_CACHE: ${{ steps.key.outputs.dir }}
+        PACKAGES: ${{ steps.key.outputs.packages }}
+      run: |
+        read -r -a list <<< "$PACKAGES"
+        "$GITHUB_ACTION_PATH/../../scripts/apt-install.sh" "${list[@]}"
+
+    - name: Save the apt cache
+      # Only on a true miss: never after a restored entry that failed its checks or its install,
+      # and never when the caller opted out.
+      if: >-
+        steps.key.outputs.enabled == 'true' && inputs.save == 'true' &&
+        steps.restore.outputs.cache-hit != 'true' && steps.install.outputs.save == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # A save can lose the race to a parallel shard (same key, first one wins) or be refused; the
+      # packages are installed either way, so that must never fail the job.
+      continue-on-error: true
+      with:
+        path: ~/.apt-deb-cache
+        key: ${{ steps.key.outputs.key }}

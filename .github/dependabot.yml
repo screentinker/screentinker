@@ -4,7 +4,8 @@ version: 2
 updates:
   # The workflows pin every action by commit SHA with the tag as a comment; Dependabot moves both.
   - package-ecosystem: github-actions
-    directory: /
+    # "/" covers .github/workflows; the local composite actions pin actions of their own.
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
     groups:
