@@ -92,6 +92,22 @@ export const LOCAL_COMPANIONS = [
 /** The ScreenTinker features each capability powers, in the order the guide lists them. */
 export const FEATURES = ['text', 'images', 'speech'];
 
+/**
+ * The address to suggest for a local provider: its usual localhost address on a self-hosted server;
+ * on a hosted one "localhost" is the ScreenTinker server itself, so the organization's first
+ * operator-allowed host on the provider's usual port, or nothing.
+ */
+export function localBaseFor(p, status = {}) {
+  if (!p || !p.local) return '';
+  const st = status || {};
+  if (st.self_hosted) return p.base;
+  const h = Array.isArray(st.allowed_hosts) ? String(st.allowed_hosts[0] || '') : '';
+  if (!/^[a-z0-9.:-]+$/i.test(h)) return '';
+  let port = '';
+  try { port = new URL(p.base).port; } catch { /* */ }
+  return `http://${h.includes(':') ? `[${h}]` : h}${port ? `:${port}` : ''}/v1`;
+}
+
 export const DOCS_URL = 'https://github.com/screentinker/screentinker/blob/main/docs/ai-providers.md';
 
 /**
@@ -100,7 +116,8 @@ export const DOCS_URL = 'https://github.com/screentinker/screentinker/blob/main/
  * /api/ai/hosted/status says hosted credits are on.
  *
  *   only_private   only providers that run on the organization's own network, and no hosted credits
- *                  (the server refuses both for such an organization anyway)
+ *                  (the server refuses both for such an organization anyway); on a hosted server
+ *                  with no allowed host that is nothing at all, and the guide says why
  *   hosted server  no Ollama / LM Studio: "localhost" there is the ScreenTinker server, and a server
  *                  on the customer's network is reachable only through an operator-allowed host,
  *                  so they are shown only once this organization has one
@@ -109,11 +126,8 @@ export function guideOptions({ status = {}, hostedImages = false } = {}) {
   const st = status || {};
   const onlyPrivate = !!st.only_private;
   const localReachable = !!st.self_hosted || (Array.isArray(st.allowed_hosts) && st.allowed_hosts.length > 0);
-  const providers = PROVIDERS.filter((p) => {
-    if (onlyPrivate) return !!p.local;
-    if (p.local) return localReachable;
-    return true;
-  });
+  // Only-private on a hosted server with no allowed host yet: nothing here could be saved.
+  const providers = PROVIDERS.filter((p) => (p.local ? localReachable : !onlyPrivate));
   const has = (id) => providers.some((p) => p.id === id);
   const recs = [];
   if (has('openai')) recs.push({ id: 'easiest', provider: 'openai' });
@@ -125,7 +139,7 @@ export function guideOptions({ status = {}, hostedImages = false } = {}) {
     providers,
     recs,
     hosted,
-    hiddenLocal: !onlyPrivate && !localReachable,
+    hiddenLocal: !localReachable,
     onlyPrivate,
   };
 }

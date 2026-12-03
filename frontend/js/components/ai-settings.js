@@ -21,7 +21,7 @@ import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { esc } from '../utils.js';
 import { showToast } from './toast.js';
-import { PROVIDERS, guideOptions } from '../lib/ai-providers.js';
+import { PROVIDERS, guideOptions, localBaseFor } from '../lib/ai-providers.js';
 import { renderProviderGuide } from './ai-provider-guide.js';
 
 /*
@@ -246,7 +246,7 @@ export async function mountAiSettings(host) {
     </div>
     <div class="form-group"><label for="aiSttModel">${esc(t('a11y.stt.model'))}</label>
       <select id="aiSttModelSelect" class="input" hidden aria-label="${esc(t('a11y.stt.model'))}"></select>
-      <input id="aiSttModel" class="input ai-set-typed" value="${esc(stt.model || '')}" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai_settings.type_model'))}: whisper-1, gpt-4o-mini-transcribe">
+      <input id="aiSttModel" class="input ai-set-typed" value="${esc(stt.model || '')}" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai_settings.type_model'))}: whisper-1">
       <div class="ai-set-hint" id="aiSttMsg" role="status"></div>
       <div class="ai-set-hint">${esc(t('a11y.stt.privacy'))}</div></div>
 
@@ -297,7 +297,7 @@ export async function mountAiSettings(host) {
       if (p.local) {
         // Already on "Local / private": offer the usual address, never overwrite a typed one.
         const pb = host.querySelector('#paiBase');
-        if (pb && !pb.value.trim()) pb.value = p.base;
+        if (pb && !pb.value.trim()) pb.value = localBaseFor(p, pstatus);
         if (pb) { pb.scrollIntoView({ block: 'center', behavior: 'smooth' }); pb.focus({ preventScroll: true }); }
         return;
       }
@@ -311,21 +311,27 @@ export async function mountAiSettings(host) {
     let target = $('#aiKey');
     if (localActive()) target = host.querySelector('#paiBase');
     else if (id === 'azure') target = $('#aiAzureResource');
-    else if (p.local) target = $('#aiBaseUrl');
+    else if (p.local || !p.base) target = $('#aiBaseUrl');   // local, or "Other": the address comes first
     if (!target) return;
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
     target.focus({ preventScroll: true });
   }
-  {
-    const options = guideOptions({ status: pstatus, hostedImages: !!(hosted && hosted.enabled) });
-    // Open on a workspace with no AI yet; a line to click otherwise.
-    const nothingYet = !cur.base_url && !pstatus.configured;
+  function renderGuide(status, open) {
+    const options = guideOptions({ status, hostedImages: !!(hosted && hosted.enabled) && !status.only_private });
     $('#aiGuide').replaceChildren(renderProviderGuide(document, {
-      t, options, open: nothingYet, onPick: pickFromGuide,
+      t, options, open, onPick: pickFromGuide,
       // Scrolls instead of changing the address: a hash change re-renders Settings and drops this form.
       onHosted: () => document.getElementById('aiCreditsSection')?.scrollIntoView({ block: 'start' }),
     }));
   }
+  // Open on a workspace with no AI yet; a line to click otherwise.
+  renderGuide(pstatus, !cur.base_url && !pstatus.configured);
+  // The org admin can switch "Only allow private AI" right here: the guide follows at once (the
+  // server enforces the policy either way; this only stops it offering what would be refused).
+  host.querySelector('#aiPrivateBlock [data-policy]')?.addEventListener('change', (e) => {
+    pstatus = { ...pstatus, only_private: !!e.target.checked };
+    renderGuide(pstatus, $('#aiGuide details')?.open);
+  });
 
   /* ---------------------------------------------------------------- status line */
   function setStatus(kind, text) {
@@ -376,7 +382,7 @@ export async function mountAiSettings(host) {
       const radio = host.querySelector('input[name="aiMode"][value="local"]');
       if (radio && !radio.disabled) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
       const pb = host.querySelector('#paiBase');
-      if (pb && !pb.value) pb.value = p.base;
+      if (pb && !pb.value) pb.value = localBaseFor(p, pstatus);
       return;
     }
     state.models = null;

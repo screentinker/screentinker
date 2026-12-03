@@ -148,7 +148,7 @@ test('every computed string the guide uses has English words', async () => {
   for (const r of all.recs) need.push(`ai_guide.rec.${r.id}`, `ai_guide.rec.${r.id}_why`);
   for (const k of need) assert.ok(defined.has(k), k);
   // No em dashes in the new English.
-  for (const m of EN.matchAll(/^\s*'(ai_guide\.[^']+)'\s*:\s*'((?:[^'\\]|\\.)*)'/gm)) assert.doesNotMatch(m[2], /—/, m[1]);
+  for (const m of EN.matchAll(/^\s*'(ai_guide\.[^']+)'\s*:\s*'((?:[^'\\]|\\.)*)'/gm)) assert.doesNotMatch(m[2], /\u2014/, m[1]);
   assert.match(EN, /'ai_guide\.use': '[^']*\{name\}/);
   assert.match(EN, /'ai_guide\.checked': '[^']*\{date\}/);
 });
@@ -201,6 +201,9 @@ test('"Use" on a card or a recommendation picks that provider; hosted goes to AI
   useBtn(card('hosted')).click();
   assert.equal(hosted(), 2);
   assert.equal(picked.length, 7, 'the hosted buttons never pick a provider');
+  // The hosted card claims images only (ai-hosted.js makes image calls and nothing else).
+  const hostedCaps = card('hosted').findAll((e) => e.tagName === 'LI').map((e) => e.className);
+  assert.deepEqual(hostedCaps, ['ai-guide-cap is-no', 'ai-guide-cap is-yes', 'ai-guide-cap is-no']);
   // Each card shows its three capabilities.
   assert.equal(card('anthropic').findAll((e) => e.tagName === 'LI').length, 3);
   assert.ok(card('anthropic').find((e) => e.className === 'ai-guide-cap is-no'));
@@ -224,21 +227,40 @@ test('policy: what this instance and organization cannot use is not offered', as
   assert.deepEqual(recs(cloud), ['easiest', 'microsoft', 'nokey']);
   assert.equal(cloud.hosted, true);
 
-  const allowed = guideOptions({ status: { self_hosted: false, allowed_hosts: [{ host: 'ollama.lan' }] } });
+  const allowed = guideOptions({ status: { self_hosted: false, allowed_hosts: ['ollama.lan'] } });
   assert.ok(ids(allowed).includes('ollama'), 'an operator-allowed host makes local options usable');
   assert.equal(allowed.hiddenLocal, false);
 
-  const priv = guideOptions({ status: { self_hosted: false, only_private: true, allowed_hosts: [] }, hostedImages: true });
+  const privNone = guideOptions({ status: { self_hosted: false, only_private: true, allowed_hosts: [] }, hostedImages: true });
+  assert.deepEqual(ids(privNone), [], 'only-private on a hosted server with no allowed host: nothing could be saved');
+  assert.deepEqual(recs(privNone), []);
+  assert.equal(privNone.hiddenLocal, true, 'and the guide says why');
+  assert.equal(privNone.hosted, false);
+
+  const priv = guideOptions({ status: { self_hosted: false, only_private: true, allowed_hosts: ['10.0.0.5'] }, hostedImages: true });
   assert.deepEqual(ids(priv), ['ollama', 'lmstudio'], 'only-private: local options only');
   assert.deepEqual(recs(priv), ['onsite']);
   assert.equal(priv.hosted, false, 'only-private never offers hosted credits');
   assert.equal(priv.onlyPrivate, true);
 
   // Rendered: the hidden ones are really absent.
-  const { root } = await render({ status: { only_private: true }, hostedImages: true });
+  const { root } = await render({ status: { self_hosted: true, only_private: true }, hostedImages: true });
   const shown = root.findAll((e) => e.attrs['data-provider']).map((e) => e.attrs['data-provider']);
   assert.deepEqual(shown, ['ollama', 'lmstudio']);
   assert.equal(guideOptions().providers.length, guideOptions({ status: {} }).providers.length);
+});
+
+test('a local provider is suggested at an address this server can reach', async () => {
+  const { PROVIDERS, localBaseFor } = await load('js/lib/ai-providers.js');
+  const ollama = PROVIDERS.find((p) => p.id === 'ollama');
+  const lms = PROVIDERS.find((p) => p.id === 'lmstudio');
+  assert.equal(localBaseFor(ollama, { self_hosted: true }), 'http://localhost:11434/v1');
+  assert.equal(localBaseFor(ollama, { self_hosted: false, allowed_hosts: ['ollama.lan'] }), 'http://ollama.lan:11434/v1');
+  assert.equal(localBaseFor(lms, { self_hosted: false, allowed_hosts: ['10.0.0.5'] }), 'http://10.0.0.5:1234/v1');
+  assert.equal(localBaseFor(ollama, { self_hosted: false, allowed_hosts: ['fd00::5'] }), 'http://[fd00::5]:11434/v1');
+  assert.equal(localBaseFor(ollama, { self_hosted: false, allowed_hosts: [] }), '', 'never localhost on a hosted server');
+  assert.equal(localBaseFor(ollama, { self_hosted: false, allowed_hosts: ['evil/x@y'] }), '', 'a host, nothing else');
+  assert.equal(localBaseFor(PROVIDERS.find((p) => p.id === 'openai'), { self_hosted: true }), '');
 });
 
 test('Settings > AI mounts the guide and "Use" selects the provider, then goes to the key', () => {
@@ -254,7 +276,12 @@ test('Settings > AI mounts the guide and "Use" selects the provider, then goes t
   assert.match(body, /#aiKey/);
   assert.match(body, /scrollIntoView/);
   assert.match(body, /\.focus\(/);
-  assert.match(SETTINGS, /guideOptions\(\{ status: pstatus, hostedImages: !!\(hosted && hosted\.enabled\) \}\)/);
+  assert.match(SETTINGS, /guideOptions\(\{ status, hostedImages: !!\(hosted && hosted\.enabled\) && !status\.only_private \}\)/);
+  assert.match(body, /p\.local \|\| !p\.base\) target = \$\('#aiBaseUrl'\)/, '"Other" and local servers go to the address');
+  assert.match(body, /localBaseFor\(p, pstatus\)/, 'never localhost on a hosted server');
+  // Flipping "Only allow private AI" re-renders the guide.
+  assert.match(SETTINGS, /\[data-policy\]'\)\?\.addEventListener\('change'[\s\S]{0,200}only_private: !!e\.target\.checked[\s\S]{0,80}renderGuide\(/);
+  assert.doesNotMatch(SETTINGS, /pb\.value = p\.base/, 'applyProvider suggests via localBaseFor too');
 });
 
 test('docs/ai-providers.md has the same providers and is linked from the guide', async () => {
@@ -265,6 +292,6 @@ test('docs/ai-providers.md has the same providers and is linked from the guide',
     const name = String(EN.match(new RegExp(`'ai_settings\\.provider\\.${p.id}': '([^'(]+)`))[1]).trim();
     assert.ok(DOC.includes(name), `docs mention ${name}`);
   }
-  assert.doesNotMatch(DOC, /—/, 'no em dashes');
+  assert.doesNotMatch(DOC, /\u2014/, 'no em dashes');
   assert.match(DOC, /## Sources/);
 });

@@ -15,8 +15,10 @@ your key can use and picks a sensible one (see [ai-settings.md](ai-settings.md))
 
 - **Easiest:** OpenAI. One key covers slides, images and captions.
 - **Must stay on-site:** Ollama for text, stable-diffusion.cpp (or ComfyUI) for images, Speaches
-  for captions. Nothing leaves your network. Set up under **Local / private**
-  ([private-ai.md](private-ai.md), [local-ai-setup.md](local-ai-setup.md)).
+  for captions. Nothing leaves your network. On a self-hosted server choose **Ollama** in the
+  provider picker, or use **Local / private** to get the "private" badge and the organization
+  policy; on a hosted server it has to be **Local / private**, and an operator must allow each of
+  those servers' hosts ([private-ai.md](private-ai.md), [local-ai-setup.md](local-ai-setup.md)).
 - **Already on Microsoft:** Azure OpenAI. It runs in your own Azure tenant and region.
 - **No key at all:** hosted image credits, where the server offers them
   ([ai-credits.md](ai-credits.md)). Images only.
@@ -56,8 +58,9 @@ speaks. "Depends" means it works for some deployments or servers and not others.
 
 On a hosted ScreenTinker server, Ollama and LM Studio are reachable only through **Local / private**
 after an operator allows that one host, so the in-app guide lists them only once your organization
-has an allowed host (or on a self-hosted server). An organization with **Only allow private AI**
-on sees only the local options, and no hosted credits.
+has an allowed host (or on a self-hosted server), and suggests that host's address rather than
+`localhost`. An organization with **Only allow private AI** on sees only the local options, and no
+hosted credits; on a hosted server with no allowed host yet it sees none, and the guide says why.
 
 ## Setup, provider by provider
 

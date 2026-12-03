@@ -7836,7 +7836,7 @@ export default {
   'ai_guide.rec.easiest': 'Easiest: OpenAI',
   'ai_guide.rec.easiest_why': 'One key covers slides, images and captions.',
   'ai_guide.rec.onsite': 'Must stay on-site: Ollama',
-  'ai_guide.rec.onsite_why': 'Text runs on your own hardware. Add stable-diffusion.cpp for images and Speaches for captions.',
+  'ai_guide.rec.onsite_why': 'Text runs on your own hardware. Add stable-diffusion.cpp for images and Speaches for captions. On a hosted server, each needs a host an operator has allowed.',
   'ai_guide.rec.microsoft': 'Already on Microsoft: Azure OpenAI',
   'ai_guide.rec.microsoft_why': 'Runs in your own Azure tenant and region, under your Microsoft agreement.',
   'ai_guide.rec.nokey': 'No key: hosted image credits',
