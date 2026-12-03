@@ -165,7 +165,7 @@ test('the other AI timeouts in routes/ai.js go through the scale (no fixed liter
   assert.doesNotMatch(src, /setTimeout\(\(\) => controller\.abort\(\), \d/, 'the Test call is scaled');
   assert.match(src, /timeoutMs = aiTimeout\.scaled\(180000, workspaceId\)/, 'askModelForJson default');
   const cap = fs.readFileSync(path.join(__dirname, '..', 'lib', 'a11y', 'captions.js'), 'utf8');
-  assert.match(cap, /scaled\(STT_TIMEOUT_MS, workspaceId\)/, 'speech-to-text');
+  assert.match(cap, /Math\.min\(STT_TIMEOUT_MS, require\('\.\.\/ai-timeout'\)\.scaled\(STT_TIMEOUT_MS, workspaceId\)\)/, 'speech-to-text: never past 10 minutes');
   const pai = fs.readFileSync(path.join(__dirname, '..', 'lib', 'private-ai.js'), 'utf8');
   assert.match(pai, /scaled\(CHAT_TIMEOUT_MS, workspaceId\)/, 'private AI chat');
 });
@@ -193,7 +193,7 @@ test('PUT /settings/layout timeout_scale: admin only, 1/2/4/null only, layout re
   assert.equal((await call('GET', '/api/ai/settings', 'admin')).json.timeout_scale_effective, 4);
 
   // Below 1x (and anything not on the list) is refused: the env var is the only way under 1.
-  for (const bad of [0.5, 3, 6, 'fast', -1]) {
+  for (const bad of [0.5, 3, 6, 'fast', -1, true, '2', [4], ' 4 ', { v: 2 }]) {
     const r = await call('PUT', '/api/ai/settings/layout', 'admin', { timeout_scale: bad });
     assert.equal(r.status, 400, `timeout_scale ${bad}`);
   }
@@ -233,14 +233,94 @@ test('the timeout_scale migration is idempotent: a second boot on the same datab
   const src = fs.readFileSync(path.join(__dirname, '..', 'db', 'database.js'), 'utf8');
   assert.match(src, /'ALTER TABLE ai_settings ADD COLUMN timeout_scale REAL'/);
   assert.throws(() => db.exec('ALTER TABLE ai_settings ADD COLUMN timeout_scale REAL'), /duplicate column/i);
-  // And a real second boot over the same file logs no migration failure.
-  const errors = [];
-  const orig = console.error;
-  console.error = (...a) => { errors.push(a.join(' ')); };
+  // ...and the boot loop counts exactly that error as "already applied", not as a failure. (Checked
+  // on the source rather than by booting the module a second time, which would open a second
+  // connection and swap the cached database module under the other tests.)
+  let msg = '';
+  try { db.exec('ALTER TABLE ai_settings ADD COLUMN timeout_scale REAL'); } catch (e) { msg = e.message; }
+  const benign = src.match(/if \(!\/(duplicate column name\|already exists)\/i\.test\(e\.message\)\)/);
+  assert.ok(benign, 'the boot loop\'s benign-error test is where it was');
+  assert.match(msg, new RegExp(benign[1], 'i'));
+});
+
+test('workspaceChoice takes numbers only: no coercion of true, strings or arrays', () => {
+  assert.equal(aiTimeout.workspaceChoice(2), 2);
+  for (const v of [true, '2', [4], ' 4 ', 0.5, 3, null, undefined, NaN]) assert.equal(aiTimeout.workspaceChoice(v), null, String(v));
+});
+
+test('speech-to-text is never scaled past its 10 minutes', () => {
+  const STT = 10 * 60 * 1000;
+  db.prepare('UPDATE ai_settings SET timeout_scale = 4 WHERE workspace_id = ?').run(WS);
+  assert.equal(Math.min(STT, aiTimeout.scaled(STT, WS)), STT);
+  process.env.AI_TIMEOUT_SCALE = '0.5';
+  db.prepare('UPDATE ai_settings SET timeout_scale = NULL WHERE workspace_id = ?').run(WS);
+  assert.equal(Math.min(STT, aiTimeout.scaled(STT, WS)), STT / 2, 'the env var may shorten it');
+});
+
+/* ------------------------------------------------------------------ the HTTP client's own clock */
+
+test('self-hosted: a slow model is not cut off by the HTTP client, only by our own (scaled) timer', async () => {
+  const { aiFetch } = require('../lib/ai-fetch');
+  // A model that sends its headers only when the whole answer is ready, like Ollama with stream:false.
+  const slow = http.createServer((req, res) => setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}'); }, 400));
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  // The global fetch stands in for undici with its header timeout shrunk below the model's delay:
+  // the self-hosted path must not go through it at all.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => { const cause = Object.assign(new Error('Headers Timeout Error'), { name: 'HeadersTimeoutError', code: 'UND_ERR_HEADERS_TIMEOUT' }); throw new TypeError('fetch failed', { cause }); };
   try {
-    delete require.cache[require.resolve('../db/database')];
-    const again = require('../db/database').db;
-    assert.ok(again.prepare('PRAGMA table_info(ai_settings)').all().some((c) => c.name === 'timeout_scale'));
-  } finally { console.error = orig; }
-  assert.deepEqual(errors.filter((l) => /migrat/i.test(l) && /fail/i.test(l)), []);
+    const r = await aiFetch(`http://127.0.0.1:${slow.address().port}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000) });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true });
+    // Our own timer still stops it, reported as an AbortError (a timeout to every caller).
+    await assert.rejects(aiFetch(`http://127.0.0.1:${slow.address().port}/x`, { signal: AbortSignal.timeout(100) }), (e) => e.name === 'AbortError');
+  } finally {
+    globalThis.fetch = realFetch;
+    slow.close();
+  }
+});
+
+test('self-hosted: redirects are followed like fetch, and the key does not follow to another origin', async () => {
+  const { selfHostedFetch } = require('../lib/ai-fetch');
+  const seen = [];
+  const b = http.createServer((req, res) => { seen.push({ host: 'b', auth: req.headers.authorization || null, method: req.method }); res.writeHead(200); res.end('B'); });
+  await new Promise((r) => b.listen(0, '127.0.0.1', r));
+  const a = http.createServer((req, res) => {
+    seen.push({ host: 'a', auth: req.headers.authorization || null, method: req.method });
+    if (req.url === '/same') { res.writeHead(307, { Location: '/final' }); return res.end(); }
+    if (req.url === '/final') { res.writeHead(200); return res.end('A'); }
+    res.writeHead(302, { Location: `http://localhost:${b.address().port}/` }); res.end();
+  });
+  await new Promise((r) => a.listen(0, '127.0.0.1', r));
+  try {
+    const r1 = await selfHostedFetch(`http://127.0.0.1:${a.address().port}/same`, { method: 'POST', headers: { Authorization: 'Bearer k' }, body: 'x' });
+    assert.equal(await r1.text(), 'A');
+    assert.deepEqual(seen.splice(0), [{ host: 'a', auth: 'Bearer k', method: 'POST' }, { host: 'a', auth: 'Bearer k', method: 'POST' }]);
+    const r2 = await selfHostedFetch(`http://127.0.0.1:${a.address().port}/away`, { method: 'POST', headers: { Authorization: 'Bearer k' }, body: 'x' });
+    assert.equal(await r2.text(), 'B');
+    assert.deepEqual(seen.splice(0), [{ host: 'a', auth: 'Bearer k', method: 'POST' }, { host: 'b', auth: null, method: 'GET' }]);
+  } finally { a.close(); b.close(); }
+});
+
+test('an undici header or body timeout counts as a timeout: the planned generation falls back to the one-shot', async () => {
+  const fx = require('../lib/ai-fetch');
+  const undiciTimeout = (code, name) => new TypeError('fetch failed', { cause: Object.assign(new Error(name), { code, name }) });
+  assert.equal(fx.isTimeoutError(undiciTimeout('UND_ERR_HEADERS_TIMEOUT', 'HeadersTimeoutError')), true);
+  assert.equal(fx.isTimeoutError(undiciTimeout('UND_ERR_BODY_TIMEOUT', 'BodyTimeoutError')), true);
+  assert.equal(fx.isTimeoutError(new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) })), false);
+
+  let n = 0;
+  fx._setTransport(async () => {
+    n++;
+    if (n === 1) throw undiciTimeout('UND_ERR_HEADERS_TIMEOUT', 'HeadersTimeoutError');   // the plan
+    const content = JSON.stringify({ background: '#000000', elements: [{ type: 'text', x: 10, y: 10, text: 'Fallback', fontSize: 60, color: '#FFFFFF' }] });
+    const body = JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] });
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => body, json: async () => JSON.parse(body) };
+  });
+  try {
+    const r = await call('POST', '/api/ai/generate-design', 'editor', { prompt: 'hello' });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(n, 2, 'the plan timed out and the one-shot ran');
+    assert.equal(r.json.elements.find((e) => e.type === 'text').text, 'Fallback');
+  } finally { fx._setTransport(null); }
 });

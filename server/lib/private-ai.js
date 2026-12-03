@@ -30,7 +30,7 @@ const net = require('net');
 const { db } = require('../db/database');
 const config = require('../config');
 const { decrypt } = require('./secretbox');
-const { aiFetch } = require('./ai-fetch');
+const { aiFetch, isTimeoutError } = require('./ai-fetch');
 const { chatCompletions } = require('./ai-upstream');
 const { isNeverAllowed, isPrivateOrLoopback } = require('./storage/endpoint-guard');
 const { isBlockedFor, isBlockedIp } = require('./ssrf-guard');
@@ -252,7 +252,7 @@ async function listModels({ baseUrl, apiKey, privateHosts, timeoutMs = LIST_TIME
       if (j && Array.isArray(j.data)) { names = j.data.map((m) => m && m.id).filter((x) => typeof x === 'string'); dialect = 'openai'; }
       else if (j && Array.isArray(j.models)) { names = j.models.map((m) => m && (m.name || m.model || m.id)).filter((x) => typeof x === 'string'); dialect = 'ollama'; }
     } else firstErr = `the server answered ${r.status}`;
-  } catch (e) { firstErr = e && e.name === 'AbortError' ? 'timed out' : String(e && e.message || e).slice(0, 160); }
+  } catch (e) { firstErr = isTimeoutError(e) ? 'timed out' : String(e && e.message || e).slice(0, 160); }
 
   if (!names) {
     // Ollama's native listing lives at the server root, not under /v1.
@@ -412,7 +412,7 @@ async function chatJson({ workspaceId, system, user, temperature = 0.2, timeoutM
       privateHosts: privateHostsFor(workspaceId),
     });
   } catch (e) {
-    return { error: 'Could not reach the AI server: ' + (e && e.name === 'AbortError' ? 'it took too long to answer' : 'connection failed') + '.', status: 400, code: 'unreachable' };
+    return { error: 'Could not reach the AI server: ' + (isTimeoutError(e) ? 'it took too long to answer' : 'connection failed') + '.', status: 400, code: 'unreachable' };
   } finally { clearTimeout(timer); }
   if (!res.ok) {
     // The status only: an upstream error body can echo the request, and the request is the content.

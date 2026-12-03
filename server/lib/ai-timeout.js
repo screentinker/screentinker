@@ -16,6 +16,10 @@
  * ⚠️ BELOW 1x ONLY THROUGH THE ENV VAR. A workspace admin can give their model more time, never
  * less than the defaults; an operator who knows every model here is fast may shorten them (0.5 min).
  *
+ * ⚠️ SPEECH-TO-TEXT IS NEVER SCALED PAST ITS 10 MINUTES (lib/a11y/captions.js). Captions run in an
+ * instance-wide slot (two at once for every tenant), so a 4x workspace holding one for 40 minutes
+ * would block everyone else. The scale may only shorten it (an env value below 1).
+ *
  * The scale changes our own timers only. Cancel-on-disconnect, the per-route rate limits and the
  * one-shot fallback all work exactly as they did; a proxy in front of the server (Cloudflare cuts a
  * request at 100 s) is not something a timer here can lengthen.
@@ -38,10 +42,9 @@ function envScale() {
   return clampScale(process.env.AI_TIMEOUT_SCALE) || 1;
 }
 
-/** A value a workspace admin may store, or null (meaning "use the instance default"). */
+/** A value a workspace admin may store (a NUMBER, one of WORKSPACE_CHOICES), or null. No coercion: true, "2", [4] are not choices. */
 function workspaceChoice(v) {
-  const n = Number(v);
-  return WORKSPACE_CHOICES.includes(n) ? n : null;
+  return typeof v === 'number' && WORKSPACE_CHOICES.includes(v) ? v : null;
 }
 
 /** The workspace's stored choice (null when unset, or when there is no such column or row). */

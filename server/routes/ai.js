@@ -14,7 +14,7 @@ const config = require('../config');
 const { encrypt, decrypt } = require('../lib/secretbox');
 const { generateImage } = require('../lib/image-gen');
 const { stripTags } = require('../lib/strip-tags');
-const { aiFetch } = require('../lib/ai-fetch');
+const { aiFetch, isTimeoutError } = require('../lib/ai-fetch');
 const { chatCompletions, scrubSecrets, sameOrigin } = require('../lib/ai-upstream');
 const { vetRequestHost } = require('../lib/storage/endpoint-guard');
 const fs = require('fs');
@@ -488,7 +488,7 @@ router.post('/test', async (req, res) => {
     });
   } catch (e) {
     clearTimeout(timer);
-    const why = e && e.name === 'AbortError' ? 'timed out' : scrubSecrets(String((e && e.message) || e), key);
+    const why = isTimeoutError(e) ? 'timed out' : scrubSecrets(String((e && e.message) || e), key);
     return res.json({ ok: false, status: null, error: ('Could not reach the endpoint: ' + why).slice(0, 300) });
   }
   clearTimeout(timer);
@@ -689,7 +689,7 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = aiTimeou
   } catch (e) {
     done();
     if (signal && signal.aborted && !timedOut) return cancelled;
-    if (e.name === 'AbortError') return { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true };
+    if (isTimeoutError(e)) return { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true };
     return { error: 'Could not reach the AI endpoint: ' + scrubSecrets(e.message, key), status: 502 };
   }
   if (!aiRes.ok) {

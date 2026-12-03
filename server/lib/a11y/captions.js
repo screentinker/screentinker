@@ -321,8 +321,11 @@ function start(db, { content, workspaceId, lang, actorReq }) {
       const headers = { 'content-type': mp.type };
       if (key) headers.authorization = `Bearer ${key}`;
       const ac = new AbortController();
-      // The 1x allowance, scaled by the workspace's "AI model speed" (lib/ai-timeout).
-      const timer = setTimeout(() => ac.abort(), require('../ai-timeout').scaled(STT_TIMEOUT_MS, workspaceId));
+      /*
+       * "AI model speed" (lib/ai-timeout) may shorten this but never lengthen it: a caption holds one
+       * of the instance-wide slots, and 4x would hold it for 40 minutes against every other tenant.
+       */
+      const timer = setTimeout(() => ac.abort(), Math.min(STT_TIMEOUT_MS, require('../ai-timeout').scaled(STT_TIMEOUT_MS, workspaceId)));
       let r;
       try {
         const doFetch = transport || require('../ai-fetch').aiFetch;
@@ -344,7 +347,7 @@ function start(db, { content, workspaceId, lang, actorReq }) {
       require('./index').invalidate(workspaceId);
     } catch (e) {
       job.status = 'failed';
-      job.error = e && e.name === 'AbortError' ? 'The speech-to-text endpoint took too long.' : String((e && e.message) || e).slice(0, 300);
+      job.error = require('../ai-fetch').isTimeoutError(e) ? 'The speech-to-text endpoint took too long.' : String((e && e.message) || e).slice(0, 300);
     } finally {
       job.finished_at = Math.floor(Date.now() / 1000);
       running--;

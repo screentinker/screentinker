@@ -1,7 +1,7 @@
 'use strict';
 
 // Every request here goes to an admin-configured endpoint, or to a URL one returned: lib/ai-fetch.
-const { aiFetch } = require('./ai-fetch');
+const { aiFetch, isTimeoutError } = require('./ai-fetch');
 const { warnUpstreamFailure, scrubSecrets, errorParam } = require('./ai-upstream');
 
 // #41 Phase 2: text-to-image for AI signage. Two backends, both BYO/self-hostable:
@@ -242,7 +242,7 @@ async function generateImage(opts) {
     return await comfyGenerate(baseUrl, prompt, model, width, height, controller.signal, fx);
   } catch (e) {
     if (outer && outer.aborted) throw Object.assign(new Error('image generation cancelled'), { cancelled: true });
-    if (e.name === 'AbortError') throw new Error('image generation timed out');
+    if (isTimeoutError(e)) throw new Error('image generation timed out');
     throw e;
   } finally {
     clearTimeout(timer);

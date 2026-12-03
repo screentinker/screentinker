@@ -18,7 +18,7 @@
  * characters here and only ever reach the page through esc()/textContent.
  */
 
-const { aiFetch } = require('./ai-fetch');
+const { aiFetch, isTimeoutError } = require('./ai-fetch');
 const { scrubSecrets } = require('./ai-upstream');
 // Linear, unlike /\/+$/ on a long run of slashes (lib/trim-trailing.js).
 const { trimTrailing } = require('./trim-trailing');
@@ -225,7 +225,7 @@ async function discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs = 15000
       firstErr = `the endpoint answered ${r.status}${t ? ': ' + t.replace(/\s+/g, ' ').slice(0, 300) : ''}`;
     }
   } catch (e) {
-    firstErr = e && e.name === 'AbortError' ? 'timed out' : String((e && e.message) || e);
+    firstErr = isTimeoutError(e) ? 'timed out' : String((e && e.message) || e);
   }
   if (!raw) {
     let root = null;

@@ -135,7 +135,7 @@ Every AI timeout is multiplied by one number, the **AI model speed** (`server/li
 | **Test** | 30 s |
 | Model discovery (**Load models**, the check on Save, Local / private) | 15 s (6 s for the check on Save) |
 | Local / private chat calls (starter content, suggestions) | 180 s |
-| Speech-to-text (captions) | 10 min |
+| Speech-to-text (captions) | 10 min, and never longer: a slower setting does not lengthen it (below) |
 
 At 2x a sign gets 120 s to plan, 360 s for the fallback and an 11-minute ceiling; at 4x everything
 is four times as long. The scale is:
@@ -146,7 +146,15 @@ is four times as long. The scale is:
 3. 1x.
 
 A workspace can only give its model more time. Shortening the defaults (down to 0.5x) is for the
-server operator, through `AI_TIMEOUT_SCALE`. Closing the page still stops the request to your
+server operator, through `AI_TIMEOUT_SCALE`. Speech-to-text is the exception: captions run in two
+slots shared by the whole server, so its 10 minutes are never lengthened (the env var can still
+shorten them).
+
+On a self-hosted server the requests to your endpoint are made without Node's built-in fetch,
+whose own 300-second header and body limits would otherwise end a slow local model's answer
+(Ollama, LM Studio and llama.cpp send nothing until the answer is complete) whatever this setting
+says. If the HTTP client does time out, that counts as a timeout: sign generation still falls back
+to the single prompt. Closing the page still stops the request to your
 endpoint at once, whatever the scale. Hosted AI image credits are unaffected: hosted providers keep
 their own timeout.
 

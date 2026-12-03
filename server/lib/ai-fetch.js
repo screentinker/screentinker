@@ -11,7 +11,8 @@
  * came back to the tenant. Now every resolved address is vetted (lib/storage/endpoint-guard), the
  * socket is pinned to it (no DNS rebinding), and redirects are not followed.
  *
- * Self-hosted instances keep plain fetch: pointing at Ollama on localhost or the LAN is the point.
+ * Self-hosted instances skip the address checks: pointing at Ollama on localhost or the LAN is the
+ * point. They do NOT use the global fetch, though (see selfHostedFetch below).
  *
  * Returns a small fetch-shaped object (ok, status, headers.get, text, json, arrayBuffer) so the
  * call sites read the same as before. An aborted signal rejects with name 'AbortError', as fetch does.
@@ -85,6 +86,25 @@ async function guardedFetch(urlString, { method = 'GET', headers = {}, body = nu
   };
 }
 
+// Self-hosted requests: node:http with no clock of its own (lib/ai-fetch-local.js says why).
+const { selfHostedFetch } = require('./ai-fetch-local');
+
+/*
+ * Is this error a timeout of the HTTP client itself (not our AbortController)? undici's own
+ * header and body timeouts (UND_ERR_HEADERS_TIMEOUT / UND_ERR_BODY_TIMEOUT, usually as the `cause`
+ * of "fetch failed"), and a socket timeout. Callers report these as a timeout, which lets the
+ * planned generation fall back to the one-shot prompt instead of treating them as fatal.
+ */
+function isClientTimeout(e) {
+  for (let x = e, i = 0; x && i < 4; x = x.cause, i++) {
+    const code = String(x.code || '');
+    const name = String(x.name || '');
+    if (code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT') return true;
+    if (name === 'HeadersTimeoutError' || name === 'BodyTimeoutError' || name === 'ConnectTimeoutError' || name === 'TimeoutError') return true;
+  }
+  return false;
+}
+
 let override = null;
 /** Tests point this at a pretend endpoint; null restores the real transport. */
 function _setTransport(fn) { override = fn || null; }
@@ -92,11 +112,14 @@ function _setTransport(fn) { override = fn || null; }
 function aiFetch(url, opts) {
   if (override) return override(url, opts);
   if (config.selfHosted) {
-    // privateHosts is ours, not fetch's: dropped so the request is exactly what it was before.
-    if (opts && opts.privateHosts) { const { privateHosts, ...rest } = opts; return fetch(url, rest); } // eslint-disable-line no-unused-vars
-    return fetch(url, opts);
+    // privateHosts is ours: on a self-hosted server every address is reachable anyway.
+    if (opts && opts.privateHosts) { const { privateHosts, ...rest } = opts; return selfHostedFetch(url, rest); } // eslint-disable-line no-unused-vars
+    return selfHostedFetch(url, opts);
   }
   return guardedFetch(url, opts);
 }
 
-module.exports = { aiFetch, guardedFetch, _setTransport };
+/** A timeout of either kind: our own AbortController timer, or the HTTP client's own (isClientTimeout). */
+function isTimeoutError(e) { return !!(e && (e.name === 'AbortError' || isClientTimeout(e))); }
+
+module.exports = { aiFetch, guardedFetch, selfHostedFetch, isClientTimeout, isTimeoutError, _setTransport };
