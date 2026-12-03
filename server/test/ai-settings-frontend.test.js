@@ -187,6 +187,32 @@ test('the pickers are real <select>s over a typed field, not a datalist', () => 
   assert.match(SRC, /api\.aiSaveSettings\(\{ \.\.\.data, check: true \}\)/);
 });
 
+test('review fixes on #1062: Azure, page open, Test order, key state, STT, labels', () => {
+  // (1) Azure never keeps the previous provider's address, and nothing is sent until the resource gives one.
+  const ap = SRC.slice(SRC.indexOf('function applyProvider('), SRC.indexOf("$('#aiProvider').addEventListener"));
+  assert.match(ap, /if \(p\.id === 'azure'\) \{[\s\S]*detectProvider\(\$\('#aiBaseUrl'\)\.value\.trim\(\)\) !== 'azure'\) \$\('#aiBaseUrl'\)\.value = azureBaseUrl\(/);
+  assert.match(ap, /if \(\$\('#aiBaseUrl'\)\.value\) discover\(\);\s*return;/);
+  assert.match(SRC, /providerOf\(\)\.id === 'azure' && detectProvider\(base_url\) !== 'azure'\) \{ msg\.textContent = t\('ai_settings\.need_azure_resource'\); return; \}/);
+  // (2) the page opening only offers; choosing happens when the admin asked
+  assert.match(SRC, /if \(test\) applyPicks\(picked\); else offerPicks\(picked\);/);
+  // (4) only the latest Test writes the status
+  const rt = SRC.slice(SRC.indexOf('async function runTest('), SRC.indexOf("$('#aiTestBtn').addEventListener"));
+  assert.match(rt, /const seq = \+\+state\.testSeq;/);
+  assert.equal((rt.match(/if \(seq !== state\.testSeq\) return;/g) || []).length, 2);
+  // (5) key placeholders follow what the server kept
+  assert.match(SRC, /cur = \{ \.\.\.cur, \.\.\.\(await api\.aiGetSettings\(\)\) \};[\s\S]{0,200}keyPlaceholders\(\);/);
+  // (6) speech-to-text is offered, never filled in
+  assert.doesNotMatch(SRC, /\.placeholder = sug\.speech/);
+  assert.match(SRC, /offer\(\$\('#aiSttMsg'\), t\('ai_settings\.suggested', \{ model: sug\.speech \}\), \$\('#aiSttModel'\), sug\.speech\);/);
+  // (8) visible labels point at the type-a-name fields, the pickers carry their own names
+  for (const id of ['aiModel', 'aiImageModel', 'aiSttModel']) assert.match(SRC, new RegExp(`<label for="${id}">`), id);
+  for (const id of ['aiModelSelect', 'aiImageModelSelect', 'aiSttModelSelect']) {
+    assert.doesNotMatch(SRC, new RegExp(`<label for="${id}">`), id);
+    assert.match(SRC, new RegExp(`<select id="${id}" class="input" hidden aria-label="\\$\\{esc\\(`), id);
+  }
+  for (const k of ['ai_settings.offer_wrong_kind', 'ai_settings.use_model', 'ai_settings.need_azure_resource']) assert.ok(defined.has(k), k);
+});
+
 test('API key fields opt out of password managers', () => {
   const inputs = [...SRC.matchAll(/<input id="(aiKey|aiImageKey|aiSttKey)"[^>]*>/g), ...read('js/components/private-ai.js').matchAll(/<input id="(paiKey)"[^>]*>/g)];
   assert.equal(inputs.length, 4);
