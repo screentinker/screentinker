@@ -14,6 +14,19 @@
 # fetch lines are printed (-q, not -qq) so the next stall names the host it stalled on. The install
 # itself then runs with --no-download and no timeout, because killing dpkg halfway through
 # unpacking would leave the runner in a worse state than the stall did.
+#
+# DEB CACHE (.github/actions/apt-cached). The same mirror then failed jobs outright ("could not
+# fetch in 3 attempts"), so the jobs no longer ask it at all when they can help it. With
+# APT_DEB_CACHE=<dir> set:
+#   - if <dir> holds a MANIFEST equal to this call's (runner image, arch, packages) and every file
+#     in its SHA256SUMS matches, the packages are installed from <dir>/archives with the apt lists
+#     saved in <dir>/lists, with no network at all;
+#   - otherwise (miss, mismatch, corrupt file, or a failed offline install) the dir is emptied and
+#     the retried download above fills it, then MANIFEST + SHA256SUMS are written and
+#     `save=true` goes to $GITHUB_OUTPUT so the action stores it.
+# The .debs are only valid for the image they were resolved against (they fill exactly the gaps
+# in THAT image's installed set), which is why the image version is in both the cache key and the
+# MANIFEST. Without APT_DEB_CACHE the script behaves exactly as before.
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -26,11 +39,55 @@ UPDATE_SECS=120
 DOWNLOAD_SECS=180
 ATTEMPTS=3
 
+CACHE_DIR="${APT_DEB_CACHE:-}"
+ARCHIVE_OPTS=()
+
+all_installed() {
+  local p
+  for p in "$@"; do
+    dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -qx 'install ok installed' || return 1
+  done
+}
+
+if all_installed "$@"; then
+  echo "$* already installed on this runner image; nothing to do"
+  exit 0
+fi
+
+if [ -n "$CACHE_DIR" ]; then
+  MANIFEST="image=${ImageOS:-unknown}/${ImageVersion:-unknown} arch=$(dpkg --print-architecture) packages=$*"
+  # The package lists are cached with the .debs. apt cannot be handed the .debs as files instead
+  # (`apt-get install ./*.deb` with no lists stops at "Pathname to install is not absolute" on
+  # upgraded base packages such as bsdutils), and with the lists of the run that downloaded them
+  # apt resolves the very same set and finds every file already in archives/.
+  CACHE_OPTS=(-o "Dir::State::Lists=$CACHE_DIR/lists/" -o "Dir::Cache::archives=$CACHE_DIR/archives/")
+  if [ -s "$CACHE_DIR/MANIFEST" ] && [ -s "$CACHE_DIR/SHA256SUMS" ]; then
+    if [ "$(cat "$CACHE_DIR/MANIFEST")" != "$MANIFEST" ]; then
+      echo "::warning::apt deb cache is for '$(cat "$CACHE_DIR/MANIFEST")', not '$MANIFEST'; downloading instead"
+    elif ! (cd "$CACHE_DIR" && sha256sum --quiet --strict -c SHA256SUMS); then
+      echo "::warning::apt deb cache failed its checksums; downloading instead"
+    else
+      echo "installing $* from the apt deb cache (no network)"
+      if sudo apt-get "${APT_OPTS[@]}" "${CACHE_OPTS[@]}" -qq -y install --no-download "$@" && all_installed "$@"; then
+        exit 0
+      fi
+      echo "::warning::installing from the apt deb cache failed; repairing dpkg and downloading instead"
+      sudo dpkg --configure -a || true
+    fi
+  elif [ -e "$CACHE_DIR" ]; then
+    echo "apt deb cache at $CACHE_DIR is empty or incomplete; downloading"
+  fi
+  mkdir -p "$CACHE_DIR"
+  sudo find "$CACHE_DIR" -mindepth 1 -delete
+  mkdir -p "$CACHE_DIR/archives" "$CACHE_DIR/lists"
+  ARCHIVE_OPTS=(-o "Dir::Cache::archives=$CACHE_DIR/archives/")
+fi
+
 attempt=1
 while :; do
   echo "apt attempt $attempt/$ATTEMPTS: update (limit ${UPDATE_SECS}s), download $* (limit ${DOWNLOAD_SECS}s)"
   if sudo timeout "$UPDATE_SECS" apt-get "${APT_OPTS[@]}" -q update \
-    && sudo timeout "$DOWNLOAD_SECS" apt-get "${APT_OPTS[@]}" -q -y install --download-only "$@"; then
+    && sudo timeout "$DOWNLOAD_SECS" apt-get "${APT_OPTS[@]}" "${ARCHIVE_OPTS[@]}" -q -y install --download-only "$@"; then
     break
   fi
   if [ "$attempt" -ge "$ATTEMPTS" ]; then
@@ -42,4 +99,20 @@ while :; do
   sleep 10
 done
 
-sudo apt-get "${APT_OPTS[@]}" -qq -y install --no-download "$@"
+sudo apt-get "${APT_OPTS[@]}" "${ARCHIVE_OPTS[@]}" -qq -y install --no-download "$@"
+
+if [ -n "$CACHE_DIR" ]; then
+  # Keep the .debs and the lists that resolved them, without apt's root-only lock and partial/
+  # (they would break the cache save), hand the dir back to the runner user, record what it is for.
+  if compgen -G "$CACHE_DIR/archives/*.deb" >/dev/null; then
+    sudo find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -exec cp -t "$CACHE_DIR/lists/" {} +
+    sudo rm -rf "$CACHE_DIR/archives/partial" "$CACHE_DIR/archives/lock"
+    sudo chown -R "$(id -u):$(id -g)" "$CACHE_DIR"
+    (cd "$CACHE_DIR" && find archives lists -type f -print0 | sort -z | xargs -0 sha256sum -- > SHA256SUMS)
+    printf '%s\n' "$MANIFEST" > "$CACHE_DIR/MANIFEST"
+    echo "apt deb cache filled: $(find "$CACHE_DIR/archives" -name '*.deb' | wc -l) .debs + lists, $(du -sh "$CACHE_DIR" | cut -f1)"
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
+  else
+    sudo find "$CACHE_DIR" -mindepth 1 -delete
+  fi
+fi

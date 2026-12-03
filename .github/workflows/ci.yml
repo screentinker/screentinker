@@ -60,7 +60,8 @@ jobs:
   #
   # ⚠️ TIMEOUTS. Every job here has a timeout-minutes; without one a stuck job holds its runner for
   # GitHub's default six hours. A shard's test step takes 5-9 minutes, so 30 is about three times a
-  # normal shard with room for a slow apt mirror (bounded separately by .github/scripts/apt-install.sh).
+  # normal shard with room for a slow apt mirror on a cache miss (.github/actions/apt-cached, bounded by
+  # .github/scripts/apt-install.sh).
   # A shard that times out ends failed/cancelled, never success, so the `test "$RESULT" = success`
   # check in the aggregate still fails it; that is why the aggregates compare against success rather
   # than testing for failure.
@@ -106,7 +107,9 @@ jobs:
           cache-dependency-path: server/package-lock.json
       # The filter test needs fail2ban-regex installed. ffmpeg: the stream-out tests (the mixer's
       # self-hosted streaming) skip without it, so without it here they would never run in CI.
-      - run: ../.github/scripts/apt-install.sh fail2ban ffmpeg
+      - uses: ./.github/actions/apt-cached
+        with:
+          packages: fail2ban ffmpeg
       - run: npm ci
       - run: npm test -- --test-shard=${{ matrix.shard }}/4
 
@@ -148,7 +151,9 @@ jobs:
           node-version: '22.14.0'
           cache: npm
           cache-dependency-path: server/package-lock.json
-      - run: ../.github/scripts/apt-install.sh fail2ban ffmpeg
+      - uses: ./.github/actions/apt-cached
+        with:
+          packages: fail2ban ffmpeg
       - run: npm ci
       - run: npm test -- --test-shard=${{ matrix.shard }}/4
 
@@ -209,7 +214,9 @@ jobs:
       # two shows up as a failing assertion rather than as agreement between one driver and itself.
       # The filter test needs fail2ban-regex installed. ffmpeg: the stream-out tests (the mixer's
       # self-hosted streaming) skip without it, so without it here they would never run in CI.
-      - run: ../.github/scripts/apt-install.sh fail2ban ffmpeg
+      - uses: ./.github/actions/apt-cached
+        with:
+          packages: fail2ban ffmpeg
       - run: npm ci
       - name: Confirm the fallback really is what the server picks here
         run: |
@@ -275,7 +282,8 @@ jobs:
   roku:
     name: Roku player (compile, vectors, protocol)
     runs-on: ubuntu-latest
-    # ~3 minutes normally; 25 leaves room for apt-install.sh's worst case (three bounded attempts).
+    # ~3 minutes normally; 25 leaves room for apt-install.sh's worst case on an apt cache miss (three
+    # bounded attempts).
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -301,7 +309,9 @@ jobs:
       # 501 and skipped; the run still checks pairing, the playlist, the native clock, the video
       # request, tz_table and the roku family. (ffmpeg makes the test video.)
       - name: Install ffmpeg
-        run: .github/scripts/apt-install.sh ffmpeg
+        uses: ./.github/actions/apt-cached
+        with:
+          packages: ffmpeg
       - name: Whole app in the simulator
         run: node roku/tests/run-app.js --seconds 80
         env:
