@@ -250,6 +250,10 @@ export async function mountAiSettings(host) {
       <div class="ai-set-hint" id="aiSttMsg" role="status"></div>
       <div class="ai-set-hint">${esc(t('a11y.stt.privacy'))}</div></div>
 
+    <h4>${esc(t('ai_settings.layout_title'))}</h4>
+    <label class="ai-set-check"><input type="checkbox" id="aiLayoutReview"> <span>${esc(t('ai_settings.layout_review'))}</span></label>
+    <p class="ai-set-hint">${esc(t('ai_settings.layout_review_hint'))}</p>
+
     <ul class="ai-set-warnings" id="aiWarnings" hidden></ul>
     <div class="ai-set-status" id="aiSaveStatus" role="status" aria-live="polite"></div>
     <div class="ai-set-actions">
@@ -259,6 +263,19 @@ export async function mountAiSettings(host) {
 
   const $ = (sel) => host.querySelector(sel);
   const state = { models: null, imageModels: null, seq: 0, testSeq: 0 };
+  // Set by property: the template above holds only escaped text.
+  $('#aiLayoutReview').checked = !!cur.layout_review;
+
+  /*
+   * The layout review switch saves through its own route (PUT /api/ai/settings/layout), so it is
+   * kept for the Local / private provider too, whose settings save elsewhere. Only sent on a change.
+   */
+  async function saveLayoutReview() {
+    const want = $('#aiLayoutReview').checked;
+    if (want === !!cur.layout_review) return;
+    const r = await api.aiSaveLayoutSettings({ layout_review: want });
+    cur = { ...cur, layout_review: !!(r && r.layout_review) };
+  }
 
   // Choices and states set by property, so the template above holds only escaped text.
   $('#aiProvider').replaceChildren(...PROVIDERS.map((p) => {
@@ -625,6 +642,7 @@ export async function mountAiSettings(host) {
     btn.disabled = true;
     try {
       saveStatus('', '');
+      await saveLayoutReview();
       if (localActive()) {
         if (await privateAi.save()) {
           const sw = (await saveStt()) || [];

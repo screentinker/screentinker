@@ -3707,6 +3707,12 @@ const migrations = [
   // been read, this index is (nearly) empty, so every later boot costs one probe instead of a walk
   // of the whole content table in the first page query.
   'CREATE INDEX IF NOT EXISTS idx_content_taken_at_null ON content(id) WHERE taken_at IS NULL',
+  /*
+   * AI layout review (lib/ai-layout.js, docs/ai-settings.md): 1 = after the planned layout is
+   * computed and linted, ask the workspace's model to critique it once more. Nullable and additive:
+   * NULL is off, which is the default.
+   */
+  'ALTER TABLE ai_settings ADD COLUMN layout_review INTEGER',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.

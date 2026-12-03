@@ -64,6 +64,8 @@ URL to use instead (Copilot has no OpenAI-compatible API).
 5. **Save** stores the settings and lists any warnings under the form. Warnings never block a save.
 6. **Speech-to-text** (captions) uses the same endpoint and key unless **Use the same endpoint and key
    as text** is unticked.
+7. **Sign layouts: Review layouts with a second AI pass** (off by default). See below. Saved by its
+   own request, so it also applies when the Local / private provider is chosen.
 
 Key fields are marked so password managers do not fill a saved login password into them.
 
@@ -71,6 +73,52 @@ Every "AI settings" button (Designer, Slides, Accessibility) and every "AI is no
 links here (`#/settings?section=ai`); from the Designer and Slides it opens in a new tab, so work in
 the editor is not lost. People who are not workspace admins are told to ask one.
 
+
+## How AI signs are laid out
+
+The Designer's **Generate** and the slide editor's **Generate with AI** no longer ask the model for
+coordinates. Models are bad at inventing percentages, and asked to, they write one big headline
+and cram every other value into a single line (a scoreboard came back as "00-00" plus
+"HOME | Q1 10:00 | AWAY | F 0-0"). Instead (`server/lib/ai-layout.js`):
+
+1. **Plan.** The model splits the canvas into rows (height weights) and each row into named
+   regions (width weights), one piece of information per region. For common sign types
+   (scoreboard, menu board, schedule, KPI board, welcome/wayfinding, promotion, countdown) a
+   starter grid picked by keywords in the prompt is offered as a hint.
+2. **Fill.** The model fills each region with elements that have a role (headline, label, value,
+   body, caption, item, accent), a relative size (xl/lg/md/sm), an alignment and the words. On
+   slides, changing values (scores, clock, prices, times) get a named field such as
+   `home_score`, which becomes the element's slot, so it can be edited or bound to a data source
+   later like any other slide field.
+3. **Layout.** ScreenTinker turns that into boxes: a safe margin, gutters and padding, every text
+   fitted to its box from its character widths, centred by construction, and the same size for
+   matching elements side by side (home and away).
+4. **Check.** A built-in check fixes text that does not fit, overlaps, falls below the readable
+   size or has poor contrast against what is behind it (WCAG ratios, and the size rule from
+   Accessibility). What it cannot fix is reported in the generator's `layout.notes`.
+5. **Review (optional).** With **Review layouts with a second AI pass** on, the model also sees
+   the finished layout as JSON (boxes, sizes, colours, the check's findings) and may shorten
+   words or change sizes and colours. It cannot move anything; the layout is computed and
+   checked again afterwards.
+
+Both passes are told the canvas size and orientation (the deck's shape at 1080 on its short side
+for slides, 1920x1080 for the Designer) and the viewing distance and screen size: from the
+request, then Settings > Accessibility, else 3 m and 55 inches.
+
+What does not fit is left out as whole elements, least important first (captions, then accents
+and body text), and listed in `layout.notes`; a text is never cut in half to meet a limit. The
+Designer draws each wrapped line as its own element, so a planned design stays within 34 elements.
+
+If the plan or the fill comes back unusable, generation falls back to the single prompt it used
+before, so nothing that worked stops working. A press makes at most four requests to your text
+endpoint (plan, fill, the optional review and the fallback), all on the workspace's own key and
+through the same endpoint checks. Slow models keep working: the plan gets 60 seconds and the fill
+90, and whenever either fails or runs out of time the single prompt still gets its full old
+180-second budget on top, so a model that answered the old prompt in time still does. A press
+never takes longer than 5.5 minutes; the review only runs when at least 45 seconds of that are
+left. Closing the page stops the request to your endpoint, and any image generation still to come
+for that press. Generated text never uses hosted AI credits, which pay for
+images only.
 
 ## How models are classified
 
@@ -122,13 +170,17 @@ sends it); the URL checks always run.
 - `POST /api/ai/models` `{ base_url, api_key?, which? }` returns `{ models: [id], entries: [{ id, kind }], dialect, suggested: { chat, image, speech } }`. `which: "image"` uses the saved image key. The saved key is used only when `base_url` is on the same origin it was saved for.
 - `POST /api/ai/test` `{ base_url?, model?, api_key? }` (defaults: the saved settings) returns `{ ok: true, ms, reply }` or `{ ok: false, status, error }`, always HTTP 200 so the provider's words survive a proxy.
 - `PUT /api/ai/settings` returns `{ ok: true, warnings }`.
-- `GET /api/ai/settings` includes `warnings` about the saved URLs (no network).
+- `GET /api/ai/settings` includes `warnings` about the saved URLs (no network), and `layout_review`.
+- `PUT /api/ai/settings/layout` `{ layout_review: true|false }` turns the layout review pass on or off.
+- `POST /api/ai/generate-slide` and `POST /api/ai/generate-design` (editor) accept optional
+  `width`, `height` (slides only), `viewing_distance_m` and `screen_diagonal_in`, and
+  answer with an extra `layout` object (`planned`, `archetype`, `regions`, `reviewed`, `fixes`, `dropped`, `notes`).
 
 Keys follow their host, never the other way round: an image or speech-to-text request with no key
 of its own uses the text key only when its endpoint is on the text endpoint's origin, and moving
 any endpoint to another host without typing a key drops the saved key for it.
 
-`/api/ai/models`, `/api/ai/test`, `PUT /api/ai/settings` and `PUT /api/accessibility/stt` are limited to 20 requests a minute each: every one of them can be a request on the workspace's own metered key.
+`/api/ai/models`, `/api/ai/test`, `PUT /api/ai/settings` (and `/settings/layout`) and `PUT /api/accessibility/stt` are limited to 20 requests a minute each: every one of them can be a request on the workspace's own metered key.
 
 Every request goes through the same outbound guard as generation (`endpointAllowed`, the private-AI
 host rules, `lib/ai-fetch`). Keys are never returned or logged; upstream error text is scrubbed of

@@ -173,7 +173,8 @@ test('nonsense numbers are clamped rather than rejected', () => {
 test('a runaway element count is capped', () => {
   const many = Array.from({ length: 40 }, (_, i) => ({ slot: `s${i}`, kind: 'body', box: {} }));
   const { spec, settled } = through({ elements: many, fields: {} });
-  assert.ok(spec.template.elements.length <= 8, `got ${spec.template.elements.length} elements`);
+  // 20 since planned layouts (one element per data value): still well under the renderer's own cap.
+  assert.ok(spec.template.elements.length <= 20, `got ${spec.template.elements.length} elements`);
   assert.ok(settled.elements.length <= slideRender.MAX_ELEMENTS);
 });
 

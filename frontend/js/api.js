@@ -1054,10 +1054,13 @@ export const api = {
   setScreenShareWorkspace: (wsId, enabled) => request(`/screen-share/workspace/${encodeURIComponent(wsId)}`, { method: 'PUT', body: JSON.stringify({ enabled: !!enabled }) }),
   aiGetSettings: () => request('/ai/settings'),
   aiSaveSettings: (data) => request('/ai/settings', { method: 'PUT', body: JSON.stringify(data) }),
+  // Settings > AI "Review layouts with a second AI pass" (server/lib/ai-layout.js critique).
+  aiSaveLayoutSettings: (data) => request('/ai/settings/layout', { method: 'PUT', body: JSON.stringify(data) }),
   aiGenerateDesign: (prompt) => request('/ai/generate-design', { method: 'POST', body: JSON.stringify({ prompt }) }),
   /* A whole SLIDE from a sentence: {template, fields}, ready to drop onto the editor's canvas.
    * Shaped differently from generate-design because a slide keeps layout and words apart. */
-  aiGenerateSlide: (prompt) => request('/ai/generate-slide', { method: 'POST', body: JSON.stringify({ prompt }) }),
+  // dims: the deck's shape ({ width, height }), so the planned layout is built for that canvas.
+  aiGenerateSlide: (prompt, dims) => request('/ai/generate-slide', { method: 'POST', body: JSON.stringify({ prompt, ...(dims || {}) }) }),
   // Generates a picture AND ingests it into the content library, returning a real content_id — a
   // slide references its background by id because the file has to reach a screen and be playable
   // with the WAN down, which an inline data: URL never could.
