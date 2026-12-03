@@ -355,6 +355,12 @@ router.post('/', (req, res) => {
  * workspace, so a legitimate widget is always in the page's workspace (a head-office widget played
  * on store screens through a corporate playlist stays in head office's workspace). A widget another
  * workspace made by hand keeps framing the public render; it is just not the page owner's to manage.
+ * The multitenancy migration never put a page and its widget in different workspaces of one org
+ * (widgets.team_id was never written). The only legacy mismatch is a pre-multitenancy superadmin's
+ * widget framing another user's page, and that widget always landed in a DIFFERENT org: it keeps
+ * framing the public render (showing saves on its next reload) but neither blocks nor receives the
+ * owner's deletes and saves. Do not widen this to "same owner in the same org" or migrate such
+ * pairs together: either would recreate the cross-tenant link this check removes.
  * A PLATFORM TEMPLATE (workspace_id NULL) is meant for every workspace, so its widgets are matched
  * everywhere; only platform admins can save or delete one (checkKioskWrite).
  */
