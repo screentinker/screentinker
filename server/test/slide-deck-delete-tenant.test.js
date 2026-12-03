@@ -155,3 +155,19 @@ test('a viewer cannot delete a deck or its published widgets', async () => {
   assert.ok(db.prepare('SELECT 1 FROM slide_decks WHERE id = ?').get(deck.id), 'deck kept');
   for (const id of deck.own) assert.ok(widgetExists(id), `widget ${id} kept`);
 });
+
+test('even a bad server record cannot reach outside the deck\'s workspace', async () => {
+  // published_widget_ids is server-written, but the delete is pinned to the workspace anyway. A
+  // foreign id in the record (an import or replication gone wrong) must still be left alone.
+  slideWidget('w-dd-sib-3', WS_SIB, OWNER_A);
+  slideWidget('w-dd-orgb-3', WS_B, OWNER_B);
+  const deck = await publishedDeck('Bad record');
+  db.prepare('UPDATE slide_decks SET published_widget_ids = ? WHERE id = ?')
+    .run(JSON.stringify([...deck.own, 'w-dd-sib-3', 'w-dd-orgb-3']), deck.id);
+
+  const del = await call('DELETE', `/${deck.id}?with_published=1`);
+  assert.equal(del.status, 200);
+  assert.ok(widgetExists('w-dd-sib-3'));
+  assert.ok(widgetExists('w-dd-orgb-3'));
+  assert.deepEqual(del.body, { success: true, removed_widgets: deck.own.length, playlist_kept: true });
+});
