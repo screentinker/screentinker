@@ -71,6 +71,17 @@ function emitMuteChanged(req, item, muted) {
       if (hasComposable && pl.published_composable) { try { comp = JSON.parse(pl.published_composable); } catch (_) { comp = null; } }
       const changed = flip(snap);
       const compChanged = Array.isArray(comp) && flip(comp);
+      /*
+       * The released rows (published_structure) follow too. In an approval workspace a system
+       * republish rebuilds the playlist from them (routes/playlists.js systemRepublishMode), and a
+       * structure still saying muted=0 would quietly undo this live toggle at the next expiry sweep.
+       */
+      try {
+        const st = db.prepare('SELECT workspace_id, published_structure FROM playlists WHERE id = ?').get(playlistId);
+        // Approval workspaces only (the only ones rebuilt from it): elsewhere the column is untouched.
+        const rows = st && st.published_structure && require('./release-policy').approvalRequired(db, st.workspace_id) ? JSON.parse(st.published_structure) : null;
+        if (Array.isArray(rows) && flip(rows)) db.prepare('UPDATE playlists SET published_structure = ? WHERE id = ?').run(JSON.stringify(rows), playlistId);
+      } catch (_) { /* no column (embedded schema), or an unreadable structure: the snapshot patch still stands */ }
       if (changed || compChanged) {
         // As system: the route already authorised the mute; this keeps head office's flattened copy
         // in step, which the corporate backstop would otherwise judge as a publish by the caller.

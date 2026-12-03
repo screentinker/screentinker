@@ -111,6 +111,9 @@ function updateSettings(db, { workspaceId, requireApproval, reviewerIds, actor, 
       }
       if (want !== ws.require_approval) {
         db.prepare('UPDATE workspaces SET require_approval = ? WHERE id = ?').run(want, workspaceId);
+        // From now on its playlists are rebuilt from their released rows: bring their mute flags in
+        // line with what screens play first (lib/released-mute.js).
+        if (want) require('./released-mute').syncReleasedMute(db, { workspaceId });
         let cancelled = 0;
         if (!want) {
           // Turning approval off never publishes what was waiting: every open submission is closed

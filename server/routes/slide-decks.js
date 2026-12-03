@@ -240,7 +240,8 @@ function publishDeckNow(deck, req) {
   });
   db.prepare('UPDATE slide_decks SET doc = ?, playlist_id = ?, published_widget_ids = ?, updated_at = ? WHERE id = ?')
     .run(JSON.stringify(out.doc), out.playlistId, JSON.stringify(out.publishedWidgetIds), nowSec(), deck.id);
-  require('./playlists').publishPlaylist(out.playlistId, req);
+  // `release`: reached only through releaseSlideDeck, past the gate.
+  require('./playlists').publishPlaylist(out.playlistId, req, undefined, { release: true });
   /*
    * A slide edited here may also play outside this deck's playlist: added by hand to another
    * playlist, or a banner in a layout zone. The deck's republish pushes only its own screens, so

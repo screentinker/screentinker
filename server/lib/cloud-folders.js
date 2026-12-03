@@ -319,11 +319,23 @@ function syncPlaylistItems(db, folder, listing = null) {
   return out;
 }
 
-/** Publish one of the folder's playlists, unless the workspace requires review (then it waits as a draft). */
-function publishIfAllowed(db, folder, pid = folder.playlist_id) {
+/**
+ * Publish one of the folder's playlists, unless the workspace requires review: then it waits as a
+ * draft. ⚠️ Marked draft (and recorded as a revision by the sync), exactly as an editor's edit is
+ * (routes/playlists.js markDraft): left 'published', the synced rows looked released, and any path
+ * that trusts the status (a content request's approval, an experiment's end) shipped them unreviewed.
+ * `changed`: this sync changed the playlist's rows.
+ */
+function publishIfAllowed(db, folder, pid = folder.playlist_id, { changed = true } = {}) {
   if (!pid) return 'none';
   try {
-    if (require('./release-policy').approvalRequired(db, folder.workspace_id)) return 'pending_review';
+    if (require('./release-policy').approvalRequired(db, folder.workspace_id)) {
+      if (changed) {
+        db.prepare("UPDATE playlists SET status = 'draft', updated_at = strftime('%s','now') WHERE id = ?").run(pid);
+        require('./revisions').recordCurrent(db, 'playlist', pid, { actor: { userId: null, kind: 'system', label: PROVIDER_LABEL[folder.provider] || 'Folder sync' }, summary: 'Synced from folder' });
+      }
+      return 'pending_review';
+    }
     require('./releases').releasePlaylist(db, pid, io, { actor: { userId: null, kind: 'system', label: PROVIDER_LABEL[folder.provider] || 'Folder sync' }, source: 'cloud-folder' });
     return 'published';
   } catch (e) {
@@ -729,7 +741,7 @@ async function syncFolderNow(folderId, { trigger = 'schedule' } = {}) {
     const toPublish = new Set(pl.changed);
     if ((summary.added || summary.removed) && folder.playlist_id) toPublish.add(folder.playlist_id);
     for (const pid of toPublish) {
-      const r = publishIfAllowed(db, folder, pid);
+      const r = publishIfAllowed(db, folder, pid, { changed: pl.changed.includes(pid) });
       if (summary.playlist === 'none' || r !== 'published') summary.playlist = r;
     }
     // Retire removed content only after it has left the playlists AND they are published: content a

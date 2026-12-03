@@ -385,6 +385,17 @@ function slotSnapshotEntry(row, slot, keepSlots) {
  * Every existing caller passes neither, and for a playlist without slots the output is unchanged.
  */
 function buildSnapshotItems(playlistId, _depth = 0, _ancestors = null, opts = {}) {
+  // One shared never-released pool per top-level build (sharedPool).
+  const topBuild = !poolCtx;
+  if (topBuild) poolCtx = new Map();
+  try {
+    return buildSnapshotItemsOuter(playlistId, _depth, _ancestors, opts);
+  } finally {
+    if (topBuild) poolCtx = null;
+  }
+}
+
+function buildSnapshotItemsOuter(playlistId, _depth, _ancestors, opts) {
   let items = buildSnapshotItemsInner(playlistId, _depth, _ancestors, opts);
   /*
    * 3.0 campaigns: at the top level a list holding layout items becomes the FALLBACK every player
@@ -403,10 +414,233 @@ function buildSnapshotItems(playlistId, _depth = 0, _ancestors = null, opts = {}
    * leaves the list untouched.
    */
   if (_depth === 0 && schemaProbe.hasColumn(db, 'playlists', 'layout_id')) {
-    const row = db.prepare('SELECT layout_id FROM playlists WHERE id = ?').get(playlistId);
-    if (row && row.layout_id) playlistLayout.fillMainZone(items, playlistLayout.loadLayout(db, row.layout_id));
+    // A build of the released state (opts.released, approval on) uses the released layout.
+    const releasedLayout = opts.released && schemaProbe.hasColumn(db, 'playlists', 'published_layout_id');
+    const row = db.prepare(`SELECT workspace_id, layout_id${releasedLayout ? ', published_layout_id' : ''} FROM playlists WHERE id = ?`).get(playlistId);
+    const layoutId = row && (releasedLayout && require('../lib/release-policy').approvalRequired(db, row.workspace_id) ? row.published_layout_id : row.layout_id);
+    if (layoutId) playlistLayout.fillMainZone(items, playlistLayout.loadLayout(db, layoutId));
   }
   return items;
+}
+
+// A released playlist's rows, from its published_structure, in the columns the item query reads.
+const RELEASED_ROWS_SQL = `(SELECT NULL AS id, ${['content_id', 'widget_id', 'child_playlist_id', 'zone_id', 'sort_order', 'duration_sec', 'muted',
+  'play_from', 'play_until', 'enabled', 'log_play', 'fit_mode', 'play_when', 'weight', 'repeat_every_sec', 'play_to_end',
+  'slot_id', 'layout_ref_id', 'transparent_bg'].map((k) => `json_extract(j.value, '$.${k}') AS ${k}`).join(', ')},
+  json_extract(j.value, '$.schedules') AS _sched, json_extract(j.value, '$.zone_sources') AS _zsrc, CAST(j.key AS INTEGER) AS _k
+  FROM json_each(?) j)`;
+
+/*
+ * ⚠️ APPROVAL: what a NESTED playlist (a child, or a campaign zone's playlist) contributes to the
+ * playlist flattening it, when its workspace requires review. Not its draft: its last RELEASE.
+ *
+ * A parent's approval covers the parent; the child is stamped only by its published snapshot
+ * (lib/release-policy.js depsOf). Flattening the child's current rows let an unreviewed draft item
+ * ride an unrelated, approved parent change onto screens. The child's own release republishes its
+ * ancestors (publishPlaylist), so a released draft still reaches every parent with no extra step.
+ *
+ * Also asked at the TOP level (opts.released) by a system republish (publishPlaylist without
+ * `release`): an ancestor republish, a smart refresh, the expiry sweep. Those rebuild the playlist's
+ * own released rows too, never rows nobody reviewed (a folder sync inserts rows into a published
+ * playlist and leaves it 'published' while its release waits for review).
+ *
+ * Returns null to build from the live rows as before (approval off, or a published smart playlist at
+ * the top level), { structure, playbackOrder } to build the released rows (published_structure, the
+ * rows as last released), { unreleased } for a playlist never released (keepAlreadyLive below: only
+ * what its parent already shows live, item by item), or { items } for a finished list:
+ *   - smart: its published snapshot. That is what it plays: the refresh keeps it current, removing
+ *     at once and adding only what the approval rules allow, while its rules re-run now would also
+ *     match draft rules or content uploaded since.
+ *   - published before published_structure existed: its published snapshot.
+ * A finished list is re-filtered by the live rule below, so content deleted, deactivated or expired
+ * since the release is not resurrected from the copy.
+ */
+function releasedSource(own, depth) {
+  if (!require('../lib/release-policy').approvalRequired(db, own.workspace_id)) return null;
+  const cols = ['status', 'published_snapshot IS NULL AS never', "(published_snapshot IS NOT NULL AND published_snapshot != '[]') AS has_items"];
+  for (const c of ['published_structure', 'published_playback_order']) if (schemaProbe.hasColumn(db, 'playlists', c)) cols.push(c);
+  const r = db.prepare(`SELECT ${cols.join(', ')} FROM playlists WHERE id = ?`).get(own.id);
+  if (!r) return null;
+  // At the top level a published smart playlist is its own refresh's business: lib/smart-playlist.js
+  // decides what may go live for it (additions gated, removals at once). Only a smart playlist with
+  // pending rule edits (status draft) is rebuilt from its release there.
+  if (depth === 0 && own.smart_rules && r.status === 'published') return null;
+  if (r.never) return { unreleased: true };
+  let structure = null;
+  try { structure = r.published_structure ? JSON.parse(r.published_structure) : null; } catch (_) { structure = null; }
+  // A smart playlist has no rows, so its structure is [] while its snapshot is not.
+  /*
+   * ⚠️ #1036: a nested smart child comes from here (its published snapshot), never from
+   * smartPlaylist.snapshotItems, so the `nested` pool limit there (gatedDateLimit) is not reached in
+   * an approval workspace. The daily refresh keeps that snapshot within the reviewed pool itself.
+   */
+  if (own.smart_rules || !Array.isArray(structure) || (!structure.length && r.has_items)) {
+    let live = [];
+    try { live = JSON.parse(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(own.id).published_snapshot || '[]'); } catch (_) { live = []; }
+    const flat = (Array.isArray(live) ? live : []).filter(releasedItemStillPlayable);
+    // Released as smart (no rows of its own): a smart item never carries a zone, so one here came
+    // from the playlist's own layout, which a nested playlist's items do not use (buildSnapshotItems).
+    if (Array.isArray(structure) && !structure.length) for (const it of flat) it.zone_id = null;
+    return { items: flat };
+  }
+  // The released order; a row released before the column existed plays in the default order, never
+  // in a draft order nobody reviewed.
+  return { structure: r.published_structure, playbackOrder: r.published_playback_order || 'sequential' };
+}
+
+/*
+ * ⚠️ A NEVER-RELEASED playlist flattened into another one. The common history: approval was off,
+ * the child was never published on its own because publishing its parent flattened it, and then
+ * approval was turned on. Contributing nothing would blank those screens at the next system
+ * republish (an expiry anywhere in the parent), and its current rows were never reviewed. So it
+ * contributes only what is ALREADY LIVE through its parent, item by item:
+ *
+ *   each of its current items (live rules applied, so expired and deleted content still goes) is
+ *   kept only when the parent's live copy holds an EQUIVALENT occurrence (same content or widget,
+ *   same authored playback settings) not already claimed by an earlier item, and it is kept with
+ *   that live row's settings. A multiset: each live occurrence is used once.
+ *
+ * So a draft cannot add an item, re-place live content in a new position, or change a live item's
+ * duration, schedule, zone, mute or condition. Nothing new goes live, nothing live vanishes. The flat
+ * snapshot does not record which child a row came from, hence matching rather than attribution.
+ * The parent is the DIRECT one (the campaign, for a zone's playlist): its published snapshot, or its
+ * published campaign when it has one (zones that are not the fallback live only there).
+ */
+// Authored settings an equivalent occurrence must share exactly (not sort_order, a weave input, or
+// media columns that come from the content row).
+const LIVE_MATCH_FIELDS = ['duration_sec', 'muted', 'schedules', 'play_when', 'fit_mode', 'weight', 'log_play', 'play_to_end', 'transparent_bg', 'widget_type'];
+// Settings a nested row may INHERIT from the item referencing it (zone, play window): a draft value
+// must be unset or equal to the live one.
+const LIVE_INHERITED_FIELDS = ['zone_id', 'play_from', 'play_until'];
+
+/*
+ * The pool a never-released playlist may keep items from: the live copy of the NEAREST playlist above
+ * it that has one, as entries { row, zone } (zone: the campaign zone a row plays in, null for a step
+ * of the sequence), MINUS that playlist's own released items (its published_structure without its
+ * nested playlists and zone playlists). What is left are the occurrences that came from nested
+ * playlists, so a nested draft can never claim one of the parent's own approved items and play it an
+ * extra time. Built once per top-level build and SHARED by every never-released playlist under that
+ * owner (first claim wins, in build order), via poolCtx.
+ */
+let poolCtx = null;   // Map(owner id -> entries) during one top-level buildSnapshotItems
+const LIVE_KEPT = Symbol('liveKept');   // already accounted for: not re-matched by an enclosing level
+
+function liveEntriesOf(playlistId) {
+  const camp = require('../lib/campaign');
+  const hasCampaign = schemaProbe.hasColumn(db, 'playlists', 'published_campaign');
+  const r = db.prepare(`SELECT published_snapshot${hasCampaign ? ', published_campaign' : ''} FROM playlists WHERE id = ?`).get(playlistId);
+  if (!r) return [];
+  const parse = (t) => { try { return t ? JSON.parse(t) : null; } catch (_) { return null; } };
+  const snap = parse(r.published_snapshot);
+  const campaign = hasCampaign ? parse(r.published_campaign) : null;
+  const out = [];
+  if (campaign && Array.isArray(campaign.steps)) {
+    for (const st of campaign.steps) {
+      if (st && st.type === 'item' && st.item) out.push({ row: st.item, zone: null });
+      if (st && st.type === 'layout') for (const [zid, list] of Object.entries(st.zones || {})) for (const it of list || []) out.push({ row: it, zone: zid });
+    }
+    // A transition widget is never a step (campaignOf), so it is only in the snapshot.
+    for (const it of Array.isArray(snap) ? snap : []) if (it && it.widget_type === 'transition') out.push({ row: it, zone: null });
+  } else {
+    for (const it of Array.isArray(snap) ? snap : []) out.push({ row: it, zone: null });
+  }
+  return out.filter((e) => e.row && !camp.isMarker(e.row));
+}
+
+// The owner's own released items (no nested or zone playlists), unwoven, as entries.
+function ownReleasedEntries(playlistId) {
+  const camp = require('../lib/campaign');
+  let rows = null;
+  try { rows = JSON.parse((db.prepare('SELECT published_structure FROM playlists WHERE id = ?').get(playlistId) || {}).published_structure || 'null'); } catch (_) { rows = null; }
+  if (!Array.isArray(rows)) return [];
+  const own = rows.filter((r) => r && !r.child_playlist_id).map((r) => { const o = { ...r }; delete o.zone_sources; return o; });
+  const built = buildSnapshotItemsInner(playlistId, 1, [], { structureOverride: JSON.stringify(own), noWeave: true });
+  const out = [];
+  for (const it of built) {
+    if (!it) continue;
+    if (camp.isMarker(it)) { for (const [zid, list] of Object.entries(it[camp.MARK].zones || {})) for (const z of list || []) out.push({ row: z, zone: zid }); }
+    else out.push({ row: it, zone: null });
+  }
+  return out;
+}
+
+function sharedPool(ancestors) {
+  let owner = null;
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const r = db.prepare('SELECT published_snapshot IS NOT NULL AS live FROM playlists WHERE id = ?').get(ancestors[i]);
+    if (r && r.live) { owner = ancestors[i]; break; }
+  }
+  if (!owner) return null;
+  if (poolCtx && poolCtx.has(owner)) return poolCtx.get(owner);
+  const pool = liveEntriesOf(owner);
+  for (const o of ownReleasedEntries(owner)) {
+    // An own item with "play every N" is woven into several copies: all of them are the parent's.
+    const all = !!o.row.repeat_every_sec;
+    for (const e of pool) {
+      if (e.used || e.zone !== o.zone || !equivalentLive(o.row, e.row)) continue;
+      e.used = true;
+      if (!all) break;
+    }
+  }
+  if (poolCtx) poolCtx.set(owner, pool);
+  return pool;
+}
+
+const sameValue = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+function equivalentLive(draft, live) {
+  if ((draft.content_id || null) !== (live.content_id || null)) return false;
+  if (!draft.content_id && (draft.widget_id || null) !== (live.widget_id || null)) return false;
+  if (!draft.content_id && !draft.widget_id) return false;
+  for (const f of LIVE_MATCH_FIELDS) if (!sameValue(draft[f], live[f])) return false;
+  for (const f of LIVE_INHERITED_FIELDS) if (draft[f] && !sameValue(draft[f], live[f])) return false;
+  return true;
+}
+
+function keepAlreadyLive(items, pool, zone) {
+  const camp = require('../lib/campaign');
+  const out = [];
+  for (const it of items) {
+    if (!it) continue;
+    // Already decided by the level below (a zone's playlist, kept or released): passed through.
+    if (it[LIVE_KEPT]) { out.push(it); continue; }
+    if (camp.isMarker(it)) {
+      const m = it[camp.MARK];
+      const zones = {};
+      for (const [zid, list] of Object.entries(m.zones || {})) {
+        const had = pool.filter((e) => !e.used && e.zone === zid).length;
+        zones[zid] = keepAlreadyLive(list || [], pool, zid);
+        if (had && !zones[zid].length) console.warn(`[playlist] ⚠️ approval workspace: zone ${zid} of a never-released playlist had ${had} live item(s) and now plays NONE (nothing of it matches what is live). Release it through review.`);
+      }
+      out.push({ ...it, [camp.MARK]: { ...m, zones } });
+      continue;
+    }
+    const e = pool.find((x) => !x.used && x.zone === (zone || null) && equivalentLive(it, x.row));
+    if (!e) continue;
+    e.used = true;
+    const live = e.row;
+    // The live row's authored settings; media columns stay current (they are the content's or the
+    // widget's own released state, which their own reviews cover).
+    const kept = { ...it, [LIVE_KEPT]: true };
+    for (const f of [...LIVE_MATCH_FIELDS, ...LIVE_INHERITED_FIELDS]) {
+      if (live[f] === undefined || live[f] === null) delete kept[f]; else kept[f] = JSON.parse(JSON.stringify(live[f]));
+    }
+    out.push(kept);
+  }
+  return out;
+}
+
+// The live rule of the item query (#157 expiry, deactivation) for an item of a stored copy, plus the
+// row still existing: the playlist_items path never meets a deleted row, a stored copy can.
+function releasedItemStillPlayable(it) {
+  if (!it) return false;
+  if (it.content_id) {
+    const c = db.prepare('SELECT is_active, expires_at FROM content WHERE id = ?').get(it.content_id);
+    if (!c || Number(c.is_active ?? 1) !== 1) return false;
+    if (c.expires_at != null && Number(c.expires_at) <= Math.floor(Date.now() / 1000)) return false;
+  } else if (it.widget_id) {
+    if (!db.prepare('SELECT 1 FROM widgets WHERE id = ?').get(it.widget_id)) return false;
+  }
+  return true;
 }
 
 function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts = {}) {
@@ -424,9 +658,26 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   // published_snapshot blob along each time. user_id is read only for a smart playlist, because the
   // embedded build's playlists table has no such column.
   const own = db.prepare('SELECT id, workspace_id, smart_rules, playback_order FROM playlists WHERE id = ?').get(playlistId);
+  // ⚠️ Nested (or asked for by emptyChildReference): in an approval workspace, the child's release.
+  const released = opts.structureOverride ? { structure: opts.structureOverride, playbackOrder: null }
+    : own && !opts.current && (_depth > 0 || opts.released) ? releasedSource(own, _depth) : null;
+  if (released && released.items) return released.items;
+  if (released && released.unreleased) {
+    // Never released: only what is already live above it and came from nested playlists, item by
+    // item (sharedPool, keepAlreadyLive). At the top level there is nothing above it, so nothing.
+    if (!ancestors.length) return [];
+    const pool = sharedPool(ancestors);
+    if (!pool) return [];
+    const zone = opts.poolZone || null;
+    const had = pool.filter((e) => !e.used && e.zone === zone).length;
+    const kept = keepAlreadyLive(buildSnapshotItemsInner(playlistId, _depth, _ancestors, { ...opts, current: true }), pool, zone);
+    if (zone && had && !kept.length) console.warn(`[playlist] ⚠️ approval workspace: zone ${zone} played ${had} live item(s) from never-released playlist ${playlistId} and now plays NONE from it. Release it through review.`);
+    return kept;
+  }
+  if (released && released.playbackOrder) own.playback_order = released.playbackOrder;
   // A smart playlist's items come from its rules, never from playlist_items. Same output shape, so
   // nesting, publish and the players cannot tell the difference (lib/smart-playlist.js).
-  if (own && own.smart_rules) {
+  if (own && own.smart_rules && !released) {
     let userId = null;
     try { userId = (db.prepare('SELECT user_id FROM playlists WHERE id = ?').get(playlistId) || {}).user_id || null; } catch (_) { userId = null; }
     return smartPlaylist.snapshotItems(db, { ...own, user_id: userId }, { nested: _depth > 0 });
@@ -441,12 +692,15 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   const items = db.prepare(`
     SELECT pi.id AS _iid, pi.content_id, pi.widget_id, pi.child_playlist_id, pi.zone_id, pi.sort_order, pi.duration_sec, pi.muted,
            pi.play_from, pi.play_until, pi.enabled, pi.log_play, pi.fit_mode, pi.play_when, pi.weight, pi.repeat_every_sec, pi.play_to_end,
-           ${SNAPSHOT_MEDIA_COLS}${hasSlots ? ', pi.slot_id' : ''}${hasLayoutRef ? ', pi.layout_ref_id' : ''}${hasTransparentBg ? ', pi.transparent_bg' : ''}
-    FROM playlist_items pi
+           ${SNAPSHOT_MEDIA_COLS}${hasSlots ? ', pi.slot_id' : ''}${hasLayoutRef ? ', pi.layout_ref_id' : ''}${hasTransparentBg ? ', pi.transparent_bg' : ''}${released ? ', pi._sched, pi._zsrc, pi._k' : ''}
+    FROM ${released ? RELEASED_ROWS_SQL : 'playlist_items'} pi
     LEFT JOIN content c ON pi.content_id = c.id
     LEFT JOIN widgets w ON pi.widget_id = w.id
     LEFT JOIN playlists cp ON pi.child_playlist_id = cp.id
-    WHERE pi.playlist_id = ?
+    WHERE ${released
+    // A stored copy can name a row deleted since; the live table cannot (deletes take their items).
+    ? '(pi.content_id IS NULL OR c.id IS NOT NULL) AND (pi.widget_id IS NULL OR w.id IS NOT NULL)'
+    : 'pi.playlist_id = ?'}
       -- #157: a content-backed item is dropped from the snapshot once it's deactivated
       -- (is_active=0) or past its expiry (expires_at<=now). Widget items (content_id NULL)
       -- and dangling content (deleted row -> c.* NULL) are unaffected via COALESCE. This is
@@ -457,8 +711,18 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
       )
       -- Deactivated playlist items are dropped so old players (which ignore enabled) skip them too.
       AND COALESCE(pi.enabled, 1) = 1
-    ORDER BY pi.sort_order ASC
-  `).all(playlistId);
+    ORDER BY pi.sort_order ASC${released ? ', pi._k ASC' : ''}
+  `).all(released ? released.structure : playlistId);
+  if (released) {
+    // The released row's schedule blocks and zone sources ride in the copy, not in the tables
+    // decorateSnapshotItem and layoutItemsToMarkers read by row id (a released row has none).
+    for (const it of items) {
+      const blocks = it._sched ? JSON.parse(it._sched) : null;
+      if (Array.isArray(blocks) && blocks.length) it.schedules = blocks;
+      if (it._zsrc && it.layout_ref_id) it.__zone_sources = JSON.parse(it._zsrc);
+      delete it._sched; delete it._zsrc; delete it._k;
+    }
+  }
   // Local slots (corporate playlists only): their rows carry no content, so they skip the item
   // decoration and become a marker or their fallback below.
   const slotIds = hasSlots ? [...new Set(items.filter((it) => it.slot_id).map((it) => it.slot_id))] : [];
@@ -565,7 +829,7 @@ function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
   const path = [...(ancestors || []), playlistId];
   const expandRow = (r, zid) => {
     if (r.child_playlist_id) {
-      return buildSnapshotItems(r.child_playlist_id, depth + 1, path).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid }));
+      return buildSnapshotItems(r.child_playlist_id, depth + 1, path, { poolZone: zid }).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid, [LIVE_KEPT]: true }));
     }
     return [{ ...JSON.parse(JSON.stringify(r)), zone_id: zid }];
   };
@@ -579,12 +843,14 @@ function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
     }
     const zoneIds = zonesByLayout.get(r.layout_ref_id) || [];
     if (!zoneIds.length) continue;   // layout deleted: skipped
-    const src = sources.get(r.__lid) || {};
+    const src = r.__zone_sources || sources.get(r.__lid) || {};
     const zones = {};
     for (const zid of zoneIds) {
       let list;
       if (src[zid]) {
-        list = buildSnapshotItems(src[zid], depth + 1, path).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid }));
+        // A zone's playlist decides its own items (released, or kept-only-if-live): an enclosing
+        // never-released level passes them through (LIVE_KEPT) instead of re-matching them.
+        list = buildSnapshotItems(src[zid], depth + 1, path, { poolZone: zid }).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid, [LIVE_KEPT]: true }));
       } else {
         list = [].concat(...(bound.get(zid) || []).map((b) => expandRow(b, zid)));
       }
@@ -776,7 +1042,26 @@ function pushToDevices(playlistId, reqOrIo, { skipCorporate = false } = {}) {
 // devices actually consume) + push to devices. POST /:id/publish AND the agency
 // auto-publish path both call this, so they can never drift (a "published" playlist that
 // wasn't snapshotted would be live-on-no-screen).
-function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
+/*
+ * ⚠️ APPROVAL: may this publish only re-flatten what was already released? Every publish that is not
+ * the playlist's own release (`release`: lib/releases.js after the gate, a slide deck's release, an
+ * experiment restoring its original) is a SYSTEM republish: an ancestor of a released child, a smart
+ * refresh, the expiry sweep, a deleted layout, a corporate reconcile. In an approval workspace that
+ * rebuilds the playlist's released rows (releasedSource) with each nested playlist's release, so
+ * removals still go live (expired, deactivated, deleted content leaves screens) while nothing
+ * unreviewed rides along. Returns null (build as always), 'skip' (never released: nothing of it is
+ * live, so a system republish has nothing to refresh), or 'released'.
+ * A published smart playlist builds as always: its own refresh decides what may go live
+ * (lib/smart-playlist.js). One with pending rule edits (status draft) is rebuilt from its release,
+ * so expired content still leaves its screens without its draft rules going live.
+ */
+function systemRepublishMode(playlistId) {
+  const row = db.prepare('SELECT workspace_id, status, smart_rules, published_snapshot IS NULL AS never FROM playlists WHERE id = ?').get(playlistId);
+  if (!row || (row.smart_rules && row.status === 'published') || !require('../lib/release-policy').approvalRequired(db, row.workspace_id)) return null;
+  return row.never ? 'skip' : 'released';
+}
+
+function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { release = false } = {}) {
   /*
    * ⚠️ CORPORATE: the publish permission lives HERE, not only at the route (critique H6). Approvals
    * publish, agency auto-publish, schedules and slide decks all reach this without passing
@@ -784,6 +1069,9 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
    * system republishes (ancestors below, smart refresh, content expiry) run as system.
    */
   corpGuard.assertCanPublish(playlistId);
+  const system = release ? null : systemRepublishMode(playlistId);
+  if (system === 'skip') return { changed: false, items: 0 };
+  const fromRelease = system === 'released';
   /*
    * 3.0 campaigns: built ONCE with the layout markers kept, then split into the structure
    * (published_campaign, for players that declare layout.campaign) and the fallback every other
@@ -791,7 +1079,7 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
    * exactly what it always was.
    */
   const camp = require('../lib/campaign');
-  const rawItems = buildSnapshotItems(playlistId, 0, null, { keepLayouts: true });
+  const rawItems = buildSnapshotItems(playlistId, 0, null, { keepLayouts: true, released: fromRelease });
   const campaignObj = camp.campaignOf(rawItems);
   const nextCampaign = campaignObj ? JSON.stringify(campaignObj) : null;
   const snapshotItems = campaignObj ? camp.fallbackOf(db, rawItems) : rawItems;
@@ -805,7 +1093,7 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
    */
   const isCorporate = schemaProbe.hasColumn(db, 'playlists', 'corporate')
     && !!(db.prepare('SELECT corporate FROM playlists WHERE id = ?').get(playlistId) || {}).corporate;
-  const composable = isCorporate ? JSON.stringify(buildSnapshotItems(playlistId, 0, null, { keepSlots: true, noWeave: true })) : null;
+  const composable = isCorporate ? JSON.stringify(buildSnapshotItems(playlistId, 0, null, { keepSlots: true, noWeave: true, released: fromRelease })) : null;
   const corpFanout = require('../lib/corporate/fanout');
   // What the affected mandated screens compose to NOW, before this publish changes it (null when
   // nothing corporate is involved), so only screens whose loop really changes are pushed afterwards.
@@ -878,7 +1166,13 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
   const nextLayout = layoutRow ? (layoutRow.layout_id || null) : null;
   const layoutSame = !layoutRow || (layoutRow.published_layout_id || null) === nextLayout;
   const campaignSame = !hasCampaignCol || ((db.prepare('SELECT published_campaign FROM playlists WHERE id = ?').get(playlistId) || {}).published_campaign || null) === nextCampaign;
-  if (prev && prev.status === 'published' && prev.published_snapshot === next && (prev.published_playback_order || 'sequential') === order
+  if (fromRelease) {
+    // A system republish from the released state: only the flattened output can change.
+    if (prev && prev.published_snapshot === next && (!hasComposable || (prev.published_composable || null) === composable) && campaignSame) {
+      corpFanout.afterPublish(corpCtx, reqOrIo);
+      return { changed: false, items: snapshotItems.length };
+    }
+  } else if (prev && prev.status === 'published' && prev.published_snapshot === next && (prev.published_playback_order || 'sequential') === order
       && (!hasComposable || (prev.published_composable || null) === composable) && layoutSame && campaignSame && bgSame) {
     /*
      * The resolved list is unchanged, so no device is touched and nothing restarts — that is the
@@ -907,8 +1201,23 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
   // The composable's pairing with this snapshot, so a snapshot some other version writes is noticed.
   const hasPair = hasComposable && schemaProbe.hasColumn(db, 'playlists', 'published_composable_of');
   const pair = composable ? require('../lib/corporate/digest').snapshotDigest(next) : null;
-  db.prepare(`UPDATE playlists SET status = 'published', published_snapshot = ?, published_structure = ?, published_playback_order = ?, published_smart_rules = smart_rules${hasComposable ? ', published_composable = ?' : ''}${hasPair ? ', published_composable_of = ?' : ''}${hasRev ? ', published_rev = published_rev + 1' : ''}${hasLayout ? ', published_layout_id = layout_id' : ''}${hasBg ? ', published_background_color = background_color' : ''}${hasCampaignCol ? ', published_campaign = ?' : ''}, updated_at = strftime('%s','now') WHERE id = ?`)
-    .run(...[next, structure, order, ...(hasComposable ? [composable] : []), ...(hasPair ? [pair] : []), ...(hasCampaignCol ? [nextCampaign] : []), playlistId]);
+  const composableCols = `${hasComposable ? ', published_composable = ?' : ''}${hasPair ? ', published_composable_of = ?' : ''}${hasRev ? ', published_rev = published_rev + 1' : ''}`;
+  const composableArgs = [...(hasComposable ? [composable] : []), ...(hasPair ? [pair] : [])];
+  if (fromRelease) {
+    // ⚠️ Only the flattened output. The status, the released rows, order, rules, layout and colour
+    // stay what was released: writing the current ones here would release them unreviewed.
+    let had = 0;
+    try { had = prev && prev.published_snapshot ? (JSON.parse(prev.published_snapshot) || []).length : 0; } catch (_) { had = 0; }
+    if (had && !snapshotItems.length) {
+      console.warn(`[playlist] ⚠️ approval workspace: a system republish of ${playlistId} takes its screens from ${had} item(s) to NONE `
+        + '(everything it had live has expired or been removed since its release). Publish a new version through review.');
+    }
+    db.prepare(`UPDATE playlists SET published_snapshot = ?${composableCols}${hasCampaignCol ? ', published_campaign = ?' : ''}, updated_at = strftime('%s','now') WHERE id = ?`)
+      .run(...[next, ...composableArgs, ...(hasCampaignCol ? [nextCampaign] : []), playlistId]);
+  } else {
+    db.prepare(`UPDATE playlists SET status = 'published', published_snapshot = ?, published_structure = ?, published_playback_order = ?, published_smart_rules = smart_rules${composableCols}${hasLayout ? ', published_layout_id = layout_id' : ''}${hasBg ? ', published_background_color = background_color' : ''}${hasCampaignCol ? ', published_campaign = ?' : ''}, updated_at = strftime('%s','now') WHERE id = ?`)
+      .run(...[next, structure, order, ...composableArgs, ...(hasCampaignCol ? [nextCampaign] : []), playlistId]);
+  }
   pushToDevices(playlistId, reqOrIo, { skipCorporate: isCorporate });
   corpFanout.afterPublish(corpCtx, reqOrIo);
   try {
@@ -936,14 +1245,22 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
    */
   // ...and every published CAMPAIGN that plays this playlist in a zone (3.0, lib/campaign.js): its
   // stored structure holds a copy of these items exactly as a parent holds a child's.
-  const zoneUsers = camp.campaignsUsing(db, playlistId)
-    .filter((id) => (db.prepare('SELECT status FROM playlists WHERE id = ?').get(id) || {}).status === 'published')
-    .map((id) => ({ id }));
+  /*
+   * ⚠️ APPROVAL: a parent waiting for review is live too (its last release), and a republish of it is
+   * rebuilt from that release (systemRepublishMode), so it is refreshed as well: otherwise a child's
+   * removal (expired, deleted) stays on the screens of every parent with a pending edit. Without
+   * approval a draft parent is left alone, as always: its publish would put its draft live.
+   */
+  const ancLive = (id) => {
+    const r = db.prepare('SELECT status, workspace_id, published_snapshot IS NOT NULL AS live FROM playlists WHERE id = ?').get(id);
+    return !!r && (r.status === 'published' || (!!r.live && require('../lib/release-policy').approvalRequired(db, r.workspace_id)));
+  };
+  const zoneUsers = camp.campaignsUsing(db, playlistId).filter(ancLive).map((id) => ({ id }));
   for (const anc of db.prepare(`
     SELECT DISTINCT p.id FROM playlists p
       JOIN playlist_items pi ON pi.playlist_id = p.id
-     WHERE pi.child_playlist_id = ? AND p.status = 'published'
-  `).all(playlistId).concat(zoneUsers)) {
+     WHERE pi.child_playlist_id = ?
+  `).all(playlistId).filter((a) => ancLive(a.id)).concat(zoneUsers)) {
     if (seen.has(anc.id)) continue;
     seen.add(anc.id);
     // As system: the CHILD's publish was the authorised act; refreshing the parent's copy of it is
@@ -966,15 +1283,80 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId])) {
  * @returns {string|null} the offending child's name, or null when clean.
  */
 function emptyChildReference(playlistId) {
+  const own = db.prepare('SELECT workspace_id FROM playlists WHERE id = ?').get(playlistId);
+  const gated = !!own && require('../lib/release-policy').approvalRequired(db, own.workspace_id);
   const kids = db.prepare(`
-    SELECT DISTINCT p.id, p.name FROM playlist_items pi
+    SELECT DISTINCT p.id, p.name, p.published_snapshot IS NULL AS never_published FROM playlist_items pi
       JOIN playlists p ON p.id = pi.child_playlist_id
      WHERE pi.playlist_id = ?
   `).all(playlistId);
+  /*
+   * ⚠️ APPROVAL: judged on what THIS parent will flatten (built as its child, releasedSource): the
+   * child's last release, or for a never-released one only what this parent already shows. A campaign
+   * zone's playlist is flattened the same way, so it is judged too. Without approval: as always.
+   */
+  if (gated) {
+    try {
+      for (const r of db.prepare(`SELECT DISTINCT p.id, p.name, p.published_snapshot IS NULL AS never_published
+                                    FROM playlist_item_zone_sources s JOIN playlist_items pi ON pi.id = s.item_id
+                                    JOIN playlists p ON p.id = s.playlist_id WHERE pi.playlist_id = ?`).all(playlistId)) {
+        if (!kids.some((k) => k.id === r.id)) kids.push(r);
+      }
+    } catch (_) { /* pre-campaign schema */ }
+  }
+  let parentPlays = null;   // computed once, only when a daily child is empty today
   for (const k of kids) {
-    if (buildSnapshotItems(k.id).length === 0) return k.name;
+    const n = gated ? buildSnapshotItems(k.id, 1, [playlistId]).length : buildSnapshotItems(k.id).length;
+    if (n === 0) {
+      /*
+       * A released "On this day" child is empty on a day nothing matches and fills on others: not a
+       * reason to block its parent's review or release on that day, AS LONG AS the parent still plays
+       * something else. Only a child whose rules are decided by the day (a date rule that every match
+       * must satisfy: match 'all', or nothing but date rules), so a date rule OR'd with a tag that
+       * matches nothing is refused as before. A parent with nothing else to play would go live empty
+       * (a black screen), so it is refused too.
+       * TODO(#1036): with its reviewed pool (datePool), also exempt a parent with nothing else when
+       * the child's released pool is non-empty (it will fill on another day).
+       */
+      if (gated && !k.never_published && releasedDaily(k.id)) {
+        if (parentPlays === null) parentPlays = buildSnapshotItems(playlistId).length > 0;
+        if (parentPlays) continue;
+      }
+      return { name: k.name, unreleased: gated && !!k.never_published, releasedEmpty: gated && !k.never_published };
+    }
   }
   return null;
+}
+
+// Released rules decided by the day: a date rule that every match must satisfy.
+// TODO(#1036): once merged, use smartPlaylist.changesDaily(raw) here instead of this local copy.
+function releasedDaily(playlistId) {
+  const raw = (db.prepare('SELECT published_smart_rules FROM playlists WHERE id = ?').get(playlistId) || {}).published_smart_rules;
+  const r = typeof raw === 'string' && raw.includes('"field":"date"') ? smartPlaylist.parseRules(raw) : null;
+  if (!r || !Array.isArray(r.rules) || !r.rules.some((x) => x && x.field === 'date')) return false;
+  return r.match === 'all' || r.rules.every((x) => x && x.field === 'date');
+}
+
+/**
+ * The refusal for publishing a playlist whose nested playlist would play nothing ({ status, error,
+ * code }), or null. The publish route, lib/releases.js (the approvals queue's publish) and the
+ * approvals submit all ask this, so a release is refused the same way wherever it starts.
+ */
+function emptyChildRefusal(playlistId) {
+  const empty = emptyChildReference(playlistId);
+  if (!empty) return null;
+  if (empty.unreleased) {
+    return { status: 400, code: 'child_unreleased',
+      error: `"${empty.name}" is included here but has never been published, so it has nothing reviewed to play. `
+        + 'Submit and publish it first, or remove it from this playlist.' };
+  }
+  if (empty.releasedEmpty) {
+    return { status: 400, code: 'child_release_empty',
+      error: `"${empty.name}" is included here but nothing in its published version can play any more (it has expired or been removed). `
+        + 'Publish a new version of it through review first, or remove it from this playlist.' };
+  }
+  return { status: 400, error: `"${empty.name}" is included here but has nothing to play. Add an item to it, or remove it `
+    + 'from this playlist — an empty nested playlist can leave some players on a black screen.' };
 }
 
 /** Map<fillPlaylistId, {slot_id, slot_name, playlist_id, playlist_name, scope_kind, scope_id, fill_state}> for a workspace. */
@@ -1552,13 +1934,8 @@ router.put('/:id', requirePlaylistWrite, (req, res) => {
 router.post('/:id/publish', requirePlaylistWrite, (req, res) => {
   // ⚠️ Refuse a nested reference that expands to nothing — a documented black screen on
   // BrightSign XD and Samsung Tizen. Named so the operator knows which playlist to fill.
-  const empty = emptyChildReference(req.params.id);
-  if (empty) {
-    return res.status(400).json({
-      error: `"${empty}" is included here but has nothing to play. Add an item to it, or remove it `
-        + 'from this playlist — an empty nested playlist can leave some players on a black screen.',
-    });
-  }
+  const empty = emptyChildRefusal(req.params.id);
+  if (empty) return res.status(empty.status).json(empty.code ? { error: empty.error, code: empty.code } : { error: empty.error });
   // 3.0 accessibility: the workspace's opt-in "do not publish with accessibility errors" policy
   // (lib/a11y publishGate). Off by default, in which case this is one indexed lookup and nothing else.
   {
@@ -2822,4 +3199,5 @@ module.exports = router;
 module.exports.adminLockRefused = adminLockRefused;
 module.exports.publishPlaylist = publishPlaylist; // #73: shared with the agency auto-publish path
 module.exports.buildSnapshotItems = buildSnapshotItems;
+module.exports.emptyChildRefusal = emptyChildRefusal;
 module.exports.previewPayload = previewPayload;

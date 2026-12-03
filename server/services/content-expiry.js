@@ -51,6 +51,35 @@ function sweepExpiredContent(socketIo = io) {
     }
   } catch (_) { /* no corporate tables */ }
 
+  /*
+   * ⚠️ APPROVAL workspaces: also every playlist whose LIVE copy plays the content, whatever its status
+   * or current rows. A parent waiting for review still shows its last release, and a draft that
+   * removed the item still has it live; a smart playlist with pending rule edits likewise. Their
+   * republish there is rebuilt from what was released (routes/playlists.js systemRepublishMode), so
+   * this only takes the expired item off screens. A PUBLISHED smart playlist is left to the smart
+   * refresh below (its own gate). Without approval nothing changes: a draft's publish would put the
+   * draft live, so drafts are left alone as always. Local rows only (w.origin_node_id IS NULL, the
+   * LOCAL_ROWS_SQL rule): a copied workspace is the primary's to publish.
+   */
+  try {
+    const like = (v) => `%${String(v).replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+    // The campaign too: a layout's side zones live only there (the snapshot keeps the main zone). And
+    // a corporate playlist's composable. Fixed SQL per schema shape (no column name from data).
+    const probe = require('../lib/corporate/schema-probe');
+    const hasCampaign = probe.hasColumn(db, 'playlists', 'published_campaign');
+    const hasComposable = probe.hasColumn(db, 'playlists', 'published_composable');
+    const q = db.prepare(`SELECT p.id FROM playlists p JOIN workspaces w ON w.id = p.workspace_id
+                           WHERE w.require_approval = 1 AND w.origin_node_id IS NULL AND p.published_snapshot IS NOT NULL
+                             AND (p.smart_rules IS NULL OR p.status != 'published')
+                             AND (p.published_snapshot LIKE ? ESCAPE '\\'
+                                  ${hasCampaign ? "OR p.published_campaign LIKE ? ESCAPE '\\'" : ''}
+                                  ${hasComposable ? "OR p.published_composable LIKE ? ESCAPE '\\'" : ''})`);
+    for (const cid of expired) {
+      const args = [like(cid), ...(hasCampaign ? [like(cid)] : []), ...(hasComposable ? [like(cid)] : [])];
+      for (const r of q.all(...args)) if (!affected.includes(r.id)) affected.push(r.id);
+    }
+  } catch (e) { console.error('[content-expiry] approval-workspace lookup failed', e); }
+
   // Deactivate in one statement (the once-only marker flip).
   db.prepare(`UPDATE content SET is_active = 0 WHERE id IN (${ph})`).run(...expired);
 

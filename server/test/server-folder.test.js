@@ -503,6 +503,12 @@ test('H: with review required, a removed file stays until the playlist change is
     assert.equal(out.summary.removed, 1);
     assert.equal(out.summary.waiting_review, 1);
     assert.equal(inLibrary('th1.png'), 1, 'the published version still shows it');
+    // The sync's change waits for review AS A DRAFT, like an editor's edit: left 'published', its rows
+    // looked released to anything that trusts the status (a content request's approval).
+    assert.equal(db.prepare('SELECT status FROM playlists WHERE id = ?').get(pid).status, 'draft');
+    assert.equal(require('../lib/revisions').latest(db, 'playlist', pid).summary, 'Synced from folder');
+    assert.ok(JSON.parse(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(pid).published_snapshot).some((i) => i.filename === 'th1.png'),
+      'screens keep the released version');
     out = await syncId(id);
     assert.equal(inLibrary('th1.png'), 1, 'still waiting');
     // The reviewer approves: the change is published (simulated outside the review flow).

@@ -56,7 +56,8 @@ function publish(playlistId, reqOrIo, { gated }) {
     const releases = require('../releases');
     return releases.releasePlaylist(db, playlistId, reqOrIo, { actor: reqOrIo && reqOrIo.app ? releases.actorOf(reqOrIo) : null, source: 'experiment' });
   }
-  return require('../../routes/playlists').publishPlaylist(playlistId, reqOrIo);
+  // Ungated: the test's original rows were restored (restoreRows), which is what was live before it.
+  return require('../../routes/playlists').publishPlaylist(playlistId, reqOrIo, undefined, { release: true });
 }
 
 /* ─── start ─────────────────────────────────────────────────────────────────────────────────── */
