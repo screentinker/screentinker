@@ -14,10 +14,13 @@ description: >
 #
 # TRUST. A pull_request run (fork or not) can read the default branch's cache but can only write
 # its own PR-scoped one, which nothing else reads; only a push to main (or another protected base
-# branch) writes what everyone restores. apt-install.sh still checks the restored dir against its
-# MANIFEST and SHA256SUMS, and any failure there, or in the offline install, falls back to the
-# mirror, so a bad or corrupt entry costs time, never a wrong install or a red job by itself.
-# Nothing here needs a secret.
+# branch) writes what everyone restores. No workflow here uses pull_request_target, workflow_run
+# or issue_comment, so untrusted code has no route to a cache that main reads. ⚠️ SHA256SUMS is
+# written by the same run that downloads the files: it catches corruption and partial restores,
+# NOT a poisoned entry (apt does not re-check the cached lists' signatures at install time), so
+# whoever can push to those branches can put code on later runners, which they could do by editing
+# a workflow anyway. Any check failure, or a failed offline install, falls back to the mirror, so
+# a corrupt entry costs time, not a wrong install. Nothing here needs a secret.
 
 inputs:
   packages:

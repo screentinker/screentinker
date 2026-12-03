@@ -26,7 +26,8 @@
 #     `save=true` goes to $GITHUB_OUTPUT so the action stores it.
 # The .debs are only valid for the image they were resolved against (they fill exactly the gaps
 # in THAT image's installed set), which is why the image version is in both the cache key and the
-# MANIFEST. Without APT_DEB_CACHE the script behaves exactly as before.
+# MANIFEST. SHA256SUMS is an integrity check (corruption, partial restore), not provenance: the
+# run that downloads the files writes it. Without APT_DEB_CACHE the script behaves as before.
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
