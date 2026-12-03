@@ -272,6 +272,8 @@ export default {
   'playlist.more_matches': '{n} more match — narrow the search or pick a folder',
   'playlist.library_truncated': 'This library is very large, so not all of it is listed here. Use the search or a folder to find an item.',
 
+  'content.list_truncated': "This library is very large: only the newest {n} files are listed here.",
+
   // Display power schedules (the weekly BACKLIGHT clock). ⚠️ The copy deliberately avoids saying
   // the device is powered off — it is not, and an operator who believes it is will use this wrong.
   // See frontend/js/components/power-schedule-editor.js.

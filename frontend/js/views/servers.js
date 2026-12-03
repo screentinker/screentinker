@@ -22,6 +22,18 @@ import { showToast } from '../components/toast.js';
  * independently of them, so "online" without "as of when" is a claim the reader cannot check.
  */
 
+/*
+ * The library to send from, ALL of it (#1068). A bare GET /content answers with the newest 100, so a
+ * workspace with more could not send its older files anywhere and nothing said so. api.getAllContent
+ * pages like the playlist picker (#417); past its ceiling the list says it stopped there.
+ */
+async function loadSendableContent() {
+  try { return await api.getAllContent(); } catch (e) { return { items: [], truncated: false }; }
+}
+const truncatedNote = (all) => (all.truncated
+  ? `<div style="color:var(--warning,#d97706);font-size:12px;margin-top:4px">${esc(t('content.list_truncated', { n: all.items.length }))}</div>`
+  : '');
+
 let state = {
   tab: 'fleet',
   nodes: [], devices: [], total: 0, search: '', offset: 0, limit: 50,
@@ -478,8 +490,8 @@ async function renderClients(panel) {
     const host = panel.querySelector('#batchContent');
     if (host.innerHTML) { host.innerHTML = ''; return; }
     host.innerHTML = '<div style="color:var(--text-muted);font-size:12px">Loading your content…</div>';
-    let mine = [];
-    try { mine = await api.get('/content'); } catch (e) { mine = []; }
+    const all = await loadSendableContent();
+    const mine = all.items;
     host.innerHTML = mine.length
       ? `<div style="max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:6px">
            ${mine.map((c) => `
@@ -487,7 +499,7 @@ async function renderClients(panel) {
                <input type="checkbox" data-batch-item="${esc(c.id)}"> ${esc(c.filename)}
                <span style="color:var(--text-muted)">${esc(fmtBytes(c.file_size || 0))}</span>
              </label>`).join('')}
-         </div>`
+         </div>${truncatedNote(all)}`
       : '<div style="color:var(--text-muted);font-size:12px">Your library is empty.</div>';
   });
 
@@ -571,8 +583,8 @@ async function renderClients(panel) {
       if (host.innerHTML) { host.innerHTML = ''; return; }   // toggle
 
       host.innerHTML = '<div style="color:var(--text-muted);font-size:12px">Loading your content…</div>';
-      let mine = [];
-      try { mine = await api.get('/content'); } catch (e) { mine = []; }
+      const all = await loadSendableContent();
+      const mine = all.items;
       // Remote and YouTube items travel as rows with no bytes; uploads are the interesting case.
       const spaces = (orgs || []).filter((o) => o.nodeId === nodeId);
 
@@ -591,7 +603,7 @@ async function renderClients(panel) {
                   <input type="checkbox" data-send-item="${esc(c.id)}"> ${esc(c.filename)}
                   <span style="color:var(--text-muted)">${esc(fmtBytes(c.file_size || 0))}</span>
                 </label>`).join('')}
-            </div>`
+            </div>${truncatedNote(all)}`
             : '<div style="color:var(--text-muted);font-size:12px">Your library is empty.</div>'}
           <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
             <button class="btn btn-secondary btn-sm" data-send-go="${esc(nodeId)}">Send</button>

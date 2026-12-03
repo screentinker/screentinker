@@ -72,6 +72,8 @@ export default {
   'playlist.more_matches': 'Nog {n} resultaten — verfijn de zoekopdracht of kies een map',
   'playlist.library_truncated': 'Deze bibliotheek is erg groot en wordt hier niet volledig getoond. Gebruik de zoekfunctie of een map.',
 
+  'content.list_truncated': "Deze bibliotheek is erg groot: hier worden alleen de nieuwste {n} bestanden weergegeven.",
+
   // Display power schedules (the weekly BACKLIGHT clock). ⚠️ The copy deliberately avoids saying
   // the device is powered off — it is not, and an operator who believes it is will use this wrong.
   // See frontend/js/components/power-schedule-editor.js.

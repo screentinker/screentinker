@@ -386,7 +386,8 @@ function parseDirectoryImport(text) {
  * filtered down to images on the client — so a workspace whose last hundred uploads were videos
  * showed an EMPTY image picker while its library was full of images, and the search box could not
  * find them either because it only ever filtered what had already been fetched. Ask the server for
- * images, and ask it for as many as it will give.
+ * images, and ALL of them: one request at its maximum still stopped at the newest 500 (#1068), so
+ * api.getAllContent pages like the playlist picker (#417) and says when it hit its own ceiling.
  */
 export function openContentPicker({ multiple = false, title, returnItem = false } = {}) {
   return new Promise(async (resolve) => {
@@ -401,6 +402,7 @@ export function openContentPicker({ multiple = false, title, returnItem = false 
           <input type="file" id="cpFile" accept="image/*" ${multiple ? 'multiple' : ''} hidden>
         </div>
         <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px">${t('widget.picker.drop_hint')}</div>
+        <div id="cpTruncated" hidden style="font-size:12px;color:var(--warning,#d97706);margin-bottom:8px"></div>
         <div id="cpStatus" style="display:none;font-size:12px;margin-bottom:8px"></div>
         <div id="cpList" style="flex:1;overflow-y:auto;min-height:200px"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap">
@@ -550,8 +552,13 @@ export function openContentPicker({ multiple = false, title, returnItem = false 
     updateCount();
     renderList();
 
-    // ⚠️ Images, and the server's maximum — see the note above this function.
-    try { items = await API('/content?type=image&limit=500'); } catch { items = []; }
+    // ⚠️ Images, every page of them — see the note above this function.
+    try {
+      const all = await api.getAllContent({ type: 'image' });
+      items = all.items || [];
+      const note = overlay.querySelector('#cpTruncated');
+      if (note && all.truncated) { note.textContent = t('content.list_truncated', { n: items.length }); note.hidden = false; }
+    } catch { items = []; }
     items = (items || []).filter(i => (i.mime_type || '').startsWith('image/'));
     renderList();
   });
