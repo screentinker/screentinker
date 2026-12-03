@@ -98,6 +98,16 @@ function resourceAccess(req, workspace) {
   return accessContext(req.user.id, req.user.role, workspace);
 }
 
+// Can this request reach the workspace with this id at all (any role)? For a resource that names
+// ANOTHER resource by id (a content_id or widget_id in a body, a target folder) and finds it in a
+// different workspace: when the caller cannot reach that workspace, the referenced id must answer
+// exactly like an id that does not exist, or the error tells them it exists in some other tenant.
+// When they can reach it (an org owner across their workspaces), the specific "not in this
+// workspace" refusal is safe and more useful. A null id (an unassigned row) is reachable by nobody.
+function workspaceReachable(req, workspaceId) {
+  return !!resourceAccess(req, loadWorkspace(workspaceId));
+}
+
 function resolveTenancy(req, res, next) {
   if (!req.user) {
     // Should not happen when chained after requireAuth; defensive for any future
@@ -246,6 +256,7 @@ module.exports = {
   // resource loaded by id use resourceAccess(req, ws), which also honours an API token's binding.
   accessContext,
   resourceAccess,
+  workspaceReachable,
   denyReadOnly,
   membershipOf,
   orgMembershipOf,

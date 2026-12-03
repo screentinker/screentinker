@@ -195,10 +195,14 @@ test('publishing a zone\'s playlist republishes the campaign that shows it', () 
 
 test('zone sources are checked: not itself, not another workspace, not a playlist holding playlists or layouts', () => {
   const it = { id: W.stepA, playlist_id: W.P, layout_ref_id: W.A.id };
-  const err = (src) => { try { camp.writeSources(db, it, src, W.ws); return null; } catch (e) { return e.status; } };
+  // As platform staff, who can reach every workspace; someone who cannot reach ws2 is told "not
+  // found" instead, the same answer as an unknown id (cross-tenant-404-sweep).
+  const staff = { user: { id: 'u-campaign-staff', role: 'platform_admin' } };
+  const err = (src, req = staff) => { try { camp.writeSources(db, it, src, W.ws, req); return null; } catch (e) { return e.status; } };
   assert.equal(err({ [W.A.zones.Main]: W.P }), 400, 'itself');
   const foreign = playlist('Foreign', W.ws2);
   assert.equal(err({ [W.A.zones.Main]: foreign }), 403);
+  assert.equal(err({ [W.A.zones.Main]: foreign }, null), 404, 'out of reach answers like an unknown id');
   const nesting = playlist('Nests');
   item(nesting, { child: W.M });
   assert.equal(err({ [W.A.zones.Main]: nesting }), 400);

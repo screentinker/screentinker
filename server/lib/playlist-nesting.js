@@ -12,11 +12,19 @@
  * or A (inside B) could take C, giving B→A→C, two levels built from the far end.
  *
  * Returns null when the nesting is allowed, else { status, error } naming the playlist at fault.
+ *
+ * ⚠️ A CHILD IN A WORKSPACE THE CALLER CANNOT REACH IS "NOT FOUND", the same answer as an unknown
+ * id, and it is asked BEFORE the corporate refusal: otherwise any account could learn that an id
+ * exists in another tenant, and even that it is head office's. `req` is the request being served.
  */
-function nestingError(db, parentId, childId, workspaceId) {
+function nestingError(db, parentId, childId, workspaceId, req) {
   if (childId === parentId) return { status: 400, error: 'a playlist cannot contain itself' };
   const child = db.prepare('SELECT id, name, workspace_id FROM playlists WHERE id = ?').get(childId);
-  if (!child) return { status: 404, error: 'Child playlist not found' };
+  const notFound = { status: 404, error: 'Child playlist not found' };
+  // A child in no workspace is reachable by nobody, so it is not found either.
+  if (!child || (child.workspace_id !== workspaceId && !require('./tenancy').workspaceReachable(req, child.workspace_id))) {
+    return notFound;
+  }
   // A corporate playlist is assigned to stores, never nested: as a child it would be editable
   // through its parent's rules and would carry head office's lock into somebody else's playlist.
   const corporate = require('./corporate/guard').nestingRefusal(db, childId);

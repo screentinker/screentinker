@@ -8,7 +8,7 @@ const { db } = require('../db/database');
 const config = require('../config');
 // Phase 2.2k: workspace-aware access. requirePlaylistOwnership is replaced
 // by read/write helpers gated on the playlist's workspace_id.
-const { resourceAccess } = require('../lib/tenancy');
+const { resourceAccess, workspaceReachable } = require('../lib/tenancy');
 const { resolveItemDuration } = require('../lib/item-duration');
 const { parseTags, parseMeta } = require('../lib/content-tags');
 const smartPlaylist = require('../lib/smart-playlist');
@@ -153,13 +153,16 @@ function isPlaylistAdmin(ctx) {
 
 // Phase 2.2k: workspace-aware playlist access. Returns the playlist row (with
 // req.playlistCtx populated) or sends 403/404. requireWrite=false for reads.
+//
+// ⚠️ A PLAYLIST OF A WORKSPACE THE CALLER CANNOT REACH (or in no workspace, which nobody can) IS
+//    "NOT FOUND", THE SAME ANSWER AS AN UNKNOWN ID. A 403 there told the caller the id exists in
+//    some other tenant (#1034 for widgets). 403 stays where the caller can see the playlist and
+//    their role cannot change it: read-only member, admin-only lock, corporate guard.
 function loadPlaylistAccess(req, res, requireWrite, opts = {}) {
   const playlist = db.prepare('SELECT * FROM playlists WHERE id = ?').get(req.params.id);
-  if (!playlist) { res.status(404).json({ error: 'playlist not found' }); return null; }
-  if (!playlist.workspace_id) { res.status(403).json({ error: 'Playlist not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(playlist.workspace_id);
+  const ws = playlist && playlist.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(playlist.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'playlist not found' }); return null; }
   if (requireWrite && !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }
@@ -1152,7 +1155,7 @@ function addLayoutItem(req, res) {
   if (camp.campaignsUsing(db, req.params.id).length) {
     return res.status(400).json({ error: 'This playlist plays inside a layout zone of another playlist, so it cannot contain layouts itself.', code: 'CAMPAIGN_IN_ZONE' });
   }
-  const why = playlistLayout.layoutRefusal(db, layout_ref_id, req.playlist.workspace_id);
+  const why = playlistLayout.layoutRefusal(db, layout_ref_id, req.playlist.workspace_id, req);
   if (why) return res.status(why === 'Layout not found' ? 404 : 403).json({ error: why });
   let duration = req.body.duration_sec;
   if (duration === undefined || duration === null) duration = 30;
@@ -1165,7 +1168,7 @@ function addLayoutItem(req, res) {
       const max = db.prepare('SELECT MAX(CAST(sort_order AS INTEGER)) AS m FROM playlist_items WHERE playlist_id = ?').get(req.params.id);
       id = db.prepare('INSERT INTO playlist_items (playlist_id, layout_ref_id, sort_order, duration_sec) VALUES (?, ?, ?, ?)')
         .run(req.params.id, layout_ref_id, (max.m || 0) + 1, Math.floor(duration)).lastInsertRowid;
-      camp.writeSources(db, { id, playlist_id: req.params.id, layout_ref_id }, req.body.zone_sources === undefined ? {} : req.body.zone_sources, req.playlist.workspace_id);
+      camp.writeSources(db, { id, playlist_id: req.params.id, layout_ref_id }, req.body.zone_sources === undefined ? {} : req.body.zone_sources, req.playlist.workspace_id, req);
     })();
   } catch (e) {
     if (e && e.status) return res.status(e.status).json({ error: e.message });
@@ -1280,7 +1283,7 @@ router.get('/:id', requirePlaylistRead, (req, res) => {
 router.get('/:id/layout-zone-map', requirePlaylistRead, (req, res) => {
   const target = typeof req.query.layout_id === 'string' && req.query.layout_id ? req.query.layout_id : null;
   if (target) {
-    const why = playlistLayout.layoutRefusal(db, target, req.playlist.workspace_id);
+    const why = playlistLayout.layoutRefusal(db, target, req.playlist.workspace_id, req);
     if (why) return res.status(why === 'Layout not found' ? 404 : 403).json({ error: why });
   }
   const to = target ? playlistLayout.loadLayout(db, target) : null;
@@ -1452,7 +1455,7 @@ router.put('/:id', requirePlaylistWrite, (req, res) => {
       return res.status(400).json({ error: 'Content for a head office slot plays inside head office\'s layout, so it cannot have a layout of its own.', code: 'FILL_LAYOUT' });
     }
     if (next) {
-      const why = playlistLayout.layoutRefusal(db, next, req.playlist.workspace_id);
+      const why = playlistLayout.layoutRefusal(db, next, req.playlist.workspace_id, req);
       if (why) return res.status(why === 'Layout not found' ? 400 : 403).json({ error: why });
     }
     if (next !== (req.playlist.layout_id || null)) {
@@ -1887,7 +1890,7 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
      * costs one query.
      */
     if (child_playlist_id) {
-      const bad = require('../lib/playlist-nesting').nestingError(db, req.params.id, child_playlist_id, req.playlist.workspace_id);
+      const bad = require('../lib/playlist-nesting').nestingError(db, req.params.id, child_playlist_id, req.playlist.workspace_id, req);
       if (bad) return res.status(bad.status).json({ error: bad.error, ...(bad.code ? { code: bad.code } : {}) });
     }
     // 0 is allowed through here (it is the live "stay until skipped" dwell); resolveItemDuration
@@ -1904,6 +1907,7 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
                               FROM content WHERE id = ?`).get(content_id);
       if (!content) return res.status(404).json({ error: 'Content not found' });
       if (content.workspace_id && content.workspace_id !== req.playlist.workspace_id) {
+        if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
         return res.status(403).json({ error: 'Content is not in this playlist\'s workspace' });
       }
       /*
@@ -1942,6 +1946,7 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
       const widget = db.prepare('SELECT id, workspace_id FROM widgets WHERE id = ?').get(widget_id);
       if (!widget) return res.status(404).json({ error: 'Widget not found' });
       if (widget.workspace_id && widget.workspace_id !== req.playlist.workspace_id) {
+        if (!workspaceReachable(req, widget.workspace_id)) return res.status(404).json({ error: 'Widget not found' });
         return res.status(403).json({ error: 'Widget is not in this playlist\'s workspace' });
       }
     }
@@ -2016,7 +2021,7 @@ router.put('/:id/items/:itemId', requirePlaylistWrite, (req, res) => {
       return res.status(400).json({ error: 'a layout item shows a layout; remove it and add the content instead' });
     }
     if (has('zone_sources')) {
-      try { require('../lib/campaign').writeSources(db, item, req.body.zone_sources, req.playlist.workspace_id); } catch (e) {
+      try { require('../lib/campaign').writeSources(db, item, req.body.zone_sources, req.playlist.workspace_id, req); } catch (e) {
         if (e && e.status) return res.status(e.status).json({ error: e.message });
         throw e;
       }
@@ -2187,12 +2192,14 @@ router.put('/:id/items/:itemId', requirePlaylistWrite, (req, res) => {
       const content = db.prepare('SELECT id, workspace_id FROM content WHERE id = ?').get(newContentId);
       if (!content) return res.status(404).json({ error: 'Content not found' });
       if (content.workspace_id && content.workspace_id !== req.playlist.workspace_id) {
+        if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
         return res.status(403).json({ error: 'Content is not in this playlist\'s workspace' });
       }
     } else {
       const widget = db.prepare('SELECT id, workspace_id FROM widgets WHERE id = ?').get(newWidgetId);
       if (!widget) return res.status(404).json({ error: 'Widget not found' });
       if (widget.workspace_id && widget.workspace_id !== req.playlist.workspace_id) {
+        if (!workspaceReachable(req, widget.workspace_id)) return res.status(404).json({ error: 'Widget not found' });
         return res.status(403).json({ error: 'Widget is not in this playlist\'s workspace' });
       }
     }
@@ -2579,6 +2586,7 @@ router.post('/:id/items/selection', requirePlaylistWrite, (req, res) => {
       const widget = db.prepare('SELECT id, workspace_id, widget_type FROM widgets WHERE id = ?').get(widgetId);
       if (!widget) return res.status(404).json({ error: 'Widget not found' });
       if (widget.workspace_id && widget.workspace_id !== ws) {
+        if (!workspaceReachable(req, widget.workspace_id)) return res.status(404).json({ error: 'Widget not found' });
         return res.status(403).json({ error: 'Widget is not in this playlist\'s workspace' });
       }
       if (widget.widget_type !== 'transition') {
@@ -2654,7 +2662,8 @@ router.post('/:id/items/bulk', requirePlaylistWrite, async (req, res) => {
                                     FROM content WHERE id = ?`).get(cid);
       if (!content) { skipped.push({ content_id: cid, reason: 'not found' }); continue; }
       if (content.workspace_id && content.workspace_id !== req.playlist.workspace_id) {
-        skipped.push({ content_id: cid, reason: 'not in this playlist\'s workspace' });
+        // Another tenant's id is skipped exactly like one that does not exist.
+        skipped.push({ content_id: cid, reason: workspaceReachable(req, content.workspace_id) ? 'not in this playlist\'s workspace' : 'not found' });
         continue;
       }
       // Same refusal as the single-item route: the published snapshot drops these, so accepting
@@ -2773,6 +2782,7 @@ router.post('/:id/assign', requirePlaylistAssign, (req, res) => {
   const device = db.prepare('SELECT id, workspace_id FROM devices WHERE id = ?').get(device_id);
   if (!device) return res.status(404).json({ error: 'Device not found' });
   if (device.workspace_id !== req.playlist.workspace_id) {
+    if (!workspaceReachable(req, device.workspace_id)) return res.status(404).json({ error: 'Device not found' });
     return res.status(403).json({ error: 'Device is not in this playlist\'s workspace' });
   }
   // CORPORATE: a device override on a mandated screen would never play (the mandate outranks it).

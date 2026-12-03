@@ -180,8 +180,8 @@ test('making a sign creates an editable deck and its widget — and puts nothing
   assert.equal(d.status, 200);
   assert.equal(d.json.doc.slides[0].widget_id, made.widget_id);
   assert.equal(d.json.doc.aspect, '16:9');
-  // Another workspace cannot open it.
-  assert.equal((await call('GET', `/api/slide-decks/${made.deck_id}`, 'other', null, WS2)).status, 403);
+  // Another workspace cannot open it: to them it does not exist.
+  assert.equal((await call('GET', `/api/slide-decks/${made.deck_id}`, 'other', null, WS2)).status, 404);
 });
 
 test('⚠️ the publish path: the sign goes onto the screen\'s playlist and is published through the normal endpoint', async () => {
@@ -200,7 +200,7 @@ test('⚠️ the publish path: the sign goes onto the screen\'s playlist and is 
 
   // ⚠️ Another workspace's screen cannot be given this sign.
   const cross = await call('POST', '/api/assignments/device/dev-sign-b', 'other', { widget_id: made.widget_id }, WS2);
-  assert.equal(cross.status, 403);
+  assert.equal(cross.status, 404);
 });
 
 test('⚠️ a workspace that reviews changes: publish refuses with a review code, and the change can be submitted', async () => {

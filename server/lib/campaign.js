@@ -172,11 +172,14 @@ function campaignItems(campaign) {
  * a plain list (one level, like nesting — and refused by TYPE, so no cycle can be built).
  * @returns {{status:number,error:string}|null}
  */
-function zoneSourceRefusal(db, campaignPlaylistId, sourceId, workspaceId) {
+function zoneSourceRefusal(db, campaignPlaylistId, sourceId, workspaceId, req) {
   if (!sourceId || typeof sourceId !== 'string') return { status: 400, error: 'zone source must be a playlist id' };
   if (sourceId === campaignPlaylistId) return { status: 400, error: 'a playlist cannot play inside its own layout item' };
   const p = db.prepare('SELECT id, name, workspace_id, corporate FROM playlists WHERE id = ?').get(sourceId);
-  if (!p) return { status: 404, error: 'Zone playlist not found' };
+  // Another tenant's playlist (or one in no workspace) answers like an id that does not exist.
+  if (!p || (p.workspace_id !== workspaceId && !require('./tenancy').workspaceReachable(req, p.workspace_id))) {
+    return { status: 404, error: 'Zone playlist not found' };
+  }
   if (p.workspace_id !== workspaceId) return { status: 403, error: 'Zone playlist is not in this playlist\'s workspace' };
   if (p.corporate) return { status: 400, error: 'A head office playlist cannot play inside a zone' };
   const nested = db.prepare('SELECT 1 FROM playlist_items WHERE playlist_id = ? AND (child_playlist_id IS NOT NULL OR layout_ref_id IS NOT NULL) LIMIT 1').get(sourceId);
@@ -201,7 +204,7 @@ function sourcesFor(db, itemIds) {
 }
 
 /** Replace one layout item's zone sources ({zone_id: playlist_id|null}), validated. Throws {status,error}. */
-function writeSources(db, item, sources, workspaceId) {
+function writeSources(db, item, sources, workspaceId, req) {
   if (sources === undefined) return;
   if (sources === null || typeof sources !== 'object' || Array.isArray(sources) || Object.keys(sources).length > 100) {
     throw Object.assign(new Error('zone_sources must be an object of zone id -> playlist id (or null)'), { status: 400 });
@@ -211,7 +214,7 @@ function writeSources(db, item, sources, workspaceId) {
   for (const [zid, pid] of Object.entries(sources)) {
     if (!zoneIds.has(zid)) throw Object.assign(new Error('zone_sources names a zone that is not in this layout'), { status: 400 });
     if (pid === null || pid === '') continue;
-    const bad = zoneSourceRefusal(db, item.playlist_id, pid, workspaceId);
+    const bad = zoneSourceRefusal(db, item.playlist_id, pid, workspaceId, req);
     if (bad) throw Object.assign(new Error(bad.error), { status: bad.status });
     rows.push([zid, pid]);
   }
