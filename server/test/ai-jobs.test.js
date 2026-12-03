@@ -409,7 +409,8 @@ function insertJob(fields) {
   db.prepare(`INSERT INTO ai_jobs (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row));
   return row.id;
 }
-const statusOf = (id) => db.prepare('SELECT status, error_code FROM ai_jobs WHERE id = ?').get(id);
+// Spread: node:sqlite (the Node 24 fallback) returns null-prototype rows, which deepStrictEqual tells apart from {}.
+const statusOf = (id) => { const r = db.prepare('SELECT status, error_code FROM ai_jobs WHERE id = ?').get(id); return r && { ...r }; };
 
 test('boot sweep: fails THIS node\'s unfinished jobs from an earlier boot, and nothing else', () => {
   const mineOld = insertJob({ boot_id: 'earlier-boot' });

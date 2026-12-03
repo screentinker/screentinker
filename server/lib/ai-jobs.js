@@ -77,13 +77,20 @@ function jobsDir() { return path.join(baseDir(), 'jobs'); }
  * ⚠️ PATHS ARE BUILT FROM SERVER-MADE IDS ONLY, and checked again here: 32 lowercase hex for the job
  * and the asset, an extension from EXT_OF. Nothing from a request reaches the filesystem otherwise.
  */
+// And contained: the resolved path must sit inside jobs/, whatever the ids turned out to be.
+function insideJobs(p) {
+  const root = path.resolve(jobsDir());
+  const full = path.resolve(p);
+  if (!full.startsWith(root + path.sep)) throw new Error('path outside the AI job folder');
+  return full;
+}
 function jobDirOf(jobId) {
   if (!ID_RE.test(String(jobId || ''))) throw new Error('bad job id');
-  return path.join(jobsDir(), jobId);
+  return insideJobs(path.join(jobsDir(), String(jobId)));
 }
 function assetPathOf(jobId, assetId, ext) {
   if (!ID_RE.test(String(assetId || '')) || !Object.values(EXT_OF).includes(ext)) throw new Error('bad asset id');
-  return path.join(jobDirOf(jobId), `${assetId}.${ext}`);
+  return insideJobs(path.join(jobDirOf(jobId), `${assetId}.${ext}`));
 }
 function removeJobFiles(jobId) {
   try { fs.rmSync(jobDirOf(jobId), { recursive: true, force: true }); } catch (e) { console.warn('[ai-jobs] could not remove job files:', e && e.message); }
@@ -422,10 +429,11 @@ function view(row, since = 0) {
 /** One asset of one job of this workspace: { mime, file } or null. Ids are validated before any path is built. */
 function getAsset(jobId, assetId, workspaceId) {
   if (!ID_RE.test(String(jobId || '')) || !ID_RE.test(String(assetId || ''))) return null;
-  const a = db().prepare(`SELECT a.mime, a.ext FROM ai_job_assets a JOIN ai_jobs j ON j.id = a.job_id
+  const a = db().prepare(`SELECT a.id, a.job_id, a.mime, a.ext FROM ai_job_assets a JOIN ai_jobs j ON j.id = a.job_id
                            WHERE a.id = ? AND a.job_id = ? AND j.workspace_id = ?`).get(assetId, jobId, workspaceId);
   if (!a) return null;
-  try { return { mime: a.mime, file: assetPathOf(jobId, assetId, a.ext) }; } catch { return null; }
+  // The path is built from the stored row's ids, not the request's.
+  try { return { mime: a.mime, file: assetPathOf(a.job_id, a.id, a.ext) }; } catch { return null; }
 }
 
 /** Cancel a job of this workspace. Returns the row after, or null when there is no such job. */
@@ -436,7 +444,7 @@ function cancel(id, workspaceId) {
     finish(id, { status: 'cancelled', error: 'Cancelled.', error_code: 'cancelled', error_status: 499 });
     const local = running.get(id);
     if (local) local.controller.abort();
-    dropAssets(id);
+    dropAssets(row.id); // the stored id, not the request's
   }
   return getRow(id, workspaceId);
 }
