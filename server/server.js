@@ -4257,6 +4257,11 @@ server.listen(listenPort, '0.0.0.0', () => {
     console.error(`[EMAIL] config check failed: ${e.message}`);
   }
 
+  // #go2rtc: say loudly if the optional live-video sidecar's API answers without credentials (our old
+  // docs told operators to set a `token:` go2rtc never had), or if the env looks like protection
+  // but is not. Async and fail-soft; a no-op without GO2RTC_URL. Never logs the password.
+  require('./lib/go2rtc').startupCheck().catch(() => { /* diagnostics never stop the boot */ });
+
   // Settings that look applied but are not, and a JWT_SECRET that changed under saved secrets.
   // Both used to fail silently; see lib/config-check.js.
   try {

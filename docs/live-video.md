@@ -40,7 +40,7 @@ player ──publish──▶ go2rtc ──restream──▶ dashboard
 
 - **go2rtc** does the restreaming. ScreenTinker never becomes an SFU.
 - **ScreenTinker's server** is the only thing that talks to go2rtc's admin API (register streams,
-  proxy SDP). The browser never receives the go2rtc URL or a token.
+  proxy SDP). The browser never receives the go2rtc URL or its credentials.
 - **The dashboard** plays WebRTC first, then falls back to MSE/HLS, then to the screenshot stream.
 - Everything is **workspace-scoped**: a stream is named from its workspace *and* device, so one
   workspace can neither name nor subscribe to another's stream.
@@ -63,8 +63,11 @@ player ──publish──▶ go2rtc ──restream──▶ dashboard
    ```yaml
    api:
      listen: ":1984"
-     # Protect the API and set the same value as GO2RTC_API_TOKEN on the ScreenTinker service.
-     # token: "a-long-random-string"
+     # Protect the API: set the same values as GO2RTC_API_USERNAME / GO2RTC_API_PASSWORD on the
+     # ScreenTinker service. go2rtc's API auth is HTTP basic; it has no `token` setting.
+     username: "screentinker"
+     password: "a-long-random-string"
+     local_auth: true   # also require the password from 127.0.0.1
 
    webrtc:
      listen: ":8555"
@@ -74,9 +77,20 @@ player ──publish──▶ go2rtc ──restream──▶ dashboard
        # - "203.0.113.10:8555"
        # - "stun:8555"   # ask a STUN server what our public address is
 
-   # Streams are created by ScreenTinker at runtime via the API; none need listing here.
-   streams: {}
+   # Streams are created by ScreenTinker at runtime via the API, so there is no `streams:`
+   # section. Do not add `streams: {}`: go2rtc cannot edit that form and every save fails.
    ```
+
+   Then set `GO2RTC_API_USERNAME` and `GO2RTC_API_PASSWORD` on the ScreenTinker service to the
+   same two values. At boot ScreenTinker checks that go2rtc refuses a request without them and logs
+   a loud `[go2rtc]` error if it does not.
+
+   > **Upgrading from an older setup?** Earlier versions of this page and of
+   > `docs/go2rtc.example.yaml` said to set `api: token:` with a matching `GO2RTC_API_TOKEN`. go2rtc
+   > has no `token` setting and ignored it, so that API was **not protected**. Replace `token:` with
+   > `username:` / `password:` as above and set `GO2RTC_API_USERNAME` / `GO2RTC_API_PASSWORD`.
+   > `GO2RTC_API_TOKEN` alone now sends nothing and logs a warning; with `GO2RTC_API_USERNAME` set
+   > it is still read as the password (deprecated, rename it to `GO2RTC_API_PASSWORD`).
 
 3. **Turn it on in three places.** Live video is off by default at every level, so enabling the
    sidecar never silently starts streaming:
@@ -149,10 +163,17 @@ WebRTC producer" placeholder) the moment a player publishes, then runs the `dst=
 `ensureStream()` in `lib/go2rtc.js`, called by `POST /api/devices/:id/live/publish`.
 
 Because ScreenTinker creates streams at runtime, mounting `go2rtc.yaml` read-only (`:ro`, as in the
-compose sample) is fine and slightly preferable: go2rtc still creates the stream in memory (it just
-logs that it could not persist the definition), so per-device `st_<hash>` entries stay ephemeral and
-never accumulate in the config. They vanish on a go2rtc restart and are recreated on the next
-publish. A writable config also works if you want the definitions to survive restarts.
+compose sample) is fine and slightly preferable: go2rtc still creates the stream in memory, so
+per-device `st_<hash>` entries stay ephemeral and never accumulate in the config. They vanish on a
+go2rtc restart and are recreated on the next publish. A writable config also works if you want the
+definitions to survive restarts.
+
+go2rtc applies a stream create or delete in memory first and then tries to save its config. When
+the save fails it answers **HTTP 400** with the save error (for example
+`open /config/go2rtc.yaml: read-only file system`) even though the change worked. ScreenTinker
+recognises those save errors and confirms the result with `GET /api/streams` before treating the
+call as a success; any other 400 (a bad source, say) is still a failure. It logs one line the first
+time this happens. Checked against go2rtc 1.9.15 and 1.10.0.
 
 ## Codecs (H264 vs VP8)
 

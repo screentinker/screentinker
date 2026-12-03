@@ -407,7 +407,8 @@ ports, and the WebRTC/TURN/Cloudflare gotchas are in
 | `LIVE_VIDEO_ENABLED` | Master switch for live video. Also enable per workspace + per device. | `false` |
 | `TALK_ENABLED` | Master switch for Talk (voice intercom / PA). Then enable per organization under Admin → Organizations. | `false` |
 | `GO2RTC_URL` | The sidecar's API, reached over the compose network only (never exposed to the browser). | `http://go2rtc:1984` |
-| `GO2RTC_API_TOKEN` | Shared secret if you protect go2rtc's API; must match `go2rtc.yaml`. | _(none)_ |
+| `GO2RTC_API_USERNAME` / `GO2RTC_API_PASSWORD` | go2rtc's API login (HTTP basic); must match `api.username` / `api.password` in `go2rtc.yaml`. ScreenTinker warns at boot if go2rtc answers without it. | _(none)_ |
+| `GO2RTC_API_TOKEN` | **Deprecated, protected nothing:** go2rtc has no token setting. Read as the password only when `GO2RTC_API_USERNAME` is set. | _(none)_ |
 | `GO2RTC_STUN_URLS` | Comma-separated STUN servers; a public STUN helps most NATs. | `stun:stun.l.google.com:19302` |
 | `GO2RTC_TURN_URL` / `_USER` / `_PASS` | TURN relay, only needed when UDP 8555 and host candidates are both unreachable. | _(none)_ |
 
