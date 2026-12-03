@@ -28,7 +28,7 @@
   <div class="container">
     <a href="/" class="back">&larr; Back to ScreenTinker</a>
     <h1>Third-Party Software Notices</h1>
-    <p class="updated">Last updated: March 24, 2026</p>
+    <p class="updated">Last updated: December 2, 2026</p>
 
     <p>ScreenTinker uses the following open-source software components. We gratefully acknowledge the contributions of these projects and their maintainers.</p>
 
@@ -42,6 +42,7 @@
         <tr><td>Multer</td><td>MIT</td><td>File upload handling</td></tr>
         <tr><td>uuid</td><td>MIT</td><td>Unique ID generation</td></tr>
         <tr><td>Jimp</td><td>MIT</td><td>Image processing and thumbnails</td></tr>
+        <tr><td>@jimp/jpeg-js (Jimp's JPEG codec)</td><td>BSD 3-Clause, Apache 2.0, IJG</td><td>JPEG decoding and encoding</td></tr>
         <tr><td>@jsquash/webp, @jsquash/avif</td><td>Apache 2.0</td><td>WebP / AVIF encoding</td></tr>
         <tr><td>FFmpeg (ffprobe, ffmpeg)</td><td>LGPL 2.1 or later</td><td>Video duration, dimensions and thumbnails. Bundled as unmodified binaries with the BrightSign player package only; built from unmodified FFmpeg 7.1.1 sources configured <code>--disable-gpl</code>, so no GPL component (including libpostproc) is included.</td></tr>
         <tr><td>cors</td><td>MIT</td><td>Cross-origin resource sharing</td></tr>
@@ -126,6 +127,77 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.</div>
+
+    <h2>Independent JPEG Group</h2>
+    <p>This software is based in part on the work of the Independent JPEG Group.</p>
+    <p>
+      Jimp's JPEG codec, <code>@jimp/jpeg-js</code> (Copyright (c) 2026 Jimp contributors), is a fork of
+      <a href="https://github.com/jpeg-js/jpeg-js">jpeg-js</a> (Copyright (c) 2014 Eugene Ware, BSD 3-Clause).
+      Parts of its decoder and encoder are translations of
+      <a href="https://github.com/libjpeg-turbo/libjpeg-turbo">libjpeg-turbo</a>, used under the
+      Independent JPEG Group License. Its decoder is based on the JPEG decoder of jpgjs
+      (Copyright 2011 notmasteryet) as maintained in pdf.js (Copyright 2014 Mozilla Foundation), under
+      the Apache License, Version 2.0, and modified by Jimp contributors in 2026. Its encoder is the
+      JPGEncoder of as3corelib (Copyright (c) 2008 Adobe Systems Incorporated, BSD 3-Clause), ported to
+      JavaScript by Andreas Ritter. The full licence texts ship with the package in its
+      <code>LICENSE</code>, <code>LICENSE-APACHE-2.0</code>, <code>NOTICE</code> and <code>README.ijg</code> files.
+    </p>
+    <p>The BSD 3-Clause parts of <code>@jimp/jpeg-js</code> are distributed under these terms:</p>
+    <div class="license-block">Copyright (c) 2014, Eugene Ware
+Copyright (c) 2026, Jimp contributors
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+3. Neither the name of Eugene Ware nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY EUGENE WARE ''AS IS'' AND ANY
+EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL EUGENE WARE BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</div>
+    <div class="license-block">Copyright (c) 2008, Adobe Systems Incorporated
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+
+* Neither the name of Adobe Systems Incorporated nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</div>
 
     <h2>Contact</h2>
     <p>If you have questions about the licensing of any component used in ScreenTinker, please contact us at support@screentinker.com</p>

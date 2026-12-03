@@ -19,6 +19,13 @@ const { Jimp, cssColorToHex } = require('jimp');
 const config = require('../config');
 const { assertSafeUrl, guardedRequest, SsrfError } = require('./ssrf-guard');
 
+// Jimp 2's PNG encoder picks the colour type itself (palette / greyscale / RGB) from the pixels,
+// where Jimp 1 always wrote 8-bit RGBA. PNGs from here go to devices and are compared
+// byte-for-byte in tests, so pin RGBA (PNG colour type 6) to keep the output identical to 1.x.
+// icc: false because Jimp 2 also re-embeds a source's ICC profile (an iCCP chunk) on encode; with
+// it off, Jimp converts the pixels to sRGB instead, so a device gets plain untagged sRGB as before.
+const PNG_RGBA = Object.freeze({ colorType: 6, icc: false });
+
 // Server-side fetches of an operator-supplied remote_url must go through guardedRequest, which vets
 // the URL, PINS the socket to the vetted IP (defeating DNS-rebinding) and re-vets every redirect hop.
 // A plain fetch() only knows the URL, so a hostname that resolves to an internal address at connect
@@ -327,7 +334,7 @@ async function renderRemoteImage(content, profile, options = {}, item = null) {
   const fitMode = safeFitMode((item && item.fit_mode) || options?.fitMode, options?.defaultFitMode || 'cover');
   const bgColorHex = options?.backgroundColor || options?.device?.background_color;
   const canvas = fitImageOntoCanvas(img, profile.width, profile.height, fitMode, bgColorHex);
-  return canvas.getBuffer('image/png');
+  return canvas.getBuffer('image/png', PNG_RGBA);
 }
 
 function localBaseUrl() {
@@ -921,7 +928,7 @@ async function render(item, content, screenProfile, options = {}) {
         const fitMode = safeFitMode((item && item.fit_mode) || options?.fitMode, options?.defaultFitMode || 'cover');
         const bgColorHex = options?.backgroundColor || options?.device?.background_color;
         const canvas = fitImageOntoCanvas(img, profile.width, profile.height, fitMode, bgColorHex);
-        const png = await canvas.getBuffer('image/png');
+        const png = await canvas.getBuffer('image/png', PNG_RGBA);
         return { png };
       } catch (e) {
         if (e.code === 'INVALID_PATH' || e.code === 'NOT_FOUND') throw e;
@@ -1054,7 +1061,7 @@ async function renderLayoutNative(layout, zoneEntries, screenProfile, options = 
     }
   }
 
-  const png = await canvas.getBuffer('image/png');
+  const png = await canvas.getBuffer('image/png', PNG_RGBA);
   return { png };
 }
 

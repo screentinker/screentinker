@@ -200,7 +200,9 @@ async function cutout(src, destPath, opts = {}) {
    */
   img.crop(bounds);
   const cov = key.coverage(img.bitmap);
-  await fs.promises.writeFile(destPath, await img.getBuffer('image/png'));
+  // colorType 6 = 8-bit RGBA, what Jimp 1 always wrote. Jimp 2 would otherwise pick palette/grey/RGB
+  // from the pixels; a cut-out is an alpha asset and should stay a plain RGBA PNG.
+  await fs.promises.writeFile(destPath, await img.getBuffer('image/png', { colorType: 6 }));
   return {
     written: true, keyRgb, spread,
     width: img.bitmap.width, height: img.bitmap.height,

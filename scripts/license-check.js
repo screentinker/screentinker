@@ -37,6 +37,9 @@ const ALLOW = [
   /^MIT$/i, /^MIT-0$/i, /^ISC$/i, /^0BSD$/i, /^BSD-2-Clause$/i, /^BSD-3-Clause$/i,
   /^Apache-2\.0$/i, /^BlueOak-1\.0\.0$/i, /^Unlicense$/i, /^CC0-1\.0$/i, /^Python-2\.0$/i,
   /^WTFPL$/i, /^Zlib$/i, /^CC-BY-4\.0$/i,
+  // IJG: the Independent JPEG Group licence (libjpeg / libjpeg-turbo ports in @jimp/jpeg-js).
+  // Permissive; the obligation is the attribution sentence in frontend/legal/third-party.html.
+  /^IJG$/i,
 ];
 
 const DENY = [
