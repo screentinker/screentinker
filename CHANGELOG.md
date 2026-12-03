@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **RSS / Atom data source size limit is now configurable.** `RSS_MAX_BYTES` in the server
+  environment overrides the default 2 MB cap on the upstream feed (both the fetch and the parser
+  use the same value, so raising it lets larger feeds parse end-to-end instead of being silently
+  truncated). Accepts bytes (`4194304`) or a suffix (`8MB`). Unset keeps the existing behaviour.
+  The news ticker widget already has a separate, higher cap and is unaffected.
+
 ## 3.2.6
 
 Thanks to **@Omniflux** for asking for Google Drive folder sync (#914) and for pointing out that
