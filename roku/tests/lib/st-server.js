@@ -86,6 +86,7 @@ async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'se
    * timeout, so one request that hangs cannot spend the whole budget.
    */
   const BOOT_BUDGET_MS = 150000;
+  const preflightLines = () => log.split('\n').filter((l) => l.includes('[preflight]')).map((l) => l + '\n').join('');
   const t0 = Date.now();
   let up = false;
   // exitCode for an exit, signalCode for a kill (the OOM killer): either way it is gone.
@@ -101,8 +102,12 @@ async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'se
     // the caller has no handle to stop() yet: do not leave a half-booted server and its data behind
     if (!gone()) proc.kill('SIGKILL');
     fs.rmSync(work, { recursive: true, force: true });
-    throw new Error(`server did not start (${why}):\n` + log.slice(-2000));
+    throw new Error(`server did not start (${why}):\n` + preflightLines() + log.slice(-2000));
   }
+  console.log(`  test> server up in ${((Date.now() - t0) / 1000).toFixed(1)} s on port ${port}`);
+  // A slow boot is most often the dependency preflight (server/lib/preflight-deps.js) running npm
+  // before listen: show what it did, so a slow run says why.
+  if (preflightLines()) console.log(preflightLines().trimEnd().split('\n').map((l) => '  server> ' + l).join('\n'));
   const s = {
     base, work, proc, log: () => log,
     /**
@@ -123,7 +128,7 @@ async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'se
           // A dying server resets the socket a moment before its 'exit' event: give that a moment,
           // so the message says the server is gone rather than blaming the connection.
           if (STALE_SOCKET.has(code) || code === 'ECONNREFUSED') await Promise.race([exited, new Promise((r) => setTimeout(r, 300))]);
-          if (gone() || proc.signalCode !== null) {
+          if (gone()) {
             throw new Error(`${msg}; the server process has exited (code ${proc.exitCode}, signal ${proc.signalCode}). Last server output:\n${log.slice(-1500)}`, { cause: e });
           }
           if (method !== 'GET' || !STALE_SOCKET.has(code) || attempt >= 3) throw new Error(msg, { cause: e });

@@ -45,12 +45,14 @@ function runUnit() {
 async function runE2E() {
   /*
    * ⚠️ WAIT FOR THE SERVER BY THE CLOCK (lib/st-server.js), NOT BY A COUNT OF TRIES. This used its
-   * own loop of 80 x 500 ms that fell through silently when it ran out, so on a slow runner whose
-   * fresh-database boot took longer than ~40 s the first API call hit a server that was not
-   * listening yet and the run failed with a bare "FAIL e2e: fetch failed" (CI 2026-12-02, twice:
-   * the failure lands 40 s after the codec line, with the server log still mid-migration).
-   * run-app.js got the clock-based wait after the same failure on 2026-10-12; this file never did.
-   * It also picked a random port in 3500-3899, which could collide with another server.
+   * own loop of 80 x 500 ms that gave up silently after ~40 s of refused connections, and the next
+   * call failed with a bare "FAIL e2e: fetch failed" (CI 2026-12-02/03, three times, each 40.1 s
+   * after the codec line). Each server log dumped there ends with the listening banner, so the
+   * server came up at about the moment the loop gave up. Why the boot was that slow or blocked is
+   * not known. Candidates: server/lib/preflight-deps.js runs synchronous npm checks before listen
+   * (CI does not set ST_SKIP_DEP_PREFLIGHT), or the old port picker: a "random" 3500-3899 that was
+   * 3659 in all three failures. start() covers both: a port from the OS, a 150 s wait, and it logs
+   * the boot time plus any [preflight] lines so the next slow boot shows its cause.
    * simHeartbeat: false keeps the production ping/pong, which this run checks ("heartbeat acked").
    */
   let srv = null;
