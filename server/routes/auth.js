@@ -20,6 +20,8 @@ const emailVerify = require('../lib/emailVerify');
 const actionPage = require('../lib/action-page');
 const emailSvc = require('../services/email');
 const { deleteUserCascade, OrgHasOtherMembersError, previewUserDelete, drainBeforeUserDelete } = require('../lib/user-deletion');
+// How a log line names a person: account id + masked address, never the address (lib/log-privacy.js).
+const { personRef, maskEmail } = require('../lib/log-privacy');
 const config = require('../config');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
@@ -99,8 +101,14 @@ function logFailedLogin(email, ip, reason, method = null) {
   // Other refusals stay in the audit log; do not decide this from the reason text.
   if (method) authenticationFailure(ip, method);
   try {
+    // An attempt on an existing account names it by id and masked address (lib/log-privacy.js): the
+    // row outlives the account. user_id stays NULL: the row is not the person's own activity (it
+    // would count as "last active" for lib/account-cleanup.js). What was typed for NO account is
+    // kept as typed: that is the evidence of guessing or enumeration, and no person's record.
+    const typed = typeof email === 'string' ? email : String(email == null ? '' : email);
+    const acct = typed.includes('@') ? db.prepare('SELECT id, email FROM users WHERE email = ?').get(typed.trim().toLowerCase()) : null;
     db.prepare('INSERT INTO activity_log (user_id, action, details, ip_address) VALUES (NULL, ?, ?, ?)')
-      .run('auth:login_failed', `${email} - ${reason}`, ip);
+      .run('auth:login_failed', `${acct ? personRef(acct.id, acct.email) : typed} - ${reason}`, ip);
   } catch {}
 }
 
@@ -134,8 +142,9 @@ function logSuccessfulLogin(userId, email, ip) {
     const ws = db.prepare(
       'SELECT workspace_id FROM workspace_members WHERE user_id = ? ORDER BY joined_at ASC LIMIT 1'
     ).get(userId);
+    // The row is theirs by user_id; the address only masked (lib/log-privacy.js): it outlives the account.
     db.prepare('INSERT INTO activity_log (user_id, action, details, ip_address, workspace_id) VALUES (?, ?, ?, ?, ?)')
-      .run(userId, 'auth:login_success', email, ip, ws?.workspace_id || null);
+      .run(userId, 'auth:login_success', email ? maskEmail(email) : null, ip, ws?.workspace_id || null);
   } catch {}
   stampLastLogin(userId);
 }
@@ -489,7 +498,7 @@ router.post('/login', (req, res) => {
     }
     const rec = loginLockout.recordFailure(user.id);
     if (rec.lockedUntil) {
-      logActivity(null, 'auth:login_locked', `${email} - locked after repeated failures`, null, getClientIp(req));
+      logActivity(null, 'auth:login_locked', `${personRef(user.id, user.email)} - locked after repeated failures`, null, getClientIp(req));
       loginLockout.warnLocked(user.id, `${email} (user ${user.id})`);
     }
     logFailedLogin(email, getClientIp(req), 'Wrong password', AUTH_METHOD.PASSWORD);
@@ -1348,7 +1357,7 @@ router.post('/me/email', requireAuth, (req, res) => {
   const token = emailChange.request(user.id, email);
   sendEmailChangeConfirm(user, email, token, req).catch((e) => console.warn('[email-change] confirm mail failed:', e && e.message));
   sendEmailChangeRequestedNotice(user, email).catch((e) => console.warn('[email-change] notice mail failed:', e && e.message));
-  logActivity(user.id, 'auth:email_change_requested', `to ${email}`, null, getClientIp(req));
+  logActivity(user.id, 'auth:email_change_requested', `to ${maskEmail(email)}`, null, getClientIp(req));
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   res.json({ ok: true, pending: emailChange.pending(fresh) });
 });
@@ -1384,7 +1393,7 @@ router.post('/confirm-email-change', express.urlencoded({ extended: false, limit
     return res.redirect(303, `/app#/login?email_change_error=${r.code === 'email_taken' ? 'taken' : 'invalid'}`);
   }
   const user = db.prepare('SELECT name FROM users WHERE id = ?').get(r.userId) || {};
-  logActivity(r.userId, 'auth:email_changed', `from ${r.oldEmail} to ${r.newEmail}`, null, getClientIp(req));
+  logActivity(r.userId, 'auth:email_changed', `from ${maskEmail(r.oldEmail)} to ${maskEmail(r.newEmail)}`, null, getClientIp(req));
   sendEmailChangedNotice({ name: user.name, oldEmail: r.oldEmail, newEmail: r.newEmail }).catch((e) => console.warn('[email-change] changed notice failed:', e && e.message));
   emailChange.syncStripeEmail(r.userId, r.newEmail);
   return res.redirect(303, '/app#/login?email_changed=1');
@@ -1537,7 +1546,7 @@ router.delete('/users/:id', requireAuth, requireSuperAdmin, asyncRoute(async (re
     if (e instanceof OrgHasOtherMembersError) return res.status(409).json({ error: e.message });
     throw e;
   }
-  logActivity(req.user.id, 'delete_user', `target: ${target.email}${preview.solo.length ? `; organizations deleted with them: ${preview.solo.map((o) => `${o.name} (${o.id})`).join(', ')}` : ''}`, null, getClientIp(req));
+  logActivity(req.user.id, 'delete_user', `target: ${personRef(target.id, target.email)}${preview.solo.length ? `; organizations deleted with them: ${preview.solo.map((o) => `${o.name} (${o.id})`).join(', ')}` : ''}`, null, getClientIp(req));
   res.json({ success: true, organizations_deleted: preview.solo.map((o) => ({ id: o.id, name: o.name })) });
 }));
 
@@ -1605,7 +1614,7 @@ router.put('/users/:id/password', requireAuth, requireAdmin, (req, res) => {
   // Explicit audit entry — the generic activity logger captures the route
   // and target id, but a labeled detail string makes the audit log readable.
   // Never include the password; just who reset whose password.
-  logActivity(req.user.id, 'password_reset_for_user', `target: ${target.email}`, null, getClientIp(req));
+  logActivity(req.user.id, 'password_reset_for_user', `target: ${personRef(req.params.id, target.email)}`, null, getClientIp(req));
   res.json({ success: true });
 });
 

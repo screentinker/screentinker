@@ -222,7 +222,9 @@ test('each change is in the activity log and tells the person\'s open dashboards
   assert.ok(log, 'logged');
   assert.equal(log.user_id, t.owner, 'against the person who made the change');
   assert.match(log.details, /Audit: .+ from org_member to org_admin/);
-  assert.ok(log.details.includes(`${t.member}@t.local`), 'naming who it happened to');
+  // By account id and masked address (lib/log-privacy.js): the row outlives the account.
+  assert.ok(log.details.includes(`user ${t.member} (${t.member[0]}***@t.local)`), 'naming who it happened to');
+  assert.ok(!log.details.includes(`${t.member}@t.local`), 'never by the address itself');
   assert.deepEqual(told, [t.member], 'their dashboards are told to re-read their role');
   told.length = 0;
   assert.equal((await setRole(t.o, t.member, t.owner, 'org_admin')).body.changed, false);

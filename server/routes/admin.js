@@ -9,6 +9,8 @@ const oidcProviders = require('../lib/oidc-providers');
 const { canAdminWorkspace } = require('../lib/permissions');
 const { requirePlatformAdmin, requireAdmin } = require('../middleware/auth');
 const { logActivity, getClientIp } = require('../services/activity');
+// A log line names an account by id + masked address, never the address: the row outlives the account.
+const { personRef } = require('../lib/log-privacy');
 const { deleteWorkspaceCascade, deleteOrgCascade, releaseWorkspaceMember, drainBeforeOrgDelete, drainBeforeWorkspaceDelete } = require('../lib/user-deletion');
 const { platformDefaultRow, HARDCODED_BRANDING, PLATFORM_DEFAULT_ID } = require('../lib/branding');
 
@@ -180,7 +182,7 @@ router.post('/users', (req, res) => {
 
   // Explicit audit row - who created whom, where, with what role. Never the
   // plaintext password (and the generic activityLogger only summarizes name).
-  logActivity(req.user.id, 'admin_create_user', `target: ${email}, role: ${role}`, null, getClientIp(req), ws.id);
+  logActivity(req.user.id, 'admin_create_user', `target: ${personRef(id, email)}, role: ${role}`, null, getClientIp(req), ws.id);
 
   // The set-password link, mailed to the address only (see mailboxMustClaim above). Without mail
   // the account simply waits: the person can claim it later through "Forgot password".
@@ -471,7 +473,7 @@ router.put('/users/:id/workspace', requirePlatformAdmin, (req, res) => {
   // A move leaves the old workspace's socket room behind on any open dashboard; drop it.
   for (const m of memberships) if (m.workspace_id !== ws.id) try { require('../ws/dashboardSocket').dropUserFromWorkspace(target.id, m.workspace_id); } catch (_) { /* best-effort: writes are re-checked live anyway */ }
 
-  logActivity(req.user.id, 'admin_set_user_workspace', `target: ${target.email}, workspace: ${ws.id}`, null, getClientIp(req), ws.id);
+  logActivity(req.user.id, 'admin_set_user_workspace', `target: ${personRef(target.id, target.email)}, workspace: ${ws.id}`, null, getClientIp(req), ws.id);
 
   res.json({ user_id: target.id, workspace_id: ws.id, workspace_name: ws.name, organization_name: org?.name || null, role: 'workspace_viewer' });
 });
@@ -513,7 +515,7 @@ router.put('/users/:id/email-alerts', requirePlatformAdmin, (req, res) => {
     logActivity(
       req.user.id,
       enabled ? 'admin_enabled_email_alerts' : 'admin_disabled_email_alerts',
-      `target: ${target.email}`,
+      `target: ${personRef(target.id, target.email)}`,
       null,
       getClientIp(req),
       null
@@ -575,7 +577,7 @@ router.post('/users/:id/workspaces', requirePlatformAdmin, (req, res) => {
   } else {
     db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)').run(ws.id, target.id, role, req.user.id);
   }
-  logActivity(req.user.id, 'admin_add_user_workspace', `target: ${target.email}, workspace: ${ws.id}, role: ${role}`, null, getClientIp(req), ws.id);
+  logActivity(req.user.id, 'admin_add_user_workspace', `target: ${personRef(target.id, target.email)}, workspace: ${ws.id}, role: ${role}`, null, getClientIp(req), ws.id);
   const org = db.prepare('SELECT name FROM organizations WHERE id = ?').get(ws.organization_id);
   res.status(existing ? 200 : 201).json({ workspace_id: ws.id, workspace_name: ws.name, organization_name: org?.name || null, role });
 });
@@ -591,7 +593,7 @@ router.put('/users/:id/workspaces/:workspaceId', requirePlatformAdmin, (req, res
   db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(role, req.params.workspaceId, req.params.id);
   req.workspaceId = req.params.workspaceId;
   const target = db.prepare('SELECT email FROM users WHERE id = ?').get(req.params.id);
-  logActivity(req.user.id, 'admin_set_user_workspace_role', `target: ${target?.email}, workspace: ${req.params.workspaceId}, role: ${role}`, null, getClientIp(req), req.params.workspaceId);
+  logActivity(req.user.id, 'admin_set_user_workspace_role', `target: ${personRef(req.params.id, target?.email)}, workspace: ${req.params.workspaceId}, role: ${role}`, null, getClientIp(req), req.params.workspaceId);
   res.json({ workspace_id: req.params.workspaceId, role });
 });
 
@@ -610,7 +612,7 @@ router.delete('/users/:id/workspaces/:workspaceId', requirePlatformAdmin, (req, 
   try { require('../ws/dashboardSocket').dropUserFromWorkspace(req.params.id, req.params.workspaceId); } catch (_) { /* best-effort: writes are re-checked live anyway */ }
   req.workspaceId = req.params.workspaceId;
   const target = db.prepare('SELECT email FROM users WHERE id = ?').get(req.params.id);
-  logActivity(req.user.id, 'admin_remove_user_workspace', `target: ${target?.email}, workspace: ${req.params.workspaceId}`, null, getClientIp(req), req.params.workspaceId);
+  logActivity(req.user.id, 'admin_remove_user_workspace', `target: ${personRef(req.params.id, target?.email)}, workspace: ${req.params.workspaceId}`, null, getClientIp(req), req.params.workspaceId);
   res.json({ success: true });
 });
 
@@ -1151,7 +1153,7 @@ router.post('/cleanup/stale-accounts', requirePlatformAdmin, (req, res) => {
     });
     logActivity(req.user.id, 'cleanup_stale_accounts',
       `deleted=${out.deleted.length} skipped=${out.skipped.length} days=${out.inactive_days} files=${out.files_removed} notice=${skipNotice ? 'skipped' : 'required'} ` +
-      `emails=${out.deleted.map((d) => d.email).join(',').slice(0, 1500)}`, null, getClientIp(req));
+      `users=${out.deleted.map((d) => personRef(d.id, d.email)).join(',').slice(0, 1500)}`, null, getClientIp(req));
     res.json(out);
   } catch (err) {
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Cleanup failed' });
@@ -1180,7 +1182,7 @@ router.post('/cleanup/stale-accounts/warn', requirePlatformAdmin, async (req, re
     });
     logActivity(req.user.id, 'cleanup_stale_accounts_warned',
       `warned=${out.warned.length} skipped=${out.skipped.length} notice_days=${out.notice_days} ` +
-      `emails=${out.warned.map((w) => w.email).join(',').slice(0, 1500)}`, null, getClientIp(req));
+      `users=${out.warned.map((w) => personRef(w.id, w.email)).join(',').slice(0, 1500)}`, null, getClientIp(req));
     res.json(out);
   } catch (err) {
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Could not send the notices' });

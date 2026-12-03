@@ -1,0 +1,180 @@
+'use strict';
+
+/*
+ * WHAT THE LOGS MAY SAY ABOUT A PERSON, AND WHAT DELETING THEIR ACCOUNT TAKES OUT OF THEM.
+ *
+ * Deleting an account erases the person's data (lib/user-deletion.js, routes/auth.js DELETE /me),
+ * but the logs are kept for the organizations' audit: activity_log rows are unlinked (user_id NULL),
+ * never removed. Their `details` text spelled out the person's address all the same: every
+ * `auth:login_success` row was the address and nothing else, and admin actions about them
+ * (`org:member_role_changed`, `admin_*`, `password_reset_for_user`, failed logins typed with it...)
+ * named them by it. Version history (revisions.actor_label) and the SCIM provisioning log
+ * (scim_events) did the same.
+ *
+ * Two halves:
+ *  - personRef / maskEmail for NEW writes: a row names someone by account id plus the masked address
+ *    ("user u-1 (p***@acme.test)", the form #1039 gave org:member_removed). The id is what an admin
+ *    looks the person up by while the account exists; the masked form keeps the domain, which is
+ *    what an audit reader needs once it does not.
+ *  - scrubPerson for the deletion: every address the person is known to have had is replaced by its
+ *    masked form wherever it is still spelled out, case-insensitively. The rows stay, with
+ *    everything else in them.
+ *
+ * ⚠️ MATCHING IS BY WHOLE ADDRESS. "pam@acme.test" is also the tail of "dpam@acme.test", a
+ * different person; a plain substring replace would rewrite THEIR entries. The pattern refuses a
+ * match that a local-part character precedes, or that a domain character follows.
+ */
+
+const { maskEmail, normalizeEmail } = require('./org-removed');
+
+/** How a log line names an account: its id, and the masked address when there is one. */
+function personRef(id, email) {
+  const addr = email ? normalizeEmail(email) : '';
+  if (id && addr) return `user ${id} (${maskEmail(addr)})`;
+  if (id) return `user ${id}`;
+  return addr ? maskEmail(addr) : 'unknown user';
+}
+
+// Anything address-shaped, for finding the addresses a person used in their own older rows.
+const ADDRESS_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+const LOCAL_CH = 'A-Za-z0-9._%+\\-';
+const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** One case-insensitive pattern matching any of `addrs` as a whole address. */
+function addressPattern(addrs) {
+  const sorted = [...addrs].sort((a, b) => b.length - a.length);   // longest first
+  return new RegExp(`(?<![${LOCAL_CH}])(?:${sorted.map(reEscape).join('|')})(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`, 'gi');
+}
+
+/** `text` with every address `re` matches replaced by its masked form. */
+function maskMatches(text, re) {
+  if (typeof text !== 'string' || !text) return text;
+  re.lastIndex = 0;
+  return text.replace(re, (m) => maskEmail(m));
+}
+
+// SQLite LIKE is case-insensitive for ASCII, so it is the cheap prefilter (a superset: it also
+// catches "dpam@..." for "pam@..."); the pattern above then decides. % and _ are LIKE wildcards
+// and _ is common in addresses, so both are escaped.
+const likeArg = (addr) => '%' + addr.replace(/[\\%_]/g, '\\$&') + '%';
+
+const isAddress = (s) => { const at = s.indexOf('@'); return at > 0 && at < s.length - 1; };
+
+// Their own rows that recorded an address of theirs at the time (logins, email changes), from
+// before those rows were masked. An address changed long ago is still spelled out in other
+// people's rows (a failed login typed with it), and this is the only place it is known from.
+const OWN_ADDRESS_ACTIONS = ['auth:login_success', 'auth:email_changed'];
+
+/**
+ * Every address this account is known to have had, lowercased: the current one, a pending change,
+ * a SCIM user name that is an address, and the addresses its own login and email-change rows
+ * recorded. An address that is ANOTHER account's now is left out: masking it would rewrite that
+ * person's entries.
+ */
+function knownAddresses(db, userId, have) {
+  const out = new Set();
+  const add = (v) => {
+    const e = normalizeEmail(v);
+    if (e && isAddress(e)) out.add(e);
+  };
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!u) return out;
+  add(u.email);
+  if (u.pending_email) add(u.pending_email);
+  if (have.has('scim_users')) {
+    for (const r of db.prepare('SELECT user_name FROM scim_users WHERE user_id = ?').all(userId)) add(r.user_name);
+  }
+  if (have.has('activity_log')) {
+    // idx_activity_log_user (user_id, created_at): only this person's rows are read.
+    const rows = db.prepare(`SELECT details FROM activity_log WHERE user_id = ? AND action IN (${OWN_ADDRESS_ACTIONS.map(() => '?').join(',')})
+                             AND details LIKE '%@%'`).all(userId, ...OWN_ADDRESS_ACTIONS);
+    for (const r of rows) for (const m of String(r.details).match(ADDRESS_RE) || []) add(m);
+  }
+  // pending_email is a 3.0 column: an older or partial schema has only email.
+  const hasPending = Object.prototype.hasOwnProperty.call(u, 'pending_email');
+  const taken = hasPending
+    ? db.prepare('SELECT 1 FROM users WHERE id != ? AND (lower(email) = ? OR lower(pending_email) = ?) LIMIT 1')
+    : db.prepare('SELECT 1 FROM users WHERE id != ? AND lower(email) = ? LIMIT 1');
+  for (const e of [...out]) {
+    if (e === normalizeEmail(u.email)) continue;   // unique: never another account's
+    if (hasPending ? taken.get(userId, e, e) : taken.get(userId, e)) out.delete(e);
+  }
+  return out;
+}
+
+/*
+ * The text the scrub rewrites, per table: one scan each, whatever the number of addresses (the LIKE
+ * patterns arrive as one JSON array), then an update by primary key of only the rows the whole-address
+ * pattern really matches. Fixed statements: nothing variable reaches the SQL text.
+ */
+const SCRUB_SELECT = Object.freeze({
+  activity_log: "SELECT id AS rid, details AS a, NULL AS b FROM activity_log WHERE EXISTS (SELECT 1 FROM json_each(?) j WHERE activity_log.details LIKE j.value ESCAPE '\\')",
+  scim_events: "SELECT id AS rid, resource AS a, detail AS b FROM scim_events WHERE EXISTS (SELECT 1 FROM json_each(?) j WHERE scim_events.resource LIKE j.value ESCAPE '\\' OR scim_events.detail LIKE j.value ESCAPE '\\')",
+  revisions: "SELECT id AS rid, actor_label AS a, NULL AS b FROM revisions WHERE EXISTS (SELECT 1 FROM json_each(?) j WHERE revisions.actor_label LIKE j.value ESCAPE '\\')",
+});
+const SCRUB_UPDATE = Object.freeze({
+  activity_log: 'UPDATE activity_log SET details = ? WHERE id = ?',
+  scim_events: 'UPDATE scim_events SET resource = ?, detail = ? WHERE id = ?',
+  revisions: 'UPDATE revisions SET actor_label = ? WHERE id = ?',
+});
+
+/** Mask the addresses in one table's text (SCRUB_SELECT / SCRUB_UPDATE). Returns how many rows changed. */
+function scrubTable(db, table, addrs, re) {
+  const rows = db.prepare(SCRUB_SELECT[table]).all(JSON.stringify([...addrs].map(likeArg)));
+  const upd = db.prepare(SCRUB_UPDATE[table]);
+  let n = 0;
+  for (const r of rows) {
+    const a = maskMatches(r.a, re), b = maskMatches(r.b, re);
+    if (a === r.a && b === r.b) continue;
+    if (table === 'scim_events') upd.run(a, b, r.rid); else upd.run(a, r.rid);
+    n++;
+  }
+  return n;
+}
+
+// The generic request audit (services/activity.js summarizeAction) wrote "name: <name>" for a
+// platform admin creating an account (POST /api/admin/users); it no longer does. Older rows are
+// found by the creation time of the account, which is when that request ran.
+const CREATED_ROW_ACTION = 'POST /api/admin/users';
+const CREATED_ROW_WINDOW = [-5, 300];
+
+function scrubCreatedName(db, u) {
+  const name = String(u.name || '').trim();
+  if (!name || !Number.isFinite(Number(u.created_at))) return 0;
+  const shown = name.length > 120 ? name.slice(0, 120) + '...' : name;
+  const prefix = `name: ${shown}`;
+  const rows = db.prepare('SELECT id, details FROM activity_log WHERE created_at BETWEEN ? AND ? AND action = ?')
+    .all(Number(u.created_at) + CREATED_ROW_WINDOW[0], Number(u.created_at) + CREATED_ROW_WINDOW[1], CREATED_ROW_ACTION);
+  const upd = db.prepare('UPDATE activity_log SET details = ? WHERE id = ?');
+  let n = 0;
+  for (const r of rows) {
+    const d = String(r.details || '');
+    if (d === prefix || d.startsWith(prefix + ', ')) { upd.run('name: [deleted account]' + d.slice(prefix.length), r.id); n++; }
+  }
+  return n;
+}
+
+/**
+ * The deletion half: mask every known address of `userId` in the logs that outlive the account.
+ * Call it inside the deletion's transaction, BEFORE the account row and its workspaces go: it reads
+ * the user's row and SCIM identities, and on a mesh primary the replication triggers only carry an
+ * update to an activity_log row whose workspace_id is still set (lib/mesh/replication.js), so the
+ * rewritten text reaches the replicas before purgeWorkspaces clears that column.
+ * `have` is the set of existing table names. Returns { addresses, activity_log, scim_events, revisions, names }.
+ */
+function scrubPerson(db, userId, have) {
+  const out = { addresses: 0, activity_log: 0, scim_events: 0, revisions: 0, names: 0 };
+  const addrs = knownAddresses(db, userId, have);
+  out.addresses = addrs.size;
+  if (addrs.size) {
+    const re = addressPattern(addrs);
+    for (const t of Object.keys(SCRUB_SELECT)) if (have.has(t)) out[t] = scrubTable(db, t, addrs, re);
+  }
+  if (have.has('activity_log')) {
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    if (u) out.names = scrubCreatedName(db, u);
+  }
+  return out;
+}
+
+module.exports = { personRef, maskEmail, addressPattern, maskMatches, knownAddresses, scrubPerson };

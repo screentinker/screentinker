@@ -23,6 +23,7 @@ const { db } = require('../db/database');
 const config = require('../config');
 const { verify } = require('../lib/unsubscribe-token');
 const { audit } = require('../lib/audit');
+const { maskEmail } = require('../lib/log-privacy');
 
 /*
  * ⚠️ ON A REPLICA, THE WRITE MUST GO TO THE PRIMARY.
@@ -191,7 +192,7 @@ router.post('/', (req, res) => {
     if (!digestOptedOut(user.id)) {
       db.prepare(`INSERT INTO freshness_digest_prefs (user_id, opted_out, opted_out_at) VALUES (?, 1, strftime('%s','now'))
                   ON CONFLICT(user_id) DO UPDATE SET opted_out = 1, opted_out_at = strftime('%s','now')`).run(user.id);
-      audit('freshness_digest_unsubscribed', { userId: user.id, ip: req.ip || null, details: { via: 'email_link', email: user.email } });
+      audit('freshness_digest_unsubscribed', { userId: user.id, ip: req.ip || null, details: { via: 'email_link', email: maskEmail(user.email) } });
     }
     return send(res, page('Unsubscribed', `
       <h1>Done &mdash; no more freshness digests</h1>
@@ -209,7 +210,8 @@ router.post('/', (req, res) => {
     audit('email_alerts_unsubscribed', {
       userId: user.id,
       ip: req.ip || null,
-      details: { via: 'email_link', email: user.email },
+      // Which address asked, masked: the row outlives the account (lib/log-privacy.js).
+      details: { via: 'email_link', email: maskEmail(user.email) },
     });
   }
 

@@ -529,6 +529,12 @@ function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva })
     // that no dangling reference remains at the end.
     db.pragma('defer_foreign_keys = ON');
 
+    // 0) The logs that outlive the account stop spelling out the person's address (lib/log-privacy.js):
+    //    activity_log details, version-history actor labels and SCIM events keep the row with the
+    //    address masked. FIRST, while their row and workspaces still exist: it reads both, and a mesh
+    //    replica only hears about an activity_log update while the row still has its workspace_id.
+    require('./log-privacy').scrubPerson(db, targetId, have);
+
     // 1) Hard-delete the orgs the user solely owns (and everything inside).
     if (soloOrgIds.length) {
       const wsIds = db.prepare(

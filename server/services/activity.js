@@ -224,9 +224,15 @@ const brief = (v) => {
   return s.length > SUMMARY_PART_MAX ? s.slice(0, SUMMARY_PART_MAX) + '...' : s;
 };
 
+// Routes whose body.name is a PERSON's name (a platform admin creating an account). The row outlives
+// the account, and the explicit admin_create_user row names the person by id + masked address
+// (lib/log-privacy.js), so the name is left out here.
+const PERSON_NAME_ROUTE = /^\/api\/admin\/users(\/|$)/;
+
 function summarizeAction(req) {
   const parts = [];
-  if (req.body?.name) parts.push(`name: ${brief(req.body.name)}`);
+  const personRoute = PERSON_NAME_ROUTE.test(`${req.baseUrl || ''}${req.route?.path || req.path || ''}`);
+  if (req.body?.name && !personRoute) parts.push(`name: ${brief(req.body.name)}`);
   if (req.body?.filename) parts.push(`file: ${brief(req.body.filename)}`);
   if (req.body?.pairing_code) parts.push('device paired');
   if (req.body?.plan_id) parts.push(`plan: ${brief(req.body.plan_id)}`);

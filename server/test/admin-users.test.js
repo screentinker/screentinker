@@ -206,7 +206,9 @@ test('platform_admin can create a user (201); response omits password/hash; memb
   assert.equal(row.email_verified, 1, 'an admin-created user must not be asked to verify');
   // Audit row written, never the password.
   const audit = db.prepare("SELECT * FROM activity_log WHERE action='admin_create_user'").get();
-  assert.ok(audit && /created@test\.local/.test(audit.details));
+  // Named by account id and masked address, never the address: the row outlives the account (lib/log-privacy.js).
+  assert.ok(audit && audit.details.includes(`user ${row.id} (c***@test.local)`), audit && audit.details);
+  assert.ok(!/created@test\.local/i.test(audit.details), 'the address itself is not in the row');
   assert.ok(!/TempPass123/.test(audit.details), 'audit must not contain the password');
 });
 
