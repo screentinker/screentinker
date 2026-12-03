@@ -434,7 +434,13 @@ class Restorer {
     if (this.all.has(v)) return this.all.get(v);
     const c = v.trimStart()[0];
     if (c === '{' || c === '[') {
-      try { return JSON.stringify(this.deep(JSON.parse(v))); } catch (_) { /* not JSON after all */ }
+      try { return JSON.stringify(this.deep(JSON.parse(v))); } catch (_) {
+        // Not JSON, or JSON too deeply nested to walk (deep() overflows the stack at some thousands
+        // of levels). It cannot be walked string by string, so it FAILS CLOSED: every id-shaped
+        // token not in the archive is replaced, with no exemption for URLs (a "://" anywhere in the
+        // text would otherwise exempt the whole value). The row is still restored.
+        return v.replace(UUID_RE, (tok) => this.token(tok, true));
+      }
     }
     return this.rewriteString(v, false);
   }

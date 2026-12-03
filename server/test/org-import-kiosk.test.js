@@ -70,6 +70,18 @@ const WIDGETS = {
   clock: { type: 'clock', config: { format: '24h', tz: 'Europe/Lisbon' } },
   textTpl: { type: 'text', config: { text: `/api/kiosk/${TPL}/render` } },
 };
+// Too deeply nested to walk (Restorer.deep() overflows), with an archive id, ids from outside it and
+// a URL in the text that used to exempt the whole value from the fail-closed rule. The export cannot
+// write such a config (it overflows there too), so the archive is edited by hand, as an attacker
+// would: the widget rows carry the deep config and the manifest's digests are recomputed.
+const DEEP = 20000;
+const deepConfig = (head) => `{${head},"pad":${'['.repeat(DEEP)}${']'.repeat(DEEP)}}`;
+const DEEP_RAW = {
+  deepPage: deepConfig(`"url":"/api/kiosk/${KO}/render","note":"see https://example.com/x","logo":"/uploads/content/${C1}.png"`),
+  deepClock: deepConfig(`"format":"24h","ref":"${FOREIGN} https://example.com/${EXT}","logo":"${C1}"`),
+};
+WIDGETS.deepPage = { type: 'webpage', config: { placeholder: 'deepPage' } };
+WIDGETS.deepClock = { type: 'clock', config: { placeholder: 'deepClock' } };
 const raws = {};
 for (const [name, w] of Object.entries(WIDGETS)) {
   raws[name] = JSON.stringify(w.config);
@@ -105,6 +117,35 @@ async function waitJob(jobId, statuses, ms = 30000) {
   }
 }
 
+async function withDeepConfigs(file) {
+  const unzipper = require('unzipper');
+  const dir = await unzipper.Open.file(file);
+  const entries = [];
+  for (const f of dir.files) if (f.type !== 'Directory') entries.push({ name: f.path, data: await f.buffer() });
+  const tbl = entries.find((e) => e.name === 'tables/widgets.jsonl');
+  const lines = tbl.data.toString('utf8').split('\n').map((line) => {
+    if (!line) return line;
+    const row = JSON.parse(line);
+    if (DEEP_RAW[row.name]) row.config = DEEP_RAW[row.name];
+    return JSON.stringify(row);
+  });
+  tbl.data = Buffer.from(lines.join('\n'));
+  const man = entries.find((e) => e.name === 'manifest.json');
+  const m = JSON.parse(man.data.toString('utf8'));
+  m.integrity.entries[tbl.name] = { ...m.integrity.entries[tbl.name], sha256: crypto.createHash('sha256').update(tbl.data).digest('hex'), bytes: tbl.data.length };
+  man.data = Buffer.from(JSON.stringify(m));
+  const out = path.join(process.env.DATA_DIR, 'deep.zip');
+  const { ZipArchive } = require('archiver');
+  const a = new ZipArchive({ zlib: { level: 1 } });
+  const ws = fs.createWriteStream(out);
+  const done = new Promise((r, j) => { ws.on('close', r); a.on('error', j); });
+  a.pipe(ws);
+  for (const e of entries) a.append(e.data, { name: e.name });
+  await a.finalize();
+  await done;
+  return out;
+}
+
 let imported = null;   // { widgets: name -> row, page }
 async function importOrg() {
   if (imported) return imported;
@@ -112,7 +153,7 @@ async function importOrg() {
   await exporter.runQueue(db);
   const ex = db.prepare('SELECT * FROM data_exports WHERE id = ?').get(eid);
   assert.equal(ex.status, 'ready', ex.error);
-  const buf = fs.readFileSync(exporter.filePath(ex));
+  const buf = fs.readFileSync(await withDeepConfigs(exporter.filePath(ex)));
   const c = await call('POST', '/api/org-import/jobs', { source: 'upload', bytes: buf.length, file_name: 'k.zip' });
   assert.equal(c.status, 201, c.text);
   const up = await call('PATCH', `/api/org-import/jobs/${c.json.id}/upload`, null, { raw: buf, headers: { 'Upload-Offset': '0' } });
@@ -182,4 +223,19 @@ test('other widgets are untouched: a plain webpage, a clock, and a non-webpage w
   assert.equal(widgets.clock.config, raws.clock);
   // Not a webpage widget: the general rule applies, exactly as before.
   assert.ok(!widgets.textTpl.config.includes(TPL));
+});
+
+test('⚠️ a config too deep to walk still imports, and fails closed: ids outside the archive are replaced even next to a URL', async () => {
+  const { widgets, content } = await importOrg();
+  assert.doesNotThrow(() => JSON.parse(DEEP_RAW.deepPage), 'the archived config is valid JSON');
+  for (const name of ['deepPage', 'deepClock']) {
+    const w = widgets[name];
+    assert.ok(w, `${name} was restored`);
+    assert.doesNotThrow(() => JSON.parse(w.config), `${name} is still valid JSON`);
+    assert.equal(w.config.length, DEEP_RAW[name].length, `${name} keeps its shape (ids are the same length)`);
+    assert.ok(w.config.includes(content.id) && !w.config.includes(C1), `${name}: the archive's content id is rewritten`);
+  }
+  assert.ok(!widgets.deepPage.config.includes(KO), 'another organization\'s page is not kept');
+  assert.ok(!widgets.deepClock.config.includes(FOREIGN), 'an id outside the archive is replaced');
+  assert.ok(!widgets.deepClock.config.includes(EXT), 'no URL exemption when the value cannot be walked');
 });
