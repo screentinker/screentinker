@@ -961,6 +961,9 @@ const STORAGE_KEY = "rd_web_player" + SCREEN_SUFFIX;
 const HEARTBEAT_INTERVAL = 15e3;
 const PLAYLIST_REFRESH_INTERVAL = 6e4;
 let PREVIEW_MODE = false;
+function previewSession() {
+  return PREVIEW_MODE && !VIEWER_MODE;
+}
 function restartPlayer(reason) {
   console.log("[player] restart requested \u2014 reason:", reason);
   try {
@@ -1185,11 +1188,113 @@ var slideMediaIndex = /* @__PURE__ */ new Map();
 window.addEventListener("message", (ev) => {
   const d = ev.data;
   if (!d || d.type !== "st-slide-media" || !Array.isArray(d.ids) || !ev.source) return;
-  if (!navigator.serviceWorker) return;
   const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source);
   if (!ours) return;
+  if (previewSession() && d.urls && typeof d.urls === "object") answerSlideMediaFromNetwork(ev.source, d.urls);
+  if (!navigator.serviceWorker) return;
   answerSlideMedia(ev.source, d.ids.slice(0, 48));
 });
+function slideMediaPath(p) {
+  if (typeof p !== "string" || p.length > 512 || p.indexOf("/uploads/content/") !== 0) return null;
+  if (p.indexOf("..") >= 0 || /[\\#\s]/.test(p)) return null;
+  const q = p.indexOf("?");
+  if (q >= 0 && !/^\?rev=[A-Za-z0-9._-]{1,64}$/.test(p.slice(q))) return null;
+  return p;
+}
+var slideMediaFetched = {};
+function answerSlideMediaFromNetwork(win, urls) {
+  return __async(this, null, function* () {
+    const files = {};
+    let any = false;
+    const ids = Object.keys(urls).slice(0, 48);
+    for (const id of ids) {
+      const p = id.length <= 128 ? slideMediaPath(urls[id]) : null;
+      if (!p || slideMediaFetched[p]) continue;
+      slideMediaFetched[p] = true;
+      try {
+        const r = yield fetch(p, { credentials: "same-origin" });
+        if (!r.ok) continue;
+        if ((Number(r.headers.get("content-length")) || 0) > BLOB_VIDEO_MAX_BYTES) {
+          try {
+            if (r.body && r.body.cancel) r.body.cancel();
+          } catch (e) {
+          }
+          continue;
+        }
+        const b = yield r.blob();
+        if (b.size > BLOB_VIDEO_MAX_BYTES || /^text\/html/i.test(b.type || "")) continue;
+        files[id] = b;
+        any = true;
+      } catch (e) {
+      }
+    }
+    if (any) {
+      try {
+        win.postMessage({ type: "st-slide-media-reply", files }, "*");
+      } catch (e) {
+      }
+    }
+  });
+}
+var FRAME_BRIDGE_RULES = [
+  /^\/uploads\/content\/[^?#\\\s]+(?:\?rev=[A-Za-z0-9._-]{1,64})?$/,
+  /^\/fonts\/[^?#\\\s]+$/,
+  /^\/api\/news-feeds\/(?:items|image)(?:\?[A-Za-z0-9=&%._~+-]*)?$/,
+  /^\/api\/widgets\/[A-Za-z0-9_-]{1,64}\/(?:data|queue|curbside|social)\.json(?:\?[A-Za-z0-9=&%._~+-]*)?$/,
+  /^\/api\/widgets\/[A-Za-z0-9_-]{1,64}\/bi-image\.png(?:\?[A-Za-z0-9=&%._~+-]*)?$/,
+  /^\/api\/templates\/asset\/[0-9a-f]{64}\/[^?#\\\s]+$/
+];
+function frameBridgePath(p) {
+  if (typeof p !== "string" || !p || p.length > 2048) return null;
+  const q = p.indexOf("?");
+  if ((q < 0 ? p : p.slice(0, q)).indexOf("..") >= 0) return null;
+  return FRAME_BRIDGE_RULES.some((r) => r.test(p)) ? p : null;
+}
+window.addEventListener("message", (ev) => {
+  const d = ev.data;
+  if (!d || d.type !== "st-frame-bridge" || !ev.source) return;
+  const ours = Array.prototype.some.call(document.querySelectorAll("iframe"), (f) => f.contentWindow === ev.source);
+  if (!ours) return;
+  if (d.op === "hello") {
+    try {
+      ev.source.postMessage({ type: "st-frame-bridge", op: "ready", ok: previewSession() }, "*");
+    } catch (e) {
+    }
+  } else if (d.op === "get" && previewSession()) {
+    answerFrameBridge(ev.source, d);
+  }
+});
+function answerFrameBridge(win, d) {
+  return __async(this, null, function* () {
+    const reply = { type: "st-frame-bridge", op: "reply", id: d.id, ok: false };
+    const p = typeof d.id === "number" ? frameBridgePath(d.path) : null;
+    if (p) {
+      try {
+        const r = yield fetch(p, { credentials: "same-origin", redirect: "error" });
+        const ctype = r.headers.get("content-type") || "";
+        if (r.ok && (Number(r.headers.get("content-length")) || 0) <= BLOB_VIDEO_MAX_BYTES && !/^text\/html/i.test(ctype)) {
+          const b = yield r.blob();
+          if (b.size <= BLOB_VIDEO_MAX_BYTES) {
+            reply.ok = true;
+            reply.status = r.status;
+            reply.ctype = ctype;
+            reply.body = b;
+          }
+        } else {
+          try {
+            if (r.body && r.body.cancel) r.body.cancel();
+          } catch (e) {
+          }
+        }
+      } catch (e) {
+      }
+    }
+    try {
+      win.postMessage(reply, "*");
+    } catch (e) {
+    }
+  });
+}
 function indexSlideMedia(all) {
   const out = [];
   const next = /* @__PURE__ */ new Map();
@@ -1255,7 +1360,7 @@ function answerSlideFonts(win, paths, need) {
       const p = slideFontPath(raw);
       if (!p) continue;
       try {
-        const r = yield fetch(p, { credentials: "omit" });
+        const r = yield fetch(p, { credentials: typeof previewSession === "function" && previewSession() ? "same-origin" : "omit" });
         if (r.ok && need.indexOf(p) >= 0) {
           files[p] = yield r.blob();
           any = true;
@@ -1393,7 +1498,7 @@ function requestOfflineCache(items, extraItems) {
       if (!it || it.widget_type !== "slide" && !it.widget_offline || !it.widget_id) continue;
       fetch(
         "".concat(config.serverUrl, "/api/widgets/").concat(it.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(it.widget_rev || 0).concat(it.transparent_bg ? "&transparent=1" : ""),
-        { credentials: "omit" }
+        { credentials: typeof previewSession === "function" && previewSession() ? "same-origin" : "omit" }
       ).catch(() => {
       });
     }
@@ -1401,7 +1506,7 @@ function requestOfflineCache(items, extraItems) {
       if (!it || it.mime_type !== BUNDLE_MIME || !it.content_id) continue;
       fetch(
         "".concat(config.serverUrl, "/api/content/").concat(it.content_id, "/bundle?rev=").concat(it.content_rev || 0).concat(it.transparent_bg ? "&transparent=1" : ""),
-        { credentials: "omit" }
+        { credentials: typeof previewSession === "function" && previewSession() ? "same-origin" : "omit" }
       ).catch(() => {
       });
     }
@@ -6907,7 +7012,7 @@ function renderBundleBuffered(item) {
   container.appendChild(iframe);
   pendingWidgetSwap = { iframe, timer: setTimeout(discardPendingSwap, WIDGET_SWAP_TIMEOUT_MS) };
   const url = "".concat(config.serverUrl, "/api/content/").concat(item.content_id, "/bundle?rev=").concat(item.content_rev || 0).concat(item.transparent_bg ? "&transparent=1" : "");
-  fetch(url, { credentials: "omit" }).then((r) => r.ok ? r.text() : Promise.reject(new Error("HTTP " + r.status))).then((html) => {
+  fetch(url, { credentials: typeof previewSession === "function" && previewSession() ? "same-origin" : "omit" }).then((r) => r.ok ? r.text() : Promise.reject(new Error("HTTP " + r.status))).then((html) => {
     iframe.srcdoc = html;
   }).catch((e) => {
     console.log("[player] bundle fetch failed, falling back to src:", e && e.message);
@@ -8344,7 +8449,7 @@ function showZoneItem(zone, div, items, index, timers = zoneTimers) {
       );
     }
     host.appendChild(iframe);
-    fetch(bundleUrl, { credentials: "omit" }).then((r) => r.ok ? r.text() : Promise.reject(new Error("HTTP " + r.status))).then((html) => {
+    fetch(bundleUrl, { credentials: typeof previewSession === "function" && previewSession() ? "same-origin" : "omit" }).then((r) => r.ok ? r.text() : Promise.reject(new Error("HTTP " + r.status))).then((html) => {
       if (iframe.isConnected !== false) iframe.srcdoc = html;
     }).catch(() => {
       if (iframe.isConnected !== false) iframe.src = bundleUrl;

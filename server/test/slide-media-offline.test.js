@@ -144,7 +144,9 @@ test('the script swaps only what has not loaded, only on a reply from its parent
     Image: function () { return { complete: false, naturalWidth: 0 }; }, setTimeout: (f, ms) => timers.push(ms),
   });
   assert.equal(posted.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(posted[0])), { type: 'st-slide-media', ids: ['gone', 'v'] }, 'asks only for what is missing');
+  assert.deepEqual(JSON.parse(JSON.stringify(posted[0])),
+    { type: 'st-slide-media', ids: ['gone', 'v'], urls: { gone: '/uploads/content/gone' } },
+    'asks only for what is missing, and names the path of what failed (not what is still loading)');
   assert.deepEqual([...timers], [1500], 'and will ask again');
 
   listener({ source: { not: 'parent' }, data: { type: 'st-slide-media-reply', files: { gone: { name: 'x' } } } });

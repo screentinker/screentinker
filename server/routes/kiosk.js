@@ -296,7 +296,9 @@ router.get('/:id/render', (req, res) => {
   res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'text/html');
-  res.send(html);
+  // A preview behind a login proxy: the dashboard fills in what the proxy turned away (the logo).
+  // Inert on a screen; see lib/frame-bridge.js.
+  res.send(require('../lib/frame-bridge').inject(html));
 });
 
 /*

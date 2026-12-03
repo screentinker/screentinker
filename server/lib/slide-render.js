@@ -906,12 +906,35 @@ const MEDIA_SCRIPT = `<script>
   });
   /* Asked again for anything still missing: offline, the player may not have its cache index or its
      worker ready when this frame first loads. Stops once everything is up. */
+  /* What FAILED (not merely still loading), as the path the frame asked for. The player fetches these
+     itself only in its dashboard preview, where a login proxy in front of the host turns away this
+     opaque frame's cookie-less requests (player/index.html answerSlideMediaFromNetwork). Each path
+     is reported once. A background is judged failed from the second look on. */
+  var origin = '', reported = {};
+  try { origin = location.protocol + '//' + location.host; } catch (e) {}
+  function pathOf(el) {
+    var u = el.tagName === 'IMG' || el.tagName === 'VIDEO' ? String(el.src || '')
+      : ((/url\\(["']?([^"')]+)/.exec(el.style.backgroundImage || '') || [])[1] || '');
+    if (origin && u.indexOf(origin + '/') === 0) u = u.substring(origin.length);
+    return u.indexOf('/uploads/content/') === 0 ? u : null;
+  }
+  function failed(el) {
+    if (el.tagName === 'IMG') return el.complete && el.naturalWidth === 0;
+    if (el.tagName === 'VIDEO') return !!el.error || el.networkState === 3;
+    return tries > 0;
+  }
   var tries = 0;
   (function ask() {
-    var missing = [];
-    for (var k = 0; k < els.length; k++) if (!loaded(els[k])) { var id = els[k].getAttribute('data-st-cid'); if (missing.indexOf(id) < 0) missing.push(id); }
+    var missing = [], urls = null;
+    for (var k = 0; k < els.length; k++) {
+      if (loaded(els[k])) continue;
+      var id = els[k].getAttribute('data-st-cid'); if (missing.indexOf(id) < 0) missing.push(id);
+      var p = failed(els[k]) ? pathOf(els[k]) : null;
+      if (p && !reported[p]) { reported[p] = 1; urls = urls || {}; urls[id] = p; }
+    }
     if (!missing.length) return;
-    try { window.parent.postMessage({ type: 'st-slide-media', ids: missing }, '*'); } catch (e) {}
+    var msg = { type: 'st-slide-media', ids: missing }; if (urls) msg.urls = urls;
+    try { window.parent.postMessage(msg, '*'); } catch (e) {}
     if (++tries < 4) setTimeout(ask, tries * 1500);
   })();
 })();

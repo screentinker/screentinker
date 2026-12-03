@@ -214,7 +214,11 @@ function buildHtmlDocument(pkg, values, extra = {}) {
   const prelude = '<!DOCTYPE html><meta charset="utf-8">'
     + `<meta http-equiv="Content-Security-Policy" content="${htmlCsp(manifest.network, { ...policy, sandbox: false })}">`
     + '<meta name="referrer" content="no-referrer">'
-    + `<script id="st-values" type="application/json">${scriptSafeJson(payload)}</script>${RUNTIME}`;
+    + `<script id="st-values" type="application/json">${scriptSafeJson(payload)}</script>${RUNTIME}`
+    // A preview behind a login proxy: the page around the frame fills in what the proxy turned away
+    // (ST.asset fetches). Inert on a screen; see lib/frame-bridge.js. ⚠️ AFTER st-values: Android
+    // and the native player find a held code template by that marker in the first 8 KB.
+    + require('../frame-bridge').SCRIPT;
   const doc = prelude + html;
   if (Buffer.byteLength(doc) > MAX_DOC_BYTES) return { html: blankPage('Template is too large to render'), csp: htmlCsp([]) };
   return { html: doc, csp: htmlCsp(manifest.network, policy) };
