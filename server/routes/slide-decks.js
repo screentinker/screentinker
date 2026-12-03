@@ -300,6 +300,14 @@ router.post('/:id/publish', (req, res) => {
  *
  * `?with_published=1` is the explicit second act, and it still refuses to remove a widget that
  * something else plays.
+ *
+ * ⚠️ THE WIDGETS IT REMOVES COME FROM published_widget_ids, NEVER FROM THE DOCUMENT. slide.widget_id
+ * sits in a blob the caller writes with PUT, so reading the delete set out of it let a member put
+ * another tenant's slide widget id on a slide and delete that widget here (any orphaned slide
+ * widget, in any org). published_widget_ids is written only by publish (and by a sign's create),
+ * the same server-side record publish diffs against (lib/slide-deck.js). Each delete is ALSO
+ * pinned to the deck's workspace, so even a bad record cannot reach outside it, and an id that is
+ * not this deck's counts for nothing: the answer is the same as for an id that does not exist.
  */
 router.delete('/:id', (req, res) => {
   const deck = checkDeckAccess(req, res, true);
@@ -309,17 +317,22 @@ router.delete('/:id', (req, res) => {
   let removedWidgets = 0;
 
   if (alsoPublished && deck.playlist_id) {
-    const doc = deckLib.normalizeDeck(parseDoc(deck));
+    let ownIds = [];
+    try { ownIds = JSON.parse(deck.published_widget_ids || '[]'); } catch (e) { ownIds = []; }
+    if (!Array.isArray(ownIds)) ownIds = [];
+    ownIds = [...new Set(ownIds.filter((v) => typeof v === 'string' && v))];
     const tx = db.transaction(() => {
-      for (const s of doc.slides) {
-        if (!s.widget_id) continue;
-        db.prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND widget_id = ?')
-          .run(deck.playlist_id, s.widget_id);
+      for (const widgetId of ownIds) {
+        // Only this deck's own playlist, and only while it is in the deck's workspace.
+        db.prepare(`DELETE FROM playlist_items WHERE playlist_id = ? AND widget_id = ?
+                      AND playlist_id IN (SELECT id FROM playlists WHERE workspace_id = ?)`)
+          .run(deck.playlist_id, widgetId, deck.workspace_id);
         const stillUsed = db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE widget_id = ?')
-          .get(s.widget_id).n;
+          .get(widgetId).n;
         if (!stillUsed) {
-          db.prepare("DELETE FROM widgets WHERE id = ? AND widget_type = 'slide'").run(s.widget_id);
-          removedWidgets++;
+          const r = db.prepare("DELETE FROM widgets WHERE id = ? AND widget_type = 'slide' AND workspace_id = ?")
+            .run(widgetId, deck.workspace_id);
+          removedWidgets += r.changes;
         }
       }
     });
