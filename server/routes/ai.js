@@ -568,6 +568,10 @@ router.post('/generate-slide', async (req, res) => {
  * Throws with the upstream's own words. Callers translate that into a status — see UPSTREAM_STATUS
  * for why it is not 502.
  */
+function sameOriginUrls(a, b) {
+  try { return !!a && !!b && new URL(a).origin === new URL(b).origin; } catch { return false; }
+}
+
 async function generateAndIngest({ row, prompt, width, height, name, userId, workspaceId, transform, produce }) {
   /*
    * `produce` lets the HOSTED path (routes/ai-hosted.js) supply the bytes from a platform provider
@@ -577,9 +581,11 @@ async function generateAndIngest({ row, prompt, width, height, name, userId, wor
   const dataUrl = produce ? await produce() : await generateImage({
     provider: row.image_provider,
     baseUrl: row.image_base_url.replace(/\/+$/, ''),
-    // Blank image key = reuse the text endpoint's key, as the settings dialog promises and
-    // /generate-design already does (it sent the literal "none" before, so OpenAI answered 401).
-    apiKey: (row.image_api_key_enc ? decrypt(row.image_api_key_enc) : '') || (row.api_key_enc ? decrypt(row.api_key_enc) : '') || '',
+    // Blank image key = reuse the text endpoint's key, as the settings dialog promises (it sent the
+    // literal "none" before, so OpenAI answered 401). Only on the text endpoint's own origin: a key
+    // never travels to a host it was not saved for.
+    apiKey: (row.image_api_key_enc ? decrypt(row.image_api_key_enc) : '')
+      || (row.api_key_enc && sameOriginUrls(row.base_url, row.image_base_url) ? decrypt(row.api_key_enc) : '') || '',
     model: row.image_model,
     prompt,
     width,
@@ -637,7 +643,7 @@ router.post('/generate-background', async (req, res) => {
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
-  const row = db.prepare('SELECT image_base_url, image_model, image_provider, image_api_key_enc, api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  const row = db.prepare('SELECT image_base_url, image_model, image_provider, image_api_key_enc, api_key_enc, base_url FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
   const imgBase = row && row.image_base_url ? row.image_base_url.replace(/\/+$/, '') : '';
   if (!imgBase || !row.image_provider) {
     return res.status(400).json({ error: 'No image endpoint configured for this workspace.' });
@@ -827,7 +833,7 @@ router.post('/generate-layered', async (req, res) => {
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
-  const row = db.prepare('SELECT image_base_url, image_model, image_provider, image_api_key_enc, api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  const row = db.prepare('SELECT image_base_url, image_model, image_provider, image_api_key_enc, api_key_enc, base_url FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
   if (!row || !row.image_base_url || !row.image_provider) {
     return res.status(400).json({ error: 'No image endpoint configured for this workspace.' });
   }
