@@ -5701,6 +5701,8 @@ export default {
   'slides.ds_image.pending': "保存すると画像を取得します。サーバーがバックグラウンドでダウンロードし、それまでの間や取得できなかった場合は、下の写真が表示されます（写真がなければ何も表示されません）。",
   'slides.ds_image.no_source': "まずデータソースを追加して同期してください。画像 URL を含むフィールドが必要です。",
   'slides.none_option': "— なし —",
+
+  'slides.media_missing': "ファイルを利用できません",
   'slides.qr.tracked_link': "トラッキングリンク",
   'slides.qr.not_tracked': "トラッキングしない",
   'slides.qr.tracked_help': "QRコードからリンクを選ぶとスキャン数を数えられます。コードには短縮アドレスが入るため、このスライドを変えずに後からリンク先を変更できます。",

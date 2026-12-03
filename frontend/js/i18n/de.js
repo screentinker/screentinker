@@ -5101,6 +5101,8 @@ export default {
   'slides.ds_image.pending': "Speichern Sie, um das Bild abzurufen. Der Server lädt es im Hintergrund herunter; bis dahin, und falls es nicht abgerufen werden kann, wird das Foto unten (oder nichts) angezeigt.",
   'slides.ds_image.no_source': "Fügen Sie zuerst eine Datenquelle hinzu und synchronisieren Sie sie: Ein Feld mit einer Bild-URL wird benötigt.",
   'slides.none_option': "— keine —",
+
+  'slides.media_missing': "Datei nicht verfügbar",
   'slides.qr.tracked_link': "Verfolgter Link",
   'slides.qr.not_tracked': "Nicht verfolgt",
   'slides.qr.tracked_help': "Wählen Sie einen Link aus „QR-Codes“, um Scans zu zählen. Der Code enthält dann die Kurzadresse, sodass sich das Ziel des Links später ändern kann, ohne diese Folie zu ändern.",

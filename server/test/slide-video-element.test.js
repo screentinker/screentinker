@@ -101,7 +101,8 @@ test('the editor offers it: a Video tool, the video picker, kept aspect, corner 
   assert.match(ed, /video: \{ icon: '▶', label: 'Video'/);
   assert.match(ed, /KEEP_ASPECT_KINDS = \['image', 'video', 'lettering'\]/);
   // The labels are translated (slides.slide.video, slides.props.corner); the controls are what matter.
-  assert.match(ed, /e\.kind === 'video'\s*\n\s*\? row\(esc\(t\('slides\.slide\.video'\)\), `<select class="input" id="pImg">[\s\S]{0,120}videoContent\(\)/);
+  // data-media-pick="video": the select is browsed by Content folder (slides-media-pickers-e2e.test.js).
+  assert.match(ed, /e\.kind === 'video'\s*\n\s*\? row\(esc\(t\('slides\.slide\.video'\)\),\s*`<select class="input" id="pImg" data-media-pick="video">[\s\S]{0,120}videoContent\(\)/);
   assert.match(ed, /e\.kind === 'image' \|\| e\.kind === 'video' \|\| e\.kind === 'box'\) \? pair\(esc\(t\('slides\.props\.corner'\)\)/);
   // The canvas preview plays it the way a panel does.
   assert.match(ed, /<video src="\$\{esc\(url\)\}" autoplay muted loop playsinline/);

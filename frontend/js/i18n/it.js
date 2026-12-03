@@ -4940,6 +4940,8 @@ export default {
   'slides.ds_image.pending': "Salva per scaricare l'immagine. Il server la scarica in background; fino ad allora, e se non è possibile scaricarla, viene mostrata la foto qui sotto (o niente).",
   'slides.ds_image.no_source': "Aggiungi prima un'origine dati e sincronizzala: serve un campo con un URL di immagine.",
   'slides.none_option': "— nessuno —",
+
+  'slides.media_missing': "File non disponibile",
   'slides.qr.tracked_link': "Link tracciato",
   'slides.qr.not_tracked': "Non tracciato",
   'slides.qr.tracked_help': "Scegli un link da Codici QR per contare le scansioni. Il codice contiene allora il suo indirizzo breve, così la destinazione del link può cambiare in seguito senza modificare questa slide.",

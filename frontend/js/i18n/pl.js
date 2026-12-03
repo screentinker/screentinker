@@ -9441,6 +9441,8 @@ export default {
   'slides.ds_image.pending': "Zapisz, aby pobrać obraz. Serwer pobiera go w tle; do tego czasu, a także jeśli nie da się go pobrać, wyświetlane jest zdjęcie poniżej (lub nic).",
   'slides.ds_image.no_source': "Najpierw dodaj źródło danych i je zsynchronizuj: potrzebne jest pole z adresem URL obrazu.",
   'slides.none_option': "— brak —",
+
+  'slides.media_missing': "Plik niedostępny",
   'slides.qr.tracked_link': "Śledzony link",
   'slides.qr.not_tracked': "Nieśledzony",
   'slides.qr.tracked_help': "Wybierz link z kodów QR, aby liczyć skanowania. Kod zawiera wtedy jego krótki adres, więc cel linku można później zmienić bez zmieniania tego slajdu.",
