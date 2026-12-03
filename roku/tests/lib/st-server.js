@@ -23,7 +23,28 @@ function freePort() {
   });
 }
 
-async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'server'), node = process.env.NODE_FOR_SERVER || process.execPath, env = {} } = {}) {
+/**
+ * What a failed fetch() actually hit. Node's fetch (undici) throws a bare "TypeError: fetch failed"
+ * and keeps the reason in err.cause (ECONNREFUSED, ECONNRESET, UND_ERR_SOCKET "other side closed",
+ * UND_ERR_HEADERS_TIMEOUT...). CI logs showed only "fetch failed", which named neither the URL nor
+ * the reason (2026-12-02), so every harness error goes through this.
+ */
+function fetchError(e, method, url) {
+  const c = e && e.cause;
+  const why = c ? [c.code, c.message].filter(Boolean).join(' ') : '';
+  return `${method} ${url} failed: ${e && e.name === 'TimeoutError' ? 'no answer in time' : (e && e.message)}${why ? ` (${why})` : ''}`;
+}
+
+/*
+ * The connection-level errors that a stale keep-alive socket produces: the client reuses an idle
+ * connection at the moment the server closes it (Node's server drops idle keep-alive sockets after
+ * 5 s; a starved runner can deliver that close late, after the client has already written the next
+ * request on it). Nothing reached the application, so a GET on a fresh connection is safe to repeat.
+ * ECONNREFUSED is NOT here: after a successful boot it means the server is gone, a real failure.
+ */
+const STALE_SOCKET = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET']);
+
+async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'server'), node = process.env.NODE_FOR_SERVER || process.execPath, env = {}, simHeartbeat = true } = {}) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'st-roku-srv-'));
@@ -47,8 +68,11 @@ async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'se
      * covers ping/pong), so set it well beyond the whole run's duration (~115 s: 80 s playback plus
      * pairing and the online check) so a starved pong cannot tear the session down here. The app
      * derives its own deadline from the open packet, so it relaxes with it.
+     *
+     * simHeartbeat: false keeps the server's production heartbeat, for run-protocol.js --e2e, which
+     * runs the codec alone (no SceneGraph) and checks the real ping/pong.
      */
-    env: { ...process.env, PORT: String(port), DATA_DIR: path.join(work, 'data'), SELF_HOSTED: 'true', NODE_ENV: 'development', JWT_SECRET: crypto.randomBytes(16).toString('hex'), PING_INTERVAL: '5000', PING_TIMEOUT: '180000', ...env },
+    env: { ...process.env, PORT: String(port), DATA_DIR: path.join(work, 'data'), SELF_HOSTED: 'true', NODE_ENV: 'development', JWT_SECRET: crypto.randomBytes(16).toString('hex'), ...(simHeartbeat ? { PING_INTERVAL: '5000', PING_TIMEOUT: '180000' } : {}), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -62,23 +86,61 @@ async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'se
    * timeout, so one request that hangs cannot spend the whole budget.
    */
   const BOOT_BUDGET_MS = 150000;
+  const preflightLines = () => log.split('\n').filter((l) => l.includes('[preflight]')).map((l) => l + '\n').join('');
   const t0 = Date.now();
   let up = false;
+  // exitCode for an exit, signalCode for a kill (the OOM killer): either way it is gone.
+  const gone = () => proc.exitCode !== null || proc.signalCode !== null;
+  const exited = new Promise((r) => { if (gone()) r(); else proc.once('exit', r); });
   while (!up && Date.now() - t0 < BOOT_BUDGET_MS) {
-    if (proc.exitCode !== null) break;   // it died: say so now, not in 150 s
+    if (gone()) break;   // it died: say so now, not in 150 s
     try { await fetch(base + '/', { signal: AbortSignal.timeout(5000) }); up = true; }
     catch { await new Promise((r) => setTimeout(r, 500)); }
   }
   if (!up) {
-    const why = proc.exitCode !== null ? `exited with code ${proc.exitCode}` : `no answer within ${BOOT_BUDGET_MS / 1000} s`;
-    throw new Error(`server did not start (${why}):\n` + log.slice(-2000));
+    const why = gone() ? `exited (code ${proc.exitCode}, signal ${proc.signalCode})` : `no answer within ${BOOT_BUDGET_MS / 1000} s`;
+    // the caller has no handle to stop() yet: do not leave a half-booted server and its data behind
+    if (!gone()) proc.kill('SIGKILL');
+    fs.rmSync(work, { recursive: true, force: true });
+    throw new Error(`server did not start (${why}):\n` + preflightLines() + log.slice(-2000));
   }
+  console.log(`  test> server up in ${((Date.now() - t0) / 1000).toFixed(1)} s on port ${port}`);
+  // A slow boot is most often the dependency preflight (server/lib/preflight-deps.js) running npm
+  // before listen: show what it did, so a slow run says why.
+  if (preflightLines()) console.log(preflightLines().trimEnd().split('\n').map((l) => '  server> ' + l).join('\n'));
   const s = {
     base, work, proc, log: () => log,
+    /**
+     * fetch() against this server, with errors that say what failed: the URL, undici's cause, and
+     * whether the server process is still running. A GET that hit a stale keep-alive socket
+     * (STALE_SOCKET) is repeated up to twice on a new connection, and says so in the log; nothing
+     * else is retried. Each try is bounded (120 s) so a hung request fails with its URL instead of
+     * at undici's 300 s header timeout.
+     */
+    async request(url, opts = {}) {
+      const method = (opts.method || 'GET').toUpperCase();
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await fetch(url, { signal: AbortSignal.timeout(120000), ...opts });
+        } catch (e) {
+          const msg = fetchError(e, method, url);
+          const code = e && e.cause && e.cause.code;
+          // A dying server resets the socket a moment before its 'exit' event: give that a moment,
+          // so the message says the server is gone rather than blaming the connection.
+          if (STALE_SOCKET.has(code) || code === 'ECONNREFUSED') await Promise.race([exited, new Promise((r) => setTimeout(r, 300))]);
+          if (gone()) {
+            throw new Error(`${msg}; the server process has exited (code ${proc.exitCode}, signal ${proc.signalCode}). Last server output:\n${log.slice(-1500)}`, { cause: e });
+          }
+          if (method !== 'GET' || !STALE_SOCKET.has(code) || attempt >= 3) throw new Error(msg, { cause: e });
+          console.log(`  test> ${msg}; retrying on a new connection (try ${attempt + 1} of 3)`);
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+    },
     async api(p, opts = {}, token = s.token) {
       const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers || {}) };
       if (opts.body && typeof opts.body === 'string') headers['Content-Type'] = 'application/json';
-      const r = await fetch(base + '/api' + p, { ...opts, headers });
+      const r = await s.request(base + '/api' + p, { ...opts, headers });
       const text = await r.text();
       let body; try { body = JSON.parse(text); } catch { body = text; }
       if (!r.ok) throw new Error(`${opts.method || 'GET'} ${p} -> ${r.status} ${text.slice(0, 300)}`);
@@ -92,7 +154,7 @@ async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'se
     async upload(file, mime) {
       const fd = new FormData();
       fd.append('files', new Blob([fs.readFileSync(file)], { type: mime }), path.basename(file));
-      const r = await fetch(base + '/api/content', { method: 'POST', headers: { Authorization: `Bearer ${s.token}` }, body: fd });
+      const r = await s.request(base + '/api/content', { method: 'POST', headers: { Authorization: `Bearer ${s.token}` }, body: fd });
       const body = await r.json();
       if (!r.ok) throw new Error('upload: ' + JSON.stringify(body).slice(0, 300));
       const list = Array.isArray(body) ? body : (body.content || body.items || [body]);
@@ -162,4 +224,4 @@ function packageApp(dir) {
   return zip;
 }
 
-module.exports = { start, packageApp, REPO };
+module.exports = { start, packageApp, fetchError, REPO };
