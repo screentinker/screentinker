@@ -1181,6 +1181,17 @@ ${VIS_SOURCE}
   try{ vals=JSON.parse(stage.getAttribute('data-st-vv')||'{}')||{}; }catch(e){ vals={}; }
   var els=document.querySelectorAll('[data-st-vc]'), conds=[];
   for(var i=0;i<els.length;i++){ var c=null; try{ c=JSON.parse(els[i].getAttribute('data-st-vc')); }catch(e){} conds.push(c); }
+  var was=[];
+  // A hidden video is paused so it gives its hardware decoder back; it plays again once shown.
+  function media(el,show){
+    var vs=el.getElementsByTagName('video');
+    for(var j=0;j<vs.length;j++){
+      try{
+        if(!show) vs[j].pause();
+        else if(vs[j].paused){ var pr=vs[j].play(); if(pr&&typeof pr.then==='function') pr.then(null,function(){}); }
+      }catch(e){}
+    }
+  }
   function run(){
     var now=new Date().getTime();
     for(var i=0;i<els.length;i++){
@@ -1188,6 +1199,7 @@ ${VIS_SOURCE}
       var hidden=cls.indexOf(' vh ')>=0;
       if(show&&hidden) els[i].className=cls.replace(' vh ',' ').replace(/^\\s+|\\s+$/g,'');
       else if(!show&&!hidden) els[i].className+=' vh';
+      if(was[i]!==show){ was[i]=show; media(els[i],show); }
     }
   }
   run();

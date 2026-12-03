@@ -129,6 +129,39 @@ test('time of day: daily windows read in the screen zone, across midnight and ac
   assert.equal(V.wallToMs(2026, 10, 25, 12, 0, 0, 'Europe/Berlin'), at('2026-10-25T11:00:00Z'));
 });
 
+/*
+ * The evaluator loaded fresh against a stand-in Intl, the way an old engine would run it.
+ * `ignore` lists the options that engine drops: Chrome < 73 drops hourCycle, so en-US falls
+ * back to its 12-hour clock unless hour12 says otherwise.
+ */
+function loadWithIntl(ignore) {
+  const Real = Intl.DateTimeFormat;
+  function DTF(loc, o) {
+    const opts = Object.assign({}, o);
+    for (const k of ignore) delete opts[k];
+    return new Real(loc, opts);
+  }
+  const fakeIntl = { DateTimeFormat: DTF };
+  const mod = { exports: {} };
+  new Function('self', 'module', 'Intl', SRC)(undefined, mod, fakeIntl);
+  return mod.exports;
+}
+
+test('the hour is right on engines that ignore hourCycle (Chrome < 73) or give a dayPeriod', () => {
+  const lunch = { kind: 'time', op: 'between', from: { time: '13:00' }, to: { time: '17:00' } };
+  for (const ignore of [['hourCycle'], ['hourCycle', 'hour12']]) {
+    const OV = loadWithIntl(ignore);
+    const e = (raw, now, tz) => OV.evaluate(OV.normalize(raw), {}, now, tz);
+    const label = ignore.join('+');
+    assert.equal(OV.parts(at('2026-01-15T14:30:00Z'), 'UTC').h, 14, label);
+    assert.equal(OV.parts(at('2026-01-15T00:30:00Z'), 'UTC').h, 0, label);
+    assert.equal(OV.parts(at('2026-01-15T12:30:00Z'), 'UTC').h, 12, label);
+    assert.equal(e(lunch, at('2026-01-15T14:30:00Z'), 'UTC'), true, label);
+    assert.equal(e(lunch, at('2026-01-15T02:30:00Z'), 'UTC'), false, label);
+    assert.equal(OV.wallToMs(2026, 1, 15, 14, 30, 0, 'Europe/Berlin'), at('2026-01-15T13:30:00Z'), label);
+  }
+});
+
 test('weekday boxes on top of any condition, and a "days only" condition', () => {
   const thu = at('2026-12-03T12:00:00Z');   // a Thursday
   assert.equal(ev({ kind: 'days', days: [4] }, {}, thu, 'UTC'), true);
@@ -247,9 +280,10 @@ test('the page script re-evaluates on the clock and on a data patch, in the page
   s.template.elements[0].visible_when = { kind: 'value', field: F('status'), op: 'eq', value: 'frei' };
   const html = R.renderSlideHtml(s, { resolveData: () => 'besetzt' });
   const script = /<script>\n'use strict';[\s\S]*?<\/script>/.exec(html)[0].slice(8, -9);
-  // A minimal DOM: the stage and the one element.
+  // A minimal DOM: the stage and the one element, holding a video.
+  const video = { paused: false, plays: 0, pause() { this.paused = true; }, play() { this.paused = false; this.plays++; } };
   const el = { className: 'e t vh', attrs: { 'data-st-vc': JSON.stringify(V.normalize(s.template.elements[0].visible_when)) },
-    getAttribute(n) { return this.attrs[n]; } };
+    getAttribute(n) { return this.attrs[n]; }, getElementsByTagName: (t) => (t === 'video' ? [video] : []) };
   const stage = { getAttribute: (n) => ({ 'data-st-tz': '', 'data-st-vv': '{"raum.status":"besetzt"}' }[n]) };
   let onMessage = null; let ticks = 0;
   const win = { addEventListener: (t, f) => { if (t === 'message') onMessage = f; } };
@@ -257,10 +291,14 @@ test('the page script re-evaluates on the clock and on a data patch, in the page
   new Function('window', 'document', 'self', 'setInterval', script)(win, doc, win, () => { ticks++; });
   assert.equal(ticks, 1, 'a once-a-second timer');
   assert.equal(el.className, 'e t vh');
+  assert.equal(video.paused, true, 'a hidden video gives its decoder back');
   onMessage({ data: { type: 'st-ds-patch', id: 1, fields: { 'raum.status': 'frei', 'other.key': 'x' } } });
   assert.equal(el.className, 'e t');
+  assert.equal(video.paused, false, 'and plays again once shown');
+  assert.equal(video.plays, 1);
   onMessage({ data: { type: 'st-ds-patch', id: 2, fields: { 'raum.status': 'besetzt' } } });
   assert.equal(el.className, 'e t vh');
+  assert.equal(video.paused, true);
   onMessage({ data: { type: 'something-else' } });
   assert.equal(el.className, 'e t vh');
 });

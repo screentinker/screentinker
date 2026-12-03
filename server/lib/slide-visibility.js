@@ -182,14 +182,22 @@
         if (!f) {
           f = new Intl.DateTimeFormat('en-US', {
             timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', weekday: 'short'
+            hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, weekday: 'short'
           });
           fmtCache[tz] = f;
         }
         var p = {}, a = f.formatToParts(new Date(ms));
         for (var i = 0; i < a.length; i++) p[a[i].type] = a[i].value;
         if (own(DOW_SHORT, p.weekday)) {
-          return { y: +p.year, mo: +p.month, d: +p.day, h: (+p.hour) % 24, mi: +p.minute, s: +p.second, dow: DOW_SHORT[p.weekday] };
+          /*
+           * hour12: false, not hourCycle: 'h23'. Chrome < 73 (Tizen 5, webOS 5, old WebViews) ignores
+           * hourCycle, so en-US stayed on its 12-hour clock and 14:00 read as "02". `% 24` covers
+           * engines that show midnight as 24; a dayPeriod part, should an engine still give one,
+           * is folded back in so the hour is never 12 hours off.
+           */
+          var h = (+p.hour) % 24;
+          if (p.dayPeriod) h = h % 12 + (/^p/i.test(p.dayPeriod) ? 12 : 0);
+          return { y: +p.year, mo: +p.month, d: +p.day, h: h, mi: +p.minute, s: +p.second, dow: DOW_SHORT[p.weekday] };
         }
       } catch (e) { /* unknown zone: the panel's own clock below */ }
     }
