@@ -63,3 +63,12 @@ test('tHtml escapes the translation and inserts only the caller\'s markup', () =
   assert.equal(tHtml('k', { time: '<strong>2.30s</strong>' }),
     'Lands &lt;b&gt;at&lt;/b&gt; <strong>2.30s</strong> &amp; <strong>2.30s</strong>.');
 });
+
+// A 56px label column cut a longer label off under its slider ("Anzeigedauer", Dwell, in German).
+test('inspector labels have room and wrap instead of running under the control', () => {
+  const rule = VIEW.match(/\.sl-row \{[^}]*\}/)[0];
+  const col = Number(rule.match(/grid-template-columns:(\d+)px/)[1]);
+  assert.ok(col >= 72, `label column is ${col}px`);
+  assert.match(rule, /minmax\(0,\s*1fr\)/, 'the control column may shrink instead of pushing over the label');
+  assert.match(VIEW, /\.sl-row > label \{[^}]*overflow-wrap:anywhere/);
+});

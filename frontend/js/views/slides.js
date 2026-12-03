@@ -188,8 +188,8 @@ function ensureEditorStyles() {
     .sl-group:first-child { border-top:0; margin-top:0; padding-top:0; }
     .sl-legend { font-size:10.5px; letter-spacing:.08em; text-transform:uppercase;
                  color:var(--text-muted); margin:0 0 7px; font-weight:600; }
-    .sl-row { display:grid; grid-template-columns:56px 1fr; align-items:center; gap:8px; margin-bottom:7px; }
-    .sl-row > label { font-size:12px; color:var(--text-muted); }
+    .sl-row { display:grid; grid-template-columns:78px minmax(0,1fr); align-items:center; gap:8px; margin-bottom:7px; }
+    .sl-row > label { font-size:12px; color:var(--text-muted); min-width:0; overflow-wrap:anywhere; line-height:1.25; }
     .sl-slide { display:flex; align-items:center; gap:7px; min-width:0; }
     .sl-slide input[type=range] { flex:1; min-width:0; accent-color:var(--primary); }
     .sl-num { width:56px; flex:0 0 auto; padding:3px 5px; text-align:right;
