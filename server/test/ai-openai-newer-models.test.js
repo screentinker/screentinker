@@ -488,3 +488,42 @@ test('⚠️ AI settings refuse a URL with a username or password, and nothing i
     server.close();
   }
 });
+
+test('⚠️ generate-background with a blank image key reuses the text key (it sent "none" and OpenAI answered 401)', async () => {
+  const express = require('express');
+  const { db } = require('../db/database');
+  const { requireAuth, generateToken } = require('../middleware/auth');
+  const { resolveTenancy } = require('../lib/tenancy');
+  const { encrypt } = require('../lib/secretbox');
+  const O = 'org-newer-bg', WS = 'ws-newer-bg', U = 'u-newer-bg';
+  db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUES (?,?,'x','user','bg')").run(U, 'bg@newer.local');
+  db.prepare('INSERT OR IGNORE INTO organizations (id,name,owner_user_id) VALUES (?,?,?)').run(O, 'Org', U);
+  db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS, O, 'Main');
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,'workspace_editor')").run(WS, U);
+  db.prepare('INSERT OR REPLACE INTO ai_settings (workspace_id, base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc) VALUES (?,?,?,?,?,?,?,NULL)')
+    .run(WS, BASE, encrypt(KEY), 'gpt-6.1-terra', BASE, 'gpt-image-2.5-flare', 'openai');
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ai', requireAuth, resolveTenancy, require('../routes/ai'));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  stub.handler = () => imgOk();
+  try {
+    const user = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(U);
+    // generate-layered asks the chat model for a plan first, then calls the same generateAndIngest.
+    for (const route of ['generate-background']) {
+      stub.calls.length = 0;
+      await fetch(`http://127.0.0.1:${server.address().port}/api/ai/${route}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${generateToken(user, WS)}` },
+        body: JSON.stringify({ prompt: 'a basketball court at night' }),
+      });
+      const img = stub.calls.filter((c) => c.url === '/v1/images/generations');
+      assert.ok(img.length >= 1, `${route} reached the image endpoint`);
+      assert.equal(img[0].auth, `Bearer ${KEY}`, `${route} reused the text key, not "none"`);
+    }
+  } finally {
+    server.close();
+  }
+});
