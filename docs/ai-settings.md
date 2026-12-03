@@ -96,14 +96,21 @@ and cram every other value into a single line (a scoreboard came back as "00-00"
    words or change sizes and colours. It cannot move anything; the layout is computed and
    checked again afterwards.
 
-Both passes are told the canvas size and orientation (the deck's shape for slides, 1920x1080 for
-the Designer) and the viewing distance and screen size: from the request, then the screen
-(`device_id`), then Settings > Accessibility, else 3 m and 55 inches.
+Both passes are told the canvas size and orientation (the deck's shape at 1080 on its short side
+for slides, 1920x1080 for the Designer) and the viewing distance and screen size: from the
+request, then Settings > Accessibility, else 3 m and 55 inches.
+
+What does not fit is left out as whole elements, least important first (captions, then accents
+and body text), and listed in `layout.notes`; a text is never cut in half to meet a limit. The
+Designer draws each wrapped line as its own element, so a planned design stays within 34 elements.
 
 If the plan or the fill comes back unusable, generation falls back to the single prompt it used
 before, so nothing that worked stops working. A press makes at most four requests to your text
-endpoint (plan, fill, the optional review and the fallback), all through the same endpoint checks
-and within one shared time limit. Generated text never uses hosted AI credits, which pay for
+endpoint (plan, fill, the optional review and the fallback), all on the workspace's own key and
+through the same endpoint checks. Slow models keep working: the plan gets 60 seconds, and if it
+takes longer the press goes straight to the single prompt with its old 180-second budget. A slow
+fill falls back the same way while there is time left, the review is skipped when there is not,
+and closing the page stops the request to your endpoint. Generated text never uses hosted AI credits, which pay for
 images only.
 
 ## How models are classified
@@ -159,8 +166,8 @@ sends it); the URL checks always run.
 - `GET /api/ai/settings` includes `warnings` about the saved URLs (no network), and `layout_review`.
 - `PUT /api/ai/settings/layout` `{ layout_review: true|false }` turns the layout review pass on or off.
 - `POST /api/ai/generate-slide` and `POST /api/ai/generate-design` (editor) accept optional
-  `width`, `height` (slides only), `viewing_distance_m`, `screen_diagonal_in` and `device_id`, and
-  answer with an extra `layout` object (`planned`, `archetype`, `regions`, `reviewed`, `fixes`, `notes`).
+  `width`, `height` (slides only), `viewing_distance_m` and `screen_diagonal_in`, and
+  answer with an extra `layout` object (`planned`, `archetype`, `regions`, `reviewed`, `fixes`, `dropped`, `notes`).
 
 Keys follow their host, never the other way round: an image or speech-to-text request with no key
 of its own uses the text key only when its endpoint is on the text endpoint's origin, and moving

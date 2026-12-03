@@ -26,7 +26,7 @@ const KEY = ['sk', 'stub', crypto.randomBytes(10).toString('hex')].join('-');
 
 /* ------------------------------------------------------------------ the stub server */
 
-const stub = { calls: [], answer: null };
+const stub = { calls: [], answer: null, cutOff: 0 };
 const kindOf = (body) => {
   const sys = (body.messages || []).find((m) => m.role === 'system');
   const s = sys ? String(sys.content) : '';
@@ -43,11 +43,19 @@ const srv = http.createServer((req, res) => {
     try { body = JSON.parse(raw || '{}'); } catch { /* */ }
     const kind = kindOf(body);
     stub.calls.push({ url: req.url, kind, body });
-    const a = stub.answer ? stub.answer(kind, body) : null;
-    if (a && a.status) { res.writeHead(a.status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'boom' } })); return; }
-    const content = a == null ? '' : (typeof a === 'string' ? a : JSON.stringify(a));
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }));
+    let a = stub.answer ? stub.answer(kind, body) : null;
+    // { slow: ms, then: answer } answers late, like a slow local model. A caller that gives up
+    // closes the connection first, which is counted.
+    const delay = a && a.slow ? a.slow : 0;
+    if (a && a.slow) a = a.then;
+    res.on('close', () => { if (!res.writableEnded) stub.cutOff++; });
+    setTimeout(() => {
+      if (res.destroyed) return;
+      if (a && a.status) { res.writeHead(a.status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'boom' } })); return; }
+      const content = a == null ? '' : (typeof a === 'string' ? a : JSON.stringify(a));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }));
+    }, delay);
   });
 });
 let BASE;
@@ -87,9 +95,16 @@ after(() => {
   srv.close();
   try { fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }); } catch { /* */ }
 });
+const BUDGET = require('../routes/ai')._layoutBudget;
+const BUDGET_DEFAULT = { ...BUDGET };
+const withBudget = (b) => Object.assign(BUDGET, BUDGET_DEFAULT, b);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 beforeEach(() => {
   stub.calls.length = 0;
   stub.answer = null;
+  stub.cutOff = 0;
+  Object.assign(BUDGET, BUDGET_DEFAULT);
   db.prepare('UPDATE ai_settings SET layout_review = NULL WHERE workspace_id = ?').run(WS);
   try { db.prepare('DELETE FROM a11y_settings WHERE workspace_id = ?').run(WS); } catch { /* */ }
 });
@@ -305,4 +320,111 @@ test('layout review: admin-only switch, off by default, one extra call when on',
   assert.equal(r2.json.fields.home_score, '0');
 
   assert.equal((await call('PUT', '/api/ai/settings/layout', 'admin', { layout_review: false })).json.layout_review, false);
+});
+
+/* ------------------------------------------------------------------ one-shot answers must be real */
+
+const FLAT = { background: '#000000', elements: [{ role: 'value', text: '42' }, { role: 'label', text: 'Score' }] };
+
+test('design: a flat fill-style answer to the plan prompt is not taken as a finished design', async () => {
+  stub.answer = (kind) => (kind === 'plan' ? FLAT : ONE_SHOT_DESIGN);
+  const r = await call('POST', '/api/ai/generate-design', 'editor', { prompt: 'something lovely' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'oneshot']);
+  assert.equal(r.json.elements[0].text, 'Hello');
+});
+
+test('slides: a flat answer to plan or fill is not stacked up as a slide', async () => {
+  stub.answer = (kind) => (kind === 'plan' ? FLAT : ONE_SHOT_SLIDE);
+  let r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'something lovely' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'oneshot']);
+  assert.equal(Object.values(r.json.fields)[0], 'Hello');
+
+  stub.calls.length = 0;
+  stub.answer = (kind) => (kind === 'plan' ? SCOREBOARD_PLAN : kind === 'fill' ? FLAT : ONE_SHOT_SLIDE);
+  r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill', 'oneshot']);
+  for (const e of r.json.template.elements) assert.ok(e.box.y < 90, 'nothing piled at the bottom');
+});
+
+/* ------------------------------------------------------------------ the Designer's element cap */
+
+test('design: a busy sign keeps every label whole and stays within the cap (lowest priority dropped)', async () => {
+  const body = 'Fresh pastries baked every single morning with local butter and seasonal fruit from nearby farms';
+  const regions = { title: { elements: [{ role: 'headline', text: 'Our bakery' }] } };
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) regions[id] = { fill: '#22303C', elements: [{ role: 'accent' }, { role: 'label', text: `Section ${id.toUpperCase()}` }, { role: 'body', text: body }] };
+  stub.answer = (kind) => (kind === 'plan' ? { rows: [
+    { height: 1, regions: [{ id: 'title' }] },
+    { height: 3, regions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] },
+    { height: 3, regions: [{ id: 'd' }, { id: 'e' }, { id: 'f' }] },
+  ] } : { background: '#101820', regions });
+  const r = await call('POST', '/api/ai/generate-design', 'editor', { prompt: 'bakery sections' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const L = require('../lib/ai-layout');
+  assert.ok(r.json.elements.length <= L.MAX_DESIGN_ELEMENTS);
+  assert.ok(r.json.layout.dropped > 0);
+  assert.ok(r.json.layout.notes.some((n) => /left out/.test(n)));
+  const texts = r.json.elements.filter((e) => e.type === 'text').map((e) => e.text);
+  assert.ok(texts.includes('Our bakery'));
+  for (const id of ['A', 'B', 'C', 'D', 'E', 'F']) assert.ok(texts.includes(`Section ${id}`), `label ${id} lost`);
+  assert.ok(!r.json.layout.notes.some((n) => /shortened/.test(n)), 'no false "shortened" note');
+});
+
+/* ------------------------------------------------------------------ time budget and disconnects */
+
+test('a slow plan falls back to the one-shot prompt with its own budget (slow local models still work)', async () => {
+  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 3000, critiqueMs: 300, minFallbackMs: 400, minStartMs: 50 });
+  stub.answer = (kind) => (kind === 'plan' ? { slow: 1500, then: SCOREBOARD_PLAN } : { slow: 600, then: ONE_SHOT_SLIDE });
+  const r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'oneshot'], 'the one-shot got longer than the plan cap');
+  assert.equal(r.json.layout.planned, false);
+  assert.ok(stub.cutOff >= 1, 'the timed-out plan call was cut off upstream');
+});
+
+test('a slow fill falls back while there is budget, and ends with a clear timeout when there is not', async () => {
+  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 3000, critiqueMs: 300, minFallbackMs: 400, minStartMs: 50 });
+  stub.answer = (kind) => (kind === 'fill' ? { slow: 1500, then: SCOREBOARD_FILL } : kind === 'plan' ? SCOREBOARD_PLAN : ONE_SHOT_SLIDE);
+  let r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill', 'oneshot']);
+
+  stub.calls.length = 0;
+  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 400, critiqueMs: 300, minFallbackMs: 2000, minStartMs: 50 });
+  r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
+  assert.equal(r.status, 502);
+  assert.match(r.json.error, /took too long/);
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill'], 'no call starts without the budget for it');
+});
+
+test('the optional review is skipped when little budget remains', async () => {
+  db.prepare('UPDATE ai_settings SET layout_review = 1 WHERE workspace_id = ?').run(WS);
+  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 300, critiqueMs: 300, minFallbackMs: 5000, minStartMs: 50 });
+  stub.answer = scoreboard;
+  const r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill']);
+  assert.equal(r.json.layout.reviewed, false);
+});
+
+test('when the person goes away, the upstream call is aborted and nothing more is sent', async () => {
+  stub.answer = (kind) => (kind === 'plan' ? { slow: 1500, then: SCOREBOARD_PLAN } : SCOREBOARD_FILL);
+  for (const route of ['/api/ai/generate-slide', '/api/ai/generate-design']) {
+    stub.calls.length = 0;
+    stub.cutOff = 0;
+    const ac = new AbortController();
+    const p = fetch(`http://127.0.0.1:${PORT}${route}`, {
+      method: 'POST', signal: ac.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokens.editor}` },
+      body: JSON.stringify({ prompt: 'scoreboard' }),
+    }).catch((e) => e);
+    await sleep(250);
+    ac.abort();
+    await p;
+    await sleep(2000);
+    assert.equal(stub.cutOff, 1, `${route}: the in-flight plan call was cut off`);
+    assert.deepEqual(stub.calls.map((c) => c.kind), ['plan'], `${route}: no fill after the person left`);
+  }
 });

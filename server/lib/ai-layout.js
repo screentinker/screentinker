@@ -49,6 +49,18 @@ const MAX_CONTENT = 20;
 const MAX_PANELS = 8;
 const MAX_ACCENTS = 6;
 const MAX_CRITIQUE_FIXES = 40;
+/*
+ * The Designer's element budget on the planned path. The Designer draws text nowrap (designer.js),
+ * so a wrapped text is one Designer element PER LINE, and normalizeDesign (routes/ai.js) slices at
+ * this cap. settle() keeps every planned design within it by dropping whole lower-priority elements
+ * before layout, so a cap never cuts a text in half or loses the last region's words.
+ */
+const MAX_DESIGN_ELEMENTS = 34;
+/* What normalizeDesign keeps of the Designer's image elements, and their smallest size (%). */
+const MAX_DESIGN_IMAGES = 2;
+const MIN_IMAGE_PCT = 5;
+/* Lowest first: what is dropped when a region is crowded or the Designer's budget is spent. */
+const DROP_ORDER = Object.freeze(['caption', 'accent', 'body', 'image', 'subhead', 'item', 'label', 'headline', 'value']);
 
 /* Safe area and spacing, in % of canvas WIDTH; the vertical equivalents are scaled by the aspect. */
 const MARGIN = 3;
@@ -405,6 +417,7 @@ function normalizeFill(raw, plan, ctx) {
   let id = 0;
   let content = 0;
   let accents = 0;
+  let images = 0;
   for (const row of plan.rows) {
     for (const g of row.regions) {
       const src = own(map, g.id) && map[g.id] && typeof map[g.id] === 'object' ? map[g.id] : null;
@@ -427,8 +440,10 @@ function normalizeFill(raw, plan, ctx) {
           accents++;
         } else if (role === 'image') {
           el.image_prompt = cleanText(e.image_prompt || e.prompt || e.text, 300);
-          if (!el.image_prompt || content >= MAX_CONTENT) continue;
+          // normalizeDesign keeps two images; a third would be laid out and then silently dropped.
+          if (!el.image_prompt || content >= MAX_CONTENT || images >= MAX_DESIGN_IMAGES) continue;
           content++;
+          images++;
         } else {
           el.text = cleanText(e.text, 120);
           if (role === 'item') el.value = cleanText(e.value, 40);
@@ -453,9 +468,23 @@ function normalizeFill(raw, plan, ctx) {
   return out;
 }
 
-/* A one-shot style answer (elements with coordinates): models that ignore the plan step send these. */
-function looksOneShot(raw) {
-  return !!(raw && typeof raw === 'object' && Array.isArray(raw.elements) && raw.elements.length && !raw.rows && !raw.regions);
+/*
+ * A finished one-shot answer for THIS route's schema: models that ignore the plan step send these.
+ *
+ * ⚠️ COORDINATES, NOT JUST AN `elements` ARRAY. A flat fill answer ({"elements":[{"role":"value",
+ * "text":"42"}]}) also has elements, and taken as a one-shot design it has no type (the Designer
+ * drops every one and answers "empty design") or no box (slides stack them all at the bottom).
+ * Design elements need a known type and numeric x and y; slide elements need a box with numeric x
+ * and y. The route still runs its own normalizer and treats an answer with nothing left as junk.
+ */
+function looksOneShot(raw, target) {
+  if (!raw || typeof raw !== 'object' || raw.rows || raw.regions || !Array.isArray(raw.elements) || !raw.elements.length) return false;
+  const finite = (v) => v !== null && v !== '' && Number.isFinite(Number(v));
+  return raw.elements.some((e) => {
+    if (!e || typeof e !== 'object') return false;
+    if (target === 'design') return ['text', 'shape', 'image'].includes(e.type) && finite(e.x) && finite(e.y);
+    return !!(e.box && typeof e.box === 'object' && finite(e.box.x) && finite(e.box.y));
+  });
 }
 
 /* ------------------------------------------------------------------ layout */
@@ -578,7 +607,9 @@ function computeLayout(plan, fill, ctx) {
     }
   }
   for (const p of pending) {
-    for (const b of p.blocks) if (b.em != null) b.em = groups.get(groupKey(p, b));
+    // Never below what the target can draw: the stack below is built with the real heights, so a
+    // crowded region shows up as overflow (and settle() drops something) instead of as overlap.
+    for (const b of p.blocks) if (b.em != null) b.em = Math.max(ctx.hardMinEm, groups.get(groupKey(p, b)));
   }
 
   // Position: real heights, then the stack placed by the region's vertical alignment.
@@ -587,7 +618,13 @@ function computeLayout(plan, fill, ctx) {
     for (const b of blocks) {
       if (b.kind === 'accent' || b.kind === 'image') b.h = b.share;
       else if (b.kind === 'item') b.h = blockHeight(Math.max(b.name.lines.length, 1), b.em, ctx);
-      else b.h = blockHeight(b.fit.lines.length, b.em, ctx);
+      else {
+        // Raised to the drawable minimum, a wrapped text may no longer fit its share: use fewer,
+        // longer lines (the lint then cuts what is too wide) rather than spill into the next region.
+        const fitLines = Math.max(1, Math.floor((b.share + 1e-6) / blockHeight(1, b.em, ctx)));
+        if (b.fit.lines.length > fitLines) b.fit = { ...b.fit, lines: splitLines(b.e.text, fitLines, b.e.bold) };
+        b.h = blockHeight(b.fit.lines.length, b.em, ctx);
+      }
     }
     const total = blocks.reduce((s, b) => s + b.h, 0) + gap * (blocks.length - 1);
     let y = region.valign === 'top' ? inner.y : region.valign === 'bottom' ? inner.y + inner.h - total : inner.y + (inner.h - total) / 2;
@@ -635,6 +672,7 @@ function refit(t, ctx) {
   const widest = Math.max(0.3, ...t.lines.map((l) => textWidthEm(l, t.bold)));
   const maxH = Math.max(t.h, t.boxH || 0);
   t.em = Math.min(t.em, t.w / (widest * ctx.safety), maxH / (t.lines.length * ctx.lineHeight * ctx.aspect));
+  if (t.em < ctx.hardMinEm) { t.em = ctx.hardMinEm; truncateToFit(t, ctx, ctx.hardMinEm); }
   t.h = r2(blockHeight(t.lines.length, t.em, ctx));
 }
 
@@ -661,11 +699,11 @@ function lintLayout(layout, ctx) {
 
   for (const t of layout.texts) {
     // Too small to render at all for this target: cut the words rather than draw them unreadably small.
-    if (t.em < ctx.hardMinEm) {
-      if (truncateToFit(t, ctx, ctx.hardMinEm)) fixed++;
-      t.em = ctx.hardMinEm;
+    if (t.em <= ctx.hardMinEm + 1e-9) {
+      // Only reported when words were actually cut.
+      if (truncateToFit(t, ctx, ctx.hardMinEm)) { fixed++; issues.push({ code: 'text_cut', id: t.id, detail: t.text }); }
+      t.em = Math.max(t.em, ctx.hardMinEm);
       t.h = r2(blockHeight(t.lines.length, t.em, ctx));
-      issues.push({ code: 'text_cut', id: t.id, detail: t.text });
     }
     // Text too long for its box.
     const tr = textRect(t, ctx);
@@ -717,6 +755,82 @@ function lintLayout(layout, ctx) {
   }
   for (const t of layout.texts) t.em = Math.round(t.em * 1000) / 1000;
   return { issues, fixed };
+}
+
+/* ------------------------------------------------------------------ settle: layout that fits */
+
+/* How many Designer elements a layout becomes (one per text LINE: the Designer cannot wrap). */
+function designElementCount(layout) {
+  return layout.panels.length + layout.accents.length + layout.images.length
+    + layout.texts.reduce((n, t) => n + t.lines.length, 0);
+}
+
+/* The lowest-priority element of `els` (later wins a tie: earlier is usually the more important). */
+function lowestPriority(els) {
+  let best = null;
+  els.forEach((e, i) => {
+    const rank = DROP_ORDER.indexOf(e.role);
+    if (!best || rank < best.rank || (rank === best.rank && i >= best.i)) best = { e, rank, i };
+  });
+  return best ? best.e : null;
+}
+
+/* The element to drop next, or null when the layout fits. */
+function pickVictim(layout, fill, ctx) {
+  const regionEls = (rid) => (fill.regions[rid] ? fill.regions[rid].elements : []);
+  const textCount = () => Object.values(fill.regions).reduce((n, r) => n + r.elements.filter((e) => TEXT_ROLES.has(e.role)).length, 0);
+  // An image smaller than normalizeDesign's minimum would be enlarged over its neighbours.
+  for (const im of layout.images) {
+    if (im.w < MIN_IMAGE_PCT || im.h < MIN_IMAGE_PCT) return { id: im.id, why: 'image_too_small' };
+  }
+  // A crowded region: its texts collide or run out of the region at the smallest drawable size.
+  for (const rect of layout.regions) {
+    const els = regionEls(rect.id);
+    if (els.length < 2) continue;
+    const rects = layout.texts.filter((t) => t.regionId === rect.id).map((t) => textRect(t, ctx));
+    const bottom = Math.max(0, ...rects.map((r) => r.y + r.h), ...layout.accents.filter((a) => a.regionId === rect.id).map((a) => a.y + a.h),
+      ...layout.images.filter((a) => a.regionId === rect.id).map((a) => a.y + a.h));
+    let crowded = bottom > rect.y + rect.h + 0.05;
+    for (let i = 0; !crowded && i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) if (intersects(rects[i], rects[j])) { crowded = true; break; }
+    }
+    if (crowded) {
+      const v = lowestPriority(els);
+      if (v && !(TEXT_ROLES.has(v.role) && textCount() <= 1)) return { id: v.id, why: 'crowded' };
+    }
+  }
+  // The Designer's element budget: drop whole elements, globally lowest priority first.
+  if (ctx.target === 'design' && designElementCount(layout) > MAX_DESIGN_ELEMENTS) {
+    const all = Object.values(fill.regions).flatMap((r) => r.elements);
+    const v = lowestPriority(all);
+    if (v && !(TEXT_ROLES.has(v.role) && textCount() <= 1)) return { id: v.id, why: 'budget' };
+  }
+  return null;
+}
+
+/**
+ * computeLayout + lintLayout until the layout fits: no crowded region, no image below the
+ * Designer's minimum, and (Designer) no more elements than normalizeDesign keeps. What does not fit
+ * is dropped as WHOLE elements, lowest priority first, and listed in `dropped`, never cut mid-text.
+ * Returns { layout, lint, fill, dropped }. The fill passed in is not modified.
+ */
+function settle(plan, fill, ctx) {
+  let f = JSON.parse(JSON.stringify(fill));
+  const dropped = [];
+  for (let guard = 0; guard < 80; guard++) {
+    const layout = computeLayout(plan, f, ctx);
+    const lint = lintLayout(layout, ctx);
+    const v = pickVictim(layout, f, ctx);
+    if (!v) return { layout, lint, fill: f, dropped };
+    for (const r of Object.values(f.regions)) {
+      const e = r.elements.find((x) => x.id === v.id);
+      if (e) dropped.push({ id: e.id, role: e.role, why: v.why, text: e.text || e.image_prompt || '' });
+      r.elements = r.elements.filter((x) => x.id !== v.id);
+    }
+  }
+  // Unreachable in practice (each round removes one of at most ~40 elements); fail safe.
+  const layout = computeLayout(plan, f, ctx);
+  return { layout, lint: lintLayout(layout, ctx), fill: f, dropped };
 }
 
 /* ------------------------------------------------------------------ critique */
@@ -832,9 +946,11 @@ function toSlide(layout) {
 }
 
 module.exports = {
-  MAX_ROWS, MAX_COLS, MAX_REGIONS, MAX_CONTENT, MAX_PANELS, MAX_ACCENTS, ROLES, SIZES, ARCHETYPES,
+  MAX_ROWS, MAX_COLS, MAX_REGIONS, MAX_CONTENT, MAX_PANELS, MAX_ACCENTS, MAX_DESIGN_ELEMENTS, MIN_IMAGE_PCT,
+  ROLES, SIZES, ARCHETYPES,
   layoutContext, detectArchetype, canvasLine, planPrompt, fillPrompt, critiquePrompt,
-  normalizePlan, normalizeFill, looksOneShot, computeLayout, lintLayout, critiqueView, applyCritique,
+  normalizePlan, normalizeFill, looksOneShot, computeLayout, lintLayout, settle, designElementCount,
+  critiqueView, applyCritique,
   toDesign, toSlide,
   // exposed for tests
   textWidthEm, fitText, splitLines, regionRects, textRect, safeName,

@@ -3355,7 +3355,7 @@ async function aiGenerate(container) {
   const targetId = s.id;
   const targetDeckId = state.deck && state.deck.id;
   try {
-    const out = await api.aiGenerateSlide(prompt, aspectPixels());
+    const out = await api.aiGenerateSlide(prompt, canvasPixels());
 
     /*
      * ⚠️ THE USER HAS HAD UP TO 180 SECONDS TO MOVE. Writing to the captured slide object would
@@ -3453,6 +3453,19 @@ function aspectParts() { return deckAspect().split(':').map(Number); }
 
 /** CSS wants `16/9`, the stored value is `16:9`. */
 function aspectCss() { return deckAspect().replace(':', '/'); }
+
+/*
+ * The screen resolution the deck is laid out for, as the AI layout planner sizes text against it:
+ * 1080 on the short side (1920x1080 for 16:9, 1080x1920 portrait), the long side from the deck's
+ * aspect. Not aspectPixels(), which is an image-generation size and would make prompts say
+ * 1792x1008 and size text against that.
+ */
+function canvasPixels() {
+  const [w, h] = aspectParts();
+  const ratio = Math.max(w, h) / Math.min(w, h);
+  const long = Math.min(8192, Math.round(1080 * ratio));
+  return w >= h ? { width: long, height: 1080 } : { width: 1080, height: long };
+}
 
 /*
  * Pixel dimensions to ask an image generator for, in the deck's shape. The routes accept 256 to 4096

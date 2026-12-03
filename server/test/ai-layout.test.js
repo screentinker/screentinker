@@ -346,11 +346,20 @@ test('junk fills are refused, hostile fills are cleaned and capped', () => {
   assert.ok(Object.values(img.regions).flatMap((r) => r.elements).every((e) => e.role !== 'image'));
 });
 
-test('a one-shot style answer is recognised (so it is used rather than paid for twice)', () => {
-  assert.equal(L.looksOneShot({ elements: [{ type: 'text', x: 1, y: 1, text: 'hi' }] }), true);
-  assert.equal(L.looksOneShot({ rows: [], elements: [{}] }), false);
-  assert.equal(L.looksOneShot({ regions: {}, elements: [{}] }), false);
-  assert.equal(L.looksOneShot(null), false);
+test('a one-shot answer is recognised only with coordinates in the route\'s own schema', () => {
+  assert.equal(L.looksOneShot({ elements: [{ type: 'text', x: 1, y: 1, text: 'hi' }] }, 'design'), true);
+  assert.equal(L.looksOneShot({ elements: [{ slot: 't', kind: 'head', box: { x: 1, y: 2, w: 50 } }] }, 'slide'), true);
+  // A flat fill answer (roles, no coordinates) is NOT a finished design for either route.
+  const flat = { background: '#000000', elements: [{ role: 'value', text: '42' }, { role: 'label', text: 'Score' }] };
+  assert.equal(L.looksOneShot(flat, 'design'), false);
+  assert.equal(L.looksOneShot(flat, 'slide'), false);
+  // Each route's schema, not the other's.
+  assert.equal(L.looksOneShot({ elements: [{ type: 'text', x: 1, y: 1, text: 'hi' }] }, 'slide'), false);
+  assert.equal(L.looksOneShot({ elements: [{ kind: 'head', box: { x: 1, y: 1 } }] }, 'design'), false);
+  assert.equal(L.looksOneShot({ elements: [{ type: 'text', x: 'a', y: null }] }, 'design'), false);
+  assert.equal(L.looksOneShot({ rows: [], elements: [{ type: 'text', x: 1, y: 1 }] }, 'design'), false);
+  assert.equal(L.looksOneShot({ regions: {}, elements: [{ type: 'text', x: 1, y: 1 }] }, 'design'), false);
+  assert.equal(L.looksOneShot(null, 'design'), false);
 });
 
 /* ------------------------------------------------------------------ critique */
@@ -393,4 +402,85 @@ test('context: canvas, orientation and viewing distance are clamped and derived'
   const near = L.layoutContext({ viewingDistanceM: 1 });
   const far = L.layoutContext({ viewingDistanceM: 10 });
   assert.ok(far.minEm > near.minEm, 'further away needs bigger text');
+});
+
+/* ------------------------------------------------------------------ settle: nothing lost, nothing crowded */
+
+/* Headline + 6 panelled regions, each with an accent, a label and a body that wraps to 3 lines. */
+function busyDesign() {
+  const grid = { rows: [
+    { height: 1, regions: [{ id: 'title' }] },
+    { height: 3, regions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] },
+    { height: 3, regions: [{ id: 'd' }, { id: 'e' }, { id: 'f' }] },
+  ] };
+  const body = 'Fresh pastries baked every single morning with local butter and seasonal fruit from nearby farms';
+  const regions = { title: { elements: [{ role: 'headline', text: 'Our bakery' }] } };
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+    regions[id] = { fill: '#22303C', elements: [{ role: 'accent' }, { role: 'label', text: `Section ${id.toUpperCase()}` }, { role: 'body', text: body }] };
+  }
+  return { grid, fill: { background: '#101820', regions } };
+}
+
+test('IMPORTANT: the Designer never loses words to its element cap (headline + 6 busy regions)', () => {
+  const ctx = designCtx();
+  const { grid, fill: raw } = busyDesign();
+  const plan = L.normalizePlan(grid);
+  const fill = L.normalizeFill(raw, plan, ctx);
+  // The repro: laid out naively it is more Designer elements than the cap.
+  const naive = L.computeLayout(plan, fill, ctx);
+  L.lintLayout(naive, ctx);
+  assert.ok(L.designElementCount(naive) > L.MAX_DESIGN_ELEMENTS, `repro needs > ${L.MAX_DESIGN_ELEMENTS}, got ${L.designElementCount(naive)}`);
+
+  const out = L.settle(plan, fill, ctx);
+  const d = L.toDesign(out.layout, ctx);
+  assert.ok(d.elements.length <= L.MAX_DESIGN_ELEMENTS, `${d.elements.length} elements`);
+  assert.ok(out.dropped.length > 0, 'something had to give');
+  // Whole elements only, least important first: the headline and every label survive.
+  assert.ok(out.dropped.every((x) => ['accent', 'body', 'caption'].includes(x.role)), JSON.stringify(out.dropped.map((x) => x.role)));
+  const texts = d.elements.filter((e) => e.type === 'text').map((e) => e.text);
+  assert.ok(texts.includes('Our bakery'));
+  for (const id of ['A', 'B', 'C', 'D', 'E', 'F']) assert.ok(texts.includes(`Section ${id}`), `label ${id} lost`);
+  // Every text that is kept is kept whole: all of its lines are Designer elements.
+  for (const t of out.layout.texts) {
+    for (const line of t.lines) assert.ok(texts.includes(line), `a line of "${t.text}" is missing`);
+  }
+});
+
+test('MODERATE: a crowded region drops its least important elements instead of overlapping', () => {
+  for (const ctx of [designCtx(), slideCtx()]) {
+    const plan = L.normalizePlan({ rows: [{ height: 6, regions: [{ id: 'main' }] }, { height: 1, regions: [{ id: 'bottom' }] }] });
+    const els = Array.from({ length: 8 }, (_, i) => ({ role: 'body', text: `Line number ${i + 1} of the footer` }));
+    const fill = L.normalizeFill({ regions: { main: { elements: [{ role: 'headline', text: 'Hello' }] }, bottom: { elements: els } } }, plan, ctx);
+    const out = L.settle(plan, fill, ctx);
+    const region = out.layout.regions.find((r) => r.id === 'bottom');
+    const rects = out.layout.texts.filter((t) => t.regionId === 'bottom').map((t) => L.textRect(t, ctx));
+    assert.ok(rects.length >= 1 && rects.length < 8, `${ctx.target}: ${rects.length} lines kept`);
+    for (let i = 0; i < rects.length; i++) {
+      assert.ok(rects[i].y + rects[i].h <= region.y + region.h + 0.06, `${ctx.target}: line ${i} runs out of its region`);
+      for (let j = i + 1; j < rects.length; j++) assert.ok(!overlap(rects[i], rects[j]), `${ctx.target}: lines ${i} and ${j} overlap`);
+    }
+    assert.equal(out.dropped.length, 8 - rects.length);
+    assert.ok(out.dropped.every((x) => x.why === 'crowded'));
+  }
+});
+
+test('text_cut is reported only when words were actually cut', () => {
+  const ctx = designCtx();
+  const plan = L.normalizePlan(L.ARCHETYPES[0].grid);
+  const out = L.settle(plan, L.normalizeFill(scoreboardFill(), plan, ctx), ctx);
+  assert.equal(out.lint.issues.filter((i) => i.code === 'text_cut').length, 0);
+  for (const t of out.layout.texts) assert.ok(!/…$/.test(t.text));
+});
+
+test('no planned image is smaller than the Designer keeps (5%): it is dropped instead', () => {
+  const ctx = designCtx({ imagesAvailable: true });
+  const plan = L.normalizePlan({ rows: [{ height: 12, regions: [{ id: 'main' }] }, { height: 1, regions: [{ id: 'strip' }] }] });
+  const fill = L.normalizeFill({ regions: {
+    main: { elements: [{ role: 'headline', text: 'Hello' }, { role: 'image', image_prompt: 'a cup of coffee' }] },
+    strip: { elements: [{ role: 'image', image_prompt: 'a tiny croissant' }, { role: 'label', text: 'Open daily' }] },
+  } }, plan, ctx);
+  const out = L.settle(plan, fill, ctx);
+  for (const im of out.layout.images) assert.ok(im.w >= L.MIN_IMAGE_PCT && im.h >= L.MIN_IMAGE_PCT, JSON.stringify(im));
+  assert.ok(out.dropped.some((x) => x.role === 'image' && x.why === 'image_too_small'));
+  assert.ok(out.layout.images.some((im) => im.regionId === 'main'), 'a big enough image stays');
 });

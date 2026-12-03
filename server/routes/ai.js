@@ -125,7 +125,8 @@ function normalizeDesign(raw, opts = {}) {
   const out = { background: hex(raw && raw.background, '#111827'), elements: [] };
   const bgPrompt = cleanText(raw && raw.background_prompt);
   if (bgPrompt) out.background_prompt = bgPrompt;
-  const cap = laidOut ? aiLayout.MAX_CONTENT + aiLayout.MAX_PANELS + aiLayout.MAX_ACCENTS : 20;
+  // lib/ai-layout settle() keeps a planned design within MAX_DESIGN_ELEMENTS, so this cap never cuts it.
+  const cap = laidOut ? aiLayout.MAX_DESIGN_ELEMENTS : 20;
   const els = Array.isArray(raw && raw.elements) ? raw.elements.slice(0, cap) : [];
   for (const e of els) {
     if (!e || typeof e !== 'object') continue;
@@ -616,7 +617,7 @@ function normalizeSlideSpec(raw) {
  * message an operator can act on ("AI is not configured", "timed out", "returned non-JSON") and
  * flattening them into a 500 is how a misconfigured endpoint becomes an unexplainable failure.
  */
-async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }) {
+async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000, signal = null }) {
   const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc, provider_kind FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
   if (!row || !row.base_url || !row.model) {
     return { error: 'AI is not set up yet. A workspace admin can set it up in Settings > AI.', status: 400 };
@@ -627,8 +628,18 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
 
   const key = decrypt(row.api_key_enc) || 'none';
   const url = row.base_url.replace(/\/+$/, '') + '/chat/completions';
+  /*
+   * Two ways to stop: our own timer (`timeout`, the caller may fall back) and `signal`, the person's
+   * request going away (`aborted`: nobody is waiting, so nothing further is sent upstream).
+   */
+  const cancelled = { error: 'The request was cancelled.', status: 499, aborted: true };
+  if (signal && signal.aborted) return cancelled;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const onAbort = () => controller.abort();
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  const done = () => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); };
   let aiRes;
   try {
     // lib/ai-upstream: drops `temperature` on one retry for models that only accept the default.
@@ -643,16 +654,25 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
       privateHosts: privateAi.privateHostsFor(workspaceId),
     });
   } catch (e) {
-    clearTimeout(timer);
-    return { error: 'Could not reach the AI endpoint: ' + (e.name === 'AbortError' ? 'timed out' : scrubSecrets(e.message, key)), status: 502 };
+    done();
+    if (signal && signal.aborted && !timedOut) return cancelled;
+    if (e.name === 'AbortError') return { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true };
+    return { error: 'Could not reach the AI endpoint: ' + scrubSecrets(e.message, key), status: 502 };
   }
-  clearTimeout(timer);
   if (!aiRes.ok) {
+    done();
     const t = await aiRes.text().catch(() => '');
     return { error: `AI endpoint error ${aiRes.status}: ${t.slice(0, 150)}`, status: 502 };
   }
   let json;
-  try { json = await aiRes.json(); } catch { return { error: 'AI returned non-JSON.', status: 502 }; }
+  // The body is read under the same timer and signal: a model that stalls mid-answer is a timeout too.
+  try { json = await aiRes.json(); } catch {
+    const stopped = timedOut ? { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true }
+      : (signal && signal.aborted ? cancelled : null);
+    done();
+    return stopped || { error: 'AI returned non-JSON.', status: 502 };
+  }
+  done();
   const content = (json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
   try {
     // Models wrap JSON in prose or fences no matter how firmly the prompt says not to; take the
@@ -670,38 +690,35 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
  * ============ planned generation (lib/ai-layout.js): plan, fill, our coordinates ============
  *
  * ⚠️ AT MOST FOUR CHAT CALLS PER PRESS, ALL ON THE WORKSPACE'S OWN ENDPOINT. Plan, fill, the
- * optional critique (Settings > AI, off by default) and, only if plan or fill came back as junk,
- * the old one-shot prompt. Every call goes through askModelForJson, so each one gets the same
- * endpoint allowlist, private-AI policy, ai-fetch SSRF guard, key scrubbing and failure logging as
- * the single call it replaces. Text generation is bring-your-own only (hosted credits pay for
- * images, see lib/ai-hosted.js), so there is nothing to charge here; the per-route rate limits in
- * server.js still count presses, and the whole press shares one deadline rather than 180 s per call.
+ * optional critique (Settings > AI, off by default) and, only if plan or fill failed, the old
+ * one-shot prompt. Every call goes through askModelForJson, so each one gets the same endpoint
+ * allowlist, private-AI policy, ai-fetch SSRF guard, key scrubbing and failure logging as the
+ * single call it replaces. Text generation is bring-your-own only (hosted credits pay for images,
+ * see lib/ai-hosted.js), so there is nothing to charge here; the per-route rate limits in server.js
+ * still count presses.
+ *
+ * ⚠️ THE TIME BUDGET KEEPS SLOW MODELS WORKING. The old path was one call with 180 s, and slow
+ * local models that fit in that must still work. So the plan pass is capped (planMs); if it times
+ * out, the press falls back to the one-shot prompt with the OLD per-call budget, and the whole
+ * press is bounded by planMs + oneShotMs. A fill that times out falls back only when enough budget
+ * is left, the critique is skipped when it is not, and no call starts after the deadline. When
+ * the person's request goes away (tab closed, a proxy cutting at 100 s), the in-flight upstream
+ * call is aborted and nothing more is sent.
  */
-const PLANNED_DEADLINE_MS = 240000;
-const MIN_CALL_MS = 15000;
+const LAYOUT_BUDGET = {
+  planMs: 60000,        // pass 1
+  fillMs: 150000,       // pass 2
+  oneShotMs: 180000,    // the old single prompt, with its old budget
+  critiqueMs: 45000,    // the optional review
+  minFallbackMs: 45000, // a fallback or a review only starts with at least this much left
+  minStartMs: 5000,     // no call starts with less than this left
+};
 
-/** Canvas, orientation and viewing distance for a generate-* request: body, then the screen, then the workspace. */
+/** Canvas, orientation and viewing distance for a generate-* request: the request, then the workspace. */
 function layoutContextFor(req, target, imagesAvailable, overrides = {}) {
   const b = { ...(req.body || {}), ...overrides };
   let distance = Number(b.viewing_distance_m) || null;
   let diagonal = Number(b.screen_diagonal_in) || null;
-  let width = Number(b.width) || null;
-  let height = Number(b.height) || null;
-  // A screen the sign is for, when the editor names one: only a device in this workspace.
-  if (typeof b.device_id === 'string' && b.device_id.length <= 64) {
-    try {
-      const d = db.prepare('SELECT orientation, screen_width, screen_height, a11y_viewing_distance_m, a11y_screen_diagonal_in FROM devices WHERE id = ? AND workspace_id = ?').get(b.device_id, req.workspaceId);
-      if (d) {
-        distance = distance || Number(d.a11y_viewing_distance_m) || null;
-        diagonal = diagonal || Number(d.a11y_screen_diagonal_in) || null;
-        if (!width && !height && Number(d.screen_width) > 0 && Number(d.screen_height) > 0) {
-          width = Number(d.screen_width); height = Number(d.screen_height);
-          const portrait = String(d.orientation || '').startsWith('portrait');
-          if (portrait !== height > width) [width, height] = [height, width];
-        }
-      }
-    } catch { /* an older schema: defaults below */ }
-  }
   if (!distance || !diagonal) {
     try {
       const a = db.prepare('SELECT viewing_distance_m, screen_diagonal_in FROM a11y_settings WHERE workspace_id = ?').get(req.workspaceId);
@@ -709,8 +726,12 @@ function layoutContextFor(req, target, imagesAvailable, overrides = {}) {
     } catch { /* no a11y table in a test fixture: defaults */ }
   }
   // The Designer canvas is always 1920x1080 (designer.js), whatever the request says.
-  if (target === 'design') { width = 1920; height = 1080; }
-  return aiLayout.layoutContext({ width, height, viewingDistanceM: distance, screenDiagonalIn: diagonal, target, imagesAvailable });
+  const design = target === 'design';
+  return aiLayout.layoutContext({
+    width: design ? 1920 : Number(b.width) || null,
+    height: design ? 1080 : Number(b.height) || null,
+    viewingDistanceM: distance, screenDiagonalIn: diagonal, target, imagesAvailable,
+  });
 }
 
 /** Settings > AI "Review layouts with a second AI pass" (default off). */
@@ -721,67 +742,95 @@ function layoutReviewOn(workspaceId) {
   } catch { return false; }
 }
 
+/** An AbortSignal that fires when the person's request goes away before we answered. */
+function clientGone(res) {
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+  return ac.signal;
+}
+
 /**
- * Plan + fill + layout + lint (+ optional critique).
+ * Generate a sign: planned first, the one-shot prompt as the fallback.
+ *
+ *   oneShotSystem   the route's existing single prompt
+ *   acceptOneShot   (parsed) => true when the route's own normalizer keeps something of it
+ *
  * Returns one of:
- *   { layout, lint, archetype }   planned result, ready for toDesign / toSlide
- *   { oneShot: parsed }           the model answered with a finished one-shot design: use it as is
- *   { fallback: true }            plan or fill was junk: run the one-shot prompt
- *   { error, status, code? }      a real failure (not configured, policy, unreachable): report it
+ *   { layout, lint, archetype, reviewed, dropped }   planned, ready for toDesign / toSlide
+ *   { oneShot: parsed }                              a one-shot answer for the route's normalizer
+ *   { error, status, code?, timeout?, aborted? }     a failure to report (aborted: nobody is listening)
  */
-async function generatePlanned({ workspaceId, prompt, ctx, started = Date.now() }) {
-  const deadline = started + PLANNED_DEADLINE_MS;
-  const ask = (system, user) => askModelForJson({ workspaceId, system, user, timeoutMs: Math.max(MIN_CALL_MS, Math.min(180000, deadline - Date.now())) });
+async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, acceptOneShot }) {
+  const B = LAYOUT_BUDGET;
+  const deadline = Date.now() + B.planMs + B.oneShotMs;
+  const left = () => deadline - Date.now();
+  const timedOut = { error: 'The AI endpoint took too long to answer. Try again, or use a faster model.', status: 502, timeout: true };
+  const ask = (system, user, capMs) => {
+    const ms = Math.min(capMs, left());
+    if (ms < B.minStartMs) return Promise.resolve(timedOut);
+    return askModelForJson({ workspaceId, system, user, timeoutMs: ms, signal });
+  };
+  const oneShot = async () => {
+    const out = await ask(oneShotSystem, prompt, B.oneShotMs);
+    return out.error ? out : { oneShot: out.parsed };
+  };
+  // A finished answer in THIS route's schema, with something left after its normalizer.
+  const usable = (p) => !!p && aiLayout.looksOneShot(p, ctx.target) && acceptOneShot(p);
+  const fatal = (o) => !!(o.aborted || (o.error && !o.junk && !o.timeout));
   const archetype = aiLayout.detectArchetype(prompt);
 
-  const p1 = await ask(aiLayout.planPrompt(ctx, archetype), prompt);
-  if (p1.error && !p1.junk) return p1;
-  if (p1.parsed && aiLayout.looksOneShot(p1.parsed)) return { oneShot: p1.parsed };
+  const p1 = await ask(aiLayout.planPrompt(ctx, archetype), prompt, B.planMs);
+  if (fatal(p1)) return p1;
+  if (usable(p1.parsed)) return { oneShot: p1.parsed };
+  // A plan that times out means a slow model: give it the old single prompt and the old budget.
+  if (p1.timeout) return oneShot();
   let plan = p1.parsed ? aiLayout.normalizePlan(p1.parsed) : null;
   // A junk plan for a recognised sign type still has a good grid to fill: the starter one.
   if (!plan && archetype) plan = aiLayout.normalizePlan(archetype.grid);
-  if (!plan) return { fallback: true };
+  if (!plan) return oneShot();
 
-  const p2 = await ask(aiLayout.fillPrompt(ctx, plan), prompt);
-  if (p2.error && !p2.junk) return p2;
-  if (p2.parsed && aiLayout.looksOneShot(p2.parsed)) return { oneShot: p2.parsed };
-  let fill = p2.parsed ? aiLayout.normalizeFill(p2.parsed, plan, ctx) : null;
-  if (!fill) return { fallback: true };
+  const p2 = await ask(aiLayout.fillPrompt(ctx, plan), prompt, B.fillMs);
+  if (fatal(p2)) return p2;
+  if (usable(p2.parsed)) return { oneShot: p2.parsed };
+  const fill = p2.parsed ? aiLayout.normalizeFill(p2.parsed, plan, ctx) : null;
+  if (!fill) return left() >= B.minFallbackMs ? oneShot() : timedOut;
 
-  let layout = aiLayout.computeLayout(plan, fill, ctx);
-  let lint = aiLayout.lintLayout(layout, ctx);
+  let out = aiLayout.settle(plan, fill, ctx);
   let reviewed = false;
-
-  // Optional critique: edits words, sizes and colours only; the layout is recomputed and linted again.
-  if (layoutReviewOn(workspaceId) && deadline - Date.now() > MIN_CALL_MS) {
-    const p3 = await ask(aiLayout.critiquePrompt(), JSON.stringify(aiLayout.critiqueView(layout, lint, ctx)));
+  // Optional critique: edits words, sizes and colours only; the layout is settled again after.
+  if (layoutReviewOn(workspaceId) && left() >= B.minFallbackMs) {
+    const p3 = await ask(aiLayout.critiquePrompt(), JSON.stringify(aiLayout.critiqueView(out.layout, out.lint, ctx)), B.critiqueMs);
+    if (p3.aborted) return p3;
     if (p3.parsed) {
-      const c = aiLayout.applyCritique(fill, p3.parsed);
+      const c = aiLayout.applyCritique(out.fill, p3.parsed);
       if (c.applied) {
-        fill = c.fill;
-        layout = aiLayout.computeLayout(plan, fill, ctx);
-        lint = aiLayout.lintLayout(layout, ctx);
+        const dropped = out.dropped;
+        out = aiLayout.settle(plan, c.fill, ctx);
+        out.dropped = [...dropped, ...out.dropped];
       }
       reviewed = true;
     }
-    // A failed critique costs nothing: the linted layout above stands.
+    // A failed or slow critique costs nothing: the settled layout above stands.
   }
-  return { layout, lint, archetype, reviewed };
+  return { layout: out.layout, lint: out.lint, dropped: out.dropped, archetype, reviewed };
 }
 
 /* What the editor is told about a planned layout. Extra key: older editors ignore it. */
 function layoutSummary(planned) {
   const notes = [];
-  const small = planned.lint.issues.filter((i) => i.code === 'too_small').length;
-  const cut = planned.lint.issues.filter((i) => i.code === 'text_cut').length;
+  const small = new Set(planned.lint.issues.filter((i) => i.code === 'too_small').map((i) => i.id)).size;
+  const cut = new Set(planned.lint.issues.filter((i) => i.code === 'text_cut').map((i) => i.id)).size;
+  const dropped = (planned.dropped || []).length;
   if (small) notes.push(`${small} text element${small === 1 ? '' : 's'} may be too small to read from the viewing distance.`);
   if (cut) notes.push(`${cut} text element${cut === 1 ? ' was' : 's were'} shortened to fit.`);
+  if (dropped) notes.push(`${dropped} element${dropped === 1 ? ' was' : 's were'} left out for lack of room.`);
   return {
     planned: true,
     archetype: planned.archetype ? planned.archetype.id : null,
     regions: planned.layout.regions.length,
     reviewed: !!planned.reviewed,
     fixes: planned.lint.fixed,
+    dropped,
     notes,
   };
 }
@@ -798,14 +847,18 @@ router.post('/generate-slide', async (req, res) => {
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
-  const started = Date.now();
   const ctx = layoutContextFor(req, 'slide', false);
   /*
    * Planned first (lib/ai-layout.js): the model plans a grid and fills it by role, our code places
-   * everything. Junk from either pass falls back to the one-shot prompt below, so nothing that
+   * everything. A failed or slow plan or fill falls back to the one-shot prompt, so nothing that
    * worked before stops working.
    */
-  const planned = await generatePlanned({ workspaceId: req.workspaceId, prompt, ctx, started });
+  const planned = await generateSign({
+    workspaceId: req.workspaceId, prompt, ctx, signal: clientGone(res),
+    oneShotSystem: slideSystemPrompt(ctx),
+    acceptOneShot: (p) => Object.values(normalizeSlideSpec(p).fields).some((v) => String(v || '').trim()),
+  });
+  if (planned.aborted) return; // nobody is waiting for the answer
   if (planned.error) return res.status(planned.status || 502).json({ error: planned.error });
 
   let spec;
@@ -814,18 +867,7 @@ router.post('/generate-slide', async (req, res) => {
     spec = aiLayout.toSlide(planned.layout);
     layoutInfo = layoutSummary(planned);
   } else {
-    let parsed = planned.oneShot;
-    if (!parsed) {
-      const out = await askModelForJson({
-        workspaceId: req.workspaceId,
-        system: slideSystemPrompt(ctx),
-        user: prompt,
-        timeoutMs: Math.max(MIN_CALL_MS, Math.min(180000, started + PLANNED_DEADLINE_MS - Date.now())),
-      });
-      if (out.error) return res.status(out.status || 502).json({ error: out.error });
-      parsed = out.parsed;
-    }
-    spec = normalizeSlideSpec(parsed);
+    spec = normalizeSlideSpec(planned.oneShot);
   }
   /*
    * ⚠️ COUNT WORDS, NOT ELEMENTS. A model that answers entirely in `image` elements has every one
@@ -1190,9 +1232,13 @@ router.post('/generate-layered', async (req, res) => {
     // Canvas, orientation and viewing distance, as the planned generators get them. This route keeps
     // its single plan call: its text is two fixed roles in a reserved zone, and every extra press
     // already costs up to six image generations.
-    system: layeredSystemPrompt(want, layoutContextFor(req, 'slide', false, { width: W, height: H })),
+    // W x H are image-generation pixels; the canvas the sign is read on is described at 1080 on its short side.
+    system: layeredSystemPrompt(want, layoutContextFor(req, 'slide', false,
+      { width: Math.round(W * 1080 / Math.min(W, H)), height: Math.round(H * 1080 / Math.min(W, H)) })),
     user: prompt,
+    signal: clientGone(res),
   });
+  if (plan.aborted) return; // nobody is waiting: do not start the paid image calls
   if (plan.error) return res.status(plan.status === 400 ? 400 : UPSTREAM_STATUS).json({ error: plan.error });
 
   const p = plan.parsed && typeof plan.parsed === 'object' ? plan.parsed : {};
@@ -1437,36 +1483,33 @@ router.post('/generate-design', async (req, res) => {
    * or fill pass falls back to the one-shot prompt, exactly as it ran before. Upstream failures are
    * UPSTREAM_STATUS (400) here, as they always were on this route: see the note on that constant.
    */
-  const started = Date.now();
   const ctx = layoutContextFor(req, 'design', imagesAvailable);
-  const failed = (o) => res.status(o.status === 502 ? UPSTREAM_STATUS : (o.status || UPSTREAM_STATUS))
-    .json({ error: o.junk ? 'AI did not return a usable design. Try rephrasing.' : o.error, ...(o.code ? { code: o.code } : {}) });
-  const planned = await generatePlanned({ workspaceId: req.workspaceId, prompt, ctx, started });
-  if (planned.error) return failed(planned);
+  const signal = clientGone(res);
+  const planned = await generateSign({
+    workspaceId: req.workspaceId, prompt, ctx, signal,
+    oneShotSystem: designSystemPrompt(imagesAvailable),
+    acceptOneShot: (p) => { const d = normalizeDesign(p); return d.elements.length > 0 || !!d.background_prompt; },
+  });
+  if (planned.aborted) return; // nobody is waiting for the answer
+  if (planned.error) {
+    return res.status(planned.status === 502 ? UPSTREAM_STATUS : (planned.status || UPSTREAM_STATUS))
+      .json({ error: planned.junk ? 'AI did not return a usable design. Try rephrasing.' : planned.error, ...(planned.code ? { code: planned.code } : {}) });
+  }
   let design;
   let layoutInfo = { planned: false };
   if (planned.layout) {
     design = normalizeDesign(aiLayout.toDesign(planned.layout, ctx), { laidOut: true });
     layoutInfo = layoutSummary(planned);
   } else {
-    let parsed = planned.oneShot;
-    if (!parsed) {
-      const out = await askModelForJson({
-        workspaceId: req.workspaceId,
-        system: designSystemPrompt(imagesAvailable),
-        user: prompt,
-        timeoutMs: Math.max(MIN_CALL_MS, Math.min(180000, started + PLANNED_DEADLINE_MS - Date.now())), // local models can be slow
-      });
-      if (out.error) return failed(out);
-      parsed = out.parsed;
-    }
-    design = normalizeDesign(parsed);
+    design = normalizeDesign(planned.oneShot);
   }
   if (!design.elements.length && !design.background_prompt) return res.status(UPSTREAM_STATUS).json({ error: 'AI returned an empty design. Try a more specific prompt.' });
 
   // Phase 2: generate the AI background + foreground images (best-effort: a failed
   // image never fails the whole design — the text/shapes still come back).
   const imageEls = design.elements.filter((e) => e.type === 'image');
+  // Nobody to hand the pictures to: do not pay for them.
+  if (signal.aborted) return;
   if (imagesAvailable && (design.background_prompt || imageEls.length)) {
     // Separate image key if set, else fall back to the text key (all-OpenAI setups).
     // The image key, or the text key only on the text endpoint's own origin (imageKeyFor).
@@ -1501,3 +1544,5 @@ module.exports.normalizeDesign = normalizeDesign;
 module.exports.endpointAllowed = endpointAllowed;
 module.exports.generateAndIngest = generateAndIngest;
 module.exports.imageKeyFor = imageKeyFor;
+// Tests shrink the planned-generation time budget to exercise its timeouts quickly.
+module.exports._layoutBudget = LAYOUT_BUDGET;
