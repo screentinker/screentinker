@@ -271,6 +271,8 @@ export default {
   'playlist.folder_root': "Ingen mappe",
   'playlist.more_matches': "{n} flere resultater — indsnævr søgningen eller vælg en mappe",
   'playlist.library_truncated': "Dette bibliotek er meget stort, så ikke alt vises her. Brug søgningen eller en mappe for at finde et element.",
+
+  'content.list_truncated': "Biblioteket er meget stort: Kun de nyeste {n} filer vises her.",
   'power.group_conflict': "Denne skærm er med i {n} grupper, som hver har en strømtidsplan. Kun den første bruges — fjern skærmen fra en af dem, eller giv den sin egen tidsplan.",
   'power.group_conflict_winner': "i brug",
   'power.group_button': "Skærm slukket",

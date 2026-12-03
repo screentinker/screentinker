@@ -555,7 +555,13 @@ export async function render(container) {
 
   // Loaded alongside the decks so the photo picker has something in it. Failure is not fatal:
   // a deck without its image list is still perfectly editable, and every other control works.
-  if (state.contentIndex === null) await loadContent();
+  if (state.contentIndex === null) {
+    await loadContent();
+    // #1068: a kind with more files than getAllContent lists says so, once, instead of looking complete.
+    if (state.contentTruncated && state.contentTruncated.length) {
+      showToast(t('content.list_truncated', { n: Math.min(...state.contentTruncated) }), 'info');
+    }
+  }
   if (!FONT_CATALOGUE.length) await loadFonts();
   if (stale()) return;
 
@@ -681,6 +687,7 @@ async function openDeck(container, id) {
     if (repaired) state.dirty = true;
     undoHistory.reset(snapshot());
     renderEditor(container);
+    loadDeckContent(container).catch(() => {});
   } catch (e) { showToast(e.message || 'Could not open the deck', 'error'); }
 }
 
@@ -3648,10 +3655,14 @@ async function loadFonts() {
 async function loadContent() {
   try {
     /*
-     * ⚠️ ONE REQUEST PER KIND, AND THE SERVER'S MAXIMUM ON EACH. `/content` with no query returns
-     * the 100 newest rows of EVERY type, so a workspace whose last hundred uploads were videos
-     * would offer an empty image list while its library is full of pictures. Asking per type is
-     * what makes each picker complete.
+     * ⚠️ ONE LIST PER KIND. `/content` with no query returns the 100 newest rows of EVERY type, so
+     * a workspace whose last hundred uploads were videos would offer an empty image list while its
+     * library is full of pictures. Asking per type is what makes each picker complete.
+     *
+     * ⚠️ AND EVERY PAGE OF IT (#1068). One request at the server's maximum (500) still listed only
+     * the newest 500 of a kind: an older photo could not be picked, and a slide that used one showed
+     * "none" in the editor while its screens played it. api.getAllContent pages like the playlist
+     * picker (#417), up to its ceiling, and says when it stopped there.
      *
      * ⚠️ AND IT IS THREE KINDS, NOT ONE. This used to fetch images alone, which quietly emptied
      * every other picker built on this index: videoContent() filters it for the background-video
@@ -3662,15 +3673,50 @@ async function loadContent() {
      * filters were reduced to guessing from the filename — which fails outright for remote URLs,
      * where the name is whatever the operator typed and carries no extension at all.
      */
-    const [images, videos, audios] = await Promise.all([
-      api.get('/content?type=image&limit=500').catch(() => []),
-      api.get('/content?type=video&limit=500').catch(() => []),
-      api.get('/content?type=audio&limit=500').catch(() => []),
-    ]);
-    state.contentIndex = [images, videos, audios]
-      .flatMap((list) => (Array.isArray(list) ? list : []))
-      .map((c) => ({
-        id: c.id, filename: c.filename, filepath: c.filepath, remote_url: c.remote_url, mime_type: c.mime_type,
-      }));
-  } catch (e) { state.contentIndex = []; }
+    const lists = await Promise.all(['image', 'video', 'audio'].map((type) =>
+      api.getAllContent({ type }).catch(() => ({ items: [], truncated: false }))));
+    state.contentTruncated = lists.filter((l) => l.truncated).map((l) => l.items.length);
+    state.contentIndex = lists
+      .flatMap((l) => (Array.isArray(l.items) ? l.items : []))
+      .map(indexRow);
+  } catch (e) { state.contentIndex = []; state.contentTruncated = []; }
+}
+
+function indexRow(c) {
+  return { id: c.id, filename: c.filename, filepath: c.filepath, remote_url: c.remote_url, mime_type: c.mime_type };
+}
+
+/** Every content id a deck refers to: music, voiceovers, background photo and video, element media. */
+function deckContentIds(deck) {
+  const doc = (deck && deck.doc) || {};
+  const ids = new Set();
+  if (doc.music) ids.add(doc.music);
+  for (const sl of doc.slides || []) {
+    const tp = (sl && sl.template) || {};
+    for (const v of [tp.background_content_id, tp.background_video_content_id, tp.audio && tp.audio.vo]) if (v) ids.add(v);
+    for (const e of tp.elements || []) if (e && e.content_id) ids.add(e.content_id);
+  }
+  return [...ids].filter((id) => typeof id === 'string');
+}
+
+// Ids looked up once and not found (deleted, or not in this workspace): not asked for again.
+const contentGone = new Set();
+
+/*
+ * ⚠️ THE FILES THIS DECK USES ARE NAMED EVEN WHEN THE LIST STOPPED SHORT (#1068). The index holds
+ * at most getAllContent's ceiling per kind, newest first, so a deck made long ago can name a file
+ * that is not in it, and its picker would show "none" while the slide still plays that file. Each
+ * such id is fetched on its own and added to the index; one that answers 404 is really gone.
+ */
+async function loadDeckContent(container) {
+  const deck = state.deck;
+  if (!deck || !Array.isArray(state.contentIndex)) return;
+  const have = new Set(state.contentIndex.map((c) => c.id));
+  const missing = deckContentIds(deck).filter((id) => !have.has(id) && !contentGone.has(id)).slice(0, 100);
+  if (!missing.length) return;
+  const rows = await Promise.all(missing.map((id) => api.getContentItem(id).catch(() => { contentGone.add(id); return null; })));
+  const found = rows.filter((c) => c && c.id && !have.has(c.id)).map(indexRow);
+  if (!found.length || state.deck !== deck) return;
+  state.contentIndex.push(...found);
+  if (container.querySelector('#stage')) paintAll(container);
 }

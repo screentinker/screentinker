@@ -87,6 +87,8 @@ export default {
   'playlist.more_matches': '{n} और परिणाम — खोज सीमित करें या फ़ोल्डर चुनें',
   'playlist.library_truncated': 'यह लाइब्रेरी बहुत बड़ी है, इसलिए यहाँ पूरी सूची नहीं है। खोज या फ़ोल्डर का उपयोग करें।',
 
+  'content.list_truncated': "यह लाइब्रेरी बहुत बड़ी है: यहाँ केवल सबसे नई {n} फ़ाइलें दिखाई गई हैं।",
+
   // Display power schedules (the weekly BACKLIGHT clock). ⚠️ The copy deliberately avoids saying
   // the device is powered off — it is not, and an operator who believes it is will use this wrong.
   // See frontend/js/components/power-schedule-editor.js.
