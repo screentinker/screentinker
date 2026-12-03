@@ -91,7 +91,9 @@ function checkKioskRead(req, res) {
   if (!page.workspace_id) return page;
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(page.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  // Another tenant's page answers exactly like an unknown id (#1034, #1040): a 403 here told any
+  // account which page ids exist elsewhere.
+  if (!ctx) { res.status(404).json({ error: 'Page not found' }); return null; }
   return page;
 }
 
@@ -106,7 +108,9 @@ function checkKioskWrite(req, res) {
   }
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(page.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  // Another tenant's page answers exactly like an unknown id (#1034, #1040): a 403 here told any
+  // account which page ids exist elsewhere.
+  if (!ctx) { res.status(404).json({ error: 'Page not found' }); return null; }
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }
@@ -341,9 +345,31 @@ router.post('/', (req, res) => {
  * made by Add Content -> Kiosk). The widget stores the URL relative, or with an origin on older
  * assignments, so this matches the path. These are the widgets a save must re-rev and a delete
  * must not leave behind showing "Page not found".
+ *
+ * ⚠️ A WORKSPACE page counts only widgets of ITS workspace (follow-up to #1040, #1041). The render
+ * URL is public and any tenant can save a webpage widget pointing at it, so matching every
+ * workspace let a stranger's widget block the owner's delete (409 naming the stranger's playlists),
+ * get deleted along with the page, receive the owner's save pushes, and run the corporate guard
+ * against the owner's save. Add
+ * Content -> Kiosk only lists the current workspace's pages and creates the widget in that same
+ * workspace, so a legitimate widget is always in the page's workspace (a head-office widget played
+ * on store screens through a corporate playlist stays in head office's workspace). A widget another
+ * workspace made by hand keeps framing the public render; it is just not the page owner's to manage.
+ * The multitenancy migration never put a page and its widget in different workspaces of one org
+ * (widgets.team_id was never written). The only legacy mismatch is a pre-multitenancy superadmin's
+ * widget framing another user's page, and that widget always landed in a DIFFERENT org: it keeps
+ * framing the public render (showing saves on its next reload) but neither blocks nor receives the
+ * owner's deletes and saves. Do not widen this to "same owner in the same org" or migrate such
+ * pairs together: either would recreate the cross-tenant link this check removes.
+ * A PLATFORM TEMPLATE (workspace_id NULL) is meant for every workspace, so its widgets are matched
+ * everywhere; only platform admins can save or delete one (checkKioskWrite).
  */
-function kioskWidgetIds(pageId) {
-  const like = `%/api/kiosk/${String(pageId).replace(/[\\%_]/g, '\\$&')}/render%`;
+function kioskWidgetIds(page) {
+  const like = `%/api/kiosk/${String(page.id).replace(/[\\%_]/g, '\\$&')}/render%`;
+  if (page.workspace_id) {
+    return db.prepare("SELECT id FROM widgets WHERE widget_type = 'webpage' AND workspace_id = ? AND config LIKE ? ESCAPE '\\'")
+      .all(page.workspace_id, like).map((r) => r.id);
+  }
   return db.prepare("SELECT id FROM widgets WHERE widget_type = 'webpage' AND config LIKE ? ESCAPE '\\'")
     .all(like).map((r) => r.id);
 }
@@ -399,7 +425,7 @@ function usedBy(widgetIds) {
  * Returns true when refused (the response is sent).
  */
 function liveEditRefused(req, res, page) {
-  const widgetIds = kioskWidgetIds(page.id);
+  const widgetIds = kioskWidgetIds(page);
   if (!widgetIds.length) return false;
   const corpGuard = require('../lib/corporate/guard');
   for (const wid of widgetIds) {
@@ -434,7 +460,7 @@ router.put('/:id', (req, res) => {
   if (pageConfig) {
     db.prepare('UPDATE kiosk_pages SET config = ?, updated_at = strftime(\'%s\',\'now\') WHERE id = ?')
       .run(JSON.stringify(pageConfig), req.params.id);
-    pushToScreens(req, kioskWidgetIds(req.params.id));
+    pushToScreens(req, kioskWidgetIds(page));
   }
 
   res.json(db.prepare('SELECT * FROM kiosk_pages WHERE id = ?').get(req.params.id));
@@ -448,7 +474,7 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', (req, res) => {
   const page = checkKioskWrite(req, res);
   if (!page) return;
-  const widgetIds = kioskWidgetIds(page.id);
+  const widgetIds = kioskWidgetIds(page);
   const names = usedBy(widgetIds);
   if (names.length) {
     return res.status(409).json({
