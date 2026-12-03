@@ -29,6 +29,11 @@
 const { Jimp } = require('jimp');
 const { parseColorToRgba, safeHexColor, fitImageOntoCanvas } = require('./embedded-render');
 
+// Jimp 2's PNG encoder picks the colour type itself (palette / greyscale / RGB) from the pixels,
+// where Jimp 1 always wrote 8-bit RGBA. PNGs from here go to devices and are compared
+// byte-for-byte in tests, so pin RGBA (PNG colour type 6) to keep the output identical to 1.x.
+const PNG_RGBA = Object.freeze({ colorType: 6 });
+
 // ─── Dithering algorithms ──────────────────────────────────────────────────────
 
 /*
@@ -468,7 +473,7 @@ async function postprocess(pngBuffer, profile) {
       const buf = await img.getBuffer('image/jpeg');
       return { buffer: buf, contentType: 'image/jpeg', width: w, height: h2 };
     }
-    const buf = await img.getBuffer('image/png');
+    const buf = await img.getBuffer('image/png', PNG_RGBA);
     return { buffer: buf, contentType: 'image/png', width: w, height: h2 };
   }
 
@@ -479,7 +484,7 @@ async function postprocess(pngBuffer, profile) {
       return { buffer: buf, contentType: 'image/jpeg', width: w, height: h2 };
     }
     if (outputFormat === 'png') {
-      const buf = await img.getBuffer('image/png');
+      const buf = await img.getBuffer('image/png', PNG_RGBA);
       return { buffer: buf, contentType: 'image/png', width: w, height: h2 };
     }
     return { buffer: toRGB565(rgba), contentType: 'application/octet-stream', width: w, height: h2 };
@@ -560,7 +565,7 @@ async function postprocess(pngBuffer, profile) {
       const isWhite = !!(packed[Math.floor(i / 8)] & (1 << (7 - (i % 8))));
       mono.setPixelColor(isWhite ? 0xFFFFFFFF : 0x000000FF, x, y);
     }
-    const buf = await mono.getBuffer('image/png');
+    const buf = await mono.getBuffer('image/png', PNG_RGBA);
     return { buffer: buf, contentType: 'image/png', width: w, height: h2 };
   }
 
@@ -590,7 +595,7 @@ async function encodeColour(pngBuffer, { width, height, format = 'jpeg', quality
     img.cover({ w: width, h: height });
   }
   if (format === 'png') {
-    return { buffer: await img.getBuffer('image/png'), contentType: 'image/png' };
+    return { buffer: await img.getBuffer('image/png', PNG_RGBA), contentType: 'image/png' };
   }
   const q = Math.max(1, Math.min(100, Math.round(Number(quality) || 85)));
   return { buffer: await img.getBuffer('image/jpeg', { quality: q }), contentType: 'image/jpeg' };

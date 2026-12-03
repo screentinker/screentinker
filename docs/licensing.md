@@ -50,7 +50,12 @@ test would mean a decode bug could produce a fixture that hides the same bug.
 ## Policy
 
 **Allowed** — MIT, MIT-0, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0,
-Unlicense, CC0-1.0, Python-2.0, WTFPL, Zlib, CC-BY-4.0.
+Unlicense, CC0-1.0, Python-2.0, WTFPL, Zlib, CC-BY-4.0, IJG.
+
+IJG (the Independent JPEG Group licence) arrives with `@jimp/jpeg-js`, Jimp's JPEG codec, which
+ports parts of libjpeg-turbo. It is permissive, but it requires the statement "This software is
+based in part on the work of the Independent JPEG Group" in the documentation of anything that
+ships it. That statement lives in `frontend/legal/third-party.html`.
 
 **Denied** — AGPL, GPL, SSPL, Commons Clause, BUSL, and the JSON Licence.
 
