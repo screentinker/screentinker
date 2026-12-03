@@ -466,22 +466,29 @@ const importUpload = multer({ dest: IMPORT_UPLOAD_DIR, limits: { fileSize: 2 * 1
  * A "Kiosk: <name>" webpage widget frames /api/kiosk/<page id>/render: relative as Add Content
  * makes it, or with an origin (older assignments), with or without a query string. Rewrites every
  * such id that `kioskMap` (exported page id -> imported page id) knows, in every string of the
- * config; an id it does not know (a platform template page) is left exactly as written. A rewritten
- * URL loses its origin: the page now lives on THIS server, and an absolute URL naming the server
- * the export came from would frame an id that does not exist there. A fragment straight after
- * /render is dropped with it (the widget renderer accepts a relative kiosk path only when it ends
- * there or at a query string; it never needs one). Returns the config text
- * unchanged when there is nothing to rewrite or it is not JSON.
+ * config; an id it does not know (a platform template page) is left exactly as written.
+ *
+ * A rewritten URL loses its origin when it then ends at /render, a query string or a fragment
+ * (the fragment is dropped too): the page now lives on THIS server, an absolute URL naming the
+ * server the export came from would frame an id that does not exist there, and those are exactly
+ * the relative forms the widget renderer accepts (routes/widgets.js renderWebpage: /render then
+ * "?" or the end). Anything else after /render ("/render/", "/render;x") keeps its origin, since
+ * made relative it would fail that check and render blank.
+ *
+ * Returns the config text unchanged when there is nothing to rewrite, it is not JSON, or it cannot
+ * be walked (a pathologically deep config must not fail the whole import).
  */
 const KIOSK_RENDER_RE = /(https?:\/\/[^/?#\s"'\\]+)?(\/api\/kiosk\/)([^/?#\s"'\\]+)(\/render)(#[^\s"']*)?/gi;
 function relinkKioskUrls(configText, kioskMap) {
   if (typeof configText !== 'string' || !/kiosk/i.test(configText)) return configText;   // escaped slashes too
   let changed = false;
-  const fix = (str) => str.replace(KIOSK_RENDER_RE, (all, _origin, pre, id, post, _fragment) => {
+  const fix = (str) => str.replace(KIOSK_RENDER_RE, (all, origin, pre, id, post, fragment, offset, whole) => {
     const next = Object.prototype.hasOwnProperty.call(kioskMap, id) ? kioskMap[id] : null;
     if (typeof next !== 'string' || !next) return all;
     changed = true;
-    return pre + next + post;
+    const after = whole.charAt(offset + all.length);
+    if (fragment || after === '' || after === '?') return pre + next + post;
+    return (origin || '') + pre + next + post;
   });
   const deep = (v) => {
     if (typeof v === 'string') return fix(v);
@@ -489,10 +496,27 @@ function relinkKioskUrls(configText, kioskMap) {
     if (v && typeof v === 'object') { for (const k of Object.keys(v)) v[k] = deep(v[k]); return v; }
     return v;
   };
-  let parsed;
-  try { parsed = JSON.parse(configText); } catch { return configText; }
-  const out = deep(parsed);
-  return changed ? JSON.stringify(out) : configText;
+  try {
+    const out = deep(JSON.parse(configText));
+    return changed ? JSON.stringify(out) : configText;
+  } catch {
+    return configText;
+  }
+}
+
+/*
+ * Content ids inside an imported kiosk page's config (a button that plays a content item) are
+ * rewritten to the content this import created, as lib/device-bring.js does for a moved screen.
+ * An id that is not in the map is left as written.
+ */
+const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+function remapIdsIn(text, map) {
+  if (typeof text !== 'string') return text;
+  return text.replace(UUID_G, (u) => {
+    if (Object.prototype.hasOwnProperty.call(map, u)) return map[u];
+    const low = u.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(map, low) ? map[low] : u;
+  });
 }
 
 // The uploaded zip's path, contained to the directory multer writes it into. Every open and unlink
@@ -903,12 +927,13 @@ async function handleImport(req, res) {
      * /api/kiosk/<page id>/render ("Kiosk: <name>"). The widget loop below rewrites that id to the
      * page's new one, so the imported widget shows the imported page (and the revision recorded for
      * it says so). Left as exported, it framed the SOURCE workspace's page on this server, or
-     * nothing on another server, and the imported copy had no widget pointing at it.
+     * nothing on another server, and the imported copy had no widget pointing at it. Content is
+     * imported above, so a page's content references move to the imported copies here too.
      */
     for (const k of (data.kiosk_pages || [])) {
       const newId = uuid.v4();
       idMap.kiosk[k.id] = newId;
-      const config = typeof k.config === 'string' ? k.config : JSON.stringify(k.config || {});
+      const config = remapIdsIn(typeof k.config === 'string' ? k.config : JSON.stringify(k.config || {}), idMap.content);
       db.prepare(`INSERT INTO kiosk_pages (id, user_id, workspace_id, name, config, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId, k.name, config, k.created_at || Math.floor(Date.now() / 1000));
       stats.kiosk_pages++;
     }
@@ -1252,3 +1277,4 @@ module.exports.collectExportData = collectExportData;
 // content rows it restores.
 module.exports.importedContentRefusal = importedContentRefusal;
 module.exports.relinkKioskUrls = relinkKioskUrls;
+module.exports.remapIdsIn = remapIdsIn;

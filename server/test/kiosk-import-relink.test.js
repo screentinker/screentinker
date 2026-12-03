@@ -49,7 +49,7 @@ function widgetsIn(ws) {
   const raw = dbHandle();
   try {
     const rows = raw.prepare('SELECT id, widget_type, name, config FROM widgets WHERE workspace_id = ?').all(ws);
-    return Object.fromEntries(rows.map((r) => [r.name, { ...r, config: JSON.parse(r.config) }]));
+    return Object.fromEntries(rows.map((r) => [r.name, { ...r, raw: r.config, config: JSON.parse(r.config) }]));
   } finally { raw.close(); }
 }
 function pagesIn(ws) {
@@ -81,6 +81,18 @@ before(async () => {
   const page2 = await api('/api/kiosk', J(owner.token, { name: 'Menu' }));
   ids.page2 = page2.body.id;
 
+  // A content item one page's button plays: the page's config names it by id.
+  {
+    const raw0 = dbHandle();
+    try {
+      ids.content = crypto.randomUUID();
+      raw0.prepare("INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type) VALUES (?, ?, ?, 'promo.png', '', 'image/png')")
+        .run(ids.content, owner.user.id, ws);
+      raw0.prepare('UPDATE kiosk_pages SET config = ? WHERE id = ?')
+        .run(JSON.stringify({ title: 'Lobby', buttons: [{ label: 'Promo', action: 'content', content_id: ids.content }] }), ids.page);
+    } finally { raw0.close(); }
+  }
+
   // A platform template page (workspace_id NULL): shared by every workspace, authored by someone
   // else (a platform admin), so it is never in this person's export.
   const author = await register('platform');
@@ -90,13 +102,20 @@ before(async () => {
     raw.prepare('INSERT INTO kiosk_pages (id, user_id, workspace_id, name, config) VALUES (?, ?, NULL, ?, ?)')
       .run(ids.template, author.user.id, 'Shared template', '{}');
     const ins = raw.prepare('INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config) VALUES (?, ?, ?, ?, ?, ?)');
-    const w = (name, type, config) => { const id = crypto.randomUUID(); ins.run(id, owner.user.id, ws, type, name, JSON.stringify(config)); ids[name] = id; };
+    ids.raw = {};
+    const w = (name, type, config) => {
+      const id = crypto.randomUUID(); const text = JSON.stringify(config);
+      ins.run(id, owner.user.id, ws, type, name, text); ids[name] = id; ids.raw[name] = text;
+    };
     // Every form the code produces: relative (Add Content -> Kiosk), absolute with an origin (older
     // assignments, any host), with and without a query string.
     w('Kiosk: relative', 'webpage', { url: `/api/kiosk/${ids.page}/render` });
     w('Kiosk: absolute', 'webpage', { url: `https://signage.example.com/api/kiosk/${ids.page}/render`, zoom: 90 });
     w('Kiosk: localhost query', 'webpage', { url: `http://localhost:3001/api/kiosk/${ids.page2}/render?t=123` });
     w('Kiosk: fragment', 'webpage', { url: `HTTPS://Old.Example.com/API/KIOSK/${ids.page2}/RENDER#top` });
+    // Something other than "?", "#" or the end after /render: relinked, but the origin is kept (made
+    // relative, the widget renderer would not accept it and the screen would go blank).
+    w('Kiosk: trailing slash', 'webpage', { url: `https://signage.example.com/api/kiosk/${ids.page}/render/` });
     w('Kiosk: template', 'webpage', { url: `/api/kiosk/${ids.template}/render` });
     w('Plain webpage', 'webpage', { url: 'https://example.org/menu' });
     // Not a webpage widget: its text happens to carry a kiosk path and is not touched.
@@ -134,6 +153,8 @@ test('⚠️ same server: imported kiosk widgets frame the IMPORTED pages, not t
   assert.equal(w['Kiosk: absolute'].config.zoom, 90, 'the rest of the config is kept');
   assert.equal(w['Kiosk: localhost query'].config.url, `/api/kiosk/${menu.id}/render?t=123`,
     'the query string survives the relink');
+  assert.equal(w['Kiosk: trailing slash'].config.url, `https://signage.example.com/api/kiosk/${lobby.id}/render/`,
+    'a URL that does not end at /render keeps its origin (relative, the renderer would reject it)');
   // A hand-edited fragment or upper-case path: relinked to a URL the widget renderer accepts (it takes
   // a relative kiosk path only when it ends at /render or a query string).
   assert.match(w['Kiosk: fragment'].config.url, new RegExp(`^/API/KIOSK/${menu.id}/RENDER$`));
@@ -158,7 +179,10 @@ test('template references, other widget types and plain webpages are left exactl
   const w = widgetsIn(imp.current_workspace_id);
   assert.equal(w['Kiosk: template'].config.url, `/api/kiosk/${ids.template}/render`,
     'a platform template page is shared: its widget must keep naming it');
-  assert.equal(w['Plain webpage'].config.url, 'https://example.org/menu');
+  // Byte for byte: nothing to rewrite means the config text is not even re-serialised.
+  for (const name of ['Kiosk: template', 'Plain webpage', 'Ticker']) {
+    assert.equal(w[name].raw, ids.raw[name], `${name}: config bytes changed`);
+  }
   assert.equal(w.Ticker.widget_type, 'ticker');
   assert.equal(w.Ticker.config.text, `/api/kiosk/${ids.page}/render`, 'a non-webpage widget is not rewritten');
 });
@@ -212,4 +236,36 @@ test('the imported playlist publishes a snapshot that plays the relinked widget'
     assert.ok(!JSON.stringify(snap).includes(ids.page), 'the snapshot still carries the source page id');
     assert.equal(w.config.url, `/api/kiosk/${lobby.id}/render`);
   } finally { raw2.close(); }
+});
+
+test('an imported kiosk page names the IMPORTED content, not the source workspace\'s', async () => {
+  const imp = await register('content');
+  const r = await api('/api/status/import', J(imp.token, dump, 'POST', '198.51.100.25'));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const ws = imp.current_workspace_id;
+  const raw = dbHandle();
+  try {
+    const content = raw.prepare("SELECT id FROM content WHERE workspace_id = ? AND filename = 'promo.png'").get(ws);
+    assert.ok(content, 'content imported');
+    const page = raw.prepare("SELECT config FROM kiosk_pages WHERE workspace_id = ? AND name = 'Lobby'").get(ws);
+    const cfg = JSON.parse(page.config);
+    assert.equal(cfg.buttons[0].content_id, content.id, 'the page still names the source workspace\'s content');
+    assert.ok(!page.config.includes(ids.content));
+  } finally { raw.close(); }
+});
+
+test('a pathologically deep widget config does not fail the import; it is kept as written', async () => {
+  const N = 30000;
+  const deepText = '{"a":'.repeat(N) + JSON.stringify(`/api/kiosk/${ids.page}/render`) + '}'.repeat(N);
+  const withDeep = JSON.parse(JSON.stringify(dump));
+  withDeep.widgets.push({ id: crypto.randomUUID(), widget_type: 'webpage', name: 'Deep', config: deepText });
+  const imp = await register('deep');
+  const r = await api('/api/status/import', J(imp.token, withDeep, 'POST', '198.51.100.26'));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const raw = dbHandle();
+  try {
+    const row = raw.prepare("SELECT config FROM widgets WHERE workspace_id = ? AND name = 'Deep'").get(imp.current_workspace_id);
+    assert.ok(row, 'the deep widget imported');
+    assert.equal(row.config, deepText);
+  } finally { raw.close(); }
 });
