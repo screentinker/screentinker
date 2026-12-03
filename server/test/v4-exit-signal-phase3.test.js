@@ -7,6 +7,9 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const ioClient = require('../node_modules/socket.io-client');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Poll until fn() is truthy (bounded), instead of a fixed pause that a loaded CI runner can outlast.
+// The assertion after it is unchanged, so a timeout still fails there with its own message.
+const until = async (fn, ms = 5000) => { const end = Date.now() + ms; while (!(await fn()) && Date.now() < end) await sleep(25); };
 
 // ---- harness: run a real client exit-block against shims, capturing what it sends ----
 // The block is delimited in-source by @exit-signal-slice:start / :end markers (NOT fixed line
@@ -119,7 +122,8 @@ test('A: RECONNECT is NOT an exit, and an exit does not block reconnect — #148
   const s1 = connect(); await new Promise(r => s1.on('connect', r));
   const d = await reg(s1, { pairing_code: '820002', fingerprint: 'f2', device_info: {}, client_type: 'apk', contract_version: 'v4' });
   await pair('820002'); await sleep(150);
-  s1.emit('device:exit', { reason: 'crashed' }); await sleep(150);
+  s1.emit('device:exit', { reason: 'crashed' });
+  await until(async () => (await row(d.device_id)).offline_reason === 'crashed');
   assert.equal((await row(d.device_id)).offline_reason, 'crashed');
   s1.close(); await sleep(300);
   // genuine reconnect (new socket) — must NOT emit an exit, and must clear the stale reason

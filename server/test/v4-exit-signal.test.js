@@ -9,6 +9,9 @@ const { spawn } = require('node:child_process');
 const ioClient = require('../node_modules/socket.io-client');
 const liveness = require('../lib/liveness');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Poll until fn() is truthy (bounded), instead of a fixed pause that a loaded CI runner can outlast.
+// The assertion after it is unchanged, so a timeout still fails there with its own message.
+const until = async (fn, ms = 5000) => { const end = Date.now() + ms; while (!(await fn()) && Date.now() < end) await sleep(25); };
 
 // ===== UNIT: honesty by construction (sanitizeExitReason) =====
 test('sanitizeExitReason: only crashed/clean_exit accepted; silent + unknown REJECTED (-> server silent)', () => {
@@ -55,7 +58,7 @@ async function provisionPaired(code, ident = {}) {
 test('crashed: device:exit sets offline_reason, and it SURVIVES the Offline transition (COALESCE)', async () => {
   const d = await provisionPaired('810001', { client_type: 'apk', contract_version: 'v4' });
   d.s.emit('device:exit', { reason: 'crashed', detail: 'NullPointerException: boom' });
-  await sleep(250);
+  await until(async () => (await row(d.id)).offline_reason === 'crashed');
   assert.equal((await row(d.id)).offline_reason, 'crashed', 'set immediately on device:exit');
   d.s.close(); await sleep(5800); // OFFLINE_DEBOUNCE_MS=5000
   const r = await row(d.id);
@@ -64,12 +67,13 @@ test('crashed: device:exit sets offline_reason, and it SURVIVES the Offline tran
 
 test('clean_exit + clear-on-online: reason set, then CLEARED on re-register (no stale mislabel)', async () => {
   const d = await provisionPaired('810002', { client_type: 'wgt', contract_version: 'v4' });
-  d.s.emit('device:exit', { reason: 'clean_exit', detail: 'onDestroy' }); await sleep(250);
+  d.s.emit('device:exit', { reason: 'clean_exit', detail: 'onDestroy' });
+  await until(async () => (await row(d.id)).offline_reason === 'clean_exit');
   assert.equal((await row(d.id)).offline_reason, 'clean_exit');
   d.s.close(); await sleep(300);
   const s2 = connect(); await new Promise(r => s2.on('connect', r)); // reconnect = fresh session
   await registerOn(s2, { device_id: d.id, device_token: d.token, fingerprint: 'fp810002', device_info: {}, client_type: 'wgt', contract_version: 'v4' });
-  await sleep(200);
+  await until(async () => (await row(d.id)).offline_reason === null);
   assert.equal((await row(d.id)).offline_reason, null, 'cleared on (re)online — a later death starts fresh');
   s2.close();
 });
