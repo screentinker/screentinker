@@ -527,3 +527,37 @@ test('⚠️ generate-background with a blank image key reuses the text key (it 
     server.close();
   }
 });
+
+test('a blank image key is NOT reused on a different image host', async () => {
+  const express = require('express');
+  const { db } = require('../db/database');
+  const { requireAuth, generateToken } = require('../middleware/auth');
+  const { resolveTenancy } = require('../lib/tenancy');
+  const { encrypt } = require('../lib/secretbox');
+  const O = 'org-newer-bg2', WS = 'ws-newer-bg2', U = 'u-newer-bg2';
+  db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUES (?,?,'x','user','bg2')").run(U, 'bg2@newer.local');
+  db.prepare('INSERT OR IGNORE INTO organizations (id,name,owner_user_id) VALUES (?,?,?)').run(O, 'Org', U);
+  db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS, O, 'Main');
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,'workspace_editor')").run(WS, U);
+  const otherOrigin = BASE.replace('127.0.0.1', 'localhost');
+  db.prepare('INSERT OR REPLACE INTO ai_settings (workspace_id, base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc) VALUES (?,?,?,?,?,?,?,NULL)')
+    .run(WS, BASE, encrypt(KEY), 'gpt-6.1-terra', otherOrigin, 'gpt-image-2.5-flare', 'openai');
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ai', requireAuth, resolveTenancy, require('../routes/ai'));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  stub.handler = () => imgOk();
+  try {
+    stub.calls.length = 0;
+    const user = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(U);
+    await fetch(`http://127.0.0.1:${server.address().port}/api/ai/generate-background`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${generateToken(user, WS)}` },
+      body: JSON.stringify({ prompt: 'x' }),
+    });
+    for (const c of stub.calls) assert.ok(!c.auth.includes(KEY), 'the text key never went to another origin');
+  } finally {
+    server.close();
+  }
+});
