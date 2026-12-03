@@ -202,7 +202,8 @@ test('targets: org admins and corporate authors, nobody else', async () => {
 
 test('preview: an author previews any screen of the org; a non-author outside the store cannot', async () => {
   let r = await get('hqed', `/api/corporate/preview?device_id=${dev2}`, HQ);
-  assert.equal(r.status, 403, 'not an author, not a member of the store');
+  // Not a screen they can see anywhere else: the same answer as an unknown id.
+  assert.equal(r.status, 404, 'not an author, not a member of the store');
   await api('/api/corporate/settings', J('admin', { corporate_authors: 'org_admins_and_hq_editors' }, 'PUT', HQ));
   try {
     r = await get('hqed', `/api/corporate/preview?device_id=${dev2}`, HQ);

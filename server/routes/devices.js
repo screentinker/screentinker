@@ -14,7 +14,7 @@ const { PLATFORM_ROLES, ELEVATED_ROLES, isPlatformStaff } = require('../middlewa
 const { dashboardDeviceReadLimiter } = require('../lib/embedded-rate-limits');   // #3 diagnostic logs
 // Phase 2.2a: workspace-aware access. accessContext returns { workspaceRole, actingAs }
 // or null based on the caller's reach into a specific workspace.
-const { resourceAccess } = require('../lib/tenancy');
+const { resourceAccess, workspaceReachable } = require('../lib/tenancy');
 // requireScope gates by API-token scope; the workspace WRITE gate is checkDeviceOwnership, which
 // already rejects workspace_viewer — the same check requireFleetWrite performs in routes/triggers.js.
 const { requireScope } = require('../middleware/apiToken');
@@ -417,14 +417,12 @@ router.get('/geocode', async (req, res) => {
 // Get single device with telemetry history
 router.get('/:id', (req, res) => {
   const device = db.prepare('SELECT d.*, u.email as owner_email, u.name as owner_name FROM devices d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?').get(req.params.id);
-  if (!device) return res.status(404).json({ error: 'Device not found' });
   // Phase 2.2a: workspace-aware read check. accessContext returns null when
   // the caller has no path (direct member, org-level acting-as, or platform_admin)
-  // to the device's workspace.
-  if (!device.workspace_id) return res.status(403).json({ error: 'Device not assigned to a workspace' });
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  // to the device's workspace. Such a device (or one in no workspace) is "not found" (reachableDevice).
+  const ws = device && device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) return res.status(403).json({ error: 'Access denied' });
+  if (!ctx) return res.status(404).json({ error: 'Device not found' });
   if (ctx.workspaceRole) device._workspaceRole = ctx.workspaceRole; // Pass to frontend
   if (ctx.actingAs) device._actingAs = true;
   // SELECT d.* now carries trigger_secret. A read-scoped token must not be able to turn "list my
@@ -689,13 +687,29 @@ function mirrorPlaying(mirror, src) {
   } catch (e) { return null; }
 }
 
-function checkDeviceOwnership(req, res) {
-  const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(req.params.id);
-  if (!device) { res.status(404).json({ error: 'Device not found' }); return null; }
-  if (!device.workspace_id) { res.status(403).json({ error: 'Device not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+/*
+ * ⚠️ A DEVICE OF A WORKSPACE THE CALLER CANNOT REACH (or in no workspace, which nobody can) IS
+ *    "NOT FOUND", THE SAME ANSWER AS AN UNKNOWN ID. A 403 there told any account which device ids
+ *    exist in other tenants (#1034 widgets, #1040 content/playlists). 403 stays where the caller can
+ *    see the device and their role cannot change it ("Read-only access", admin-only actions).
+ *    Every by-id helper below answers through reachableDevice.
+ */
+const REACHABLE_DEVICE_SQL = Object.freeze({
+  all: 'SELECT * FROM devices WHERE id = ?',
+  ids: 'SELECT id, workspace_id FROM devices WHERE id = ?',
+});
+function reachableDevice(req, res, cols = 'all') {
+  const device = db.prepare(REACHABLE_DEVICE_SQL[cols]).get(req.params.id);
+  const ws = device && device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Device not found' }); return null; }
+  return { device, ws, ctx };
+}
+
+function checkDeviceOwnership(req, res) {
+  const r = reachableDevice(req, res);
+  if (!r) return null;
+  const { device, ctx } = r;
   // ctx.actingAs covers platform_admin and org_owner/admin paths (always writable).
   // Direct workspace members: workspace_viewer is read-only.
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
@@ -713,12 +727,9 @@ function checkDeviceOwnership(req, res) {
 // preview can't deliver, so wall members preview full-frame. Device-READ gated
 // (mirrors GET /:id — viewers allowed); NOT requirePlaylistRead, NOT the write gate.
 router.get('/:id/preview-payload', (req, res) => {
-  const device = db.prepare('SELECT id, workspace_id FROM devices WHERE id = ?').get(req.params.id);
-  if (!device) return res.status(404).json({ error: 'Device not found' });
-  if (!device.workspace_id) return res.status(403).json({ error: 'Device not assigned to a workspace' });
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
-  const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) return res.status(403).json({ error: 'Access denied' });
+  const r = reachableDevice(req, res, 'ids');
+  if (!r) return;
+  const { device, ctx } = r;
   // Unchecked on purpose: this is the dashboard's "what would it play" preview, not a delivery
   // channel. The gated buildPlaylistPayload would render a suspended card for a blocked screen.
   const { buildPlaylistPayloadUnchecked } = require('../ws/deviceSocket');
@@ -748,12 +759,7 @@ router.get('/:id/preview-payload', (req, res) => {
 
 // Diagnostic logs for embedded / fielded devices (#3 / mcu#9)
 router.get('/:id/diagnostic-logs', dashboardDeviceReadLimiter, (req, res) => {
-  const device = db.prepare('SELECT id, workspace_id FROM devices WHERE id = ?').get(req.params.id);
-  if (!device) return res.status(404).json({ error: 'Device not found' });
-  if (!device.workspace_id) return res.status(403).json({ error: 'Device not assigned to a workspace' });
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
-  const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) return res.status(403).json({ error: 'Access denied' });
+  if (!reachableDevice(req, res, 'ids')) return;
 
   const logs = db.prepare(`
     SELECT * FROM device_diagnostic_logs
@@ -773,13 +779,8 @@ router.get('/:id/diagnostic-logs', dashboardDeviceReadLimiter, (req, res) => {
  * written, no payload is pushed — they ask the live rules a question about another instant.
  */
 function deviceReadable(req, res) {
-  const device = db.prepare('SELECT id, workspace_id FROM devices WHERE id = ?').get(req.params.id);
-  if (!device) { res.status(404).json({ error: 'Device not found' }); return null; }
-  if (!device.workspace_id) { res.status(403).json({ error: 'Device not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
-  const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
-  return device;
+  const r = reachableDevice(req, res, 'ids');
+  return r ? r.device : null;
 }
 
 function simulateParams(req, res) {
@@ -1641,10 +1642,9 @@ router.delete('/:id/enrol-key', requireScope('full'), (req, res) => {
  */
 function viewAdminDevice(req, res) {
   if (req.viaToken) { res.status(403).json({ error: 'View-only access is managed from the dashboard, not with an API token' }); return null; }
-  const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(req.params.id);
-  if (!device) { res.status(404).json({ error: 'Device not found' }); return null; }
-  const ws = device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
-  if (!ws || !resourceAccess(req, ws)) { res.status(403).json({ error: 'Access denied' }); return null; }
+  const r = reachableDevice(req, res);
+  if (!r) return null;
+  const { device, ws } = r;
   if (!canAdminWorkspace(db, req.user, ws)) { res.status(403).json({ error: 'Only workspace admins can change view-only access' }); return null; }
   return device;
 }
@@ -1678,10 +1678,9 @@ function logView(req, device, action, detail) {
 // Anyone who can read the display learns whether it is on (so the page can say so); only an admin
 // gets the link and the networks.
 router.get('/:id/view', (req, res) => {
-  const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(req.params.id);
-  if (!device) return res.status(404).json({ error: 'Device not found' });
-  const ws = device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
-  if (!ws || !resourceAccess(req, ws)) return res.status(403).json({ error: 'Access denied' });
+  const r = reachableDevice(req, res);
+  if (!r) return;
+  const { device, ws } = r;
   const admin = !req.viaToken && canAdminWorkspace(db, req.user, ws);
   if (!admin) return res.json({ available: !!config.viewOnlyEnabled, enabled: !!device.view_enabled, can_admin: false });
   res.json({ ...viewState(req, device), can_admin: true });
@@ -1779,6 +1778,8 @@ router.post('/:id/re-adopt', (req, res) => {
   const snap = deviceSettings.getByFingerprint(fingerprint);
   if (!snap) return res.status(404).json({ error: 'No saved settings for that fingerprint' });
   if (snap.workspace_id !== device.workspace_id) {
+    // Another tenant's saved settings answer like a fingerprint with none (workspaceReachable).
+    if (!workspaceReachable(req, snap.workspace_id)) return res.status(404).json({ error: 'No saved settings for that fingerprint' });
     return res.status(403).json({ error: 'Saved settings belong to a different workspace' });
   }
   deviceSettings.applyToDevice(req.params.id, fingerprint);
@@ -1859,12 +1860,9 @@ const orgWebrtc = require('../lib/org-webrtc');   // #talk: per-org talk flag + 
 // Resolve read access to a device via its workspace, the same shape GET /:id uses. Returns the
 // device row (with workspace) or null after sending the response.
 function checkDeviceRead(req, res) {
-  const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(req.params.id);
-  if (!device) { res.status(404).json({ error: 'Device not found' }); return null; }
-  if (!device.workspace_id) { res.status(403).json({ error: 'Device not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
-  const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  const r = reachableDevice(req, res);
+  if (!r) return null;
+  const { device, ws } = r;
   device._workspace = ws;
   return device;
 }

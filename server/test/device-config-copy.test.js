@@ -365,7 +365,7 @@ test('permissions: a viewer, a stranger and a write-scope token are refused; an 
   const f = configured();
   const before = [configOf(f.a), configOf(f.b)];
   assert.equal((await swap(f.a, f.b, {}, jwt(V))).status, 403, 'workspace viewer');
-  assert.equal((await swap(f.a, f.b, {}, jwt(X, WSX))).status, 403, 'someone from another organization');
+  assert.equal((await swap(f.a, f.b, {}, jwt(X, WSX))).status, 404, 'someone from another organization (like an unknown screen)');
   assert.equal((await swap(f.a, f.b, {}, mint(U, WS, 'write'))).status, 403, 'write-scope token');
   assert.equal((await call('GET', `/api/devices/config-copy/preview?from_device_id=${f.a}&to_device_id=${f.b}&mode=swap`, null, jwt(V))).status, 403, 'viewer preview');
   assert.deepEqual([configOf(f.a), configOf(f.b)], before, 'nothing written');
@@ -378,7 +378,7 @@ test('a screen in another workspace is refused, even for someone who can edit bo
   const r = await swap(here, there);
   assert.equal(r.status, 400, JSON.stringify(r.body));
   assert.equal(r.body.code, 'CONFIG_COPY_OTHER_WORKSPACE');
-  assert.equal((await copy(here, far)).status, 403, 'another organization: no access at all');
+  assert.equal((await copy(here, far)).status, 404, 'another organization: no access at all, like an unknown screen');
   assert.equal(dev(here).name, 'Here');
 });
 

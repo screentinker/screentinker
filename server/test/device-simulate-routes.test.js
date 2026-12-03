@@ -80,7 +80,7 @@ test('simulate, payload, timeline and group simulate: owner and viewer read; str
   for (const u of urls) {
     assert.equal((await jf(u)).status, 401, `anon ${u}`);
     const stranger = await jf(u, jwtB);
-    assert.equal(stranger.status, 403, `a user of another workspace reached ${u}`);
+    assert.equal(stranger.status, 404, `a user of another workspace reached ${u} (or it did not answer like an unknown id)`);
     assert.ok(!JSON.stringify(stranger.body || {}).includes('Secret menu'), 'and learned nothing');
     const own = await jf(u, jwtA);
     assert.equal(own.status, 200, `owner ${u}: ${JSON.stringify(own.body)}`);

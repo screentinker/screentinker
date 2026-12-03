@@ -9,7 +9,7 @@ const { clearInheritedCopy } = require('../lib/resolve-device-playlist');
 // userCanAccessWall helpers - the admin/team_members branches there were
 // dead code after the Phase 2.1 role rename (no users carry role='admin'
 // anymore; team_members is a vestigial table from the pre-workspace model).
-const { resourceAccess } = require('../lib/tenancy');
+const { resourceAccess, workspaceReachable } = require('../lib/tenancy');
 // #236: per-panel mounting rotation. Normalised on the way IN as well as out, so a bad value from a
 // scripted API caller is rejected at the door instead of persisting and confusing every later read.
 const { normalizeWallRotation } = require('../lib/wall-geometry');
@@ -19,11 +19,10 @@ const { requireScope } = require('../middleware/apiToken');
 // 403/404. requireWrite=true also denies workspace_viewer.
 function loadWallAccess(req, res, requireWrite) {
   const wall = db.prepare('SELECT * FROM video_walls WHERE id = ?').get(req.params.id);
-  if (!wall) { res.status(404).json({ error: 'Wall not found' }); return null; }
-  if (!wall.workspace_id) { res.status(403).json({ error: 'Wall not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(wall.workspace_id);
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  const ws = wall && wall.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(wall.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Wall not found' }); return null; }
   if (requireWrite && !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }
@@ -122,6 +121,8 @@ router.post('/', (req, res) => {
     const pl = db.prepare('SELECT workspace_id FROM playlists WHERE id = ?').get(playlist_id);
     if (!pl) return res.status(404).json({ error: 'Playlist not found' });
     if (pl.workspace_id !== req.workspaceId) {
+      // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+      if (!workspaceReachable(req, pl.workspace_id)) return res.status(404).json({ error: 'Playlist not found' });
       return res.status(403).json({ error: 'Playlist is not in this workspace' });
     }
   }
@@ -170,6 +171,8 @@ router.put('/:id', requireWallWrite, (req, res) => {
     const pl = db.prepare('SELECT workspace_id FROM playlists WHERE id = ?').get(req.body.playlist_id);
     if (!pl) return res.status(404).json({ error: 'Playlist not found' });
     if (pl.workspace_id !== wall.workspace_id) {
+      // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+      if (!workspaceReachable(req, pl.workspace_id)) return res.status(404).json({ error: 'Playlist not found' });
       return res.status(403).json({ error: 'Playlist is not in this workspace' });
     }
   }
@@ -177,6 +180,8 @@ router.put('/:id', requireWallWrite, (req, res) => {
     const c = db.prepare('SELECT workspace_id FROM content WHERE id = ?').get(req.body.content_id);
     if (!c) return res.status(404).json({ error: 'Content not found' });
     if (c.workspace_id && c.workspace_id !== wall.workspace_id) {
+      // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+      if (!workspaceReachable(req, c.workspace_id)) return res.status(404).json({ error: 'Content not found' });
       return res.status(403).json({ error: 'Content is not in this workspace' });
     }
   }
@@ -185,6 +190,8 @@ router.put('/:id', requireWallWrite, (req, res) => {
     const l = db.prepare('SELECT is_template, workspace_id FROM layouts WHERE id = ?').get(req.body.layout_id);
     if (!l) return res.status(404).json({ error: 'Layout not found' });
     if (!l.is_template && l.workspace_id !== wall.workspace_id) {
+      // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+      if (!workspaceReachable(req, l.workspace_id)) return res.status(404).json({ error: 'Layout not found' });
       return res.status(403).json({ error: 'Layout is not in this workspace' });
     }
   }
@@ -192,6 +199,8 @@ router.put('/:id', requireWallWrite, (req, res) => {
     const d = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(req.body.leader_device_id);
     if (!d) return res.status(404).json({ error: 'Leader device not found' });
     if (d.workspace_id !== wall.workspace_id) {
+      // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+      if (!workspaceReachable(req, d.workspace_id)) return res.status(404).json({ error: 'Leader device not found' });
       return res.status(403).json({ error: 'Leader device is not in this workspace' });
     }
   }
@@ -298,6 +307,8 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
     const dev = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(d.device_id);
     if (!dev) return res.status(404).json({ error: `Device ${d.device_id} not found` });
     if (dev.workspace_id !== wall.workspace_id) {
+      // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+      if (!workspaceReachable(req, dev.workspace_id)) return res.status(404).json({ error: `Device ${d.device_id} not found` });
       return res.status(403).json({ error: `Device ${d.device_id} is not in this workspace` });
     }
   }
@@ -379,6 +390,8 @@ router.put('/:id/content', requireWallWrite, (req, res) => {
     const c = db.prepare('SELECT workspace_id FROM content WHERE id = ?').get(content_id);
     if (!c) return res.status(404).json({ error: 'Content not found' });
     if (c.workspace_id && c.workspace_id !== wall.workspace_id) {
+      // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+      if (!workspaceReachable(req, c.workspace_id)) return res.status(404).json({ error: 'Content not found' });
       return res.status(403).json({ error: 'Content is not in this workspace' });
     }
   }

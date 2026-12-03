@@ -790,7 +790,8 @@ router.get('/preview', (req, res) => {
   // Role matrix §4.10 "Preview any screen's composed loop": org admins and corporate authors for any
   // screen of the org; everyone else for the screens of a workspace they can read.
   const hqReader = !req.viaToken && (guard.isOrgAdmin(req, org.id) || guard.canAuthor(req, org.id));
-  if (!hqReader && !(ws && resourceAccess(req, ws))) return res.status(403).json({ error: 'Access denied' });
+  // Another store's screen answers like an unknown id (#1040): this caller cannot see it anywhere else.
+  if (!hqReader && !(ws && resourceAccess(req, ws))) return res.status(404).json({ error: 'Device not found' });
   const { buildPlaylistPayloadUnchecked } = require('../ws/deviceSocket');
   const payload = buildPlaylistPayloadUnchecked(deviceId);
   const r = db.prepare('SELECT playlist_id, source FROM device_resolved_playlist WHERE device_id = ?').get(deviceId) || {};

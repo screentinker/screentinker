@@ -68,7 +68,7 @@ test('#6: schedules PUT validates a changed zone_id against the workspace', () =
   // The check must appear in the PUT handler, after the ownershipChecks loop.
   const put = src.slice(src.indexOf("router.put('/:id'"));
   assert.match(put, /req\.body\.zone_id !== undefined && req\.body\.zone_id && req\.body\.zone_id !== schedule\.zone_id/);
-  assert.match(put, /checkZoneInWorkspace\(req\.body\.zone_id, schedule\.workspace_id\)/);
+  assert.match(put, /checkZoneInWorkspace\(req, req\.body\.zone_id, schedule\.workspace_id\)/);
 });
 
 test('#7: content upload validates folder_id against the workspace', () => {

@@ -171,7 +171,7 @@ test('#320: one workspace cannot read or delete another workspace\'s shader', as
   const delRes = await fetch(BASE + '/api/transitions/custom/' + mine.id, {
     method: 'DELETE', ...auth2(),
   });
-  assert.equal(delRes.status, 403, 'deleting across workspaces is refused');
+  assert.equal(delRes.status, 404, 'deleting across workspaces is refused, like an unknown id');
 
   // And it is still there afterwards.
   const stillMine = await (await fetch(BASE + '/api/transitions/custom', get())).json();

@@ -156,8 +156,9 @@ test('a screen in someone else\'s workspace is not reachable', async () => {
     body: JSON.stringify({ email: `stranger${Date.now()}@example.com`, password: 'Passw0rd123', name: 'X' }),
   });
   const dev = makeDevice(S);
-  assert.equal((await getWifi(S, dev.id, stranger.body.token)).status, 403);
-  assert.equal((await addNet(S, dev.id, { ssid: 'X', security: 'open' }, stranger.body.token)).status, 403);
+  // The same answer as an unknown id (cross-tenant-404-sweep-devices).
+  assert.equal((await getWifi(S, dev.id, stranger.body.token)).status, 404);
+  assert.equal((await addNet(S, dev.id, { ssid: 'X', security: 'open' }, stranger.body.token)).status, 404);
 });
 
 /* ───────────────────────────────────────────────────────────── secrecy */

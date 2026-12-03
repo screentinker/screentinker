@@ -324,7 +324,10 @@ function register(router, h) {
     if (!['workspace', 'group', 'wall', 'device'].includes(kind)) return res.status(400).json({ error: 'scope_kind must be workspace, group, wall or device' });
     const scopeId = String(b.scope_id || '');
     const sc = scopeId && scopeWorkspace(kind, scopeId);
-    if (!sc) return refuse(res, 'CORPORATE_FILL_SCOPE');
+    // A scope in a workspace the caller cannot reach answers like an unknown one, and before the wall
+    // answer, which names the wall (#1040). Head office readers see every target (GET /targets).
+    const scWs = sc && db.prepare('SELECT organization_id FROM workspaces WHERE id = ?').get(sc.ws);
+    if (!sc || !(wsRead(req, sc.ws) || (scWs && scWs.organization_id === org.id && canReadHq(req, org)))) return refuse(res, 'CORPORATE_FILL_SCOPE');
     if (sc.wall) {
       const wall = db.prepare('SELECT name FROM video_walls WHERE id = ?').get(sc.wall);
       return refuse(res, 'CORPORATE_WALL_SPLIT', { wall: wall && wall.name }, { wall_id: sc.wall });
@@ -379,7 +382,12 @@ function register(router, h) {
   function loadFill(req, res, org) {
     const f = db.prepare(`SELECT f.*, s.organization_id, s.playlist_id AS corporate_playlist_id, s.name AS slot_name
                             FROM corporate_slot_fills f JOIN corporate_slots s ON s.id = f.slot_id WHERE f.id = ?`).get(req.params.id);
-    if (!f || f.organization_id !== org.id) { res.status(404).json({ error: 'Not found' }); return null; }
+    // ⚠️ Another store's slot content (a workspace the caller cannot reach) is "not found", the same
+    // answer as an unknown id (#1040): GET /slots/:id/fills does not list it to them either. Head
+    // office readers see every fill; their role decides the rest (wsWrite).
+    if (!f || f.organization_id !== org.id || (!wsRead(req, f.workspace_id) && !canReadHq(req, org))) {
+      res.status(404).json({ error: 'Not found' }); return null;
+    }
     return f;
   }
 
@@ -478,7 +486,6 @@ function register(router, h) {
     if (!org) return;
     const f = loadFill(req, res, org);
     if (!f) return;
-    if (!wsRead(req, f.workspace_id) && !canReadHq(req, org)) return res.status(403).json({ error: 'Access denied' });
     let deviceId = req.query && req.query.device_id ? String(req.query.device_id) : null;
     const inScope = fills.devicesInFillScope(db, f);
     if (deviceId && !inScope.includes(deviceId)) return res.status(400).json({ error: 'That screen does not play head office\'s playlist within this slot content\'s level' });

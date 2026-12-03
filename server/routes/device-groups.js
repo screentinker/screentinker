@@ -6,7 +6,7 @@ const { v4: uuidv4 } = require('uuid');
 const { db } = require('../db/database');
 const { PLATFORM_ROLES, ELEVATED_ROLES } = require('../middleware/auth');
 // Phase 2.2i: workspace-aware access. Same pattern as devices/content/widgets.
-const { resourceAccess, denyReadOnly } = require('../lib/tenancy');
+const { resourceAccess, denyReadOnly, workspaceReachable } = require('../lib/tenancy');
 // #public-api: operational fleet commands (reboot/shutdown/...) need the 'full' token scope, bar
 // the five undoable ones a 'write' token may send — lib/device-command.js requireCommandScope.
 const { resolveSyncBackend, BACKENDS } = require('../lib/sync-backend');
@@ -32,11 +32,10 @@ const { ALLOWED_COMMANDS, deliverCommand, validateCommand, requireCommandScope }
 // Phase 2.2i: split read/write access checks. Both attach req.group on success.
 function loadGroupAccessCtx(req, res) {
   const group = db.prepare('SELECT * FROM device_groups WHERE id = ?').get(req.params.id);
-  if (!group) { res.status(404).json({ error: 'group not found' }); return null; }
-  if (!group.workspace_id) { res.status(403).json({ error: 'Group not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(group.workspace_id);
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  const ws = group && group.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(group.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'group not found' }); return null; }
   return { group, ctx };
 }
 
@@ -346,6 +345,8 @@ router.post('/:id/devices', requireGroupWrite, (req, res) => {
   const device = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(device_id);
   if (!device) return res.status(404).json({ error: 'Device not found' });
   if (device.workspace_id !== req.group.workspace_id) {
+    // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+    if (!workspaceReachable(req, device.workspace_id)) return res.status(404).json({ error: 'Device not found' });
     return res.status(403).json({ error: 'Device is not in this group\'s workspace' });
   }
   try {
@@ -460,6 +461,8 @@ router.post('/:id/assign-content', requireGroupWrite, (req, res) => {
   const content = db.prepare('SELECT id, workspace_id, duration_sec FROM content WHERE id = ?').get(content_id);
   if (!content) return res.status(404).json({ error: 'Content not found' });
   if (content.workspace_id && content.workspace_id !== req.group.workspace_id) {
+    // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+    if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
     return res.status(403).json({ error: 'Content is not in this group\'s workspace' });
   }
   // #237: same duration rule as every other add path — a video defaults to its own length,
@@ -557,6 +560,8 @@ router.post('/:id/assign-playlist', requireGroupWrite, (req, res) => {
   const playlist = db.prepare('SELECT id, workspace_id FROM playlists WHERE id = ?').get(playlist_id);
   if (!playlist) return res.status(404).json({ error: 'Playlist not found' });
   if (playlist.workspace_id && playlist.workspace_id !== req.group.workspace_id) {
+    // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
+    if (!workspaceReachable(req, playlist.workspace_id)) return res.status(404).json({ error: 'Playlist not found' });
     return res.status(403).json({ error: 'Playlist is not in this group\'s workspace' });
   }
 

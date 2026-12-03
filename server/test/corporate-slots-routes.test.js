@@ -551,8 +551,10 @@ test('deleting a store\'s slot content playlist falls its screens back', async (
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(await plays('store', dev, STORE), [hqContent, hqFallback]);
   // A store cannot fill a slot for another store's workspace.
+  // Another store is out of the store user's reach: refused like a scope that does not exist.
   r = await api(`/api/corporate/slots/${s2}/fills`, J('store', { scope_kind: 'workspace', scope_id: OTHER_STORE }, 'POST', STORE));
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.equal(r.body.code, 'CORPORATE_FILL_SCOPE');
 });
 
 test('re-pointing a level at another store playlist; a nested one is refused', async () => {

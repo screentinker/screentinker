@@ -226,12 +226,13 @@ test('a screen cannot attach to another screen\'s leg of the same share', async 
 test('a viewer, or one screen from another tenant in the list, refuses the whole share and leaves nothing behind', async () => {
   const v = await call('viewer', 'POST', '/api/screen-share/shares', { device_ids: [D.A.id] });
   assert.equal(v.status, 403);
+  // Another tenant's screen is refused exactly like one that does not exist (the ghost below).
   const mixed = await call('editor', 'POST', '/api/screen-share/shares', { device_ids: [D.A.id, D.THEIRS.id] });
-  assert.equal(mixed.status, 403);
+  assert.equal(mixed.status, 404);
   const ghost = await call('editor', 'POST', '/api/screen-share/shares', { device_ids: [D.A.id, crypto.randomUUID()] });
   assert.equal(ghost.status, 404);
   const outsider = await call('outsider', 'POST', '/api/screen-share/shares', { device_ids: [D.A.id] });
-  assert.equal(outsider.status, 403);
+  assert.equal(outsider.status, 404);
   for (const n of ['A', 'THEIRS']) {
     const st = await call(n === 'A' ? 'owner' : 'outsider', 'GET', `/api/screen-share/devices/${D[n].id}`);
     assert.equal(st.body.session, null, `${n} must not be left busy`);
@@ -276,9 +277,9 @@ test('a group: its members that can show it, the rest named; viewers and other t
   assert.equal(info.body.can_share, false);
   assert.deepEqual(info.body.screens.map((s) => [s.name, s.ok]).sort(), [['A', true], ['B', true], ['OLD', false]]);
   assert.equal(info.body.screens.find((s) => s.name === 'OLD').reason, 'unsupported');
-  assert.equal((await call('outsider', 'GET', `/api/screen-share/groups/${GROUP}`)).status, 403);
+  assert.equal((await call('outsider', 'GET', `/api/screen-share/groups/${GROUP}`)).status, 404);
   assert.equal((await call('viewer', 'POST', '/api/screen-share/shares', { group_id: GROUP })).status, 403);
-  assert.equal((await call('editor', 'POST', '/api/screen-share/shares', { group_id: GROUP_OTHER })).status, 403);
+  assert.equal((await call('editor', 'POST', '/api/screen-share/shares', { group_id: GROUP_OTHER })).status, 404);
 
   const r = await call('editor', 'POST', '/api/screen-share/shares', { group_id: GROUP });
   assert.equal(r.status, 201, JSON.stringify(r.body));

@@ -20,7 +20,7 @@
  * The media never comes here: the browser and the screen connect peer to peer, and this server only
  * relays their signalling (lib/screen-share.js). Every route resolves the device's OWN workspace
  * and checks the caller's access to it, exactly like routes/devices.js, so a device id from another
- * tenant is a 403 whatever workspace the caller has switched into.
+ * tenant is a 404, the same answer as an unknown id, whatever workspace the caller has switched into.
  */
 const express = require('express');
 const router = express.Router();
@@ -34,11 +34,10 @@ const share = require('../lib/screen-share');
 // Device + its workspace + the caller's access, or null after answering.
 function loadDevice(req, res) {
   const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(String(req.params.id || ''));
-  if (!device) { res.status(404).json({ error: 'Device not found' }); return null; }
-  if (!device.workspace_id) { res.status(403).json({ error: 'Device not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  const ws = device && device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Device not found' }); return null; }
   const readOnly = !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer';
   return { device, ws, ctx, readOnly };
 }
@@ -113,22 +112,20 @@ router.get('/devices/:id', (req, res) => {
  */
 function accessFor(req, deviceId) {
   const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(String(deviceId || ''));
-  if (!device) return { status: 404, error: 'Device not found' };
-  if (!device.workspace_id) return { status: 403, error: 'Device not assigned to a workspace' };
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  const ws = device && device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) return { status: 403, error: 'Access denied' };
+  if (!ctx) return { status: 404, error: 'Device not found' };
   return { device, ws, readOnly: !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer' };
 }
 
 // A device group the caller can see, and its members in the group's own workspace.
 function loadGroupMembers(req, res, groupId) {
   const group = db.prepare('SELECT * FROM device_groups WHERE id = ?').get(String(groupId || ''));
-  if (!group) { res.status(404).json({ error: 'Group not found' }); return null; }
-  if (!group.workspace_id) { res.status(403).json({ error: 'Group not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(group.workspace_id);
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  const ws = group && group.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(group.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Group not found' }); return null; }
   const members = db.prepare(`SELECT d.id FROM devices d JOIN device_group_members m ON m.device_id = d.id
                               WHERE m.group_id = ? AND d.workspace_id = ? ORDER BY d.name COLLATE NOCASE`).all(group.id, group.workspace_id);
   return { group, ws, readOnly: !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer', ids: members.map((m) => m.id) };
@@ -328,7 +325,8 @@ router.put('/devices/:id/guest', (req, res) => {
 function loadWorkspace(req, res) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(String(req.params.wsId || ''));
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(ws ? 403 : 404).json({ error: ws ? 'Access denied' : 'Workspace not found' }); return null; }
+  // Another tenant's workspace answers like one that does not exist (#1040).
+  if (!ctx) { res.status(404).json({ error: 'Workspace not found' }); return null; }
   return ws;
 }
 

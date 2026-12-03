@@ -159,8 +159,9 @@ test('tenancy: another workspace cannot see, start, stop or configure our screen
     ['PUT', `/api/screen-share/devices/${DEV}/guest`, { enabled: true }],
     ['PUT', `/api/screen-share/workspace/${U.owner.ws}`, { enabled: false }],
   ]) {
+    // The same answer as an unknown id (cross-tenant-404-sweep-devices).
     const r = await call('outsider', m, p, b);
-    assert.equal(r.status, 403, `${m} ${p} -> ${r.status}`);
+    assert.equal(r.status, 404, `${m} ${p} -> ${r.status}`);
   }
   const anon = await call(null, 'POST', `/api/screen-share/devices/${DEV}`, {});
   assert.equal(anon.status, 401);

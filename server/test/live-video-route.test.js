@@ -60,7 +60,7 @@ test('live is OFF until all three gates are set, and the answer is always a usab
 
 test('another workspace cannot read this device\'s live descriptor', async () => {
   const r = await live(B.token, A.dev);
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 404, 'like an unknown id');
 });
 
 test('the signaling proxy refuses when live video is unavailable, without a sidecar to reach', async () => {
@@ -71,7 +71,7 @@ test('the signaling proxy refuses when live video is unavailable, without a side
 
 test('the signaling proxy is workspace-gated like the descriptor', async () => {
   const r = await jfetch(`/api/devices/${A.dev}/live/webrtc`, { method: 'POST', headers: { ...auth(B.token), 'Content-Type': 'application/sdp' }, body: 'v=0\r\n' });
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 404, 'like an unknown id');
 });
 
 test('a missing device is 404, not a crash', async () => {

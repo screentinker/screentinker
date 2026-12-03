@@ -9,7 +9,7 @@ const { db } = require('../db/database');
 // (content / widget / layout / playlist) must live in the same workspace as
 // the target. This closes a long-standing leak where POST accepted those
 // payload refs with no ownership check at all (only the target was checked).
-const { resourceAccess } = require('../lib/tenancy');
+const { resourceAccess, workspaceReachable } = require('../lib/tenancy');
 const { effectiveDeviceTz, isRealTimezone } = require('../lib/device-timezone');
 const { _localParts } = require('../lib/schedule-eval');
 const { resolveItemDuration } = require('../lib/item-duration');
@@ -243,11 +243,10 @@ function wallSchedulesAvailable() {
 // Load a schedule + access context, sending 403/404 on failure.
 function loadScheduleAccess(req, res, requireWrite) {
   const schedule = db.prepare('SELECT * FROM schedules WHERE id = ?').get(req.params.id);
-  if (!schedule) { res.status(404).json({ error: 'Schedule not found' }); return null; }
-  if (!schedule.workspace_id) { res.status(403).json({ error: 'Schedule not assigned to a workspace' }); return null; }
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(schedule.workspace_id);
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  const ws = schedule && schedule.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(schedule.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
-  if (!ctx) { res.status(403).json({ error: 'Access denied' }); return null; }
+  if (!ctx) { res.status(404).json({ error: 'Schedule not found' }); return null; }
   if (requireWrite && !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }
@@ -278,21 +277,29 @@ function workspaceAccess(req, workspaceId) {
 // layout_zones has no workspace_id of its own — a zone belongs to a layout, and the layout carries
 // the workspace. zone_id was the one polymorphic reference missing from the ownership checks, so a
 // schedule could be pointed at a zone in someone else's workspace.
-function checkZoneInWorkspace(zoneId, workspaceId) {
+//
+// ⚠️ A row of a workspace the caller cannot reach (or, where templates are not allowed, in no
+// workspace) is "not found", the same answer as an unknown id: the 403 told the caller the id exists
+// in some other tenant (#1040). The 403 stays for a workspace the caller can reach (an org owner
+// naming their other workspace's row).
+function checkZoneInWorkspace(req, zoneId, workspaceId) {
   const row = db.prepare(
     'SELECT l.workspace_id FROM layout_zones z JOIN layouts l ON l.id = z.layout_id WHERE z.id = ?'
   ).get(zoneId);
   if (!row) return { status: 404, error: 'zone not found' };
   if (row.workspace_id === workspaceId) return null;
   if (row.workspace_id == null) return null;          // platform-template layout
+  if (!workspaceReachable(req, row.workspace_id)) return { status: 404, error: 'zone not found' };
   return { status: 403, error: 'zone is not in this workspace' };
 }
 
-function checkRefInWorkspace(table, id, workspaceId, opts = { allowNullWorkspace: false }) {
+function checkRefInWorkspace(req, table, id, workspaceId, opts = { allowNullWorkspace: false }) {
   const row = db.prepare(`SELECT workspace_id FROM ${table} WHERE id = ?`).get(id);
-  if (!row) return { status: 404, error: `${table.replace(/_/g, ' ').slice(0, -1)} not found` };
+  const notFound = { status: 404, error: `${table.replace(/_/g, ' ').slice(0, -1)} not found` };
+  if (!row) return notFound;
   if (row.workspace_id === workspaceId) return null;
   if (opts.allowNullWorkspace && row.workspace_id == null) return null;
+  if (!workspaceReachable(req, row.workspace_id)) return notFound;
   return { status: 403, error: `${table.replace(/_/g, ' ').slice(0, -1)} is not in this workspace` };
 }
 
@@ -327,10 +334,8 @@ router.get('/', (req, res) => {
 // Get schedules for a device. Phase 2.2m: device access via workspace_id.
 router.get('/device/:deviceId', (req, res) => {
   const device = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(req.params.deviceId);
-  if (!device) return res.status(404).json({ error: 'Device not found' });
-  if (!device.workspace_id) return res.status(403).json({ error: 'Device not assigned to a workspace' });
-  const ctx = workspaceAccess(req, device.workspace_id);
-  if (!ctx) return res.status(403).json({ error: 'Access denied' });
+  // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+  if (!device || !workspaceAccess(req, device.workspace_id)) return res.status(404).json({ error: 'Device not found' });
 
   const schedules = db.prepare(getDeviceSchedulesQuery()).all(req.params.deviceId, req.params.deviceId, req.params.deviceId);
   res.json(schedules);
@@ -348,8 +353,8 @@ router.get('/week', (req, res) => {
   if (all && !scopeWorkspaceId) return res.json([]);
   if (device_id) {
     const device = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(device_id);
-    if (!device) return res.status(404).json({ error: 'Device not found' });
-    if (!device.workspace_id) return res.status(403).json({ error: 'Device not assigned to a workspace' });
+    // Unreachable or in no workspace: "not found", the same answer as an unknown id (#1040).
+    if (!device || !workspaceAccess(req, device.workspace_id)) return res.status(404).json({ error: 'Device not found' });
     scopeWorkspaceId = device.workspace_id;
   }
   const ctx = workspaceAccess(req, scopeWorkspaceId);
@@ -404,20 +409,20 @@ router.post('/', (req, res) => {
   let targetTz = null;
   if (device_id) {
     const device = db.prepare('SELECT workspace_id, timezone, reported_timezone, wall_id FROM devices WHERE id = ?').get(device_id);
-    if (!device) return res.status(404).json({ error: 'Device not found' });
+    // ⚠️ A target the caller cannot reach (or in no workspace) is "not found" like an unknown id,
+    // and that is decided BEFORE the wall-panel answer, which names the panel's wall (#1040).
+    if (!device || !workspaceReachable(req, device.workspace_id)) return res.status(404).json({ error: 'Device not found' });
     // A wall panel follows only its wall's schedules (services/scheduler.js) — one on the panel
     // would be saved and never run. Say what to do instead.
     if (device.wall_id && wallSchedulesAvailable()) {
       return res.status(409).json({ error: 'This screen is part of a video wall. Schedule the wall instead, so every panel switches together.', code: 'WALL_PANEL', wall_id: device.wall_id });
     }
-    if (!device.workspace_id) return res.status(403).json({ error: 'Device not assigned to a workspace' });
     targetWorkspaceId = device.workspace_id;
     targetTz = effectiveDeviceTz(device);
   }
   if (group_id) {
     const group = db.prepare('SELECT workspace_id, leader_device_id FROM device_groups WHERE id = ?').get(group_id);
-    if (!group) return res.status(404).json({ error: 'Group not found' });
-    if (!group.workspace_id) return res.status(403).json({ error: 'Group not assigned to a workspace' });
+    if (!group || !workspaceReachable(req, group.workspace_id)) return res.status(404).json({ error: 'Group not found' });
     targetWorkspaceId = group.workspace_id;
     // A group can span zones, so there is no single right answer. The leader defines the
     // group's wall clock; failing that, the oldest member that reports one. The resolved
@@ -426,8 +431,7 @@ router.post('/', (req, res) => {
   }
   if (wall_id) {
     const wall = db.prepare('SELECT id, workspace_id FROM video_walls WHERE id = ?').get(wall_id);
-    if (!wall) return res.status(404).json({ error: 'Video wall not found' });
-    if (!wall.workspace_id) return res.status(403).json({ error: 'Video wall not assigned to a workspace' });
+    if (!wall || !workspaceReachable(req, wall.workspace_id)) return res.status(404).json({ error: 'Video wall not found' });
     targetWorkspaceId = wall.workspace_id;
     targetTz = wallTz(wall_id);
   }
@@ -469,11 +473,11 @@ router.post('/', (req, res) => {
   ];
   for (const [table, id, allowNull] of refChecks) {
     if (!id) continue;
-    const err = checkRefInWorkspace(table, id, targetWorkspaceId, { allowNullWorkspace: allowNull });
+    const err = checkRefInWorkspace(req, table, id, targetWorkspaceId, { allowNullWorkspace: allowNull });
     if (err) return res.status(err.status).json({ error: err.error });
   }
   if (zone_id) {
-    const zErr = checkZoneInWorkspace(zone_id, targetWorkspaceId);
+    const zErr = checkZoneInWorkspace(req, zone_id, targetWorkspaceId);
     if (zErr) return res.status(zErr.status).json({ error: zErr.error });
   }
 
@@ -551,14 +555,6 @@ router.put('/:id', requireScheduleWrite, (req, res) => {
     return res.status(409).json({ error: 'This server cannot schedule video walls yet (the schedules table was not upgraded — see the server log).' });
   }
 
-  // CORPORATE: retargeting a schedule onto a screen/group head office's playlist covers is refused
-  // like creating one there. Editing a schedule that is already shadowed stays allowed.
-  if ((req.body.device_id !== undefined && req.body.device_id !== schedule.device_id)
-      || (req.body.group_id !== undefined && req.body.group_id !== schedule.group_id)
-      || (req.body.wall_id !== undefined && req.body.wall_id !== (schedule.wall_id || null))) {
-    if (scheduleTargetRefusal(req, res, newDeviceId, newGroupId, newWallId) === false) return;
-  }
-
   // For each field changing to a non-null value, verify the referenced row
   // lives in the schedule's workspace. Devices and groups must match exactly
   // (no NULL workspace path); content / widget / layout / playlist may be
@@ -572,21 +568,32 @@ router.put('/:id', requireScheduleWrite, (req, res) => {
     ['layouts',       req.body.layout_id,   schedule.layout_id,   true],
     ['playlists',     req.body.playlist_id, schedule.playlist_id, true],
   ];
-  if (req.body.device_id && req.body.device_id !== schedule.device_id && wallSchedulesAvailable()) {
-    const d = db.prepare('SELECT wall_id FROM devices WHERE id = ?').get(req.body.device_id);
-    if (d && d.wall_id) return res.status(409).json({ error: 'This screen is part of a video wall. Schedule the wall instead, so every panel switches together.', code: 'WALL_PANEL', wall_id: d.wall_id });
-  }
+  // ⚠️ Ownership first: the wall-panel and corporate refusals below describe the NEW target, so for
+  // another tenant's id they told the caller it exists (and its wall id). An unreachable id is
+  // "not found" like an unknown one (checkRefInWorkspace, #1040).
   for (const [table, newVal, oldVal, allowNull] of ownershipChecks) {
     if (newVal === undefined || newVal === oldVal || !newVal) continue;
-    const err = checkRefInWorkspace(table, newVal, schedule.workspace_id, { allowNullWorkspace: allowNull });
+    const err = checkRefInWorkspace(req, table, newVal, schedule.workspace_id, { allowNullWorkspace: allowNull });
     if (err) return res.status(err.status).json({ error: err.error });
   }
   // zone_id is a polymorphic layout-zone reference, not in ownershipChecks. POST validates it via
   // checkZoneInWorkspace; PUT did not, so a foreign zone_id (a zone on another workspace's layout)
   // could be written. Same guard here.
   if (req.body.zone_id !== undefined && req.body.zone_id && req.body.zone_id !== schedule.zone_id) {
-    const zErr = checkZoneInWorkspace(req.body.zone_id, schedule.workspace_id);
+    const zErr = checkZoneInWorkspace(req, req.body.zone_id, schedule.workspace_id);
     if (zErr) return res.status(zErr.status).json({ error: zErr.error });
+  }
+  if (req.body.device_id && req.body.device_id !== schedule.device_id && wallSchedulesAvailable()) {
+    const d = db.prepare('SELECT wall_id FROM devices WHERE id = ?').get(req.body.device_id);
+    if (d && d.wall_id) return res.status(409).json({ error: 'This screen is part of a video wall. Schedule the wall instead, so every panel switches together.', code: 'WALL_PANEL', wall_id: d.wall_id });
+  }
+
+  // CORPORATE: retargeting a schedule onto a screen/group head office's playlist covers is refused
+  // like creating one there. Editing a schedule that is already shadowed stays allowed.
+  if ((req.body.device_id !== undefined && req.body.device_id !== schedule.device_id)
+      || (req.body.group_id !== undefined && req.body.group_id !== schedule.group_id)
+      || (req.body.wall_id !== undefined && req.body.wall_id !== (schedule.wall_id || null))) {
+    if (scheduleTargetRefusal(req, res, newDeviceId, newGroupId, newWallId) === false) return;
   }
 
   // Times with Z or an offset become wall clock in the schedule's zone (see wallClockTimes): an

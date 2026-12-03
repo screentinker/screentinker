@@ -258,7 +258,9 @@ function resolveDevice(req, res) {
     return null;
   }
   if (device.workspace_id !== req.workspaceId) {
-    res.status(403).json({ error: 'Device belongs to a different workspace' });
+    // Another workspace's device answers like an unknown id (#1040). Only API tokens get here, and a
+    // token reaches only its own workspace, so every other workspace is out of reach.
+    res.status(404).json({ error: 'Device not found' });
     return null;
   }
   // API-token path: the device is only known here, so tell lib/traffic-ledger.js whose bytes these are.

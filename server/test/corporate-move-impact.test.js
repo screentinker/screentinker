@@ -193,10 +193,12 @@ test('moving a screen OUT from under head office needs no acknowledgement', asyn
 
 test("who may move: never a store editor; a workspace admin of both stores only when head office's playlist doesn't change", async () => {
   const d = mkDevice(A, 'Back');
+  // A store editor of A cannot reach C, so C answers like a workspace that does not exist.
   let r = await move('store', [d], C);
-  assert.equal(r.status, 403, JSON.stringify(r.body));
+  assert.equal(r.status, 404, JSON.stringify(r.body));
   r = await move('mgr', [d], B);
-  assert.equal(r.status, 403, 'mgr is not an admin of Store B');
+  // mgr cannot reach Store B at all, so it answers like a workspace that does not exist.
+  assert.equal(r.status, 404, 'mgr is not an admin of Store B');
   run("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_admin')", B, U.mgr.id);
   r = await move('mgr', [d], B);
   assert.equal(r.status, 403, JSON.stringify(r.body));
@@ -206,7 +208,7 @@ test("who may move: never a store editor; a workspace admin of both stores only 
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(wsOf(d), C);
   r = await move('outsider', [d], A);
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 404, 'an outsider reaches neither workspace');
 });
 
 test('⚠️ joining a group head office drives lists the store triggers it hides, and is refused until acknowledged', async () => {

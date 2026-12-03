@@ -225,14 +225,15 @@ test('screenshot: pre-TOTP token refused before the device lookup; full session 
 test('content gate: pre-TOTP token gets no more than an anonymous caller; full session reads', async () => {
   // Baseline: unreferenced content is not public.
   const anon = await jfetch(`/api/content/${S.contentId}/thumbnail`);
-  assert.equal(anon.status, 403, 'unreferenced content is not anonymously readable');
+  // Refused exactly like an unknown id (cross-tenant-404-public-content).
+  assert.equal(anon.status, 404, 'unreferenced content is not anonymously readable');
 
-  // The gate returns a boolean, so a refused token surfaces as the same 403 an anonymous
+  // The gate returns a boolean, so a refused token surfaces as the same 404 an anonymous
   // caller gets - the point is that it grants NOTHING extra.
   const mfa = await jfetch(`/api/content/${S.contentId}/thumbnail`, auth(S.mfaToken));
-  assert.equal(mfa.status, 403, 'pre-TOTP token unlocks no content');
+  assert.equal(mfa.status, 404, 'pre-TOTP token unlocks no content');
   const mfaFile = await jfetch(`/api/content/${S.contentId}/file`, auth(S.mfaToken));
-  assert.equal(mfaFile.status, 403, 'pre-TOTP token unlocks no file either');
+  assert.equal(mfaFile.status, 404, 'pre-TOTP token unlocks no file either');
 
   const okThumb = await fetch(`${BASE}/api/content/${S.contentId}/thumbnail`, auth(S.adminToken));
   await okThumb.arrayBuffer();
@@ -242,7 +243,7 @@ test('content gate: pre-TOTP token gets no more than an anonymous caller; full s
   assert.equal(okFile.status, 200, 'and the file');
 
   const rec = await jfetch(`/api/content/${S.contentId}/thumbnail`, auth(S.recoveryToken));
-  assert.equal(rec.status, 403, 'recovery identity has no workspace membership (unchanged)');
+  assert.equal(rec.status, 404, 'recovery identity has no workspace membership (refused like an unknown id)');
 });
 
 // ---------------------------------------------------------------------------

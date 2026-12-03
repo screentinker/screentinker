@@ -118,8 +118,10 @@ router.post('/playlists/:playlistId/items', (req, res) => {
   const content = db.prepare('SELECT id, workspace_id, duration_sec FROM content WHERE id = ?').get(content_id);
   if (!content) return res.status(404).json({ error: 'Content not found' });
   // cross-tenant guard: content must be in the token's bound workspace (or a template)
+  // An agency token reaches exactly one workspace, so another workspace's content answers like an
+  // unknown id: a 403 told the agency the id exists in some other tenant (#1040).
   if (content.workspace_id && content.workspace_id !== req.workspaceId) {
-    return res.status(403).json({ error: 'Content is not in this workspace' });
+    return res.status(404).json({ error: 'Content not found' });
   }
 
   let { duration_sec, days, start, end, start_date, end_date } = req.body;

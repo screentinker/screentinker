@@ -130,7 +130,7 @@ test('a wall takes a member, and then: a wall schedule is accepted, a schedule o
 test('another workspace cannot schedule this wall', async () => {
   const day = new Date().toISOString().slice(0, 10);
   const r = await jfetch('/api/schedules', send('POST', S.b, { wall_id: S.wall, start_time: `${day}T09:00:00`, end_time: `${day}T10:00:00` }));
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 404, 'like an unknown wall');
 });
 
 test('the calendar names the wall a schedule targets', async () => {
@@ -147,5 +147,5 @@ test('a command goes to every panel and is counted per panel', async () => {
   assert.equal(r.body.total, 1);
   assert.equal(r.body.sent + r.body.offline + r.body.unsupported, 1);
   assert.equal((await jfetch(`/api/walls/${S.wall}/command`, send('POST', S.a, { type: 'rm -rf' }))).status, 400);
-  assert.equal((await jfetch(`/api/walls/${S.wall}/command`, send('POST', S.b, { type: 'screen_on' }))).status, 403);
+  assert.equal((await jfetch(`/api/walls/${S.wall}/command`, send('POST', S.b, { type: 'screen_on' }))).status, 404, 'like an unknown wall');
 });

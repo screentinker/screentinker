@@ -90,14 +90,15 @@ test('a token reads a file of its own workspace that nothing references yet', as
 test('the session path and the anonymous path are as they were', async () => {
   const id = file(A, PNG);
   assert.equal((await call('GET', `/api/content/${id}/file`, A.jwt)).status, 200, 'a member session reads it');
-  assert.equal((await call('GET', `/api/content/${id}/file`, null)).status, 403, 'nobody reads an unreferenced file anonymously');
-  assert.equal((await call('GET', `/api/content/${id}/file`, 'st_' + 'x'.repeat(43))).status, 403, 'nor with a made-up token');
+  // Refused exactly like an unknown id (cross-tenant-404-public-content).
+  assert.equal((await call('GET', `/api/content/${id}/file`, null)).status, 404, 'nobody reads an unreferenced file anonymously');
+  assert.equal((await call('GET', `/api/content/${id}/file`, 'st_' + 'x'.repeat(43))).status, 404, 'nor with a made-up token');
 });
 
 test('a token does not read another workspace\'s unreferenced file', async () => {
   const theirs = file(B, PNG);
   const t = await apiToken(A, 'full');
-  assert.equal((await call('GET', `/api/content/${theirs}/file`, t.secret)).status, 403);
+  assert.equal((await call('GET', `/api/content/${theirs}/file`, t.secret)).status, 404);
 });
 
 test('a revoked token reads nothing', async () => {
@@ -105,7 +106,7 @@ test('a revoked token reads nothing', async () => {
   const t = await apiToken(A, 'read');
   assert.equal((await call('GET', `/api/content/${id}/file`, t.secret)).status, 200);
   db.prepare("UPDATE api_tokens SET revoked_at = strftime('%s','now') WHERE id = ?").run(t.id);
-  assert.equal((await call('GET', `/api/content/${id}/file`, t.secret)).status, 403);
+  assert.equal((await call('GET', `/api/content/${id}/file`, t.secret)).status, 404);
 });
 
 test('a token whose owner has left the workspace reads nothing', async () => {
@@ -119,5 +120,5 @@ test('a token whose owner has left the workspace reads nothing', async () => {
     .run(tid, crypto.createHash('sha256').update(secret).digest('hex'), secret.slice(0, 11), C.userId, A.wsId);
   assert.equal((await call('GET', `/api/content/${id}/file`, secret)).status, 200, 'while a member');
   db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(A.wsId, C.userId);
-  assert.equal((await call('GET', `/api/content/${id}/file`, secret)).status, 403, 'after leaving');
+  assert.equal((await call('GET', `/api/content/${id}/file`, secret)).status, 404, 'after leaving');
 });
