@@ -3355,7 +3355,7 @@ async function aiGenerate(container) {
   const targetId = s.id;
   const targetDeckId = state.deck && state.deck.id;
   try {
-    const out = await api.aiGenerateSlide(prompt);
+    const out = await api.aiGenerateSlide(prompt, aspectPixels());
 
     /*
      * ⚠️ THE USER HAS HAD UP TO 180 SECONDS TO MOVE. Writing to the captured slide object would

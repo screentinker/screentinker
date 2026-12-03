@@ -27,6 +27,8 @@ const { trimTrailing } = require('../lib/trim-trailing');
 const privateAi = require('../lib/private-ai');
 // Model discovery, classification and the advice shown after Save (docs/ai-settings.md).
 const aiModels = require('../lib/ai-models');
+// Planned layouts for generate-design / generate-slide: grid, roles, our own coordinates (lib/ai-layout.js).
+const aiLayout = require('../lib/ai-layout');
 
 /*
  * ⚠️ NOT 502, THOUGH THAT IS WHAT THESE FAILURES ARE. Cloudflare REPLACES a 502 body with its own
@@ -81,7 +83,7 @@ function designSystemPrompt(imagesAvailable) {
 ELEMENT is one of:
 {"type":"text","x":N,"y":N,"text":"STRING","fontSize":N,"color":"#RRGGBB","bold":true|false}
 {"type":"shape","x":N,"y":N,"width":N,"height":N,"color":"#RRGGBB","opacity":N}${imgLine}
-x, y, width, height are PERCENTAGES of the canvas (0-100). fontSize is a number where a big headline is about 90 and body text about 36. Use 3 to 6 elements: one bold headline, 1-2 supporting lines, and 0-2 shapes as colored accent bands behind/beside the text. Pick a tasteful, high-contrast palette that fits the request. Keep every element within 0-95 on both axes.${imgRules} Output JSON only.`;
+x, y, width, height are PERCENTAGES of the canvas (0-100). fontSize is a number where a big headline is about 90 and body text about 36. Use one text element per piece of information (at most 20 elements): never join several values into one line with separators like "|". Shapes can be colored panels or accent bands behind/beside the text. Pick a tasteful, high-contrast palette that fits the request. Keep every element within 0-95 on both axes.${imgRules} Output JSON only.`;
 }
 
 const clampN = (n, lo, hi, d) => { n = Number(n); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -111,11 +113,20 @@ function fitText(el) {
 
 // Never trust raw model output: cap count, clamp ranges, fix px-vs-% (models
 // often emit pixels), strip any HTML from text, validate colors, fit to canvas.
-function normalizeDesign(raw) {
+//
+// `laidOut`: the elements came from lib/ai-layout (planned path), which already fitted every text
+// to its own box with its own (narrower, more accurate) width estimate and placed regions so they
+// cannot overlap. fitText's conservative estimate would push right-aligned text left and
+// deoverlapTexts would push side-by-side values (home and away scores) down, so both are skipped;
+// every other check still runs. The planned path may also carry decorative panels on top of the 20
+// content elements, so its cap is 20 + the panel and accent allowances.
+function normalizeDesign(raw, opts = {}) {
+  const laidOut = !!(opts && opts.laidOut);
   const out = { background: hex(raw && raw.background, '#111827'), elements: [] };
   const bgPrompt = cleanText(raw && raw.background_prompt);
   if (bgPrompt) out.background_prompt = bgPrompt;
-  const els = Array.isArray(raw && raw.elements) ? raw.elements.slice(0, 20) : [];
+  const cap = laidOut ? aiLayout.MAX_CONTENT + aiLayout.MAX_PANELS + aiLayout.MAX_ACCENTS : 20;
+  const els = Array.isArray(raw && raw.elements) ? raw.elements.slice(0, cap) : [];
   for (const e of els) {
     if (!e || typeof e !== 'object') continue;
     if (e.type === 'image') {
@@ -136,7 +147,7 @@ function normalizeDesign(raw) {
         fontSize: clampN(e.fontSize, 12, 200, 48), fontFamily: 'Arial',
         color: hex(e.color, '#FFFFFF'), bold: !!e.bold, shadow: !!e.shadow,
       };
-      fitText(el);
+      if (!laidOut) fitText(el);
       out.elements.push(el);
     } else if (e.type === 'shape') {
       let w = Number(e.width), h = Number(e.height);
@@ -160,7 +171,7 @@ function normalizeDesign(raw) {
   const shapes = out.elements.filter((e) => e.type === 'shape');
   const images = out.elements.filter((e) => e.type === 'image').slice(0, 2);
   const texts = out.elements.filter((e) => e.type === 'text');
-  deoverlapTexts(texts);
+  if (!laidOut) deoverlapTexts(texts);
   out.elements = [...shapes, ...images, ...texts];
   return out;
 }
@@ -252,6 +263,8 @@ router.get('/settings', (req, res) => {
     has_image_key: !!(row && row.image_api_key_enc),
     configured: !!(row && row.base_url && row.model),
     image_configured: !!(row && row.image_base_url && row.image_provider),
+    // Settings > AI "Review layouts with a second AI pass" (lib/ai-layout critique). Off by default.
+    layout_review: layoutReviewOn(req.workspaceId),
     warnings: isWorkspaceAdmin(req) ? [...storedUrlWarnings(row), ...aiModels.settingsWarnings(row || {})] : [],
   });
 });
@@ -356,6 +369,22 @@ router.put('/settings', async (req, res) => {
     }
   }
   res.json({ ok: true, warnings: [...keyWarnings, ...aiModels.settingsWarnings(saved, lists)] });
+});
+
+/*
+ * PUT /api/ai/settings/layout (workspace admin): { layout_review: bool }.
+ *
+ * Its own route rather than a field of PUT /settings because the Local / private provider saves
+ * through routes/ai-private.js and never reaches that one, and this switch applies to both. Under
+ * /settings so the save limiter in server.js covers it. Creates the row when there is none yet.
+ */
+router.put('/settings/layout', (req, res) => {
+  if (!isWorkspaceAdmin(req)) return res.status(403).json({ error: 'Workspace admin required' });
+  const on = req.body && req.body.layout_review === true ? 1 : 0;
+  db.prepare(`INSERT INTO ai_settings (workspace_id, layout_review, updated_at) VALUES (?, ?, strftime('%s','now'))
+    ON CONFLICT(workspace_id) DO UPDATE SET layout_review = excluded.layout_review, updated_at = excluded.updated_at`).run(req.workspaceId, on);
+  logActivity(req.user.id, 'ai_settings_update', `layout review: ${on ? 'on' : 'off'}`, null, getClientIp(req), req.workspaceId);
+  res.json({ ok: true, layout_review: !!on });
 });
 
 // POST /api/ai/models: list the models the entered endpoint offers, each one classified
@@ -483,15 +512,16 @@ const SLIDE_KINDS = Object.keys(SLIDE_RENDER.KINDS || {})
  * Sizes are cqw (percent of the container's width), never px: a slide is authored once and lands on
  * panels from 720p to 4K.
  */
-function slideSystemPrompt() {
-  return `You are a presentation designer. The slide is 16:9. Respond with ONLY a JSON object (no prose, no markdown fences) shaped exactly:
+function slideSystemPrompt(ctx) {
+  const shape = ctx ? `${ctx.width}x${ctx.height} (${ctx.orientation}), read from about ${ctx.viewingDistanceM} m away` : '16:9';
+  return `You are a presentation designer. The slide is ${shape}. Respond with ONLY a JSON object (no prose, no markdown fences) shaped exactly:
 {"background":"#RRGGBB","elements":[ELEMENT,...],"fields":{"SLOT":"TEXT",...}}
 ELEMENT is:
 {"slot":"SLOT","kind":"${SLIDE_KINDS.join('|')}","box":{"x":N,"y":N,"w":N,"h":N},"style":{"color":"#RRGGBB","size_cqw":N,"weight":N,"align":"left|center|right","opacity":N,"radius_cqw":N},"motion":{"animation":"ANIM","delay":N,"duration":N}}
 SLOT is a short lowercase identifier like "title" or "point_1"; every TEXT element's slot must also appear in "fields" with its wording. "rule" and "box" are decoration and take no field.
 box.x/y/w/h are PERCENTAGES of the slide (0-100). size_cqw is text size as a percent of slide width: a headline is about 6, body about 3, a big stat about 12. weight is 100-900.
 ANIM is one of: ${SLIDE_ANIMATIONS.join(', ')}. Use motion sparingly — at most half the elements, delays under 1.5s.
-Use 2 to 6 elements: one "head", 1-4 "body" or "stat", and 0-2 "rule"/"box" as accent bands. Keep everything within 2-96 on both axes, pick a high-contrast palette, and put every word in "fields". Output JSON only.`;
+Use one text element per piece of information (at most 20 elements): never join several values into one string with separators like "|". Use "head" for the title, "stat" for big numbers and values, "body" for other text, and "rule"/"box" as accent bands or panels. Keep everything within 2-96 on both axes, pick a high-contrast palette, and put every word in "fields". Output JSON only.`;
 }
 
 /*
@@ -509,7 +539,9 @@ function normalizeSlideSpec(raw) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const KINDS = SLIDE_KINDS;
   const anims = SLIDE_ANIMATIONS;
-  const els = Array.isArray(src.elements) ? src.elements.slice(0, 8) : [];
+  // 20, not the renderer's 40: one element per data value needs more than the old 8, and 20 keeps a
+  // runaway answer legible. lib/slide-render MAX_ELEMENTS (40) still bounds what is rendered.
+  const els = Array.isArray(src.elements) ? src.elements.slice(0, 20) : [];
   const fieldsIn = (src.fields && typeof src.fields === 'object' && !Array.isArray(src.fields)) ? src.fields : {};
 
   const elements = [];
@@ -628,8 +660,130 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000 }
     const m = content.match(/\{[\s\S]*\}/);
     return { parsed: JSON.parse(m ? m[0] : content), row, key };
   } catch {
-    return { error: 'AI did not return a usable answer. Try rephrasing.', status: 502 };
+    // `junk`: the endpoint worked and answered with something that is not JSON. The planned path
+    // falls back on this (a different prompt may well work); an unreachable endpoint it does not.
+    return { error: 'AI did not return a usable answer. Try rephrasing.', status: 502, junk: true };
   }
+}
+
+/*
+ * ============ planned generation (lib/ai-layout.js): plan, fill, our coordinates ============
+ *
+ * ⚠️ AT MOST FOUR CHAT CALLS PER PRESS, ALL ON THE WORKSPACE'S OWN ENDPOINT. Plan, fill, the
+ * optional critique (Settings > AI, off by default) and, only if plan or fill came back as junk,
+ * the old one-shot prompt. Every call goes through askModelForJson, so each one gets the same
+ * endpoint allowlist, private-AI policy, ai-fetch SSRF guard, key scrubbing and failure logging as
+ * the single call it replaces. Text generation is bring-your-own only (hosted credits pay for
+ * images, see lib/ai-hosted.js), so there is nothing to charge here; the per-route rate limits in
+ * server.js still count presses, and the whole press shares one deadline rather than 180 s per call.
+ */
+const PLANNED_DEADLINE_MS = 240000;
+const MIN_CALL_MS = 15000;
+
+/** Canvas, orientation and viewing distance for a generate-* request: body, then the screen, then the workspace. */
+function layoutContextFor(req, target, imagesAvailable, overrides = {}) {
+  const b = { ...(req.body || {}), ...overrides };
+  let distance = Number(b.viewing_distance_m) || null;
+  let diagonal = Number(b.screen_diagonal_in) || null;
+  let width = Number(b.width) || null;
+  let height = Number(b.height) || null;
+  // A screen the sign is for, when the editor names one: only a device in this workspace.
+  if (typeof b.device_id === 'string' && b.device_id.length <= 64) {
+    try {
+      const d = db.prepare('SELECT orientation, screen_width, screen_height, a11y_viewing_distance_m, a11y_screen_diagonal_in FROM devices WHERE id = ? AND workspace_id = ?').get(b.device_id, req.workspaceId);
+      if (d) {
+        distance = distance || Number(d.a11y_viewing_distance_m) || null;
+        diagonal = diagonal || Number(d.a11y_screen_diagonal_in) || null;
+        if (!width && !height && Number(d.screen_width) > 0 && Number(d.screen_height) > 0) {
+          width = Number(d.screen_width); height = Number(d.screen_height);
+          const portrait = String(d.orientation || '').startsWith('portrait');
+          if (portrait !== height > width) [width, height] = [height, width];
+        }
+      }
+    } catch { /* an older schema: defaults below */ }
+  }
+  if (!distance || !diagonal) {
+    try {
+      const a = db.prepare('SELECT viewing_distance_m, screen_diagonal_in FROM a11y_settings WHERE workspace_id = ?').get(req.workspaceId);
+      if (a) { distance = distance || Number(a.viewing_distance_m) || null; diagonal = diagonal || Number(a.screen_diagonal_in) || null; }
+    } catch { /* no a11y table in a test fixture: defaults */ }
+  }
+  // The Designer canvas is always 1920x1080 (designer.js), whatever the request says.
+  if (target === 'design') { width = 1920; height = 1080; }
+  return aiLayout.layoutContext({ width, height, viewingDistanceM: distance, screenDiagonalIn: diagonal, target, imagesAvailable });
+}
+
+/** Settings > AI "Review layouts with a second AI pass" (default off). */
+function layoutReviewOn(workspaceId) {
+  try {
+    const r = db.prepare('SELECT layout_review FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
+    return !!(r && r.layout_review);
+  } catch { return false; }
+}
+
+/**
+ * Plan + fill + layout + lint (+ optional critique).
+ * Returns one of:
+ *   { layout, lint, archetype }   planned result, ready for toDesign / toSlide
+ *   { oneShot: parsed }           the model answered with a finished one-shot design: use it as is
+ *   { fallback: true }            plan or fill was junk: run the one-shot prompt
+ *   { error, status, code? }      a real failure (not configured, policy, unreachable): report it
+ */
+async function generatePlanned({ workspaceId, prompt, ctx, started = Date.now() }) {
+  const deadline = started + PLANNED_DEADLINE_MS;
+  const ask = (system, user) => askModelForJson({ workspaceId, system, user, timeoutMs: Math.max(MIN_CALL_MS, Math.min(180000, deadline - Date.now())) });
+  const archetype = aiLayout.detectArchetype(prompt);
+
+  const p1 = await ask(aiLayout.planPrompt(ctx, archetype), prompt);
+  if (p1.error && !p1.junk) return p1;
+  if (p1.parsed && aiLayout.looksOneShot(p1.parsed)) return { oneShot: p1.parsed };
+  let plan = p1.parsed ? aiLayout.normalizePlan(p1.parsed) : null;
+  // A junk plan for a recognised sign type still has a good grid to fill: the starter one.
+  if (!plan && archetype) plan = aiLayout.normalizePlan(archetype.grid);
+  if (!plan) return { fallback: true };
+
+  const p2 = await ask(aiLayout.fillPrompt(ctx, plan), prompt);
+  if (p2.error && !p2.junk) return p2;
+  if (p2.parsed && aiLayout.looksOneShot(p2.parsed)) return { oneShot: p2.parsed };
+  let fill = p2.parsed ? aiLayout.normalizeFill(p2.parsed, plan, ctx) : null;
+  if (!fill) return { fallback: true };
+
+  let layout = aiLayout.computeLayout(plan, fill, ctx);
+  let lint = aiLayout.lintLayout(layout, ctx);
+  let reviewed = false;
+
+  // Optional critique: edits words, sizes and colours only; the layout is recomputed and linted again.
+  if (layoutReviewOn(workspaceId) && deadline - Date.now() > MIN_CALL_MS) {
+    const p3 = await ask(aiLayout.critiquePrompt(), JSON.stringify(aiLayout.critiqueView(layout, lint, ctx)));
+    if (p3.parsed) {
+      const c = aiLayout.applyCritique(fill, p3.parsed);
+      if (c.applied) {
+        fill = c.fill;
+        layout = aiLayout.computeLayout(plan, fill, ctx);
+        lint = aiLayout.lintLayout(layout, ctx);
+      }
+      reviewed = true;
+    }
+    // A failed critique costs nothing: the linted layout above stands.
+  }
+  return { layout, lint, archetype, reviewed };
+}
+
+/* What the editor is told about a planned layout. Extra key: older editors ignore it. */
+function layoutSummary(planned) {
+  const notes = [];
+  const small = planned.lint.issues.filter((i) => i.code === 'too_small').length;
+  const cut = planned.lint.issues.filter((i) => i.code === 'text_cut').length;
+  if (small) notes.push(`${small} text element${small === 1 ? '' : 's'} may be too small to read from the viewing distance.`);
+  if (cut) notes.push(`${cut} text element${cut === 1 ? ' was' : 's were'} shortened to fit.`);
+  return {
+    planned: true,
+    archetype: planned.archetype ? planned.archetype.id : null,
+    regions: planned.layout.regions.length,
+    reviewed: !!planned.reviewed,
+    fixes: planned.lint.fixed,
+    notes,
+  };
 }
 
 /*
@@ -644,14 +798,35 @@ router.post('/generate-slide', async (req, res) => {
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
-  const out = await askModelForJson({
-    workspaceId: req.workspaceId,
-    system: slideSystemPrompt(),
-    user: prompt,
-  });
-  if (out.error) return res.status(out.status || 502).json({ error: out.error });
+  const started = Date.now();
+  const ctx = layoutContextFor(req, 'slide', false);
+  /*
+   * Planned first (lib/ai-layout.js): the model plans a grid and fills it by role, our code places
+   * everything. Junk from either pass falls back to the one-shot prompt below, so nothing that
+   * worked before stops working.
+   */
+  const planned = await generatePlanned({ workspaceId: req.workspaceId, prompt, ctx, started });
+  if (planned.error) return res.status(planned.status || 502).json({ error: planned.error });
 
-  const spec = normalizeSlideSpec(out.parsed);
+  let spec;
+  let layoutInfo = { planned: false };
+  if (planned.layout) {
+    spec = aiLayout.toSlide(planned.layout);
+    layoutInfo = layoutSummary(planned);
+  } else {
+    let parsed = planned.oneShot;
+    if (!parsed) {
+      const out = await askModelForJson({
+        workspaceId: req.workspaceId,
+        system: slideSystemPrompt(ctx),
+        user: prompt,
+        timeoutMs: Math.max(MIN_CALL_MS, Math.min(180000, started + PLANNED_DEADLINE_MS - Date.now())),
+      });
+      if (out.error) return res.status(out.status || 502).json({ error: out.error });
+      parsed = out.parsed;
+    }
+    spec = normalizeSlideSpec(parsed);
+  }
   /*
    * ⚠️ COUNT WORDS, NOT ELEMENTS. A model that answers entirely in `image` elements has every one
    * of them demoted to `body` (an image needs a content_id no model can know), leaving text
@@ -702,7 +877,7 @@ router.post('/generate-slide', async (req, res) => {
   logActivity(req.user.id, 'ai_generate_slide',
     `Generated a slide from a prompt (${template.elements.length} elements)`, null, getClientIp(req), req.workspaceId);
 
-  res.json({ template, fields, elements: template.elements.length, settle_sec: SLIDE_RENDER.settleTime(settled) });
+  res.json({ template, fields, elements: template.elements.length, settle_sec: SLIDE_RENDER.settleTime(settled), layout: layoutInfo });
 });
 
 // POST /api/ai/generate-design — editor+; proxies the workspace's endpoint
@@ -958,8 +1133,9 @@ function placeClear(box) {
 const MAX_BACKDROP_SPREAD = 70;
 const MAX_OPAQUE = 0.985;
 
-function layeredSystemPrompt(maxObjects) {
+function layeredSystemPrompt(maxObjects, ctx) {
   return 'You plan a digital-signage slide as SEPARATE LAYERS so each part can animate on its own.\n'
+    + (ctx ? aiLayout.canvasLine(ctx) + '\n' : '')
     + 'Answer with ONE JSON object and nothing else:\n'
     + '{"background_prompt":"...","headline":"...","subhead":"...",'
     + '"lettering":{"style":"...","backdrop":"green|magenta|blue"},'
@@ -1011,7 +1187,10 @@ router.post('/generate-layered', async (req, res) => {
 
   const plan = await askModelForJson({
     workspaceId: req.workspaceId,
-    system: layeredSystemPrompt(want),
+    // Canvas, orientation and viewing distance, as the planned generators get them. This route keeps
+    // its single plan call: its text is two fixed roles in a reserved zone, and every extra press
+    // already costs up to six image generations.
+    system: layeredSystemPrompt(want, layoutContextFor(req, 'slide', false, { width: W, height: H })),
     user: prompt,
   });
   if (plan.error) return res.status(plan.status === 400 ? 400 : UPSTREAM_STATUS).json({ error: plan.error });
@@ -1253,40 +1432,36 @@ router.post('/generate-design', async (req, res) => {
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
   const privateHosts = privateAi.privateHostsFor(req.workspaceId);
 
-  const key = decrypt(row.api_key_enc) || 'none';
-  const url = row.base_url.replace(/\/+$/, '') + '/chat/completions';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 180000); // local models can be slow
-  let aiRes;
-  try {
-    aiRes = await chatCompletions({
-      url, key, workspaceId: req.workspaceId, scope: 'chat',
-      logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, url),
-      body: {
-        model: row.model, temperature: 0.6, stream: false,
-        messages: [{ role: 'system', content: designSystemPrompt(imagesAvailable) }, { role: 'user', content: prompt }],
-      },
-      signal: controller.signal,
-      privateHosts,
-    });
-  } catch (e) {
-    clearTimeout(timer);
-    return res.status(UPSTREAM_STATUS).json({ error: 'Could not reach the AI endpoint: ' + (e.name === 'AbortError' ? 'timed out' : scrubSecrets(e.message, key)) });
+  /*
+   * Planned first (lib/ai-layout.js), on the Designer's fixed 1920x1080 canvas. Junk from the plan
+   * or fill pass falls back to the one-shot prompt, exactly as it ran before. Upstream failures are
+   * UPSTREAM_STATUS (400) here, as they always were on this route: see the note on that constant.
+   */
+  const started = Date.now();
+  const ctx = layoutContextFor(req, 'design', imagesAvailable);
+  const failed = (o) => res.status(o.status === 502 ? UPSTREAM_STATUS : (o.status || UPSTREAM_STATUS))
+    .json({ error: o.junk ? 'AI did not return a usable design. Try rephrasing.' : o.error, ...(o.code ? { code: o.code } : {}) });
+  const planned = await generatePlanned({ workspaceId: req.workspaceId, prompt, ctx, started });
+  if (planned.error) return failed(planned);
+  let design;
+  let layoutInfo = { planned: false };
+  if (planned.layout) {
+    design = normalizeDesign(aiLayout.toDesign(planned.layout, ctx), { laidOut: true });
+    layoutInfo = layoutSummary(planned);
+  } else {
+    let parsed = planned.oneShot;
+    if (!parsed) {
+      const out = await askModelForJson({
+        workspaceId: req.workspaceId,
+        system: designSystemPrompt(imagesAvailable),
+        user: prompt,
+        timeoutMs: Math.max(MIN_CALL_MS, Math.min(180000, started + PLANNED_DEADLINE_MS - Date.now())), // local models can be slow
+      });
+      if (out.error) return failed(out);
+      parsed = out.parsed;
+    }
+    design = normalizeDesign(parsed);
   }
-  clearTimeout(timer);
-  if (!aiRes.ok) {
-    const t = await aiRes.text().catch(() => '');
-    return res.status(UPSTREAM_STATUS).json({ error: `AI endpoint error ${aiRes.status}: ${t.slice(0, 150)}` });
-  }
-  let json;
-  try { json = await aiRes.json(); } catch { return res.status(UPSTREAM_STATUS).json({ error: 'AI returned non-JSON.' }); }
-  const content = (json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
-  let parsed;
-  try {
-    const m = content.match(/\{[\s\S]*\}/);
-    parsed = JSON.parse(m ? m[0] : content);
-  } catch { return res.status(UPSTREAM_STATUS).json({ error: 'AI did not return a usable design. Try rephrasing.' }); }
-  const design = normalizeDesign(parsed);
   if (!design.elements.length && !design.background_prompt) return res.status(UPSTREAM_STATUS).json({ error: 'AI returned an empty design. Try a more specific prompt.' });
 
   // Phase 2: generate the AI background + foreground images (best-effort: a failed
@@ -1316,7 +1491,7 @@ router.post('/generate-design', async (req, res) => {
   delete design.background_prompt;
 
   logActivity(req.user.id, 'ai_generate_design', `prompt: ${prompt.slice(0, 80)}${imagesAvailable ? ' (+images)' : ''}`, null, getClientIp(req), req.workspaceId);
-  res.json(design);
+  res.json({ ...design, layout: layoutInfo });
 });
 
 module.exports = router;
