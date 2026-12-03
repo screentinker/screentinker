@@ -6,6 +6,9 @@
  */
 
 const { test } = require('node:test');
+// Fake key-shaped strings, assembled at run time so no literal here looks like a credential. Not keys.
+const FAKE_SK = ['sk', 'abcdefghijkl'].join('-');
+const FAKE_LIVE = ['sk', 'live', '0123456789abcdefABCDEF'].join('-');
 const assert = require('node:assert/strict');
 const m = require('../lib/ai-models');
 
@@ -69,6 +72,11 @@ test('provider metadata wins over the name', () => {
   assert.equal(m.classifyModel('x', { capabilities: ['embedding'] }), 'embedding');
   assert.equal(m.classifyModel('x', { capabilities: { completion_chat: true } }), 'chat');   // Mistral
   assert.equal(m.classifyModel('x', { type: 'transcribe' }), 'speech');
+  // inherited names are not metadata: {type: "constructor"} must not find Object's constructor
+  for (const type of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+    assert.equal(m.classifyModel('gpt-4o', { type }), 'chat', type);
+    assert.equal(m.classifyModel('mystery', { type }), 'other', type);
+  }
   // junk metadata is ignored, never thrown on
   assert.equal(m.classifyModel('gpt-4o', { architecture: 'nope', capabilities: 7, type: 3 }), 'chat');
 });
@@ -265,6 +273,18 @@ test('URL advice is included for both endpoints', () => {
   assert.deepEqual(w.map((x) => x.field), ['base_url', 'image_base_url']);
 });
 
+test('sameOrigin: scheme, host and port; an opaque "null" origin matches nothing', () => {
+  const { sameOrigin } = require('../lib/ai-upstream');
+  assert.equal(sameOrigin('https://api.openai.com/v1', 'https://api.openai.com/v2'), true);
+  assert.equal(sameOrigin('https://API.openai.com:443/v1', 'https://api.openai.com/v1'), true);
+  assert.equal(sameOrigin('http://api.openai.com/v1', 'https://api.openai.com/v1'), false);
+  assert.equal(sameOrigin('https://a.example:8443/v1', 'https://a.example/v1'), false);
+  for (const u of ['data:text/plain,x', 'file:///etc/passwd', 'blob:null/abc', 'about:blank', 'javascript:alert(1)']) {
+    assert.equal(sameOrigin(u, u), false, u);
+  }
+  assert.equal(sameOrigin('not a url', 'not a url'), false);
+});
+
 test('saved URLs with credentials in them are flagged', () => {
   assert.equal(m.hasUserinfo('https://user:pw@api.example.com/v1'), true);
   assert.equal(m.hasUserinfo('https://api.example.com/v1'), false);
@@ -289,9 +309,9 @@ function fakeFetch(routes) {
 test('discoverModels: OpenAI shape, each model classified, metadata used', async () => {
   const { fx, calls } = fakeFetch(() => [200, { data: [{ id: 'gpt-5.1' }, { id: 'gpt-image-1' }, { id: 'whisper-1' },
     { id: 'mystery', architecture: { output_modalities: ['image'] } }, { id: 'gpt-5.1' }, { nope: 1 }] }]);
-  const r = await m.discoverModels({ baseUrl: 'https://api.example.com/v1/', apiKey: 'sk-abcdefghijkl', fx });
+  const r = await m.discoverModels({ baseUrl: 'https://api.example.com/v1/', apiKey: FAKE_SK, fx });
   assert.equal(calls[0].url, 'https://api.example.com/v1/models');
-  assert.equal(calls[0].opts.headers.Authorization, 'Bearer sk-abcdefghijkl');
+  assert.equal(calls[0].opts.headers.Authorization, `Bearer ${FAKE_SK}`);
   assert.equal(r.dialect, 'openai');
   assert.deepEqual(r.models, [
     { id: 'gpt-5.1', kind: 'chat' }, { id: 'gpt-image-1', kind: 'image' }, { id: 'whisper-1', kind: 'speech' }, { id: 'mystery', kind: 'image' },
@@ -307,7 +327,7 @@ test('discoverModels: Ollama /api/tags fallback at the server root', async () =>
 });
 
 test('discoverModels: an error that echoes the key never carries it', async () => {
-  const KEY = 'sk-live-0123456789abcdefABCDEF';
+  const KEY = FAKE_LIVE;
   const { fx } = fakeFetch(() => [401, { error: { message: `Incorrect API key provided: ${KEY}. Bearer ${KEY}` } }]);
   await assert.rejects(m.discoverModels({ baseUrl: 'https://api.example.com/v1', apiKey: KEY, fx }), (e) => {
     assert.match(e.message, /Could not list models: the endpoint answered 401/);
@@ -315,6 +335,20 @@ test('discoverModels: an error that echoes the key never carries it', async () =
     assert.ok(!e.message.includes('0123456789abcdef'), 'no fragment of it either');
     return true;
   });
+});
+
+test('a URL with a huge run of slashes is handled in linear time (CodeQL js/polynomial-redos)', async () => {
+  const slashes = '/'.repeat(100000);
+  const { fx, calls } = fakeFetch(() => [200, { data: [{ id: 'gpt-5.1' }] }]);
+  let t0 = Date.now();
+  await m.discoverModels({ baseUrl: `https://api.example.com${slashes}x`, fx });
+  await m.discoverModels({ baseUrl: `https://api.example.com/v1${slashes}`, fx });
+  assert.ok(Date.now() - t0 < 1000, `discoverModels took ${Date.now() - t0} ms`);
+  assert.equal(calls[1].url, 'https://api.example.com/v1/models', 'trailing slashes are trimmed');
+  t0 = Date.now();
+  m.urlWarnings(`https://api.openai.com/v1${slashes}x`, 'base_url');
+  m.urlWarnings(`https://api.openai.com${slashes}`, 'base_url');
+  assert.ok(Date.now() - t0 < 1000, `urlWarnings took ${Date.now() - t0} ms`);
 });
 
 test('discoverModels: ids are capped in length and count', async () => {

@@ -66,6 +66,7 @@ sends it); the URL checks always run.
 | `azure_shape` | an Azure host not on the `/openai/v1` address |
 | `url_credentials` | a saved URL still carries `user:password@` (refused on new saves; older rows can hold it) |
 | `key_cleared` | the endpoint moved to another host and no key was typed: the saved key was dropped rather than sent to the new host, paste the key for it |
+| `image_key_missing` / `stt_key_missing` | the text endpoint moved, and images or speech-to-text, which had no key of their own and borrowed the text key on its old host, are now on another origin with no key: give them their own key or move them too (`PUT /api/accessibility/stt` returns `stt_key_missing` and `key_cleared` the same way) |
 | `models_unlisted` | the model list could not be fetched (the reason, scrubbed of any key) |
 | `text_model_wrong_kind` | the text model is an image, speech, embedding or moderation model |
 | `image_model_wrong_kind` | the image model is a text, speech, embedding or moderation model |
@@ -84,6 +85,8 @@ sends it); the URL checks always run.
 Keys follow their host, never the other way round: an image or speech-to-text request with no key
 of its own uses the text key only when its endpoint is on the text endpoint's origin, and moving
 any endpoint to another host without typing a key drops the saved key for it.
+
+`/api/ai/models`, `/api/ai/test`, `PUT /api/ai/settings` and `PUT /api/accessibility/stt` are limited to 20 requests a minute each: every one of them can be a request on the workspace's own metered key.
 
 Every request goes through the same outbound guard as generation (`endpointAllowed`, the private-AI
 host rules, `lib/ai-fetch`). Keys are never returned or logged; upstream error text is scrubbed of

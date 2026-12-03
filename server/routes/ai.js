@@ -15,7 +15,7 @@ const { encrypt, decrypt } = require('../lib/secretbox');
 const { generateImage } = require('../lib/image-gen');
 const { stripTags } = require('../lib/strip-tags');
 const { aiFetch } = require('../lib/ai-fetch');
-const { chatCompletions, scrubSecrets } = require('../lib/ai-upstream');
+const { chatCompletions, scrubSecrets, sameOrigin } = require('../lib/ai-upstream');
 const { vetRequestHost } = require('../lib/storage/endpoint-guard');
 const fs = require('fs');
 const path = require('path');
@@ -200,10 +200,6 @@ function deoverlapTexts(texts) {
  * workspace's key to a server of their choosing and read it there. A different origin needs the
  * key typed again.
  */
-function sameOrigin(a, b) {
-  try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
-}
-
 /** The saved key that may be sent to `url`: the image key for its own endpoint, else the text key. */
 function savedKeyFor(workspaceId, url, which = 'chat') {
   const row = db.prepare('SELECT base_url, api_key_enc, image_base_url, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
@@ -297,7 +293,7 @@ router.put('/settings', async (req, res) => {
   const pol = await privateAi.policyCheck(req.workspaceId, [base_url, image_base_url]);
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
 
-  const existing = db.prepare('SELECT base_url, api_key_enc, image_base_url, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  const existing = db.prepare('SELECT base_url, api_key_enc, image_base_url, image_api_key_enc, stt_base_url, stt_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
   /*
    * ⚠️ A SAVED KEY DOES NOT FOLLOW THE ENDPOINT TO A NEW HOST. Moving base_url to another origin
    * without typing a key would otherwise send the old key there on the next request (and on this
@@ -343,6 +339,22 @@ router.put('/settings', async (req, res) => {
   // Not for a key the admin cleared on purpose in the same Save.
   const meant = { base_url: !!(req.body && req.body.clear_key), image_base_url: !!(req.body && req.body.clear_image_key) };
   const keyWarnings = cleared.filter((f) => !meant[f]).map((field) => ({ code: 'key_cleared', field, params: {} }));
+  /*
+   * Images and speech-to-text with no key of their own borrow the text key on its origin. When the
+   * text endpoint moves, an endpoint that borrowed it before and is now on another origin gets no
+   * key at all: say so rather than let the next generation fail with a 401.
+   */
+  if (existing) {
+    const borrowed = (url) => !!(existing.api_key_enc && existing.base_url && url && sameOrigin(url, existing.base_url));
+    if (image_provider === 'openai' && image_base_url && !image_api_key_enc && !existing.image_api_key_enc && borrowed(existing.image_base_url)
+        && !(api_key_enc && sameOrigin(image_base_url, base_url))) {
+      keyWarnings.push({ code: 'image_key_missing', field: 'image_base_url', params: {} });
+    }
+    if (existing.stt_base_url && !existing.stt_api_key_enc && borrowed(existing.stt_base_url)
+        && !(api_key_enc && sameOrigin(existing.stt_base_url, base_url))) {
+      keyWarnings.push({ code: 'stt_key_missing', field: 'stt_base_url', params: {} });
+    }
+  }
   res.json({ ok: true, warnings: [...keyWarnings, ...aiModels.settingsWarnings(saved, lists)] });
 });
 

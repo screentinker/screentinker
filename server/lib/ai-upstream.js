@@ -143,4 +143,17 @@ async function chatCompletions({ url, key, body, signal, privateHosts, workspace
   };
 }
 
-module.exports = { chatCompletions, warnUpstreamFailure, scrubSecrets, isTemperatureRejection, errorParam, hostOf };
+/*
+ * Same scheme, host and port: the rule for where a saved key may be sent (routes/ai.js,
+ * lib/a11y/captions.js). An opaque origin ("null": data:, file:, blob: and friends) never matches
+ * anything, not even itself.
+ */
+function sameOrigin(a, b) {
+  try {
+    const x = new URL(a).origin;
+    const y = new URL(b).origin;
+    return x !== 'null' && y !== 'null' && x === y;
+  } catch { return false; }
+}
+
+module.exports = { chatCompletions, warnUpstreamFailure, scrubSecrets, isTemperatureRejection, errorParam, hostOf, sameOrigin };

@@ -331,6 +331,45 @@ test('speech-to-text: the text key is reused only on the text origin, and an STT
   assert.equal(r.settings.has_key, false, 'a new host drops the old STT key');
 });
 
+test('PUT: moving the text endpoint warns when images / speech-to-text lose the key they borrowed', async () => {
+  // Image and STT on the text origin with no keys of their own: they borrowed the text key.
+  saveRow({ base_url: BASE, api_key_enc: encrypt(KEY), model: 'gpt-5.1', image_base_url: BASE, image_provider: 'openai', image_model: 'gpt-image-1' });
+  db.prepare('UPDATE ai_settings SET stt_base_url = ?, stt_model = ?, stt_api_key_enc = NULL WHERE workspace_id = ?').run(BASE, 'whisper-1', WS);
+  const r = await put({ base_url: IMG_BASE, api_key: OTHER_KEY, model: 'gpt-5.1', image_provider: 'openai', image_base_url: BASE, image_model: 'gpt-image-1' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.warnings.map((w) => w.code), ['image_key_missing', 'stt_key_missing']);
+  // Moving everything together keeps the borrowing working: no warning.
+  saveRow({ base_url: BASE, api_key_enc: encrypt(KEY), model: 'gpt-5.1', image_base_url: BASE, image_provider: 'openai', image_model: 'gpt-image-1' });
+  db.prepare('UPDATE ai_settings SET stt_base_url = NULL, stt_api_key_enc = NULL WHERE workspace_id = ?').run(WS);
+  const ok = await put({ base_url: IMG_BASE, api_key: OTHER_KEY, model: 'gpt-5.1', image_provider: 'openai', image_base_url: IMG_BASE, image_model: 'gpt-image-1' });
+  assert.deepEqual(ok.json.warnings, []);
+});
+
+test('saveStt says when its key was dropped, or when it is left with none', () => {
+  const captions = require('../lib/a11y/captions');
+  saveRow({ base_url: BASE, api_key_enc: encrypt(KEY), model: 'gpt-5.1' });
+  let r = captions.saveStt(db, WS, { base_url: IMG_BASE, model: 'whisper-1', api_key: OTHER_KEY });
+  assert.deepEqual(r.warnings, []);
+  r = captions.saveStt(db, WS, { base_url: 'http://127.0.0.1:1/v1', model: 'whisper-1' });
+  assert.deepEqual(r.warnings.map((w) => w.code), ['key_cleared']);
+  // On the text origin with no key of its own: borrows the text key, nothing to say.
+  r = captions.saveStt(db, WS, { base_url: BASE, model: 'whisper-1' });
+  assert.deepEqual(r.warnings, []);
+  // Leaving the text origin with no key: it had one (borrowed), now it has none.
+  r = captions.saveStt(db, WS, { base_url: IMG_BASE, model: 'whisper-1' });
+  assert.deepEqual(r.warnings.map((w) => w.code), ['stt_key_missing']);
+});
+
+test('the Settings > AI calls are rate limited per route, not only by the backstop', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  for (const line of ["app.use('/api/ai/models', rateLimit(60000, 20));", "app.use('/api/ai/test', rateLimit(60000, 20));",
+    "app.use('/api/ai/settings', saveLimit(rateLimit(60000, 20)));", "app.use('/api/accessibility/stt', saveLimit(rateLimit(60000, 20)));"]) {
+    assert.ok(src.includes(line), line);
+  }
+  // ...and registered before the AI router, so they run first.
+  assert.ok(src.indexOf("app.use('/api/ai/test', rateLimit") < src.indexOf('for (const r of JWT_ONLY_ROUTERS)'));
+});
+
 /* ================================================================== GET */
 
 test('GET /settings: an older row with credentials in its URL is shown clean, with a warning, to admins only', async () => {

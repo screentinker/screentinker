@@ -133,7 +133,8 @@ router.put('/stt', (req, res) => {
     before: { base_url: before.base_url, model: before.model, has_key: before.has_key },
     after: { base_url: out.settings.base_url, model: out.settings.model, has_key: out.settings.has_key },
   });
-  res.json(out.settings);
+  // Advice only, as PUT /api/ai/settings gives (key_cleared, stt_key_missing).
+  res.json({ ...out.settings, warnings: out.warnings || [] });
 });
 
 /* ---------------------------------------------------------------- captions */

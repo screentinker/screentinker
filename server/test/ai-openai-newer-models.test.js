@@ -198,12 +198,20 @@ test('logBody false (private AI) logs status/host/model but none of the body', a
   assert.ok(!warned[0].includes('secret sign text'));
 });
 
+/*
+ * Fake key-shaped strings are assembled at run time, so no literal in this file looks like a
+ * credential to a secret scanner. They are not keys.
+ */
+const FAKE_SK_PROJ = ['sk', 'proj', 'ABCDEFGH123'].join('-');
+const FAKE_XAI = ['xai', 'ABCDEFGH123'].join('-');
+const FAKE_GOOGLE = 'AI' + 'za' + 'Sy' + 'A1234567890abcdefghijklmnopqrstuv';
+
 test('scrubSecrets: the key, Bearer tokens and sk-/xai- shapes', () => {
-  const s = scrubSecrets(`a ${KEY} b Bearer abcdefgh12345 c sk-proj-ABCDEFGH123 d xai-ABCDEFGH123`, KEY);
+  const s = scrubSecrets(`a ${KEY} b Bearer abcdefgh12345 c ${FAKE_SK_PROJ} d ${FAKE_XAI}`, KEY);
   assert.ok(!s.includes(KEY));
   assert.ok(!s.includes('abcdefgh12345'));
-  assert.ok(!s.includes('sk-proj-ABCDEFGH123'));
-  assert.ok(!s.includes('xai-ABCDEFGH123'));
+  assert.ok(!s.includes(FAKE_SK_PROJ));
+  assert.ok(!s.includes(FAKE_XAI));
 });
 
 test('scrubSecrets: URL userinfo, JSON-escaped Bearer, Google keys, labelled 32-hex keys', () => {
@@ -215,8 +223,8 @@ test('scrubSecrets: URL userinfo, JSON-escaped Bearer, Google keys, labelled 32-
   const slashKey = 'abc/def+ghi/jkl';
   const j = scrubSecrets(`x ${slashKey} y ${slashKey.split('/').join('\\/')}`, slashKey);
   assert.ok(!j.includes('def+ghi'), j);
-  const g = scrubSecrets('key AIzaSyA1234567890abcdefghijklmnopqrstuv here');
-  assert.ok(!g.includes('AIzaSyA1234567890'), g);
+  const g = scrubSecrets(`key ${FAKE_GOOGLE} here`);
+  assert.ok(!g.includes(FAKE_GOOGLE.slice(0, 17)), g);
   const hex = '0123456789abcdef0123456789abcdef';
   const a = scrubSecrets(`api-key: ${hex} and "token":"${hex}" but id ${hex}`);
   assert.equal(a.split(hex).length - 1, 1, 'labelled keys go, a bare id stays: ' + a);
@@ -484,6 +492,80 @@ test('⚠️ AI settings refuse a URL with a username or password, and nothing i
     assert.equal(r.status, 200, 'a clean URL still saves');
     const audit = JSON.stringify(db.prepare("SELECT details FROM activity_log WHERE action = 'ai_settings_update'").all());
     assert.ok(!audit.includes('s3cretpw'));
+  } finally {
+    server.close();
+  }
+});
+
+test('⚠️ generate-background with a blank image key reuses the text key (same origin; absorbed from #1061)', async () => {
+  const express = require('express');
+  const { db } = require('../db/database');
+  const { requireAuth, generateToken } = require('../middleware/auth');
+  const { resolveTenancy } = require('../lib/tenancy');
+  const { encrypt } = require('../lib/secretbox');
+  const O = 'org-newer-bg', WS = 'ws-newer-bg', U = 'u-newer-bg';
+  db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUES (?,?,'x','user','bg')").run(U, 'bg@newer.local');
+  db.prepare('INSERT OR IGNORE INTO organizations (id,name,owner_user_id) VALUES (?,?,?)').run(O, 'Org', U);
+  db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS, O, 'Main');
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,'workspace_editor')").run(WS, U);
+  db.prepare('INSERT OR REPLACE INTO ai_settings (workspace_id, base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc) VALUES (?,?,?,?,?,?,?,NULL)')
+    .run(WS, BASE, encrypt(KEY), 'gpt-6.1-terra', BASE, 'gpt-image-2.5-flare', 'openai');
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ai', requireAuth, resolveTenancy, require('../routes/ai'));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  stub.handler = () => imgOk();
+  try {
+    const user = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(U);
+    // generate-layered asks the chat model for a plan first, then calls the same generateAndIngest.
+    for (const route of ['generate-background']) {
+      stub.calls.length = 0;
+      await fetch(`http://127.0.0.1:${server.address().port}/api/ai/${route}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${generateToken(user, WS)}` },
+        body: JSON.stringify({ prompt: 'a basketball court at night' }),
+      });
+      const img = stub.calls.filter((c) => c.url === '/v1/images/generations');
+      assert.ok(img.length >= 1, `${route} reached the image endpoint`);
+      assert.equal(img[0].auth, `Bearer ${KEY}`, `${route} reused the text key, not "none"`);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('a blank image key is NOT reused on a different image host', async () => {
+  const express = require('express');
+  const { db } = require('../db/database');
+  const { requireAuth, generateToken } = require('../middleware/auth');
+  const { resolveTenancy } = require('../lib/tenancy');
+  const { encrypt } = require('../lib/secretbox');
+  const O = 'org-newer-bg2', WS = 'ws-newer-bg2', U = 'u-newer-bg2';
+  db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUES (?,?,'x','user','bg2')").run(U, 'bg2@newer.local');
+  db.prepare('INSERT OR IGNORE INTO organizations (id,name,owner_user_id) VALUES (?,?,?)').run(O, 'Org', U);
+  db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS, O, 'Main');
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,'workspace_editor')").run(WS, U);
+  const otherOrigin = BASE.replace('127.0.0.1', 'localhost');
+  db.prepare('INSERT OR REPLACE INTO ai_settings (workspace_id, base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc) VALUES (?,?,?,?,?,?,?,NULL)')
+    .run(WS, BASE, encrypt(KEY), 'gpt-6.1-terra', otherOrigin, 'gpt-image-2.5-flare', 'openai');
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ai', requireAuth, resolveTenancy, require('../routes/ai'));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  stub.handler = () => imgOk();
+  try {
+    stub.calls.length = 0;
+    const user = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(U);
+    await fetch(`http://127.0.0.1:${server.address().port}/api/ai/generate-background`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${generateToken(user, WS)}` },
+      body: JSON.stringify({ prompt: 'x' }),
+    });
+    assert.ok(stub.calls.length >= 1, 'the image endpoint was reached, so the check below means something');
+    for (const c of stub.calls) assert.ok(!c.auth.includes(KEY), 'the text key never went to another origin');
   } finally {
     server.close();
   }

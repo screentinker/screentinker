@@ -20,6 +20,8 @@
 
 const { aiFetch } = require('./ai-fetch');
 const { scrubSecrets } = require('./ai-upstream');
+// Linear, unlike /\/+$/ on a long run of slashes (lib/trim-trailing.js).
+const { trimTrailing } = require('./trim-trailing');
 
 const KINDS = Object.freeze(['chat', 'image', 'speech', 'embedding', 'moderation', 'other']);
 const MAX_MODELS = 300;
@@ -53,13 +55,14 @@ function kindFromName(id) {
   return null;
 }
 
-const TYPE_WORDS = {
+// A null-prototype map: provider metadata is untrusted, and {type: "constructor"} must not find Object's.
+const TYPE_WORDS = Object.assign(Object.create(null), {
   llm: 'chat', vlm: 'chat', chat: 'chat', language: 'chat', code: 'chat', text: 'chat', completion: 'chat',
   embedding: 'embedding', embeddings: 'embedding',
   image: 'image', images: 'image', 'image-generation': 'image', image_generation: 'image', 'text-to-image': 'image',
   audio: 'speech', speech: 'speech', tts: 'speech', stt: 'speech', transcription: 'speech', transcribe: 'speech', 'text-to-speech': 'speech',
   moderation: 'moderation', rerank: 'other', video: 'other',
-};
+});
 
 /*
  * What the provider says about a model, when it says anything:
@@ -91,7 +94,7 @@ function kindFromMeta(meta) {
   }
   if (typeof meta.type === 'string') {
     const k = TYPE_WORDS[meta.type.toLowerCase()];
-    if (k) return k;
+    if (typeof k === 'string') return k;
   }
   return null;
 }
@@ -199,7 +202,7 @@ function namesFromOllama(j) {
  * the upstream text is scrubbed of the key and anything key-shaped, and cut short.
  */
 async function discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs = 15000, fx = aiFetch }) {
-  const base = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const base = trimTrailing(String(baseUrl || '').trim(), '/');
   const key = apiKey || 'none';
   const get = async (url) => {
     const controller = new AbortController();
@@ -299,7 +302,7 @@ function urlWarnings(rawUrl, field) {
   let u;
   try { u = new URL(rawUrl); } catch { return out; }
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
-  const path = u.pathname.replace(/\/+$/, '');
+  const path = trimTrailing(u.pathname, '/');
 
   for (const [re, suggest] of NOT_API_SITES) {
     if (re.test(host)) {

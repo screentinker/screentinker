@@ -67,9 +67,7 @@ function endpointAllowed(url, workspaceId) {
   return require('../../routes/ai').endpointAllowed(url, workspaceId);
 }
 
-function sameOrigin(a, b) {
-  try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
-}
+const { sameOrigin } = require('../ai-upstream');
 
 /*
  * The key a transcription request sends: the speech-to-text key, or (Settings > AI "same endpoint
@@ -91,17 +89,30 @@ function saveStt(db, workspaceId, body) {
   if (base && !endpointAllowed(base, workspaceId)) return { ok: false, error: 'Endpoint URL not allowed (private/internal addresses are blocked on this instance).' };
   // No control characters: the model name is written into a multipart body as a field value.
   const model = b.model !== undefined ? String(b.model || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120) : (cur.stt_model || '');
+  const warnings = [];
+  const typedKey = typeof b.api_key === 'string' && b.api_key.length > 0;
   let keyEnc = cur.stt_api_key_enc || null;
   // ⚠️ A saved key does not follow the endpoint to another host (the rule PUT /api/ai/settings keeps).
-  if (keyEnc && base && !sameOrigin(base, cur.stt_base_url || '')) keyEnc = null;
-  if (typeof b.api_key === 'string' && b.api_key.length) keyEnc = encrypt(b.api_key.slice(0, 500));
+  if (keyEnc && base && !typedKey && !b.clear_key && !sameOrigin(base, cur.stt_base_url || '')) {
+    keyEnc = null;
+    warnings.push({ code: 'key_cleared', field: 'stt_base_url', params: {} });
+  }
+  if (typedKey) keyEnc = encrypt(b.api_key.slice(0, 500));
   if (b.clear_key) keyEnc = null;
+  // No key of its own and not on the text endpoint's origin: transcription goes out with none.
+  if (base && !keyEnc && !b.clear_key) {
+    let text = null;
+    try { text = db.prepare('SELECT base_url, api_key_enc FROM ai_settings WHERE workspace_id = ?').get(workspaceId); } catch { /* */ }
+    const textKeyHere = !!(text && text.api_key_enc && text.base_url && sameOrigin(base, text.base_url));
+    const hadOne = !!cur.stt_api_key_enc || !!(text && text.api_key_enc && text.base_url && cur.stt_base_url && sameOrigin(cur.stt_base_url, text.base_url));
+    if (!textKeyHere && hadOne && !warnings.length) warnings.push({ code: 'stt_key_missing', field: 'stt_base_url', params: {} });
+  }
   db.prepare(`INSERT INTO ai_settings (workspace_id, stt_base_url, stt_model, stt_api_key_enc, updated_at)
               VALUES (?,?,?,?,strftime('%s','now'))
               ON CONFLICT(workspace_id) DO UPDATE SET stt_base_url = excluded.stt_base_url, stt_model = excluded.stt_model,
                 stt_api_key_enc = excluded.stt_api_key_enc, updated_at = excluded.updated_at`)
     .run(workspaceId, base || null, model || null, keyEnc);
-  return { ok: true, settings: getStt(db, workspaceId) };
+  return { ok: true, settings: getStt(db, workspaceId), warnings };
 }
 
 /* ---------------------------------------------------------------- VTT */
