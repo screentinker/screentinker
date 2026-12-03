@@ -199,6 +199,33 @@ test('no view fetches "the whole library" through the 100-item endpoint', () => 
     'these fetch the whole library through an endpoint that returns 100 items — use api.getAllContent()');
 });
 
+test('two backfills at once (background and cut-out buttons) add a missing file once', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'views', 'slides.js'), 'utf8').replace(/\r\n/g, '\n');
+  const from = src.indexOf('const contentGone = new Set();');
+  const fnAt = src.indexOf('async function loadDeckContent(container) {');
+  const to = src.indexOf('\n}\n', fnAt) + 3;
+  assert.ok(from > 0 && fnAt > from && to > fnAt);
+  const deck = { id: 'd' };
+  const state = { deck, contentIndex: [{ id: 'new' }] };
+  const release = [];
+  const ctx = {
+    state,
+    deckContentIds: () => ['old1'],
+    indexRow: (c) => ({ id: c.id }),
+    paintAll() {},
+    api: { getContentItem: (id) => new Promise((res) => release.push(() => res({ id }))) },
+  };
+  require('vm').runInNewContext(src.slice(from, to) + '\nthis.loadDeckContent = loadDeckContent;', ctx);
+  const container = { querySelector: () => null };
+  const a = ctx.loadDeckContent(container);
+  // The other button's loadContent() swaps the index meanwhile, and its own backfill starts.
+  state.contentIndex = [{ id: 'new' }];
+  const b = ctx.loadDeckContent(container);
+  release.splice(0).forEach((r) => r());
+  await Promise.all([a, b]);
+  assert.deepEqual(state.contentIndex.map((c) => c.id), ['new', 'old1']);
+});
+
 test('no view lists the library from ONE page of GET /content (#1068)', () => {
   /*
    * ⚠️ THE SAME CLASS, SPELLED WITHOUT getContent(). The guard above looks for a bare

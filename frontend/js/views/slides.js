@@ -3841,8 +3841,12 @@ async function loadDeckContent(container) {
     if (err && err.status === 404) contentGone.add(id);
     return null;
   })));
-  const found = rows.filter((c) => c && c.id && !have.has(c.id)).map(indexRow);
-  if (!found.length || state.deck !== deck) return;
+  if (state.deck !== deck || !Array.isArray(state.contentIndex)) return;
+  // Checked against the index as it is now: a second backfill (the background and cut-out buttons
+  // run at once) or a loadContent() may have changed it during the awaits.
+  const now = new Set(state.contentIndex.map((c) => c.id));
+  const found = rows.filter((c) => c && c.id && !now.has(c.id) && (now.add(c.id), true)).map(indexRow);
+  if (!found.length) return;
   state.contentIndex.push(...found);
   if (container.querySelector('#stage')) paintAll(container);
 }
