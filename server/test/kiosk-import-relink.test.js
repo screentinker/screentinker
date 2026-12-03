@@ -81,7 +81,7 @@ before(async () => {
   const page2 = await api('/api/kiosk', J(owner.token, { name: 'Menu' }));
   ids.page2 = page2.body.id;
 
-  // A content item one page's button plays: the page's config names it by id.
+  // A content item the page shows as its logo: the page's logoUrl names its file by content id.
   {
     const raw0 = dbHandle();
     try {
@@ -89,7 +89,7 @@ before(async () => {
       raw0.prepare("INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type) VALUES (?, ?, ?, 'promo.png', '', 'image/png')")
         .run(ids.content, owner.user.id, ws);
       raw0.prepare('UPDATE kiosk_pages SET config = ? WHERE id = ?')
-        .run(JSON.stringify({ title: 'Lobby', buttons: [{ label: 'Promo', action: 'content', content_id: ids.content }] }), ids.page);
+        .run(JSON.stringify({ title: 'Lobby', logoUrl: `/uploads/content/${ids.content}.png`, buttons: [] }), ids.page);
     } finally { raw0.close(); }
   }
 
@@ -249,7 +249,7 @@ test('an imported kiosk page names the IMPORTED content, not the source workspac
     assert.ok(content, 'content imported');
     const page = raw.prepare("SELECT config FROM kiosk_pages WHERE workspace_id = ? AND name = 'Lobby'").get(ws);
     const cfg = JSON.parse(page.config);
-    assert.equal(cfg.buttons[0].content_id, content.id, 'the page still names the source workspace\'s content');
+    assert.equal(cfg.logoUrl, `/uploads/content/${content.id}.png`, 'the page still names the source workspace\'s content');
     assert.ok(!page.config.includes(ids.content));
   } finally { raw.close(); }
 });

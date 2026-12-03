@@ -505,8 +505,9 @@ function relinkKioskUrls(configText, kioskMap) {
 }
 
 /*
- * Content ids inside an imported kiosk page's config (a button that plays a content item) are
- * rewritten to the content this import created, as lib/device-bring.js does for a moved screen.
+ * Content ids inside an imported kiosk page's config (a URL field such as logoUrl naming an
+ * uploaded file, /uploads/content/<content id>.png) are rewritten to the content this import
+ * created, as lib/device-bring.js does for a moved screen.
  * An id that is not in the map is left as written.
  */
 const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
