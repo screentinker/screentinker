@@ -1,7 +1,7 @@
 'use strict';
 
 // Every request here goes to an admin-configured endpoint, or to a URL one returned: lib/ai-fetch.
-const { aiFetch } = require('./ai-fetch');
+const { aiFetch, isTimeoutError } = require('./ai-fetch');
 const { warnUpstreamFailure, scrubSecrets, errorParam } = require('./ai-upstream');
 
 // #41 Phase 2: text-to-image for AI signage. Two backends, both BYO/self-hostable:
@@ -233,7 +233,8 @@ async function generateImage(opts) {
   const onOuter = () => controller.abort();
   if (outer) outer.addEventListener('abort', onOuter, { once: true });
   // 3.0 Private AI: the one LAN host an operator allowed for this organization (lib/ai-fetch.js).
-  const fx = opts.privateHosts ? (u, o) => aiFetch(u, { ...o, privateHosts: opts.privateHosts }) : aiFetch;
+  // workspaceId: every redirect hop is held to the organization's "only private AI" policy (lib/ai-fetch).
+  const fx = (opts.privateHosts || opts.workspaceId) ? (u, o) => aiFetch(u, { ...o, privateHosts: opts.privateHosts, workspaceId: opts.workspaceId }) : aiFetch;
   try {
     if (provider === 'openai' || provider === 'sdcpp') {
       return await openaiCompatGenerate(baseUrl, apiKey || 'none', prompt, model, sizeFor(provider, width, height), controller.signal, { width, height }, fx,
@@ -242,7 +243,7 @@ async function generateImage(opts) {
     return await comfyGenerate(baseUrl, prompt, model, width, height, controller.signal, fx);
   } catch (e) {
     if (outer && outer.aborted) throw Object.assign(new Error('image generation cancelled'), { cancelled: true });
-    if (e.name === 'AbortError') throw new Error('image generation timed out');
+    if (isTimeoutError(e)) throw new Error('image generation timed out');
     throw e;
   } finally {
     clearTimeout(timer);

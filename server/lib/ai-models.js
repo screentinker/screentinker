@@ -18,7 +18,7 @@
  * characters here and only ever reach the page through esc()/textContent.
  */
 
-const { aiFetch } = require('./ai-fetch');
+const { aiFetch, isTimeoutError } = require('./ai-fetch');
 const { scrubSecrets } = require('./ai-upstream');
 // Linear, unlike /\/+$/ on a long run of slashes (lib/trim-trailing.js).
 const { trimTrailing } = require('./trim-trailing');
@@ -201,13 +201,13 @@ function namesFromOllama(j) {
  * Returns { models: [{id, kind}], dialect }. Throws an Error whose message is safe to show:
  * the upstream text is scrubbed of the key and anything key-shaped, and cut short.
  */
-async function discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs = 15000, fx = aiFetch }) {
+async function discoverModels({ baseUrl, apiKey, privateHosts, workspaceId = null, timeoutMs = 15000, fx = aiFetch }) {
   const base = trimTrailing(String(baseUrl || '').trim(), '/');
   const key = apiKey || 'none';
   const get = async (url) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try { return await fx(url, { headers: { Authorization: `Bearer ${key}` }, signal: controller.signal, privateHosts }); }
+    try { return await fx(url, { headers: { Authorization: `Bearer ${key}` }, signal: controller.signal, privateHosts, workspaceId }); }
     finally { clearTimeout(timer); }
   };
   let raw = null;
@@ -225,7 +225,7 @@ async function discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs = 15000
       firstErr = `the endpoint answered ${r.status}${t ? ': ' + t.replace(/\s+/g, ' ').slice(0, 300) : ''}`;
     }
   } catch (e) {
-    firstErr = e && e.name === 'AbortError' ? 'timed out' : String((e && e.message) || e);
+    firstErr = isTimeoutError(e) ? 'timed out' : String((e && e.message) || e);
   }
   if (!raw) {
     let root = null;

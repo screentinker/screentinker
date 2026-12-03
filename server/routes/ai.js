@@ -14,7 +14,7 @@ const config = require('../config');
 const { encrypt, decrypt } = require('../lib/secretbox');
 const { generateImage } = require('../lib/image-gen');
 const { stripTags } = require('../lib/strip-tags');
-const { aiFetch } = require('../lib/ai-fetch');
+const { aiFetch, isTimeoutError } = require('../lib/ai-fetch');
 const { chatCompletions, scrubSecrets, sameOrigin } = require('../lib/ai-upstream');
 const { vetRequestHost } = require('../lib/storage/endpoint-guard');
 const fs = require('fs');
@@ -29,6 +29,8 @@ const privateAi = require('../lib/private-ai');
 const aiModels = require('../lib/ai-models');
 // Planned layouts for generate-design / generate-slide: grid, roles, our own coordinates (lib/ai-layout.js).
 const aiLayout = require('../lib/ai-layout');
+// Settings > AI "AI model speed" and env AI_TIMEOUT_SCALE: one multiplier over every AI timeout here.
+const aiTimeout = require('../lib/ai-timeout');
 
 /*
  * ⚠️ NOT 502, THOUGH THAT IS WHAT THESE FAILURES ARE. Cloudflare REPLACES a 502 body with its own
@@ -266,6 +268,11 @@ router.get('/settings', (req, res) => {
     image_configured: !!(row && row.image_base_url && row.image_provider),
     // Settings > AI "Review layouts with a second AI pass" (lib/ai-layout critique). Off by default.
     layout_review: layoutReviewOn(req.workspaceId),
+    // Settings > AI "AI model speed" (lib/ai-timeout): the workspace's choice (null = instance
+    // default), the instance default from AI_TIMEOUT_SCALE, and the multiplier in effect.
+    timeout_scale: aiTimeout.storedScale(req.workspaceId),
+    timeout_scale_default: aiTimeout.envScale(),
+    timeout_scale_effective: aiTimeout.scaleFor(req.workspaceId),
     warnings: isWorkspaceAdmin(req) ? [...storedUrlWarnings(row), ...aiModels.settingsWarnings(row || {})] : [],
   });
 });
@@ -277,7 +284,7 @@ router.get('/settings', (req, res) => {
 async function discoveryForWarnings(workspaceId, s, keys) {
   const privateHosts = privateAi.privateHostsFor(workspaceId);
   const list = async (baseUrl, apiKey) => {
-    try { return await aiModels.discoverModels({ baseUrl, apiKey, privateHosts, timeoutMs: 6000 }); }
+    try { return await aiModels.discoverModels({ baseUrl, apiKey, privateHosts, workspaceId, timeoutMs: aiTimeout.scaled(6000, workspaceId) }); }
     catch (e) { return { error: scrubSecrets(String((e && e.message) || e), apiKey).slice(0, 200) }; }
   };
   const wantImage = s.image_provider === 'openai' && s.image_base_url && s.image_base_url !== s.base_url
@@ -373,19 +380,45 @@ router.put('/settings', async (req, res) => {
 });
 
 /*
- * PUT /api/ai/settings/layout (workspace admin): { layout_review: bool }.
+ * PUT /api/ai/settings/layout (workspace admin): { layout_review?: bool, timeout_scale?: 1|2|4|null }.
  *
  * Its own route rather than a field of PUT /settings because the Local / private provider saves
- * through routes/ai-private.js and never reaches that one, and this switch applies to both. Under
+ * through routes/ai-private.js and never reaches that one, and both switches apply to both. Under
  * /settings so the save limiter in server.js covers it. Creates the row when there is none yet.
+ *
+ * Each field is saved only when it is in the body, so the page can send one without the other. A
+ * body with neither is the old shape ({} meant "review off") and still means that.
+ *
+ * timeout_scale is "AI model speed" (lib/ai-timeout): 1, 2 or 4, or null for the instance default.
+ * Anything else is refused: below 1x is for the operator's env var only.
  */
 router.put('/settings/layout', (req, res) => {
   if (!isWorkspaceAdmin(req)) return res.status(403).json({ error: 'Workspace admin required' });
-  const on = req.body && req.body.layout_review === true ? 1 : 0;
-  db.prepare(`INSERT INTO ai_settings (workspace_id, layout_review, updated_at) VALUES (?, ?, strftime('%s','now'))
-    ON CONFLICT(workspace_id) DO UPDATE SET layout_review = excluded.layout_review, updated_at = excluded.updated_at`).run(req.workspaceId, on);
-  logActivity(req.user.id, 'ai_settings_update', `layout review: ${on ? 'on' : 'off'}`, null, getClientIp(req), req.workspaceId);
-  res.json({ ok: true, layout_review: !!on });
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const hasReview = Object.prototype.hasOwnProperty.call(b, 'layout_review');
+  const hasScale = Object.prototype.hasOwnProperty.call(b, 'timeout_scale');
+  let scale = null;
+  if (hasScale && b.timeout_scale != null && b.timeout_scale !== '') {
+    scale = aiTimeout.workspaceChoice(b.timeout_scale);
+    if (scale == null) return res.status(400).json({ error: `timeout_scale must be one of ${aiTimeout.WORKSPACE_CHOICES.join(', ')}, or null for the default.` });
+  }
+  const on = b.layout_review === true ? 1 : 0;
+  const tx = db.transaction(() => {
+    db.prepare("INSERT INTO ai_settings (workspace_id, updated_at) VALUES (?, strftime('%s','now')) ON CONFLICT(workspace_id) DO NOTHING").run(req.workspaceId);
+    if (hasReview || !hasScale) db.prepare("UPDATE ai_settings SET layout_review = ?, updated_at = strftime('%s','now') WHERE workspace_id = ?").run(on, req.workspaceId);
+    if (hasScale) db.prepare("UPDATE ai_settings SET timeout_scale = ?, updated_at = strftime('%s','now') WHERE workspace_id = ?").run(scale, req.workspaceId);
+  });
+  tx();
+  const parts = [];
+  if (hasReview || !hasScale) parts.push(`layout review: ${on ? 'on' : 'off'}`);
+  if (hasScale) parts.push(`model speed: ${scale == null ? 'default' : scale + 'x'}`);
+  logActivity(req.user.id, 'ai_settings_update', parts.join(', '), null, getClientIp(req), req.workspaceId);
+  res.json({
+    ok: true,
+    layout_review: layoutReviewOn(req.workspaceId),
+    timeout_scale: aiTimeout.storedScale(req.workspaceId),
+    timeout_scale_effective: aiTimeout.scaleFor(req.workspaceId),
+  });
 });
 
 // POST /api/ai/models: list the models the entered endpoint offers, each one classified
@@ -403,7 +436,7 @@ router.post('/models', async (req, res) => {
   const key = typedKey(req.body && req.body.api_key) || savedKeyFor(req.workspaceId, base_url, which) || 'none';
   let found;
   try {
-    found = await aiModels.discoverModels({ baseUrl: base_url, apiKey: key, privateHosts: privateAi.privateHostsFor(req.workspaceId) });
+    found = await aiModels.discoverModels({ baseUrl: base_url, apiKey: key, privateHosts: privateAi.privateHostsFor(req.workspaceId), workspaceId: req.workspaceId, timeoutMs: aiTimeout.scaled(15000, req.workspaceId) });
   } catch (e) {
     return res.status(UPSTREAM_STATUS).json({ error: scrubSecrets(String((e && e.message) || e), key).slice(0, 300) });
   }
@@ -442,7 +475,7 @@ router.post('/test', async (req, res) => {
   const key = typedKey(req.body && req.body.api_key) || savedKeyFor(req.workspaceId, base_url, 'chat') || 'none';
   const url = base_url + '/chat/completions';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), aiTimeout.scaled(30000, req.workspaceId));
   const started = Date.now();
   let r;
   try {
@@ -455,7 +488,7 @@ router.post('/test', async (req, res) => {
     });
   } catch (e) {
     clearTimeout(timer);
-    const why = e && e.name === 'AbortError' ? 'timed out' : scrubSecrets(String((e && e.message) || e), key);
+    const why = isTimeoutError(e) ? 'timed out' : scrubSecrets(String((e && e.message) || e), key);
     return res.json({ ok: false, status: null, error: ('Could not reach the endpoint: ' + why).slice(0, 300) });
   }
   clearTimeout(timer);
@@ -617,7 +650,7 @@ function normalizeSlideSpec(raw) {
  * message an operator can act on ("AI is not configured", "timed out", "returned non-JSON") and
  * flattening them into a 500 is how a misconfigured endpoint becomes an unexplainable failure.
  */
-async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000, signal = null }) {
+async function askModelForJson({ workspaceId, system, user, timeoutMs = aiTimeout.scaled(180000, workspaceId), signal = null }) {
   const row = db.prepare('SELECT base_url, api_key_enc, model, image_base_url, image_model, image_provider, image_api_key_enc, provider_kind FROM ai_settings WHERE workspace_id = ?').get(workspaceId);
   if (!row || !row.base_url || !row.model) {
     return { error: 'AI is not set up yet. A workspace admin can set it up in Settings > AI.', status: 400 };
@@ -656,7 +689,7 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000, 
   } catch (e) {
     done();
     if (signal && signal.aborted && !timedOut) return cancelled;
-    if (e.name === 'AbortError') return { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true };
+    if (isTimeoutError(e)) return { error: 'Could not reach the AI endpoint: timed out', status: 502, timeout: true };
     return { error: 'Could not reach the AI endpoint: ' + scrubSecrets(e.message, key), status: 502 };
   }
   if (!aiRes.ok) {
@@ -708,6 +741,10 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = 180000, 
  * fill that worked, with at least minReviewMs left, inside the same ceiling. When the person's
  * request goes away (tab closed, a proxy cutting at 100 s), the in-flight upstream call is aborted
  * and nothing more is sent.
+ *
+ * These are the 1x numbers. generateSign multiplies every one of them by the workspace's "AI model
+ * speed" (lib/ai-timeout, env AI_TIMEOUT_SCALE), so a 2x workspace gets 120 s to plan, 360 s for the
+ * one-shot and an 11-minute ceiling. budgetFor() is that scaled copy.
  */
 const LAYOUT_BUDGET = {
   planMs: 60000,        // pass 1
@@ -716,6 +753,11 @@ const LAYOUT_BUDGET = {
   critiqueMs: 45000,    // the optional review (only after a fill that worked, so never before a fallback)
   minReviewMs: 45000,   // the review only starts with at least this much of the press left
 };
+
+/** LAYOUT_BUDGET scaled for this workspace's "AI model speed" (read on every press). */
+function budgetFor(workspaceId) {
+  return aiTimeout.scaleBudget(LAYOUT_BUDGET, workspaceId);
+}
 
 /** Canvas, orientation and viewing distance for a generate-* request: the request, then the workspace. */
 function layoutContextFor(req, target, imagesAvailable, overrides = {}) {
@@ -764,7 +806,7 @@ function clientGone(res) {
  *   { error, status, code?, timeout?, aborted? }     a failure to report (aborted: nobody is listening)
  */
 async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, acceptOneShot }) {
-  const B = LAYOUT_BUDGET;
+  const B = budgetFor(workspaceId);
   const deadline = Date.now() + B.planMs + B.fillMs + B.oneShotMs;
   const left = () => deadline - Date.now();
   // Each pass has a fixed cap that fits in the ceiling by construction: plan and fill can use at most
@@ -972,7 +1014,7 @@ async function generateAndIngest({ row, prompt, width, height, name, userId, wor
     prompt,
     width,
     height,
-    timeoutMs: 180000,
+    timeoutMs: aiTimeout.scaled(180000, workspaceId),
     privateHosts: privateAi.privateHostsFor(workspaceId),
     workspaceId,
     // The person's request going away aborts a paid image nobody will receive (lib/image-gen).
@@ -1528,7 +1570,7 @@ router.post('/generate-design', async (req, res) => {
     // The image key, or the text key only on the text endpoint's own origin (imageKeyFor).
     const imgKey = imageKeyFor(row) || 'none';
     // `signal`: the person leaving aborts the image calls still in flight (they run in parallel).
-    const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: 180000, privateHosts, workspaceId: req.workspaceId, logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, imgBase), signal };
+    const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: aiTimeout.scaled(180000, req.workspaceId), privateHosts, workspaceId: req.workspaceId, logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, imgBase), signal };
     const jobs = [];
     if (design.background_prompt) {
       jobs.push(generateImage({ ...common, prompt: design.background_prompt, width: 1024, height: 576 })
@@ -1561,3 +1603,5 @@ module.exports.generateAndIngest = generateAndIngest;
 module.exports.imageKeyFor = imageKeyFor;
 // Tests shrink the planned-generation time budget to exercise its timeouts quickly.
 module.exports._layoutBudget = LAYOUT_BUDGET;
+// The budget a press actually gets, scaled by the workspace's "AI model speed".
+module.exports._budgetFor = budgetFor;

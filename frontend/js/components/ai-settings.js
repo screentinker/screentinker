@@ -168,6 +168,29 @@ export function warningText(w) {
   return s === key ? code : s;
 }
 
+/*
+ * "AI model speed" choices: the instance default (with its multiplier, from AI_TIMEOUT_SCALE), then
+ * 1x, 2x and 4x. Values are what PUT /api/ai/settings/layout takes; '' is null (the default).
+ */
+export function speedOptions(cur) {
+  const d = Number(cur && cur.timeout_scale_default) || 1;
+  return [
+    ['', t('ai_settings.speed_default', { scale: String(d) })],
+    ['1', t('ai_settings.speed_normal')],
+    ['2', t('ai_settings.speed_slow')],
+    ['4', t('ai_settings.speed_very_slow')],
+  ];
+}
+
+/*
+ * The hint under "AI model speed". ⚠️ It has to be true where it is shown: a hosted instance sits
+ * behind Cloudflare, which ends any request at 100 s whatever this setting says; a self-hosted one
+ * has whatever proxy its operator put in front of it.
+ */
+export function speedHint(pstatus) {
+  return t(pstatus && pstatus.self_hosted ? 'ai_settings.speed_hint_self' : 'ai_settings.speed_hint_hosted');
+}
+
 export async function mountAiSettings(host) {
   if (!host) return;
   let cur;
@@ -253,6 +276,9 @@ export async function mountAiSettings(host) {
     <h4>${esc(t('ai_settings.layout_title'))}</h4>
     <label class="ai-set-check"><input type="checkbox" id="aiLayoutReview"> <span>${esc(t('ai_settings.layout_review'))}</span></label>
     <p class="ai-set-hint">${esc(t('ai_settings.layout_review_hint'))}</p>
+    <div class="form-group"><label for="aiTimeoutScale">${esc(t('ai_settings.speed'))}</label>
+      <select id="aiTimeoutScale" class="input"></select>
+      <p class="ai-set-hint" id="aiTimeoutScaleHint"></p></div>
 
     <ul class="ai-set-warnings" id="aiWarnings" hidden></ul>
     <div class="ai-set-status" id="aiSaveStatus" role="status" aria-live="polite"></div>
@@ -265,16 +291,30 @@ export async function mountAiSettings(host) {
   const state = { models: null, imageModels: null, seq: 0, testSeq: 0 };
   // Set by property: the template above holds only escaped text.
   $('#aiLayoutReview').checked = !!cur.layout_review;
+  $('#aiTimeoutScale').replaceChildren(...speedOptions(cur).map(([value, label]) => {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = label;
+    return o;
+  }));
+  $('#aiTimeoutScale').value = cur.timeout_scale == null ? '' : String(cur.timeout_scale);
+  $('#aiTimeoutScaleHint').textContent = speedHint(pstatus);
 
   /*
-   * The layout review switch saves through its own route (PUT /api/ai/settings/layout), so it is
-   * kept for the Local / private provider too, whose settings save elsewhere. Only sent on a change.
+   * The layout review switch and the model speed save through their own route
+   * (PUT /api/ai/settings/layout), so they are kept for the Local / private provider too, whose
+   * settings save elsewhere. Each is only sent when it changed.
    */
   async function saveLayoutReview() {
+    const data = {};
     const want = $('#aiLayoutReview').checked;
-    if (want === !!cur.layout_review) return;
-    const r = await api.aiSaveLayoutSettings({ layout_review: want });
-    cur = { ...cur, layout_review: !!(r && r.layout_review) };
+    if (want !== !!cur.layout_review) data.layout_review = want;
+    const v = $('#aiTimeoutScale').value;
+    const scale = v === '' ? null : Number(v);
+    if (scale !== (cur.timeout_scale == null ? null : Number(cur.timeout_scale))) data.timeout_scale = scale;
+    if (!Object.keys(data).length) return;
+    const r = await api.aiSaveLayoutSettings(data);
+    cur = { ...cur, layout_review: !!(r && r.layout_review), timeout_scale: r && r.timeout_scale != null ? r.timeout_scale : null };
   }
 
   // Choices and states set by property, so the template above holds only escaped text.
