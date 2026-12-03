@@ -39,11 +39,11 @@ URL to use instead (Copilot has no OpenAI-compatible API).
    similar), Azure's `capabilities` (`chat_completion`, `embeddings`), Ollama's `capabilities` list,
    LM Studio's and Together's `type`.
 2. Otherwise **the name** (any `vendor/` or `models/` prefix ignored), checked in this order:
-   - moderation: `omni-moderation*`, `text-moderation*`, `llama-guard*`
+   - moderation: `*-moderation*`, `llama-guard*`
    - other: rerankers, `*realtime*`, `sora*`, `davinci*`, `babbage*`
    - embedding: `*embed*`, `bge-*`, `e5-*`, `gte-*`, `mxbai*`
-   - speech: `whisper*`, `tts*`, `*-tts*`, `*transcribe*`, `*-audio-*`
-   - image: `gpt-image*`, `chatgpt-image*`, `dall-e*`, `imagen*`, `flux*`, `stable-diffusion*`, `sdxl*`, `sd3*`, `*-image-*` / `*-image`
+   - speech: `whisper*`, `tts*`, `*-tts*`, `*transcribe*` (not `*-audio-*`: those are chat models that also speak)
+   - image: `gpt-image*`, `chatgpt-image*`, `dall-e*`, `imagen*`, `flux*`, `stable-diffusion*`, `sdxl*`, `sd_xl*` / `sd_turbo` / `sd3*`, `*-image-*` / `*-image`
    - chat: `gpt-*`, `o1` / `o3` / `o4*`, `claude*`, `gemini*`, `gemma*`, `medgemma*`, `llama*`, `qwen*`, `mistral*`, `deepseek*`, `phi*`, `grok*` and other well-known open families
 3. Anything else is `other`. An `other` model is never warned about; Azure deployment names, for
    one, can be anything.
@@ -65,10 +65,11 @@ sends it); the URL checks always run.
 | `endpoint_suffix` | the URL ends in `/chat/completions`, `/models`, `/images/generations`, ...; suggests the base |
 | `azure_shape` | an Azure host not on the `/openai/v1` address |
 | `url_credentials` | a saved URL still carries `user:password@` (refused on new saves; older rows can hold it) |
+| `key_cleared` | the endpoint moved to another host and no key was typed: the saved key was dropped rather than sent to the new host, paste the key for it |
 | `models_unlisted` | the model list could not be fetched (the reason, scrubbed of any key) |
 | `text_model_wrong_kind` | the text model is an image, speech, embedding or moderation model |
 | `image_model_wrong_kind` | the image model is a text, speech, embedding or moderation model |
-| `model_not_listed` | the endpoint's list does not contain the chosen model (with the closest name when one is close, e.g. a capital letter) |
+| `model_not_listed` | the endpoint's list does not contain the chosen model (with the closest name when one is close, e.g. a capital letter). `models/gemini-…` and `name:latest` count as the short name; not checked on Azure, where models are deployment names |
 | `model_empty` / `image_model_empty` | no model chosen, and the endpoint offers one |
 | `image_model_none_listed` | images are on, no image model is chosen, and the endpoint lists none |
 | `image_endpoint_missing` | an image provider is chosen with no image endpoint URL |

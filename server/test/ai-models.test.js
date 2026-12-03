@@ -24,7 +24,8 @@ const TABLE = [
   ['gpt-image-1.5', 'image'], ['gpt-image-1-mini', 'image'], ['chatgpt-image-latest', 'image'],
   ['dall-e-3', 'image'], ['dall-e-2', 'image'],
   ['whisper-1', 'speech'], ['tts-1', 'speech'], ['tts-1-hd', 'speech'],
-  ['gpt-4o-transcribe', 'speech'], ['gpt-4o-mini-tts', 'speech'], ['gpt-4o-audio-preview', 'speech'],
+  ['gpt-4o-transcribe', 'speech'], ['gpt-4o-mini-tts', 'speech'],
+  ['gpt-4o-audio-preview', 'chat'], ['gpt-audio', 'chat'], ['gpt-audio-mini', 'chat'], ['mistral-moderation-latest', 'moderation'],
   ['text-embedding-3-small', 'embedding'], ['text-embedding-ada-002', 'embedding'],
   ['omni-moderation-latest', 'moderation'], ['text-moderation-stable', 'moderation'],
   ['gpt-realtime', 'other'], ['gpt-4o-realtime-preview', 'other'], ['sora-2', 'other'],
@@ -39,6 +40,7 @@ const TABLE = [
   ['phi-4', 'chat'], ['gpt-oss:20b', 'chat'], ['nomic-embed-text', 'embedding'], ['mxbai-embed-large', 'embedding'],
   ['bge-m3', 'embedding'], ['stable-diffusion-xl', 'image'], ['sdxl-turbo', 'image'], ['flux-1-schnell', 'image'],
   ['llama-guard-3-8b', 'moderation'], ['bge-reranker-v2-m3', 'other'],
+  ['sd_xl_base_1.0.safetensors', 'image'], ['sd_turbo', 'image'], ['sd_2.1', 'image'], ['sd3.5-large', 'image'],
   // unknown names stay unknown
   ['my-company-deployment', 'other'], ['', 'other'],
 ];
@@ -65,6 +67,8 @@ test('provider metadata wins over the name', () => {
   assert.equal(m.classifyModel('x', { type: 'moderation' }), 'moderation');
   assert.equal(m.classifyModel('x', { capabilities: ['completion', 'vision'] }), 'chat');
   assert.equal(m.classifyModel('x', { capabilities: ['embedding'] }), 'embedding');
+  assert.equal(m.classifyModel('x', { capabilities: { completion_chat: true } }), 'chat');   // Mistral
+  assert.equal(m.classifyModel('x', { type: 'transcribe' }), 'speech');
   // junk metadata is ignored, never thrown on
   assert.equal(m.classifyModel('gpt-4o', { architecture: 'nope', capabilities: 7, type: 3 }), 'chat');
 });
@@ -84,6 +88,10 @@ test('suggestChatModel: a local server gets its first chat model, never an embed
   assert.equal(m.suggestChatModel(kinds(['nomic-embed-text', 'whisper-1'])), null);
   assert.equal(m.suggestChatModel([]), null);
   assert.equal(m.suggestChatModel(null), null);
+});
+
+test('suggestChatModel: a dated experiment is not a newer version', () => {
+  assert.equal(m.suggestChatModel(kinds(['models/gemini-exp-1206', 'models/gemini-2.5-flash', 'models/gemini-2.5-pro'])), 'models/gemini-2.5-flash');
 });
 
 test('suggestImageModel: newest gpt-image, then dall-e-3', () => {
@@ -148,7 +156,7 @@ test('Azure: the old deployments shape gets the v1 shape suggested; the v1 shape
 });
 
 test('good URLs get no advice', () => {
-  for (const url of ['https://api.openai.com/v1', 'https://generativelanguage.googleapis.com/v1beta/openai',
+  for (const url of ['https://contoso.services.ai.azure.com/models', 'https://api.openai.com/v1', 'https://generativelanguage.googleapis.com/v1beta/openai',
     'https://openrouter.ai/api/v1', 'https://onehop.ai/v1', 'http://localhost:11434/v1', 'https://llm.example.org/v1', '']) {
     assert.deepEqual(m.urlWarnings(url, 'base_url'), [], url);
   }
@@ -168,6 +176,18 @@ test('a good setup gets no warnings', () => {
   assert.deepEqual(m.settingsWarnings({ base_url: 'https://onehop.ai/v1', model: 'openai/gpt-5.6-sol' }, { chat: { models: kinds(['openai/gpt-5.6-sol']) } }), []);
   // not checked at all (no listing) is not a warning either
   assert.deepEqual(m.settingsWarnings({ base_url: 'https://llm.example.org/v1', model: 'gpt-4-0613' }), []);
+});
+
+test('Gemini lists "models/…" and Ollama lists ":latest"; the short names are the same model', () => {
+  const gem = { models: kinds(['models/gemini-2.5-flash', 'models/imagen-4.0-generate-001']) };
+  const s = { base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', image_provider: 'openai', image_base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', image_model: 'imagen-4.0-generate-001' };
+  assert.deepEqual(m.settingsWarnings(s, { chat: gem }), []);
+  const oll = { models: kinds(['llama3.1:latest', 'qwen2.5:3b']) };
+  assert.deepEqual(m.settingsWarnings({ base_url: 'http://ollama.lan:11434/v1', model: 'llama3.1' }, { chat: oll }), []);
+  // a vendor prefix is NOT dropped: an OpenRouter-style proxy needs it
+  const w = m.settingsWarnings({ base_url: 'https://openrouter.ai/api/v1', model: 'gpt-5.1' }, { chat: { models: kinds(['openai/gpt-5.1']) } });
+  assert.deepEqual(codes(w), ['model_not_listed']);
+  assert.equal(w[0].params.suggest, 'openai/gpt-5.1');
 });
 
 test('text model that is an image / speech / embedding model', () => {

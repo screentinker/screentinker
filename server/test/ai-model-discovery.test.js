@@ -289,6 +289,32 @@ test('PUT without check makes no outbound request, but still gives URL and name 
   assert.equal(chatStub.calls.length + imgStub.calls.length, 0);
 });
 
+test('⚠️ PUT: moving the endpoint to another host drops the saved key instead of sending it there', async () => {
+  saveRow({ base_url: BASE, api_key_enc: encrypt(KEY), model: 'gpt-5.1', image_base_url: BASE, image_api_key_enc: encrypt(IMG_KEY), image_provider: 'openai' });
+  imgStub.handler = () => [200, OPENAI_MODELS];
+  const r = await put({ base_url: IMG_BASE, model: 'gpt-5.1', image_provider: 'openai', image_base_url: IMG_BASE, image_model: 'gpt-image-1', check: true });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.warnings.map((w) => [w.code, w.field]), [['key_cleared', 'base_url'], ['key_cleared', 'image_base_url']]);
+  assert.ok(imgStub.calls.every((c) => !c.auth.includes(KEY) && !c.auth.includes(IMG_KEY)), 'neither key reached the new host');
+  const row = db.prepare('SELECT api_key_enc, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(WS);
+  assert.equal(row.api_key_enc, null);
+  assert.equal(row.image_api_key_enc, null);
+  // Same origin, different path: the key stays.
+  saveRow({ base_url: BASE, api_key_enc: encrypt(KEY), model: 'gpt-5.1' });
+  const r2 = await put({ base_url: BASE.replace('/v1', '/v2'), model: 'gpt-5.1' });
+  assert.deepEqual(r2.json.warnings, []);
+  assert.ok(db.prepare('SELECT api_key_enc FROM ai_settings WHERE workspace_id = ?').get(WS).api_key_enc);
+  // A new host WITH a key typed: no warning, the new key is saved.
+  const r3 = await put({ base_url: IMG_BASE, api_key: OTHER_KEY, model: 'gpt-5.1' });
+  assert.deepEqual(r3.json.warnings, []);
+});
+
+test('generate-design picks its image key through imageKeyFor (never the text key for another host)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'routes', 'ai.js'), 'utf8');
+  assert.match(src, /const imgKey = imageKeyFor\(row\) \|\| 'none';/);
+  assert.doesNotMatch(src, /decrypt\(row\.image_api_key_enc\) \|\| key/);
+});
+
 /* ================================================================== GET */
 
 test('GET /settings: an older row with credentials in its URL is shown clean, with a warning, to admins only', async () => {

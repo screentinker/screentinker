@@ -277,7 +277,7 @@ async function listModels({ baseUrl, apiKey, privateHosts }) {
   return {
     models,
     // One classifier for every model picker (lib/ai-models). An unrecognised name stays offered for text.
-    text_models: models.filter((m) => ['chat', 'other'].includes(classifyModel(m))),
+    text_models: models.filter((m) => { const k = classifyModel(m); return k === 'chat' || (k === 'other' && !/rerank|clip/i.test(m)); }),
     image_models: models.filter((m) => classifyModel(m) === 'image'),
     dialect,
   };

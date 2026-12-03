@@ -297,13 +297,22 @@ router.put('/settings', async (req, res) => {
   const pol = await privateAi.policyCheck(req.workspaceId, [base_url, image_base_url]);
   if (pol) return res.status(pol.status).json({ error: pol.error, code: pol.code });
 
-  const existing = db.prepare('SELECT api_key_enc, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  const existing = db.prepare('SELECT base_url, api_key_enc, image_base_url, image_api_key_enc FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  /*
+   * ⚠️ A SAVED KEY DOES NOT FOLLOW THE ENDPOINT TO A NEW HOST. Moving base_url to another origin
+   * without typing a key would otherwise send the old key there on the next request (and on this
+   * Save's own check). It is dropped instead, and a warning says to paste the key for the new host.
+   */
+  const typed = (v) => typeof v === 'string' && v.length > 0;
+  const cleared = [];
   let api_key_enc = existing ? existing.api_key_enc : null;
-  if (typeof (req.body && req.body.api_key) === 'string' && req.body.api_key.length) api_key_enc = encrypt(req.body.api_key);
+  if (typed(req.body && req.body.api_key)) api_key_enc = encrypt(req.body.api_key);
+  else if (api_key_enc && base_url && !sameOrigin(base_url, existing.base_url || '')) { api_key_enc = null; cleared.push('base_url'); }
   if (req.body && req.body.clear_key) api_key_enc = null;
 
   let image_api_key_enc = existing ? existing.image_api_key_enc : null;
-  if (typeof (req.body && req.body.image_api_key) === 'string' && req.body.image_api_key.length) image_api_key_enc = encrypt(req.body.image_api_key);
+  if (typed(req.body && req.body.image_api_key)) image_api_key_enc = encrypt(req.body.image_api_key);
+  else if (image_api_key_enc && image_base_url && !sameOrigin(image_base_url, existing.image_base_url || '')) { image_api_key_enc = null; cleared.push('image_base_url'); }
   if (req.body && req.body.clear_image_key) image_api_key_enc = null;
 
   db.prepare(`
@@ -331,7 +340,8 @@ router.put('/settings', async (req, res) => {
       image: imageKeyFor(row) || 'none',
     });
   }
-  res.json({ ok: true, warnings: aiModels.settingsWarnings(saved, lists) });
+  const keyWarnings = (req.body && (req.body.clear_key || req.body.clear_image_key)) ? [] : cleared.map((field) => ({ code: 'key_cleared', field, params: {} }));
+  res.json({ ok: true, warnings: [...keyWarnings, ...aiModels.settingsWarnings(saved, lists)] });
 });
 
 // POST /api/ai/models: list the models the entered endpoint offers, each one classified
@@ -1270,7 +1280,8 @@ router.post('/generate-design', async (req, res) => {
   const imageEls = design.elements.filter((e) => e.type === 'image');
   if (imagesAvailable && (design.background_prompt || imageEls.length)) {
     // Separate image key if set, else fall back to the text key (all-OpenAI setups).
-    const imgKey = decrypt(row.image_api_key_enc) || key;
+    // The image key, or the text key only on the text endpoint's own origin (imageKeyFor).
+    const imgKey = imageKeyFor(row) || 'none';
     const common = { provider: row.image_provider, baseUrl: imgBase, apiKey: imgKey, model: row.image_model, timeoutMs: 180000, privateHosts, workspaceId: req.workspaceId, logBody: privateAi.upstreamBodyLoggable(req.workspaceId, row, imgBase) };
     const jobs = [];
     if (design.background_prompt) {

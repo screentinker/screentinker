@@ -37,11 +37,12 @@ function baseName(id) {
  * chat models (gpt-image-1, gpt-4o-transcribe, gpt-4o-mini-tts and gpt-realtime all start "gpt-").
  */
 const NAME_RULES = [
-  ['moderation', /^(omni|text)-moderation|llama-?guard|shieldgemma/],
+  ['moderation', /-moderation|^moderation|llama-?guard|shieldgemma/],
   ['other', /rerank|realtime|^sora|^veo-?\d|^davinci|^babbage|^computer-use|^codex-mini/],
   ['embedding', /embed|^text-search|^text-similarity|^bge-|^e5-|^gte-|^jina-|mxbai/],
-  ['speech', /^whisper|distil-whisper|^tts|-tts\b|-tts-|transcribe|-audio-|^audio-|^kokoro|^piper|^xtts|^parler/],
-  ['image', /^(gpt-image|chatgpt-image|dall-?e|imagen|flux|stable-?diffusion|sdxl|sd3|sd-?(xl|1\.5|2|turbo)|kandinsky|playground-v|pixart|recraft|ideogram|seedream|hidream|qwen-image|grok-2-image|grok-imagine)|-image(-|$)|image-gen|txt2img/],
+  // Not `-audio-`: gpt-4o-audio-preview and gpt-audio are chat models that also speak.
+  ['speech', /^whisper|distil-whisper|^tts|-tts\b|-tts-|transcribe|^kokoro|^piper|^xtts|^parler/],
+  ['image', /^(gpt-image|chatgpt-image|dall-?e|imagen|flux|stable-?diffusion|sdxl|sd3|sd[-_]?(xl|turbo|\d)|kandinsky|playground-v|pixart|recraft|ideogram|seedream|hidream|qwen-image|grok-2-image|grok-imagine)|-image(-|$)|image-gen|txt2img/],
   ['chat', /^(gpt-|chatgpt|o\d(-|$)|claude|gemini|gemma|medgemma|llama|llava|qwen|qwq|mistral|mixtral|ministral|magistral|codestral|pixtral|devstral|deepseek|phi|grok|command|granite|nemotron|olmo|smollm|yi-|glm|kimi|hermes|solar|falcon|vicuna|starcoder|sonar|jamba|internlm|openchat|zephyr|dolphin|aya|ernie|minimax|baichuan|tinyllama|orca|wizardlm|neural-chat|lfm|exaone)/],
 ];
 
@@ -56,7 +57,7 @@ const TYPE_WORDS = {
   llm: 'chat', vlm: 'chat', chat: 'chat', language: 'chat', code: 'chat', text: 'chat', completion: 'chat',
   embedding: 'embedding', embeddings: 'embedding',
   image: 'image', images: 'image', 'image-generation': 'image', image_generation: 'image', 'text-to-image': 'image',
-  audio: 'speech', speech: 'speech', tts: 'speech', stt: 'speech', transcription: 'speech', 'text-to-speech': 'speech',
+  audio: 'speech', speech: 'speech', tts: 'speech', stt: 'speech', transcription: 'speech', transcribe: 'speech', 'text-to-speech': 'speech',
   moderation: 'moderation', rerank: 'other', video: 'other',
 };
 
@@ -86,7 +87,7 @@ function kindFromMeta(meta) {
   } else if (caps && typeof caps === 'object') {
     if (caps.image_generation === true || caps.image === true) return 'image';
     if (caps.embeddings === true) return 'embedding';
-    if (caps.chat_completion === true) return 'chat';
+    if (caps.chat_completion === true || caps.completion_chat === true) return 'chat';   // Azure, Mistral
   }
   if (typeof meta.type === 'string') {
     const k = TYPE_WORDS[meta.type.toLowerCase()];
@@ -104,8 +105,9 @@ function classifyModel(id, meta) {
 
 const DATED = /-(\d{4}-\d{2}-\d{2}|\d{4})$|-\d{8}$/;
 
+/* The family version: the first 1-2 digit number, so a date-like "exp-1206" is not version 1206. */
 function versionOf(name, prefix) {
-  const m = name.slice(prefix.length).match(/(\d+(?:\.\d+)?)/);
+  const m = name.slice(prefix.length).match(/(?:^|[^\d.])(\d{1,2}(?:\.\d+)?)(?![\d])/);
   return m ? Number(m[1]) : 0;
 }
 
@@ -300,7 +302,8 @@ function urlWarnings(rawUrl, field) {
       return out;
     }
   }
-  if (ENDPOINT_SUFFIX.test(path)) {
+  // Azure AI Foundry's model-inference base really is ".../models"; leave Azure shapes to the check below.
+  if (ENDPOINT_SUFFIX.test(path) && !AZURE_HOST.test(host)) {
     const trimmed = `${u.protocol}//${u.host}${path.replace(ENDPOINT_SUFFIX, '')}`;
     out.push({ code: 'endpoint_suffix', field, params: { suggest: trimmed } });
     return out;
@@ -311,7 +314,7 @@ function urlWarnings(rawUrl, field) {
       return out;
     }
   }
-  if (AZURE_HOST.test(host) && path !== '/openai/v1') {
+  if (AZURE_HOST.test(host) && path !== '/openai/v1' && path !== '/models') {
     out.push({ code: 'azure_shape', field, params: { suggest: `https://${u.host}/openai/v1` } });
     return out;
   }
@@ -322,10 +325,23 @@ function urlWarnings(rawUrl, field) {
   return out;
 }
 
+/*
+ * The same model, as an endpoint lists it and as a request may name it: Gemini lists
+ * "models/gemini-2.5-flash" and accepts "gemini-2.5-flash"; Ollama lists "llama3.1:latest" and
+ * accepts "llama3.1". A vendor prefix ("openai/gpt-5") is NOT dropped: OpenRouter-style proxies need it.
+ */
+function modelKey(id) {
+  return String(id == null ? '' : id).trim().replace(/^models\//, '').replace(/:latest$/, '');
+}
+function isListed(id, list) {
+  const k = modelKey(id);
+  return list.some((m) => modelKey(m.id) === k);
+}
+
 /** The closest listed id to a chosen one, for a "did you mean" (case, or one typo apart). */
 function closestId(chosen, ids) {
-  const c = String(chosen).toLowerCase();
-  const same = ids.find((id) => id.toLowerCase() === c);
+  const c = modelKey(chosen).toLowerCase();
+  const same = ids.find((id) => modelKey(id).toLowerCase() === c);
   if (same) return same;
   const cb = baseName(c);
   const sameBase = ids.find((id) => baseName(id) === cb);
@@ -355,7 +371,7 @@ function editDistance(a, b, cap) {
 }
 
 function kindOf(id, listed) {
-  const hit = listed && listed.find((m) => m.id === id);
+  const hit = listed && listed.find((m) => modelKey(m.id) === modelKey(id));
   return hit ? hit.kind : classifyModel(id);
 }
 
@@ -383,7 +399,7 @@ function settingsWarnings(s, { chat = null, image = null } = {}) {
       out.push({ code: 'text_model_wrong_kind', field: 'model', params: { model: s.model, kind, suggest: chatList ? suggestChatModel(chatList) : null } });
     }
     // Azure lists base models, but requests name a DEPLOYMENT, which may be called anything.
-    if (chatList && chatList.length && !isAzureUrl(base) && !chatList.some((m) => m.id === s.model)) {
+    if (chatList && chatList.length && !isAzureUrl(base) && !isListed(s.model, chatList)) {
       out.push({ code: 'model_not_listed', field: 'model', params: { model: s.model, suggest: closestId(s.model, chatList.map((m) => m.id)) } });
     }
   } else if (base && chatList) {
@@ -399,7 +415,7 @@ function settingsWarnings(s, { chat = null, image = null } = {}) {
         out.push({ code: 'image_model_wrong_kind', field: 'image_model', params: { model: s.image_model, kind, suggest: imgList ? suggestImageModel(imgList) : null } });
       }
       if (s.image_provider === 'openai' && imgList && imgList.length && !isAzureUrl(imageBase)
-          && imgList.some((m) => m.kind === 'image') && !imgList.some((m) => m.id === s.image_model)) {
+          && imgList.some((m) => m.kind === 'image') && !isListed(s.image_model, imgList)) {
         out.push({ code: 'model_not_listed', field: 'image_model', params: { model: s.image_model, suggest: closestId(s.image_model, imgList.map((m) => m.id)) } });
       }
     } else if (s.image_provider === 'openai' && imgList) {
@@ -420,5 +436,5 @@ function hasUserinfo(rawUrl) {
 module.exports = {
   KINDS, classifyModel, kindFromName, kindFromMeta, baseName,
   discoverModels, suggestChatModel, suggestImageModel, suggestSpeechModel,
-  urlWarnings, settingsWarnings, closestId, isAzureUrl, hasUserinfo,
+  urlWarnings, settingsWarnings, closestId, modelKey, isAzureUrl, hasUserinfo,
 };
