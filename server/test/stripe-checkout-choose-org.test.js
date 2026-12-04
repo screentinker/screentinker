@@ -307,6 +307,8 @@ for (const pick of ['A', 'B']) {
   test(`org pays: choosing ${pick === 'A' ? 'the organization they own' : 'the one they are an org admin of'} buys for it, and only it`, async () => {
     const w = orgPaysWorld();
     const chosen = w[pick], other = w[pick === 'A' ? 'B' : 'A'];
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM workspace_members wm JOIN workspaces x ON x.id = wm.workspace_id WHERE x.organization_id = ? AND wm.user_id = ?').get(w.B.o, w.p).n, 0,
+      'Beta is reached only as an org admin, through no workspace membership');
     calls.length = 0;
     // The current workspace is the OTHER organization's: the choice, not the workspace, decides.
     const r = await checkoutFor(w.p, chosen.o, { jwt: other.w });
@@ -362,3 +364,57 @@ test('org pays: with one organization to buy for there is no list and checkout i
   await complete(lastSession());
   assert.equal(orgRow(A.o).plan_id, 'pro');
 });
+
+test('org pays: a member who cannot manage the paying current organization must still choose', async () => {
+  const { p, A, B, D } = orgPaysWorld();
+  const body = await assertNoStripe(checkoutFor(p, undefined, { jwt: D.w }), 400);
+  assert.equal(body.code, 'CHOOSE_ORGANIZATION', 'Pat is only an editor in Delta, so its plan is not theirs to change');
+  assert.deepEqual(body.organizations.map((o) => o.id), [A.o, B.o]);
+});
+
+test('org pays: the owner of the paying current organization still reaches its portal with no choice, and can buy for another', async () => {
+  orgPays();
+  const p = person('Pat');
+  const A = organization(p, 'Alpha');
+  const custA = rid('cus');
+  db.prepare("UPDATE organizations SET stripe_customer_id = ?, stripe_subscription_id = ?, plan_id = 'pro' WHERE id = ?").run(custA, rid('sub'), A.o);
+  const B = organization(person('Bea'), 'Beta'); joinOrg(B.o, p, 'org_admin');
+  const C = organization(person('Cy'), 'Gamma'); joinWorkspace(C.w, p, 'workspace_editor');
+  const s = await summary(p, { jwt: A.w });
+  assert.deepEqual(s.body.billing.organizations.map((o) => o.id), [B.o, C.o], 'the page still offers the others');
+  assert.deepEqual(s.body.billing.organizations_with_plan.map((o) => o.id), [A.o]);
+  calls.length = 0;
+  const portal = await checkoutFor(p, undefined, { jwt: A.w });
+  assert.equal(portal.status, 200, JSON.stringify(portal.body));
+  assert.equal(portal.body.type, 'portal');
+  assert.equal(calls.find((c) => c[0] === 'portal.create')[1].customer, custA, 'Alpha\'s own portal');
+  assert.ok(!calls.some((c) => c[0] === 'checkout.create' || c[0] === 'customers.create'));
+  calls.length = 0;
+  const r = await checkoutFor(p, C.o, { jwt: A.w });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(lastSession().metadata.org_id, C.o);
+  // Choosing the paying organization itself is still the 409, not a second subscription.
+  assert.equal((await assertNoStripe(checkoutFor(p, A.o, { jwt: A.w }), 409)).code, 'ORGANIZATION_HAS_PLAN');
+});
+
+for (const owned of [1, 2]) {
+  test(`org pays: platform staff acting-as in a customer organization buy for it, as before (${owned} organization${owned > 1 ? 's' : ''} of their own)`, async () => {
+    orgPays();
+    const staff = person('staff', { role: 'platform_admin' });
+    const own = [];
+    for (let i = 0; i < owned; i++) own.push(organization(staff, 'StaffOrg' + i));
+    const X = organization(person('Customer'), 'CustomerCo');
+    const s = await summary(staff, { ws: X.w });
+    assert.equal(s.status, 200, JSON.stringify(s.body));
+    assert.equal(s.body.billing.organizations, null, 'no choice while acting-as');
+    calls.length = 0;
+    const r = await checkoutFor(staff, undefined, { ws: X.w });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(lastSession().metadata.org_id, X.o, 'for the organization they are acting in');
+    // Naming one of their own still goes through the membership check, and works.
+    calls.length = 0;
+    const mine = await checkoutFor(staff, own[0].o, { ws: X.w });
+    assert.equal(mine.status, 200, JSON.stringify(mine.body));
+    assert.equal(lastSession().metadata.org_id, own[0].o);
+  });
+}

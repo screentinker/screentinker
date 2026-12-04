@@ -138,5 +138,11 @@ test('the line saying what a plan covers: never for someone refused or on a self
 test('the organization picker escapes names and ids and sends the choice to checkout', () => {
   assert.match(src, /value="\$\{esc\(o\.id\)\}"> \$\{esc\(o\.name\)\}/);
   assert.match(src, /organization_id: organizationId/);
-  assert.match(src, /t\('billing\.choose_org\.label'\)/);
+  assert.match(src, /'billing\.choose_org\.label'\)\)\}<\/legend>/);
+});
+
+test('the paying organization\'s manager is offered "change its plan" first, and a stale page reloads on CHOOSE_ORGANIZATION', () => {
+  assert.match(src, /const changeCurrent = choices\.length > 0 && paying && mayManage && !!orgBilling;/);
+  assert.match(src, /value="" data-current="1" checked> \$\{esc\(t\('billing\.choose_org\.change_current'/);
+  assert.match(src, /data\.code === 'CHOOSE_ORGANIZATION'\) \{[\s\S]{0,300}render\(container\);/);
 });

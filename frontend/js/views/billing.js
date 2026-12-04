@@ -113,6 +113,9 @@ export async function render(container) {
     const choices = orgChoices(subData);
     const withPlan = choices.length && Array.isArray(subData.billing.organizations_with_plan) ? subData.billing.organizations_with_plan : [];
     const coversText = coversNote(subData);
+    // The current organization already pays and this person manages it: the plan buttons still change
+    // ITS plan (through the portal) unless another organization is picked. Offered first, and chosen.
+    const changeCurrent = choices.length > 0 && paying && mayManage && !!orgBilling;
     const freePlan = plans.find((p) => p.id === 'free' || p.name === 'free') || null;
     const fits = (p) => (p.max_devices === -1 || p.max_devices >= Math.max(1, subData.usage.devices))
       && (p.max_storage_mb === -1 || p.max_storage_mb > subData.usage.storage_mb);
@@ -214,7 +217,12 @@ export async function render(container) {
         <h3>${t('billing.available_plans')}</h3>
         ${choices.length ? `
         <fieldset id="billingOrgChoice" style="border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:0 0 16px">
-          <legend style="font-size:13px;font-weight:600;padding:0 6px">${esc(t('billing.choose_org.label'))}</legend>
+          <legend style="font-size:13px;font-weight:600;padding:0 6px">${esc(t(changeCurrent ? 'billing.choose_org.label_or_change' : 'billing.choose_org.label'))}</legend>
+          ${changeCurrent ? `
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
+            <input type="radio" name="billingOrg" value="" data-current="1" checked> ${esc(t('billing.choose_org.change_current', { org: orgBilling.organization_name || '' }))}
+          </label>` : ''}
+          ${changeCurrent ? `<div style="font-size:12px;color:var(--text-muted);margin:8px 0 2px">${esc(t('billing.choose_org.buy_for_other'))}</div>` : ''}
           ${choices.map((o) => `
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
             <input type="radio" name="billingOrg" value="${esc(o.id)}"> ${esc(o.name)}
@@ -268,12 +276,12 @@ export async function render(container) {
       let organizationId;
       if (choices.length) {
         const picked = document.querySelector('#billingOrgChoice input[name="billingOrg"]:checked');
-        if (!picked) {
+        if (!picked || (!picked.value && !picked.dataset.current)) {
           showToast(t('billing.choose_org.required'), 'error');
           document.getElementById('billingOrgChoice')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
           return;
         }
-        organizationId = picked.value;
+        organizationId = picked.value || undefined;   // '' = change the current organization's plan
       }
       try {
         const res = await fetch('/api/stripe/checkout', {
@@ -282,6 +290,13 @@ export async function render(container) {
           body: JSON.stringify({ plan_id: planId, interval, from, ...(organizationId ? { organization_id: organizationId } : {}) })
         });
         const data = await res.json();
+        if (data.code === 'CHOOSE_ORGANIZATION') {
+          // What this page knew was stale (a new organization since it loaded): load it again, with
+          // the choice on it.
+          showToast(t('billing.choose_org.required'), 'info');
+          render(container);
+          return;
+        }
         if (data.error) { showToast(data.error, 'error'); return; }
         if (data.url) window.location.href = data.url;
       } catch (err) {

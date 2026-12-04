@@ -139,11 +139,11 @@ function membershipContext(user, ws) {
  * A workspace of organization `orgId` in which this person may start a checkout: they belong to the
  * organization and checkoutRefusal passes there. `preferWs` (the current workspace) wins when it
  * qualifies. null when there is none, which callers answer exactly like an organization that does
- * not exist.
+ * not exist. `mine` is memberOrganizations(user.id) when the caller already has it.
  */
-function workspaceForPurchase(user, orgId, preferWs) {
+function workspaceForPurchase(user, orgId, preferWs, mine) {
   if (!user || typeof orgId !== 'string' || !orgId) return null;
-  if (!memberOrganizations(user.id).some((o) => o.id === orgId)) return null;
+  if (!(mine || memberOrganizations(user.id)).some((o) => o.id === orgId)) return null;
   let wss = [];
   try { wss = db.prepare('SELECT * FROM workspaces WHERE organization_id = ? ORDER BY created_at ASC, id ASC').all(orgId); } catch { return null; }
   wss.sort((a, b) => (b.id === preferWs) - (a.id === preferWs));
@@ -162,13 +162,21 @@ function workspaceForPurchase(user, orgId, preferWs) {
  *     owned_organizations: n | null }                 user-pays + org scope: how many they own
  * Only ids and names: the reader may be any member.
  */
+/**
+ * Platform staff in a workspace they reach only by acting-as (no membership of their own there):
+ * a checkout from it is for that organization, as it always was, so their own organizations are
+ * not offered as a choice. The same test checkoutRefusal uses.
+ */
+const reachedOnlyByActAs = (req) => !!(req.actingAs && req.isPlatformStaff && !req.orgRole && !req.workspaceRole);
+
 function purchaseChoice(req) {
   const out = { plan_covers: 'person', organizations: null, organizations_with_plan: null, owned_organizations: null };
   if (!req || !req.user) return out;
   if (subscriptions.billingSource() === 'org') {
     out.plan_covers = 'organization';
+    if (reachedOnlyByActAs(req)) return out;
     const mine = memberOrganizations(req.user.id);
-    const eligible = mine.filter((o) => !o.stripe_subscription_id && workspaceForPurchase(req.user, o.id, req.workspaceId));
+    const eligible = mine.filter((o) => !o.stripe_subscription_id && workspaceForPurchase(req.user, o.id, req.workspaceId, mine));
     if (eligible.length >= 2) {
       out.organizations = eligible.map((o) => ({ id: o.id, name: o.name || '' }));
       out.organizations_with_plan = mine.filter((o) => o.stripe_subscription_id).map((o) => ({ id: o.id, name: o.name || '' }));

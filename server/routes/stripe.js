@@ -106,6 +106,16 @@ function payerOf(req) {
   if (!org) return { error: [404, { error: 'Organization not found' }] };
   return { id: org.id, row: org, org };
 }
+/**
+ * No organization chosen, and the current workspace's organization already pays and this person
+ * may manage it: the plan buttons change THAT plan, through the portal below, as they always did.
+ * The billing page says so next to the choice of other organizations.
+ */
+function managesPayingCurrentOrg(req) {
+  if (!req.organizationId) return false;
+  const org = db.prepare('SELECT * FROM organizations WHERE id = ?').get(req.organizationId);
+  return !!(org && org.stripe_subscription_id && mayManageBilling(req, org));
+}
 /** May this person change or cancel the organization's subscription? Its owner and its admins. */
 function mayManageBilling(req, org) {
   if (!org) return true;                                   // the person pays: it is their own
@@ -177,9 +187,9 @@ router.post('/checkout', requireAuth, applyOrganizationChoice, resolveTenancy, a
       if (chosen && chosen.stripe_subscription_id) {
         return res.status(409).json({ code: 'ORGANIZATION_HAS_PLAN', error: 'This organization already has a plan. Its owner or an organization admin can change it with Manage subscription in one of its workspaces.' });
       }
-    } else {
+    } else if (!managesPayingCurrentOrg(req)) {
       // Two or more organizations this person could buy for: never guess which from the workspace
-      // that happens to be current.
+      // that happens to be current. (Staff reaching it only by acting-as get no choice: purchaseChoice.)
       const choice = purchaseChoice(req);
       if (choice.organizations) {
         return res.status(400).json({ code: 'CHOOSE_ORGANIZATION', error: 'Choose which organization this plan is for.', organizations: choice.organizations });
