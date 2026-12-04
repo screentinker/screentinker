@@ -134,15 +134,34 @@ test('a wall follower and a held kiosk page are left alone', () => {
 });
 
 test('only a render that was single is released: a scheduled one-item playlist keeps its own timer', () => {
-  const { sandbox } = loadPlayerContext();
+  const { sandbox, timers } = loadPlayerContext();
   const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
   let released = 0;
-  player._releaseSoloHold = () => { released++; };
-  player.load([img('c1', 10)]);
-  assert.equal(player._renderedSingle, true);
-  player._renderedSingle = false;   // as playCurrent records for a one-item playlist with a schedule
-  player.load([img('c1', 10), { ...img('c2', 10), sort_order: 1 }]);
-  assert.equal(released, 0, 'its timer is not replaced (no lengthened dwell)');
+  const real = player._releaseSoloHold;
+  player._releaseSoloHold = function () { released++; return real.apply(this, arguments); };
+  const sched = { ...img('c1', 10), play_from: '2000-01-01T00:00:00Z' };   // anyScheduled(): not single
+  player.load([sched]);
+  assert.equal(player._renderedSingle, false, 'a scheduled sole item is not rendered single');
+  const before = Object.keys(timers).slice();
+  assert.equal(before.length, 1, 'it has its own dwell timer');
+  player.load([sched, { ...img('c2', 10), sort_order: 1 }]);
+  assert.equal(released, 0, 'nothing to release');
+  assert.deepEqual(Object.keys(timers), before, 'its timer is untouched (no lengthened dwell)');
+});
+
+test('a group-sync member is moved by the group clock, not released', () => {
+  const { sandbox, timers } = loadPlayerContext();
+  const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
+  player.setScheduleDriven(true);
+  player._releaseSoloHold(img('c1', 10));
+  assert.equal(Object.keys(timers).length, 0);
+});
+
+test('a solo clip still warming up when the playlist grows plays one pass and advances once mounted', () => {
+  const PLAYER = fs.readFileSync(path.join(__dirname, '..', '..', 'tizen', 'js', 'player.js'), 'utf8');
+  const mount = PLAYER.slice(PLAYER.indexOf('var mountVideo = function ()'), PLAYER.indexOf('var onFirstFrame = function ()'));
+  assert.match(mount, /if \(single && self\._soloReleased\) v\.loop = false;/);
+  assert.match(mount, /v\.onended = function \(\) \{ if \(!single \|\| self\._soloReleased\) self\.advance\(\); \};/);
 });
 
 test('an already multi-item playlist that changes does not release anything', () => {

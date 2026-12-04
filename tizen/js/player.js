@@ -816,12 +816,13 @@ PlaylistPlayer.prototype.startPlaybackAt = function (idx) {
  *  - AVPlay (portrait): its completion handler advances instead of looping (_soloReleased), with a
  *    safety net from the time it has left
  *  - YouTube and everything else: the normal dwell, counted from now
- * Only called when THIS render was single (_renderedSingle); a wall follower and a held kiosk page
- * are left alone (the leader / release() advance them).
+ * Only called when THIS render was single (_renderedSingle); a wall follower, a group-sync member
+ * and a held kiosk page are left alone (the leader / the group clock / release() advance them).
  */
 PlaylistPlayer.prototype._releaseSoloHold = function (item) {
   try {
-    if (!item || this.wallFollower || this.held) return;
+    // Group-sync members (scheduleDriven) are moved by the group's clock, as on the web player.
+    if (!item || this.wallFollower || this.scheduleDriven || this.held) return;
     var self = this;
     var mime = item.mime_type || '';
     var v = this.currentVideoEl;
@@ -1410,7 +1411,10 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
     self.clearStage();
     self.currentVideoEl = v;                                 // wall/group drift-correct this (only after clearStage)
     stage.appendChild(v);
-    v.onended = function () { if (!single) self.advance(); };
+    // A playlist that grew during the warm-up already released this solo clip (_releaseSoloHold
+    // ran before the element existed): it plays one pass and advances instead of looping.
+    if (single && self._soloReleased) v.loop = false;
+    v.onended = function () { if (!single || self._soloReleased) self.advance(); };
     v.onerror = function () { self.skipSoon(); };
     var p = v.play(); if (p && p.catch) p.catch(function () {});
     if (!single) {
