@@ -404,6 +404,10 @@ sign-in. We recommend it for everyone, and especially for organization owners an
 account that had TOTP as a password account keeps it when it moves to directory sign-in. (OIDC and
 SAML accounts still cannot enrol TOTP here: their identity provider owns MFA.)
 
+When the code is needed, the directory password alone changes nothing: the account is not adopted
+and does not join your organization until the code has been entered. The second step after a
+directory password is a TOTP or recovery code; a passkey cannot be used for it.
+
 ### Known limits
 
 - **Lockout can be used against a person.** Anyone who knows an address can make a few wrong
@@ -416,6 +420,16 @@ SAML accounts still cannot enrol TOTP here: their identity provider owns MFA.)
 - **Response timing.** An address that is not found gets a dummy bind (to a name that cannot exist,
   with a random password) so it takes about as long as a wrong password. The two still differ by
   whatever your directory takes to look the name up, which can be measurable over many attempts.
+- **Unknown addresses show up in your directory's logs.** The dummy bind for an address that is not
+  found is a failed bind as a name that does not exist, so each such attempt adds one "unknown
+  user" failure event to your directory's audit log (event 4625 on Active Directory). It cannot lock
+  any account. The rate limits above bound how many there can be.
+- **Paste your internal CA.** Without a pasted CA certificate, any publicly trusted certificate for
+  the directory's host name is accepted. Someone who controls DNS for that name (for example an
+  organization admin who also runs your public DNS) could get such a certificate for a server of
+  their own, point the name at it, and receive the service account's password in the bind. Pasting
+  the internal CA that issued your domain controllers' certificates closes this: only that CA is
+  trusted.
 - **One connection per attempt.** If the directory drops the connection in the middle of a sign-in,
   the attempt fails rather than reconnecting, because the library would reconnect without
   StartTLS.

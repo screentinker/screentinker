@@ -891,7 +891,7 @@ router.post('/totp/recovery-codes/regenerate', requireAuth, (req, res) => {
 
 // Second login step: exchange an mfa_pending token + a code (TOTP or recovery) for a
 // full session. Per-route 10/min rate-limit (server.js) + per-user lockout (#87 model).
-router.post('/totp/verify', (req, res) => {
+router.post('/totp/verify', asyncRoute(async (req, res) => {
   const { mfa_token, code } = req.body;
   if (!mfa_token || !code) return res.status(400).json({ error: 'mfa_token and code required' });
   let decoded;
@@ -923,11 +923,34 @@ router.post('/totp/verify', (req, res) => {
     logFailedLogin(user.email, getClientIp(req), 'Account deactivated by its organization');
     return res.status(403).json({ error: 'This account has been deactivated by your organization.', code: 'account_disabled' });
   }
+  /*
+   * #993: a directory (LDAP) sign-in that stopped for this code. Its account and membership writes
+   * were deferred until now (completeFederatedLogin onMfa), so they happen here, through the same
+   * function and every check in it, again: a provider disabled or a domain released in the minutes
+   * since is refused. Errors answer as JSON (jsonRedirects), like the directory sign-in itself.
+   */
+  if (decoded.fed) {
+    const fed = decoded.fed;
+    let provider = null;
+    try { provider = oidcProviders.get(String(fed.slug || '')); } catch { provider = null; }
+    if (!provider || provider.kind !== 'ldap') return res.status(401).json({ error: 'That sign-in has expired' });
+    let admitted = null;
+    await completeFederatedLogin(req, jsonRedirects(res), {
+      provider, claims: { sub: String(fed.sub), email: String(fed.email), name: String(fed.name || '') }, tag: 'ldap',
+      onAdmitted: (u) => { admitted = u; },
+    });
+    if (!admitted) return;   // refused, and already answered
+    if (admitted.id !== user.id) return res.status(401).json({ error: 'That sign-in has expired' });
+    return issueSession(req, res, db.prepare('SELECT * FROM users WHERE id = ?').get(admitted.id), {
+      via_recovery: viaRecovery,
+      recovery_codes_remaining: recoveryCodesRemaining(user.id),
+    });
+  }
   issueSession(req, res, user, {
     via_recovery: viaRecovery,
     recovery_codes_remaining: recoveryCodesRemaining(user.id),
   });
-});
+}));
 
 // ==================== Passkeys (3.0) ====================
 // WebAuthn sign-in, second factor and management: routes/passkeys.js. Handed the same finisher a
@@ -2448,7 +2471,9 @@ router.post('/ldap/login', asyncRoute(async (req, res) => {
          * A directory gives no second factor of its own (an OIDC or SAML IdP does), so an account that
          * enrolled TOTP here gets the same second step a password sign-in gets.
          */
-        onMfa: (user) => res.json({ mfa_required: true, mfa_token: generateMfaPendingToken(user), passkey: passkeys.countForUser(user.id) > 0 }),
+        // The pending sign-in rides in the signed mfa token; /totp/verify finishes it. A passkey is not
+        // offered as the second step here: that route issues a session without finishing it.
+        onMfa: (user, fed) => res.json({ mfa_required: true, mfa_token: generateMfaPendingToken(user, { fed }), passkey: false }),
       });
     } catch (err) {
       console.error(`[ldap] ${provider.slug} sign-in failed:`, err.message);
@@ -2720,7 +2745,7 @@ function domainJoinTarget({ user, claims, email, provider }) {
   return { orgId, domain };
 }
 
-async function completeFederatedLogin(req, res, { provider, claims, link = null, tag = 'oidc', app = null, onMfa = null }) {
+async function completeFederatedLogin(req, res, { provider, claims, link = null, tag = 'oidc', app = null, onMfa = null, onAdmitted = null }) {
   const email = String(claims.email || '').toLowerCase().trim();
   const linking = !!link;
   // The Manager app (app = its challenge) hears about a failure too, rather than a browser tab
@@ -2811,6 +2836,23 @@ async function completeFederatedLogin(req, res, { provider, claims, link = null,
     return backToSettings(res, { sso_linked: provider.slug });
   }
 
+  /*
+   * #993: a directory (LDAP) sign-in proves a password and nothing more, so an account with TOTP
+   * goes on to the same second step a password sign-in does. ⚠️ Decided HERE, before
+   * upsertFederatedUser and the membership step, so the password alone writes NOTHING: no account
+   * adopted or re-pointed, no organization joined. /totp/verify runs this function again (without
+   * onMfa, with onAdmitted) once the code is proven, and only then do those writes happen. Every
+   * check above (SSO-only, domain confinement, email verified) has already passed. The account is
+   * found by address, as upsertFederatedUser finds it; TOTP only exists on an account that exists.
+   * OIDC and SAML pass no onMfa: their identity provider owns MFA.
+   */
+  if (onMfa) {
+    const pre = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    if (pre && pre.totp_enabled) {
+      return onMfa(pre, { slug: provider.slug, sub: String(claims.sub), email, name: String(claims.name || '').slice(0, 200) });
+    }
+  }
+
   try {
     const result = upsertFederatedUser({ claims, email, provider, req });
     if (result.error) return backToApp(res, { sso_error: result.error });
@@ -2870,12 +2912,9 @@ async function completeFederatedLogin(req, res, { provider, claims, link = null,
       }
     }
 
-    /*
-     * #993: a directory (LDAP) sign-in proves a password and nothing more, so an account with TOTP
-     * goes on to the same second step a password sign-in does (/totp/verify then issueSession,
-     * which logs and stamps it). OIDC and SAML pass no onMfa: their identity provider owns MFA.
-     */
-    if (onMfa && user.totp_enabled) return onMfa(user);
+    // #993: the second half of a directory sign-in with TOTP (see onMfa above): the account and its
+    // membership are now written, and /totp/verify issues the session itself.
+    if (onAdmitted) return onAdmitted(user);
 
     logSuccessfulLogin(user.id, user.email, getClientIp(req));
     const workspaceId = ensureDefaultOrgForUser(user, { allowCreate: config.autoCreateOrgOnSignup });
