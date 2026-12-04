@@ -93,6 +93,9 @@ class PlaylistController:
         self.held_key = None
         self.parked_update = None
         self._releasing = False
+        # #1006: the idle attract loop (ui/attract.py) covers the kiosk item. FROZEN = no advance while
+        # it shows; unlike a hold, a playlist update is not parked (the engine ends the loop first).
+        self.frozen = False
         # #649: a bundle asked to be skipped (logic/bundle_skip.py). on_bundle_log carries the line to
         # the dashboard; on_play_skipped(item, elapsed_ms) retracts the play_start already sent.
         self.on_bundle_log = lambda msg: None
@@ -215,6 +218,27 @@ class PlaylistController:
         cur = self.current_item
         if cur is not None and cur.key == key:
             self.next()
+
+    # ------------------------------------------------------------------ attract loop (#1006)
+    def freeze(self):
+        """The attract loop took the screen: nothing advances under it."""
+        self.frozen = True
+        self._advance.stop()
+
+    def unfreeze(self, replay=True):
+        """The loop ended. replay: show the current (kiosk) item again and re-arm its timer, without a
+        second play_start (it never left the playlist)."""
+        if not self.frozen:
+            return
+        self.frozen = False
+        item = self.current_item
+        if not replay or item is None or not self.is_running:
+            return
+        self.item_started_at = _now_ms()
+        self.current_ends_at = self._ends_at_for(item)
+        self.on_item_changed(item)
+        if not self.wall_follower and PL.ends_on_timer(item.mime_type, item.is_widget):
+            self._schedule_advance(slot_ms(item))
 
     # ------------------------------------------------------------------ playlist updates
     def update_playlist(self, assignments, order="sequential"):
@@ -372,6 +396,7 @@ class PlaylistController:
     def stop(self):
         self.is_running = False
         self.held, self.held_key, self.parked_update = False, None, None   # a stop ends any hold
+        self.frozen = False
         self._advance.stop()
         self._retry.stop()
         self._fault_retry.stop()
@@ -383,7 +408,7 @@ class PlaylistController:
         self.logged_item = None
 
     def next(self):
-        if self.held:
+        if self.held or self.frozen:
             return
         # #649: any end but a bundle's own skip, after a real run, closes the skip guard's pass.
         if not self._skip_advancing:
@@ -567,7 +592,7 @@ class PlaylistController:
 
     def _schedule_advance(self, delay_ms):
         self._advance.stop()
-        if self.held:
+        if self.held or self.frozen:
             return
         self._advance.start(int(max(delay_ms, MIN_ADVANCE_MS)))
 

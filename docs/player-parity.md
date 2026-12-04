@@ -382,6 +382,24 @@ that case, so the card used to arrive up to a minute late. The contract that fix
 | no deferral on an interrupt change | ✅ `PendingSwap.shouldDefer(interruptChanged)` + `Interrupt` (`PlaylistSelection.kt`), JVM-tested | ✅ `interruptChanged` in `handlePlaylistUpdate` (+ `legacy.html`) | ✅ `PlaylistPlayer.interruptChanged` in `load()` | same contract, implemented in `native/` |
 | interactive hold ended, not parked | ✅ `updatePlaylist` drops the hold | ✅ page hidden, `kioskDropHold()` | ✅ `dropHold()` before `park()` | same contract |
 
+## Idle attract loop on interactive kiosks (#1006)
+
+An interactive webpage widget (#473) can carry `attract_idle_min`, `attract_playlist_id` and
+optional `attract_quiet_start` / `attract_quiet_end`. After that many minutes without a touch on the
+kiosk item the player loops the attract playlist over the stage; the first touch brings the kiosk
+home back and is swallowed (it never presses what sits under the finger). The server sends the
+playlist's published items top-level as `attract_playlists` (`lib/kiosk-attract.js`), only when there
+is one, so it plays offline. The rules (`parseAttract`, `inQuietHours`, `AttractClock`) are held to
+`shared/kiosk-attract-vectors.json`. The #473 hold is unchanged: the clock is blocked while a
+visitor session holds the playlist, and the base playlist stays on the kiosk item while the loop runs.
+
+| | Android | Web (+ webOS, Vega, BrightSign) | Tizen | Raspberry Pi / Windows (native) | Roku, embedded |
+|---|---|---|---|---|---|
+| rules | ✅ `KioskAttract.kt`, `KioskAttractVectorsTest` | ✅ `KioskLogic` (`lib/kiosk-logic.js`) | (copy carries them, unused) | ✅ `logic/kiosk_attract.py`, `test_kiosk_attract.py` | n/a |
+| loop + wake | ✅ `KioskAttractController`: own `TriggerOverlay`, catcher view; images and videos only | ✅ `attractStart` / `#attractShield` (+ `legacy.html`); any item but YouTube | ❌ ignores the setting, stays on the kiosk | ✅ `ui/attract.py`, QML catcher `MouseArea` (no app-wide filter); images and videos only | ❌ ignore it (no interactive pages) |
+| offline | ✅ media downloaded like trigger media | ✅ cached in localStorage, pinned with trigger media (`pinExtras`) | n/a | ✅ in the cached payload, kept by the download queue | n/a |
+| run on hardware | ❓ JVM tests only | ❓ unit + structural tests | | ❓ offscreen tests only | |
+
 ## Where the four declaration sites disagree with each other
 
 | | Android | Web | Tizen | BrightSign | Raspberry Pi (native) | Windows (native) |

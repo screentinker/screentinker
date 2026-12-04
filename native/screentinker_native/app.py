@@ -47,6 +47,7 @@ from .system.power_schedule import PowerSchedule
 from .system.status_display import LastProblem, StatusDisplay
 from .system.updater import Updater
 from .ui.extras import QueueChimePlayer, SlideAudio, TriggerOverlay, new_frame_key, rtc_page
+from .ui.attract import AttractLoop
 from .ui.kiosk import KioskSession
 from .ui.stage import Stage
 from .version import VERSION
@@ -146,6 +147,10 @@ class App:
         self.kiosk = KioskSession(self.stage, self.config.state_dir, hold=c.hold, release=c.release,
                                   skip=c.next, error=self.send_kiosk_error, session_end=self._kiosk_session_end)
         self.kiosk.recover()
+        # #1006: the idle attract loop over the kiosk item (ui/attract.py).
+        self.attract = AttractLoop(self)
+        self.stage.attract = self.attract
+        self.kiosk.on_user_touch = self.attract.touched
         self.debug_mirror = False
         self.remote_streaming = False
         self._stream_timer = QTimer()
@@ -1080,6 +1085,7 @@ class App:
 
     # ------------------------------------------------------------------ triggers (Qt thread)
     def trigger_show(self, trigger):
+        self.attract.end("trigger fired")      # #1006: a trigger outranks the attract loop
         self.triggers_ui.show(trigger)
 
     def trigger_hide(self):

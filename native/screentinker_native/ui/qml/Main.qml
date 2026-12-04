@@ -3,7 +3,7 @@ import QtQuick.Window
 
 // Root of the native player. Python (ui/stage.py, context property `stage`) owns all decisions;
 // this file only lays out surfaces and forwards events. Layer order, bottom to top:
-//   content stage (rotated / wall-cropped)  ->  trigger overlay  ->  PiP  ->  talk video
+//   content stage (rotated / wall-cropped, with the kiosk page and the #1006 attract loop)  ->  trigger overlay  ->  PiP  ->  talk video
 //   ->  window-brightness dim  ->  screen-off blank  ->  status / pairing screen  ->  PIN / exit menu
 Window {
     id: win
@@ -98,6 +98,30 @@ Window {
             // #473 interactive web page: above the playback surface, inside the rotor so the
             // orientation applies. Fullscreen single-layout only (ui/kiosk.py + the engine decide).
             KioskLayer { anchors.fill: parent }
+
+            // #1006 idle attract loop (ui/attract.py): its playlist over the closed kiosk page, and a
+            // catcher above it that takes the waking touch. The catcher stays up until the finger
+            // lifts plus a short shield (stage.attractShield), so that touch never reaches the kiosk
+            // home underneath. A plain MouseArea on this item only: no application-wide filter.
+            Surface {
+                id: attractSurface
+                surfaceId: "attract"
+                anchors.fill: parent
+                visible: stage.attractVisible
+                volume: stage.volume
+                forceMute: stage.muted
+                Component.onCompleted: win.registerSurface("attract", attractSurface)
+            }
+            MouseArea {
+                anchors.fill: parent
+                visible: stage.attractVisible || stage.attractShield
+                enabled: visible
+                preventStealing: true
+                onPressed: function (mouse) { mouse.accepted = true; stage.attractPressed() }
+                onReleased: stage.attractReleased()
+                onCanceled: stage.attractReleased()
+                onWheel: function (wheel) { wheel.accepted = true }
+            }
         }
         }
     }

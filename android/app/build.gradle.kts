@@ -187,6 +187,8 @@ tasks.withType<Test> {
     systemProperty("scheduleVectors", File(rootProject.projectDir.parentFile, "shared/schedule-vectors.json").absolutePath)
     // #473: the interactive-page rules, shared with the JS players and the native player.
     systemProperty("kioskVectors", File(rootProject.projectDir.parentFile, "shared/kiosk-vectors.json").absolutePath)
+    // #1006: the idle attract loop rules, shared the same way.
+    systemProperty("kioskAttractVectors", File(rootProject.projectDir.parentFile, "shared/kiosk-attract-vectors.json").absolutePath)
     // #649: the bundle-skip rules, shared with the JS players and the native player.
     systemProperty("bundleSkipVectors", File(rootProject.projectDir.parentFile, "shared/bundle-skip-vectors.json").absolutePath)
     // Same mechanism for the trigger fire path. ⚠️ That one decides whether an unauthenticated LAN

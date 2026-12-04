@@ -404,6 +404,10 @@ class PlaybackEngine:
         return getattr(self.app, "kiosk", None)
 
     def _hide_kiosk(self):
+        # #1006: the kiosk item is leaving, so its attract loop (if any) goes too, resuming nothing.
+        att = getattr(self.app, "attract", None)
+        if att is not None:
+            att.disarm("the kiosk item left the screen")
         k = self._kiosk()
         if k is not None:
             k.hide()
@@ -493,6 +497,10 @@ class PlaybackEngine:
             log.info("emergency alert changed: ending the interactive session")
             self._hide_kiosk()
             self.controller.drop_hold()
+        att = getattr(self.app, "attract", None)
+        if att is not None and att.showing and \
+                [i.sig() for i in self.controller.items] != [Item.parse(a).sig() for a in assignments]:
+            att.end("playlist changed")        # #1006: the loop ends before the new playlist applies
         self.controller.update_playlist(assignments, p.get("playback_order") or "sequential")
         if group and not wall:
             if not self.playing:
@@ -549,6 +557,15 @@ class PlaybackEngine:
                     trigger_assignments.append(a)
                 if isinstance(a, dict) and a.get("content_id") and a.get("mime_type") != "video/youtube" \
                         and a.get("mime_type") != wz.HOLD_MIME:
+                    want.append((a["content_id"], a.get("filename") or "", a.get("mime_type") or "", a.get("content_rev") or 0))
+        # #1006: the idle attract playlists play offline too: downloaded and kept like trigger media.
+        attract = p.get("attract_playlists")
+        for lst in (attract.values() if isinstance(attract, dict) else []):
+            for a in lst if isinstance(lst, list) else []:
+                if isinstance(a, dict):
+                    trigger_assignments.append(a)
+                if isinstance(a, dict) and a.get("content_id") and not a.get("remote_url") \
+                        and a.get("mime_type") != "video/youtube" and a.get("mime_type") != wz.HOLD_MIME:
                     want.append((a["content_id"], a.get("filename") or "", a.get("mime_type") or "", a.get("content_rev") or 0))
         # #969: a slide's own photos and clips, downloaded and kept like any playlist file (the
         # filepath carries the extension the cache names the file by), and its page and fonts.
@@ -901,7 +918,11 @@ class PlaybackEngine:
         if cfg is not None:
             self.stage.clearSurface.emit("main")      # nothing keeps playing underneath it
             self.main_token, self.main_item = None, it
-            self._kiosk().show("%s|%d" % (it.key, it.widget_rev), cfg, it.widget_id)
+            key = "%s|%d" % (it.key, it.widget_rev)
+            self._kiosk().show(key, cfg, it.widget_id)
+            att = getattr(self.app, "attract", None)
+            if att is not None:
+                att.on_kiosk_shown(key, it)     # #1006: arm (or keep) the idle attract clock
             self.app.emit("device:playback-state", {"device_id": self.config.device_id,
                                                      "current_content_id": it.widget_id or "",
                                                      "position_sec": 0})
@@ -972,6 +993,11 @@ class PlaybackEngine:
             return
         if surface == "trigger":
             self.app.triggers_ui.on_slot_event(token, event, detail)
+            return
+        if surface == "attract":
+            att = getattr(self.app, "attract", None)
+            if att is not None:
+                att.on_slot_event(token, event, detail)
             return
         if token != self.main_token:
             return

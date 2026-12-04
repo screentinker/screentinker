@@ -1032,6 +1032,11 @@ function pushToDevices(playlistId, reqOrIo, { skipCorporate = false } = {}) {
          WHERE pi.child_playlist_id = ? AND IFNULL(rp.source, '') != 'corporate'
       `).all(playlistId)) ids.add(r.id);
     } catch (e) { console.warn(`[playlist] ancestor fan-out failed: ${e && e.message}`); }
+    // #1006: and the screens that loop this playlist as an interactive kiosk's attract playlist.
+    try {
+      const { devicesPlayingWidget } = require('../lib/devices-playing');
+      for (const id of require('../lib/kiosk-attract').devicesForAttractPlaylist(db, playlistId, devicesPlayingWidget)) ids.add(id);
+    } catch (e) { console.warn(`[attract] fan-out failed: ${e && e.message}`); }
     for (const id of ids) {
       commandQueue.queueOrEmitPlaylistUpdate(deviceNs, id, buildPlaylistPayload);
     }

@@ -177,6 +177,26 @@
       <p>Kiosk pages work the same way. Your server sends the page to the screen, so a touchscreen needs to reach your server, as it already does for everything else it plays. The same goes for a <strong>Logo URL</strong>: the screen must be able to reach the picture's address.</p>
     </div>
 
+    <h2 id="attract">Play something when nobody is using the screen (attract loop)</h2>
+    <p>A touchscreen that nobody has touched for a while can play a playlist of your choice instead, such as a photo slideshow or this week's offers, and come back to the kiosk the moment someone touches it. That first touch only wakes the screen: it does not also press the button that appears under the finger.</p>
+    <p>The attract loop is a setting of an <strong>Interactive (walk-up kiosk)</strong> web page widget:</p>
+    <ol class="steps">
+      <li>Make the playlist you want to loop, and <strong>Publish</strong> it. It must be in the same workspace as the widget.</li>
+      <li>Open <strong>Widgets</strong>, open (or create) the Web page widget the touchscreen plays, and tick <strong>Interactive (walk-up kiosk)</strong>. To use it with a kiosk page, put the page's full address in <strong>URL</strong>: the address <strong>Preview</strong> opens, ending in <code>/render</code>.</li>
+      <li>Under <strong>Attract loop when nobody is using the screen</strong>, set <strong>Start after this many minutes without a touch</strong> (0 turns it off, which is how every widget starts) and choose the <strong>Attract playlist</strong>.</li>
+      <li>Optionally set <strong>Quiet hours</strong>, for example 22:00 to 07:00. The loop does not start between those times, and a loop that is already running stops when they begin, so the screen shows the kiosk overnight. Quiet hours may cross midnight. They follow the screen's time zone.</li>
+      <li>Press <strong>Save</strong>.</li>
+    </ol>
+    <p>A few things worth knowing:</p>
+    <ul>
+      <li>The loop never starts while a visitor is using the page. The page's own reset (<strong>Reset after this many seconds without a touch</strong>) still ends the visit, wipes it and lets the playlist move on exactly as before; the attract clock starts counting again from there.</li>
+      <li>While the loop plays, the playlist stays on the kiosk item, so the touch that ends the loop always brings back the kiosk's start page.</li>
+      <li>An emergency alert or a trigger takes the screen from the loop, as it would from the kiosk.</li>
+      <li>The screen keeps the attract playlist with the rest of what it plays, so the loop starts with the network down. YouTube items and other interactive pages in the attract playlist are skipped.</li>
+      <li>Players: Android, the Windows and Raspberry Pi players, and the web player (browsers, webOS and BrightSign run it) play the loop. Samsung Tizen, Roku and the embedded players ignore the setting and simply stay on the kiosk. On Android and the Windows and Raspberry Pi players the loop plays pictures and videos only; widget items in it are skipped.</li>
+    </ul>
+    <p>The idea comes from NetworkChuck's <a href="https://github.com/theNetworkChuck/the-burrow" rel="noopener">The Burrow</a> (MIT licence), a home wall dashboard that falls back to a slideshow when nobody is using it. ScreenTinker's version is its own implementation.</p>
+
     <h2 id="faq">FAQ</h2>
     <h3>A button does nothing when I tap it on the screen.</h3>
     <p>Check its action: a button set to <strong>No action</strong> is only a label. If it is <strong>Open URL</strong> or <strong>Go to page</strong>, check the address and press <strong>Save</strong>. If the screen opens a blank page, that website does not allow being shown inside another page; link to a different page instead. If the screen still shows your old buttons, reload the player, as described in <a href="#changes">changing a page</a>.</p>
