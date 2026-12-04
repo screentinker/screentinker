@@ -15,7 +15,7 @@
   "releases": [
     {
       "version": "3.3.0",
-      "date": "2026-12-03",
+      "date": "2026-12-04",
       "notes": [
         "Sign in with your on-premises Active Directory or LDAP directory, change your account's email address, and let organization admins change roles, remove people and rename the organization.",
         "AI setup moved to Settings > AI: pick a provider, paste one key, and test it. Signs are laid out better and long generations build live in the background. If your image endpoint is on a different host, it now needs its own key.",
