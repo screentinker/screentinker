@@ -329,12 +329,14 @@ test('#BS-guard: undetermined is treated as available, so a fresh player is not 
 // attached: the old widget stayed on screen with no advance until the 5-minute media-health refresh.
 test('a still-loading widget swap is discarded before the video warms up, so its reveal cannot strand the clip', async () => {
   const h = harnessBuffered({ pendingSwap: true });
-  assert.equal(h.calls.discards, 1, 'renderVideoBuffered drops the pending widget swap at dispatch');
-  assert.equal(h.PEND.swap, null, 'nothing is left to reveal over the incoming clip');
+  // The widget iframe finishes loading mid warm-up. Without the discard its reveal tears down and
+  // moves renderSeq, the clip goes stale and never mounts.
+  if (h.PEND.swap) h.PEND.swap.reveal();
   await h.present();
   h.video.__rvfc();
   assert.deepEqual(h.calls.appended, [h.video], 'the clip mounts on its first frame');
   assert.equal(h.calls.teardown, 1, 'only the clip\'s own teardown ran');
+  assert.equal(h.calls.discards, 1, 'the pending swap was dropped at dispatch');
   assert.equal(h.calls.skips.length, 0, 'no failure skip');
 });
 
@@ -346,5 +348,7 @@ test('both player bundles drop the pending widget swap at the top of renderVideo
     const start = src.indexOf('function renderVideoBuffered(');
     const body = src.slice(start, src.indexOf('pendingVideoSeq = mySeq', start));
     assert.match(body, /discardPendingSwap\(\);/, `${f}: discardPendingSwap() runs before the warm-up is registered`);
+    const hold = src.slice(src.indexOf('function renderHold('), src.indexOf('function wallZonesActive('));
+    assert.match(hold, /['"]freeze['"]\)\s*\{[^}]*discardPendingSwap\(\);/, `${f}: a freeze hold drops a still-loading widget swap too`);
   }
 });

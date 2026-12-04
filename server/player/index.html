@@ -10390,6 +10390,9 @@
      */
     function renderHold(item) {
       if (holdMode(item) === 'freeze') {
+        // Freeze keeps what is on screen, so nothing tears down: drop a still-loading widget swap
+        // (it belongs to the item being left) or its late reveal shows over the hold.
+        discardPendingSwap();
         if (currentVideoEl) { try { currentVideoEl.pause(); } catch (e) {} currentVideoEl = null; }
       } else {
         teardownCurrentMedia();
