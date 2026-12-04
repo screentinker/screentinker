@@ -123,7 +123,8 @@ function ssoStartPath(user) {
   if (!user || user.auth_provider === 'local') return null;
   try {
     const p = require('./oidc-providers').get(user.auth_provider);
-    if (!p) return null;
+    // A directory (LDAP) provider has no start URL: its people sign in again on the login page.
+    if (!p || p.kind === 'ldap') return null;
     return `/api/auth/${p.kind === 'saml' ? 'saml' : 'oidc'}/${encodeURIComponent(p.slug)}/start`;
   } catch { return null; }
 }

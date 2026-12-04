@@ -16,6 +16,7 @@ so the browser never talks to the provider directly and there is no SDK to load.
 - [Operator: any other provider](#operator-any-other-provider)
 - [Organization admin: bring your own provider](#organization-admin-bring-your-own-provider)
 - [Organization admin: SAML 2.0](#organization-admin-saml-20)
+- [Organization admin: Active Directory / LDAP](#organization-admin-active-directory--ldap)
 - [Requiring SSO for your organization](#requiring-sso-for-your-organization)
 - [Linking an existing account](#linking-an-existing-account)
 - [What users see at sign-in](#what-users-see-at-sign-in)
@@ -271,6 +272,126 @@ Everything after the assertion is checked follows the same rules as OIDC: domain
 
 ---
 
+## Organization admin: Active Directory / LDAP
+
+For an organization whose people sign in with an on-premises Active Directory or another LDAP
+directory (OpenLDAP, FreeIPA, 389 Directory Server and so on), and that does not run an identity
+provider in front of it. If you have Entra ID, Okta, ADFS or similar, prefer OIDC or SAML above:
+they keep the password away from this server altogether.
+
+**Where it fits.** This is mainly for **self-hosted and air-gapped** installs, where ScreenTinker
+runs on the same network as the domain controllers. On the hosted service, the server would have to
+reach your directory over the internet, which means publishing LDAPS (port 636) to the internet.
+Most organizations should not do that; use OIDC or SAML instead.
+
+### How sign-in works
+
+1. The person types their work address on the login page and presses **Next**. The page learns
+   that the address's domain uses a directory, and asks for the password with a note saying it is
+   their work (directory) password.
+2. The server connects to your directory over TLS, binds as the **service account**, and searches
+   the **user search base** with the **search filter** for exactly one entry.
+3. If you set an **admission group**, the entry must be a member of it.
+4. The server binds **as that entry** with the typed password, on a separate connection.
+5. From here it is the same as OIDC and SAML: the address must be in one of your **verified
+   domains**, **Require single sign-on** applies, and a first sign-in creates the account and adds
+   it to your organization.
+
+The password is checked by your directory and is never stored here.
+
+Someone at the domain who still has a password for ScreenTinker itself (typically the admin who set
+the directory up) can choose **Use a password for this site instead** under the password box. That
+choice is not offered when the organization requires single sign-on, because such a password is
+refused anyway.
+
+Not available for directory providers: the ScreenTinker Manager app's single sign-on hand-off and
+content request forms that require single sign-on (both need a redirect to an identity provider).
+
+### Setting it up
+
+1. **Settings → Single sign-on → Add provider**, and choose **Active Directory / LDAP**.
+2. Fill in:
+   - **Server URL**: `ldaps://dc1.acme.local:636`, or `ldap://dc1.acme.local:389` with **StartTLS**
+     ticked. A connection without TLS is refused: plain `ldap://` without StartTLS cannot be saved,
+     and a server that refuses StartTLS fails the sign-in rather than continuing in clear text.
+   - **CA certificate** (optional): the PEM of the CA that issued the directory's certificate,
+     typically your internal AD Certificate Services root. When set, only this CA is trusted. The
+     certificate's name must match the host in the URL.
+   - **Bind DN** and **Bind password**: a read-only service account that can search the users. The
+     password is stored encrypted (like the OIDC client secret), is never shown again, never leaves
+     the server through the API, and is not included in organization exports or mesh replication.
+     Leave it blank when editing to keep the stored one.
+   - **User search base**: for example `OU=Staff,DC=acme,DC=local`.
+   - **User search filter**: `{{email}}` is the address typed at sign-in and `{{username}}` is the
+     part before the `@`. Both are escaped (RFC 4515) before they are put in the filter. The default
+     is `(mail={{email}})`.
+   - **Email attribute** (default `mail`) and **Name attribute** (default `displayName`).
+   - **Only members of this group** (optional): the full DN of a group. People outside it cannot
+     sign in.
+   - **Failed attempts before lockout** and **Lockout window**: see below.
+   - **Email domains**, verified with a DNS TXT record exactly as for OIDC.
+3. Save, type an address into the box under the provider and press **Test connection**. It connects,
+   binds as the service account, reads the search base and looks the address up (and checks the
+   group). It never checks anyone's password, so it never counts towards a lockout.
+
+The directory host is an outbound address like any other: a private or loopback address must be
+allowed with `OUTBOUND_ALLOW_HOSTS` (or `OUTBOUND_ALLOW_PRIVATE`), see
+[outbound-requests.md](outbound-requests.md). On a self-hosted install that is usually
+`OUTBOUND_ALLOW_HOSTS=dc1.acme.local,dc2.acme.local`.
+
+### Active Directory notes
+
+- **UPN or sAMAccountName.** People usually type their email address. If it is also their user
+  principal name, use `(userPrincipalName={{email}})`. If their pre-Windows-2000 logon name is the
+  part before the `@`, use `(sAMAccountName={{username}})`. To skip disabled accounts in the search,
+  use `(&(sAMAccountName={{username}})(!(userAccountControl:1.2.840.113556.1.4.803:=2)))`. (A
+  disabled account cannot bind anyway; the filter just makes the answer come sooner.)
+- **The address that signs in is the one in the email attribute** of the entry the search found,
+  which may differ from what was typed (for example someone who typed their UPN). It must be in one
+  of your verified domains.
+- **LDAPS on port 636** needs a certificate on each domain controller (AD Certificate Services
+  issues one automatically to domain controllers when it is installed). Use the domain controller's
+  name exactly as it appears in its certificate, and paste your CA's root certificate. StartTLS on
+  389 works too.
+- **Global catalog.** In a multi-domain forest, search the global catalog (`ldaps://dc1:3269`)
+  with the forest root as the base, so users of every domain are found.
+- **Group membership** is direct membership (`member` on the group, or `memberOf` on the user).
+  Nested groups are not followed.
+
+### Lockout: stopping before your directory does
+
+Every failed attempt also lands in your directory, which keeps its own count and locks the account
+for everything that person uses. So ScreenTinker has its own lockout, which must trip **first**:
+
+- Set **Failed attempts before lockout** BELOW your directory's account lockout threshold (default
+  here: 3).
+- Set the **Lockout window** AT OR ABOVE your directory's "Reset account lockout counter after"
+  (default here: 30 minutes).
+
+The window slides, so no more than that many failed attempts for one account reach your directory
+inside it. Attempts are counted per typed address and per directory account, so different spellings
+of one account share a count. Separately, each client address is limited to 10 sign-in requests a
+minute and 20 failed directory sign-ins per 15 minutes across all addresses. A locked-out attempt
+gets exactly the same answer as a wrong password, so the login page never tells anyone whether an
+account exists. Lockouts are in memory and clear when the server restarts. Remember that people
+also fail passwords on their own computers and phones, which your directory counts and we cannot
+see: leave headroom.
+
+### What is recorded
+
+Successful sign-ins appear in the activity log as for any other sign-in, failed ones as
+`auth:login_failed` with the reason (wrong password, not found, not in the group, locked), and a
+lockout as `auth:login_locked`. Creating, changing (which settings, by name) and testing the
+provider are logged too. No password is ever written to a log.
+
+### Empty passwords
+
+An empty password is refused before the directory is contacted. Active Directory treats a bind with
+an empty password as an anonymous bind and reports success, so without this anyone could sign in as
+anyone.
+
+---
+
 ## Requiring SSO for your organization
 
 **Settings → Single sign-on → Require single sign-on.** Then, for anyone at your verified domains:
@@ -342,6 +463,13 @@ URL as `sso_error=…`, and the server logs a matching `[oidc]` line with the un
 | `registration_disabled` | New accounts are turned off | The address has no account and self-registration is disabled |
 | `link_email_mismatch` | The provider account has a different address | Sign in to the provider with the same address as the account |
 | `link_already_used` | That provider identity is linked elsewhere | Unlink it from the other account first |
+
+For an **Active Directory / LDAP** provider, errors are shown on the login page directly. "Invalid
+email or password" covers a wrong password, an address the search did not find (or found twice),
+someone outside the admission group, and a locked-out account, deliberately alike. "Your
+organization's directory could not be reached" means the server could not connect, the TLS
+certificate was not trusted, or the service account bind failed; **Test connection** says which,
+and the server logs an `[ldap]` line with the underlying reason.
 
 ### Checks worth doing first
 

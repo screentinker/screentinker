@@ -275,10 +275,19 @@ function rowToProvider(row, secretbox) {
     assumeEmailVerified: verified.length > 0,
     source: 'org',
     organizationId: row.organization_id,
-    // 'oidc' or 'saml' (lib/saml.js). For SAML, `issuer` is the IdP's entityID.
-    kind: row.kind === 'saml' ? 'saml' : 'oidc',
+    // 'oidc', 'saml' (lib/saml.js) or 'ldap' (lib/ldap-auth.js). For SAML, `issuer` is the IdP's
+    // entityID; for LDAP, the directory URL.
+    kind: row.kind === 'saml' || row.kind === 'ldap' ? row.kind : 'oidc',
     samlSsoUrl: row.saml_sso_url || null,
     samlCert: row.saml_cert || null,
+    /*
+     * LDAP: the non-secret settings, and the service account's password still ENCRYPTED. It is
+     * decrypted only by the code that binds with it (routes/auth.js, routes/org-sso.js), so routing a
+     * login (forEmail, discover) never holds it in plain text.
+     */
+    ldapConfig: row.kind === 'ldap' ? require('./ldap-auth').parseStoredConfig(row.ldap_config) : null,
+    ldapBindPasswordEnc: row.kind === 'ldap' ? (row.ldap_bind_password_enc || null) : null,
+    id: row.id,
     /*
      * ⚠️ VERIFIED domains only — never org_sso_providers.email_domains.
      *

@@ -1552,6 +1552,9 @@ function rateLimit(windowMs, maxRequests, onReject, keyFn) {
 
 // Auth routes (public, rate limited)
 app.use('/api/auth/login', rateLimit(60000, 10)); // 10 attempts per minute
+// #993: a directory (LDAP / AD) password is a password: the same cap. The per-account and per-IP
+// failure lockouts that must trip before the customer's directory does are in lib/ldap-lockout.js.
+app.use('/api/auth/ldap/login', rateLimit(60000, 10));
 app.use('/api/auth/register', rateLimit(60000, 5)); // 5 registrations per minute
 // Scale-out dial-out (lib/mesh/dial-out.js): the two unauthenticated invite routes. The invite is a
 // 50-bit single-use code, so this is hygiene rather than the defence; only mounted with MESH_ALLOW_UPLINK.

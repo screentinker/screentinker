@@ -76,6 +76,12 @@ const BLOCKLIST = Object.freeze({
    */
   cloud_folders: ['api_key_enc'],
   /*
+   * #993: an organization's identity provider secrets: the OIDC client secret and the LDAP service
+   * account's password. org_sso_providers is not in TABLES (sign-in runs on the primary); listed so
+   * both stay behind if it ever is, and so trust exports drop them by name as well as by pattern.
+   */
+  org_sso_providers: ['client_secret_enc', 'ldap_bind_password_enc'],
+  /*
    * ⚠️ Not a secret — a BELT. A slot placement references corporate_slots, which is not replicated
    * (corporate state does not travel in v1), so a copied row carrying one would violate the foreign
    * key on the replica. The HQ workspace cannot be shared at all (lib/corporate/guard.js

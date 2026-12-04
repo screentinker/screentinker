@@ -4814,6 +4814,15 @@ migrationStep('SAML', () => {
   db.exec('CREATE TABLE IF NOT EXISTS saml_used_assertions (id TEXT PRIMARY KEY, used_at INTEGER NOT NULL)');
 });
 
+migrationStep('LDAP sign-in', () => {
+  // #993: Active Directory / LDAP org providers (lib/ldap-auth.js). `issuer` holds the directory URL
+  // and client_id is '' (both NOT NULL in the original table). ldap_config is the non-secret settings
+  // as JSON; the service account's password is secretbox-encrypted in its own column, which is on
+  // the replication BLOCKLIST, dropped from org exports by name, and never returned by the API.
+  try { db.prepare('ALTER TABLE org_sso_providers ADD COLUMN ldap_config TEXT').run(); console.log('[migrate] org_sso_providers.ldap_config added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE org_sso_providers ADD COLUMN ldap_bind_password_enc TEXT').run(); } catch (_) { /* present */ }
+});
+
 migrationStep('Microsoft 365 and cloud folders', () => {
   /*
    * Microsoft 365 (lib/m365.js): an organization's own Entra app, for reading SharePoint/OneDrive.
