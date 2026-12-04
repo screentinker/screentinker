@@ -293,6 +293,8 @@ module.exports = {
   dataPluginsDir: process.env.PLUGINS_DIR || path.join(DATA_DIR, 'plugins'),
   // Quarantine for uploaded plugin zips. Not a plugin root — the loader never scans it.
   pluginInboxDir: process.env.PLUGIN_INBOX_DIR || path.join(DATA_DIR, 'plugin-inbox'),
+  // Per-plugin storage (api.dataDir(): <this>/<plugin id>). Not a plugin root; never scanned or required.
+  pluginDataDir: process.env.PLUGIN_DATA_DIR || path.join(DATA_DIR, 'plugin-data'),
 
   // App-level heartbeat. Checker runs every heartbeatInterval and marks
   // devices offline if last_heartbeat is older than heartbeatTimeout.

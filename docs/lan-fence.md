@@ -23,6 +23,11 @@ Each fence applies to the families you choose.
 | Staff links | "Now serving" and curbside staff actions (`/api/public/queue/s/*`, `/api/public/curbside/s/*`) | on |
 | Visitor pages | taking a number, curbside check-in and cancel, the content request form (`/api/public/requests/*` writes), the meeting-room screen share code (`/api/share/join`) | off |
 
+Plugin kiosk doors (`/api/plugin-kiosk/<plugin>/*`, for example the `family-apps` wall) are in the
+**Screens** family, for reads and writes. Unlike the doors above they are never open: when no fence
+covers Screens, the plugin's own trusted networks apply (default `private`, never loopback unless
+named). See [docs/plugins.md](plugins.md#kiosk-doors-optional).
+
 Visitor pages are off by default because visitors are often on mobile data, which is never your
 network. Turn them on for a site where visitors use your guest Wi-Fi.
 

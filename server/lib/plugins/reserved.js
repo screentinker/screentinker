@@ -44,7 +44,7 @@ const RESERVED_WIDGET_TYPES = new Set([
 const RESERVED_DATA_SOURCE_TYPES = new Set(['ical', 'weather', 'rest', 'sheets', 'csv', 'rss', 'table', 'api', 'square', 'shopify', 'homeassistant']);
 
 const PLUGIN_ID_RE = /^[a-z][a-z0-9-]{1,63}$/;
-const CAPABILITIES = new Set(['widget', 'data-source', 'routes', 'hooks']);
+const CAPABILITIES = new Set(['widget', 'data-source', 'routes', 'hooks', 'kiosk']);
 const FIELD_TYPES = new Set(['text', 'textarea', 'number', 'checkbox', 'select', 'color', 'url', 'datetime', 'password']);
 
 module.exports = {

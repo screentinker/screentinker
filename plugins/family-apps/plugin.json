@@ -1,0 +1,32 @@
+{
+  "id": "family-apps",
+  "name": "Family apps",
+  "version": "1.0.0",
+  "description": "Home kit: chores with reward coins, a grocery list and dinner planner, and a notes board for a family wall.",
+  "screentinker": ">=3.2.0",
+  "main": "index.js",
+  "capabilities": ["routes", "kiosk", "hooks"],
+  "dataSource": {
+    "type": "family-apps",
+    "label": "Family apps (chores, dinner, notes)",
+    "icon": "🏠",
+    "fields": [
+      { "name": "interval_min", "type": "number", "label": "Refresh every (minutes)", "default": 1 },
+      { "name": "max_members", "type": "number", "label": "People to expose as member_N_* (1 to 12)", "default": 6 },
+      { "name": "max_notes", "type": "number", "label": "Notes to expose as note_N (1 to 30)", "default": 6 }
+    ]
+  },
+  "settings": {
+    "fields": [
+      { "name": "kiosk_networks", "type": "text", "label": "Wall networks when no LAN fence is set (default: private)", "placeholder": "private" }
+    ]
+  },
+  "dashboard": {
+    "pages": [
+      { "id": "chores", "title": "Chores and coins", "icon": "star", "entry": "public/chores.html", "minRole": "editor" },
+      { "id": "kitchen", "title": "Groceries and dinner", "icon": "calendar", "entry": "public/kitchen.html", "minRole": "editor" },
+      { "id": "notes", "title": "Notes board", "icon": "file", "entry": "public/notes.html", "minRole": "editor" },
+      { "id": "wall", "title": "Family wall setup", "icon": "settings", "entry": "public/setup.html", "minRole": "editor" }
+    ]
+  }
+}
