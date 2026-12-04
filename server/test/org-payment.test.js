@@ -299,6 +299,14 @@ test('the subscription summary is the organization\'s, and says what this person
   assert.equal(m.body.billing.owner_name, 'sumowner', 'so the page can say who to ask');
   const o = await get('/api/subscription/me', B.owner, B.org.w);
   assert.equal(o.body.billing.can_manage, true);
+
+  // An owner with no display name: a member is never shown the owner's email instead.
+  db.prepare("UPDATE users SET name = '' WHERE id = ?").run(B.owner);
+  const n = await get('/api/subscription/me', B.member, B.org.w);
+  assert.equal(n.status, 200, JSON.stringify(n.body));
+  assert.equal(n.body.billing.owner_name, null);
+  assert.ok(!JSON.stringify(n.body).includes(`${B.owner}@t.local`), 'the owner\'s email is not in the summary');
+  db.prepare("UPDATE users SET name = 'sumowner' WHERE id = ?").run(B.owner);
 });
 
 test('a plan assigned by the operator goes to the organization: by its id, or by naming its owner', async () => {

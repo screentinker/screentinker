@@ -65,6 +65,15 @@ const T = () => subscriptions.billingTable();
 const { resolveTenancy } = require('../lib/tenancy');
 const tenancyWhenOrgPays = (req, res, next) => (orgPays() ? resolveTenancy(req, res, next) : next());
 
+/*
+ * #1095: while the PERSON pays, a checkout that would cover no screens in the workspace it is made
+ * in is refused before Stripe is asked for anything (lib/checkout-eligibility.js says when). That
+ * needs the workspace, so /checkout resolves tenancy in both modes, exactly as org-pays mode always
+ * has: a missing or stale workspace header falls through to the JWT's workspace, then the first
+ * membership, then none (a brand new account, which checks out as before).
+ */
+const { checkoutRefusal } = require('../lib/checkout-eligibility');
+
 /** The paying account for this request: { id, row, org } or { error: [status, body] }. */
 function payerOf(req) {
   if (!orgPays()) return { id: req.user.id, row: req.user, org: null };
@@ -129,7 +138,7 @@ function pushIfPlanChanged(req, accountId, before) {
 }
 
 // Create checkout session - user clicks "Upgrade" on a plan
-router.post('/checkout', requireAuth, tenancyWhenOrgPays, async (req, res) => {
+router.post('/checkout', requireAuth, resolveTenancy, async (req, res) => {
   const stripe = stripeClient.get();
   if (!stripe) return res.status(503).json({ error: 'Stripe not configured' });
 
@@ -137,6 +146,11 @@ router.post('/checkout', requireAuth, tenancyWhenOrgPays, async (req, res) => {
   if (!plan_id) return res.status(400).json({ error: 'plan_id required' });
   const payer = payerOf(req);
   if (payer.error) return res.status(payer.error[0]).json(payer.error[1]);
+  // A person who already has a subscription of their own is never refused: they go on to the
+  // portal below to change or cancel it (that is how a mistaken purchase is undone). /portal is
+  // not gated either.
+  const refusal = payer.row.stripe_subscription_id ? null : checkoutRefusal(req);
+  if (refusal) return res.status(403).json(refusal);
 
   const plan = db.prepare('SELECT * FROM plans WHERE id = ?').get(plan_id);
   if (!plan) return res.status(404).json({ error: 'Plan not found' });

@@ -52,6 +52,14 @@ test('free plans and self-hosted servers never show checkout', () => {
   assert.strictEqual(offersCheckout(pro, { ...sub, self_hosted: true }, { paying: false, mayManage: true }), false);
 });
 
+test('#1095: no buttons when the server says a plan bought here would cover no screens', () => {
+  const sub = { plan: { id: 'free' }, trial: { active: false }, subscription: null,
+    billing: { scope: 'user', can_pay: false, pay_refusal: { reason: 'cannot_add_screens', owner_name: 'Owner' } } };
+  assert.strictEqual(offersCheckout(pro, sub, { paying: false, mayManage: true }), false);
+  assert.strictEqual(offersCheckout(pro, { ...sub, billing: { ...sub.billing, can_pay: true, pay_refusal: null } },
+    { paying: false, mayManage: true }), true, 'and they come back when it says the plan would count');
+});
+
 test('the plan cards use the helper, not an inline current-plan check', () => {
   assert.match(src, /\$\{offersCheckout\(p, subData, \{ paying, mayManage \}\) \? `/);
   assert.doesNotMatch(src, /p\.price_monthly > 0 && p\.id !== subData\.plan\.id && \(mayManage \|\| !paying\)/,
