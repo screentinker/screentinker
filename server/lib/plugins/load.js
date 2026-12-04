@@ -24,6 +24,15 @@ const VERSION = require('../../version');
 const { makePluginFetch } = require('./egress');
 const allowlist = require('./allowlist');
 
+// Role predicates a plugin router uses on req after requireAuth + resolveTenancy (P6). The same
+// functions core routes use, so a plugin never re-implements the role bands. Required lazily: the
+// loader stays loadable without the auth stack (plugins-invariants).
+const ACCESS = Object.freeze({
+  canRead: (req) => require('../permissions').canRead(req),
+  canWrite: (req) => require('../permissions').canWrite(req),
+  canAdmin: (req) => require('../permissions').canAdmin(req),
+});
+
 function readStateMap(db) {
   const map = new Map();
   try {
@@ -131,6 +140,17 @@ function makeApi(pluginId, manifest, db) {
       registry.registerDataSource(pluginId, merged);
     },
     registerRouter(router) { requireCap('routes', 'registerRouter'); registry.registerRouter(pluginId, router); },
+    // Login-free door at /api/plugin-kiosk/<id>, always behind the LAN fence (lib/plugins/kiosk.js).
+    registerKioskRouter(spec) { requireCap('kiosk', 'registerKioskRouter'); registry.registerKioskRouter(pluginId, spec); },
+    access: ACCESS,
+    // The plugin's own storage directory, <PLUGIN_DATA_DIR>/<id>, created (0700) on first call.
+    dataDir() {
+      const cfg = require('../../config');
+      const root = cfg.pluginDataDir || path.join(cfg.dataDir, 'plugin-data');
+      const dir = path.join(root, pluginId);
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      return dir;
+    },
     on(name, fn) { requireCap('hooks', 'on'); hooks.register(pluginId, name, fn); },
     log(...args) { console.warn(`[plugin:${pluginId}]`, ...args); },
     // Egress goes through the plugin's declared network.allow list (if any) and then the SSRF guard.
@@ -419,6 +439,16 @@ function boot(app, { requireAuth, resolveTenancy } = {}, opts = {}) {
       } catch (e) {
         console.warn(`[plugins] router mount failed for ${pluginId}:`, e.message);
       }
+    }
+  }
+
+  // Kiosk doors (#1010): outside requireAuth, so core puts the plugin's key check and the LAN fence
+  // in front of each one (lib/plugins/kiosk.js). Never mounted when plugins are off (P1).
+  for (const spec of registry.listKioskRouters()) {
+    try {
+      app.use(`/api/plugin-kiosk/${spec.pluginId}`, ...require('./kiosk').guard(spec.pluginId, spec), spec.router);
+    } catch (e) {
+      console.warn(`[plugins] kiosk mount failed for ${spec.pluginId}:`, e.message);
     }
   }
 

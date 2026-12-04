@@ -28,12 +28,12 @@ Each invariant names the test that holds it up (`server/test/plugins-invariants.
 
 | # | Invariant | Guard |
 |---|---|---|
-| **P1** | **Off by default and invisible.** Plugins do not load unless `PLUGINS_ENABLED=true`. When off, there is no Admin → Plugins section (the endpoint 404s), no `/plugins/:id` static mount, no `/plugins/_sdk.js`, no `/api/plugin-submissions`, no Plugins sidebar group (`/me` carries no `plugin_pages` flag, `/api/plugin-pages` 404s, `#/plugins/...` is not a route), and no `require()` of plugin code. | `test_plugins_off_by_default` |
+| **P1** | **Off by default and invisible.** Plugins do not load unless `PLUGINS_ENABLED=true`. When off, there is no Admin → Plugins section (the endpoint 404s), no `/plugins/:id` static mount, no `/plugins/_sdk.js`, no `/api/plugin-submissions`, no Plugins sidebar group (`/me` carries no `plugin_pages` flag, `/api/plugin-pages` 404s, `#/plugins/...` is not a route), no `/api/plugin-kiosk/*` door, and no `require()` of plugin code. | `test_plugins_off_by_default` |
 | **P2** | **Trusted local code only.** Plugins load from two directories, never from the content library, the inbox, URLs, or npm. (1) bundled `plugins/` at the repo root. (2) `$DATA_DIR/plugins/` (survives `git pull`). Path traversal and a `main` that realpath-escapes the plugin root are refused. | `test_path_traversal_refused`, `test_content_dir_is_not_a_plugin_root`, `loader never scans the inbox directory` |
 | **P3** | **Failure isolation.** A missing `plugin.json`, thrown `activate()`, or broken render must not prevent boot or blank a screen. The plugin is marked `error` and the rest continue. An unknown widget type still renders the existing placeholder page, HTTP 200. Hook handlers run on their own turn; a throw is logged, not propagated. | `test_broken_activate_does_not_prevent_load`, `test_unknown_type_is_degraded_not_thrown` |
 | **P4** | **No phone home.** The loader never fetches a registry, checks a licence, or phones screentinker.com. | `test_no_phone_home` |
 | **P5** | **Plugins cannot clobber core.** A widget type of `clock` / `weather` / `rss` / `text` / `webpage` / `social` / `directory-board` / `directory-search` / `diag-smoothness` / `slide` / `transition`, or a data-source type of `ical`, is refused. Plugin ids match `/^[a-z][a-z0-9-]{1,63}$/`. | `test_collision_with_clock_is_refused` |
-| **P6** | **Same tenancy and auth as everything else.** `/api/admin/plugins` is JWT-only and `requirePlatformAdmin`. Plugin-contributed routers mount at `/api/plugins/:id` behind `requireAuth` + `resolveTenancy`. Widget *instances* stay workspace-scoped. Uploading a zip is `canWrite`; approving it is platform admin. | `test_admin_plugins_is_platform_admin_gated` |
+| **P6** | **Same tenancy and auth as everything else.** `/api/admin/plugins` is JWT-only and `requirePlatformAdmin`. Plugin-contributed routers mount at `/api/plugins/:id` behind `requireAuth` + `resolveTenancy`. The one login-free plugin door, a kiosk router at `/api/plugin-kiosk/:id`, sits behind core's key check and the LAN fence, never unfenced (see "Kiosk doors"). Widget *instances* stay workspace-scoped. Uploading a zip is `canWrite`; approving it is platform admin. | `test_admin_plugins_is_platform_admin_gated` |
 | **P7** | **No build step.** Server is CommonJS `require`. Dashboard is vanilla JS. Plugins do not introduce a bundler. | (review) |
 | **P8** | **Players do not need a plugin runtime.** Widget plugins render server-side to HTML via the existing `GET /api/widgets/:id/render` path. Render must not do network I/O — use a data-source plugin for that. | (review — no loader in `server/player/`) |
 | **P9** | **Uploaded bytes never execute without an explicit approval of that exact tree.** A dashboard zip lands in `$DATA_DIR/plugin-inbox`, is inspected against a file allowlist, and waits. The loader never scans the inbox. Approve copies the inspected tree into `$DATA_DIR/plugins/<id>` and pins its sha256. Enable + restart still required to `require()`. | `submit stores pending and never copies onto a plugin root`, `approve copies onto the data-dir plugin root and pins the hash; it does not enable` |
@@ -64,6 +64,7 @@ Optional:
 | `PLUGINS_DIR` | Operator-installed plugins | `$DATA_DIR/plugins` |
 | `BUNDLED_PLUGINS_DIR` | Samples shipped in the repo | `<repo>/plugins` |
 | `PLUGIN_INBOX_DIR` | Quarantine for uploaded zips. Not a plugin root. | `$DATA_DIR/plugin-inbox` |
+| `PLUGIN_DATA_DIR` | Plugins' own storage, `api.dataDir()`. Not a plugin root. | `$DATA_DIR/plugin-data` |
 
 ---
 
@@ -225,6 +226,51 @@ are refused, so `/api/plugins/%2e%2e/...` cannot climb out to another API.
 
 The bundled `plugins/hello-page` is a complete example.
 
+### Storage (optional)
+
+`api.dataDir()` returns `$PLUGIN_DATA_DIR/<id>/` (default `$DATA_DIR/plugin-data/<id>/`), created
+`0700` on first call. It is the plugin's to use; core never reads it, scans it or `require()`s from
+it. `api` still has no `db`: a plugin keeps its records in its own files. Anything per workspace
+must be keyed by the workspace core hands over (`req.workspaceId`, `req.kioskWorkspaceId`, the data
+source's `ctx.workspaceId`), never by one the request names. `api.getSettings()` stays the place for
+small instance-wide settings.
+
+### Kiosk doors (optional)
+
+A wall tablet or a touch screen cannot hold a dashboard session. A plugin that wants one to write
+(tick a chore, add a grocery item) declares the `kiosk` capability and registers a kiosk router:
+
+```js
+api.registerKioskRouter({
+  router,                              // (req, res, next) => ..., mounted at /api/plugin-kiosk/<id>
+  authenticate(req) { return wsId; },  // the plugin's own credential -> workspace id, or null
+  trustedNetworks() { return 'private'; },  // optional; see below
+});
+```
+
+The door is **outside `requireAuth`**, so core, not the plugin, puts these in front of every request
+(`lib/plugins/kiosk.js`):
+
+1. A per-address rate limit and a 16 KiB body cap (`413`).
+2. `authenticate(req)`. No workspace (or a throw) is `401` and the router never runs. The workspace
+   it returns is the only one the request reaches: the router reads `req.kioskWorkspaceId`.
+3. The **LAN fence** (`lib/lan-fence.js`, [docs/lan-fence.md](lan-fence.md)), scope `screens`, for
+   that workspace: the server fence and the workspace fence, with the same address rules (an
+   untrusted proxy or a spoofed `X-Forwarded-For` is refused). A refusal is `403`
+   `{ code: "network_not_allowed" }`.
+4. **Never unfenced.** When neither fence covers `screens`, the plugin's `trustedNetworks()` apply
+   (same syntax as a fence entry list; default `private`: RFC 1918, ULA and link-local, **not**
+   loopback). An unreadable list refuses everything.
+
+The credential is the plugin's to design (the bundled `family-apps` mints one key per workspace and
+keeps only its hash). Treat it as a secret that will leak; the fence is the second factor.
+
+### Role checks
+
+`api.access.canRead(req)`, `canWrite(req)` and `canAdmin(req)` are core's own predicates
+(`lib/permissions.js`) for a request that came through `requireAuth` + `resolveTenancy`. Use them in a
+plugin router instead of reading `req.workspaceRole` yourself.
+
 ### Secrets at rest
 
 Secret fields (type `password`, `secret: true`, or a credential-looking name) in a data source's
@@ -264,6 +310,9 @@ module.exports = {
     // api.fetch(url, { method, headers, body }) — SSRF-guarded, 2xx accepted. Same private-IP
     // refusal as iCal. For hook handlers and data-source resolve, not widget render.
     // api.registerRouter(express.Router())  // mounted at /api/plugins/<id>
+    // api.registerKioskRouter({ router, authenticate, trustedNetworks })  // "kiosk" capability
+    // api.access.canRead(req) / canWrite(req) / canAdmin(req)
+    // api.dataDir()  : this plugin's own storage directory
     // api.getSettings() / api.saveSettings(obj)  — instance-global JSON, 32KiB cap
     // api.log(...)
   }
@@ -310,6 +359,9 @@ the stored value. Widget/data-source config of type `password` behaves the same.
   `content.uploaded` / `plugin.submitted` / `plugin.approved` / `plugin.rejected` to an HTTPS URL.
   Settings (URL, token, which events) apply immediately, no restart. Tick "When someone submits a
   plugin zip" if you want Discord/ntfy when an editor queues a package for you.
+- `plugins/family-apps` - home kit: chores with reward coins, groceries and a dinner planner, and a
+  notes board. Dashboard pages, a data source for slides, its own storage, and a fenced kiosk door
+  for a touch wall.
 - `plugins/hello-page` - dashboard page. A Plugins sidebar link that opens a page in the dashboard and
   shows the context it was sent.
 

@@ -254,6 +254,7 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `PLUGINS_ENABLED` | Load the plugin system (widget types, data-source resolvers, optional routes). Off by default and invisible — see [Plugins](docs/plugins.md). | unset |
 | `PLUGINS_DIR` | Operator-installed plugins. Survives `git pull`. | `$DATA_DIR/plugins` |
 | `PLUGIN_INBOX_DIR` | Quarantine for uploaded plugin zips. Not a plugin root. | `$DATA_DIR/plugin-inbox` |
+| `PLUGIN_DATA_DIR` | Plugins' own storage (`api.dataDir()`), one folder per plugin id. Not a plugin root. | `$DATA_DIR/plugin-data` |
 | `BUNDLED_PLUGINS_DIR` | Read-only sample plugins shipped with the app. | `plugins/` in the repo |
 
 #### Android players under an MDM
