@@ -219,6 +219,13 @@ describe('family-apps enabled', () => {
     const chunks = new ReadableStream({ start(ctl) { for (let i = 0; i < 40; i++) ctl.enqueue(new TextEncoder().encode('x'.repeat(1024))); ctl.close(); } });
     const chunked = await fetch(srv.base + KIOSK + '/grocery', { method: 'POST', duplex: 'half', headers: { 'Content-Type': 'application/json', 'X-Family-Key': 'fk_' + 'a'.repeat(43) }, body: chunks });
     assert.equal(chunked.status, 413);
+    // Express routes ignore case, so the global parser's skip must too: a mixed-case path with a
+    // 100 KB body still meets the door's own 16 KiB cap.
+    const mixed = await fetch(srv.base + '/API/Plugin-Kiosk/family-apps/grocery', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Family-Key': 'fk_' + 'a'.repeat(43) }, body: JSON.stringify({ text: 'x'.repeat(100 * 1024) }) });
+    assert.equal(mixed.status, 413);
+    const mixedChunked = await fetch(srv.base + '/api/PLUGIN-KIOSK/family-apps/grocery', { method: 'POST', duplex: 'half', headers: { 'Content-Type': 'application/json', 'X-Family-Key': 'fk_' + 'a'.repeat(43) },
+      body: new ReadableStream({ start(ctl) { for (let i = 0; i < 100; i++) ctl.enqueue(new TextEncoder().encode('x'.repeat(1024))); ctl.close(); } }) });
+    assert.equal(mixedChunked.status, 413);
     // Text with markup is stored and returned as text (the pages render it with textContent).
     const r = await c.call('alice', 'POST', FA + '/notes', { text: '<img src=x onerror=alert(1)>' });
     assert.equal(r.status, 201);
@@ -286,7 +293,16 @@ describe('family-apps enabled', () => {
     r = await c.call('alice', 'POST', FA + `/redemptions/${req.id}/approve`);
     assert.equal(r.status, 409, 'not enough coins');
     assert.match(r.body.error, /Not enough coins/);
-    await c.call('alice', 'POST', FA + '/ledger', { member_id: member.id, amount: 30, note: 'Extra chores' });
+    // Today's tick (10) would cover the gap, but a tick can still be unticked: it does not pay yet.
+    await c.call('alice', 'POST', FA + '/ledger', { member_id: member.id, amount: 20, note: 'Extra chores' });
+    r = await c.call('alice', 'POST', FA + `/chores/${chore.id}/done`);
+    assert.equal(r.body.balances[member.id], 45);
+    assert.equal(r.body.committed[member.id], 35);
+    r = await c.call('alice', 'POST', FA + `/redemptions/${req.id}/approve`);
+    assert.equal(r.status, 409, 'pending coins do not count');
+    assert.match(r.body.error, /from tomorrow/);
+    await c.call('alice', 'POST', FA + `/chores/${chore.id}/undo`);
+    await c.call('alice', 'POST', FA + '/ledger', { member_id: member.id, amount: 10, note: 'Extra chores' });
     r = await c.call('alice', 'POST', FA + `/redemptions/${req.id}/approve`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     req = r.body.redemptions.find((x) => x.id === req.id);

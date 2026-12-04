@@ -182,6 +182,15 @@ function balances(s) {
   return out;
 }
 
+/** Ledger only: what has been committed. Rewards are approved against this, never against today's
+ * ticks, which can still be unticked. */
+function committedBalances(s) {
+  const out = {};
+  for (const m of s.members) out[m.id] = 0;
+  for (const e of s.ledger) if (Object.prototype.hasOwnProperty.call(out, e.member_id)) out[e.member_id] += e.amount;
+  return out;
+}
+
 const reversedIds = (s) => new Set(s.ledger.filter((e) => e.kind === 'reversal').map((e) => e.ref));
 
 function appendLedger(s, entry) {
@@ -292,8 +301,11 @@ function decideReward(s, id, approve, by) {
   if (r.status !== 'pending') throw new HttpError(409, `Already ${r.status}`);
   if (approve) {
     if (!s.members.some((m) => m.id === r.member_id)) throw notFound('Member');
-    const bal = balances(s)[r.member_id] || 0;
-    if (bal < r.cost) throw new HttpError(409, `Not enough coins (${bal} of ${r.cost})`);
+    const bal = committedBalances(s)[r.member_id] || 0;
+    if (bal < r.cost) {
+      const pending = (balances(s)[r.member_id] || 0) - bal;
+      throw new HttpError(409, `Not enough coins (${bal} of ${r.cost})` + (pending > 0 ? `; ${pending} more from today's chores count from tomorrow` : ''));
+    }
     const e = appendLedger(s, { member_id: r.member_id, amount: -r.cost, kind: 'reward', ref: r.id, note: r.title, by });
     r.ledger_id = e.id;
   }
@@ -370,6 +382,7 @@ function createStore(dirFn, { log = (...a) => console.warn('[plugin:family-apps]
       try {
         if (data === null) {
           await fs.promises.rm(file, { force: true });
+          // The tombstone stays until memory is trimmed, so a later read cannot recreate the file.
         } else if (data !== undefined) {
           if (file === keysFile()) {
             // The last good index is kept as .bak, so a damaged index never strands every wall.
@@ -423,9 +436,12 @@ function createStore(dirFn, { log = (...a) => console.warn('[plugin:family-apps]
   function live(ws) {
     if (typeof ws !== 'string' || !ws) throw new HttpError(400, 'No workspace');
     const file = fileOf(ws);
+    // Deleted (a tombstone until the file is gone, or after): an empty state that is never stored,
+    // so nothing between the delete and the flush can bring the file back.
+    if (mem.has(file) && mem.get(file) === null) return emptyState(ws);
     let s = mem.get(file);
     if (!s) {
-      s = normalise(s === null ? undefined : readFile(file), ws);
+      s = normalise(readFile(file), ws);
       mem.set(file, s);
       trim();
     }
@@ -437,6 +453,7 @@ function createStore(dirFn, { log = (...a) => console.warn('[plugin:family-apps]
 
   /** `fn` changes a working copy; a throw (an HttpError to refuse) changes nothing. */
   function mutate(ws, fn) {
+    if (mem.has(fileOf(ws)) && mem.get(fileOf(ws)) === null) throw new HttpError(404, 'Workspace not found');
     const work = structuredClone(live(ws));
     const out = fn(work);
     rollLedger(work);
@@ -568,6 +585,7 @@ function dashboardState(s) {
     rewards: s.rewards,
     board: board.members,
     balances: balances(s),
+    committed: committedBalances(s),   // what a reward can be approved against
     ticks: s.ticks,
     ledger: s.ledger.slice(-200).reverse(),
     ledger_total: s.ledger.length,
@@ -958,6 +976,9 @@ function activate(api) {
     },
   });
 
+  // Pending writes reach the disk before the process exits (SIGTERM / SIGINT).
+  api.onShutdown(() => store.flush());
+
   // The family goes with its workspace: the file and the wall key.
   api.on('workspace.deleted', ({ workspace_id: id }) => { store.deleteWorkspace(id); });
 
@@ -978,5 +999,5 @@ function activate(api) {
 module.exports = {
   activate,
   // For tests.
-  _internal: { createStore, dataSourceValues, todayBoard, rollLedger, commitTicks, balances, appendLedger, emptyState, LIMITS, cleanText, dateIn, addDays, weekdayOf },
+  _internal: { committedBalances, createStore, dataSourceValues, todayBoard, rollLedger, commitTicks, balances, appendLedger, emptyState, LIMITS, cleanText, dateIn, addDays, weekdayOf },
 };

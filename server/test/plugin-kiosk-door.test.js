@@ -88,6 +88,23 @@ describe('kiosk rate limit', () => {
   });
 });
 
+describe('plugin shutdown handlers', () => {
+  const registry = require('../lib/plugins/registry');
+  test('run on shutdown, a throw is logged, a hang is cut off', async () => {
+    registry.reset();
+    let saved = false;
+    registry.registerShutdown('a', async () => { await new Promise((r) => setTimeout(r, 20)); saved = true; });
+    registry.registerShutdown('b', () => { throw new Error('boom'); });
+    registry.registerShutdown('c', () => new Promise(() => {}));
+    const t0 = Date.now();
+    await registry.runShutdown(300);
+    assert.equal(saved, true);
+    assert.ok(Date.now() - t0 < 2000);
+    registry.reset();
+    await registry.runShutdown(10);   // none: resolves at once
+  });
+});
+
 /* ------------------------------------------------------------------ family-apps store */
 
 function tmpStore() {
@@ -170,6 +187,29 @@ describe('store lifecycle and robustness', () => {
     assert.equal(store.workspaceForKey('fk_' + 'a'.repeat(43)), null);
     const idx = JSON.parse(fs.readFileSync(path.join(dir, 'kiosk-keys.json'), 'utf8'));
     assert.equal(Object.values(idx).includes('ws-x'), false);
+  });
+
+  test('a read between delete and flush cannot bring the file back; writes are refused', async () => {
+    const { store } = tmpStore();
+    store.mutate('ws-t', (s) => { s.notes.push({ id: '1', text: 'x' }); });
+    await store.flush();
+    store.deleteWorkspace('ws-t');
+    assert.deepEqual(store.load('ws-t').notes, [], 'reads see an empty, unsaved state');
+    assert.throws(() => store.mutate('ws-t', (s) => { s.notes.push({ id: '2', text: 'y' }); }), /not found/);
+    await store.flush();
+    assert.equal(fs.existsSync(store.fileOf('ws-t')), false);
+    store.load('ws-t');
+    await store.flush();
+    assert.equal(fs.existsSync(store.fileOf('ws-t')), false, 'still gone after another read and flush');
+  });
+
+  test('committed balance leaves out ticks that can still be unticked', () => {
+    const s = fa.emptyState('w');
+    s.members.push({ id: 'a', name: 'A' });
+    fa.appendLedger(s, { member_id: 'a', amount: 7, kind: 'adjust', by: 'parent' });
+    s.ticks.push({ chore_id: 'c', member_id: 'a', coins: 5, title: 't', date: '2099-01-01', at: 'x', by: 'wall' });
+    assert.equal(fa.balances(s).a, 12);
+    assert.equal(fa.committedBalances(s).a, 7);
   });
 
   test('the sweep removes only workspaces that definitely no longer exist', async () => {

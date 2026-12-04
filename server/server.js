@@ -397,7 +397,8 @@ const jsonBody = express.json({ limit: '12mb' });
 // /scim parses its own body too (routes/scim.js): application/scim+json, a 1 MB limit, after the
 // bearer token is checked, and a parse failure answered in SCIM's error envelope.
 // #1010 plugin kiosk doors (lib/plugins/kiosk.js) parse their own body, 16 KiB, AFTER their rate limit.
-app.use((req, res, next) => (/^\/api\/embedded\/logs\/?$/i.test(req.path) || req.path === '/api/templates/import' || req.path.startsWith('/api/hooks/in/') || req.path.startsWith('/api/plugin-kiosk/') || req.path.startsWith('/scim/') || isMcpPath(req.path) ? next() : jsonBody(req, res, next)));
+// Case-insensitive like Express routing: /API/Plugin-Kiosk/... reaches the same door.
+app.use((req, res, next) => (/^\/api\/embedded\/logs\/?$/i.test(req.path) || req.path === '/api/templates/import' || req.path.startsWith('/api/hooks/in/') || /^\/api\/plugin-kiosk\//i.test(req.path) || req.path.startsWith('/scim/') || isMcpPath(req.path) ? next() : jsonBody(req, res, next)));
 // Express 5 / body-parser 2 leave req.body undefined when no body was parsed (v4 gave {}).
 app.use((req, res, next) => { if (req.body === undefined) req.body = {}; next(); });
 const { sanitizeBody } = require('./middleware/sanitize');
@@ -3418,7 +3419,11 @@ function gracefulShutdown(sig) {
   try { require('./lib/stream-out').stopAll().catch(() => {}); } catch (_) { /* never loaded */ }
   if (_shuttingDown) return; _shuttingDown = true;
   console.log(`[shutdown] ${sig} — stopping WAL checkpointer + closing DB`);
-  Promise.resolve(stopWalCheckpointer()).catch(() => {}).finally(() => {
+  // Meanwhile plugins save what they hold (lib/plugins/registry.js runShutdown, bounded at 3 s).
+  Promise.all([
+    Promise.resolve(stopWalCheckpointer()).catch(() => {}),
+    require('./lib/plugins/registry').runShutdown(3000),
+  ]).finally(() => {
     try { require('./lib/status-log-writer').flush(); } catch (_) {}
     try { require('./lib/outbound-ledger').flush(); } catch (_) {}
     try { require('./db/database').db.close(); } catch (_) {}

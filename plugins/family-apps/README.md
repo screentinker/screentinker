@@ -69,7 +69,8 @@ the newest 800 stay as they were. Balances never change. A carried-forward entry
 one by one; correct it with an adjustment.
 
 A reward request moves no coins. Approving it adds a `reward` entry for the cost, and only if the
-balance covers it. Denying it moves nothing. Requests are only approved in the dashboard; the wall
+committed balance covers it: coins from chores ticked today count from tomorrow, because a tick can
+still be undone today. Denying it moves nothing. Requests are only approved in the dashboard; the wall
 can only ask.
 
 ### Limits

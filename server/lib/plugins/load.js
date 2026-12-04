@@ -143,6 +143,9 @@ function makeApi(pluginId, manifest, db) {
     // Login-free door at /api/plugin-kiosk/<id>, always behind the LAN fence (lib/plugins/kiosk.js).
     registerKioskRouter(spec) { requireCap('kiosk', 'registerKioskRouter'); registry.registerKioskRouter(pluginId, spec); },
     access: ACCESS,
+    // Run on SIGTERM / SIGINT before the process exits (e.g. flush pending writes). May return a
+    // Promise; core waits at most 3 s for all plugins together.
+    onShutdown(fn) { registry.registerShutdown(pluginId, fn); },
     // Does this workspace (and its organization) still exist? true / false, or null when the
     // database cannot say: a plugin cleaning up its own storage must only act on a definite false.
     workspaceExists(workspaceId) {

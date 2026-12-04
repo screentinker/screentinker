@@ -357,6 +357,7 @@ module.exports = {
     // api.access.canRead(req) / canWrite(req) / canAdmin(req)
     // api.dataDir()  : this plugin's own storage directory
     // api.workspaceExists(id)  : true / false / null (cannot tell)
+    // api.onShutdown(fn)  : run on SIGTERM / SIGINT (may return a Promise; 3 s for all plugins)
     // api.getSettings() / api.saveSettings(obj)  — instance-global JSON, 32KiB cap
     // api.log(...)
   }

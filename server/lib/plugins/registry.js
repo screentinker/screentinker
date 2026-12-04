@@ -13,6 +13,7 @@ const widgets = new Map();      // type -> { pluginId, render, fields, label, ic
 const dataSources = new Map();  // type -> { pluginId, resolve, fields, label, icon }
 const routers = new Map();      // pluginId -> express.Router
 const kioskRouters = new Map(); // pluginId -> { router, authenticate, trustedNetworks } (lib/plugins/kiosk.js)
+let shutdownFns = [];           // [{ pluginId, fn }] run by server.js gracefulShutdown
 const hooks = require('./hooks');
 
 function reset() {
@@ -21,6 +22,7 @@ function reset() {
   dataSources.clear();
   routers.clear();
   kioskRouters.clear();
+  shutdownFns = [];
   hooks.reset();
 }
 
@@ -108,6 +110,25 @@ function listKioskRouters() {
   return [...kioskRouters.entries()].map(([pluginId, spec]) => ({ pluginId, ...spec }));
 }
 
+function registerShutdown(pluginId, fn) {
+  if (typeof fn !== 'function') throw new Error('onShutdown requires a function');
+  shutdownFns.push({ pluginId, fn });
+}
+
+/*
+ * On SIGTERM / SIGINT: every plugin's shutdown handler, in parallel, for at most `timeoutMs`. Never
+ * rejects: a throw or a hang is logged and the process still exits.
+ */
+function runShutdown(timeoutMs = 3000) {
+  if (!shutdownFns.length) return Promise.resolve();
+  const all = Promise.all(shutdownFns.map(({ pluginId, fn }) => Promise.resolve().then(fn).catch((e) => {
+    console.warn(`[plugin:${pluginId}] shutdown:`, e && e.message ? e.message : e);
+  })));
+  let timer = null;
+  const cap = new Promise((r) => { timer = setTimeout(r, timeoutMs); });
+  return Promise.race([all, cap]).finally(() => clearTimeout(timer));
+}
+
 function hasWidget(type) { return widgets.has(type); }
 function getWidget(type) { return widgets.get(type) || null; }
 function listWidgetTypes() {
@@ -133,6 +154,7 @@ function dropPlugin(pluginId) {
   }
   routers.delete(pluginId);
   kioskRouters.delete(pluginId);
+  shutdownFns = shutdownFns.filter((x) => x.pluginId !== pluginId);
   hooks.dropPlugin(pluginId);
 }
 
@@ -166,6 +188,8 @@ module.exports = {
   registerRouter,
   registerKioskRouter,
   listKioskRouters,
+  registerShutdown,
+  runShutdown,
   dropPlugin,
   forgetPlugin,
   hasWidget,
