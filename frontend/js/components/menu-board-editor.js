@@ -95,7 +95,7 @@ function paint(host) {
           field(t('menu.text_size'), `<select class="input" data-k="font_scale">${[0.8, 0.9, 1, 1.15, 1.3, 1.5].map((n) => `<option value="${n}" ${Number(s.font_scale) === n ? 'selected' : ''}>${Math.round(n * 100)}%</option>`).join('')}</select>`))}
     ${row(field(t('menu.currency'), `<input class="input" data-k="currency" value="${esc(s.currency)}" style="max-width:90px">`),
           field(t('menu.decimals'), `<select class="input" data-k="decimals">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(s.decimals) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`),
-          field(t('menu.price_labels'), `<input class="input" data-k="price_labels" value="${esc((s.price_labels || []).join(', '))}" placeholder="Small, Large">`, t('menu.price_labels_hint')))}
+          field(t('menu.price_labels'), `<input class="input" data-k="price_labels" value="${esc((s.price_labels || []).join(', '))}" placeholder="${esc(t('menu.price_labels_ph'))}">`, t('menu.price_labels_hint')))}
     <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin:4px 0 12px">
       <label><input type="checkbox" data-k="currency_after" ${s.currency_after ? 'checked' : ''}> ${esc(t('menu.currency_after'))}</label>
       <label><input type="checkbox" data-k="show_images" ${s.show_images ? 'checked' : ''}> ${esc(t('menu.show_images'))}</label>

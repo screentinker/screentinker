@@ -29,6 +29,12 @@ const SWITCHER = front('js', 'components', 'workspace-switcher.js');
 const DASHBOARD = front('js', 'views', 'dashboard.js');
 const APP = front('js', 'app.js');
 const INDEX = front('index.html');
+// The words now live in en.js (#1075): a test that pins the wording checks the key is used AND says it.
+const EN = front('js', 'i18n', 'en.js');
+const en = (key) => {
+  const m = EN.match(new RegExp(`^\\s*'${key.replace(/\./g, '\\.')}'\\s*:\\s*'((?:[^'\\\\]|\\\\.)*)'`, 'm'));
+  return m ? m[1].replace(/\\'/g, "'").replace(/\\n/g, '\n') : '';
+};
 
 /*
  * ⚠️ Comments stripped, for assertions about what the code DOES. A guard that greps the raw file
@@ -94,7 +100,8 @@ test('⚠️ a stale link is AMBER, never red', () => {
   assert.ok(stale, 'a stale status style must exist');
   assert.ok(!/#ef4444/.test(stale[0]), 'stale must not use the offline red');
   assert.match(stale[0], /#f59e0b/, 'it should be amber');
-  assert.match(stale[0], /Last known/, 'and read as last-known rather than as a live state');
+  assert.match(stale[0], /servers\.status\.stale/, 'and read as last-known rather than as a live state');
+  assert.match(en('servers.status.stale'), /Last known/);
 });
 
 test('⚠️ every row shows its age, not just the stale ones', () => {
@@ -106,7 +113,8 @@ test('⚠️ every row shows its age, not just the stale ones', () => {
 test('⚠️ the origin server is its own column, not folded into the name', () => {
   // "Lobby (Acme)" breaks sort and search for every row at once, and is hard to undo once customers
   // have learned to read it that way.
-  assert.match(VIEW, /'Screen', 'Server', 'Status'/, 'the server gets its own column header');
+  assert.match(VIEW, /t\('servers\.col\.screen'\), t\('servers\.col\.server'\), t\('common\.status'\)/,
+    'the server gets its own column header');
   assert.match(VIEW, /\$\{idBadge\(d\.originNodeId\)\}/, 'and its own cell');
   assert.doesNotMatch(VIEW, /\$\{d\.name\}\s*\(\$\{d\.originNodeId/, 'never concatenated');
 });
@@ -132,7 +140,8 @@ test('⚠️ THE DEEP LINK IS GONE, deliberately', () => {
 
 test('a device with no shared name says so rather than rendering blank', () => {
   // A health-only grant sends no name. An empty cell reads as a bug; "not shared" reads as a choice.
-  assert.match(VIEW, /not shared/);
+  assert.match(VIEW, /t\('servers\.not_shared'\)/);
+  assert.match(en('servers.not_shared'), /not shared/);
 });
 
 test('the search caveat from the server is rendered, not swallowed', () => {
@@ -256,7 +265,8 @@ test('⚠️ version skew is measured against the COMMON version, not this serve
 test('an edge with TLS verification off is surfaced, not hidden', () => {
   // A decision somebody made once and nobody revisits unless a screen shows it.
   assert.match(VIEW, /tlsVerify === false/);
-  assert.match(VIEW, /TLS unverified/);
+  assert.match(VIEW, /t\('servers\.tls_unverified'\)/);
+  assert.match(en('servers.tls_unverified'), /TLS unverified/);
 });
 
 /* ===================== alerts are centralized, not mesh-only ===================== */
@@ -278,7 +288,8 @@ test('⚠️ the SELF-SUSPICION banner renders ABOVE the alerts it explains', ()
    * simultaneous outages — and the reader has to see that BEFORE the rows, because by row three
    * they are already phoning a client whose screens are fine.
    */
-  const banner = ACTIVITY.indexOf("Check this server's connection first");
+  assert.match(en('activity.alerts.check_self'), /Check this server's connection first/);
+  const banner = ACTIVITY.indexOf("t('activity.alerts.check_self')");
   const rows = ACTIVITY.indexOf('${local.map(');
   assert.ok(banner > -1, 'the banner must exist');
   assert.ok(rows > -1 && banner < rows, 'and be rendered before the alert rows');
@@ -289,7 +300,8 @@ test('local and remote incidents appear together, and remote ones say where', ()
   // To the person on call there is no such thing as "a remote outage": there is an outage.
   assert.match(ACTIVITY, /mesh\.local/);
   assert.match(ACTIVITY, /mesh\.alerts/);
-  assert.match(ACTIVITY, /last known, that server is not reachable/,
+  assert.match(ACTIVITY, /t\('activity\.alerts\.remote_stale'/);
+  assert.match(en('activity.alerts.remote_stale'), /last known, that server is not reachable/,
     'a stale alert must say so — acting on one is how somebody drives to a screen that is fine');
 });
 
@@ -384,8 +396,10 @@ test('⚠️ a persistent banner names the server being viewed', () => {
   // Every screen now potentially shows another company's estate; "which server am I on" must never
   // be a question the UI leaves to memory.
   assert.match(APP, /renderRemoteOrgBanner/);
-  assert.match(APP, /Viewing <strong>\$\{name\}<\/strong>/);
-  assert.match(APP, /Back to this server/);
+  assert.match(APP, /t\('app\.remote\.viewing_prefix'\)\)\} <strong>\$\{name\}<\/strong>/);
+  assert.match(APP, /t\('app\.remote\.back'\)/);
+  assert.equal(en('app.remote.viewing_prefix'), 'Viewing');
+  assert.equal(en('app.remote.back'), 'Back to this server');
 
   /*
    * ⚠️ This asserted the literal words "Read-only for now", which was right while nothing could be
@@ -486,7 +500,8 @@ test('⚠️ an offline server falls back to the mirror AND SAYS SO', () => {
   const fn = DASHBOARD.slice(DASHBOARD.indexOf('async function loadRemoteDashboard'),
                              DASHBOARD.indexOf('async function loadDashboard'));
   assert.match(fn, /if \(rows === null\)/, 'the fallback is on the live read failing');
-  assert.match(fn, /Showing the last state this server received/);
+  assert.match(fn, /t\('dashboard\.remote\.showing_last_state'/);
+  assert.match(en('dashboard.remote.showing_last_state'), /Showing the last state this server received/);
 });
 
 /* ===================== the read-through proxy ===================== */

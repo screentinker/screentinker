@@ -14,8 +14,8 @@ const API = (url, opts = {}) => fetch('/api' + url, {
   ...opts,
   headers: { Authorization: `Bearer ${localStorage.getItem('token')}`, ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...opts.headers },
 }).then(async (r) => {
-  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Session expired'); }
-  if (!r.ok) { const e = await r.json().catch(() => ({})); const err = new Error(e.error || `Request failed (${r.status})`); err.code = e.code; throw err; }
+  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error(t('api.err.session_expired')); }
+  if (!r.ok) { const e = await r.json().catch(() => ({})); const err = new Error(e.error || t('common.request_failed_status', { status: r.status })); err.code = e.code; throw err; }
   return r.json();
 });
 
@@ -236,7 +236,7 @@ function bars(id, data) {
 async function downloadCsv() {
   try {
     const r = await fetch(`/api/audience/export.csv?${rangeQs()}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Request failed (${r.status})`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || t('common.request_failed_status', { status: r.status }));
     const url = URL.createObjectURL(await r.blob());
     const a = document.createElement('a');
     a.href = url; a.download = 'audience.csv';
