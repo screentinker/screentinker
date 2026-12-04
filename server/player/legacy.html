@@ -10202,6 +10202,16 @@ function unpairThisPlayer() {
   }, 1200);
 }
 document.addEventListener("keydown", (e) => {
+  if ((e.keyCode === 461 || e.key === "GoBack") && HOST && HOST.platform === "webos") {
+    e.preventDefault();
+    if (pinPromptOpen) {
+      closePinPrompt();
+      return;
+    }
+    HOST.send({ type: "host:back" });
+  }
+});
+document.addEventListener("keydown", (e) => {
   if (pinPromptOpen) {
     if (e.key === "Escape") {
       e.preventDefault();
