@@ -321,3 +321,6 @@ def test_a_remote_or_keyboard_key_wakes_the_loop_without_a_global_filter():
     assert "forceActiveFocus()" in block
     assert "Keys.onPressed" in block and "stage.attractPressed()" in block
     assert "Qt.Key_Escape" in block
+    assert "Keys.forwardTo: [settingsMenu]" in block      # Esc-Esc and PIN digits reach the settings menu first
+    assert "onActiveFocusChanged" in block and "stage.attractReleased()" in block   # never a stuck shield
+    assert "SettingsMenu { id: settingsMenu" in qml

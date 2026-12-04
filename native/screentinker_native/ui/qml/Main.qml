@@ -123,13 +123,18 @@ Window {
                 onWheel: function (wheel) { wheel.accepted = true }
             }
             // A keyboard or remote key wakes it too. Keys reach this item only while it holds focus
-            // (taken when the loop shows); still no application-wide filter. Escape is left alone.
+            // (taken when the loop shows); still no application-wide filter. Every key goes to the
+            // settings menu first, so Esc-Esc and the PIN digits keep working; what it does not take
+            // wakes the loop. If focus moves away mid-key (the remounted kiosk page takes it), the
+            // release would never arrive here, so losing focus counts as the release.
             Item {
                 id: attractKeys
                 anchors.fill: parent
                 visible: stage.attractVisible || stage.attractShield
                 enabled: visible
+                Keys.forwardTo: [settingsMenu]
                 onVisibleChanged: if (visible && stage.attractVisible) forceActiveFocus()
+                onActiveFocusChanged: if (!activeFocus && stage.attractShield) stage.attractReleased()
                 Keys.onPressed: function (ev) {
                     if (ev.key === Qt.Key_Escape) return
                     ev.accepted = true
@@ -227,7 +232,7 @@ Window {
 
     StatusScreen { anchors.fill: parent; visible: stage.statusVisible }
 
-    SettingsMenu { anchors.fill: parent }
+    SettingsMenu { id: settingsMenu; anchors.fill: parent }
 
     Toast { anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 24 }
 }

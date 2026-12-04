@@ -2536,7 +2536,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
-        if (code != KeyEvent.KEYCODE_BACK && code != KeyEvent.KEYCODE_ESCAPE) {
+        // Back/Escape stay the admin exit; volume and mute keep changing the volume.
+        val passThrough = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE ||
+            code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            code == KeyEvent.KEYCODE_VOLUME_MUTE || code == KeyEvent.KEYCODE_MUTE
+        if (!passThrough) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && attract?.onKey() == true) {
                 attractWakeKey = code
                 return true
@@ -3105,6 +3109,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        attractWakeKey = -1   // #1006: a waking key whose ACTION_UP went elsewhere must not eat the next press
         if (hasFocus) {
             /*
              * Re-measure the stage once the window has settled.

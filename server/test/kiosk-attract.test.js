@@ -264,43 +264,81 @@ test('web player: the waking touch is swallowed, wakes once, and the shield outl
   assert.deepEqual(Object.keys(docListeners), [], 'the key listeners go with the shield');
 });
 
-test('web player: a remote key wakes the loop too, is swallowed, and Escape still reaches the PIN prompt', () => {
+test('web player: a remote key wakes the loop too, is swallowed; Escape ends it for the PIN; the PIN prompt keeps its keys', () => {
   const src = between(PLAYER, 'function attractShieldUp()', '// The BrightSign host');
-  const timers = [];
-  const docListeners = {};
-  let removed = false;
-  const fakeEl = { style: {}, id: '', addEventListener: () => {}, remove: () => { removed = true; } };
-  const doc = {
-    createElement: () => fakeEl, body: { appendChild: () => {} },
-    addEventListener: (t, fn) => { docListeners[t] = fn; },
-    removeEventListener: (t, fn) => { if (docListeners[t] === fn) delete docListeners[t]; },
+  const run = ({ pinOpen = false } = {}) => {
+    const timers = [];
+    const docListeners = {};
+    let removed = false;
+    const fakeEl = { style: {}, id: '', addEventListener: () => {}, remove: () => { removed = true; } };
+    const doc = {
+      createElement: () => fakeEl, body: { appendChild: () => {} },
+      addEventListener: (t, fn) => { docListeners[t] = fn; },
+      removeEventListener: (t, fn) => { if (docListeners[t] === fn) delete docListeners[t]; },
+    };
+    const ends = [];
+    // eslint-disable-next-line no-new-func
+    const make = new Function('document', 'window', 'setTimeout', 'clearTimeout', 'state', `
+      let attractShield = null, attractShieldTimer = null;
+      let attractOn = true;
+      let pinPromptOpen = ${pinOpen};
+      const attractClock = { touch: () => 'wake' };
+      function attractNoteTouch() { state.noted++; }
+      function attractEnd(why, then) {
+        if (!attractOn) return;
+        state.end(why, then); attractOn = false;
+        if (why !== 'touched') attractShieldDown();
+      }
+      ${src}
+      return { up: attractShieldUp, hostKey: attractHostKey, on: () => attractOn };
+    `);
+    const state = { noted: 0, end: (why) => ends.push(why) };
+    const s = make(doc, { KioskLogic: K }, (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => {}, state);
+    s.up();
+    let stopped = 0;
+    const key = (k) => ({ key: k, preventDefault() {}, stopPropagation() { stopped++; } });
+    return { s, docListeners, ends, timers, key, stopped: () => stopped, removed: () => removed, state };
   };
-  let ends = 0;
-  // eslint-disable-next-line no-new-func
-  const make = new Function('document', 'window', 'setTimeout', 'clearTimeout', 'state', `
-    let attractShield = null, attractShieldTimer = null;
-    let attractOn = true;
-    const attractClock = { touch: () => 'wake' };
-    function attractEnd(why, then) { state.end(why, then); attractOn = false; }
-    ${src}
-    return { up: attractShieldUp, down: attractShieldDown };
-  `);
-  const s = make(doc, { KioskLogic: K }, (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => {}, {
-    end: (why) => { ends++; assert.equal(why, 'touched'); },
-  });
-  s.up();
-  let stopped = 0;
-  const key = (k) => ({ key: k, preventDefault() {}, stopPropagation() { stopped++; } });
-  docListeners.keydown(key('Escape'));
-  assert.equal(ends, 0, 'Escape does not wake it');
-  assert.equal(stopped, 0, 'Escape is not swallowed: it opens the settings PIN');
-  docListeners.keydown(key('ArrowDown'));
-  docListeners.keyup(key('ArrowDown'));
-  assert.equal(ends, 1, 'a remote key wakes the screen once');
-  assert.equal(stopped, 2, 'neither the keydown nor its keyup reaches the kiosk page');
-  timers[timers.length - 1].fn();
-  assert.equal(removed, true);
-  assert.deepEqual(Object.keys(docListeners), [], 'and the key listeners are gone with the shield');
+
+  // A remote key wakes once; its keydown and keyup are both swallowed; listeners go with the shield.
+  let r = run();
+  r.docListeners.keydown(r.key('ArrowDown'));
+  r.docListeners.keyup(r.key('ArrowDown'));
+  assert.deepEqual(r.ends, ['touched']);
+  assert.equal(r.stopped(), 2, 'neither the keydown nor its keyup reaches the kiosk page');
+  r.timers[r.timers.length - 1].fn();
+  assert.equal(r.removed(), true);
+  assert.deepEqual(Object.keys(r.docListeners), []);
+
+  // Escape is not swallowed: it ends the loop at once (shield down) so the PIN prompt can show.
+  r = run();
+  r.docListeners.keydown(r.key('Escape'));
+  assert.deepEqual(r.ends, ['settings key']);
+  assert.equal(r.stopped(), 0, 'Escape goes on to the PIN prompt');
+  assert.equal(r.removed(), true, 'the shield is down at once, not after the wake delay');
+
+  // While the PIN prompt is open its digits and Enter are its own.
+  r = run({ pinOpen: true });
+  r.docListeners.keydown(r.key('1'));
+  assert.equal(r.stopped(), 0);
+  assert.deepEqual(r.ends, []);
+
+  // A key forwarded by a shell (host:key, webOS) wakes the loop the same way; Escape ends it.
+  r = run();
+  r.s.hostKey('Enter');
+  assert.deepEqual(r.ends, ['touched']);
+  assert.equal(r.timers[r.timers.length - 1].ms, K.ATTRACT_WAKE_SHIELD_MS);
+  r.s.hostKey('ArrowUp');
+  assert.equal(r.state.noted, 1, 'outside the loop a forwarded key only restarts the idle clock');
+  r = run();
+  r.s.hostKey('Escape');
+  assert.deepEqual(r.ends, ['settings key']);
+});
+
+test('webOS shell forwards remote keys to the player (focus stays on the shell document)', () => {
+  const APP = fs.readFileSync(path.join(__dirname, '..', '..', 'webos', 'js', 'app.js'), 'utf8');
+  assert.match(APP, /post\(\{ type: 'host:key', key: String\(ev\.key \|\| ''\), keyCode: ev\.keyCode \| 0 \}\)/);
+  assert.match(PLAYER, /d\.type === 'host:key' && typeof d\.key === 'string'[\s\S]{0,300}attractHostKey\(d\.key\)/);
 });
 
 test('web player: legacy.html carries the key wake too', () => {

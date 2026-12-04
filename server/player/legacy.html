@@ -718,6 +718,13 @@ const HOST = (() => {
       }, 0);
     } else if (d.type === "host:result") {
       console.log("[host] ".concat(d.action, ": ").concat(d.ok ? "ok" : "failed: " + (d.error || "unknown")));
+    } else if (d.type === "host:key" && typeof d.key === "string") {
+      setTimeout(() => {
+        try {
+          if (typeof attractHostKey === "function") attractHostKey(d.key);
+        } catch (e) {
+        }
+      }, 0);
     }
   };
   window.addEventListener("message", (ev) => {
@@ -2050,7 +2057,14 @@ function attractShieldUp() {
     }
   });
   const swallowKey = (e) => {
-    if (e && e.key === "Escape") return;
+    if (e && e.key === "Escape") {
+      if (attractOn) attractEnd("settings key", "resume");
+      return;
+    }
+    try {
+      if (pinPromptOpen) return;
+    } catch (x) {
+    }
     swallow(e);
   };
   document.addEventListener("keydown", swallowKey, true);
@@ -2061,6 +2075,20 @@ function attractShieldUp() {
   };
   document.body.appendChild(sh);
   attractShield = sh;
+}
+function attractHostKey(key) {
+  if (key === "Escape") {
+    if (attractOn) attractEnd("settings key", "resume");
+    return;
+  }
+  if (!attractOn) {
+    attractNoteTouch();
+    return;
+  }
+  if (attractClock) attractClock.touch(Date.now());
+  attractEnd("touched", "resume");
+  clearTimeout(attractShieldTimer);
+  attractShieldTimer = setTimeout(attractShieldDown, window.KioskLogic && window.KioskLogic.ATTRACT_WAKE_SHIELD_MS || 800);
 }
 function attractShieldDown() {
   clearTimeout(attractShieldTimer);
