@@ -101,3 +101,42 @@ test('every dashboard price render goes through amount()', () => {
   const admin = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'views', 'admin.js'), 'utf8');
   assert.doesNotMatch(admin, /'\$'\+p\.price_(monthly|yearly)/);
 });
+
+/** A top-level function of billing.js, with t() replaced by one that returns the key. */
+function loadPure(name) {
+  const m = src.match(new RegExp(`export function ${name}\\([\\s\\S]*?\\n\\}\\n`));
+  assert.ok(m, `${name} must stay a top-level function in billing.js`);
+  // eslint-disable-next-line no-new-func
+  return new Function('t', `${m[0].replace(/^export /, '')}; return ${name};`)((k) => k);
+}
+
+test('a choice of organizations: buttons on every paid plan, even where the current organization pays', () => {
+  const orgs = [{ id: 'o1', name: 'A' }, { id: 'o2', name: 'B' }];
+  const sub = { plan: { id: 'pro' }, subscription: { stripe_subscription_id: 'sub_1' },
+    billing: { scope: 'org', can_pay: true, organizations: orgs } };
+  assert.strictEqual(offersCheckout(pro, sub, { paying: true, mayManage: false }), true,
+    'the buttons buy for the organization picked, which has no plan yet');
+  assert.strictEqual(offersCheckout(free, sub, { paying: true, mayManage: false }), false);
+  const orgChoices = loadPure('orgChoices');
+  assert.deepStrictEqual(orgChoices(sub), orgs);
+  assert.deepStrictEqual(orgChoices({ ...sub, billing: { ...sub.billing, organizations: [orgs[0]] } }), [], 'one is no choice');
+  assert.deepStrictEqual(orgChoices({ ...sub, billing: { ...sub.billing, organizations: null } }), []);
+  assert.deepStrictEqual(orgChoices({ ...sub, self_hosted: true }), []);
+});
+
+test('the line saying what a plan covers: never for someone refused or on a self-hosted server', () => {
+  const coversNote = loadPure('coversNote');
+  const sub = (b) => ({ billing: { can_pay: true, ...b } });
+  assert.strictEqual(coversNote(sub({ plan_covers: 'person' })), 'billing.covers.person');
+  assert.strictEqual(coversNote(sub({ plan_covers: 'owned_organizations', owned_organizations: 2 })), 'billing.covers.owned_orgs');
+  assert.strictEqual(coversNote(sub({ plan_covers: 'owned_organizations', owned_organizations: 1 })), '');
+  assert.strictEqual(coversNote(sub({ plan_covers: 'organization' })), '');
+  assert.strictEqual(coversNote({ billing: { can_pay: false, plan_covers: 'person' } }), '');
+  assert.strictEqual(coversNote({ ...sub({ plan_covers: 'person' }), self_hosted: true }), '');
+});
+
+test('the organization picker escapes names and ids and sends the choice to checkout', () => {
+  assert.match(src, /value="\$\{esc\(o\.id\)\}"> \$\{esc\(o\.name\)\}/);
+  assert.match(src, /organization_id: organizationId/);
+  assert.match(src, /t\('billing\.choose_org\.label'\)/);
+});

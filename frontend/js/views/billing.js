@@ -18,8 +18,34 @@ export function offersCheckout(p, subData, { paying, mayManage }) {
   // #1095: the server says a plan bought here would cover no screens (billing.pay_refused).
   if (subData.billing && subData.billing.can_pay === false) return false;
   if (!(p.price_monthly > 0)) return false;
+  // A choice of organizations (billing.organizations): every one offered has no plan yet, so the
+  // buttons buy a new plan for the one picked, whatever the current workspace's organization pays.
+  const b = subData.billing;
+  if (b && Array.isArray(b.organizations) && b.organizations.length >= 2) return true;
   if (paying && subData.plan && p.id === subData.plan.id) return false;
   return !!(mayManage || !paying);
+}
+
+/**
+ * The organizations to choose between before a checkout, [{ id, name }], or [] when there is no
+ * choice (the server sends a list only for two or more). Pure, for tests.
+ */
+export function orgChoices(subData) {
+  const b = subData && subData.billing;
+  if (!b || b.can_pay === false || subData.self_hosted || !Array.isArray(b.organizations)) return [];
+  return b.organizations.length >= 2 ? b.organizations : [];
+}
+
+/**
+ * The line near the plan buttons that says what a plan bought here covers, or '' for none. Not for
+ * someone who is refused (they get billing.pay_refused instead) or on a self-hosted server. Pure.
+ */
+export function coversNote(subData) {
+  const b = subData && subData.billing;
+  if (!b || b.can_pay === false || subData.self_hosted) return '';
+  if (b.plan_covers === 'person') return t('billing.covers.person');
+  if (b.plan_covers === 'owned_organizations' && b.owned_organizations >= 2) return t('billing.covers.owned_orgs');
+  return '';
 }
 
 /** The sentence explaining why checkout is not offered, or '' when it is. Pure, for tests. */
@@ -57,7 +83,8 @@ export async function render(container) {
      * and the portal does not take the sale's coupon — so for them the sale price would be a lie.
      */
     const promo = (promoRes && promoRes.promotion) || null;
-    const saleEligible = promo && !subData.self_hosted && !subData.subscription?.stripe_subscription_id;
+    // With a choice of organizations every one offered has no plan yet, so checkout applies the sale.
+    const saleEligible = promo && !subData.self_hosted && (!subData.subscription?.stripe_subscription_id || orgChoices(subData).length > 0);
     const saleFor = (p, cycle) => saleEligible && p.price_monthly > 0
       && (promo.cycles === 'both' || promo.cycles === cycle)
       && (!promo.plan_ids.length || promo.plan_ids.includes(p.id));
@@ -81,6 +108,11 @@ export async function render(container) {
     const mayManage = !orgBilling || orgBilling.can_manage;
     // #1095: why this person is not offered a checkout here, and who to ask (display name only).
     const payRefusedText = payRefusal(subData);
+    // Which organization a plan is for, when the person could buy for two or more (none preselected:
+    // the current workspace is not a guess at the answer), and what a plan bought here covers.
+    const choices = orgChoices(subData);
+    const withPlan = choices.length && Array.isArray(subData.billing.organizations_with_plan) ? subData.billing.organizations_with_plan : [];
+    const coversText = coversNote(subData);
     const freePlan = plans.find((p) => p.id === 'free' || p.name === 'free') || null;
     const fits = (p) => (p.max_devices === -1 || p.max_devices >= Math.max(1, subData.usage.devices))
       && (p.max_storage_mb === -1 || p.max_storage_mb > subData.usage.storage_mb);
@@ -180,6 +212,16 @@ export async function render(container) {
 
       <div class="settings-section">
         <h3>${t('billing.available_plans')}</h3>
+        ${choices.length ? `
+        <fieldset id="billingOrgChoice" style="border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:0 0 16px">
+          <legend style="font-size:13px;font-weight:600;padding:0 6px">${esc(t('billing.choose_org.label'))}</legend>
+          ${choices.map((o) => `
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
+            <input type="radio" name="billingOrg" value="${esc(o.id)}"> ${esc(o.name)}
+          </label>`).join('')}
+          ${withPlan.length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:8px">${esc(t('billing.choose_org.with_plan', { orgs: withPlan.map((o) => o.name).join(', ') }))}</div>` : ''}
+        </fieldset>` : ''}
+        ${coversText ? `<p id="billingCovers" style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">${esc(coversText)}</p>` : ''}
         ${saleEligible ? `<div class="billing-sale"><span class="billing-sale-tag">${t('billing.sale_tag', { pct: promo.percent_off })}</span><strong>${esc(promo.headline)}</strong>${promo.ends_at ? `<span class="billing-sale-end">${t('billing.sale_ends', { when: new Date(promo.ends_at * 1000).toLocaleString() })}</span>` : ''}</div>` : ''}
         <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:16px">
           ${plans.map(p => `
@@ -223,11 +265,21 @@ export async function render(container) {
     `;
 
     window._checkout = async (planId, interval) => {
+      let organizationId;
+      if (choices.length) {
+        const picked = document.querySelector('#billingOrgChoice input[name="billingOrg"]:checked');
+        if (!picked) {
+          showToast(t('billing.choose_org.required'), 'error');
+          document.getElementById('billingOrgChoice')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          return;
+        }
+        organizationId = picked.value;
+      }
       try {
         const res = await fetch('/api/stripe/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
-          body: JSON.stringify({ plan_id: planId, interval, from })
+          body: JSON.stringify({ plan_id: planId, interval, from, ...(organizationId ? { organization_id: organizationId } : {}) })
         });
         const data = await res.json();
         if (data.error) { showToast(data.error, 'error'); return; }
