@@ -122,4 +122,23 @@ object OtaThrottle {
         state.attempts >= ATTEMPTS_BEFORE_FLAGGING -> "manual_update_required"
         else -> "pending"
     }
+
+    /**
+     * Why a downloaded APK was rejected before the signature check, in words an operator can act on.
+     *
+     * ⚠️ An unreadable or short file is a DOWNLOAD problem (cut off, or removed while it was being
+     * written), never "the server is stale". Calling it stale sent people to re-stage a server APK
+     * that was fine. Only a complete, readable APK of another version means the server is stale.
+     *
+     * [gotVersion] = versionName read from the file, null if it is not a readable APK.
+     * [expectedBytes] = Content-Length, or -1 when the server did not say.
+     */
+    fun badDownloadReason(advertised: String, gotVersion: String?, bytes: Long, expectedBytes: Long): String = when {
+        expectedBytes >= 0 && bytes != expectedBytes ->
+            "download incomplete: got $bytes of $expectedBytes bytes (cut off, or removed while downloading) — will retry"
+        gotVersion == null ->
+            "downloaded file is not a readable APK ($bytes bytes) — will retry"
+        else ->
+            "server served $gotVersion but advertised $advertised — the update on the server is stale"
+    }
 }
