@@ -79,8 +79,10 @@ Bump `version` in `config.xml` before each upload — Seller Office rejects a ve
 ### A) Built-in web browser (easiest, no signing)
 No package, no Tizen Studio. Open your server's built-in web player,
 `https://<your-instance>/player`, in the TV's **Internet** browser or the signage
-panel's **Web Browser** app (Home menu, on models that have one) and set it as the
-home page. It pairs with a 6-digit code and plays. Video is muted on this path.
+panel's **Web Browser** (under Home, Features or Source depending on the model; usually an
+input source on SBB boxes) and set it as the home page (HomePage: Custom). Set **Refresh
+Interval** to Off, or the browser reloads the player every few minutes. It pairs with a
+6-digit code and plays. Video is muted on this path.
 
 > ⚠️ **URL Launcher is NOT a browser.** Samsung's **URL Launcher / Custom App** (SSSP
 > panels and SBB boxes) takes the URL you enter, fetches `<url>/sssp_config.xml` and
@@ -146,18 +148,20 @@ Env `TIZEN_WGT_VER` overrides the reported version; the default is the app versi
 #### Testing on a few real panels before the Partner cert
 Unverified on SBB hardware so far; one public write-up reports that signage panels reject
 anything below Partner level even in developer mode, so treat this as an experiment.
-1. On the panel: **Home → Apps**, type `12345` on the remote, turn **Developer Mode** on, enter
-   the PC's IP, reboot.
+1. On the panel, turn **Developer Mode** on, enter the PC's IP and reboot. The menu depends on
+   firmware: Tizen 7+ **Home → Features → Apps**, then `12345`; Tizen 4 to 6.5 **Home → URL
+   Launcher Settings → Developer Mode**; some firmware **Menu → App Management → Developer Mode**.
 2. On the PC: `sdb connect <panel-ip>:26101`. Tizen Studio's Device Manager shows the panel;
    right-click it and choose **Permit to install apps** (this pushes the DUID-bound cert).
 3. In Certificate Manager, make a Samsung certificate profile whose distributor cert lists the
    panel's DUID (Device Manager fills it in; it is the UUID-style ID, not the "Unique Device ID"
-   in the menu).
+   in the menu). Choose **Partner** privilege if your Samsung account has it; Public privilege is
+   reported to fail on signage with `-3`.
 4. Build without the partner-only privileges (`b2bcontrol`, `systemcontrol`; remote power and
    reboot then report "unsupported"), sign with that profile, and
    `tizen install -n ScreenTinker.wgt -s <panel-ip>:26101`.
-5. Errors: `-3` invalid certificate chain (wrong cert level), `-4` invalid signature (DUID not in
-   the cert). An SDB-installed app does not start on boot by itself.
+5. Errors: `-3` invalid certificate chain (cert privilege too low, or **Permit to install apps**
+   not done), `-4` invalid signature (DUID not in the cert). An SDB-installed app does not start on boot by itself.
 
 ## Validated (2026-06-09)
 - **Protocol**: headless test against the live server passed end-to-end —
@@ -178,7 +182,7 @@ live on the device-detail screen) plus a structured `device:command-result`:
 | `refresh` / `reload`              | `location.reload()`                                                    |
 | `launch` / `screen_on`            | clears the screen-off overlay + re-asserts wake; `setPanelMute("OFF")` when the B2B surface is present |
 | `screen_off`                      | `setPanelMute("ON")` (backlight off) on a B2B panel; **black overlay fallback** otherwise |
-| `update`                          | reload to re-pull URL-Launcher content (no in-app OTA — see **Updates**) |
+| `update`                          | reload to re-pull /player content on the browser path (no in-app OTA, see **Updates**) |
 | `reboot`                          | `rebootDevice()` on a B2B panel; `unsupported` otherwise               |
 | `shutdown`                        | `setPanelMute("ON")` + note (SSSP web API has no true power-off)        |
 | _unknown_                         | reported as `unsupported`                                              |
@@ -187,7 +191,7 @@ live on the device-detail screen) plus a structured `device:command-result`:
 
 > **Partner-signing caveat (#125):** the `b2bcontrol` / `systemcontrol` privileges in
 > `config.xml` only take effect on a **partner-signed `.wgt` on a real SSSP panel**. On
-> the dev/URL-Launcher/web build (or a consumer TV) those surfaces are absent, so reboot
+> a dev-mode, non-partner or browser (/player) build (or a consumer TV) those surfaces are absent, so reboot
 > returns `unsupported`, `screen_off` uses the black overlay, and the startup capability
 > log reports `backend=none`. Only a partner-signed build on real hardware fully
 > validates reboot / panel power.

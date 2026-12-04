@@ -68,10 +68,11 @@
         loading="lazy" allowfullscreen
         allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
     </div>
+    <p><strong>Note on the video:</strong> on signage displays and SBB boxes, open the player in the <strong>Web Browser</strong>, not URL Launcher. URL Launcher only installs a signed app (see <a href="#url-launcher">below</a>).</p>
 
     <h2>What works</h2>
     <ul>
-      <li><strong>Samsung signage displays (SSSP / Tizen)</strong>, the QM, QB, BE and OM series, signage boxes (SBB) and similar, using the built-in <strong>Web Browser</strong> app, or the native app through <strong>URL Launcher</strong> once a Samsung partner-signed build is available (see <a href="#url-launcher">URL Launcher needs a signed app</a>)</li>
+      <li><strong>Samsung signage displays (SSSP / Tizen)</strong>, the QM, QB, BE and OM series, signage boxes (SBB) and similar, using the built-in <strong>Web Browser</strong> where the model has one, or the native app through <strong>URL Launcher</strong> once a Samsung partner-signed build is available (see <a href="#url-launcher">URL Launcher needs a signed app</a>)</li>
       <li><strong>Samsung smart TVs</strong> from roughly the 2022 model year onward, using the built-in web browser (see <a href="#which-tvs">which Samsung TVs work</a> below)</li>
       <li><strong>Any Samsung panel already wired to a small PC or Pi</strong> — but the whole point of this guide is that you usually don't need one</li>
     </ul>
@@ -106,8 +107,8 @@
     <h2>Step 2: Open the player on the display</h2>
     <h3>On a Samsung signage display or SBB box (SSSP)</h3>
     <ol>
-      <li>Press <strong>Home</strong> on the remote and open the <strong>Web Browser</strong> app. Not every model has one; if yours does not, see <a href="#url-launcher">URL Launcher needs a signed app</a> below.</li>
-      <li>Go to your player address, for example <code>https://screentinker.com/player</code>, and set it as the browser's home page if the firmware allows.</li>
+      <li>Open <strong>Web Browser</strong> (under Home, Features or Source, depending on the model; on SBB boxes it is usually an input source). Not every model has one; if yours does not, see <a href="#url-launcher">URL Launcher needs a signed app</a> below.</li>
+      <li>Go to your player address, for example <code>https://screentinker.com/player</code>. In the browser's settings, set HomePage to Custom with that address, and set <strong>Refresh Interval</strong> to Off so the player is not reloaded every few minutes.</li>
       <li>Where the firmware offers it, make the Web Browser the source the display starts in after power-up. Menu names vary by model and firmware.</li>
     </ol>
     <h3 id="url-launcher">URL Launcher needs a signed app</h3>
