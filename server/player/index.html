@@ -9066,6 +9066,11 @@
 
     function renderVideoBuffered(item) {
       const src = mediaUrl(item);
+      // A still-loading widget swap belongs to the item being left (as in renderImageBuffered). Left
+      // alone, its late reveal tears down "current" media, moves renderSeq and strands this clip as
+      // stale before it attaches: the old widget stays up with no advance until the 5-minute refresh.
+      // (Kept after `const src` so samsung-sssp3/prepare.js's native hook still matches.)
+      discardPendingSwap();
       const t = item.transition;
       // Decided ONCE: snapshots exist only to feed a wipe. Every plain boundary used to pay two
       // full-stage canvas readbacks (~8MB at 1080p, ~33MB at 4K) on the main thread at the exact
@@ -10385,6 +10390,9 @@
      */
     function renderHold(item) {
       if (holdMode(item) === 'freeze') {
+        // Freeze keeps what is on screen, so nothing tears down: drop a still-loading widget swap
+        // (it belongs to the item being left) or its late reveal shows over the hold.
+        discardPendingSwap();
         if (currentVideoEl) { try { currentVideoEl.pause(); } catch (e) {} currentVideoEl = null; }
       } else {
         teardownCurrentMedia();
