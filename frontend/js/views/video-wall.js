@@ -669,7 +669,7 @@ async function renderWallEditor(container, wallId) {
             <div class="playlist-item" data-device-id="${esc(s.device_id)}" style="display:flex;align-items:center;gap:10px">
               <span class="status-dot ${esc(b.state)}" style="display:inline-block;flex-shrink:0"></span>
               <div style="flex:1;min-width:0">
-                <div class="playlist-item-name" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.device_name || d.name || 'Display')}</div>
+                <div class="playlist-item-name" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.device_name || d.name || t('wall.display_fallback'))}</div>
                 <div class="playlist-item-meta" style="font-size:11px">
                   <span class="wall-panel-liveness"${b.title ? ` title="${esc(b.title)}"` : ''}>${esc(b.label)}</span>${meta ? ` · ${meta}` : ''}
                 </div>
@@ -847,7 +847,7 @@ async function renderWallEditor(container, wallId) {
     const y = (e.clientY - vpRect.top - pan.y) / zoom - sz.h / 2;
     screens.push({
       device_id: data.device_id,
-      device_name: data.device_name || 'Display',
+      device_name: data.device_name || t('wall.display_fallback'),
       device_status: data.device_status || 'offline',
       grid_col: 0, grid_row: 0, rotation,
       x, y, w: sz.w, h: sz.h,
@@ -1162,7 +1162,7 @@ async function renderWallEditor(container, wallId) {
   });
 
   document.getElementById('deleteWallBtn').addEventListener('click', async () => {
-    if (!confirm(`Delete wall "${wall.name}"? This returns all displays to ungrouped.`)) return;
+    if (!confirm(t('wall.delete_confirm', { name: wall.name }))) return;
     try {
       await API(`/walls/${wallId}`, { method: 'DELETE' });
       showToast(t('wall.toast.deleted'), 'success');

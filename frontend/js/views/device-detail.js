@@ -386,62 +386,62 @@ if (typeof window !== 'undefined') {
 // #161 device-owner Terminal presets. Commands chosen to work at the APP UID (not root) — getprop,
 // /proc + /sys reads, df, pm list, ip. dumpsys/settings are deliberately avoided (OS-denied to apps).
 const TERMINAL_PRESETS = [
-  { label: 'Device info', cmd: 'getprop ro.product.manufacturer; getprop ro.product.model; echo "Android $(getprop ro.build.version.release) (sdk $(getprop ro.build.version.sdk))"' },
-  { label: 'Build', cmd: 'getprop ro.build.fingerprint; echo "serial=$(getprop ro.serialno)"' },
-  { label: 'Memory', cmd: 'head -3 /proc/meminfo' },
-  { label: 'CPU', cmd: 'grep -iE "hardware|processor" /proc/cpuinfo | head; echo "cores=$(cat /proc/cpuinfo | grep -c ^processor)"' },
-  { label: 'Storage', cmd: 'df -h /data 2>/dev/null; df -h /storage/emulated/0 2>/dev/null' },
-  { label: 'Uptime', cmd: 'echo "up $(cut -d. -f1 /proc/uptime)s"' },
-  { label: 'Date / TZ', cmd: 'date; echo "tz=$(getprop persist.sys.timezone)"' },
-  { label: 'Display', cmd: 'getprop | grep -iE "lcd_density|ro.sf.lcd|ro.hwui|ro.surface_flinger" | head' },
-  { label: '3rd-party apps', cmd: 'pm list packages -3 2>/dev/null | sed s/package:// | head -40 || echo "pm list denied at app uid"' },
-  { label: 'Props', cmd: 'getprop | grep -iE "model|version.release|serialno|wifi.interface|timezone"' },
-  { label: 'Whoami', cmd: 'id' },
+  { label: 'device.terminal.preset.device_info', cmd: 'getprop ro.product.manufacturer; getprop ro.product.model; echo "Android $(getprop ro.build.version.release) (sdk $(getprop ro.build.version.sdk))"' },
+  { label: 'device.terminal.preset.build', cmd: 'getprop ro.build.fingerprint; echo "serial=$(getprop ro.serialno)"' },
+  { label: 'device.terminal.preset.memory', cmd: 'head -3 /proc/meminfo' },
+  { label: 'device.terminal.preset.cpu', cmd: 'grep -iE "hardware|processor" /proc/cpuinfo | head; echo "cores=$(cat /proc/cpuinfo | grep -c ^processor)"' },
+  { label: 'device.terminal.preset.storage', cmd: 'df -h /data 2>/dev/null; df -h /storage/emulated/0 2>/dev/null' },
+  { label: 'device.terminal.preset.uptime', cmd: 'echo "up $(cut -d. -f1 /proc/uptime)s"' },
+  { label: 'device.terminal.preset.date_tz', cmd: 'date; echo "tz=$(getprop persist.sys.timezone)"' },
+  { label: 'device.terminal.preset.display', cmd: 'getprop | grep -iE "lcd_density|ro.sf.lcd|ro.hwui|ro.surface_flinger" | head' },
+  { label: 'device.terminal.preset.third_party_apps', cmd: 'pm list packages -3 2>/dev/null | sed s/package:// | head -40 || echo "pm list denied at app uid"' },
+  { label: 'device.terminal.preset.props', cmd: 'getprop | grep -iE "model|version.release|serialno|wifi.interface|timezone"' },
+  { label: 'device.terminal.preset.whoami', cmd: 'id' },
 ];
 
 // The same idea for the native Raspberry Pi / Linux player. Read-only diagnostics that are safe to
 // run as the player's service user; anything needing root is for Interactive mode, where sudo can
 // actually prompt.
 const LINUX_TERMINAL_PRESETS = [
-  { label: 'System', cmd: 'uname -a; cat /etc/os-release 2>/dev/null | head -2' },
-  { label: 'Model', cmd: 'tr -d "\\0" < /proc/device-tree/model 2>/dev/null; echo' },
-  { label: 'SoC temp', cmd: 'vcgencmd measure_temp 2>/dev/null || cat /sys/class/thermal/thermal_zone0/temp' },
-  { label: 'Throttled', cmd: 'vcgencmd get_throttled 2>/dev/null || echo "vcgencmd not available"' },
-  { label: 'Storage', cmd: 'df -h' },
-  { label: 'Memory', cmd: 'free -m' },
-  { label: 'Network', cmd: 'ip -br a' },
-  { label: 'Uptime', cmd: 'uptime' },
-  { label: 'Player status', cmd: 'systemctl status screentinker-pi --no-pager' },
-  { label: 'Player log', cmd: 'journalctl -u screentinker-pi -n 50 --no-pager' },
-  { label: 'Whoami', cmd: 'id' },
+  { label: 'device.terminal.preset.system', cmd: 'uname -a; cat /etc/os-release 2>/dev/null | head -2' },
+  { label: 'device.terminal.preset.model', cmd: 'tr -d "\\0" < /proc/device-tree/model 2>/dev/null; echo' },
+  { label: 'device.terminal.preset.soc_temp', cmd: 'vcgencmd measure_temp 2>/dev/null || cat /sys/class/thermal/thermal_zone0/temp' },
+  { label: 'device.terminal.preset.throttled', cmd: 'vcgencmd get_throttled 2>/dev/null || echo "vcgencmd not available"' },
+  { label: 'device.terminal.preset.storage', cmd: 'df -h' },
+  { label: 'device.terminal.preset.memory', cmd: 'free -m' },
+  { label: 'device.terminal.preset.network', cmd: 'ip -br a' },
+  { label: 'device.terminal.preset.uptime', cmd: 'uptime' },
+  { label: 'device.terminal.preset.player_status', cmd: 'systemctl status screentinker-pi --no-pager' },
+  { label: 'device.terminal.preset.player_log', cmd: 'journalctl -u screentinker-pi -n 50 --no-pager' },
+  { label: 'device.terminal.preset.whoami', cmd: 'id' },
 ];
 
 // The native macOS player: /bin/sh as the signed-in user, read-only diagnostics. There is no
 // privileged helper on a Mac, so nothing here could reach root even if it tried.
 const MAC_TERMINAL_PRESETS = [
-  { label: 'System', cmd: 'sw_vers; sysctl -n hw.model' },
-  { label: 'Storage', cmd: 'df -h /' },
-  { label: 'Memory', cmd: 'vm_stat | head -6' },
-  { label: 'Network', cmd: 'ifconfig | grep -E "^[a-z]|inet "' },
-  { label: 'Uptime', cmd: 'uptime' },
-  { label: 'Power', cmd: 'pmset -g | head -20' },
-  { label: 'Player status', cmd: 'launchctl print gui/$(id -u)/com.screentinker.player | head -25' },
-  { label: 'Player log', cmd: 'tail -n 50 "$HOME/Library/Application Support/ScreenTinker/state/player.log"' },
-  { label: 'Whoami', cmd: 'id' },
+  { label: 'device.terminal.preset.system', cmd: 'sw_vers; sysctl -n hw.model' },
+  { label: 'device.terminal.preset.storage', cmd: 'df -h /' },
+  { label: 'device.terminal.preset.memory', cmd: 'vm_stat | head -6' },
+  { label: 'device.terminal.preset.network', cmd: 'ifconfig | grep -E "^[a-z]|inet "' },
+  { label: 'device.terminal.preset.uptime', cmd: 'uptime' },
+  { label: 'device.terminal.preset.power', cmd: 'pmset -g | head -20' },
+  { label: 'device.terminal.preset.player_status', cmd: 'launchctl print gui/$(id -u)/com.screentinker.player | head -25' },
+  { label: 'device.terminal.preset.player_log', cmd: 'tail -n 50 "$HOME/Library/Application Support/ScreenTinker/state/player.log"' },
+  { label: 'device.terminal.preset.whoami', cmd: 'id' },
 ];
 
 // The native Windows player: its one-shot shell is PowerShell (`powershell -NoProfile -Command`), run
 // as the signed-in player user. Read-only diagnostics only; anything needing elevation is not
 // reachable from here at all (the SYSTEM helper takes a fixed verb list, not commands).
 const WINDOWS_TERMINAL_PRESETS = [
-  { label: 'System', cmd: 'Get-ComputerInfo | Select-Object WindowsProductName,OsBuildNumber,CsModel' },
-  { label: 'Memory', cmd: 'Get-CimInstance Win32_OperatingSystem | Select FreePhysicalMemory,TotalVisibleMemorySize' },
-  { label: 'Storage', cmd: 'Get-PSDrive C' },
-  { label: 'Network', cmd: 'Get-NetIPAddress -AddressFamily IPv4 | Select InterfaceAlias,IPAddress' },
-  { label: 'Helper service', cmd: 'Get-Service ScreenTinkerHelper' },
-  { label: 'Player process', cmd: 'Get-Process ScreenTinker*' },
-  { label: 'Player events', cmd: "Get-WinEvent -LogName Application -MaxEvents 30 | ? ProviderName -like '*ScreenTinker*'" },
-  { label: 'Whoami', cmd: 'whoami /all' },
+  { label: 'device.terminal.preset.system', cmd: 'Get-ComputerInfo | Select-Object WindowsProductName,OsBuildNumber,CsModel' },
+  { label: 'device.terminal.preset.memory', cmd: 'Get-CimInstance Win32_OperatingSystem | Select FreePhysicalMemory,TotalVisibleMemorySize' },
+  { label: 'device.terminal.preset.storage', cmd: 'Get-PSDrive C' },
+  { label: 'device.terminal.preset.network', cmd: 'Get-NetIPAddress -AddressFamily IPv4 | Select InterfaceAlias,IPAddress' },
+  { label: 'device.terminal.preset.helper_service', cmd: 'Get-Service ScreenTinkerHelper' },
+  { label: 'device.terminal.preset.player_process', cmd: 'Get-Process ScreenTinker*' },
+  { label: 'device.terminal.preset.player_events', cmd: "Get-WinEvent -LogName Application -MaxEvents 30 | ? ProviderName -like '*ScreenTinker*'" },
+  { label: 'device.terminal.preset.whoami', cmd: 'whoami /all' },
 ];
 
 function formatBytes(mb) {
@@ -803,7 +803,7 @@ export function render(container, deviceId) {
         const img = document.createElement('img');
         img.id = 'currentScreenshot';
         img.src = imgSrc;
-        img.alt = 'Current screen';
+        img.alt = t('device.current_screen_alt');
         img.style.cssText = 'width:100%;height:100%;object-fit:contain';
         screenshotEl.replaceWith(img);
       }
@@ -1006,7 +1006,7 @@ async function loadDevice(deviceId, activeTab = null) {
                 Identify QR to fix remounted panels. Editors only; the server checks again. */ ''}
           ${canEditWorkspace() && !device.mirror_of ? `<button class="btn btn-secondary btn-sm" id="configCopyBtn">${t('config_copy.button')}</button>` : ''}
           <button data-advanced-ui class="btn btn-secondary btn-sm" id="moveDeviceBtn">${t('move.button')}</button>
-          <button data-advanced-ui class="btn btn-secondary btn-sm" id="blockDeviceBtn">${device.blocked ? 'Unblock' : 'Block'}</button>
+          <button data-advanced-ui class="btn btn-secondary btn-sm" id="blockDeviceBtn">${esc(device.blocked ? t('device.block.unblock') : t('device.block.block'))}</button>
           <button class="btn btn-danger btn-sm" id="deleteDeviceBtn">${t('device.remove')}</button>
         </div>
       </div>
@@ -1087,7 +1087,7 @@ async function loadDevice(deviceId, activeTab = null) {
           <video id="liveVideo" class="live-video" hidden autoplay playsinline muted></video>
           <span id="liveBadge" class="live-badge" hidden>${t('device.live_badge')}</span>
           ${device.screenshot
-            ? `<img id="currentScreenshot" data-auth-src="${esc(screenshotUrl(device.id, Date.now()))}" alt="Current screen">`
+            ? `<img id="currentScreenshot" data-auth-src="${esc(screenshotUrl(device.id, Date.now()))}" alt="${esc(t('device.current_screen_alt'))}">`
             : `<div class="no-screenshot" id="currentScreenshot">
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                   <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
@@ -1733,23 +1733,23 @@ async function loadDevice(deviceId, activeTab = null) {
              (real triggers are external via the API token; this is for testing). -->
         ${can('playback.pip') ? `
         <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
-          <div style="font-weight:600;margin-bottom:8px">Overlay (PiP) — test</div>
+          <div style="font-weight:600;margin-bottom:8px">${esc(t('device.pip.title'))}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <select id="pipType" class="btn btn-secondary btn-sm" style="min-width:90px">
-              <option value="image">image</option>
-              <option value="web">web</option>
+              <option value="image">${esc(t('device.pip.type_image'))}</option>
+              <option value="web">${esc(t('device.pip.type_web'))}</option>
             </select>
-            <input id="pipUri" type="url" placeholder="https://… (image or page URL)" style="flex:1;min-width:240px;padding:6px 8px;background:#0b0f1a;border:1px solid var(--border);border-radius:6px;color:var(--text)">
+            <input id="pipUri" type="url" placeholder="${esc(t('device.pip.uri_ph'))}" style="flex:1;min-width:240px;padding:6px 8px;background:#0b0f1a;border:1px solid var(--border);border-radius:6px;color:var(--text)">
             <select id="pipPosition" class="btn btn-secondary btn-sm" style="min-width:120px">
-              <option value="top-right">top-right</option>
-              <option value="top-left">top-left</option>
-              <option value="bottom-right">bottom-right</option>
-              <option value="bottom-left">bottom-left</option>
-              <option value="center">center</option>
+              <option value="top-right">${esc(t('device.pip.pos_top_right'))}</option>
+              <option value="top-left">${esc(t('device.pip.pos_top_left'))}</option>
+              <option value="bottom-right">${esc(t('device.pip.pos_bottom_right'))}</option>
+              <option value="bottom-left">${esc(t('device.pip.pos_bottom_left'))}</option>
+              <option value="center">${esc(t('device.pip.pos_center'))}</option>
             </select>
-            <input id="pipDuration" type="number" min="0" value="30" title="seconds (0 = until cleared)" style="width:90px;padding:6px 8px;background:#0b0f1a;border:1px solid var(--border);border-radius:6px;color:var(--text)">
-            <button class="btn btn-primary btn-sm" id="sendPipBtn">Send overlay</button>
-            <button class="btn btn-secondary btn-sm" id="clearPipBtn">Clear overlay</button>
+            <input id="pipDuration" type="number" min="0" value="30" title="${esc(t('device.pip.duration_tip'))}" style="width:90px;padding:6px 8px;background:#0b0f1a;border:1px solid var(--border);border-radius:6px;color:var(--text)">
+            <button class="btn btn-primary btn-sm" id="sendPipBtn">${esc(t('device.pip.send'))}</button>
+            <button class="btn btn-secondary btn-sm" id="clearPipBtn">${esc(t('device.pip.clear'))}</button>
           </div>
         </div>
         ` : ''}
@@ -1928,7 +1928,7 @@ async function loadDevice(deviceId, activeTab = null) {
         ${(device.tier === 2 || can('system.shell')) ? `
         <div id="termOneshot">
           <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">
-            ${terminalPresets(device).map(p => `<button class="btn btn-secondary btn-sm term-preset" data-cmd="${esc(p.cmd)}" title="${esc(p.cmd)}">${esc(p.label)}</button>`).join('')}
+            ${terminalPresets(device).map(p => `<button class="btn btn-secondary btn-sm term-preset" data-cmd="${esc(p.cmd)}" title="${esc(p.cmd)}">${esc(t(p.label))}</button>`).join('')}
           </div>
           <div id="termOut" style="background:#0b1020;color:#c8e1ff;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.45;padding:12px;border-radius:8px;height:360px;overflow:auto;white-space:pre-wrap;border:1px solid var(--border)">${isWindowsDevice(device) ? t('device.terminal.welcome_windows') : isLinuxDevice(device) ? t('device.terminal.welcome_linux') : t('device.terminal.welcome')}\n</div>
           <div style="display:flex;gap:6px;margin-top:8px;align-items:center">
@@ -2015,7 +2015,7 @@ async function loadDevice(deviceId, activeTab = null) {
         // Same command on every platform: a Linux player routes install_apk to dpkg, a Windows player
         // to the SYSTEM helper's `install` verb (which verifies the sha256 itself).
         sendCommand(device.id, 'install_apk', { url });
-        append(native ? '\n# install package → ' + url + '\n' : '\n# push apk → ' + url + '  (installs silently on a device owner)\n');
+        append('\n# ' + (native ? t('device.terminal.echo_install', { url }) : t('device.terminal.echo_push_apk', { url })) + '\n');
         showToast(native ? t('device.terminal.deb_sent') : t('device.owner_tools.apk_sent'), 'success');
       });
       if (shellHandler) off('shell-result', shellHandler);
@@ -3464,9 +3464,9 @@ function setupActions(device) {
   blockBtn?.addEventListener('click', async () => {
     blockBtn.disabled = true;
     try {
-      if (device.blocked) { await api.unblockDevice(device.id); device.blocked = 0; showToast('Device unblocked', 'success'); }
-      else { await api.blockDevice(device.id); device.blocked = 1; showToast('Device blocked — refused on next reconnect', 'success'); }
-      blockBtn.textContent = device.blocked ? 'Unblock' : 'Block';
+      if (device.blocked) { await api.unblockDevice(device.id); device.blocked = 0; showToast(t('device.block.unblocked'), 'success'); }
+      else { await api.blockDevice(device.id); device.blocked = 1; showToast(t('device.block.blocked'), 'success'); }
+      blockBtn.textContent = device.blocked ? t('device.block.unblock') : t('device.block.block');
     } catch (err) { showToast(err.message, 'error'); }
     finally { blockBtn.disabled = false; }
   });
@@ -3541,7 +3541,7 @@ function setupActions(device) {
   let rebootTimeout = null;
   rebootBtn?.addEventListener('click', () => {
     if (rebootConfirming) {
-      sendWithFeedback('reboot', 'Reboot', 'device.toast.reboot_sent');
+      sendWithFeedback('reboot', t('device.ctl.reboot_device'), 'device.toast.reboot_sent');
       rebootConfirming = false;
       rebootBtn.textContent = t('device.ctl.reboot_device');
       return;
@@ -3561,7 +3561,7 @@ function setupActions(device) {
   let shutdownTimeout = null;
   shutdownBtn?.addEventListener('click', () => {
     if (shutdownConfirming) {
-      sendWithFeedback('shutdown', 'Shutdown', 'device.toast.shutdown_sent');
+      sendWithFeedback('shutdown', t('device.ctl.shutdown'), 'device.toast.shutdown_sent');
       shutdownConfirming = false;
       shutdownBtn.textContent = t('device.ctl.shutdown');
       return;
@@ -3590,27 +3590,27 @@ function setupActions(device) {
     if (!confirm(t('device.ctl.set_server_url_confirm', { url }))) return;
     sendCommand(device.id, 'set_server_url', { url }, (ack) => {
       if (ack?.delivered) showToast(t('device.ctl.set_server_url_dispatched', { url }), 'success');
-      else if (ack?.reason === 'unsupported') showToast(t('device.toast.command_unsupported', { cmd: 'Set server URL', cap: ack.capability || '' }), 'error');
+      else if (ack?.reason === 'unsupported') showToast(t('device.toast.command_unsupported', { cmd: t('device.ctl.set_server_url'), cap: ack.capability || '' }), 'error');
       else if (ack?.reason === 'invalid') showToast(ack.error || t('device.ctl.set_server_url_bad'), 'error');
-      else if (ack?.reason === 'forbidden') showToast(ack.error || t('device.toast.command_undeliverable', { cmd: 'Set server URL' }), 'error');
-      else if (ack?.queued) showToast(t('device.toast.command_queued', { cmd: 'Set server URL' }), 'warning');
-      else showToast(t('device.toast.command_undeliverable', { cmd: 'Set server URL' }), 'error');
+      else if (ack?.reason === 'forbidden') showToast(ack.error || t('device.toast.command_undeliverable', { cmd: t('device.ctl.set_server_url') }), 'error');
+      else if (ack?.queued) showToast(t('device.toast.command_queued', { cmd: t('device.ctl.set_server_url') }), 'warning');
+      else showToast(t('device.toast.command_undeliverable', { cmd: t('device.ctl.set_server_url') }), 'error');
     });
   });
 
   // Screen Off
   document.getElementById('screenOffBtn')?.addEventListener('click', () => {
-    sendWithFeedback('screen_off', 'Screen off', 'device.toast.screen_off_sent');
+    sendWithFeedback('screen_off', t('device.ctl.screen_off'), 'device.toast.screen_off_sent');
   });
 
   // Screen On
   document.getElementById('screenOnBtn')?.addEventListener('click', () => {
-    sendWithFeedback('screen_on', 'Screen on', 'device.toast.screen_on_sent');
+    sendWithFeedback('screen_on', t('device.ctl.screen_on'), 'device.toast.screen_on_sent');
   });
 
   // Launch Player
   document.getElementById('launchAppBtn')?.addEventListener('click', () => {
-    sendWithFeedback('launch', 'Launch', 'device.toast.launch_sent');
+    sendWithFeedback('launch', t('device.ctl.launch_player'), 'device.toast.launch_sent');
   });
 
   // Reload player (#632): reload the player on the screen, which re-fetches its playlist.
@@ -3626,7 +3626,7 @@ function setupActions(device) {
   // Force Update
   document.getElementById('forceUpdateBtn')?.addEventListener('click', () => {
     if (isEmbeddedDevice(device)) { sendFirmwareUpdate(); return; }
-    sendWithFeedback('update', 'Update', 'device.toast.update_triggered');
+    sendWithFeedback('update', t('device.ctl.force_update'), 'device.toast.update_triggered');
   });
 
   /*
@@ -3658,13 +3658,13 @@ function setupActions(device) {
   // Drops every staged APK on the panel so the next check downloads afresh. The escape hatch for a
   // player holding a bad download — a cached file that cannot install but is reused every attempt.
   document.getElementById('clearUpdateCacheBtn')?.addEventListener('click', () => {
-    sendWithFeedback('clear_update_cache', 'Clear update cache', 'device.toast.update_cache_cleared');
+    sendWithFeedback('clear_update_cache', t('device.ctl.clear_update_cache'), 'device.toast.update_cache_cleared');
   });
 
   // #109: PiP overlay tester — pushes/clears an overlay via the public API (POST /api/pip).
   document.getElementById('sendPipBtn')?.addEventListener('click', async () => {
     const uri = (document.getElementById('pipUri')?.value || '').trim();
-    if (!uri) { showToast('Enter an overlay URL', 'error'); return; }
+    if (!uri) { showToast(t('device.pip.uri_required'), 'error'); return; }
     try {
       const res = await api.sendPip(device.id, {
         type: document.getElementById('pipType').value,
@@ -3672,11 +3672,11 @@ function setupActions(device) {
         position: document.getElementById('pipPosition').value,
         duration: Number(document.getElementById('pipDuration').value) || 0,
       });
-      showToast(`Overlay sent (${res.sent} sent, ${res.offline} offline)`, res.sent ? 'success' : 'warning');
+      showToast(t('device.pip.sent', { sent: res.sent, offline: res.offline }), res.sent ? 'success' : 'warning');
     } catch (err) { showToast(err.message, 'error'); }
   });
   document.getElementById('clearPipBtn')?.addEventListener('click', async () => {
-    try { await api.clearPip(device.id); showToast('Overlay cleared', 'success'); }
+    try { await api.clearPip(device.id); showToast(t('device.pip.cleared'), 'success'); }
     catch (err) { showToast(err.message, 'error'); }
   });
 
@@ -4378,13 +4378,13 @@ function formatDur(seconds) {
 // Compact relative time ("2h ago").
 function relTime(tsSec, nowSec = Math.floor(Date.now() / 1000)) {
   const diff = Math.max(0, nowSec - tsSec);
-  if (diff < 60) return diff + 's ago';
+  if (diff < 60) return t('device.seconds_ago', { n: diff });
   const m = Math.floor(diff / 60);
-  if (m < 60) return m + 'm ago';
+  if (m < 60) return t('common.minutes_ago', { n: m });
   const h = Math.floor(m / 60);
-  if (h < 24) return h + 'h ago';
+  if (h < 24) return t('common.hours_ago', { n: h });
   const d = Math.floor(h / 24);
-  return d + 'd ago';
+  return t('common.days_ago', { n: d });
 }
 
 // Offline periods from the status log: one starts on each offline transition and closes at the
@@ -4512,16 +4512,16 @@ function renderDiagPanel(w) {
   return `
     <div class="info-card" id="diagCard" style="grid-column:1/-1;margin-bottom:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px">
-        <div class="info-card-label">Frame-rate diagnostic${w.widget_name ? ' · ' + esc(w.widget_name) : ''}</div>
-        <span id="diagVerdict" style="font-weight:700;font-size:15px;color:var(--text-muted)">waiting for panel…</span>
+        <div class="info-card-label">${esc(t('device.diag.title'))}${w.widget_name ? ' · ' + esc(w.widget_name) : ''}</div>
+        <span id="diagVerdict" style="font-weight:700;font-size:15px;color:var(--text-muted)">${esc(t('device.diag.waiting'))}</span>
       </div>
       <div class="info-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">
         <div class="info-card"><div class="info-card-label">FPS</div><div class="info-card-value" id="diagFps">--</div></div>
-        <div class="info-card"><div class="info-card-label">Refresh</div><div class="info-card-value" id="diagHz">--</div></div>
-        <div class="info-card"><div class="info-card-label">Long frames</div><div class="info-card-value" id="diagLong">--</div></div>
-        <div class="info-card"><div class="info-card-label">Worst stall</div><div class="info-card-value" id="diagWorst">--</div></div>
+        <div class="info-card"><div class="info-card-label">${esc(t('device.diag.refresh'))}</div><div class="info-card-value" id="diagHz">--</div></div>
+        <div class="info-card"><div class="info-card-label">${esc(t('device.diag.long_frames'))}</div><div class="info-card-value" id="diagLong">--</div></div>
+        <div class="info-card"><div class="info-card-label">${esc(t('device.diag.worst_stall'))}</div><div class="info-card-value" id="diagWorst">--</div></div>
       </div>
-      <div style="margin-top:10px;font-size:12px;color:var(--text-muted)" id="diagMeta">The panel running this widget reports its frame timing here every few seconds.</div>
+      <div style="margin-top:10px;font-size:12px;color:var(--text-muted)" id="diagMeta">${esc(t('device.diag.meta_intro'))}</div>
       <div style="margin-top:6px;font-size:12px;color:var(--danger);font-family:ui-monospace,Menlo,monospace" id="diagStalls"></div>
     </div>`;
 }
@@ -4544,28 +4544,28 @@ function updateDiagPanel(d) {
   if (!v) { if (diagPollTimer) { clearInterval(diagPollTimer); diagPollTimer = null; } return; } // navigated away
   const set = (id, val, color) => { const el = document.getElementById(id); if (el) { el.textContent = val; if (color) el.style.color = color; } };
   if (!d) {
-    v.textContent = 'no report yet'; v.style.color = 'var(--text-muted)';
-    set('diagMeta', 'No data received yet — make sure the panel is showing this widget, then give it a few seconds.');
+    v.textContent = t('device.diag.no_report'); v.style.color = 'var(--text-muted)';
+    set('diagMeta', t('device.diag.no_data'));
     return;
   }
   const age = d.receivedAt ? Math.max(0, Math.round((Date.now() - d.receivedAt) / 1000)) : null;
   const stale = age != null && age > 15;
-  const verdict = d.verdict || 'measuring';
+  const verdict = d.verdict || t('device.diag.measuring');
   const vcolor = verdict === 'SMOOTH' ? 'var(--success)' : (verdict === 'STALLING' ? 'var(--danger)' : 'var(--text-muted)');
   // If we haven't heard from THIS panel recently, say so plainly rather than showing stale numbers as live.
-  if (stale) { v.textContent = 'no live report'; v.style.color = 'var(--text-muted)'; }
+  if (stale) { v.textContent = t('device.diag.no_live_report'); v.style.color = 'var(--text-muted)'; }
   else { v.textContent = verdict; v.style.color = vcolor; }
   set('diagFps', d.fps != null ? String(d.fps) : '--');
   set('diagHz', d.refreshHz != null ? d.refreshHz + ' Hz' : '--');
   set('diagLong', d.longFrames != null ? String(d.longFrames) : '--', d.longFrames > 0 ? 'var(--danger)' : 'var(--success)');
   set('diagWorst', d.worstStallMs != null ? d.worstStallMs + ' ms' : '--', d.worstStallMs > 50 ? 'var(--danger)' : 'var(--text)');
   const meta = [];
-  if (d.vp) meta.push('viewport ' + d.vp);
+  if (d.vp) meta.push(t('device.diag.viewport', { vp: d.vp }));
   if (d.dpr) meta.push('dpr ' + d.dpr);
-  if (d.elapsedS != null) meta.push('running ' + d.elapsedS + 's');
-  if (age != null) meta.push('last report ' + age + 's ago');
+  if (d.elapsedS != null) meta.push(t('device.diag.running', { s: d.elapsedS }));
+  if (age != null) meta.push(t('device.diag.last_report', { s: age }));
   set('diagMeta', meta.join(' · '));
-  set('diagStalls', Array.isArray(d.recent) && d.recent.length ? ('recent stalls: ' + d.recent.join('   ')) : '');
+  set('diagStalls', Array.isArray(d.recent) && d.recent.length ? t('device.diag.recent_stalls', { list: d.recent.join('   ') }) : '');
 }
 
 export function cleanup() {

@@ -261,7 +261,7 @@ function renderDeviceCard(device) {
       </label>
       <div class="device-card-preview" id="preview-${device.id}" data-orientation="${esc(device.orientation || 'landscape')}">
         ${shotSrc
-          ? `<img data-auth-src="${esc(shotSrc)}" alt="Screenshot">`
+          ? `<img data-auth-src="${esc(shotSrc)}" alt="${esc(t('dashboard.screenshot_alt'))}">`
           : `<div class="no-preview">
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                 <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
@@ -391,8 +391,8 @@ function renderWallCard(wall) {
       <div class="device-card-body">
         <div class="device-card-name">${esc(wall.name)}</div>
         <div class="device-card-meta">
-          <div class="meta-item">${members.length} ${members.length === 1 ? 'tile' : 'tiles'}</div>
-          <div class="meta-item" style="color:${allUp ? 'var(--success)' : 'var(--danger, #e5484d)'}">${allUp ? 'all online' : `${onlineCount}/${members.length} online`}</div>
+          <div class="meta-item">${esc(tn('dashboard.wall.tiles', members.length))}</div>
+          <div class="meta-item" style="color:${allUp ? 'var(--success)' : 'var(--danger, #e5484d)'}">${esc(allUp ? t('dashboard.wall.all_online') : t('dashboard.wall.some_online', { online: onlineCount, total: members.length }))}</div>
         </div>
         <!-- #235: a wall replaces its members' cards, so without this strip one dead panel of a
              four-panel wall is invisible from the dashboard. Each chip links straight to the
@@ -400,7 +400,7 @@ function renderWallCard(wall) {
         <div class="wall-card-members" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">
           ${members.map(d => `
             <a class="wall-card-member" href="#/device/${esc(d.device_id)}" data-member-device-id="${esc(d.device_id)}" onclick="event.stopPropagation()"
-               title="${esc(d.device_name)} — ${esc(d.device_status || 'unknown')}. Open device info & controls"
+               title="${esc(t('dashboard.wall.member_title', { name: d.device_name, status: d.device_status || 'unknown' }))}"
                style="display:inline-flex;align-items:center;gap:4px;max-width:120px;padding:1px 6px;border:1px solid var(--border);border-radius:10px;font-size:10px;color:var(--text-secondary);text-decoration:none">
               <span class="status-dot ${esc(d.device_status || 'offline')}" style="display:inline-block;flex-shrink:0"></span>
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.device_name)}</span>
@@ -552,7 +552,7 @@ function reportBulk(done, failed, successKey) {
   if (!failed.length) { showToast(tn(successKey, done.length), 'success'); return; }
   const first = failed[0].reason;
   showToast(done.length
-    ? `${done.length} done, ${failed.length} could not be changed — ${first}`
+    ? t('dashboard.bulk_partial', { done: done.length, failed: failed.length, reason: first })
     : first, done.length ? 'warning' : 'error');
 }
 
@@ -1011,7 +1011,7 @@ export function render(container) {
     document.querySelectorAll(`.wall-card-member[data-member-device-id="${CSS.escape(data.device_id)}"]`).forEach(chip => {
       const dot = chip.querySelector('.status-dot');
       if (dot) dot.className = `status-dot ${b.state}`;
-      chip.title = `${chip.title.split(' — ')[0]} — ${b.label}. Open device info & controls`;
+      chip.title = t('dashboard.wall.member_title', { name: chip.querySelector('span:last-child')?.textContent || '', status: b.label });
     });
   };
 
@@ -1026,7 +1026,7 @@ export function render(container) {
         img.src = imgSrc;
       } else {
         const statusHtml = preview.querySelector('.device-card-status')?.outerHTML || '';
-        preview.innerHTML = `<img src="${imgSrc}" alt="Screenshot" loading="lazy">${statusHtml}`;
+        preview.innerHTML = `<img src="${imgSrc}" alt="${esc(t('dashboard.screenshot_alt'))}" loading="lazy">${statusHtml}`;
       }
       frameCard(preview);   // the branch above can swap the img element out from under us
     });
@@ -1177,7 +1177,7 @@ async function loadRemoteDashboard(org) {
      */
     rows = await api.get('/devices');
   } catch (e) {
-    liveError = e.message || 'that server did not answer';
+    liveError = e.message || t('dashboard.remote.no_answer');
   }
 
   /*
@@ -1203,11 +1203,11 @@ async function loadRemoteDashboard(org) {
     ${liveError ? `
       <div style="border-left:3px solid var(--warning,#f59e0b);background:var(--bg-card);
                   padding:8px 12px;margin-bottom:12px;font-size:12px">
-        Showing the last state this server received — ${esc(liveError)}
+        ${esc(t('dashboard.remote.showing_last_state', { error: liveError }))}
       </div>` : ''}
     <div class="device-grid">
       ${scoped.map(renderDeviceCard).join('') ||
-        `<div style="color:var(--text-muted);font-size:13px;padding:8px 12px">No screens shared from this server.</div>`}
+        `<div style="color:var(--text-muted);font-size:13px;padding:8px 12px">${esc(t('dashboard.remote.no_screens'))}</div>`}
     </div>`;
 
   frameCardScreenshots();
@@ -1396,8 +1396,8 @@ async function loadDashboard() {
       html += `
         <div class="wall-section" style="margin-bottom:24px">
           <div style="display:flex;align-items:center;margin-bottom:10px;padding:8px 12px;background:var(--bg-secondary);border-radius:8px;border-left:4px solid #8b5cf6">
-            <strong style="font-size:15px">Video Walls</strong>
-            <span style="color:var(--text-muted);font-size:12px;margin-left:10px">${walls.length} wall${walls.length === 1 ? '' : 's'}</span>
+            <strong style="font-size:15px">${esc(t('wall.title'))}</strong>
+            <span style="color:var(--text-muted);font-size:12px;margin-left:10px">${esc(tn('dashboard.wall.count', walls.length))}</span>
           </div>
           <div class="device-grid">${walls.map(renderWallCard).join('')}</div>
         </div>
@@ -1575,7 +1575,7 @@ function attachGroupHandlers(groupsWithDevices) {
       e.preventDefault();
       highlightOff(section);
       const deviceId = e.dataTransfer.getData('text/device-id');
-      const deviceName = e.dataTransfer.getData('text/device-name') || 'this device';
+      const deviceName = e.dataTransfer.getData('text/device-name') || t('dashboard.this_device');
       if (!deviceId) return;
       const groupId = section.dataset.groupId;
       const targetGroup = groupsWithDevices.find(g => g.id === groupId);
@@ -1628,7 +1628,7 @@ function attachGroupHandlers(groupsWithDevices) {
       e.preventDefault();
       highlightOff(section);
       const deviceId = e.dataTransfer.getData('text/device-id');
-      const deviceName = e.dataTransfer.getData('text/device-name') || 'this device';
+      const deviceName = e.dataTransfer.getData('text/device-name') || t('dashboard.this_device');
       if (!deviceId) return;
       const memberships = groupsByDeviceId.get(deviceId) || [];
       if (memberships.length === 0) return; // already ungrouped
