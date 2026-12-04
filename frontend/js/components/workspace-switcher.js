@@ -183,7 +183,7 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
 
   if (list.length === 0) {
     container.classList.remove('open');
-    container.innerHTML = `<span class="workspace-switcher-empty">No workspace</span>`;
+    container.innerHTML = `<span class="workspace-switcher-empty">${esc(t('switcher.no_workspace'))}</span>`;
     return;
   }
 
@@ -245,7 +245,7 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
             <div class="ws-name">${esc(w.name)}${w.remote
               // ⚠️ Marked, always. An operator acting on the wrong customer's screens because two
               // rows looked identical is the failure this one character prevents.
-              ? ' <span class="corp-chip ws-remote-badge" style="font-size:9px;padding:0 6px">remote</span>' : ''}</div>
+              ? ` <span class="corp-chip ws-remote-badge" style="font-size:9px;padding:0 6px">${esc(t('switcher.remote_badge'))}</span>` : ''}</div>
             <div class="ws-org">${subtitle}</div>
           </div>
           ${adminIconsHtml(w)}
@@ -302,10 +302,10 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
         localStorage.setItem('token', resp.token);
         abandonAiJobs(); window.location.reload();
       } else {
-        showToast('Switch returned no token', 'error');
+        showToast(t('switcher.switch_no_token'), 'error');
       }
     } catch (err) {
-      showToast(err.message || 'Failed to switch workspace', 'error');
+      showToast(err.message || t('switcher.switch_failed'), 'error');
     }
   }
 

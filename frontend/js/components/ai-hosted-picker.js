@@ -11,6 +11,7 @@
  */
 import { api } from '../api.js';
 import { esc } from '../utils.js';
+import { t, tn } from '../i18n.js';
 import { showToast } from './toast.js';
 
 const keyOf = (r) => [r.provider, r.model, r.resolution, r.quality].join('|');
@@ -27,17 +28,17 @@ export const usd = (n) => `$${Number(n).toFixed(2)}`;
 /** "grok-imagine-image · 1K · 4 credits · $0.04", "grok-imagine-image-2.0 · 1K low · 8 credits · $0.08" */
 export function formatRow(r) {
   const tier = r.quality && r.quality !== 'standard' ? `${r.resolution} ${r.quality}` : r.resolution;
-  return `${r.model} · ${tier} · ${r.credits} credits · ${usd(r.charge_usd)}`;
+  return `${r.model} · ${tier} · ${tn('ai_hosted.credits', r.credits)} · ${usd(r.charge_usd)}`;
 }
 
 /** Turn a 402 / an unaffordable choice into the right next step for this user. */
 export async function offerCredits(status, needed) {
-  const short = needed != null ? ` This image needs ${needed} credits; you have ${status.balance}.` : '';
-  if (!status.can_buy) { showToast(`Not enough AI credits.${short} Ask an organization admin to buy more.`, 'error'); return; }
-  if (!status.checkout_available) { showToast(`Not enough AI credits.${short} Online purchase is not set up here — contact your administrator.`, 'error'); return; }
+  const short = needed != null ? ` ${t('ai_hosted.needs', { needed, balance: status.balance })}` : '';
+  if (!status.can_buy) { showToast(`${t('ai_hosted.not_enough')}${short} ${t('ai_hosted.ask_admin')}`, 'error'); return; }
+  if (!status.checkout_available) { showToast(`${t('ai_hosted.not_enough')}${short} ${t('ai_hosted.no_checkout')}`, 'error'); return; }
   const pack = status.packs[0];
   // eslint-disable-next-line no-alert
-  if (!confirm(`Not enough AI credits.${short}\n\nBuy ${pack.credits.toLocaleString()} credits for ${usd(pack.usd)}? (Larger packs are in Settings → AI credits.)`)) return;
+  if (!confirm(`${t('ai_hosted.not_enough')}${short}\n\n${t('ai_hosted.buy_confirm', { credits: pack.credits.toLocaleString(), price: usd(pack.usd) })}`)) return;
   await buyPack(pack.id);
 }
 
@@ -70,21 +71,21 @@ export async function mountHostedPicker(el) {
     el.style.display = 'flex';
     el.innerHTML = `
       <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
-        Images from
+        ${esc(t('ai_hosted.images_from'))}
         <select id="aiPathSel" class="input" style="margin:0;padding:3px 6px;font-size:12px">
-          <option value="byo" ${path === 'byo' ? 'selected' : ''}>My endpoint</option>
-          <option value="hosted" ${path === 'hosted' ? 'selected' : ''}>ScreenTinker credits</option>
+          <option value="byo" ${path === 'byo' ? 'selected' : ''}>${esc(t('ai_hosted.path_byo'))}</option>
+          <option value="hosted" ${path === 'hosted' ? 'selected' : ''}>${esc(t('ai_hosted.path_hosted'))}</option>
         </select>
       </label>
       ${path === 'hosted' ? `
-        <select id="aiModelSel" class="input" style="margin:0;padding:3px 6px;font-size:12px;max-width:380px" title="Model, resolution and quality — each row shows what it costs">
-          ${status.catalog.map((r) => `<option value="${esc(keyOf(r))}" ${keyOf(r) === choice ? 'selected' : ''}>${esc(formatRow(r))}${keyOf(r) === hi ? ' (cheapest)' : ''}${status.balance < r.credits ? ' — not enough credits' : ''}</option>`).join('')}
+        <select id="aiModelSel" class="input" style="margin:0;padding:3px 6px;font-size:12px;max-width:380px" title="${esc(t('ai_hosted.model_title'))}">
+          ${status.catalog.map((r) => `<option value="${esc(keyOf(r))}" ${keyOf(r) === choice ? 'selected' : ''}>${esc(formatRow(r))}${keyOf(r) === hi ? ` ${esc(t('ai_hosted.cheapest'))}` : ''}${status.balance < r.credits ? ` ${esc(t('ai_hosted.not_enough_short'))}` : ''}</option>`).join('')}
         </select>
         <span style="font-size:12px;color:${afford ? 'var(--text-muted)' : 'var(--danger, #e05252)'}">
-          ${esc(String(status.balance))} credits left${status.included_remaining ? ` (${esc(String(status.included_remaining))} included this month)` : ''}
+          ${esc(t('ai_hosted.credits_left', { n: String(status.balance) }))}${status.included_remaining ? ` ${esc(t('ai_hosted.included_month', { n: String(status.included_remaining) }))}` : ''}
         </span>
-        ${!afford ? '<button class="btn btn-secondary btn-sm" id="aiBuyBtn">Buy credits</button>' : ''}
-        ${status.rate_card && status.rate_card.stale ? `<span style="font-size:11px;color:var(--danger, #e05252)" >Rate card last verified ${esc(status.rate_card.verified_at)} — re-check provider prices</span>` : ''}
+        ${!afford ? `<button class="btn btn-secondary btn-sm" id="aiBuyBtn">${esc(t('ai_hosted.buy'))}</button>` : ''}
+        ${status.rate_card && status.rate_card.stale ? `<span style="font-size:11px;color:var(--danger, #e05252)" >${esc(t('ai_hosted.rate_stale', { date: status.rate_card.verified_at }))}</span>` : ''}
       ` : ''}`;
     el.querySelector('#aiPathSel').addEventListener('change', (e) => { path = e.target.value; savePref({ path, key: choice }); paint(); });
     const m = el.querySelector('#aiModelSel');
@@ -98,10 +99,10 @@ export async function mountHostedPicker(el) {
     isHosted: () => path === 'hosted',
     async generate(prompt, dims) {
       const sel = byKey.get(choice);
-      if (!sel) throw new Error('Choose a model first.');
+      if (!sel) throw new Error(t('ai_hosted.choose_model'));
       if (status.balance < sel.credits) { await offerCredits(status, sel.credits); return null; }
       // eslint-disable-next-line no-alert
-      if (!confirm(`Generate with ${formatRow(sel)}?\n\nThis spends ${sel.credits} credits (${usd(sel.charge_usd)}). You have ${status.balance}. Nothing is charged if generation fails.`)) return null;
+      if (!confirm(t('ai_hosted.generate_confirm', { row: formatRow(sel), credits: sel.credits, price: usd(sel.charge_usd), balance: status.balance }))) return null;
       const idempotency_key = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
       try {
         const out = await api.aiHostedGenerate({

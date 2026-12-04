@@ -27,9 +27,9 @@
 import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { showToast } from './toast.js';
-import { t } from '../i18n.js';
+import { t, tn } from '../i18n.js';
 
-const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : 'never');
+const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : t('cloud_app.never'));
 
 export async function mountM365Settings(host) {
   if (!host) return;
@@ -40,27 +40,27 @@ export async function mountM365Settings(host) {
   render();
 
   function render() {
-    const status = !app.configured ? '<span style="color:var(--text-muted)">Not set up</span>'
-      : app.last_test_ok === true ? `<span style="color:var(--success,#15803d)">Working — tested ${esc(when(app.last_test_at))}</span>`
-      : app.last_test_ok === false ? `<span style="color:var(--danger,#b91c1c)">Test failed: ${esc(app.last_error || '')}</span>`
-      : '<span style="color:var(--text-muted)">Saved, not tested yet</span>';
+    const status = !app.configured ? `<span style="color:var(--text-muted)">${esc(t('cloud_app.not_set_up'))}</span>`
+      : app.last_test_ok === true ? `<span style="color:var(--success,#15803d)">${esc(t('cloud_app.working', { when: when(app.last_test_at) }))}</span>`
+      : app.last_test_ok === false ? `<span style="color:var(--danger,#b91c1c)">${esc(t('cloud_app.test_failed', { error: app.last_error || '' }))}</span>`
+      : `<span style="color:var(--text-muted)">${esc(t('cloud_app.saved_untested'))}</span>`;
     host.innerHTML = `
       <h3>Microsoft 365</h3>
       <p style="color:var(--text-muted);font-size:12px;margin-bottom:8px">
-        Connect your organization's own Microsoft Entra app to sync SharePoint and OneDrive folders into the content library.
-        Register an app in your tenant, give it the <strong>Files.Read.All</strong> (or <strong>Sites.Selected</strong>) application permission with admin consent, and create a client secret.
-        See docs/cloud-documents.md.</p>
+        ${esc(t('m365.intro'))}
+        ${esc(t('m365.intro_perm_1'))} <strong>Files.Read.All</strong> (${esc(t('m365.intro_perm_or'))} <strong>Sites.Selected</strong>) ${esc(t('m365.intro_perm_2'))}
+        ${esc(t('cloud_app.see_docs'))}</p>
       <div style="font-size:13px;margin-bottom:10px">${status}</div>
       <div style="display:grid;gap:10px;max-width:560px">
-        <div class="form-group"><label>Directory (tenant) ID</label>
+        <div class="form-group"><label>${esc(t('m365.tenant_id'))}</label>
           <input type="text" class="input" data-m="tenant_id" value="${esc(app.tenant_id || '')}" placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false"></div>
-        <div class="form-group"><label>Application (client) ID</label>
+        <div class="form-group"><label>${esc(t('m365.client_id'))}</label>
           <input type="text" class="input" data-m="client_id" value="${esc(app.client_id || '')}" placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false"></div>
-        <div class="form-group"><label>Client secret value</label>
-          <input type="password" class="input" data-m="client_secret" autocomplete="new-password" placeholder="${app.has_client_secret ? 'A secret is set — leave empty to keep it' : 'Paste the secret VALUE (not its ID)'}"></div>
+        <div class="form-group"><label>${esc(t('m365.client_secret'))}</label>
+          <input type="password" class="input" data-m="client_secret" autocomplete="new-password" placeholder="${esc(app.has_client_secret ? t('m365.secret_set') : t('m365.secret_paste'))}"></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn btn-primary btn-sm" data-m-act="save">Save</button>
-          ${app.configured ? '<button class="btn btn-secondary btn-sm" data-m-act="test">Test connection</button><button class="btn btn-danger btn-sm" data-m-act="remove">Remove</button>' : ''}
+          <button class="btn btn-primary btn-sm" data-m-act="save">${esc(t('common.save'))}</button>
+          ${app.configured ? `<button class="btn btn-secondary btn-sm" data-m-act="test">${esc(t('cloud_app.test_connection'))}</button><button class="btn btn-danger btn-sm" data-m-act="remove">${esc(t('cloud_app.remove'))}</button>` : ''}
         </div>
       </div>`;
     host.querySelector('[data-m-act="save"]').addEventListener('click', save);
@@ -76,7 +76,7 @@ export async function mountM365Settings(host) {
     if (secret) body.client_secret = secret;
     try {
       app = await api.put('/m365/app', body);
-      showToast('Microsoft 365 saved', 'success');
+      showToast(t('m365.saved'), 'success');
       render();
       await test();
     } catch (err) { showToast(err.message, 'error'); }
@@ -85,15 +85,15 @@ export async function mountM365Settings(host) {
   async function test() {
     try {
       const r = await api.post('/m365/app/test', {});
-      showToast(r.ok ? 'Microsoft accepted the app credentials' : r.error, r.ok ? 'success' : 'error');
+      showToast(r.ok ? t('m365.test_ok') : r.error, r.ok ? 'success' : 'error');
       app = await api.get('/m365/app');
       render();
     } catch (err) { showToast(err.message, 'error'); }
   }
 
   async function remove() {
-    if (!confirm('Remove the Microsoft 365 app? Folder syncs stop until it is set up again. Files already synced stay in the library.')) return;
-    try { await api.delete('/m365/app'); app = { configured: false, can_manage: true }; render(); showToast('Microsoft 365 removed', 'success'); }
+    if (!confirm(t('m365.confirm_remove'))) return;
+    try { await api.delete('/m365/app'); app = { configured: false, can_manage: true }; render(); showToast(t('m365.removed'), 'success'); }
     catch (err) { showToast(err.message, 'error'); }
   }
 }
@@ -109,24 +109,24 @@ export async function mountGoogleDriveSettings(host) {
   render();
 
   function render() {
-    const status = !app.configured ? '<span style="color:var(--text-muted)">Not set up</span>'
-      : app.last_test_ok === true ? `<span style="color:var(--success,#15803d)">Working, tested ${esc(when(app.last_test_at))}</span>`
-      : app.last_test_ok === false ? `<span style="color:var(--danger,#b91c1c)">Test failed: ${esc(app.last_error || '')}</span>`
-      : '<span style="color:var(--text-muted)">Saved, not tested yet</span>';
+    const status = !app.configured ? `<span style="color:var(--text-muted)">${esc(t('cloud_app.not_set_up'))}</span>`
+      : app.last_test_ok === true ? `<span style="color:var(--success,#15803d)">${esc(t('cloud_app.working', { when: when(app.last_test_at) }))}</span>`
+      : app.last_test_ok === false ? `<span style="color:var(--danger,#b91c1c)">${esc(t('cloud_app.test_failed', { error: app.last_error || '' }))}</span>`
+      : `<span style="color:var(--text-muted)">${esc(t('cloud_app.saved_untested'))}</span>`;
     host.innerHTML = `
       <h3>Google Drive</h3>
       <p style="color:var(--text-muted);font-size:12px;margin-bottom:8px">
-        Connect your organization's own Google Cloud service account to sync Google Drive folders into the content library.
-        In Google Cloud: create a service account, enable the <strong>Google Drive API</strong> in its project, and create a JSON key.
-        Then share each Drive folder with the service account's address (Viewer is enough). See docs/cloud-documents.md.</p>
+        ${esc(t('gdrive.intro'))}
+        ${esc(t('gdrive.intro_steps_1'))} <strong>Google Drive API</strong> ${esc(t('gdrive.intro_steps_2'))}
+        ${esc(t('gdrive.intro_share'))} ${esc(t('cloud_app.see_docs'))}</p>
       <div style="font-size:13px;margin-bottom:10px">${status}</div>
-      ${app.configured ? `<div style="font-size:13px;margin-bottom:10px">Share folders with: <code style="user-select:all">${esc(app.client_email || '')}</code></div>` : ''}
+      ${app.configured ? `<div style="font-size:13px;margin-bottom:10px">${esc(t('gdrive.share_with'))} <code style="user-select:all">${esc(app.client_email || '')}</code></div>` : ''}
       <div style="display:grid;gap:10px;max-width:560px">
-        <div class="form-group"><label>Service account JSON key</label>
-          <textarea class="input" data-g="json" rows="4" spellcheck="false" style="font-family:monospace;font-size:12px" placeholder="${app.has_private_key ? 'A key is set. Leave empty to keep it.' : 'Paste the whole JSON key file'}"></textarea></div>
+        <div class="form-group"><label>${esc(t('gdrive.json_key'))}</label>
+          <textarea class="input" data-g="json" rows="4" spellcheck="false" style="font-family:monospace;font-size:12px" placeholder="${esc(app.has_private_key ? t('gdrive.key_set') : t('gdrive.key_paste'))}"></textarea></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn btn-primary btn-sm" data-g-act="save">Save</button>
-          ${app.configured ? '<button class="btn btn-secondary btn-sm" data-g-act="test">Test connection</button><button class="btn btn-danger btn-sm" data-g-act="remove">Remove</button>' : ''}
+          <button class="btn btn-primary btn-sm" data-g-act="save">${esc(t('common.save'))}</button>
+          ${app.configured ? `<button class="btn btn-secondary btn-sm" data-g-act="test">${esc(t('cloud_app.test_connection'))}</button><button class="btn btn-danger btn-sm" data-g-act="remove">${esc(t('cloud_app.remove'))}</button>` : ''}
         </div>
       </div>`;
     host.querySelector('[data-g-act="save"]').addEventListener('click', save);
@@ -138,7 +138,7 @@ export async function mountGoogleDriveSettings(host) {
     const key = host.querySelector('[data-g="json"]').value.trim();
     try {
       app = await api.put('/m365/google/app', key ? { service_account_json: key } : {});
-      showToast('Google Drive saved', 'success');
+      showToast(t('gdrive.saved'), 'success');
       render();
       await test();
     } catch (err) { showToast(err.message, 'error'); }
@@ -147,15 +147,15 @@ export async function mountGoogleDriveSettings(host) {
   async function test() {
     try {
       const r = await api.post('/m365/google/app/test', {});
-      showToast(r.ok ? 'Google accepted the service account' : r.error, r.ok ? 'success' : 'error');
+      showToast(r.ok ? t('gdrive.test_ok') : r.error, r.ok ? 'success' : 'error');
       app = await api.get('/m365/google/app');
       render();
     } catch (err) { showToast(err.message, 'error'); }
   }
 
   async function remove() {
-    if (!confirm('Remove the Google service account? Drive folder syncs stop until it is set up again. Files already synced stay in the library.')) return;
-    try { await api.delete('/m365/google/app'); app = { configured: false, can_manage: true }; render(); showToast('Google Drive removed', 'success'); }
+    if (!confirm(t('gdrive.confirm_remove'))) return;
+    try { await api.delete('/m365/google/app'); app = { configured: false, can_manage: true }; render(); showToast(t('gdrive.removed'), 'success'); }
     catch (err) { showToast(err.message, 'error'); }
   }
 }
@@ -172,25 +172,25 @@ const PROVIDER_NAME = { m365: 'SharePoint / OneDrive', google: 'Google Drive', g
 
 function summaryLine(f) {
   const s = f.last_summary;
-  if (!f.last_sync_at) return 'Waiting for the first sync…';
-  if (f.last_status === 'error') return `Last sync failed: ${f.last_error || 'unknown error'}`;
-  if (!s) return `Synced ${when(f.last_sync_at)}`;
+  if (!f.last_sync_at) return t('cloud_folders.waiting_first');
+  if (f.last_status === 'error') return t('cloud_folders.last_failed', { error: f.last_error || t('cloud_folders.unknown_error') });
+  if (!s) return t('cloud_folders.synced', { when: when(f.last_sync_at) });
   const bits = [];
-  if (s.added) bits.push(`${s.added} added`);
-  if (s.updated) bits.push(`${s.updated} updated`);
-  if (s.removed) bits.push(`${s.removed} removed`);
-  if (s.skipped_other) bits.push(`${s.skipped_other} not media (skipped)`);
-  if (s.skipped_too_large) bits.push(`${s.skipped_too_large} too large`);
-  if (s.subfolders_skipped) bits.push(`${s.subfolders_skipped} subfolder${s.subfolders_skipped === 1 ? '' : 's'} not synced (turn on Include subfolders)`);
+  if (s.added) bits.push(t('cloud_folders.n_added', { n: s.added }));
+  if (s.updated) bits.push(t('cloud_folders.n_updated', { n: s.updated }));
+  if (s.removed) bits.push(t('cloud_folders.n_removed', { n: s.removed }));
+  if (s.skipped_other) bits.push(t('cloud_folders.n_not_media', { n: s.skipped_other }));
+  if (s.skipped_too_large) bits.push(t('cloud_folders.n_too_large', { n: s.skipped_too_large }));
+  if (s.subfolders_skipped) bits.push(tn('cloud_folders.subfolders_skipped', s.subfolders_skipped));
   if (s.settling) bits.push(t('cloud_folders.settling', { n: s.settling }));
   if (s.subfolder_playlists_created && s.subfolder_playlists_created.length) bits.push(t('cloud_folders.created_playlists', { n: s.subfolder_playlists_created.length }));
   if (s.subfolder_playlists_frozen && s.subfolder_playlists_frozen.length) bits.push(t('cloud_folders.frozen_playlists', { n: s.subfolder_playlists_frozen.length }));
   if (s.waiting_review) bits.push(t('cloud_folders.waiting_review', { n: s.waiting_review }));
   // An incomplete listing removes nothing: say so, the reason is under Details.
   if (s.listing_complete === false) bits.push(t('cloud_folders.removals_paused'));
-  if (s.failed) bits.push(`${s.failed} failed`);
-  if (s.playlist === 'pending_review') bits.push('playlist waiting for review');
-  return `Synced ${when(f.last_sync_at)}${bits.length ? ' — ' + bits.join(', ') : ' — no changes'}`;
+  if (s.failed) bits.push(t('cloud_folders.n_failed', { n: s.failed }));
+  if (s.playlist === 'pending_review') bits.push(t('cloud_folders.playlist_review'));
+  return bits.length ? t('cloud_folders.synced_changes', { when: when(f.last_sync_at), changes: bits.join(', ') }) : t('cloud_folders.synced_no_changes', { when: when(f.last_sync_at) });
 }
 
 /** The cloud folders panel (SharePoint/OneDrive and Google Drive), as a modal over the content library. `onChange` reloads the library. */
@@ -200,11 +200,11 @@ export async function openCloudFolders({ onChange } = {}) {
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px';
   overlay.innerHTML = `<div class="modal" style="width:100%;max-width:760px;max-height:90vh;overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:16px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
-      <h3 style="margin:0">Cloud folders</h3>
-      <button class="btn btn-secondary btn-sm" data-cf="close">Close</button>
+      <h3 style="margin:0">${esc(t('cloud_folders.title'))}</h3>
+      <button class="btn btn-secondary btn-sm" data-cf="close">${esc(t('common.close'))}</button>
     </div>
-    <p style="color:var(--text-muted);font-size:12px;margin:0 0 12px">Images, videos and audio in a SharePoint, OneDrive or Google Drive folder are added to the library and kept up to date: changed files are replaced, removed files are taken out. Office files and Google Docs, Sheets and Slides are not synced: show them with a <strong>Cloud document</strong> widget. ${esc(t('cloud_folders.immich_intro'))}</p>
-    <div data-cf="body">Loading…</div></div>`;
+    <p style="color:var(--text-muted);font-size:12px;margin:0 0 12px">${esc(t('cloud_folders.intro_1'))} <strong>${esc(t('cloud_folders.intro_widget'))}</strong> ${esc(t('cloud_folders.intro_2'))} ${esc(t('cloud_folders.immich_intro'))}</p>
+    <div data-cf="body">${esc(t('common.loading'))}</div></div>`;
   document.body.appendChild(overlay);
   const close = () => overlay.remove();
   overlay.querySelector('[data-cf="close"]').addEventListener('click', close);
@@ -228,18 +228,18 @@ export async function openCloudFolders({ onChange } = {}) {
     const canManage = !!(app.can_manage || gapp.can_manage || (local.available && local.can_manage));
     const anyConfigured = app.configured || gapp.configured || local.available;
     const setup = anyConfigured ? '' : `<div style="padding:10px;border:1px dashed var(--border);border-radius:6px;margin-bottom:12px;font-size:13px">
-      Neither Microsoft 365 nor Google Drive is set up for your organization yet. ${canManage ? 'Add one in <strong>Settings → Microsoft 365</strong> or <strong>Settings → Google Drive</strong>.' : 'Ask an organization admin to add one in Settings.'}</div>`;
+      ${esc(t('cloud_folders.none_set_up'))} ${canManage ? `${esc(t('cloud_folders.add_in'))} <strong>${esc(t('cloud_folders.settings_m365'))}</strong> ${esc(t('cloud_folders.or'))} <strong>${esc(t('cloud_folders.settings_gdrive'))}</strong>.` : esc(t('cloud_folders.ask_admin'))}</div>`;
     // Immich needs no organization setup: the address and key are entered with each album.
     const providers = [app.configured && 'm365', gapp.configured && 'google', local.available && local.can_manage && 'local', canManage && 'immich'].filter(Boolean);
     const rows = list.map((f) => `
       <div style="border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:flex-start">
           <div style="min-width:0;flex:1">
-            <strong>${esc(f.name)}</strong> <span style="font-size:11px;color:var(--text-muted)">${esc(PROVIDER_NAME[f.provider] || PROVIDER_NAME.m365)}</span>${f.enabled ? '' : ' <span style="font-size:11px;color:var(--text-muted)">(paused)</span>'}
+            <strong>${esc(f.name)}</strong> <span style="font-size:11px;color:var(--text-muted)">${esc(PROVIDER_NAME[f.provider] || PROVIDER_NAME.m365)}</span>${f.enabled ? '' : ` <span style="font-size:11px;color:var(--text-muted)">${esc(t('cloud_folders.paused'))}</span>`}
             <div style="font-size:12px;color:var(--text-muted);word-break:break-all">${esc(f.web_url || f.share_url)}</div>
             <div style="font-size:12px;margin-top:4px;color:${f.last_status === 'error' ? 'var(--danger,#b91c1c)' : f.last_status === 'partial' ? 'var(--warning,#b45309)' : 'var(--text-secondary)'}">${esc(summaryLine(f))}</div>
-            ${f.last_summary && f.last_summary.errors && f.last_summary.errors.length ? `<details style="font-size:12px;margin-top:4px"><summary>Details</summary>${f.last_summary.errors.map((e) => `<div>${esc(e)}</div>`).join('')}</details>` : ''}
-            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${f.file_count} file${f.file_count === 1 ? '' : 's'} · every ${f.interval_min} min${f.include_subfolders ? ' · with subfolders' : ''}${f.auto_playlist ? ' · keeps a playlist' : ''}${f.playlist_per_subfolder ? ` · ${esc(t('cloud_folders.per_subfolder_on'))}` : ''}</div>
+            ${f.last_summary && f.last_summary.errors && f.last_summary.errors.length ? `<details style="font-size:12px;margin-top:4px"><summary>${esc(t('cloud_folders.details'))}</summary>${f.last_summary.errors.map((e) => `<div>${esc(e)}</div>`).join('')}</details>` : ''}
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(tn('cloud_folders.files', f.file_count))} · ${esc(t('cloud_folders.every_min', { n: f.interval_min }))}${f.include_subfolders ? ` · ${esc(t('cloud_folders.with_subfolders'))}` : ''}${f.auto_playlist ? ` · ${esc(t('cloud_folders.keeps_playlist'))}` : ''}${f.playlist_per_subfolder ? ` · ${esc(t('cloud_folders.per_subfolder_on'))}` : ''}</div>
             ${f.provider === 'immich' && f.has_api_key === false ? `<div style="font-size:12px;color:var(--danger,#b91c1c);margin-top:4px">${esc(t('cloud_folders.immich_no_key'))}</div>` : ''}
             ${f.provider === 'immich' && canManage ? `<details style="font-size:12px;margin-top:4px"><summary>${esc(t('cloud_folders.immich_change_key'))}</summary>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><input type="password" class="input" data-cf-key-input="${esc(f.id)}" autocomplete="new-password" spellcheck="false" style="flex:1;min-width:200px" placeholder="${esc(t('cloud_folders.immich_key_placeholder'))}">
@@ -247,21 +247,21 @@ export async function openCloudFolders({ onChange } = {}) {
             ${f.subfolder_playlists && f.subfolder_playlists.length ? `<details style="font-size:12px;margin-top:4px"><summary>${esc(t('cloud_folders.subfolder_playlists'))} (${f.subfolder_playlists.length})</summary>${f.subfolder_playlists.map((p) => `<div>${esc(p.subfolder)}${p.frozen ? ` <span style="color:var(--text-muted)">${esc(t('cloud_folders.subfolder_frozen'))}</span>` : ''}</div>`).join('')}</details>` : ''}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button class="btn btn-secondary btn-sm" data-cf-sync="${esc(f.id)}">Sync now</button>
-            <button class="btn btn-secondary btn-sm" data-cf-toggle="${esc(f.id)}" data-on="${f.enabled ? 1 : 0}">${f.enabled ? 'Pause' : 'Resume'}</button>
-            ${f.provider === 'immich' ? '' : `<button class="btn btn-secondary btn-sm" data-cf-subf="${esc(f.id)}" data-on="${f.include_subfolders ? 1 : 0}">${f.include_subfolders ? 'Top folder only' : 'Include subfolders'}</button>`}
-            <button class="btn btn-danger btn-sm" data-cf-del="${esc(f.id)}">Stop syncing</button>
+            <button class="btn btn-secondary btn-sm" data-cf-sync="${esc(f.id)}">${esc(t('cloud_folders.sync_now'))}</button>
+            <button class="btn btn-secondary btn-sm" data-cf-toggle="${esc(f.id)}" data-on="${f.enabled ? 1 : 0}">${esc(f.enabled ? t('cloud_folders.pause') : t('cloud_folders.resume'))}</button>
+            ${f.provider === 'immich' ? '' : `<button class="btn btn-secondary btn-sm" data-cf-subf="${esc(f.id)}" data-on="${f.include_subfolders ? 1 : 0}">${esc(f.include_subfolders ? t('cloud_folders.top_only') : t('cloud_folders.include_subfolders'))}</button>`}
+            <button class="btn btn-danger btn-sm" data-cf-del="${esc(f.id)}">${esc(t('cloud_folders.stop'))}</button>
           </div>
         </div>
       </div>`).join('');
     // security-ok(dom-html-sink): every value is esc()'d (rows, names, links), a number, or a fixed provider id
-    body.innerHTML = `${setup}${rows || '<p style="color:var(--text-muted);font-size:13px">No folders yet.</p>'}
-      ${anyConfigured && !canManage ? '<p style="color:var(--text-muted);font-size:12px;margin-top:12px">Only an organization owner or admin can add a folder. You can sync the folders here now, or stop syncing them.</p>' : ''}
-      ${providers.length && canManage ? `<details style="margin-top:12px" ${list.length ? '' : 'open'}><summary style="cursor:pointer;font-size:13px">Add a folder</summary>
+    body.innerHTML = `${setup}${rows || `<p style="color:var(--text-muted);font-size:13px">${esc(t('cloud_folders.empty'))}</p>`}
+      ${anyConfigured && !canManage ? `<p style="color:var(--text-muted);font-size:12px;margin-top:12px">${esc(t('cloud_folders.admin_only'))}</p>` : ''}
+      ${providers.length && canManage ? `<details style="margin-top:12px" ${list.length ? '' : 'open'}><summary style="cursor:pointer;font-size:13px">${esc(t('cloud_folders.add_a_folder'))}</summary>
         <div style="display:grid;gap:10px;margin-top:10px">
-          ${providers.length > 1 ? `<div class="form-group"><label>From</label><select class="input" data-cf-f="provider" style="background:var(--bg-input)">
+          ${providers.length > 1 ? `<div class="form-group"><label>${esc(t('cloud_folders.from'))}</label><select class="input" data-cf-f="provider" style="background:var(--bg-input)">
             ${providers.map((p) => `<option value="${p}">${esc(PROVIDER_NAME[p])}</option>`).join('')}</select></div>` : `<input type="hidden" data-cf-f="provider" value="${providers[0]}">`}
-          <div class="form-group" data-cf-link><label>Folder link</label>
+          <div class="form-group" data-cf-link><label>${esc(t('cloud_folders.folder_link'))}</label>
             <input type="url" class="input" data-cf-f="share_url" spellcheck="false">
             <div style="font-size:11px;color:var(--text-muted);margin-top:4px" data-cf-hint></div></div>
           <div class="form-group" data-cf-local style="display:none"><label>${esc(t('cloud_folders.local_folder'))}</label>
@@ -281,15 +281,15 @@ export async function openCloudFolders({ onChange } = {}) {
               <input type="url" class="input" data-cf-i="album_link" spellcheck="false" placeholder="https://photos.example.com/albums/…">
               <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('cloud_folders.immich_link_hint'))}</div></div>
           </div>
-          <div class="form-group"><label>Name (optional)</label><input type="text" class="input" data-cf-f="name" placeholder="The folder's own name"></div>
+          <div class="form-group"><label>${esc(t('cloud_folders.name_optional'))}</label><input type="text" class="input" data-cf-f="name" placeholder="${esc(t('cloud_folders.name_placeholder'))}"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <div class="form-group" style="flex:1;min-width:140px"><label>Sync every (minutes)</label><input type="number" class="input" data-cf-f="interval_min" min="5" max="1440" value="15"></div>
-            <div class="form-group" style="flex:1;min-width:140px"><label>Seconds per image</label><input type="number" class="input" data-cf-f="default_duration_sec" min="1" value="10"></div>
+            <div class="form-group" style="flex:1;min-width:140px"><label>${esc(t('cloud_folders.sync_every'))}</label><input type="number" class="input" data-cf-f="interval_min" min="5" max="1440" value="15"></div>
+            <div class="form-group" style="flex:1;min-width:140px"><label>${esc(t('cloud_folders.seconds_per_image'))}</label><input type="number" class="input" data-cf-f="default_duration_sec" min="1" value="10"></div>
           </div>
-          <label data-cf-subopt style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="include_subfolders" checked> Include subfolders (up to 5 levels deep)</label>
-          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="auto_playlist" checked> Keep a playlist of the folder, in folder then file-name order</label>
+          <label data-cf-subopt style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="include_subfolders" checked> ${esc(t('cloud_folders.include_subfolders_opt'))}</label>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-cf-f="auto_playlist" checked> ${esc(t('cloud_folders.keep_playlist_opt'))}</label>
           <label data-cf-subopt style="display:flex;gap:8px;align-items:flex-start;font-size:13px"><input type="checkbox" data-cf-f="playlist_per_subfolder"> <span>${esc(t('cloud_folders.per_subfolder'))}</span></label>
-          <div><button class="btn btn-primary btn-sm" data-cf="add">Add folder</button></div>
+          <div><button class="btn btn-primary btn-sm" data-cf="add">${esc(t('cloud_folders.add_folder'))}</button></div>
         </div></details>` : ''}`;
 
     body.querySelector('[data-cf="add"]')?.addEventListener('click', add);
@@ -310,8 +310,8 @@ export async function openCloudFolders({ onChange } = {}) {
       if (p === 'local') browseLocal(localPath);
       input.placeholder = p === 'google' ? 'https://drive.google.com/drive/folders/…' : 'https://contoso.sharepoint.com/:f:/s/…';
       hint.textContent = p === 'google'
-        ? `Open the folder in Google Drive and copy its link. Share the folder with ${gapp.client_email || 'the service account'} (Viewer is enough) first.`
-        : 'In SharePoint or OneDrive, select the folder, then Share, then Copy link. The app must have access to that site.';
+        ? t('cloud_folders.hint_google', { account: gapp.client_email || t('cloud_folders.the_service_account') })
+        : t('cloud_folders.hint_m365');
     };
     providerEl?.addEventListener('change', syncHint);
     syncHint();
@@ -334,7 +334,7 @@ export async function openCloudFolders({ onChange } = {}) {
       await load();
     }));
     body.querySelectorAll('[data-cf-sync]').forEach((b) => b.addEventListener('click', async () => {
-      b.disabled = true; b.textContent = 'Syncing…';
+      b.disabled = true; b.textContent = t('cloud_folders.syncing');
       try { await api.post(`/m365/folders/${b.dataset.cfSync}/sync`, {}); if (onChange) onChange(); }
       catch (err) { showToast(err.message, 'error'); }
       await load();
@@ -353,7 +353,7 @@ export async function openCloudFolders({ onChange } = {}) {
       await load();
     }));
     body.querySelectorAll('[data-cf-del]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm('Stop syncing this folder? The files already in the library, and its playlist, are kept.')) return;
+      if (!confirm(t('cloud_folders.confirm_stop'))) return;
       try { await api.delete(`/m365/folders/${b.dataset.cfDel}`); } catch (err) { showToast(err.message, 'error'); }
       await load();
     }));
@@ -443,18 +443,18 @@ export async function openCloudFolders({ onChange } = {}) {
     };
     // An album has no subfolders.
     if (provider === 'immich') { payload.include_subfolders = false; payload.playlist_per_subfolder = false; }
-    if (!payload.share_url) { showToast('Paste the folder\'s sharing link', 'error'); return; }
+    if (!payload.share_url) { showToast(t('cloud_folders.need_link'), 'error'); return; }
     const btn = body.querySelector('[data-cf="add"]');
-    btn.disabled = true; btn.textContent = 'Checking the folder…';
+    btn.disabled = true; btn.textContent = t('cloud_folders.checking');
     try {
       await api.post('/m365/folders', payload);
-      showToast('Folder added — the first sync has started', 'success');
+      showToast(t('cloud_folders.added'), 'success');
       await load();
       // The first sync runs in the background; look again shortly so its outcome appears.
       setTimeout(() => { if (document.body.contains(overlay)) { load(); if (onChange) onChange(); } }, 4000);
     } catch (err) {
       showToast(err.message, 'error');
-      btn.disabled = false; btn.textContent = 'Add folder';
+      btn.disabled = false; btn.textContent = t('cloud_folders.add_folder');
     }
   }
 

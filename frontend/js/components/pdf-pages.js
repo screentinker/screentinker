@@ -74,7 +74,7 @@ function loadPdfjs() {
  *                                    passed here so a higher-resolution import needs no patch.
  * @returns {Promise<File[]>}    one PNG File per page, in page order, named to sort
  */
-export async function renderPdfToPages(file, onPage, { maxEdge } = {}) {
+export async function renderPdfToPages(file, onPage, { maxEdge, t: tr } = {}) {
   const edge = Number(maxEdge) > 0 ? Number(maxEdge) : MAX_EDGE;
   const pdfjs = await loadPdfjs();
   const data = await file.arrayBuffer();
@@ -93,7 +93,7 @@ export async function renderPdfToPages(file, onPage, { maxEdge } = {}) {
   try {
     const total = doc.numPages;
     if (total > MAX_PAGES) {
-      throw new Error(`This PDF has ${total} pages; the limit is ${MAX_PAGES}.`);
+      throw new Error(tr ? tr('content.pdf.too_many_pages', { total, max: MAX_PAGES }) : `This PDF has ${total} pages; the limit is ${MAX_PAGES}.`);
     }
     const base = baseName(file.name);
     const out = [];
@@ -112,7 +112,7 @@ export async function renderPdfToPages(file, onPage, { maxEdge } = {}) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport }).promise;
         const blob = await new Promise((resolve, reject) => {
-          canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the page'))), 'image/png');
+          canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(tr ? tr('content.pdf.encode_failed') : 'Could not encode the page'))), 'image/png');
         });
         out.push(new File([blob], pageFileName(base, n, total), { type: 'image/png' }));
         // Release the bitmap now rather than at GC time: a 50-page document at 1920px is a lot

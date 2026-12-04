@@ -12,6 +12,7 @@
 
 import { isPlatformAdmin } from '../utils.js';
 import { showToast } from '../components/toast.js';
+import { t, tn } from '../i18n.js';
 
 const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' });
 const API = (url, opts = {}) => fetch('/api' + url, { headers: headers(), ...opts });
@@ -51,7 +52,7 @@ function setHashParams(updates) {
 // Pretty-print JSON for the expanded-row display. Returns the original string
 // if parsing fails so we don't lose data when the field isn't JSON-shaped.
 function prettyJson(s) {
-  if (s == null || s === '') return '(empty)';
+  if (s == null || s === '') return t('player_debug.empty');
   try {
     return JSON.stringify(JSON.parse(s), null, 2);
   } catch {
@@ -80,7 +81,7 @@ function uaShort(ua) {
 export async function render(container) {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   if (!isPlatformAdmin(user)) {
-    container.innerHTML = '<div class="empty-state"><h3>Access denied</h3><p>Platform-admin role required.</p></div>';
+    container.innerHTML = `<div class="empty-state"><h3>${esc(t('player_debug.access_denied'))}</h3><p>${esc(t('player_debug.admin_required'))}</p></div>`;
     return;
   }
 
@@ -94,49 +95,49 @@ export async function render(container) {
   container.innerHTML = `
     <div class="page-header">
       <div>
-        <h1>Player Debug Logs</h1>
-        <div class="subtitle">Captured errors and state from player clients. Mostly smart TVs we can't reach with devtools.</div>
+        <h1>${esc(t('player_debug.title'))}</h1>
+        <div class="subtitle">${esc(t('player_debug.subtitle'))}</div>
       </div>
     </div>
 
     <div class="settings-section">
-      <h3>Summary</h3>
-      <div id="pdSummary" style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--text-secondary)">Loading...</div>
+      <h3>${esc(t('player_debug.summary'))}</h3>
+      <div id="pdSummary" style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--text-secondary)">${esc(t('common.loading'))}</div>
     </div>
 
     <div class="settings-section">
-      <h3>Filters</h3>
+      <h3>${esc(t('player_debug.filters'))}</h3>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
         <div>
-          <label style="display:block;font-size:12px;color:var(--text-muted);margin-bottom:4px">User agent contains</label>
+          <label style="display:block;font-size:12px;color:var(--text-muted);margin-bottom:4px">${esc(t('player_debug.ua_contains'))}</label>
           <input class="input" id="pdFilterUa" value="${esc(currentUa)}" placeholder="Tizen, WebOS, AFTS..." style="width:220px">
         </div>
         <div>
-          <label style="display:block;font-size:12px;color:var(--text-muted);margin-bottom:4px">Since (YYYY-MM-DD)</label>
+          <label style="display:block;font-size:12px;color:var(--text-muted);margin-bottom:4px">${esc(t('player_debug.since'))}</label>
           <input class="input" id="pdFilterSince" value="${esc(currentSince)}" placeholder="2026-05-01" style="width:140px">
         </div>
         <div>
-          <label style="display:block;font-size:12px;color:var(--text-muted);margin-bottom:4px">Until (YYYY-MM-DD)</label>
+          <label style="display:block;font-size:12px;color:var(--text-muted);margin-bottom:4px">${esc(t('player_debug.until'))}</label>
           <input class="input" id="pdFilterUntil" value="${esc(currentUntil)}" placeholder="2026-05-31" style="width:140px">
         </div>
         <div>
           <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
-            <input type="checkbox" id="pdFilterHasError" ${currentHasError ? 'checked' : ''}> Has error data
+            <input type="checkbox" id="pdFilterHasError" ${currentHasError ? 'checked' : ''}> ${esc(t('player_debug.has_error'))}
           </label>
         </div>
-        <button class="btn btn-primary btn-sm" id="pdApplyFilters">Apply</button>
-        <button class="btn btn-secondary btn-sm" id="pdClearFilters">Clear</button>
+        <button class="btn btn-primary btn-sm" id="pdApplyFilters">${esc(t('player_debug.apply'))}</button>
+        <button class="btn btn-secondary btn-sm" id="pdClearFilters">${esc(t('player_debug.clear'))}</button>
         <div style="flex:1"></div>
-        <button class="btn btn-danger btn-sm" id="pdDeleteOld">Delete older than 30 days</button>
+        <button class="btn btn-danger btn-sm" id="pdDeleteOld">${esc(t('player_debug.delete_old'))}</button>
       </div>
       <div style="font-size:12px;color:var(--text-muted);margin-top:10px">
-        Note: <code>device_id</code> is self-reported by the player and is not server-verified. The submission endpoint is unauthenticated by design so unpaired players can also report errors.
+        ${esc(t('player_debug.note'))} <code>device_id</code> ${esc(t('player_debug.note_body'))}
       </div>
     </div>
 
     <div class="settings-section">
-      <h3>Logs <span id="pdRowMeta" style="font-size:13px;color:var(--text-muted);font-weight:400"></span></h3>
-      <div id="pdList"><p style="color:var(--text-muted)">Loading...</p></div>
+      <h3>${esc(t('player_debug.logs'))} <span id="pdRowMeta" style="font-size:13px;color:var(--text-muted);font-weight:400"></span></h3>
+      <div id="pdList"><p style="color:var(--text-muted)">${esc(t('common.loading'))}</p></div>
       <div id="pdPagination" style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:14px"></div>
     </div>
   `;
@@ -159,15 +160,15 @@ export async function render(container) {
     loadList();
   };
   document.getElementById('pdDeleteOld').onclick = async () => {
-    if (!confirm('Delete all logs older than 30 days? This cannot be undone.')) return;
+    if (!confirm(t('player_debug.confirm_delete_old'))) return;
     try {
       const res = await API('/player-debug/older-than?days=30', { method: 'DELETE' });
       const data = await res.json();
-      showToast(`Deleted ${data.deleted} log${data.deleted === 1 ? '' : 's'} older than 30 days`, 'success');
+      showToast(tn('player_debug.deleted_old', data.deleted), 'success');
       loadSummary();
       loadList();
     } catch (err) {
-      showToast('Delete failed: ' + (err.message || err), 'error');
+      showToast(t('player_debug.delete_failed', { error: err.message || err }), 'error');
     }
   };
 
@@ -191,19 +192,19 @@ async function loadSummary() {
       ['Chrome', data.byFamily.chrome, '#fbbf24'],
       ['Firefox', data.byFamily.firefox, '#ef4444'],
       ['Safari', data.byFamily.safari, '#64748b'],
-      ['Other', data.byFamily.other, '#94a3b8'],
+      [t('player_debug.family_misc'), data.byFamily.other, '#94a3b8'],
     ];
     el.innerHTML = `
-      <div style="font-weight:600;color:var(--text-primary)">Total: ${data.total}</div>
+      <div style="font-weight:600;color:var(--text-primary)">${esc(t('player_debug.total', { n: data.total }))}</div>
       ${families.map(([name, count, color]) => `
         <div style="display:flex;align-items:center;gap:6px">
           <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${color}"></span>
-          <span>${name}: <strong style="color:var(--text-primary)">${count}</strong></span>
+          <span>${esc(name)}: <strong style="color:var(--text-primary)">${count}</strong></span>
         </div>
       `).join('')}
     `;
   } catch (err) {
-    el.innerHTML = '<span style="color:var(--danger)">Failed to load summary: ' + esc(err.message || err) + '</span>';
+    el.innerHTML = '<span style="color:var(--danger)">' + esc(t('player_debug.summary_failed', { error: err.message || err })) + '</span>';
   }
 }
 
@@ -221,7 +222,7 @@ async function loadList() {
   const meta = document.getElementById('pdRowMeta');
   const pag = document.getElementById('pdPagination');
   if (!el) return;
-  el.innerHTML = '<p style="color:var(--text-muted)">Loading...</p>';
+  el.innerHTML = '<p style="color:var(--text-muted)">' + esc(t('common.loading')) + '</p>';
 
   const params = parseHashParams();
   const page = Math.max(1, parseInt(params.page) || 1);
@@ -241,21 +242,21 @@ async function loadList() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     const totalPages = Math.max(1, Math.ceil(data.total / data.limit));
-    meta.textContent = `(${data.total} total, page ${data.page} of ${totalPages})`;
+    meta.textContent = t('player_debug.row_meta', { total: data.total, page: data.page, pages: totalPages });
 
     if (data.rows.length === 0) {
-      el.innerHTML = '<p style="color:var(--text-muted);padding:14px 0">No logs match the current filters.</p>';
+      el.innerHTML = '<p style="color:var(--text-muted);padding:14px 0">' + esc(t('player_debug.no_match')) + '</p>';
     } else {
       el.innerHTML = `
         <div class="table-wrap">
           <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:960px">
             <thead><tr style="border-bottom:1px solid var(--border);text-align:left">
               <th style="padding:8px;width:50px">ID</th>
-              <th style="padding:8px;width:140px">Time</th>
-              <th style="padding:8px;width:180px" title="Self-reported by the player; not server-verified.">device_id (self-reported)</th>
+              <th style="padding:8px;width:140px">${esc(t('player_debug.col_time'))}</th>
+              <th style="padding:8px;width:180px" title="${esc(t('player_debug.col_device_title'))}">${esc(t('player_debug.col_device'))}</th>
               <th style="padding:8px;width:130px">IP</th>
-              <th style="padding:8px">User agent</th>
-              <th style="padding:8px;width:130px">Fingerprint</th>
+              <th style="padding:8px">${esc(t('player_debug.col_ua'))}</th>
+              <th style="padding:8px;width:130px">${esc(t('player_debug.col_fingerprint'))}</th>
               <th style="padding:8px;width:80px"></th>
             </tr></thead>
             <tbody>
@@ -263,12 +264,12 @@ async function loadList() {
                 <tr style="border-bottom:1px solid var(--border-light)" data-row-id="${r.id}">
                   <td style="padding:8px;font-family:monospace;color:var(--text-muted)">${r.id}</td>
                   <td style="padding:8px;font-size:12px">${esc(fmtTime(r.created_at))}</td>
-                  <td style="padding:8px;font-family:monospace;font-size:11px;color:var(--text-secondary)">${esc(r.device_id || '(none)')}</td>
+                  <td style="padding:8px;font-family:monospace;font-size:11px;color:var(--text-secondary)">${esc(r.device_id || t('player_debug.none'))}</td>
                   <td style="padding:8px;font-family:monospace;font-size:12px;color:var(--text-secondary)">${esc(r.ip || '')}</td>
                   <td style="padding:8px;font-size:12px;color:var(--text-secondary)">${esc(uaShort(r.user_agent))}</td>
                   <td style="padding:8px;font-family:monospace;font-size:11px;color:var(--text-muted)">${esc(r.error_fingerprint || '')}</td>
                   <td style="padding:8px;text-align:right">
-                    <button class="btn btn-secondary btn-sm" data-expand="${r.id}" style="font-size:11px;padding:2px 8px">Expand</button>
+                    <button class="btn btn-secondary btn-sm" data-expand="${r.id}" style="font-size:11px;padding:2px 8px">${esc(t('player_debug.expand'))}</button>
                   </td>
                 </tr>
                 <tr style="display:none" data-expanded-for="${r.id}">
@@ -276,9 +277,9 @@ async function loadList() {
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
                       <div>
                         <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">URL</div>
-                        <div style="font-family:monospace;font-size:11px;color:var(--text-secondary);word-break:break-all;margin-bottom:10px">${esc(r.url || '(none)')}</div>
-                        <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">Full User Agent</div>
-                        <div style="font-family:monospace;font-size:11px;color:var(--text-secondary);word-break:break-all;margin-bottom:10px">${esc(r.user_agent || '(none)')}</div>
+                        <div style="font-family:monospace;font-size:11px;color:var(--text-secondary);word-break:break-all;margin-bottom:10px">${esc(r.url || t('player_debug.none'))}</div>
+                        <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">${esc(t('player_debug.full_ua'))}</div>
+                        <div style="font-family:monospace;font-size:11px;color:var(--text-secondary);word-break:break-all;margin-bottom:10px">${esc(r.user_agent || t('player_debug.none'))}</div>
                         <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">error_data</div>
                         <pre style="margin:0;padding:8px;background:var(--bg-primary);border-radius:4px;font-family:monospace;font-size:11px;color:var(--text-secondary);overflow:auto;max-height:300px;white-space:pre-wrap;word-break:break-word">${esc(prettyJson(r.error_data))}</pre>
                       </div>
@@ -302,7 +303,7 @@ async function loadList() {
           if (exp) {
             const visible = exp.style.display !== 'none';
             exp.style.display = visible ? 'none' : '';
-            btn.textContent = visible ? 'Expand' : 'Collapse';
+            btn.textContent = visible ? t('player_debug.expand') : t('player_debug.collapse');
           }
         };
       });
@@ -313,24 +314,24 @@ async function loadList() {
     if (totalPages > 1) {
       const prev = document.createElement('button');
       prev.className = 'btn btn-secondary btn-sm';
-      prev.textContent = '< Prev';
+      prev.textContent = t('player_debug.prev');
       prev.disabled = page <= 1;
       prev.onclick = () => { setHashParams({ page: page - 1 }); loadList(); };
       pag.appendChild(prev);
 
       const indicator = document.createElement('span');
       indicator.style.cssText = 'padding:0 12px;font-size:13px;color:var(--text-muted)';
-      indicator.textContent = `Page ${page} of ${totalPages}`;
+      indicator.textContent = t('player_debug.page_of', { page, pages: totalPages });
       pag.appendChild(indicator);
 
       const next = document.createElement('button');
       next.className = 'btn btn-secondary btn-sm';
-      next.textContent = 'Next >';
+      next.textContent = t('player_debug.next');
       next.disabled = page >= totalPages;
       next.onclick = () => { setHashParams({ page: page + 1 }); loadList(); };
       pag.appendChild(next);
     }
   } catch (err) {
-    el.innerHTML = '<p style="color:var(--danger)">Failed to load: ' + esc(err.message || err) + '</p>';
+    el.innerHTML = '<p style="color:var(--danger)">' + esc(t('player_debug.load_failed', { error: err.message || err })) + '</p>';
   }
 }

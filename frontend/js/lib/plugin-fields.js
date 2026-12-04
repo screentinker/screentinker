@@ -1,4 +1,5 @@
 import { esc } from '../utils.js';
+import { t } from '../i18n.js';
 
 /*
  * Schema-driven form HTML for plugin widgets and data sources.
@@ -36,7 +37,7 @@ export function pluginFieldsHtml(fields, config, idPrefix) {
       return `<div class="form-group"><label>${label}</label><input type="color" id="${esc(id)}" data-plugin-field="${esc(name)}" data-plugin-kind="color" value="${esc(raw || '#ffffff')}" style="width:60px;height:32px;border:none"${req}></div>`;
     }
     if (kind === 'password') {
-      const ph = f.placeholder ? esc(f.placeholder) : 'unchanged if blank';
+      const ph = esc(f.placeholder || t('plugins.field.password_unchanged'));
       return `<div class="form-group"><label>${label}</label><input type="password" id="${esc(id)}" data-plugin-field="${esc(name)}" data-plugin-kind="password" class="input" value="" placeholder="${ph}" autocomplete="off"${req}></div>`;
     }
     const inputType = kind === 'number' ? 'number' : (kind === 'datetime' ? 'datetime-local' : (kind === 'url' ? 'url' : 'text'));

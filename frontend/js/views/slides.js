@@ -67,6 +67,13 @@ const KINDS = {
   qr: { icon: '▦', label: 'QR code', size: 0, weight: 400 },
   lettering: { icon: '✒', label: 'Lettering', size: 0, weight: 400 },
 };
+// The label each kind shows, as a literal i18n key per kind (KINDS keeps the English name).
+const KIND_LABEL_KEYS = {
+  head: 'slides.kind.head', body: 'slides.kind.body', stat: 'slides.kind.stat', image: 'slides.kind.image',
+  video: 'slides.kind.video', rule: 'slides.kind.rule', box: 'slides.kind.box', clock: 'slides.kind.clock',
+  date: 'slides.kind.date', countdown: 'slides.kind.countdown', qr: 'slides.kind.qr', lettering: 'slides.kind.lettering',
+};
+const kindLabel = (kind) => (KIND_LABEL_KEYS[kind] ? t(KIND_LABEL_KEYS[kind]) : (KINDS[kind] ? KINDS[kind].label : kind));
 
 /*
  * ⚠️ THE SAME TWO-FLAG SPLIT THE RENDERER MAKES, and it has to stay in step with it.
@@ -346,12 +353,12 @@ function newElement(kind) {
   };
 }
 
-function newSlide(name = 'Untitled slide') {
+function newSlide(name = t('slides.editor.untitled_slide')) {
   const e = newElement('head');
   return {
     id: uid('s'), name, dwell_sec: 10, widget_id: null,
     template: { background: '#1B2029', elements: [e] },
-    fields: { [e.slot]: 'New slide' },
+    fields: { [e.slot]: t('slides.editor.new_slide_text') },
   };
 }
 
@@ -394,7 +401,7 @@ function buildRoomSignSlide(slug = null) {
   };
 
   return {
-    id: uid('s'), name: 'Room Status', dwell_sec: 30, widget_id: null,
+    id: uid('s'), name: t('slides.tpl_room.slide_name'), dwell_sec: 30, widget_id: null,
     template: {
       background: '#0F172A',
       aspect: '5:3', // 800:480 for e-paper / Sticky
@@ -440,7 +447,7 @@ function buildWasteCalendarSlide(slug = null) {
   };
 
   return {
-    id: uid('s'), name: 'Waste Pickup', dwell_sec: 30, widget_id: null,
+    id: uid('s'), name: t('slides.tpl_waste.slide_name'), dwell_sec: 30, widget_id: null,
     template: {
       background: '#0F172A',
       aspect: '5:3',
@@ -479,7 +486,7 @@ async function openNewDeckModal(container) {
       <div class="modal-body" style="padding:24px;display:flex;flex-direction:column;gap:16px">
         <div>
           <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">${esc(t('slides.deck_name_label'))}</label>
-          <input type="text" id="deckNameInput" class="input" style="width:100%" placeholder="${esc(t('slides.deck_name_placeholder'))}" value="New Slide Deck">
+          <input type="text" id="deckNameInput" class="input" style="width:100%" placeholder="${esc(t('slides.deck_name_placeholder'))}" value="${esc(t('slides.editor.new_deck_name'))}">
         </div>
         <p style="margin:0;font-size:13px;color:var(--text-muted)">${esc(t('signs.slides_modal_hint'))} <a href="#/signs?from=slides" data-sign-link>${esc(t('signs.new_from_template'))} &rarr;</a></p>
         <div>
@@ -523,7 +530,7 @@ async function openNewDeckModal(container) {
   overlay.querySelector('[data-sign-link]').addEventListener('click', close);
 
   overlay.querySelector('#submitNewDeckBtn').onclick = async () => {
-    const name = overlay.querySelector('#deckNameInput').value.trim() || 'New Slide Deck';
+    const name = overlay.querySelector('#deckNameInput').value.trim() || t('slides.editor.new_deck_name');
     const tpl = overlay.querySelector('input[name="deckTpl"]:checked').value;
 
     let initialSlide;
@@ -535,7 +542,7 @@ async function openNewDeckModal(container) {
       initialSlide = buildWasteCalendarSlide(defaultWasteSlug);
       initialAspect = '5:3';
     } else {
-      initialSlide = newSlide('Slide 1');
+      initialSlide = newSlide(t('slides.editor.slide_n', { n: 1 }));
     }
 
     try {
@@ -548,7 +555,7 @@ async function openNewDeckModal(container) {
       close();
       await openDeck(container, d.id);
     } catch (e) {
-      showToast(e.message || 'Could not create the deck', 'error');
+      showToast(e.message || t('slides.editor.create_failed'), 'error');
     }
   };
 }
@@ -567,8 +574,8 @@ let deckLibrary = null;
 export async function render(container) {
   const seq = ++renderSeq;
   const stale = () => seq !== renderSeq || !container.querySelector('#deckArea');
-  container.innerHTML = `<div class="page-header"><div><h1>Slides</h1>
-    <div class="subtitle">Build a deck of slides and publish it as a playlist.</div></div>
+  container.innerHTML = `<div class="page-header"><div><h1>${esc(t('nav.slides'))}</h1>
+    <div class="subtitle">${esc(t('slides.editor.subtitle'))}</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <!-- 3.0 Make a sign: the built-in sign templates, which come back here as an ordinary deck. -->
       <a class="btn btn-secondary" href="#/signs?from=slides">${esc(t('signs.new_from_template'))}</a>
@@ -576,7 +583,7 @@ export async function render(container) {
       <a class="btn btn-secondary" href="#/ai-setup">${esc(t('ai_setup.short'))}</a>
       <a class="btn btn-secondary" href="#/translate">${esc(t('translate.title'))}</a>
       <button class="btn btn-primary" id="newDeck" ${canWrite() ? '' : 'hidden'}>${esc(t('slides.new_deck'))}</button></div></div>
-    <div id="deckArea"><p style="color:var(--text-muted)">Loading…</p></div>`;
+    <div id="deckArea"><p style="color:var(--text-muted)">${esc(t('common.loading'))}</p></div>`;
 
   container.querySelector('#newDeck').addEventListener('click', () => openNewDeckModal(container));
 
@@ -597,7 +604,7 @@ export async function render(container) {
   } catch (e) {
     if (stale()) return;
     container.querySelector('#deckArea').innerHTML =
-      `<p style="color:var(--danger)">Could not load decks: ${esc(e.message || '')}</p>`;
+      `<p style="color:var(--danger)">${esc(t('slides.editor.load_failed', { error: e.message || '' }))}</p>`;
     return;
   }
   if (stale()) return;
@@ -649,9 +656,8 @@ function mountDeckLibrary(container, host) {
     // Most recently changed first, as the list always was.
     defaultSort: 'modified',
     emptyHtml: () => `<div class="settings-section" style="text-align:center;padding:38px 20px">
-      <p style="margin:0 0 6px;font-weight:600">No decks yet</p>
-      <p style="margin:0;color:var(--text-muted);font-size:13px">A deck is a set of slides that
-        publishes as a playlist — headline, photo, big number, each with its own entrance.</p></div>`,
+      <p style="margin:0 0 6px;font-weight:600">${esc(t('slides.editor.empty_title'))}</p>
+      <p style="margin:0;color:var(--text-muted);font-size:13px">${esc(t('slides.editor.empty_body'))}</p></div>`,
     renderItems: (box, list, h) => drawDeckRows(container, box, list, h),
   });
 }
@@ -673,8 +679,8 @@ function drawDeckRows(container, box, list, h) {
         <div style="flex:1;min-width:0">
           <div style="font-weight:600" data-deck-name>${esc(d.name)}</div>
           <div style="font-size:12px;color:var(--text-muted)">
-            ${d.slide_count} slide${d.slide_count === 1 ? '' : 's'} · ${(d.total_sec || 0)}s total
-            ${d.playlist_id ? '· published' : '· not published yet'}</div>
+            ${esc(tn('slides.editor.deck_meta', Number(d.slide_count) || 0, { sec: d.total_sec || 0 }))}
+            · ${esc(d.playlist_id ? t('slides.editor.published') : t('slides.lib.status_unpublished'))}</div>
           ${h.folderLine(d) ? `<div style="margin-top:4px">${h.folderLine(d)}</div>` : ''}
         </div>
         <button class="btn btn-secondary btn-sm" data-open="${esc(d.id)}">${esc(t('common.edit'))}</button>
@@ -688,14 +694,14 @@ function drawDeckRows(container, box, list, h) {
     // ⚠️ Spelled out, because the honest answer is surprising: deleting the document does NOT take
     // the published slides off the screens showing them.
     const msg = d && d.playlist_id
-      ? `Delete "${d.name}"?\n\nThe playlist it published stays where it is — screens showing it keep playing.`
-      : `Delete "${d && d.name}"?`;
+      ? t('slides.editor.delete_published_confirm', { name: d.name })
+      : t('slides.editor.delete_confirm', { name: d && d.name });
     if (!confirm(msg)) return;                        // eslint-disable-line no-alert
     try {
       await api.delete(`/slide-decks/${b.dataset.del}`);
       state.decks = state.decks.filter((x) => x.id !== b.dataset.del);
       renderList(container);
-    } catch (e) { showToast(e.message || 'Could not delete', 'error'); }
+    } catch (e) { showToast(e.message || t('slides.editor.delete_failed'), 'error'); }
   }));
 }
 
@@ -715,7 +721,7 @@ async function openDeck(container, id) {
     undoHistory.reset(snapshot());
     renderEditor(container);
     loadDeckContent(container).catch(() => {});
-  } catch (e) { showToast(e.message || 'Could not open the deck', 'error'); }
+  } catch (e) { showToast(e.message || t('slides.editor.open_failed'), 'error'); }
 }
 
 function renderEditor(container) {
@@ -769,9 +775,9 @@ function renderEditor(container) {
         <input id="aiPrompt" class="input" style="flex:1;min-width:220px;margin:0"
                placeholder="${esc(t('slides.ai.placeholder'))}" maxlength="500">
         <button class="btn btn-secondary btn-sm" id="aiGenBtn">${esc(t('slides.ai.generate'))}</button>
-        <button class="btn btn-secondary btn-sm" id="aiBgBtn" title="Generate a background image from the same prompt">Generate background</button>
+        <button class="btn btn-secondary btn-sm" id="aiBgBtn" title="${esc(t('slides.editor.ai_bg_title'))}">${esc(t('slides.editor.ai_bg'))}</button>
         <button class="btn btn-secondary btn-sm" id="aiLayerBtn"
-          title="Generate a background plus separate cut-out objects, each with its own entrance. Uses several image generations.">Generate layers</button>
+          title="${esc(t('slides.editor.ai_layers_title'))}">${esc(t('slides.editor.ai_layers'))}</button>
         <button class="btn-icon" id="aiCfgBtn" title="${esc(t('slides.ai.settings'))}" aria-label="${esc(t('slides.ai.settings'))}" style="padding:4px 8px">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"/>
@@ -805,19 +811,19 @@ function renderEditor(container) {
             restart in the middle.
           -->
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
-            Music
+            ${esc(t('slides.editor.music'))}
             <select id="deckMusic" class="input" style="margin:0;padding:3px 6px;font-size:12px;max-width:170px">
-              <option value="">— none —</option>
+              <option value="">${esc(t('slides.none_option'))}</option>
             </select>
           </label>
           <label id="deckMusicVolWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
-            Level
+            ${esc(t('slides.editor.music_level'))}
             <input type="range" id="deckMusicVol" min="0" max="1" step="0.05" style="width:80px">
           </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
-            Shape
+            ${esc(t('slides.editor.shape'))}
             <select id="aspectSel" class="input" style="margin:0;padding:3px 6px;font-size:12px">
-              ${ASPECT_CHOICES.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('')}
+              ${ASPECT_CHOICES.map(([v, label]) => `<option value="${esc(v)}">${esc(t(label, { ratio: v }))}</option>`).join('')}
               <option value="custom">${esc(t('slides.edit.aspect_custom'))}</option>
             </select>
           </label>
@@ -857,13 +863,13 @@ function renderEditor(container) {
     </div>`;
 
   container.querySelector('#deckNameHeaderInput').addEventListener('input', (e) => {
-    state.deck.name = e.target.value.trim() || 'Untitled Deck';
+    state.deck.name = e.target.value.trim() || t('slides.editor.untitled_deck');
     state.dirty = true;
-    container.querySelector('#deckStatus').textContent = 'Unsaved changes';
+    container.querySelector('#deckStatus').textContent = t('library.inspector.unsaved');
   });
 
   container.querySelector('#backBtn').addEventListener('click', async () => {
-    if (state.dirty && !confirm('Leave without saving? Your changes will be lost.')) return; // eslint-disable-line no-alert
+    if (state.dirty && !confirm(t('slides.editor.leave_confirm'))) return; // eslint-disable-line no-alert
     state.deck = null;
     // Opened from a #/slides?deck= link: drop the parameter, or render would reopen the same deck.
     if (window.location.hash.startsWith('#/slides?')) history.replaceState(null, '', '#/slides');
@@ -888,10 +894,10 @@ function renderEditor(container) {
   container.querySelector('#previewBtn').addEventListener('click', () => {
     const d = state.deck;
     if (!d || !d.playlist_id) {
-      showToast('Publish the deck first — preview plays the deck\'s playlist, which Publish creates.', 'error');
+      showToast(t('slides.editor.preview_unpublished'), 'error');
       return;
     }
-    if (state.dirty && !confirm('This deck has unsaved changes. Preview shows the last PUBLISHED version — continue?')) return; // eslint-disable-line no-alert
+    if (state.dirty && !confirm(t('slides.editor.preview_dirty_confirm'))) return; // eslint-disable-line no-alert
     window.open(`/player?preview=1&playlist=${encodeURIComponent(d.playlist_id)}`, '_blank', 'noopener');
   });
   container.querySelector('#pubBtn').addEventListener('click', () => publish(container));
@@ -1012,8 +1018,8 @@ function renderEditor(container) {
     s.template.elements.push(e);
     if (TEXT_KINDS.includes(e.kind)) {
       s.fields[e.slot] = e.kind === 'qr' ? 'https://screentinker.com'
-        : e.kind === 'countdown' ? 'Now open'
-        : KINDS[e.kind].label;
+        : e.kind === 'countdown' ? t('slides.editor.countdown_default')
+        : kindLabel(e.kind);
     }
     state.ei = s.template.elements.length - 1; state.sel = []; state.tab = 'content';
     // Adding an element no longer auto-plays the entrance (it dropped you into a mid-animation element
@@ -1062,7 +1068,7 @@ function paintTools(container) {
       b.style.opacity = '0.45';
       b.style.cursor = 'not-allowed';
     } else {
-      b.title = `Add ${v.label}`;
+      b.title = t('slides.editor.add_kind', { kind: kindLabel(k) });
     }
     return b;
   }));
@@ -1367,7 +1373,7 @@ function renderStage(container) {
     const cur = (state.deck && state.deck.doc && state.deck.doc.music) || '';
     // Rebuilt rather than patched: the content library is fetched after this markup exists, so the
     // options are empty on the first paint and complete on the next.
-    const opts = ['<option value="">— none —</option>'].concat(
+    const opts = [`<option value="">${esc(t('slides.none_option'))}</option>`].concat(
       audioContent().map((c) => `<option value="${esc(c.id)}"${c.id === cur ? ' selected' : ''}>${esc(c.filename)}</option>`));
     const next = opts.join('');
     if (musicSel.innerHTML !== next) musicSel.innerHTML = next;
@@ -1434,7 +1440,7 @@ function renderStage(container) {
         ? `<img src="${esc(url)}" alt="" style="width:100%;height:100%;object-fit:${
             e.fit === 'contain' ? 'contain' : 'cover'};display:block">`
         : `<div style="width:100%;height:100%;display:grid;place-items:center;background:rgba(255,255,255,.07);
-             border:1px dashed rgba(255,255,255,.22);color:rgba(255,255,255,.45);font-size:2.2cqw">photo</div>`;
+             border:1px dashed rgba(255,255,255,.22);color:rgba(255,255,255,.45);font-size:2.2cqw">${esc(t('slides.editor.ph_photo'))}</div>`;
     } else if (e.kind === 'video') {
       // Muted and looping, as the renderer emits it (lib/slide-render.js), so the editor shows what
       // a panel shows. Past the per-slide video cap a panel shows the placeholder instead.
@@ -1444,7 +1450,7 @@ function renderStage(container) {
         ? `<video src="${esc(url)}" autoplay muted loop playsinline style="width:100%;height:100%;object-fit:${
             e.fit === 'contain' ? 'contain' : 'cover'};display:block;pointer-events:none"></video>`
         : `<div style="width:100%;height:100%;display:grid;place-items:center;background:rgba(255,255,255,.07);
-             border:1px dashed rgba(255,255,255,.22);color:rgba(255,255,255,.45);font-size:2.2cqw">video</div>`;
+             border:1px dashed rgba(255,255,255,.22);color:rgba(255,255,255,.45);font-size:2.2cqw">${esc(t('slides.editor.ph_video'))}</div>`;
     } else if (e.kind === 'lettering') {
       const url = contentUrl(e.content_id);
       d.style.overflow = 'hidden';
@@ -1469,7 +1475,7 @@ function renderStage(container) {
         if (st.weight) ph.style.fontWeight = String(st.weight);
         const words = s.fields[e.slot] || '';
         // No words either: the renderer shows its empty placeholder, so the label is only a hint here.
-        if (!words) { ph.style.opacity = '0.45'; ph.textContent = KINDS.lettering.label; } else ph.textContent = words;
+        if (!words) { ph.style.opacity = '0.45'; ph.textContent = kindLabel('lettering'); } else ph.textContent = words;
         d.replaceChildren(ph);
       }
     } else if (e.kind === 'qr') {
@@ -1498,8 +1504,8 @@ function renderStage(container) {
   const settle = settleOf(s);
   container.querySelector('#settleLabel').textContent =
     settle > s.dwell_sec
-      ? `settles at ${settle.toFixed(2)}s — after this slide is replaced at ${s.dwell_sec}s`
-      : `settles at ${settle.toFixed(2)}s of ${s.dwell_sec}s`;
+      ? t('slides.editor.settle_late', { settle: settle.toFixed(2), dwell: s.dwell_sec })
+      : t('slides.editor.settle_ok', { settle: settle.toFixed(2), dwell: s.dwell_sec });
   container.querySelector('#settleLabel').style.color =
     settle > s.dwell_sec ? 'var(--danger)' : 'var(--text-muted)';
 }
@@ -2305,7 +2311,7 @@ function renderStrip(container) {
       </div>
     </button>`).join('')
     + `<button id="addSlide" style="flex:0 0 auto;width:124px;border:1px dashed var(--border);
-        border-radius:4px;background:none;color:var(--text-muted);cursor:pointer;font-size:12px">+ Add slide</button>`;
+        border-radius:4px;background:none;color:var(--text-muted);cursor:pointer;font-size:12px">${esc(t('slides.editor.add_slide'))}</button>`;
 
   container.querySelectorAll('[data-slide]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -2327,7 +2333,7 @@ function renderStrip(container) {
     });
   });
   container.querySelector('#addSlide').addEventListener('click', () => {
-    state.deck.doc.slides.splice(state.si + 1, 0, newSlide(`Slide ${state.deck.doc.slides.length + 1}`));
+    state.deck.doc.slides.splice(state.si + 1, 0, newSlide(t('slides.editor.slide_n', { n: state.deck.doc.slides.length + 1 })));
     // A newly added slide lands settled too, not mid-entrance.
     state.si++; state.ei = 0; state.sel = []; touch(container);
   });
@@ -2393,7 +2399,7 @@ function renderLayers(container) {
       background:${sel.includes(i) ? 'var(--bg-hover, rgba(127,127,127,.12))' : 'none'}">
       <span style="width:14px;text-align:center;color:var(--text-muted);font-size:12px">${KINDS[e.kind].icon}</span>
       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px">
-        ${esc(TEXT_KINDS.includes(e.kind) ? (s.fields[e.slot] || KINDS[e.kind].label) : KINDS[e.kind].label)}</span>
+        ${esc(TEXT_KINDS.includes(e.kind) ? (s.fields[e.slot] || kindLabel(e.kind)) : kindLabel(e.kind))}</span>
       ${hasCondition(e) ? `<span title="${esc(t('slides.when.has_condition'))}" style="font-size:11px;color:var(--text-muted)">◐</span>` : ''}
       <span style="font-size:10px;color:var(--text-muted);font-variant-numeric:tabular-nums">${
         !e.motion || e.motion.animation === 'none' ? '—' : `${e.motion.delay.toFixed(2)}+${e.motion.duration.toFixed(2)}`}</span>
@@ -3199,8 +3205,8 @@ function renderStatus(container) {
   const d = state.deck;
   const total = d.doc.slides.reduce((a, s) => a + s.dwell_sec, 0);
   container.querySelector('#deckStatus').textContent =
-    `${d.doc.slides.length} slide${d.doc.slides.length === 1 ? '' : 's'} · ${total}s total`
-    + (state.dirty ? ' · unsaved changes' : '');
+    tn('slides.editor.deck_meta', d.doc.slides.length, { sec: total })
+    + (state.dirty ? ` · ${t('slides.editor.unsaved_lower')}` : '');
 
   // Warnings are computed locally so they track the edit, and re-checked by the server on save.
   const warn = d.doc.slides
@@ -3208,10 +3214,9 @@ function renderStatus(container) {
     .filter((x) => x.settle > x.s.dwell_sec);
   container.querySelector('#warnBox').innerHTML = warn.length ? `
     <div class="settings-section" style="border-left:3px solid var(--danger);margin-bottom:12px;padding:10px 13px">
-      <strong style="font-size:13px">Some motion never finishes</strong>
+      <strong style="font-size:13px">${esc(t('slides.editor.warn_title'))}</strong>
       <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-muted)">
-        ${warn.map((x) => `<li>“${esc(x.s.name)}” settles at ${x.settle.toFixed(2)}s but is replaced at
-           ${x.s.dwell_sec}s — on a screen that reads as text that never arrives.</li>`).join('')}
+        ${warn.map((x) => `<li>${esc(t('slides.editor.warn_item', { name: x.s.name, settle: x.settle.toFixed(2), dwell: x.s.dwell_sec }))}</li>`).join('')}
       </ul></div>` : '';
 }
 
@@ -3230,17 +3235,17 @@ async function save(container) {
     if (snapshot() !== sent || gesture) {
       state.deck = { ...fresh, name: d.name, doc: d.doc };
       renderStatus(container);
-      showToast('Saved', 'success');
+      showToast(t('slides.editor.saved'), 'success');
       return;
     }
     state.deck = fresh; state.dirty = false;
     // What the server stored is now the current state, not an edit to undo.
     undoHistory.rebase(snapshot());
     paintAll(container);
-    showToast('Saved', 'success');
+    showToast(t('slides.editor.saved'), 'success');
     pollDsImages(container);
   } catch (e) {
-    showToast(e.message || 'Could not save', 'error');
+    showToast(e.message || t('slides.editor.save_failed'), 'error');
   } finally { state.saving = false; }
 }
 
@@ -3256,9 +3261,9 @@ async function publish(container) {
     const n = out.published ? out.published.slides : state.deck.doc.slides.length;
     // ⚠️ Says what actually happened, including that it is now a playlist — an operator who does not
     // know that has no idea where to go to put these on a screen.
-    showToast(`Published ${n} slide${n === 1 ? '' : 's'} to a playlist`, 'success');
+    showToast(tn('slides.editor.published_toast', n), 'success');
   } catch (e) {
-    showToast(e.message || 'Could not publish', 'error');
+    showToast(e.message || t('slides.editor.publish_failed'), 'error');
   }
 }
 
@@ -3387,9 +3392,9 @@ async function aiGenerateBackground(container) {
     statusEl.textContent = msg;
     statusEl.style.color = bad ? 'var(--danger, #e05252)' : 'var(--text-muted)';
   };
-  if (!prompt) { say('Describe the background first.', true); promptEl.focus(); return; }
+  if (!prompt) { say(t('slides.editor.ai_bg_need_prompt'), true); promptEl.focus(); return; }
   if (aiBgBusy) return;                    // single-flight: an image costs money per call
-  if (!state.deck.doc.slides.length) { say('Add a slide first.', true); return; }
+  if (!state.deck.doc.slides.length) { say(t('slides.editor.add_slide_first'), true); return; }
 
   /*
    * ⚠️ REMEMBER WHICH SLIDE THIS WAS FOR. Generation takes tens of seconds and the operator can
@@ -3402,8 +3407,8 @@ async function aiGenerateBackground(container) {
   aiBgBusy = true;
   btn.disabled = true;
   const label = btn.textContent;
-  btn.textContent = 'Generating…';
-  say('Generating a background — this can take a minute.');
+  btn.textContent = t('slides.ai.working');
+  say(t('slides.editor.ai_bg_working'));
   try {
     /*
      * ⚠️ ASK FOR THE DECK'S SHAPE, not a fixed 16:9. A portrait deck given a landscape background
@@ -3418,9 +3423,9 @@ async function aiGenerateBackground(container) {
     } else {
       out = await api.aiGenerateBackground(prompt, aspectPixels());
     }
-    if (!out || !out.content_id) throw new Error('no image came back');
+    if (!out || !out.content_id) throw new Error(t('slides.editor.ai_no_image'));
     const idx = state.deck.doc.slides.indexOf(target);
-    if (idx < 0) { say('That slide is gone — nothing changed.', true); return; }
+    if (idx < 0) { say(t('slides.editor.ai_slide_gone'), true); return; }
     target.template = target.template || {};
     target.template.background_content_id = out.content_id;
     /*
@@ -3450,7 +3455,7 @@ async function aiGenerateBackground(container) {
      * two symptoms, and the half-committed state made it look like two separate bugs.
      */
     paintAll(container);
-    say(out.credits_spent ? `Background applied — ${out.credits_spent} credits spent, ${out.balance} left.` : 'Background applied.');
+    say(out.credits_spent ? t('slides.editor.ai_bg_done_credits', { spent: out.credits_spent, balance: out.balance }) : t('slides.editor.ai_bg_done'));
   } catch (e) {
     say(String((e && e.message) || e).slice(0, 200), true);
   } finally {
@@ -3476,18 +3481,16 @@ async function aiGenerateLayered(container) {
     statusEl.textContent = msg;
     statusEl.style.color = bad ? 'var(--danger, #e05252)' : 'var(--text-muted)';
   };
-  if (!prompt) { say('Describe the scene first.', true); promptEl.focus(); return; }
+  if (!prompt) { say(t('slides.editor.ai_layers_need_prompt'), true); promptEl.focus(); return; }
   if (aiLayerBusy || aiBusy) return;
-  if (!state.deck.doc.slides.length) { say('Add a slide first.', true); return; }
+  if (!state.deck.doc.slides.length) { say(t('slides.editor.add_slide_first'), true); return; }
 
   const OBJECTS = 3;
   /*
    * ⚠️ ASKED, NOT ASSUMED. Every other button here costs at most one generation; this one costs
    * four and replaces the whole slide. Both of those are surprises worth one click to avoid.
    */
-  if (!window.confirm(
-    `Generate a layered slide?\n\nThis makes ${OBJECTS + 1} images on your image endpoint `
-    + '(one background and one per object) and replaces the current slide.')) return;
+  if (!window.confirm(t('slides.editor.ai_layers_confirm', { n: OBJECTS + 1 }))) return;
 
   // Same identity trick as the background button: this takes a minute and the operator can move.
   const target = state.deck.doc.slides[state.si];
@@ -3495,8 +3498,8 @@ async function aiGenerateLayered(container) {
   aiLayerBusy = true;
   aiButtonsBusy(container, true);
   const label = btn.textContent;
-  btn.textContent = 'Generating…';
-  say(`Generating ${OBJECTS + 1} images and cutting the objects out — this takes a few minutes.`);
+  btn.textContent = t('slides.ai.working');
+  say(t('slides.editor.ai_layers_working', { n: OBJECTS + 1 }));
   let out = null;
   try {
     /*
@@ -3508,9 +3511,9 @@ async function aiGenerateLayered(container) {
       cancelOnLeave: false, say, target,
     });
     if (out === null) return;
-    if (!out || !out.template) throw new Error('nothing came back');
+    if (!out || !out.template) throw new Error(t('slides.editor.ai_nothing'));
     const idx = state.deck.doc.slides.indexOf(target);
-    if (idx < 0) { say('That slide is gone — nothing changed.', true); return; }
+    if (idx < 0) { say(t('slides.editor.ai_slide_gone'), true); return; }
     target.template = out.template;
     target.fields = out.fields || {};
     // The new cut-outs are content created seconds ago, so the cached index cannot resolve them and
@@ -3525,8 +3528,8 @@ async function aiGenerateLayered(container) {
      * two, and the difference must not be something they have to notice for themselves.
      */
     const short = out.generated === out.requested
-      ? `Built ${out.generated} layers.`
-      : `Built ${out.generated} of ${out.requested} layers.`;
+      ? t('slides.editor.ai_layers_built', { n: out.generated })
+      : t('slides.editor.ai_layers_built_some', { n: out.generated, total: out.requested });
     say(out.notes && out.notes.length ? `${short} ${out.notes[0]}` : short, out.generated < out.requested);
   } catch (e) {
     say(String((e && e.message) || e).slice(0, 200), true);
@@ -3564,7 +3567,7 @@ async function aiGenerate(container) {
    * this is a reachable state and not a theoretical one. Make the slide, then fill it.
    */
   if (!slide()) {
-    state.deck.doc.slides.push(newSlide(`Slide ${state.deck.doc.slides.length + 1}`));
+    state.deck.doc.slides.push(newSlide(t('slides.editor.slide_n', { n: state.deck.doc.slides.length + 1 })));
     state.si = state.deck.doc.slides.length - 1;
     state.ei = 0; state.sel = [];
     /*
@@ -3577,7 +3580,7 @@ async function aiGenerate(container) {
   }
   const s = slide();
   const untouched = elementsOf(s).length <= 1
-    && Object.values(s.fields || {}).every((v) => !String(v || '').trim() || String(v) === 'New slide');
+    && Object.values(s.fields || {}).every((v) => !String(v || '').trim() || String(v) === 'New slide' || String(v) === t('slides.editor.new_slide_text'));
   if (!untouched && !window.confirm(t('slides.ai.replace_warn'))) return;
 
   aiBusy = true;
@@ -3660,20 +3663,20 @@ async function aiGenerate(container) {
  * right here and wrong on the wall.
  */
 const ASPECT_CHOICES = [
-  ['16:9', 'Landscape 16:9'], ['9:16', 'Portrait 9:16'],
-  ['4:3', 'Landscape 4:3'], ['3:4', 'Portrait 3:4'],
+  ['16:9', 'slides.aspect.landscape'], ['9:16', 'slides.aspect.portrait'],
+  ['4:3', 'slides.aspect.landscape'], ['3:4', 'slides.aspect.portrait'],
   // Tablet room-signs are commonly 3:2 / 2:3 (e.g. a 800x1200 ThinkSmart panel is exactly 2:3) or
   // 16:10 / 10:16. Without these a 16:9 deck can never fill such a panel — it always letterboxes.
-  ['3:2', 'Landscape 3:2 (tablet)'], ['2:3', 'Portrait 2:3 (tablet)'],
-  ['16:10', 'Landscape 16:10'], ['10:16', 'Portrait 10:16'],
-  ['1:1', 'Square 1:1'], ['21:9', 'Ultrawide 21:9'],
-  ['5:3', 'E-Paper 5:3'],
-  ['4:1', 'Banner 4:1 (LED / Ticker)'],
-  ['1:4', 'Tower 1:4 (LED / Column)'],
-  ['8:1', 'Banner 8:1 (LED strip / matrix)'],
-  ['1:8', 'Tower 1:8 (LED column)'],
-  ['16:1', 'Banner 16:1 (LED strip)'],
-  ['1:16', 'Tower 1:16 (LED column)'],
+  ['3:2', 'slides.aspect.landscape_tablet'], ['2:3', 'slides.aspect.portrait_tablet'],
+  ['16:10', 'slides.aspect.landscape'], ['10:16', 'slides.aspect.portrait'],
+  ['1:1', 'slides.aspect.square'], ['21:9', 'slides.aspect.ultrawide'],
+  ['5:3', 'slides.aspect.epaper'],
+  ['4:1', 'slides.aspect.banner_ticker'],
+  ['1:4', 'slides.aspect.tower_column'],
+  ['8:1', 'slides.aspect.banner_matrix'],
+  ['1:8', 'slides.aspect.tower_led_column'],
+  ['16:1', 'slides.aspect.banner_strip'],
+  ['1:16', 'slides.aspect.tower_led_column'],
 ];
 
 /*

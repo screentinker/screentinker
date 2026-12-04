@@ -562,7 +562,7 @@ export async function renderSign(container, { simple = false, device: presetId =
         if (how === 'add' && d.playlist_id && seen.has(d.playlist_id)) { shown++; continue; }
         if (d.playlist_id) seen.add(d.playlist_id);
         const r = await showOnScreen(d, [{ widget_id: sign.widget_id, duration_sec: sign.dwell_sec }], how,
-          { devices, playlists, note: `Make a sign: ${sign.name}` });
+          { devices, playlists, note: t('signs.publish_note', { name: sign.name }) });
         review = review || !!r.review;
         shown++;
       }
@@ -613,7 +613,7 @@ export async function renderSign(container, { simple = false, device: presetId =
         if (how === 'add' && d.playlist_id && seen.has(d.playlist_id)) { shown++; continue; }
         if (d.playlist_id) seen.add(d.playlist_id);
         const r = await showOnScreen(d, items.map((x) => ({ widget_id: x.widget_id, duration_sec: x.duration_sec })), how,
-          { devices, playlists, note: `Set up with AI: ${items.length} signs` });
+          { devices, playlists, note: tn('ai_setup.publish_note', items.length) });
         review = review || !!r.review;
         shown++;
       }

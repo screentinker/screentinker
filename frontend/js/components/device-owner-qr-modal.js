@@ -33,7 +33,7 @@ export async function showDeviceOwnerQRModal() {
       <div class="modal-body">
         <p style="color:var(--text-muted);font-size:13px;line-height:1.5">${t('device.owner_provision.intro')}</p>
         <div style="text-align:center;margin:14px 0">
-          <img src="${info.qr_data_url}" alt="provisioning QR" style="width:280px;height:280px;background:#fff;border-radius:8px;padding:8px"/>
+          <img src="${info.qr_data_url}" alt="${esc(t('device.owner_provision.qr_alt'))}" style="width:280px;height:280px;background:#fff;border-radius:8px;padding:8px"/>
           <div style="font-size:12px;color:var(--text-muted);margin-top:6px">${t('device.owner_provision.qr_hint')}</div>
           <div style="font-size:11px;color:${fromApk ? 'var(--success,#0f7a52)' : 'var(--warning,#b7791f)'};margin-top:6px">${verifyNote}</div>
         </div>

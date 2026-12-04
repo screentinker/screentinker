@@ -62,7 +62,7 @@ import * as siteCaches from './views/site-caches.js';
 import * as pluginPage from './views/plugin-page.js';   // #945 a plugin's dashboard page (#/plugins/<id>/<page>)
 import { syncPluginNav, pluginPagesEnabled } from './components/plugin-nav.js';
 import { applyBranding } from './branding.js';
-import { t } from './i18n.js';
+import { t, tn } from './i18n.js';
 import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
@@ -108,18 +108,18 @@ function renderRemoteOrgBanner() {
     'padding:8px 12px;margin:0 0 12px;font-size:12px;border-radius:0 4px 4px 0';
   const name = String(org.name || '').replace(/[&<>"]/g, '');
   el.innerHTML = `
-    <span>Viewing <strong>${name}</strong> on another server${
-      org.stale ? ' — not currently reachable, showing last known state' : ''}.</span>
+    <span>${esc(t('app.remote.viewing_prefix'))} <strong>${name}</strong> ${esc(t(
+      org.stale ? 'app.remote.viewing_suffix_stale' : 'app.remote.viewing_suffix'))}</span>
     <!-- ⚠️ Says what this operator may actually do, rather than a fixed "read-only for now" that
          stayed on the screen after write shipped. The flag is what the CHILD announced, so a
          customer who has granted nothing still reads as read-only — which is both true and the
          safe way for this to be wrong. Playlists only, and it says so: an operator who reads
          "you can make changes" and then cannot upload has been misled by a half-truth. -->
     <span style="color:var(--text-muted)">${org.writable
-      ? 'You may change playlists here. Content and settings stay read-only.'
-      : 'Read-only — this customer has not granted changes from here.'}</span>
+      ? esc(t('app.remote.writable'))
+      : esc(t('app.remote.read_only'))}</span>
     <button id="leaveRemoteOrg" class="btn btn-secondary btn-sm" style="margin-left:auto">
-      Back to this server</button>`;
+      ${esc(t('app.remote.back'))}</button>`;
   if (!existing) host.appendChild(el);
   el.querySelector('#leaveRemoteOrg').onclick = () => { clearRemoteOrg(); window.location.reload(); };
 }
@@ -332,6 +332,9 @@ function translateStaticDom(root = document) {
   root.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
     el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
   });
+  root.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
+    el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria-label')));
+  });
 }
 
 function isAuthenticated() {
@@ -453,7 +456,7 @@ function enableHelpTips() {
   document.querySelectorAll('.help-tip:not([tabindex])').forEach((el) => {
     el.setAttribute('tabindex', '0');
     el.setAttribute('role', 'button');
-    el.setAttribute('aria-label', el.dataset.tip || 'Help');
+    el.setAttribute('aria-label', el.dataset.tip || t('nav.help'));
   });
   if (tipsBound) return;
   tipsBound = true;
@@ -483,7 +486,7 @@ function enableHelpTips() {
       document.querySelectorAll('.help-tip:not([tabindex])').forEach((el) => {
         el.setAttribute('tabindex', '0');
         el.setAttribute('role', 'button');
-        el.setAttribute('aria-label', el.dataset.tip || 'Help');
+        el.setAttribute('aria-label', el.dataset.tip || t('nav.help'));
       });
     }, 50);
   }).observe(host, { childList: true, subtree: true });
@@ -1265,10 +1268,10 @@ function updateWidgetSandboxWarningBanner(user) {
   b.style.cssText = 'background:var(--danger,#dc2626);color:#fff;padding:10px 16px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-weight:600';
   const text = document.createElement('span');
   text.style.whiteSpace = 'pre-line';
-  text.textContent = 'Widget sandbox isolation is DISABLED. Widget code in this organization runs\nwith full access to user sessions. Re-enable in Settings > Security.';
+  text.textContent = t('app.sandbox_disabled');
   const link = document.createElement('a');
   link.href = '#/settings';
-  link.textContent = 'Open Settings';
+  link.textContent = t('app.sandbox_open_settings');
   link.style.cssText = 'color:#fff;text-decoration:underline;font-weight:700';
   b.appendChild(text);
   b.appendChild(link);
@@ -1444,9 +1447,9 @@ async function checkVersion() {
         const notice = document.createElement('div');
         notice.className = 'toast info';
         const span = document.createElement('span');
-        span.textContent = 'Dashboard updated. ';
+        span.textContent = t('app.updated') + ' ';
         const link = document.createElement('a');
-        link.textContent = 'Reload now';
+        link.textContent = t('app.reload_now');
         link.href = '#';
         link.style.cssText = 'color:var(--accent);text-decoration:underline;font-weight:600';
         // The dashboard CSP is `script-src 'self'` (no 'unsafe-inline'), which blocks
@@ -1485,7 +1488,7 @@ if (isAuthenticated()) {
         if (toast && !toast.querySelector('.session-warn')) {
           const warn = document.createElement('div');
           warn.className = 'toast info session-warn';
-          warn.innerHTML = `<span>Session expires in ${minutesLeft} minutes. <a href="#/login" style="color:var(--accent);text-decoration:underline" onclick="localStorage.removeItem('token');localStorage.removeItem('user')">Re-login</a></span>`;
+          warn.innerHTML = `<span>${esc(tn('app.session_expires', minutesLeft))} <a href="#/login" style="color:var(--accent);text-decoration:underline" onclick="localStorage.removeItem('token');localStorage.removeItem('user')">${esc(t('app.relogin'))}</a></span>`;
           toast.appendChild(warn);
           setTimeout(() => warn.remove(), 10000);
         }

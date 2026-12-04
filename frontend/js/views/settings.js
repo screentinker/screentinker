@@ -285,26 +285,26 @@ export async function render(container) {
 
     ${canManageOrgSecurity ? `
     <div class="settings-section">
-      <h3>Live field updates <span style="font-weight:400;color:var(--text-muted);font-size:12px">(beta)</span></h3>
+      <h3>${esc(t('settings.live_field.title'))} <span style="font-weight:400;color:var(--text-muted);font-size:12px">${esc(t('settings.beta'))}</span></h3>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
         <div style="max-width:60ch;color:var(--text-muted);font-size:13px">
-          When a data-source field changes, update just that field on the screen instead of reloading the whole slide. List, table and layout changes still do a normal reload. Off by default while in beta.
+          ${esc(t('settings.live_field.desc'))}
         </div>
         <label style="display:flex;align-items:center;gap:8px">
           <input type="checkbox" id="liveFieldPatchToggle" ${liveFieldPatchOn ? 'checked' : ''}>
-          <span>${liveFieldPatchOn ? 'On' : 'Off'}</span>
+          <span>${esc(liveFieldPatchOn ? t('settings.on') : t('settings.off'))}</span>
         </label>
       </div>
     </div>` : ''}
 
     ${canManageOrgSecurity ? `
     <div class="settings-section">
-      <h3>Documents</h3>
+      <h3>${esc(t('settings.documents'))}</h3>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
         <div>
-          <div style="font-weight:600">PDF import resolution</div>
+          <div style="font-weight:600">${esc(t('settings.pdf_res.title'))}</div>
           <div style="color:var(--text-muted);font-size:13px;max-width:56ch">
-            The longest edge each PDF page is rendered to when imported, in pixels. Higher is sharper on large screens but uses more memory and renders slower on low-power players such as a Raspberry Pi. Applies to new imports.
+            ${esc(t('settings.pdf_res.desc'))}
           </div>
         </div>
         <select id="pdfMaxEdgeSelect" class="input" style="width:auto">
@@ -317,17 +317,17 @@ export async function render(container) {
 
     ${canManageOrgSecurity && (user.self_hosted === true || widgetIsolationDisabled) ? `
     <div class="settings-section">
-      <h3>Security</h3>
+      <h3>${esc(t('settings.security'))}</h3>
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap">
         <div style="min-width:260px;flex:1">
-          <div style="font-weight:600">Widget sandbox isolation</div>
+          <div style="font-weight:600">${esc(t('settings.sandbox.title'))}</div>
           <div style="font-size:12px;color:var(--text-muted);margin-top:4px">
-            Keep widget code in a null-origin sandbox. Turning this off allows widget code to run with same-origin access.
+            ${esc(t('settings.sandbox.desc'))}
           </div>
         </div>
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap">
           <input type="checkbox" id="widgetSandboxIsolationToggle" ${widgetIsolationDisabled ? '' : 'checked'}>
-          <span>${widgetIsolationDisabled ? 'Isolation disabled' : 'Isolation enabled'}</span>
+          <span>${esc(widgetIsolationDisabled ? t('settings.sandbox.disabled') : t('settings.sandbox.enabled'))}</span>
         </label>
       </div>
     </div>
@@ -341,8 +341,8 @@ export async function render(container) {
 
     ${isSuperAdmin ? `
     <div class="settings-section" id="telemetrySection">
-      <h3>Install statistics</h3>
-      <div id="telemetryBody"><p style="color:var(--text-muted);font-size:13px">Loading…</p></div>
+      <h3>${esc(t('settings.telemetry.title'))}</h3>
+      <div id="telemetryBody"><p style="color:var(--text-muted);font-size:13px">${esc(t('common.loading'))}</p></div>
     </div>
     ` : ''}
 
@@ -498,8 +498,8 @@ export async function render(container) {
     <!-- Hosted AI credits (org-scoped). Hidden entirely when the server has no platform image
          provider configured, so a self-hosted install sees nothing new. -->
     <div class="settings-section" id="aiCreditsSection" style="display:none">
-      <h3>AI credits</h3>
-      <div id="aiCreditsBody"><p style="color:var(--text-muted);font-size:13px">Loading…</p></div>
+      <h3>${esc(t('settings.credits.title'))}</h3>
+      <div id="aiCreditsBody"><p style="color:var(--text-muted);font-size:13px">${esc(t('common.loading'))}</p></div>
     </div>
 
     <div class="settings-section">
@@ -555,26 +555,26 @@ export async function render(container) {
     section.style.display = '';
     const q = new URLSearchParams((location.hash.split('?')[1]) || '');
     const banner = q.get('credits') === 'success'
-      ? '<p style="color:var(--success, #22c55e);font-size:13px">Payment received — credits appear as soon as Stripe confirms it (usually seconds). Refresh if they have not.</p>'
-      : q.get('credits') === 'cancelled' ? '<p style="color:var(--text-muted);font-size:13px">Purchase cancelled — nothing was charged.</p>' : '';
+      ? `<p style="color:var(--success, #22c55e);font-size:13px">${esc(t('settings.credits.paid'))}</p>`
+      : q.get('credits') === 'cancelled' ? `<p style="color:var(--text-muted);font-size:13px">${esc(t('settings.credits.cancelled'))}</p>` : '';
     const rows = (use.usage || []).map((u) => `<tr><td>${esc(formatRow({ ...u, credits: u.credits, charge_usd: u.credits / 100 }).split(' · ').slice(0, 2).join(' · '))}</td><td>${esc(String(u.images))}</td><td>${esc(String(u.credits))}</td><td>${esc(usd(u.credits / 100))}</td></tr>`).join('');
     const buy = st.can_buy
       ? (st.checkout_available
-        ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${st.packs.map((p) => `<button class="btn btn-secondary btn-sm" data-pack="${esc(p.id)}">Buy ${esc(p.credits.toLocaleString())} credits · ${esc(usd(p.usd))}</button>`).join('')}</div>`
-        : '<p style="font-size:12px;color:var(--text-muted);margin-top:12px">Online purchase is not set up on this server — contact your administrator to add credits.</p>')
-      : '<p style="font-size:12px;color:var(--text-muted);margin-top:12px">An organization admin can buy more credits.</p>';
+        ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${st.packs.map((p) => `<button class="btn btn-secondary btn-sm" data-pack="${esc(p.id)}">${esc(t('settings.credits.buy', { credits: p.credits.toLocaleString(), price: usd(p.usd) }))}</button>`).join('')}</div>`
+        : `<p style="font-size:12px;color:var(--text-muted);margin-top:12px">${esc(t('settings.credits.no_checkout'))}</p>`)
+      : `<p style="font-size:12px;color:var(--text-muted);margin-top:12px">${esc(t('settings.credits.ask_admin'))}</p>`;
     body.innerHTML = `${banner}
-      <p style="color:var(--text-muted);font-size:12px;margin-bottom:12px">ScreenTinker-hosted image generation. You choose the model for every image and pay 2× that model's provider cost (1 credit = $0.01). Each month includes credits worth 10% of your screen bill; included credits expire at month end, purchased credits never do. Your own AI endpoint never uses credits.</p>
+      <p style="color:var(--text-muted);font-size:12px;margin-bottom:12px">${esc(t('settings.credits.desc'))}</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px">
-        <div><div style="font-size:11px;color:var(--text-muted)">Balance</div><div style="font-size:20px;font-weight:600">${esc(String(st.balance))}</div></div>
-        <div><div style="font-size:11px;color:var(--text-muted)">Included remaining (${esc(st.period)})</div><div style="font-size:20px;font-weight:600">${esc(String(st.included_remaining))} <span style="font-size:12px;font-weight:400;color:var(--text-muted)">of ${esc(String(st.included_this_month))}</span></div></div>
-        <div><div style="font-size:11px;color:var(--text-muted)">Purchased remaining</div><div style="font-size:20px;font-weight:600">${esc(String(st.purchased_remaining))}</div></div>
+        <div><div style="font-size:11px;color:var(--text-muted)">${esc(t('settings.credits.balance'))}</div><div style="font-size:20px;font-weight:600">${esc(String(st.balance))}</div></div>
+        <div><div style="font-size:11px;color:var(--text-muted)">${esc(t('settings.credits.included', { period: st.period }))}</div><div style="font-size:20px;font-weight:600">${esc(String(st.included_remaining))} <span style="font-size:12px;font-weight:400;color:var(--text-muted)">${esc(t('settings.credits.of', { n: st.included_this_month }))}</span></div></div>
+        <div><div style="font-size:11px;color:var(--text-muted)">${esc(t('settings.credits.purchased'))}</div><div style="font-size:20px;font-weight:600">${esc(String(st.purchased_remaining))}</div></div>
       </div>
-      <p style="font-weight:500;margin:12px 0 6px">This month's usage</p>
-      ${rows ? `<div class="table-wrap"><table class="corp-table"><thead><tr><th>Model</th><th>Images</th><th>Credits</th><th>Cost</th></tr></thead><tbody>${rows}</tbody></table></div>`
-        : '<p style="color:var(--text-muted);font-size:13px">No hosted images generated yet this month.</p>'}
+      <p style="font-weight:500;margin:12px 0 6px">${esc(t('settings.credits.usage'))}</p>
+      ${rows ? `<div class="table-wrap"><table class="corp-table"><thead><tr><th>${esc(t('settings.credits.col_model'))}</th><th>${esc(t('settings.credits.col_images'))}</th><th>${esc(t('settings.credits.col_credits'))}</th><th>${esc(t('settings.credits.col_cost'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<p style="color:var(--text-muted);font-size:13px">${esc(t('settings.credits.none'))}</p>`}
       ${buy}
-      ${st.rate_card ? `<p style="font-size:11px;margin-top:12px;color:${st.rate_card.stale ? 'var(--danger, #e05252)' : 'var(--text-muted)'}">Platform admin: rate card last verified ${esc(st.rate_card.verified_at)} (${esc(String(st.rate_card.age_days))} days ago)${st.rate_card.stale ? ' — re-check provider prices and update config/ai-rate-card.js' : ''}.</p>` : ''}`;
+      ${st.rate_card ? `<p style="font-size:11px;margin-top:12px;color:${st.rate_card.stale ? 'var(--danger, #e05252)' : 'var(--text-muted)'}">${esc(st.rate_card.stale ? t('settings.credits.rate_card_stale', { date: st.rate_card.verified_at, days: st.rate_card.age_days }) : t('settings.credits.rate_card', { date: st.rate_card.verified_at, days: st.rate_card.age_days }))}</p>` : ''}`;
     body.querySelectorAll('[data-pack]').forEach((b) => b.addEventListener('click', () => buyPack(b.dataset.pack)));
   }
 
@@ -930,57 +930,51 @@ export async function render(container) {
     if (!box) return;
     let info;
     try { info = await api.adminGetTelemetry(); }
-    catch { box.innerHTML = `<p style="color:var(--text-muted);font-size:13px">Unavailable.</p>`; return; }
+    catch { box.innerHTML = `<p style="color:var(--text-muted);font-size:13px">${esc(t('settings.telemetry.unavailable'))}</p>`; return; }
 
     const on = info.state === 'on';
     const sent = info.last_report
-      ? `Last sent ${new Date(info.last_report.at * 1000).toLocaleString()}.`
-      : 'Nothing has been sent yet.';
+      ? t('settings.telemetry.last_sent', { when: new Date(info.last_report.at * 1000).toLocaleString() })
+      : t('settings.telemetry.nothing_sent');
 
     // A blocked outbound connection is the normal failure on a self-hosted box, and it is
     // otherwise invisible — the operator just sees nothing arriving. Name the failure and the
     // host, so the fix is "allow this in the firewall" rather than "guess".
     const failed = on && info.last_error;
     const why = failed
-      ? ({ network: 'the connection was refused or the address did not resolve',
-           timeout: 'the connection timed out' }[info.last_error.reason]
-         || `the server replied ${esc(info.last_error.reason)}`)
+      ? ({ network: t('settings.telemetry.why_network'),
+           timeout: t('settings.telemetry.why_timeout') }[info.last_error.reason]
+         || t('settings.telemetry.why_replied', { reason: info.last_error.reason }))
       : '';
 
     box.innerHTML = `
       <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">
-        ScreenTinker can't see how widely it's deployed, because most installs are private by
-        design. Sharing lets us say how many screens are running — nothing more.
+        ${esc(t('settings.telemetry.intro'))}
       </p>
       <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
         <input type="checkbox" id="telemetryToggle" ${on ? 'checked' : ''}>
-        Share install statistics
+        ${esc(t('settings.telemetry.share'))}
       </label>
       <p style="color:var(--text-muted);font-size:12px;margin-bottom:6px">
-        Everything that would be sent, in full:
+        ${esc(t('settings.telemetry.payload'))}
       </p>
       <pre style="background:var(--bg-input,rgba(0,0,0,.2));padding:10px;border-radius:var(--radius);font-size:12px;overflow-x:auto;margin-bottom:8px">${esc(JSON.stringify(info.payload, null, 2))}</pre>
       <p style="color:var(--text-muted);font-size:12px;margin-bottom:${info.extra_endpoint ? '4' : '8'}px">
-        ${on ? 'Sent once a day to' : 'When enabled, sent once a day to'}
-        <code style="font-size:11px">${esc(info.endpoint || '')}</code>. If this server's outbound
-        traffic is filtered, that address has to be allowed or the reports never arrive.
+        ${esc(on ? t('settings.telemetry.sent_to') : t('settings.telemetry.sent_to_when_on'))}
+        <code style="font-size:11px">${esc(info.endpoint || '')}</code>. ${esc(t('settings.telemetry.firewall'))}
       </p>
       ${info.extra_endpoint ? `
       <p style="color:var(--text-muted);font-size:12px;margin-bottom:8px">
-        A second copy also goes to your own collector at
-        <code style="font-size:11px">${esc(info.extra_endpoint)}</code>, configured on this server
-        with <code style="font-size:11px">TELEMETRY_EXTRA_ENDPOINT</code>. That is in addition to
-        the above, not instead of it — turn the switch off if you want your own statistics without
-        sharing.
+        ${esc(t('settings.telemetry.extra_1'))}
+        <code style="font-size:11px">${esc(info.extra_endpoint)}</code>, ${esc(t('settings.telemetry.extra_2'))}
+        <code style="font-size:11px">TELEMETRY_EXTRA_ENDPOINT</code>. ${esc(t('settings.telemetry.extra_3'))}
       </p>` : ''}
       ${failed ? `
       <p style="font-size:12px;color:var(--danger);margin-bottom:8px">
-        The last attempt (${esc(new Date(info.last_error.at * 1000).toLocaleString())}) did not get
-        through — ${why}. Check that outbound HTTPS to that address is permitted.
+        ${esc(t('settings.telemetry.failed', { when: new Date(info.last_error.at * 1000).toLocaleString(), why }))}
       </p>` : ''}
       <p style="color:var(--text-muted);font-size:12px">
-        No names, addresses, content, or user details. The ID is random and identifies the install
-        only so repeat reports aren't counted twice. ${esc(sent)}
+        ${esc(t('settings.telemetry.privacy'))} ${esc(sent)}
       </p>
     `;
 
@@ -990,13 +984,13 @@ export async function render(container) {
         // Turning it on sends immediately, so a blocked firewall is reported here and now rather
         // than failing quietly tonight — say so plainly instead of a cheerful success toast.
         const r = await api.adminSetTelemetry(enabled);
-        if (!enabled) showToast('Install statistics off', 'success');
-        else if (r.first_report && r.first_report.sent) showToast('Shared — thank you', 'success');
-        else showToast('Saved, but the first report did not get through — see below', 'error');
+        if (!enabled) showToast(t('settings.telemetry.off_toast'), 'success');
+        else if (r.first_report && r.first_report.sent) showToast(t('settings.telemetry.shared_toast'), 'success');
+        else showToast(t('settings.telemetry.first_failed_toast'), 'error');
         loadTelemetry();
       } catch {
         e.target.checked = !enabled;
-        showToast('Could not save that setting', 'error');
+        showToast(t('settings.save_setting_failed'), 'error');
       }
     });
   }
@@ -2127,14 +2121,14 @@ export async function render(container) {
       const checkbox = e.currentTarget;
       const on = !!checkbox.checked;
       const workspaceId = user.current_workspace_id;
-      if (!workspaceId) { checkbox.checked = !on; showToast('No active workspace', 'error'); return; }
+      if (!workspaceId) { checkbox.checked = !on; showToast(t('settings.no_active_workspace'), 'error'); return; }
       try {
         await api.setLiveFieldPatch(workspaceId, on);
         user.current_organization = { ...(user.current_organization || {}), live_field_patch: on ? 1 : 0 };
         localStorage.setItem('user', JSON.stringify(user));
         const label = checkbox.parentElement?.querySelector('span');
-        if (label) label.textContent = on ? 'On' : 'Off';
-        showToast(on ? 'Live field updates enabled' : 'Live field updates disabled', 'success');
+        if (label) label.textContent = on ? t('settings.on') : t('settings.off');
+        showToast(on ? t('settings.live_field.enabled') : t('settings.live_field.disabled'), 'success');
       } catch (err) {
         checkbox.checked = !on;
         showToast(err.message, 'error');
@@ -2150,12 +2144,12 @@ export async function render(container) {
       const prev = String(user.current_organization?.pdf_max_edge || 1920);
       const val = Number(select.value);
       const workspaceId = user.current_workspace_id;
-      if (!workspaceId) { select.value = prev; showToast('No active workspace', 'error'); return; }
+      if (!workspaceId) { select.value = prev; showToast(t('settings.no_active_workspace'), 'error'); return; }
       try {
         await api.setPdfRenderResolution(workspaceId, val);
         user.current_organization = { ...(user.current_organization || {}), pdf_max_edge: val };
         localStorage.setItem('user', JSON.stringify(user));
-        showToast('PDF import resolution updated', 'success');
+        showToast(t('settings.pdf_res.updated'), 'success');
       } catch (err) {
         select.value = prev;
         showToast(err.message, 'error');
@@ -2169,7 +2163,7 @@ export async function render(container) {
     const workspaceId = user.current_workspace_id;
     if (!workspaceId) {
       checkbox.checked = !shouldEnableIsolation;
-      showToast('No active workspace', 'error');
+      showToast(t('settings.no_active_workspace'), 'error');
       return;
     }
 
@@ -2186,7 +2180,7 @@ export async function render(container) {
         });
         const nextUser = { ...user, current_organization: { ...(user.current_organization || {}), widget_sandbox_isolation_disabled: 1 } };
         localStorage.setItem('user', JSON.stringify(nextUser));
-        showToast('Widget sandbox isolation disabled', 'success');
+        showToast(t('settings.sandbox.disabled_toast'), 'success');
       } catch (err) {
         checkbox.checked = true;
         showToast(err.message, 'error');
@@ -2198,7 +2192,7 @@ export async function render(container) {
       await api.updateWorkspaceSecuritySettings(workspaceId, { widgetSandboxIsolationDisabled: false });
       const nextUser = { ...user, current_organization: { ...(user.current_organization || {}), widget_sandbox_isolation_disabled: 0 } };
       localStorage.setItem('user', JSON.stringify(nextUser));
-      showToast('Widget sandbox isolation enabled', 'success');
+      showToast(t('settings.sandbox.enabled_toast'), 'success');
     } catch (err) {
       checkbox.checked = false;
       showToast(err.message, 'error');
@@ -2213,47 +2207,17 @@ function openWidgetSandboxDisableConfirmModal(confirmationPhrase) {
     overlay.style.display = 'flex';
     overlay.innerHTML = `
       <div class="modal" style="width:min(760px,96vw)">
-        <div class="modal-header"><h3>Disable widget sandbox isolation for this organization</h3></div>
-        <div class="modal-body" style="white-space:pre-wrap;line-height:1.45">
-Widget HTML currently runs in a null-origin sandbox. That means widget code
-cannot read your session, your cookies, or anything else stored by
-ScreenTinker in this browser.
-
-Turning this off re-enables allow-same-origin. Widget HTML will then run with
-the same privileges as ScreenTinker itself. Any script in any widget in this
-organization will be able to:
-
-  - Read the device token of every display that shows the widget, and act as
-    that display against the ScreenTinker API
-  - Read the session token of any logged-in user who opens a display in their
-    own browser
-  - Call the ScreenTinker API as that user, including admin actions
-  - Read and modify content on every other display in this organization
-  - Silently exfiltrate all of the above to any server it likes
-
-The widget editor's Preview is NOT affected: it renders inside the dashboard,
-where your session lives, so it stays isolated whatever this setting says. A
-widget may therefore behave differently in Preview than on a display.
-
-Because allow-scripts is also required for widgets to function, a widget can
-remove its own sandbox entirely once same-origin is granted. There is no
-partial protection left after this point.
-
-Only enable this if every widget source in this organization is code you
-wrote, or code from a party you would trust with your admin password. A single
-compromised third-party embed, CDN, or ad tag is enough.
-
-This setting applies to ALL widgets in this organization and cannot be scoped
-per display.
+        <div class="modal-header"><h3>${esc(t('settings.sandbox.modal_title'))}</h3></div>
+        <div class="modal-body" style="white-space:pre-wrap;line-height:1.45">${esc(t('settings.sandbox.modal_warning'))}
           <div class="form-group" style="margin-top:16px">
-            <label for="widgetSandboxConfirmInput">Type the phrase below to confirm:</label>
+            <label for="widgetSandboxConfirmInput">${esc(t('settings.sandbox.type_phrase'))}</label>
             <div style="margin:6px 0 8px;font-weight:600">${esc(confirmationPhrase)}</div>
             <input id="widgetSandboxConfirmInput" type="text" class="input" autocomplete="off">
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-secondary" id="widgetSandboxConfirmCancel">Cancel</button>
-          <button class="btn btn-danger" id="widgetSandboxConfirmSubmit" disabled>Disable isolation</button>
+          <button class="btn btn-secondary" id="widgetSandboxConfirmCancel">${esc(t('common.cancel'))}</button>
+          <button class="btn btn-danger" id="widgetSandboxConfirmSubmit" disabled>${esc(t('settings.sandbox.disable_btn'))}</button>
         </div>
       </div>
     `;

@@ -18,8 +18,8 @@ const API = (url, opts = {}) => {
   // ⚠️ This helper bypasses api.js's routing, so it must ask the same question itself.
   assertLocalCallAllowed(url, opts.method);
   return fetch('/api' + url, { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}`, ...opts.headers }, ...opts }).then(async (r) => {
-  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Session expired'); }
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || `Request failed (${r.status})`); }
+  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error(t('api.err.session_expired')); }
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || t('common.request_failed_status', { status: r.status })); }
   return r.json();
   });
 };
@@ -156,7 +156,7 @@ async function renderEditor(container, layoutId, wallId = null) {
     try {
       const w = await API(`/walls/${wallId}`);
       const devs = w.devices || [];
-      const rects = devs.map(d => ({ name: d.device_name || 'Screen', x: d.canvas_x ?? 0, y: d.canvas_y ?? 0, w: d.canvas_width ?? 320, h: d.canvas_height ?? 180 }));
+      const rects = devs.map(d => ({ name: d.device_name || t('layout.wall_panel_fallback'), x: d.canvas_x ?? 0, y: d.canvas_y ?? 0, w: d.canvas_width ?? 320, h: d.canvas_height ?? 180 }));
       let p = (w.player_x != null) ? { x: w.player_x, y: w.player_y, w: w.player_width, h: w.player_height } : null;
       if (!p && rects.length) {
         const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));

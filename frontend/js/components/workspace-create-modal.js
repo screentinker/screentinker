@@ -48,7 +48,7 @@ export function openWorkspaceCreateModal() {
         </div>
         <div class="form-group">
           <label for="createWsSlug">${t('switcher.create_slug_label')}</label>
-          <input id="createWsSlug" type="text" class="input" maxlength="60" placeholder="e.g. retail-floor" style="width:100%">
+          <input id="createWsSlug" type="text" class="input" maxlength="60" placeholder="${esc(t('switcher.create_slug_placeholder'))}" style="width:100%">
           <div style="color:var(--text-muted);font-size:11px;margin-top:4px">${t('switcher.create_slug_hint')}</div>
         </div>
         <div id="createWsError" style="display:none;color:var(--danger);font-size:13px;margin-top:8px"></div>

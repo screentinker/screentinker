@@ -23,10 +23,17 @@ export function browserTimezone() {
  */
 let translate = null;
 export function setErrorTranslator(fn) { translate = typeof fn === 'function' ? fn : null; }
+// A client-side message in the viewer's language. The English stays here as the fallback for when no
+// translator is injected (tests, tools), and for a key a locale has not got yet.
+function uiText(key, english, vars) {
+  const s = translate ? translate(key, vars) : key;
+  if (s !== key) return s;
+  return english.replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null ? String(vars[k]) : m));
+}
 
 export function requestError(status, body) {
   const b = body && typeof body === 'object' ? body : {};
-  let msg = b.error || 'Request failed';
+  let msg = b.error || uiText('api.err.request_failed', 'Request failed');
   const code = typeof b.code === 'string' ? b.code : null;
   if (code && translate && /^(CORPORATE_|FILL_)/.test(code)) {
     const t = translate;
@@ -192,7 +199,7 @@ function remoteRoute(url, method) {
     if (org.writable && meshWritable(path, verb)) {
       return { write: true, nodeId: org.nodeId, path: '/api' + path, method: verb };
     }
-    return { refuse: 'This server is being viewed read-only. Switch back to make changes.' };
+    return { refuse: uiText('api.err.mesh_read_only', 'This server is being viewed read-only. Switch back to make changes.') };
   }
 
   if (REMOTE_UNAVAILABLE.some((p) => underPrefix(path, p))) return { empty: true };
@@ -216,7 +223,7 @@ export function assertLocalCallAllowed(url, method) {
   const routed = remoteRoute(url, method);
   if (!routed) return;
   throw new Error(routed.refuse
-    || 'That is not available while you are viewing a linked server. Switch back to your own.');
+    || uiText('api.err.mesh_unavailable', 'That is not available while you are viewing a linked server. Switch back to your own.'));
 }
 
 /*
@@ -256,7 +263,7 @@ async function meshWrite(routed, options) {
   }
 
   if (!res.ok) {
-    const err = new Error(payload.error || 'That server did not accept the change.');
+    const err = new Error(payload.error || uiText('api.err.mesh_write_refused', 'That server did not accept the change.'));
     err.status = res.status;
     err.opId = payload.opId;
     // Surfaced so a caller can say "may have applied" rather than "failed", which are different
@@ -281,7 +288,7 @@ async function request(url, options = {}) {
     });
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
-      throw new Error(err.error || 'That server did not answer');
+      throw new Error(err.error || uiText('api.err.mesh_no_answer', 'That server did not answer'));
     }
     const body = await r.json();
     /*
@@ -302,7 +309,7 @@ async function request(url, options = {}) {
     localStorage.removeItem('user');
     window.location.hash = '#/login';
     window.location.reload();
-    throw new Error('Session expired');
+    throw new Error(uiText('api.err.session_expired', 'Session expired'));
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -445,7 +452,7 @@ export const api = {
     const text = await res.text();
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
-    if (!res.ok) throw new Error((body && body.error) || `Upload failed (${res.status})`);
+    if (!res.ok) throw new Error((body && body.error) || uiText('api.err.upload_failed_status', 'Upload failed ({status})', { status: res.status }));
     return body;
   },
 
@@ -718,16 +725,16 @@ export const api = {
          */
         if (xhr.status >= 200 && xhr.status < 300) {
           try { return resolve(JSON.parse(xhr.responseText)); }
-          catch (e) { return reject(new Error('Upload succeeded but the response could not be read')); }
+          catch (e) { return reject(new Error(uiText('api.err.upload_unreadable', 'Upload succeeded but the response could not be read'))); }
         }
         let body = {};
         try { body = JSON.parse(xhr.responseText) || {}; } catch (e) { body = {}; }
-        const msg = body.error || `Upload failed (${xhr.status})`;
+        const message = body.error || uiText('api.err.upload_failed_status', 'Upload failed ({status})', { status: xhr.status });
         // requestError keeps the server's words AND its code, so a storage-limit refusal reaches
         // the upgrade prompt like any other plan limit (3.0).
-        reject(requestError(xhr.status, { ...body, error: msg }));
+        reject(requestError(xhr.status, { ...body, error: message }));
       };
-      xhr.onerror = () => reject(new Error('Upload failed'));
+      xhr.onerror = () => reject(new Error(uiText('api.err.upload_failed', 'Upload failed')));
       xhr.send(formData);
     });
 
@@ -740,7 +747,9 @@ export const api = {
         // Say what already landed. Silently discarding that is how someone re-uploads 140 photos
         // they already have, or assumes none of them arrived.
         if (out.length) {
-          throw Object.assign(new Error(`${err.message} (${out.length} of ${files.length} file${files.length === 1 ? '' : 's'} were uploaded before this failed)`),
+          throw Object.assign(new Error(files.length === 1
+            ? uiText('api.err.upload_partial_one', '{error} ({done} of {n} file were uploaded before this failed)', { error: err.message, done: out.length, n: files.length })
+            : uiText('api.err.upload_partial_other', '{error} ({done} of {n} files were uploaded before this failed)', { error: err.message, done: out.length, n: files.length })),
             { status: err.status, code: err.code, planPromptShown: err.planPromptShown });
         }
         throw err;
@@ -1256,7 +1265,7 @@ export async function downloadEnergyFile(pathAndQuery) {
 // bearer header, which an <img src> cannot carry.
 export async function fetchAiJobAssetUrl(jobId, assetId) {
   const r = await fetch(`${API_BASE}/ai/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(assetId)}`, { headers: getAuthHeaders() });
-  if (!r.ok) throw new Error('Image unavailable');
+  if (!r.ok) throw new Error(uiText('api.err.image_unavailable', 'Image unavailable'));
   return URL.createObjectURL(await r.blob());
 }
 
@@ -1264,23 +1273,23 @@ export async function fetchAiJobAssetUrl(jobId, assetId) {
 // so it must not be a blob: URL that dies with the page; the synchronous answer carries data: too).
 export async function fetchAiJobAssetDataUrl(jobId, assetId) {
   const r = await fetch(`${API_BASE}/ai/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(assetId)}`, { headers: getAuthHeaders() });
-  if (!r.ok) throw new Error('Image unavailable');
+  if (!r.ok) throw new Error(uiText('api.err.image_unavailable', 'Image unavailable'));
   const blob = await r.blob();
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onload = () => resolve(String(fr.result || ''));
-    fr.onerror = () => reject(new Error('Image unavailable'));
+    fr.onerror = () => reject(new Error(uiText('api.err.image_unavailable', 'Image unavailable')));
     fr.readAsDataURL(blob);
   });
 }
 
 export async function fetchRevisionRender(type, id, rev) {
   const r = await fetch(`${API_BASE}/revisions/${type}/${id}/${rev}/render`, { headers: getAuthHeaders() });
-  if (!r.ok) throw new Error('Preview unavailable');
+  if (!r.ok) throw new Error(uiText('api.err.preview_unavailable', 'Preview unavailable'));
   return r.text();
 }
 export async function fetchRevisionFileUrl(type, id, rev, thumb = false) {
   const r = await fetch(`${API_BASE}/revisions/${type}/${id}/${rev}/file${thumb ? '?thumb=1' : ''}`, { headers: getAuthHeaders() });
-  if (!r.ok) throw new Error('The media for this revision is no longer retained');
+  if (!r.ok) throw new Error(uiText('api.err.revision_media_gone', 'The media for this revision is no longer retained'));
   return URL.createObjectURL(await r.blob());
 }

@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { esc } from '../utils.js';
-import { t } from '../i18n.js';
+import { t, tn } from '../i18n.js';
 import { showToast } from '../components/toast.js';
 
 /*
@@ -41,20 +41,20 @@ let state = {
 
 /* live | stale | down | unknown → the dot, the word, and what it means. */
 const STATUS_UI = {
-  live:    { dot: '#22c55e', label: 'Online' },
-  down:    { dot: '#ef4444', label: 'Offline' },
+  live:    { dot: '#22c55e', label: 'servers.status.live' },
+  down:    { dot: '#ef4444', label: 'servers.status.down' },
   // ⚠️ Amber, NOT red. Red says "this screen is broken"; amber says "we cannot currently see it".
   // Sending an engineer to a working site is the failure this colour exists to prevent.
-  stale:   { dot: '#f59e0b', label: 'Last known' },
-  unknown: { dot: '#94a3b8', label: 'Not reported' },
+  stale:   { dot: '#f59e0b', label: 'servers.status.stale' },
+  unknown: { dot: '#94a3b8', label: 'servers.status.unknown' },
 };
 
 function ago(sec) {
   if (sec == null) return '';
-  if (sec < 60) return `${sec}s ago`;
-  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
-  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
-  return `${Math.floor(sec / 86400)}d ago`;
+  if (sec < 60) return t('servers.ago_s', { n: sec });
+  if (sec < 3600) return t('common.minutes_ago', { n: Math.floor(sec / 60) });
+  if (sec < 86400) return t('common.hours_ago', { n: Math.floor(sec / 3600) });
+  return t('common.days_ago', { n: Math.floor(sec / 86400) });
 }
 
 const hhmm = (sec) => (sec == null ? '' : new Date(sec * 1000).toLocaleString());
@@ -86,7 +86,7 @@ const TD = 'padding:8px;vertical-align:middle';
 const TABLE_S = 'width:100%;border-collapse:collapse;font-size:13px;min-width:520px';
 const ROW = 'border-bottom:1px solid var(--border)';
 
-const table = (headers, rowsHtml, empty = 'Nothing to show.') => `
+const table = (headers, rowsHtml, empty = t('servers.nothing_to_show')) => `
   <div class="table-wrap">
     <table style="${TABLE_S}">
       <thead><tr style="${ROW}">
@@ -101,7 +101,7 @@ function statusCell(d) {
   const ui = STATUS_UI[d.status] || STATUS_UI.unknown;
   return `
     <span class="status-dot" style="background:${ui.dot};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px"></span>
-    <span>${esc(ui.label)}</span>
+    <span>${esc(t(ui.label))}</span>
     <!-- ⚠️ The age sits on EVERY row, not only stale ones: a green dot from ninety minutes ago is a
          lie by omission, and the reader has no other way to tell. -->
     <span style="color:var(--text-muted);font-size:11px;margin-left:6px">${esc(ago(d.asOfAgeSec))}</span>`;
@@ -111,7 +111,7 @@ function nodeCard(n) {
   const online = n.devicesOnline == null
     // ⚠️ "—", never 0. Zero is a measurement; not knowing is not, and 0/40 tells an operator the
     // whole site is dark when the truth is that we lost contact with the observer.
-    ? `<span title="This server is not currently reachable, so its screen count is the last one received">—</span>`
+    ? `<span title="${esc(t('servers.count_unreachable_title'))}">—</span>`
     : `${n.devicesOnline}`;
   return `
     <div class="info-card">
@@ -120,8 +120,8 @@ function nodeCard(n) {
       <div class="info-card-value">${online} / ${n.devicesTotal}</div>
       <div style="font-size:11px;color:var(--text-muted)">
         ${n.version ? esc(n.version) : ''}
-        ${n.stale ? ' · <span style="color:var(--warning,#f59e0b)">not reachable</span>' : ''}
-        ${n.openAlerts ? ` · ${n.openAlerts} open` : ''}
+        ${n.stale ? ` · <span style="color:var(--warning,#f59e0b)">${esc(t('servers.not_reachable'))}</span>` : ''}
+        ${n.openAlerts ? ` · ${esc(t('servers.alerts_open', { n: n.openAlerts }))}` : ''}
       </div>
     </div>`;
 }
@@ -139,7 +139,7 @@ function deviceRow(d) {
     <tr style="${ROW}">
       <td style="${TD}">${d.name ? esc(d.name)
         // A health-only grant sends no name. Saying so beats an empty cell that reads as a bug.
-        : '<span style="color:var(--text-muted);font-style:italic">not shared</span>'}</td>
+        : `<span style="color:var(--text-muted);font-style:italic">${esc(t('servers.not_shared'))}</span>`}</td>
       <!-- ⚠️ The origin server is its OWN column, never concatenated into the name. Folding it in
            ("Lobby (Acme)") breaks sort and search for every row at once. -->
       <td style="${TD}">${idBadge(d.originNodeId)}</td>
@@ -148,15 +148,15 @@ function deviceRow(d) {
 }
 
 const TABS = [
-  ['fleet', 'Screens'],
-  ['topology', 'Topology'],
+  ['fleet', 'servers.tab.fleet'],
+  ['topology', 'servers.tab.topology'],
   /*
    * ⚠️ WHO MAY ACT ON WHICH CUSTOMER. Platform staff only, and hidden entirely otherwise — an
    * ordinary technician has no business seeing the shape of the client list, only the clients they
    * were named on.
    */
-  ['clients', 'Clients & access'],
-  ['connect', 'Reporting upward'],
+  ['clients', 'servers.tab.clients'],
+  ['connect', 'servers.tab.connect'],
 ];
 
 export async function render(container) {
@@ -229,9 +229,9 @@ export async function render(container) {
   container.innerHTML = `
     <div class="page-header">
       <div><h1>${esc(t('nav.servers'))}</h1>
-        <div class="subtitle">Other ScreenTinker servers connected to this one.</div></div>
+        <div class="subtitle">${esc(t('servers.subtitle'))}</div></div>
       ${connect.canMint ? `
-        <button class="btn btn-primary" id="connectServerBtn">+ Connect a server</button>` : ''}
+        <button class="btn btn-primary" id="connectServerBtn">${esc(t('servers.connect_btn'))}</button>` : ''}
     </div>
     <!--
       ⚠️ THIS SERVER'S OWN NAME, IN THE HEADER, ON EVERY TAB.
@@ -241,22 +241,22 @@ export async function render(container) {
     -->
     <div id="selfIdentity" class="settings-section"
          style="margin-bottom:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-      <span style="color:var(--text-muted);font-size:13px">This server is</span>
-      <strong id="selfName" style="font-size:14px">${esc(connect.nodeName || 'unnamed')}</strong>
+      <span style="color:var(--text-muted);font-size:13px">${esc(t('servers.this_server_is'))}</span>
+      <strong id="selfName" style="font-size:14px">${esc(connect.nodeName || t('servers.unnamed'))}</strong>
       ${connect.nodeId ? idBadge(connect.nodeId) : ''}
       ${connect.nodeNameIsDefault ? `
         <span style="color:var(--text-muted);font-size:12px">
-          &mdash; taken from the hostname; peers show this name</span>` : ''}
+          ${esc(t('servers.name_from_hostname'))}</span>` : ''}
       ${isOwner ? `
         <button class="btn btn-secondary btn-sm" id="renameSelfBtn" style="margin-left:auto">
-          Rename</button>` : ''}
+          ${esc(t('servers.rename'))}</button>` : ''}
     </div>
     <div id="renameSelfPanel"></div>
     <div id="mintPanel"></div>
     <div id="serversTabs" style="display:flex;gap:4px;margin-bottom:16px">
       ${tabs.map(([id, label]) => `
         <button class="btn btn-sm ${state.tab === id ? 'btn-primary' : 'btn-secondary'}"
-                data-tab="${id}">${esc(label)}</button>`).join('')}
+                data-tab="${id}">${esc(t(label))}</button>`).join('')}
     </div>
     <div id="serversPanel"></div>`;
 
@@ -272,8 +272,7 @@ export async function render(container) {
     if (host.innerHTML) { host.innerHTML = ''; return; }   // toggle, never stack a second copy
     host.innerHTML = `
       <div class="settings-section" style="margin-bottom:16px">
-        <label style="display:block;font-size:13px;margin-bottom:6px">What should this server be
-          called?</label>
+        <label style="display:block;font-size:13px;margin-bottom:6px">${esc(t('servers.rename_label'))}</label>
         <!--
           ⚠️ maxlength MATCHES THE 60 THE SERVER ENFORCES. A field that accepts more than the
           setter stores would silently truncate an operator's name, and they would find out from
@@ -282,10 +281,9 @@ export async function render(container) {
         <input class="input" id="renameSelfInput" maxlength="60" style="max-width:320px"
                value="${esc(connect.nodeName || '')}">
         <p style="color:var(--text-muted);font-size:12px;margin:8px 0 0">
-          Every server this one reports to will show this name. It reaches them on the next report,
-          not instantly, and it changes nothing about what they are allowed to see.</p>
+          ${esc(t('servers.rename_hint'))}</p>
         <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
-          <button class="btn btn-primary btn-sm" id="renameSelfSave">Save</button>
+          <button class="btn btn-primary btn-sm" id="renameSelfSave">${esc(t('common.save'))}</button>
           <span id="renameSelfMsg" style="font-size:12px"></span>
         </div>
       </div>`;
@@ -298,15 +296,15 @@ export async function render(container) {
       const name = input.value.trim();
       // Refused here as well as on the server: a round trip to be told the field is empty is a
       // worse answer than not making it.
-      if (!name) { msg.textContent = 'A server needs a name.'; msg.style.color = 'var(--danger)'; return; }
-      msg.textContent = 'Saving...';
+      if (!name) { msg.textContent = t('servers.name_required'); msg.style.color = 'var(--danger)'; return; }
+      msg.textContent = t('common.saving');
       msg.style.color = 'var(--text-muted)';
       try {
         await api.put('/mesh/identity', { name });
         // Re-render from the top so the header, and anything else reading the name, agree.
         render(container);
       } catch (e) {
-        msg.textContent = (e && e.message) || 'Could not save the name.';
+        msg.textContent = (e && e.message) || t('servers.name_save_failed');
         msg.style.color = 'var(--danger)';
       }
     };
@@ -346,7 +344,7 @@ export async function render(container) {
  * should not see; naming somebody publisher lets them change a hospital's screens.
  */
 async function renderClients(panel) {
-  panel.innerHTML = '<div style="color:var(--text-muted)">Loading…</div>';
+  panel.innerHTML = `<div style="color:var(--text-muted)">${esc(t('common.loading'))}</div>`;
   let clients = []; let nodes = []; let users = []; let orgs = [];
   try {
     [clients, nodes, users, orgs] = await Promise.all([
@@ -367,13 +365,12 @@ async function renderClients(panel) {
   panel.innerHTML = `
     ${(orgs || []).filter((o) => o.writable).length > 1 ? `
     <div class="settings-section">
-      <h3 style="margin-top:0">Send content to several customers</h3>
+      <h3 style="margin-top:0">${esc(t('servers.batch_title'))}</h3>
       <!-- ⚠️ Only offered when more than one customer has actually granted it. Showing a
            multi-send with one eligible target is a control that cannot do anything the single
            send does not, and the single send is where an operator already is. -->
       <p style="color:var(--text-muted);font-size:12px;margin:0 0 10px">
-        One campaign, several sites. Each server fetches it itself and checks its own permission —
-        this is a shortcut for you, not extra access.
+        ${esc(t('servers.batch_hint'))}
       </p>
       <div id="batchTargets" style="max-height:160px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:6px">
         ${(orgs || []).filter((o) => o.writable).map((o) => `
@@ -384,39 +381,38 @@ async function renderClients(panel) {
       </div>
       <div id="batchContent" style="margin-top:8px"></div>
       <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
-        <button class="btn btn-secondary btn-sm" id="batchPick">Choose content…</button>
-        <button class="btn btn-secondary btn-sm" id="batchSend">Send to selected</button>
+        <button class="btn btn-secondary btn-sm" id="batchPick">${esc(t('servers.choose_content'))}</button>
+        <button class="btn btn-secondary btn-sm" id="batchSend">${esc(t('servers.send_selected'))}</button>
         <span id="batchOut" style="font-size:12px"></span>
       </div>
       <div id="batchResults" style="margin-top:8px;font-size:12px"></div>
     </div>` : ''}
 
     <div class="settings-section">
-      <h3 style="margin-top:0">Customers</h3>
+      <h3 style="margin-top:0">${esc(t('servers.customers'))}</h3>
       <p style="color:var(--text-muted);font-size:12px;margin:0 0 10px">
-        A customer groups the servers you look after for one organisation. Your staff see the
-        customers they are named on and no others.
+        ${esc(t('servers.customers_hint'))}
       </p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <input id="newClientName" class="input" placeholder="Customer name" style="max-width:260px">
-        <button class="btn btn-secondary btn-sm" id="addClientBtn">Add customer</button>
+        <input id="newClientName" class="input" placeholder="${esc(t('servers.customer_name_ph'))}" style="max-width:260px">
+        <button class="btn btn-secondary btn-sm" id="addClientBtn">${esc(t('servers.add_customer'))}</button>
       </div>
       <div id="clientOut" style="margin-top:8px"></div>
     </div>
 
     ${unassigned.length ? `
     <div class="settings-section" style="margin-top:16px">
-      <h3 style="margin-top:0">Servers not filed under a customer</h3>
+      <h3 style="margin-top:0">${esc(t('servers.unfiled_title'))}</h3>
       <!-- ⚠️ Called out rather than left in a list, because an unfiled server is writable by NOBODY
            — which is the right default, and an invisible one if the page does not say so. -->
       <p style="color:var(--text-muted);font-size:12px;margin:0 0 8px">
-        These report to you but belong to no customer yet, so nobody can act on them.
+        ${esc(t('servers.unfiled_hint'))}
       </p>
       ${unassigned.map((n) => `
         <div style="display:flex;gap:8px;align-items:center;padding:6px 0">
           <span style="flex:1">${esc(n.serverName || n.nodeId)}</span>
           <select class="input" data-assign-node="${esc(n.nodeId)}" style="max-width:220px">
-            <option value="">— choose a customer —</option>
+            <option value="">${esc(t('servers.choose_customer'))}</option>
             ${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
           </select>
         </div>`).join('')}
@@ -426,14 +422,14 @@ async function renderClients(panel) {
       <div class="settings-section" style="margin-top:16px">
         <h3 style="margin-top:0">${esc(c.name)}</h3>
         <div style="color:var(--text-muted);font-size:12px;margin-bottom:8px">
-          ${c.nodes.length ? `${c.nodes.length} server${c.nodes.length === 1 ? '' : 's'}` : 'No servers filed here yet'}
+          ${esc(c.nodes.length ? tn('servers.n_servers', c.nodes.length) : t('servers.none_filed'))}
         </div>
 
         ${c.nodes.map((nodeId) => {
           const org = (orgs || []).find((o) => o.nodeId === nodeId) || {};
           const spaces = (orgs || []).filter((o) => o.nodeId === nodeId);
           const remaining = org.writeOffer && typeof org.writeOffer.bytesBudget === 'number'
-            ? ` — ${fmtBytes(org.writeOffer.bytesRemaining)} of storage left`
+            ? fmtBytes(org.writeOffer.bytesRemaining)
             : '';
           return `
           <div style="padding:6px 0;border-top:1px solid var(--border)">
@@ -444,11 +440,11 @@ async function renderClients(panel) {
                    honest state — an operator who can press it and always be refused learns
                    nothing, because the refusal is deliberately indistinguishable from "no such
                    thing". */
-                ? `<button class="btn btn-secondary btn-sm" data-send-to="${esc(nodeId)}">Send content</button>`
-                : '<span class="corp-chip">read-only — they have not granted changes</span>'}
+                ? `<button class="btn btn-secondary btn-sm" data-send-to="${esc(nodeId)}">${esc(t('servers.send_content'))}</button>`
+                : `<span class="corp-chip">${esc(t('servers.read_only_chip'))}</span>`}
             </div>
             <div style="color:var(--text-muted);font-size:12px">
-              ${org.writable ? `You may change playlists on this server${remaining}.` : ''}
+              ${org.writable ? esc(remaining ? t('servers.may_change_left', { left: remaining }) : t('servers.may_change')) : ''}
             </div>
             <div data-send-panel="${esc(nodeId)}" style="margin-top:8px"></div>
           </div>`;
@@ -459,27 +455,26 @@ async function renderClients(panel) {
             <span style="flex:1">${esc(a.name || a.email || a.user_id)}</span>
             <span class="corp-chip">${esc(a.role)}</span>
             <button class="btn btn-secondary btn-sm"
-                    data-revoke-access="${esc(c.id)}" data-user="${esc(a.user_id)}">Remove</button>
+                    data-revoke-access="${esc(c.id)}" data-user="${esc(a.user_id)}">${esc(t('servers.remove'))}</button>
           </div>`).join('')
-          : '<div style="color:var(--text-muted);font-size:12px">Nobody is named on this customer.</div>'}
+          : `<div style="color:var(--text-muted);font-size:12px">${esc(t('servers.nobody_named'))}</div>`}
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
           <select class="input" data-grant-user="${esc(c.id)}" style="max-width:240px">
-            <option value="">— choose a colleague —</option>
+            <option value="">${esc(t('servers.choose_colleague'))}</option>
             ${users.map((u) => `<option value="${esc(u.id)}">${esc(u.name || u.email)}</option>`).join('')}
           </select>
           <select class="input" data-grant-role="${esc(c.id)}" style="max-width:180px">
-            <option value="viewer">viewer — see their data</option>
-            <option value="manager">manager — manage the link</option>
-            <option value="publisher">publisher — change their screens</option>
+            <option value="viewer">${esc(t('servers.role_viewer'))}</option>
+            <option value="manager">${esc(t('servers.role_manager'))}</option>
+            <option value="publisher">${esc(t('servers.role_publisher'))}</option>
           </select>
-          <button class="btn btn-secondary btn-sm" data-grant="${esc(c.id)}">Add</button>
+          <button class="btn btn-secondary btn-sm" data-grant="${esc(c.id)}">${esc(t('servers.add'))}</button>
         </div>
         <!-- ⚠️ Says the two things about publisher that are easy to get wrong, on the control that
              grants it: it does not inherit down a hierarchy, and it is still the customer's call. -->
         <div style="color:var(--text-muted);font-size:12px;margin-top:6px">
-          Publisher is never inherited — it must be granted on this customer directly. Even then,
-          the customer's own server decides what it accepts, and can revoke at any time.
+          ${esc(t('servers.publisher_hint'))}
         </div>
         <div data-client-out="${esc(c.id)}" style="margin-top:8px"></div>
       </div>`).join('')}`;
@@ -489,7 +484,7 @@ async function renderClients(panel) {
   panel.querySelector('#batchPick')?.addEventListener('click', async () => {
     const host = panel.querySelector('#batchContent');
     if (host.innerHTML) { host.innerHTML = ''; return; }
-    host.innerHTML = '<div style="color:var(--text-muted);font-size:12px">Loading your content…</div>';
+    host.innerHTML = `<div style="color:var(--text-muted);font-size:12px">${esc(t('servers.loading_content'))}</div>`;
     const all = await loadSendableContent();
     const mine = all.items;
     host.innerHTML = mine.length
@@ -500,7 +495,7 @@ async function renderClients(panel) {
                <span style="color:var(--text-muted)">${esc(fmtBytes(c.file_size || 0))}</span>
              </label>`).join('')}
          </div>${truncatedNote(all)}`
-      : '<div style="color:var(--text-muted);font-size:12px">Your library is empty.</div>';
+      : `<div style="color:var(--text-muted);font-size:12px">${esc(t('servers.library_empty'))}</div>`;
   });
 
   panel.querySelector('#batchSend')?.addEventListener('click', async () => {
@@ -510,14 +505,14 @@ async function renderClients(panel) {
       .map((c) => ({ node_id: c.dataset.batchTarget, workspace_id: c.dataset.ws }));
     const contentIds = [...panel.querySelectorAll('input[data-batch-item]:checked')]
       .map((c) => c.dataset.batchItem);
-    if (!targets.length) { out.textContent = 'Choose which customers to send to.'; return; }
-    if (!contentIds.length) { out.textContent = 'Choose some content first.'; return; }
+    if (!targets.length) { out.textContent = t('servers.choose_targets'); return; }
+    if (!contentIds.length) { out.textContent = t('servers.choose_content_first'); return; }
 
-    out.textContent = `Sending to ${targets.length}…`;
+    out.textContent = t('servers.sending_to', { n: targets.length });
     results.innerHTML = '';
     try {
       const r = await api.post('/mesh/content', { targets, content_ids: contentIds });
-      out.textContent = `${r.sent} sent${r.failed ? `, ${r.failed} failed` : ''}.`;
+      out.textContent = r.failed ? t('servers.sent_failed', { sent: r.sent, failed: r.failed }) : t('servers.sent', { sent: r.sent });
       /*
        * ⚠️ Listed per customer, always — including on full success. Across forty sites a few will
        * be offline, and "38 sent" without naming the other two leaves the operator to either
@@ -525,10 +520,10 @@ async function renderClients(panel) {
        */
       results.innerHTML = (r.results || []).map((x) => `
         <div style="padding:2px 0">
-          <span class="corp-chip">${x.ok ? 'sent' : 'failed'}</span>
+          <span class="corp-chip">${esc(x.ok ? t('servers.chip_sent') : t('servers.chip_failed'))}</span>
           ${esc(x.nodeId)}${x.ok
-            ? ` — ${x.stored} stored${x.alreadyHeld ? `, ${x.alreadyHeld} already there` : ''}`
-            : ` — ${esc(x.reason || 'no reason given')}`}
+            ? ` — ${esc(x.alreadyHeld ? t('servers.stored_held', { stored: x.stored, held: x.alreadyHeld }) : t('servers.stored', { stored: x.stored }))}`
+            : ` — ${esc(x.reason || t('servers.no_reason'))}`}
         </div>`).join('');
     } catch (e) {
       out.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`;
@@ -538,7 +533,7 @@ async function renderClients(panel) {
   panel.querySelector('#addClientBtn')?.addEventListener('click', async () => {
     const name = panel.querySelector('#newClientName').value.trim();
     const out = panel.querySelector('#clientOut');
-    if (!name) { out.textContent = 'Give the customer a name.'; return; }
+    if (!name) { out.textContent = t('servers.customer_name_required'); return; }
     try { await api.post('/mesh/clients', { name }); reload(); }
     catch (e) { out.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; }
   });
@@ -549,7 +544,7 @@ async function renderClients(panel) {
       try {
         await api.put(
           `/mesh/clients/${encodeURIComponent(sel.value)}/nodes/${encodeURIComponent(sel.dataset.assignNode)}`, {});
-        showToast('Filed.');
+        showToast(t('servers.filed'));
         reload();
       } catch (e) { showToast(e.message, 'error'); }
     });
@@ -561,7 +556,7 @@ async function renderClients(panel) {
       const user = panel.querySelector(`[data-grant-user="${CSS.escape(id)}"]`).value;
       const role = panel.querySelector(`[data-grant-role="${CSS.escape(id)}"]`).value;
       const out = panel.querySelector(`[data-client-out="${CSS.escape(id)}"]`);
-      if (!user) { out.textContent = 'Choose a colleague first.'; return; }
+      if (!user) { out.textContent = t('servers.choose_colleague_first'); return; }
       try { await api.put(`/mesh/clients/${encodeURIComponent(id)}/access`, { user_id: user, role }); reload(); }
       catch (e) { out.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; }
     });
@@ -582,7 +577,7 @@ async function renderClients(panel) {
       const host = panel.querySelector(`[data-send-panel="${CSS.escape(nodeId)}"]`);
       if (host.innerHTML) { host.innerHTML = ''; return; }   // toggle
 
-      host.innerHTML = '<div style="color:var(--text-muted);font-size:12px">Loading your content…</div>';
+      host.innerHTML = `<div style="color:var(--text-muted);font-size:12px">${esc(t('servers.loading_content'))}</div>`;
       const all = await loadSendableContent();
       const mine = all.items;
       // Remote and YouTube items travel as rows with no bytes; uploads are the interesting case.
@@ -591,7 +586,7 @@ async function renderClients(panel) {
       host.innerHTML = `
         <div style="border:1px solid var(--border);border-radius:6px;padding:10px">
           <label style="display:block;font-size:13px;margin-bottom:8px">
-            Into which of their workspaces
+            ${esc(t('servers.into_workspace'))}
             <select class="input" data-send-ws style="max-width:280px;margin-left:8px">
               ${spaces.map((o) => `<option value="${esc(o.workspaceId || '')}">${esc(o.name)}</option>`).join('')}
             </select>
@@ -604,16 +599,15 @@ async function renderClients(panel) {
                   <span style="color:var(--text-muted)">${esc(fmtBytes(c.file_size || 0))}</span>
                 </label>`).join('')}
             </div>${truncatedNote(all)}`
-            : '<div style="color:var(--text-muted);font-size:12px">Your library is empty.</div>'}
+            : `<div style="color:var(--text-muted);font-size:12px">${esc(t('servers.library_empty'))}</div>`}
           <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
-            <button class="btn btn-secondary btn-sm" data-send-go="${esc(nodeId)}">Send</button>
+            <button class="btn btn-secondary btn-sm" data-send-go="${esc(nodeId)}">${esc(t('servers.send'))}</button>
             <span data-send-out style="font-size:12px"></span>
           </div>
           <!-- ⚠️ Says the two things an operator cannot see from here: transfers are slow by
                nature over these links, and the customer's server has the final say. -->
           <div style="color:var(--text-muted);font-size:12px;margin-top:6px">
-            Large files can take a while — their server fetches them itself and resumes if the link
-            drops. It will refuse anything beyond the storage they have granted.
+            ${esc(t('servers.send_hint'))}
           </div>
         </div>`;
 
@@ -621,9 +615,9 @@ async function renderClients(panel) {
         const out = host.querySelector('[data-send-out]');
         const ids = [...host.querySelectorAll('input[data-send-item]:checked')].map((c) => c.dataset.sendItem);
         const ws = host.querySelector('[data-send-ws]')?.value;
-        if (!ids.length) { out.textContent = 'Choose some content first.'; return; }
-        if (!ws) { out.textContent = 'Choose a workspace on their server.'; return; }
-        out.textContent = 'Sending…';
+        if (!ids.length) { out.textContent = t('servers.choose_content_first'); return; }
+        if (!ws) { out.textContent = t('servers.choose_workspace'); return; }
+        out.textContent = t('servers.sending');
         try {
           const r = await api.post(`/mesh/content/${encodeURIComponent(nodeId)}`,
                                    { content_ids: ids, workspace_id: ws });
@@ -633,8 +627,8 @@ async function renderClients(panel) {
            */
           const stored = (r.stored || []).length;
           const held = (r.alreadyHeld || []).length;
-          out.textContent = `Sent ${stored} file(s)${held ? `, ${held} already there` : ''}.`;
-          showToast('Content sent.');
+          out.textContent = held ? tn('servers.sent_files_held', stored, { held }) : tn('servers.sent_files', stored);
+          showToast(t('servers.content_sent'));
         } catch (e) {
           out.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`;
         }
@@ -662,7 +656,7 @@ async function renderFleet(panel) {
     <div id="serversRollup" class="info-grid"></div>
     <div class="settings-section" style="margin-top:16px">
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
-        <input id="serverSearch" class="input" placeholder="Search screens across all servers"
+        <input id="serverSearch" class="input" placeholder="${esc(t('servers.search_ph'))}"
                style="max-width:340px" value="${esc(state.search)}">
         <span id="serversCount" style="color:var(--text-muted);font-size:12px"></span>
       </div>
@@ -696,13 +690,13 @@ async function loadFleet(panel) {
 
     panel.querySelector('#serversRollup').innerHTML =
       state.nodes.map(nodeCard).join('') ||
-      '<p style="color:var(--text-muted)">No servers are connected to this one yet.</p>';
+      `<p style="color:var(--text-muted)">${esc(t('servers.none_connected_yet'))}</p>`;
 
     panel.querySelector('#serversTable').innerHTML =
-      table(['Screen', 'Server', 'Status'], state.devices.map(deviceRow).join(''), 'No screens matched.');
+      table([t('servers.col.screen'), t('servers.col.server'), t('common.status')], state.devices.map(deviceRow).join(''), t('servers.no_screens_matched'));
 
     panel.querySelector('#serversCount').textContent =
-      state.total ? `${state.total} screen${state.total === 1 ? '' : 's'}` : '';
+      state.total ? tn('servers.n_screens', state.total) : '';
 
     // ⚠️ The search caveat is rendered when the server sends one: a health-only grant has no names
     // to match, and without saying so the empty result reads as a broken search.
@@ -711,7 +705,7 @@ async function loadFleet(panel) {
     renderPager(panel);
   } catch (e) {
     panel.querySelector('#serversTable').innerHTML =
-      `<p style="color:var(--text-muted)">Could not load: ${esc(e.message || 'unknown error')}</p>`;
+      `<p style="color:var(--text-muted)">${esc(t('servers.could_not_load', { error: e.message || t('servers.unknown_error') }))}</p>`;
   }
 }
 
@@ -721,9 +715,9 @@ function renderPager(panel) {
   if (pages <= 1) { el.innerHTML = ''; return; }
   const page = Math.floor(state.offset / state.limit) + 1;
   el.innerHTML = `
-    <button class="btn btn-secondary btn-sm" ${state.offset === 0 ? 'disabled' : ''} id="pgPrev">Previous</button>
-    <span style="color:var(--text-muted);font-size:12px;align-self:center">Page ${page} of ${pages}</span>
-    <button class="btn btn-secondary btn-sm" ${page >= pages ? 'disabled' : ''} id="pgNext">Next</button>`;
+    <button class="btn btn-secondary btn-sm" ${state.offset === 0 ? 'disabled' : ''} id="pgPrev">${esc(t('servers.prev'))}</button>
+    <span style="color:var(--text-muted);font-size:12px;align-self:center">${esc(t('servers.page_of', { page, pages }))}</span>
+    <button class="btn btn-secondary btn-sm" ${page >= pages ? 'disabled' : ''} id="pgNext">${esc(t('servers.next'))}</button>`;
   el.querySelector('#pgPrev')?.addEventListener('click', () => {
     state.offset = Math.max(0, state.offset - state.limit); loadFleet(panel);
   });
@@ -735,12 +729,12 @@ function renderPager(panel) {
 /* ===================== the topology ===================== */
 
 async function renderTopology(panel) {
-  panel.innerHTML = '<p style="color:var(--text-muted)">Loading topology…</p>';
+  panel.innerHTML = `<p style="color:var(--text-muted)">${esc(t('servers.loading_topology'))}</p>`;
   let data;
   try {
     data = await api.get('/mesh/topology');
   } catch (e) {
-    panel.innerHTML = `<p style="color:var(--text-muted)">Could not load: ${esc(e.message)}</p>`;
+    panel.innerHTML = `<p style="color:var(--text-muted)">${esc(t('servers.could_not_load', { error: e.message }))}</p>`;
     return;
   }
 
@@ -756,9 +750,9 @@ async function renderTopology(panel) {
   const modal = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 
   const FRESH = {
-    live: ['#22c55e', 'healthy'],
-    stale: ['#f59e0b', 'not reachable'],
-    unknown: ['#94a3b8', 'never synced'],
+    live: ['#22c55e', t('servers.fresh.live')],
+    stale: ['#f59e0b', t('servers.not_reachable')],
+    unknown: ['#94a3b8', t('servers.fresh.unknown')],
   };
 
   /*
@@ -811,9 +805,9 @@ async function renderTopology(panel) {
         `<span style="color:var(--text-muted)">${prefix}${last ? '└─ ' : '├─ '}</span>` +
         `${dot}<code>${esc(String(k.id).slice(0, 8))}</code>` +
         `<span style="color:var(--text-muted);font-size:12px">` +
-        `  ${k.hops} ${k.hops === 1 ? 'hop' : 'hops'}` +
+        `  ${esc(tn('servers.hops', k.hops))}` +
         `${k.version ? ` · ${esc(k.version)}` : ''}` +
-        `${k.hops > 1 ? ' · reached through the server above' : ''}</span></div>`);
+        `${k.hops > 1 ? ` · ${esc(t('servers.via_above'))}` : ''}</span></div>`);
       walk(k.id, prefix + (last ? '   ' : '│  '));
     });
   };
@@ -825,11 +819,11 @@ async function renderTopology(panel) {
       <td style="${TD}">
         <strong>${n.hops}</strong>
         <span style="color:var(--text-muted);font-size:12px">
-          ${n.hops === 1 ? 'link — paired directly' : `links — through ${n.hops - 1} other server${n.hops > 2 ? 's' : ''}`}
+          ${esc(n.hops === 1 ? t('servers.link_direct') : tn('servers.links_through', n.hops - 1))}
         </span>
       </td>
       <td style="${TD};font-size:12px">
-        this server → ${[...(n.path || [])].map((id, i) => (i === (n.path.length - 1)
+        ${esc(t('servers.this_server'))} → ${[...(n.path || [])].map((id, i) => (i === (n.path.length - 1)
           ? `<strong>${esc(String(id).slice(0, 8))}</strong>`
           : esc(String(id).slice(0, 8)))).join(' → ')}
       </td>
@@ -844,85 +838,82 @@ async function renderTopology(panel) {
         <td style="${TD}">${idBadge(e.peerNodeId)}</td>
         <td style="${TD}">${e.clientId ? esc(e.clientId)
           // Unassigned edges are visible to instance owners only; saying so beats a blank cell.
-          : '<span style="color:var(--text-muted);font-style:italic">unassigned</span>'}</td>
+          : `<span style="color:var(--text-muted);font-style:italic">${esc(t('servers.unassigned'))}</span>`}</td>
         <td style="${TD}">
           <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${colour};margin-right:6px"></span>${esc(word)}</td>
         <td style="${TD}">${esc(e.peerVersion || '—')}
-          ${skew ? '<span class="corp-chip corp-chip-hq">skew</span>' : ''}</td>
-        <td style="${TD};font-size:12px">${esc((e.grant || []).join(', ') || 'nothing')}</td>
+          ${skew ? `<span class="corp-chip corp-chip-hq">${esc(t('servers.skew'))}</span>` : ''}</td>
+        <td style="${TD};font-size:12px">${esc((e.grant || []).join(', ') || t('servers.nothing'))}</td>
         <td style="${TD};font-size:12px">${esc(e.transportDirection || '')}
           ${e.tlsVerify === false
             // ⚠️ Surfaced, not hidden. An edge with certificate checking off is a decision somebody
             // made once and nobody revisits unless a screen shows it.
-            ? '<span class="corp-chip corp-chip-emergency">TLS unverified</span>' : ''}</td>
-        <td style="${TD}">${esc(e.lastSyncAt ? hhmm(e.lastSyncAt) : 'never')}</td>
+            ? `<span class="corp-chip corp-chip-emergency">${esc(t('servers.tls_unverified'))}</span>` : ''}</td>
+        <td style="${TD}">${esc(e.lastSyncAt ? hhmm(e.lastSyncAt) : t('servers.never'))}</td>
         <!-- ⚠️ The parent can end it too. The node HOLDING a copy must be able to stop holding it
              (consent from below, read from this side); waiting a year for the pairing token is
              not a control. Same retain-and-mark-stale outcome as the child's own Revoke. -->
-        <td style="${TD}"><button class="btn btn-secondary btn-sm" data-disconnect-node="${esc(e.peerNodeId)}">Disconnect</button></td>
+        <td style="${TD}"><button class="btn btn-secondary btn-sm" data-disconnect-node="${esc(e.peerNodeId)}">${esc(t('servers.disconnect'))}</button></td>
       </tr>`;
   }).join('');
 
   panel.innerHTML = `
     <!-- The live version of this tab: one poll every few seconds while open, this server only. -->
-    <p style="margin:0 0 12px"><a href="#/noc" class="btn btn-secondary btn-sm">Open the live NOC</a></p>
+    <p style="margin:0 0 12px"><a href="#/noc" class="btn btn-secondary btn-sm">${esc(t('servers.open_noc'))}</a></p>
     <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:16px">
-      <div><div style="color:var(--text-muted);font-size:11px">Connected servers</div>
+      <div><div style="color:var(--text-muted);font-size:11px">${esc(t('servers.stat.connected'))}</div>
            <div style="font-size:20px">${edges.length}</div></div>
       <!-- ⚠️ Servers BEYOND the ones this node is paired with. Counted separately because "we are
            connected to 1 server" and "there are 4 servers in this estate" are different facts, and
            conflating them is what made a relay invisible. -->
-      <div><div style="color:var(--text-muted);font-size:11px">Servers further down</div>
+      <div><div style="color:var(--text-muted);font-size:11px">${esc(t('servers.stat.further'))}</div>
            <div style="font-size:20px">${indirect.length}</div></div>
-      <div><div style="color:var(--text-muted);font-size:11px">Deepest path</div>
+      <div><div style="color:var(--text-muted);font-size:11px">${esc(t('servers.stat.deepest'))}</div>
            <div style="font-size:20px">${(edges.length ? 1 : 0) && indirect.length
              ? Math.max(1, ...indirect.map((n) => n.hops)) : (edges.length ? 1 : 0)}
-             <span style="font-size:12px;color:var(--text-muted)">hop(s)</span></div></div>
-      <div><div style="color:var(--text-muted);font-size:11px">Depth limit</div>
+             <span style="font-size:12px;color:var(--text-muted)">${esc(t('servers.stat.hops_unit'))}</span></div></div>
+      <div><div style="color:var(--text-muted);font-size:11px">${esc(t('servers.stat.depth_limit'))}</div>
            <!-- Stated, because "why can't I add a server under that one" is otherwise an
                 unanswerable question from the UI. -->
            <div style="font-size:20px">${data.depthCap ?? '—'}</div></div>
-      <div><div style="color:var(--text-muted);font-size:11px">Common version</div>
+      <div><div style="color:var(--text-muted);font-size:11px">${esc(t('servers.stat.common_version'))}</div>
            <div style="font-size:20px">${esc(modal || '—')}</div></div>
     </div>
     ${treeLines.length ? `
     <div class="settings-section">
-      <h3 style="margin-top:0">The shape of this estate</h3>
+      <h3 style="margin-top:0">${esc(t('servers.estate_title'))}</h3>
       <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px">
-        <div style="line-height:1.7"><strong>this server</strong></div>
+        <div style="line-height:1.7"><strong>${esc(t('servers.this_server'))}</strong></div>
         ${treeLines.join('')}
       </div>
     </div>` : ''}
 
     <div class="settings-section" style="margin-top:16px">
-      <h3 style="margin-top:0">Servers paired with this one</h3>
-      ${table(['Server', 'Client', 'Link', 'Version', 'Shares', 'Transport', 'Last sync', ''],
-              rows, 'No servers are connected.')}
+      <h3 style="margin-top:0">${esc(t('servers.paired_title'))}</h3>
+      ${table([t('servers.col.server'), t('servers.col.client'), t('servers.col.link'), t('servers.col.version'), t('servers.col.shares'), t('servers.col.transport'), t('servers.col.last_sync'), ''],
+              rows, t('servers.none_connected'))}
     </div>
 
     ${indirect.length ? `
     <div class="settings-section" style="margin-top:16px">
-      <h3 style="margin-top:0">Servers reached through another server</h3>
+      <h3 style="margin-top:0">${esc(t('servers.indirect_title'))}</h3>
       <!-- ⚠️ Says how it knows, because "where did this row come from" is the immediate question
            about a server you never paired with. It is not a claim anybody made — it is the route
            their data demonstrably took to arrive. -->
       <p style="color:var(--text-muted);font-size:12px;margin:0 0 10px">
-        Learned from the path their reports actually travelled, not from anything they declared.
+        ${esc(t('servers.indirect_hint'))}
       </p>
-      ${table(['Server', 'Distance', 'Route', 'Reached through'], hopRows, '')}
+      ${table([t('servers.col.server'), t('servers.col.distance'), t('servers.col.route'), t('servers.col.reached_through')], hopRows, '')}
     </div>` : ''}`;
 
   panel.querySelectorAll('[data-disconnect-node]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const nodeId = btn.dataset.disconnectNode;
       // Says what happens BEFORE it happens: kept rows, dropped media, screens, and no new ones.
-      if (!window.confirm('Disconnect this server?\n\nIt stops reporting here and stops being served ' +
-        'from here. Copied workspaces are kept read-only and no longer updated; media files cached ' +
-        'for it are removed; screens already attached keep playing what they have and no new screen ' +
-        'is accepted for those workspaces. The other server sees the link refused at its next connection.')) return;
+      if (!window.confirm(t('servers.disconnect_confirm'))) return;
       try {
         const r = await api.delete(`/mesh/links/${encodeURIComponent(nodeId)}`);
-        showToast(r.summary || 'Disconnected.', 'success');
+        showToast(r.summary || t('servers.disconnected'), 'success');
         renderTopology(panel);
       } catch (e) { showToast(e.message, 'error'); }
     });
@@ -937,19 +928,19 @@ async function renderTopology(panel) {
  * premises, and "health, identity, network-wan" means nothing at the moment of that decision.
  */
 const GRANTS = [
-  ['health', 'Whether screens are alive and how they are coping', ''],
-  ['identity', 'What each screen is called and what it runs', 'Without this, screens appear as opaque ids and cannot be searched by name.'],
-  ['network-lan', 'Private addresses on the local network', 'Useful for on-site support. Does not identify the site to an outsider.'],
-  ['display', 'What the screen hardware is doing', ''],
-  ['content-metadata', 'What is scheduled to play', ''],
-  ['proof-of-play', 'Evidence that specific content played at specific times', 'Never thinned in transit, so it stays usable as evidence — and costs more bandwidth at depth.'],
-  ['diagnostics', 'Why something went wrong', ''],
-  ['network-wan', 'The public internet address the screens appear from', '⚠️ Locates the premises — a public address is geolocatable to a town or building.'],
-  ['display-capture', 'Actual images of what is on screen', '⚠️ Screenshots may contain whatever was on the screen, including anything private behind it.'],
+  ['health', 'servers.grant.health', ''],
+  ['identity', 'servers.grant.identity', 'servers.grant.identity_warn'],
+  ['network-lan', 'servers.grant.network_lan', 'servers.grant.network_lan_warn'],
+  ['display', 'servers.grant.display', ''],
+  ['content-metadata', 'servers.grant.content_metadata', ''],
+  ['proof-of-play', 'servers.grant.proof_of_play', 'servers.grant.proof_of_play_warn'],
+  ['diagnostics', 'servers.grant.diagnostics', ''],
+  ['network-wan', 'servers.grant.network_wan', 'servers.grant.network_wan_warn'],
+  ['display-capture', 'servers.grant.display_capture', 'servers.grant.display_capture_warn'],
   // Scale-out (docs/scale-out.md). Last, because it is everything above and the content too. The
   // consent sentence about secrets stays HERE, next to the tick, not in a help page.
-  ['workspace-replication', 'A complete, live copy of the shared workspaces, so this server can serve their dashboards',
-    '⚠️ Everything in those workspaces — screens, playlists, content, schedules, members — is copied here and kept current. Passwords, tokens and secrets are never copied. This server becomes a read-only replica: every change made here is forwarded to the other server (PRIMARY_URL), and if that server is unreachable, changes fail while reads continue.'],
+  ['workspace-replication', 'servers.grant.replication',
+    'servers.grant.replication_warn'],
 ];
 
 /*
@@ -959,70 +950,68 @@ const GRANTS = [
 function renderMintPanel(host, caps) {
   host.innerHTML = `
     <div class="settings-section" style="margin-bottom:16px">
-      <h3 style="margin-top:0">Let another server report to this one</h3>
+      <h3 style="margin-top:0">${esc(t('servers.mint_title'))}</h3>
       <!-- ⚠️ The NAME leads. It is what the other side will see in its switcher once the two are
            paired, so it is the field to read before handing a code over — not the UUID. -->
-      <p style="color:var(--text-muted);font-size:12px">This server is
-        <strong>${esc(caps.nodeName || 'unnamed')}</strong> ${caps.nodeId ? idBadge(caps.nodeId) : ''}.
-        Generate a code, then enter it on the other server along with this one's address. The code
-        can be used once and expires shortly.</p>
+      <p style="color:var(--text-muted);font-size:12px">${esc(t('servers.this_server_is'))}
+        <strong>${esc(caps.nodeName || t('servers.unnamed'))}</strong> ${caps.nodeId ? idBadge(caps.nodeId) : ''}.
+        ${esc(t('servers.mint_hint'))}</p>
       <!-- ⚠️ The grant is chosen HERE, by the side giving the data — never requested by the side
            redeeming the code. Otherwise whoever holds a code could ask for everything. -->
       <div id="grantList" style="margin:12px 0">
         ${GRANTS.map(([id, summary, warn], i) => `
           <label style="display:block;margin-bottom:6px;font-size:13px">
             <input type="checkbox" value="${id}" ${i === 0 ? 'checked' : ''}>
-            <strong>${esc(summary)}</strong>
-            ${warn ? `<div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(warn)}</div>` : ''}
+            <strong>${esc(t(summary))}</strong>
+            ${warn ? `<div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t(warn))}</div>` : ''}
           </label>`).join('')}
         <!-- Scale-out C2 (docs/scale-out.md). A ROLE this server takes on, not data it receives, so
              it sits apart from the grant list: only meaningful with the copy above, and only DOES
              anything once the other server's operator grants player-events on their side. -->
         <label id="terminatesPlayers" style="display:block;margin:10px 0 0 22px;font-size:13px;opacity:.55">
           <input type="checkbox" value="terminates-players" disabled>
-          <strong>Also let screens connect to this server</strong>
-          <div style="margin-left:22px;color:var(--text-muted);font-size:11px">Screens in the copied workspaces can be pointed at this server. They are verified by the other server (their tokens stay there), play from the copy here, and report back through this server. Needs the copy above, and the other server's operator must then allow it under "What this server may change" on their side.</div>
+          <strong>${esc(t('servers.role_players'))}</strong>
+          <div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.role_players_hint'))}</div>
         </label>
         <!-- Scale-out C3 (docs/scale-out.md). Disk this server agrees to spend; the authority for the
              data is the copy above. -->
         <label id="cachesContent" style="display:block;margin:6px 0 0 22px;font-size:13px;opacity:.55">
           <input type="checkbox" value="caches-content" disabled>
-          <strong>Also keep copies of the media files here</strong>
-          <div style="margin-left:22px;color:var(--text-muted);font-size:11px">Media of the copied workspaces is stored on this server's disk as it is used (up to REPLICA_CACHE_BYTES per server, 10 GB unless set), so dashboards and screens here can still get files while the other server is unreachable. Removed when the file, the copy, or this link goes.</div>
+          <strong>${esc(t('servers.role_cache'))}</strong>
+          <div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.role_cache_hint'))}</div>
         </label>
       </div>
-      <button class="btn btn-primary btn-sm" id="mintBtn">Generate a pairing code</button>
+      <button class="btn btn-primary btn-sm" id="mintBtn">${esc(t('servers.mint_btn'))}</button>
       <div id="mintOut" style="margin-top:12px"></div>
     </div>
     <!-- Scale-out dial-out: the other way round. THIS server connects out to the primary, so the
          primary never needs a route here — for a replica behind a router. The primary minted the
          invite and chose the workspaces; only this server's own roles are chosen here. -->
     <div class="settings-section" style="margin-bottom:16px">
-      <h3 style="margin-top:0">Copy a server this one can reach</h3>
-      <p style="color:var(--text-muted);font-size:12px">This server connects to the other one and keeps
-        a live copy of the workspaces it shares. Get an invite on that server under
-        <em>Let a replica connect to this server</em>.</p>
+      <h3 style="margin-top:0">${esc(t('servers.join_title'))}</h3>
+      <p style="color:var(--text-muted);font-size:12px">${esc(t('servers.join_hint'))}
+        <em>${esc(t('servers.join_hint_where'))}</em>.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <input id="joinUrl" class="input" placeholder="https://signage.example.com" style="max-width:280px">
-        <input id="joinCode" class="input" placeholder="invite code" style="max-width:180px">
+        <input id="joinCode" class="input" placeholder="${esc(t('servers.invite_code_ph'))}" style="max-width:180px">
       </div>
       <label style="display:block;margin:10px 0 0;font-size:13px">
         <input type="checkbox" id="joinCache" checked>
-        <strong>Keep copies of the media files here</strong>
-        <div style="margin-left:22px;color:var(--text-muted);font-size:11px">Up to REPLICA_CACHE_BYTES (10 GB unless set), so screens here keep getting files while the other server is unreachable.</div>
+        <strong>${esc(t('servers.join_cache'))}</strong>
+        <div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.join_cache_hint'))}</div>
       </label>
       <label style="display:block;margin:6px 0 0;font-size:13px">
         <input type="checkbox" id="joinPlayers">
-        <strong>Also let screens connect to this server</strong>
-        <div style="margin-left:22px;color:var(--text-muted);font-size:11px">The other server's operator must then allow it under "What this server may change" on their side.</div>
+        <strong>${esc(t('servers.role_players'))}</strong>
+        <div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.join_players_hint'))}</div>
       </label>
-      <button class="btn btn-secondary btn-sm" id="joinBtn" style="margin-top:12px">Join</button>
+      <button class="btn btn-secondary btn-sm" id="joinBtn" style="margin-top:12px">${esc(t('servers.join_btn'))}</button>
       <div id="joinOut" style="margin-top:8px"></div>
     </div>`;
 
   host.querySelector('#joinBtn').addEventListener('click', async () => {
     const out = host.querySelector('#joinOut');
-    out.textContent = 'Connecting…';
+    out.textContent = t('servers.connecting');
     try {
       const roles = [
         ...(host.querySelector('#joinCache').checked ? ['caches-content'] : []),
@@ -1033,9 +1022,8 @@ function renderMintPanel(host, caps) {
         code: host.querySelector('#joinCode').value,
         roles,
       });
-      out.innerHTML = `<span style="color:var(--text-muted)">Joined
-        <strong>${esc(r.primaryName || r.primaryNodeId)}</strong>. The copy starts as soon as the
-        connection is up.${(r.warnings || []).map((w) => `<br>⚠️ ${esc(w)}`).join('')}</span>`;
+      out.innerHTML = `<span style="color:var(--text-muted)">${esc(t('servers.joined'))}
+        <strong>${esc(r.primaryName || r.primaryNodeId)}</strong>. ${esc(t('servers.joined_hint'))}${(r.warnings || []).map((w) => `<br>⚠️ ${esc(w)}`).join('')}</span>`;
     } catch (e) {
       // The primary's refusal text is shown verbatim, as for a pairing code.
       out.innerHTML = `<span style="color:var(--text-muted)">${esc(e.message)}</span>`;
@@ -1070,8 +1058,8 @@ function renderMintPanel(host, caps) {
       out.innerHTML = `
         <div style="font-size:28px;letter-spacing:4px;font-family:monospace">${esc(r.code)}</div>
         <div style="color:var(--text-muted);font-size:12px">
-          Valid until ${esc(hhmm(r.expiresAt))}, once. The other server will see this one as
-          <strong>${esc(r.nodeName || '')}</strong>.<br>It will be allowed to see:
+          ${esc(t('servers.code_valid', { time: hhmm(r.expiresAt) }))}
+          <strong>${esc(r.nodeName || '')}</strong>.<br>${esc(t('servers.code_allowed'))}
           ${esc((r.grantDescription || r.grant || []).join(' '))}
         </div>`;
     } catch (e) {
@@ -1096,23 +1084,22 @@ async function renderScopeBox(panel) {
 
   const list = data.workspaces || [];
   if (!list.length) {
-    box.innerHTML = '<p style="color:var(--text-muted);font-size:12px">' +
-      'You do not administer any workspaces on this server, so there is nothing you can share.</p>';
+    box.innerHTML = `<p style="color:var(--text-muted);font-size:12px">${esc(t('servers.scope_none'))}</p>`;
     return;
   }
 
   box.innerHTML = `
-    <div style="font-size:13px;margin-bottom:6px"><strong>What to share</strong></div>
+    <div style="font-size:13px;margin-bottom:6px"><strong>${esc(t('servers.scope_title'))}</strong></div>
     ${data.canShareAll ? `
       <label style="display:block;margin-bottom:8px;font-size:13px">
         <input type="checkbox" id="shareAll">
-        Every workspace on this server
+        ${esc(t('servers.scope_all'))}
         <div style="margin-left:22px;color:var(--text-muted);font-size:11px">
-          ⚠️ Includes workspaces created later. Only you can choose this.
+          ⚠️ ${esc(t('servers.scope_all_hint'))}
         </div>
       </label>` : `
       <p style="color:var(--text-muted);font-size:11px;margin:0 0 8px">
-        Sharing every workspace is limited to the instance owner. These are the ones you administer.
+        ${esc(t('servers.scope_owner_only'))}
       </p>`}
     <div id="wsList">
       ${list.map((w) => `
@@ -1159,8 +1146,8 @@ function writeGrantBlock(u, caps) {
     ? Math.min(100, Math.round((u.writeBytesUsed / u.writeBytesBudget) * 100)) : 0;
 
   const state = granted.length
-    ? `<span class="corp-chip corp-chip-hq">can change your screens</span>`
-    : `<span class="corp-chip">read-only — this server cannot be changed from there</span>`;
+    ? `<span class="corp-chip corp-chip-hq">${esc(t('servers.wg.can_change'))}</span>`
+    : `<span class="corp-chip">${esc(t('servers.wg.read_only'))}</span>`;
 
   const rows = Object.entries(cats).map(([name, meta]) => {
     const unavailable = meta.available === false;
@@ -1170,7 +1157,7 @@ function writeGrantBlock(u, caps) {
                ${unavailable ? 'disabled' : ''} style="margin-top:3px">
         <span>
           <strong>${esc(meta.summary || name)}</strong>
-          ${unavailable ? ' <span class="corp-chip">not supported yet</span>' : ''}
+          ${unavailable ? ` <span class="corp-chip">${esc(t('servers.wg.not_supported'))}</span>` : ''}
           <br><span style="color:var(--text-muted);font-size:12px">${esc(meta.consequence || '')}</span>
         </span>
       </label>`;
@@ -1178,14 +1165,14 @@ function writeGrantBlock(u, caps) {
 
   return `
     <details class="mesh-write-grant" data-edge="${esc(u.edgeId)}" style="margin-top:10px" ${granted.length ? 'open' : ''}>
-      <summary style="cursor:pointer;font-size:13px">What this server may change here — ${state}</summary>
+      <summary style="cursor:pointer;font-size:13px">${esc(t('servers.wg.summary'))} — ${state}</summary>
 
       <div style="margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:6px">
         ${granted.length ? `
           <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">
             ${(u.writeGrantExplained || []).map((line) => esc(line)).join('<br>')}
-            ${hasBudget ? `<br>Storage used: <strong>${esc(fmtBytes(u.writeBytesUsed))}</strong>
-              of ${esc(fmtBytes(u.writeBytesBudget))} (${pct}%).` : ''}
+            ${hasBudget ? `<br>${esc(t('servers.wg.storage_used'))} <strong>${esc(fmtBytes(u.writeBytesUsed))}</strong>
+              ${esc(t('servers.wg.storage_of', { budget: fmtBytes(u.writeBytesBudget), pct }))}` : ''}
           </div>` : ''}
 
         ${rows}
@@ -1193,28 +1180,26 @@ function writeGrantBlock(u, caps) {
         <div data-wscope style="margin-top:10px"></div>
 
         <label style="display:block;margin-top:10px;font-size:13px">
-          Storage it may use for content it sends you
+          ${esc(t('servers.wg.budget_label'))}
           <input class="input" type="number" min="1" step="1" data-wbudget
                  value="${hasBudget ? Math.max(1, Math.round(u.writeBytesBudget / (1024 ** 3))) : ''}"
-                 placeholder="e.g. 20" style="max-width:120px;margin-left:8px"> GB
+                 placeholder="${esc(t('servers.wg.budget_ph'))}" style="max-width:120px;margin-left:8px"> GB
         </label>
         <!-- ⚠️ Says why the number is compulsory. An operator asked only "whose screens" answers
              "how much of my disk" by default, and the default would be all of it. -->
         <div style="color:var(--text-muted);font-size:12px;margin-top:4px">
-          Sending content means storing it here, so this is required. Lowering it never deletes
-          anything on its own.
+          ${esc(t('servers.wg.budget_hint'))}
         </div>
 
         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-secondary btn-sm" data-wsave="${esc(u.edgeId)}">Save</button>
+          <button class="btn btn-secondary btn-sm" data-wsave="${esc(u.edgeId)}">${esc(t('common.save'))}</button>
           ${granted.length ? `<button class="btn btn-secondary btn-sm" data-wrevoke="${esc(u.edgeId)}">
-             Revoke write access</button>` : ''}
+             ${esc(t('servers.wg.revoke'))}</button>` : ''}
         </div>
         <!-- ⚠️ Severing is a different act and says so, because "revoke" reads like "disconnect"
              and an operator who wanted only to stop the writing must not lose the reporting. -->
         <div style="color:var(--text-muted);font-size:12px;margin-top:6px">
-          Revoking write access keeps the connection and keeps reporting upward. Anything already
-          sent here stays until you remove it.
+          ${esc(t('servers.wg.revoke_hint'))}
         </div>
         <div data-wout style="margin-top:8px"></div>
       </div>
@@ -1230,10 +1215,9 @@ function writeGrantBlock(u, caps) {
         <input type="checkbox" data-shareup="${esc(u.edgeId)}" ${u.shareUpward ? 'checked' : ''}
                style="margin-top:3px">
         <span>
-          <strong>Let this server pass your screens further up</strong><br>
+          <strong>${esc(t('servers.wg.share_up'))}</strong><br>
           <span style="color:var(--text-muted);font-size:12px">
-            If they report to a server of their own, yours will appear there too — showing what you
-            already share here, attributed to this server. Off by default.
+            ${esc(t('servers.wg.share_up_hint'))}
           </span>
         </span>
       </label>
@@ -1243,13 +1227,13 @@ function writeGrantBlock(u, caps) {
            however correctly the refund worked. -->
       ${hasBudget ? `
       <details class="mesh-stored" data-stored-edge="${esc(u.edgeId)}" style="margin-top:8px">
-        <summary style="cursor:pointer;font-size:13px">What this server is storing here</summary>
-        <div data-stored-body style="margin-top:8px;font-size:12px;color:var(--text-muted)">Loading…</div>
+        <summary style="cursor:pointer;font-size:13px">${esc(t('servers.wg.stored_title'))}</summary>
+        <div data-stored-body style="margin-top:8px;font-size:12px;color:var(--text-muted)">${esc(t('common.loading'))}</div>
       </details>` : ''}
 
       <details class="mesh-write-log" data-log-edge="${esc(u.edgeId)}" style="margin-top:8px">
-        <summary style="cursor:pointer;font-size:13px">What this server has changed here</summary>
-        <div data-log-body style="margin-top:8px;font-size:12px;color:var(--text-muted)">Loading…</div>
+        <summary style="cursor:pointer;font-size:13px">${esc(t('servers.wg.log_title'))}</summary>
+        <div data-log-body style="margin-top:8px;font-size:12px;color:var(--text-muted)">${esc(t('common.loading'))}</div>
       </details>
     </details>`;
 }
@@ -1257,11 +1241,11 @@ function writeGrantBlock(u, caps) {
 /** Bytes for humans. Mirrors grants.describeBytes on the server so both sides read the same. */
 function fmtBytes(n) {
   const v = Number(n) || 0;
-  if (v <= 0) return 'nothing';
+  if (v <= 0) return t('servers.nothing');
   const GB = 1024 ** 3; const MB = 1024 ** 2;
   if (v >= GB) return `${Math.round((v / GB) * 10) / 10} GB`;
   if (v >= MB) return `${Math.round(v / MB)} MB`;
-  return `${v} bytes`;
+  return t('servers.n_bytes', { n: v });
 }
 
 async function renderConnect(panel, caps) {
@@ -1269,39 +1253,37 @@ async function renderConnect(panel, caps) {
 
   panel.innerHTML = `
     <div class="settings-section">
-      <h3 style="margin-top:0">This server</h3>
+      <h3 style="margin-top:0">${esc(t('servers.connect.this_server'))}</h3>
       <!-- ⚠️ The NAME leads and the id follows. The name is what the other side will see in its
            switcher once these two are paired, so it is the field an operator should read before
            handing a code over — not the UUID, which nobody recognises. -->
-      <p style="font-size:14px;margin:0 0 4px"><strong>${esc(caps.nodeName || 'unnamed')}</strong></p>
-      <p style="color:var(--text-muted);font-size:12px">Other servers will see this name.
-        Its id in the mesh is
-        ${caps.nodeId ? idBadge(caps.nodeId) : '<span class="corp-chip">not assigned yet</span>'} —
-        generated here and registered nowhere, since there is no central directory.</p>
+      <p style="font-size:14px;margin:0 0 4px"><strong>${esc(caps.nodeName || t('servers.unnamed'))}</strong></p>
+      <p style="color:var(--text-muted);font-size:12px">${esc(t('servers.connect.name_seen'))}
+        ${esc(t('servers.connect.id_is'))}
+        ${caps.nodeId ? idBadge(caps.nodeId) : `<span class="corp-chip">${esc(t('servers.connect.id_unassigned'))}</span>`}.
+        ${esc(t('servers.connect.id_hint'))}</p>
     </div>
 
     ${caps.canEnroll ? `
     <div class="settings-section" style="margin-top:16px">
-      <h3 style="margin-top:0">Report this server to another one</h3>
+      <h3 style="margin-top:0">${esc(t('servers.connect.report_title'))}</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <input id="parentUrl" class="input" placeholder="https://hub.example.com" style="max-width:280px">
-        <input id="pairCode" class="input" placeholder="pairing code" style="max-width:180px">
+        <input id="pairCode" class="input" placeholder="${esc(t('servers.connect.pairing_code_ph'))}" style="max-width:180px">
       </div>
       <!-- ⚠️ WHAT GOES UP IS CHOSEN HERE, by the side giving the data. The grant says which FIELDS
            travel; this says which WORKSPACES do, and they are different questions — an MSP watching
            one customer's screens has no business seeing another customer on the same box. -->
       <div id="scopeBox" style="margin-top:12px"></div>
-      <button class="btn btn-secondary btn-sm" id="enrollBtn" style="margin-top:12px">Connect</button>
+      <button class="btn btn-secondary btn-sm" id="enrollBtn" style="margin-top:12px">${esc(t('servers.connect.connect_btn'))}</button>
       <div id="enrollOut" style="margin-top:8px"></div>
       <!-- Scale-out dial-out: for a replica this server cannot reach (a studio PC behind a router).
            The replica connects here instead, so only THIS server needs to be reachable. Same
            workspace picker, same rule: what is shared is chosen here. -->
       <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
-        <div style="font-size:13px"><strong>Or let a replica connect to this server</strong></div>
-        <p style="color:var(--text-muted);font-size:12px;margin:4px 0 8px">For a replica this server
-          cannot reach, such as a PC behind a router. It copies the workspaces chosen above and keeps
-          the connection open itself. The invite works once and lasts 7 days.</p>
-        <button class="btn btn-secondary btn-sm" id="inviteBtn">Create a replica invite</button>
+        <div style="font-size:13px"><strong>${esc(t('servers.connect.invite_title'))}</strong></div>
+        <p style="color:var(--text-muted);font-size:12px;margin:4px 0 8px">${esc(t('servers.connect.invite_hint'))}</p>
+        <button class="btn btn-secondary btn-sm" id="inviteBtn">${esc(t('servers.connect.invite_btn'))}</button>
         <div id="inviteOut" style="margin-top:8px"></div>
         <div id="inviteList" style="margin-top:8px"></div>
       </div>
@@ -1309,29 +1291,29 @@ async function renderConnect(panel, caps) {
 
     ${uplinks.length ? `
     <div class="settings-section" style="margin-top:16px">
-      <h3 style="margin-top:0">This server reports to</h3>
+      <h3 style="margin-top:0">${esc(t('servers.connect.reports_to'))}</h3>
       <!-- ⚠️ Consent from below: always listed, whatever the flags say. A link that exists must be
            visible and severable by the operator subject to it — otherwise turning MESH_ALLOW_UPLINK
            back off would be a way to hide an MSP relationship from the client. -->
       ${uplinks.map((u) => `
         <div style="padding:12px 0;border-bottom:1px solid var(--border)">
-          <div><strong>${esc(u.parentName || `server ${String(u.parentNodeId || '').slice(0, 8)}`)}</strong>
+          <div><strong>${esc(u.parentName || t('servers.connect.server_id', { id: String(u.parentNodeId || '').slice(0, 8) }))}</strong>
             ${idBadge(u.parentNodeId)}
-            ${u.revoked ? '<span class="corp-chip">severed</span>' : ''}</div>
+            ${u.revoked ? `<span class="corp-chip">${esc(t('servers.connect.severed'))}</span>` : ''}</div>
           <div style="color:var(--text-muted);font-size:12px;margin-top:4px">
             ${esc(u.parentUrl || '')}<br>
-            Shares: ${esc((u.sharing || []).join(', ') || 'nothing')}<br>
-            Workspaces: ${u.sharedWorkspaces === null || u.sharedWorkspaces === undefined
+            ${esc(t('servers.connect.shares', { list: (u.sharing || []).join(', ') || t('servers.nothing') }))}<br>
+            ${esc(t('servers.connect.workspaces_label'))} ${u.sharedWorkspaces === null || u.sharedWorkspaces === undefined
               // ⚠️ Spelled out. An empty list here would read as "nothing is shared", which is the
               // opposite of what null means.
-              ? '<strong>all, including any created later</strong>'
-              : esc(String(u.sharedWorkspaces.length)) + ' selected'}<br>
-            Last synced: ${u.lastSyncAt ? esc(hhmm(Math.floor(u.lastSyncAt / 1000))) : 'never'}
+              ? `<strong>${esc(t('servers.connect.ws_all'))}</strong>`
+              : esc(t('servers.connect.ws_selected', { n: u.sharedWorkspaces.length }))}<br>
+            ${esc(t('servers.connect.last_synced', { time: u.lastSyncAt ? hhmm(Math.floor(u.lastSyncAt / 1000)) : t('servers.never') }))}
           </div>
           ${u.revoked ? '' : writeGrantBlock(u, caps)}
           ${u.revoked ? '' :
             `<button class="btn btn-secondary btn-sm" data-sever="${esc(u.edgeId)}"
-                     style="margin-top:8px">Stop reporting</button>`}
+                     style="margin-top:8px">${esc(t('servers.connect.stop_reporting'))}</button>`}
         </div>`).join('')}
     </div>` : ''}`;
 
@@ -1340,7 +1322,7 @@ async function renderConnect(panel, caps) {
 
   panel.querySelector('#enrollBtn')?.addEventListener('click', async () => {
     const out = panel.querySelector('#enrollOut');
-    out.textContent = 'Connecting…';
+    out.textContent = t('servers.connecting');
     try {
       const shareAll = !!panel.querySelector('#shareAll')?.checked;
       const r = await api.post('/mesh/uplink', {
@@ -1351,7 +1333,7 @@ async function renderConnect(panel, caps) {
         workspaceIds: shareAll ? []
           : [...panel.querySelectorAll('#scopeBox input[data-ws]:checked')].map((c) => c.dataset.ws),
       });
-      out.innerHTML = `<span style="color:var(--text-muted)">Connected to
+      out.innerHTML = `<span style="color:var(--text-muted)">${esc(t('servers.connect.connected_to'))}
         <strong>${esc(r.parentName || r.parentNodeId)}</strong>.</span>`;
       // Re-render the SECTION, into the container we were handed.
       setTimeout(() => { if (state._container) render(state._container); }, 1200);
@@ -1370,12 +1352,12 @@ async function renderConnect(panel, caps) {
     let invites = [];
     try { invites = (await api.get('/mesh/uplink/invites')).invites || []; } catch (e) { box.textContent = ''; return; }
     if (!invites.length) { box.textContent = ''; return; }
-    box.innerHTML = `<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">Open invites</div>` +
+    box.innerHTML = `<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">${esc(t('servers.connect.open_invites'))}</div>` +
       invites.map((i) => `<div style="display:flex;gap:8px;align-items:center;font-size:12px;margin:2px 0">
         <span style="font-family:monospace">…${esc(i.codeHint)}</span>
-        <span style="color:var(--text-muted)">${i.workspaces === null ? 'every workspace' : `${esc(String(i.workspaces))} workspace(s)`},
-          until ${esc(new Date(i.expiresAt * 1000).toLocaleString())}${i.createdBy ? `, by ${esc(i.createdBy)}` : ''}</span>
-        <button class="btn btn-secondary btn-sm" data-cancel-invite="${esc(i.id)}">Cancel</button>
+        <span style="color:var(--text-muted)">${esc(i.workspaces === null ? t('servers.connect.every_ws') : tn('servers.connect.n_ws', i.workspaces))},
+          ${esc(t('servers.connect.until', { time: new Date(i.expiresAt * 1000).toLocaleString() }))}${i.createdBy ? `, ${esc(t('servers.connect.by', { name: i.createdBy }))}` : ''}</span>
+        <button class="btn btn-secondary btn-sm" data-cancel-invite="${esc(i.id)}">${esc(t('common.cancel'))}</button>
       </div>`).join('');
     box.querySelectorAll('[data-cancel-invite]').forEach((b) => b.addEventListener('click', async () => {
       try { await api.delete(`/mesh/uplink/invites/${encodeURIComponent(b.dataset.cancelInvite)}`); } catch (e) { /* already gone */ }
@@ -1396,10 +1378,9 @@ async function renderConnect(panel, caps) {
       out.innerHTML = `
         <div style="font-size:28px;letter-spacing:4px;font-family:monospace">${esc(r.code)}</div>
         <div style="color:var(--text-muted);font-size:12px">
-          On the replica, enter <strong>${esc(window.location.origin)}</strong> and this code
-          (or put them in its installer as PRIMARY_URL and REPLICA_JOIN_CODE). Valid once, until
-          ${esc(new Date(r.expiresAt * 1000).toLocaleString())}. It will copy
-          ${r.workspaces === null ? '<strong>every workspace, including ones created later</strong>' : `${esc(String(r.workspaces))} workspace(s)`}.
+          ${esc(t('servers.connect.invite_enter'))} <strong>${esc(window.location.origin)}</strong>
+          ${esc(t('servers.connect.invite_code_hint', { time: new Date(r.expiresAt * 1000).toLocaleString() }))}
+          ${r.workspaces === null ? `<strong>${esc(t('servers.connect.invite_all'))}</strong>` : esc(tn('servers.connect.n_ws', r.workspaces))}.
         </div>`;
       loadInvites();
     } catch (e) {
@@ -1411,7 +1392,7 @@ async function renderConnect(panel, caps) {
     btn.addEventListener('click', async () => {
       try {
         const r = await api.delete(`/mesh/uplink/${encodeURIComponent(btn.dataset.sever)}`);
-        showToast(r.note || 'Stopped reporting.');
+        showToast(r.note || t('servers.connect.stopped'));
         renderConnect(panel, await api.get('/mesh/capabilities'));
       } catch (e) { showToast(e.message, 'error'); }
     });
@@ -1437,21 +1418,21 @@ async function renderConnect(panel, caps) {
       const r = await api.get('/mesh/shareable-workspaces');
       const list = r.workspaces || [];
       holder.innerHTML = list.length
-        ? `<div style="font-size:13px;margin-bottom:4px">Which workspaces it may write to</div>` +
+        ? `<div style="font-size:13px;margin-bottom:4px">${esc(t('servers.wg.which_ws'))}</div>` +
           list.map((w) => `
             <label style="display:block;font-size:13px;margin:2px 0">
               <input type="checkbox" data-wws="${esc(w.id)}" ${chosen.has(w.id) ? 'checked' : ''}>
               ${esc(w.name)}${w.organization_name ? ` <span style="color:var(--text-muted)">— ${esc(w.organization_name)}</span>` : ''}
             </label>`).join('')
-        : '<div style="color:var(--text-muted);font-size:12px">You do not administer any workspace here.</div>';
+        : `<div style="color:var(--text-muted);font-size:12px">${esc(t('servers.wg.no_ws'))}</div>`;
     } catch (e) {
-      holder.innerHTML = '<div style="color:var(--text-muted);font-size:12px">Could not load workspaces.</div>';
+      holder.innerHTML = `<div style="color:var(--text-muted);font-size:12px">${esc(t('servers.wg.ws_failed'))}</div>`;
     }
   });
 
   const saveGrant = async (edgeId, body, box) => {
     const out = box.querySelector('[data-wout]');
-    out.textContent = 'Saving…';
+    out.textContent = t('common.saving');
     try {
       const r = await api.put(`/mesh/uplink/${encodeURIComponent(edgeId)}/write-grant`, body);
       /*
@@ -1459,7 +1440,7 @@ async function renderConnect(panel, caps) {
        * where the rule is enforced, so they cannot drift out of step with what was actually
        * granted — and this is the sentence the operator is agreeing to.
        */
-      showToast(r.note || 'Saved.');
+      showToast(r.note || t('servers.saved'));
       out.innerHTML = (r.consequences || []).map((c) => `<div style="font-size:12px">${esc(c)}</div>`).join('');
       renderConnect(panel, await api.get('/mesh/capabilities'));
     } catch (e) {
@@ -1476,7 +1457,7 @@ async function renderConnect(panel, caps) {
       try {
         const r = await api.put(`/mesh/uplink/${encodeURIComponent(cb.dataset.shareup)}/share-upward`,
                                 { allow: cb.checked });
-        showToast(r.note || 'Saved.');
+        showToast(r.note || t('servers.saved'));
       } catch (e) {
         cb.checked = !cb.checked;   // put it back: the server did not accept it
         showToast(e.message, 'error');
@@ -1494,18 +1475,18 @@ async function renderConnect(panel, caps) {
         const items = r.items || [];
         body.innerHTML = items.length
           ? `<div style="margin-bottom:6px">
-               ${esc(fmtBytes(r.totalBytes))} stored${r.unusedBytes
+               ${esc(t('servers.wg.stored_total', { bytes: fmtBytes(r.totalBytes) }))}${r.unusedBytes
                  /* Named separately because it is the number an operator can act on. */
-                 ? ` — <strong>${esc(fmtBytes(r.unusedBytes))} of it is not used by any playlist</strong>` : ''}.
+                 ? ` — <strong>${esc(t('servers.wg.stored_unused', { bytes: fmtBytes(r.unusedBytes) }))}</strong>` : ''}.
              </div>
              <div style="max-height:220px;overflow:auto">${items.map((i) => `
                <div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid var(--border)">
                  <span style="flex:1">${esc(i.filename || i.localId)}</span>
                  <span>${esc(fmtBytes(i.bytes))}</span>
-                 <span class="corp-chip">${i.inUse ? 'in use' : 'unused'}</span>
+                 <span class="corp-chip">${esc(i.inUse ? t('servers.wg.in_use') : t('servers.wg.unused'))}</span>
                </div>`).join('')}</div>
              <div style="margin-top:6px">${esc(r.note || '')}</div>`
-          : `<div>That server has not stored anything here.</div>`;
+          : `<div>${esc(t('servers.wg.stored_none'))}</div>`;
       } catch (e) {
         body.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`;
       }
@@ -1523,14 +1504,14 @@ async function renderConnect(panel, caps) {
         body.innerHTML = rows.length
           ? `<div style="max-height:240px;overflow:auto">${rows.map((e) => `
               <div style="padding:4px 0;border-bottom:1px solid var(--border)">
-                <span class="corp-chip">${e.applied ? 'applied' : 'refused'}</span>
+                <span class="corp-chip">${esc(e.applied ? t('servers.wg.applied') : t('servers.wg.refused'))}</span>
                 ${esc(e.what)}
                 <div style="font-size:11px">${e.at ? esc(new Date(e.at).toLocaleString()) : ''}</div>
               </div>`).join('')}</div>
              <div style="margin-top:6px">${esc(r.note || '')}</div>`
           /* ⚠️ "Nothing yet" rather than an empty box — an empty panel reads as broken, and the
              answer "they have not changed anything" is a real and reassuring one. */
-          : `<div>That server has not changed anything here.</div>
+          : `<div>${esc(t('servers.wg.log_none'))}</div>
              <div style="margin-top:6px">${esc(r.note || '')}</div>`;
       } catch (e) {
         body.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`;

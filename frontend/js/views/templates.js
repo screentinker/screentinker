@@ -42,10 +42,10 @@ async function TAPI(url, opts = {}) {
     ...opts,
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders(), ...(opts.headers || {}) },
   });
-  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Session expired'); }
+  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error(t('api.err.session_expired')); }
   const body = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const e = new Error(body.error || `Request failed (${r.status})`);
+    const e = new Error(body.error || t('common.request_failed_status', { status: r.status }));
     e.status = r.status;
     e.body = body;
     throw e;
@@ -662,7 +662,7 @@ function openImportModal(refresh) {
         body: file,
       });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || `Request failed (${r.status})`);
+      if (!r.ok) throw new Error(out.error || t('common.request_failed_status', { status: r.status }));
       if (out.bundle) {
         showToast(t('templates.toast_bundle', { catalog: out.bundle.catalog, n: out.bundle.templates, packages: out.bundle.packages }), 'success');
         activeTab = 'library';
