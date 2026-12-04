@@ -102,7 +102,7 @@ export async function render(container) {
         <!-- The plan belongs to the organization, not to the person looking at it. -->
         <p id="billingOrgNote" style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">
           ${esc(t('billing.org.belongs', { org: orgBilling.organization_name || '' }))}
-          ${orgBilling.can_manage || payRefusedText ? '' : `<br>${esc(paying ? t('billing.org.ask_owner', { owner: orgBilling.owner_name || '' }) : t('billing.org.anyone_can_buy'))}`}
+          ${orgBilling.can_manage || payRefusedText ? '' : `<br>${esc(paying ? t('billing.org.ask_owner', { owner: orgBilling.owner_name || t('billing.pay_refused.its_owner') }) : t('billing.org.anyone_can_buy'))}`}
         </p>` : ''}
         ${payRefusedText ? `<p id="billingPayRefused" style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">${esc(payRefusedText)}</p>` : ''}
         <div style="display:flex;align-items:center;gap:16px;margin-bottom:16px">

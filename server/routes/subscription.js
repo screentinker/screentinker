@@ -53,7 +53,9 @@ function billingContext(req, subject) {
   const owner = org ? db.prepare('SELECT name, email FROM users WHERE id = ?').get(org.owner_user_id) : null;
   return {
     scope: 'org', organization_id: subject.orgId, organization_name: org ? org.name : null,
-    owner_name: owner ? (owner.name || owner.email) : null,
+    // Display name only. Members may read this, and the owner's email is not theirs to see; the
+    // page says "its owner" when there is no name.
+    owner_name: owner && owner.name ? owner.name : null,
     ...payability(req),
     can_manage: !!org && (org.owner_user_id === req.user.id || role === 'org_owner' || role === 'org_admin'),
   };
