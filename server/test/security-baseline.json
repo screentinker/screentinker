@@ -427,7 +427,7 @@
   "server-html-interp|server/routes/widgets.js|`<!DOCTYPE html><html><head><style> * { margin:0; padding:0; box-sizing:border-box; } html, body { width:100vw; height:100vh; overflow:hidden; } /* The wrapper ": 1,
   "server-html-interp|server/routes/widgets.js|`<h1 class=\"st-title\">${escapeHtml(title)}</h1><div class=\"st-sub\">${escapeHtml(timezone)}</div><div class=\"st-empty\"><strong>${current ? 'BUSY' : 'AVAILABLE'}<": 1,
   "server-html-interp|server/routes/widgets.js|`<script> (function () { var mode = ${JSON.stringify(overflowMode)}; var wrap = document.getElementById('st-wrap'); if (!wrap) return; var anim = null; function": 1,
-  "server-html-interp|server/server.js|`<code>${base}/player</code> to run the web player instead.</p>`": 1,
+  "server-html-interp|server/server.js|`<code>${base}/player</code> in the panel’s Web Browser app to run the web player instead. URL Launcher cannot open that address; it only installs a signed app.": 1,
   "server-html-interp|server/server.js|`<entry-host>${base}</entry-host>`": 1,
   "server-html-interp|server/server.js|`<h2>${local.exists ? 'Other install routes' : 'Install'}</h2><p>Download <a href=\"${base}/webos/ScreenTinker.ipk\">ScreenTinker.ipk</a> and install it on the pa": 1,
   "server-html-interp|server/server.js|`<h2>USB, Local application mode</h2><p>Download <a href=\"${base}/webos/com.lg.app.signage.ipk\">com.lg.app.signage.ipk</a>. Keep that file name: the panel insta": 1,
