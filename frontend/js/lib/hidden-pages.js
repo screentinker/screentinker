@@ -20,6 +20,20 @@ export function isPageHidden(user, page) {
   return !!user && Array.isArray(user.hidden_pages) && user.hidden_pages.includes(page);
 }
 
+/** The same, for the signed-in account as cached by app.js (localStorage 'user'). Never throws. */
+export function isPageHiddenNow(page) {
+  try { return isPageHidden(JSON.parse(localStorage.getItem('user') || 'null'), page); } catch { return false; }
+}
+
+/*
+ * Widget types that belong to a hidden page: their editors read that page's API, which answers 404.
+ * Widgets that already exist keep playing; only creating a new one is not offered.
+ */
+const WIDGET_TYPE_PAGE = { queue: 'queue', curbside: 'curbside' };
+export function widgetTypeHiddenNow(type) {
+  return !!WIDGET_TYPE_PAGE[type] && isPageHiddenNow(WIDGET_TYPE_PAGE[type]);
+}
+
 /** The hidden page this hash would open, or null. */
 export function hiddenPageForHash(user, hash) {
   if (!user || !Array.isArray(user.hidden_pages)) return null;

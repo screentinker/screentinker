@@ -7,7 +7,7 @@ router.use(require('../lib/backstop-limiter'));
  * screen plays (GET /:id/render, framed by a "Kiosk: <name>" webpage widget): hiding the page must
  * not blank a screen that is showing one.
  */
-router.use(require('../lib/hidden-pages').unlessHidden('hideKiosk', (req) => req.method === 'GET' && /^\/[^/]+\/render\/?$/.test(req.path)));
+router.use(require('../lib/hidden-pages').unlessHidden('hideKiosk', require('../lib/hidden-pages').isKioskRender));
 const { v4: uuidv4 } = require('uuid');
 const { db } = require('../db/database');
 const { PLATFORM_ROLES, ELEVATED_ROLES } = require('../middleware/auth');

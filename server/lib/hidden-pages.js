@@ -71,4 +71,20 @@ function unlessHidden(configKey, except) {
   };
 }
 
-module.exports = { PAGES, ENV, envFlag, fromEnv, hiddenPages, mixerAvailable, unlessHidden };
+/** GET or HEAD /<id>/render, relative to the kiosk mount: the page a screen plays. Never hidden. */
+function isKioskRender(req) {
+  return (req.method === 'GET' || req.method === 'HEAD') && /^\/[^/]+\/render\/?$/.test(req.path);
+}
+
+/*
+ * The gate server.js puts FIRST on a mount from config/api-surface.js that has `hiddenBy`, before
+ * auth and resolveTenancy. resolveTenancy forwards a write on a copied workspace to the primary
+ * (lib/replica-proxy.js), so a gate inside the router alone let a replica with the switch on pass a
+ * hidden feature's write to a primary without it. Returns null for a mount nothing hides.
+ */
+function mountGate(entry) {
+  if (!entry || !entry.hiddenBy) return null;
+  return unlessHidden(entry.hiddenBy, entry.renderBypass ? isKioskRender : undefined);
+}
+
+module.exports = { PAGES, ENV, envFlag, fromEnv, hiddenPages, mixerAvailable, unlessHidden, isKioskRender, mountGate };

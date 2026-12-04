@@ -2542,12 +2542,16 @@ app.use('/api/news-feeds/preview', rateLimit(60000, 60));
   tplPublic.get(/^\/asset\/[0-9a-f]{64}\/.+$/, (req, res, next) => tplRoutes.handle(req, res, next));
   app.use('/api/templates', rateLimit(60000, 120), tplPublic);
 }
+// #1069: a mount an ST_HIDE_* switch hides answers 404 before auth and resolveTenancy, so a replica
+// never forwards a hidden feature's write to its primary (lib/hidden-pages.js mountGate).
+const { mountGate } = require('./lib/hidden-pages');
+const withHiddenGate = (r, ...handlers) => { const g = mountGate(r); return g ? [g, ...handlers] : handlers; };
 for (const r of PUBLIC_ROUTERS) {
   // renderBypass routers let the public /:id/render through (req._skipAuth) before bearerAuth.
   const front = r.renderBypass
     ? (req, res, next) => { if (req._skipAuth) return next(); bearerAuth(req, res, next); }
     : bearerAuth;
-  app.use(r.path, front, resolveTenancy, tokenScopeGate, require(r.mod));
+  app.use(r.path, ...withHiddenGate(r, front, resolveTenancy, tokenScopeGate, require(r.mod)));
 }
 for (const r of JWT_ONLY_ROUTERS) {
   // tenancy routers act on the caller's active workspace; the rest (workspaces, admin)
@@ -2557,8 +2561,8 @@ for (const r of JWT_ONLY_ROUTERS) {
   const gate = r.path === '/api/provision'
     ? (mw) => (req, res, next) => (isTokenPairRequest(req) ? next() : mw(req, res, next))
     : (mw) => mw;
-  if (r.tenancy) app.use(r.path, gate(requireAuth), gate(resolveTenancy), gate(require(r.mod)));
-  else app.use(r.path, gate(requireAuth), gate(require(r.mod)));
+  if (r.tenancy) app.use(r.path, ...withHiddenGate(r, gate(requireAuth), gate(resolveTenancy), gate(require(r.mod))));
+  else app.use(r.path, ...withHiddenGate(r, gate(requireAuth), gate(require(r.mod))));
 }
 for (const r of AGENCY_ROUTERS) {
   // #73: capability-restricted token surface. bearerAuth + resolveTenancy + agencyGate

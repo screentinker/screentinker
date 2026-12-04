@@ -39,12 +39,10 @@ import {
   countIn as countInTree, pathTo as pathToTree, unfiledCount as unfiledCountOf,
 } from '../lib/folder-tree.js';
 import { t, tn } from '../i18n.js';
-import { isPageHidden } from '../lib/hidden-pages.js';
+import { isPageHiddenNow } from '../lib/hidden-pages.js';
 
 // #1069: with ST_HIDE_KIOSK the kiosk pages are not offered here either (their API answers 404).
-function kioskHidden() {
-  try { return isPageHidden(JSON.parse(localStorage.getItem('user') || 'null'), 'kiosk'); } catch { return false; }
-}
+const kioskHidden = () => isPageHiddenNow('kiosk');
 
 /** Can this library item go in a head office slot? Mirrors server lib/corporate/compose.js isUnboundedItem. */
 function slotPlayableItem(item, allowVideo) {

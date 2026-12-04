@@ -66,7 +66,7 @@ import { t } from './i18n.js';
 import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
-import { hiddenPageForHash, syncHiddenNav } from './lib/hidden-pages.js';
+import { hiddenPageForHash, syncHiddenNav, mixerAvailable } from './lib/hidden-pages.js';
 import * as simpleHome from './views/simple-home.js';
 import { installPlanNudges, updateTrialBanner } from './components/plan-nudges.js';
 import { maybeShowFeedbackPrompt, openFeedback } from './components/feedback-prompt.js';
@@ -405,7 +405,9 @@ async function refreshCurrentUser() {
     // through to the home page. Now that it has said so, show the page that was asked for.
     if (hash.startsWith('#/plugins/') && pluginPagesEnabled(fresh) && !selectedRemoteOrg() && currentView !== pluginPage) route();
     // #1069: and a hidden page opened from a cached account that did not know it was hidden yet.
-    else if (hiddenPageForHash(fresh, hash)) route();
+    // That includes the Broadcast home: #/ IS the mixer desk there, and hiddenPageForHash('#/') is
+    // null, so a desk still showing once /me says the mixer is gone is sent to the normal home.
+    else if (hiddenPageForHash(fresh, hash) || (currentView === mixer && !mixerAvailable(fresh))) route();
   } catch {}
 }
 
@@ -797,7 +799,8 @@ function route() {
   });
 
   // Route to view
-  if ((hash === '#/' || hash === '#' || hash === '') && document.documentElement.classList.contains('ui-broadcast')) {
+  if ((hash === '#/' || hash === '#' || hash === '') && document.documentElement.classList.contains('ui-broadcast')
+      && mixerAvailable(getCurrentUser())) {
     // Broadcast view: the desk is home. Screens and Settings are at the foot of its menu.
     currentView = mixer;
     mixer.render(app);

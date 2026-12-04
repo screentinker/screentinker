@@ -21,6 +21,9 @@
 //   tenancy:      JWT-only router also runs resolveTenancy (acts on the caller's active
 //                 workspace). Routers without it target a workspace by URL/body param
 //                 and are gated per-handler (e.g. canAdminWorkspace).
+//   hiddenBy:     #1069: the config key (lib/hidden-pages.js) whose ST_HIDE_* switch makes the
+//                 whole mount answer 404. Checked FIRST, before auth and resolveTenancy, so a
+//                 replica never forwards a hidden feature's write to its primary.
 
 const PUBLIC_ROUTERS = [
   { path: '/api/devices',     mod: './routes/devices' },
@@ -48,10 +51,10 @@ const PUBLIC_ROUTERS = [
   { path: '/api/approvals',   mod: './routes/approvals' },
   { path: '/api/revisions',   mod: './routes/revisions' },
   { path: '/api/activity',    mod: './routes/activity' },
-  { path: '/api/kiosk',       mod: './routes/kiosk', renderBypass: true },
+  { path: '/api/kiosk',       mod: './routes/kiosk', renderBypass: true, hiddenBy: 'hideKiosk' },
   { path: '/api/pip',         mod: './routes/pip' },
   // The vision mixer: put a source on air on several screens at once (routes/mixer.js).
-  { path: '/api/mixer',       mod: './routes/mixer' },
+  { path: '/api/mixer',       mod: './routes/mixer', hiddenBy: 'hideMixer' },
   // Data Sources (iCal, APIs, etc.) for dynamic slide template interpolation
   { path: '/api/data-sources', mod: './routes/data-sources' },
   // Trigger DEFINITIONS. ⚠️ Public (token-reachable) on purpose — an integrator provisioning a site
@@ -93,7 +96,7 @@ const PUBLIC_ROUTERS = [
 
 const JWT_ONLY_ROUTERS = [
   // Stream outputs of the vision mixer: holds stream keys and starts encoders, so session only.
-  { path: '/api/stream-out',  mod: './routes/stream-out',   tenancy: true },
+  { path: '/api/stream-out',  mod: './routes/stream-out',   tenancy: true, hiddenBy: 'hideMixer' },
   /*
    * Hosted AI images paid in org credits (docs/ai-credits.md). BEFORE /api/ai: Express walks mounts
    * in order, and listing it after would run /api/ai's auth + tenancy first for every hosted call.
@@ -217,13 +220,13 @@ const JWT_ONLY_ROUTERS = [
    * staff link, which is a credential. The customer page, the staff link and the widget's poll are
    * mounted separately in server.js (/api/public/queue, /api/widgets/:id/queue.json).
    */
-  { path: '/api/queues', mod: './routes/queues', tenancy: true },
+  { path: '/api/queues', mod: './routes/queues', tenancy: true, hiddenBy: 'hideQueue' },
   /*
    * Curbside pickup (lib/curbside). JWT only, for the same reason as queues: the answer to a member
    * who can write carries the staff link. The customer page, the staff link and the widget's poll are
    * mounted separately in server.js (/api/public/curbside, /api/widgets/:id/curbside.json).
    */
-  { path: '/api/curbside', mod: './routes/curbside', tenancy: true },
+  { path: '/api/curbside', mod: './routes/curbside', tenancy: true, hiddenBy: 'hideCurbside' },
   /*
    * Audience counting (lib/audience.js). JWT only: switching a screen's camera on is a privacy
    * decision for an org owner or admin, never something an API token can do.

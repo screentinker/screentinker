@@ -64,13 +64,19 @@ before(async () => {
   app.set('trust proxy', true);
   app.use(express.json());
   app.use('/api/auth', require('../routes/auth'));
-  app.use('/api/queues', requireAuth, resolveTenancy, require('../routes/queues'));
+  // Mounted as server.js mounts them: the hidden-page gate FIRST, then auth and tenancy (which is
+  // where a replica forwards writes to its primary), then the router.
+  const { PUBLIC_ROUTERS, JWT_ONLY_ROUTERS } = require('../config/api-surface');
+  const entry = (p) => [...PUBLIC_ROUTERS, ...JWT_ONLY_ROUTERS].find((r) => r.path === p);
+  const gated = (p, ...handlers) => { const g = hp.mountGate(entry(p)); assert.ok(g, `${p} has a hidden-page gate`); app.use(p, g, ...handlers); };
+  gated('/api/queues', requireAuth, resolveTenancy, require('../routes/queues'));
   app.use('/api/public/queue', require('../routes/queue-public'));
-  app.use('/api/curbside', requireAuth, resolveTenancy, require('../routes/curbside'));
+  gated('/api/curbside', requireAuth, resolveTenancy, require('../routes/curbside'));
   app.use('/api/public/curbside', require('../routes/curbside-public'));
   app.get('/api/kiosk/:id/render', (rq, rs, next) => { rq._skipAuth = true; next(); });
-  app.use('/api/kiosk', (rq, rs, next) => (rq._skipAuth ? next() : requireAuth(rq, rs, () => resolveTenancy(rq, rs, next))), require('../routes/kiosk'));
-  app.use('/api/mixer', requireAuth, resolveTenancy, require('../routes/mixer'));
+  gated('/api/kiosk', (rq, rs, next) => (rq._skipAuth ? next() : requireAuth(rq, rs, () => resolveTenancy(rq, rs, next))), require('../routes/kiosk'));
+  gated('/api/mixer', requireAuth, resolveTenancy, require('../routes/mixer'));
+  assert.equal(entry('/api/stream-out').hiddenBy, 'hideMixer', 'stream outputs go with the mixer');
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -177,6 +183,7 @@ test('kiosk: the management API is hidden, the render screens play keeps working
     const render = await fetch(`${base}/api/kiosk/${id}/render`);
     assert.equal(render.status, 200, 'a screen still renders the kiosk page');
     assert.match(await render.text(), /Menu/);
+    assert.equal((await fetch(`${base}/api/kiosk/${id}/render`, { method: 'HEAD' })).status, 200, 'HEAD too');
   });
   assert.equal((await req('GET', `/api/kiosk/${id}`)).status, 200, 'back when the switch is off');
 });
@@ -207,6 +214,39 @@ test('mixer: the API and the Broadcast view go while hidden, on top of the self-
   assert.equal(hp.mixerAvailable(), true);
 });
 
+test('scale-out: on a replica, a hidden feature 404s HERE instead of being forwarded to the primary', async () => {
+  reset();
+  const q = (await req('POST', '/api/queues', { body: { name: 'Replica desk', timezone: 'UTC' } })).body;
+  const l = (await req('POST', '/api/curbside', { body: { name: 'Replica lot', timezone: 'UTC', spots_count: 2 } })).body;
+  const before = { queues: db.prepare('SELECT COUNT(*) AS n FROM queues').get().n, lots: db.prepare('SELECT COUNT(*) AS n FROM curbside_locations').get().n };
+  db.prepare('UPDATE workspaces SET origin_node_id = ? WHERE id = ?').run('primary-node-uuid', WS);
+  try {
+    // Switch off: the write is taken by the replica proxy (no PRIMARY_URL here, so 409). Proof that
+    // the proxy runs on these mounts, so a gate inside the router alone would come too late.
+    const proxied = await req('POST', '/api/queues', { body: { name: 'x', timezone: 'UTC' } });
+    assert.equal(proxied.status, 409);
+    assert.equal(proxied.body.code, 'read_only_replica');
+    for (const [key, m, p, body] of [
+      ['hideQueue', 'POST', '/api/queues', { name: 'x', timezone: 'UTC' }],
+      ['hideQueue', 'DELETE', `/api/queues/${q.id}`],
+      ['hideCurbside', 'POST', '/api/curbside', { name: 'x', timezone: 'UTC' }],
+      ['hideCurbside', 'DELETE', `/api/curbside/${l.id}`],
+      ['hideKiosk', 'POST', '/api/kiosk', { name: 'x', config: {} }],
+      ['hideMixer', 'POST', '/api/mixer/take', { device_ids: [], playlist_id: 'x' }],
+    ]) {
+      await withHidden(key, async () => {
+        const r = await req(m, p, { body });
+        assert.equal(r.status, 404, `${key}: ${m} ${p} answered ${r.status} ${JSON.stringify(r.body)}`);
+        assert.deepEqual(r.body, NOT_FOUND);
+      });
+    }
+  } finally {
+    db.prepare('UPDATE workspaces SET origin_node_id = NULL WHERE id = ?').run(WS);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM queues').get().n, before.queues);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM curbside_locations').get().n, before.lots);
+});
+
 test('dashboard helper: nav ids, routes and the mixer rule (frontend/js/lib/hidden-pages.js)', async () => {
   const F = await import('../../frontend/js/lib/hidden-pages.js');
   const none = { self_hosted: true, hidden_pages: [] };
@@ -224,6 +264,22 @@ test('dashboard helper: nav ids, routes and the mixer rule (frontend/js/lib/hidd
   assert.equal(F.mixerAvailable({ self_hosted: true, hidden_pages: ['mixer'] }), false);
   assert.equal(F.mixerAvailable({ self_hosted: false, hidden_pages: [] }), false);
   assert.equal(F.mixerAvailable(null), false);
+  // The widget picker reads the cached account: Queue and Curbside are not offered while hidden.
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  let stored = JSON.stringify({ hidden_pages: ['queue'] });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => stored } });
+  try {
+    assert.equal(F.widgetTypeHiddenNow('queue'), true);
+    assert.equal(F.widgetTypeHiddenNow('curbside'), false);
+    assert.equal(F.widgetTypeHiddenNow('clock'), false);
+    stored = JSON.stringify({ hidden_pages: ['curbside', 'kiosk'] });
+    assert.equal(F.widgetTypeHiddenNow('curbside'), true);
+    assert.equal(F.isPageHiddenNow('kiosk'), true);
+    stored = '{not json';
+    assert.equal(F.widgetTypeHiddenNow('queue'), false, 'a broken cache hides nothing');
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
+  }
 });
 
 /*
@@ -253,15 +309,36 @@ describe('the real server with every ST_HIDE_* switch on', () => {
     await assert.rejects(srv.api('GET', '/curbside'), /-> 404/);
     await assert.rejects(srv.api('GET', '/kiosk'), /-> 404/);
     await assert.rejects(srv.api('GET', '/mixer'), /-> 404/);
+    await assert.rejects(srv.api('GET', '/stream-out'), /-> 404/);
     // Walls and QR codes hide the page only: other pages and screens still use their APIs.
     assert.ok(Array.isArray(await srv.api('GET', '/walls')));
     assert.ok(await srv.api('GET', '/qr-links'));
+  });
+
+  test('a replica 404s a hidden feature\'s write itself, through server.js\'s mounts', async () => {
+    const me = await srv.api('GET', '/auth/me');
+    const Database = require('better-sqlite3');
+    const sdb = new Database(path.join(srv.dataDir, 'db', 'remote_display.db'));
+    try {
+      sdb.pragma('busy_timeout = 5000');
+      sdb.prepare('UPDATE workspaces SET origin_node_id = ? WHERE id = ?').run('primary-node-uuid', me.current_workspace_id);
+      for (const p of ['/api/queues', '/api/curbside', '/api/kiosk', '/api/stream-out']) {
+        const r = await fetch(srv.base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + srv.token }, body: '{"name":"x"}' });
+        assert.equal(r.status, 404, p);
+        assert.deepEqual(await r.json(), NOT_FOUND, p);
+      }
+    } finally {
+      sdb.prepare('UPDATE workspaces SET origin_node_id = NULL WHERE id = ?').run(me.current_workspace_id);
+      sdb.close();
+    }
   });
 
   test('the kiosk render route still reaches its handler (screens are not cut off)', async () => {
     const r = await fetch(srv.base + '/api/kiosk/no-such-page/render');
     assert.equal(r.status, 404);
     assert.equal(await r.text(), 'Page not found', 'the render handler answered, not the hidden-page gate');
+    assert.equal((await fetch(srv.base + '/api/kiosk/no-such-page/render', { method: 'HEAD' })).status, 404);
+    assert.equal((await fetch(srv.base + '/api/kiosk/no-such-page/render', { method: 'HEAD' })).headers.get('content-type')?.startsWith('application/json'), false, 'HEAD reaches the handler too');
   });
 
   test('the customer and staff pages are not served', async () => {
