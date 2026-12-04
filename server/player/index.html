@@ -11760,6 +11760,15 @@
     }
 
     // ==================== Keyboard shortcuts ====================
+    // webOS: when keyboard focus sits inside this frame the shell never sees the remote's Back key,
+    // so its setup screen could not be opened. Hand Back to the shell (host:back), which does what
+    // its own Back handler does.
+    document.addEventListener('keydown', (e) => {
+      if ((e.keyCode === 461 || e.key === 'GoBack') && HOST && HOST.platform === 'webos') {
+        e.preventDefault();
+        HOST.send({ type: 'host:back' });
+      }
+    });
     document.addEventListener('keydown', (e) => {
       if (pinPromptOpen) {
         // While the prompt is up it owns the keyboard: Esc cancels it rather than reopening it, and

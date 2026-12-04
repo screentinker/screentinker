@@ -10,6 +10,7 @@
  *
  * Protocol (player -> shell): { source:'screentinker-player', type:'host:hello' }
  *                             { source:'screentinker-player', type:'host:command', action, payload }
+ *                             { source:'screentinker-player', type:'host:back' }
  *          (shell -> player): { source:'screentinker-host', type:'host:ready', platform, capabilities, info }
  *                             { source:'screentinker-host', type:'host:result', action, ok, error }
  *                             { source:'screentinker-host', type:'host:key', key, keyCode }
@@ -194,6 +195,7 @@
     if (!d || d.source !== 'screentinker-player') return;
     if (d.type === 'host:hello') { markPlayerReady(); announce(); }
     else if (d.type === 'host:command' && typeof d.action === 'string') onCommand(d.action, d.payload);
+    else if (d.type === 'host:back') onBack();
   });
 
   // ---------------------------------------------------------------- self-update
@@ -297,11 +299,17 @@
     mountPlayer();
   });
 
+  // Back toggles the setup screen. It arrives here directly, or from the player as host:back when
+  // keyboard focus sits inside the player frame (the shell's document then sees no keys at all).
+  function onBack() {
+    if ($('setup').classList.contains('hidden')) showSetup(!!serverUrl);
+    else if (serverUrl) { $('setup').classList.add('hidden'); }
+  }
+
   document.addEventListener('keydown', function (ev) {
     if (ev.keyCode === BACK_KEY || ev.key === 'GoBack') {
       ev.preventDefault();
-      if ($('setup').classList.contains('hidden')) showSetup(!!serverUrl);
-      else if (serverUrl) { $('setup').classList.add('hidden'); }
+      onBack();
       return;
     }
     // Keyboard focus stays on this document, not the player frame, so the player never sees the
