@@ -37,6 +37,7 @@ const FEATURES = {
   alert_channels:   { category: 'alerts' },
   automation:       { category: 'alerts' },
   sso:              { category: 'identity' },
+  directory_sign_in: { category: 'identity' },
   storage:          { category: 'infrastructure' },
   mesh:             { category: 'infrastructure' },
   site_cache:       { category: 'infrastructure' },
@@ -77,6 +78,8 @@ const FILES = {
   'lib/alert-channels.js': 'alert_channels', 'routes/alert-channels.js': 'alert_channels',
   'routes/zapier.js': 'automation', 'routes/automation.js': 'automation',
   'lib/oidc.js': 'sso', 'lib/oidc-providers.js': 'sso', 'routes/org-sso.js': 'sso',
+  // #993: an organization's Active Directory / LDAP server, over LDAPS or StartTLS (raw TLS sockets).
+  'lib/ldap-auth.js': 'directory_sign_in',
   'lib/replica-proxy.js': 'scale_out',
   'lib/go2rtc.js': 'live_video', 'lib/live-publish.js': 'live_video', 'lib/live-publish-ws.js': 'live_video',
   'lib/telemetry.js': 'telemetry',

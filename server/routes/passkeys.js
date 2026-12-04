@@ -384,6 +384,8 @@ module.exports = function passkeyRoutes({ issueSession, logFailedLogin, ensureVe
     let decoded;
     try { decoded = verifyMfaPendingToken(token); } catch { res.status(401).json({ error: 'mfa session expired' }); return null; }
     if (!decoded.mfa_pending || !decoded.id) { res.status(401).json({ error: 'invalid mfa token' }); return null; }
+    // #993: a directory (LDAP) sign-in has deferred writes only /totp/verify finishes; not here.
+    if (decoded.fed) { res.status(401).json({ error: 'invalid mfa token' }); return null; }
     if (totpLockout.isLocked(decoded.id)) { res.status(429).json({ error: 'Too many invalid codes. Try again later.' }); return null; }
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(decoded.id);
     if (!user || !user.totp_enabled) { res.status(401).json({ error: 'invalid mfa token' }); return null; }

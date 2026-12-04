@@ -100,9 +100,11 @@ function bumpTokenVersion(userId) {
 // Two independent guards keep it off session paths: the mfa_pending check in
 // resolveSessionUser, and the audience below (which verifyToken refuses outright, so
 // even a caller that skips resolveSessionUser cannot accept this token).
-function generateMfaPendingToken(user) {
+// `fed` (#993): a directory (LDAP) sign-in waiting for this second step, finished by /totp/verify.
+// Signed with the rest, so the browser cannot change which provider or subject it names.
+function generateMfaPendingToken(user, { fed = null } = {}) {
   return jwt.sign(
-    { id: user.id, mfa_pending: true },
+    { id: user.id, mfa_pending: true, ...(fed ? { fed } : {}) },
     config.jwtSecret,
     { algorithm: 'HS256', expiresIn: '5m', audience: MFA_TOKEN_AUDIENCE }
   );

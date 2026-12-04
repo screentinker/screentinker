@@ -105,8 +105,92 @@ function publicOrigin(req) {
   return configured || `${req.protocol}://${req.get('host')}`;
 }
 
+/*
+ * #993: LDAP / Active Directory fields from a create/update body (lib/ldap-auth.js), merged onto the
+ * stored settings for an update so a partial body changes only what it names. Returns
+ * { config, bindPassword, changed } or { error }. `bindPassword` is undefined when the body leaves the
+ * stored one alone (absent or blank: the API never returns it, so a form cannot round-trip it).
+ */
+const LDAP_FIELDS = ['url', 'starttls', 'ca_cert', 'bind_dn', 'search_base', 'search_filter',
+  'email_attribute', 'name_attribute', 'group_dn', 'max_attempts', 'window_minutes'];
+function ldapFieldsFrom(body, existing = null) {
+  const ldapAuth = require('../lib/ldap-auth');
+  const b = body || {};
+  const stored = existing ? ldapAuth.parseStoredConfig(existing.ldap_config) : {};
+  const merged = { ...stored };
+  let supplied = false;
+  for (const k of LDAP_FIELDS) {
+    if (b[k] === undefined || b[k] === null) continue;
+    supplied = true;
+    merged[k] = b[k];
+  }
+  const pw = typeof b.bind_password === 'string' ? b.bind_password : '';
+  // A save that touches no directory setting (rename, enable, disable, domains) keeps the stored
+  // settings as they are, so a policy change since (OUTBOUND_ALLOW_HOSTS) cannot block disabling it.
+  if (existing && !supplied && !pw) return { config: stored, bindPassword: undefined, changed: [] };
+  const v = ldapAuth.validateConfig(merged);
+  if (v.error) return { error: v.error };
+  if (!existing && !pw) return { error: 'The bind password (the service account\u2019s password) is required.' };
+  if (pw.length > 1024) return { error: 'The bind password is too long.' };
+  // Compared after normalising, so a form that sends back what it was given changes nothing.
+  const changed = existing
+    ? LDAP_FIELDS.filter((k) => String(v.config[k] ?? '') !== String(stored[k] ?? ''))
+    : [];
+  /*
+   * ⚠️ WHERE the stored password goes, and what it is sent to, are part of the secret. Without this,
+   * an org admin (or anyone holding an org admin's session) could point the URL at their own ldaps://
+   * host with their own CA, keep the password blank, press Test, and receive the real service
+   * account's password in the bind. So a change to the server, its TLS, its CA or the bind DN needs
+   * the password typed again: whoever does it must already know it.
+   */
+  const retargeted = changed.filter((k) => ['url', 'starttls', 'ca_cert', 'bind_dn'].includes(k));
+  if (existing && retargeted.length && !pw) {
+    return { error: 'Enter the bind password again: it is required when the server URL, StartTLS, CA certificate or bind DN changes.', code: 'bind_password_required' };
+  }
+  if (pw) changed.push('bind_password');
+  return { config: v.config, bindPassword: pw || undefined, changed };
+}
+
+/*
+ * #993: "Test connection" for a directory provider opens real connections and binds, so it is rate
+ * limited per organization and per admin (in memory, sliding window), on top of the route limit.
+ * Returns the seconds to wait, or 0.
+ */
+const LDAP_TEST_MAX = 10;
+const LDAP_TEST_WINDOW_MS = 10 * 60 * 1000;
+const ldapTests = new Map();   // 'org:<id>' | 'user:<id>' -> [timestamps]
+function ldapTestLimited(orgId, userId, now = Date.now()) {
+  const keys = [`org:${orgId}`, `user:${userId}`];
+  const lists = keys.map((k) => (ldapTests.get(k) || []).filter((t) => t > now - LDAP_TEST_WINDOW_MS));
+  const full = lists.find((l) => l.length >= LDAP_TEST_MAX);
+  if (full) return Math.max(1, Math.ceil((full[0] + LDAP_TEST_WINDOW_MS - now) / 1000));
+  keys.forEach((k, i) => ldapTests.set(k, [...lists[i], now]));
+  return 0;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, l] of ldapTests) if (!l.some((t) => t > now - LDAP_TEST_WINDOW_MS)) ldapTests.delete(k);
+}, LDAP_TEST_WINDOW_MS).unref();
+
 /** Never let a secret out of the API, in either direction of a round trip. */
 function toPublic(row, req = null) {
+  if (row.kind === 'ldap') {
+    const c = require('../lib/ldap-auth').parseStoredConfig(row.ldap_config);
+    return {
+      id: row.id, slug: row.slug, name: row.name, kind: 'ldap',
+      url: c.url, starttls: !!c.starttls,
+      // Whether a CA is pinned, not the PEM: nothing to hide, but nothing the form needs either.
+      has_ca_cert: !!c.ca_cert,
+      bind_dn: c.bind_dn,
+      // ⚠️ Only whether one is set. The password itself never leaves the server.
+      has_bind_password: !!row.ldap_bind_password_enc,
+      search_base: c.search_base, search_filter: c.search_filter,
+      email_attribute: c.email_attribute, name_attribute: c.name_attribute, group_dn: c.group_dn || '',
+      max_attempts: c.max_attempts, window_minutes: c.window_minutes,
+      email_domains: row.email_domains, enabled: !!row.enabled,
+      domains: domainsFor(row.id),
+    };
+  }
   if (row.kind === 'saml') {
     const saml = require('../lib/saml');
     const origin = req ? publicOrigin(req) : '';
@@ -493,6 +577,7 @@ router.get('/:orgId/sso', requireOrgAdmin, (req, res) => {
 
 router.post('/:orgId/sso', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(async (req, res) => {
   if ((req.body || {}).kind === 'saml') return createSamlProvider(req, res);
+  if ((req.body || {}).kind === 'ldap') return createLdapProvider(req, res);
   const { name, issuer, client_id: clientId, client_secret: clientSecret, scopes, email_domains: domains } = req.body || {};
   if (!name || !issuer || !clientId) {
     return res.status(400).json({ error: 'name, issuer and client_id are required' });
@@ -553,6 +638,40 @@ router.post('/:orgId/sso', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(asy
   res.status(201).json(toPublic(db.prepare('SELECT * FROM org_sso_providers WHERE id = ?').get(id), req));
 }));
 
+/** #993: create an LDAP provider: same domain claiming, transaction and audit trail as the others. */
+function createLdapProvider(req, res) {
+  const { name, email_domains: domains } = req.body || {};
+  if (!name) return res.status(400).json({ error: 'name is required' });
+  const f = ldapFieldsFrom(req.body);
+  if (f.error) return res.status(400).json({ error: f.error });
+  let cleanDomains;
+  try { cleanDomains = normaliseDomains(domains); assertDomainsFree(cleanDomains, req.orgId, null); }
+  catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  const id = crypto.randomUUID();
+  const slug = newSlug();
+  let newlyClaimed = [];
+  try {
+    db.transaction(() => {
+      assertDomainsFree(cleanDomains, req.orgId, null);
+      db.prepare(`INSERT INTO org_sso_providers (id, organization_id, slug, name, issuer, client_id, client_secret_enc, scopes, email_domains, enabled, kind, ldap_config, ldap_bind_password_enc)
+        VALUES (?, ?, ?, ?, ?, '', NULL, '', ?, 1, 'ldap', ?, ?)`)
+        .run(id, req.orgId, slug, String(name).trim(), f.config.url, cleanDomains,
+          JSON.stringify(f.config), secretbox.encrypt(f.bindPassword));
+      newlyClaimed = syncDomains(id, req.orgId, cleanDomains);
+    })();
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    console.error('[org-sso] LDAP create failed:', e.message);
+    return res.status(500).json({ error: 'Could not save that provider' });
+  }
+  notifyOperatorOfClaim(req, { domains: newlyClaimed, orgId: req.orgId, providerName: String(name).trim() });
+  // What was configured, never the password: the settings are not secret, and the URL and base say
+  // which directory this organization now trusts.
+  logActivity(req.user.id, 'org_sso_created',
+    `${name} (${slug}, LDAP ${f.config.url}${f.config.starttls ? ' StartTLS' : ''}) org=${req.orgId}`, null, getClientIp(req));
+  res.status(201).json(toPublic(db.prepare('SELECT * FROM org_sso_providers WHERE id = ?').get(id), req));
+}
+
 /** Create a SAML provider: same domain claiming, transaction and audit trail as an OIDC one. */
 function createSamlProvider(req, res) {
   const { name, email_domains: domains } = req.body || {};
@@ -604,14 +723,21 @@ router.put('/:orgId/sso/:id', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(
   }
 
   const isSaml = existing.kind === 'saml';
+  const isLdap = existing.kind === 'ldap';
   let samlNext = null;
   if (isSaml) {
     samlNext = samlFieldsFrom(req.body, existing);
     if (samlNext.error) return res.status(400).json({ error: samlNext.error });
   }
+  let ldapNext = null;
+  if (isLdap) {
+    ldapNext = ldapFieldsFrom(req.body, existing);
+    if (ldapNext.error) return res.status(400).json({ error: ldapNext.error, code: ldapNext.code });
+  }
   const nextIssuer = isSaml ? (samlNext.issuer !== undefined ? samlNext.issuer : existing.issuer)
+    : isLdap ? ldapNext.config.url
     : (issuer !== undefined ? trimTrailing(String(issuer).trim(), '/') : existing.issuer);
-  if (!isSaml && nextIssuer !== existing.issuer) {
+  if (!isSaml && !isLdap && nextIssuer !== existing.issuer) {
     try { await oidc.discover(nextIssuer); }
     catch (e) { return res.status(400).json({ error: `Could not read OpenID configuration from that issuer: ${discoveryErrorMessage(e, nextIssuer)}` }); }
   }
@@ -644,7 +770,8 @@ router.put('/:orgId/sso/:id', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(
   }
 
   let newlyClaimed = [];
-  const secretEnc = clientSecret === undefined ? existing.client_secret_enc
+  // An LDAP row has no client secret: its secret is the bind password, handled below.
+  const secretEnc = isLdap || clientSecret === undefined ? existing.client_secret_enc
     : (clientSecret === '' ? null : secretbox.encrypt(String(clientSecret)));
 
   /*
@@ -666,7 +793,7 @@ router.put('/:orgId/sso/:id', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(
       `).run(
         name !== undefined ? String(name).trim() : existing.name,
         nextIssuer,
-        clientId !== undefined ? String(clientId).trim() : existing.client_id,
+        clientId !== undefined && !isLdap ? String(clientId).trim() : existing.client_id,
         secretEnc,
         scopes !== undefined ? String(scopes).trim() : existing.scopes,
         cleanDomains,
@@ -677,6 +804,13 @@ router.put('/:orgId/sso/:id', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(
         db.prepare('UPDATE org_sso_providers SET saml_sso_url = ?, saml_cert = ? WHERE id = ?').run(
           samlNext.ssoUrl !== undefined ? samlNext.ssoUrl : existing.saml_sso_url,
           samlNext.cert !== undefined ? samlNext.cert : existing.saml_cert, existing.id);
+      }
+      if (isLdap) {
+        // A blank bind password keeps the stored one (the API never returns it), like a client secret.
+        db.prepare('UPDATE org_sso_providers SET ldap_config = ?, ldap_bind_password_enc = ? WHERE id = ?').run(
+          JSON.stringify(ldapNext.config),
+          ldapNext.bindPassword !== undefined ? secretbox.encrypt(ldapNext.bindPassword) : existing.ldap_bind_password_enc,
+          existing.id);
       }
       if (domainsSupplied) newlyClaimed = syncDomains(existing.id, req.orgId, cleanDomains);
     })();
@@ -690,7 +824,9 @@ router.put('/:orgId/sso/:id', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(
 
   notifyOperatorOfClaim(req, { domains: newlyClaimed, orgId: req.orgId, providerName: existing.name });
 
-  logActivity(req.user.id, 'org_sso_updated', `${existing.name} (${existing.slug}) org=${req.orgId}`, null, getClientIp(req));
+  // For LDAP, WHICH settings changed (names only: "bind_password" says it was replaced, never what to).
+  const ldapChanged = isLdap && ldapNext.changed.length ? ` changed=${ldapNext.changed.join(',')}` : '';
+  logActivity(req.user.id, 'org_sso_updated', `${existing.name} (${existing.slug}) org=${req.orgId}${ldapChanged}`, null, getClientIp(req));
   res.json(toPublic(db.prepare('SELECT * FROM org_sso_providers WHERE id = ?').get(existing.id), req));
 }));
 
@@ -710,6 +846,32 @@ router.put('/:orgId/sso/:id', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(
 router.post('/:orgId/sso/:id/test', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(async (req, res) => {
   const row = db.prepare('SELECT * FROM org_sso_providers WHERE id = ? AND organization_id = ?').get(req.params.id, req.orgId);
   if (!row) return res.status(404).json({ error: 'Not found' });
+  if (row.kind === 'ldap') {
+    // Each test opens connections to the directory and binds: bounded per organization and per admin.
+    const wait = ldapTestLimited(req.orgId, req.user.id);
+    if (wait) {
+      res.set('Retry-After', String(wait));
+      return res.status(429).json({ error: 'Too many connection tests. Wait a minute and try again.', code: 'rate_limited' });
+    }
+    /*
+     * ⚠️ Only the SAVED settings are tested; nothing in the body but the sample address is read.
+     * Testing unsaved settings with the stored password would hand that password to whatever host
+     * the body names (see ldapFieldsFrom, which requires it to be re-entered to retarget it).
+     *
+     * #993: a real service-account bind and a sample search, so a wrong URL, CA, DN or password is
+     * found here rather than by someone failing to sign in. It never binds as a PERSON, so it cannot
+     * count towards anyone's lockout, in our lockout or in the customer's directory. Results are
+     * our codes, never the directory's own messages (see lib/ldap-auth.js).
+     */
+    const provider = {
+      ldapConfig: require('../lib/ldap-auth').parseStoredConfig(row.ldap_config),
+      bindPassword: row.ldap_bind_password_enc ? secretbox.decrypt(row.ldap_bind_password_enc) : null,
+    };
+    const sample = String((req.body && req.body.sample_email) || '').slice(0, 320);
+    const out = await require('../lib/ldap-auth').testConnection(provider, sample);
+    logActivity(req.user.id, 'org_sso_ldap_tested', `${row.name} (${row.slug}) org=${req.orgId} ok=${out.ok}`, null, getClientIp(req));
+    return res.json({ ...out, note: 'ldap_test' });
+  }
   if (row.kind === 'saml') {
     // SAML has nothing to discover: check what we hold, and hand back what the IdP needs from us.
     const saml = require('../lib/saml');

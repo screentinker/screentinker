@@ -418,6 +418,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     const email = document.getElementById('loginEmail').value.trim();
     const password = document.getElementById('loginPassword').value;
     if (!email || !password) { showError(t('auth.error_email_password_required')); return; }
+    if (ldapDomain) return doLdapLogin(email, password);
 
     try {
       const res = await fetch('/api/auth/login', {
@@ -439,6 +440,50 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       if (data.mfa_required) { showMfaChallenge(data.mfa_token, !!data.passkey); return; }
       onAuthSuccess(data);
     } catch (err) {
+      showError(t('auth.error_login_failed'));
+    }
+  }
+
+  /*
+   * #993: the organization signs its people in against its own directory (Active Directory / LDAP).
+   * The password goes to /api/auth/ldap/login, which checks it with the directory and then leaves
+   * the same one-shot claim cookie a single sign-on redirect does, so the session is collected the
+   * same way. Every refusal about the person is one message; only an unreachable directory differs.
+   */
+  const LDAP_ERRORS = {
+    invalid_credentials: 'auth.ldap_invalid',
+    missing_credentials: 'auth.error_email_password_required',
+    provider_unavailable: 'auth.ldap_unavailable',
+    sso_required: 'auth.sso_err_sso_required',
+    domain_not_allowed: 'auth.sso_err_domain_not_allowed',
+    registration_disabled: 'auth.sso_err_registration_disabled',
+    account_exists_local: 'auth.sso_err_account_exists_local',
+    account_exists_other_provider: 'auth.sso_err_account_exists_other_provider',
+    subject_mismatch: 'auth.sso_err_subject_mismatch',
+    account_disabled: 'auth.sso_err_account_disabled',
+    removed_from_org: 'auth.sso_err_removed_from_org',
+    email_unverified: 'auth.sso_err_email_unverified',
+    no_email: 'auth.sso_err_no_email',
+  };
+  async function doLdapLogin(email, password) {
+    try {
+      const res = await fetch('/api/auth/ldap/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 429) { showError(t('auth.ldap_busy')); return; }
+      // An account with TOTP gets the same second step as a password sign-in.
+      if (res.ok && data.mfa_required) { showMfaChallenge(data.mfa_token, !!data.passkey); return; }
+      if (!res.ok || !data.claim) {
+        showError(t(LDAP_ERRORS[data.code] || 'auth.sso_failed'));
+        return;
+      }
+      const claim = await fetch('/api/auth/sso/claim', { method: 'POST' });
+      if (!claim.ok) throw new Error('claim rejected');
+      onAuthSuccess(await claim.json());
+    } catch {
       showError(t('auth.error_login_failed'));
     }
   }
@@ -746,6 +791,8 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
    */
   let identified = false;
   let ssoOnlyDomain = false;
+  // #993: the address's organization checks passwords against its own directory (LDAP / AD).
+  let ldapDomain = false;
 
   function applyFormState() {
     // One decision, in one place, from ../lib/login-form-state.js. It used to be computed inline
@@ -780,15 +827,17 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
      * "Create Account" and "Forgot your password?" DO go for an SSO-only domain: registration there
      * is refused by the server, and a password reset produces one that can never be used.
      */
+    // Nor for a directory (LDAP) organization: the password is the directory's, so it is reset
+    // there, and its people are created by signing in.
     const reg = document.getElementById('showRegisterBtn');
-    if (reg) reg.style.display = ssoOnlyDomain ? 'none' : '';
+    if (reg) reg.style.display = ssoOnlyDomain || ldapDomain ? 'none' : '';
     // 3.0: nor a passkey, which the server refuses for these organizations just as it does a password.
     const pk = document.getElementById('passkeyLoginBtn');
     if (pk) pk.style.display = ssoOnlyDomain ? 'none' : '';
     const forgot = document.getElementById('forgotLink');
     if (forgot) {
       const wrap = forgot.parentElement && forgot.parentElement.tagName === 'P' ? forgot.parentElement : forgot;
-      wrap.style.display = ssoOnlyDomain ? 'none' : '';
+      wrap.style.display = ssoOnlyDomain || ldapDomain ? 'none' : '';
     }
   }
 
@@ -805,6 +854,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     if (!slot) return;
     // Nothing to ask about until there is a domain with a dot in it.
     if (!domain || !domain.includes('.')) {
+      ldapDomain = false;
       slot.style.display = 'none'; slot.innerHTML = ''; lastDomainAsked = ''; setPasswordVisible(true); return;
     }
     if (domain === lastDomainAsked) return;
@@ -825,7 +875,44 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       const data = await res.json();
       // Remembered only after a SUCCESSFUL answer.
       lastDomainAsked = domain;
+      ldapDomain = !!(data.sso && data.ldap);
       if (!data.sso) { slot.style.display = 'none'; slot.innerHTML = ''; setPasswordVisible(true); return; }
+      /*
+       * #993: a directory (LDAP / AD) organization. There is nowhere to redirect to: the password box
+       * IS its sign-in, even when the organization requires its own sign-in, so it is shown, with a
+       * line saying which password it wants.
+       */
+      if (ldapDomain) {
+        setPasswordVisible(true);
+        slot.innerHTML = '';
+        const hint = document.createElement('div');
+        hint.style.cssText = 'font-size:12px;color:var(--text-muted);text-align:center';
+        hint.textContent = t('auth.ldap_hint');
+        slot.appendChild(hint);
+        /*
+         * Someone at this domain who still has a password of OUR OWN (for example the admin who set
+         * the directory up) needs a way to use it, or adding a directory would lock them out of the
+         * login page. Not offered when the organization requires its own sign-in: the server
+         * refuses that password anyway.
+         */
+        if (!data.required) {
+          const local = document.createElement('button');
+          local.type = 'button';
+          local.style.cssText = 'display:block;margin:4px auto 0;font-size:12px;background:none;border:0;'
+            + 'color:var(--text-secondary);text-decoration:underline;cursor:pointer';
+          local.textContent = t('auth.ldap_use_local');
+          local.addEventListener('click', () => {
+            ldapDomain = false;
+            slot.style.display = 'none';
+            slot.innerHTML = '';
+            applyFormState();
+            document.getElementById('loginPassword')?.focus();
+          });
+          slot.appendChild(local);
+        }
+        slot.style.display = '';
+        return;
+      }
       /*
        * When the organization REQUIRES its identity provider, the password box is not merely going
        * to fail — it is the wrong thing to offer. Showing it invites someone to type a password,
@@ -884,6 +971,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     } catch {
       // A failed lookup must never block a password login — the form still works, and the password
       // box comes back rather than leaving someone staring at a form with no way to submit it.
+      ldapDomain = false;
       slot.style.display = 'none';
       slot.innerHTML = '';
       setPasswordVisible(true);
@@ -903,6 +991,8 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       body: JSON.stringify({ email }),
     });
     const body = await r.json().catch(() => ({}));
+    // #993: a directory (LDAP) organization has no redirect; its sign-in is the password box.
+    if (r.ok && body.ldap) { await identify(); return; }
     if (!r.ok || !body.start_url) throw new Error(body.error || `start ${r.status}`);
     startSso(body.start_url);
   }

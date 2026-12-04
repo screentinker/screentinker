@@ -1023,7 +1023,7 @@ const HOOKS = {
   },
   emergency_activations(r, row) { if (!row.ended_at) { row.ended_at = now(); row.ended_by = null; } return row; },
   screen_verification_incidents(r, row) { if (!row.resolved_at) { row.resolved_at = now(); row.resolved_reason = 'imported'; } return row; },
-  org_sso_providers(r, row) { row.enabled = 0; row.client_secret_enc = null; return row; },
+  org_sso_providers(r, row) { row.enabled = 0; row.client_secret_enc = null; row.ldap_bind_password_enc = null; return row; },
   org_scim_settings(r, row) { row.enabled = 0; return row; },
   cloud_folders(r, row) {
     row.enabled = 0; row.sync_lease_until = null;

@@ -177,6 +177,7 @@ export async function render(container) {
             <select id="ssoKind" class="input">
               <option value="oidc">${t('sso.protocol_oidc')}</option>
               <option value="saml">${t('sso.protocol_saml')}</option>
+              <option value="ldap">${t('sso.protocol_ldap')}</option>
             </select></div>
           <div class="form-group"><label>${t('sso.f_name')}</label>
             <input type="text" id="ssoName" class="input" placeholder="Acme SSO"></div>
@@ -190,6 +191,39 @@ export async function render(container) {
               <input type="url" id="ssoSamlSsoUrl" class="input" placeholder="https://login.example.com/saml2"></div>
             <div class="form-group"><label>${t('sso.f_saml_cert')}</label>
               <textarea id="ssoSamlCert" class="input" rows="3" spellcheck="false" style="font-family:monospace;font-size:11px" placeholder="-----BEGIN CERTIFICATE-----"></textarea></div>
+          </div>
+          <!-- #993: Active Directory / LDAP. The bind password is write-only: never shown again. -->
+          <div id="ssoLdapFields" style="display:none;gap:10px">
+            <div class="form-group"><label>${t('sso.f_ldap_url')}</label>
+              <input type="text" id="ssoLdapUrl" class="input" placeholder="ldaps://dc1.acme.local:636" spellcheck="false">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('sso.f_ldap_url_hint')}</div></div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+              <input type="checkbox" id="ssoLdapStartTls"> ${t('sso.f_ldap_starttls')}</label>
+            <div class="form-group"><label>${t('sso.f_ldap_ca')}</label>
+              <textarea id="ssoLdapCa" class="input" rows="3" spellcheck="false" style="font-family:monospace;font-size:11px" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('sso.f_ldap_ca_hint')}</div></div>
+            <div class="form-group"><label>${t('sso.f_ldap_bind_dn')}</label>
+              <input type="text" id="ssoLdapBindDn" class="input" placeholder="CN=screentinker-svc,OU=Service Accounts,DC=acme,DC=local" spellcheck="false"></div>
+            <div class="form-group"><label>${t('sso.f_ldap_bind_password')}</label>
+              <input type="password" id="ssoLdapBindPassword" class="input" autocomplete="new-password">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('sso.f_ldap_bind_password_hint')}</div></div>
+            <div class="form-group"><label>${t('sso.f_ldap_search_base')}</label>
+              <input type="text" id="ssoLdapSearchBase" class="input" placeholder="OU=Staff,DC=acme,DC=local" spellcheck="false"></div>
+            <div class="form-group"><label>${t('sso.f_ldap_search_filter')}</label>
+              <input type="text" id="ssoLdapSearchFilter" class="input" value="(mail={{email}})" spellcheck="false">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('sso.f_ldap_search_filter_hint')}</div></div>
+            <div class="form-group"><label>${t('sso.f_ldap_email_attr')}</label>
+              <input type="text" id="ssoLdapEmailAttr" class="input" value="mail" spellcheck="false"></div>
+            <div class="form-group"><label>${t('sso.f_ldap_name_attr')}</label>
+              <input type="text" id="ssoLdapNameAttr" class="input" value="displayName" spellcheck="false"></div>
+            <div class="form-group"><label>${t('sso.f_ldap_group_dn')}</label>
+              <input type="text" id="ssoLdapGroupDn" class="input" spellcheck="false">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('sso.f_ldap_group_dn_hint')}</div></div>
+            <div class="form-group"><label>${t('sso.f_ldap_max_attempts')}</label>
+              <input type="number" id="ssoLdapMaxAttempts" class="input" min="1" max="20" value="3"></div>
+            <div class="form-group"><label>${t('sso.f_ldap_window')}</label>
+              <input type="number" id="ssoLdapWindow" class="input" min="5" max="1440" value="30">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('sso.f_ldap_lockout_hint')}</div></div>
           </div>
           <div id="ssoOidcFields" style="display:grid;gap:10px">
           <div class="form-group"><label>${t('sso.f_issuer')}</label>
@@ -1410,7 +1444,8 @@ export async function render(container) {
           <div>
             <strong>${esc(p.name)}</strong>
             ${p.enabled ? '' : `<span style="font-size:11px;color:var(--text-muted)"> — ${esc(t('sso.disabled'))}</span>`}
-            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(p.kind === 'saml' ? `${t('sso.protocol_saml')} · ${p.idp_entity_id}` : p.issuer)}</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(p.kind === 'saml' ? `${t('sso.protocol_saml')} · ${p.idp_entity_id}`
+              : p.kind === 'ldap' ? `${t('sso.protocol_ldap')} · ${p.url}${p.starttls ? ' (StartTLS)' : ''}` : p.issuer)}</div>
             ${p.kind === 'saml' && p.cert ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('sso.saml_cert_label'))}: ${esc(p.cert.subject)} — ${esc(t('sso.saml_cert_expires'))} ${esc(p.cert.valid_to)}</div>` : ''}
             <div style="font-size:12px;color:var(--text-muted)">${esc(t('sso.domains_label'))}: ${esc(p.email_domains || '—')}</div>
             ${((p.domains || []).some((d) => !d.verified) || (p.domains || []).length === 0)
@@ -1420,7 +1455,7 @@ export async function render(container) {
           <!-- wrap, do not shrink-to-clip: at 375px this row ran to x=417 on a 375px viewport and
                the page does not scroll horizontally, so "Remove" was simply unreachable. -->
           <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-            <button class="btn btn-secondary btn-sm" data-sso-test="${esc(p.id)}">${esc(t('sso.test'))}</button>
+            <button class="btn btn-secondary btn-sm" data-sso-test="${esc(p.id)}">${esc(p.kind === 'ldap' ? t('sso.ldap_test_connection') : t('sso.test'))}</button>
             <button class="btn btn-secondary btn-sm" data-sso-edit="${esc(p.id)}">${esc(t('sso.edit'))}</button>
             <button class="btn btn-secondary btn-sm" data-sso-toggle="${esc(p.id)}" data-enabled="${p.enabled ? '1' : '0'}">
               ${esc(p.enabled ? t('sso.disable') : t('sso.enable'))}
@@ -1430,7 +1465,12 @@ export async function render(container) {
         </div>
         <!-- The admin has to paste this into their identity provider, and it must match character
              for character, so it is shown rather than described. -->
-        ${p.kind === 'saml' ? `
+        ${p.kind === 'ldap' ? `
+        <div style="margin-top:8px;font-size:12px;color:var(--text-muted)">${esc(t('sso.ldap_sign_in_note'))}</div>
+        <div style="margin-top:4px;font-size:12px;color:var(--text-muted)">${esc(t('sso.ldap_totp_hint'))}</div>
+        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px">
+          <input type="email" class="input" id="ssoLdapSample-${esc(p.id)}" placeholder="${esc(t('sso.ldap_sample_email'))}" style="max-width:260px">
+        </div>` : p.kind === 'saml' ? `
         <div style="margin-top:8px;font-size:12px">
           <div style="font-weight:600;margin-bottom:4px">${esc(t('sso.saml_sp_heading'))}</div>
           ${[['sso.saml_sp_entity_id', p.sp_entity_id], ['sso.saml_acs_url', p.acs_url], ['sso.saml_metadata_url', p.metadata_url]].map(([k, v]) => `
@@ -1489,6 +1529,39 @@ export async function render(container) {
             <div class="form-group"><label>${esc(t('sso.f_saml_cert'))}</label>
               <textarea class="input" data-f="cert" rows="3" spellcheck="false" style="font-family:monospace;font-size:11px" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
               <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('sso.f_saml_cert_edit_hint'))}</div></div>
+            ` : p.kind === 'ldap' ? `
+            <div class="form-group"><label>${esc(t('sso.f_ldap_url'))}</label>
+              <input type="text" class="input" data-f="url" value="${esc(p.url)}" spellcheck="false"></div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+              <input type="checkbox" data-f="starttls" ${p.starttls ? 'checked' : ''}> ${esc(t('sso.f_ldap_starttls'))}</label>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_ca'))}</label>
+              <textarea class="input" data-f="ca_cert" rows="3" spellcheck="false" style="font-family:monospace;font-size:11px" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(p.has_ca_cert ? `${t('sso.ldap_ca_set')} ${t('sso.f_ldap_ca_edit_hint')}` : t('sso.f_ldap_ca_hint'))}</div>
+              ${p.has_ca_cert ? `
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:6px">
+                <input type="checkbox" data-f="clear_ca"> ${esc(t('sso.ldap_ca_clear'))}</label>` : ''}</div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_bind_dn'))}</label>
+              <input type="text" class="input" data-f="bind_dn" value="${esc(p.bind_dn)}" spellcheck="false"></div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_bind_password'))}</label>
+              <input type="password" class="input" data-f="bind_password" autocomplete="new-password"
+                     placeholder="${esc(p.has_bind_password ? t('sso.secret_set') : t('sso.secret_none'))}">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('sso.secret_edit_hint'))} ${esc(t('sso.f_ldap_bind_password_retarget'))}</div></div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_search_base'))}</label>
+              <input type="text" class="input" data-f="search_base" value="${esc(p.search_base)}" spellcheck="false"></div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_search_filter'))}</label>
+              <input type="text" class="input" data-f="search_filter" value="${esc(p.search_filter)}" spellcheck="false">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('sso.f_ldap_search_filter_hint'))}</div></div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_email_attr'))}</label>
+              <input type="text" class="input" data-f="email_attribute" value="${esc(p.email_attribute)}" spellcheck="false"></div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_name_attr'))}</label>
+              <input type="text" class="input" data-f="name_attribute" value="${esc(p.name_attribute)}" spellcheck="false"></div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_group_dn'))}</label>
+              <input type="text" class="input" data-f="group_dn" value="${esc(p.group_dn || '')}" spellcheck="false"></div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_max_attempts'))}</label>
+              <input type="number" class="input" data-f="max_attempts" min="1" max="20" value="${esc(p.max_attempts)}"></div>
+            <div class="form-group"><label>${esc(t('sso.f_ldap_window'))}</label>
+              <input type="number" class="input" data-f="window_minutes" min="5" max="1440" value="${esc(p.window_minutes)}">
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('sso.f_ldap_lockout_hint'))}</div></div>
             ` : `
             <div class="form-group"><label>${esc(t('sso.f_issuer'))}</label>
               <input type="url" class="input" data-f="issuer" value="${esc(p.issuer)}"></div>
@@ -1668,9 +1741,12 @@ export async function render(container) {
         out.style.display = '';
         out.textContent = t('sso.testing');
         try {
+          // #993: an LDAP test may look one address up (a service-account search, no password).
+          const sample = document.getElementById(`ssoLdapSample-${id}`)?.value?.trim() || '';
           const res = await fetch(`/api/organizations/${orgId}/sso/${id}/test`, {
             method: 'POST',
-            headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+            body: JSON.stringify(sample ? { sample_email: sample } : {}),
           });
           const data = await res.json();
           if (!res.ok) { out.textContent = data.error || t('sso.test_failed'); return; }
@@ -1686,9 +1762,41 @@ export async function render(container) {
             signing_keys: t('sso.check_signing_keys'),
             certificate: t('sso.check_certificate'),
             sso_url: t('sso.check_sso_url'),
+            ldap_connect: t('sso.check_ldap_connect'),
+            ldap_bind: t('sso.check_ldap_bind'),
+            ldap_search_base: t('sso.check_ldap_search_base'),
+            ldap_sample_user: t('sso.check_ldap_sample_user'),
+            ldap_group: t('sso.check_ldap_group'),
+            ldap_timeout: t('sso.check_ldap_timeout'),
           };
+          // #993: an LDAP check reports a CODE (never the directory's own text), read here.
+          const LDAP_CODES = {
+            ok: t('sso.ldap_code_ok'),
+            ldaps_ok: t('sso.ldap_code_ldaps_ok'),
+            starttls_ok: t('sso.ldap_code_starttls_ok'),
+            connect_failed: t('sso.ldap_code_connect_failed'),
+            tls_failed: t('sso.ldap_code_tls_failed'),
+            starttls_refused: t('sso.ldap_code_starttls_refused'),
+            timeout: t('sso.ldap_code_timeout'),
+            dns_failed: t('sso.ldap_code_dns_failed'),
+            blocked_address: t('sso.ldap_code_blocked_address'),
+            service_bind_failed: t('sso.ldap_code_service_bind_failed'),
+            no_bind_password: t('sso.ldap_code_no_bind_password'),
+            search_base_missing: t('sso.ldap_code_search_base_missing'),
+            search_failed: t('sso.ldap_code_search_failed'),
+            directory_error: t('sso.ldap_code_directory_error'),
+            config_invalid: t('sso.ldap_code_config_invalid'),
+            found: t('sso.ldap_code_found'),
+            no_email: t('sso.ldap_code_no_email'),
+            not_found: t('sso.ldap_code_not_found'),
+            ambiguous: t('sso.ldap_code_ambiguous'),
+            bad_sample: t('sso.ldap_code_bad_sample'),
+            member: t('sso.ldap_code_member'),
+            not_member: t('sso.ldap_code_not_member'),
+          };
+          const detailOf = (c) => (c.code ? [LDAP_CODES[c.code] || c.code, c.value].filter(Boolean).join(': ') : (c.detail || ''));
           const rows = (data.checks || []).map((c) => `
-            <div>${c.ok ? '✅' : '❌'} ${esc(CHECK_LABELS[c.name] || c.name)} — <span style="color:var(--text-muted)">${esc(c.detail || '')}</span></div>`).join('');
+            <div>${c.ok ? '✅' : '❌'} ${esc(CHECK_LABELS[c.name] || c.name)}: <span style="color:var(--text-muted)">${esc(detailOf(c))}</span></div>`).join('');
           /*
            * The caveat is shown on SUCCESS, not tucked away. Discovery and keys prove the provider
            * exists and that we could verify a token it signs — they say nothing about whether the
@@ -1696,7 +1804,7 @@ export async function render(container) {
            * implied "SSO works" would send an admin away from the one thing still to check.
            */
           out.innerHTML = rows + (data.ok
-            ? `<div style="margin-top:6px;color:var(--text-muted)">${esc(data.acs_url ? t('sso.saml_test_caveat') : t('sso.test_caveat'))}</div>`
+            ? `<div style="margin-top:6px;color:var(--text-muted)">${esc(data.note === 'ldap_test' ? t('sso.ldap_test_caveat') : data.acs_url ? t('sso.saml_test_caveat') : t('sso.test_caveat'))}</div>`
             : '');
         } catch {
           out.textContent = t('sso.test_failed');
@@ -1726,6 +1834,23 @@ export async function render(container) {
           if (val('metadata_xml')) body.metadata_xml = val('metadata_xml');
           if (val('cert')) body.cert = val('cert');
           if (!body.name) { showToast(t('sso.saml_missing_fields'), 'error'); return; }
+          await ssoRequest('PUT', `/${btn.dataset.ssoSave}`, body);
+          return;
+        }
+        if (btn.dataset.kind === 'ldap') {
+          // #993: blank bind password and CA mean "keep what is stored"; the CA has its own remove box.
+          const body = {
+            name: val('name'), email_domains: val('email_domains'), url: val('url'),
+            starttls: !!panel.querySelector('[data-f="starttls"]')?.checked,
+            bind_dn: val('bind_dn'), search_base: val('search_base'), search_filter: val('search_filter'),
+            email_attribute: val('email_attribute'), name_attribute: val('name_attribute'), group_dn: val('group_dn'),
+            max_attempts: val('max_attempts'), window_minutes: val('window_minutes'),
+          };
+          const pw = panel.querySelector('[data-f="bind_password"]')?.value || '';
+          if (pw) body.bind_password = pw;
+          if (val('ca_cert')) body.ca_cert = val('ca_cert');
+          else if (panel.querySelector('[data-f="clear_ca"]')?.checked) body.ca_cert = '';
+          if (!body.name || !body.url || !body.bind_dn || !body.search_base) { showToast(t('sso.ldap_missing_fields'), 'error'); return; }
           await ssoRequest('PUT', `/${btn.dataset.ssoSave}`, body);
           return;
         }
@@ -1789,10 +1914,33 @@ export async function render(container) {
   const ssoKindEl = document.getElementById('ssoKind');
   ssoKindEl?.addEventListener('change', () => {
     const saml = ssoKindEl.value === 'saml';
+    const ldap = ssoKindEl.value === 'ldap';
     document.getElementById('ssoSamlFields').style.display = saml ? 'grid' : 'none';
-    document.getElementById('ssoOidcFields').style.display = saml ? 'none' : 'grid';
+    document.getElementById('ssoLdapFields').style.display = ldap ? 'grid' : 'none';
+    document.getElementById('ssoOidcFields').style.display = saml || ldap ? 'none' : 'grid';
   });
   document.getElementById('ssoCreateBtn')?.addEventListener('click', async () => {
+    if (ssoKindEl?.value === 'ldap') {
+      const v = (id) => document.getElementById(id).value.trim();
+      const payload = {
+        kind: 'ldap', name: v('ssoName'), email_domains: v('ssoDomains'),
+        url: v('ssoLdapUrl'), starttls: document.getElementById('ssoLdapStartTls').checked, ca_cert: v('ssoLdapCa'),
+        bind_dn: v('ssoLdapBindDn'), bind_password: document.getElementById('ssoLdapBindPassword').value,
+        search_base: v('ssoLdapSearchBase'), search_filter: v('ssoLdapSearchFilter'),
+        email_attribute: v('ssoLdapEmailAttr'), name_attribute: v('ssoLdapNameAttr'), group_dn: v('ssoLdapGroupDn'),
+        max_attempts: v('ssoLdapMaxAttempts'), window_minutes: v('ssoLdapWindow'),
+      };
+      if (!payload.name || !payload.url || !payload.bind_dn || !payload.bind_password || !payload.search_base) {
+        showToast(t('sso.ldap_missing_fields'), 'error');
+        return;
+      }
+      if (await ssoRequest('POST', '', payload)) {
+        ['ssoName', 'ssoDomains', 'ssoLdapUrl', 'ssoLdapCa', 'ssoLdapBindDn', 'ssoLdapBindPassword', 'ssoLdapSearchBase', 'ssoLdapGroupDn']
+          .forEach((id) => { document.getElementById(id).value = ''; });
+        document.getElementById('ssoAddDetails').open = false;
+      }
+      return;
+    }
     if (ssoKindEl?.value === 'saml') {
       const v = (id) => document.getElementById(id).value.trim();
       const payload = { kind: 'saml', name: v('ssoName'), email_domains: v('ssoDomains') };
