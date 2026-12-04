@@ -192,7 +192,7 @@ async function loadSummary() {
       ['Chrome', data.byFamily.chrome, '#fbbf24'],
       ['Firefox', data.byFamily.firefox, '#ef4444'],
       ['Safari', data.byFamily.safari, '#64748b'],
-      [t('player_debug.family_other'), data.byFamily.other, '#94a3b8'],
+      [t('player_debug.family_misc'), data.byFamily.other, '#94a3b8'],
     ];
     el.innerHTML = `
       <div style="font-weight:600;color:var(--text-primary)">${esc(t('player_debug.total', { n: data.total }))}</div>

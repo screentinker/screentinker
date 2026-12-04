@@ -1271,7 +1271,7 @@ function updateWidgetSandboxWarningBanner(user) {
   text.textContent = t('app.sandbox_disabled');
   const link = document.createElement('a');
   link.href = '#/settings';
-  link.textContent = t('canva.open_settings');
+  link.textContent = t('app.sandbox_open_settings');
   link.style.cssText = 'color:#fff;text-decoration:underline;font-weight:700';
   b.appendChild(text);
   b.appendChild(link);

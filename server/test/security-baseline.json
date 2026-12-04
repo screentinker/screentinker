@@ -109,7 +109,7 @@
   "dom-html-sink|frontend/js/views/admin.js|el.innerHTML = reportHtml(await api.get('/trust/report?scope=instance'))": 1,
   "dom-html-sink|frontend/js/views/admin.js|host.innerHTML = ` ${data.enabled ? '' : `<p style=\"color:#ca8a04;font-size:13px\">${esc(t('platform.rollouts.disabled'))}</p>`} ${rows.length ? `<div class=\"tab": 1,
   "dom-html-sink|frontend/js/views/admin.js|host.innerHTML = `<div class=\"settings-section\"> <h3>${esc(t('platform.funnel.title'))}</h3> <p class=\"platform-empty\" style=\"margin-bottom:10px\">${esc(t('platf": 1,
-  "dom-html-sink|frontend/js/views/admin.js|host.innerHTML = `<div class=\"table-wrap\"><table class=\"corp-table\"><thead><tr> <th>${t('admin.plugins.col_name')}</th> <th>${t('admin.plugins.col_id')}</th> <t": 1,
+  "dom-html-sink|frontend/js/views/admin.js|host.innerHTML = `<div class=\"table-wrap\"><table class=\"corp-table\"><thead><tr> <th>${t('admin.plugins.col_name')}</th> <th>${esc(t('admin.plugins.col_id'))}</t": 1,
   "dom-html-sink|frontend/js/views/admin.js|out.innerHTML = ` <h4 style=\"margin:16px 0 6px\">${t('admin.diag.top_self')}</h4> <div class=\"table-wrap\"><table class=\"corp-table\"><thead><tr> <th>${esc(t('admi": 1,
   "dom-html-sink|frontend/js/views/admin.js|subHost.innerHTML = pending.map((s) => ` <details class=\"corp-card\" style=\"margin-bottom:8px;padding:12px\"> <summary style=\"cursor:pointer;font-weight:600\">${es": 1,
   "dom-html-sink|frontend/js/views/ai-setup.js|container.innerHTML = `<div class=\"sign-page\">${inner}</div>`": 1,

@@ -1668,7 +1668,7 @@ async function loadPlugins() {
   } else {
     host.innerHTML = `<div class="table-wrap"><table class="corp-table"><thead><tr>
       <th>${t('admin.plugins.col_name')}</th>
-      <th>${t('admin.plugins.col_id')}</th>
+      <th>${esc(t('admin.plugins.col_id'))}</th>
       <th>${t('admin.plugins.col_origin')}</th>
       <th>${t('admin.plugins.col_status')}</th>
       <th>${t('admin.plugins.col_hash')}</th>
@@ -1710,7 +1710,7 @@ async function loadPlugins() {
       pinHost.innerHTML = `<p style="color:var(--text-muted);font-size:12px">${t('admin.plugins.allowlist_empty')}</p>`;
     } else {
       pinHost.innerHTML = `<div class="table-wrap"><table class="corp-table"><thead><tr>
-        <th>${t('admin.plugins.col_id')}</th><th>sha256</th><th>${esc(t('admin.plugins.col_source'))}</th></tr></thead><tbody>
+        <th>${esc(t('admin.plugins.col_id'))}</th><th>sha256</th><th>${esc(t('admin.plugins.col_source'))}</th></tr></thead><tbody>
         ${pins.map((r) => `<tr>
           <td style="font-family:monospace;font-size:12px">${esc(r.plugin_id)}</td>
           <td style="font-family:monospace;font-size:11px;word-break:break-all">${esc(r.sha256)}</td>

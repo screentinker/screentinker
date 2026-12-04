@@ -665,7 +665,7 @@ function updateProps() {
       <div class="form-group" style="flex:1;margin:0"><label>H%</label><input type="number" class="input" value="${Math.round(el.height)}" data-prop="height"></div></div>
       <div class="form-group"><label>${t('designer.prop.color')}</label><input type="color" value="${esc(el.color)}" data-prop="color" style="width:100%;height:28px;border:none"></div>
       <div class="form-group"><label>${t('designer.prop.opacity')}</label><input type="range" min="0" max="1" step="0.1" value="${esc(el.opacity)}" data-prop="opacity" style="width:100%"></div>
-      <div class="form-group"><label>${t('designer.prop.shape')}</label><select class="input" style="background:var(--bg-input)" data-prop="shape"><option value="rect" ${el.shape === 'rect' ? 'selected' : ''}>${esc(t('designer.prop.shape_rect'))}</option><option value="circle" ${el.shape === 'circle' ? 'selected' : ''}>${esc(t('designer.prop.shape_circle'))}</option></select></div>`;
+      <div class="form-group"><label>${esc(t('designer.prop.shape'))}</label><select class="input" style="background:var(--bg-input)" data-prop="shape"><option value="rect" ${el.shape === 'rect' ? 'selected' : ''}>${esc(t('designer.prop.shape_rect'))}</option><option value="circle" ${el.shape === 'circle' ? 'selected' : ''}>${esc(t('designer.prop.shape_circle'))}</option></select></div>`;
   } else if (el.type === 'weather') {
     html += `<div class="form-group"><label>${t('designer.prop.location')}</label><input type="text" class="input" value="${esc(el.location)}" data-prop="location"></div>
       <div class="form-group"><label>${t('widget.field.units')}</label><select class="input" data-prop="units">
