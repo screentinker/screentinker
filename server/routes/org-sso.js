@@ -118,25 +118,59 @@ function ldapFieldsFrom(body, existing = null) {
   const b = body || {};
   const stored = existing ? ldapAuth.parseStoredConfig(existing.ldap_config) : {};
   const merged = { ...stored };
-  const changed = [];
   let supplied = false;
   for (const k of LDAP_FIELDS) {
     if (b[k] === undefined || b[k] === null) continue;
     supplied = true;
-    if (String(b[k]) !== String(stored[k] === undefined ? '' : stored[k])) changed.push(k);
     merged[k] = b[k];
   }
   const pw = typeof b.bind_password === 'string' ? b.bind_password : '';
   // A save that touches no directory setting (rename, enable, disable, domains) keeps the stored
   // settings as they are, so a policy change since (OUTBOUND_ALLOW_HOSTS) cannot block disabling it.
-  if (existing && !supplied && !pw) return { config: stored, bindPassword: undefined, changed };
+  if (existing && !supplied && !pw) return { config: stored, bindPassword: undefined, changed: [] };
   const v = ldapAuth.validateConfig(merged);
   if (v.error) return { error: v.error };
   if (!existing && !pw) return { error: 'The bind password (the service account\u2019s password) is required.' };
   if (pw.length > 1024) return { error: 'The bind password is too long.' };
+  // Compared after normalising, so a form that sends back what it was given changes nothing.
+  const changed = existing
+    ? LDAP_FIELDS.filter((k) => String(v.config[k] ?? '') !== String(stored[k] ?? ''))
+    : [];
+  /*
+   * ⚠️ WHERE the stored password goes, and what it is sent to, are part of the secret. Without this,
+   * an org admin (or anyone holding an org admin's session) could point the URL at their own ldaps://
+   * host with their own CA, keep the password blank, press Test, and receive the real service
+   * account's password in the bind. So a change to the server, its TLS, its CA or the bind DN needs
+   * the password typed again: whoever does it must already know it.
+   */
+  const retargeted = changed.filter((k) => ['url', 'starttls', 'ca_cert', 'bind_dn'].includes(k));
+  if (existing && retargeted.length && !pw) {
+    return { error: 'Enter the bind password again: it is required when the server URL, StartTLS, CA certificate or bind DN changes.', code: 'bind_password_required' };
+  }
   if (pw) changed.push('bind_password');
   return { config: v.config, bindPassword: pw || undefined, changed };
 }
+
+/*
+ * #993: "Test connection" for a directory provider opens real connections and binds, so it is rate
+ * limited per organization and per admin (in memory, sliding window), on top of the route limit.
+ * Returns the seconds to wait, or 0.
+ */
+const LDAP_TEST_MAX = 10;
+const LDAP_TEST_WINDOW_MS = 10 * 60 * 1000;
+const ldapTests = new Map();   // 'org:<id>' | 'user:<id>' -> [timestamps]
+function ldapTestLimited(orgId, userId, now = Date.now()) {
+  const keys = [`org:${orgId}`, `user:${userId}`];
+  const lists = keys.map((k) => (ldapTests.get(k) || []).filter((t) => t > now - LDAP_TEST_WINDOW_MS));
+  const full = lists.find((l) => l.length >= LDAP_TEST_MAX);
+  if (full) return Math.max(1, Math.ceil((full[0] + LDAP_TEST_WINDOW_MS - now) / 1000));
+  keys.forEach((k, i) => ldapTests.set(k, [...lists[i], now]));
+  return 0;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, l] of ldapTests) if (!l.some((t) => t > now - LDAP_TEST_WINDOW_MS)) ldapTests.delete(k);
+}, LDAP_TEST_WINDOW_MS).unref();
 
 /** Never let a secret out of the API, in either direction of a round trip. */
 function toPublic(row, req = null) {
@@ -698,7 +732,7 @@ router.put('/:orgId/sso/:id', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(
   let ldapNext = null;
   if (isLdap) {
     ldapNext = ldapFieldsFrom(req.body, existing);
-    if (ldapNext.error) return res.status(400).json({ error: ldapNext.error });
+    if (ldapNext.error) return res.status(400).json({ error: ldapNext.error, code: ldapNext.code });
   }
   const nextIssuer = isSaml ? (samlNext.issuer !== undefined ? samlNext.issuer : existing.issuer)
     : isLdap ? ldapNext.config.url
@@ -813,7 +847,17 @@ router.post('/:orgId/sso/:id/test', requireOrgAdmin, requireVerifiedAdmin, async
   const row = db.prepare('SELECT * FROM org_sso_providers WHERE id = ? AND organization_id = ?').get(req.params.id, req.orgId);
   if (!row) return res.status(404).json({ error: 'Not found' });
   if (row.kind === 'ldap') {
+    // Each test opens connections to the directory and binds: bounded per organization and per admin.
+    const wait = ldapTestLimited(req.orgId, req.user.id);
+    if (wait) {
+      res.set('Retry-After', String(wait));
+      return res.status(429).json({ error: 'Too many connection tests. Wait a minute and try again.', code: 'rate_limited' });
+    }
     /*
+     * ⚠️ Only the SAVED settings are tested; nothing in the body but the sample address is read.
+     * Testing unsaved settings with the stored password would hand that password to whatever host
+     * the body names (see ldapFieldsFrom, which requires it to be re-entered to retarget it).
+     *
      * #993: a real service-account bind and a sample search, so a wrong URL, CA, DN or password is
      * found here rather than by someone failing to sign in. It never binds as a PERSON, so it cannot
      * count towards anyone's lockout, in our lockout or in the customer's directory. Results are

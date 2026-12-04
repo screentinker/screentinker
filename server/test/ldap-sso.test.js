@@ -18,7 +18,7 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const net = require('node:net');
@@ -200,6 +200,53 @@ test('Test connection reports what failed in our words, and never the password',
   assert.equal(r.body.note, 'ldap_test');
   assert.deepEqual(r.body.checks, [{ name: 'ldap_connect', ok: false, code: 'starttls_refused' }]);
   assert.ok(!r.text.includes(SECRET));
+});
+
+test('retargeting the stored bind password needs it typed again (no exfiltration by an org admin)', async () => {
+  const put = (body) => api(`/api/organizations/${ORG}/sso/${PROVIDER.id}`, auth(body, 'PUT'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ldap-ca-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', path.join(dir, 'k'), '-out', path.join(dir, 'c'), '-subj', '/CN=attacker-ca'], { stdio: 'ignore' });
+  const attackerCa = fs.readFileSync(path.join(dir, 'c'), 'utf8');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const before = q1('SELECT ldap_config, ldap_bind_password_enc FROM org_sso_providers WHERE id = ?', PROVIDER.id);
+  for (const body of [
+    { url: 'ldaps://attacker.example:636', starttls: false },
+    { url: 'ldaps://attacker.example:636', starttls: false, ca_cert: attackerCa },
+    { bind_dn: 'CN=someone-else,DC=acme,DC=test' },
+    { ca_cert: attackerCa },
+    { url: 'ldap://attacker.example:389' },
+    { url: 'ldaps://attacker.example:636', starttls: false, bind_password: '' },
+  ]) {
+    const r = await put(body);
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.equal(r.body.code, 'bind_password_required', JSON.stringify(r.body));
+  }
+  assert.deepEqual(q1('SELECT ldap_config, ldap_bind_password_enc FROM org_sso_providers WHERE id = ?', PROVIDER.id), before, 'nothing changed');
+
+  // Sending the settings back as they are (as the edit form does) is not a change.
+  const same = await put({ url: `ldap://127.0.0.1:${FAKE.port}`, starttls: true, bind_dn: 'CN=svc,OU=Service,DC=acme,DC=test', name: 'Acme Directory' });
+  assert.equal(same.status, 200, JSON.stringify(same.body));
+  // With the password typed again, the change is allowed (here: a port, then back).
+  const moved = await put({ url: `ldap://127.0.0.1:${FAKE.port + 1}`, bind_password: SECRET });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.equal((await put({ url: `ldap://127.0.0.1:${FAKE.port}`, bind_password: SECRET })).status, 200);
+
+  // Test connection reads only the SAVED settings: a URL in the body is ignored.
+  const t = await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}/test`, auth({ url: 'ldaps://attacker.example:636', bind_dn: 'cn=x' }));
+  assert.equal(t.status, 200);
+  assert.deepEqual(t.body.checks, [{ name: 'ldap_connect', ok: false, code: 'starttls_refused' }], 'the saved (fake) directory was tested');
+});
+
+test('Test connection is rate limited per organization and per admin', async () => {
+  let limited = null;
+  for (let i = 0; i < 12 && !limited; i++) {
+    const r = await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}/test`, auth({}));
+    if (r.status === 429) limited = r;
+    else assert.equal(r.status, 200);
+  }
+  assert.ok(limited, 'a 429 within the limit of 10');
+  assert.equal(limited.body.code, 'rate_limited');
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
 });
 
 test('the bind password is in no log and leaves through no export path', async () => {

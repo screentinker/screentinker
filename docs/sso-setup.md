@@ -320,19 +320,27 @@ content request forms that require single sign-on (both need a redirect to an id
    - **Bind DN** and **Bind password**: a read-only service account that can search the users. The
      password is stored encrypted (like the OIDC client secret), is never shown again, never leaves
      the server through the API, and is not included in organization exports or mesh replication.
-     Leave it blank when editing to keep the stored one.
+     Leave it blank when editing to keep the stored one, unless you change the server URL,
+     StartTLS, the CA certificate or the bind DN: then it must be typed again, so nobody can point
+     the stored password at a different server without knowing it.
    - **User search base**: for example `OU=Staff,DC=acme,DC=local`.
    - **User search filter**: `{{email}}` is the address typed at sign-in and `{{username}}` is the
      part before the `@`. Both are escaped (RFC 4515) before they are put in the filter. The default
      is `(mail={{email}})`.
-   - **Email attribute** (default `mail`) and **Name attribute** (default `displayName`).
+   - **Email attribute** (default `mail`) and **Name attribute** (default `displayName`). The email
+     attribute decides which ScreenTinker account a person becomes, so it must be one that **only
+     directory administrators can change** (not a self-service attribute) and that is **unique** in
+     the search base. A search that matches two entries is refused, but a person who can edit their
+     own `mail` can make it say a colleague's address.
    - **Only members of this group** (optional): the full DN of a group. People outside it cannot
      sign in.
    - **Failed attempts before lockout** and **Lockout window**: see below.
    - **Email domains**, verified with a DNS TXT record exactly as for OIDC.
 3. Save, type an address into the box under the provider and press **Test connection**. It connects,
    binds as the service account, reads the search base and looks the address up (and checks the
-   group). It never checks anyone's password, so it never counts towards a lockout.
+   group). It never checks anyone's password, so it never counts towards a lockout. It only ever
+   tests the saved settings, and is limited to 10 tests per 10 minutes per organization and per
+   admin.
 
 The directory host is an outbound address like any other: a private or loopback address must be
 allowed with `OUTBOUND_ALLOW_HOSTS` (or `OUTBOUND_ALLOW_PRIVATE`), see
@@ -370,8 +378,10 @@ for everything that person uses. So ScreenTinker has its own lockout, which must
 
 The window slides, so no more than that many failed attempts for one account reach your directory
 inside it. Attempts are counted per typed address and per directory account, so different spellings
-of one account share a count. Separately, each client address is limited to 10 sign-in requests a
-minute and 20 failed directory sign-ins per 15 minutes across all addresses. A locked-out attempt
+of one account share a count. Each attempt is counted before your directory is asked (and given
+back if it succeeds), and only one attempt per account can be in progress at a time, so sending many
+requests at once does not get more of them through. Separately, each client address is limited to
+10 sign-in requests a minute and 20 failed directory sign-ins per 15 minutes across all addresses. A locked-out attempt
 gets exactly the same answer as a wrong password, so the login page never tells anyone whether an
 account exists. Lockouts are in memory and clear when the server restarts. Remember that people
 also fail passwords on their own computers and phones, which your directory counts and we cannot
@@ -383,6 +393,32 @@ Successful sign-ins appear in the activity log as for any other sign-in, failed 
 `auth:login_failed` with the reason (wrong password, not found, not in the group, locked), and a
 lockout as `auth:login_locked`. Creating, changing (which settings, by name) and testing the
 provider are logged too. No password is ever written to a log.
+
+### Two-factor authentication
+
+A directory checks a password and nothing else, unlike an OIDC or SAML identity provider, which can
+require MFA itself. So people who sign in through a directory provider can turn on **two-factor
+authentication (TOTP)** under **Settings → Account**, and once they have, every directory sign-in
+asks for the code (or a recovery code, or a passkey) after the password, exactly like a password
+sign-in. We recommend it for everyone, and especially for organization owners and admins. An
+account that had TOTP as a password account keeps it when it moves to directory sign-in. (OIDC and
+SAML accounts still cannot enrol TOTP here: their identity provider owns MFA.)
+
+### Known limits
+
+- **Lockout can be used against a person.** Anyone who knows an address can make a few wrong
+  attempts and keep that person locked out of ScreenTinker for the window. That is the deliberate
+  trade: the alternative is letting the same attempts through to your directory, which would lock
+  them out of everything. Their directory account itself is not affected.
+- **Lockout counters live in each server process** and are forgotten on restart. With several
+  servers behind a load balancer, each one counts separately, so set the attempts low enough that
+  the number of servers times the attempts stays under your directory's threshold.
+- **Response timing.** An address that is not found gets a dummy bind (to a name that cannot exist,
+  with a random password) so it takes about as long as a wrong password. The two still differ by
+  whatever your directory takes to look the name up, which can be measurable over many attempts.
+- **One connection per attempt.** If the directory drops the connection in the middle of a sign-in,
+  the attempt fails rather than reconnecting, because the library would reconnect without
+  StartTLS.
 
 ### Empty passwords
 

@@ -1664,6 +1664,8 @@ export default {
   'sso.ldap_sample_email': 'Address to look up (optional)',
   'sso.ldap_test_connection': 'Test connection',
   'sso.ldap_test_caveat': 'This binds as the service account and searches. It does not check anyone\'s password, so it never counts towards a lockout.',
+  'sso.ldap_totp_hint': 'A directory checks only a password. Ask your people to turn on two-factor authentication in Settings, Account: once they have, signing in also asks for the code.',
+  'sso.f_ldap_bind_password_retarget': 'Required again when the server URL, StartTLS, CA certificate or bind DN changes.',
   'sso.ldap_sign_in_note': 'People at the verified domains sign in on the login page with their directory password.',
   'sso.check_ldap_connect': 'Encrypted connection',
   'sso.check_ldap_bind': 'Service account bind',

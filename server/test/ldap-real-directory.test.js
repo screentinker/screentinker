@@ -146,7 +146,7 @@ test('outside the group, unknown, and an injected filter all answer the same 401
 });
 
 test('StartTLS on 389 works, and a CA that did not sign the certificate is refused', { skip: SKIP || (!process.env.LDAP_TEST_STARTTLS_URL && 'no StartTLS URL') }, async () => {
-  const u = await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}`, auth({ url: process.env.LDAP_TEST_STARTTLS_URL, starttls: true }, 'PUT'));
+  const u = await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}`, auth({ url: process.env.LDAP_TEST_STARTTLS_URL, starttls: true, bind_password: process.env.LDAP_TEST_BIND_PASSWORD }, 'PUT'));
   assert.equal(u.status, 200, JSON.stringify(u.body));
   const t = await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}/test`, auth({}));
   assert.equal(t.body.ok, true, JSON.stringify(t.body));
@@ -156,13 +156,13 @@ test('StartTLS on 389 works, and a CA that did not sign the certificate is refus
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ldap-otherca-'));
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', path.join(dir, 'k'), '-out', path.join(dir, 'c'), '-subj', '/CN=other'], { stdio: 'ignore' });
-  await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}`, auth({ ca_cert: fs.readFileSync(path.join(dir, 'c'), 'utf8') }, 'PUT'));
+  await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}`, auth({ ca_cert: fs.readFileSync(path.join(dir, 'c'), 'utf8'), bind_password: process.env.LDAP_TEST_BIND_PASSWORD }, 'PUT'));
   fs.rmSync(dir, { recursive: true, force: true });
   const bad = await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}/test`, auth({}));
   assert.equal(bad.body.ok, false);
   assert.equal(bad.body.checks[0].code, 'tls_failed');
   // Put the real CA and LDAPS back for the lockout test.
-  const back = await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}`, auth({ url: URL_LDAPS, starttls: false, ca_cert: fs.readFileSync(process.env.LDAP_TEST_CA_FILE, 'utf8') }, 'PUT'));
+  const back = await api(`/api/organizations/${ORG}/sso/${PROVIDER.id}`, auth({ url: URL_LDAPS, starttls: false, ca_cert: fs.readFileSync(process.env.LDAP_TEST_CA_FILE, 'utf8'), bind_password: process.env.LDAP_TEST_BIND_PASSWORD }, 'PUT'));
   assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 

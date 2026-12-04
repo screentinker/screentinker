@@ -261,6 +261,7 @@ async function withClient(cfg, fn, { pinned } = {}) {
   if (u.error) throw new LdapError('config_invalid');
   const address = pinned || await vetHost(u.host);
   const sockets = new Set();
+  let connects = 0;
   const track = (s) => { sockets.add(s); return s; };
   const tlsOpts = tlsOptions(cfg, u.host);
   const client = new Client({
@@ -270,10 +271,20 @@ async function withClient(cfg, fn, { pinned } = {}) {
     // ldap://: a plain socket, to the vetted address. ⚠️ No tlsOptions here for StartTLS: ldapts
     // treats ANY tlsOptions on the client as "connect with implicit TLS", which an ldap:// server
     // does not speak. They go to startTLS() below instead.
-    createConnection: (port) => track(net.connect({ port, host: address })),
+    /*
+     * ⚠️ ONE connection per client, ever. ldapts reconnects transparently when the server drops
+     * the socket (any operation goes through _ensureConnected), and a reconnect on an ldap:// URL is
+     * a PLAIN socket that StartTLS is never repeated on: the next bind or search would go out in
+     * clear text. So a second connect throws instead, and the attempt fails as unavailable.
+     */
+    createConnection: (port) => {
+      if (++connects > 1) throw new LdapError('reconnect_refused');
+      return track(net.connect({ port, host: address }));
+    },
     // ldaps:// is called as (port, host, options); a StartTLS upgrade as (options with a socket).
     createSecureConnection: (a, b, c) => {
       if (typeof a === 'object') return track(tls.connect({ ...a, ...tlsOpts, socket: a.socket }));
+      if (++connects > 1) throw new LdapError('reconnect_refused');
       return track(tls.connect({ ...(c || {}), ...tlsOpts, port: a, host: address }));
     },
     ...(u.secure ? { tlsOptions: tlsOpts } : {}),
@@ -306,7 +317,7 @@ async function withClient(cfg, fn, { pinned } = {}) {
 const first = (v) => (Array.isArray(v) ? v[0] : v);
 
 /** Codes that mean "we never got a working, encrypted connection". */
-const CONNECT_FAILURES = new Set(['connect_failed', 'tls_failed', 'timeout', 'dns_failed', 'blocked_address', 'starttls_refused']);
+const CONNECT_FAILURES = new Set(['connect_failed', 'tls_failed', 'timeout', 'dns_failed', 'blocked_address', 'starttls_refused', 'reconnect_refused']);
 
 /** A stable subject for the person: objectGUID (AD), entryUUID (OpenLDAP), else the DN. */
 function subjectOf(entry) {
@@ -381,6 +392,7 @@ async function authenticate(provider, { email, password }, { beforeBind } = {}) 
       let found;
       try { found = await findUser(client, cfg, addr); } catch (e) {
         if (classify(e) === 'ambiguous') return { reason: 'ambiguous' };
+        if (CONNECT_FAILURES.has(classify(e))) throw e;
         throw new LdapError(classify(e) === 'no_such_object' ? 'search_base_missing' : 'search_failed', e);
       }
       if (found.length === 0) return { reason: 'not_found' };
@@ -394,7 +406,19 @@ async function authenticate(provider, { email, password }, { beforeBind } = {}) 
   } catch (e) {
     return { ok: false, reason: 'unavailable', detail: classify(e), cause: e };
   }
-  if (!entry.entry) return { ok: false, reason: entry.reason, dn: entry.dn };
+  if (!entry.entry) {
+    /*
+     * No person to bind as, but answer in about the time a wrong password takes: a bind on a fresh
+     * connection, as a DN that cannot exist, with a random password. Without it, "unknown" came back
+     * one connection and one bind sooner than "wrong password", and the difference named the
+     * accounts that exist. Nothing is locked by it: there is no such account to count against.
+     */
+    await withClient(cfg, (client) => client.bind(
+      `cn=st-no-such-entry-${crypto.randomBytes(8).toString('hex')},${cfg.search_base}`,
+      crypto.randomBytes(18).toString('base64'),
+    ), { pinned }).catch(() => {});
+    return { ok: false, reason: entry.reason, dn: entry.dn };
+  }
   const found = entry.entry;
   if (beforeBind && beforeBind(found.dn)) return { ok: false, reason: 'locked', dn: found.dn };
 
@@ -403,8 +427,9 @@ async function authenticate(provider, { email, password }, { beforeBind } = {}) 
     await withClient(cfg, (client) => client.bind(found.dn, password), { pinned });
   } catch (e) {
     const k = classify(e);
-    if (k === 'invalid_credentials') return { ok: false, reason: 'invalid', dn: found.dn };
-    return { ok: false, reason: 'unavailable', detail: k, cause: e, dn: found.dn };
+    if (k === 'invalid_credentials') return { ok: false, reason: 'invalid', dn: found.dn, bindAttempted: true };
+    // The bind may or may not have reached the directory: count it as if it did.
+    return { ok: false, reason: 'unavailable', detail: k, cause: e, dn: found.dn, bindAttempted: true };
   }
 
   const mail = String(first(found[cfg.email_attribute]) || '').trim().toLowerCase();
@@ -480,4 +505,5 @@ module.exports = {
   escapeFilterValue, escapeDnValue, buildFilter, filterTemplateError, parseDirectoryUrl, validateConfig,
   parseStoredConfig, normaliseCa, authenticate, testConnection, classify, DEFAULTS, MAX_PASSWORD_LENGTH,
   CONNECT_TIMEOUT_MS, OPERATION_TIMEOUT_MS, DEADLINE_MS,
+  _withClient: withClient,   // tests only: the one-connection guard
 };

@@ -1467,6 +1467,7 @@ export async function render(container) {
              for character, so it is shown rather than described. -->
         ${p.kind === 'ldap' ? `
         <div style="margin-top:8px;font-size:12px;color:var(--text-muted)">${esc(t('sso.ldap_sign_in_note'))}</div>
+        <div style="margin-top:4px;font-size:12px;color:var(--text-muted)">${esc(t('sso.ldap_totp_hint'))}</div>
         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px">
           <input type="email" class="input" id="ssoLdapSample-${esc(p.id)}" placeholder="${esc(t('sso.ldap_sample_email'))}" style="max-width:260px">
         </div>` : p.kind === 'saml' ? `
@@ -1544,7 +1545,7 @@ export async function render(container) {
             <div class="form-group"><label>${esc(t('sso.f_ldap_bind_password'))}</label>
               <input type="password" class="input" data-f="bind_password" autocomplete="new-password"
                      placeholder="${esc(p.has_bind_password ? t('sso.secret_set') : t('sso.secret_none'))}">
-              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('sso.secret_edit_hint'))}</div></div>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('sso.secret_edit_hint'))} ${esc(t('sso.f_ldap_bind_password_retarget'))}</div></div>
             <div class="form-group"><label>${esc(t('sso.f_ldap_search_base'))}</label>
               <input type="text" class="input" data-f="search_base" value="${esc(p.search_base)}" spellcheck="false"></div>
             <div class="form-group"><label>${esc(t('sso.f_ldap_search_filter'))}</label>

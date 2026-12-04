@@ -62,6 +62,45 @@ function recordFailure(key, { windowMs }, now = Date.now()) {
 
 function reset(key) { failures.delete(key); }
 
+/*
+ * ⚠️ RESERVE BEFORE THE ROUND TRIP, not record after it.
+ *
+ * Checking "is it locked?" and recording the failure only once the directory had answered was a
+ * check-then-act race: ten parallel requests for one account all saw zero failures, all ten binds
+ * reached the directory, and the customer's AD locked the real account. So an attempt is counted
+ * the moment it is allowed (synchronously, with no await between the check and the count), and
+ * refunded if it turns out not to have been a failure. tryReserve returns a token for refund(), or
+ * null when the key is locked.
+ */
+function tryReserve(key, policy, now = Date.now()) {
+  if (isLocked(key, policy, now)) return null;
+  recordFailure(key, policy, now);
+  return { key, t: now };
+}
+
+/** Give back one reserved attempt (a success, or an attempt that never reached the directory). */
+function refund(token) {
+  if (!token) return;
+  const list = failures.get(token.key);
+  if (!list) return;
+  const i = list.lastIndexOf(token.t);
+  if (i !== -1) list.splice(i, 1);
+  if (!list.length) failures.delete(token.key);
+}
+
+/*
+ * And at most ONE attempt in flight per account (typed address, and directory DN). A second one
+ * arriving while the first is still talking to the directory is refused without contacting it, so
+ * parallel requests cannot race the window either. Bounded by the number of requests in progress.
+ */
+const inFlight = new Set();
+function claim(key) {
+  if (inFlight.has(key)) return false;
+  inFlight.add(key);
+  return true;
+}
+function release(key) { inFlight.delete(key); }
+
 /** The settings of one provider, as the lockout needs them. */
 function policyFor(cfg) {
   return {
@@ -85,4 +124,4 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000).unref();
 
-module.exports = { isLocked, recordFailure, reset, policyFor, keys, IP_POLICY, IP_MAX, IP_WINDOW_MS, MAX_KEYS, _size: () => failures.size };
+module.exports = { isLocked, recordFailure, reset, tryReserve, refund, claim, release, policyFor, keys, IP_POLICY, IP_MAX, IP_WINDOW_MS, MAX_KEYS, _size: () => failures.size };

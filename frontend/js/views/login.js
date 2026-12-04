@@ -474,6 +474,8 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 429) { showError(t('auth.ldap_busy')); return; }
+      // An account with TOTP gets the same second step as a password sign-in.
+      if (res.ok && data.mfa_required) { showMfaChallenge(data.mfa_token, !!data.passkey); return; }
       if (!res.ok || !data.claim) {
         showError(t(LDAP_ERRORS[data.code] || 'auth.sso_failed'));
         return;

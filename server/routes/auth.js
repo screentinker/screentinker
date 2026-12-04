@@ -798,11 +798,26 @@ function consumeRecoveryCode(userId, input) {
   return true;
 }
 
+/*
+ * #993: who may enrol TOTP. Password accounts, and accounts that sign in through an organization's
+ * DIRECTORY (LDAP) provider: a directory checks a password and offers no second factor, so TOTP is
+ * the only MFA such an account can have. OIDC and SAML accounts stay refused; their identity
+ * provider owns MFA.
+ */
+function isDirectoryAccount(authProvider) {
+  if (!authProvider || authProvider === 'local') return false;
+  try {
+    const row = db.prepare('SELECT kind FROM org_sso_providers WHERE slug = ?').get(String(authProvider));
+    return !!(row && row.kind === 'ldap');
+  } catch { return false; }
+}
+const totpEligible = (u) => !!u && (u.auth_provider === 'local' || isDirectoryAccount(u.auth_provider));
+
 router.get('/totp/status', requireAuth, (req, res) => {
   const u = db.prepare('SELECT totp_enabled, auth_provider FROM users WHERE id = ?').get(req.user.id);
   res.json({
     enabled: !!u.totp_enabled,
-    eligible: u.auth_provider === 'local',
+    eligible: totpEligible(u),
     recovery_codes_remaining: u.totp_enabled ? recoveryCodesRemaining(req.user.id) : 0,
   });
 });
@@ -812,7 +827,7 @@ router.get('/totp/status', requireAuth, (req, res) => {
 // device-owner provisioning QR). The raw secret is also returned for manual entry.
 router.post('/totp/setup', requireAuth, asyncRoute(async (req, res) => {
   const u = db.prepare('SELECT auth_provider, totp_enabled, email FROM users WHERE id = ?').get(req.user.id);
-  if (u.auth_provider !== 'local') return res.status(400).json({ error: 'TOTP is only for password accounts; your identity provider manages MFA.' });
+  if (!totpEligible(u)) return res.status(400).json({ error: 'TOTP is only for password and directory accounts; your identity provider manages MFA.' });
   if (u.totp_enabled) return res.status(409).json({ error: 'TOTP already enabled. Disable it first to re-enroll.' });
   const secret = totp.generateSecret();
   db.prepare("UPDATE users SET totp_secret_enc = ?, totp_enabled = 0, updated_at = strftime('%s','now') WHERE id = ?")
@@ -832,7 +847,7 @@ router.post('/totp/setup', requireAuth, asyncRoute(async (req, res) => {
 // Step 2: confirm a code from the user's app, THEN enable + issue recovery codes (once).
 router.post('/totp/enable', requireAuth, (req, res) => {
   const u = db.prepare('SELECT totp_secret_enc, totp_enabled, totp_last_step, auth_provider FROM users WHERE id = ?').get(req.user.id);
-  if (u.auth_provider !== 'local') return res.status(400).json({ error: 'TOTP unavailable for SSO accounts.' });
+  if (!totpEligible(u)) return res.status(400).json({ error: 'TOTP unavailable for SSO accounts.' });
   if (u.totp_enabled) return res.status(409).json({ error: 'TOTP already enabled.' });
   if (!u.totp_secret_enc) return res.status(400).json({ error: 'Start with POST /api/auth/totp/setup.' });
   const step = totp.verifyCode(req.body.code, totp.decryptSecret(u.totp_secret_enc), u.totp_last_step);
@@ -2351,10 +2366,10 @@ router.post('/ldap/login', asyncRoute(async (req, res) => {
   const acctKey = ldapLockout.keys.account(provider.id, email);
   const ipKey = ldapLockout.keys.ip(ip);
   const dnKeyFor = (dn) => ldapLockout.keys.dn(provider.id, dn);
-  if (ldapLockout.isLocked(ipKey, ldapLockout.IP_POLICY) || ldapLockout.isLocked(acctKey, policy)) {
-    logFailedLogin(email, ip, 'Directory sign-in locked out (too many failures)', AUTH_METHOD.PASSWORD);
+  const lockedOut = (why) => {
+    logFailedLogin(email, ip, `Directory sign-in refused (${why})`, AUTH_METHOD.PASSWORD);
     return invalid();
-  }
+  };
 
   // Decrypted here and nowhere earlier. A key rotation (new JWT_SECRET) makes it undecryptable: that
   // is a configuration fault for the admin, not a failed password for the person.
@@ -2364,39 +2379,83 @@ router.post('/ldap/login', asyncRoute(async (req, res) => {
     return res.status(503).json({ error: 'provider_unavailable', code: 'provider_unavailable' });
   }
 
-  const result = await require('../lib/ldap-auth').authenticate(
-    { ...provider, bindPassword },
-    { email, password },
-    { beforeBind: (dn) => ldapLockout.isLocked(dnKeyFor(dn), policy) },
-  );
-
-  if (!result.ok && result.reason === 'unavailable') {
-    console.warn(`[ldap] ${provider.slug}: directory unavailable (${result.detail})${result.cause ? `: ${result.cause.message}` : ''}`);
-    logFailedLogin(email, ip, `Directory sign-in failed: directory unavailable (${result.detail})`);
-    return res.status(503).json({ error: 'provider_unavailable', code: 'provider_unavailable' });
-  }
-  if (!result.ok) {
-    // Counted for the address, the directory account and the source, whatever the reason: a locked,
-    // unknown or out-of-group address must cost exactly what a wrong password costs.
-    const n = ldapLockout.recordFailure(acctKey, policy);
-    if (result.dn) ldapLockout.recordFailure(dnKeyFor(result.dn), policy);
-    ldapLockout.recordFailure(ipKey, ldapLockout.IP_POLICY);
-    if (n === policy.max) {
-      logActivity(null, 'auth:login_locked', `directory sign-in for ${maskEmail(email)} via ${provider.slug} locked after ${n} failures`, null, ip);
-    }
-    logFailedLogin(email, ip, `Directory sign-in failed (${result.reason})`, AUTH_METHOD.PASSWORD);
-    return invalid();
-  }
-
-  ldapLockout.reset(acctKey);
-  ldapLockout.reset(dnKeyFor(result.dn));
-  // The source keeps its count: one valid account must not wash out a spray from the same address.
-  // The sign-in itself is audited by completeFederatedLogin (auth:login_success), as for OIDC and SAML.
+  /*
+   * ⚠️ Everything from here to the first await is SYNCHRONOUS on purpose: one in-flight attempt per
+   * address, and the attempt is counted (reserved) BEFORE the directory is asked, so parallel
+   * requests cannot all pass a check that none of them has recorded yet (lib/ldap-lockout.js).
+   */
+  if (!ldapLockout.claim(acctKey)) return lockedOut('another attempt for this address is in progress');
+  const held = [acctKey];
+  const reserved = [];
+  let dnHeld = null;
   try {
-    return await completeFederatedLogin(req, jsonRedirects(res), { provider, claims: result.claims, tag: 'ldap' });
-  } catch (err) {
-    console.error(`[ldap] ${provider.slug} sign-in failed:`, err.message);
-    if (!res.headersSent) res.status(500).json({ error: 'server_error', code: 'server_error' });
+    const ipToken = ldapLockout.tryReserve(ipKey, ldapLockout.IP_POLICY);
+    if (!ipToken) return lockedOut('too many failures from this address');
+    reserved.push(ipToken);
+    const acctToken = ldapLockout.tryReserve(acctKey, policy);
+    if (!acctToken) { ldapLockout.refund(ipToken); return lockedOut('locked out'); }
+    reserved.push(acctToken);
+
+    let lockedAtBind = null;
+    const result = await require('../lib/ldap-auth').authenticate(
+      { ...provider, bindPassword },
+      { email, password },
+      {
+        // Same rules for the directory ACCOUNT, still synchronous: claim, then reserve, then bind.
+        beforeBind: (dn) => {
+          const k = dnKeyFor(dn);
+          if (!ldapLockout.claim(k)) { lockedAtBind = 'another attempt for this account is in progress'; return true; }
+          held.push(k);
+          dnHeld = k;
+          const t = ldapLockout.tryReserve(k, policy);
+          if (!t) { lockedAtBind = 'locked out'; return true; }
+          reserved.push(t);
+          return false;
+        },
+      },
+    );
+
+    if (!result.ok && result.reason === 'unavailable') {
+      console.warn(`[ldap] ${provider.slug}: directory unavailable (${result.detail})${result.cause ? `: ${result.cause.message}` : ''}`);
+      logFailedLogin(email, ip, `Directory sign-in failed: directory unavailable (${result.detail})`);
+      // Not the person's failure, unless their bind may have reached the directory.
+      if (!result.bindAttempted) reserved.forEach(ldapLockout.refund);
+      return res.status(503).json({ error: 'provider_unavailable', code: 'provider_unavailable' });
+    }
+    if (!result.ok) {
+      // Already counted (reserved) for the address, the source and, if found, the account: a locked,
+      // unknown or out-of-group address costs exactly what a wrong password costs.
+      if (lockedAtBind) return lockedOut(lockedAtBind);
+      // Locked by THIS failure (a locked account never gets this far: tryReserve refuses it).
+      if (ldapLockout.isLocked(acctKey, policy)) {
+        logActivity(null, 'auth:login_locked', `directory sign-in for ${maskEmail(email)} via ${provider.slug} locked after ${policy.max} failures`, null, ip);
+      }
+      logFailedLogin(email, ip, `Directory sign-in failed (${result.reason})`, AUTH_METHOD.PASSWORD);
+      return invalid();
+    }
+
+    // A success: the account's counters clear, and the source gets this attempt back (but keeps any
+    // earlier failures: one valid account must not wash out a spray from the same address).
+    ldapLockout.reset(acctKey);
+    if (dnHeld) ldapLockout.reset(dnHeld);
+    ldapLockout.refund(ipToken);
+    // The sign-in itself is audited by completeFederatedLogin (auth:login_success), as for OIDC and
+    // SAML, or by /totp/verify when the account has a second factor.
+    try {
+      return await completeFederatedLogin(req, jsonRedirects(res), {
+        provider, claims: result.claims, tag: 'ldap',
+        /*
+         * A directory gives no second factor of its own (an OIDC or SAML IdP does), so an account that
+         * enrolled TOTP here gets the same second step a password sign-in gets.
+         */
+        onMfa: (user) => res.json({ mfa_required: true, mfa_token: generateMfaPendingToken(user), passkey: passkeys.countForUser(user.id) > 0 }),
+      });
+    } catch (err) {
+      console.error(`[ldap] ${provider.slug} sign-in failed:`, err.message);
+      if (!res.headersSent) res.status(500).json({ error: 'server_error', code: 'server_error' });
+    }
+  } finally {
+    held.forEach(ldapLockout.release);
   }
 }));
 
@@ -2661,7 +2720,7 @@ function domainJoinTarget({ user, claims, email, provider }) {
   return { orgId, domain };
 }
 
-async function completeFederatedLogin(req, res, { provider, claims, link = null, tag = 'oidc', app = null }) {
+async function completeFederatedLogin(req, res, { provider, claims, link = null, tag = 'oidc', app = null, onMfa = null }) {
   const email = String(claims.email || '').toLowerCase().trim();
   const linking = !!link;
   // The Manager app (app = its challenge) hears about a failure too, rather than a browser tab
@@ -2810,6 +2869,13 @@ async function completeFederatedLogin(req, res, { provider, claims, link = null,
         logActivity(user.id, 'org_sso_refused_removed', `via ${provider.name} (verified domain ${join.domain}) org=${join.orgIdSkipped}`, null, getClientIp(req));
       }
     }
+
+    /*
+     * #993: a directory (LDAP) sign-in proves a password and nothing more, so an account with TOTP
+     * goes on to the same second step a password sign-in does (/totp/verify then issueSession,
+     * which logs and stamps it). OIDC and SAML pass no onMfa: their identity provider owns MFA.
+     */
+    if (onMfa && user.totp_enabled) return onMfa(user);
 
     logSuccessfulLogin(user.id, user.email, getClientIp(req));
     const workspaceId = ensureDefaultOrgForUser(user, { allowCreate: config.autoCreateOrgOnSignup });

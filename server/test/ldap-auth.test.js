@@ -291,3 +291,75 @@ test('the key space is bounded however many addresses are tried', () => {
   for (let i = 0; i < lockout.MAX_KEYS + 500; i++) lockout.recordFailure(`bulk:${i}`, pol, now);
   assert.ok(lockout._size() <= lockout.MAX_KEYS);
 });
+
+/* ───────────── review fixes ───────────── */
+
+const { fakeLdap, SERVICE_DN, SERVICE_PW } = require('./helpers/fake-ldap');
+const tlsPair = () => ({ key: fs.readFileSync(path.join(TMP, 'k.pem')), cert: fs.readFileSync(path.join(TMP, 'c.pem')) });
+const fakeProvider = (url, extra = {}) => ({
+  ldapConfig: { ...ldapAuth.DEFAULTS, url, bind_dn: SERVICE_DN, search_base: 'ou=people,dc=acme,dc=test',
+    ca_cert: fs.readFileSync(path.join(TMP, 'c.pem'), 'utf8'), ...extra },
+  bindPassword: SERVICE_PW,
+});
+
+test('the fake directory signs pat in over LDAPS and over StartTLS (sanity for the tests below)', async () => {
+  const a = await fakeLdap({ ...tlsPair(), mode: 'ldaps' });
+  const b = await fakeLdap({ ...tlsPair(), mode: 'starttls' });
+  try {
+    for (const p of [fakeProvider(`ldaps://localhost:${a.port}`), fakeProvider(`ldap://localhost:${b.port}`, { starttls: true })]) {
+      const r = await ldapAuth.authenticate(p, { email: 'pat@acme.test', password: 'Pat-Directory-Pw-77' });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.equal(r.claims.email, 'pat@acme.test');
+    }
+  } finally { a.close(); b.close(); }
+});
+
+test('a dropped StartTLS connection is never re-opened in clear text', async () => {
+  // When ldapts decides its connection is gone, the next operation reconnects transparently
+  // (_ensureConnected), on a PLAIN socket, and StartTLS is not repeated. Which socket events lead
+  // there varies, so the test puts the client in that state directly (its own `connected` flag) and
+  // checks the guard: the search must fail without a second connection, rather than go out in clear.
+  const d = await fakeLdap({ ...tlsPair(), mode: 'starttls' });
+  try {
+    const p = fakeProvider(`ldap://localhost:${d.port}`, { starttls: true });
+    const err = await ldapAuth._withClient(p.ldapConfig, async (client) => {
+      await client.bind(SERVICE_DN, SERVICE_PW);
+      client.connected = false;
+      assert.equal(client.isConnected, false);
+      return client.search('ou=people,dc=acme,dc=test', { filter: '(mail=pat@acme.test)' }).then(() => null, (e) => e);
+    });
+    assert.ok(err, 'the search did not go out');
+    assert.equal(ldapAuth.classify(err), 'reconnect_refused');
+    assert.equal(d.connections, 1, 'no second (plain) connection was made');
+    assert.equal(d.searches, 0);
+  } finally { d.close(); }
+});
+
+test('an address that is not found still costs one (dummy) bind, so it answers in similar time', async () => {
+  const d = await fakeLdap({ ...tlsPair(), mode: 'ldaps' });
+  try {
+    const r = await ldapAuth.authenticate(fakeProvider(`ldaps://localhost:${d.port}`, { search_base: 'ou=nobody,dc=acme,dc=test' }),
+      { email: 'ghost@acme.test', password: 'typed-password' });
+    assert.equal(r.reason, 'not_found');
+    assert.equal(d.userBinds.length, 1);
+    assert.match(d.userBinds[0].dn, /^cn=st-no-such-entry-[0-9a-f]{16},ou=nobody,dc=acme,dc=test$/);
+    assert.notEqual(d.userBinds[0].password, 'typed-password', 'never the typed password');
+  } finally { d.close(); }
+});
+
+test('reservations: counted before the round trip, refundable, one in flight per key', () => {
+  const pol = lockout.policyFor({ max_attempts: 2, window_minutes: 30 });
+  const k = lockout.keys.account('p9', 'res@acme.test');
+  const now = 7_000_000_000;
+  const t1 = lockout.tryReserve(k, pol, now);
+  const t2 = lockout.tryReserve(k, pol, now + 1);
+  assert.ok(t1 && t2);
+  assert.equal(lockout.tryReserve(k, pol, now + 2), null, 'the third is refused before anything is asked');
+  lockout.refund(t2);
+  assert.ok(lockout.tryReserve(k, pol, now + 3), 'a refunded attempt frees a slot');
+  assert.equal(lockout.claim('x'), true);
+  assert.equal(lockout.claim('x'), false, 'a second concurrent attempt is refused');
+  lockout.release('x');
+  assert.equal(lockout.claim('x'), true);
+  lockout.release('x');
+});
