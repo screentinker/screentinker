@@ -82,21 +82,21 @@ const REF_RE = /^ai-job-asset:([a-f0-9]{32})$/;
  * A done job's result keeps its pictures as `ai-job-asset:<id>` references. Before the result is
  * applied, each one is replaced with a DURABLE data: URL (what the synchronous answer carries and
  * what a saved design stores), never a blob: URL that dies with the page. `toDataUrl(assetId)` is
- * the fetch; each asset is fetched once.
+ * the fetch; each asset is fetched once. `failText` is the (translated) error message when one cannot be loaded.
  */
-export async function resolveAssetRefs(value, toDataUrl, cache = new Map()) {
+export async function resolveAssetRefs(value, toDataUrl, cache = new Map(), failText = 'A generated picture could not be loaded.') {
   if (typeof value === 'string') {
     const m = REF_RE.exec(value);
     if (!m) return value;
     if (!cache.has(m[1])) cache.set(m[1], Promise.resolve(toDataUrl(m[1])));
     const url = await cache.get(m[1]);
-    if (typeof url !== 'string' || !url.startsWith('data:image/')) throw new Error('A generated picture could not be loaded.');
+    if (typeof url !== 'string' || !url.startsWith('data:image/')) throw new Error(failText);
     return url;
   }
-  if (Array.isArray(value)) return Promise.all(value.map((v) => resolveAssetRefs(v, toDataUrl, cache)));
+  if (Array.isArray(value)) return Promise.all(value.map((v) => resolveAssetRefs(v, toDataUrl, cache, failText)));
   if (value && typeof value === 'object') {
     const out = {};
-    for (const [k, v] of Object.entries(value)) out[k] = await resolveAssetRefs(v, toDataUrl, cache);
+    for (const [k, v] of Object.entries(value)) out[k] = await resolveAssetRefs(v, toDataUrl, cache, failText);
     return out;
   }
   return value;

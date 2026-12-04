@@ -1207,7 +1207,7 @@ async function importPdf(file, parentFolderId, report) {
   try { maxEdge = Number(JSON.parse(localStorage.getItem('user') || '{}')?.current_organization?.pdf_max_edge) || undefined; } catch (_) { maxEdge = undefined; }
   const pages = await renderPdfToPages(file, (done, total) => {
     report(Math.round((done / total) * 50), t('content.pdf.rendering', { name: base, done, total }));
-  }, { maxEdge });
+  }, { maxEdge, t });
 
   let folderId = parentFolderId;
   try {
@@ -1540,7 +1540,7 @@ function showEditModal(contentItem, onSave, { focus = null } = {}) {
           body: JSON.stringify(updateData)
         });
         const body = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(body.error || 'Update failed');
+        if (!r.ok) throw new Error(body.error || t('content.error_update_failed'));
         pendingReview = !!body.pending_review;
       }
 
