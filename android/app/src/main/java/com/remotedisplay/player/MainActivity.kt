@@ -2531,7 +2531,25 @@ class MainActivity : AppCompatActivity() {
 
     // Multi-tap BACK/ESC detection — 2+ taps → PIN → settings (which holds Exit).
     // Catches hardware BACK, D-pad BACK (KEYCODE_BACK=4), and ESC (111).
+    // #1006: the key that woke the attract loop; its ACTION_UP (and repeats) are consumed too.
+    private var attractWakeKey = -1
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        // Back/Escape stay the admin exit; volume and mute keep changing the volume.
+        val passThrough = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE ||
+            code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            code == KeyEvent.KEYCODE_VOLUME_MUTE || code == KeyEvent.KEYCODE_MUTE
+        if (!passThrough) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && attract?.onKey() == true) {
+                attractWakeKey = code
+                return true
+            }
+            if (code == attractWakeKey) {
+                if (event.action == KeyEvent.ACTION_UP) attractWakeKey = -1
+                return true
+            }
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
@@ -3091,6 +3109,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        attractWakeKey = -1   // #1006: a waking key whose ACTION_UP went elsewhere must not eat the next press
         if (hasFocus) {
             /*
              * Re-measure the stage once the window has settled.

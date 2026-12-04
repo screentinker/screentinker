@@ -12,6 +12,7 @@
  *                             { source:'screentinker-player', type:'host:command', action, payload }
  *          (shell -> player): { source:'screentinker-host', type:'host:ready', platform, capabilities, info }
  *                             { source:'screentinker-host', type:'host:result', action, ok, error }
+ *                             { source:'screentinker-host', type:'host:key', key, keyCode }
  */
 (function () {
   'use strict';
@@ -301,6 +302,12 @@
       ev.preventDefault();
       if ($('setup').classList.contains('hidden')) showSetup(!!serverUrl);
       else if (serverUrl) { $('setup').classList.add('hidden'); }
+      return;
+    }
+    // Keyboard focus stays on this document, not the player frame, so the player never sees the
+    // remote. Forward other keys while it shows (#1006: a remote key ends the kiosk attract loop).
+    if (frame && $('setup').classList.contains('hidden')) {
+      post({ type: 'host:key', key: String(ev.key || ''), keyCode: ev.keyCode | 0 });
     }
   });
 

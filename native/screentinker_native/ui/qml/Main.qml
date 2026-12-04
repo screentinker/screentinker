@@ -122,6 +122,30 @@ Window {
                 onCanceled: stage.attractReleased()
                 onWheel: function (wheel) { wheel.accepted = true }
             }
+            // A keyboard or remote key wakes it too. Keys reach this item only while it holds focus
+            // (taken when the loop shows); still no application-wide filter. Every key goes to the
+            // settings menu first, so Esc-Esc and the PIN digits keep working; what it does not take
+            // wakes the loop. If focus moves away mid-key (the remounted kiosk page takes it), the
+            // release would never arrive here, so losing focus counts as the release.
+            Item {
+                id: attractKeys
+                anchors.fill: parent
+                visible: stage.attractVisible || stage.attractShield
+                enabled: visible
+                Keys.forwardTo: [settingsMenu]
+                onVisibleChanged: if (visible && stage.attractVisible) forceActiveFocus()
+                onActiveFocusChanged: if (!activeFocus && stage.attractShield) stage.attractReleased()
+                Keys.onPressed: function (ev) {
+                    if (ev.key === Qt.Key_Escape) return
+                    ev.accepted = true
+                    if (!ev.isAutoRepeat) stage.attractPressed()
+                }
+                Keys.onReleased: function (ev) {
+                    if (ev.key === Qt.Key_Escape) return
+                    ev.accepted = true
+                    if (!ev.isAutoRepeat) stage.attractReleased()
+                }
+            }
         }
         }
     }
@@ -208,7 +232,14 @@ Window {
 
     StatusScreen { anchors.fill: parent; visible: stage.statusVisible }
 
-    SettingsMenu { anchors.fill: parent }
+    SettingsMenu { id: settingsMenu; anchors.fill: parent }
+    // Closed over a running attract loop (Esc-Esc opened it there): give the loop's key catcher its
+    // focus back, or a remote key could no longer wake it. A Connections, not a second
+    // onStageNoChanged on the instance: SettingsMenu's own handler must keep running.
+    Connections {
+        target: settingsMenu
+        function onStageNoChanged() { if (settingsMenu.stageNo === 0 && stage.attractVisible) attractKeys.forceActiveFocus() }
+    }
 
     Toast { anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 24 }
 }

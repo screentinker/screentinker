@@ -580,6 +580,10 @@
           }, 0);
         } else if (d.type === 'host:result') {
           console.log(`[host] ${d.action}: ${d.ok ? 'ok' : 'failed: ' + (d.error || 'unknown')}`);
+        } else if (d.type === 'host:key' && typeof d.key === 'string') {
+          // A remote key the shell's own document received (webOS keeps focus on the shell, not
+          // on this frame). setTimeout: same TDZ caution as host:ready above.
+          setTimeout(() => { try { if (typeof attractHostKey === 'function') attractHostKey(d.key); } catch (e) {} }, 0);
         }
       };
       window.addEventListener('message', (ev) => {
@@ -2075,13 +2079,42 @@
       ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click', 'contextmenu'].forEach((t) => {
         try { sh.addEventListener(t, swallow, { capture: true, passive: false }); } catch (e) { sh.addEventListener(t, swallow, true); }
       });
+      // A remote or keyboard key wakes it too (a TV remote sends keys, not touches), and is swallowed
+      // the same way so it never reaches the kiosk page. Escape is not swallowed: it ends the loop at
+      // once (shield down) and goes on to open the settings PIN; while that prompt is open, keys are its.
+      const swallowKey = (e) => {
+        if (e && e.key === 'Escape') { if (attractOn) attractEnd('settings key', 'resume'); return; }
+        try { if (pinPromptOpen) return; } catch (x) { /* not initialised yet */ }
+        swallow(e);
+      };
+      document.addEventListener('keydown', swallowKey, true);
+      document.addEventListener('keyup', swallowKey, true);
+      sh.__keyOff = () => {
+        document.removeEventListener('keydown', swallowKey, true);
+        document.removeEventListener('keyup', swallowKey, true);
+      };
       document.body.appendChild(sh);
       attractShield = sh;
+    }
+    /*
+     * A key a shell forwarded (host:key: webOS keeps keyboard focus on its own document, so the
+     * player frame never sees the remote). Same effect as a key on this document: Escape ends the
+     * loop for the settings PIN, any other key wakes a running loop, and outside the loop a key
+     * only restarts the idle clock.
+     */
+    function attractHostKey(key) {
+      if (key === 'Escape') { if (attractOn) attractEnd('settings key', 'resume'); return; }
+      if (!attractOn) { attractNoteTouch(); return; }
+      if (attractClock) attractClock.touch(Date.now());
+      attractEnd('touched', 'resume');
+      clearTimeout(attractShieldTimer);
+      attractShieldTimer = setTimeout(attractShieldDown, (window.KioskLogic && window.KioskLogic.ATTRACT_WAKE_SHIELD_MS) || 800);
     }
     function attractShieldDown() {
       clearTimeout(attractShieldTimer);
       attractShieldTimer = null;
       const sh = attractShield; attractShield = null;
+      try { if (sh && sh.__keyOff) sh.__keyOff(); } catch (e) { /* listeners already gone */ }
       try { if (sh) sh.remove(); } catch (e) { /* gone */ }
     }
     // The BrightSign host's top-level kiosk widget, when autorun.brs announced it (probe-result

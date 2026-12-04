@@ -104,6 +104,23 @@ class KioskAttractController(
     /** Any touch on the kiosk page. */
     fun onKioskTouch() { clock?.touch(System.currentTimeMillis()) }
 
+    /**
+     * A remote or keyboard key (a TV remote sends keys, not touches). While the loop shows it wakes
+     * the screen like the catcher's touch and the key is consumed (true), so it never reaches the
+     * kiosk page underneath; otherwise it only restarts the idle clock and is not consumed.
+     */
+    fun onKey(): Boolean {
+        val now = System.currentTimeMillis()
+        if (!isActive) { clock?.touch(now); return false }
+        if (clock?.touch(now) == AttractClock.Action.WAKE) {
+            overlay.hide()
+            removeCatcher()
+            DebugLog.i(TAG, "key: back to the kiosk home")
+            onEnd(true)
+        }
+        return true
+    }
+
     private fun step() {
         val c = clock ?: return
         val now = System.currentTimeMillis()
