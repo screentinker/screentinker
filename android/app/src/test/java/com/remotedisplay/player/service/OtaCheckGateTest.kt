@@ -2,6 +2,7 @@ package com.remotedisplay.player.service
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -15,17 +16,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class OtaCheckGateTest {
 
-    /** Runs [body] on another thread while it holds the gate; returns once it holds it. */
+    /** Holds the gate on another thread until [release]; returns once it holds it. */
     private fun holdOnOtherThread(gate: OtaCheckGate, release: CountDownLatch): Thread {
         val holding = CountDownLatch(1)
         val t = Thread {
-            assertTrue(gate.enter(forced = false))
+            check(gate.enter(forced = false)) { "the holder could not enter" }
             holding.countDown()
             release.await(5, TimeUnit.SECONDS)
             gate.exit()
         }
         t.start()
-        assertTrue(holding.await(5, TimeUnit.SECONDS))
+        assertTrue("the holder never entered", holding.await(5, TimeUnit.SECONDS))
         return t
     }
 
@@ -33,10 +34,10 @@ class OtaCheckGateTest {
         val gate = OtaCheckGate()
         val release = CountDownLatch(1)
         val t = holdOnOtherThread(gate, release)
-        var entered = false
-        val probe = Thread { entered = gate.enter(forced = false); if (entered) gate.exit() }
+        val entered = AtomicBoolean(false)
+        val probe = Thread { entered.set(gate.enter(forced = false)); if (entered.get()) gate.exit() }
         probe.start(); probe.join(5000)
-        assertFalse("the timer check must not run beside the forced one", entered)
+        assertFalse("the timer check must not run beside the forced one", entered.get())
         release.countDown(); t.join(5000)
     }
 
@@ -44,14 +45,32 @@ class OtaCheckGateTest {
         val gate = OtaCheckGate()
         val release = CountDownLatch(1)
         val t = holdOnOtherThread(gate, release)
+        val waiting = CountDownLatch(1)
         val forcedRan = AtomicBoolean(false)
-        val forced = Thread { if (gate.enter(forced = true)) { forcedRan.set(true); gate.exit() } }
+        val forced = Thread {
+            waiting.countDown()
+            if (gate.enter(forced = true)) { forcedRan.set(true); gate.exit() }
+        }
         forced.start()
-        forced.join(300)
+        assertTrue(waiting.await(5, TimeUnit.SECONDS))
+        // The forced thread is running and blocked in enter(): it must not have got in.
+        Thread.sleep(200)
+        assertTrue("forced must be waiting", forced.isAlive)
         assertFalse("forced must wait, not run beside the other check", forcedRan.get())
         release.countDown()
         forced.join(5000); t.join(5000)
         assertTrue("forced must run once the other check finished", forcedRan.get())
+    }
+
+    @Test fun aForcedCheckGivesUpAfterItsWait() {
+        val gate = OtaCheckGate()
+        val release = CountDownLatch(1)
+        val t = holdOnOtherThread(gate, release)
+        val got = AtomicBoolean(true)
+        val forced = Thread { got.set(gate.enter(forced = true, waitMs = 100)); if (got.get()) gate.exit() }
+        forced.start(); forced.join(5000)
+        assertFalse("forced must not wait forever on a stuck check", got.get())
+        release.countDown(); t.join(5000)
     }
 
     @Test fun theGateIsFreeAgainAfterExit() {
@@ -68,6 +87,20 @@ class OtaCheckGateTest {
         val gate = OtaCheckGate()
         gate.exit()
         assertFalse(gate.busy)
+    }
+
+    @Test fun oneGatePerProcess() {
+        // MainActivity builds a new UpdateChecker per onCreate; they must share the gate.
+        assertSame(OtaCheckGate.shared, OtaCheckGate.shared)
+    }
+
+    @Test fun aSecondInstallIsHeldBackRightAfterOneWasLaunched() {
+        val gate = OtaCheckGate()
+        assertFalse("nothing launched yet", gate.installJustLaunched(now = 10_000))
+        gate.noteInstallLaunched(now = 10_000)
+        assertTrue(gate.installJustLaunched(now = 10_000 + 1_000))
+        assertFalse("after the settle window a retry is allowed",
+            gate.installJustLaunched(now = 10_000 + OtaCheckGate.INSTALL_SETTLE_MS))
     }
 
     // ---- why a download was rejected (the old message blamed the server for a cut-off download)

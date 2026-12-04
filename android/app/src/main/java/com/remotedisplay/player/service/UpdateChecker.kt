@@ -41,9 +41,10 @@ class UpdateChecker(private val context: Context) {
     // Held so shutdown() can unregister it; without a handle the receiver outlives the Activity.
     private var installReceiver: BroadcastReceiver? = null
 
-    // One check at a time (OtaCheckGate): an overlapping unforced check used to delete the APK a
-    // forced check was still downloading.
-    private val checkGate = OtaCheckGate()
+    // One check at a time, process-wide (OtaCheckGate.shared): an overlapping unforced check used to
+    // delete the APK a forced check was still downloading. Shared because MainActivity builds a new
+    // UpdateChecker on every onCreate.
+    private val checkGate = OtaCheckGate.shared
 
     // #139: report OTA status to the dashboard (device:log, tag "ota"). Wired by MainActivity
     // to WebSocketService.sendLog; null until then. Read lazily so binding order doesn't matter.
@@ -169,9 +170,17 @@ class UpdateChecker(private val context: Context) {
         Thread {
             if (!checkGate.enter(forced)) {
                 Log.i(TAG, "Update check skipped: another check is still running")
+                if (forced) report("warn", "Force update: another update check is still running (a download in progress?) — try again in a few minutes")
                 return@Thread
             }
             try {
+                // A forced check queued behind one that just launched the install must not launch a
+                // second: the new PackageInstaller session abandons the first, which may be waiting
+                // for a confirm on screen.
+                if (forced && checkGate.installJustLaunched(System.currentTimeMillis())) {
+                    report("info", "Force update: an install was launched moments ago — let it finish, then check the version")
+                    return@Thread
+                }
                 val currentVersion = getAppVersion()
                 // #144: send our stable registered device_id so the server OTA breaker can throttle
                 // per-device (not per-NAT-IP). Reuses the same id we register/socket with; omitted
@@ -303,6 +312,7 @@ class UpdateChecker(private val context: Context) {
             return
         }
 
+        checkGate.noteInstallLaunched(System.currentTimeMillis())
         val (afterLaunch, enteredBackoff) = OtaThrottle.onInstallLaunched(afterCheck, now)
         persistOta(afterLaunch)
         Log.i(TAG, "Install launched for $latestVersion (attempt ${afterLaunch.attempts}/${OtaThrottle.MAX_INSTALL_ATTEMPTS})")
@@ -694,6 +704,11 @@ class UpdateChecker(private val context: Context) {
      * re-fetched on demand.
      */
     fun clearUpdateCache(): Int {
+        // Never under a running check: it may be writing the APK this would delete.
+        if (checkGate.busy) {
+            report("warn", "Update cache not cleared: an update check is running — try again when it finishes")
+            return 0
+        }
         var n = 0
         for (dir in listOfNotNull(
             File(context.filesDir, "Download"),
