@@ -605,7 +605,11 @@ PlaylistPlayer.prototype.load = function (assignments, playbackOrder) {
       // now, as the web player does ("Widget edited - re-rendering in place"). Keeping it on screen
       // left the old page up until the next playlist reassignment.
       var was = oldItems[oldIndex], now = items[stay];
-      if (now && now.widget_id && was && (was.widget_rev || 0) !== (now.widget_rev || 0)) this.playCurrent();
+      if (now && now.widget_id && was && (was.widget_rev || 0) !== (now.widget_rev || 0)) { this.playCurrent(); return; }
+      // A one-item playlist renders its item as "single": no dwell timer, a looping clip, no
+      // advance on end. Items added around it must start rotating, or the screen stays on it
+      // until a refresh (3.3.0 emulator pass; the web player's releaseSingleItemHold, #632).
+      if (this._renderedSingle && oldItems.length <= 1 && items.length > 1) this._releaseSoloHold(now);
       return;
     }
   }
@@ -736,6 +740,10 @@ PlaylistPlayer.prototype.showDefaultContent = function () {
 };
 
 PlaylistPlayer.prototype.idle = function () {
+  // Playback moved off the current item: an image decode or clip warm-up still in flight for it must
+  // not mount over the idle screen or the default image (warm-up staleness is _playSeq + identity,
+  // and idle() leaves the index where it was). The web player's teardown bumps renderSeq the same way.
+  this._playSeq++;
   if (this.showDefaultContent()) return;   // no playlist / empty playlist -> fallback image if set
   this.clearStage();
   this.stage.innerHTML =
@@ -799,6 +807,55 @@ PlaylistPlayer.prototype.startPlaybackAt = function (idx) {
   if (this.scheduleAllows(this.items[idx])) { this.index = idx; this.playCurrent(); return; }
   var a = this.nextActiveIndex(idx);
   if (a >= 0) { this.index = a; this.playCurrent(); } else this.nothingScheduled();
+};
+
+/*
+ * The on-screen item was rendered as the only item (single: looping clip, no dwell, no advance on
+ * end) and the playlist has since grown around it. Let it go on the normal rotation, as the
+ * non-single render of the same type would have:
+ *  - live HLS: duration_sec > 0 is its dwell, 0 means stay on the channel (no timer); a VOD
+ *    stream that ends advances
+ *  - a looping <video> (uploaded/remote clip, audio): finishes this pass, then advances, with the
+ *    usual safety net from the time it has left
+ *  - AVPlay (portrait): its completion handler advances instead of looping (_soloReleased), with a
+ *    safety net from the time it has left
+ *  - YouTube and everything else: the normal dwell, counted from now
+ * Only called when THIS render was single (_renderedSingle); a wall follower, a group-sync member
+ * and a held kiosk page are left alone (the leader / the group clock / release() advance them).
+ */
+PlaylistPlayer.prototype._releaseSoloHold = function (item) {
+  try {
+    // Group-sync members (scheduleDriven) are moved by the group's clock, as on the web player.
+    if (!item || this.wallFollower || this.scheduleDriven || this.held) return;
+    var self = this;
+    var mime = item.mime_type || '';
+    var v = this.currentVideoEl;
+    this._soloReleased = true;
+    if (mime === 'video/hls') {
+      if (v) { v.loop = false; v.onended = function () { self.advance(); }; }
+      if (Number(item.duration_sec) > 0) this.schedule(this.durationMs(item));
+      return;
+    }
+    if (v && v.loop) {
+      v.loop = false;
+      v.onended = function () { self.advance(); };
+      var left = 0;
+      try { left = (Number(v.duration) || 0) - (Number(v.currentTime) || 0); } catch (e) { left = 0; }
+      var secs = isFinite(left) && left > 0 ? left : (Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION);
+      this.schedule((secs + 5) * 1000);   // safety net if 'ended' never fires
+      return;
+    }
+    if (mime.indexOf('video/') === 0 && mime !== 'video/youtube') {
+      // AVPlay: onstreamcompleted now advances (it checks _soloReleased); this is only the net.
+      var remMs = 0;
+      try { remMs = Number(webapis.avplay.getDuration()) - Number(webapis.avplay.getCurrentTime()); } catch (e) { remMs = 0; }
+      var netMs = isFinite(remMs) && remMs > 0 ? remMs
+        : (Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION) * 1000;
+      this.schedule(netMs + 5000);
+      return;
+    }
+    this.schedule(this.durationMs(item));   // YouTube, images, widgets, pages: the normal dwell from now
+  } catch (e) { /* never let this break a playlist update */ }
 };
 
 PlaylistPlayer.prototype.schedule = function (ms) {
@@ -898,6 +955,7 @@ PlaylistPlayer.prototype.startPlayback = function () {
 
 // Every item filtered out: idle and re-check shortly (a daypart may open).
 PlaylistPlayer.prototype.nothingScheduled = function () {
+  this._playSeq++;   // as idle(): an in-flight decode/warm-up must not mount over the nothing-scheduled screen
   if (this.timer) { clearTimeout(this.timer); this.timer = null; }
   var self = this;
   // Keep re-checking regardless of what we paint: a daypart may open, and startPlayback then swaps the
@@ -1038,6 +1096,10 @@ PlaylistPlayer.prototype.playCurrent = function () {
   // A wall FOLLOWER also behaves "single": it holds the leader's current item
   // (looping, no auto-advance) and only switches when wall:sync says the index moved.
   var single = this.wallFollower || (this.items.length === 1 && !this.anyScheduled());
+  // load() releases a "single" render when items are added around it (_releaseSoloHold); it must
+  // know whether THIS render was single, not guess from the old list's length.
+  this._renderedSingle = single;
+  this._soloReleased = false;
   var mime = item.mime_type || '';
   // A HOLD shows nothing new: it never reaches the type dispatch below (whose remote_url fallback
   // would iframe hold://…, and whose "unknown -> skip" would shorten the timeline it keeps).
@@ -1152,7 +1214,10 @@ PlaylistPlayer.prototype.renderImage = function (item, single) {
     // item (mirrors how renderVideo's _takePreload only fires for the still-current index).
     // stop() bumps _playSeq: a decode that finishes after the stage was handed to another renderer
     // (zones / wall zones) must not mount over it.
-    return self.index !== targetIdx || self.items[targetIdx] !== item || self._playSeq !== seq;
+    // By IDENTITY, not object: every structural load() builds fresh item objects, so a reference
+    // check made a still-current item look stale and the decode was dropped with no timer armed.
+    // _playSeq still catches every new render and stop().
+    return self._playSeq !== seq || self.itemIdentity(self.items[self.index]) !== self.itemIdentity(item);
   };
   var mount = function () {
     if (settled) return; settled = true;
@@ -1171,7 +1236,7 @@ PlaylistPlayer.prototype.renderImage = function (item, single) {
     self.stage.appendChild(img);
     if (!single) {
       self.schedule(self.durationMs(item));
-      self.preloadImage(self.nextActiveIndex(targetIdx));   // warm the NEXT image while THIS one dwells
+      self.preloadImage(self.nextActiveIndex(self.index));   // warm the NEXT image while THIS one dwells (index may have been retargeted)
     }
   };
   var fail = function () {
@@ -1317,13 +1382,13 @@ PlaylistPlayer.prototype._runImageTransition = function (fromImg, toImg, t, item
   var dwellMs = this.durationMs(item);
   var swapPlain = function () {                               // plain hard-cut swap (schedules the dwell)
     self.clearStage(); stage.appendChild(toImg);
-    if (!single) { self.schedule(self.durationMs(item)); self.preloadImage(self.nextActiveIndex(targetIdx)); }
+    if (!single) { self.schedule(self.durationMs(item)); self.preloadImage(self.nextActiveIndex(self.index)); }
   };
   this._runGlWipe(fromImg, toImg, t, item, dwellMs,
     function () { if (!single) self.schedule(dwellMs); },     // onStart: schedule the dwell for overlap
     function () {                                             // mount: swap in the image (dwell already scheduled)
       self.clearStage(); stage.appendChild(toImg);
-      if (!single) self.preloadImage(self.nextActiveIndex(targetIdx));
+      if (!single) self.preloadImage(self.nextActiveIndex(self.index));
     },
     swapPlain);                                               // hardCut
 };
@@ -1339,9 +1404,10 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
   // The warm-play (first-frame wait + wipe) is async; if the current item changes mid-window (playlist
   // push / advance), a stale clip must NOT clear the stage + mount over the newer content. Mirrors the
   // stale() guard renderImage already uses.
-  var targetIdx = this.index;
   var seq = this._playSeq;
-  var stale = function () { return self.index !== targetIdx || self.items[targetIdx] !== item || self._playSeq !== seq; };
+  // By IDENTITY, not object (see renderImage's stale): a playlist update that keeps this item builds
+  // a fresh object for it, and a reference check abandoned the warming clip with nothing armed.
+  var stale = function () { return self._playSeq !== seq || self.itemIdentity(self.items[self.index]) !== self.itemIdentity(item); };
   var abandon = function () { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} };
   var v = document.createElement('video');
   this.fit(v, item);
@@ -1354,12 +1420,20 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
     self.clearStage();
     self.currentVideoEl = v;                                 // wall/group drift-correct this (only after clearStage)
     stage.appendChild(v);
-    v.onended = function () { if (!single) self.advance(); };
+    // A playlist that grew during the warm-up already released this solo clip (_releaseSoloHold
+    // ran before the element existed): it plays one pass and advances instead of looping.
+    if (single && self._soloReleased) v.loop = false;
+    v.onended = function () { if (!single || self._soloReleased) self.advance(); };
     v.onerror = function () { self.skipSoon(); };
     var p = v.play(); if (p && p.catch) p.catch(function () {});
-    if (!single) {
-      var secs = Number(item.content_duration || item.duration_sec) || self.DEFAULT_DURATION;
-      self.schedule((secs + 5) * 1000);                      // safety net if 'ended' never fires
+    if (!single || self._soloReleased) {
+      if ((item.mime_type || '') === 'video/hls') {
+        // Live HLS never ends: duration_sec is its dwell, 0 stays on the channel (renderVideo's rule).
+        if (Number(item.duration_sec) > 0) self.schedule(self.durationMs(item));
+      } else {
+        var secs = Number(item.content_duration || item.duration_sec) || self.DEFAULT_DURATION;
+        self.schedule((secs + 5) * 1000);                    // safety net if 'ended' never fires
+      }
     }
   };
   var onFirstFrame = function () {
@@ -1429,7 +1503,7 @@ PlaylistPlayer.prototype.renderVideoAv = function (item, single) {
     webapis.avplay.setDisplayRotation(rot);
     webapis.avplay.setListener({
       onstreamcompleted: function () {
-        if (single) { try { webapis.avplay.seekTo(0); webapis.avplay.play(); } catch (e) { self.avStop(); self.skipSoon(); } }
+        if (single && !self._soloReleased) { try { webapis.avplay.seekTo(0); webapis.avplay.play(); } catch (e) { self.avStop(); self.skipSoon(); } }
         else { self.advance(); }
       },
       onerror: function () { self.avFallback(item); }
