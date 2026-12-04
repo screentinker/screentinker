@@ -16,6 +16,8 @@ const express = require('express');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
+// #1069: ST_HIDE_CURBSIDE answers as if curbside did not exist (the rows are kept).
+router.use(require('../lib/hidden-pages').unlessHidden('hideCurbside'));
 const { db } = require('../db/database');
 const { resourceAccess } = require('../lib/tenancy');
 const { logActivity, getClientIp } = require('../services/activity');

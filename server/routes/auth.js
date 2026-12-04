@@ -23,6 +23,7 @@ const { deleteUserCascade, OrgHasOtherMembersError, previewUserDelete, drainBefo
 // How a log line names a person: account id + masked address, never the address (lib/log-privacy.js).
 const { personRef, maskEmail } = require('../lib/log-privacy');
 const config = require('../config');
+const { hiddenPages, mixerAvailable } = require('../lib/hidden-pages');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const oidc = require('../lib/oidc');
@@ -290,7 +291,8 @@ function accountSummary(userId, workspaceId) {
     } catch (_) { /* columns absent: the browser's own choice stands */ }
     // 'broadcast' is the full dashboard with the vision mixer as its home (views/mixer.js).
     // Broadcast (the vision mixer and everything on it) exists on self-hosted instances only.
-    out.ui_mode = row.ui_mode === 'simple' ? 'simple' : (row.ui_mode === 'broadcast' && config.selfHosted ? 'broadcast' : 'advanced');
+    // #1069: ST_HIDE_MIXER takes it away too; the stored choice is kept for when the switch goes off.
+    out.ui_mode = row.ui_mode === 'simple' ? 'simple' : (row.ui_mode === 'broadcast' && mixerAvailable() ? 'broadcast' : 'advanced');
     out.onboarded_at = row.onboarded_at || null;
     out.sponsor_prompt = sponsorEligible(row.created_at);
     out.subscription_status = row.subscription_status || null;
@@ -1032,6 +1034,9 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
     // reflects live state after reload. Fail-open to verified if somehow absent.
     email_verified: db.prepare('SELECT email_verified FROM users WHERE id = ?').get(req.user.id)?.email_verified ?? 1,
     hide_billing: config.hideBilling, // #116: client hides the Subscription nav + guards #/billing
+    // #1069: the pages this instance hides (ST_HIDE_*), by nav id. The client hides their nav entries
+    // and sends their addresses home; the server 404s the APIs that belong to them (lib/hidden-pages.js).
+    hidden_pages: hiddenPages(),
     // 3.0: everything the app shell needs to pick a menu, a first-run route and a trial banner,
     // without a second request. See accountSummary().
     ...accountSummary(req.user.id, req.workspaceId),
@@ -1154,7 +1159,7 @@ router.put('/me', requireAuth, (req, res) => {
     }
   }
   // 3.0 preferences. Validated narrowly: anything else is ignored, not stored.
-  if (ui_mode === 'simple' || ui_mode === 'advanced' || (ui_mode === 'broadcast' && config.selfHosted)) {
+  if (ui_mode === 'simple' || ui_mode === 'advanced' || (ui_mode === 'broadcast' && mixerAvailable())) {
     db.prepare("UPDATE users SET ui_mode = ?, updated_at = strftime('%s','now') WHERE id = ?").run(ui_mode, req.user.id);
   }
   if (onboarded === true) {

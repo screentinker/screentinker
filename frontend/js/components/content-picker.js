@@ -39,6 +39,10 @@ import {
   countIn as countInTree, pathTo as pathToTree, unfiledCount as unfiledCountOf,
 } from '../lib/folder-tree.js';
 import { t, tn } from '../i18n.js';
+import { isPageHiddenNow } from '../lib/hidden-pages.js';
+
+// #1069: with ST_HIDE_KIOSK the kiosk pages are not offered here either (their API answers 404).
+const kioskHidden = () => isPageHiddenNow('kiosk');
 
 /** Can this library item go in a head office slot? Mirrors server lib/corporate/compose.js isUnboundedItem. */
 function slotPlayableItem(item, allowVideo) {
@@ -80,7 +84,7 @@ export async function openContentPicker(opts = {}) {
         <button class="btn btn-primary btn-sm tab-btn active" data-tab="content">${t('playlist.tab_content')}</button>
         ${slotAllowWidgets ? `<button class="btn btn-secondary btn-sm tab-btn" data-tab="widgets">${t('playlist.tab_widgets')}</button>` : ''}
         ${replaceItemId || slotMode ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="playlists">${t('playlist.tab_playlists')}</button>`}
-        ${replaceItemId || slotMode ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="kiosk">${t('playlist.tab_kiosk')}</button>`}
+        ${replaceItemId || slotMode || kioskHidden() ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="kiosk">${t('playlist.tab_kiosk')}</button>`}
       </div>
       ${slotMode ? `<div style="font-size:12px;color:var(--text-muted);margin:-4px 0 10px">${esc(t('corp.slot.no_live'))}${slotAllowVideo ? '' : ' ' + esc(t('corp.slot.no_video'))}${slotAllowWidgets ? '' : ' ' + esc(t('corp.slot.no_widgets'))}</div>` : ''}
       <div style="display:flex;gap:8px;margin-bottom:12px">
@@ -169,7 +173,7 @@ export async function openContentPicker(opts = {}) {
       api.getWidgets().catch(() => []),
       api.getPlaylists().catch(() => []),
       api.getFolders ? api.getFolders().catch(() => []) : Promise.resolve([]),
-      api.getKioskPages().catch(() => []),
+      kioskHidden() ? Promise.resolve([]) : api.getKioskPages().catch(() => []),
     ]);
     allContent = slotMode ? content.items.filter(slotPlayable) : content.items;
     contentTruncated = content.truncated;

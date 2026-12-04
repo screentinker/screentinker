@@ -20,13 +20,15 @@ import { setTheme, currentTheme } from '../lib/themes.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
 import { inManagerApp, openOutsideApp } from '../utils.js';
+import { mixerAvailable } from '../lib/hidden-pages.js';
 
 export function uiModeOf(user) {
   // The Manager app is the Simple view by definition; the account's setting governs the browser.
   if (inManagerApp()) return 'simple';
   // 'broadcast' is the full dashboard with the vision mixer as its home; everything that asks
   // "simple or not" treats it as not simple.
-  if (user && user.ui_mode === 'broadcast' && user.self_hosted === true) return 'broadcast';
+  // Self-hosted only, and not when the operator hid the mixer (#1069, ST_HIDE_MIXER).
+  if (user && user.ui_mode === 'broadcast' && mixerAvailable(user)) return 'broadcast';
   return user && user.ui_mode === 'simple' ? 'simple' : 'advanced';
 }
 
@@ -51,9 +53,10 @@ let bound = false;
 export function applyUiMode(user) {
   if (!user) return;
   const mode = uiModeOf(user);
-  // Broadcast is offered on self-hosted instances only: without this class its switch button and
-  // the Mixer link are not shown (css/main.css).
-  document.documentElement.classList.toggle('has-broadcast', user.self_hosted === true);
+  // Broadcast is offered on self-hosted instances only, and not with ST_HIDE_MIXER (#1069): without
+  // this class its switch button and the Mixer link are not shown (css/main.css), and app.js sends
+  // #/mixer home.
+  document.documentElement.classList.toggle('has-broadcast', mixerAvailable(user));
   setBodyMode(mode);
   const sw = document.getElementById('uiModeSwitch');
   if (!sw) return;

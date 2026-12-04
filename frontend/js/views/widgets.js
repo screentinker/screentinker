@@ -47,6 +47,7 @@ function dateFormatLabel(format) {
  * the calls only run on a click. See test/frontend-shared-helpers.test.js.
  */
 import { esc, hydrateAuthImages, canWrite, readOnlyNote } from '../utils.js';
+import { widgetTypeHiddenNow } from '../lib/hidden-pages.js';
 import { pluginFieldsHtml, readPluginFields } from '../lib/plugin-fields.js';
 import { mountMenuEditor, readMenuConfig } from '../components/menu-board-editor.js';
 import { mountBiEditor, readBiConfig } from '../components/bi-dashboard-editor.js';
@@ -611,7 +612,7 @@ export async function render(container) {
       </button>
     </div>
     <div id="widgetTypeGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:24px;display:none">
-      ${WIDGET_TYPES.map(id => `
+      ${WIDGET_TYPES.filter((id) => !widgetTypeHiddenNow(id)).map(id => `
         <div class="content-item" style="cursor:pointer" data-create-type="${id}">
           <div style="padding:20px;text-align:center">
             <div style="font-size:36px;margin-bottom:8px">${WIDGET_ICONS[id]}</div>

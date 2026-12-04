@@ -66,6 +66,7 @@ import { t } from './i18n.js';
 import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
+import { hiddenPageForHash, syncHiddenNav, mixerAvailable } from './lib/hidden-pages.js';
 import * as simpleHome from './views/simple-home.js';
 import { installPlanNudges, updateTrialBanner } from './components/plan-nudges.js';
 import { maybeShowFeedbackPrompt, openFeedback } from './components/feedback-prompt.js';
@@ -403,6 +404,10 @@ async function refreshCurrentUser() {
     // #945: a plugin page opened before /me said plugins are on (first load after sign-in) fell
     // through to the home page. Now that it has said so, show the page that was asked for.
     if (hash.startsWith('#/plugins/') && pluginPagesEnabled(fresh) && !selectedRemoteOrg() && currentView !== pluginPage) route();
+    // #1069: and a hidden page opened from a cached account that did not know it was hidden yet.
+    // That includes the Broadcast home: #/ IS the mixer desk there, and hiddenPageForHash('#/') is
+    // null, so a desk still showing once /me says the mixer is gone is sent to the normal home.
+    else if (hiddenPageForHash(fresh, hash) || (currentView === mixer && !mixerAvailable(fresh))) route();
   } catch {}
 }
 
@@ -742,6 +747,14 @@ function route() {
   // Update user info in sidebar
   updateSidebarUser();
 
+  // #1069: a page the operator hid (ST_HIDE_*, hidden_pages in /me) is unreachable by its address
+  // too: it opens the home page, like #/mixer off a self-hosted instance. replaceState, as for
+  // #/billing below, so the back button does not loop into the guard.
+  if (hiddenPageForHash(getCurrentUser(), hash)) {
+    history.replaceState(null, '', window.location.pathname + '#/');
+    hash = '#/';
+  }
+
   const navLinks = document.querySelectorAll('.nav-link');
   navLinks.forEach(link => {
     link.classList.remove('active');
@@ -786,7 +799,8 @@ function route() {
   });
 
   // Route to view
-  if ((hash === '#/' || hash === '#' || hash === '') && document.documentElement.classList.contains('ui-broadcast')) {
+  if ((hash === '#/' || hash === '#' || hash === '') && document.documentElement.classList.contains('ui-broadcast')
+      && mixerAvailable(getCurrentUser())) {
     // Broadcast view: the desk is home. Screens and Settings are at the foot of its menu.
     currentView = mixer;
     mixer.render(app);
@@ -1079,6 +1093,9 @@ function updateSidebarUser() {
   // Runs at boot from the cached user (no flash on warm loads) and again after /me.
   const billingNav = document.getElementById('billingNavItem');
   if (billingNav) billingNav.style.display = user.hide_billing ? 'none' : '';
+
+  // #1069: the nav entries of the pages this instance hides (ST_HIDE_*), from /me's hidden_pages.
+  syncHiddenNav(user);
 
   /*
    * Servers appears only when this node is actually a hub.

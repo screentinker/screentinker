@@ -221,6 +221,12 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `AI_NODE_ID` | This server's identity for background AI jobs (a restart fails only its own unfinished jobs). Unset: an id generated once into `DATA_DIR/ai-jobs/node-id`. Set a distinct value per process only if several processes share one `DATA_DIR`. See [Background generation](docs/ai-settings.md#background-generation). | _(generated)_ |
 | `AI_JOBS_DIR` | Where background AI jobs keep the Designer's generated pictures (deleted an hour after each job) and the `node-id` file. Use a dedicated folder, not one under the uploads or content folders. Not served by any route. | `DATA_DIR/ai-jobs` |
 | `HIDE_BILLING` | Hide the Subscription nav item + billing view; `#/billing` redirects to the dashboard (UI-only, opt-in) | `false` |
+| `ST_HIDE_MIXER` | Hide the Mixer page and Broadcast view; `/api/mixer` and `/api/stream-out` answer 404 (running outputs keep running). Already hidden without `SELF_HOSTED=true`. With scale-out, set every `ST_HIDE_*` switch on every node. | `false` |
+| `ST_HIDE_WALLS` | Hide the Video walls page and menu entry; `#/walls` redirects home. Walls on screens keep playing. | `false` |
+| `ST_HIDE_QUEUE` | Hide Now serving and its widget type for new widgets; its customer and staff pages and APIs answer as if the feature did not exist. Data is kept. | `false` |
+| `ST_HIDE_CURBSIDE` | Hide Curbside pickup and its widget type for new widgets; its customer and staff pages and APIs answer as if the feature did not exist. Data is kept. | `false` |
+| `ST_HIDE_KIOSK` | Hide the Kiosk page and its management API. `/api/kiosk/<id>/render` keeps working for screens. | `false` |
+| `ST_HIDE_QR_CODES` | Hide the QR codes page and menu entry. Printed tracked QR codes keep redirecting. | `false` |
 | `DISABLE_REGISTRATION` | Block new account creation (including OAuth auto-signup). First-user setup on an empty DB is still allowed. | `false` |
 | `DISABLE_HOMEPAGE` | Redirect `/` to `/app` instead of serving the marketing landing page. For internal-only self-hosted deployments. | `false` |
 | `VIEW_ONLY_ENABLED` | View-only display links (`/view/<token>`). Each display is still off until a workspace admin turns it on. `false` removes the feature from the instance — see [View-only display access](docs/view-only-access.md). | `true` when `SELF_HOSTED=true`, else `false` |

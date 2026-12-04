@@ -146,3 +146,7 @@ On the **staff page**, see [Give staff the link](#3-give-staff-the-link).
 - **The spot on a printed code no longer exists.** The spot labels were changed after printing; the page asks the customer to choose a spot. Print the codes again.
 - **No chime.** On a screen: check the widget's chime, its volume and when it plays, that the screen is not muted, and that the player is one that chimes (see [Sound](#sound)). On the staff page: tap **Sound for new cars** so it says "on".
 - **Check-ins closed at the wrong time.** Check the location's timezone under Settings.
+
+## Turning the feature off
+
+An operator can hide Curbside pickup on the whole instance with `ST_HIDE_CURBSIDE=true`. The menu entry goes, `#/curbside` opens the home page, and the customer and staff pages and their APIs (`/api/public/curbside/*`, `/api/curbside`) answer as if the feature did not exist. Locations are kept in the database and come back when the switch is turned off.

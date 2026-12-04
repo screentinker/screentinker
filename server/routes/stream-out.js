@@ -25,6 +25,10 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 router.use(require('../lib/backstop-limiter'));
+// #1069: ST_HIDE_MIXER hides the stream outputs' controls with the mixer (server.js also gates the
+// mount). The renderer, feed and guest routes in renderer() below stay: they serve outputs already
+// running, which keep running until the switch goes off and someone stops them.
+router.use(require('../lib/hidden-pages').unlessHidden('hideMixer'));
 const { db } = require('../db/database');
 const secretbox = require('../lib/secretbox');
 const streamOut = require('../lib/stream-out');

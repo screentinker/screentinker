@@ -1704,8 +1704,13 @@ app.use('/api/room-panel', rateLimit(60000, 1200), require('./routes/room-panel'
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.sendFile(path.join(config.frontendDir, file));
   };
-  app.get('/queue/:token', rateLimit(60000, 240), queuePage('queue.html'));
-  app.get(['/queue-staff', '/queue-staff/'], rateLimit(60000, 240), queuePage('queue-staff.html'));
+  /*
+   * #1069: while ST_HIDE_QUEUE / ST_HIDE_CURBSIDE is set, these addresses are not routes at all: the
+   * request falls through to whatever an unknown address gets, and the API below answers 404.
+   */
+  const unlessPageHidden = (key) => (req, res, next) => (config[key] ? next('route') : next());
+  app.get('/queue/:token', unlessPageHidden('hideQueue'), rateLimit(60000, 240), queuePage('queue.html'));
+  app.get(['/queue-staff', '/queue-staff/'], unlessPageHidden('hideQueue'), rateLimit(60000, 240), queuePage('queue-staff.html'));
   app.use('/api/public/queue', rateLimit(60000, 2400), require('./routes/queue-public'));
   /*
    * Curbside pickup (lib/curbside/service.js, docs/curbside-pickup.md): the customer page a spot's QR
@@ -1713,8 +1718,8 @@ app.use('/api/room-panel', rateLimit(60000, 1200), require('./routes/room-panel'
    * the URL FRAGMENT) and the API both poll. Same shape and limits as the queue pages above; the
    * router adds tighter ones per action (20 check-ins a minute per address).
    */
-  app.get('/curbside/:token', rateLimit(60000, 240), queuePage('curbside.html'));
-  app.get(['/curbside-staff', '/curbside-staff/'], rateLimit(60000, 240), queuePage('curbside-staff.html'));
+  app.get('/curbside/:token', unlessPageHidden('hideCurbside'), rateLimit(60000, 240), queuePage('curbside.html'));
+  app.get(['/curbside-staff', '/curbside-staff/'], unlessPageHidden('hideCurbside'), rateLimit(60000, 240), queuePage('curbside-staff.html'));
   app.use('/api/public/curbside', rateLimit(60000, 2400), require('./routes/curbside-public'));
 }
 /*
@@ -2537,12 +2542,16 @@ app.use('/api/news-feeds/preview', rateLimit(60000, 60));
   tplPublic.get(/^\/asset\/[0-9a-f]{64}\/.+$/, (req, res, next) => tplRoutes.handle(req, res, next));
   app.use('/api/templates', rateLimit(60000, 120), tplPublic);
 }
+// #1069: a mount an ST_HIDE_* switch hides answers 404 before auth and resolveTenancy, so a replica
+// never forwards a hidden feature's write to its primary (lib/hidden-pages.js mountGate).
+const { mountGate } = require('./lib/hidden-pages');
+const withHiddenGate = (r, ...handlers) => { const g = mountGate(r); return g ? [g, ...handlers] : handlers; };
 for (const r of PUBLIC_ROUTERS) {
   // renderBypass routers let the public /:id/render through (req._skipAuth) before bearerAuth.
   const front = r.renderBypass
     ? (req, res, next) => { if (req._skipAuth) return next(); bearerAuth(req, res, next); }
     : bearerAuth;
-  app.use(r.path, front, resolveTenancy, tokenScopeGate, require(r.mod));
+  app.use(r.path, ...withHiddenGate(r, front, resolveTenancy, tokenScopeGate, require(r.mod)));
 }
 for (const r of JWT_ONLY_ROUTERS) {
   // tenancy routers act on the caller's active workspace; the rest (workspaces, admin)
@@ -2552,8 +2561,8 @@ for (const r of JWT_ONLY_ROUTERS) {
   const gate = r.path === '/api/provision'
     ? (mw) => (req, res, next) => (isTokenPairRequest(req) ? next() : mw(req, res, next))
     : (mw) => mw;
-  if (r.tenancy) app.use(r.path, gate(requireAuth), gate(resolveTenancy), gate(require(r.mod)));
-  else app.use(r.path, gate(requireAuth), gate(require(r.mod)));
+  if (r.tenancy) app.use(r.path, ...withHiddenGate(r, gate(requireAuth), gate(resolveTenancy), gate(require(r.mod))));
+  else app.use(r.path, ...withHiddenGate(r, gate(requireAuth), gate(require(r.mod))));
 }
 for (const r of AGENCY_ROUTERS) {
   // #73: capability-restricted token surface. bearerAuth + resolveTenancy + agencyGate

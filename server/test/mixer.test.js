@@ -303,7 +303,10 @@ test('the dashboard shows Broadcast and the Mixer link only when the account say
   assert.match(read('index.html'), /data-ui-mode="broadcast" data-broadcast-only/);
   assert.match(read('index.html'), /<li data-advanced data-broadcast-only><a href="#\/mixer"/);
   assert.match(read('css/main.css'), /html:not\(\.has-broadcast\) \[data-broadcast-only\] \{ display: none !important; \}/);
-  assert.match(read('js/nav-prime.js'), /user\.self_hosted === true\) document\.documentElement\.classList\.add\('has-broadcast'\)/);
-  assert.match(read('js/components/ui-mode.js'), /classList\.toggle\('has-broadcast', user\.self_hosted === true\)/);
+  // #1069: self-hosted AND not hidden with ST_HIDE_MIXER (frontend/js/lib/hidden-pages.js mixerAvailable).
+  assert.match(read('js/nav-prime.js'), /var mixer = !!user && user\.self_hosted === true && hiddenList\.indexOf\('mixer'\) === -1;/);
+  assert.match(read('js/nav-prime.js'), /if \(mixer\) document\.documentElement\.classList\.add\('has-broadcast'\)/);
+  assert.match(read('js/components/ui-mode.js'), /classList\.toggle\('has-broadcast', mixerAvailable\(user\)\)/);
+  assert.match(read('js/lib/hidden-pages.js'), /user\.self_hosted === true && !isPageHidden\(user, 'mixer'\)/);
   assert.match(read('js/app.js'), /startsWith\('#\/mixer\/'\)\) && !document\.documentElement\.classList\.contains\('has-broadcast'\)/);
 });
