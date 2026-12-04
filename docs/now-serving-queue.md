@@ -131,3 +131,7 @@ The staff page and the dashboard show the last 20 things that happened in the qu
 - **"This queue link is not active."** The QR code was replaced (Settings → New QR code) or the queue deleted. Print the current code.
 - **No chime.** Check the widget's chime and volume, the queue's **Chime on the screens** switch, that the screen is not muted, and that the player is one that chimes (see [Sound](#sound)): a web player needs one click or `?autoplay_audio=1`, an Android player needs its media volume up, a native Pi or Windows player needs its system volume up and a sound output. On Android and on the native player the device log (live debug panel) says `QueueChime: chime refused` with the reason when a chime was asked for but not allowed; the native player also logs `could not play: no usable audio output` when the device has no sound output it can use.
 - **Numbers restarted at the wrong time.** Check the queue's timezone under Settings.
+
+## Turning the feature off
+
+An operator can hide Now serving on the whole instance with `ST_HIDE_QUEUE=true`. The menu entry goes, `#/queue` opens the home page, and the customer and staff pages and their APIs (`/api/public/queue/*`, `/api/queues`) answer as if the feature did not exist. Queues are kept in the database and come back when the switch is turned off.

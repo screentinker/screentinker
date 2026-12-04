@@ -1704,8 +1704,13 @@ app.use('/api/room-panel', rateLimit(60000, 1200), require('./routes/room-panel'
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.sendFile(path.join(config.frontendDir, file));
   };
-  app.get('/queue/:token', rateLimit(60000, 240), queuePage('queue.html'));
-  app.get(['/queue-staff', '/queue-staff/'], rateLimit(60000, 240), queuePage('queue-staff.html'));
+  /*
+   * #1069: while ST_HIDE_QUEUE / ST_HIDE_CURBSIDE is set, these addresses are not routes at all: the
+   * request falls through to whatever an unknown address gets, and the API below answers 404.
+   */
+  const unlessPageHidden = (key) => (req, res, next) => (config[key] ? next('route') : next());
+  app.get('/queue/:token', unlessPageHidden('hideQueue'), rateLimit(60000, 240), queuePage('queue.html'));
+  app.get(['/queue-staff', '/queue-staff/'], unlessPageHidden('hideQueue'), rateLimit(60000, 240), queuePage('queue-staff.html'));
   app.use('/api/public/queue', rateLimit(60000, 2400), require('./routes/queue-public'));
   /*
    * Curbside pickup (lib/curbside/service.js, docs/curbside-pickup.md): the customer page a spot's QR
@@ -1713,8 +1718,8 @@ app.use('/api/room-panel', rateLimit(60000, 1200), require('./routes/room-panel'
    * the URL FRAGMENT) and the API both poll. Same shape and limits as the queue pages above; the
    * router adds tighter ones per action (20 check-ins a minute per address).
    */
-  app.get('/curbside/:token', rateLimit(60000, 240), queuePage('curbside.html'));
-  app.get(['/curbside-staff', '/curbside-staff/'], rateLimit(60000, 240), queuePage('curbside-staff.html'));
+  app.get('/curbside/:token', unlessPageHidden('hideCurbside'), rateLimit(60000, 240), queuePage('curbside.html'));
+  app.get(['/curbside-staff', '/curbside-staff/'], unlessPageHidden('hideCurbside'), rateLimit(60000, 240), queuePage('curbside-staff.html'));
   app.use('/api/public/curbside', rateLimit(60000, 2400), require('./routes/curbside-public'));
 }
 /*

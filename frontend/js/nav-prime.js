@@ -33,7 +33,10 @@
     // 3.0: the simple menu (components/ui-mode.js), from the cached account, before first paint.
     if (user && user.ui_mode === 'simple') document.documentElement.classList.add('ui-simple');
     // Broadcast (the mixer) exists on self-hosted instances only; elsewhere it is not shown at all.
-    if (user && user.self_hosted === true) document.documentElement.classList.add('has-broadcast');
-    if (user && user.ui_mode === 'broadcast' && user.self_hosted === true) document.documentElement.classList.add('ui-broadcast');
+    // Nor when the operator hid it (#1069, ST_HIDE_MIXER): mirrors mixerAvailable() in lib/hidden-pages.js.
+    var hiddenList = user && Object.prototype.toString.call(user.hidden_pages) === '[object Array]' ? user.hidden_pages : [];
+    var mixer = !!user && user.self_hosted === true && hiddenList.indexOf('mixer') === -1;
+    if (mixer) document.documentElement.classList.add('has-broadcast');
+    if (mixer && user.ui_mode === 'broadcast') document.documentElement.classList.add('ui-broadcast');
   } catch (e) { /* storage blocked: the router decides, as it always did */ }
 })();

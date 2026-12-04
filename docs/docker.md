@@ -63,6 +63,12 @@ set:
 | `DISABLE_HOMEPAGE` | `true`: `/` goes straight to the app instead of the landing page. |
 | `TERMS_URL`, `PRIVACY_URL` | Self-hosted: your own terms of use and privacy policy; `/legal/terms` and `/legal/privacy` redirect there. Unset: a neutral page saying the instance is run by you (screentinker.com's terms are never shown on a self-hosted server). |
 | `HIDE_BILLING` | `true`: hide the billing pages in the dashboard (display only). |
+| `ST_HIDE_MIXER` | `true`: hide the Mixer page and the Broadcast view, and answer 404 on `/api/mixer`. The Mixer is already hidden without `SELF_HOSTED=true`. Players keep what is on air. |
+| `ST_HIDE_WALLS` | `true`: hide the Video walls page and its menu entry (`#/walls` opens the home page). Walls already on screens keep playing. |
+| `ST_HIDE_QUEUE` | `true`: hide the Now serving page. Its customer and staff pages, `/api/public/queue/*` and `/api/queues` answer as if the feature did not exist. Queues stay in the database. |
+| `ST_HIDE_CURBSIDE` | `true`: hide the Curbside pickup page. Its customer and staff pages, `/api/public/curbside/*` and `/api/curbside` answer as if the feature did not exist. Locations stay in the database. |
+| `ST_HIDE_KIOSK` | `true`: hide the Kiosk page and the kiosk management API. `/api/kiosk/<id>/render` keeps working, so screens showing a kiosk page are not affected. |
+| `ST_HIDE_QR_CODES` | `true`: hide the QR codes page and its menu entry. Printed tracked QR codes keep redirecting. |
 | `OUTBOUND_ALLOW_HOSTS` | LAN addresses the server may fetch (calendars, data sources, webhooks). Private ranges are refused by default; see [outbound-requests.md](outbound-requests.md). |
 | `JWT_SECRET` | Leave unset. One is generated on first boot and kept in the volume; changing it later signs everyone out and makes saved secrets unreadable. |
 

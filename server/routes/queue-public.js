@@ -25,6 +25,8 @@ const express = require('express');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
+// #1069: ST_HIDE_QUEUE: the customer and staff pages' API answers as if queues did not exist.
+router.use(require('../lib/hidden-pages').unlessHidden('hideQueue'));
 const { db } = require('../db/database');
 const svc = require('../lib/queue/service');
 const { getClientIp } = require('../services/activity');

@@ -1,0 +1,50 @@
+/*
+ * #1069: pages the operator hid on this instance (ST_HIDE_MIXER, ST_HIDE_WALLS, ST_HIDE_QUEUE,
+ * ST_HIDE_CURBSIDE, ST_HIDE_KIOSK, ST_HIDE_QR_CODES). The server lists them in /me as
+ * `hidden_pages`, by nav id (data-view in index.html); server/lib/hidden-pages.js is the other half.
+ *
+ * nav-prime.js repeats the mixer check in ES5 before first paint. Keep the two in step.
+ */
+
+// nav id -> does this hash belong to that page?
+const ROUTES = {
+  mixer: (h) => h === '#/mixer' || h.startsWith('#/mixer/'),
+  walls: (h) => h === '#/walls' || h.startsWith('#/wall/'),
+  queue: (h) => h === '#/queue',
+  curbside: (h) => h === '#/curbside',
+  kiosk: (h) => h === '#/kiosk' || h.startsWith('#/kiosk/'),
+  'qr-codes': (h) => h === '#/qr-codes',
+};
+
+export function isPageHidden(user, page) {
+  return !!user && Array.isArray(user.hidden_pages) && user.hidden_pages.includes(page);
+}
+
+/** The hidden page this hash would open, or null. */
+export function hiddenPageForHash(user, hash) {
+  if (!user || !Array.isArray(user.hidden_pages)) return null;
+  for (const page of user.hidden_pages) {
+    if (ROUTES[page] && ROUTES[page](String(hash || ''))) return page;
+  }
+  return null;
+}
+
+/** Broadcast (the vision mixer) is offered on self-hosted instances only, and not when it is hidden. */
+export function mixerAvailable(user) {
+  return !!user && user.self_hosted === true && !isPageHidden(user, 'mixer');
+}
+
+/** Hide (or show again) the sidebar entries of the hidden pages. Safe to call on every /me. */
+export function syncHiddenNav(user, root = document) {
+  for (const page of Object.keys(ROUTES)) {
+    const hidden = isPageHidden(user, page);
+    root.querySelectorAll(`.nav-link[data-view="${page}"]`).forEach((link) => {
+      const li = link.closest('li');
+      if (!li) return;
+      // Inline display, not a class: nav-groups.js counts a group's shown links by it. Only undo
+      // what this function did, never a hide that came from somewhere else.
+      if (hidden) { li.style.display = 'none'; li.dataset.hiddenPage = '1'; }
+      else if (li.dataset.hiddenPage) { delete li.dataset.hiddenPage; li.style.display = ''; }
+    });
+  }
+}
