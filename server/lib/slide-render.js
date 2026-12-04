@@ -1366,8 +1366,13 @@ function renderSlideHtml(rawConfig, opts = {}) {
    * conditions above use), not the panel's OS clock zone, which on signage is often UTC or whatever
    * the installer left (3.3.0 emulator pass). It rides the stage as data-st-tz, like the conditions'.
    */
-  const liveTz = screenTz && slide.elements.some((e) => (e.kind === 'clock' || e.kind === 'date') && !(e.cfg && e.cfg.tz))
-    ? screenTz : '';
+  // opts.clockTimezone (the /render route) is the screen's zone only when it is KNOWN: a device left
+  // on the default 'UTC' that never reported its OS zone would otherwise turn a correct local clock
+  // into UTC. Callers that pass only `timezone` (tests, previews with a zone) use that.
+  const clockZone = opts.clockTimezone !== undefined ? opts.clockTimezone : opts.timezone;
+  const clockTz = typeof clockZone === 'string' && clockZone.length <= 64 && TZ_RE.test(clockZone) ? clockZone : '';
+  const liveTz = clockTz && slide.elements.some((e) => (e.kind === 'clock' || e.kind === 'date') && !(e.cfg && e.cfg.tz))
+    ? clockTz : '';
   const stageTz = visTz || liveTz;
   const visNow = Number.isFinite(opts.now) ? opts.now : Date.now();
   const visValues = {};
@@ -1749,7 +1754,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
 }
 
 module.exports = {
-  ANIMATIONS, EASINGS, KINDS,
+  ANIMATIONS, EASINGS, KINDS, TZ_RE,
   CLOCK_FORMATS, DATE_FORMATS, QR_EC, IMAGE_FITS,
   MAX_ELEMENTS, MAX_FIELD_CHARS, MAX_FIELDS, MAX_SLIDE_VIDEOS,
   normalizeSlide, settleTime, exitFitTime, renderSlideHtml, interpolateDataSources,

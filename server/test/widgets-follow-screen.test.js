@@ -61,8 +61,8 @@ const page = (id, device) => fetch(`${base}/api/widgets/${id}/render?rev=1${devi
 /* ── the place ─────────────────────────────────────────────────────────────────────────────── */
 
 test("the screen's place: rounded point, short label, and its own zone when the dashboard's is the UTC default", () => {
-  assert.deepEqual(wl.screenPlace(db, KENOSHA, WS), { lat: 42.5847, lon: -87.8212, label: 'Kenosha, Wisconsin', timezone: 'America/Chicago' });
-  assert.deepEqual(wl.screenPlace(db, BARE, WS), { lat: null, lon: null, label: '', timezone: 'UTC' });
+  assert.deepEqual(wl.screenPlace(db, KENOSHA, WS), { lat: 42.5847, lon: -87.8212, label: 'Kenosha, Wisconsin', timezone: 'America/Chicago', timezoneKnown: true });
+  assert.deepEqual(wl.screenPlace(db, BARE, WS), { lat: null, lon: null, label: '', timezone: 'UTC', timezoneKnown: false });
   db.prepare("UPDATE devices SET timezone = 'America/Denver' WHERE id = ?").run(KENOSHA);
   try {
     assert.equal(wl.screenPlace(db, KENOSHA, WS).timezone, 'America/Denver', 'a zone somebody chose wins over the reported one');
@@ -127,6 +127,28 @@ test('a clock following the screen shows the screen\'s zone', async () => {
   const w = await post({ widget_type: 'clock', name: 'Clock', config: { timezone: 'Asia/Tokyo', timezone_source: 'screen' } });
   assert.ok((await (await page(w.id, KENOSHA)).text()).includes('America/Chicago'));
   assert.ok((await (await page(w.id, null)).text()).includes('Asia/Tokyo'));
+});
+
+/*
+ * 3.3.0 emulator pass: a slide clock or date with no zone of its own showed the panel's OS clock
+ * zone. The route only looked the screen up for slides with a "show when" condition, so a clock-only
+ * slide never got the zone at all (review of #1089). A screen left on the 'UTC' default that never
+ * reported its own zone keeps the panel's clock: switching it to UTC would make a right clock wrong.
+ */
+test("a slide clock with no zone of its own shows the screen's zone (only when the zone is known)", async () => {
+  const cfg = { template: { elements: [{ kind: 'clock', clock_format: '24' }] }, fields: {} };
+  assert.equal(wl.followsScreen('slide', cfg), true);
+  assert.equal(wl.followsScreen('slide', { template: { elements: [{ kind: 'date', tz: 'Asia/Tokyo' }] } }), false, 'its own zone: nothing to follow');
+  assert.equal(wl.followsScreen('slide', { template: { elements: [{ kind: 'date', tz: '"><x' }] } }), true, 'an invalid own zone counts as none');
+  const a = wl.revSalt('slide', cfg, wl.screenPlace(db, KENOSHA, WS));
+  assert.ok(a > 0, 'the rev follows the zone, so a cached page reloads when the screen moves');
+  const w = await post({ widget_type: 'slide', name: 'Clock slide', config: cfg });
+  const here = await (await page(w.id, KENOSHA)).text();
+  assert.match(here, /<div class="stage" data-st-tz="America\/Chicago">/);
+  for (const dev of [BARE, OTHER, null]) {
+    const html = await (await page(w.id, dev)).text();
+    assert.ok(html.includes('<div class="stage">'), `no zone for ${dev}: the panel's own clock, as before`);
+  }
 });
 
 test('the radar page: centred on the screen, inline map, sources named in a tight CSP, sandboxed', async () => {

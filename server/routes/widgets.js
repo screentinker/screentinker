@@ -959,6 +959,7 @@ function renderWidgetHtml(type, config, opts = {}) {
       resolveData: opts.resolveData, dataSources: opts.dataSources,
       fieldMarkers: opts.fieldMarkers,   // #790
       timezone: opts.timezone,
+      clockTimezone: opts.clockTimezone,
     });
     default: {
       const plugin = pluginRegistry.getWidget(type);
@@ -1309,6 +1310,9 @@ router.get('/:id/render', (req, res) => {
     fieldMarkers: liveFieldPatch,   // #790
     // The screen's zone, for a slide whose elements show by time or weekday (lib/slide-visibility.js).
     timezone: place && place.timezone ? place.timezone : null,
+    // ...and for a slide clock or date with no zone of its own, only when the zone is known
+    // (lib/widget-location.js screenPlace().timezoneKnown), so a default-UTC screen keeps its own clock.
+    clockTimezone: place && place.timezone && place.timezoneKnown ? place.timezone : null,
   }));
 });
 
