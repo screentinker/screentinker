@@ -157,11 +157,45 @@ test('a group-sync member is moved by the group clock, not released', () => {
   assert.equal(Object.keys(timers).length, 0);
 });
 
-test('a solo clip still warming up when the playlist grows plays one pass and advances once mounted', () => {
-  const PLAYER = fs.readFileSync(path.join(__dirname, '..', '..', 'tizen', 'js', 'player.js'), 'utf8');
-  const mount = PLAYER.slice(PLAYER.indexOf('var mountVideo = function ()'), PLAYER.indexOf('var onFirstFrame = function ()'));
-  assert.match(mount, /if \(single && self\._soloReleased\) v\.loop = false;/);
-  assert.match(mount, /v\.onended = function \(\) \{ if \(!single \|\| self\._soloReleased\) self\.advance\(\); \};/);
+test('a solo clip still warming up when the playlist grows mounts, plays one pass and advances (fresh payload objects)', () => {
+  // Every structural load() builds fresh item objects from the socket payload. The warm-up's stale()
+  // compared objects, so the still-current clip was abandoned and nothing was armed (re-review).
+  const { sandbox, timers } = loadPlayerContext();
+  const stage = makeEl();
+  const player = new sandbox.PlaylistPlayer(stage, () => 'http://server');
+  const clip = () => ({ content_id: 'v9', mime_type: 'video/mp4', sort_order: 0, content_duration: 30 });
+  const outgoing = makeEl(); outgoing.tag = 'img';
+  stage.appendChild(outgoing);                                   // the previous item's frame stays up while it warms
+  player.items = [clip()];
+  player.index = 0;
+  player._renderedSingle = true;
+  player._soloReleased = false;
+  player.renderVideoBuffered(player.items[0], true);           // warming: nothing mounted yet
+  const watchdogId = Math.max(...Object.keys(timers).map(Number));
+  assert.equal(player.currentVideoEl, null);
+  player.load([clip(), { ...img('c2', 10), sort_order: 1 }]);   // fresh objects, the clip survives
+  assert.equal(player._soloReleased, true, 'released during the warm-up');
+  timers[watchdogId]();                                          // the 800 ms watchdog mounts it
+  const v = stage.children.find((c) => c.tag === 'video');
+  assert.ok(v, 'the still-current clip is mounted, not abandoned');
+  assert.equal(player.currentVideoEl, v);
+  assert.equal(v.loop, false, 'one pass');
+  assert.equal(typeof v.onended, 'function');
+  v.onended();
+  assert.equal(player.getIndex(), 1, 'its end advances to the new item');
+});
+
+test('a superseded warm-up is still abandoned (a different item took over)', () => {
+  const { sandbox, timers } = loadPlayerContext();
+  const stage = makeEl();
+  const player = new sandbox.PlaylistPlayer(stage, () => 'http://server');
+  player.items = [{ content_id: 'v9', mime_type: 'video/mp4', sort_order: 0, content_duration: 30 }];
+  player.index = 0;
+  player.renderVideoBuffered(player.items[0], true);
+  const watchdogId = Math.max(...Object.keys(timers).map(Number));
+  player._playSeq++;                                             // a newer render took the stage
+  timers[watchdogId]();
+  assert.ok(!stage.children.find((c) => c.tag === 'video'), 'nothing mounted over the newer content');
 });
 
 test('an already multi-item playlist that changes does not release anything', () => {

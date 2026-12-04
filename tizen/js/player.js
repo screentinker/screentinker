@@ -1209,7 +1209,10 @@ PlaylistPlayer.prototype.renderImage = function (item, single) {
     // item (mirrors how renderVideo's _takePreload only fires for the still-current index).
     // stop() bumps _playSeq: a decode that finishes after the stage was handed to another renderer
     // (zones / wall zones) must not mount over it.
-    return self.index !== targetIdx || self.items[targetIdx] !== item || self._playSeq !== seq;
+    // By IDENTITY, not object: every structural load() builds fresh item objects, so a reference
+    // check made a still-current item look stale and the decode was dropped with no timer armed.
+    // _playSeq still catches every new render and stop().
+    return self._playSeq !== seq || self.itemIdentity(self.items[self.index]) !== self.itemIdentity(item);
   };
   var mount = function () {
     if (settled) return; settled = true;
@@ -1398,7 +1401,9 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
   // stale() guard renderImage already uses.
   var targetIdx = this.index;
   var seq = this._playSeq;
-  var stale = function () { return self.index !== targetIdx || self.items[targetIdx] !== item || self._playSeq !== seq; };
+  // By IDENTITY, not object (see renderImage's stale): a playlist update that keeps this item builds
+  // a fresh object for it, and a reference check abandoned the warming clip with nothing armed.
+  var stale = function () { return self._playSeq !== seq || self.itemIdentity(self.items[self.index]) !== self.itemIdentity(item); };
   var abandon = function () { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} };
   var v = document.createElement('video');
   this.fit(v, item);
@@ -1417,7 +1422,7 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
     v.onended = function () { if (!single || self._soloReleased) self.advance(); };
     v.onerror = function () { self.skipSoon(); };
     var p = v.play(); if (p && p.catch) p.catch(function () {});
-    if (!single) {
+    if (!single || self._soloReleased) {
       var secs = Number(item.content_duration || item.duration_sec) || self.DEFAULT_DURATION;
       self.schedule((secs + 5) * 1000);                      // safety net if 'ended' never fires
     }
