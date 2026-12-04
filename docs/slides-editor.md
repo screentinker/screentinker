@@ -86,17 +86,20 @@ For the full recipe, see
 
 ## Lettering needs AI image generation (#1072)
 
-A **Lettering** element is a picture of words, painted by AI image generation. The Lettering
-tool in the palette is available when the workspace can generate images, either through its
-own image endpoint (Settings > AI) or through ScreenTinker credits ([ai-credits.md](ai-credits.md)).
-Without either, the tool stays in the palette but is greyed out, and its tooltip says to set up
-image generation in **Settings > AI**. The editor learns this from `GET /api/ai/capabilities`,
-which every workspace member can read and which answers with yes/no values only (no keys,
-URLs or balances).
+A **Lettering** element is a picture of words, painted by AI image generation. Its artwork is
+made by **Generate layers**, which uses the workspace's own image endpoint (Settings > AI). So
+the Lettering tool in the palette is available only when that endpoint is configured and, in an
+organization that allows private AI only, passes that policy. Hosted ScreenTinker credits
+([ai-credits.md](ai-credits.md)) alone do not enable it: credits pay for single background
+images, not for Generate layers. Without its own endpoint the tool stays in the palette but is
+greyed out, and its tooltip says to set up image generation in **Settings > AI**. The editor
+learns this from `GET /api/ai/capabilities`, which every workspace member can read and which
+answers with yes/no values only (no keys, URLs or balances).
 
 Lettering elements a deck already has keep working either way: you can still select, move and
-edit them. One that has no artwork shows its words in plain type, in the editor and on screens,
-instead of an empty box.
+edit them. One that has no artwork shows its words in plain type, centred in the element's
+colour, size and font, on screens and the same way in the editor (with a dashed outline there
+as an editing cue), instead of an empty box.
 
 ## Photos from a data source (#940)
 

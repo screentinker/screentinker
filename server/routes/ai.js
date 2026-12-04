@@ -285,12 +285,16 @@ router.get('/settings', (req, res) => {
 
 /*
  * GET /api/ai/capabilities: which AI this workspace can use, as booleans (#1072, lib/ai-capabilities).
- * Read by the slide editor to decide whether the Lettering tool is offered. Any workspace member,
+ * Read by the slide editor to decide whether the Lettering tool is offered (`lettering`: the own
+ * image endpoint that Generate layers needs; hosted credits alone do not make lettering artwork). Any workspace member,
  * and it returns no key, URL, model or balance: /settings and /hosted/status are the detailed reads.
  */
-router.get('/capabilities', (req, res) => {
+router.get('/capabilities', async (req, res) => {
   const row = db.prepare('SELECT image_base_url, image_provider FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
   const own = aiCapabilities.ownImageConfigured(row, (u) => endpointAllowed(u, req.workspaceId));
+  // The same policy check generate-layered runs: an org that allows only private AI refuses a public
+  // endpoint there with a 403, so it must not count here either. Only resolves DNS for such an org.
+  const ownBlocked = own ? !!(await privateAi.policyCheck(req.workspaceId, [row.image_base_url])) : false;
   const hosted = aiCapabilities.hostedImageOffered({
     // Required here, not at the top: lib/ai-hosted pulls in billing, which prepares statements on
     // load, and this router is also loaded by unit tests against a bare in-memory database.
@@ -299,7 +303,7 @@ router.get('/capabilities', (req, res) => {
     canRead: canRead(req),
     privateOnly: !!req.organizationId && privateAi.onlyPrivate(req.organizationId),
   });
-  res.json(aiCapabilities.imageCapabilities({ own, hosted }));
+  res.json(aiCapabilities.imageCapabilities({ own, ownBlocked, hosted }));
 });
 
 /*

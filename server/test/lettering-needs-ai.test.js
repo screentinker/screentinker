@@ -3,11 +3,13 @@
 /*
  * #1072: the slide editor's Lettering tool needs AI image generation.
  *
- * Pins: lib/ai-capabilities (own endpoint, hosted credits, neither, both); GET /api/ai/capabilities
- * readable by every workspace member and returning booleans only (no key, no URL); a private-only
- * organization is not offered hosted; the editor wiring (Lettering stays in the palette, is
- * aria-disabled with an explanation only when the answer is "no", and works as before otherwise);
- * and a lettering element with no artwork renders its words in type instead of an empty box.
+ * Pins: lib/ai-capabilities and GET /api/ai/capabilities (readable by every workspace member,
+ * booleans only, no key or URL). Lettering follows the workspace's OWN image endpoint, exactly as
+ * generate-layered gates it: own endpoint enables it; own endpoint blocked by the private-AI policy
+ * does not; hosted credits alone do not (its artwork comes from Generate layers, which needs the own
+ * endpoint); none does not. The editor wiring (Lettering stays in the palette, aria-disabled with an
+ * explanation only on a definite "no"), and a lettering element with no artwork rendering its words
+ * in type, on screens and on the editor canvas alike.
  */
 
 const path = require('node:path');
@@ -53,11 +55,14 @@ test('hosted: offered only with a provider, an org, read access and no private-o
   assert.equal(caps.hostedImageOffered({ ...ok, privateOnly: true }), false, 'org allows private AI only');
 });
 
-test('image is available with own, with hosted, with both, and not with neither', () => {
-  assert.deepEqual(caps.imageCapabilities({ own: true, hosted: false }), { image: true, image_own: true, image_hosted: false });
-  assert.deepEqual(caps.imageCapabilities({ own: false, hosted: true }), { image: true, image_own: false, image_hosted: true });
-  assert.deepEqual(caps.imageCapabilities({ own: true, hosted: true }), { image: true, image_own: true, image_hosted: true });
-  assert.deepEqual(caps.imageCapabilities({ own: false, hosted: false }), { image: false, image_own: false, image_hosted: false });
+test('lettering follows the own endpoint only: own yes, own blocked no, hosted only no, none no', () => {
+  assert.deepEqual(caps.imageCapabilities({ own: true, hosted: false }), { image: true, image_own: true, image_hosted: false, lettering: true });
+  assert.deepEqual(caps.imageCapabilities({ own: true, ownBlocked: true, hosted: false }), { image: false, image_own: false, image_hosted: false, lettering: false },
+    'an endpoint the private-AI policy refuses is a 403 at generate-layered, so it does not count');
+  assert.deepEqual(caps.imageCapabilities({ own: false, hosted: true }), { image: true, image_own: false, image_hosted: true, lettering: false },
+    'hosted credits make backgrounds, not lettering');
+  assert.deepEqual(caps.imageCapabilities({ own: true, hosted: true }), { image: true, image_own: true, image_hosted: true, lettering: true });
+  assert.deepEqual(caps.imageCapabilities({ own: false, hosted: false }), { image: false, image_own: false, image_hosted: false, lettering: false });
 });
 
 /* ------------------------------------------------------------------ the route */
@@ -107,14 +112,18 @@ async function capsAs(who) {
   const text = await r.text();
   return { status: r.status, text, json: JSON.parse(text) };
 }
-const setOwnImage = () => db.prepare('INSERT OR REPLACE INTO ai_settings (workspace_id, image_base_url, image_provider, image_model, image_api_key_enc) VALUES (?,?,?,?,?)')
-  .run(WS, IMG_URL, 'openai', 'img-model-x', 'enc-secret-blob');
+const setOwnImage = (url = IMG_URL) => db.prepare('INSERT OR REPLACE INTO ai_settings (workspace_id, image_base_url, image_provider, image_model, image_api_key_enc) VALUES (?,?,?,?,?)')
+  .run(WS, url, 'openai', 'img-model-x', 'enc-secret-blob');
+const NONE = { image: false, image_own: false, image_hosted: false, lettering: false };
+// IP literals, so the private-AI policy check resolves nothing.
+const PUBLIC_IMG = 'https://93.184.216.34/v1';
+const LAN_IMG = 'http://192.168.1.50:8080/v1';
 
 test('route, neither: no image AI, for every role', async () => {
   for (const who of ['admin', 'editor', 'viewer']) {
     const r = await capsAs(who);
     assert.equal(r.status, 200, `${who} can read it`);
-    assert.deepEqual(r.json, { image: false, image_own: false, image_hosted: false });
+    assert.deepEqual(r.json, NONE);
   }
 });
 
@@ -123,18 +132,34 @@ test('route, own endpoint: available, and the answer carries no URL, model or ke
   for (const who of ['admin', 'editor', 'viewer']) {
     const r = await capsAs(who);
     assert.equal(r.status, 200);
-    assert.deepEqual(r.json, { image: true, image_own: true, image_hosted: false });
+    assert.deepEqual(r.json, { image: true, image_own: true, image_hosted: false, lettering: true });
     assert.ok(!r.text.includes('images.example.test'), 'no endpoint URL');
     assert.ok(!r.text.includes('img-model-x'), 'no model name');
     assert.ok(!r.text.includes('enc-secret-blob'), 'no key material');
   }
 });
 
-test('route, hosted credits: available without an own endpoint, and no key leaks', async () => {
+test('route, own endpoint blocked by the private-AI policy: lettering is off, as generate-layered would 403', async () => {
+  setOwnImage(PUBLIC_IMG);
+  db.prepare('INSERT INTO org_ai_policy (org_id, only_private) VALUES (?, 1)').run(ORG);
+  const r = await capsAs('editor');
+  assert.deepEqual(r.json, NONE);
+  assert.ok(!r.text.includes('93.184.216.34'));
+});
+
+test('route, private-only org with a LAN endpoint: the policy allows it, so lettering is on', async () => {
+  setOwnImage(LAN_IMG);
+  db.prepare('INSERT INTO org_ai_policy (org_id, only_private) VALUES (?, 1)').run(ORG);
+  const r = await capsAs('viewer');
+  assert.deepEqual(r.json, { image: true, image_own: true, image_hosted: false, lettering: true });
+});
+
+test('route, hosted credits only: images yes, lettering NO, and no key leaks', async () => {
   process.env.XAI_API_KEY = HOSTED_KEY;
   const r = await capsAs('editor');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json, { image: true, image_own: false, image_hosted: true });
+  assert.deepEqual(r.json, { image: true, image_own: false, image_hosted: true, lettering: false },
+    'lettering artwork comes from Generate layers, which needs the own endpoint');
   assert.ok(!r.text.includes(HOSTED_KEY));
   assert.ok(!/balance|catalog|api\.x\.ai/.test(r.text), 'no balance, price list or provider URL');
 });
@@ -143,14 +168,14 @@ test('route, hosted but the org allows private AI only: hosted is not offered', 
   process.env.XAI_API_KEY = HOSTED_KEY;
   db.prepare('INSERT INTO org_ai_policy (org_id, only_private) VALUES (?, 1)').run(ORG);
   const r = await capsAs('editor');
-  assert.deepEqual(r.json, { image: false, image_own: false, image_hosted: false });
+  assert.deepEqual(r.json, NONE);
 });
 
 test('route, both: own endpoint and hosted', async () => {
   setOwnImage();
   process.env.XAI_API_KEY = HOSTED_KEY;
   const r = await capsAs('viewer');
-  assert.deepEqual(r.json, { image: true, image_own: true, image_hosted: true });
+  assert.deepEqual(r.json, { image: true, image_own: true, image_hosted: true, lettering: true });
 });
 
 /* ------------------------------------------------------------------ the editor wiring */
@@ -166,12 +191,13 @@ test('editor: Lettering stays in the palette', () => {
 
 test('editor: reads the capabilities endpoint and repaints the palette when it answers', () => {
   assert.match(API, /aiCapabilities: \(\) => request\('\/ai\/capabilities'\)/);
-  assert.match(ED, /api\.aiCapabilities\(\)\.then\(\(caps\) => \{\s*imageAiAvailable = !!\(caps && caps\.image\);\s*if \(container\.isConnected\) paintTools\(container\);/);
+  assert.match(ED, /api\.aiCapabilities\(\)\.then\(\(caps\) => \{\s*letteringAiAvailable = !!\(caps && caps\.lettering\);\s*if \(container\.isConnected\) paintTools\(container\);/);
+  assert.ok(!/caps\.image\b/.test(ED), 'the editor reads `lettering`, never the any-image flag');
 });
 
 test('editor: disabled ONLY on a definite "no"; unknown or a failed read keeps it working as before', () => {
-  assert.match(ED, /NEEDS_IMAGE_AI\.includes\(k\) && imageAiAvailable === false/);
-  assert.match(ED, /imageAiAvailable = null;\s*api\.aiCapabilities\(\)/);
+  assert.match(ED, /NEEDS_IMAGE_AI\.includes\(k\) && letteringAiAvailable === false/);
+  assert.match(ED, /letteringAiAvailable = null;\s*api\.aiCapabilities\(\)/);
   assert.match(ED, /\.catch\(\(\) => \{\}\);\s*container\.querySelector\('#tools'\)\.addEventListener/);
 });
 
@@ -190,6 +216,7 @@ test('i18n: the English string exists and points to Settings > AI', () => {
   const m = /'slides\.tool\.lettering_needs_ai': '([^']+)'/.exec(EN);
   assert.ok(m, 'key in en.js');
   assert.match(m[1], /AI image generation/);
+  assert.match(m[1], /own image endpoint/, 'says credits alone are not enough');
   assert.match(m[1], /Settings > AI/);
 });
 
@@ -198,11 +225,24 @@ test('existing lettering elements still paint and stay editable in the editor wi
   assert.match(ED, /e\.kind === 'lettering'\s*\? row\(esc\(t\('slides\.props\.words'\)\)/);
 });
 
+test('editor canvas shows the words as the screen does: centred, own colour, size, weight and font', () => {
+  const a = ED.indexOf('No artwork yet: show the words');
+  const branch = ED.slice(a, ED.indexOf("} else if (e.kind === 'qr')", a));
+  assert.match(branch, /justify-content:center;text-align:center/);
+  assert.match(branch, /ph\.style\.fontFamily = fontStack\(st\.font\)/);
+  assert.match(branch, /ph\.style\.fontSize = `\$\{Number\(st\.size_cqw\) \|\| 3\}cqw`/);
+  assert.match(branch, /ph\.style\.fontWeight = String\(st\.weight\)/);
+  assert.match(branch, /ph\.textContent = words/, 'the words go in as text, never markup');
+  assert.ok(!/innerHTML/.test(branch));
+  assert.ok(!/rgba\(255,255,255,\.55\)/.test(branch), 'not the muted placeholder colour: it inherits the element colour');
+});
+
 /* ------------------------------------------------------------------ the renderer fallback */
 
 test('renderer: lettering with no artwork shows its words in type, not an empty box', () => {
   const html = R.renderSlideHtml({ template: { elements: [{ kind: 'lettering', slot: 'w' }] }, fields: { w: 'GRAND OPENING' } });
   assert.match(html, /<div class="e t" style="[^"]*text-align:center[^"]*">GRAND OPENING<\/div>/);
+  assert.match(html, /display:-webkit-flex;display:flex/, 'prefixed for older TV engines');
   assert.ok(!html.includes('class="ph"'));
   assert.match(html, /@font-face/, 'the typed fallback needs its face like any text');
 });

@@ -8827,8 +8827,8 @@ export default {
   'slides.edit.distribute_v': 'Distribute vertically',
   'slides.edit.snap': 'Snap to guides (hold Alt to override)',
   'slides.edit.too_many': 'A slide holds up to {max} elements.',
-  // #1072: the Lettering tool when the workspace has no AI image generation (own endpoint or credits)
-  'slides.tool.lettering_needs_ai': 'Lettering needs AI image generation. Set it up in Settings > AI.',
+  // #1072: the Lettering tool when the workspace has no image endpoint of its own (credits alone cannot make lettering)
+  'slides.tool.lettering_needs_ai': 'Lettering needs AI image generation from your own image endpoint. Set it up in Settings > AI.',
   // 3.0: move an organization to another server (views/org-import.js, components/org-move.js, docs/move-server.md)
   'imp.title': 'Import an organization',
   'imp.subtitle': 'Bring an organization exported from another ScreenTinker server into this one.',

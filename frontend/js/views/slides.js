@@ -991,11 +991,12 @@ function renderEditor(container) {
     state.tab = b.dataset.tab; paintTabs(container); renderProps(container);
   }));
   paintTools(container);
-  // #1072: Lettering needs AI image generation (own endpoint or hosted credits). Until this answers,
-  // or if it cannot (an older linked server), the button stays as it always was.
-  imageAiAvailable = null;
+  // #1072: Lettering needs the workspace's own image endpoint (its artwork comes from Generate
+  // layers; hosted credits alone cannot make it). Until this answers, or if it cannot (an older
+  // linked server), the button stays as it always was.
+  letteringAiAvailable = null;
   api.aiCapabilities().then((caps) => {
-    imageAiAvailable = !!(caps && caps.image);
+    letteringAiAvailable = !!(caps && caps.lettering);
     if (container.isConnected) paintTools(container);
   }).catch(() => {});
   container.querySelector('#tools').addEventListener('click', (ev) => {
@@ -1027,10 +1028,12 @@ function renderEditor(container) {
 }
 
 /*
- * Whether this workspace can generate images (GET /api/ai/capabilities: its own image endpoint, or
- * hosted credits). null = not known yet, which keeps every tool enabled exactly as before.
+ * Whether this workspace can make lettering artwork (GET /api/ai/capabilities `lettering`: its own
+ * image endpoint, configured and allowed by the private-AI policy, which Generate layers needs).
+ * Hosted credits alone do not count: they only pay for single backgrounds. null = not known yet,
+ * which keeps every tool enabled exactly as before.
  */
-let imageAiAvailable = null;
+let letteringAiAvailable = null;
 
 /** Tools whose whole content comes from AI image generation. Every other kind works without AI. */
 const NEEDS_IMAGE_AI = ['lettering'];
@@ -1051,7 +1054,7 @@ function paintTools(container) {
     b.dataset.add = k;
     b.style.cssText = 'padding:0;aspect-ratio:1;display:grid;place-items:center';
     b.textContent = v.icon;
-    if (NEEDS_IMAGE_AI.includes(k) && imageAiAvailable === false) {
+    if (NEEDS_IMAGE_AI.includes(k) && letteringAiAvailable === false) {
       const why = t('slides.tool.lettering_needs_ai');
       b.title = why;
       b.setAttribute('aria-label', why);
@@ -1449,10 +1452,25 @@ function renderStage(container) {
         d.innerHTML = `<img src="${esc(url)}" alt="${esc(s.fields[e.slot] || '')}"
           style="width:100%;height:100%;object-fit:contain;display:block">`;
       } else {
-        // No artwork yet: show the words, so the element is placeable before it is generated.
-        d.innerHTML = `<div style="width:100%;height:100%;display:grid;place-items:center;
-          border:1px dashed rgba(255,255,255,.22);color:rgba(255,255,255,.55);font-size:3cqw;
-          text-align:center;padding:2%">${esc(s.fields[e.slot] || 'Lettering')}</div>`;
+        /*
+         * No artwork yet: show the words, so the element is placeable before it is generated.
+         * #1072: AS THE SCREEN SHOWS THEM. lib/slide-render.js sets the words in type (centred, the
+         * element's own colour, size, weight and font) when there is no artwork, so the canvas does
+         * the same instead of a muted placeholder the wall never shows. The dashed outline is an
+         * editing cue only. Built with DOM calls: the words are user data.
+         */
+        const st = e.style || {};
+        const ph = document.createElement('div');
+        ph.style.cssText = 'width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;'
+          + 'justify-content:center;text-align:center;line-height:1.08;white-space:pre-wrap;word-break:break-word;'
+          + 'outline:1px dashed rgba(255,255,255,.22);outline-offset:-1px';
+        ph.style.fontFamily = fontStack(st.font);
+        ph.style.fontSize = `${Number(st.size_cqw) || 3}cqw`;
+        if (st.weight) ph.style.fontWeight = String(st.weight);
+        const words = s.fields[e.slot] || '';
+        // No words either: the renderer shows its empty placeholder, so the label is only a hint here.
+        if (!words) { ph.style.opacity = '0.45'; ph.textContent = KINDS.lettering.label; } else ph.textContent = words;
+        d.replaceChildren(ph);
       }
     } else if (e.kind === 'qr') {
       d.style.overflow = 'hidden';

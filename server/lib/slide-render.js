@@ -1470,7 +1470,9 @@ function renderSlideHtml(rawConfig, opts = {}) {
           `font-size:${s.size}cqw`,
           `font-weight:${s.weight}`,
           'text-align:center',
-          'display:flex', 'align-items:center', 'justify-content:center',
+          // The -webkit- forms first, for the older TV engines (Tizen 2.x/3.x, webOS 3) this also plays on.
+          'display:-webkit-flex', 'display:flex', '-webkit-align-items:center', 'align-items:center',
+          '-webkit-justify-content:center', 'justify-content:center',
         );
         // security-ok(server-html-interp): css holds the same normalizeSlide values the plain text branch below emits (validated colour, allowlisted font stack, clamped numbers) plus fixed literals; words is escapeHtml'd above
         return `<div class="e t" style="${css.filter(Boolean).join(';')}">${words}</div>`;
