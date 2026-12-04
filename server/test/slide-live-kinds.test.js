@@ -856,3 +856,51 @@ test('⚠️ the editor and the renderer use the same countdown units', () => {
   assert.deepEqual(Object.keys(server).sort(), ['de', 'en', 'es', 'fr', 'hi', 'it', 'ja', 'nl', 'pt', 'zh']);
   for (const [l, u] of Object.entries(server)) assert.equal(u.length, 4, `${l} needs day, hour, minute, second`);
 });
+
+/* ============ a clock with no zone of its own shows the SCREEN's zone ============ */
+
+/*
+ * 3.3.0 emulator pass: slide clocks showed the panel's OS clock zone (often UTC on signage), not the
+ * screen's zone that schedules and the #1066 conditions use. The render route passes the screen's
+ * zone; a clock or date without its own tz now reads it from the stage.
+ */
+function liveText(html, now) {
+  const vm = require('node:vm');
+  const attrs = {};
+  const tag = /<div class="e t live"([^>]*)>/.exec(html);
+  for (const m of tag[1].matchAll(/(data-[a-z]+)="([^"]*)"/g)) attrs[m[1]] = m[2];
+  const el = { textContent: '', getAttribute: (n) => (Object.prototype.hasOwnProperty.call(attrs, n) ? attrs[n] : null) };
+  const st = /<div class="stage"([^>]*)>/.exec(html);
+  const stageTz = st && /data-st-tz="([^"]*)"/.exec(st[1]);
+  const stage = { getAttribute: (n) => (n === 'data-st-tz' && stageTz ? stageTz[1] : null) };
+  const body = R.LIVE_SCRIPT.replace(/^<script>/, '').replace(/<\/script>$/, '');
+  const FakeDate = class extends Date { static now() { return now; } };
+  vm.runInNewContext(body, {
+    document: { querySelectorAll: () => [el], querySelector: (q) => (q === '.stage' ? stage : null) },
+    navigator: { language: 'en-US' }, setInterval: () => 0,
+    Date: FakeDate, Intl, Math, String, Object, parseInt, isFinite,
+  });
+  return el.textContent;
+}
+const AT = Date.UTC(2027, 0, 1, 15, 30);   // 15:30 UTC = 09:30 in Chicago, 00:30 next day in Tokyo
+
+test("a clock with no zone of its own shows the screen's zone", () => {
+  const html = R.renderSlideHtml({ template: { elements: [{ kind: 'clock', format: '24' }] }, fields: {} }, { timezone: 'America/Chicago' });
+  assert.match(html, /<div class="stage" data-st-tz="America\/Chicago">/);
+  assert.equal(liveText(html, AT), '09:30');
+});
+
+test("a clock's own zone still wins over the screen's", () => {
+  const html = R.renderSlideHtml({ template: { elements: [{ kind: 'clock', format: '24', tz: 'Asia/Tokyo' }] }, fields: {} }, { timezone: 'America/Chicago' });
+  assert.ok(!/<div class="stage"[^>]*data-st-tz/.test(html), 'nothing to inherit: the stage carries no zone');
+  assert.equal(liveText(html, AT), '00:30');
+});
+
+test('no screen zone (the editor preview) or no clock: the slide renders as before', () => {
+  const html = render([{ kind: 'clock', format: '24' }]);
+  assert.ok(html.includes('<div class="stage">'), 'no zone given, no attribute');
+  const plain = R.renderSlideHtml({ template: { elements: [{ kind: 'head', slot: 'a' }] }, fields: { a: 'Hi' } }, { timezone: 'America/Chicago' });
+  assert.ok(plain.includes('<div class="stage">'), 'a slide with no clock is byte for byte as before');
+  const bad = R.renderSlideHtml({ template: { elements: [{ kind: 'clock' }] }, fields: {} }, { timezone: '"><script>' });
+  assert.ok(bad.includes('<div class="stage">'), 'a zone that is not a zone is dropped');
+});

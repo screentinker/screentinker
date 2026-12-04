@@ -400,7 +400,7 @@
   "server-html-interp|server/lib/slide-render.js|`<div class=\"scrim\" style=\"background:rgba(0,0,0,${slide.backgroundDim})\"></div>`": 1,
   "server-html-interp|server/lib/slide-render.js|`<path d=\"${d}\" fill=\"${dark}\"/></svg>`": 1,
   "server-html-interp|server/lib/slide-render.js|`<rect width=\"${dim}\" height=\"${dim}\" fill=\"${light}\"/>`": 1,
-  "server-html-interp|server/lib/slide-render.js|`<script> ${FIX_HOUR_CYCLE_JS} (function () { var els = document.querySelectorAll('.live'); if (!els.length) return; function at(el, n, d) { var v = el.getAttri": 1,
+  "server-html-interp|server/lib/slide-render.js|`<script> ${FIX_HOUR_CYCLE_JS} (function () { var els = document.querySelectorAll('.live'); if (!els.length) return; // The screen's zone (data-st-tz on the sta": 1,
   "server-html-interp|server/lib/social/widget.js|`<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"> <title>Social wall</title> <styl": 1,
   "server-html-interp|server/lib/templates/gallery.js|` <article class=\"tg-card\" data-categories=\"${esc(c.categories.join(' '))}\"> <div class=\"tg-thumb\">${thumb}</div> <div class=\"tg-body\"> <h3>${esc(c.name)}</h3> ": 1,
   "server-html-interp|server/lib/templates/gallery.js|`<button type=\"button\" class=\"tg-filter\" data-filter=\"${c.id}\" aria-pressed=\"false\">${esc(c.label)}</button>`": 1,

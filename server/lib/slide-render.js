@@ -1059,6 +1059,9 @@ ${FIX_HOUR_CYCLE_JS}
 (function () {
   var els = document.querySelectorAll('.live');
   if (!els.length) return;
+  // The screen's zone (data-st-tz on the stage), for an element that names none of its own.
+  var stageTz = '';
+  try { var stageEl = document.querySelector('.stage'); stageTz = (stageEl && stageEl.getAttribute('data-st-tz')) || ''; } catch (e) { /* no zone: the panel's own */ }
   function at(el, n, d) { var v = el.getAttribute(n); return v === null || v === '' ? d : v; }
   function opts(el, kind) {
     var o;
@@ -1112,7 +1115,7 @@ ${FIX_HOUR_CYCLE_JS}
   function text(el, kind, now) {
     if (kind === 'countdown') return span(el, now);
     var loc = at(el, 'data-loc', '') || undefined;
-    var tz = at(el, 'data-tz', '');
+    var tz = at(el, 'data-tz', '') || stageTz;
     var o = opts(el, kind);
     if (kind === 'clock') o = fixHourCycle(loc, o);   // lib/hour-cycle.js: 12-hour never shows 00:38
     var when = new Date(now);
@@ -1355,8 +1358,17 @@ function renderSlideHtml(rawConfig, opts = {}) {
    */
   const visConds = slide.elements.map((e) => e.visibleWhen || null);
   const hasVis = visConds.some(Boolean);
-  const visTz = hasVis && typeof opts.timezone === 'string' && opts.timezone.length <= 64 && TZ_RE.test(opts.timezone)
+  const screenTz = typeof opts.timezone === 'string' && opts.timezone.length <= 64 && TZ_RE.test(opts.timezone)
     ? opts.timezone : '';
+  const visTz = hasVis ? screenTz : '';
+  /*
+   * A clock or date with no zone of its own shows the SCREEN's zone (the one schedules and the
+   * conditions above use), not the panel's OS clock zone, which on signage is often UTC or whatever
+   * the installer left (3.3.0 emulator pass). It rides the stage as data-st-tz, like the conditions'.
+   */
+  const liveTz = screenTz && slide.elements.some((e) => (e.kind === 'clock' || e.kind === 'date') && !(e.cfg && e.cfg.tz))
+    ? screenTz : '';
+  const stageTz = visTz || liveTz;
   const visNow = Number.isFinite(opts.now) ? opts.now : Date.now();
   const visValues = {};
   for (const c of visConds) {
@@ -1723,7 +1735,9 @@ function renderSlideHtml(rawConfig, opts = {}) {
 </style></head>
 <body><div class="stage"${hasVis
     // security-ok(server-html-interp): a zone matched by TZ_RE and a JSON object of data values, both escapeHtml'd into attributes; the page only compares them
-    ? ` data-st-tz="${escapeHtml(visTz)}" data-st-vv="${escapeHtml(JSON.stringify(visValues))}"` : ''}>
+    ? ` data-st-tz="${escapeHtml(visTz)}" data-st-vv="${escapeHtml(JSON.stringify(visValues))}"`
+    // security-ok(server-html-interp): a zone matched by TZ_RE, escapeHtml'd into an attribute; the live script only formats with it
+    : (stageTz ? ` data-st-tz="${escapeHtml(stageTz)}"` : '')}>
     ${bgLayers}
     ${body}
 </div>${fitScript}${slide.elements.some((e) => KINDS[e.kind].live) ? LIVE_SCRIPT : ''}${
