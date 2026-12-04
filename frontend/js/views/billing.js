@@ -116,6 +116,9 @@ export async function render(container) {
     // The current organization already pays and this person manages it: the plan buttons still change
     // ITS plan (through the portal) unless another organization is picked. Offered first, and chosen.
     const changeCurrent = choices.length > 0 && paying && mayManage && !!orgBilling;
+    // "Already on a plan" names the paying organizations the person cannot buy for. The current one
+    // is left out when the "change its plan" radio above already offers it.
+    const withPlanShown = changeCurrent ? withPlan.filter((o) => o.id !== orgBilling.organization_id) : withPlan;
     const freePlan = plans.find((p) => p.id === 'free' || p.name === 'free') || null;
     const fits = (p) => (p.max_devices === -1 || p.max_devices >= Math.max(1, subData.usage.devices))
       && (p.max_storage_mb === -1 || p.max_storage_mb > subData.usage.storage_mb);
@@ -227,7 +230,7 @@ export async function render(container) {
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
             <input type="radio" name="billingOrg" value="${esc(o.id)}"> ${esc(o.name)}
           </label>`).join('')}
-          ${withPlan.length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:8px">${esc(t('billing.choose_org.with_plan', { orgs: withPlan.map((o) => o.name).join(', ') }))}</div>` : ''}
+          ${withPlanShown.length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:8px">${esc(t('billing.choose_org.with_plan', { orgs: withPlanShown.map((o) => o.name).join(', ') }))}</div>` : ''}
         </fieldset>` : ''}
         ${coversText ? `<p id="billingCovers" style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">${esc(coversText)}</p>` : ''}
         ${saleEligible ? `<div class="billing-sale"><span class="billing-sale-tag">${t('billing.sale_tag', { pct: promo.percent_off })}</span><strong>${esc(promo.headline)}</strong>${promo.ends_at ? `<span class="billing-sale-end">${t('billing.sale_ends', { when: new Date(promo.ends_at * 1000).toLocaleString() })}</span>` : ''}</div>` : ''}

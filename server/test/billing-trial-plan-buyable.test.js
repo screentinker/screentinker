@@ -146,3 +146,9 @@ test('the paying organization\'s manager is offered "change its plan" first, and
   assert.match(src, /value="" data-current="1" checked> \$\{esc\(t\('billing\.choose_org\.change_current'/);
   assert.match(src, /data\.code === 'CHOOSE_ORGANIZATION'\) \{[\s\S]{0,300}render\(container\);/);
 });
+
+test('"Already on a plan" leaves out the current organization when "change its plan" offers it', () => {
+  assert.match(src, /const withPlanShown = changeCurrent \? withPlan\.filter\(\(o\) => o\.id !== orgBilling\.organization_id\) : withPlan;/);
+  assert.match(src, /\$\{withPlanShown\.length \? `[^`]*\$\{esc\(t\('billing\.choose_org\.with_plan', \{ orgs: withPlanShown\.map/);
+  assert.doesNotMatch(src, /withPlan\.length \?/, 'the line is driven by the filtered list only');
+});
