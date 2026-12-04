@@ -39,14 +39,15 @@ const stripePath = require.resolve('stripe');
 require.cache[stripePath] = { id: stripePath, filename: stripePath, loaded: true, exports: fakeStripeFactory };
 
 // --- stub requireAuth so the route runs with a fixed user (no JWT plumbing needed) ---
+// The rest of the module stays real: /checkout runs resolveTenancy (#1095), which needs the role
+// helpers. This user belongs to no workspace, so it resolves to none and checks out as before.
+const realAuth = require('../middleware/auth');
 const authPath = require.resolve('../middleware/auth');
-require.cache[authPath] = {
-  id: authPath, filename: authPath, loaded: true,
-  exports: {
-    // ⚠️ routes/stripe.js destructures requireAuth at require time, so a test cannot swap this
-    // function later — it closes over `testUser`, which a test mutates instead.
-    requireAuth: (req, _res, next) => { req.user = { ...testUser }; next(); },
-  },
+require.cache[authPath].exports = {
+  ...realAuth,
+  // ⚠️ routes/stripe.js destructures requireAuth at require time, so a test cannot swap this
+  // function later: it closes over `testUser`, which a test mutates instead.
+  requireAuth: (req, _res, next) => { req.user = { ...testUser }; next(); },
 };
 
 const { db } = require('../db/database');
