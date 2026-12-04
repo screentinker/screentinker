@@ -27,16 +27,23 @@ const { SKIP, sleep, waitFor, startServer, launch } = require('./helpers/web-pla
 // 1x1 PNG.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-let browser, srv;
+let browser, srv, uploadDir;
 const errors = [];
-before(async () => { if (SKIP) return; browser = await launch(); srv = await startServer('slides-media-pickers'); });
+// A directory of this suite's own: other suites upload files with the same names (snow-banner.png),
+// and a shared temp folder lets one suite delete the other's file while both run in parallel.
+before(async () => {
+  if (SKIP) return;
+  uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'slides-media-pickers-'));
+  browser = await launch(); srv = await startServer('slides-media-pickers');
+});
 after(async () => {
   try { if (browser) await browser.close(); } catch { /* */ }
   if (srv) srv.stop();
+  if (uploadDir) fs.rmSync(uploadDir, { recursive: true, force: true });
 });
 
 async function uploadPng(name) {
-  const f = path.join(os.tmpdir(), name);
+  const f = path.join(uploadDir, name);
   fs.writeFileSync(f, PNG);
   try { return await srv.upload(f, 'image/png'); } finally { fs.unlinkSync(f); }
 }
