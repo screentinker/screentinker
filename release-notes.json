@@ -14,6 +14,17 @@
   ],
   "releases": [
     {
+      "version": "3.3.0",
+      "date": "2026-12-04",
+      "notes": [
+        "Sign in with your on-premises Active Directory or LDAP directory, change your account's email address, and let organization admins change roles, remove people and rename the organization.",
+        "AI setup moved to Settings > AI: pick a provider, paste one key, and test it. Signs are laid out better and long generations build live in the background. If your image endpoint is on a different host, it now needs its own key.",
+        "New home kit: a family apps plugin (chores, groceries, notes), a calendar widget, Immich album sync, an On this day photo playlist, Home Assistant data, Kitchen wall templates and an attract loop for touch kiosks.",
+        "Slides keep playing offline on Android, Tizen, native and web players, elements can show or hide by a condition, and pictures can come from a data source.",
+        "Pair a screen by scanning its QR code, identify screens, copy or swap a screen's settings, and hide dashboard pages you don't use. Hosted screens over the Free limit now really pause."
+      ]
+    },
+    {
       "version": "3.2.6",
       "date": "2026-11-24",
       "notes": [

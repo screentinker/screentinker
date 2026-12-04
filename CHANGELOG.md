@@ -1,5 +1,333 @@
 # Changelog
 
+## 3.3.0
+
+3.3.0 rolls in everything merged since 3.2.6 (there was no 3.2.7 release).
+
+Thanks to **@Thieme-GmbH**, who authored 15 of the pull requests in this release (slides offline on
+Android and the native and web players, gradient panels, slide deck folders, exit animations,
+element conditions, offline templates, the schedule time zone setting, the engine.io security
+update, data conditions on layout steps, translations and more) and reported many of the issues
+behind the rest (#939, #940, #948, #969, #971, #972, #977, #1068, #1069, #1072, #1075).
+**@MashaWaleed** for the schedule dialog pickers (#934) and the proposal and design for plugin
+sidebar pages (#945), **@Omniflux** for converting 4K images to video on Android (#904) and for
+asking for QR code pairing, Identify, account email change, an easier server change on Android and
+copying a screen's configuration (#962, #963, #964, #965, #980), **@lucianocosta** for the
+organization picker fix (#933) and `RSS_MAX_BYTES` (#1079), **@BroneCk** for Polish and the upload
+rate limit settings (#943), **@YanCoresun** for Russian (#944), **@lvh-oloRotonde** for asking for
+the single sign-on button, organization rename and organization admins (#950, #951, #970),
+**@bold-media-group** for the account deletion incident report (#946, #947), **@Buster14** for two
+Windows players on one PC (#927) and **@Jack-Tieva** for reporting and confirming the Power BI fix
+(#931). The home kit (family apps, calendar, Immich, Home Assistant, On this day, attract loop,
+Kitchen wall) is inspired by NetworkChuck's [The Burrow](https://github.com/theNetworkChuck/the-burrow)
+(MIT); it is a reimplementation and no code was copied.
+
+### ⚠️ Security
+
+Found in internal reviews unless noted. Upgrade, especially on hosted or multi-tenant installs.
+
+- **engine.io 6.6.13** (GHSA-v775-f652-7rv6, a denial of service), contributed by @Thieme-GmbH
+  (#974).
+- **Deleting a slide deck "with published widgets" could delete another tenant's slide widget**
+  that was in no playlist, by writing its id into the deck. The delete now uses the server's own
+  record of what the deck published, pinned to the deck's workspace (#1041).
+- **Kiosk pages across tenants** (#1043). Another workspace could frame a kiosk page and then block
+  its delete, have its own widget deleted with it, or receive its save pushes. A page now only
+  counts widgets in its own workspace.
+- **Approval bypass** (#1037). In a workspace that requires approval, releasing a parent playlist
+  carried a nested playlist's or campaign zone's unreviewed draft to screens, and automatic
+  republishes (expiry, smart refresh, a child's release) and folder syncs could do the same. They
+  now build from the last released state.
+- **AI keys follow their host** (#1060). A saved AI key was sent to any address typed into the
+  model list, and stayed attached when the endpoint was changed to another host. A saved key is now
+  sent only to the origin it was saved for. See Behaviour changes.
+- **go2rtc's API was left open by our docs** (#1057). They said to set `api: token:` in go2rtc.yaml,
+  which go2rtc ignores. See Upgrade notes.
+- **Ids in other workspaces answer 404, like unknown ids** (#1034, #1040, #1055). Widgets, content,
+  playlists, assignments, slide decks, screens, groups, layouts, schedules, video walls, kiosk pages
+  and the public content routes used to answer 403 (and some described the row), which told any
+  account which ids exist in other tenants.
+- **`/sso/start` refuses a client IP after 10 misses in a minute**, the same budget as `/sso/discover`,
+  so it can no longer be used to list which domains use single sign-on (#955).
+- **Privacy: deleting an account masks the person's email address** (for example `p***@example.com`)
+  in the activity log, version history and SCIM log that outlive it (#1042).
+- **Privacy: a removal from an organization follows the email address** (#1039). Someone an admin
+  removed cannot rejoin through single sign-on by deleting their account and signing up again, until
+  they are invited. Stored only as a hash.
+
+### ⚠️ Behaviour changes
+
+- **Hosted screens over the Free limit (or after a lapsed trial) really stop** (#991). Android kept
+  playing behind the paused card, and other players replayed their cached playlist after a reboot.
+  Every player now holds the paused card until the account is back within its limit. Older Android
+  builds get a server-made "paused" page instead of their playlist and may download their media
+  again afterwards. A suspended screen that is offline stays paused until it reconnects. Self-hosted
+  servers never suspend a screen.
+- **AI setup moved to Settings > AI** (#1062). The old AI settings dialog in the Designer and Slides
+  now opens Settings > AI.
+- **An AI image endpoint on a different host needs its own image key** (#1060). A blank image key
+  reuses the text key only when the image endpoint is on the same origin as the text endpoint.
+  Workspaces that relied on the text key reaching another image host must enter an image key.
+  Changing an endpoint to another host without typing a key clears the saved key (Save warns); the
+  same applies to the speech-to-text key.
+- **Lettering in the slide editor needs your own AI image endpoint** (#1081). Without one the tool
+  is shown disabled with a note pointing to Settings > AI. Hosted image credits alone do not enable
+  it. A lettering element with no artwork now shows its words as text on screens instead of an empty
+  box.
+- **Deleting a playlist that a kiosk uses as its attract loop is refused** with 409
+  `ATTRACT_PLAYLIST_IN_USE`, naming the kiosk widget (#1083).
+- **Family apps data is not in the organization export** (#1082). Use **Family wall setup >
+  Download family data** instead.
+- **Approval workspaces:** "On this day" playlists change daily without a new review, within the
+  pool of photos the reviewer approved; new photos joining the pool wait for review (#1036). Pictures
+  a data source manages update on screens without review, like the text bound next to them (#1028).
+  Expired content now also leaves playlists that are waiting for review (#1037).
+- **Instance sign-in can join the organization that verified the domain** (#1035), but only when the
+  organization ticks it (off by default) and the provider qualifies: Google only for a Workspace
+  account on that domain, Microsoft never, generic OIDC only with `OIDC_<SLUG>_DOMAIN_JOIN=true`.
+- **Deleting a user who solely owns organizations** now lists them and needs a confirmation
+  (`409 DELETES_ORGANIZATIONS` without it), and their history is cleared in batches first instead of
+  in one long transaction (#953).
+- **Live video with go2rtc:** `GO2RTC_API_TOKEN` on its own is no longer sent (it never protected
+  anything) and the server warns at start-up when go2rtc answers without credentials (#1057).
+- **Cloud folders honour their sync interval.** Since 2.5.0 every SharePoint/OneDrive and Google
+  Drive folder synced every 60 s regardless of its setting (#983).
+- **Images: jimp 2** (#1058). JPEG thumbnails are about half the size at the same quality, photos
+  with an embedded colour profile (for example Display P3) now show the right colours, and resized
+  semi-transparent images get cleaner edges. Device frames made from JPEGs differ by a few levels.
+- **Invalid stored schedule time zones are reset** to automatic on first start (#973).
+- **The calendar uses 24-hour labels** for Danish, Dutch, German, Polish and other 24-hour languages
+  (#943).
+- **Translations:** Danish, Spanish, Polish, Portuguese, Russian and Simplified Chinese cover the
+  whole dashboard. German, French, Hindi, Italian, Japanese and Dutch are partial (about 3,100 to
+  5,600 strings show in English) (#1075, #1030, #1032).
+
+### Added: sign-in and organizations
+
+- **Sign in with Active Directory / LDAP** (#993, #1084). Settings > Single sign-on > Add provider >
+  Active Directory / LDAP: server URL (TLS required: `ldaps://` or StartTLS), optional CA
+  certificate, a read-only service account, search base and filter, optional admission group, and a
+  lockout that trips before the directory's own. People type their work address and directory
+  password on the normal login page. **Test connection** checks the setup without checking anyone's
+  password. Mainly for self-hosted and air-gapped installs; a directory on your LAN must be allowed
+  with `OUTBOUND_ALLOW_HOSTS`. See docs/sso-setup.md.
+- **A "Sign in with single sign-on (SSO)" button** on the login page when any organization on the
+  server has SSO with a verified domain (#950, #955).
+- **Organization admins can change a person's organization role** (member or admin) and remove
+  people (#970, #987). Their screens and content pass to the owner, as when someone leaves.
+- **Rename an organization** in Settings > Your organizations (#951, #954).
+- **All organizations overview** (#985): every organization, workspace and screen with online and
+  offline counts, for people who run several businesses on one server. An organization is one
+  business.
+- **Change your account's email address** in Settings > Account, confirmed from the new address,
+  with a notice to the old one (#965, #968). Organization admins can change only SSO-owned addresses
+  on verified domains.
+- **The workspace picker asks for the organization** when you admin more than one (#933, by
+  @lucianocosta).
+
+### Added: AI
+
+- **Settings > AI** (#1060, #1062, #1063): pick a provider (OpenAI, Azure OpenAI, Google Gemini,
+  OpenRouter, xAI, Anthropic, Ollama, LM Studio, other OpenAI-compatible), paste one key, and the
+  page fills the address, lists the provider's models by kind (text, image, speech), picks sensible
+  ones and runs a **Test** call. Save warns about common mistakes (a chat website instead of the
+  API, a missing `/v1`, an image model in the text field). A **Which AI should I use?** guide compares
+  providers. See docs/ai-providers.md.
+- **Better AI layouts** (#1076). The AI now plans a sign region by region and the server computes the
+  layout, so scoreboards, menus and timetables come out as usable fields instead of one crammed line.
+  An optional second "review" pass is off by default.
+- **AI model speed** (#1077): Normal, Slow (2x) or Very slow (4x) timeouts for local models on a CPU.
+  On self-hosted servers long local calls are no longer cut off at 5 minutes.
+- **AI generation runs in the background with a live build** (#1078). Long generations no longer
+  fail behind a proxy's 100-second limit; you watch the slide build layer by layer and can cancel.
+- **Newer OpenAI models work** (#1059): chat models that refuse a temperature, and `gpt-image-*`
+  image models. Failed upstream calls are logged with the key scrubbed (no bodies for private AI).
+
+### Added: home kit and plugins
+
+- **Family apps plugin pack** (#1010, #1082): chores with reward coins (parents approve rewards), a
+  grocery list and dinner planner, and a notes board, with a touch wall page for the kitchen screen
+  and `{{ds:...}}` fields for slides. Off unless `PLUGINS_ENABLED=true` and a platform admin enables
+  it. Its data lives in `PLUGIN_DATA_DIR`.
+- **Plugins can add pages to the dashboard sidebar** (#945, #1011, design by @MashaWaleed), and new
+  plugin APIs: a data folder, a fenced kiosk door, a `workspace.deleted` hook and shutdown hooks. See
+  docs/plugins.md.
+- **Calendar widget** (#1002, #1022): today and the next 1 to 7 days from one or more iCal
+  calendars, with countdowns. The calendar address never reaches a screen.
+- **Immich album sync** (#1003, #1018, #1026): an Immich album syncs into the library like a
+  SharePoint or Drive folder. HEIC photos arrive as JPEG. For 4K screens turn on Immich's "Full-size
+  image" setting (docs/immich.md).
+- **"On this day" smart playlist rule** (#1004, #1021): photos and videos taken (or uploaded) on
+  today's date in earlier years. Capture dates are read from EXIF and video metadata; existing
+  photos are read once in the background after the upgrade.
+- **Home Assistant data source**, read-only (#1005, #1017, #1027): up to 40 entities' states as
+  slide and widget fields, one request per listed entity, never a service call.
+- **Idle attract loop for interactive kiosks** (#1006, #1083): after N minutes without a touch the
+  screen loops a playlist, with optional quiet hours; the first touch returns to the kiosk home and
+  never presses the button under the finger. Web player (and webOS, Vega, BrightSign, SSSP3), Android
+  and the native players. Tizen, Roku and embedded ignore it.
+- **Kitchen wall template pack** (#1009, #1020): Today, Photo memories, Dinners and notes, Night mode,
+  and a Home & Family filter in the templates gallery.
+- **Trusted networks (LAN fence)** (#1007, #1023): optionally accept login-free writes (triggers,
+  inbound hooks, room displays, staff links, optionally visitor pages) only from your networks. Per
+  workspace in Settings > Trusted networks, and per self-hosted server with `LAN_FENCE`. Off by
+  default. See docs/lan-fence.md.
+- **AGENTS.md and an AI prompt pack** for building plugins, templates, slides and data sources with a
+  coding assistant (#1008, #1014).
+
+### Added: slides and content
+
+- **Slides keep playing offline**: the slide page, fonts and media are held on Android (#939, #952),
+  the native and web players (#975, #969, #972) and Tizen (#992). Android plays a slide's photos and
+  clips from the content cache (#948, #949).
+- **Show or hide a slide element by a condition** (#1066): a data field, a time, weekdays, or a
+  weekday named in a field, in the screen's time zone.
+- **Data conditions gate layout steps**, and Android honours them in zones and campaigns (#977,
+  #1064).
+- **Images from a data source** (#940, #1000, #1028, #1029): a slide photo, lettering or background
+  can come from a data source field. The server downloads it into the library, so screens cache it
+  offline.
+- **Exit animations** for slide elements, timed from the end of the item (#976).
+- **Gradient fill for panels** (#956, #957), **folders for slide decks** (#958, #959) and a
+  **transparent slide background** for overlay banners (#986).
+- **Self-contained templates play offline** on Android, native and web (#981).
+- **Server folder sync** (#979): a folder on the server's disk, typically a mounted SMB share, syncs
+  into the library, optionally one playlist per subfolder. On-prem, single-organization servers
+  only (`SERVER_FOLDER_ROOTS`). See docs/onprem-smb-share.md. SharePoint and Drive syncs now log each
+  file in the activity log.
+- **HEIC uploads warn** that most screens cannot play them (only Android 9 and later can) (#1031).
+- **The slide editor, widget image picker and Servers page list the whole library**, not only the
+  newest 100 or 500 files (#1068, #1070).
+
+### Added: screens and players
+
+- **Hide dashboard pages** with `ST_HIDE_MIXER`, `ST_HIDE_WALLS`, `ST_HIDE_QUEUE`,
+  `ST_HIDE_CURBSIDE`, `ST_HIDE_KIOSK` and `ST_HIDE_QR_CODES` (#1069, #1080). Nothing is deleted;
+  screens keep playing what they have.
+- **Connect a screen by scanning its QR code** (#962, #988). The pairing screen shows a QR next to the
+  code; nothing pairs until you confirm.
+- **Identify screens** (#964, #967): a screen shows its name and a QR to its page for a few seconds.
+  Web, Android and native players.
+- **Copy or swap a screen's configuration** (#980, #989), for screens that come back from repairs in
+  the wrong places.
+- **Schedule time zone** on the screen page: see and set the zone schedules use (#971, #973).
+- **Windows: two independent players on one PC**, each pinned to its monitor (#927, #928, #937,
+  #938), and the native player names a broken `config.json` (#930).
+- **Android: convert 4K images to video** so they show through the hardware video plane at full
+  resolution, with the native 4K video option (#904, by @Omniflux). A brief black flash between two
+  such items is a known issue.
+- **Android: changing the server on the device saves the new address first** (#963, #966).
+- **Schedule dialog: browse screens by group, and playlists and content by folder** (#934, by
+  @MashaWaleed).
+- **Russian** (#944, by @YanCoresun) and **Polish** (#943, by @BroneCk) dashboard translations.
+
+### Fixed
+
+- **Server freezes**: freshness reports run on a worker thread (#941), and a 10-minute freeze from
+  the energy sampler is gone (#942).
+- **Power BI dashboards showed "This content isn't available"** (#931, #932). Every widget page
+  reloads once after the upgrade.
+- **Workspace and organization imports relink kiosk widgets** to the imported kiosk pages and keep
+  platform template links (#1045, #1046).
+- **A cloud folder write error no longer crashes the server** (#983).
+- **The node:sqlite driver** waits up to 5 s on a locked database, like better-sqlite3 (#1013,
+  #1024).
+- **Live video with a read-only go2rtc.yaml**: stream changes go2rtc applied but could not save are
+  no longer reported as failures (#1057).
+- **Slide inspector labels** no longer run under their slider (#1073).
+- **A failed Socket.IO script load no longer breaks the dashboard's navigation** (#1019).
+- **`upgrade.sh` warns** when an older player package in DATA_DIR would be offered instead of the
+  release's (#929).
+- **About 930 dashboard strings** that were hard-coded in English are now translatable (#1075).
+- **Web players: a video could be skipped, leaving the previous widget on screen for up to 5
+  minutes**, when the playlist changed while a widget was still loading (#1087). A freeze hold had
+  the same gap. Found on the LG webOS emulators during release testing; 3.2.6 has the same bug.
+- **A TV remote can end the kiosk attract loop** (#1088). Before, only a touch or a pointer click
+  woke it; a remote key (Down, Enter, OK) now does too on the web players, the LG webOS app, Android
+  and the native player, and that key never reaches the kiosk page. Escape (Back on Android) still
+  opens the settings PIN, and volume keys still change the volume.
+- **Slide clocks and dates show the screen's time zone** (#1089) when the element names no zone
+  of its own, instead of the panel's operating-system clock zone (often UTC on signage). A screen
+  left on the default UTC that never reported its own zone keeps the panel's clock. Screens showing
+  such a slide reload it once after the upgrade.
+- **Samsung Tizen: a one-item playlist that gained items stayed on its first item** until a refresh
+  (#1090), when the new playlist still contained the item on screen. It now rotates on: a looping
+  clip finishes its pass, anything else gets its normal duration. Found on the Tizen 7.0 emulator;
+  3.2.6 has the same bug.
+- **LG webOS: Back opens the app's setup screen even when the player has keyboard focus** (#1091).
+  Before, Back did nothing while focus sat inside the player.
+- **Samsung: our docs said URL Launcher could open `/player`. It cannot** (#1086). URL Launcher
+  (Custom App on newer firmware) installs a signed app from `<your server>/tizen` and needs a
+  Samsung partner-signed `.wgt`; pointed at `/player` an SBB box shows "unable to load the player".
+  For signage panels and SBB boxes without a signed build, open `/player` in the display's **Web
+  Browser** (under Home, Features or Source) and set its Refresh Interval to Off. The README, the
+  Samsung guide, the MagicINFO pages, the migration wizard and the `/tizen` page are corrected.
+
+### Configuration (new environment variables)
+
+All optional. Defaults keep 3.2.6 behaviour.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `AI_TIMEOUT_SCALE` | Multiplies AI timeouts for workspaces that have not picked an AI model speed. Clamped 0.5 to 6. | `1` |
+| `AI_NODE_ID` | This server's id for background AI jobs. Only needed when several processes share one DATA_DIR. | generated once into `AI_JOBS_DIR/node-id` |
+| `AI_JOBS_DIR` | Folder for background AI job pictures. Use a dedicated folder. | `DATA_DIR/ai-jobs` |
+| `ST_HIDE_MIXER`, `ST_HIDE_WALLS`, `ST_HIDE_QUEUE`, `ST_HIDE_CURBSIDE`, `ST_HIDE_KIOSK`, `ST_HIDE_QR_CODES` | Hide that dashboard page (`true`, `1` or `yes`). In scale-out, set them on every node. | off |
+| `RSS_MAX_BYTES` | Largest RSS/Atom feed a data source reads (bytes or `8MB`). Clamped to 32 MB. | `2MB` |
+| `PLUGIN_DATA_DIR` | Where plugins keep their own files (family apps data). | `DATA_DIR/plugin-data` |
+| `GO2RTC_API_USERNAME`, `GO2RTC_API_PASSWORD` | HTTP basic auth for go2rtc's API; must match `api.username` / `api.password` in go2rtc.yaml. | unset |
+| `LAN_FENCE`, `LAN_FENCE_SCOPES` | Server-wide trusted networks for login-free writes (self-hosted only), and which families they cover. | off; `screens,automation,staff` |
+| `OIDC_<SLUG>_DOMAIN_JOIN` | Let a generic OIDC instance provider join people to the organization that verified their domain. | `false` |
+| `SERVER_FOLDER_ROOTS`, `SERVER_FOLDER_REQUIRE_MOUNT`, `SERVER_FOLDER_SETTLE_SEC` | Folders on the server's disk that workspaces may sync; whether each must be a mount point; how long a file must be unchanged before it syncs. | unset; `true`; `60` |
+| `RATE_LIMIT_CONTENT` | Content operations per minute (`0` turns the limiter off, for example on a LAN). | `30` |
+| `RATE_LIMIT_UPLOAD_CHUNKS` | Upload chunk requests per minute for an open upload (`0` off). | `1200` |
+
+`VIEW_TRUSTED_PROXIES` also accepts `cloudflare` (Cloudflare's published ranges). Directories,
+calendars, Home Assistant or Immich on your LAN must be allowed with `OUTBOUND_ALLOW_HOSTS` (for
+example `OUTBOUND_ALLOW_HOSTS=dc1.acme.local,dc2.acme.local` for LDAP), see
+docs/outbound-requests.md.
+
+### Database
+
+Migrations run on first start. New tables: `ai_jobs`, `ai_job_parts`, `ai_job_assets`,
+`cloud_folder_playlists`, `content_image_as_video_variants`, `data_source_images`,
+`data_source_image_fields`, `org_removed_members`, `org_removed_emails`. New columns on
+`ai_settings`, `cloud_folders`, `cloud_folder_items`, `content` (`taken_at`), `data_sources`,
+`organizations`, `org_sso_providers` (LDAP), `users` (pending email change) and `workspaces`
+(`lan_fence`). The library folder tables are rebuilt once to allow slide deck folders. One-time
+start-up jobs: released playlists copy their mute setting, invalid time zones are reset, removal
+records are backfilled, and existing photos' capture dates are read in the background.
+
+### Dependencies
+
+- New: **ldapts 9.3.1** (MIT) for directory sign-in.
+- **jimp 2.2.1** (#1058), **engine.io 6.6.13** (#974), **ws 8.23.1** and **minimatch 11.0.9**
+  (#984), **fast-xml-parser 5.12.1** (#1015), patched **go2rtc 1.10.0** image (#1056), and routine
+  server updates (AWS SDK, MSAL, express-rate-limit, node-ical, nodemailer, Stripe, puppeteer-core,
+  sharp) (#936, #1049). Roku dev tooling: cross-spawn 7.1.2 and zod 4 (#982, #1025).
+
+### Upgrade notes
+
+- **If you applied a fix between releases** (docs/operations.md), put those files back
+  (`git checkout -- <files>`) and remove any file you added before upgrading: 3.3.0 contains those
+  fixes, and the upgrade needs a clean tree.
+- **git + systemd installs:** run `npm ci --omit=dev` in `server/` (the updater does) to pick up ldapts and
+  jimp 2. The Docker image already has them.
+- **Live video:** if go2rtc.yaml has `api: token:`, replace it with `api: username:`, `password:` and
+  `local_auth: true`, set `GO2RTC_API_USERNAME` / `GO2RTC_API_PASSWORD` to match, and remove any
+  `streams: {}` line. See docs/live-video.md.
+- **AI:** workspaces whose image endpoint is on a different host from the text endpoint and had no
+  image key need one (Settings > AI). Open Settings > AI once after upgrading to check the warnings.
+- **Scale-out:** set any `ST_HIDE_*` switches on every node. For the trusted-networks fence, list the
+  replicas in the primary's `VIEW_TRUSTED_PROXIES`.
+- **Behind Cloudflare with the trusted-networks fence on:** set `VIEW_TRUSTED_PROXIES=cloudflare`
+  (plus anything that connects locally, such as `127.0.0.1` for cloudflared), or fenced requests are
+  refused.
+- **Approval workspaces:** reviews of "On this day" playlists that are waiting at upgrade must be
+  submitted again.
+- **Every slide with media and every widget page reloads once** on screens after the upgrade.
+- **Plugins:** back up `PLUGIN_DATA_DIR` along with the database if you enable family apps.
+
 ## 3.2.6
 
 Thanks to **@Omniflux** for asking for Google Drive folder sync (#914) and for pointing out that
