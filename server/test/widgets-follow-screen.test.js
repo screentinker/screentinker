@@ -144,7 +144,7 @@ test("a slide clock with no zone of its own shows the screen's zone (only when t
   assert.ok(a > 0, 'the rev follows the zone, so a cached page reloads when the screen moves');
   const w = await post({ widget_type: 'slide', name: 'Clock slide', config: cfg });
   const here = await (await page(w.id, KENOSHA)).text();
-  assert.match(here, /<div class="stage" data-st-tz="America\/Chicago">/);
+  assert.match(here, /<div class="stage" data-st-ctz="America\/Chicago">/);
   for (const dev of [BARE, OTHER, null]) {
     const html = await (await page(w.id, dev)).text();
     assert.ok(html.includes('<div class="stage">'), `no zone for ${dev}: the panel's own clock, as before`);
