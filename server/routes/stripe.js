@@ -66,34 +66,13 @@ const { resolveTenancy } = require('../lib/tenancy');
 const tenancyWhenOrgPays = (req, res, next) => (orgPays() ? resolveTenancy(req, res, next) : next());
 
 /*
- * #1095: while the PERSON pays, a workspace's plan limits follow the OWNER of its organization (the
- * owner's plan is mirrored onto every organization they own, lib/org-billing.js). A checkout by
- * anyone else lands on their own user row and covers no organization: a viewer in a colleague's
- * workspace paid for a plan and the organization holding the screens stayed on Free. So a
- * checkout made in a workspace whose organization someone ELSE owns is refused, before Stripe is
- * asked for anything.
- *
- * The workspace is resolved exactly as in org-pays mode (resolveTenancy). A missing or stale
- * workspace header falls through to the JWT's workspace and then to the person's first
- * membership; a person with no workspace at all (a brand new account) resolves to none and checks
- * out as before. Platform staff reaching a workspace only by acting-as (no organization role) are
- * not its members, and the resolver may have picked an arbitrary workspace for them: they are left
- * alone too.
+ * #1095: while the PERSON pays, a checkout that would cover no screens in the workspace it is made
+ * in is refused before Stripe is asked for anything (lib/checkout-eligibility.js says when). That
+ * needs the workspace, so /checkout resolves tenancy in both modes, exactly as org-pays mode always
+ * has: a missing or stale workspace header falls through to the JWT's workspace, then the first
+ * membership, then none (a brand new account, which checks out as before).
  */
-function ownerOnlyRefusal(req) {
-  if (orgPays() || !req.organizationId) return null;
-  if (req.actingAs && req.isPlatformStaff && !req.orgRole && !req.workspaceRole) return null;
-  const org = db.prepare('SELECT owner_user_id FROM organizations WHERE id = ?').get(req.organizationId);
-  if (!org || !org.owner_user_id || org.owner_user_id === req.user.id) return null;
-  const owner = db.prepare('SELECT name FROM users WHERE id = ?').get(org.owner_user_id);
-  const name = owner && typeof owner.name === 'string' ? owner.name.trim() : '';
-  // The display name only: an email address is never shown to a member who may be a viewer.
-  const who = name ? `its owner, ${name},` : 'its owner';
-  return {
-    error: `This organization's plan comes from its owner. Ask ${who} to upgrade. A plan bought here would cover only your own account, not this organization's screens.`,
-    code: 'BILLING_OWNER_ONLY',
-  };
-}
+const { checkoutRefusal } = require('../lib/checkout-eligibility');
 
 /** The paying account for this request: { id, row, org } or { error: [status, body] }. */
 function payerOf(req) {
@@ -167,13 +146,11 @@ router.post('/checkout', requireAuth, resolveTenancy, async (req, res) => {
   if (!plan_id) return res.status(400).json({ error: 'plan_id required' });
   const payer = payerOf(req);
   if (payer.error) return res.status(payer.error[0]).json(payer.error[1]);
-  // A person who already has a subscription of their own still goes on to the portal below, so
-  // they can cancel or change it (that is how a mistaken purchase is undone); /portal is not
-  // gated either.
-  if (!payer.row.stripe_subscription_id) {
-    const refusal = ownerOnlyRefusal(req);
-    if (refusal) return res.status(403).json(refusal);
-  }
+  // A person who already has a subscription of their own is never refused: they go on to the
+  // portal below to change or cancel it (that is how a mistaken purchase is undone). /portal is
+  // not gated either.
+  const refusal = payer.row.stripe_subscription_id ? null : checkoutRefusal(req);
+  if (refusal) return res.status(403).json(refusal);
 
   const plan = db.prepare('SELECT * FROM plans WHERE id = ?').get(plan_id);
   if (!plan) return res.status(404).json({ error: 'Plan not found' });

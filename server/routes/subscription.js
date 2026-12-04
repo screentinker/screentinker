@@ -29,9 +29,21 @@ router.get('/promotion', (req, res) => {
  */
 const limits = require('../middleware/subscription');
 const { resolveTenancy } = require('../lib/tenancy');
-const tenancyWhenOrgScoped = (req, res, next) => (limits.limitsScope() === 'org' ? resolveTenancy(req, res, next) : next());
+const { checkoutRefusal } = require('../lib/checkout-eligibility');
+/*
+ * #1095: can_pay is false exactly when POST /api/stripe/checkout would refuse this person in this
+ * workspace (lib/checkout-eligibility.js), and pay_refusal says why and who to ask (display name
+ * only), so the page explains instead of offering buttons that would fail. The checkout route
+ * stays the real gate. Deciding that needs the workspace, so tenancy is resolved in both scopes.
+ */
+function payability(req) {
+  let refusal = null;
+  try { refusal = checkoutRefusal(req); } catch { refusal = null; }
+  return refusal ? { can_pay: false, pay_refusal: { reason: refusal.reason, owner_name: refusal.owner_name, message: refusal.error } }
+    : { can_pay: true, pay_refusal: null };
+}
 function billingContext(req, subject) {
-  if (subject.scope !== 'org') return { scope: 'user', organization_id: null, organization_name: null, can_pay: true, can_manage: true };
+  if (subject.scope !== 'org') return { scope: 'user', organization_id: null, organization_name: null, can_manage: true, ...payability(req) };
   let org = null, role = null;
   try {
     org = db.prepare('SELECT id, name, owner_user_id FROM organizations WHERE id = ?').get(subject.orgId);
@@ -42,12 +54,12 @@ function billingContext(req, subject) {
   return {
     scope: 'org', organization_id: subject.orgId, organization_name: org ? org.name : null,
     owner_name: owner ? (owner.name || owner.email) : null,
-    can_pay: true,
+    ...payability(req),
     can_manage: !!org && (org.owner_user_id === req.user.id || role === 'org_owner' || role === 'org_admin'),
   };
 }
 
-router.get('/me', requireAuth, tenancyWhenOrgScoped, (req, res) => {
+router.get('/me', requireAuth, resolveTenancy, (req, res) => {
   const subject = limits.limitSubject(req.user.id, req.workspaceId);
   const plan = limits.subjectPlan(subject);
   const deviceCount = limits.subjectDeviceCount(subject);

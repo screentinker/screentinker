@@ -15,9 +15,23 @@ import { t } from '../i18n.js';
  */
 export function offersCheckout(p, subData, { paying, mayManage }) {
   if (!p || !subData || subData.self_hosted) return false;
+  // #1095: the server says a plan bought here would cover no screens (billing.pay_refused).
+  if (subData.billing && subData.billing.can_pay === false) return false;
   if (!(p.price_monthly > 0)) return false;
   if (paying && subData.plan && p.id === subData.plan.id) return false;
   return !!(mayManage || !paying);
+}
+
+/** The sentence explaining why checkout is not offered, or '' when it is. Pure, for tests. */
+export function payRefusal(subData) {
+  const b = subData && subData.billing;
+  if (!b || b.can_pay !== false || subData.self_hosted) return '';
+  const r = b.pay_refusal || {};
+  const owner = r.owner_name || t('billing.pay_refused.its_owner');
+  if (r.reason === 'owner_only') return t('billing.pay_refused.owner_only', { owner });
+  if (r.reason === 'own_other_org') return t('billing.pay_refused.own_other_org', { owner });
+  if (r.reason === 'cannot_add_screens') return t('billing.pay_refused.cannot_add_screens', { owner });
+  return r.message || t('billing.pay_refused.owner_only', { owner });
 }
 
 export async function render(container) {
@@ -65,6 +79,8 @@ export async function render(container) {
     // can_manage: its owner and organization admins; everyone in it may buy a plan.
     const orgBilling = subData.billing && subData.billing.scope === 'org' ? subData.billing : null;
     const mayManage = !orgBilling || orgBilling.can_manage;
+    // #1095: why this person is not offered a checkout here, and who to ask (display name only).
+    const payRefusedText = payRefusal(subData);
     const freePlan = plans.find((p) => p.id === 'free' || p.name === 'free') || null;
     const fits = (p) => (p.max_devices === -1 || p.max_devices >= Math.max(1, subData.usage.devices))
       && (p.max_storage_mb === -1 || p.max_storage_mb > subData.usage.storage_mb);
@@ -86,8 +102,9 @@ export async function render(container) {
         <!-- The plan belongs to the organization, not to the person looking at it. -->
         <p id="billingOrgNote" style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">
           ${esc(t('billing.org.belongs', { org: orgBilling.organization_name || '' }))}
-          ${orgBilling.can_manage ? '' : `<br>${esc(paying ? t('billing.org.ask_owner', { owner: orgBilling.owner_name || '' }) : t('billing.org.anyone_can_buy'))}`}
+          ${orgBilling.can_manage || payRefusedText ? '' : `<br>${esc(paying ? t('billing.org.ask_owner', { owner: orgBilling.owner_name || '' }) : t('billing.org.anyone_can_buy'))}`}
         </p>` : ''}
+        ${payRefusedText ? `<p id="billingPayRefused" style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">${esc(payRefusedText)}</p>` : ''}
         <div style="display:flex;align-items:center;gap:16px;margin-bottom:16px">
           <div style="font-size:28px;font-weight:700;color:var(--accent)">${esc(subData.plan.display_name)}</div>
           ${subData.self_hosted ? `<span style="background:var(--success-dim);color:var(--success);padding:4px 10px;border-radius:12px;font-size:11px;font-weight:500">${t('billing.self_hosted')}</span>` : ''}
