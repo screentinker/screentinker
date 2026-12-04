@@ -80,15 +80,47 @@ test('a one-item playlist that grows around its on-screen image starts rotating'
 
 test('a looping solo clip stops looping and advances at its end once items are added', () => {
   const { sandbox, timers } = loadPlayerContext();
-  const stage = makeEl();
-  const player = new sandbox.PlaylistPlayer(stage, () => 'http://server');
+  const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
   const fake = { loop: true, onended: null, duration: 30, currentTime: 12 };
   player.currentVideoEl = fake;
-  player.items = [{ content_id: 'v1', mime_type: 'video/mp4', sort_order: 0 }];
-  player._releaseSoloHold(player.items[0]);
+  player._releaseSoloHold({ content_id: 'v1', mime_type: 'video/mp4', sort_order: 0 });
   assert.equal(fake.loop, false, 'the clip finishes this pass');
   assert.equal(typeof fake.onended, 'function', 'and its end advances');
-  assert.equal(Object.keys(timers).length, 1, 'with a safety net in case ended never fires');
+  const ms = Object.values(timers).length;
+  assert.equal(ms, 1, 'with a safety net in case ended never fires');
+});
+
+test('live HLS keeps its channel rule: dwell 0 stays (no timer, never schedule(Infinity)), dwell > 0 rotates after it', () => {
+  const run = (dwell) => {
+    const { sandbox } = loadPlayerContext();
+    const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
+    const scheduled = [];
+    player.schedule = (ms) => scheduled.push(ms);
+    const live = { loop: true, onended: null, duration: Infinity, currentTime: 50 };
+    player.currentVideoEl = live;
+    player._releaseSoloHold({ content_id: 'h1', mime_type: 'video/hls', duration_sec: dwell });
+    return { scheduled, live };
+  };
+  let r = run(0);
+  assert.deepEqual(r.scheduled, [], 'dwell 0: stay on the channel');
+  assert.equal(r.live.loop, false);
+  r = run(20);
+  assert.deepEqual(r.scheduled, [20000], 'dwell 20 s: rotate after it');
+  assert.ok(r.scheduled.every((ms) => Number.isFinite(ms)));
+});
+
+test('AVPlay (portrait): completion advances instead of looping, with a net from the time left', () => {
+  const { sandbox } = loadPlayerContext();
+  sandbox.webapis = { avplay: { getDuration: () => 60000, getCurrentTime: () => 45000 } };
+  const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
+  const scheduled = [];
+  player.schedule = (ms) => scheduled.push(ms);
+  player.currentVideoEl = null;
+  player._releaseSoloHold({ content_id: 'v2', mime_type: 'video/mp4', duration_sec: 60 });
+  assert.equal(player._soloReleased, true, 'onstreamcompleted reads this and advances');
+  assert.deepEqual(scheduled, [20000], '15 s left plus the 5 s net');
+  const PLAYER = fs.readFileSync(path.join(__dirname, '..', '..', 'tizen', 'js', 'player.js'), 'utf8');
+  assert.match(PLAYER, /if \(single && !self\._soloReleased\) \{ try \{ webapis\.avplay\.seekTo\(0\)/);
 });
 
 test('a wall follower and a held kiosk page are left alone', () => {
@@ -101,12 +133,25 @@ test('a wall follower and a held kiosk page are left alone', () => {
   assert.equal(Object.keys(timers).length, 0);
 });
 
-test('a playlist that changes but was already multi-item keeps its existing timer logic', () => {
-  const { sandbox, timers } = loadPlayerContext();
+test('only a render that was single is released: a scheduled one-item playlist keeps its own timer', () => {
+  const { sandbox } = loadPlayerContext();
   const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
+  let released = 0;
+  player._releaseSoloHold = () => { released++; };
+  player.load([img('c1', 10)]);
+  assert.equal(player._renderedSingle, true);
+  player._renderedSingle = false;   // as playCurrent records for a one-item playlist with a schedule
   player.load([img('c1', 10), { ...img('c2', 10), sort_order: 1 }]);
-  const before = Object.keys(timers).length;
+  assert.equal(released, 0, 'its timer is not replaced (no lengthened dwell)');
+});
+
+test('an already multi-item playlist that changes does not release anything', () => {
+  const { sandbox } = loadPlayerContext();
+  const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
+  let released = 0;
+  player._releaseSoloHold = () => { released++; };
+  player.load([img('c1', 10), { ...img('c2', 10), sort_order: 1 }]);
   player.load([img('c1', 10), { ...img('c2', 10), sort_order: 1 }, { ...img('c3', 10), sort_order: 2 }]);
   assert.equal(player.getIndex(), 0);
-  assert.ok(Object.keys(timers).length <= before + 1);
+  assert.equal(released, 0);
 });

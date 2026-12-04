@@ -609,7 +609,7 @@ PlaylistPlayer.prototype.load = function (assignments, playbackOrder) {
       // A one-item playlist renders its item as "single": no dwell timer, a looping clip, no
       // advance on end. Items added around it must start rotating, or the screen stays on it
       // until a refresh (3.3.0 emulator pass; the web player's releaseSingleItemHold, #632).
-      if (oldItems.length <= 1 && items.length > 1) this._releaseSoloHold(now);
+      if (this._renderedSingle && oldItems.length <= 1 && items.length > 1) this._releaseSoloHold(now);
       return;
     }
   }
@@ -807,31 +807,49 @@ PlaylistPlayer.prototype.startPlaybackAt = function (idx) {
 
 /*
  * The on-screen item was rendered as the only item (single: looping clip, no dwell, no advance on
- * end) and the playlist has since grown around it. Let it go on the normal rotation: a looping
- * clip finishes this pass and then advances (with the usual safety net); anything else gets its
- * dwell from now. A wall follower and a held kiosk page are left alone (the leader / release()
- * advance them). A scheduled one-item playlist was never "single", so it is unaffected.
+ * end) and the playlist has since grown around it. Let it go on the normal rotation, as the
+ * non-single render of the same type would have:
+ *  - live HLS: duration_sec > 0 is its dwell, 0 means stay on the channel (no timer); a VOD
+ *    stream that ends advances
+ *  - a looping <video> (uploaded/remote clip, audio): finishes this pass, then advances, with the
+ *    usual safety net from the time it has left
+ *  - AVPlay (portrait): its completion handler advances instead of looping (_soloReleased), with a
+ *    safety net from the time it has left
+ *  - YouTube and everything else: the normal dwell, counted from now
+ * Only called when THIS render was single (_renderedSingle); a wall follower and a held kiosk page
+ * are left alone (the leader / release() advance them).
  */
 PlaylistPlayer.prototype._releaseSoloHold = function (item) {
   try {
     if (!item || this.wallFollower || this.held) return;
     var self = this;
+    var mime = item.mime_type || '';
     var v = this.currentVideoEl;
+    this._soloReleased = true;
+    if (mime === 'video/hls') {
+      if (v) { v.loop = false; v.onended = function () { self.advance(); }; }
+      if (Number(item.duration_sec) > 0) this.schedule(this.durationMs(item));
+      return;
+    }
     if (v && v.loop) {
       v.loop = false;
       v.onended = function () { self.advance(); };
       var left = 0;
       try { left = (Number(v.duration) || 0) - (Number(v.currentTime) || 0); } catch (e) { left = 0; }
-      var secs = left > 0 ? left : (Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION);
+      var secs = isFinite(left) && left > 0 ? left : (Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION);
       this.schedule((secs + 5) * 1000);   // safety net if 'ended' never fires
       return;
     }
-    if ((item.mime_type || '').indexOf('video/') === 0) {
-      // AVPlay / YouTube / HLS: no looping <video> to turn off; rotate after one clip length.
-      this.schedule((Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION) * 1000);
+    if (mime.indexOf('video/') === 0 && mime !== 'video/youtube') {
+      // AVPlay: onstreamcompleted now advances (it checks _soloReleased); this is only the net.
+      var remMs = 0;
+      try { remMs = Number(webapis.avplay.getDuration()) - Number(webapis.avplay.getCurrentTime()); } catch (e) { remMs = 0; }
+      var netMs = isFinite(remMs) && remMs > 0 ? remMs
+        : (Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION) * 1000;
+      this.schedule(netMs + 5000);
       return;
     }
-    this.schedule(this.durationMs(item));   // the item's normal dwell, counted from now
+    this.schedule(this.durationMs(item));   // YouTube, images, widgets, pages: the normal dwell from now
   } catch (e) { /* never let this break a playlist update */ }
 };
 
@@ -1072,6 +1090,10 @@ PlaylistPlayer.prototype.playCurrent = function () {
   // A wall FOLLOWER also behaves "single": it holds the leader's current item
   // (looping, no auto-advance) and only switches when wall:sync says the index moved.
   var single = this.wallFollower || (this.items.length === 1 && !this.anyScheduled());
+  // load() releases a "single" render when items are added around it (_releaseSoloHold); it must
+  // know whether THIS render was single, not guess from the old list's length.
+  this._renderedSingle = single;
+  this._soloReleased = false;
   var mime = item.mime_type || '';
   // A HOLD shows nothing new: it never reaches the type dispatch below (whose remote_url fallback
   // would iframe hold://…, and whose "unknown -> skip" would shorten the timeline it keeps).
@@ -1463,7 +1485,7 @@ PlaylistPlayer.prototype.renderVideoAv = function (item, single) {
     webapis.avplay.setDisplayRotation(rot);
     webapis.avplay.setListener({
       onstreamcompleted: function () {
-        if (single) { try { webapis.avplay.seekTo(0); webapis.avplay.play(); } catch (e) { self.avStop(); self.skipSoon(); } }
+        if (single && !self._soloReleased) { try { webapis.avplay.seekTo(0); webapis.avplay.play(); } catch (e) { self.avStop(); self.skipSoon(); } }
         else { self.advance(); }
       },
       onerror: function () { self.avFallback(item); }
