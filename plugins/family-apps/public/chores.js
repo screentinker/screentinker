@@ -139,8 +139,12 @@
     return h('div', { class: 'card' },
       h('h2', null, S.ledger),
       h('p', { class: 'help' }, S.ledgerHelp),
+      s.ticks.length ? h('div', null, h('strong', null, S.pendingToday), h('ul', { class: 'list' }, s.ticks.map(function (k) {
+        return h('li', null, h('span', { class: 'amt-pos' }, '+' + k.coins),
+          h('span', { class: 'grow' }, memberName(s, k.member_id) + ' \u00b7 ' + k.title));
+      }))) : null,
       h('ul', { class: 'list' }, s.ledger.map(function (e) {
-        var canReverse = e.kind !== 'reversal' && !reversed[e.id];
+        var canReverse = e.kind !== 'reversal' && e.kind !== 'checkpoint' && !reversed[e.id];
         return h('li', null,
           h('span', { class: e.amount >= 0 ? 'amt-pos' : 'amt-neg' }, (e.amount > 0 ? '+' : '') + e.amount),
           h('span', { class: 'grow' + (reversed[e.id] ? ' struck' : '') },

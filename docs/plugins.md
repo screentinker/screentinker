@@ -235,6 +235,21 @@ must be keyed by the workspace core hands over (`req.workspaceId`, `req.kioskWor
 source's `ctx.workspaceId`), never by one the request names. `api.getSettings()` stays the place for
 small instance-wide settings.
 
+**Lifecycle is the plugin's job.** A plugin that stores per-workspace data must delete it when the
+workspace goes:
+
+- Listen to the `workspace.deleted` hook (fired after COMMIT for a single workspace delete, an
+  organization delete, and an account delete that takes the organizations its owner alone held).
+- Sweep for workspaces deleted while the plugin was off: `api.workspaceExists(id)` answers `true`,
+  `false`, or `null` when the database cannot say. Delete only on a definite `false`.
+- Store no account identifiers if you can avoid it (the bundled `family-apps` writes "parent" or
+  "wall", never a user id), so deleting an account leaves nothing to anonymise.
+
+**Plugin data is not in the organization export** (Trust > Export). The export streams core tables
+with per-table redaction, and plugin storage is opaque to core. A plugin that keeps people's data
+should offer its own download (the bundled `family-apps` has a "Download family data" button for
+workspace editors) and say so in its README.
+
 ### Kiosk doors (optional)
 
 A wall tablet or a touch screen cannot hold a dashboard session. A plugin that wants one to write
@@ -248,22 +263,49 @@ api.registerKioskRouter({
 });
 ```
 
-The door is **outside `requireAuth`**, so core, not the plugin, puts these in front of every request
-(`lib/plugins/kiosk.js`):
+The door is **outside `requireAuth`**, so core, not the plugin, runs these before every request, in
+this order (`lib/plugins/kiosk.js`):
 
-1. A per-address rate limit and a 16 KiB body cap (`413`).
-2. `authenticate(req)`. No workspace (or a throw) is `401` and the router never runs. The workspace
-   it returns is the only one the request reaches: the router reads `req.kioskWorkspaceId`.
-3. The **LAN fence** (`lib/lan-fence.js`, [docs/lan-fence.md](lan-fence.md)), scope `screens`, for
-   that workspace: the server fence and the workspace fence, with the same address rules (an
-   untrusted proxy or a spoofed `X-Forwarded-For` is refused). A refusal is `403`
-   `{ code: "network_not_allowed" }`.
-4. **Never unfenced.** When neither fence covers `screens`, the plugin's `trustedNetworks()` apply
-   (same syntax as a fence entry list; default `private`: RFC 1918, ULA and link-local, **not**
-   loopback). An unreadable list refuses everything.
+1. **Rate limit**, per sender: the address the LAN fence resolves (`VIEW_TRUSTED_PROXIES` honoured,
+   a caller-written `X-Forwarded-For` is not), IPv6 bucketed by /64. A sender over the limit is never
+   evicted from the table inside its window.
+2. **Body**: the global 12 MB JSON parser skips `/api/plugin-kiosk/*`; the door parses its own body
+   with a **16 KiB** limit, chunked bodies included (`413`).
+3. **Fence, first pass**: the server fence and the plugin's trusted networks. A sender outside them
+   gets the same `403 { code: "network_not_allowed" }` for a good key, a bad key or no key, so a key
+   cannot be tested from off the network.
+4. **`authenticate(req)`**, then core checks that the workspace and its organization **still
+   exist**. A key of a deleted workspace is dead whatever the plugin's files say. No workspace (or a
+   throw) is `401` on the network. (Suspension does not apply: it is per screen, on the hosted
+   service, where plugins are off.)
+5. **Fence, full**: the server fence and the workspace fence (`lib/lan-fence.js`,
+   [docs/lan-fence.md](lan-fence.md)), scope `screens`, with the activity log. **Never unfenced**:
+   when neither covers `screens`, the plugin's `trustedNetworks()` decide.
+
+The router then reads `req.kioskWorkspaceId`, the only workspace the request reaches.
+
+**`trustedNetworks()`** uses fence syntax but may only name **private, link-local or loopback**
+ranges (`private` by default; loopback only when named). One entry that reaches a public address
+(`8.8.8.8`, `0.0.0.0/1` with `128.0.0.0/1`, ...) refuses everything and logs why. A site that must
+admit a public address (a home connection's IP, say) puts it in the **workspace** LAN fence, which a
+workspace admin sets and the activity log records.
+
+> **Where every client looks local.** The fence trusts the address the server sees. If something in
+> front of the server rewrites it to a private one, every client is "on the LAN": rootless Docker or
+> Podman with the userland proxy (`slirp4netns` / `pasta` without source-address forwarding), a
+> reverse proxy or tunnel that is not listed in `VIEW_TRUSTED_PROXIES`, or NAT on the server's own
+> host. To check, turn on a workspace fence that leaves your network out and make one wall request
+> from a phone on mobile data: the activity log's `lan_fence:refused` line shows the address the
+> server saw. If it is a private one, the real address is being hidden. Publish the port
+> with host networking or a rootful port mapping, and list your proxy in `VIEW_TRUSTED_PROXIES` so the
+> real client address is used.
 
 The credential is the plugin's to design (the bundled `family-apps` mints one key per workspace and
 keeps only its hash). Treat it as a secret that will leak; the fence is the second factor.
+
+> **What this guarantees.** Core puts these checks in front of a plugin that forgets them: it
+> protects against a **careless** plugin, not a **malicious** one. A plugin is trusted server code
+> (see the trust model at the top) and could open its own listener or bypass all of this.
 
 ### Role checks
 
@@ -307,12 +349,14 @@ module.exports = {
     api.on('plugin.submitted', ({ submission_id, plugin_id, submitted_by }) => {});
     api.on('plugin.approved', ({ submission_id, plugin_id, sha256, approved_by }) => {});
     api.on('plugin.rejected', ({ submission_id, plugin_id, decided_by }) => {});
+    api.on('workspace.deleted', ({ workspace_id }) => {});   // delete what you stored for it
     // api.fetch(url, { method, headers, body }) — SSRF-guarded, 2xx accepted. Same private-IP
     // refusal as iCal. For hook handlers and data-source resolve, not widget render.
     // api.registerRouter(express.Router())  // mounted at /api/plugins/<id>
     // api.registerKioskRouter({ router, authenticate, trustedNetworks })  // "kiosk" capability
     // api.access.canRead(req) / canWrite(req) / canAdmin(req)
     // api.dataDir()  : this plugin's own storage directory
+    // api.workspaceExists(id)  : true / false / null (cannot tell)
     // api.getSettings() / api.saveSettings(obj)  — instance-global JSON, 32KiB cap
     // api.log(...)
   }
@@ -334,6 +378,7 @@ An allowlist, not a bus. Unknown names throw at register time.
 | `plugin.submitted` | Workspace or admin zip upload, after inspect, still pending | `{ submission_id, plugin_id, name, version, sha256, submitted_by, workspace_id }` |
 | `plugin.approved` | Platform admin approve — tree copied and hash pinned | `{ submission_id, plugin_id, name, version, sha256, approved_by }` |
 | `plugin.rejected` | Platform admin reject — archive deleted | `{ submission_id, plugin_id, decided_by }` |
+| `workspace.deleted` | A workspace delete, an organization delete, or an account delete that takes workspaces with it; after COMMIT | `{ workspace_id }` |
 
 Handlers run on `setImmediate`. A throw is logged. Payloads are identifiers — never tokens, never
 secrets, never the request object. Telemetry packets do **not** fire these (that path is a flood).

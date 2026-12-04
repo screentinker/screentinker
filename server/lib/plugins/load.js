@@ -143,6 +143,14 @@ function makeApi(pluginId, manifest, db) {
     // Login-free door at /api/plugin-kiosk/<id>, always behind the LAN fence (lib/plugins/kiosk.js).
     registerKioskRouter(spec) { requireCap('kiosk', 'registerKioskRouter'); registry.registerKioskRouter(pluginId, spec); },
     access: ACCESS,
+    // Does this workspace (and its organization) still exist? true / false, or null when the
+    // database cannot say: a plugin cleaning up its own storage must only act on a definite false.
+    workspaceExists(workspaceId) {
+      try {
+        const row = db.prepare('SELECT w.id FROM workspaces w JOIN organizations o ON o.id = w.organization_id WHERE w.id = ?').get(String(workspaceId));
+        return !!row;
+      } catch { return null; }
+    },
     // The plugin's own storage directory, <PLUGIN_DATA_DIR>/<id>, created (0700) on first call.
     dataDir() {
       const cfg = require('../../config');

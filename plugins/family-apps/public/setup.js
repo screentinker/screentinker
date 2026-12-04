@@ -13,6 +13,17 @@
     return location.origin + '/plugins/family-apps/wall.html?view=' + encodeURIComponent(view) + '#key=' + encodeURIComponent(key);
   }
 
+  function download() {
+    FA.api('GET', '/export').then(function (data) {
+      var url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      var a = h('a', { href: url, download: 'family-apps.json' });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }).catch(FA.fail);
+  }
+
   function render(s, root) {
     FA.clear(root);
     var tz = h('input', { type: 'text', maxlength: 64, value: s.settings.timezone, 'aria-label': S.timezone });
@@ -33,7 +44,7 @@
     keyBody.push(h('div', { class: 'row' },
       h('button', { type: 'button', class: 'primary', onclick: function () {
         P.run('POST', '/kiosk-key').then(function (r) { if (r && r.key) { shownKey = r.key; render(r.state, root); } });
-      } }, S.newKey),
+      } }, s.kiosk.enabled ? S.rotateKey : S.newKey),
       s.kiosk.enabled ? h('button', { type: 'button', onclick: function () {
         if (window.confirm(S.confirmRemove)) { shownKey = null; P.run('DELETE', '/kiosk-key'); }
       } }, S.revokeKey) : null));
@@ -41,6 +52,8 @@
     root.appendChild(h('div', { class: 'grid' },
       h('div', { class: 'card' }, h('h2', null, S.timezone), tzForm),
       h('div', { class: 'card' }, h('h2', null, S.kioskKey), keyBody),
+      h('div', { class: 'card' }, h('h2', null, S.yourData), h('p', { class: 'help' }, S.yourDataHelp),
+        h('button', { type: 'button', onclick: download }, S.download)),
       h('div', { class: 'card' }, h('h2', null, S.slideKeys), h('p', { class: 'help' }, S.slideHelp),
         h('ul', { class: 'list' }, FIELDS.map(function (f) { return h('li', null, h('code', null, f)); })))));
   }

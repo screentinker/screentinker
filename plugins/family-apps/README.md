@@ -25,8 +25,14 @@ It is not part of the core product and does nothing unless you install and enabl
 3. In **Admin > Plugins**, enable **Family apps**, then restart.
 
 The data lives in `$DATA_DIR/plugin-data/family-apps/` (or `$PLUGIN_DATA_DIR/family-apps/`), one
-JSON file per workspace, named by a hash of the workspace id. Back it up with the rest of `DATA_DIR`.
-Nothing personal is in this folder of the repo: no names, no seed data, no keys.
+JSON file per workspace, named by a hash of the workspace id, plus `kiosk-keys.json` (wall key
+hashes) and its `.bak`. Back it up with the rest of `DATA_DIR`. Nothing personal is in this folder
+of the repo: no names, no seed data, no keys.
+
+Changes are written a moment after they are made (temp file, fsync, rename), so a burst of taps is
+one write and a crash never leaves a half-written file. If `kiosk-keys.json` is damaged, it is set
+aside (`kiosk-keys.json.damaged-<time>`), logged, and rebuilt from the backup or from the workspace
+files; only walls whose key cannot be recovered stop, and making a new key fixes them.
 
 ## Pages
 
@@ -46,11 +52,21 @@ Use first names or nicknames for people. There are no PINs and no accounts for c
 ### The coin ledger
 
 Every coin movement is a ledger entry: a chore done (`chore`), a reward approved (`reward`), a
-parent's adjustment (`adjust`), or a `reversal` of an earlier entry. Entries are never edited or
-deleted, and the API has no route that could. To fix a mistake, reverse the entry (an equal and
-opposite entry that points at it; each entry can be reversed once) or add an adjustment with a
-reason. Unticking a chore today is a reversal too. A balance is the sum of a person's entries.
-Removing a person keeps their entries.
+parent's adjustment (`adjust`), a `reversal` of an earlier entry, or a `checkpoint` (see below).
+Entries are never edited or deleted, and the API has no route that could. To fix a mistake, reverse
+the entry (an equal and opposite entry that points at it; each entry can be reversed once) or add an
+adjustment with a reason. A balance is the sum of a person's entries. Removing a person keeps their
+entries.
+
+**Ticks join the ledger the next day.** A chore ticked today counts in the balance at once, but it is
+held as a tick until the day ends; until then **Undo** simply takes it back (a child's mis-tap leaves
+no trace). The next day it becomes one `chore` entry. So the wall can add at most one entry per chore
+per day, and it can flip a given chore or grocery item at most once every 2 seconds.
+
+**The ledger stays bounded.** Past 1,000 entries, the oldest ones are replaced by one `checkpoint`
+entry per person that carries their exact sum forward ("Carried forward from N earlier entries"), and
+the newest 800 stay as they were. Balances never change. A carried-forward entry cannot be reversed
+one by one; correct it with an adjustment.
 
 A reward request moves no coins. Approving it adds a `reward` entry for the cost, and only if the
 balance covers it. Denying it moves nothing. Requests are only approved in the dashboard; the wall
@@ -59,7 +75,7 @@ can only ask.
 ### Limits
 
 12 people, 200 chores, 50 rewards, 200 grocery items, 30 notes, 5 open reward requests per person,
-and 20,000 ledger entries per workspace (years of daily chores). Names up to 40 characters, chore and
+and 1,000 ledger entries before the oldest are carried forward (above). Names up to 40 characters, chore and
 reward titles 80, grocery items 80, dinners 120, notes 280, ledger reasons 120. A chore is worth 1 to
 1,000 coins; a reward costs 1 to 100,000. Dinners are kept from 14 days back to 62 days ahead.
 
@@ -69,19 +85,22 @@ Two ways, and you can mix them.
 
 ### 1. A touch wall or tablet (interactive)
 
-On **Family wall setup**, click **Make a new key**. The key is shown once, with links like:
+On **Family wall setup**, click **Make a key**. The key is shown once, with links like:
 
 ```
 https://your-server/plugins/family-apps/wall.html?view=all#key=fk_...
 ```
 
-`view` is `all`, `chores`, `dinner`, `notes` or `grocery`. Open the link in the wall's browser, or
+`view` is `all`, `chores`, `dinner`, `notes` or `grocery`. A Webpage widget's address is visible to
+everyone in the workspace, workspace viewers included, so they can see the key; **Rotate the key**
+when someone leaves (old walls stop, update their links). Open the link in the wall's browser, or
 add it to a playlist as a **Webpage** widget. The wall refreshes every 30 seconds. On it, people tap
 a chore to tick it off (tap again to undo), ask for a reward, and add or tick grocery items. That is
 all the wall can change.
 
 The key sits after `#`, so the browser never sends it in a URL or a log; the page sends it in a
-header. Making a new key turns the old one off; **Turn off the wall key** stops every wall.
+header. Rotating the key turns the old one off; **Turn off the wall key** stops every wall. A key
+of a deleted workspace never works again.
 
 ### 2. Slides on any screen (display only)
 
@@ -114,17 +133,41 @@ writes alike:
    covers **screens**, that fence decides. See [docs/lan-fence.md](../../docs/lan-fence.md).
 2. Otherwise the plugin's own setting applies: **Admin > Plugins > Family apps > Wall networks**.
    Empty means `private` (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, and IPv6 local ranges). It
-   accepts the same entries as a fence: ranges such as `192.168.1.0/24`, single addresses, `private`,
-   and `loopback`.
+   accepts private, link-local and loopback entries only: ranges such as `192.168.1.0/24`, single
+   addresses, `private`, and `loopback`. **A public address is refused** (and then every wall is
+   refused, with a log line saying why); if your wall must reach the server from a public address,
+   put it in the workspace's Trusted networks instead.
 
 The wall is never unfenced. A request from anywhere else gets `403 network_not_allowed`, and so does
 one that arrives through a proxy or tunnel the server does not trust (set `VIEW_TRUSTED_PROXIES` for
 your own reverse proxy). Loopback is not trusted unless you name it, because a tunnel on the server
 itself connects from loopback.
 
+From outside, a good key, a wrong key and no key get the same answer, so a key cannot be tested
+from off the network.
+
+**Make sure the server sees real addresses.** If something in front of ScreenTinker replaces the
+client's address with a private one, every client looks local and the fence cannot tell them apart:
+rootless Docker or Podman port publishing (slirp4netns or pasta without source-address forwarding),
+NAT on the server host, or a reverse proxy or tunnel not listed in `VIEW_TRUSTED_PROXIES`. Use host
+networking or a rootful port mapping, and list your proxy in `VIEW_TRUSTED_PROXIES`. To check, see
+[docs/plugins.md](../../docs/plugins.md#kiosk-doors-optional).
+
 So a leaked wall link is useless from outside your network, and anyone inside your network who has
 it can tick chores, ask for rewards and edit the grocery list. They cannot approve rewards, change
 the ledger, or reach another workspace.
+
+## Your data
+
+- **Deleting a workspace** (on its own, with its organization, or with the account that alone owned
+  it) deletes its family file and its wall key. Workspaces deleted while the plugin was disabled are
+  found and cleaned up a little after the next start, and every six hours.
+- **Accounts**: no account id is stored. Entries made in the dashboard say "parent", entries from
+  the wall say "wall". The family record belongs to the workspace, not to a person, and goes with
+  the workspace.
+- **Export**: plugin data is **not** in the organization export (Trust > Export). Use **Family wall
+  setup > Download family data** (workspace editors) for a JSON file of everything kept for the
+  workspace, without the key hash.
 
 ## Security notes
 

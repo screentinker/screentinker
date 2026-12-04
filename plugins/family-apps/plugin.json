@@ -5,7 +5,7 @@
   "description": "Home kit: chores with reward coins, a grocery list and dinner planner, and a notes board for a family wall.",
   "screentinker": ">=3.2.0",
   "main": "index.js",
-  "capabilities": ["routes", "kiosk"],
+  "capabilities": ["routes", "kiosk", "hooks"],
   "dataSource": {
     "type": "family-apps",
     "label": "Family apps (chores, dinner, notes)",

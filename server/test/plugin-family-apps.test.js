@@ -71,7 +71,7 @@ function client(base) {
       body: JSON.stringify({ email: `${name}-${crypto.randomBytes(4).toString('hex')}@family.test`, password: 'Passw0rd123!x', name }) });
     const b = await r.json();
     assert.equal(r.status, 201, JSON.stringify(b));
-    U[name] = { token: b.token, id: b.user.id, ws: b.current_workspace_id };
+    U[name] = { token: b.token, id: b.user.id, ws: b.current_workspace_id, email: b.user.email };
     return U[name];
   }
   return { U, call, register };
@@ -215,6 +215,10 @@ describe('family-apps enabled', () => {
     // The wall door caps the request size before the plugin sees it.
     const big = await fetch(srv.base + KIOSK + '/grocery', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Family-Key': 'fk_' + 'a'.repeat(43) }, body: JSON.stringify({ text: 'x'.repeat(20000) }) });
     assert.equal(big.status, 413);
+    // Chunked (no Content-Length): the door parses its own body, so the cap still holds.
+    const chunks = new ReadableStream({ start(ctl) { for (let i = 0; i < 40; i++) ctl.enqueue(new TextEncoder().encode('x'.repeat(1024))); ctl.close(); } });
+    const chunked = await fetch(srv.base + KIOSK + '/grocery', { method: 'POST', duplex: 'half', headers: { 'Content-Type': 'application/json', 'X-Family-Key': 'fk_' + 'a'.repeat(43) }, body: chunks });
+    assert.equal(chunked.status, 413);
     // Text with markup is stored and returned as text (the pages render it with textContent).
     const r = await c.call('alice', 'POST', FA + '/notes', { text: '<img src=x onerror=alert(1)>' });
     assert.equal(r.status, 201);
@@ -222,12 +226,22 @@ describe('family-apps enabled', () => {
   });
 
   test('ledger is append-only: no edit or delete, corrections are new entries', async () => {
+    // A tick is not a ledger entry until tomorrow: undo takes it back without writing anything.
     let r = await c.call('alice', 'POST', FA + `/chores/${chore.id}/done`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.balances[member.id], 10);
+    assert.equal(r.body.ledger_total, 0);
+    assert.equal(r.body.ticks.length, 1);
     assert.equal((await c.call('alice', 'POST', FA + `/chores/${chore.id}/done`)).status, 409, 'once a day');
+    r = await c.call('alice', 'POST', FA + `/chores/${chore.id}/undo`);
+    assert.equal(r.body.balances[member.id], 0);
+    assert.equal(r.body.ledger_total, 0);
+
+    r = await c.call('alice', 'POST', FA + '/ledger', { member_id: member.id, amount: 10, note: 'Helped out' });
+    assert.equal(r.status, 201);
     const credit = r.body.ledger[0];
-    assert.equal(credit.kind, 'chore');
+    assert.equal(credit.kind, 'adjust');
+    assert.equal(credit.by, 'parent', 'no account id is stored');
 
     for (const m of ['PUT', 'PATCH', 'DELETE']) {
       const x = await c.call('alice', m, FA + `/ledger/${credit.id}`, m === 'DELETE' ? undefined : { amount: 9999 });
@@ -300,16 +314,15 @@ describe('family-apps enabled', () => {
     assert.equal(JSON.stringify(k.body.state).includes(key), false, 'the key is not kept in the state');
     const wall = (m, p, b, h = {}) => c.call(null, m, KIOSK + p, b, { 'X-Family-Key': key, ...h });
 
-    // No key, a wrong key: 401 before anything else.
-    assert.equal((await c.call(null, 'GET', KIOSK + '/state')).status, 401);
-    assert.equal((await c.call(null, 'GET', KIOSK + '/state', undefined, { 'X-Family-Key': 'fk_' + 'b'.repeat(43) })).status, 401);
-    // A dashboard session is not a wall key.
-    assert.equal((await c.call('alice', 'GET', KIOSK + '/state')).status, 401);
-
-    // Default networks are `private`; loopback is not in it. Refused, reads and writes alike.
+    // Default networks are `private`; loopback is not in it, so this client is OFF the network.
+    // The fence answers first: a good key, a wrong key and no key look exactly the same (#6).
     let r = await wall('GET', '/state');
     assert.equal(r.status, 403);
     assert.equal(r.body.code, 'network_not_allowed');
+    for (const h of [{}, { 'X-Family-Key': 'fk_' + 'b'.repeat(43) }, { 'X-Family-Key': 'nonsense' }]) {
+      const x = await c.call(null, 'GET', KIOSK + '/state', undefined, h);
+      assert.deepEqual([x.status, x.body], [r.status, r.body], JSON.stringify(h));
+    }
     r = await wall('POST', '/grocery', { text: 'Eggs' });
     assert.equal(r.status, 403);
     r = await wall('POST', `/chores/${chore.id}/undo`);
@@ -320,6 +333,14 @@ describe('family-apps enabled', () => {
     setSetting({ kiosk_networks: 'loopback' });
     r = await wall('GET', '/state');
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    // On the network, a missing or wrong key is 401; a dashboard session is not a wall key.
+    assert.equal((await c.call(null, 'GET', KIOSK + '/state')).status, 401);
+    assert.equal((await c.call(null, 'GET', KIOSK + '/state', undefined, { 'X-Family-Key': 'fk_' + 'b'.repeat(43) })).status, 401);
+    assert.equal((await c.call('alice', 'GET', KIOSK + '/state')).status, 401);
+    // A plugin setting that reaches public addresses is refused whole: everyone is refused.
+    setSetting({ kiosk_networks: 'loopback 0.0.0.0/1 128.0.0.0/1' });
+    assert.equal((await wall('GET', '/state')).status, 403);
+    setSetting({ kiosk_networks: 'loopback' });
     assert.equal(r.body.members[0].name, 'Kid A');
     // A spoofed forwarding header from an untrusted peer is refused.
     assert.equal((await wall('GET', '/state', undefined, { 'X-Forwarded-For': '192.168.1.20' })).status, 403);
@@ -336,7 +357,7 @@ describe('family-apps enabled', () => {
     assert.equal(r.status, 201);
     const a = await c.call('alice', 'GET', FA + '/state');
     const pending = a.body.redemptions.find((x) => x.status === 'pending');
-    assert.equal(pending.requested_by, 'kiosk');
+    assert.equal(pending.requested_by, 'wall');
     // The wall has no approve door.
     assert.equal((await wall('POST', `/redemptions/${pending.id}/approve`)).status, 404);
     assert.equal((await wall('POST', '/ledger', { member_id: member.id, amount: 1000, note: 'x' })).status, 404);
@@ -368,6 +389,8 @@ describe('family-apps enabled', () => {
     let r = await c.call(null, 'POST', KIOSK + `/chores/${chore.id}/done`, undefined, { 'X-Family-Key': key });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.members[0].done, 1);
+    // Flipping the same chore again at once is refused: no unbounded tick/untick churn.
+    assert.equal((await c.call(null, 'POST', KIOSK + `/chores/${chore.id}/undo`, undefined, { 'X-Family-Key': key })).status, 429);
     const today = k.body.state.today;
     r = await c.call('alice', 'PUT', FA + `/dinners/${today}`, { text: 'Tacos' });
     assert.equal(r.status, 200);
@@ -389,9 +412,109 @@ describe('family-apps enabled', () => {
     assert.equal(r.body.data.tonight_dinner, '');
     assert.equal(r.body.data.member_1_name, 'P1');
     // Storage is per workspace, under the plugin's own data dir, not in the repo.
+    await new Promise((res) => setTimeout(res, 300));   // writes are coalesced and land shortly after
     const files = fs.readdirSync(path.join(dataDir, 'plugin-data', 'family-apps'));
     assert.ok(files.filter((f) => /^ws-[0-9a-f]{40}\.json$/.test(f)).length >= 2, files.join(','));
     assert.equal(files.some((f) => f.includes(c.U.alice.ws)), false, 'workspace ids are not file names');
+  });
+
+  test('download my family data: editors only, the whole record, no key hash', async () => {
+    const r = await fetch(srv.base + FA + '/export', { headers: { Authorization: `Bearer ${c.U.alice.token}`, 'X-Workspace-Id': c.U.alice.ws } });
+    assert.equal(r.status, 200);
+    assert.match(String(r.headers.get('content-disposition')), /attachment/);
+    const body = await r.json();
+    assert.equal(body.format, 'screentinker-family-apps');
+    assert.equal(body.data.members[0].name, 'Kid A');
+    assert.equal('kiosk' in body.data, false);
+    assert.equal(JSON.stringify(body).includes('key_hash'), false);
+    assert.equal((await c.call('veraInA', 'GET', FA + '/export')).status, 403);
+  });
+
+  const filesNow = () => fs.readdirSync(path.join(dataDir, 'plugin-data', 'family-apps')).filter((f) => /^ws-/.test(f)).sort();
+  const keyIndex = () => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'plugin-data', 'family-apps', 'kiosk-keys.json'), 'utf8')); } catch { return {}; } };
+  const settle = () => new Promise((r) => setTimeout(r, 400));
+  async function familyWithKey(name) {
+    const u = c.U[name] || await c.register(name);
+    await c.call(name, 'POST', FA + '/members', { name: 'Kid' });
+    const key = (await c.call(name, 'POST', FA + '/kiosk-key')).body.key;
+    assert.equal((await c.call(null, 'GET', KIOSK + '/state', undefined, { 'X-Family-Key': key })).status, 200);
+    await settle();
+    return { u, key };
+  }
+
+  test('a key of a workspace that no longer exists is dead, whatever the plugin files say (#1)', async () => {
+    const { u, key } = await familyWithKey('gina');
+    // Removed behind the plugin's back (no hook): core's door still refuses.
+    const db = new Database(path.join(dataDir, 'db', 'remote_display.db'));
+    try {
+      db.pragma('foreign_keys = OFF');
+      db.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').run(u.ws);
+      db.prepare('DELETE FROM workspaces WHERE id = ?').run(u.ws);
+    } finally { db.close(); }
+    const r = await c.call(null, 'GET', KIOSK + '/state', undefined, { 'X-Family-Key': key });
+    assert.equal(r.status, 401, JSON.stringify(r.body));
+    assert.equal((await c.call(null, 'POST', KIOSK + '/grocery', { text: 'x' }, { 'X-Family-Key': key })).status, 401);
+  });
+
+  test('deleting a workspace deletes its family data and wall key (hook workspace.deleted)', async () => {
+    const before = filesNow();
+    const { u, key } = await familyWithKey('hana');
+    const mine = filesNow().filter((f) => !before.includes(f));
+    assert.equal(mine.length, 1);
+    assert.ok(Object.values(keyIndex()).includes(u.ws));
+    const del = await c.call('alice', 'DELETE', `/api/admin/workspaces/${u.ws}`);
+    assert.equal(del.status, 200, JSON.stringify(del.body));
+    await settle();
+    assert.equal(filesNow().includes(mine[0]), false, 'file gone');
+    assert.equal(Object.values(keyIndex()).includes(u.ws), false, 'key gone');
+    assert.equal((await c.call(null, 'GET', KIOSK + '/state', undefined, { 'X-Family-Key': key })).status, 401);
+  });
+
+  test('deleting an account deletes the family data of the workspaces that go with it', async () => {
+    const before = filesNow();
+    // bob (registered above, so no more sign-ups for the register rate limit) owns his workspace alone.
+    const { u } = await familyWithKey('bob');
+    const mine = filesNow().filter((f) => !before.includes(f));
+    assert.equal(mine.length, 0, 'bob already had a family file');
+    const bobFile = filesNow().find((f) => !mine.includes(f) && fs.readFileSync(path.join(dataDir, 'plugin-data', 'family-apps', f), 'utf8').includes(u.ws));
+    assert.ok(bobFile);
+    mine.push(bobFile);
+    const del = await c.call('bob', 'DELETE', '/api/auth/me', { confirm: u.email, password: 'Passw0rd123!x' });
+    assert.ok(del.status === 200 || del.status === 204, JSON.stringify(del.body));
+    await settle();
+    assert.equal(filesNow().includes(mine[0]), false);
+    assert.equal(Object.values(keyIndex()).includes(u.ws), false);
+  });
+});
+
+describe('family-apps sweep of workspaces deleted while the plugin was off', () => {
+  test('a restart finds the orphan file and removes it', { timeout: 120000 }, async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-fa-sweep-'));
+    dirs.push(dataDir);
+    // The plugin's file for a workspace id that does not exist (deleted while the plugin was off).
+    const store = require('../../plugins/family-apps')._internal.createStore(() => {
+      const d = path.join(dataDir, 'plugin-data', 'family-apps'); fs.mkdirSync(d, { recursive: true }); return d;
+    }, { log: () => {}, flushDelayMs: 1 });
+    store.mutate('ws-that-was-deleted', (s) => { s.notes.push({ id: 'n', text: 'old' }); });
+    await store.flush();
+    const orphan = store.fileOf('ws-that-was-deleted');
+    assert.ok(fs.existsSync(orphan));
+    const env = { PLUGINS_ENABLED: 'true', BUNDLED_PLUGINS_DIR: PLUGINS, PLUGINS_DIR: path.join(dataDir, 'plugins'), FAMILY_APPS_SWEEP_MS: '200' };
+    let s = await bootServer(dataDir, env);
+    await stop(s.proc);
+    const db = new Database(path.join(dataDir, 'db', 'remote_display.db'));
+    db.prepare("INSERT INTO plugin_state (id, enabled, updated_at) VALUES ('family-apps', 1, strftime('%s','now')) ON CONFLICT(id) DO UPDATE SET enabled = 1").run();
+    db.close();
+    s = await bootServer(dataDir, env);
+    const c2 = client(s.base);
+    await c2.register('keeper');
+    await c2.call('keeper', 'POST', FA + '/notes', { text: 'stays' });
+    for (let i = 0; i < 40 && fs.existsSync(orphan); i++) await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(fs.existsSync(orphan), false, 'orphan removed');
+    const left = fs.readdirSync(path.join(dataDir, 'plugin-data', 'family-apps')).filter((f) => /^ws-/.test(f));
+    assert.equal(left.length, 1, 'the live workspace keeps its file');
+    await stop(s.proc);
   });
 });
 

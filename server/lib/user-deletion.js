@@ -178,7 +178,11 @@ async function revokeAtCanva(integration, token) {
 // After COMMIT: the side effects outside the database. `revokeCanva(integration, token)` is
 // injectable for tests (like `unlink`). Social images are content-addressed and shared between
 // feeds, so they are not deleted per post: media.gc() drops every file no surviving post uses.
-function afterCommit({ canva = [], socialPosts = false }, revokeCanva = revokeAtCanva) {
+function afterCommit({ canva = [], socialPosts = false, deletedWorkspaces = [] }, revokeCanva = revokeAtCanva) {
+  // #1010: only after COMMIT, so a rolled-back delete never makes a plugin drop live data.
+  for (const id of deletedWorkspaces) {
+    try { require('./plugins/hooks').emit('workspace.deleted', { workspace_id: id }); } catch { /* plugins report their own */ }
+  }
   for (const { integration, tokens } of canva) {
     for (const token of tokens) {
       Promise.resolve().then(() => revokeCanva(integration, token)).catch(() => { /* best effort */ });
@@ -339,6 +343,8 @@ function purgeWorkspaces(db, wsIds, have, out = {}) {
   if (have.has('device_settings')) db.prepare(`DELETE FROM device_settings WHERE workspace_id IN (${wph})`).run(...wsIds);
   if (have.has('activity_log')) db.prepare(`UPDATE activity_log SET workspace_id = NULL WHERE workspace_id IN (${wph})`).run(...wsIds);
   db.prepare(`DELETE FROM workspaces WHERE id IN (${wph})`).run(...wsIds); // cascades workspace_members/invites
+  // afterCommit tells plugins (hook workspace.deleted), so their own storage goes with the workspace.
+  out.deletedWorkspaces = [...(out.deletedWorkspaces || []), ...wsIds];
   return contentRows;
 }
 
