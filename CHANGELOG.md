@@ -239,6 +239,30 @@ Found in internal reviews unless noted. Upgrade, especially on hosted or multi-t
 - **`upgrade.sh` warns** when an older player package in DATA_DIR would be offered instead of the
   release's (#929).
 - **About 1,000 dashboard strings** that were hard-coded in English are now translatable (#1075).
+- **Web players: a video could be skipped, leaving the previous widget on screen for up to 5
+  minutes**, when the playlist changed while a widget was still loading (#1087). A freeze hold had
+  the same gap. Found on the LG webOS emulators during release testing; the bug dates from before
+  3.2.6.
+- **A TV remote can end the kiosk attract loop** (#1088). Before, only a touch or a pointer click
+  woke it; a remote key (Down, Enter, OK) now does too on the web players, the LG webOS app, Android
+  and the native player, and that key never reaches the kiosk page. Escape (Back on Android) still
+  opens the settings PIN, and volume keys still change the volume.
+- **Slide clocks and dates show the screen's time zone** (#1089) when the element names no zone
+  of its own, instead of the panel's operating-system clock zone (often UTC on signage). A screen
+  left on the default UTC that never reported its own zone keeps the panel's clock. Screens showing
+  such a slide reload it once after the upgrade.
+- **Samsung Tizen: a one-item playlist that gained items stayed on its first item** until a refresh
+  (#1090), when the new playlist still contained the item on screen. It now rotates on: a looping
+  clip finishes its pass, anything else gets its normal duration. Found on the Tizen 7.0 emulator;
+  the bug dates from before 3.2.6.
+- **LG webOS: Back opens the app's setup screen even when the player has keyboard focus** (#1091).
+  Before, Back did nothing while focus sat inside the player.
+- **Samsung: our docs said URL Launcher could open `/player`. It cannot** (#1086). URL Launcher
+  (Custom App on newer firmware) installs a signed app from `<your server>/tizen` and needs a
+  Samsung partner-signed `.wgt`; pointed at `/player` an SBB box shows "unable to load the player".
+  For signage panels and SBB boxes without a signed build, open `/player` in the display's **Web
+  Browser** (under Home, Features or Source) and set its Refresh Interval to Off. The README, the
+  Samsung guide, the MagicINFO pages, the migration wizard and the `/tizen` page are corrected.
 
 ### Configuration (new environment variables)
 
