@@ -47,7 +47,7 @@ Found in internal reviews unless noted. Upgrade, especially on hosted or multi-t
   playlists, assignments, slide decks, screens, groups, layouts, schedules, video walls, kiosk pages
   and the public content routes used to answer 403 (and some described the row), which told any
   account which ids exist in other tenants.
-- **`/sso/start` refuses an address after 10 misses a minute**, the same budget as `/sso/discover`,
+- **`/sso/start` refuses a client IP after 10 misses in a minute**, the same budget as `/sso/discover`,
   so it can no longer be used to list which domains use single sign-on (#955).
 - **Privacy: deleting an account masks the person's email address** (for example `p***@example.com`)
   in the activity log, version history and SCIM log that outlive it (#1042).
@@ -90,7 +90,7 @@ Found in internal reviews unless noted. Upgrade, especially on hosted or multi-t
   in one long transaction (#953).
 - **Live video with go2rtc:** `GO2RTC_API_TOKEN` on its own is no longer sent (it never protected
   anything) and the server warns at start-up when go2rtc answers without credentials (#1057).
-- **Cloud folders honour their sync interval.** Since 2026-10-08 every SharePoint/OneDrive and Google
+- **Cloud folders honour their sync interval.** Since 2.5.0 every SharePoint/OneDrive and Google
   Drive folder synced every 60 s regardless of its setting (#983).
 - **Images: jimp 2** (#1058). JPEG thumbnails are about half the size at the same quality, photos
   with an embedded colour profile (for example Display P3) now show the right colours, and resized
@@ -238,11 +238,10 @@ Found in internal reviews unless noted. Upgrade, especially on hosted or multi-t
 - **A failed Socket.IO script load no longer breaks the dashboard's navigation** (#1019).
 - **`upgrade.sh` warns** when an older player package in DATA_DIR would be offered instead of the
   release's (#929).
-- **About 1,000 dashboard strings** that were hard-coded in English are now translatable (#1075).
+- **About 930 dashboard strings** that were hard-coded in English are now translatable (#1075).
 - **Web players: a video could be skipped, leaving the previous widget on screen for up to 5
   minutes**, when the playlist changed while a widget was still loading (#1087). A freeze hold had
-  the same gap. Found on the LG webOS emulators during release testing; the bug dates from before
-  3.2.6.
+  the same gap. Found on the LG webOS emulators during release testing; 3.2.6 has the same bug.
 - **A TV remote can end the kiosk attract loop** (#1088). Before, only a touch or a pointer click
   woke it; a remote key (Down, Enter, OK) now does too on the web players, the LG webOS app, Android
   and the native player, and that key never reaches the kiosk page. Escape (Back on Android) still
@@ -254,7 +253,7 @@ Found in internal reviews unless noted. Upgrade, especially on hosted or multi-t
 - **Samsung Tizen: a one-item playlist that gained items stayed on its first item** until a refresh
   (#1090), when the new playlist still contained the item on screen. It now rotates on: a looping
   clip finishes its pass, anything else gets its normal duration. Found on the Tizen 7.0 emulator;
-  the bug dates from before 3.2.6.
+  3.2.6 has the same bug.
 - **LG webOS: Back opens the app's setup screen even when the player has keyboard focus** (#1091).
   Before, Back did nothing while focus sat inside the player.
 - **Samsung: our docs said URL Launcher could open `/player`. It cannot** (#1086). URL Launcher
@@ -312,7 +311,7 @@ records are backfilled, and existing photos' capture dates are read in the backg
 - **If you applied a fix between releases** (docs/operations.md), put those files back
   (`git checkout -- <files>`) and remove any file you added before upgrading: 3.3.0 contains those
   fixes, and the upgrade needs a clean tree.
-- **git + systemd installs:** run `npm ci` in `server/` (the updater does) to pick up ldapts and
+- **git + systemd installs:** run `npm ci --omit=dev` in `server/` (the updater does) to pick up ldapts and
   jimp 2. The Docker image already has them.
 - **Live video:** if go2rtc.yaml has `api: token:`, replace it with `api: username:`, `password:` and
   `local_auth: true`, set `GO2RTC_API_USERNAME` / `GO2RTC_API_PASSWORD` to match, and remove any
