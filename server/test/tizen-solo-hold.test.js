@@ -1,0 +1,112 @@
+'use strict';
+
+/*
+ * Tizen: a one-item playlist that grows must start rotating (3.3.0 emulator pass, pre-existing in
+ * 3.2.6). A sole item is rendered "single" (no dwell timer, a looping clip, no advance on end); when
+ * the new playlist still contains it, load() keeps it on screen and returned, so nothing ever
+ * advanced until a refresh. The web player releases the hold (#632 releaseSingleItemHold).
+ * Loads the REAL tizen/js/player.js in a vm with the same shim as tizen-widget-edit.test.js.
+ */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+// --- minimal DOM element shim: only what PlaylistPlayer.renderImage + PipOverlay use ---
+function makeEl() {
+  const el = {
+    tag: '', style: {}, className: '', attrs: {}, children: [], _html: '', _src: '', _text: '',
+    appendChild(c) { this.children.push(c); this._html = '<children>'; return c; },
+    querySelector(sel) { return this.children.find(c => c.tag === sel) || null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    addEventListener() {}, removeEventListener() {},
+    classList: { add() {}, remove() {}, contains() { return false; } },
+    load() {}, pause() {}, play() { return { catch() {} }; },
+  };
+  Object.defineProperty(el, 'innerHTML', { get() { return this._html; }, set(v) { this._html = v; if (v === '') this.children = []; } });
+  Object.defineProperty(el, 'src', { get() { return this._src; }, set(v) { this._src = v; } });
+  // #187: renderImage is now decode-gated (swap-after-decode, never clear-then-load). This shim has
+  // no HTMLImageElement.decode() and doesn't fire onload, so mark a src'd <img> already-decoded
+  // (complete + naturalWidth>0) — renderImage then takes its synchronous complete-fallback branch and
+  // mounts, exactly as the old clear-then-load path did. The decode()/onload timing itself is proven
+  // in tizen-image-blackflash.test.js; here we only need the image to land in #stage.
+  Object.defineProperty(el, 'complete', { get() { return !!this._src; } });
+  Object.defineProperty(el, 'naturalWidth', { get() { return this._src ? 1 : 0; } });
+  Object.defineProperty(el, 'textContent', { get() { return this._text; }, set(v) { this._text = v; } });
+  return el;
+}
+
+function loadPlayerContext() {
+  // Controllable timer so the duration teardown is deterministic (no wall-clock waits).
+  const timers = {};
+  let seq = 0;
+  const sandbox = {
+    console,
+    Date,
+    setTimeout: (fn) => { const id = ++seq; timers[id] = fn; return id; },
+    clearTimeout: (id) => { delete timers[id]; },
+    setInterval: () => 0,
+    clearInterval: () => {},
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    navigator: { language: 'en' },
+  };
+  sandbox.document = { createElement: (tag) => { const e = makeEl(); e.tag = tag; return e; } };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  const read = (p) => fs.readFileSync(path.join(__dirname, '..', '..', 'tizen', 'js', p), 'utf8');
+  vm.runInContext(read('player.js'), sandbox, { filename: 'player.js' });
+  return { sandbox, timers };
+}
+
+
+
+const img = (id, secs) => ({ content_id: id, mime_type: 'image/png', sort_order: 0, duration_sec: secs });
+
+test('a one-item playlist that grows around its on-screen image starts rotating', () => {
+  const { sandbox, timers } = loadPlayerContext();
+  const stage = makeEl();
+  const player = new sandbox.PlaylistPlayer(stage, () => 'http://server');
+  player.load([img('c1', 10)]);
+  assert.equal(Object.keys(timers).length, 0, 'a sole item has no dwell timer');
+  player.load([{ ...img('c1', 10), sort_order: 0 }, { ...img('c2', 10), sort_order: 1 }]);
+  assert.equal(player.getIndex(), 0, 'the on-screen image stays (no restart)');
+  const ids = Object.keys(timers);
+  assert.equal(ids.length, 1, 'a dwell is armed for it now');
+  timers[ids[0]]();
+  assert.equal(player.getIndex(), 1, 'and the playlist rotates on to the new item');
+});
+
+test('a looping solo clip stops looping and advances at its end once items are added', () => {
+  const { sandbox, timers } = loadPlayerContext();
+  const stage = makeEl();
+  const player = new sandbox.PlaylistPlayer(stage, () => 'http://server');
+  const fake = { loop: true, onended: null, duration: 30, currentTime: 12 };
+  player.currentVideoEl = fake;
+  player.items = [{ content_id: 'v1', mime_type: 'video/mp4', sort_order: 0 }];
+  player._releaseSoloHold(player.items[0]);
+  assert.equal(fake.loop, false, 'the clip finishes this pass');
+  assert.equal(typeof fake.onended, 'function', 'and its end advances');
+  assert.equal(Object.keys(timers).length, 1, 'with a safety net in case ended never fires');
+});
+
+test('a wall follower and a held kiosk page are left alone', () => {
+  const { sandbox, timers } = loadPlayerContext();
+  const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
+  player.wallFollower = true;
+  player._releaseSoloHold(img('c1', 10));
+  player.wallFollower = false; player.held = true;
+  player._releaseSoloHold(img('c1', 10));
+  assert.equal(Object.keys(timers).length, 0);
+});
+
+test('a playlist that changes but was already multi-item keeps its existing timer logic', () => {
+  const { sandbox, timers } = loadPlayerContext();
+  const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
+  player.load([img('c1', 10), { ...img('c2', 10), sort_order: 1 }]);
+  const before = Object.keys(timers).length;
+  player.load([img('c1', 10), { ...img('c2', 10), sort_order: 1 }, { ...img('c3', 10), sort_order: 2 }]);
+  assert.equal(player.getIndex(), 0);
+  assert.ok(Object.keys(timers).length <= before + 1);
+});

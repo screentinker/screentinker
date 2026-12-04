@@ -605,7 +605,11 @@ PlaylistPlayer.prototype.load = function (assignments, playbackOrder) {
       // now, as the web player does ("Widget edited - re-rendering in place"). Keeping it on screen
       // left the old page up until the next playlist reassignment.
       var was = oldItems[oldIndex], now = items[stay];
-      if (now && now.widget_id && was && (was.widget_rev || 0) !== (now.widget_rev || 0)) this.playCurrent();
+      if (now && now.widget_id && was && (was.widget_rev || 0) !== (now.widget_rev || 0)) { this.playCurrent(); return; }
+      // A one-item playlist renders its item as "single": no dwell timer, a looping clip, no
+      // advance on end. Items added around it must start rotating, or the screen stays on it
+      // until a refresh (3.3.0 emulator pass; the web player's releaseSingleItemHold, #632).
+      if (oldItems.length <= 1 && items.length > 1) this._releaseSoloHold(now);
       return;
     }
   }
@@ -799,6 +803,36 @@ PlaylistPlayer.prototype.startPlaybackAt = function (idx) {
   if (this.scheduleAllows(this.items[idx])) { this.index = idx; this.playCurrent(); return; }
   var a = this.nextActiveIndex(idx);
   if (a >= 0) { this.index = a; this.playCurrent(); } else this.nothingScheduled();
+};
+
+/*
+ * The on-screen item was rendered as the only item (single: looping clip, no dwell, no advance on
+ * end) and the playlist has since grown around it. Let it go on the normal rotation: a looping
+ * clip finishes this pass and then advances (with the usual safety net); anything else gets its
+ * dwell from now. A wall follower and a held kiosk page are left alone (the leader / release()
+ * advance them). A scheduled one-item playlist was never "single", so it is unaffected.
+ */
+PlaylistPlayer.prototype._releaseSoloHold = function (item) {
+  try {
+    if (!item || this.wallFollower || this.held) return;
+    var self = this;
+    var v = this.currentVideoEl;
+    if (v && v.loop) {
+      v.loop = false;
+      v.onended = function () { self.advance(); };
+      var left = 0;
+      try { left = (Number(v.duration) || 0) - (Number(v.currentTime) || 0); } catch (e) { left = 0; }
+      var secs = left > 0 ? left : (Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION);
+      this.schedule((secs + 5) * 1000);   // safety net if 'ended' never fires
+      return;
+    }
+    if ((item.mime_type || '').indexOf('video/') === 0) {
+      // AVPlay / YouTube / HLS: no looping <video> to turn off; rotate after one clip length.
+      this.schedule((Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION) * 1000);
+      return;
+    }
+    this.schedule(this.durationMs(item));   // the item's normal dwell, counted from now
+  } catch (e) { /* never let this break a playlist update */ }
 };
 
 PlaylistPlayer.prototype.schedule = function (ms) {
