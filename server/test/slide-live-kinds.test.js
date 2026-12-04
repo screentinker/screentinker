@@ -885,24 +885,30 @@ function liveText(html, now) {
 const AT = Date.UTC(2027, 0, 1, 15, 30);   // 15:30 UTC = 09:30 in Chicago, 00:30 next day in Tokyo
 
 test("a clock with no zone of its own shows the screen's zone", () => {
-  const html = R.renderSlideHtml({ template: { elements: [{ kind: 'clock', format: '24' }] }, fields: {} }, { timezone: 'America/Chicago' });
+  const html = R.renderSlideHtml({ template: { elements: [{ kind: 'clock', clock_format: '24' }] }, fields: {} }, { timezone: 'America/Chicago' });
   assert.match(html, /<div class="stage" data-st-ctz="America\/Chicago">/);
   assert.equal(liveText(html, AT), '09:30');
 });
 
 test("a clock's own zone still wins over the screen's", () => {
-  const html = R.renderSlideHtml({ template: { elements: [{ kind: 'clock', format: '24', tz: 'Asia/Tokyo' }] }, fields: {} }, { timezone: 'America/Chicago' });
+  const html = R.renderSlideHtml({ template: { elements: [{ kind: 'clock', clock_format: '24', tz: 'Asia/Tokyo' }] }, fields: {} }, { timezone: 'America/Chicago' });
   assert.ok(!/<div class="stage"[^>]*data-st-ctz/.test(html), 'nothing to inherit: the stage carries no zone');
   assert.equal(liveText(html, AT), '00:30');
 });
 
 test('no screen zone (the editor preview) or no clock: the slide renders as before', () => {
-  const html = render([{ kind: 'clock', format: '24' }]);
+  const html = render([{ kind: 'clock', clock_format: '24' }]);
   assert.ok(html.includes('<div class="stage">'), 'no zone given, no attribute');
   const plain = R.renderSlideHtml({ template: { elements: [{ kind: 'head', slot: 'a' }] }, fields: { a: 'Hi' } }, { timezone: 'America/Chicago' });
   assert.ok(plain.includes('<div class="stage">'), 'a slide with no clock is byte for byte as before');
   const bad = R.renderSlideHtml({ template: { elements: [{ kind: 'clock' }] }, fields: {} }, { timezone: '"><script>' });
   assert.ok(bad.includes('<div class="stage">'), 'a zone that is not a zone is dropped');
+});
+
+test('the live script reads only the clock zone attribute, never the conditions\' data-st-tz', () => {
+  // data-st-tz carries the unknown 'UTC' default on condition slides; a clock must never fall back to it.
+  assert.ok(R.LIVE_SCRIPT.includes("getAttribute('data-st-ctz')"));
+  assert.ok(!/getAttribute\(\s*['"]data-st-tz['"]/.test(R.LIVE_SCRIPT), 'LIVE_SCRIPT must not read data-st-tz');
 });
 
 test("a condition slide on a screen with no KNOWN zone keeps the panel's clock (conditions still get the default)", () => {
