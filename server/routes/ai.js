@@ -34,6 +34,9 @@ const aiTimeout = require('../lib/ai-timeout');
 // Background generation (async: true): job rows, parts of the live build, and the boot sweep.
 const aiJobs = require('../lib/ai-jobs');
 const replicaProxy = require('../lib/replica-proxy');
+// #1072: the editor-readable "which AI can this workspace use" answer (booleans only).
+const aiCapabilities = require('../lib/ai-capabilities');
+const { canRead } = require('../lib/permissions');
 
 /*
  * ⚠️ NOT 502, THOUGH THAT IS WHAT THESE FAILURES ARE. Cloudflare REPLACES a 502 body with its own
@@ -278,6 +281,25 @@ router.get('/settings', (req, res) => {
     timeout_scale_effective: aiTimeout.scaleFor(req.workspaceId),
     warnings: isWorkspaceAdmin(req) ? [...storedUrlWarnings(row), ...aiModels.settingsWarnings(row || {})] : [],
   });
+});
+
+/*
+ * GET /api/ai/capabilities: which AI this workspace can use, as booleans (#1072, lib/ai-capabilities).
+ * Read by the slide editor to decide whether the Lettering tool is offered. Any workspace member,
+ * and it returns no key, URL, model or balance: /settings and /hosted/status are the detailed reads.
+ */
+router.get('/capabilities', (req, res) => {
+  const row = db.prepare('SELECT image_base_url, image_provider FROM ai_settings WHERE workspace_id = ?').get(req.workspaceId);
+  const own = aiCapabilities.ownImageConfigured(row, (u) => endpointAllowed(u, req.workspaceId));
+  const hosted = aiCapabilities.hostedImageOffered({
+    // Required here, not at the top: lib/ai-hosted pulls in billing, which prepares statements on
+    // load, and this router is also loaded by unit tests against a bare in-memory database.
+    enabled: require('../lib/ai-hosted').enabled(),
+    organizationId: req.organizationId,
+    canRead: canRead(req),
+    privateOnly: !!req.organizationId && privateAi.onlyPrivate(req.organizationId),
+  });
+  res.json(aiCapabilities.imageCapabilities({ own, hosted }));
 });
 
 /*

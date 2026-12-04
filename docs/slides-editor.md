@@ -84,6 +84,20 @@ widgets and HTML bundles, and for a slide you only want see-through in one playl
 For the full recipe, see
 [An overlay banner over a slideshow](layouts-and-campaigns.md#an-overlay-banner-over-a-slideshow).
 
+## Lettering needs AI image generation (#1072)
+
+A **Lettering** element is a picture of words, painted by AI image generation. The Lettering
+tool in the palette is available when the workspace can generate images, either through its
+own image endpoint (Settings > AI) or through ScreenTinker credits ([ai-credits.md](ai-credits.md)).
+Without either, the tool stays in the palette but is greyed out, and its tooltip says to set up
+image generation in **Settings > AI**. The editor learns this from `GET /api/ai/capabilities`,
+which every workspace member can read and which answers with yes/no values only (no keys,
+URLs or balances).
+
+Lettering elements a deck already has keep working either way: you can still select, move and
+edit them. One that has no artwork shows its words in plain type, in the editor and on screens,
+instead of an empty box.
+
 ## Photos from a data source (#940)
 
 A photo element, a lettering element and the slide background can take their picture from a data

@@ -255,7 +255,11 @@ test('⚠️ a clock gets an @font-face; a QR does not', () => {
 
 test('the flags agree with what each kind actually emits', () => {
   for (const [kind, k] of Object.entries(R.KINDS)) {
-    const html = render([{ kind, slot: 'a' }], { a: 'https://a.example' });
+    // Lettering is judged WITH its artwork: without it, the words are set in type as a fallback
+    // (#1072, covered in lettering-needs-ai.test.js), which does need a face.
+    const html = kind === 'lettering'
+      ? renderWithImages([{ kind, slot: 'a', content_id: 'c' }], { a: 'https://a.example' })
+      : render([{ kind, slot: 'a' }], { a: 'https://a.example' });
     assert.equal(/@font-face/.test(html), k.glyphs, `${kind}: glyphs flag disagrees with the output`);
     assert.equal(html.includes('data-live='), !!k.live, `${kind}: live flag disagrees with the output`);
   }
@@ -604,12 +608,15 @@ test('lettering draws no glyphs of its own, so it pulls no font onto the wire', 
   assert.ok(!/@font-face/.test(html), 'the words are painted into the image, not set in a face');
 });
 
-test('lettering with no artwork yet shows the placeholder rather than breaking', () => {
+test('lettering with no artwork yet shows its words in type rather than breaking', () => {
   // The element is placeable before it has been generated, and a missing upload must not throw.
+  // #1072: the words reach the screen as type; only an element with no words is the placeholder.
   const html = R.renderSlideHtml({
     template: { elements: [{ kind: 'lettering', slot: 'w' }] }, fields: { w: 'HI' },
   });
-  assert.ok(html.includes('class="ph"'));
+  assert.match(html, /<div class="e t"[^>]*>HI<\/div>/);
+  const empty = R.renderSlideHtml({ template: { elements: [{ kind: 'lettering', slot: 'w' }] }, fields: { w: '' } });
+  assert.ok(empty.includes('class="ph"'));
 });
 
 test('lettering survives a save, words and all', () => {

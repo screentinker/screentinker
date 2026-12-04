@@ -262,7 +262,6 @@
   "dom-html-sink|frontend/js/views/slides.js|container.innerHTML = ` <div class=\"page-header\" style=\"display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap\"> <div> <div style": 1,
   "dom-html-sink|frontend/js/views/slides.js|container.querySelector('#layers').innerHTML = elementsOf(s).map((e, i) => ` <button data-el=\"${i}\" style=\"display:flex;align-items:center;gap:7px;padding:6px 1": 1,
   "dom-html-sink|frontend/js/views/slides.js|container.querySelector('#strip').innerHTML = d.doc.slides.map((s, i) => ` <button data-slide=\"${i}\" style=\"flex:0 0 auto;width:124px;padding:0;cursor:pointer;t": 1,
-  "dom-html-sink|frontend/js/views/slides.js|container.querySelector('#tools').innerHTML = Object.entries(KINDS).map(([k, v]) => `<button class=\"btn btn-secondary\" data-add=\"${k}\" title=\"Add ${v.label}\" st": 1,
   "dom-html-sink|frontend/js/views/slides.js|container.querySelector('#warnBox').innerHTML = warn.length ? ` <div class=\"settings-section\" style=\"border-left:3px solid var(--danger);margin-bottom:12px;padd": 1,
   "dom-html-sink|frontend/js/views/slides.js|host.innerHTML = (e.kind === 'qr' ? row(esc(t('slides.qr.tracked_link')), `<select class=\"input\" id=\"pQrLink\"><option value=\"\">${esc(t('slides.qr.not_tracked'))": 1,
   "dom-html-sink|frontend/js/views/slides.js|host.innerHTML = `<div class=\"sl-group\"><p class=\"sl-legend\">${esc(t('slides.tab_slide'))}</p> <div class=\"sl-row\"><label for=\"sName\">${esc(t('slides.slide.name": 1,

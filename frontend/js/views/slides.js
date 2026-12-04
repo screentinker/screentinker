@@ -990,11 +990,19 @@ function renderEditor(container) {
   container.querySelectorAll('.tabBtn').forEach((b) => b.addEventListener('click', () => {
     state.tab = b.dataset.tab; paintTabs(container); renderProps(container);
   }));
-  container.querySelector('#tools').innerHTML = Object.entries(KINDS).map(([k, v]) =>
-    `<button class="btn btn-secondary" data-add="${k}" title="Add ${v.label}"
-       style="padding:0;aspect-ratio:1;display:grid;place-items:center">${v.icon}</button>`).join('');
+  paintTools(container);
+  // #1072: Lettering needs AI image generation (own endpoint or hosted credits). Until this answers,
+  // or if it cannot (an older linked server), the button stays as it always was.
+  imageAiAvailable = null;
+  api.aiCapabilities().then((caps) => {
+    imageAiAvailable = !!(caps && caps.image);
+    if (container.isConnected) paintTools(container);
+  }).catch(() => {});
   container.querySelector('#tools').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-add]'); if (!b) return;
+    // A tool that needs something this workspace does not have says why instead of adding an
+    // element that could never be finished.
+    if (b.getAttribute('aria-disabled') === 'true') { showToast(t('slides.tool.lettering_needs_ai'), 'info'); return; }
     const s = slide(); if (!s) return;
     // The same cap paste keeps: the renderer drops anything past it, so an element added here would
     // show in the editor and silently vanish from the screen.
@@ -1016,6 +1024,45 @@ function renderEditor(container) {
   paintAll(container);
   // The screens' visibility evaluator, for the canvas preview and the Condition tab.
   loadSlideVis().then((V) => { if (V && container.isConnected) { renderStage(container); renderLayers(container); } });
+}
+
+/*
+ * Whether this workspace can generate images (GET /api/ai/capabilities: its own image endpoint, or
+ * hosted credits). null = not known yet, which keeps every tool enabled exactly as before.
+ */
+let imageAiAvailable = null;
+
+/** Tools whose whole content comes from AI image generation. Every other kind works without AI. */
+const NEEDS_IMAGE_AI = ['lettering'];
+
+/*
+ * The element palette. Built with DOM calls, not innerHTML.
+ *
+ * #1072: a tool that needs image AI the workspace does not have stays visible but is marked
+ * aria-disabled (not `disabled`, so its tooltip still shows on hover and it stays focusable), and
+ * its label says what it needs and where to set it up. Clicking it explains instead of adding.
+ */
+function paintTools(container) {
+  const host = container.querySelector('#tools');
+  if (!host) return;
+  host.replaceChildren(...Object.entries(KINDS).map(([k, v]) => {
+    const b = document.createElement('button');
+    b.className = 'btn btn-secondary';
+    b.dataset.add = k;
+    b.style.cssText = 'padding:0;aspect-ratio:1;display:grid;place-items:center';
+    b.textContent = v.icon;
+    if (NEEDS_IMAGE_AI.includes(k) && imageAiAvailable === false) {
+      const why = t('slides.tool.lettering_needs_ai');
+      b.title = why;
+      b.setAttribute('aria-label', why);
+      b.setAttribute('aria-disabled', 'true');
+      b.style.opacity = '0.45';
+      b.style.cursor = 'not-allowed';
+    } else {
+      b.title = `Add ${v.label}`;
+    }
+    return b;
+  }));
 }
 
 function paintTabs(container) {

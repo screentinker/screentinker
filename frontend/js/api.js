@@ -1084,6 +1084,8 @@ export const api = {
    * names provider/model/resolution/quality — the server has no default — and sends a fresh
    * idempotency_key per click so a network retry cannot charge twice.
    */
+  // #1072: which AI this workspace can use, as booleans only ({ image, image_own, image_hosted }).
+  aiCapabilities: () => request('/ai/capabilities'),
   aiHostedStatus: () => request('/ai/hosted/status'),
   aiHostedUsage: () => request('/ai/hosted/usage'),
   aiHostedGenerate: (body) => request('/ai/hosted/generate', { method: 'POST', body: JSON.stringify(body) }),
