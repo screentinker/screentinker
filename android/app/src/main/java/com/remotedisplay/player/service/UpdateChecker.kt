@@ -41,6 +41,10 @@ class UpdateChecker(private val context: Context) {
     // Held so shutdown() can unregister it; without a handle the receiver outlives the Activity.
     private var installReceiver: BroadcastReceiver? = null
 
+    // One check at a time (OtaCheckGate): an overlapping unforced check used to delete the APK a
+    // forced check was still downloading.
+    private val checkGate = OtaCheckGate()
+
     // #139: report OTA status to the dashboard (device:log, tag "ota"). Wired by MainActivity
     // to WebSocketService.sendLog; null until then. Read lazily so binding order doesn't matter.
     // The throttle thresholds + decision rules live in OtaThrottle (pure, unit-tested); this
@@ -163,6 +167,10 @@ class UpdateChecker(private val context: Context) {
         if (config.serverUrl.isEmpty()) return
 
         Thread {
+            if (!checkGate.enter(forced)) {
+                Log.i(TAG, "Update check skipped: another check is still running")
+                return@Thread
+            }
             try {
                 val currentVersion = getAppVersion()
                 // #144: send our stable registered device_id so the server OTA breaker can throttle
@@ -249,6 +257,8 @@ class UpdateChecker(private val context: Context) {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Update check error: ${e.message}")
+            } finally {
+                checkGate.exit()
             }
         }.start()
     }
@@ -477,6 +487,7 @@ class UpdateChecker(private val context: Context) {
                 return false
             }
 
+            val expectedBytes = response.body?.contentLength() ?: -1L
             response.body?.byteStream()?.use { input ->
                 apkFile.outputStream().use { output ->
                     input.copyTo(output)
@@ -496,10 +507,13 @@ class UpdateChecker(private val context: Context) {
             // stale APK behind a current version number installs as a NO-OP, so the version never
             // changes, the update is attempted again, and the panel loops until its attempts are
             // spent — reporting a download failure, which it is not. Say what actually happened.
-            if (!cachedApkIs(apkFile, version)) {
-                val got = apkVersionName(apkFile) ?: "unreadable"
-                lastFailure = "server served $got but advertised $version — the update on the server is stale"
-                Log.e(TAG, "Version mismatch: advertised $version, downloaded $got")
+            // ⚠️ A short or unreadable file is a failed DOWNLOAD, not a stale server: see
+            // OtaThrottle.badDownloadReason. Check the length first, then the version.
+            val bytes = apkFile.length()
+            if ((expectedBytes >= 0 && bytes != expectedBytes) || !cachedApkIs(apkFile, version)) {
+                val got = apkVersionName(apkFile)
+                lastFailure = OtaThrottle.badDownloadReason(version, got, bytes, expectedBytes)
+                Log.e(TAG, "Rejected download for $version: $lastFailure")
                 apkFile.delete()
                 return false
             }
