@@ -81,4 +81,113 @@ function checkoutRefusal(req) {
   return { code: 'BILLING_OWNER_ONLY', reason, owner_name: ownerName, error: messageFor(reason, ownerName) };
 }
 
-module.exports = { checkoutRefusal };
+/*
+ * WHICH ORGANIZATION IS THE PLAN FOR? Only asked where the answer changes who is covered.
+ *
+ *   billing_source 'org'                 the subscription belongs to an ORGANIZATION. Someone in two
+ *                                        or more that could buy one is asked which; the workspace that
+ *                                        happens to be current is never assumed. Eligible: every
+ *                                        organization they belong to (a workspace membership, or
+ *                                        org_owner / org_admin) that has a workspace they can reach,
+ *                                        where checkoutRefusal passes, and that has no subscription
+ *                                        yet (one that has is changed in the portal instead).
+ *   billing_source 'user', scope 'org'   the subscription lands on the PERSON and the limits of every
+ *                                        organization they own are read through them
+ *                                        (middleware/subscription.js subjectPlan -> getUserPlan of the
+ *                                        owner; lib/org-billing.js mirrors the plan to all of them).
+ *                                        One plan covers all of them, so there is nothing to choose.
+ *   billing_source 'user', scope 'user'  the plan is the person's and follows them into every
+ *                                        organization. Nothing to choose.
+ *
+ * Membership is what counts here, never platform staff's act-as reach: staff choose for the
+ * organizations they are in, like anyone else.
+ */
+const { accessContext } = require('./tenancy');
+
+/**
+ * Organizations this person belongs to and could work in, oldest first: [{ id, name }], plus
+ * stripe_subscription_id once the organization pays (the column is only meaningful then).
+ */
+function memberOrganizations(userId) {
+  const sub = subscriptions.billingSource() === 'org' ? ', o.stripe_subscription_id' : '';
+  try {
+    return db.prepare(`
+      SELECT o.id, o.name${sub} FROM organizations o
+       WHERE EXISTS (SELECT 1 FROM workspaces w JOIN workspace_members wm ON wm.workspace_id = w.id
+                      WHERE w.organization_id = o.id AND wm.user_id = ?)
+          OR (EXISTS (SELECT 1 FROM organization_members om
+                       WHERE om.organization_id = o.id AND om.user_id = ? AND om.role IN ('org_owner', 'org_admin'))
+              AND EXISTS (SELECT 1 FROM workspaces w WHERE w.organization_id = o.id))
+       ORDER BY o.created_at ASC, o.id ASC`).all(userId, userId);
+  } catch { return []; }
+}
+
+/** What resolveTenancy would set for this person in `ws`, through membership only (no staff act-as). */
+function membershipContext(user, ws) {
+  const ctx = accessContext(user.id, 'user', ws);
+  if (!ctx) return null;
+  let orgRole = null;
+  try {
+    const om = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(ws.organization_id, user.id);
+    orgRole = om ? om.role : null;
+  } catch { /* */ }
+  return { user, workspaceId: ws.id, organizationId: ws.organization_id, workspaceRole: ctx.workspaceRole,
+    actingAs: ctx.actingAs, orgRole, isPlatformStaff: false };
+}
+
+/**
+ * A workspace of organization `orgId` in which this person may start a checkout: they belong to the
+ * organization and checkoutRefusal passes there. `preferWs` (the current workspace) wins when it
+ * qualifies. null when there is none, which callers answer exactly like an organization that does
+ * not exist. `mine` is memberOrganizations(user.id) when the caller already has it.
+ */
+function workspaceForPurchase(user, orgId, preferWs, mine) {
+  if (!user || typeof orgId !== 'string' || !orgId) return null;
+  if (!(mine || memberOrganizations(user.id)).some((o) => o.id === orgId)) return null;
+  let wss = [];
+  try { wss = db.prepare('SELECT * FROM workspaces WHERE organization_id = ? ORDER BY created_at ASC, id ASC').all(orgId); } catch { return null; }
+  wss.sort((a, b) => (b.id === preferWs) - (a.id === preferWs));
+  for (const ws of wss) {
+    const ctx = membershipContext(user, ws);
+    if (ctx && !checkoutRefusal(ctx)) return ws;
+  }
+  return null;
+}
+
+/**
+ * What a plan bought now would cover, and the organizations to choose from when that is a choice.
+ *   { plan_covers: 'organization' | 'owned_organizations' | 'person',
+ *     organizations: [{ id, name }] | null,          set only when there are two or more to choose from
+ *     organizations_with_plan: [{ id, name }] | null, set with it: theirs, already subscribed
+ *     owned_organizations: n | null }                 user-pays + org scope: how many they own
+ * Only ids and names: the reader may be any member.
+ */
+/**
+ * Platform staff in a workspace they reach only by acting-as (no membership of their own there):
+ * a checkout from it is for that organization, as it always was, so their own organizations are
+ * not offered as a choice. The same test checkoutRefusal uses.
+ */
+const reachedOnlyByActAs = (req) => !!(req.actingAs && req.isPlatformStaff && !req.orgRole && !req.workspaceRole);
+
+function purchaseChoice(req) {
+  const out = { plan_covers: 'person', organizations: null, organizations_with_plan: null, owned_organizations: null };
+  if (!req || !req.user) return out;
+  if (subscriptions.billingSource() === 'org') {
+    out.plan_covers = 'organization';
+    if (reachedOnlyByActAs(req)) return out;
+    const mine = memberOrganizations(req.user.id);
+    const eligible = mine.filter((o) => !o.stripe_subscription_id && workspaceForPurchase(req.user, o.id, req.workspaceId, mine));
+    if (eligible.length >= 2) {
+      out.organizations = eligible.map((o) => ({ id: o.id, name: o.name || '' }));
+      out.organizations_with_plan = mine.filter((o) => o.stripe_subscription_id).map((o) => ({ id: o.id, name: o.name || '' }));
+    }
+    return out;
+  }
+  if (subscriptions.limitsScope() === 'org') {
+    out.plan_covers = 'owned_organizations';
+    try { out.owned_organizations = db.prepare('SELECT COUNT(*) AS n FROM organizations WHERE owner_user_id = ?').get(req.user.id).n; } catch { out.owned_organizations = 0; }
+  }
+  return out;
+}
+
+module.exports = { checkoutRefusal, purchaseChoice, workspaceForPurchase };

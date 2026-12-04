@@ -29,18 +29,29 @@ router.get('/promotion', (req, res) => {
  */
 const limits = require('../middleware/subscription');
 const { resolveTenancy } = require('../lib/tenancy');
-const { checkoutRefusal } = require('../lib/checkout-eligibility');
+const { checkoutRefusal, purchaseChoice } = require('../lib/checkout-eligibility');
 /*
  * #1095: can_pay is false exactly when POST /api/stripe/checkout would refuse this person in this
  * workspace (lib/checkout-eligibility.js), and pay_refusal says why and who to ask (display name
  * only), so the page explains instead of offering buttons that would fail. The checkout route
  * stays the real gate. Deciding that needs the workspace, so tenancy is resolved in both scopes.
  */
+/*
+ * What a plan bought now would cover (plan_covers), and, when the person could buy for two or more
+ * organizations, which ones (organizations: id and name only, never anything else about them).
+ * POST /api/stripe/checkout then needs organization_id and answers 400 CHOOSE_ORGANIZATION without
+ * it. Not sent to someone who is refused.
+ */
 function payability(req) {
   let refusal = null;
   try { refusal = checkoutRefusal(req); } catch { refusal = null; }
-  return refusal ? { can_pay: false, pay_refusal: { reason: refusal.reason, owner_name: refusal.owner_name, message: refusal.error } }
-    : { can_pay: true, pay_refusal: null };
+  if (refusal) {
+    return { can_pay: false, pay_refusal: { reason: refusal.reason, owner_name: refusal.owner_name, message: refusal.error },
+      plan_covers: null, organizations: null, organizations_with_plan: null, owned_organizations: null };
+  }
+  let choice;
+  try { choice = purchaseChoice(req); } catch { choice = { plan_covers: null, organizations: null, organizations_with_plan: null, owned_organizations: null }; }
+  return { can_pay: true, pay_refusal: null, ...choice };
 }
 function billingContext(req, subject) {
   if (subject.scope !== 'org') return { scope: 'user', organization_id: null, organization_name: null, can_manage: true, ...payability(req) };

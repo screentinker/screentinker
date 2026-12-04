@@ -72,7 +72,31 @@ const tenancyWhenOrgPays = (req, res, next) => (orgPays() ? resolveTenancy(req, 
  * has: a missing or stale workspace header falls through to the JWT's workspace, then the first
  * membership, then none (a brand new account, which checks out as before).
  */
-const { checkoutRefusal } = require('../lib/checkout-eligibility');
+const { checkoutRefusal, purchaseChoice, workspaceForPurchase } = require('../lib/checkout-eligibility');
+
+/*
+ * WHICH ORGANIZATION THE PLAN IS FOR (body `organization_id`, lib/checkout-eligibility.js
+ * purchaseChoice says when it is a choice).
+ *
+ * An organization id, not a workspace id: the organization is what the person picks and what pays,
+ * and the billing page knows no workspace ids of other organizations. It is turned into a workspace
+ * of that organization the person belongs to and may buy in, and that workspace is handed to
+ * resolveTenancy as the X-Workspace-Id, so the whole request (role, refusal, payer, the scale-out
+ * interceptor that forwards a copied workspace to its primary) is about the chosen organization,
+ * through the one resolver every tenant route uses. An organization they are not in, cannot buy in,
+ * or that does not exist answers the same 404.
+ */
+const ORG_NOT_FOUND = { error: 'Organization not found' };
+function applyOrganizationChoice(req, res, next) {
+  const raw = req.body ? req.body.organization_id : undefined;
+  if (raw === undefined || raw === null || raw === '') return next();
+  const preferWs = (req.headers['x-workspace-id'] || '').trim() || req.jwtWorkspaceId || null;
+  const ws = typeof raw === 'string' ? workspaceForPurchase(req.user, raw, preferWs) : null;
+  if (!ws) return res.status(404).json(ORG_NOT_FOUND);
+  req.headers['x-workspace-id'] = ws.id;
+  req.chosenOrganizationId = raw;
+  next();
+}
 
 /** The paying account for this request: { id, row, org } or { error: [status, body] }. */
 function payerOf(req) {
@@ -81,6 +105,16 @@ function payerOf(req) {
   const org = db.prepare('SELECT * FROM organizations WHERE id = ?').get(req.organizationId);
   if (!org) return { error: [404, { error: 'Organization not found' }] };
   return { id: org.id, row: org, org };
+}
+/**
+ * No organization chosen, and the current workspace's organization already pays and this person
+ * may manage it: the plan buttons change THAT plan, through the portal below, as they always did.
+ * The billing page says so next to the choice of other organizations.
+ */
+function managesPayingCurrentOrg(req) {
+  if (!req.organizationId) return false;
+  const org = db.prepare('SELECT * FROM organizations WHERE id = ?').get(req.organizationId);
+  return !!(org && org.stripe_subscription_id && mayManageBilling(req, org));
 }
 /** May this person change or cancel the organization's subscription? Its owner and its admins. */
 function mayManageBilling(req, org) {
@@ -138,12 +172,30 @@ function pushIfPlanChanged(req, accountId, before) {
 }
 
 // Create checkout session - user clicks "Upgrade" on a plan
-router.post('/checkout', requireAuth, resolveTenancy, async (req, res) => {
+router.post('/checkout', requireAuth, applyOrganizationChoice, resolveTenancy, async (req, res) => {
   const stripe = stripeClient.get();
   if (!stripe) return res.status(503).json({ error: 'Stripe not configured' });
 
   const { plan_id, interval } = req.body; // interval: 'monthly' or 'yearly'
   if (!plan_id) return res.status(400).json({ error: 'plan_id required' });
+  // The resolver must have landed in the chosen organization; anything else is not theirs to buy for.
+  if (req.chosenOrganizationId && req.organizationId !== req.chosenOrganizationId) return res.status(404).json(ORG_NOT_FOUND);
+  if (orgPays()) {
+    if (req.chosenOrganizationId) {
+      // Theirs, but it already pays: a plan is changed in the portal, never bought twice.
+      const chosen = db.prepare('SELECT stripe_subscription_id FROM organizations WHERE id = ?').get(req.chosenOrganizationId);
+      if (chosen && chosen.stripe_subscription_id) {
+        return res.status(409).json({ code: 'ORGANIZATION_HAS_PLAN', error: 'This organization already has a plan. Its owner or an organization admin can change it with Manage subscription in one of its workspaces.' });
+      }
+    } else if (!managesPayingCurrentOrg(req)) {
+      // Two or more organizations this person could buy for: never guess which from the workspace
+      // that happens to be current. (Staff reaching it only by acting-as get no choice: purchaseChoice.)
+      const choice = purchaseChoice(req);
+      if (choice.organizations) {
+        return res.status(400).json({ code: 'CHOOSE_ORGANIZATION', error: 'Choose which organization this plan is for.', organizations: choice.organizations });
+      }
+    }
+  }
   const payer = payerOf(req);
   if (payer.error) return res.status(payer.error[0]).json(payer.error[1]);
   // A person who already has a subscription of their own is never refused: they go on to the
