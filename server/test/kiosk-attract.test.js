@@ -313,6 +313,30 @@ test('delete: the widgets naming a playlist as their attract playlist are found 
   assert.match(del, /widgetsNamingAttractPlaylist\(db, req\.params\.id\)/, 'checked before the DELETE runs');
 });
 
+test('a padded attract playlist id: validate stores it trimmed, and older padded rows still match', () => {
+  const cfg = kioskCfg({ attract_playlist_id: `  ${PL_LOOP}\t` });
+  assert.equal(attract.validate(db, 'webpage', cfg, WS), null);
+  assert.equal(cfg.attract_playlist_id, PL_LOOP, 'normalized in place, so the route stores the trimmed id');
+
+  // A row written before that (or by another path) with the padding still in it.
+  const PL_PAD = 'pl-at-pad', W_PAD = 'w-at-pad', D_PAD = 'd-at-pad';
+  db.prepare("INSERT INTO playlists (id, user_id, workspace_id, name, status, published_snapshot) VALUES (?, ?, ?, 'Padded loop', 'published', ?)")
+    .run(PL_PAD, U, WS, JSON.stringify([img('pad.png')]));
+  db.prepare("INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config) VALUES (?, ?, ?, 'webpage', 'Padded kiosk', ?)")
+    .run(W_PAD, U, WS, JSON.stringify(kioskCfg({ attract_playlist_id: ` ${PL_PAD} ` })));
+  db.prepare("INSERT INTO playlists (id, user_id, workspace_id, name, status, published_snapshot) VALUES ('pl-at-padhome', ?, ?, 'Padded home', 'published', '[]')").run(U, WS);
+  db.prepare("INSERT INTO playlist_items (playlist_id, widget_id, sort_order) VALUES ('pl-at-padhome', ?, 0)").run(W_PAD);
+  db.prepare("INSERT INTO devices (id, user_id, workspace_id, name, pairing_code, playlist_id, playlist_source) VALUES (?, ?, ?, 'Pad', ?, 'pl-at-padhome', 'device')")
+    .run(D_PAD, U, WS, crypto.randomUUID().slice(0, 6));
+  db.prepare("INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config) VALUES ('w-at-padclock', ?, ?, 'clock', 'Clock', '{}')").run(U, WS);
+  db.prepare("INSERT INTO playlist_items (playlist_id, widget_id, sort_order) VALUES (?, 'w-at-padclock', 0)").run(PL_PAD);
+
+  assert.deepEqual(attract.widgetsNamingAttractPlaylist(db, PL_PAD).map((w) => w.id), [W_PAD], 'the delete is still refused');
+  const { devicesPlayingWidget } = require('../lib/devices-playing');
+  assert.deepEqual(attract.devicesForAttractPlaylist(db, PL_PAD, devicesPlayingWidget), [D_PAD], 'publishing still reaches the screen');
+  assert.deepEqual(attract.kioskWidgetsLoopingItem(db, 'widget_id', 'w-at-padclock'), [W_PAD], 'an item edit still reaches it');
+});
+
 test('Android and native restart the attract clock when a visitor session is released', () => {
   const root = path.join(__dirname, '..', '..');
   const main = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/remotedisplay/player/MainActivity.kt'), 'utf8');

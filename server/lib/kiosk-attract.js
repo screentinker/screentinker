@@ -30,6 +30,8 @@ function blank(v) { return v === undefined || v === null || v === ''; }
  * Returns an error string, or null when the attract settings are fine (or absent, or the widget is
  * not a webpage). `workspaceId` is the widget's workspace; a platform template (null) cannot name a
  * workspace playlist, so any playlist id there is refused.
+ * Normalizes in place: a string attract_playlist_id is stored TRIMMED (the routes store this same
+ * object), so the json_extract lookups below match what the players resolve.
  */
 function validate(db, type, config, workspaceId) {
   if (type !== 'webpage' || !config || typeof config !== 'object') return null;
@@ -42,10 +44,11 @@ function validate(db, type, config, workspaceId) {
     }
     on = n > 0;
   }
+  if (typeof config.attract_playlist_id === 'string') config.attract_playlist_id = config.attract_playlist_id.trim();
   const pid = config.attract_playlist_id;
   if (!blank(pid)) {
     if (typeof pid !== 'string' || pid.length > 100) return PLAYLIST_NOT_HERE;
-    const ok = workspaceId && db.prepare('SELECT 1 FROM playlists WHERE id = ? AND workspace_id = ?').get(pid.trim(), workspaceId);
+    const ok = workspaceId && db.prepare('SELECT 1 FROM playlists WHERE id = ? AND workspace_id = ?').get(pid, workspaceId);
     if (!ok) return PLAYLIST_NOT_HERE;
   } else if (on) {
     return 'Attract loop: choose the playlist to play when nobody is using the screen.';
@@ -111,7 +114,8 @@ function resolve(db, assignments, deviceId, helpers = {}, workspacesOut = null) 
  * Lookups by the widget config's own JSON fields (json_valid first: a corrupt config is skipped, not
  * a thrown query). One indexed-by-nothing scan each, run at most once per call, never per playlist.
  */
-const NAMED_PLAYLIST = "CASE WHEN json_valid(w.config) THEN json_extract(w.config, '$.attract_playlist_id') END";
+// trim(): rows saved before validate() stored the trimmed id still match (players trim it too).
+const NAMED_PLAYLIST = "CASE WHEN json_valid(w.config) THEN trim(json_extract(w.config, '$.attract_playlist_id'), ' ' || char(9) || char(10) || char(13)) END";
 const IDLE_ON = "CASE WHEN json_valid(w.config) THEN CAST(json_extract(w.config, '$.attract_idle_min') AS INTEGER) > 0 ELSE 0 END";
 
 /** Is the attract loop switched on in any widget at all? The cheap short-circuit for fan-outs. */

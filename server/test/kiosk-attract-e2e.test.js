@@ -73,3 +73,15 @@ test('the attract playlist cannot be deleted while a kiosk widget names it; it c
   assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
   assert.equal((await api(`/api/playlists/${loop.id}`, J(jwt, undefined, 'DELETE'))).status, 200);
 });
+
+test('a padded attract playlist id is stored trimmed, and the delete is still refused', async () => {
+  const loop = (await api('/api/playlists', J(jwt, { name: 'Padded' }))).body;
+  const w = await api('/api/widgets', J(jwt, { widget_type: 'webpage', name: 'Padded kiosk', config: kioskConfig({ attract_playlist_id: `  ${loop.id} ` }) }));
+  assert.equal(w.status, 201, JSON.stringify(w.body));
+  const stored = (await api(`/api/widgets/${w.body.id}`, J(jwt, undefined, 'GET'))).body;
+  const cfg = typeof stored.config === 'string' ? JSON.parse(stored.config) : stored.config;
+  assert.equal(cfg.attract_playlist_id, loop.id);
+  const refused = await api(`/api/playlists/${loop.id}`, J(jwt, undefined, 'DELETE'));
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.body.used_by, ['Padded kiosk']);
+});
