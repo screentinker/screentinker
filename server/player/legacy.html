@@ -7715,6 +7715,7 @@ function attachSubtitleTrack(video, item) {
 }
 function renderVideoBuffered(item) {
   const src = mediaUrl(item);
+  discardPendingSwap();
   const t = item.transition;
   const wantsWipe = !!(t && Array.isArray(t.effects) && t.effects.length && transitionRuntimeReady());
   const from = wantsWipe ? currentTexturableFrame() : null;

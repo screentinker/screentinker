@@ -147,12 +147,13 @@ test('#BS-guard: the hold is not gated on the plane probe or a transition', () =
 // not as a reading of the source. Outer mutable bindings are boxed (SEQ/BOX) because new
 // Function parameters cannot see reassignment.
 
-function harnessBuffered({ transition = null, planeOk = true, rvfc = true, interacted = true } = {}) {
+function harnessBuffered({ transition = null, planeOk = true, rvfc = true, interacted = true, pendingSwap = false } = {}) {
   const calls = { teardown: 0, order: [], appended: [], mutedAtMount: null, skips: [], wipes: [] };
   const timers = new Map();
   let seq = 0;
   const SEQ = { v: 7 };
   const BOX = { cur: null, pend: -1 };
+  const PEND = { swap: pendingSwap ? { reveal: () => { env.teardownCurrentMedia(); } } : null };
   const listeners = {};
   const video = {
     style: {}, children: [],
@@ -200,6 +201,10 @@ function harnessBuffered({ transition = null, planeOk = true, rvfc = true, inter
     // did before the blob-from-cache path existed. (resolveVideoSrc/revokeBlobOnEmptied are only
     // reached on the async branch, which this gate skips, so they need not be provided.)
     blobVideoEligible: () => false,
+    // A still-loading widget swap is dropped first (emulator pass, 3.3.0). PEND.swap stands in for
+    // pendingWidgetSwap; its late reveal would call teardownCurrentMedia and strand this clip.
+    discardPendingSwap: () => { calls.discards = (calls.discards || 0) + 1; PEND.swap = null; },
+    PEND,
     setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id) => { timers.delete(id); },
     console: { log() {}, warn() {}, error() {} },
@@ -230,7 +235,7 @@ function harnessBuffered({ transition = null, planeOk = true, rvfc = true, inter
     await Promise.resolve();  // play().then(armFrame)
     await Promise.resolve();
   };
-  return { calls, timers, SEQ, BOX, video, outgoing, container, listeners, fire, fireDue, present, item };
+  return { calls, timers, SEQ, BOX, PEND, video, outgoing, container, listeners, fire, fireDue, present, item };
 }
 
 test('hold: dispatch mounts nothing — teardown runs once, from the first frame', async () => {
@@ -317,4 +322,29 @@ test('#BS-guard: undetermined is treated as available, so a fresh player is not 
   const fn = extract('videoCompositingAvailable');
   assert.match(fn, /return true/, 'an undecided probe must not latch off');
   assert.match(fn, /_videoCompositingOk !== null/, 'the platform answer must be cached once known');
+});
+
+// Emulator pass (3.3.0): a playlist change while a widget iframe was still loading. The widget's late
+// reveal ran teardownCurrentMedia, which moved renderSeq, so the incoming clip went stale before it
+// attached: the old widget stayed on screen with no advance until the 5-minute media-health refresh.
+test('a still-loading widget swap is discarded before the video warms up, so its reveal cannot strand the clip', async () => {
+  const h = harnessBuffered({ pendingSwap: true });
+  assert.equal(h.calls.discards, 1, 'renderVideoBuffered drops the pending widget swap at dispatch');
+  assert.equal(h.PEND.swap, null, 'nothing is left to reveal over the incoming clip');
+  await h.present();
+  h.video.__rvfc();
+  assert.deepEqual(h.calls.appended, [h.video], 'the clip mounts on its first frame');
+  assert.equal(h.calls.teardown, 1, 'only the clip\'s own teardown ran');
+  assert.equal(h.calls.skips.length, 0, 'no failure skip');
+});
+
+test('both player bundles drop the pending widget swap at the top of renderVideoBuffered', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const f of ['index.html', 'legacy.html']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'player', f), 'utf8');
+    const start = src.indexOf('function renderVideoBuffered(');
+    const body = src.slice(start, src.indexOf('pendingVideoSeq = mySeq', start));
+    assert.match(body, /discardPendingSwap\(\);/, `${f}: discardPendingSwap() runs before the warm-up is registered`);
+  }
 });
