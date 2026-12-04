@@ -2049,6 +2049,16 @@ function attractShieldUp() {
       sh.addEventListener(t, swallow, true);
     }
   });
+  const swallowKey = (e) => {
+    if (e && e.key === "Escape") return;
+    swallow(e);
+  };
+  document.addEventListener("keydown", swallowKey, true);
+  document.addEventListener("keyup", swallowKey, true);
+  sh.__keyOff = () => {
+    document.removeEventListener("keydown", swallowKey, true);
+    document.removeEventListener("keyup", swallowKey, true);
+  };
   document.body.appendChild(sh);
   attractShield = sh;
 }
@@ -2057,6 +2067,10 @@ function attractShieldDown() {
   attractShieldTimer = null;
   const sh = attractShield;
   attractShield = null;
+  try {
+    if (sh && sh.__keyOff) sh.__keyOff();
+  } catch (e) {
+  }
   try {
     if (sh) sh.remove();
   } catch (e) {

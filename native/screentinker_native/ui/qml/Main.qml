@@ -122,6 +122,25 @@ Window {
                 onCanceled: stage.attractReleased()
                 onWheel: function (wheel) { wheel.accepted = true }
             }
+            // A keyboard or remote key wakes it too. Keys reach this item only while it holds focus
+            // (taken when the loop shows); still no application-wide filter. Escape is left alone.
+            Item {
+                id: attractKeys
+                anchors.fill: parent
+                visible: stage.attractVisible || stage.attractShield
+                enabled: visible
+                onVisibleChanged: if (visible && stage.attractVisible) forceActiveFocus()
+                Keys.onPressed: function (ev) {
+                    if (ev.key === Qt.Key_Escape) return
+                    ev.accepted = true
+                    if (!ev.isAutoRepeat) stage.attractPressed()
+                }
+                Keys.onReleased: function (ev) {
+                    if (ev.key === Qt.Key_Escape) return
+                    ev.accepted = true
+                    if (!ev.isAutoRepeat) stage.attractReleased()
+                }
+            }
         }
         }
     }

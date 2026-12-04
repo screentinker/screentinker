@@ -308,3 +308,16 @@ def test_no_application_wide_event_filter():
     app_src = open(os.path.join(root, "app.py"), encoding="utf-8").read()
     assert app_src.count("installEventFilter(") == 1    # the existing window filter, nothing added
     assert "win.installEventFilter(self.stage)" in app_src
+
+
+def test_a_remote_or_keyboard_key_wakes_the_loop_without_a_global_filter():
+    # Emulator pass (3.3.0): a TV remote sends keys, not touches, and could not end the loop. The key
+    # catcher is a focused QML Item beside the MouseArea, wired to the same stage slots; Escape is
+    # left alone. Still no application-wide event filter (checked above).
+    root = os.path.join(os.path.dirname(__file__), "..", "screentinker_native")
+    qml = open(os.path.join(root, "ui", "qml", "Main.qml"), encoding="utf-8").read()
+    block = qml[qml.index("id: attractKeys"):]
+    block = block[:block.index("Keys.onReleased")]
+    assert "forceActiveFocus()" in block
+    assert "Keys.onPressed" in block and "stage.attractPressed()" in block
+    assert "Qt.Key_Escape" in block

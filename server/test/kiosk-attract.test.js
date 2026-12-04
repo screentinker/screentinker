@@ -228,7 +228,12 @@ test('web player: the waking touch is swallowed, wakes once, and the shield outl
   const listeners = {};
   let appended = null, removed = false;
   const fakeEl = { style: {}, id: '', addEventListener: (t, fn) => { listeners[t] = fn; }, remove: () => { removed = true; } };
-  const doc = { createElement: () => fakeEl, body: { appendChild: (e) => { appended = e; } } };
+  const docListeners = {};
+  const doc = {
+    createElement: () => fakeEl, body: { appendChild: (e) => { appended = e; } },
+    addEventListener: (t, fn, cap) => { assert.equal(cap, true, 'key listeners run in the capture phase'); docListeners[t] = fn; },
+    removeEventListener: (t, fn) => { if (docListeners[t] === fn) delete docListeners[t]; },
+  };
   let ends = 0;
   // eslint-disable-next-line no-new-func
   const make = new Function('document', 'window', 'setTimeout', 'clearTimeout', 'state', `
@@ -256,6 +261,50 @@ test('web player: the waking touch is swallowed, wakes once, and the shield outl
   assert.equal(last.ms, K.ATTRACT_WAKE_SHIELD_MS);
   last.fn();
   assert.equal(removed, true, 'gone a moment after the last input');
+  assert.deepEqual(Object.keys(docListeners), [], 'the key listeners go with the shield');
+});
+
+test('web player: a remote key wakes the loop too, is swallowed, and Escape still reaches the PIN prompt', () => {
+  const src = between(PLAYER, 'function attractShieldUp()', '// The BrightSign host');
+  const timers = [];
+  const docListeners = {};
+  let removed = false;
+  const fakeEl = { style: {}, id: '', addEventListener: () => {}, remove: () => { removed = true; } };
+  const doc = {
+    createElement: () => fakeEl, body: { appendChild: () => {} },
+    addEventListener: (t, fn) => { docListeners[t] = fn; },
+    removeEventListener: (t, fn) => { if (docListeners[t] === fn) delete docListeners[t]; },
+  };
+  let ends = 0;
+  // eslint-disable-next-line no-new-func
+  const make = new Function('document', 'window', 'setTimeout', 'clearTimeout', 'state', `
+    let attractShield = null, attractShieldTimer = null;
+    let attractOn = true;
+    const attractClock = { touch: () => 'wake' };
+    function attractEnd(why, then) { state.end(why, then); attractOn = false; }
+    ${src}
+    return { up: attractShieldUp, down: attractShieldDown };
+  `);
+  const s = make(doc, { KioskLogic: K }, (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => {}, {
+    end: (why) => { ends++; assert.equal(why, 'touched'); },
+  });
+  s.up();
+  let stopped = 0;
+  const key = (k) => ({ key: k, preventDefault() {}, stopPropagation() { stopped++; } });
+  docListeners.keydown(key('Escape'));
+  assert.equal(ends, 0, 'Escape does not wake it');
+  assert.equal(stopped, 0, 'Escape is not swallowed: it opens the settings PIN');
+  docListeners.keydown(key('ArrowDown'));
+  docListeners.keyup(key('ArrowDown'));
+  assert.equal(ends, 1, 'a remote key wakes the screen once');
+  assert.equal(stopped, 2, 'neither the keydown nor its keyup reaches the kiosk page');
+  timers[timers.length - 1].fn();
+  assert.equal(removed, true);
+  assert.deepEqual(Object.keys(docListeners), [], 'and the key listeners are gone with the shield');
+});
+
+test('web player: legacy.html carries the key wake too', () => {
+  assert.ok(LEGACY.includes('swallowKey'), 'legacy.html was rebuilt from index.html');
 });
 
 /*

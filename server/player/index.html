@@ -2075,6 +2075,15 @@
       ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click', 'contextmenu'].forEach((t) => {
         try { sh.addEventListener(t, swallow, { capture: true, passive: false }); } catch (e) { sh.addEventListener(t, swallow, true); }
       });
+      // A remote or keyboard key wakes it too (a TV remote sends keys, not touches), and is swallowed
+      // the same way so it never reaches the kiosk page. Escape is left alone: it opens the settings PIN.
+      const swallowKey = (e) => { if (e && e.key === 'Escape') return; swallow(e); };
+      document.addEventListener('keydown', swallowKey, true);
+      document.addEventListener('keyup', swallowKey, true);
+      sh.__keyOff = () => {
+        document.removeEventListener('keydown', swallowKey, true);
+        document.removeEventListener('keyup', swallowKey, true);
+      };
       document.body.appendChild(sh);
       attractShield = sh;
     }
@@ -2082,6 +2091,7 @@
       clearTimeout(attractShieldTimer);
       attractShieldTimer = null;
       const sh = attractShield; attractShield = null;
+      try { if (sh && sh.__keyOff) sh.__keyOff(); } catch (e) { /* listeners already gone */ }
       try { if (sh) sh.remove(); } catch (e) { /* gone */ }
     }
     // The BrightSign host's top-level kiosk widget, when autorun.brs announced it (probe-result
