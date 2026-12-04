@@ -740,6 +740,10 @@ PlaylistPlayer.prototype.showDefaultContent = function () {
 };
 
 PlaylistPlayer.prototype.idle = function () {
+  // Playback moved off the current item: an image decode or clip warm-up still in flight for it must
+  // not mount over the idle screen or the default image (warm-up staleness is _playSeq + identity,
+  // and idle() leaves the index where it was). The web player's teardown bumps renderSeq the same way.
+  this._playSeq++;
   if (this.showDefaultContent()) return;   // no playlist / empty playlist -> fallback image if set
   this.clearStage();
   this.stage.innerHTML =
@@ -951,6 +955,7 @@ PlaylistPlayer.prototype.startPlayback = function () {
 
 // Every item filtered out: idle and re-check shortly (a daypart may open).
 PlaylistPlayer.prototype.nothingScheduled = function () {
+  this._playSeq++;   // as idle(): an in-flight decode/warm-up must not mount over the nothing-scheduled screen
   if (this.timer) { clearTimeout(this.timer); this.timer = null; }
   var self = this;
   // Keep re-checking regardless of what we paint: a daypart may open, and startPlayback then swaps the
@@ -1231,7 +1236,7 @@ PlaylistPlayer.prototype.renderImage = function (item, single) {
     self.stage.appendChild(img);
     if (!single) {
       self.schedule(self.durationMs(item));
-      self.preloadImage(self.nextActiveIndex(targetIdx));   // warm the NEXT image while THIS one dwells
+      self.preloadImage(self.nextActiveIndex(self.index));   // warm the NEXT image while THIS one dwells (index may have been retargeted)
     }
   };
   var fail = function () {
@@ -1377,13 +1382,13 @@ PlaylistPlayer.prototype._runImageTransition = function (fromImg, toImg, t, item
   var dwellMs = this.durationMs(item);
   var swapPlain = function () {                               // plain hard-cut swap (schedules the dwell)
     self.clearStage(); stage.appendChild(toImg);
-    if (!single) { self.schedule(self.durationMs(item)); self.preloadImage(self.nextActiveIndex(targetIdx)); }
+    if (!single) { self.schedule(self.durationMs(item)); self.preloadImage(self.nextActiveIndex(self.index)); }
   };
   this._runGlWipe(fromImg, toImg, t, item, dwellMs,
     function () { if (!single) self.schedule(dwellMs); },     // onStart: schedule the dwell for overlap
     function () {                                             // mount: swap in the image (dwell already scheduled)
       self.clearStage(); stage.appendChild(toImg);
-      if (!single) self.preloadImage(self.nextActiveIndex(targetIdx));
+      if (!single) self.preloadImage(self.nextActiveIndex(self.index));
     },
     swapPlain);                                               // hardCut
 };
@@ -1399,7 +1404,6 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
   // The warm-play (first-frame wait + wipe) is async; if the current item changes mid-window (playlist
   // push / advance), a stale clip must NOT clear the stage + mount over the newer content. Mirrors the
   // stale() guard renderImage already uses.
-  var targetIdx = this.index;
   var seq = this._playSeq;
   // By IDENTITY, not object (see renderImage's stale): a playlist update that keeps this item builds
   // a fresh object for it, and a reference check abandoned the warming clip with nothing armed.
@@ -1423,8 +1427,13 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
     v.onerror = function () { self.skipSoon(); };
     var p = v.play(); if (p && p.catch) p.catch(function () {});
     if (!single || self._soloReleased) {
-      var secs = Number(item.content_duration || item.duration_sec) || self.DEFAULT_DURATION;
-      self.schedule((secs + 5) * 1000);                      // safety net if 'ended' never fires
+      if ((item.mime_type || '') === 'video/hls') {
+        // Live HLS never ends: duration_sec is its dwell, 0 stays on the channel (renderVideo's rule).
+        if (Number(item.duration_sec) > 0) self.schedule(self.durationMs(item));
+      } else {
+        var secs = Number(item.content_duration || item.duration_sec) || self.DEFAULT_DURATION;
+        self.schedule((secs + 5) * 1000);                    // safety net if 'ended' never fires
+      }
     }
   };
   var onFirstFrame = function () {

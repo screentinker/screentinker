@@ -198,6 +198,41 @@ test('a superseded warm-up is still abandoned (a different item took over)', () 
   assert.ok(!stage.children.find((c) => c.tag === 'video'), 'nothing mounted over the newer content');
 });
 
+test('a warm-up still in flight never mounts over the nothing-scheduled screen or idle', () => {
+  for (const which of ['nothingScheduled', 'idle']) {
+    const { sandbox, timers } = loadPlayerContext();
+    const stage = makeEl();
+    const player = new sandbox.PlaylistPlayer(stage, () => 'http://server');
+    const outgoing = makeEl(); outgoing.tag = 'img'; stage.appendChild(outgoing);
+    player.items = [{ content_id: 'v9', mime_type: 'video/mp4', sort_order: 0, content_duration: 30 }];
+    player.index = 0;
+    player.renderVideoBuffered(player.items[0], false);
+    const watchdogId = Math.max(...Object.keys(timers).map(Number));
+    player[which]();                     // playback moved off the item; the index stays where it was
+    timers[watchdogId]();
+    assert.ok(!stage.children.find((c) => c.tag === 'video'), `${which}: the stale clip is abandoned`);
+  }
+});
+
+test('a released live HLS channel that mounts after its warm-up keeps the stay-on-channel rule', () => {
+  const { sandbox, timers } = loadPlayerContext();
+  const stage = makeEl();
+  const player = new sandbox.PlaylistPlayer(stage, () => 'http://server');
+  const outgoing = makeEl(); outgoing.tag = 'img'; stage.appendChild(outgoing);
+  const hls = () => ({ content_id: 'h1', mime_type: 'video/hls', sort_order: 0, duration_sec: 0 });
+  player.items = [hls()];
+  player.index = 0;
+  player._renderedSingle = true; player._soloReleased = false;
+  player.renderVideoBuffered(player.items[0], true);
+  const watchdogId = Math.max(...Object.keys(timers).map(Number));
+  player.load([hls(), { ...img('c2', 10), sort_order: 1 }]);
+  const scheduled = [];
+  player.schedule = (ms) => scheduled.push(ms);
+  timers[watchdogId]();
+  assert.ok(stage.children.find((c) => c.tag === 'video'), 'it mounts');
+  assert.deepEqual(scheduled, [], 'dwell 0: no timer, it stays on the channel');
+});
+
 test('an already multi-item playlist that changes does not release anything', () => {
   const { sandbox } = loadPlayerContext();
   const player = new sandbox.PlaylistPlayer(makeEl(), () => 'http://server');
