@@ -979,8 +979,8 @@ function fieldPathsOf(data) {
 async function editConditionModal(ids, parsed) {
   let sources = [];
   try { sources = await api.getDataSources(); } catch { sources = []; }
-  const OPS = [['eq', '= equals'], ['neq', '≠ not equal'], ['gt', '> greater than'],
-    ['gte', '≥ at least'], ['lt', '< less than'], ['lte', '≤ at most'], ['truthy', 'is set / true']];
+  const OPS = [['eq', t('playlist.condition.op_eq')], ['neq', t('playlist.condition.op_neq')], ['gt', t('playlist.condition.op_gt')],
+    ['gte', t('playlist.condition.op_gte')], ['lt', t('playlist.condition.op_lt')], ['lte', t('playlist.condition.op_lte')], ['truthy', t('playlist.condition.op_truthy')]];
   const curType = (parsed && parsed.type) || (parsed && parsed.slug ? 'ds' : 'ds');
   const curOp = (parsed && parsed.op) || (curType === 'tag' ? 'has' : 'eq');
   const opts = sources.map((s) => `<option value="${esc(s.slug)}" ${parsed && parsed.slug === s.slug ? 'selected' : ''}>${esc(s.name || s.slug)}</option>`).join('');
@@ -1031,7 +1031,7 @@ async function editConditionModal(ids, parsed) {
         <label style="font-size:12px;color:var(--text-muted)">${esc(t('playlist.condition.slug'))}</label>
         <select id="condSlug" class="input" style="width:100%;margin:4px 0 12px">${opts}</select>
         <label style="font-size:12px;color:var(--text-muted)">${esc(t('playlist.condition.path'))}</label>
-        <input id="condPath" class="input" list="condFields" placeholder="e.g. status or now.title" value="${esc(parsed && !['tag', 'meta', 'weather', 'geo'].includes(parsed.type) ? (parsed.path || '') : '')}" style="width:100%;margin:4px 0 12px">
+        <input id="condPath" class="input" list="condFields" placeholder="${esc(t('playlist.condition.path_ph'))}" value="${esc(parsed && !['tag', 'meta', 'weather', 'geo'].includes(parsed.type) ? (parsed.path || '') : '')}" style="width:100%;margin:4px 0 12px">
         <datalist id="condFields"></datalist>
         <label style="font-size:12px;color:var(--text-muted)">${esc(t('playlist.condition.op'))}</label>
         <select id="condOp" class="input" style="width:100%;margin:4px 0 12px">${opOpts}</select>
@@ -1051,7 +1051,7 @@ async function editConditionModal(ids, parsed) {
       </div>
       <div id="condMetaWrap" hidden>
         <label style="font-size:12px;color:var(--text-muted)">${esc(t('playlist.condition.path'))}</label>
-        <input id="condMetaPath" class="input" value="${esc(parsed && parsed.type === 'meta' ? (parsed.path || '') : '')}" placeholder="e.g. dept" style="width:100%;margin:4px 0 12px">
+        <input id="condMetaPath" class="input" value="${esc(parsed && parsed.type === 'meta' ? (parsed.path || '') : '')}" placeholder="${esc(t('playlist.condition.meta_path_ph'))}" style="width:100%;margin:4px 0 12px">
         <label style="font-size:12px;color:var(--text-muted)">${esc(t('playlist.condition.op'))}</label>
         <select id="condMetaOp" class="input" style="width:100%;margin:4px 0 12px">${OPS.map(([v, l]) => `<option value="${v}" ${parsed && parsed.type === 'meta' && curOp === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
         <div id="condMetaValueWrap">

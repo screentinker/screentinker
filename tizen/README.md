@@ -74,14 +74,22 @@ tizen package -t wgt -s <SamsungProfile> -- ScreenTinker-store.wgt
 ```
 Bump `version` in `config.xml` before each upload — Seller Office rejects a version it has seen.
 
-## Deploy — two paths
+## Deploy: three paths
 
-### A) URL Launcher / TV browser (easiest, no signing)
-No package, no Tizen Studio. Point the TV's **URL Launcher** (or just its web
-browser) at your server's built-in web player: `https://<your-instance>/player`.
-The TV runs it as a web app on boot, pairs with a 6-digit code, and plays - best
-for Samsung B2B signage (SSSP). (You can instead self-host this `tizen/` folder
-and point the URL Launcher at `…/index.html` for the Tizen-specific build.)
+### A) Built-in web browser (easiest, no signing)
+No package, no Tizen Studio. Open your server's built-in web player,
+`https://<your-instance>/player`, in the TV's **Internet** browser or the signage
+panel's **Web Browser** (under Home, Features or Source depending on the model; usually an
+input source on SBB boxes) and set it as the home page (HomePage: Custom). Set **Refresh
+Interval** to Off, or the browser reloads the player every few minutes. It pairs with a
+6-digit code and plays. Video is muted on this path.
+
+> ⚠️ **URL Launcher is NOT a browser.** Samsung's **URL Launcher / Custom App** (SSSP
+> panels and SBB boxes) takes the URL you enter, fetches `<url>/sssp_config.xml` and
+> installs the `.wgt` it names. Pointed at `/player` it gets a web page and fails
+> ("unable to load the player" on an SBB, reported 2026-12). Earlier versions of this
+> README said URL Launcher could open `/player`; that was wrong. URL Launcher is path C
+> and needs a partner-signed build.
 
 ### B) Signed `.wgt` (installed app)
 A signing profile is already set up on the build box (Tizen Studio CLI 6.1):
@@ -132,18 +140,35 @@ Env `TIZEN_WGT_VER` overrides the reported version; the default is the app versi
 > route to approval), re-sign `build-wgt.sh` with that profile, and one URL installs on every panel.
 >
 > **Developer Mode does NOT bypass this.** Dev Mode only enables the **SDB** install path
-> (`sdb connect` + `tizen install`), which *does* accept a self-signed build on the panel's DUID —
-> a separate, manual path, not the URL flow. So without the Partner cert you can (a) SDB-install
-> the self-signed `.wgt` on a dev-mode panel to prove the app runs on real Tizen hardware, or
-> (b) use URL-Launcher **web** mode (Path A → `/player`) for the type-a-URL feel without a native
-> install. The `sssp_config.xml` native install specifically waits on the Partner cert.
+> (`sdb connect` + `tizen install`), a separate, manual path, not the URL flow. So without the
+> Partner cert you can (a) open `/player` in the panel's Web Browser app (path A), or
+> (b) for a pilot on a few panels, install over SDB in developer mode (below). The
+> `sssp_config.xml` native install specifically waits on the Partner cert.
+
+#### Testing on a few real panels before the Partner cert
+Unverified on SBB hardware so far; one public write-up reports that signage panels reject
+anything below Partner level even in developer mode, so treat this as an experiment.
+1. On the panel, turn **Developer Mode** on, enter the PC's IP and reboot. The menu depends on
+   firmware: Tizen 7+ **Home → Features → Apps**, then `12345`; Tizen 4 to 6.5 **Home → URL
+   Launcher Settings → Developer Mode**; some firmware **Menu → App Management → Developer Mode**.
+2. On the PC: `sdb connect <panel-ip>:26101`. Tizen Studio's Device Manager shows the panel;
+   right-click it and choose **Permit to install apps** (this pushes the DUID-bound cert).
+3. In Certificate Manager, make a Samsung certificate profile whose distributor cert lists the
+   panel's DUID (Device Manager fills it in; it is the UUID-style ID, not the "Unique Device ID"
+   in the menu). Choose **Partner** privilege if your Samsung account has it; Public privilege is
+   reported to fail on signage with `-3`.
+4. Build without the partner-only privileges (`b2bcontrol`, `systemcontrol`; remote power and
+   reboot then report "unsupported"), sign with that profile, and
+   `tizen install -n ScreenTinker.wgt -s <panel-ip>:26101`.
+5. Errors: `-3` invalid certificate chain (cert privilege too low, or **Permit to install apps**
+   not done), `-4` invalid signature (DUID not in the cert). An SDB-installed app does not start on boot by itself.
 
 ## Validated (2026-06-09)
 - **Protocol**: headless test against the live server passed end-to-end —
   `register(pairing_code) → device:registered → pair → reconnect(device_id+token)
   → device:playlist-update(2 items) → GET /api/content/{id}/file = 200`.
 - **Runtime**: loads + renders in Chromium with no JS errors (setup screen verified).
-- Not yet on real Tizen hardware — needs signing + a TV (or URL Launcher).
+- Not yet on real Tizen hardware: needs signing + a TV (or the panel's web browser).
 
 ## Remote control & preview (#120 / #121 / #125)
 The Tizen player listens for the same dashboard events as the web/Android player.
@@ -157,7 +182,7 @@ live on the device-detail screen) plus a structured `device:command-result`:
 | `refresh` / `reload`              | `location.reload()`                                                    |
 | `launch` / `screen_on`            | clears the screen-off overlay + re-asserts wake; `setPanelMute("OFF")` when the B2B surface is present |
 | `screen_off`                      | `setPanelMute("ON")` (backlight off) on a B2B panel; **black overlay fallback** otherwise |
-| `update`                          | reload to re-pull URL-Launcher content (no in-app OTA — see **Updates**) |
+| `update`                          | reload to re-pull /player content on the browser path (no in-app OTA, see **Updates**) |
 | `reboot`                          | `rebootDevice()` on a B2B panel; `unsupported` otherwise               |
 | `shutdown`                        | `setPanelMute("ON")` + note (SSSP web API has no true power-off)        |
 | _unknown_                         | reported as `unsupported`                                              |
@@ -166,7 +191,7 @@ live on the device-detail screen) plus a structured `device:command-result`:
 
 > **Partner-signing caveat (#125):** the `b2bcontrol` / `systemcontrol` privileges in
 > `config.xml` only take effect on a **partner-signed `.wgt` on a real SSSP panel**. On
-> the dev/URL-Launcher/web build (or a consumer TV) those surfaces are absent, so reboot
+> a dev-mode, non-partner or browser (/player) build (or a consumer TV) those surfaces are absent, so reboot
 > returns `unsupported`, `screen_off` uses the black overlay, and the startup capability
 > log reports `backend=none`. Only a partner-signed build on real hardware fully
 > validates reboot / panel power.
@@ -212,18 +237,21 @@ There is **no in-app OTA** for a sideloaded, signed `.wgt`. Updating a screen me
 **re-building and re-sideloading** the `.wgt` (path B above), or — on Samsung B2B
 signage — pushing it through the **URL Launcher refresh / MDM (MagicINFO / SSSP)**
 channel. The dashboard `update` command therefore just tells the screen an update is
-pending; it cannot self-apply. If you run the **URL Launcher path (A)**, a plain
+pending; it cannot self-apply. If you run the **browser path (A)**, a plain
 TV reboot re-fetches `…/player` and you're current with the server with no `.wgt` step.
 
 ## Auto-launch on boot (#122)
 Boot auto-start for a **sideloaded** consumer TV web app is a **display setting, not an
 app setting** — there's no `config.xml` autostart for the TV profile. Configure it on
 the panel:
-- **URL Launcher path (A):** set the URL Launcher as the boot app (it relaunches on
-  power-up automatically) — the recommended signage setup.
+- **Browser path (A):** set `/player` as the browser's home page and, where the firmware
+  offers it, the browser as the startup source.
+- **URL Launcher path (C, Partner-signed):** set URL Launcher / Custom App as the boot app
+  (Play Via / Player Selection, depending on firmware); it relaunches the installed app on
+  power-up. This is the recommended unattended setup once a Partner-signed build exists.
 - **Signed-app path (B):** use the TV's **kiosk / auto-start app** setting (B2B/SSSP
-  firmware) to launch ScreenTinker on boot; on dev-mode consumer TVs there's no
-  guaranteed boot-launch, so the URL Launcher path is preferred for unattended screens.
+  firmware) to launch ScreenTinker on boot; on dev-mode TVs and SDB installs there's no
+  guaranteed boot-launch.
 
 ## Version reporting (#119)
 `app_version` is sourced from `config.xml`'s `version=""` — read at runtime via the

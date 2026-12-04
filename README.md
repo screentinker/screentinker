@@ -221,6 +221,12 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `AI_NODE_ID` | This server's identity for background AI jobs (a restart fails only its own unfinished jobs). Unset: an id generated once into `DATA_DIR/ai-jobs/node-id`. Set a distinct value per process only if several processes share one `DATA_DIR`. See [Background generation](docs/ai-settings.md#background-generation). | _(generated)_ |
 | `AI_JOBS_DIR` | Where background AI jobs keep the Designer's generated pictures (deleted an hour after each job) and the `node-id` file. Use a dedicated folder, not one under the uploads or content folders. Not served by any route. | `DATA_DIR/ai-jobs` |
 | `HIDE_BILLING` | Hide the Subscription nav item + billing view; `#/billing` redirects to the dashboard (UI-only, opt-in) | `false` |
+| `ST_HIDE_MIXER` | Hide the Mixer page and Broadcast view; `/api/mixer` and `/api/stream-out` answer 404 (running outputs keep running). Already hidden without `SELF_HOSTED=true`. With scale-out, set every `ST_HIDE_*` switch on every node. | `false` |
+| `ST_HIDE_WALLS` | Hide the Video walls page and menu entry; `#/walls` redirects home. Walls on screens keep playing. | `false` |
+| `ST_HIDE_QUEUE` | Hide Now serving and its widget type for new widgets; its customer and staff pages and APIs answer as if the feature did not exist. Data is kept. | `false` |
+| `ST_HIDE_CURBSIDE` | Hide Curbside pickup and its widget type for new widgets; its customer and staff pages and APIs answer as if the feature did not exist. Data is kept. | `false` |
+| `ST_HIDE_KIOSK` | Hide the Kiosk page and its management API. `/api/kiosk/<id>/render` keeps working for screens. | `false` |
+| `ST_HIDE_QR_CODES` | Hide the QR codes page and menu entry. Printed tracked QR codes keep redirecting. | `false` |
 | `DISABLE_REGISTRATION` | Block new account creation (including OAuth auto-signup). First-user setup on an empty DB is still allowed. | `false` |
 | `DISABLE_HOMEPAGE` | Redirect `/` to `/app` instead of serving the marketing landing page. For internal-only self-hosted deployments. | `false` |
 | `VIEW_ONLY_ENABLED` | View-only display links (`/view/<token>`). Each display is still off until a workspace admin turns it on. `false` removes the feature from the instance — see [View-only display access](docs/view-only-access.md). | `true` when `SELF_HOSTED=true`, else `false` |
@@ -254,6 +260,7 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `PLUGINS_ENABLED` | Load the plugin system (widget types, data-source resolvers, optional routes). Off by default and invisible — see [Plugins](docs/plugins.md). | unset |
 | `PLUGINS_DIR` | Operator-installed plugins. Survives `git pull`. | `$DATA_DIR/plugins` |
 | `PLUGIN_INBOX_DIR` | Quarantine for uploaded plugin zips. Not a plugin root. | `$DATA_DIR/plugin-inbox` |
+| `PLUGIN_DATA_DIR` | Plugins' own storage (`api.dataDir()`), one folder per plugin id. Not a plugin root. | `$DATA_DIR/plugin-data` |
 | `BUNDLED_PLUGINS_DIR` | Read-only sample plugins shipped with the app. | `plugins/` in the repo |
 
 #### Android players under an MDM
@@ -1056,7 +1063,7 @@ keytool -genkey -v -keystore android/release-key.jks -keyalg RSA -keysize 2048 -
    - **Raspberry Pi**: `curl -sSL https://your-instance/scripts/raspberry-pi-setup.sh | sudo bash` (see [Raspberry Pi notes](#raspberry-pi-notes))
    - **Debian 13 (headless)**: `curl -sSL https://your-instance/scripts/debian-13-setup.sh | sudo bash`
    - **Windows**: Run the setup script from `scripts/windows-setup.bat`
-   - **Samsung Tizen TV / signage**: point the TV's URL Launcher (or browser) at `https://your-instance/player` - no signing needed. For an installed native app, see [tizen/README.md](tizen/README.md)
+   - **Samsung Tizen TV / signage**: open `https://your-instance/player` in the TV's or panel's built-in web browser, no signing needed. Samsung's URL Launcher is not a browser: it installs a signed app from `https://your-instance/tizen` and needs a Samsung partner-signed `.wgt`. See [tizen/README.md](tizen/README.md)
    - **Any browser**: Open `https://your-instance/player` in kiosk/fullscreen mode
 4. Enter the pairing code shown on the device
 

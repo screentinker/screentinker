@@ -1,0 +1,33 @@
+/* Dashboard pages. Colours come from the dashboard's tokens (linked by /plugins/_sdk.js). */
+body { margin: 0; padding: 20px; font-family: 'Barlow', system-ui, sans-serif; font-size: 14px;
+  background: var(--bg-primary, #15171a); color: var(--text-primary, #eef0f2); }
+h1 { font-size: 20px; margin: 0 0 16px; }
+h2 { font-size: 16px; margin: 0 0 10px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
+.card { padding: 16px; border-radius: 10px; background: var(--bg-card, #22262b); border: 1px solid var(--border, #2c3138); }
+.muted { color: var(--text-muted, #727a86); }
+.help { color: var(--text-secondary, #a6adb7); margin: 0 0 10px; }
+ul.list { list-style: none; margin: 0; padding: 0; }
+ul.list li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border, #2c3138); }
+ul.list li:last-child { border-bottom: 0; }
+.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+form.row, .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+input, select, button { font: inherit; color: inherit; background: var(--bg-input, #1b1e22); border: 1px solid var(--border, #2c3138); border-radius: 6px; padding: 6px 8px; }
+input[type=text] { flex: 1; min-width: 120px; }
+input[type=number] { width: 80px; }
+button { cursor: pointer; background: var(--bg-card, #22262b); }
+button.primary { background: var(--accent, #3b82f6); border-color: var(--accent, #3b82f6); color: #fff; }
+button.small { padding: 2px 8px; font-size: 12px; }
+.days label { display: inline-flex; gap: 2px; align-items: center; font-size: 12px; }
+.pill { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg-input, #1b1e22); }
+.amt-pos { color: #22c55e; } .amt-neg { color: #ef4444; }
+.struck { text-decoration: line-through; opacity: .6; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.c-blue { background: #3b82f6; } .c-green { background: #22c55e; } .c-orange { background: #f97316; }
+.c-purple { background: #a855f7; } .c-red { background: #ef4444; } .c-teal { background: #14b8a6; }
+.c-pink { background: #ec4899; } .c-yellow { background: #eab308; } .c-gray { background: #6b7280; }
+.key { font-family: ui-monospace, monospace; word-break: break-all; padding: 8px; border-radius: 6px; background: var(--bg-input, #1b1e22); user-select: all; }
+code { font-family: ui-monospace, monospace; font-size: 12px; }
+.toast { position: fixed; right: 16px; bottom: 16px; padding: 10px 14px; border-radius: 8px; background: var(--bg-card, #22262b);
+  border: 1px solid var(--border, #2c3138); opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 420px; }
+.toast.show { opacity: 1; } .toast.error { border-color: #ef4444; }

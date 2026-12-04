@@ -145,7 +145,7 @@ function addRoomForm() {
         </div>
         <div id="rdIcsFields" style="display:none" class="form-group"><label>${esc(t('rooms.ics_url'))}</label><input id="rdIcs" class="input" placeholder="https://…/calendar.ics">
           <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${esc(t('rooms.ics_hint'))}</div></div>
-        <div class="form-group" style="margin:0"><label>${esc(t('rooms.room_name'))}</label><input id="rdName" class="input" placeholder="Boardroom"></div>
+        <div class="form-group" style="margin:0"><label>${esc(t('rooms.room_name'))}</label><input id="rdName" class="input" placeholder="${esc(t('rooms.room_name_ph'))}"></div>
         <div class="form-group" style="margin:0"><label>${esc(t('rooms.timezone'))}</label><input id="rdTz" class="input" value="${esc(browserTz())}"></div>
         <div><button type="button" class="btn btn-primary btn-sm" id="rdCreate">${esc(t('rooms.create_room'))}</button></div>
       </div>

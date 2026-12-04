@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Samsung TV Digital Signage Without MagicINFO | ScreenTinker</title>
-  <meta name="description" content="Turn a Samsung TV or SSSP signage display into a managed digital sign using only the built-in URL Launcher. No box, no app to install.">
+  <meta name="description" content="Turn a Samsung TV or SSSP signage display into a managed digital sign using its built-in web browser. No box, no MagicINFO.">
   <meta name="keywords" content="samsung tv digital signage, samsung signage without magicinfo, sssp url launcher signage, tizen digital signage, samsung business tv signage, free samsung digital signage">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://screentinker.com/guides/samsung-tv-digital-signage.html">
@@ -13,13 +13,13 @@
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://screentinker.com/guides/samsung-tv-digital-signage.html">
   <meta property="og:title" content="Samsung TV Digital Signage Without MagicINFO">
-  <meta property="og:description" content="Turn a Samsung TV or SSSP signage display into a managed digital sign using only the built-in URL Launcher. No box, no app to install.">
+  <meta property="og:description" content="Turn a Samsung TV or SSSP signage display into a managed digital sign using its built-in web browser. No box, no MagicINFO.">
   <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
   <meta property="og:site_name" content="ScreenTinker">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Samsung TV Digital Signage Without MagicINFO">
-  <meta name="twitter:description" content="Turn a Samsung TV or SSSP signage display into a managed digital sign using only the built-in URL Launcher. No box, no app to install.">
+  <meta name="twitter:description" content="Turn a Samsung TV or SSSP signage display into a managed digital sign using its built-in web browser. No box, no MagicINFO.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
   <meta name="theme-color" content="#111827">
@@ -68,20 +68,21 @@
         loading="lazy" allowfullscreen
         allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
     </div>
+    <p><strong>Note on the video:</strong> on signage displays and SBB boxes, open the player in the <strong>Web Browser</strong>, not URL Launcher. URL Launcher only installs a signed app (see <a href="#url-launcher">below</a>).</p>
 
     <h2>What works</h2>
     <ul>
-      <li><strong>Samsung signage displays (SSSP / Tizen)</strong> — the QM, QB, BE and OM series and similar, using the built-in <strong>URL Launcher</strong></li>
+      <li><strong>Samsung signage displays (SSSP / Tizen)</strong>, the QM, QB, BE and OM series, signage boxes (SBB) and similar, using the built-in <strong>Web Browser</strong> where the model has one, or the native app through <strong>URL Launcher</strong> once a Samsung partner-signed build is available (see <a href="#url-launcher">URL Launcher needs a signed app</a>)</li>
       <li><strong>Samsung smart TVs</strong> from roughly the 2022 model year onward, using the built-in web browser (see <a href="#which-tvs">which Samsung TVs work</a> below)</li>
       <li><strong>Any Samsung panel already wired to a small PC or Pi</strong> — but the whole point of this guide is that you usually don't need one</li>
     </ul>
-    <p>You do not need MagicINFO, a MagicINFO server licence, or a Samsung partner agreement for any of this.</p>
+    <p>You do not need MagicINFO or a MagicINFO server licence for any of this. The browser route also needs no Samsung partner agreement.</p>
 
     <h2 id="which-tvs">Which Samsung TVs work</h2>
     <p>This is worth checking before you spend an evening on it, because the answer is not "any Samsung with a browser".</p>
     <ul>
-      <li><strong>2022 model year and newer: yes.</strong> The built-in browser on these sets is current enough to run the player, and the URL Launcher path below works as written.</li>
-      <li><strong>Samsung signage displays (SSSP / Tizen)</strong> in the QM, QB, BE and OM series: yes, via the URL Launcher.</li>
+      <li><strong>2022 model year and newer: yes.</strong> The built-in browser on these sets is current enough to run the player, and the browser path below works as written.</li>
+      <li><strong>Samsung signage displays (SSSP / Tizen)</strong> in the QM, QB, BE and OM series and SBB boxes: yes, through the built-in Web Browser app where the model has one. URL Launcher is a different thing (it installs a signed app), see below.</li>
       <li><strong>Older consumer sets: usually not.</strong> The browser shipped on pre-2022 TVs is too old to run a modern web app — below roughly Chromium 80, several things the player relies on are simply missing.</li>
     </ul>
     <p><strong>The symptom to look for.</strong> On a set that is too old, the page often loads and looks correct, and then the <strong>Connect</strong> button does nothing at all when you press it. No error, no message. If that is what you are seeing, the TV's browser is the problem and no amount of retrying the URL will change it.</p>
@@ -103,13 +104,16 @@
     </ul>
     <p>Note the address you'll use. For hosted that's <code>https://screentinker.com/player</code>; self-hosted it's your own domain or LAN address followed by <code>/player</code>.</p>
 
-    <h2>Step 2: Point the URL Launcher at it</h2>
-    <h3>On a Samsung signage display (SSSP)</h3>
+    <h2>Step 2: Open the player on the display</h2>
+    <h3>On a Samsung signage display or SBB box (SSSP)</h3>
     <ol>
-      <li>Press <strong>Home</strong> on the remote and open <strong>URL Launcher</strong>.</li>
-      <li>Enter your player address — for example <code>https://screentinker.com/player</code>.</li>
-      <li>Save it, then set <strong>URL Launcher</strong> as the input source the display boots into (Settings &gt; System &gt; Auto Source Switching, or the URL Launcher Settings entry, depending on firmware).</li>
+      <li>Open <strong>Web Browser</strong> (under Home, Features or Source, depending on the model; on SBB boxes it is usually an input source). Not every model has one; if yours does not, see <a href="#url-launcher">URL Launcher needs a signed app</a> below.</li>
+      <li>Go to your player address, for example <code>https://screentinker.com/player</code>. In the browser's settings, set HomePage to Custom with that address, and set <strong>Refresh Interval</strong> to Off so the player is not reloaded every few minutes.</li>
+      <li>Where the firmware offers it, make the Web Browser the source the display starts in after power-up. Menu names vary by model and firmware.</li>
     </ol>
+    <h3 id="url-launcher">URL Launcher needs a signed app</h3>
+    <p>Despite the name, Samsung's <strong>URL Launcher</strong> (called <strong>Custom App</strong> on newer firmware) is not a web browser. It takes the address you type, fetches <code>sssp_config.xml</code> from it, and installs the <code>.wgt</code> app that file names. Pointed at <code>/player</code>, it finds a web page instead and shows an error such as <em>"unable to load the player"</em>.</p>
+    <p>ScreenTinker servers already host the URL Launcher files at <code>/tizen</code>. What they need is a <code>ScreenTinker.wgt</code> signed with a Samsung <strong>partner</strong> distributor certificate; panels reject public or self-signed builds (error -3, invalid certificate chain, or -4, invalid signature). We have applied to Samsung for that certificate. Until we have it, use the Web Browser app, or for a test on a few panels, a build signed for those panels' DUIDs and installed in developer mode (see <a href="https://github.com/screentinker/screentinker/blob/main/tizen/README.md">tizen/README.md</a>).</p>
     <h3>On a regular Samsung smart TV</h3>
     <p>Open the built-in <strong>Internet</strong> browser, go to the same address, and set it as the homepage if the firmware allows. This works, but a consumer TV is more likely to interrupt with its own overlays than an SSSP panel is.</p>
 
@@ -119,9 +123,9 @@
     <h2 id="troubleshooting">If the screen stays on an empty setup page</h2>
     <p>Older Samsung signage firmware (SSSP 3 and earlier) has a browser too old to run the standard player. It loads, but the setup page stays empty and no pairing code appears. To find out what the panel can run:</p>
     <ol>
-      <li>Point the URL Launcher at <code>https://screentinker.com/player/check</code> (self-hosted: your address followed by <code>/player/check</code>).</li>
+      <li>Open <code>https://screentinker.com/player/check</code> in the display's browser (self-hosted: your address followed by <code>/player/check</code>).</li>
       <li>The page lists what the browser supports and names the player to use: <code>/player</code>, or <code>/player/legacy</code> for older browsers.</li>
-      <li>Set the URL Launcher to the address it recommends and pair as in Step 3.</li>
+      <li>Go to the address it recommends and pair as in Step 3.</li>
     </ol>
     <p>If it says the browser is too old for both, use an Android TV box, a Fire TV or a Raspberry Pi on the panel's HDMI input instead. Asking for help? A photo of the check page tells us exactly what the panel's browser can do.</p>
 
@@ -135,7 +139,7 @@
 
     <h2>Booting straight into the sign</h2>
     <ul>
-      <li><strong>Set URL Launcher as the boot source</strong> so a power cut brings the sign back on its own.</li>
+      <li><strong>Make the browser (or the installed app) the startup source</strong> so a power cut brings the sign back on its own.</li>
       <li><strong>Turn off the screensaver and any auto-standby</strong> in the display's settings — these are the usual cause of a sign that "goes blank overnight".</li>
       <li><strong>Use the panel's on/off schedule</strong> rather than pulling power, so the display comes back cleanly.</li>
       <li><strong>Content keeps playing if the network drops.</strong> The player caches its playlist and carries on, then catches up when the connection returns.</li>
@@ -145,7 +149,7 @@
     <p>Two things this path genuinely doesn't do, so you can decide before you deploy:</p>
     <ul>
       <li><strong>Video plays muted.</strong> Browsers only allow autoplay without sound unless someone physically interacts with the page, and a signage display never does. If you need audio, use an Android TV box or a Raspberry Pi instead.</li>
-      <li><strong>There's a native Tizen app, but it isn't the easy route.</strong> ScreenTinker builds a signed <code>.wgt</code>, and Samsung's one-URL native install requires a Samsung <em>partner distributor certificate</em> tied to your account. Developer mode does not get you around that — it only enables a manual SDB install. The URL Launcher path above needs none of it, which is why it's the one we recommend.</li>
+      <li><strong>There's a native Tizen app, but it isn't the easy route yet.</strong> ScreenTinker builds a <code>.wgt</code>, and Samsung's one-URL native install through URL Launcher requires a Samsung <em>partner distributor certificate</em>. Developer mode does not get you around that; it only allows a manual install from Tizen Studio, one panel at a time. The browser path above needs none of it, which is why it's the one we recommend today.</li>
     </ul>
 
     <div class="related">
@@ -198,7 +202,7 @@
     "@context": "https://schema.org",
     "@type": "VideoObject",
     "name": "Free Digital Signage on a Samsung TV (No App, No Box, No Monthly Fees)",
-    "description": "Turn a Samsung TV or SSSP signage display into a managed digital sign using the built-in URL Launcher. No extra box, no app to install, no monthly fees.",
+    "description": "Turn a Samsung TV or SSSP signage display into a managed digital sign using its built-in web browser. No extra box, no MagicINFO, no monthly fees.",
     "thumbnailUrl": "https://i.ytimg.com/vi/1ZhYKj5iVtY/maxresdefault.jpg",
     "uploadDate": "2026-08-24",
     "duration": "PT2M14S",

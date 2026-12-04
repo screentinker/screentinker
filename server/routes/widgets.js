@@ -253,6 +253,9 @@ router.post('/', (req, res) => {
   if (queueErr) return res.status(400).json({ error: queueErr });
   const curbErr = validateCurbsideWidget(widget_type, config, req.workspaceId);
   if (curbErr) return res.status(400).json({ error: curbErr });
+  // #1006: an interactive kiosk's attract playlist must be one of this workspace's playlists.
+  const attractErr = require('../lib/kiosk-attract').validate(db, widget_type, config, req.workspaceId);
+  if (attractErr) return res.status(400).json({ error: attractErr, code: 'ATTRACT_INVALID' });
 
   const id = uuidv4();
   db.prepare('INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config) VALUES (?, ?, ?, ?, ?, ?)')
@@ -442,6 +445,8 @@ router.put('/:id', (req, res) => {
   if (queueErr) return res.status(400).json({ error: queueErr });
   const curbErr = config ? validateCurbsideWidget(widget.widget_type, config, widget.workspace_id) : null;
   if (curbErr) return res.status(400).json({ error: curbErr });
+  const attractErr = config ? require('../lib/kiosk-attract').validate(db, widget.widget_type, config, widget.workspace_id) : null;
+  if (attractErr) return res.status(400).json({ error: attractErr, code: 'ATTRACT_INVALID' });
 
   /*
    * Approval on: the edit becomes a DRAFT. Players keep rendering `config` (their rev is
@@ -953,6 +958,8 @@ function renderWidgetHtml(type, config, opts = {}) {
       resolveImage: opts.resolveImage, resolveFont: opts.resolveFont,
       resolveData: opts.resolveData, dataSources: opts.dataSources,
       fieldMarkers: opts.fieldMarkers,   // #790
+      timezone: opts.timezone,
+      clockTimezone: opts.clockTimezone,
     });
     default: {
       const plugin = pluginRegistry.getWidget(type);
@@ -1316,6 +1323,11 @@ router.get('/:id/render', (req, res) => {
     resolveData: dataResolverFor(widget),
     workspaceId: widget.workspace_id,
     fieldMarkers: liveFieldPatch,   // #790
+    // The screen's zone, for a slide whose elements show by time or weekday (lib/slide-visibility.js).
+    timezone: place && place.timezone ? place.timezone : null,
+    // ...and for a slide clock or date with no zone of its own, only when the zone is known
+    // (lib/widget-location.js screenPlace().timezoneKnown), so a default-UTC screen keeps its own clock.
+    clockTimezone: place && place.timezone && place.timezoneKnown ? place.timezone : null,
   }));
 });
 

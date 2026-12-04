@@ -396,7 +396,9 @@ const jsonBody = express.json({ limit: '12mb' });
  */
 // /scim parses its own body too (routes/scim.js): application/scim+json, a 1 MB limit, after the
 // bearer token is checked, and a parse failure answered in SCIM's error envelope.
-app.use((req, res, next) => (/^\/api\/embedded\/logs\/?$/i.test(req.path) || req.path === '/api/templates/import' || req.path.startsWith('/api/hooks/in/') || req.path.startsWith('/scim/') || isMcpPath(req.path) ? next() : jsonBody(req, res, next)));
+// #1010 plugin kiosk doors (lib/plugins/kiosk.js) parse their own body, 16 KiB, AFTER their rate limit.
+// Case-insensitive like Express routing: /API/Plugin-Kiosk/... reaches the same door.
+app.use((req, res, next) => (/^\/api\/embedded\/logs\/?$/i.test(req.path) || req.path === '/api/templates/import' || req.path.startsWith('/api/hooks/in/') || /^\/api\/plugin-kiosk\//i.test(req.path) || req.path.startsWith('/scim/') || isMcpPath(req.path) ? next() : jsonBody(req, res, next)));
 // Express 5 / body-parser 2 leave req.body undefined when no body was parsed (v4 gave {}).
 app.use((req, res, next) => { if (req.body === undefined) req.body = {}; next(); });
 const { sanitizeBody } = require('./middleware/sanitize');
@@ -940,6 +942,12 @@ app.get(['/player/check', '/player/check/'], (req, res) => {
 app.get('/player/schedule-eval.js', (req, res) => {
   res.type('application/javascript').setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'lib', 'schedule-eval.js'));
+});
+// "Show when ..." on slide elements: the one evaluator the slide page inlines, served to the
+// slide editor so its preview decides exactly as the screen does.
+app.get('/player/slide-visibility.js', (req, res) => {
+  res.type('application/javascript').setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'lib', 'slide-visibility.js'));
 });
 app.get('/player/play-order.js', (req, res) => {
   res.type('application/javascript').setHeader('Cache-Control', 'no-cache');
@@ -1546,6 +1554,9 @@ function rateLimit(windowMs, maxRequests, onReject, keyFn) {
 
 // Auth routes (public, rate limited)
 app.use('/api/auth/login', rateLimit(60000, 10)); // 10 attempts per minute
+// #993: a directory (LDAP / AD) password is a password: the same cap. The per-account and per-IP
+// failure lockouts that must trip before the customer's directory does are in lib/ldap-lockout.js.
+app.use('/api/auth/ldap/login', rateLimit(60000, 10));
 app.use('/api/auth/register', rateLimit(60000, 5)); // 5 registrations per minute
 // Scale-out dial-out (lib/mesh/dial-out.js): the two unauthenticated invite routes. The invite is a
 // 50-bit single-use code, so this is hygiene rather than the defence; only mounted with MESH_ALLOW_UPLINK.
@@ -1698,8 +1709,13 @@ app.use('/api/room-panel', rateLimit(60000, 1200), require('./routes/room-panel'
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.sendFile(path.join(config.frontendDir, file));
   };
-  app.get('/queue/:token', rateLimit(60000, 240), queuePage('queue.html'));
-  app.get(['/queue-staff', '/queue-staff/'], rateLimit(60000, 240), queuePage('queue-staff.html'));
+  /*
+   * #1069: while ST_HIDE_QUEUE / ST_HIDE_CURBSIDE is set, these addresses are not routes at all: the
+   * request falls through to whatever an unknown address gets, and the API below answers 404.
+   */
+  const unlessPageHidden = (key) => (req, res, next) => (config[key] ? next('route') : next());
+  app.get('/queue/:token', unlessPageHidden('hideQueue'), rateLimit(60000, 240), queuePage('queue.html'));
+  app.get(['/queue-staff', '/queue-staff/'], unlessPageHidden('hideQueue'), rateLimit(60000, 240), queuePage('queue-staff.html'));
   app.use('/api/public/queue', rateLimit(60000, 2400), require('./routes/queue-public'));
   /*
    * Curbside pickup (lib/curbside/service.js, docs/curbside-pickup.md): the customer page a spot's QR
@@ -1707,8 +1723,8 @@ app.use('/api/room-panel', rateLimit(60000, 1200), require('./routes/room-panel'
    * the URL FRAGMENT) and the API both poll. Same shape and limits as the queue pages above; the
    * router adds tighter ones per action (20 check-ins a minute per address).
    */
-  app.get('/curbside/:token', rateLimit(60000, 240), queuePage('curbside.html'));
-  app.get(['/curbside-staff', '/curbside-staff/'], rateLimit(60000, 240), queuePage('curbside-staff.html'));
+  app.get('/curbside/:token', unlessPageHidden('hideCurbside'), rateLimit(60000, 240), queuePage('curbside.html'));
+  app.get(['/curbside-staff', '/curbside-staff/'], unlessPageHidden('hideCurbside'), rateLimit(60000, 240), queuePage('curbside-staff.html'));
   app.use('/api/public/curbside', rateLimit(60000, 2400), require('./routes/curbside-public'));
 }
 /*
@@ -2531,12 +2547,16 @@ app.use('/api/news-feeds/preview', rateLimit(60000, 60));
   tplPublic.get(/^\/asset\/[0-9a-f]{64}\/.+$/, (req, res, next) => tplRoutes.handle(req, res, next));
   app.use('/api/templates', rateLimit(60000, 120), tplPublic);
 }
+// #1069: a mount an ST_HIDE_* switch hides answers 404 before auth and resolveTenancy, so a replica
+// never forwards a hidden feature's write to its primary (lib/hidden-pages.js mountGate).
+const { mountGate } = require('./lib/hidden-pages');
+const withHiddenGate = (r, ...handlers) => { const g = mountGate(r); return g ? [g, ...handlers] : handlers; };
 for (const r of PUBLIC_ROUTERS) {
   // renderBypass routers let the public /:id/render through (req._skipAuth) before bearerAuth.
   const front = r.renderBypass
     ? (req, res, next) => { if (req._skipAuth) return next(); bearerAuth(req, res, next); }
     : bearerAuth;
-  app.use(r.path, front, resolveTenancy, tokenScopeGate, require(r.mod));
+  app.use(r.path, ...withHiddenGate(r, front, resolveTenancy, tokenScopeGate, require(r.mod)));
 }
 for (const r of JWT_ONLY_ROUTERS) {
   // tenancy routers act on the caller's active workspace; the rest (workspaces, admin)
@@ -2546,8 +2566,8 @@ for (const r of JWT_ONLY_ROUTERS) {
   const gate = r.path === '/api/provision'
     ? (mw) => (req, res, next) => (isTokenPairRequest(req) ? next() : mw(req, res, next))
     : (mw) => mw;
-  if (r.tenancy) app.use(r.path, gate(requireAuth), gate(resolveTenancy), gate(require(r.mod)));
-  else app.use(r.path, gate(requireAuth), gate(require(r.mod)));
+  if (r.tenancy) app.use(r.path, ...withHiddenGate(r, gate(requireAuth), gate(resolveTenancy), gate(require(r.mod))));
+  else app.use(r.path, ...withHiddenGate(r, gate(requireAuth), gate(require(r.mod))));
 }
 for (const r of AGENCY_ROUTERS) {
   // #73: capability-restricted token surface. bearerAuth + resolveTenancy + agencyGate
@@ -3411,7 +3431,11 @@ function gracefulShutdown(sig) {
   try { require('./lib/stream-out').stopAll().catch(() => {}); } catch (_) { /* never loaded */ }
   if (_shuttingDown) return; _shuttingDown = true;
   console.log(`[shutdown] ${sig} — stopping WAL checkpointer + closing DB`);
-  Promise.resolve(stopWalCheckpointer()).catch(() => {}).finally(() => {
+  // Meanwhile plugins save what they hold (lib/plugins/registry.js runShutdown, bounded at 3 s).
+  Promise.all([
+    Promise.resolve(stopWalCheckpointer()).catch(() => {}),
+    require('./lib/plugins/registry').runShutdown(3000),
+  ]).finally(() => {
     try { require('./lib/status-log-writer').flush(); } catch (_) {}
     try { require('./lib/outbound-ledger').flush(); } catch (_) {}
     try { require('./db/database').db.close(); } catch (_) {}
@@ -3911,7 +3935,7 @@ app.get('/download/apk', (req, res) => {
 function tizenNotAvailable(res) {
   return res.status(404).send('<!DOCTYPE html><html><head><title>Tizen Player Not Available</title>'
     + '<style>body{font-family:-apple-system,system-ui,sans-serif;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}div{text-align:center;max-width:520px;padding:24px}h1{color:#f87171;font-size:24px}code{background:#1e293b;padding:2px 8px;border-radius:4px;font-size:14px}p{line-height:1.6;color:#94a3b8}</style></head>'
-    + '<body><div><h1>Tizen App Not Available</h1><p>No signed <code>ScreenTinker.wgt</code> is hosted on this instance. Mount one at <code>/data/ScreenTinker.wgt</code>, or point the panel’s URL Launcher at the web player: <a href="/player" style="color:#3b82f6">/player</a>.</p></div></body></html>');
+    + '<body><div><h1>Tizen App Not Available</h1><p>No signed <code>ScreenTinker.wgt</code> is hosted on this instance. Mount one at <code>/data/ScreenTinker.wgt</code>, or open the web player in the panel’s Web Browser app: <a href="/player" style="color:#3b82f6">/player</a>. URL Launcher cannot open <code>/player</code> itself; it only installs a signed app.</p></div></body></html>');
 }
 
 // The manifest the panel fetches. Dynamic so <size> always matches the exact bytes we serve.
@@ -4070,8 +4094,8 @@ app.get(['/tizen', '/tizen/'], (req, res) => {
     + '<p>On the Samsung signage panel, go to <b>URL Launcher / Custom App</b> and enter:</p>'
     + `<p><code>${base}/tizen</code></p>`
     + '<p>The panel installs the ScreenTinker player as a native app, then shows a 6-digit pairing code to claim in your dashboard.</p>'
-    + '<p class="mut">Requires a Samsung Partner-signed build on retail panels. No signed build? Point URL Launcher at '
-    + `<code>${base}/player</code> to run the web player instead.</p>`
+    + '<p class="mut">Requires a Samsung Partner-signed build on retail panels. No signed build? Open '
+    + `<code>${base}/player</code> in the panel’s Web Browser app to run the web player instead. URL Launcher cannot open that address; it only installs a signed app.</p>`
     + '</div></body></html>');
 });
 

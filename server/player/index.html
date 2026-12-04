@@ -580,6 +580,10 @@
           }, 0);
         } else if (d.type === 'host:result') {
           console.log(`[host] ${d.action}: ${d.ok ? 'ok' : 'failed: ' + (d.error || 'unknown')}`);
+        } else if (d.type === 'host:key' && typeof d.key === 'string') {
+          // A remote key the shell's own document received (webOS keeps focus on the shell, not
+          // on this frame). setTimeout: same TDZ caution as host:ready above.
+          setTimeout(() => { try { if (typeof attractHostKey === 'function') attractHostKey(d.key); } catch (e) {} }, 0);
         }
       };
       window.addEventListener('message', (ev) => {
@@ -1556,6 +1560,25 @@
       try { return JSON.parse(localStorage.getItem(TRIGGERS_CACHE_KEY) || '[]') || []; } catch { return []; }
     }
     /*
+     * #1006: attract playlists ({ playlistId: items }) of interactive kiosk items, cached like the
+     * trigger definitions so the loop starts on a cold boot with no network. Seeded at declaration
+     * (ATTRACT_CACHE_KEY first, then the hoisted loader), for the same reason as `triggers`.
+     */
+    const ATTRACT_CACHE_KEY = 'rd_attract_cache' + SCREEN_SUFFIX;
+    let attractPlaylists = loadAttractCache();
+    function loadAttractCache() {
+      try {
+        const v = JSON.parse(localStorage.getItem(ATTRACT_CACHE_KEY) || 'null');
+        return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+      } catch (e) { return {}; }
+    }
+    function saveAttractCache(v) {
+      try {
+        if (v && Object.keys(v).length) localStorage.setItem(ATTRACT_CACHE_KEY, JSON.stringify(v));
+        else localStorage.removeItem(ATTRACT_CACHE_KEY);
+      } catch (e) { /* quota: the in-memory copy still plays */ }
+    }
+    /*
      * ⚠️ Compared by SIGNATURE, never by entering the item fingerprint. The fingerprint decides
      * RESTART-or-not, and a trigger edit must not send the screen back to item 1 (#234). This
      * mirrors layoutSig for exactly the same reason.
@@ -2000,6 +2023,8 @@
      * that is the only way the overlay can be seen at all. The playlist then carries on.
      */
     function kioskYield(why) {
+      // #1006: whatever covers the stage also ends an attract loop; the playlist carries on.
+      try { if (typeof attractEnd === 'function') attractEnd(why, 'advance'); } catch (e) {}
       if (!kioskLeaveStage(why)) return;
       console.log('[Kiosk] ' + why + ' — interactive page closed');
       const item = playlist[currentIndex];
@@ -2012,6 +2037,7 @@
       try {
         if (triggerActive) return true;
         if (screenIsOff) return true;
+        if (attractOn) return true;   // #1006: the attract loop covers the page until the first touch
         if (pipCurrent && kiosk && typeof kiosk.capability === 'function' && kiosk.capability() === 'playback.web_interactive') return true;
       } catch (e) { return false; }
       return false;
@@ -2047,6 +2073,188 @@
         return;
       }
       nextItem();
+    }
+
+    // ==================== #1006 idle attract loop ====================
+    /*
+     * After N minutes with nobody touching an interactive kiosk item, play the widget's attract
+     * playlist (attract_playlists in the payload, cached like triggers so it starts offline) over
+     * the stage; the first touch brings the kiosk home back. The rules are KioskLogic.parseAttract /
+     * AttractClock (lib/kiosk-logic.js, shared/kiosk-attract-vectors.json); this is the glue.
+     *
+     * It never touches the #473 hold: the clock is BLOCKED while a visitor session holds the
+     * playlist, so the loop only starts after the session's own idle reset has released it. While
+     * the loop runs the base playlist does not advance (the kiosk item stays current underneath),
+     * so the touch that ends it always lands on the kiosk home, fresh at its start page.
+     *
+     * The touch that wakes the screen is swallowed by a shield above everything (#attractShield),
+     * which stays up a moment after the last input of that gesture, so the same finger never
+     * presses the button that appears under it.
+     */
+    function attractCfgFor(item) {
+      try {
+        if (!window.KioskLogic || !window.KioskLogic.parseAttract || !kioskConfigFor(item)) return null;
+        return window.KioskLogic.parseAttract(item.widget_type, item.widget_config);
+      } catch (e) { return null; }
+    }
+    function attractKeyOf(item, cfg) {
+      return cfg && item ? [kioskKeyOf(item), cfg.playlistId, cfg.idleMs, cfg.quietStart, cfg.quietEnd].join('|') : null;
+    }
+    function attractMinuteNow() {
+      // ScheduleEval exports it as _localParts (the same zone rule schedules use).
+      try { if (window.ScheduleEval && ScheduleEval._localParts) return ScheduleEval._localParts(Date.now(), playerTimezone).min; } catch (e) { /* bad zone: device clock */ }
+      const d = new Date();
+      return d.getHours() * 60 + d.getMinutes();
+    }
+    function attractLog(msg, key) {
+      if (key) { const now = Date.now(); if (attractLogged[key] && now - attractLogged[key] < 600000) return; attractLogged[key] = now; }
+      console.log('[Kiosk] ' + msg);
+    }
+    /** Every attract item this screen holds, so the offline cache keeps their media. */
+    function attractItemsAll() {
+      const out = [];
+      for (const k of Object.keys(attractPlaylists || {})) for (const i of (attractPlaylists[k] || [])) if (i) out.push(i);
+      return out;
+    }
+    /** The media that must survive the worker's prune besides the playlist: trigger and attract items. */
+    function pinExtras() { return triggerItems(triggers).concat(attractItemsAll()); }
+    /** Called on every touch the kiosk engine reports (a session starting or ending counts). */
+    function attractNoteTouch() {
+      try { if (attractClock) attractClock.touch(Date.now()); } catch (e) { /* never break a touch */ }
+    }
+    function attractTick() {
+      try {
+        const item = playlist[currentIndex];
+        const key = attractKeyOf(item, attractCfgFor(item));
+        if (attractOn) {
+          // The settings changed under a running loop (the widget was edited, or the item left).
+          if (key !== attractKey) { attractEnd('kiosk settings changed', 'resume'); return; }
+        } else if (key !== attractKey) {
+          attractKey = key;
+          attractCfg = key ? attractCfgFor(item) : null;
+          attractClock = attractCfg ? new window.KioskLogic.AttractClock(attractCfg, Date.now()) : null;
+        }
+        if (!attractClock) return;
+        // The clock only runs while the kiosk home is really on screen.
+        if (!attractOn && !(kiosk && kiosk.isShowingItem(kioskKeyOf(item)))) { attractClock.reset(Date.now()); return; }
+        const blocked = !!kioskHeld || kioskPrivacy();
+        const r = attractClock.tick(Date.now(), attractMinuteNow(), blocked);
+        if (r === 'start') attractStart(attractCfg);
+        else if (r === 'stop') attractEnd('quiet hours began', 'resume');
+      } catch (e) { /* the next tick tries again */ }
+    }
+    function attractStart(cfg) {
+      const list = attractPlaylists && attractPlaylists[cfg.playlistId];
+      // YouTube is dropped as for triggers: the embed is a singleton shared with the base playlist.
+      const items = (Array.isArray(list) ? list : []).filter((i) => i && !(i.mime_type === 'video/youtube' || i.youtube_id));
+      const container = document.getElementById('pipContainer');
+      if (!items.length || !container) {
+        attractLog('attract playlist is empty on this screen, staying on the kiosk page', 'empty:' + cfg.playlistId);
+        attractClock.reset(Date.now());
+        return;
+      }
+      kioskLeaveStage('attract loop');   // nobody is using it: the clock never starts during a session
+      if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
+      attractOn = true;
+      const box = document.createElement('div');
+      box.className = 'attract-box';
+      box.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;background:#000;overflow:hidden;';
+      box.__stOverlay = true;
+      container.appendChild(box);
+      attractBox = box;
+      attractShieldUp();
+      try {
+        showZoneItem({ id: '__attract__' }, box, items, 0, attractTimers);
+      } catch (e) {
+        console.warn('[Kiosk] attract loop failed to render: ' + ((e && e.message) || e));
+        attractEnd('render failed', 'resume');
+        return;
+      }
+      attractLog('attract loop started (' + items.length + ' item(s), ' + cfg.idleMin + ' min without a touch)');
+    }
+    /*
+     * End the loop. then = 'resume' (show the kiosk home again: a touch, quiet hours), 'advance' (the
+     * stage is being covered by something else; let the playlist carry on as kioskYield does), or
+     * 'none' (the caller is replacing playback itself).
+     */
+    function attractEnd(why, then) {
+      if (!attractOn) return;
+      attractOn = false;
+      for (const k in attractTimers) { try { clearTimeout(attractTimers[k]); } catch (e) {} }
+      attractTimers = {};
+      const box = attractBox; attractBox = null;
+      try {
+        if (box) {
+          box.querySelectorAll('video').forEach((v) => { try { v.onended = null; v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} });
+          box.remove();
+        }
+      } catch (e) { /* gone */ }
+      // A touch keeps the shield up a moment longer (it swallows the rest of the gesture).
+      if (why !== 'touched') attractShieldDown();
+      if (attractClock) attractClock.reset(Date.now());
+      attractLog('attract loop ended (' + why + ')');
+      if (then === 'resume') kioskResume();
+      else if (then === 'advance') {
+        const item = playlist[currentIndex];
+        if (item && kioskConfigFor(item) && !advanceTimer) scheduleAdvance(nextItem, (item.duration_sec || 30) * 1000);
+      }
+    }
+    function attractShieldUp() {
+      attractShieldDown();
+      const sh = document.createElement('div');
+      sh.id = 'attractShield';
+      sh.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;background:transparent;touch-action:none;cursor:pointer;';
+      const swallow = (e) => {
+        try { e.preventDefault(); } catch (x) { /* passive */ }
+        try { e.stopPropagation(); } catch (x) { /* ignore */ }
+        if (attractOn) {
+          if (attractClock) attractClock.touch(Date.now());
+          attractEnd('touched', 'resume');
+        }
+        // Up for a moment after the LAST input of the gesture, then gone.
+        clearTimeout(attractShieldTimer);
+        attractShieldTimer = setTimeout(attractShieldDown, (window.KioskLogic && window.KioskLogic.ATTRACT_WAKE_SHIELD_MS) || 800);
+      };
+      ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click', 'contextmenu'].forEach((t) => {
+        try { sh.addEventListener(t, swallow, { capture: true, passive: false }); } catch (e) { sh.addEventListener(t, swallow, true); }
+      });
+      // A remote or keyboard key wakes it too (a TV remote sends keys, not touches), and is swallowed
+      // the same way so it never reaches the kiosk page. Escape is not swallowed: it ends the loop at
+      // once (shield down) and goes on to open the settings PIN; while that prompt is open, keys are its.
+      const swallowKey = (e) => {
+        if (e && e.key === 'Escape') { if (attractOn) attractEnd('settings key', 'resume'); return; }
+        try { if (pinPromptOpen) return; } catch (x) { /* not initialised yet */ }
+        swallow(e);
+      };
+      document.addEventListener('keydown', swallowKey, true);
+      document.addEventListener('keyup', swallowKey, true);
+      sh.__keyOff = () => {
+        document.removeEventListener('keydown', swallowKey, true);
+        document.removeEventListener('keyup', swallowKey, true);
+      };
+      document.body.appendChild(sh);
+      attractShield = sh;
+    }
+    /*
+     * A key a shell forwarded (host:key: webOS keeps keyboard focus on its own document, so the
+     * player frame never sees the remote). Same effect as a key on this document: Escape ends the
+     * loop for the settings PIN, any other key wakes a running loop, and outside the loop a key
+     * only restarts the idle clock.
+     */
+    function attractHostKey(key) {
+      if (key === 'Escape') { if (attractOn) attractEnd('settings key', 'resume'); return; }
+      if (!attractOn) { attractNoteTouch(); return; }
+      if (attractClock) attractClock.touch(Date.now());
+      attractEnd('touched', 'resume');
+      clearTimeout(attractShieldTimer);
+      attractShieldTimer = setTimeout(attractShieldDown, (window.KioskLogic && window.KioskLogic.ATTRACT_WAKE_SHIELD_MS) || 800);
+    }
+    function attractShieldDown() {
+      clearTimeout(attractShieldTimer);
+      attractShieldTimer = null;
+      const sh = attractShield; attractShield = null;
+      try { if (sh && sh.__keyOff) sh.__keyOff(); } catch (e) { /* listeners already gone */ }
+      try { if (sh) sh.remove(); } catch (e) { /* gone */ }
     }
     // The BrightSign host's top-level kiosk widget, when autorun.brs announced it (probe-result
     // kiosk_toplevel). Anything else — a browser, webOS, a host that never said so — is framed.
@@ -2533,10 +2741,25 @@
     const kioskQueue = window.KioskPlayer
       ? new window.KioskPlayer.SessionQueue(kioskStorage, 'st_kiosk_sessions' + SCREEN_SUFFIX) : null;
     const kioskHeldErrors = window.KioskPlayer ? new window.KioskPlayer.ErrorHold() : null;
+    // #1006 idle attract loop state (see attractTick). Above Boot for the same TDZ reason.
+    let attractOn = false;
+    let attractKey = null;
+    let attractCfg = null;
+    let attractClock = null;
+    let attractBox = null;
+    let attractShield = null;
+    let attractShieldTimer = null;
+    let attractTimers = {};                 // its OWN store, like triggerTimers
+    const attractLogged = {};
+    setInterval(() => { try { attractTick(); } catch (e) {} }, 2000);
     const kiosk = (window.KioskPlayer && window.KioskLogic) ? window.KioskPlayer.create({
       logic: window.KioskLogic, win: window, doc: document,
       container: () => document.getElementById('playerContainer'),
-      hold: kioskHold, release: kioskRelease, skip: kioskSkip,
+      // #1006: a session starting or ending is a touch for the attract clock. Hold and release
+      // themselves are unchanged.
+      hold: () => { attractNoteTouch(); kioskHold(); },
+      release: () => { attractNoteTouch(); kioskRelease(); },
+      skip: kioskSkip,
       report: sendKioskError,
       sessionEnd: (r) => { if (kioskQueue) kioskQueue.add(r); flushKioskSessions(); },
       storage: kioskStorage, keySuffix: SCREEN_SUFFIX,
@@ -7049,6 +7272,7 @@
       // #473: a playlist update mid-session would restart the item under someone filling in a form.
       // Parked (latest wins) and applied by kioskRelease(). A suspension is not parked.
       if (data && data.suspended) {
+        try { if (typeof attractEnd === 'function') attractEnd('suspended', 'none'); } catch (e) {}
         try { if (kiosk && kiosk.isShowing()) kiosk.hide(); } catch (e) {}
         if (typeof kioskDropHold === 'function') kioskDropHold();   // the suspension replaces playback
       } else if (typeof kioskHeld !== 'undefined' && kioskHeld && interruptChanged(playlist, data && data.assignments)) {
@@ -7307,13 +7531,27 @@
           console.log('[trigger] ' + triggers.length + ' definition(s) synced');
         }
       }
+      // #1006: the attract playlists. Absent = none (the server sends the key only when there is one).
+      {
+        const nextAttract = data.attract_playlists && typeof data.attract_playlists === 'object' && !Array.isArray(data.attract_playlists)
+          ? data.attract_playlists : {};
+        if (JSON.stringify(nextAttract) !== JSON.stringify(attractPlaylists)) {
+          attractPlaylists = nextAttract;
+          saveAttractCache(nextAttract);
+          triggersRepin = true;   // the same re-pin path: their media must not be pruned
+        }
+      }
 
       // A new site cache (or token, or digest) re-pins through the same path as a trigger change, so
       // media this screen does not hold yet is tried from the cache without waiting for a new playlist.
       if (siteCacheChanged) triggersRepin = true;
 
       // 3.0 campaigns: a payload carrying `campaign` is played by the campaign engine instead.
-      if (adoptCampaign(data)) return;
+      if (adoptCampaign(data)) {
+        // #1006: the campaign engine owns the stage now; an attract loop must not stay over it.
+        try { attractEnd('campaign started', 'none'); } catch (e) {}
+        return;
+      }
 
       if (newFp === oldFp && playlist.length > 0 && !wallChanged && !layoutChanged) {
         console.log('Playlist unchanged');
@@ -7407,12 +7645,13 @@
          */
         if (triggersRepin) {
           requestOfflineCache(Array.isArray(data.assignments) ? data.assignments : playlist,
-                              triggerItems(triggers));
+                              pinExtras());
         }
         return;
       }
 
       console.log('Playlist changed, updating');
+      try { attractEnd('playlist changed', 'none'); } catch (e) {}
       // Capture old state BEFORE mutating so continuity logic can find what was playing.
       const identityOf = itemIdentity;
       const oldPlaylist = playlist;
@@ -7437,7 +7676,7 @@
       // ⚠️ Trigger media travels in the SAME call, because this list is declared complete and the
       // worker prunes everything absent from it. Omitting them deletes them.
       requestOfflineCache(Array.isArray(data.assignments) ? data.assignments : playlist,
-                          triggerItems(triggers));
+                          pinExtras());
       // #157: a fresh structural update supersedes any pending deferred rotation; the branches
       // below re-arm it only if the current item was removed while live in solo playback.
       deferredRotation = false;
@@ -7811,6 +8050,7 @@
       // clears the hold before it advances.
       // typeof: playback tests extract this function on its own, without the kiosk state.
       if (typeof kioskHeld !== 'undefined' && kioskHeld) { console.log('[Kiosk] advance ignored — a visitor is using the interactive page'); return; }
+      if (typeof attractOn !== 'undefined' && attractOn) return;   // #1006: the attract loop keeps the kiosk item current
       if (typeof accountSuspension !== 'undefined' && accountSuspension) return;   // a stray advance timer must not end/log/advance under the card
       if (typeof campaignActive === 'function' && campaignActive()) return;   // 3.0: the campaign engine owns the stage
       // #649: a bundle's skip has already retracted its play (fullscreenBundleSkip). Any other way an
@@ -8998,6 +9238,11 @@
 
     function renderVideoBuffered(item) {
       const src = mediaUrl(item);
+      // A still-loading widget swap belongs to the item being left (as in renderImageBuffered). Left
+      // alone, its late reveal tears down "current" media, moves renderSeq and strands this clip as
+      // stale before it attaches: the old widget stays up with no advance until the 5-minute refresh.
+      // (Kept after `const src` so samsung-sssp3/prepare.js's native hook still matches.)
+      discardPendingSwap();
       const t = item.transition;
       // Decided ONCE: snapshots exist only to feed a wipe. Every plain boundary used to pay two
       // full-stage canvas readbacks (~8MB at 1080p, ~33MB at 4K) on the main thread at the exact
@@ -10284,7 +10529,7 @@
       playlist = Array.isArray(data.assignments) ? data.assignments : [];
       if (playlist.length) savePlaylistCache(playlist);
       saveCampaignCache(c);
-      requestOfflineCache((Array.isArray(data.assignments) ? data.assignments : []).concat(campaignItemsOf(c)), triggerItems(triggers));
+      requestOfflineCache((Array.isArray(data.assignments) ? data.assignments : []).concat(campaignItemsOf(c)), pinExtras());
       if (campaign && campaign.sig === campaignSig(c)) { console.log('[campaign] unchanged'); return true; }
       startCampaign(c);
       return true;
@@ -10317,6 +10562,9 @@
      */
     function renderHold(item) {
       if (holdMode(item) === 'freeze') {
+        // Freeze keeps what is on screen, so nothing tears down: drop a still-loading widget swap
+        // (it belongs to the item being left) or its late reveal shows over the hold.
+        discardPendingSwap();
         if (currentVideoEl) { try { currentVideoEl.pause(); } catch (e) {} currentVideoEl = null; }
       } else {
         teardownCurrentMedia();
@@ -11452,7 +11700,7 @@
         navigator.serviceWorker.ready.then(() => {
           try {
             if (Array.isArray(playlist) && playlist.length) {
-              requestOfflineCache(playlist, triggerItems(triggers));
+              requestOfflineCache(playlist, pinExtras());
             }
           } catch (e) { console.warn('[cache] boot pin failed: ' + ((e && e.message) || e)); }
         }).catch(() => { /* no controller yet; the next playlist update pins */ });

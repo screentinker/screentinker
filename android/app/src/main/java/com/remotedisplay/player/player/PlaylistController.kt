@@ -290,6 +290,8 @@ class PlaylistController(
     private var held = false
     private var parkedUpdate: Pair<JSONArray, String>? = null
     val isFollower: Boolean get() = wallFollower
+    /** #1006: a visitor's session holds the playlist (the attract loop never starts over it). */
+    val isHeld: Boolean get() = held
 
     private var heldKey: String? = null
 
@@ -299,6 +301,21 @@ class PlaylistController(
         heldKey = currentItem?.itemKey
         cancelAdvance()
         Log.i("PlaylistController", "held on current item (interactive session)")
+    }
+
+    /*
+     * #1006: the idle attract loop covers the screen. The base waits on the kiosk item (no advance)
+     * until the loop ends; a wake replays the item so the kiosk home comes back fresh. Separate from
+     * the hold: updates are NOT parked, and a new item ends the loop (MainActivity disarms it).
+     */
+    private var attractFrozen = false
+
+    fun freezeForAttract() { attractFrozen = true; cancelAdvance() }
+
+    fun unfreezeForAttract(replay: Boolean) {
+        if (!attractFrozen) return
+        attractFrozen = false
+        if (replay && isRunning) playCurrentItem()
     }
 
     /** Clear a hold WITHOUT advancing (the caller is about to replace playback anyway). */
@@ -769,6 +786,7 @@ class PlaylistController(
 
     fun stop() {
         held = false; heldKey = null; parkedUpdate = null   // a stop ends any interactive hold
+        attractFrozen = false
         isRunning = false
         cancelAdvance()
         cancelRetry()
@@ -787,7 +805,7 @@ class PlaylistController(
     }
 
     fun next() {
-        if (held) return
+        if (held || attractFrozen) return
         // #649: any end but a bundle's own skip, after a real run, closes the skip guard's pass.
         if (!skipAdvancing) skipGuard.ended(System.currentTimeMillis() - itemStartedAt)
         // #157: a deferred rotation-out — the just-finished item was removed (expired) while live.
@@ -1007,7 +1025,7 @@ class PlaylistController(
 
     private fun scheduleAdvance(delayMs: Long) {
         cancelAdvance()
-        if (held) return
+        if (held || attractFrozen) return
         // Backstop: never busy-loop, even if a future caller passes a tiny/zero delay.
         val safeDelayMs = maxOf(delayMs, MIN_ADVANCE_MS)
         advanceRunnable = Runnable { next() }
@@ -1034,11 +1052,7 @@ class PlaylistController(
                     effectiveTimezone,
                     ScheduleEval.windowOf(item.playFrom, item.playUntil)
                 )) false
-            else when (item.playWhen?.type) {
-                "tag" -> ScheduleEval.tagOk(item.playWhen, item.tags)
-                "meta" -> ScheduleEval.conditionOk(item.playWhen, item.meta ?: org.json.JSONObject())
-                else -> ScheduleEval.conditionOk(item.playWhen, item.dataBag)
-            }
+            else ScheduleEval.playWhenOk(item.playWhen, item.tags, item.meta, item.dataBag)
         } catch (e: Throwable) { true }
 
     // #group-sync schedule engine. Lay the deterministic playlist (each active item occupies a

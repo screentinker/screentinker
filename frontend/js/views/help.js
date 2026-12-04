@@ -1,4 +1,5 @@
 import { t } from '../i18n.js';
+import { esc } from '../utils.js';
 
 // The public how-to for the three cards that link to it (frontend/guides/).
 const WLT_GUIDE = '/guides/digital-signage-widgets-layouts-transitions.html';
@@ -31,7 +32,7 @@ export function render(container) {
           <ol style="padding-left:20px;list-style:decimal;margin-top:8px">
             ${guide.steps.map(s => `<li style="color:var(--text-secondary);font-size:13px;line-height:1.8">${s}</li>`).join('')}
           </ol>
-          ${guide.link ? `<a href="${guide.link}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;font-size:13px">Read the full guide, with screenshots &rarr;</a>` : ''}
+          ${guide.link ? `<a href="${guide.link}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;font-size:13px">${esc(t('help.full_guide'))} &rarr;</a>` : ''}
         </div>
       `).join('')}
     </div>

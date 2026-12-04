@@ -33,6 +33,8 @@ const MAX_ELEMENTS = 40;
 const MAX_SLIDE_VIDEOS = 2;
 const MAX_FIELD_CHARS = 2000;
 const MAX_FIELDS = 60;
+// A value a visibility condition reads is compared, never shown: a date, a number, a status word.
+const MAX_VIS_VALUE = 500;
 
 /*
  * The entrance vocabulary, as CSS keyframe names.
@@ -90,6 +92,7 @@ const EASINGS = Object.freeze({
  */
 const slideFonts = require('./slide-fonts');
 const { FIX_HOUR_CYCLE_JS } = require('./hour-cycle');
+const slideVis = require('./slide-visibility');
 
 /*
  * ⚠️ FOUR FLAGS, AND `text` AND `glyphs` ARE NOT THE SAME QUESTION.
@@ -477,6 +480,12 @@ function normalizeSlide(raw) {
        * without one normalizes to exactly the object it always did.
        */
       ...(IMAGE_DS_KINDS.has(kind) && dsImages.normalizeBinding(src.content_ds) ? { contentDs: dsImages.normalizeBinding(src.content_ds) } : {}),
+      /*
+       * "Show this element when ...": a data field, a time or a weekday (lib/slide-visibility.js).
+       * Present only when set, so a slide without one normalizes to exactly the object it always
+       * did and its page stays byte for byte the same (screens cache it by widget_rev).
+       */
+      ...(slideVis.normalize(src.visible_when) ? { visibleWhen: slideVis.normalize(src.visible_when) } : {}),
       style: {
         color: color(style.color, '#FFFFFF'),
         /*
@@ -891,6 +900,12 @@ const MEDIA_SCRIPT = `<script>
     var m = /url\\(["']?([^"')]+)/.exec(el.style.backgroundImage || ''); if (!m) return false;
     var probe = new Image(); probe.src = m[1]; return probe.complete && probe.naturalWidth > 0;
   }
+  function hiddenByCondition(el) {
+    for (var n = el; n && n.nodeType === 1; n = n.parentNode) {
+      if ((' ' + n.className + ' ').indexOf(' vh ') >= 0) return true;
+    }
+    return false;
+  }
   window.addEventListener('message', function (ev) {
     var d = ev.data;
     if (!d || d.type !== 'st-slide-media-reply' || ev.source !== window.parent || !d.files) return;
@@ -900,7 +915,8 @@ const MEDIA_SCRIPT = `<script>
       var u; try { u = URL.createObjectURL(b); } catch (e) { continue; }
       if (el.tagName === 'IMG' || el.tagName === 'VIDEO') {
         el.src = u;
-        if (el.tagName === 'VIDEO' && el.play) { try { var p = el.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+        // Not a video an element condition hides (class vh): it stays paused until shown.
+        if (el.tagName === 'VIDEO' && el.play && !hiddenByCondition(el)) { try { var p = el.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
       } else el.style.backgroundImage = 'url("' + u + '")';
     }
   });
@@ -1066,6 +1082,10 @@ ${FIX_HOUR_CYCLE_JS}
 (function () {
   var els = document.querySelectorAll('.live');
   if (!els.length) return;
+  // The screen's zone for a clock or date that names none of its own: data-st-ctz on the stage, its
+  // own attribute (not the conditions' data-st-tz, which also carries the unknown 'UTC' default).
+  var stageTz = '';
+  try { var stageEl = document.querySelector('.stage'); stageTz = (stageEl && stageEl.getAttribute('data-st-ctz')) || ''; } catch (e) { /* no zone: the panel's own */ }
   function at(el, n, d) { var v = el.getAttribute(n); return v === null || v === '' ? d : v; }
   function opts(el, kind) {
     var o;
@@ -1119,7 +1139,7 @@ ${FIX_HOUR_CYCLE_JS}
   function text(el, kind, now) {
     if (kind === 'countdown') return span(el, now);
     var loc = at(el, 'data-loc', '') || undefined;
-    var tz = at(el, 'data-tz', '');
+    var tz = at(el, 'data-tz', '') || stageTz;
     var o = opts(el, kind);
     if (kind === 'clock') o = fixHourCycle(loc, o);   // lib/hour-cycle.js: 12-hour never shows 00:38
     var when = new Date(now);
@@ -1167,6 +1187,66 @@ const PATCH_SCRIPT = `<script>
     if(!d||d.type!=='st-ds-patch'||!d.fields||typeof d.fields!=='object') return;
     var applied=apply(d.fields);
     try{ (ev.source||window.parent).postMessage({type:'st-ds-patch-ack',id:d.id,applied:applied},'*'); }catch(e){}
+  });
+})();
+</script>`;
+
+/*
+ * "Show this element when ..." on the screen itself (lib/slide-visibility.js).
+ *
+ * ⚠️ THE PAGE RE-EVALUATES; THE SERVER ONLY PAINTS THE FIRST FRAME. A slide page is cached for a
+ * year by its rev and re-rendered only when its data changes, so a condition like "now between
+ * start and end" decided once on the server would never flip at 14:00. The server marks hidden
+ * elements `vh` so the first paint is right (and stays right on an engine whose script never
+ * runs); this script then runs the same evaluator every second, in the screen's zone, and again
+ * when a data patch (#790) brings new values. No player change: everything is in the page.
+ *
+ * The evaluator's own source is inlined, so the screen runs exactly the code the tests cover.
+ * Values travel as JSON in an escaped attribute and are only ever compared, never inserted.
+ */
+const VIS_SOURCE = require('node:fs').readFileSync(require.resolve('./slide-visibility'), 'utf8');
+// security-ok(server-html-interp): VIS_SOURCE is this repository's own lib/slide-visibility.js read at load, no request data; the tests pin it free of any closing-tag sequence
+const VIS_SCRIPT = `<script>
+${VIS_SOURCE}
+(function(){
+  var V=window.STSlideVis, stage=document.querySelector('.stage');
+  if(!V||!stage) return;
+  var vals={}, tz=stage.getAttribute('data-st-tz')||'';
+  try{ vals=JSON.parse(stage.getAttribute('data-st-vv')||'{}')||{}; }catch(e){ vals={}; }
+  var els=document.querySelectorAll('[data-st-vc]'), conds=[];
+  for(var i=0;i<els.length;i++){ var c=null; try{ c=JSON.parse(els[i].getAttribute('data-st-vc')); }catch(e){} conds.push(c); }
+  var was=[];
+  // A hidden video is paused so it gives its hardware decoder back; it plays again once shown.
+  function media(el,show){
+    var vs=el.getElementsByTagName('video');
+    for(var j=0;j<vs.length;j++){
+      try{
+        if(!show) vs[j].pause();
+        else if(vs[j].paused){ var pr=vs[j].play(); if(pr&&typeof pr.then==='function') pr.then(null,function(){}); }
+      }catch(e){}
+    }
+  }
+  function run(){
+    var now=new Date().getTime();
+    for(var i=0;i<els.length;i++){
+      var show=conds[i]?V.evaluate(conds[i],vals,now,tz):true, cls=' '+els[i].className+' ';
+      var hidden=cls.indexOf(' vh ')>=0;
+      if(show&&hidden) els[i].className=cls.replace(' vh ',' ').replace(/^\\s+|\\s+$/g,'');
+      else if(!show&&!hidden) els[i].className+=' vh';
+      // Hidden: paused again every tick (a no-op once paused), so nothing that starts it meanwhile
+      // (the offline media swap, an autoplay retry) keeps it running out of sight.
+      if(was[i]!==show){ was[i]=show; media(els[i],show); }
+      else if(!show) media(els[i],false);
+    }
+  }
+  run();
+  setInterval(run,1000);
+  window.addEventListener('message',function(ev){
+    var d=ev.data;
+    if(!d||d.type!=='st-ds-patch'||!d.fields||typeof d.fields!=='object') return;
+    var hit=false;
+    for(var k in d.fields){ if(Object.prototype.hasOwnProperty.call(d.fields,k)&&Object.prototype.hasOwnProperty.call(vals,k)){ vals[k]=d.fields[k]; hit=true; } }
+    if(hit) run();
   });
 })();
 </script>`;
@@ -1294,8 +1374,50 @@ function renderSlideHtml(rawConfig, opts = {}) {
     return `'${f.css_family}', ${generic}`;
   };
 
+  /*
+   * "Show this element when ..." (lib/slide-visibility.js). The values the conditions read, raw,
+   * keyed 'slug.key' like the #790 field patch, with null for a field that has no value yet so a
+   * later patch can still fill it. Only computed when an element has a condition: every other
+   * slide renders byte for byte as before.
+   */
+  const visConds = slide.elements.map((e) => e.visibleWhen || null);
+  const hasVis = visConds.some(Boolean);
+  const screenTz = typeof opts.timezone === 'string' && opts.timezone.length <= 64 && TZ_RE.test(opts.timezone)
+    ? opts.timezone : '';
+  const visTz = hasVis ? screenTz : '';
+  /*
+   * A clock or date with no zone of its own shows the SCREEN's zone (the one schedules and the
+   * conditions above use), not the panel's OS clock zone, which on signage is often UTC or whatever
+   * the installer left (3.3.0 emulator pass). It rides the stage as data-st-ctz, separate from the
+   * conditions' data-st-tz, because only a KNOWN zone may move a clock (see clockTimezone below).
+   */
+  // opts.clockTimezone (the /render route) is the screen's zone only when it is KNOWN: a device left
+  // on the default 'UTC' that never reported its OS zone would otherwise turn a correct local clock
+  // into UTC. Callers that pass only `timezone` (tests, previews with a zone) use that.
+  const clockZone = opts.clockTimezone !== undefined ? opts.clockTimezone : opts.timezone;
+  const clockTz = typeof clockZone === 'string' && clockZone.length <= 64 && TZ_RE.test(clockZone) ? clockZone : '';
+  const liveTz = clockTz && slide.elements.some((e) => (e.kind === 'clock' || e.kind === 'date') && !(e.cfg && e.cfg.tz))
+    ? clockTz : '';
+
+  const visNow = Number.isFinite(opts.now) ? opts.now : Date.now();
+  const visValues = {};
+  for (const c of visConds) {
+    for (const tag of slideVis.refs(c)) {
+      const k = slideVis.tagKey(tag);
+      if (!k || Object.prototype.hasOwnProperty.call(visValues, k)) continue;
+      const m = /^\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}\}$/.exec(tag);
+      let v;
+      try { v = resolveData && m ? resolveData(m[1], m[2]) : undefined; } catch (_) { v = undefined; }
+      if (typeof v === 'string') v = v.slice(0, MAX_VIS_VALUE);
+      else if (typeof v !== 'number' && typeof v !== 'boolean') v = null;
+      visValues[k] = v;
+    }
+  }
+
   // Decoders left for element videos once a background video has taken its one.
   let videoBudget = MAX_SLIDE_VIDEOS - (slide.backgroundVideoContentId ? 1 : 0);
+  // Lettering elements with no artwork, set in type instead (#1072): they need their face emitted.
+  const typedLettering = new Set();
   const body = slide.elements.map((e) => {
     const s = e.style;
     const css = [
@@ -1375,6 +1497,28 @@ function renderSlideHtml(rawConfig, opts = {}) {
        * and the one thing we reliably know about the picture is what it was asked to say.
        */
       const words = escapeHtml(fields[e.slot] || '');
+      /*
+       * #1072: NO ARTWORK, SO SET THE WORDS IN TYPE. A lettering element without its picture (added
+       * from the palette before generating, or whose upload is gone) used to be the quiet empty box a
+       * missing photo gets, and the words, the one thing we know it should say, never reached the
+       * screen. Centred in the element's own colour, size and font, the same fallback the layered
+       * generator takes when lettering cannot be generated. Empty words keep the placeholder.
+       */
+      if (!url && words) {
+        typedLettering.add(e);
+        css.push(
+          `color:${s.color}`,
+          `font-family:${fontFamilyFor(s.font)}`,
+          `font-size:${s.size}cqw`,
+          `font-weight:${s.weight}`,
+          'text-align:center',
+          // The -webkit- forms first, for the older TV engines (Tizen 2.x/3.x, webOS 3) this also plays on.
+          'display:-webkit-flex', 'display:flex', '-webkit-align-items:center', 'align-items:center',
+          '-webkit-justify-content:center', 'justify-content:center',
+        );
+        // security-ok(server-html-interp): css holds the same normalizeSlide values the plain text branch below emits (validated colour, allowlisted font stack, clamped numbers) plus fixed literals; words is escapeHtml'd above
+        return `<div class="e t" style="${css.filter(Boolean).join(';')}">${words}</div>`;
+      }
       const inner = url
         ? `<img class="fit"${cidAttr(url, e.contentId)} src="${escapeHtml(url)}" alt="${words}">`
         : `<div class="ph"></div>`;
@@ -1434,6 +1578,13 @@ function renderSlideHtml(rawConfig, opts = {}) {
     }
     return `<div class="e t" style="${css.filter(Boolean).join(';')}">${escapeHtml(fields[e.slot] || '')}</div>`;
   }).map((html, i) => {
+    // A condition rides as data on the element; `vh` hides it until (or while) it does not hold.
+    const cond = visConds[i];
+    if (cond) {
+      const shown = slideVis.evaluate(cond, visValues, visNow, visTz);
+      // security-ok(server-html-interp): the condition is normalizeSlide's output (allowlisted ops, tags matched by a strict regex, a 200-char value) and is escapeHtml'd as a whole
+      html = html.replace(/^<div class="e/, `<div data-st-vc="${escapeHtml(JSON.stringify(cond))}" class="e${shown ? '' : ' vh'}`);
+    }
     /*
      * An exit is carried as data and armed by EXIT_SCRIPT, never written into the style above: when
      * it starts depends on how long THIS mount of the slide stays up, which only the player knows
@@ -1446,7 +1597,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
     const attr = `data-st-x="${EXIT_ANIMATIONS[x.animation]}" data-st-xd="${x.duration}" data-st-xl="${x.lead}"`
       + ` data-st-xe="${escapeHtml(EASINGS[x.easing])}" data-st-xi="${m ? m.delay + m.duration : 0}"`;
     // security-ok(server-html-interp): attr is built from normalizeSlide's output only: a name from the fixed EXIT_ANIMATIONS map, clamped numbers, and an escapeHtml'd easing
-    return html.replace(/^<div class="e/, `<div ${attr} class="e`);
+    return html.replace(/^<div /, `<div ${attr} `);
   }).join('\n    ');
 
   /*
@@ -1480,7 +1631,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
      * Caught by looking at the emitted HTML, not by reading this function.
      */
     slide.elements
-      .filter((e) => KINDS[e.kind] && KINDS[e.kind].glyphs)
+      .filter((e) => (KINDS[e.kind] && KINDS[e.kind].glyphs) || typedLettering.has(e))
       .map((e) => (slideFonts.isCustom(e.style.font)
         ? (customs.get(e.style.font) ? null : slideFonts.DEFAULT_FAMILY)
         : e.style.font))
@@ -1562,7 +1713,13 @@ function renderSlideHtml(rawConfig, opts = {}) {
      overflow:hidden clips to the stage rather than to the page, so nothing spills into the bars. */
   .stage { position:relative; width:100%; height:100%; overflow:hidden;
            background:${slide.transparent ? 'transparent' : slide.background}; container-type:size; }
-  .e { position:absolute; }
+  .e { position:absolute; }${hasVis ? `
+  /* An element whose "show when" does not hold right now (lib/slide-visibility.js). Each one
+     with a condition sits on its own layer: Android 7's WebView (Chrome 53) left a black band
+     where an element on the stage's layer was taken away, because it did not repaint what was
+     under it. On its own layer there is nothing to repaint; the layer is simply dropped. */
+  [data-st-vc] { will-change:transform; backface-visibility:hidden; -webkit-backface-visibility:hidden; }
+  .e.vh { display:none !important; }` : ''}
   /* Both fill the stage and sit beneath every element, in source order: photo, then scrim. */
   /* no-repeat matters: background-size:cover cannot compute a cover scale for an image with no
      intrinsic size (an SVG logo/wordmark, or an image whose dimensions have not loaded yet), and
@@ -1606,18 +1763,23 @@ function renderSlideHtml(rawConfig, opts = {}) {
   @keyframes st-zoom-out    { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:scale(.86) } }
   @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}
 </style></head>
-<body><div class="stage">
+<body><div class="stage"${hasVis
+    // security-ok(server-html-interp): a zone matched by TZ_RE and a JSON object of data values, both escapeHtml'd into attributes; the page only compares them
+    ? ` data-st-tz="${escapeHtml(visTz)}" data-st-vv="${escapeHtml(JSON.stringify(visValues))}"` : ''}${liveTz
+    // security-ok(server-html-interp): a zone matched by TZ_RE, escapeHtml'd into an attribute; the live script only formats with it
+    ? ` data-st-ctz="${escapeHtml(liveTz)}"` : ''}>
     ${bgLayers}
     ${body}
 </div>${fitScript}${slide.elements.some((e) => KINDS[e.kind].live) ? LIVE_SCRIPT : ''}${
   /data-st-cid=/.test(body) || /data-st-cid=/.test(bgLayers) ? MEDIA_SCRIPT : ''}${
   slide.elements.some((e) => e.exit) ? EXIT_SCRIPT : ''}${
   faces || customFaces ? FONT_SCRIPT : ''}${
-  fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}</body></html>`;
+  fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}${
+  hasVis ? VIS_SCRIPT : ''}</body></html>`;
 }
 
 module.exports = {
-  ANIMATIONS, EASINGS, KINDS,
+  ANIMATIONS, EASINGS, KINDS, TZ_RE,
   CLOCK_FORMATS, DATE_FORMATS, QR_EC, IMAGE_FITS,
   MAX_ELEMENTS, MAX_FIELD_CHARS, MAX_FIELDS, MAX_SLIDE_VIDEOS,
   normalizeSlide, settleTime, exitFitTime, renderSlideHtml, interpolateDataSources,
@@ -1625,5 +1787,5 @@ module.exports = {
   GRADIENT_TYPES, fillCss, gradientPaint,
   // Exported for tests: the QR matrix and the constant script are the two pieces whose properties
   // have to be asserted directly rather than inferred from a rendered document.
-  qrSvg, LIVE_SCRIPT, FONT_SCRIPT,
+  qrSvg, LIVE_SCRIPT, FONT_SCRIPT, VIS_SCRIPT,
 };

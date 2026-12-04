@@ -55,6 +55,8 @@ class Stage(QObject):
     kioskCardChanged = Signal()
     kioskHomeChanged = Signal()
     kioskSeqChanged = Signal()
+    attractVisibleChanged = Signal()
+    attractShieldChanged = Signal()
     audienceIndicatorChanged = Signal()
     # 3.0 screen share: the meeting-room code badge (ShareCode.qml); hidden while a share is on screen.
     shareCodeChanged = Signal()
@@ -73,6 +75,7 @@ class Stage(QObject):
         self._cb = engine_cb            # object with on_slot_event / on_slot_position / on_pip_closed / ...
         self.window = None
         self.kiosk = None               # ui/kiosk.KioskSession, set by it
+        self.attract = None             # ui/attract.AttractLoop, set by the app (#1006)
         # True while delivering a REMOTE (dashboard) touch/key: those must never start or keep alive
         # a visitor session (#473) — an operator testing the page would lock themselves out.
         self.synthetic_input = False
@@ -114,6 +117,10 @@ class Stage(QObject):
     kioskCard = Property(str, fget=_g("kioskCard", ""), notify=kioskCardChanged)
     kioskHome = Property(bool, fget=_g("kioskHome", False), notify=kioskHomeChanged)
     kioskSeq = Property(int, fget=_g("kioskSeq", 0), notify=kioskSeqChanged)
+    # #1006 idle attract loop (ui/attract.py): the loop is on screen / the wake touch is still being
+    # swallowed (Main.qml's attract catcher stays up while either is true).
+    attractVisible = Property(bool, fget=_g("attractVisible", False), notify=attractVisibleChanged)
+    attractShield = Property(bool, fget=_g("attractShield", False), notify=attractShieldChanged)
     # Audience counting is on (system/audience.py): a small camera icon in the corner, unless the org
     # turned the indicator off.
     audienceIndicator = Property(bool, fget=_g("audienceIndicator", False), notify=audienceIndicatorChanged)
@@ -206,6 +213,17 @@ class Stage(QObject):
         if self.kiosk and not self.synthetic_input:
             self.kiosk.overlay_tapped()
 
+    # --- #1006 attract loop: Main.qml's attract catcher -> ui/attract.py -------------------
+    @Slot()
+    def attractPressed(self):
+        if self.attract is not None and not self.synthetic_input:
+            self.attract.catcher_pressed()
+
+    @Slot()
+    def attractReleased(self):
+        if self.attract is not None:
+            self.attract.catcher_released()
+
     @Slot(str)
     def kioskConsole(self, message):
         if self.kiosk and message == "__stkiosk:media":
@@ -220,6 +238,10 @@ class Stage(QObject):
             # Qt delivers the press, so the tap meant for the overlay landed on the page underneath
             # (it followed a link in the first e2e run). The overlay's own MouseArea resumes instead.
             if self.kioskOverlay and ev.type() != QEvent.Type.KeyPress:
+                return False
+            # #1006: the touch that woke the attract loop (and any within its shield) is swallowed by
+            # the catcher, so it must not start a session on the page underneath either.
+            if self.attractVisible or self.attractShield:
                 return False
             try:
                 k.user_input()

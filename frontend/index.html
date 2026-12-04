@@ -31,7 +31,7 @@
   <!-- OAuth providers loaded on-demand by login.js when needed -->
 </head>
 <body>
-  <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="sidebar">
+  <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" data-i18n-aria-label="nav.toggle_menu" aria-expanded="false" aria-controls="sidebar">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
   </button>
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
@@ -56,7 +56,7 @@
       <!-- 3.0: Simple / Advanced view (components/ui-mode.js). Simple hides the power-user menu
            items (data-advanced) and page controls (data-advanced-ui); nothing is removed, and every
            page still opens from a link or bookmark. Saved per account. -->
-      <div class="ui-mode-switch" id="uiModeSwitch" role="radiogroup" aria-label="View" hidden>
+      <div class="ui-mode-switch" id="uiModeSwitch" role="radiogroup" aria-label="View" data-i18n-aria-label="nav.view_mode" hidden>
         <button type="button" role="radio" aria-checked="false" data-ui-mode="simple" data-i18n="nav.view_simple">Simple</button>
         <button type="button" role="radio" aria-checked="false" data-ui-mode="advanced" data-i18n="nav.view_advanced">Advanced</button>
         <button type="button" role="radio" aria-checked="false" data-ui-mode="broadcast" data-broadcast-only data-i18n="nav.view_broadcast">Broadcast</button>
@@ -488,7 +488,7 @@
       </div>
       <div class="version-status" id="versionStatus">
         <span id="versionLabel"></span>
-        <span class="version-badge" id="versionBadge" hidden>Update</span>
+        <span class="version-badge" id="versionBadge" hidden data-i18n="nav.update_badge">Update</span>
       </div>
     </div>
   </nav>
@@ -567,8 +567,8 @@
                 Seeed/Elecrow controller that needs flashing first; opens in a new top-level tab because
                 Web Serial requires one. The installer pre-fills this instance's server URL. -->
            <p style="font-size:11px;color:var(--text-muted,#64748b);margin-top:12px;line-height:1.5">
-             &#128268; Flashing a Seeed/Elecrow ESP32 controller (LED wall, e&#8209;paper, CrowPanel)?
-             <a href="/flash/" target="_blank" rel="noopener" style="color:var(--primary,#3b82f6);white-space:nowrap">Open the firmware installer &rarr;</a>
+             &#128268; <span data-i18n="add_display.flash_prompt">Flashing a Seeed/Elecrow ESP32 controller (LED wall, e&#8209;paper, CrowPanel)?</span>
+             <a href="/flash/" target="_blank" rel="noopener" style="color:var(--primary,#3b82f6);white-space:nowrap" data-i18n="add_display.flash_link">Open the firmware installer &rarr;</a>
            </p>
         </details>
         <details class="add-display-section" id="addDeviceAdvanced">

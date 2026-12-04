@@ -18,8 +18,28 @@
 
 const { fetchText, checkHttpUrl, UserFacingError } = require('./http');
 const { isWs, finder, gtFinder, replaceBlocks, esc } = require('../news-feed/scan');
+const { parseSize } = require('../parse-size');
 
 const MAX_ITEMS = 50;
+
+// #RSS data sources cap. Each source's response is fetched AND parsed up to this size; the two
+// have to agree, otherwise the parser silently truncates what the fetcher accepted. The default
+// keeps the original 2 MB ceiling, which leaves room inside a single template's 6 MB document
+// budget when a slide or template binds several sources at once (docs/templates.md). Operators
+// with one source per template can raise this with RSS_MAX_BYTES (accepts bytes or a suffix:
+// RSS_MAX_BYTES=8MB). parseSize() returns the default on an unparseable value rather than 0 or
+// NaN, so a typo in an env file never silently rejects every feed.
+//
+// Hard upper bound. RSS_MAX_BYTES is configured per server, but workspace users pick the feed
+// URLs themselves, so a typo like RSS_MAX_BYTES=1TB would otherwise let any chosen feed make this
+// server buffer up to V8's string limit per sync. 32 MB is far above the per-template 6 MB budget
+// anyway, so the cap is a guardrail against misconfiguration, not a useful operating value.
+const DEFAULT_RSS_MAX_BYTES = 2 * 1024 * 1024;
+const MAX_RSS_MAX_BYTES = 32 * 1024 * 1024;
+const _requested = parseSize(process.env.RSS_MAX_BYTES, DEFAULT_RSS_MAX_BYTES);
+const RSS_MAX_BYTES = _requested > MAX_RSS_MAX_BYTES
+  ? (console.warn(`[rss-resolver] RSS_MAX_BYTES=${process.env.RSS_MAX_BYTES} (${_requested} bytes) exceeds the ${MAX_RSS_MAX_BYTES}-byte cap; clamping to ${MAX_RSS_MAX_BYTES} bytes.`), MAX_RSS_MAX_BYTES)
+  : _requested;
 
 function validateRssConfig(c) {
   if (!c || typeof c !== 'object') return 'Config must be an object';
@@ -155,7 +175,7 @@ function httpUrl(s) {
 }
 
 function parseFeed(xml) {
-  const src = String(xml).slice(0, 2 * 1024 * 1024);
+  const src = String(xml).slice(0, RSS_MAX_BYTES);
   const isAtom = /<feed[\s>]/i.test(src) && /<entry[\s>]/i.test(src);
   const channel = isAtom ? src.split(/<entry[\s>]/i)[0] : (src.split(/<item[\s>]/i)[0]);
   const feed = {
@@ -198,7 +218,7 @@ async function resolveRss(config, ctx = {}) {
   if (err) throw new UserFacingError(err, 'config');
   const { text } = await fetchText(String(c.url).trim(), {
     headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5' },
-    maxBytes: 2 * 1024 * 1024,
+    maxBytes: RSS_MAX_BYTES,
     fetcher: ctx.fetcher,
   });
   if (!/<(?:rss|feed|rdf:RDF)[\s>]/i.test(text.slice(0, 4096))) {
@@ -231,4 +251,4 @@ async function resolveRss(config, ctx = {}) {
   return { data, table: { columns, sample } };
 }
 
-module.exports = { validateRssConfig, parseFeed, decodeEntities, plain, resolveRss };
+module.exports = { validateRssConfig, parseFeed, decodeEntities, plain, resolveRss, RSS_MAX_BYTES, DEFAULT_RSS_MAX_BYTES };

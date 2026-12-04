@@ -34,12 +34,6 @@ Item {
         // settings: the operator is already authenticated there).
         function onOpenMenu(which) { menu.entered = ""; menu.stageNo = (which === 1 && stage.hasPin) ? 1 : 2; autoClose.restart(); menu.forceActiveFocus() }
     }
-    Connections {
-        target: stage
-        // 1 = PIN pad (on-device request), 2 = straight to the menu (the dashboard's power_menu /
-        // settings: the operator is already authenticated there).
-        function onOpenMenu(which) { menu.entered = ""; menu.stageNo = (which === 1 && stage.hasPin) ? 1 : 2; autoClose.restart(); menu.forceActiveFocus() }
-    }
     Timer { id: escReset; interval: 1500; onTriggered: menu.escCount = 0 }
     Timer { id: autoClose; interval: 60000; onTriggered: menu.close() }
 

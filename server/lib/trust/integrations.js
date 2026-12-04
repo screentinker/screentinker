@@ -120,6 +120,16 @@ const INTEGRATIONS = [
     },
   },
   {
+    // #993: organizations that check sign-in passwords against their own Active Directory / LDAP.
+    // The directory URL is stored in `issuer`.
+    id: 'directory_sign_in', level: 'instance', customerData: true,
+    status(ctx) {
+      const n = count(ctx, 'org_sso_providers', "enabled = 1 AND kind = 'ldap'", orgScope(ctx));
+      const hosts = uniq(hostsFrom(ctx, "SELECT issuer AS u FROM org_sso_providers WHERE enabled = 1 AND kind = 'ldap'", orgScope(ctx)));
+      return { enabled: n > 0, count: n, hosts };
+    },
+  },
+  {
     id: 'storage', level: 'instance', customerData: true,
     status(ctx) {
       const s = safe(() => require('../storage'), null);

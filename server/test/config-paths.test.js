@@ -9,7 +9,7 @@ const path = require('node:path');
 // NODE_TEST_CONTEXT too: under the test runner, with nothing set, config.js gives a test process a
 // private temp database instead (see config.js testRunnerDbPath). Cleared here so this file checks
 // what a production process (never under the runner) resolves.
-const PATH_ENV = ['NODE_TEST_CONTEXT', 'DATA_DIR', 'DB_PATH', 'UPLOADS_DIR', 'CERTS_DIR', 'PLUGINS_ENABLED', 'PLUGINS_DIR', 'BUNDLED_PLUGINS_DIR', 'PLUGIN_INBOX_DIR'];
+const PATH_ENV = ['NODE_TEST_CONTEXT', 'DATA_DIR', 'DB_PATH', 'UPLOADS_DIR', 'CERTS_DIR', 'PLUGINS_ENABLED', 'PLUGINS_DIR', 'BUNDLED_PLUGINS_DIR', 'PLUGIN_INBOX_DIR', 'PLUGIN_DATA_DIR'];
 const serverDir = path.join(__dirname, '..'); // config.js lives in server/
 
 function loadConfig(overrides) {
@@ -30,6 +30,7 @@ test('UNSET -> exactly the legacy in-repo paths (zero change for existing instal
   assert.strictEqual(c.certsDir, path.join(serverDir, 'certs'));
   assert.strictEqual(c.pluginsEnabled, false, 'plugins stay off when PLUGINS_ENABLED is unset');
   assert.strictEqual(c.pluginInboxDir, path.join(serverDir, 'plugin-inbox'));
+  assert.strictEqual(c.pluginDataDir, path.join(serverDir, 'plugin-data'));
 });
 
 test('DATA_DIR relocates db / uploads / certs onto the volume', () => {
@@ -41,6 +42,7 @@ test('DATA_DIR relocates db / uploads / certs onto the volume', () => {
   assert.strictEqual(c.certsDir, path.join('/data', 'certs'));
   assert.strictEqual(c.dataPluginsDir, path.join('/data', 'plugins'));
   assert.strictEqual(c.pluginInboxDir, path.join('/data', 'plugin-inbox'));
+  assert.strictEqual(c.pluginDataDir, path.join('/data', 'plugin-data'));
 });
 
 test('individual overrides win over DATA_DIR', () => {

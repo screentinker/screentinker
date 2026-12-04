@@ -49,7 +49,11 @@ test('Android native player carries playFrom/playUntil into ScheduleEval', () =>
   assert.match(evalKt, /data class Window/);
   // Native Android now also evaluates the data-source condition (parity with web/Tizen/e-ink).
   assert.match(evalKt, /fun conditionOk/, 'Android ScheduleEval must evaluate play_when');
-  assert.match(ctrl, /ScheduleEval\.conditionOk\(item\.playWhen/, 'Android scheduleAllows must apply the condition');
+  // #977: one helper decides play_when (tag / meta / data bag), and every gate uses it: the
+  // full-screen playlist, and ZoneManager for zone items and campaign steps (which had none).
+  assert.match(evalKt, /fun playWhenOk\(/, 'Android ScheduleEval must have the shared play_when gate');
+  assert.match(ctrl, /ScheduleEval\.playWhenOk\(item\.playWhen/, 'Android scheduleAllows must apply the condition');
+  assert.match(zones, /ScheduleEval\.playWhenOk\(a\)/, 'Android zones and campaign steps must apply the condition');
   assert.match(ctrl, /obj\.optJSONObject\("_ds"\)/, 'Android must parse the _ds data bag');
 });
 

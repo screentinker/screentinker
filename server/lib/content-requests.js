@@ -225,7 +225,8 @@ function ssoProviderFor(workspaceId) {
   try {
     const ws = db.prepare('SELECT organization_id FROM workspaces WHERE id = ?').get(workspaceId);
     if (!ws || !ws.organization_id) return null;
-    const rows = db.prepare('SELECT slug FROM org_sso_providers WHERE organization_id = ? AND enabled = 1 ORDER BY created_at').all(ws.organization_id);
+    // A directory (LDAP) provider has no round trip to send a requester through, so it is not offered.
+    const rows = db.prepare("SELECT slug FROM org_sso_providers WHERE organization_id = ? AND enabled = 1 AND COALESCE(kind, 'oidc') != 'ldap' ORDER BY created_at").all(ws.organization_id);
     for (const r of rows) {
       // Verified domains are what confine an org provider (routes/auth.js emailAllowedForProvider);
       // one without any can sign nobody in, so it is not offered.

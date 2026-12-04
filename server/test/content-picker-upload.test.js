@@ -84,18 +84,17 @@ test('⚠️ every picker fetch is type-filtered, not the 100 newest rows of eve
    * the default limit, where the newest 100 rows of every kind crowd out the ones being offered.
    * That is the bug this test was written for, and it is what an empty picker looks like.
    */
+  /*
+   * #1068: and every PAGE of that type. One request at the server's maximum (`?type=…&limit=500`)
+   * still stopped at the newest 500, so both pickers now page through api.getAllContent({ type }),
+   * and neither asks /content directly any more (playlist-picker-paging.test.js guards that class).
+   */
   for (const [name, src] of [['widgets.js', W], ['slides.js', S]]) {
-    const asks = [...src.matchAll(/['"]\/content(\?[^'"]*)?['"]/g)].map((m) => m[1] || '');
-    assert.ok(asks.length, `${name} no longer fetches /content at all`);
-    for (const qs of asks) {
-      assert.match(qs, /type=(image|video|audio)\b/,
-        `${name} fetches /content untyped, so other kinds crowd out the ones the picker offers`);
-      assert.match(qs, /limit=(\d+)/,
-        `${name} fetches /content without raising the limit off the 100 default`);
-      assert.ok(Number(qs.match(/limit=(\d+)/)[1]) > 100,
-        `${name} asks for ${qs} — the default 100 is the bug`);
-    }
+    assert.doesNotMatch(src, /['"`]\/content\?[^'"`]*limit=/, `${name} lists one page of /content again`);
+    const asks = [...src.matchAll(/getAllContent\(\{\s*type(?::\s*'(\w+)')?\s*\}\)/g)];
+    assert.ok(asks.length, `${name} no longer pages a type-filtered list`);
   }
+  assert.match(W, /getAllContent\(\{ type: 'image' \}\)/, 'the widget picker pages images');
 
   /*
    * And slides asks for all three. Each of these was empty on the screen at some point: the audio
@@ -103,10 +102,11 @@ test('⚠️ every picker fetch is type-filtered, not the 100 newest rows of eve
    * picker for the whole time it had shipped — nobody had noticed, because the index it read was
    * built for backgrounds and quietly never contained a video.
    */
-  const slideAsks = [...S.matchAll(/['"]\/content(\?[^'"]*)?['"]/g)].map((m) => m[1] || '').join(' ');
+  // slides.js maps the three kinds onto getAllContent({ type }).
+  const kinds = S.match(/\[([^\]]*)\]\.map\(\(type\) =>\s*api\.getAllContent\(\{ type \}\)/);
+  assert.ok(kinds, 'slides.js no longer pages one list per kind');
   for (const t of ['image', 'video', 'audio']) {
-    assert.match(slideAsks, new RegExp(`type=${t}\\b`),
-      `slides.js never asks for ${t} — that picker is empty on screen`);
+    assert.match(kinds[1], new RegExp(`'${t}'`), `slides.js never asks for ${t} — that picker is empty on screen`);
   }
 });
 

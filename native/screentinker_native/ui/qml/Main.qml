@@ -3,7 +3,7 @@ import QtQuick.Window
 
 // Root of the native player. Python (ui/stage.py, context property `stage`) owns all decisions;
 // this file only lays out surfaces and forwards events. Layer order, bottom to top:
-//   content stage (rotated / wall-cropped)  ->  trigger overlay  ->  PiP  ->  talk video
+//   content stage (rotated / wall-cropped, with the kiosk page and the #1006 attract loop)  ->  trigger overlay  ->  PiP  ->  talk video
 //   ->  window-brightness dim  ->  screen-off blank  ->  status / pairing screen  ->  PIN / exit menu
 Window {
     id: win
@@ -98,6 +98,54 @@ Window {
             // #473 interactive web page: above the playback surface, inside the rotor so the
             // orientation applies. Fullscreen single-layout only (ui/kiosk.py + the engine decide).
             KioskLayer { anchors.fill: parent }
+
+            // #1006 idle attract loop (ui/attract.py): its playlist over the closed kiosk page, and a
+            // catcher above it that takes the waking touch. The catcher stays up until the finger
+            // lifts plus a short shield (stage.attractShield), so that touch never reaches the kiosk
+            // home underneath. A plain MouseArea on this item only: no application-wide filter.
+            Surface {
+                id: attractSurface
+                surfaceId: "attract"
+                anchors.fill: parent
+                visible: stage.attractVisible
+                volume: stage.volume
+                forceMute: stage.muted
+                Component.onCompleted: win.registerSurface("attract", attractSurface)
+            }
+            MouseArea {
+                anchors.fill: parent
+                visible: stage.attractVisible || stage.attractShield
+                enabled: visible
+                preventStealing: true
+                onPressed: function (mouse) { mouse.accepted = true; stage.attractPressed() }
+                onReleased: stage.attractReleased()
+                onCanceled: stage.attractReleased()
+                onWheel: function (wheel) { wheel.accepted = true }
+            }
+            // A keyboard or remote key wakes it too. Keys reach this item only while it holds focus
+            // (taken when the loop shows); still no application-wide filter. Every key goes to the
+            // settings menu first, so Esc-Esc and the PIN digits keep working; what it does not take
+            // wakes the loop. If focus moves away mid-key (the remounted kiosk page takes it), the
+            // release would never arrive here, so losing focus counts as the release.
+            Item {
+                id: attractKeys
+                anchors.fill: parent
+                visible: stage.attractVisible || stage.attractShield
+                enabled: visible
+                Keys.forwardTo: [settingsMenu]
+                onVisibleChanged: if (visible && stage.attractVisible) forceActiveFocus()
+                onActiveFocusChanged: if (!activeFocus && stage.attractShield) stage.attractReleased()
+                Keys.onPressed: function (ev) {
+                    if (ev.key === Qt.Key_Escape) return
+                    ev.accepted = true
+                    if (!ev.isAutoRepeat) stage.attractPressed()
+                }
+                Keys.onReleased: function (ev) {
+                    if (ev.key === Qt.Key_Escape) return
+                    ev.accepted = true
+                    if (!ev.isAutoRepeat) stage.attractReleased()
+                }
+            }
         }
         }
     }
@@ -184,7 +232,14 @@ Window {
 
     StatusScreen { anchors.fill: parent; visible: stage.statusVisible }
 
-    SettingsMenu { anchors.fill: parent }
+    SettingsMenu { id: settingsMenu; anchors.fill: parent }
+    // Closed over a running attract loop (Esc-Esc opened it there): give the loop's key catcher its
+    // focus back, or a remote key could no longer wake it. A Connections, not a second
+    // onStageNoChanged on the instance: SettingsMenu's own handler must keep running.
+    Connections {
+        target: settingsMenu
+        function onStageNoChanged() { if (settingsMenu.stageNo === 0 && stage.attractVisible) attractKeys.forceActiveFocus() }
+    }
 
     Toast { anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 24 }
 }

@@ -48,6 +48,7 @@ function dateFormatLabel(format) {
  * the calls only run on a click. See test/frontend-shared-helpers.test.js.
  */
 import { esc, hydrateAuthImages, canWrite, readOnlyNote } from '../utils.js';
+import { widgetTypeHiddenNow } from '../lib/hidden-pages.js';
 import { pluginFieldsHtml, readPluginFields } from '../lib/plugin-fields.js';
 import { mountMenuEditor, readMenuConfig } from '../components/menu-board-editor.js';
 import { mountBiEditor, readBiConfig } from '../components/bi-dashboard-editor.js';
@@ -72,8 +73,8 @@ const API = (url, opts = {}) => {
   // ⚠️ This helper bypasses api.js's routing, so it must ask the same question itself.
   assertLocalCallAllowed(url, opts.method);
   return fetch('/api' + url, { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}`, ...opts.headers }, ...opts }).then(async (r) => {
-  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Session expired'); }
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || `Request failed (${r.status})`); }
+  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error(t('api.err.session_expired')); }
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || t('common.request_failed_status', { status: r.status })); }
   return r.json();
   });
 };
@@ -387,7 +388,8 @@ function parseDirectoryImport(text) {
  * filtered down to images on the client — so a workspace whose last hundred uploads were videos
  * showed an EMPTY image picker while its library was full of images, and the search box could not
  * find them either because it only ever filtered what had already been fetched. Ask the server for
- * images, and ask it for as many as it will give.
+ * images, and ALL of them: one request at its maximum still stopped at the newest 500 (#1068), so
+ * api.getAllContent pages like the playlist picker (#417) and says when it hit its own ceiling.
  */
 export function openContentPicker({ multiple = false, title, returnItem = false } = {}) {
   return new Promise(async (resolve) => {
@@ -402,6 +404,7 @@ export function openContentPicker({ multiple = false, title, returnItem = false 
           <input type="file" id="cpFile" accept="image/*" ${multiple ? 'multiple' : ''} hidden>
         </div>
         <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px">${t('widget.picker.drop_hint')}</div>
+        <div id="cpTruncated" hidden style="font-size:12px;color:var(--warning,#d97706);margin-bottom:8px"></div>
         <div id="cpStatus" style="display:none;font-size:12px;margin-bottom:8px"></div>
         <div id="cpList" style="flex:1;overflow-y:auto;min-height:200px"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap">
@@ -551,8 +554,13 @@ export function openContentPicker({ multiple = false, title, returnItem = false 
     updateCount();
     renderList();
 
-    // ⚠️ Images, and the server's maximum — see the note above this function.
-    try { items = await API('/content?type=image&limit=500'); } catch { items = []; }
+    // ⚠️ Images, every page of them — see the note above this function.
+    try {
+      const all = await api.getAllContent({ type: 'image' });
+      items = all.items || [];
+      const note = overlay.querySelector('#cpTruncated');
+      if (note && all.truncated) { note.textContent = t('content.list_truncated', { n: items.length }); note.hidden = false; }
+    } catch { items = []; }
     items = (items || []).filter(i => (i.mime_type || '').startsWith('image/'));
     renderList();
   });
@@ -605,7 +613,7 @@ export async function render(container) {
       </button>
     </div>
     <div id="widgetTypeGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:24px;display:none">
-      ${WIDGET_TYPES.map(id => `
+      ${WIDGET_TYPES.filter((id) => !widgetTypeHiddenNow(id)).map(id => `
         <div class="content-item" style="cursor:pointer" data-create-type="${id}">
           <div style="padding:20px;text-align:center">
             <div style="font-size:36px;margin-bottom:8px">${WIDGET_ICONS[id]}</div>
@@ -891,6 +899,22 @@ export async function render(container) {
               <div id="wKeepNamesRow" class="form-group" style="margin-top:8px;${config.keep_consent ? '' : 'display:none'}"><label>${t('widget.web.keep_cookie_names')}</label><input type="text" id="wKeepNames" class="input" value="${esc(Array.isArray(config.keep_cookie_names) ? config.keep_cookie_names.join(', ') : (config.keep_cookie_names || ''))}" placeholder="${esc(t('widget.web.keep_cookie_names_ph'))}">
                 <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${t('widget.web.keep_cookie_names_hint')}</div></div>
               <div style="font-size:12px;color:var(--text-muted);margin-top:8px">${t('widget.web.zoom_hint')}</div>
+              <!-- #1006: the idle attract loop. The playlist list is filled in with textContent when the form opens. -->
+              <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+                <strong>${t('widget.web.attract')}</strong>
+                <div style="font-size:12px;color:var(--text-muted);margin:2px 0 8px">${t('widget.web.attract_hint')}</div>
+                <div class="form-group"><label>${t('widget.web.attract_idle')}</label><input type="number" id="wAttractIdle" class="input" min="0" max="1440" value="${escAttr(Math.max(0, parseInt(config.attract_idle_min, 10) || 0))}">
+                  <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${t('widget.web.attract_idle_hint')}</div></div>
+                <div class="form-group"><label>${t('widget.web.attract_playlist')}</label>
+                  <select id="wAttractPlaylist" class="input" style="background:var(--bg-input)" data-current="${escAttr(typeof config.attract_playlist_id === 'string' ? config.attract_playlist_id : '')}"><option value="">${esc(t('widget.web.attract_playlist_none'))}</option></select></div>
+                <div class="form-group"><label>${t('widget.web.attract_quiet')}</label>
+                  <div style="display:flex;gap:8px;align-items:center">
+                    <input type="time" id="wAttractQuietStart" class="input" value="${escAttr(typeof config.attract_quiet_start === 'string' ? config.attract_quiet_start : '')}">
+                    <span>${t('widget.web.attract_quiet_to')}</span>
+                    <input type="time" id="wAttractQuietEnd" class="input" value="${escAttr(typeof config.attract_quiet_end === 'string' ? config.attract_quiet_end : '')}">
+                  </div>
+                  <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${t('widget.web.attract_quiet_hint')}</div></div>
+              </div>
             </div>
           </div>`;
         break;
@@ -1050,6 +1074,22 @@ export async function render(container) {
             else n.none++;
           }
           if (n.full + n.framed + n.none) sup.textContent = t('widget.web.support', n);
+        }).catch(() => {});
+      }
+      // #1006: the attract playlist is one of this workspace's playlists (the server checks it too).
+      const attractSel = document.getElementById('wAttractPlaylist');
+      if (attractSel) {
+        api.getPlaylists().then((list) => {
+          const current = attractSel.dataset.current || '';
+          for (const p of (Array.isArray(list) ? list : [])) {
+            if (!p || !p.id) continue;
+            const o = document.createElement('option');
+            o.value = p.id;
+            o.textContent = p.name || p.id;
+            if (p.id === current) o.selected = true;
+            attractSel.appendChild(o);
+          }
+          attractSel.dataset.loaded = '1';
         }).catch(() => {});
       }
       const keep = document.getElementById('wKeepConsent');
@@ -1640,6 +1680,12 @@ export async function render(container) {
           config.keep_cookie_names = config.keep_consent
             ? String(val('wKeepNames') || '').split(/[\s,]+/).map((d) => d.trim()).filter((d) => /^[A-Za-z0-9_.-]+[*]?$/.test(d) && d !== '*')
             : [];
+          // #1006 idle attract loop. Before the playlist list has loaded, keep the stored choice.
+          const sel = document.getElementById('wAttractPlaylist');
+          config.attract_idle_min = Math.min(1440, Math.max(0, parseInt(val('wAttractIdle'), 10) || 0));
+          config.attract_playlist_id = sel && sel.dataset.loaded !== '1' ? (sel.dataset.current || '') : String(val('wAttractPlaylist') || '');
+          config.attract_quiet_start = String(val('wAttractQuietStart') || '');
+          config.attract_quiet_end = String(val('wAttractQuietEnd') || '');
         }
         break;
       }

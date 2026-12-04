@@ -32,6 +32,8 @@ const config = require('../config');
 // offered (it is arranged per enterprise agreement), the dashboard does not show it, and the API
 // answers as if it were not there.
 router.use((req, res, next) => (config.selfHosted ? next() : res.status(404).json({ error: 'The mixer is available on self-hosted instances.', code: 'on_prem_only' })));
+// #1069: and not at all while ST_HIDE_MIXER is set (players keep /gfx and whatever is on air).
+router.use(require('../lib/hidden-pages').unlessHidden('hideMixer'));
 
 const TRANSITIONS = ['cut', 'fade', 'flash', 'wipe'];
 

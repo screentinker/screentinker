@@ -174,12 +174,11 @@ test('no view fetches "the whole library" through the 100-item endpoint', () => 
    * partial library with nothing saying so, and each would have been reported as its own unrelated
    * bug — the picker already was.
    *
-   * The one deliberate exception is getting-started.js, which asks only "is there any content at
-   * all"; one page answers that, and paging to find out would be strictly worse. It is named here
-   * so the exemption is a decision rather than an oversight.
+   * getting-started.js was the one deliberate exception (it asks only "is there any content at
+   * all"). Since #1068 it asks that with one row of getLibraryPage, so there is no exception left.
    */
   const root = path.join(__dirname, '..', '..', 'frontend', 'js');
-  const EXEMPT = ['components/getting-started.js'];
+  const EXEMPT = [];
 
   const offenders = [];
   const walk = (dir) => {
@@ -198,4 +197,77 @@ test('no view fetches "the whole library" through the 100-item endpoint', () => 
 
   assert.deepEqual(offenders, [],
     'these fetch the whole library through an endpoint that returns 100 items — use api.getAllContent()');
+});
+
+test('two backfills at once (background and cut-out buttons) add a missing file once', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'views', 'slides.js'), 'utf8').replace(/\r\n/g, '\n');
+  const from = src.indexOf('const contentGone = new Set();');
+  const fnAt = src.indexOf('async function loadDeckContent(container) {');
+  const to = src.indexOf('\n}\n', fnAt) + 3;
+  assert.ok(from > 0 && fnAt > from && to > fnAt);
+  const deck = { id: 'd' };
+  const state = { deck, contentIndex: [{ id: 'new' }] };
+  const release = [];
+  const ctx = {
+    state,
+    deckContentIds: () => ['old1'],
+    indexRow: (c) => ({ id: c.id }),
+    paintAll() {},
+    api: { getContentItem: (id) => new Promise((res) => release.push(() => res({ id }))) },
+  };
+  require('vm').runInNewContext(src.slice(from, to) + '\nthis.loadDeckContent = loadDeckContent;', ctx);
+  const container = { querySelector: () => null };
+  const a = ctx.loadDeckContent(container);
+  // The other button's loadContent() swaps the index meanwhile, and its own backfill starts.
+  state.contentIndex = [{ id: 'new' }];
+  const b = ctx.loadDeckContent(container);
+  release.splice(0).forEach((r) => r());
+  await Promise.all([a, b]);
+  assert.deepEqual(state.contentIndex.map((c) => c.id), ['new', 'old1']);
+});
+
+test('no view lists the library from ONE page of GET /content (#1068)', () => {
+  /*
+   * ⚠️ THE SAME CLASS, SPELLED WITHOUT getContent(). The guard above looks for a bare
+   * api.getContent(), so three pickers that asked the endpoint directly slipped past it for months:
+   * the slide editor and the widget image picker with `?type=…&limit=500` (the newest 500 of a
+   * kind), and the Servers page's "send content" with a bare `/content` (the newest 100). Each
+   * showed a partial library with nothing saying so. A GET of `/content` with no options, through
+   * api.get or a view's own fetch wrapper, is one page; listing the library means getAllContent.
+   */
+  const root = path.join(__dirname, '..', '..', 'frontend', 'js');
+  // api.js's own request() is the client library (getAllContent itself pages with it), not a view.
+  const ONE_PAGE = /\b(?:api\.get|API)\(\s*['`]\/content(?:\?[^'`]*)?['`]\s*\)/;
+  const offenders = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { walk(full); continue; }
+      if (!entry.name.endsWith('.js')) continue;
+      const rel = path.relative(root, full).split(path.sep).join('/');
+      const src = fs.readFileSync(full, 'utf8');
+      src.split('\n').forEach((line, i) => { if (ONE_PAGE.test(line)) offenders.push(`${rel}:${i + 1}`); });
+    }
+  };
+  walk(root);
+  assert.deepEqual(offenders, [], 'these list the library from one page of GET /content — use api.getAllContent()');
+
+  // And each of the three now pages, and says when it stopped at the ceiling.
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  for (const rel of ['views/slides.js', 'views/widgets.js', 'views/servers.js']) {
+    const src = read(rel);
+    assert.match(src, /api\.getAllContent\(/, `${rel} must page through the library`);
+    assert.match(src, /content\.list_truncated/, `${rel} must say when the list was cut`);
+  }
+  // The slide editor names the files a deck uses even when they are beyond the list.
+  const slides = read('views/slides.js');
+  assert.match(slides, /api\.getContentItem\(id\)/);
+  // Only a 404 marks a file as gone; offline or a 429 must not hide it for the life of the page.
+  assert.match(slides, /err\.status === 404\) contentGone\.add\(id\)/, 'a transient failure is remembered as "gone"');
+  // Every refresh of the index (the AI background and cut-out buttons) brings those files back.
+  const refreshes = slides.split('await loadContent();').slice(1);
+  assert.ok(refreshes.length >= 3, 'the index is refreshed in fewer places than expected: re-check this guard');
+  for (const after of refreshes.slice(1)) {
+    assert.match(after.slice(0, 200), /loadDeckContent\(container\)/, 'a refresh of the index drops the deck\'s backfilled files');
+  }
 });

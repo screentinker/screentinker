@@ -9,6 +9,7 @@ admin enables it and the process restarts.
 | [`countdown`](countdown/) | Widget. Count down to a date on a sign. |
 | [`json-api`](json-api/) | Data source. Poll JSON, bind `{{ds:slug.field}}` on slides. |
 | [`webhook`](webhook/) | Hooks. POST offline / online / publish / content-upload / plugin-review events to an HTTPS URL. |
+| [`family-apps`](family-apps/) | Home kit. Chores and reward coins, grocery list and dinner planner, notes board; parent pages, a wall view and slide fields. |
 | [`hello-page`](hello-page/) | Dashboard page. A sidebar link under Plugins that opens a page inside the dashboard. |
 
 This is not a marketplace. There is no registry, no `npm install`. Operators drop a

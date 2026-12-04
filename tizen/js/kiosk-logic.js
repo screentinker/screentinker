@@ -11,6 +11,9 @@
 //   selectCookies(header, pats)-> the consent cookies a wipe may keep, BY NAME ONLY
 //   ErrorThrottle(windowMs)    -> one dashboard incident per (reason, host) per window
 //   isStartPage(url, start)    -> whether the Home button should show
+//   parseAttract(type, config) -> #1006 idle attract loop settings, or null when off
+//   inQuietHours(cfg, minute)  -> is this minute of the day inside the attract loop's quiet hours
+//   AttractClock(cfg, now)     -> when the attract loop starts, stops, and which touch wakes it
 //
 // Dependency-free UMD: Node + browser/Tizen/BrightSign (window.KioskLogic). The browser global is
 // set unconditionally, so a BrightSign widget with nodejs_enabled (where `module` also exists)
@@ -216,6 +219,79 @@
     return true;
   };
 
+  /*
+   * #1006 IDLE ATTRACT LOOP. After N minutes with nobody touching an interactive kiosk, the screen
+   * plays an "attract" playlist (a photo slideshow, say); the first touch brings back the kiosk
+   * home. The settings live beside the interactive ones in the webpage widget's config:
+   *   attract_idle_min      whole minutes without a touch (0 or absent = off), 1..1440
+   *   attract_playlist_id   the playlist to loop; its items travel in the payload's attract_playlists
+   *   attract_quiet_start   "HH:MM", optional, with attract_quiet_end: inside that window the loop
+   *   attract_quiet_end     does not start, and a loop already running ends (back to the kiosk home).
+   *                         A window may cross midnight (22:00 to 07:00). Equal or half-set = none.
+   * Off unless the widget is interactive: the loop exists to bring a walk-up screen back to life.
+   */
+  var ATTRACT_MAX_MIN = 1440;
+  // How long, after the touch that woke the screen, further input is swallowed so the same finger
+  // never also presses whatever sits under it on the kiosk home.
+  var ATTRACT_WAKE_SHIELD_MS = 800;
+
+  /** "HH:MM" (or "H:MM") -> minute of the day, or null. */
+  function minuteOf(v) {
+    if (typeof v !== 'string') return null;
+    var m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(v.trim());
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null;
+  }
+
+  function parseAttract(widgetType, config) {
+    if (widgetType !== 'webpage' || config == null) return null;
+    var o = config;
+    if (typeof o === 'string') { if (!o.trim()) return null; try { o = JSON.parse(o); } catch (e) { return null; } }
+    if (!o || typeof o !== 'object' || o.interactive !== true) return null;
+    var min = intOr(o.attract_idle_min, 0);
+    if (min <= 0) return null;
+    var pid = typeof o.attract_playlist_id === 'string' ? o.attract_playlist_id.trim() : '';
+    if (!pid) return null;
+    min = clamp(min, 1, ATTRACT_MAX_MIN);
+    var qs = minuteOf(o.attract_quiet_start), qe = minuteOf(o.attract_quiet_end);
+    if (qs == null || qe == null || qs === qe) { qs = null; qe = null; }
+    return { idleMin: min, idleMs: min * 60000, playlistId: pid, quietStart: qs, quietEnd: qe };
+  }
+
+  function inQuietHours(cfg, minute) {
+    if (!cfg || cfg.quietStart == null || cfg.quietEnd == null) return false;
+    var s = cfg.quietStart, e = cfg.quietEnd;
+    return s < e ? (minute >= s && minute < e) : (minute >= s || minute < e);
+  }
+
+  /*
+   * The attract clock. Explicit timestamps, like Idle, so every player tests it the same way.
+   *   reset(now)   the kiosk home was (re)shown or something else ended the loop: count from now
+   *   touch(now)   any touch on the kiosk: 'wake' when it ended a running loop (the caller swallows
+   *                that touch), else 'none'
+   *   tick(now, minuteOfDay, blocked)
+   *                'start' (play the attract playlist) | 'stop' (quiet hours began) | 'none'.
+   *                `blocked` = a visitor session is holding the page, or something covers it (a
+   *                trigger, the screen is off): the loop never starts over either.
+   */
+  function AttractClock(cfg, now) {
+    this.cfg = cfg; this.active = false; this.last = now || 0;
+  }
+  AttractClock.prototype.reset = function (now) { this.active = false; this.last = now; };
+  AttractClock.prototype.touch = function (now) {
+    this.last = now;
+    if (this.active) { this.active = false; return 'wake'; }
+    return 'none';
+  };
+  AttractClock.prototype.tick = function (now, minute, blocked) {
+    if (this.active) {
+      if (inQuietHours(this.cfg, minute)) { this.active = false; this.last = now; return 'stop'; }
+      return 'none';
+    }
+    if (blocked || inQuietHours(this.cfg, minute)) return 'none';
+    if (now - this.last >= this.cfg.idleMs) { this.active = true; return 'start'; }
+    return 'none';
+  };
+
   return {
     DEFAULT_IDLE_SEC: DEFAULT_IDLE_SEC, DEFAULT_WARN_SEC: DEFAULT_WARN_SEC,
     CONSENT_COOKIES: CONSENT_COOKIES,
@@ -223,5 +299,7 @@
     validPattern: validPattern, cookieMatches: cookieMatches, selectCookies: selectCookies, keepPatterns: keepPatterns,
     isStartPage: isStartPage, chromeMajor: chromeMajor, tooOld: tooOld,
     Idle: Idle, ErrorThrottle: ErrorThrottle,
+    ATTRACT_MAX_MIN: ATTRACT_MAX_MIN, ATTRACT_WAKE_SHIELD_MS: ATTRACT_WAKE_SHIELD_MS,
+    parseAttract: parseAttract, inQuietHours: inQuietHours, minuteOf: minuteOf, AttractClock: AttractClock,
   };
 });

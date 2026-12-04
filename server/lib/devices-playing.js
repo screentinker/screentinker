@@ -50,15 +50,32 @@ const HOLDERS_SQL = {
       JOIN playlist_items kid ON kid.playlist_id = parent.child_playlist_id WHERE kid.content_id = ?`,
 };
 
-function devicesPlayingItem(column, value) {
-  const ids = new Set(db.prepare(`
+// Screens whose resolved playlist holds the item directly or one nesting level down (the base case).
+function devicesResolvingItem(column, value) {
+  return db.prepare(`
     SELECT DISTINCT d.id AS id
       FROM devices d
       JOIN device_resolved_playlist r ON r.device_id = d.id
       JOIN playlist_items top ON top.playlist_id = r.playlist_id
       LEFT JOIN playlist_items nested ON nested.playlist_id = top.child_playlist_id
      WHERE top.${column} = ? OR nested.${column} = ?
-  `).all(value, value).map((x) => x.id));
+  `).all(value, value).map((x) => x.id);
+}
+
+function devicesPlayingItem(column, value) {
+  const ids = new Set(devicesResolvingItem(column, value));
+
+  /*
+   * #1006 ATTRACT PLAYLISTS, the seventh case. An interactive kiosk widget can name a playlist to
+   * loop when nobody touches the screen; its items travel in the payload's attract_playlists, so a
+   * widget or file inside it reaches every screen playing that kiosk widget. The kiosk widget is
+   * looked up through the base case only, so one attract playlist naming another can never recurse.
+   */
+  try {
+    for (const wid of require('./kiosk-attract').kioskWidgetsLoopingItem(db, column, value)) {
+      for (const devId of devicesResolvingItem('widget_id', wid)) ids.add(devId);
+    }
+  } catch (e) { console.warn(`[devices-playing] attract fan-out failed: ${e && e.message}`); }
 
   try {
     const { devicesForTriggerTarget } = require('./device-triggers');
@@ -124,4 +141,4 @@ function devicesPlayingItem(column, value) {
 const devicesPlayingWidget = (widgetId) => devicesPlayingItem('widget_id', widgetId);
 const devicesPlayingContent = (contentId) => devicesPlayingItem('content_id', contentId);
 
-module.exports = { devicesOnPlaylist, devicesPlayingWidget, devicesPlayingContent };
+module.exports = { devicesOnPlaylist, devicesPlayingWidget, devicesPlayingContent, devicesResolvingItem };

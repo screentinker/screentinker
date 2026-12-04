@@ -1032,6 +1032,11 @@ function pushToDevices(playlistId, reqOrIo, { skipCorporate = false } = {}) {
          WHERE pi.child_playlist_id = ? AND IFNULL(rp.source, '') != 'corporate'
       `).all(playlistId)) ids.add(r.id);
     } catch (e) { console.warn(`[playlist] ancestor fan-out failed: ${e && e.message}`); }
+    // #1006: and the screens that loop this playlist as an interactive kiosk's attract playlist.
+    try {
+      const { devicesPlayingWidget } = require('../lib/devices-playing');
+      for (const id of require('../lib/kiosk-attract').devicesForAttractPlaylist(db, playlistId, devicesPlayingWidget)) ids.add(id);
+    } catch (e) { console.warn(`[attract] fan-out failed: ${e && e.message}`); }
     for (const id of ids) {
       commandQueue.queueOrEmitPlaylistUpdate(deviceNs, id, buildPlaylistPayload);
     }
@@ -1726,7 +1731,12 @@ function previewPayload(playlistRow, orientationIn) {
     background_color: req.playlist.background_color || null,
   });
   if (campaignObj) {
-    const c = camp.payloadCampaign(db, campaignObj, { orientation }, slideClear);
+    // #977: zone items and steps carry the data-source bag here too, as on a screen, so a data
+    // condition skips in the preview exactly where it skips on the screen.
+    const { attachDataSourceBag } = require('../ws/deviceSocket');
+    const ws = req.playlist.workspace_id || null;
+    const withBag = (l) => { attachDataSourceBag(l, ws); return l; };
+    const c = camp.payloadCampaign(db, campaignObj, { orientation }, (l) => withBag(slideClear(l)), (step) => withBag([step])[0]);
     if (c) out.campaign = c;
   }
   return out;
@@ -2106,6 +2116,22 @@ router.delete('/:id', requirePlaylistWrite, (req, res) => {
       return corpGuard.send(res, corpGuard.err('CORPORATE_MANDATED', { n: mandates.length, screens },
         { mandates: mandates.map((m) => ({ ...m, label: corpGuard.targetLabel(db, m) })) }), req);
     }
+  }
+  /*
+   * #1006: and refuse a playlist an interactive kiosk widget loops as its attract playlist. Deleted,
+   * the screens would keep looping it from their cache, and the widget's next save would fail
+   * validation on the dead id. Named, like the nested case, so the operator knows where to go.
+   */
+  const attractUsers = require('../lib/kiosk-attract').widgetsNamingAttractPlaylist(db, req.params.id).map((w) => w.name);
+  if (attractUsers.length) {
+    const shown = attractUsers.slice(0, 3).map((n) => `"${n}"`).join(', ');
+    const more = attractUsers.length > 3 ? ` and ${attractUsers.length - 3} more` : '';
+    return res.status(409).json({
+      error: `This playlist is used as the attract playlist by kiosk widget ${shown}${more}. `
+        + 'Choose another attract playlist there, or turn the attract loop off, first.',
+      code: 'ATTRACT_PLAYLIST_IN_USE',
+      used_by: attractUsers,
+    });
   }
   if (usedBy.length) {
     const shown = usedBy.slice(0, 3).map((n) => `"${n}"`).join(', ');

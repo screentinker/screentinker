@@ -174,6 +174,12 @@ document over 6 MB is replaced by a "too large to render" page):
 | Bytes for all data sources of one template, as served | 2 MB |
 | Key names | at most 64 characters; only string, number, boolean and null values |
 
+**RSS / Atom feeds have their own upstream ceiling.** A feed used as a data source is fetched
+and parsed up to `RSS_MAX_BYTES` (default 2 MB; override with the `RSS_MAX_BYTES` environment
+variable, accepts bytes or a suffix like `8MB`). The default keeps room inside the 6 MB per-document
+budget when a template binds several sources; raise it when each template uses only one feed. The
+news ticker widget has a separate, higher cap of 5 MB and is not affected by this variable.
+
 **Summary keys are kept first.** When a source has more than fits, per-row keys are what is dropped
 — `row<N>_*` (tables), `item<N>_*` (RSS), `day<N>_*` (weather), `event_<N>_*` (calendars), from the
 last row backwards and never with a hole in the middle. Everything else — `row_count`,

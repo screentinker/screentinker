@@ -84,6 +84,23 @@ widgets and HTML bundles, and for a slide you only want see-through in one playl
 For the full recipe, see
 [An overlay banner over a slideshow](layouts-and-campaigns.md#an-overlay-banner-over-a-slideshow).
 
+## Lettering needs AI image generation (#1072)
+
+A **Lettering** element is a picture of words, painted by AI image generation. Its artwork is
+made by **Generate layers**, which uses the workspace's own image endpoint (Settings > AI). So
+the Lettering tool in the palette is available only when that endpoint is configured and, in an
+organization that allows private AI only, passes that policy. Hosted ScreenTinker credits
+([ai-credits.md](ai-credits.md)) alone do not enable it: credits pay for single background
+images, not for Generate layers. Without its own endpoint the tool stays in the palette but is
+greyed out, and its tooltip says to set up image generation in **Settings > AI**. The editor
+learns this from `GET /api/ai/capabilities`, which every workspace member can read and which
+answers with yes/no values only (no keys, URLs or balances).
+
+Lettering elements a deck already has keep working either way: you can still select, move and
+edit them. One that has no artwork shows its words in plain type, centred in the element's
+colour, size and font, on screens and the same way in the editor (with a dashed outline there
+as an editing cue), instead of an empty box.
+
 ## Photos from a data source (#940)
 
 A photo element, a lettering element and the slide background can take their picture from a data
@@ -164,6 +181,44 @@ How it works (`server/lib/data-sources/images.js`):
   field table `data_source_image_fields` replicates so a replica renders the same picture; the fetch
   ledger `data_source_images` stays on the fetching node.
 
+## Show an element only when ... (Condition tab)
+
+The **Condition** tab (between Animation and Slide) shows or hides one element on the screen, while
+the slide plays. Without a condition an element always shows, and a slide without any condition
+renders exactly as before.
+
+| Kind | Shows the element when | Example |
+|---|---|---|
+| Data field | a field is filled / empty, or compares (=, ≠, >, ≥, <, ≤) with a value or with another field | `{{ds:raum.status}}` = `besetzt` |
+| Time | now is before, after or between two points; a point is a field, a time of day (`HH:MM`) or a fixed date and time, each with an offset in minutes | between `{{ds:raum.start}}` − 15 min and `{{ds:raum.ende}}` |
+| Weekday from a field | today is (or is not) one of the days a field names | field `Mo-Fr`, `Sat, Sun`, `1,3,5`, `2026-12-24` |
+| Weekdays | today is one of the ticked days | Mon to Fri |
+
+- **Field values it reads.** Dates and times: ISO 8601 (with or without an offset), `DD.MM.YYYY`
+  with an optional `HH:MM`, a bare `HH:MM` (today), Unix seconds. A date without a time means the
+  start of that day. Numbers take a decimal point or comma. Text compares without case and without
+  surrounding spaces. Weekdays: names in every dashboard language, long or short (`Montag`, `Mo`,
+  `lundi`), ISO numbers (1 = Monday, 7 = Sunday), lists (`Mo, Mi`), ranges (`Mo-Fr`, also across
+  the weekend: `Fr-Mo`) or a date (that date's weekday).
+- **When the data is missing or unreadable**, each condition has its own choice: hide the element
+  (the default) or show it. The tab lists how each field it uses was read, so a field that did not
+  parse shows up before the slide is published.
+- **Time zone.** Conditions decide in the screen's time zone: the display's override, else the zone
+  the player reports. The tab shows it and previews any other zone. A condition can carry its own
+  zone (an IANA name such as `Europe/Berlin`) for a screen that shows another site's times.
+- **Storage.** A fixed date and time is stored in UTC (ISO, `Z`), a time of day as wall clock
+  `HH:MM`; the screen formats nothing, it only compares.
+- **On the canvas** an element whose condition does not hold right now is faded with a dashed
+  outline (it stays selectable), and the layer list marks every element with a condition (◐).
+- **On the screen** the server decides the first frame, so nothing flickers in. The page then
+  re-checks every second on its own clock (an end time passes without a new render, and offline
+  too) and whenever a field changes (#790 live patch or a new render).
+
+A condition on a whole slide (play this slide only in the morning, only on weekdays, only when a
+field says so) is not here: set it on the slide's item in the deck's playlist (the item's
+condition, **If data…**). Note the opposite default there: a missing data-source value plays. A
+slide duplicated in the editor does not take that playlist condition with it.
+
 ## Not included
 
 - **Rotation.** The renderer's entrance animations move elements with CSS transforms, so a
@@ -181,6 +236,10 @@ without it stores and renders exactly as before, so no screen reloads for it. Wh
 rendered page paints neither the slide colour nor the black letterbox, and the playlist payload
 sends that item with `transparent_bg: 1`, worked out from the widget's current config when the
 payload is built. Players handle it exactly as they handle the per-item tick.
+An element with a condition stores it as `visible_when` (normalized on save; anything unknown is
+dropped). The rendered page then carries the condition, the field values it reads and the
+screen's zone, and a small ES5 script; its render is keyed by the screen's zone like a clock
+widget's. Elements without `visible_when` add nothing to the page.
 When a deck is opened, any two elements on one slide that share a field name ("slot") are
 given separate ones, with the words copied, so each shows exactly what it showed before.
 This becomes part of the deck the next time it is saved.

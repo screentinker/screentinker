@@ -242,17 +242,7 @@ class WallZoneRenderer(
                 if (a.isNull("play_from")) null else a.optString("play_from").ifEmpty { null },
                 if (a.isNull("play_until")) null else a.optString("play_until").ifEmpty { null })
             if (!ScheduleEval.isItemActiveNow(blocks, System.currentTimeMillis(), timezone, window)) false
-            else {
-                val cond = ScheduleEval.parseCondition(a.optJSONObject("play_when"))
-                when (cond?.type) {
-                    "tag" -> {
-                        val t = a.optJSONArray("tags")
-                        ScheduleEval.tagOk(cond, if (t == null) emptyList() else (0 until t.length()).map { t.optString(it, "").trim() }.filter { it.isNotEmpty() })
-                    }
-                    "meta" -> ScheduleEval.conditionOk(cond, a.optJSONObject("meta") ?: JSONObject())
-                    else -> ScheduleEval.conditionOk(cond, a.optJSONObject("_ds"))
-                }
-            }
+            else ScheduleEval.playWhenOk(a)
         }
     } catch (e: Throwable) { true }
 

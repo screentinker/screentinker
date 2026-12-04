@@ -25,6 +25,9 @@ const ALLOWED = new Set([
   'plugin.submitted',
   'plugin.approved',
   'plugin.rejected',
+  // #1010: a workspace (and everything in it) was deleted: a single workspace, an organization, or a
+  // person's account with the organizations they alone owned. After COMMIT. { workspace_id }.
+  'workspace.deleted',
 ]);
 
 let handlers = new Map(); // name -> [{ pluginId, fn }]

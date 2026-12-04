@@ -293,6 +293,8 @@ module.exports = {
   dataPluginsDir: process.env.PLUGINS_DIR || path.join(DATA_DIR, 'plugins'),
   // Quarantine for uploaded plugin zips. Not a plugin root — the loader never scans it.
   pluginInboxDir: process.env.PLUGIN_INBOX_DIR || path.join(DATA_DIR, 'plugin-inbox'),
+  // Per-plugin storage (api.dataDir(): <this>/<plugin id>). Not a plugin root; never scanned or required.
+  pluginDataDir: process.env.PLUGIN_DATA_DIR || path.join(DATA_DIR, 'plugin-data'),
 
   // App-level heartbeat. Checker runs every heartbeatInterval and marks
   // devices offline if last_heartbeat is older than heartbeatTimeout.
@@ -389,6 +391,10 @@ module.exports = {
   // 3.0: self-hosted operators see an occasional, dismissible GitHub Sponsors ask (frontend
   // plan-nudges.js). ST_HIDE_SPONSOR=true turns it off for the whole instance.
   hideSponsor: ['1', 'true', 'yes'].includes(String(process.env.ST_HIDE_SPONSOR || '').toLowerCase()),
+  // #1069: hide dashboard pages on this instance, one switch each: ST_HIDE_MIXER, ST_HIDE_WALLS,
+  // ST_HIDE_QUEUE, ST_HIDE_CURBSIDE, ST_HIDE_KIOSK, ST_HIDE_QR_CODES (true/1/yes). Sets hideMixer,
+  // hideWalls, hideQueue, hideCurbside, hideKiosk and hideQrCodes. What each one does: lib/hidden-pages.js.
+  ...require('./lib/hidden-pages').fromEnv(process.env),
   selfHostedSignupPlan: String(process.env.SELF_HOSTED_SIGNUP_PLAN || 'enterprise').toLowerCase() === 'trial' ? 'trial' : 'enterprise',
   // #116: opt-in UI gate. When true, hides the Subscription nav item + billing view
   // and bounces #/billing to the dashboard. Default off, so existing deployments are

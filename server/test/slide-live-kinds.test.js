@@ -255,7 +255,11 @@ test('⚠️ a clock gets an @font-face; a QR does not', () => {
 
 test('the flags agree with what each kind actually emits', () => {
   for (const [kind, k] of Object.entries(R.KINDS)) {
-    const html = render([{ kind, slot: 'a' }], { a: 'https://a.example' });
+    // Lettering is judged WITH its artwork: without it, the words are set in type as a fallback
+    // (#1072, covered in lettering-needs-ai.test.js), which does need a face.
+    const html = kind === 'lettering'
+      ? renderWithImages([{ kind, slot: 'a', content_id: 'c' }], { a: 'https://a.example' })
+      : render([{ kind, slot: 'a' }], { a: 'https://a.example' });
     assert.equal(/@font-face/.test(html), k.glyphs, `${kind}: glyphs flag disagrees with the output`);
     assert.equal(html.includes('data-live='), !!k.live, `${kind}: live flag disagrees with the output`);
   }
@@ -604,12 +608,15 @@ test('lettering draws no glyphs of its own, so it pulls no font onto the wire', 
   assert.ok(!/@font-face/.test(html), 'the words are painted into the image, not set in a face');
 });
 
-test('lettering with no artwork yet shows the placeholder rather than breaking', () => {
+test('lettering with no artwork yet shows its words in type rather than breaking', () => {
   // The element is placeable before it has been generated, and a missing upload must not throw.
+  // #1072: the words reach the screen as type; only an element with no words is the placeholder.
   const html = R.renderSlideHtml({
     template: { elements: [{ kind: 'lettering', slot: 'w' }] }, fields: { w: 'HI' },
   });
-  assert.ok(html.includes('class="ph"'));
+  assert.match(html, /<div class="e t"[^>]*>HI<\/div>/);
+  const empty = R.renderSlideHtml({ template: { elements: [{ kind: 'lettering', slot: 'w' }] }, fields: { w: '' } });
+  assert.ok(empty.includes('class="ph"'));
 });
 
 test('lettering survives a save, words and all', () => {
@@ -848,4 +855,68 @@ test('⚠️ the editor and the renderer use the same countdown units', () => {
   assert.deepEqual(editor, server);
   assert.deepEqual(Object.keys(server).sort(), ['de', 'en', 'es', 'fr', 'hi', 'it', 'ja', 'nl', 'pt', 'zh']);
   for (const [l, u] of Object.entries(server)) assert.equal(u.length, 4, `${l} needs day, hour, minute, second`);
+});
+
+/* ============ a clock with no zone of its own shows the SCREEN's zone ============ */
+
+/*
+ * 3.3.0 emulator pass: slide clocks showed the panel's OS clock zone (often UTC on signage), not the
+ * screen's zone that schedules and the #1066 conditions use. The render route passes the screen's
+ * zone; a clock or date without its own tz now reads it from the stage.
+ */
+function liveText(html, now) {
+  const vm = require('node:vm');
+  const attrs = {};
+  const tag = /<div class="e t live"([^>]*)>/.exec(html);
+  for (const m of tag[1].matchAll(/(data-[a-z]+)="([^"]*)"/g)) attrs[m[1]] = m[2];
+  const el = { textContent: '', getAttribute: (n) => (Object.prototype.hasOwnProperty.call(attrs, n) ? attrs[n] : null) };
+  const st = /<div class="stage"([^>]*)>/.exec(html);
+  const stageTz = st && /data-st-ctz="([^"]*)"/.exec(st[1]);
+  const stage = { getAttribute: (n) => (n === 'data-st-ctz' && stageTz ? stageTz[1] : null) };
+  const body = R.LIVE_SCRIPT.replace(/^<script>/, '').replace(/<\/script>$/, '');
+  const FakeDate = class extends Date { static now() { return now; } };
+  vm.runInNewContext(body, {
+    document: { querySelectorAll: () => [el], querySelector: (q) => (q === '.stage' ? stage : null) },
+    navigator: { language: 'en-US' }, setInterval: () => 0,
+    Date: FakeDate, Intl, Math, String, Object, parseInt, isFinite,
+  });
+  return el.textContent;
+}
+const AT = Date.UTC(2027, 0, 1, 15, 30);   // 15:30 UTC = 09:30 in Chicago, 00:30 next day in Tokyo
+
+test("a clock with no zone of its own shows the screen's zone", () => {
+  const html = R.renderSlideHtml({ template: { elements: [{ kind: 'clock', clock_format: '24' }] }, fields: {} }, { timezone: 'America/Chicago' });
+  assert.match(html, /<div class="stage" data-st-ctz="America\/Chicago">/);
+  assert.equal(liveText(html, AT), '09:30');
+});
+
+test("a clock's own zone still wins over the screen's", () => {
+  const html = R.renderSlideHtml({ template: { elements: [{ kind: 'clock', clock_format: '24', tz: 'Asia/Tokyo' }] }, fields: {} }, { timezone: 'America/Chicago' });
+  assert.ok(!/<div class="stage"[^>]*data-st-ctz/.test(html), 'nothing to inherit: the stage carries no zone');
+  assert.equal(liveText(html, AT), '00:30');
+});
+
+test('no screen zone (the editor preview) or no clock: the slide renders as before', () => {
+  const html = render([{ kind: 'clock', clock_format: '24' }]);
+  assert.ok(html.includes('<div class="stage">'), 'no zone given, no attribute');
+  const plain = R.renderSlideHtml({ template: { elements: [{ kind: 'head', slot: 'a' }] }, fields: { a: 'Hi' } }, { timezone: 'America/Chicago' });
+  assert.ok(plain.includes('<div class="stage">'), 'a slide with no clock is byte for byte as before');
+  const bad = R.renderSlideHtml({ template: { elements: [{ kind: 'clock' }] }, fields: {} }, { timezone: '"><script>' });
+  assert.ok(bad.includes('<div class="stage">'), 'a zone that is not a zone is dropped');
+});
+
+test('the live script reads only the clock zone attribute, never the conditions\' data-st-tz', () => {
+  // data-st-tz carries the unknown 'UTC' default on condition slides; a clock must never fall back to it.
+  assert.ok(R.LIVE_SCRIPT.includes("getAttribute('data-st-ctz')"));
+  assert.ok(!/getAttribute\(\s*['"]data-st-tz['"]/.test(R.LIVE_SCRIPT), 'LIVE_SCRIPT must not read data-st-tz');
+});
+
+test("a condition slide on a screen with no KNOWN zone keeps the panel's clock (conditions still get the default)", () => {
+  const els = [{ kind: 'clock', clock_format: '24' }, { kind: 'head', slot: 'a', visible_when: { kind: 'days', days: [1, 2, 3, 4, 5, 6, 7] } }];
+  const html = R.renderSlideHtml({ template: { elements: els }, fields: { a: 'Hi' } }, { timezone: 'UTC', clockTimezone: null });
+  assert.match(html, /<div class="stage" data-st-tz="UTC" data-st-vv="[^"]*">/, 'the conditions keep their zone as before');
+  assert.ok(!/<div class="stage"[^>]*data-st-ctz/.test(html), 'but the clock gets none: an unknown zone must not move it to UTC');
+  const known = R.renderSlideHtml({ template: { elements: els }, fields: { a: 'Hi' } }, { timezone: 'America/Chicago', clockTimezone: 'America/Chicago' });
+  assert.match(known, /data-st-tz="America\/Chicago"[^>]*data-st-ctz="America\/Chicago"/);
+  assert.equal(liveText(known, AT), '09:30');
 });
