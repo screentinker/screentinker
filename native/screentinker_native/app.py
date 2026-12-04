@@ -144,7 +144,7 @@ class App:
             set_indicator=lambda on: self.on_ui(lambda: self.stage.set("audienceIndicator", on)),
             camera_override=self.config.system_value("audience_camera"))
         c = self.engine.controller
-        self.kiosk = KioskSession(self.stage, self.config.state_dir, hold=c.hold, release=c.release,
+        self.kiosk = KioskSession(self.stage, self.config.state_dir, hold=c.hold, release=self._kiosk_released,
                                   skip=c.next, error=self.send_kiosk_error, session_end=self._kiosk_session_end)
         self.kiosk.recover()
         # #1006: the idle attract loop over the kiosk item (ui/attract.py).
@@ -1082,6 +1082,14 @@ class App:
 
     def on_pip_closed(self, pid):
         self._pip_clear(pid)
+
+    def _kiosk_released(self):
+        """A visitor session ended (#473 release). #1006: the attract clock counts again from now,
+        as on the web player; the release itself is unchanged."""
+        attract = getattr(self, "attract", None)
+        if attract is not None:
+            attract.touched()
+        self.engine.controller.release()
 
     # ------------------------------------------------------------------ triggers (Qt thread)
     def trigger_show(self, trigger):

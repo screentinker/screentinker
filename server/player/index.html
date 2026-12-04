@@ -1958,7 +1958,8 @@
       return cfg && item ? [kioskKeyOf(item), cfg.playlistId, cfg.idleMs, cfg.quietStart, cfg.quietEnd].join('|') : null;
     }
     function attractMinuteNow() {
-      try { if (window.ScheduleEval && ScheduleEval.localParts) return ScheduleEval.localParts(Date.now(), playerTimezone).min; } catch (e) { /* bad zone: device clock */ }
+      // ScheduleEval exports it as _localParts (the same zone rule schedules use).
+      try { if (window.ScheduleEval && ScheduleEval._localParts) return ScheduleEval._localParts(Date.now(), playerTimezone).min; } catch (e) { /* bad zone: device clock */ }
       const d = new Date();
       return d.getHours() * 60 + d.getMinutes();
     }
@@ -7374,7 +7375,11 @@
       if (siteCacheChanged) triggersRepin = true;
 
       // 3.0 campaigns: a payload carrying `campaign` is played by the campaign engine instead.
-      if (adoptCampaign(data)) return;
+      if (adoptCampaign(data)) {
+        // #1006: the campaign engine owns the stage now; an attract loop must not stay over it.
+        try { attractEnd('campaign started', 'none'); } catch (e) {}
+        return;
+      }
 
       if (newFp === oldFp && playlist.length > 0 && !wallChanged && !layoutChanged) {
         console.log('Playlist unchanged');

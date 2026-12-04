@@ -2117,6 +2117,22 @@ router.delete('/:id', requirePlaylistWrite, (req, res) => {
         { mandates: mandates.map((m) => ({ ...m, label: corpGuard.targetLabel(db, m) })) }), req);
     }
   }
+  /*
+   * #1006: and refuse a playlist an interactive kiosk widget loops as its attract playlist. Deleted,
+   * the screens would keep looping it from their cache, and the widget's next save would fail
+   * validation on the dead id. Named, like the nested case, so the operator knows where to go.
+   */
+  const attractUsers = require('../lib/kiosk-attract').widgetsNamingAttractPlaylist(db, req.params.id).map((w) => w.name);
+  if (attractUsers.length) {
+    const shown = attractUsers.slice(0, 3).map((n) => `"${n}"`).join(', ');
+    const more = attractUsers.length > 3 ? ` and ${attractUsers.length - 3} more` : '';
+    return res.status(409).json({
+      error: `This playlist is used as the attract playlist by kiosk widget ${shown}${more}. `
+        + 'Choose another attract playlist there, or turn the attract loop off, first.',
+      code: 'ATTRACT_PLAYLIST_IN_USE',
+      used_by: attractUsers,
+    });
+  }
   if (usedBy.length) {
     const shown = usedBy.slice(0, 3).map((n) => `"${n}"`).join(', ');
     const more = usedBy.length > 3 ? ` and ${usedBy.length - 3} more` : '';

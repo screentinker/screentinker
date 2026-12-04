@@ -72,11 +72,8 @@ function devicesPlayingItem(column, value) {
    * looked up through the base case only, so one attract playlist naming another can never recurse.
    */
   try {
-    const attract = require('./kiosk-attract');
-    const holdersSql = column === 'content_id' ? 'SELECT DISTINCT playlist_id FROM playlist_items WHERE content_id = ?'
-      : 'SELECT DISTINCT playlist_id FROM playlist_items WHERE widget_id = ?';
-    for (const p of db.prepare(holdersSql).all(value)) {
-      for (const devId of attract.devicesForAttractPlaylist(db, p.playlist_id, (wid) => devicesResolvingItem('widget_id', wid))) ids.add(devId);
+    for (const wid of require('./kiosk-attract').kioskWidgetsLoopingItem(db, column, value)) {
+      for (const devId of devicesResolvingItem('widget_id', wid)) ids.add(devId);
     }
   } catch (e) { console.warn(`[devices-playing] attract fan-out failed: ${e && e.message}`); }
 

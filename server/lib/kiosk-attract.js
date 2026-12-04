@@ -66,7 +66,7 @@ function validate(db, type, config, workspaceId) {
  * dropLiveIfUnsupported, stampFileUrls }), applied as for trigger playlists so the loop never plays
  * stale revisions. Never throws: a fault means "no attract loop", not a broken payload.
  */
-function resolve(db, assignments, deviceId, helpers = {}) {
+function resolve(db, assignments, deviceId, helpers = {}, workspacesOut = null) {
   const out = {};
   try {
     const wanted = new Map();   // playlist id -> widget id that named it (first wins)
@@ -77,7 +77,7 @@ function resolve(db, assignments, deviceId, helpers = {}) {
       wanted.set(cfg.playlistId, a.widget_id);
     }
     if (!wanted.size) return out;
-    const q = db.prepare(`SELECT p.published_snapshot FROM playlists p
+    const q = db.prepare(`SELECT p.published_snapshot, p.workspace_id FROM playlists p
       JOIN widgets w ON w.id = ? AND w.workspace_id IS NOT NULL AND w.workspace_id = p.workspace_id
      WHERE p.id = ?`);
     for (const [pid, widgetId] of wanted) {
@@ -94,7 +94,11 @@ function resolve(db, assignments, deviceId, helpers = {}) {
       if (helpers.refreshContentRevs) helpers.refreshContentRevs(items);
       if (helpers.dropLiveIfUnsupported) items = helpers.dropLiveIfUnsupported(items);
       if (helpers.stampFileUrls) helpers.stampFileUrls(items, deviceId);
-      if (items.length) out[pid] = items;
+      if (items.length) {
+        out[pid] = items;
+        // The playlist's own workspace: assemblePayload normalizes its items against it.
+        if (workspacesOut) workspacesOut[pid] = row.workspace_id;
+      }
     }
   } catch (e) {
     console.warn(`[attract] could not resolve attract playlists for ${deviceId}: ${e && e.message}`);
@@ -103,20 +107,46 @@ function resolve(db, assignments, deviceId, helpers = {}) {
   return out;
 }
 
+/*
+ * Lookups by the widget config's own JSON fields (json_valid first: a corrupt config is skipped, not
+ * a thrown query). One indexed-by-nothing scan each, run at most once per call, never per playlist.
+ */
+const NAMED_PLAYLIST = "CASE WHEN json_valid(w.config) THEN json_extract(w.config, '$.attract_playlist_id') END";
+const IDLE_ON = "CASE WHEN json_valid(w.config) THEN CAST(json_extract(w.config, '$.attract_idle_min') AS INTEGER) > 0 ELSE 0 END";
+
+/** Is the attract loop switched on in any widget at all? The cheap short-circuit for fan-outs. */
+function anyAttractOn(db) {
+  try {
+    return !!db.prepare(`SELECT 1 FROM widgets w WHERE w.widget_type = 'webpage' AND ${IDLE_ON} LIMIT 1`).get();
+  } catch (e) { return false; }
+}
+
+/**
+ * The webpage widgets of the playlist's own workspace whose config names it as the attract
+ * playlist, on or off ({ id, name }). Deleting such a playlist is refused (routes/playlists.js):
+ * the screens would keep looping it from cache, and the widget's next save would fail validation.
+ */
+function widgetsNamingAttractPlaylist(db, playlistId) {
+  if (!playlistId) return [];
+  try {
+    return db.prepare(`SELECT w.id, w.name FROM widgets w
+        JOIN playlists p ON p.id = ? AND p.workspace_id = w.workspace_id
+       WHERE w.widget_type = 'webpage' AND ${NAMED_PLAYLIST} = ? ORDER BY w.name`).all(playlistId, playlistId);
+  } catch (e) { return []; }
+}
+
 /**
  * The screens that hold `playlistId` as an attract playlist: every screen playing a webpage widget
- * of the SAME workspace whose attract settings name it. Used by the publish fan-out and by
- * devices-playing, so editing the attract playlist (or something in it) reaches those screens now
- * rather than on their next unrelated refresh. `devicesForWidget(widgetId)` is injected so the
- * caller decides how far the lookup may go (devices-playing passes its non-recursive base case).
+ * of the SAME workspace whose attract loop is on and names it. Used by the publish fan-out, so
+ * editing the attract playlist reaches those screens now rather than on their next unrelated
+ * refresh. `devicesForWidget(widgetId)` is injected so the caller decides how far the lookup goes.
  */
 function devicesForAttractPlaylist(db, playlistId, devicesForWidget) {
   const ids = new Set();
-  if (!playlistId) return [];
-  const like = `%${String(playlistId).replace(/[\\%_]/g, '\\$&')}%`;
+  if (!playlistId || !anyAttractOn(db)) return [];
   const rows = db.prepare(`SELECT w.id, w.widget_type, w.config FROM widgets w
       JOIN playlists p ON p.id = ? AND p.workspace_id = w.workspace_id
-     WHERE w.widget_type = 'webpage' AND w.config LIKE ? ESCAPE '\\'`).all(playlistId, like);
+     WHERE w.widget_type = 'webpage' AND ${IDLE_ON} AND ${NAMED_PLAYLIST} = ?`).all(playlistId, playlistId);
   for (const w of rows) {
     const cfg = kioskLogic.parseAttract(w.widget_type, w.config);
     if (!cfg || cfg.playlistId !== playlistId) continue;
@@ -125,4 +155,31 @@ function devicesForAttractPlaylist(db, playlistId, devicesForWidget) {
   return [...ids];
 }
 
-module.exports = { validate, resolve, devicesForAttractPlaylist, PLAYLIST_NOT_HERE };
+/*
+ * The kiosk widgets whose attract playlist HOLDS an item (a widget or a file), in one joined query.
+ * devices-playing runs this on every widget save and data-source refresh, so it returns at once
+ * when no widget anywhere has the loop on. Two fixed statements, not a column spliced into SQL.
+ */
+const HOLDING_SQL = {
+  content_id: `SELECT DISTINCT w.id, w.widget_type, w.config, p.id AS playlist_id FROM playlist_items pi
+      JOIN playlists p ON p.id = pi.playlist_id
+      JOIN widgets w ON w.workspace_id = p.workspace_id AND w.widget_type = 'webpage'
+     WHERE pi.content_id = ? AND ${IDLE_ON} AND ${NAMED_PLAYLIST} = p.id`,
+  widget_id: `SELECT DISTINCT w.id, w.widget_type, w.config, p.id AS playlist_id FROM playlist_items pi
+      JOIN playlists p ON p.id = pi.playlist_id
+      JOIN widgets w ON w.workspace_id = p.workspace_id AND w.widget_type = 'webpage'
+     WHERE pi.widget_id = ? AND ${IDLE_ON} AND ${NAMED_PLAYLIST} = p.id`,
+};
+function kioskWidgetsLoopingItem(db, column, value) {
+  if (!anyAttractOn(db)) return [];
+  // security-ok(sql-dynamic): one of two fixed statements built only from this module's constants; the value is a ? placeholder
+  return db.prepare(column === 'content_id' ? HOLDING_SQL.content_id : HOLDING_SQL.widget_id).all(value).filter((w) => {
+    const cfg = kioskLogic.parseAttract(w.widget_type, w.config);
+    return cfg && cfg.playlistId === w.playlist_id;
+  }).map((w) => w.id);
+}
+
+module.exports = {
+  validate, resolve, anyAttractOn, widgetsNamingAttractPlaylist, devicesForAttractPlaylist, kioskWidgetsLoopingItem,
+  PLAYLIST_NOT_HERE,
+};

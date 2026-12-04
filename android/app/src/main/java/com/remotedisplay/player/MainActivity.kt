@@ -446,7 +446,8 @@ class MainActivity : AppCompatActivity() {
             activity = this,
             container = rootView as ViewGroup,
             onHold = { playlistController.hold() },
-            onRelease = { playlistController.release() },
+            // #1006: a visitor session ending restarts the attract clock, as on the web player.
+            onRelease = { attract?.onKioskTouch(); playlistController.release() },
             onSkip = { playlistController.next() },
             onError = { reason, detail -> wsService?.sendKioskError(reason, detail) },
             onSessionEnd = { r ->

@@ -1899,7 +1899,7 @@ function attractKeyOf(item, cfg) {
 }
 function attractMinuteNow() {
   try {
-    if (window.ScheduleEval && ScheduleEval.localParts) return ScheduleEval.localParts(Date.now(), playerTimezone).min;
+    if (window.ScheduleEval && ScheduleEval._localParts) return ScheduleEval._localParts(Date.now(), playerTimezone).min;
   } catch (e) {
   }
   const d = /* @__PURE__ */ new Date();
@@ -6345,7 +6345,13 @@ function handlePlaylistUpdate(data) {
     }
   }
   if (siteCacheChanged) triggersRepin = true;
-  if (adoptCampaign(data)) return;
+  if (adoptCampaign(data)) {
+    try {
+      attractEnd("campaign started", "none");
+    } catch (e) {
+    }
+    return;
+  }
   if (newFp === oldFp && playlist.length > 0 && !wallChanged && !layoutChanged) {
     console.log("Playlist unchanged");
     let patched = false;

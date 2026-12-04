@@ -92,7 +92,10 @@ before(() => {
   const kioskItem = (wid) => ({ content_id: null, widget_id: wid, widget_type: 'webpage', widget_config: JSON.stringify(kioskCfg()), duration_sec: 30, sort_order: 0 });
   const pl = db.prepare("INSERT INTO playlists (id, user_id, workspace_id, name, status, published_snapshot) VALUES (?, ?, ?, ?, 'published', ?)");
   pl.run(PL_BASE, U, WS, 'Kiosk home', JSON.stringify([kioskItem(W_KIOSK)]));
-  pl.run(PL_LOOP, U, WS, 'Memories', JSON.stringify([img('a.png'), { ...img('b.png'), sort_order: 1, zone_id: 'z1' }]));
+  pl.run(PL_LOOP, U, WS, 'Memories', JSON.stringify([img('a.png'),
+    { ...img('b.png'), sort_order: 1, zone_id: 'z1', play_when: { slug: 'specials', path: 'on', op: 'eq', value: true } }]));
+  db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config, cached_data) VALUES ('ds-at', ?, 'specials', 'Specials', 'json_api', '{}', ?)")
+    .run(WS, JSON.stringify({ on: true }));
   pl.run(PL_FOREIGN, U, WS2, 'Not yours', JSON.stringify([img('secret.png')]));
   pl.run(PL_PLAIN, U, WS, 'Plain', JSON.stringify([img('plain.png')]));
   pl.run('pl-at-fk', U, WS, 'Foreign kiosk', JSON.stringify([kioskItem(W_KIOSK_FOREIGN)]));
@@ -149,6 +152,11 @@ test('payload: the kiosk screen gets its attract playlist\'s items, full screen'
   // The kiosk item itself still carries its settings for the player to read.
   const k = p.assignments.find((a) => a.widget_id === W_KIOSK);
   assert.equal(K.parseAttract(k.widget_type, k.widget_config).playlistId, PL_LOOP);
+});
+
+test('payload: attract items get the same normalization as the item list (data-source bag for play_when)', () => {
+  const b = build(D).attract_playlists[PL_LOOP].find((i) => i.filename === 'b.png');
+  assert.deepEqual(b._ds, { on: true }, 'a play_when item in the loop needs its data, or it is judged blind');
 });
 
 test('payload: a screen without an attract loop gets no attract_playlists key at all', () => {
@@ -248,4 +256,68 @@ test('web player: the waking touch is swallowed, wakes once, and the shield outl
   assert.equal(last.ms, K.ATTRACT_WAKE_SHIELD_MS);
   last.fn();
   assert.equal(removed, true, 'gone a moment after the last input');
+});
+
+/*
+ * Review finding: the player called ScheduleEval.localParts, which does not exist (the export is
+ * _localParts), so quiet hours silently used the device clock. A UTC-clock panel in Chicago was six
+ * hours off. This runs the player's own function, from both index.html and legacy.html, with the
+ * real ScheduleEval and a zone fourteen hours from UTC.
+ */
+for (const [label, src] of [['index.html', PLAYER], ['legacy.html', LEGACY]]) {
+  test(`web player (${label}): quiet hours use the screen's time zone, not the device clock`, () => {
+    const SE = require('../lib/schedule-eval');
+    const fnSrc = between(src, 'function attractMinuteNow()', 'function attractLog(');
+    assert.ok(fnSrc.length > 0, 'attractMinuteNow is in the player');
+    const zone = 'Pacific/Kiritimati';
+    // eslint-disable-next-line no-new-func
+    const minuteNow = new Function('window', 'ScheduleEval', 'playerTimezone', `${fnSrc}; return attractMinuteNow;`)(
+      { ScheduleEval: SE }, SE, zone);
+    const want = SE._localParts(Date.now(), zone).min;
+    const got = minuteNow();
+    assert.ok(Math.abs(got - want) <= 1, `got ${got}, the zone says ${want}`);
+    const d = new Date();
+    const host = d.getHours() * 60 + d.getMinutes();
+    if (Math.abs(host - want) > 1) assert.ok(Math.abs(got - host) > 1, 'it must not be the host clock');
+  });
+}
+
+test('web player: a campaign taking the stage ends a running attract loop', () => {
+  assert.match(PLAYER, /if \(adoptCampaign\(data\)\) \{\s*\/\/[^\n]*\n\s*try \{ attractEnd\('campaign started', 'none'\); \} catch \(e\) \{\}\s*return;/);
+});
+
+test('fan-out: an item inside an attract playlist reaches the kiosk screens, and nothing runs when no loop is on', () => {
+  assert.equal(attract.anyAttractOn(db), true);
+  assert.deepEqual(attract.kioskWidgetsLoopingItem(db, 'widget_id', 'no-such-widget'), []);
+  // A widget item placed in the loop playlist's draft rows.
+  db.prepare("INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config) VALUES ('w-at-clock', ?, ?, 'clock', 'Clock', '{}')").run(U, WS);
+  db.prepare('INSERT INTO playlist_items (playlist_id, widget_id, sort_order) VALUES (?, ?, 5)').run(PL_LOOP, 'w-at-clock');
+  assert.deepEqual(attract.kioskWidgetsLoopingItem(db, 'widget_id', 'w-at-clock'), [W_KIOSK]);
+  assert.deepEqual(require('../lib/devices-playing').devicesPlayingWidget('w-at-clock'), [D]);
+  // Off everywhere: the one cheap query answers and no join runs.
+  const saved = db.prepare("SELECT id, config FROM widgets WHERE widget_type = 'webpage'").all();
+  try {
+    db.prepare("UPDATE widgets SET config = json_set(config, '$.attract_idle_min', 0) WHERE widget_type = 'webpage'").run();
+    assert.equal(attract.anyAttractOn(db), false);
+    assert.deepEqual(attract.kioskWidgetsLoopingItem(db, 'widget_id', 'w-at-clock'), []);
+  } finally {
+    for (const w of saved) db.prepare('UPDATE widgets SET config = ? WHERE id = ?').run(w.config, w.id);
+  }
+});
+
+test('delete: the widgets naming a playlist as their attract playlist are found (the DELETE route refuses on them)', () => {
+  assert.deepEqual(attract.widgetsNamingAttractPlaylist(db, PL_LOOP).map((w) => w.id), [W_KIOSK]);
+  assert.deepEqual(attract.widgetsNamingAttractPlaylist(db, PL_FOREIGN), [], 'only widgets of the playlist\'s own workspace');
+  const del = between(fs.readFileSync(path.join(__dirname, '..', 'routes', 'playlists.js'), 'utf8'),
+    "router.delete('/:id', requirePlaylistWrite", "db.prepare('DELETE FROM playlists WHERE id = ?')");
+  assert.match(del, /widgetsNamingAttractPlaylist\(db, req\.params\.id\)/, 'checked before the DELETE runs');
+});
+
+test('Android and native restart the attract clock when a visitor session is released', () => {
+  const root = path.join(__dirname, '..', '..');
+  const main = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/remotedisplay/player/MainActivity.kt'), 'utf8');
+  assert.match(main, /onRelease = \{ attract\?\.onKioskTouch\(\); playlistController\.release\(\) \}/);
+  const app = fs.readFileSync(path.join(root, 'native/screentinker_native/app.py'), 'utf8');
+  assert.match(app, /release=self\._kiosk_released/);
+  assert.match(app, /def _kiosk_released\(self\):[\s\S]*?attract\.touched\(\)[\s\S]*?self\.engine\.controller\.release\(\)/);
 });

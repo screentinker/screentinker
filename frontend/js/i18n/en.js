@@ -5798,7 +5798,7 @@ export default {
   'widget.web.keep_cookie_names_hint': 'Common consent tools (Cookiebot, OneTrust, IAB TCF, CookieYes, Complianz, Borlabs, iubenda, Didomi and others) are recognised already. A trailing * matches a prefix. Never add a login or basket cookie here.',
   // #1006 idle attract loop (interactive webpage widget)
   'widget.web.attract': 'Attract loop when nobody is using the screen',
-  'widget.web.attract_hint': 'After a while without a touch, the screen plays a playlist of your choice (a photo slideshow, offers) and the first touch brings this page back. That touch only wakes the screen; it does not press anything on the page. Android, Windows and Raspberry Pi, and web screens; other players ignore it.',
+  'widget.web.attract_hint': 'After a while without a touch, the screen plays a playlist of your choice (a photo slideshow, offers) and the first touch brings this page back. That touch only wakes the screen; it does not press anything on the page. Android, Windows and Raspberry Pi, and web screens; other players ignore it. Android, Windows and Raspberry Pi play only the pictures and videos in the attract playlist and skip its widgets; web screens play everything but YouTube.',
   'widget.web.attract_idle': 'Start after this many minutes without a touch',
   'widget.web.attract_idle_hint': '0 turns the attract loop off. It never starts while a visitor is using the page.',
   'widget.web.attract_playlist': 'Attract playlist',
