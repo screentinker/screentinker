@@ -143,12 +143,34 @@ function parseDirectoryUrl(raw, starttls) {
   return { url: `${u.protocol}//${shown}:${port}`, host, port, secure };
 }
 
-/** PEM certificates (up to four), each parsed to prove it is one. Returns { pem } or { error }. */
+const MAX_CA_LENGTH = 64 * 1024;   // four certificates with long chains fit in a fraction of this
+const PEM_BEGIN = '-----BEGIN CERTIFICATE-----';
+const PEM_END = '-----END CERTIFICATE-----';
+
+/**
+ * PEM certificates (up to four), each parsed to prove it is one. Returns { pem } or { error }.
+ *
+ * Split with indexOf, not a regex: a lazy `[\s\S]+?` between the markers backtracks polynomially on
+ * input that repeats the BEGIN marker (CodeQL js/polynomial-redos). Each body is checked with one
+ * flat character class, and the whole input is capped first, so this is linear in the input.
+ */
 function normaliseCa(raw) {
   const s = String(raw || '').trim();
   if (!s) return { pem: '' };
-  const blocks = s.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-  if (!blocks.length || blocks.length > 4) return { error: 'The CA certificate must be one to four PEM certificates (-----BEGIN CERTIFICATE-----).' };
+  const tooMany = { error: 'The CA certificate must be one to four PEM certificates (-----BEGIN CERTIFICATE-----).' };
+  if (s.length > MAX_CA_LENGTH) return tooMany;
+  const blocks = [];
+  for (let i = s.indexOf(PEM_BEGIN); i !== -1; i = s.indexOf(PEM_BEGIN, i)) {
+    const bodyStart = i + PEM_BEGIN.length;
+    const end = s.indexOf(PEM_END, bodyStart);
+    if (end === -1) return { error: 'The CA certificate could not be read. Paste it in PEM form.' };
+    const body = s.slice(bodyStart, end);
+    if (!/^[A-Za-z0-9+/=\s]+$/.test(body)) return { error: 'The CA certificate could not be read. Paste it in PEM form.' };
+    blocks.push(`${PEM_BEGIN}${body}${PEM_END}`);
+    if (blocks.length > 4) return tooMany;
+    i = end + PEM_END.length;
+  }
+  if (!blocks.length) return tooMany;
   try { for (const b of blocks) new crypto.X509Certificate(b); } catch { return { error: 'The CA certificate could not be read. Paste it in PEM form.' }; }
   return { pem: blocks.join('\n') };
 }
@@ -214,17 +236,17 @@ class LdapError extends Error {
   constructor(code, cause) { super(code); this.code = code; this.cause = cause; }
 }
 
-/** Resolve and vet the host. Returns the address to pin the socket to. */
+/** Resolve and vet the host. Returns every address it resolves to, all of them vetted. */
 async function vetHost(host) {
   if (net.isIP(host)) {
     if (ssrf.isBlockedFor(host, host)) throw new LdapError('blocked_address');
-    return host;
+    return [host];
   }
   let addrs;
   try { addrs = await dns.lookup(host, { all: true, verbatim: true }); } catch (e) { throw new LdapError('dns_failed', e); }
   if (!addrs || !addrs.length) throw new LdapError('dns_failed');
   for (const a of addrs) if (ssrf.isBlockedFor(a.address, host)) throw new LdapError('blocked_address');
-  return addrs[0].address;
+  return addrs.map((a) => a.address);
 }
 
 /** What a connection error means, in our words. The upstream text is only ever logged. */
@@ -234,7 +256,7 @@ function classify(err) {
   const msg = String((err && err.message) || '');
   if (err && err.name === 'InvalidCredentialsError') return 'invalid_credentials';
   if (/CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|ALTNAME/i.test(code) || /certificate|tls|ssl/i.test(msg)) return 'tls_failed';
-  if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ECONNRESET|EPIPE/.test(code)) return 'connect_failed';
+  if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EADDRNOTAVAIL|EAFNOSUPPORT|ECONNRESET|EPIPE/.test(code)) return 'connect_failed';
   if (/timeout|timed out|ETIMEDOUT/i.test(code + ' ' + msg)) return 'timeout';
   if (err && (err.name === 'SizeLimitExceededError')) return 'ambiguous';
   if (err && (err.name === 'NoSuchObjectError')) return 'no_such_object';
@@ -256,13 +278,40 @@ function tlsOptions(cfg, host) {
  * including on timeout (the sockets are tracked and destroyed, since an unbind can hang too).
  */
 async function withClient(cfg, fn, { pinned } = {}) {
-  const { Client } = require('ldapts');
   const u = parseDirectoryUrl(cfg.url, cfg.starttls);
   if (u.error) throw new LdapError('config_invalid');
-  const address = pinned || await vetHost(u.host);
+  /*
+   * Every vetted address in turn, as a browser would: a name that resolves to AAAA first but is
+   * served only over IPv4 (or the reverse) must still work. Only when the connection itself failed
+   * (refused, unreachable, connect timeout) before ANY socket was established, so nothing was sent
+   * and no bind can have counted against anyone. Never an address that was not vetted.
+   */
+  const addresses = pinned ? [pinned] : (await vetHost(u.host)).slice(0, 4);
+  let lastErr;
+  for (const address of addresses) {
+    const state = { reached: false };
+    try {
+      return await withClientAt(cfg, u, address, fn, state);
+    } catch (e) {
+      lastErr = e;
+      const k = classify(e);
+      if (state.reached || (k !== 'connect_failed' && k !== 'timeout')) throw e;
+    }
+  }
+  throw lastErr;
+}
+
+async function withClientAt(cfg, u, address, fn, state) {
+  const { Client } = require('ldapts');
   const sockets = new Set();
   let connects = 0;
-  const track = (s) => { sockets.add(s); return s; };
+  const track = (s) => {
+    sockets.add(s);
+    const reached = () => { state.reached = true; };
+    s.once('connect', reached);
+    s.once('secureConnect', reached);
+    return s;
+  };
   const tlsOpts = tlsOptions(cfg, u.host);
   const client = new Client({
     url: u.url,

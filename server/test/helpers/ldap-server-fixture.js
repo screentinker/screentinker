@@ -60,7 +60,7 @@ async function startLdapServer({ prefix, bindDelayMs = 0, provider = {} } = {}) 
   f.run('UPDATE users SET email_verified = 1 WHERE id = ?', f.admin.id);
   f.org = f.q1('SELECT organization_id FROM workspaces WHERE id = ?', reg.body.current_workspace_id).organization_id;
   const p = await f.api(`/api/organizations/${f.org}/sso`, f.json({
-    kind: 'ldap', name: 'Acme', email_domains: 'acme.test', url: `ldaps://localhost:${f.dir.port}`, ca_cert: cert.toString(),
+    kind: 'ldap', name: 'Acme', email_domains: 'acme.test', url: `ldaps://127.0.0.1:${f.dir.port}`, ca_cert: cert.toString(),
     bind_dn: SERVICE_DN, bind_password: SERVICE_PW, search_base: 'ou=people,dc=acme,dc=test', ...provider,
   }, f.admin.token));
   assert.equal(p.status, 201, JSON.stringify(p.body));

@@ -6,8 +6,9 @@
 #   server/test/helpers/ldap-directory.sh down               # remove the container and the certificates
 #
 # The container never restarts on its own (--restart no), listens on 127.0.0.1 only, and `down`
-# removes it. Its TLS certificate is issued by a CA generated here, for "localhost", so the test
-# exercises a real certificate check with a pinned CA.
+# removes it. Its TLS certificate is issued by a CA generated here, for "localhost" and 127.0.0.1, so
+# the test exercises a real certificate check with a pinned CA. The URLs it prints use 127.0.0.1, so
+# nothing depends on how "localhost" resolves (often ::1 first).
 #
 # Fixture (dc=acme,dc=test):
 #   cn=admin,dc=acme,dc=test             the service account (password: $LDAP_TEST_BIND_PASSWORD)
@@ -89,8 +90,8 @@ objectClass: groupOfNames
 cn: signage
 member: uid=pat,ou=people,dc=acme,dc=test
 LDIF
-  echo "export LDAP_TEST_URL=ldaps://localhost:${LDAPS_PORT}"
-  echo "export LDAP_TEST_STARTTLS_URL=ldap://localhost:${LDAP_PORT}"
+  echo "export LDAP_TEST_URL=ldaps://127.0.0.1:${LDAPS_PORT}"
+  echo "export LDAP_TEST_STARTTLS_URL=ldap://127.0.0.1:${LDAP_PORT}"
   echo "export LDAP_TEST_CA_FILE=$DIR/certs/ca.crt"
   echo "export LDAP_TEST_BIND_PASSWORD=$ADMIN_PW"
 }

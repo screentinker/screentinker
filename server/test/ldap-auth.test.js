@@ -190,14 +190,14 @@ test('an untrusted certificate stops the attempt before any bind', async () => {
   servers.push(srv);
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const port = srv.address().port;
-  const r = await ldapAuth.authenticate(provider(`ldaps://localhost:${port}`), { email: 'pat@acme.test', password: 'pw' });
+  const r = await ldapAuth.authenticate(provider(`ldaps://127.0.0.1:${port}`), { email: 'pat@acme.test', password: 'pw' });
   assert.equal(r.reason, 'unavailable');
   assert.equal(r.detail, 'tls_failed');
   assert.equal(seen.bytes, 0, 'nothing was sent over a connection we did not trust');
 
   // The same server, with its certificate given as the CA: the handshake now succeeds, and the
   // bind travels inside TLS (the fake answers nothing, so it ends in a timeout, not a TLS failure).
-  const t = await ldapAuth.testConnection(provider(`ldaps://localhost:${port}`, { ca_cert: fs.readFileSync(path.join(TMP, 'c.pem'), 'utf8') }));
+  const t = await ldapAuth.testConnection(provider(`ldaps://127.0.0.1:${port}`, { ca_cert: fs.readFileSync(path.join(TMP, 'c.pem'), 'utf8') }));
   assert.equal(seen.secure >= 1, true, 'the TLS handshake completed with the pinned CA');
   assert.ok(seen.bytes > 0, 'the bind was sent, encrypted');
   assert.equal(t.ok, false);
@@ -208,7 +208,7 @@ test('a host that is not allowed is never connected to', async () => {
   process.env.OUTBOUND_ALLOW_HOSTS = '';
   try {
     const { port, seen } = await fakeServer();
-    const r = await ldapAuth.authenticate(provider(`ldaps://localhost:${port}`), { email: 'pat@acme.test', password: 'pw' });
+    const r = await ldapAuth.authenticate(provider(`ldaps://127.0.0.1:${port}`), { email: 'pat@acme.test', password: 'pw' });
     assert.equal(r.reason, 'unavailable');
     assert.equal(r.detail, 'blocked_address');
     assert.equal(seen.connections, 0);
@@ -306,7 +306,7 @@ test('the fake directory signs pat in over LDAPS and over StartTLS (sanity for t
   const a = await fakeLdap({ ...tlsPair(), mode: 'ldaps' });
   const b = await fakeLdap({ ...tlsPair(), mode: 'starttls' });
   try {
-    for (const p of [fakeProvider(`ldaps://localhost:${a.port}`), fakeProvider(`ldap://localhost:${b.port}`, { starttls: true })]) {
+    for (const p of [fakeProvider(`ldaps://127.0.0.1:${a.port}`), fakeProvider(`ldap://127.0.0.1:${b.port}`, { starttls: true })]) {
       const r = await ldapAuth.authenticate(p, { email: 'pat@acme.test', password: 'Pat-Directory-Pw-77' });
       assert.equal(r.ok, true, JSON.stringify(r));
       assert.equal(r.claims.email, 'pat@acme.test');
@@ -321,7 +321,7 @@ test('a dropped StartTLS connection is never re-opened in clear text', async () 
   // checks the guard: the search must fail without a second connection, rather than go out in clear.
   const d = await fakeLdap({ ...tlsPair(), mode: 'starttls' });
   try {
-    const p = fakeProvider(`ldap://localhost:${d.port}`, { starttls: true });
+    const p = fakeProvider(`ldap://127.0.0.1:${d.port}`, { starttls: true });
     const err = await ldapAuth._withClient(p.ldapConfig, async (client) => {
       await client.bind(SERVICE_DN, SERVICE_PW);
       client.connected = false;
@@ -338,7 +338,7 @@ test('a dropped StartTLS connection is never re-opened in clear text', async () 
 test('an address that is not found still costs one (dummy) bind, so it answers in similar time', async () => {
   const d = await fakeLdap({ ...tlsPair(), mode: 'ldaps' });
   try {
-    const r = await ldapAuth.authenticate(fakeProvider(`ldaps://localhost:${d.port}`, { search_base: 'ou=nobody,dc=acme,dc=test' }),
+    const r = await ldapAuth.authenticate(fakeProvider(`ldaps://127.0.0.1:${d.port}`, { search_base: 'ou=nobody,dc=acme,dc=test' }),
       { email: 'ghost@acme.test', password: 'typed-password' });
     assert.equal(r.reason, 'not_found');
     assert.equal(d.userBinds.length, 1);
@@ -362,4 +362,52 @@ test('reservations: counted before the round trip, refundable, one in flight per
   lockout.release('x');
   assert.equal(lockout.claim('x'), true);
   lockout.release('x');
+});
+
+/* ───────────── CI fixes ───────────── */
+
+test('the CA certificate parse is linear: a pathological input finishes fast', () => {
+  const BEGIN = '-----BEGIN CERTIFICATE-----';
+  for (const evil of [
+    BEGIN.repeat(2000),                                  // the backtracking shape for a lazy [\s\S]+?
+    `${BEGIN}${'A'.repeat(60000)}`,                      // no END marker
+    `${BEGIN}\n${'AAAA\n'.repeat(12000)}`,               // near the cap, no END
+    `${BEGIN}${'-'.repeat(60000)}-----END CERTIFICATE-----`,
+  ]) {
+    const t0 = process.hrtime.bigint();
+    const r = ldapAuth.normaliseCa(evil);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.ok(r.error, 'refused');
+    assert.ok(ms < 100, `took ${ms.toFixed(1)} ms`);
+  }
+  assert.ok(ldapAuth.normaliseCa('x'.repeat(70 * 1024)).error, 'over the size cap');
+  // A real certificate (made earlier in this file) still parses, and so do two of them.
+  const pem = fs.readFileSync(path.join(TMP, 'c.pem'), 'utf8');
+  assert.equal(ldapAuth.normaliseCa(pem).pem.trim(), pem.trim());
+  assert.equal(ldapAuth.normaliseCa(`${pem}\n${pem}`).pem.split('BEGIN CERTIFICATE').length, 3);
+  assert.ok(ldapAuth.normaliseCa(`${pem}\n`.repeat(5)).error, 'at most four');
+});
+
+test('a name that resolves to an address nobody serves is retried on its next vetted address', async () => {
+  // As on a host where "localhost" (or a directory name) resolves to ::1 first but the server only
+  // listens on IPv4. dns.lookup is replaced for this test only, so it does not depend on the machine.
+  const dnsp = require('node:dns').promises;
+  const real = dnsp.lookup;
+  const savedAllow = process.env.OUTBOUND_ALLOW_HOSTS;
+  process.env.OUTBOUND_ALLOW_HOSTS = '127.0.0.1,localhost,::1';
+  const d = await fakeLdap({ ...tlsPair(), mode: 'ldaps' });
+  try {
+    dnsp.lookup = async () => [{ address: '::1', family: 6 }, { address: '127.0.0.1', family: 4 }];
+    const r = await ldapAuth.authenticate(fakeProvider(`ldaps://localhost:${d.port}`), { email: 'pat@acme.test', password: 'Pat-Directory-Pw-77' });
+    assert.equal(r.ok, true, JSON.stringify({ reason: r.reason, detail: r.detail }));
+    // One resolved address that is NOT allowed refuses the whole name, as before: no fallback past
+    // it. (A name that is not itself on OUTBOUND_ALLOW_HOSTS, so only the addresses decide.)
+    dnsp.lookup = async () => [{ address: '10.9.9.9', family: 4 }, { address: '127.0.0.1', family: 4 }];
+    const blocked = await ldapAuth.authenticate(fakeProvider(`ldaps://dir.acme.test:${d.port}`), { email: 'pat@acme.test', password: 'Pat-Directory-Pw-77' });
+    assert.equal(blocked.detail, 'blocked_address');
+  } finally {
+    dnsp.lookup = real;
+    process.env.OUTBOUND_ALLOW_HOSTS = savedAllow;
+    d.close();
+  }
 });

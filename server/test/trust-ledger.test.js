@@ -261,6 +261,9 @@ const ALLOWED = {
   'lib/enrol-key.js': 'inbound',          // net.isIP only (GHSA-rvxj 2.2 cleartext warning host check)
   'lib/private-ai.js': 'inbound',          // net.isIP only; its requests go through lib/ai-fetch
   'lib/site-cache/node.js': 'feature',     // the cache BOX (its own process): pulls from the origin it is enrolled with
+  // #993: LDAP is not HTTP, so it cannot use guardedRequest. It vets the host with ssrf-guard's
+  // isBlockedFor and pins its sockets to the vetted addresses itself (lib/ldap-auth.js vetHost).
+  'lib/ldap-auth.js': 'feature',
 };
 
 const ROOT = path.join(__dirname, '..');
