@@ -1374,6 +1374,8 @@ function renderSlideHtml(rawConfig, opts = {}) {
 
   // Decoders left for element videos once a background video has taken its one.
   let videoBudget = MAX_SLIDE_VIDEOS - (slide.backgroundVideoContentId ? 1 : 0);
+  // Lettering elements with no artwork, set in type instead (#1072): they need their face emitted.
+  const typedLettering = new Set();
   const body = slide.elements.map((e) => {
     const s = e.style;
     const css = [
@@ -1453,6 +1455,28 @@ function renderSlideHtml(rawConfig, opts = {}) {
        * and the one thing we reliably know about the picture is what it was asked to say.
        */
       const words = escapeHtml(fields[e.slot] || '');
+      /*
+       * #1072: NO ARTWORK, SO SET THE WORDS IN TYPE. A lettering element without its picture (added
+       * from the palette before generating, or whose upload is gone) used to be the quiet empty box a
+       * missing photo gets, and the words, the one thing we know it should say, never reached the
+       * screen. Centred in the element's own colour, size and font, the same fallback the layered
+       * generator takes when lettering cannot be generated. Empty words keep the placeholder.
+       */
+      if (!url && words) {
+        typedLettering.add(e);
+        css.push(
+          `color:${s.color}`,
+          `font-family:${fontFamilyFor(s.font)}`,
+          `font-size:${s.size}cqw`,
+          `font-weight:${s.weight}`,
+          'text-align:center',
+          // The -webkit- forms first, for the older TV engines (Tizen 2.x/3.x, webOS 3) this also plays on.
+          'display:-webkit-flex', 'display:flex', '-webkit-align-items:center', 'align-items:center',
+          '-webkit-justify-content:center', 'justify-content:center',
+        );
+        // security-ok(server-html-interp): css holds the same normalizeSlide values the plain text branch below emits (validated colour, allowlisted font stack, clamped numbers) plus fixed literals; words is escapeHtml'd above
+        return `<div class="e t" style="${css.filter(Boolean).join(';')}">${words}</div>`;
+      }
       const inner = url
         ? `<img class="fit"${cidAttr(url, e.contentId)} src="${escapeHtml(url)}" alt="${words}">`
         : `<div class="ph"></div>`;
@@ -1565,7 +1589,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
      * Caught by looking at the emitted HTML, not by reading this function.
      */
     slide.elements
-      .filter((e) => KINDS[e.kind] && KINDS[e.kind].glyphs)
+      .filter((e) => (KINDS[e.kind] && KINDS[e.kind].glyphs) || typedLettering.has(e))
       .map((e) => (slideFonts.isCustom(e.style.font)
         ? (customs.get(e.style.font) ? null : slideFonts.DEFAULT_FAMILY)
         : e.style.font))
