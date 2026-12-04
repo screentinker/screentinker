@@ -34,6 +34,13 @@ const STATUS_HINTS = {
   429: 'The server is rate-limiting requests (429) — use a longer refresh interval.',
 };
 
+/* Format a byte count the way a user reads it. Falls back to KB below 1 MB so a 256 KB cap does
+ * not round to "0 MB" in the size-limit error. */
+function formatBytes(b) {
+  if (b < 1024 * 1024) return `${Math.round(b / 1024)} KB`;
+  return `${Math.round(b / (1024 * 1024))} MB`;
+}
+
 /**
  * Fetch a URL as text. Returns { text, contentType, status }.
  * opts: method, headers, body, maxBytes (default 1 MB), timeoutMs (default 12 s), maxRedirects,
@@ -55,7 +62,7 @@ async function fetchText(url, opts = {}) {
     });
   } catch (err) {
     if (err && (err.code === 'size-limit' || /size limit/i.test(err.message || ''))) {
-      throw new UserFacingError(`The response is larger than ${Math.round((opts.maxBytes || 1024 * 1024) / 1048576)} MB — narrow it down (a smaller range, a filter, or fewer fields).`, 'size-limit');
+      throw new UserFacingError(`The response is larger than ${formatBytes(opts.maxBytes || 1024 * 1024)}. Narrow it down (a smaller range, a filter, or fewer fields).`, 'size-limit');
     }
     if (err && (err.code === 'timeout' || /timed out/i.test(err.message || ''))) {
       throw new UserFacingError('The server did not respond in time.', 'timeout');
@@ -85,4 +92,4 @@ function checkHttpUrl(raw, what = 'URL') {
   return null;
 }
 
-module.exports = { UserFacingError, fetchText, checkHttpUrl, STATUS_HINTS };
+module.exports = { UserFacingError, fetchText, checkHttpUrl, STATUS_HINTS, formatBytes };
