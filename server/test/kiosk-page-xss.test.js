@@ -69,9 +69,10 @@ function legacyPage(id, buttons) {
 }
 
 // Run the render's own <script> against a tiny DOM and click its first button. Returns where the
-// page went; `lastSite` is what the site view (the Back bar frame) opened, if anything.
+// page went; `lastSite` is what the site view (the Back bar frame) opened, if anything. `framed`:
+// the page runs in a frame (the web player, a dashboard preview), not top-level (Android, native).
 let lastSite = null;
-function clickFirstButton(html, href) {
+function clickFirstButton(html, href, { framed = false } = {}) {
   lastSite = null;
   const script = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
   const btn = /<div class="kiosk-btn" data-action="([^"]*)" data-url="([^"]*)" data-page="([^"]*)">/.exec(html);
@@ -84,7 +85,7 @@ function clickFirstButton(html, href) {
     addEventListener: (ev, fn) => listeners.push(fn), querySelector: () => null };
   const location = { href };
   const window = { location, history: { back() {} }, addEventListener() {} };
-  window.parent = window;
+  window.parent = framed ? { postMessage() {} } : window;
   const ctx = { window, URL, String, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0,
     document: { querySelectorAll: () => [button], getElementById: el, addEventListener() {} } };
   vm.runInNewContext(script, ctx);
@@ -102,7 +103,7 @@ test('a javascript: page button does nothing when tapped (a page saved before th
   }
 });
 
-test('a real page button still works: a path on this server navigates, another site opens under the Back bar', async () => {
+test('a real page button still works: a path on this server navigates; another site navigates top-level, opens under the Back bar in a frame', async () => {
   const base = 'http://screen.test/api/kiosk/k-good/render';
   legacyPage('k-good-1', [{ action: 'page', label: 'Next', page: '/api/kiosk/other/render' }]);
   assert.equal(clickFirstButton((await call('GET', '/api/kiosk/k-good-1/render')).text, base), 'http://screen.test/api/kiosk/other/render');
@@ -110,11 +111,18 @@ test('a real page button still works: a path on this server navigates, another s
   legacyPage('k-good-3', [{ action: 'page', label: 'Full', page: 'http://screen.test/api/kiosk/other/render' }]);
   assert.equal(clickFirstButton((await call('GET', '/api/kiosk/k-good-3/render')).text, base), 'http://screen.test/api/kiosk/other/render',
     'a full address on this server navigates too');
-  // Another site does not replace the page: a dashboard preview answers only the frame it mounted
-  // (frame-asset-bridge.js markPreviewFrame), so that frame stays the kiosk page.
+  // Top-level (Android and the native player show kiosk pages that way) another site replaces the
+  // page as it always did, so a site that refuses framing still opens.
   legacyPage('k-good-2', [{ action: 'page', label: 'Menu', page: 'https://example.com/menu' }]);
-  assert.equal(clickFirstButton((await call('GET', '/api/kiosk/k-good-2/render')).text, base), base);
+  const outside = (await call('GET', '/api/kiosk/k-good-2/render')).text;
+  assert.equal(clickFirstButton(outside, base), 'https://example.com/menu');
+  assert.equal(lastSite, null);
+  // In a frame it does not: a dashboard preview answers only the frame it mounted
+  // (frame-asset-bridge.js markPreviewFrame), so that frame stays the kiosk page.
+  assert.equal(clickFirstButton(outside, base, { framed: true }), base);
   assert.equal(lastSite, 'https://example.com/menu');
+  assert.equal(clickFirstButton((await call('GET', '/api/kiosk/k-good-1/render')).text, base, { framed: true }),
+    'http://screen.test/api/kiosk/other/render', 'a page on this server still replaces it in a frame');
 });
 
 test('saving refuses a button address with any scheme but http(s), on create and on edit', async () => {

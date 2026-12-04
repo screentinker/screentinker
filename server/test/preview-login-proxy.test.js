@@ -105,7 +105,7 @@ function loadNetworkAnswer(responses) {
   const code = 'var BLOB_VIDEO_MAX_BYTES = 1000;\n'
     + extract(PLAYER, 'function bridgeSamePath(') + '\n'
     + extract(PLAYER, 'function slideMediaPath(') + '\n'
-    + 'var slideMediaFetched = {};\n'
+    + 'var slideMediaFetched = {};\nvar FRAME_BRIDGE_MAX_IN_FLIGHT = 4;\nvar frameBridgeInFlight = new WeakMap();\n'
     + extract(PLAYER, 'async function answerSlideMediaFromNetwork(') + '\n'
     + 'this.slideMediaPath = slideMediaPath; this.answer = answerSlideMediaFromNetwork;';
   const calls = [];

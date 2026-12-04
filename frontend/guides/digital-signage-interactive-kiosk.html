@@ -124,7 +124,7 @@
     <p>The action decides what a tap does:</p>
     <ul>
       <li><strong>No action</strong>: the button is just a label. Good for short facts such as opening hours.</li>
-      <li><strong>Go to page</strong>: the screen opens the address in the box, in place of the kiosk page. Use this to link to your other kiosk pages (see <a href="#link-pages">link pages together</a>). An address on another website opens like <strong>Open URL</strong> instead, under a <strong>Back</strong> bar.</li>
+      <li><strong>Go to page</strong>: the screen opens the address in the box, in place of the kiosk page. Use this to link to your other kiosk pages (see <a href="#link-pages">link pages together</a>). An address on another website replaces the kiosk page too on Android and the desktop player. On the web player and in the dashboard preview it opens like <strong>Open URL</strong> instead, under a <strong>Back</strong> bar.</li>
       <li><strong>Open URL</strong>: opens a website full screen inside the kiosk page, with a <strong>Back</strong> bar at the top that returns to your buttons. Good for an online menu to read. Forms and sign-ins don't work there, and many websites refuse to be shown inside another page and stay blank; the bar says so. Try it on your screen first.</li>
     </ul>
 
@@ -143,10 +143,10 @@
     <ol class="steps">
       <li>Make each page and press <strong>Save</strong>.</li>
       <li>Open a page with <strong>Preview</strong> and copy the address from the new tab. It ends in <code>/api/kiosk/</code>, a long code, and <code>/render</code>.</li>
-      <li>On your first page, set a button to <strong>Go to page</strong> and paste that address. You can also type just the part from <code>/api/kiosk/</code> onwards, which is the safer choice: a full address with a different server name than the one your screens use counts as another website and opens under a <strong>Back</strong> bar.</li>
+      <li>On your first page, set a button to <strong>Go to page</strong> and paste that address. You can also type just the part from <code>/api/kiosk/</code> onwards, which is the safer choice: a full address with a different server name than the one your screens use counts as another website, and on the web player it opens under a <strong>Back</strong> bar.</li>
       <li>On every other page, add a "Back" button set to <strong>Go to page</strong> with the first page's address. There is no other way back, and the idle screen does not go back by itself.</li>
     </ol>
-    <p><strong>Go to page</strong> can open an ordinary website too. It then opens like <strong>Open URL</strong>, under a <strong>Back</strong> bar, and many websites refuse to be shown inside another page and stay blank. Try it on your screen before you rely on it.</p>
+    <p><strong>Go to page</strong> can open an ordinary website too. On Android and the desktop player the website replaces the kiosk page, just like one of your own pages. On the web player it opens like <strong>Open URL</strong>, under a <strong>Back</strong> bar, and many websites refuse to be shown inside another page and stay blank there. Try it on your screen before you rely on it.</p>
 
     <h2 id="screen">Put a page on a screen</h2>
     <ol class="steps">

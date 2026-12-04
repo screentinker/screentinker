@@ -221,6 +221,15 @@ const SCRIPT = `<script data-st-frame-bridge>
     function stop(ev) { if (ev.stopImmediatePropagation) ev.stopImmediatePropagation(); }
     var nativeAbort = x.abort, aborted = false;
     x.abort = function () { aborted = true; return nativeAbort.apply(x, arguments); };
+    /* A request used again (a poll that calls open() on the same object) starts native again: the
+       answer delivered last time sits in own properties that hide the native getters. */
+    var openOnce = x.open, given = ['readyState', 'status', 'statusText', 'responseText', 'response', 'responseURL',
+      'getResponseHeader', 'getAllResponseHeaders'];
+    x.open = function () {
+      for (var g = 0; g < given.length; g++) { try { delete x[given[g]]; } catch (e) {} }
+      phase = 0; held = []; aborted = false;
+      return openOnce.apply(x, arguments);
+    };
     x.addEventListener('readystatechange', function (ev) {
       if (phase === 2) return;
       if (phase === 1) { stop(ev); return; }
@@ -252,17 +261,27 @@ const SCRIPT = `<script data-st-frame-bridge>
   if (document.addEventListener) {
     document.addEventListener('error', function (ev) {
       var el = ev.target;
-      if (!el || state === -1 || el.__stBridged) return;
+      if (!el || state === -1) return;
       var tag = el.tagName;
       if (tag !== 'IMG' && tag !== 'VIDEO' && tag !== 'AUDIO' && tag !== 'SOURCE') return;
       var path = pathOf(el.currentSrc || el.src || (el.getAttribute && el.getAttribute('src')));
-      if (!path) return;
-      el.__stBridged = 1;
+      /* Once per address, not once per element: a slideshow that gives the same img the next
+         picture is asked again. The answer is a data: or blob: URL, which pathOf never lists. */
+      if (!path || el.__stBridged === path) return;
+      el.__stBridged = path;
       ask(path, function (d) {
         if (!d || !d.ok) return;
         var target = tag === 'SOURCE' && el.parentNode ? el.parentNode : el;
-        /* security-ok(url-sink): u is a data: or blob: URL this script made from bytes of a same-origin listed path */
-        function use(u) { try { target.src = u; if (tag === 'SOURCE' && target.load) target.load(); } catch (er) {} }
+        function use(u) {
+          try {
+            /* The element's previous blob: URL is no longer shown: free its bytes. */
+            if (target.__stBlob && target.__stBlob !== u && W.URL && URL.revokeObjectURL) { try { URL.revokeObjectURL(target.__stBlob); } catch (er) {} }
+            target.__stBlob = u.indexOf('blob:') === 0 ? u : null;
+            /* security-ok(url-sink): u is a data: or blob: URL this script made from bytes of a same-origin listed path */
+            target.src = u;
+            if (tag === 'SOURCE' && target.load) target.load();
+          } catch (er) {}
+        }
         /* A picture as a data: URL (pages that allow img data: do not all allow blob:), a clip as blob:. */
         if (target.tagName === 'IMG' || (target.tagName === 'PICTURE')) {
           try { var fr = new FileReader(); fr.onload = function () { use(fr.result); }; fr.readAsDataURL(d.body); } catch (er) {}

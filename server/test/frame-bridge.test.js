@@ -493,3 +493,132 @@ test('player: answers only frames of its own pages, with the same per-frame cap'
   assert.match(a, /running < FRAME_BRIDGE_MAX_IN_FLIGHT/);
   assert.match(a, /finally \{\s*frameBridgeInFlight\.set\(win/);
 });
+
+/* ------------------------------------------------------------------ review of a09a2f5a ---------- */
+
+const loadDashboard = () => import(pathToFileURL(path.join(ROOT, '..', 'frontend', 'js', 'components', 'frame-asset-bridge.js')).href);
+const okMedia = (size = 10) => ({ ok: true, headers: { get: () => null }, blob: async () => new Blob([new Uint8Array(size)], { type: 'image/png' }) });
+
+test('dashboard: slide media answers count against the same per-frame cap', async () => {
+  const { answerFrameAssetRequest, MAX_IN_FLIGHT, forgetKept } = await loadDashboard();
+  forgetKept();
+  const release = [];
+  let calls = 0;
+  const fetchFn = () => { calls++; return new Promise((res) => release.push(() => res(okMedia()))); };
+  const replies = [];
+  const win = { postMessage: (m) => replies.push(m) };
+  const running = [];
+  for (let i = 0; i < MAX_IN_FLIGHT + 3; i++) {
+    running.push(answerFrameAssetRequest({ source: win, data: { type: 'st-slide-media', urls: { a: `/uploads/content/cap-${i}.png` } } },
+      { fetchFn, isOurFrame: () => true }));
+  }
+  await tick(10);
+  assert.equal(calls, MAX_IN_FLIGHT, 'a frame posting the same ask over and over gets no more than its slots');
+  // A bridge get from that frame is over the cap too while they run.
+  await answerFrameAssetRequest({ source: win, data: { type: 'st-frame-bridge', op: 'get', id: 1, path: DATA } }, { fetchFn, isOurFrame: () => true });
+  assert.equal(calls, MAX_IN_FLIGHT);
+  release.splice(0).forEach((r) => r());
+  await Promise.all(running);
+  assert.equal(replies.filter((r) => r.type === 'st-slide-media-reply').length, MAX_IN_FLIGHT);
+  await answerFrameAssetRequest({ source: win, data: { type: 'st-slide-media', urls: { a: '/uploads/content/cap-after.png' } } },
+    { fetchFn: async () => { calls++; return okMedia(); }, isOurFrame: () => true });
+  assert.equal(calls, MAX_IN_FLIGHT + 1, 'finished answers free their slots');
+});
+
+test('dashboard: ?rev does not make one file a new download, and what is kept is bounded', async () => {
+  const { answerFrameAssetRequest, forgetKept, keptFiles, KEEP_ENTRIES, KEEP_TOTAL, fileKey } = await loadDashboard();
+  assert.equal(fileKey('/uploads/content/big.jpg?rev=7'), '/uploads/content/big.jpg');
+  forgetKept();
+  let calls = 0;
+  const fetchFn = async () => { calls++; return okMedia(); };
+  const win = { postMessage() {} };
+  const ask = (urls) => answerFrameAssetRequest({ source: win, data: { type: 'st-slide-media', urls } }, { fetchFn, isOurFrame: () => true });
+  const urls = {};
+  for (let i = 1; i <= 40; i++) urls['r' + i] = `/uploads/content/big.jpg?rev=${i}`;
+  await ask(urls);
+  await ask({ again: '/uploads/content/big.jpg?rev=999' });
+  assert.equal(calls, 1, 'the static route ignores ?rev: one file, one fetch');
+  assert.deepEqual(keptFiles(), ['/uploads/content/big.jpg']);
+
+  // Many small files: the oldest go once there are more than KEEP_ENTRIES.
+  forgetKept();
+  for (let i = 0; i < KEEP_ENTRIES + 40; i += 40) {
+    const batch = {};
+    for (let k = i; k < i + 40; k++) batch['f' + k] = `/uploads/content/many-${k}.png`;
+    await ask(batch);
+  }
+  await tick(5);
+  assert.ok(keptFiles().length <= KEEP_ENTRIES, 'entries are capped');
+  assert.ok(!keptFiles().includes('/uploads/content/many-0.png'), 'the oldest went first');
+  assert.ok(keptFiles().includes(`/uploads/content/many-${KEEP_ENTRIES + 39}.png`));
+
+  // Bytes: files just under the per-file cap, until the total is reached.
+  forgetKept();
+  const big = 7 * 1024 * 1024;
+  const n = Math.ceil(KEEP_TOTAL / big) + 3;
+  const bigFetch = async () => okMedia(big);
+  for (let i = 0; i < n; i++) {
+    await answerFrameAssetRequest({ source: win, data: { type: 'st-slide-media', urls: { a: `/uploads/content/big-${i}.png` } } }, { fetchFn: bigFetch, isOurFrame: () => true });
+  }
+  await tick(5);
+  assert.ok(keptFiles().length * big <= KEEP_TOTAL, `kept ${keptFiles().length} files of 7 MB, under the total`);
+  assert.ok(keptFiles().includes(`/uploads/content/big-${n - 1}.png`), 'the newest is kept');
+  forgetKept();
+});
+
+test('player: the preview media answer keys files without the query and holds a bridge slot', () => {
+  const p = read('player/index.html');
+  const fn = p.slice(p.indexOf('async function answerSlideMediaFromNetwork('), p.indexOf('* THE FRAME BRIDGE, this page\'s half'));
+  assert.match(fn, /running >= FRAME_BRIDGE_MAX_IN_FLIGHT\) return;/);
+  assert.match(fn, /slideMediaFetched\[key\]/);
+  assert.match(fn, /p\.slice\(0, p\.indexOf\('\?'\)\)/);
+  assert.match(fn, /finally \{\s*frameBridgeInFlight\.set\(win/);
+});
+
+test('XHR used again after a bridged answer: the next request is native, not the old answer', async () => {
+  let refuse = true;
+  const f = frame({ parent: 'yes', network: () => (refuse ? { status: 0 } : { status: 200, body: '{"n":2}' }), page: () => ({ body: '{"n":1}' }) });
+  await tick();
+  const seen = [];
+  const x = new f.win.XMLHttpRequest();
+  x.onload = () => seen.push(x.status + ':' + JSON.parse(x.responseText).n);
+  x.open('GET', DATA, true);
+  x.send();
+  await tick(150);
+  refuse = false;
+  x.open('GET', DATA, true);
+  assert.equal(x.readyState, 1, 'open() shows the request\'s own state again');
+  x.send();
+  await tick(150);
+  assert.deepEqual(seen, ['200:1', '200:2']);
+});
+
+test('media: asked again for a new address on the same element, and the old blob: URL is revoked', async () => {
+  const asks = [];
+  const f = frame({ parent: 'yes', network: () => ({ status: 0 }), page: (p) => { asks.push(p); return { body: 'bytes', ctype: 'video/mp4' }; } });
+  await tick();
+  const onError = f.docListeners.find((l) => l.t === 'error').fn;
+  const revoked = [];
+  const realRevoke = URL.revokeObjectURL;
+  URL.revokeObjectURL = (u) => { revoked.push(u); };
+  try {
+    const video = { tagName: 'VIDEO', src: '/uploads/content/a.mp4', getAttribute() { return this.src; } };
+    onError({ target: video });
+    onError({ target: video });   // the same failure twice: asked once
+    await tick(100);
+    const first = video.src;
+    assert.match(first, /^blob:/);
+    video.src = '/uploads/content/b.mp4';
+    onError({ target: video });
+    await tick(100);
+    assert.deepEqual(asks, ['/uploads/content/a.mp4', '/uploads/content/b.mp4']);
+    assert.match(video.src, /^blob:/);
+    assert.notEqual(video.src, first);
+    assert.deepEqual(revoked, [first], 'the clip no longer shown lets its bytes go');
+    onError({ target: video });   // its own blob: URL failing is never asked for
+    await tick(50);
+    assert.equal(asks.length, 2);
+  } finally {
+    URL.revokeObjectURL = realRevoke;
+  }
+});

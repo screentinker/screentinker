@@ -11,13 +11,13 @@
  * hands the bytes back.
  *
  * Only to a preview frame this page marked (markPreviewFrame), only same-origin /uploads/content
- * and /fonts paths exactly as written (which the frame shows anyway), each fetched once per page
- * load (small files are kept for the next preview), and nothing over the size cap. Without a proxy nothing has failed, nothing is asked for, and
- * nothing happens.
+ * and /fonts paths exactly as written (which the frame shows anyway), each file fetched once while
+ * it is remembered (small files are kept for the next preview, within a total cap), a few at a
+ * time per frame, and nothing over the size cap. Without a proxy nothing has failed, nothing is
+ * asked for, and nothing happens.
  */
 
 const MAX_BYTES = 128 * 1024 * 1024;
-const fetched = new Map();   // path -> Promise<Blob|null>
 
 /*
  * ⚠️ A path is fetched only as written. The rules accept `%`, and the URL parser turns an encoded
@@ -52,16 +52,52 @@ export function fontPath(p) {
     && !/[?#\\\s]/.test(p) && samePath(p) ? p : null;
 }
 
+/*
+ * What was fetched, so the next preview of the same slide does not fetch it again. Keyed by the
+ * path without its query: the static route ignores ?rev, so /uploads/content/big.jpg?rev=1..N is
+ * one file, and a frame that varies the rev must not make this page fetch and keep it N times.
+ * Bounded: a file over KEEP_BYTES is handed over and not kept, and past KEEP_TOTAL bytes or
+ * KEEP_ENTRIES files the least recently used ones are dropped (a Map keeps insertion order).
+ */
 const KEEP_BYTES = 8 * 1024 * 1024;
-function fetchBytes(p, fetchFn) {
-  if (!fetched.has(p)) {
-    const pending = loadBytes(p, fetchFn);
-    fetched.set(p, pending);
-    // A clip is handed over once and not held in memory for the rest of the session.
-    pending.then((b) => { if (b && b.size > KEEP_BYTES) fetched.set(p, Promise.resolve(null)); });
-  }
-  return fetched.get(p);
+export const KEEP_TOTAL = 64 * 1024 * 1024;
+export const KEEP_ENTRIES = 256;
+const fetched = new Map();   // path without query -> { pending: Promise<Blob|null>, size }
+export function fileKey(p) {
+  const q = p.indexOf('?');
+  return q < 0 ? p : p.slice(0, q);
 }
+function fetchBytes(p, fetchFn) {
+  const key = fileKey(p);
+  let entry = fetched.get(key);
+  if (entry) {
+    fetched.delete(key);
+    fetched.set(key, entry);   // most recently used last
+    return entry.pending;
+  }
+  entry = { pending: loadBytes(p, fetchFn), size: 0 };
+  fetched.set(key, entry);
+  entry.pending.then((b) => {
+    if (fetched.get(key) !== entry) return;
+    // A clip is handed over once and not held in memory for the rest of the session.
+    if (b && b.size > KEEP_BYTES) entry.pending = Promise.resolve(null);
+    else entry.size = b ? b.size : 0;
+    evictKept();
+  });
+  return entry.pending;
+}
+function evictKept() {
+  let total = 0;
+  for (const e of fetched.values()) total += e.size;
+  for (const [key, e] of fetched) {
+    if (total <= KEEP_TOTAL && fetched.size <= KEEP_ENTRIES) break;
+    fetched.delete(key);
+    total -= e.size;
+  }
+}
+/* For the tests: what is remembered, oldest first. */
+export function keptFiles() { return [...fetched.keys()]; }
+export function forgetKept() { fetched.clear(); }
 async function loadBytes(p, fetchFn) {
   try {
     const r = await fetchFn(p, { credentials: 'same-origin' });
@@ -102,7 +138,14 @@ export function frameBridgePath(p) {
  * at a time; one over the cap gets "no" at once and keeps its own failure.
  */
 export const MAX_IN_FLIGHT = 4;
-const inFlight = new WeakMap();   // frame window -> fetches running for it
+const inFlight = new WeakMap();   // frame window -> fetches (or slide media/font answers) running for it
+function takeSlot(src) {
+  const running = inFlight.get(src) || 0;
+  if (running >= MAX_IN_FLIGHT) return false;
+  inFlight.set(src, running + 1);
+  return true;
+}
+function freeSlot(src) { inFlight.set(src, (inFlight.get(src) || 1) - 1); }
 
 async function answerBridge(ev, d, fetchFn) {
   if (d.op === 'hello') {
@@ -113,9 +156,7 @@ async function answerBridge(ev, d, fetchFn) {
   const reply = { type: 'st-frame-bridge', op: 'reply', id: d.id, ok: false };
   const p = typeof d.id === 'number' ? frameBridgePath(d.path) : null;
   const src = ev.source;
-  const running = inFlight.get(src) || 0;
-  if (p && running < MAX_IN_FLIGHT) {
-    inFlight.set(src, running + 1);
+  if (p && takeSlot(src)) {
     try {
       // Not cached here: a board's data.json is polled for changes.
       const r = await fetchFn(p, { credentials: 'same-origin', redirect: 'error' });
@@ -127,7 +168,7 @@ async function answerBridge(ev, d, fetchFn) {
         try { if (r.body && r.body.cancel) r.body.cancel(); } catch { /* */ }
       }
     } catch { /* the frame keeps its own failure */ } finally {
-      inFlight.set(src, (inFlight.get(src) || 1) - 1);
+      freeSlot(src);
     }
   }
   try { src.postMessage(reply, '*'); } catch { /* frame gone */ }
@@ -139,25 +180,32 @@ export async function answerFrameAssetRequest(ev, { fetchFn = fetch, isOurFrame 
   if (!d || !ev.source || (d.type !== 'st-slide-media' && d.type !== 'st-slide-fonts' && d.type !== 'st-frame-bridge')) return;
   if (!isOurFrame(ev.source)) return;
   if (d.type === 'st-frame-bridge') { await answerBridge(ev, d, fetchFn); return; }
-  const files = {};
-  let any = false;
-  if (d.type === 'st-slide-media') {
-    if (!d.urls || typeof d.urls !== 'object') return;
-    for (const id of Object.keys(d.urls).slice(0, 48)) {
-      const p = id.length <= 128 ? mediaPath(d.urls[id]) : null;
-      const b = p && await fetchBytes(p, fetchFn);
-      if (b) { files[id] = b; any = true; }
+  if (d.type === 'st-slide-media' ? (!d.urls || typeof d.urls !== 'object') : !Array.isArray(d.need)) return;
+  // A slide or font answer holds one of the frame's slots while it runs, like a bridge fetch: a frame
+  // posting the same ask over and over gets nothing more once its slots are taken.
+  const src = ev.source;
+  if (!takeSlot(src)) return;
+  try {
+    const files = {};
+    let any = false;
+    if (d.type === 'st-slide-media') {
+      for (const id of Object.keys(d.urls).slice(0, 48)) {
+        const p = id.length <= 128 ? mediaPath(d.urls[id]) : null;
+        const b = p && await fetchBytes(p, fetchFn);
+        if (b) { files[id] = b; any = true; }
+      }
+      if (any) { try { src.postMessage({ type: 'st-slide-media-reply', files }, '*'); } catch { /* frame gone */ } }
+      return;
     }
-    if (any) { try { ev.source.postMessage({ type: 'st-slide-media-reply', files }, '*'); } catch { /* frame gone */ } }
-    return;
+    for (const raw of d.need.slice(0, 16)) {
+      const p = fontPath(raw);
+      const b = p && await fetchBytes(p, fetchFn);
+      if (b) { files[p] = b; any = true; }
+    }
+    if (any) { try { src.postMessage({ type: 'st-slide-fonts-reply', files }, '*'); } catch { /* frame gone */ } }
+  } finally {
+    freeSlot(src);
   }
-  if (!Array.isArray(d.need)) return;
-  for (const raw of d.need.slice(0, 16)) {
-    const p = fontPath(raw);
-    const b = p && await fetchBytes(p, fetchFn);
-    if (b) { files[p] = b; any = true; }
-  }
-  if (any) { try { ev.source.postMessage({ type: 'st-slide-fonts-reply', files }, '*'); } catch { /* frame gone */ } }
 }
 
 /*

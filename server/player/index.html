@@ -1152,26 +1152,37 @@
       if (q >= 0 && !/^\?rev=[A-Za-z0-9._-]{1,64}$/.test(p.slice(q))) return null;
       return p;
     }
-    var slideMediaFetched = {};   // path -> true: each failed file is fetched once per page load
+    // path without its query -> true: each failed file is fetched once per page load. Without the
+    // query because the static route ignores ?rev, so a frame cannot have one file fetched N times
+    // by varying it. One answer at a time holds one of the frame's bridge slots.
+    var slideMediaFetched = {};
     async function answerSlideMediaFromNetwork(win, urls) {
+      const running = frameBridgeInFlight.get(win) || 0;
+      if (running >= FRAME_BRIDGE_MAX_IN_FLIGHT) return;
+      frameBridgeInFlight.set(win, running + 1);
       const files = {};
       let any = false;
-      const ids = Object.keys(urls).slice(0, 48);
-      for (const id of ids) {
-        const p = id.length <= 128 ? slideMediaPath(urls[id]) : null;
-        if (!p || slideMediaFetched[p]) continue;
-        slideMediaFetched[p] = true;
-        try {
-          const r = await fetch(p, { credentials: 'same-origin' });
-          if (!r.ok) continue;
-          if ((Number(r.headers.get('content-length')) || 0) > BLOB_VIDEO_MAX_BYTES) {
-            try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
-            continue;
-          }
-          const b = await r.blob();
-          if (b.size > BLOB_VIDEO_MAX_BYTES || /^text\/html/i.test(b.type || '')) continue;   // a login page is not a photo
-          files[id] = b; any = true;
-        } catch (e) { /* the slide keeps what it has */ }
+      try {
+        const ids = Object.keys(urls).slice(0, 48);
+        for (const id of ids) {
+          const p = id.length <= 128 ? slideMediaPath(urls[id]) : null;
+          const key = p && (p.indexOf('?') >= 0 ? p.slice(0, p.indexOf('?')) : p);
+          if (!p || slideMediaFetched[key]) continue;
+          slideMediaFetched[key] = true;
+          try {
+            const r = await fetch(p, { credentials: 'same-origin' });
+            if (!r.ok) continue;
+            if ((Number(r.headers.get('content-length')) || 0) > BLOB_VIDEO_MAX_BYTES) {
+              try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
+              continue;
+            }
+            const b = await r.blob();
+            if (b.size > BLOB_VIDEO_MAX_BYTES || /^text\/html/i.test(b.type || '')) continue;   // a login page is not a photo
+            files[id] = b; any = true;
+          } catch (e) { /* the slide keeps what it has */ }
+        }
+      } finally {
+        frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
       }
       if (any) { try { win.postMessage({ type: 'st-slide-media-reply', files }, '*'); } catch (e) { /* frame gone */ } }
     }

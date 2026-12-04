@@ -1223,29 +1223,37 @@ function slideMediaPath(p) {
 var slideMediaFetched = {};
 function answerSlideMediaFromNetwork(win, urls) {
   return __async(this, null, function* () {
+    const running = frameBridgeInFlight.get(win) || 0;
+    if (running >= FRAME_BRIDGE_MAX_IN_FLIGHT) return;
+    frameBridgeInFlight.set(win, running + 1);
     const files = {};
     let any = false;
-    const ids = Object.keys(urls).slice(0, 48);
-    for (const id of ids) {
-      const p = id.length <= 128 ? slideMediaPath(urls[id]) : null;
-      if (!p || slideMediaFetched[p]) continue;
-      slideMediaFetched[p] = true;
-      try {
-        const r = yield fetch(p, { credentials: "same-origin" });
-        if (!r.ok) continue;
-        if ((Number(r.headers.get("content-length")) || 0) > BLOB_VIDEO_MAX_BYTES) {
-          try {
-            if (r.body && r.body.cancel) r.body.cancel();
-          } catch (e) {
+    try {
+      const ids = Object.keys(urls).slice(0, 48);
+      for (const id of ids) {
+        const p = id.length <= 128 ? slideMediaPath(urls[id]) : null;
+        const key = p && (p.indexOf("?") >= 0 ? p.slice(0, p.indexOf("?")) : p);
+        if (!p || slideMediaFetched[key]) continue;
+        slideMediaFetched[key] = true;
+        try {
+          const r = yield fetch(p, { credentials: "same-origin" });
+          if (!r.ok) continue;
+          if ((Number(r.headers.get("content-length")) || 0) > BLOB_VIDEO_MAX_BYTES) {
+            try {
+              if (r.body && r.body.cancel) r.body.cancel();
+            } catch (e) {
+            }
+            continue;
           }
-          continue;
+          const b = yield r.blob();
+          if (b.size > BLOB_VIDEO_MAX_BYTES || /^text\/html/i.test(b.type || "")) continue;
+          files[id] = b;
+          any = true;
+        } catch (e) {
         }
-        const b = yield r.blob();
-        if (b.size > BLOB_VIDEO_MAX_BYTES || /^text\/html/i.test(b.type || "")) continue;
-        files[id] = b;
-        any = true;
-      } catch (e) {
       }
+    } finally {
+      frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
     }
     if (any) {
       try {

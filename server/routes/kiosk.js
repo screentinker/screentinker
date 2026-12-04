@@ -257,19 +257,23 @@ router.get('/:id/render', (req, res) => {
       document.getElementById('siteView').style.display = 'flex';
     }
     /*
-     * "Go to page": a page on this server replaces this one. Another site opens like "Open URL"
-     * instead, under the Back bar. That frame is ours, and the dashboard previews answer only the
-     * frame they mounted, so a kiosk button cannot turn that frame into another site's
-     * (frontend/js/components/frame-asset-bridge.js markPreviewFrame). A site that refuses to be
-     * framed was blank here before too: this page is itself a frame on a screen.
+     * "Go to page" replaces this page with the address, as it always has: Android and the native
+     * player show kiosk pages top-level, where a site that refuses to be framed still opens this way.
+     * Only when this page is itself a frame (the web player, a dashboard preview) does another
+     * site open like "Open URL", under the Back bar, so the frame stays the kiosk page: the
+     * dashboard previews answer only the frame they mounted, and a kiosk button must not turn that
+     * frame into another site's (frontend/js/components/frame-asset-bridge.js markPreviewFrame). A
+     * site that refuses to be framed is blank in a frame either way.
      */
     function goToPage(raw) {
       const to = siteUrl(raw);
       if (!to) return;
+      let framed = true;
+      try { framed = window.parent !== window; } catch (e) { /* keep framed */ }
       let here = false;
       // From href: in the sandboxed frame location.origin is "null", the address is still real.
       try { here = new URL(to).origin === new URL(window.location.href).origin; } catch (e) { /* not a URL */ }
-      if (here) window.location.href = to;
+      if (here || !framed) window.location.href = to;
       else openSite(to);
     }
     function closeSite() {
