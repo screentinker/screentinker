@@ -11766,6 +11766,8 @@
     document.addEventListener('keydown', (e) => {
       if ((e.keyCode === 461 || e.key === 'GoBack') && HOST && HOST.platform === 'webos') {
         e.preventDefault();
+        // The settings PIN prompt is what has focus here: Back dismisses it, as on a TV menu.
+        if (pinPromptOpen) { closePinPrompt(); return; }
         HOST.send({ type: 'host:back' });
       }
     });

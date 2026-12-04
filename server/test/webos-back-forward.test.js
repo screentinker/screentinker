@@ -19,6 +19,7 @@ test('the player hands the webOS Back key to the shell, only on webOS', () => {
   for (const [name, src] of [['index.html', PLAYER], ['legacy.html', LEGACY]]) {
     assert.match(src, /e\.keyCode === 461 \|\| e\.key === ['"]GoBack['"]\) && HOST && HOST\.platform === ['"]webos['"]/, name);
     assert.match(src, /HOST\.send\(\{ type: ['"]host:back['"] \}\)/, name);
+    assert.match(src, /if \(pinPromptOpen\) \{\s*closePinPrompt\(\);\s*return;\s*\}\s*HOST\.send/, `${name}: Back closes the PIN prompt first`);
   }
 });
 

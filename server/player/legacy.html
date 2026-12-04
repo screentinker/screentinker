@@ -10204,6 +10204,10 @@ function unpairThisPlayer() {
 document.addEventListener("keydown", (e) => {
   if ((e.keyCode === 461 || e.key === "GoBack") && HOST && HOST.platform === "webos") {
     e.preventDefault();
+    if (pinPromptOpen) {
+      closePinPrompt();
+      return;
+    }
     HOST.send({ type: "host:back" });
   }
 });
