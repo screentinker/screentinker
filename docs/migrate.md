@@ -305,12 +305,13 @@ As with OptiSigns, ScreenTinker does not rely on undocumented behaviour, and wit
 playlists would arrive empty. An API importer may follow once it can be tested against a real
 MagicINFO server.
 
-**Your Samsung screens do not need replacing.** On the display, open the menu and go to
-**System > Play Via > URL Launcher** (called **Custom App** on Tizen 6.5 and later), point it at your
-ScreenTinker player address and make URL Launcher the source the display boots into (Auto Source
-Switching or the URL Launcher Settings entry, depending on firmware); nothing has to be installed
-(see the [Samsung TV guide](https://screentinker.com/guides/samsung-tv-digital-signage.html)). The
-display then plays ScreenTinker instead of MagicINFO.
+**Your Samsung screens do not need replacing.** On the display, open the built-in **Web Browser**
+app, go to your ScreenTinker player address (`https://<your-instance>/player`) and set it as the home
+page; nothing has to be installed (see the
+[Samsung TV guide](https://screentinker.com/guides/samsung-tv-digital-signage.html)). The display then
+plays ScreenTinker instead of MagicINFO. **URL Launcher** (Custom App on newer firmware) is not a
+browser: it installs a signed `.wgt` from `https://<your-instance>/tizen`, which needs a Samsung
+partner-signed build (see [tizen/README.md](../tizen/README.md)).
 
 **Moving your content:** copy your media files out of MagicINFO (on an On-Premise server the
 uploaded files are in the server's `runtime` folder) or use your original files, then use the zip

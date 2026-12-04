@@ -83,7 +83,7 @@
           <tr><td>Status</td><td class="yes">Actively developed</td><td class="no">On-Premise End of Sale 31 Dec 2026; Cloud ends 28 Feb 2027</td><td class="yes">Samsung's successor</td></tr>
           <tr><td>Open source</td><td class="yes">Yes (MIT)</td><td class="no">No</td><td class="no">No</td></tr>
           <tr><td>Run it on your own server</td><td class="yes">Yes, free</td><td class="partial">On-Premise, until End of Support</td><td class="partial">Cloud-based</td></tr>
-          <tr><td>Samsung SSSP / Tizen displays</td><td class="yes">Yes, via URL Launcher</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+          <tr><td>Samsung SSSP / Tizen displays</td><td class="yes">Yes, via the built-in browser</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
           <tr><td>Other brands and players (LG, Android, Roku, Pi, Windows, browser)</td><td class="yes">Yes</td><td class="partial">Mainly Samsung</td><td class="partial">Mainly Samsung</td></tr>
           <tr><td>Import from MagicINFO</td><td class="partial">Media and playlists via zip (see below)</td><td>-</td><td class="yes">Samsung's own transfer tool</td></tr>
         </tbody>
@@ -94,14 +94,15 @@
     </p>
 
     <h2>Move a Samsung display to ScreenTinker</h2>
-    <p>Nothing has to be installed on the screen. The display's built-in URL Launcher opens the ScreenTinker player.</p>
+    <p>Nothing has to be installed on the screen. The display's built-in web browser opens the ScreenTinker player.</p>
     <ol>
       <li>Create a ScreenTinker account, or set up your own server.</li>
-      <li>On the display, open the menu and go to <strong>System &gt; Play Via</strong> and choose <strong>URL Launcher</strong> (called <strong>Custom App</strong> on Tizen 6.5 and later).</li>
-      <li>Set the URL to <code>https://screentinker.com/player</code>, or your own server's address followed by <code>/player</code>.</li>
-      <li>Make URL Launcher the source the display boots into (Settings &gt; System &gt; Auto Source Switching, or the URL Launcher Settings entry, depending on firmware).</li>
+      <li>On the display, open <strong>Web Browser</strong> (under Home, Features or Source, depending on the model).</li>
+      <li>Go to <code>https://screentinker.com/player</code>, or your own server's address followed by <code>/player</code>, and set it as the home page. Set the browser's Refresh Interval to Off.</li>
+      <li>Where the firmware allows, make the browser the source the display starts in after power-up.</li>
       <li>Pair the screen with the code it shows, then assign a playlist.</li>
     </ol>
+    <p>Samsung's <strong>URL Launcher</strong> (Custom App on newer firmware) is not a browser: it installs a signed app package and cannot open <code>/player</code>. ScreenTinker's native app will install that way once we hold a Samsung partner certificate.</p>
     <p>The <a href="/guides/samsung-tv-digital-signage.html">Samsung TV and SSSP guide</a> has the details, including which model years work and what to do if a screen stays on its setup page.</p>
 
     <h2>What comes across from MagicINFO</h2>

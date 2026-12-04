@@ -3935,7 +3935,7 @@ app.get('/download/apk', (req, res) => {
 function tizenNotAvailable(res) {
   return res.status(404).send('<!DOCTYPE html><html><head><title>Tizen Player Not Available</title>'
     + '<style>body{font-family:-apple-system,system-ui,sans-serif;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}div{text-align:center;max-width:520px;padding:24px}h1{color:#f87171;font-size:24px}code{background:#1e293b;padding:2px 8px;border-radius:4px;font-size:14px}p{line-height:1.6;color:#94a3b8}</style></head>'
-    + '<body><div><h1>Tizen App Not Available</h1><p>No signed <code>ScreenTinker.wgt</code> is hosted on this instance. Mount one at <code>/data/ScreenTinker.wgt</code>, or point the panel’s URL Launcher at the web player: <a href="/player" style="color:#3b82f6">/player</a>.</p></div></body></html>');
+    + '<body><div><h1>Tizen App Not Available</h1><p>No signed <code>ScreenTinker.wgt</code> is hosted on this instance. Mount one at <code>/data/ScreenTinker.wgt</code>, or open the web player in the panel’s Web Browser app: <a href="/player" style="color:#3b82f6">/player</a>. URL Launcher cannot open <code>/player</code> itself; it only installs a signed app.</p></div></body></html>');
 }
 
 // The manifest the panel fetches. Dynamic so <size> always matches the exact bytes we serve.
@@ -4094,8 +4094,8 @@ app.get(['/tizen', '/tizen/'], (req, res) => {
     + '<p>On the Samsung signage panel, go to <b>URL Launcher / Custom App</b> and enter:</p>'
     + `<p><code>${base}/tizen</code></p>`
     + '<p>The panel installs the ScreenTinker player as a native app, then shows a 6-digit pairing code to claim in your dashboard.</p>'
-    + '<p class="mut">Requires a Samsung Partner-signed build on retail panels. No signed build? Point URL Launcher at '
-    + `<code>${base}/player</code> to run the web player instead.</p>`
+    + '<p class="mut">Requires a Samsung Partner-signed build on retail panels. No signed build? Open '
+    + `<code>${base}/player</code> in the panel’s Web Browser app to run the web player instead. URL Launcher cannot open that address; it only installs a signed app.</p>`
     + '</div></body></html>');
 });
 

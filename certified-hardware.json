@@ -276,8 +276,8 @@
         "Tizen is not turnkey. There are three install routes and each has a catch.",
         "The released .wgt is unsigned and is for inspection only. Samsung distributor certificates are locked to the DUID of the signer's own panels, so a .wgt we signed would not install on yours.",
         "Native install needs a Samsung certificate tied to each panel's DUID.",
-        "The SSSP URL Launcher route works without per-panel signing on your side: the server hosts sssp_config.xml and the panel installs itself, then reinstalls whenever the version bumps.",
-        "The simplest route is to point the panel's browser at /player, with no signing at all.",
+        "The SSSP URL Launcher route needs a Samsung partner-signed .wgt: the server hosts sssp_config.xml at /tizen and the panel installs the app and reinstalls it whenever the version bumps, but panels reject public and self-signed builds. ScreenTinker has applied for the partner certificate.",
+        "The simplest route is to open /player in the panel's Web Browser app, with no signing at all. URL Launcher is not a browser and cannot open /player.",
         "There is no in-app update for this player. A panel keeps its installed build until it is reinstalled.",
         "Requires ScreenTinker 2.0.8 or later. A content security policy added in 2.0.0 black-screened Tizen 5.0 panels and was removed in 2.0.8 (issue #330)."
       ],
