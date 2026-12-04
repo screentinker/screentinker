@@ -411,6 +411,7 @@ test('the wizard has MagicINFO help text in every language', () => {
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
     assert.match(src, /'migrate\.how\.magicinfo': "[^"]*MagicINFO[^"]*URL Launcher[^"]*"/, `${f} explains MagicINFO and the URL Launcher switch`);
+    assert.match(src, /'migrate\.how\.magicinfo': "[^"]*Web Browser[^"]*"/, `${f} points at the display's Web Browser app, not URL Launcher, for /player`);
   }
   const view = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'views', 'migrate.js'), 'utf8');
   assert.match(view, /magicinfo: \(\) => t\('migrate\.how\.magicinfo'\)/);

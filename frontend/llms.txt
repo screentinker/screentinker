@@ -69,7 +69,7 @@ so plainly when it has none.
 
 - [Digital signage on a Raspberry Pi](https://screentinker.com/guides/raspberry-pi-digital-signage.html)
 - [Digital signage for Android TV and Fire TV](https://screentinker.com/guides/digital-signage-android-tv.html)
-- [Samsung TV digital signage without MagicINFO](https://screentinker.com/guides/samsung-tv-digital-signage.html): uses the built-in URL Launcher, and states which model years actually work.
+- [Samsung TV digital signage without MagicINFO](https://screentinker.com/guides/samsung-tv-digital-signage.html): uses the built-in web browser, explains why URL Launcher needs a signed app, and states which model years actually work.
 - [LG webOS Signage panels](https://screentinker.com/guides/lg-webos-digital-signage.html): the .ipk, USB or SI-server install, fleet provisioning and self-update. Community-reported, not certified.
 - [BrightSign players](https://screentinker.com/guides/brightsign-digital-signage.html): one autorun.zip built by your own server, dual output, BrightWall sync, real reboots and CEC panel power.
 - [Digital signage on a Mac, iPad or iPhone](https://screentinker.com/guides/mac-ipad-digital-signage.html): the native macOS player and the iPad/iPhone app (both beta), autostart and unattended settings.

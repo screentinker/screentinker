@@ -110,7 +110,7 @@ function entries(state = {}) {
       available: !!wgt.exists,
       version: wgt.version || null,
       size: formatSize(wgt.size),
-      absent: 'No signed .wgt is hosted on this instance. Point the panel’s URL Launcher at the web player instead.',
+      absent: 'No signed .wgt is hosted on this instance. Open the web player in the panel’s Web Browser app instead (URL Launcher cannot open it).',
       fallback: '/player',
     },
     {
