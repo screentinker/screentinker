@@ -323,4 +323,7 @@ def test_a_remote_or_keyboard_key_wakes_the_loop_without_a_global_filter():
     assert "Qt.Key_Escape" in block
     assert "Keys.forwardTo: [settingsMenu]" in block      # Esc-Esc and PIN digits reach the settings menu first
     assert "onActiveFocusChanged" in block and "stage.attractReleased()" in block   # never a stuck shield
-    assert "SettingsMenu { id: settingsMenu" in qml
+    assert "id: settingsMenu" in qml
+    assert "if (settingsMenu.stageNo === 0 && stage.attractVisible) attractKeys.forceActiveFocus()" in qml   # keys wake it again after the menu closes
+    menu = open(os.path.join(root, "ui", "qml", "SettingsMenu.qml"), encoding="utf-8").read()
+    assert menu.count("function onOpenMenu(") == 1

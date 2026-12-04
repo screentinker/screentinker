@@ -233,6 +233,13 @@ Window {
     StatusScreen { anchors.fill: parent; visible: stage.statusVisible }
 
     SettingsMenu { id: settingsMenu; anchors.fill: parent }
+    // Closed over a running attract loop (Esc-Esc opened it there): give the loop's key catcher its
+    // focus back, or a remote key could no longer wake it. A Connections, not a second
+    // onStageNoChanged on the instance: SettingsMenu's own handler must keep running.
+    Connections {
+        target: settingsMenu
+        function onStageNoChanged() { if (settingsMenu.stageNo === 0 && stage.attractVisible) attractKeys.forceActiveFocus() }
+    }
 
     Toast { anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 24 }
 }
