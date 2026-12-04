@@ -10,7 +10,7 @@ export function openWorkspaceRenameModal(workspace) {
   overlay.innerHTML = `
     <div class="modal">
       <div class="modal-header">
-        <h3>Rename workspace</h3>
+        <h3>${esc(t('switcher.rename'))}</h3>
         <button class="btn-icon" type="button" data-rename-close aria-label="${t('common.close')}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -19,19 +19,19 @@ export function openWorkspaceRenameModal(workspace) {
       </div>
       <div class="modal-body">
         <div class="form-group">
-          <label for="renameWsName">Name</label>
+          <label for="renameWsName">${esc(t('switcher.create_name_label'))}</label>
           <input id="renameWsName" type="text" class="input" maxlength="80" value="${esc(workspace.name || '')}" style="width:100%">
         </div>
         <div class="form-group">
-          <label for="renameWsSlug">Slug <span style="color:var(--text-muted);font-weight:400">(optional, URL-safe)</span></label>
-          <input id="renameWsSlug" type="text" class="input" maxlength="60" value="${esc(workspace.slug || '')}" placeholder="e.g. studio-a" style="width:100%">
-          <div style="color:var(--text-muted);font-size:11px;margin-top:4px">Lowercase letters, digits, hyphens. Must be unique within the organization.</div>
+          <label for="renameWsSlug">${esc(t('switcher.slug'))} <span style="color:var(--text-muted);font-weight:400">${esc(t('switcher.slug_optional'))}</span></label>
+          <input id="renameWsSlug" type="text" class="input" maxlength="60" value="${esc(workspace.slug || '')}" placeholder="${esc(t('switcher.rename_slug_placeholder'))}" style="width:100%">
+          <div style="color:var(--text-muted);font-size:11px;margin-top:4px">${esc(t('switcher.create_slug_hint'))}</div>
         </div>
         <div id="renameWsError" style="display:none;color:var(--danger);font-size:13px;margin-top:8px"></div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" type="button" data-rename-close>Cancel</button>
-        <button class="btn btn-primary" type="button" id="renameWsSave">Save</button>
+        <button class="btn btn-secondary" type="button" data-rename-close>${esc(t('common.cancel'))}</button>
+        <button class="btn btn-primary" type="button" id="renameWsSave">${esc(t('common.save'))}</button>
       </div>
     </div>
   `;
@@ -58,16 +58,16 @@ export function openWorkspaceRenameModal(workspace) {
     errorEl.style.display = 'none';
     const name = nameInput.value.trim();
     const slug = slugInput.value.trim();
-    if (!name) { showError('Name cannot be empty'); return; }
+    if (!name) { showError(t('switcher.create_name_required')); return; }
     saveBtn.disabled = true;
-    saveBtn.textContent = 'Saving...';
+    saveBtn.textContent = t('common.saving');
     try {
       await api.renameWorkspace(workspace.id, { name, slug });
       window.location.reload();
     } catch (err) {
       saveBtn.disabled = false;
-      saveBtn.textContent = 'Save';
-      showError(err.message || 'Rename failed');
+      saveBtn.textContent = t('common.save');
+      showError(err.message || t('switcher.rename_failed'));
     }
   }
   function showError(msg) {

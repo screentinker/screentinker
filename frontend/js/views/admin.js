@@ -38,8 +38,8 @@ const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}
 // the dead catch). The shared client in api.js has always thrown on !res.ok; these local copies did
 // not. Same contract now, including the 401 session-expiry reload.
 const API = (url, opts = {}) => fetch('/api' + url, { headers: headers(), ...opts }).then(async (r) => {
-  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Session expired'); }
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || `Request failed (${r.status})`); }
+  if (r.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error(t('api.err.session_expired')); }
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || t('common.request_failed_status', { status: r.status })); }
   return r.json();
 });
 
@@ -712,7 +712,7 @@ async function loadOrgs() {
   try {
     orgs = await api.adminListOrgs();
   } catch (err) {
-    el.innerHTML = `<p style="color:var(--danger)">${esc(err.message || 'Failed to load organizations')}</p>`;
+    el.innerHTML = `<p style="color:var(--danger)">${esc(err.message || t('platform.load_orgs_failed'))}</p>`;
     return;
   }
   // #talk: the per-org Talk controls are only meaningful when the TALK_ENABLED master switch is on.
@@ -826,7 +826,7 @@ async function loadBranding() {
   const el = document.getElementById('brandingForm');
   if (!el) return;
   let b = {};
-  try { b = await api.adminGetBranding(); } catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || 'Failed to load')}</p>`; return; }
+  try { b = await api.adminGetBranding(); } catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_failed'))}</p>`; return; }
   const v = (x) => esc(x == null ? '' : x);
   el.innerHTML = `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:640px">
@@ -1039,19 +1039,19 @@ async function loadStatusDebug() {
   if (!el) return;
   let enabled = false;
   try { enabled = (await api.adminGetStatusDebug()).enabled; }
-  catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || 'Failed to load')}</p>`; return; }
+  catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_failed'))}</p>`; return; }
   el.innerHTML = `
     <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
-      <input type="checkbox" id="statusDebugChk" ${enabled ? 'checked' : ''}> Expose /api/status debug metrics
+      <input type="checkbox" id="statusDebugChk" ${enabled ? 'checked' : ''}> ${esc(t('platform.status_debug.label'))}
     </label>
-    <p style="color:var(--text-muted);font-size:12px;margin:4px 0 0 24px">Adds internal limiter/prune/OTA counters to the public status endpoint. Off by default.</p>
+    <p style="color:var(--text-muted);font-size:12px;margin:4px 0 0 24px">${esc(t('platform.status_debug.hint'))}</p>
   `;
   const chk0 = el.querySelector('#statusDebugChk');
   if (!chk0) return;   // the platform page was left while the setting loaded
   chk0.onchange = async (e) => {
     const chk = e.target;
     chk.disabled = true;
-    try { await api.adminSetStatusDebug(chk.checked); showToast('Status debug ' + (chk.checked ? 'enabled' : 'disabled'), 'success'); }
+    try { await api.adminSetStatusDebug(chk.checked); showToast(chk.checked ? t('platform.status_debug.enabled') : t('platform.status_debug.disabled'), 'success'); }
     catch (err) { showToast(err.message, 'error'); chk.checked = !chk.checked; }
     finally { chk.disabled = false; }
   };
@@ -1067,7 +1067,7 @@ async function loadTvSafe() {
   if (!el) return;
   let data;
   try { data = await api.adminGetVideoVariants(); }
-  catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || 'Failed to load')}</p>`; return; }
+  catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_failed'))}</p>`; return; }
   const s = data.settings || {};
   const row = (label, input, hint = '') => `<div class="form-group" style="margin-bottom:10px"><label style="font-size:13px">${esc(label)}</label>${input}${hint ? `<p style="color:var(--text-muted);font-size:12px;margin:4px 0 0">${esc(hint)}</p>` : ''}</div>`;
   el.innerHTML = `
@@ -1138,7 +1138,7 @@ async function loadStockKeys() {
   try { data = await api.adminGetStockKeys(); }
   catch (e) {
     if (e.status === 403) { document.getElementById('stockKeysSection')?.remove(); return; }
-    el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || 'Failed to load')}</p>`;
+    el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_failed'))}</p>`;
     return;
   }
   const stateText = (p) => p.source === 'env' ? t('stock.admin.from_env', { env: p.env })
@@ -1500,7 +1500,7 @@ async function loadDiagnostics() {
   try {
     [shape, lag] = await Promise.all([api.adminDiagShape(), api.adminDiagLag(14)]);
   } catch (e) {
-    el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || 'Failed to load diagnostics')}</p>`;
+    el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_diagnostics_failed'))}</p>`;
     return;
   }
 
@@ -1523,27 +1523,27 @@ async function loadDiagnostics() {
     <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:16px">
       <div><div style="font-size:11px;color:var(--text-muted)">${t('admin.diag.band')}</div>
            <div style="font-size:20px;font-weight:700;color:${bandColour}">${esc(live.band || '—')}</div></div>
-      <div><div style="font-size:11px;color:var(--text-muted)">sustained p99</div>
+      <div><div style="font-size:11px;color:var(--text-muted)">${esc(t('admin.diag.sustained_p99'))}</div>
            <div style="font-size:20px;font-weight:700">${num(Math.round(live.sustained_p99_ms || 0))} ms</div></div>
-      <div><div style="font-size:11px;color:var(--text-muted)">database</div>
+      <div><div style="font-size:11px;color:var(--text-muted)">${esc(t('admin.diag.database'))}</div>
            <div style="font-size:20px;font-weight:700">${mb((shape.db || {}).path_bytes)}</div></div>
-      <div><div style="font-size:11px;color:var(--text-muted)">displays</div>
+      <div><div style="font-size:11px;color:var(--text-muted)">${esc(t('admin.diag.displays'))}</div>
            <div style="font-size:20px;font-weight:700">${num((shape.devices || {}).online)} / ${num((shape.devices || {}).total)}</div></div>
     </div>
 
     <h4 style="margin:12px 0 6px">${t('admin.diag.lag_daily')}</h4>
     <div class="table-wrap"><table class="corp-table"><thead><tr>
-      <th>day</th><th>samples</th><th>avg p50</th><th>avg p99</th><th>worst</th><th>not normal</th>
+      <th>${esc(t('admin.diag.col_day'))}</th><th>${esc(t('admin.diag.col_samples'))}</th><th>${esc(t('admin.diag.col_avg_p50'))}</th><th>${esc(t('admin.diag.col_avg_p99'))}</th><th>${esc(t('admin.diag.col_worst'))}</th><th>${esc(t('admin.diag.col_not_normal'))}</th>
     </tr></thead><tbody>${daily || `<tr><td colspan="6">${t('admin.diag.no_history')}</td></tr>`}</tbody></table></div>
 
     <h4 style="margin:16px 0 6px">${t('admin.diag.shape')}</h4>
     <div style="display:flex;gap:24px;flex-wrap:wrap;font-size:13px;margin-bottom:8px">
-      <span>plays: <b>${num((shape.play_logs || {}).total)}</b> (${num((shape.play_logs || {}).still_open)} open)</span>
-      <span>largest playlist payload: <b>${mb((shape.assigned_playlists || {}).max_snapshot_bytes)}</b></span>
-      <span>largest widget config: <b>${mb((shape.widgets || {}).max_config_bytes)}</b></span>
-      <span>workspaces: <b>${num(shape.workspaces)}</b></span>
+      <span>${esc(t('admin.diag.plays'))} <b>${num((shape.play_logs || {}).total)}</b> (${esc(t('admin.diag.plays_open', { n: num((shape.play_logs || {}).still_open) }))})</span>
+      <span>${esc(t('admin.diag.largest_playlist'))} <b>${mb((shape.assigned_playlists || {}).max_snapshot_bytes)}</b></span>
+      <span>${esc(t('admin.diag.largest_widget'))} <b>${mb((shape.widgets || {}).max_config_bytes)}</b></span>
+      <span>${esc(t('admin.diag.workspaces'))} <b>${num(shape.workspaces)}</b></span>
     </div>
-    <div class="table-wrap"><table class="corp-table"><thead><tr><th>table</th><th>rows</th></tr></thead>
+    <div class="table-wrap"><table class="corp-table"><thead><tr><th>${esc(t('admin.diag.col_table'))}</th><th>${esc(t('admin.diag.col_rows'))}</th></tr></thead>
       <tbody>${tables}</tbody></table></div>
     <div id="diagProfileOut"></div>`;
 }
@@ -1588,12 +1588,12 @@ function wireDiagnostics() {
       if (out) out.innerHTML = `
         <h4 style="margin:16px 0 6px">${t('admin.diag.top_self')}</h4>
         <div class="table-wrap"><table class="corp-table"><thead><tr>
-          <th>self</th><th>function</th><th>where</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+          <th>${esc(t('admin.diag.col_self'))}</th><th>${esc(t('admin.diag.col_function'))}</th><th>${esc(t('admin.diag.col_where'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
       const d = document.getElementById('diagDownloadBtn');
       if (d) d.style.display = '';
       showToast(t('admin.diag.profile_done'), 'success');
     } catch (e) {
-      if (out) out.innerHTML = `<p style="color:var(--danger);margin-top:12px">${esc(e.message || 'Profile failed')}</p>`;
+      if (out) out.innerHTML = `<p style="color:var(--danger);margin-top:12px">${esc(e.message || t('platform.profile_failed'))}</p>`;
     } finally {
       btn.disabled = false;
       btn.textContent = original;
@@ -1710,7 +1710,7 @@ async function loadPlugins() {
       pinHost.innerHTML = `<p style="color:var(--text-muted);font-size:12px">${t('admin.plugins.allowlist_empty')}</p>`;
     } else {
       pinHost.innerHTML = `<div class="table-wrap"><table class="corp-table"><thead><tr>
-        <th>${t('admin.plugins.col_id')}</th><th>sha256</th><th>source</th></tr></thead><tbody>
+        <th>${t('admin.plugins.col_id')}</th><th>sha256</th><th>${esc(t('admin.plugins.col_source'))}</th></tr></thead><tbody>
         ${pins.map((r) => `<tr>
           <td style="font-family:monospace;font-size:12px">${esc(r.plugin_id)}</td>
           <td style="font-family:monospace;font-size:11px;word-break:break-all">${esc(r.sha256)}</td>

@@ -157,7 +157,7 @@ export function openManageWorkspacesModal(user, opts = {}) {
       renderList();
       renderAddOptions();
     } catch (e) {
-      listEl.innerHTML = `<p style="color:var(--danger);font-size:13px">${esc(e.message || 'Failed to load')}</p>`;
+      listEl.innerHTML = `<p style="color:var(--danger);font-size:13px">${esc(e.message || t('platform.load_failed'))}</p>`;
     }
   })();
 }
