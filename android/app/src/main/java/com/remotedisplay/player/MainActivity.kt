@@ -121,6 +121,9 @@ class MainActivity : AppCompatActivity() {
     private var wallZones: WallZoneRenderer? = null
     // #473: walk-up interactive web pages (fullscreen only; passive in zones, walls and groups).
     private var kiosk: com.remotedisplay.player.kiosk.KioskSession? = null
+    // #1006: the idle attract loop over an interactive page (kiosk/KioskAttractController).
+    private var attract: com.remotedisplay.player.kiosk.KioskAttractController? = null
+    private var triggerOverlayRef: com.remotedisplay.player.trigger.TriggerOverlay? = null
     private lateinit var wallController: WallController
     private lateinit var groupSchedule: GroupScheduleController
     private lateinit var pipOverlay: PipOverlay // #109: PiP overlay layer
@@ -350,6 +353,7 @@ class MainActivity : AppCompatActivity() {
             // the meeting-room code and the share sound give way; sessions stay connected.
             onPresence = { on -> com.remotedisplay.player.remote.ScreenShareBus.suppress(on) }
         )
+        triggerOverlayRef = trigOverlay
         /*
          * ⚠️ The trigger stack is ASSEMBLED HERE, in the Activity, because the trigger overlay is a
          * View and cannot live anywhere else. The inbound control door (Goal B part 3) shares its
@@ -417,12 +421,12 @@ class MainActivity : AppCompatActivity() {
                 item?.let { playItem(it) }
             },
             // #74/#75: clear the last frame when going idle (else a now-filtered item lingers on screen)
-            onPlaylistEmpty = { audience?.setItem("none", null); kiosk?.hide(); if (::mediaPlayer.isInitialized) mediaPlayer.stop(); showStatus(getString(R.string.waiting_for_content)) },
+            onPlaylistEmpty = { audience?.setItem("none", null); attract?.disarm(); kiosk?.hide(); if (::mediaPlayer.isInitialized) mediaPlayer.stop(); showStatus(getString(R.string.waiting_for_content)) },
             onRequestRefresh = { wsService?.requestPlaylistRefresh() },
-            onNothingScheduled = { audience?.setItem("none", null); kiosk?.hide(); if (::mediaPlayer.isInitialized) mediaPlayer.stop(); showStatus(getString(R.string.nothing_scheduled)) },
+            onNothingScheduled = { audience?.setItem("none", null); attract?.disarm(); kiosk?.hide(); if (::mediaPlayer.isInitialized) mediaPlayer.stop(); showStatus(getString(R.string.nothing_scheduled)) },
             // Screen-resilience: the defined "waiting for content" state — ONLY on a fresh device
             // with nothing to show yet (never while content is on screen; that path keeps current).
-            onWaitingForContent = { audience?.setItem("none", null); kiosk?.hide(); if (::mediaPlayer.isInitialized) mediaPlayer.stop(); showStatus(getString(R.string.waiting_for_content)) },
+            onWaitingForContent = { audience?.setItem("none", null); attract?.disarm(); kiosk?.hide(); if (::mediaPlayer.isInitialized) mediaPlayer.stop(); showStatus(getString(R.string.waiting_for_content)) },
             // Proof-of-play: forward play_start/play_end to the server (device:play-event) so this
             // device shows Total Plays / Hours in Reports. Widgets have no content_id, so key on the
             // widget id instead — keeping play_start and play_end consistent so the row's duration closes.
@@ -442,13 +446,37 @@ class MainActivity : AppCompatActivity() {
             activity = this,
             container = rootView as ViewGroup,
             onHold = { playlistController.hold() },
-            onRelease = { playlistController.release() },
+            // #1006: a visitor session ending restarts the attract clock, as on the web player.
+            onRelease = { attract?.onKioskTouch(); playlistController.release() },
             onSkip = { playlistController.next() },
             onError = { reason, detail -> wsService?.sendKioskError(reason, detail) },
             onSessionEnd = { r ->
                 com.remotedisplay.player.kiosk.KioskSessionLog.add(this, r)
                 wsService?.flushKioskSessions()
             },
+            onTouch = { attract?.onKioskTouch() },
+        )
+        /*
+         * #1006: the idle attract loop. Its playlist plays in a TriggerOverlay of its own (cached
+         * media only, so it works offline), in the PiP layer above the page. It never starts while a
+         * visitor's session holds the playlist, and a trigger on screen ends it.
+         */
+        attract = com.remotedisplay.player.kiosk.KioskAttractController(
+            layer = pipLayout,
+            overlay = com.remotedisplay.player.trigger.TriggerOverlay(
+                this, pipLayout, contentCache,
+                log = { level, message -> wsService?.sendLog("kiosk", level, message) },
+            ),
+            blocked = {
+                playlistController.isHeld || kiosk?.sessionActive == true || kiosk?.isShowing != true ||
+                    triggerOverlayRef?.isShowing == true
+            },
+            coveredByTrigger = { triggerOverlayRef?.isShowing == true },
+            onStart = {
+                kiosk?.hide()                        // nobody is using it: nothing to wipe, nothing to end
+                playlistController.freezeForAttract()
+            },
+            onEnd = { resume -> playlistController.unfreezeForAttract(resume) },
         )
         // Screen-resilience: an item is playable only when its content is actually available —
         // a widget, a remote stream, or a fully-downloaded local file. A not-yet/failed download is
@@ -676,6 +704,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     // #74/#75: restore the cached effective timezone too (offline schedules)
                     playlistController.setTimezone(if (cached.isNull("timezone")) null else cached.optString("timezone", "").ifEmpty { null })
+                    // #1006: the attract playlists ride the cached payload, so the loop works offline.
+                    try { attract?.setPayload(cached) } catch (_: Throwable) {}
                     // Standby content survives an offline cold-start too: the cached payload is the whole
                     // server message, so default_content rides along and the off-hours standby shows even
                     // with no WAN (a LOCAL default is pinned on disk by the download loop; a remote one
@@ -1290,6 +1320,10 @@ class MainActivity : AppCompatActivity() {
             try { pinTriggerMedia(data) } catch (e: Throwable) {
                 Log.w("MainActivity", "trigger media pin failed: ${e.message}")
             }
+            // #1006: the attract playlists, adopted and pinned the same way (absent = none).
+            try { attract?.setPayload(data); pinAttractMedia(data) } catch (e: Throwable) {
+                Log.w("MainActivity", "attract adopt failed: ${e.message}")
+            }
             // Orientation is applied in the non-wall branch below; wall mode owns the
             // root-view transform itself and must not be rotated.
             // Suspended (trial expired / over the plan's limit): a STATE, held until a payload that
@@ -1374,6 +1408,7 @@ class MainActivity : AppCompatActivity() {
                 if (campaignPlayer?.isActive == true) handler.post { campaignPlayer?.stop() }   // a wall never runs a campaign
                 if (zoneManager?.hasZones() == true) zoneManager?.cleanup()
                 groupSchedule.exit()                 // wall and group are mutually exclusive
+                attract?.disarm()
                 kiosk?.hide()                        // interactive pages render passively on a wall
                 playlistController.dropHold()        // a wall never holds; clear any interactive hold
                 if (layoutModeOf(data) == LayoutMode.WALL_ZONES) {
@@ -1982,6 +2017,23 @@ class MainActivity : AppCompatActivity() {
         if (pinned > 0) Log.i("MainActivity", "[trigger] pinning $pinned trigger item(s)")
     }
 
+    /** #1006: download the attract playlists' media, like [pinTriggerMedia]. */
+    private fun pinAttractMedia(data: org.json.JSONObject) {
+        if (!::downloadCoordinator.isInitialized) return
+        val ap = if (data.isNull("attract_playlists")) return else data.optJSONObject("attract_playlists") ?: return
+        val keys = ap.keys()
+        while (keys.hasNext()) {
+            val items = ap.optJSONArray(keys.next()) ?: continue
+            for (j in 0 until items.length()) {
+                val item = items.optJSONObject(j) ?: continue
+                val contentId = if (item.isNull("content_id")) "" else item.optString("content_id", "")
+                if (contentId.isEmpty()) continue
+                if (!item.isNull("remote_url") && item.optString("remote_url", "").isNotEmpty()) continue
+                downloadCoordinator.ensure(contentId, item.optString("filename", "content"), item.optLong("content_rev", 0L))
+            }
+        }
+    }
+
     private fun ackContentOnce(contentId: String, status: String) {
         if (ackedContent.add("$contentId:$status")) {
             // a status change for this content supersedes the opposite one
@@ -2011,10 +2063,14 @@ class MainActivity : AppCompatActivity() {
             !(::groupSchedule.isInitialized && groupSchedule.isActive)
         if (kioskAllowed && kiosk != null) {
             mediaPlayer.stop()
+            // #1006: the attract loop is covering this very item: it stays closed until the wake.
+            if (attract?.isActiveFor(item.itemKey) == true) return
             kiosk?.show(item.itemKey, kioskCfg!!, item.widgetId)
+            attract?.arm(item.itemKey, item.widgetType, item.widgetConfig)
             wsService?.sendPlaybackState(item.widgetId ?: "", 0f)
             return
         }
+        attract?.disarm()
         kiosk?.hide()
 
         // A HOLD: nothing new for its duration. FREEZE keeps the outgoing frame, paused; BLANK clears
@@ -2283,6 +2339,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderCampaignStep(step: CampaignStep) {
         if (!suspendGate.mayPlay()) { campaignPlayer?.stop(); return }
         hideStatus()
+        attract?.disarm()
         kiosk?.hide()
         if (::mediaPlayer.isInitialized) mediaPlayer.stop()
         playlistController.stop()
@@ -2308,6 +2365,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyMultiZoneLayout(layoutZones: org.json.JSONArray, layoutId: String, assignments: org.json.JSONArray) {
         if (!suspendGate.mayPlay()) return
         hideStatus()
+        attract?.disarm()
         kiosk?.hide()
         if (::mediaPlayer.isInitialized) mediaPlayer.stop()
         playlistController.stop()
@@ -2342,6 +2400,7 @@ class MainActivity : AppCompatActivity() {
         wallController.apply(cfg)
         if (first) {
             hideStatus()
+            attract?.disarm()
             kiosk?.hide()
             if (::mediaPlayer.isInitialized) mediaPlayer.stop()
             playlistController.stop()
@@ -2392,7 +2451,7 @@ class MainActivity : AppCompatActivity() {
         try { wallZones?.stop() } catch (e: Throwable) { }
         try { if (::groupSchedule.isInitialized) groupSchedule.exit() } catch (e: Throwable) { }
         try { if (::wallController.isInitialized) wallController.exit() } catch (e: Throwable) { }
-        try { kiosk?.hide() } catch (e: Throwable) { }
+        try { attract?.disarm(); kiosk?.hide() } catch (e: Throwable) { }
         // Video, image and the fullscreen widget/web view (loaded with about:blank).
         try { if (::mediaPlayer.isInitialized) mediaPlayer.stop() } catch (e: Throwable) { }
         try { slideAudioPlayer?.stop() } catch (e: Throwable) { }
@@ -2997,6 +3056,7 @@ class MainActivity : AppCompatActivity() {
         // change outside the ones we handle) TWO controllers were reporting playback for one screen
         // — inflating Total Plays and Hours in Reports, and racing over the resume position that
         // #234 relies on. Widget items also re-entered showWidget on a WebView nobody owned.
+        attract?.disarm()
         kiosk?.hide()
         // Zone timers are main-looper Runnables too, and zone wipes own a GL thread: release both.
         try { zoneManager?.release() } catch (e: Throwable) { }

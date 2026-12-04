@@ -76,6 +76,8 @@ class KioskSession(QObject):
         self.on_hold, self.on_release, self.on_skip = hold, release, skip
         self.on_error = error or (lambda r, d: None)
         self.on_session_end = session_end or (lambda r: None)
+        # #1006: every real touch on the page also restarts the idle attract clock (ui/attract.py).
+        self.on_user_touch = lambda: None
         self.user_agent = user_agent          # override for tests; else the profile's own UA
         self.consent_path = os.path.join(state_dir, "kiosk-consent.json")
         self.open_path = os.path.join(state_dir, "kiosk-open-session.json")
@@ -369,7 +371,14 @@ class KioskSession(QObject):
     def user_input(self):
         """A press/touch/key anywhere on the window while the page is up (Stage's event filter)."""
         if self.profile is not None or self.stage.kioskOverlay:
+            self._touched_attract()
             self._activity(touch=True)
+
+    def _touched_attract(self):
+        try:
+            self.on_user_touch()
+        except Exception:
+            log.exception("attract touch")
 
     def media_playing(self):
         self._activity(touch=False)
@@ -411,11 +420,13 @@ class KioskSession(QObject):
         if cfg is None:
             return
         if touch:
+            self._touched_attract()
             self._activity(touch=True)
         log.info("home button — back to %s", cfg.url)
         self.stage.kioskLoad.emit(cfg.url)
 
     def overlay_tapped(self):
+        self._touched_attract()
         self._activity(touch=True)
 
     # ------------------------------------------------------------------ the session clock

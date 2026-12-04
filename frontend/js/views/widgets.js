@@ -898,6 +898,22 @@ export async function render(container) {
               <div id="wKeepNamesRow" class="form-group" style="margin-top:8px;${config.keep_consent ? '' : 'display:none'}"><label>${t('widget.web.keep_cookie_names')}</label><input type="text" id="wKeepNames" class="input" value="${esc(Array.isArray(config.keep_cookie_names) ? config.keep_cookie_names.join(', ') : (config.keep_cookie_names || ''))}" placeholder="${esc(t('widget.web.keep_cookie_names_ph'))}">
                 <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${t('widget.web.keep_cookie_names_hint')}</div></div>
               <div style="font-size:12px;color:var(--text-muted);margin-top:8px">${t('widget.web.zoom_hint')}</div>
+              <!-- #1006: the idle attract loop. The playlist list is filled in with textContent when the form opens. -->
+              <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+                <strong>${t('widget.web.attract')}</strong>
+                <div style="font-size:12px;color:var(--text-muted);margin:2px 0 8px">${t('widget.web.attract_hint')}</div>
+                <div class="form-group"><label>${t('widget.web.attract_idle')}</label><input type="number" id="wAttractIdle" class="input" min="0" max="1440" value="${escAttr(Math.max(0, parseInt(config.attract_idle_min, 10) || 0))}">
+                  <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${t('widget.web.attract_idle_hint')}</div></div>
+                <div class="form-group"><label>${t('widget.web.attract_playlist')}</label>
+                  <select id="wAttractPlaylist" class="input" style="background:var(--bg-input)" data-current="${escAttr(typeof config.attract_playlist_id === 'string' ? config.attract_playlist_id : '')}"><option value="">${esc(t('widget.web.attract_playlist_none'))}</option></select></div>
+                <div class="form-group"><label>${t('widget.web.attract_quiet')}</label>
+                  <div style="display:flex;gap:8px;align-items:center">
+                    <input type="time" id="wAttractQuietStart" class="input" value="${escAttr(typeof config.attract_quiet_start === 'string' ? config.attract_quiet_start : '')}">
+                    <span>${t('widget.web.attract_quiet_to')}</span>
+                    <input type="time" id="wAttractQuietEnd" class="input" value="${escAttr(typeof config.attract_quiet_end === 'string' ? config.attract_quiet_end : '')}">
+                  </div>
+                  <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${t('widget.web.attract_quiet_hint')}</div></div>
+              </div>
             </div>
           </div>`;
         break;
@@ -1057,6 +1073,22 @@ export async function render(container) {
             else n.none++;
           }
           if (n.full + n.framed + n.none) sup.textContent = t('widget.web.support', n);
+        }).catch(() => {});
+      }
+      // #1006: the attract playlist is one of this workspace's playlists (the server checks it too).
+      const attractSel = document.getElementById('wAttractPlaylist');
+      if (attractSel) {
+        api.getPlaylists().then((list) => {
+          const current = attractSel.dataset.current || '';
+          for (const p of (Array.isArray(list) ? list : [])) {
+            if (!p || !p.id) continue;
+            const o = document.createElement('option');
+            o.value = p.id;
+            o.textContent = p.name || p.id;
+            if (p.id === current) o.selected = true;
+            attractSel.appendChild(o);
+          }
+          attractSel.dataset.loaded = '1';
         }).catch(() => {});
       }
       const keep = document.getElementById('wKeepConsent');
@@ -1647,6 +1679,12 @@ export async function render(container) {
           config.keep_cookie_names = config.keep_consent
             ? String(val('wKeepNames') || '').split(/[\s,]+/).map((d) => d.trim()).filter((d) => /^[A-Za-z0-9_.-]+[*]?$/.test(d) && d !== '*')
             : [];
+          // #1006 idle attract loop. Before the playlist list has loaded, keep the stored choice.
+          const sel = document.getElementById('wAttractPlaylist');
+          config.attract_idle_min = Math.min(1440, Math.max(0, parseInt(val('wAttractIdle'), 10) || 0));
+          config.attract_playlist_id = sel && sel.dataset.loaded !== '1' ? (sel.dataset.current || '') : String(val('wAttractPlaylist') || '');
+          config.attract_quiet_start = String(val('wAttractQuietStart') || '');
+          config.attract_quiet_end = String(val('wAttractQuietEnd') || '');
         }
         break;
       }

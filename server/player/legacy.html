@@ -1440,6 +1440,23 @@ function loadTriggersCache() {
     return [];
   }
 }
+const ATTRACT_CACHE_KEY = "rd_attract_cache" + SCREEN_SUFFIX;
+let attractPlaylists = loadAttractCache();
+function loadAttractCache() {
+  try {
+    const v = JSON.parse(localStorage.getItem(ATTRACT_CACHE_KEY) || "null");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch (e) {
+    return {};
+  }
+}
+function saveAttractCache(v) {
+  try {
+    if (v && Object.keys(v).length) localStorage.setItem(ATTRACT_CACHE_KEY, JSON.stringify(v));
+    else localStorage.removeItem(ATTRACT_CACHE_KEY);
+  } catch (e) {
+  }
+}
 function triggersSig(list) {
   return (list || []).map((t) => [
     t.id,
@@ -1817,6 +1834,10 @@ function kioskLeaveStage(why) {
   }
 }
 function kioskYield(why) {
+  try {
+    if (typeof attractEnd === "function") attractEnd(why, "advance");
+  } catch (e) {
+  }
   if (!kioskLeaveStage(why)) return;
   console.log("[Kiosk] " + why + " \u2014 interactive page closed");
   const item = playlist[currentIndex];
@@ -1826,6 +1847,7 @@ function kioskCovered() {
   try {
     if (triggerActive) return true;
     if (screenIsOff) return true;
+    if (attractOn) return true;
     if (pipCurrent && kiosk && typeof kiosk.capability === "function" && kiosk.capability() === "playback.web_interactive") return true;
   } catch (e) {
     return false;
@@ -1863,6 +1885,182 @@ function kioskSkip() {
     return;
   }
   nextItem();
+}
+function attractCfgFor(item) {
+  try {
+    if (!window.KioskLogic || !window.KioskLogic.parseAttract || !kioskConfigFor(item)) return null;
+    return window.KioskLogic.parseAttract(item.widget_type, item.widget_config);
+  } catch (e) {
+    return null;
+  }
+}
+function attractKeyOf(item, cfg) {
+  return cfg && item ? [kioskKeyOf(item), cfg.playlistId, cfg.idleMs, cfg.quietStart, cfg.quietEnd].join("|") : null;
+}
+function attractMinuteNow() {
+  try {
+    if (window.ScheduleEval && ScheduleEval._localParts) return ScheduleEval._localParts(Date.now(), playerTimezone).min;
+  } catch (e) {
+  }
+  const d = /* @__PURE__ */ new Date();
+  return d.getHours() * 60 + d.getMinutes();
+}
+function attractLog(msg, key) {
+  if (key) {
+    const now = Date.now();
+    if (attractLogged[key] && now - attractLogged[key] < 6e5) return;
+    attractLogged[key] = now;
+  }
+  console.log("[Kiosk] " + msg);
+}
+function attractItemsAll() {
+  const out = [];
+  for (const k of Object.keys(attractPlaylists || {})) for (const i of attractPlaylists[k] || []) if (i) out.push(i);
+  return out;
+}
+function pinExtras() {
+  return triggerItems(triggers).concat(attractItemsAll());
+}
+function attractNoteTouch() {
+  try {
+    if (attractClock) attractClock.touch(Date.now());
+  } catch (e) {
+  }
+}
+function attractTick() {
+  try {
+    const item = playlist[currentIndex];
+    const key = attractKeyOf(item, attractCfgFor(item));
+    if (attractOn) {
+      if (key !== attractKey) {
+        attractEnd("kiosk settings changed", "resume");
+        return;
+      }
+    } else if (key !== attractKey) {
+      attractKey = key;
+      attractCfg = key ? attractCfgFor(item) : null;
+      attractClock = attractCfg ? new window.KioskLogic.AttractClock(attractCfg, Date.now()) : null;
+    }
+    if (!attractClock) return;
+    if (!attractOn && !(kiosk && kiosk.isShowingItem(kioskKeyOf(item)))) {
+      attractClock.reset(Date.now());
+      return;
+    }
+    const blocked = !!kioskHeld || kioskPrivacy();
+    const r = attractClock.tick(Date.now(), attractMinuteNow(), blocked);
+    if (r === "start") attractStart(attractCfg);
+    else if (r === "stop") attractEnd("quiet hours began", "resume");
+  } catch (e) {
+  }
+}
+function attractStart(cfg) {
+  const list = attractPlaylists && attractPlaylists[cfg.playlistId];
+  const items = (Array.isArray(list) ? list : []).filter((i) => i && !(i.mime_type === "video/youtube" || i.youtube_id));
+  const container = document.getElementById("pipContainer");
+  if (!items.length || !container) {
+    attractLog("attract playlist is empty on this screen, staying on the kiosk page", "empty:" + cfg.playlistId);
+    attractClock.reset(Date.now());
+    return;
+  }
+  kioskLeaveStage("attract loop");
+  if (advanceTimer) {
+    clearTimeout(advanceTimer);
+    advanceTimer = null;
+  }
+  attractOn = true;
+  const box = document.createElement("div");
+  box.className = "attract-box";
+  box.style.cssText = "position:absolute;top:0;right:0;bottom:0;left:0;background:#000;overflow:hidden;";
+  box.__stOverlay = true;
+  container.appendChild(box);
+  attractBox = box;
+  attractShieldUp();
+  try {
+    showZoneItem({ id: "__attract__" }, box, items, 0, attractTimers);
+  } catch (e) {
+    console.warn("[Kiosk] attract loop failed to render: " + (e && e.message || e));
+    attractEnd("render failed", "resume");
+    return;
+  }
+  attractLog("attract loop started (" + items.length + " item(s), " + cfg.idleMin + " min without a touch)");
+}
+function attractEnd(why, then) {
+  if (!attractOn) return;
+  attractOn = false;
+  for (const k in attractTimers) {
+    try {
+      clearTimeout(attractTimers[k]);
+    } catch (e) {
+    }
+  }
+  attractTimers = {};
+  const box = attractBox;
+  attractBox = null;
+  try {
+    if (box) {
+      box.querySelectorAll("video").forEach((v) => {
+        try {
+          v.onended = null;
+          v.onerror = null;
+          v.pause();
+          v.removeAttribute("src");
+          v.load();
+        } catch (e) {
+        }
+      });
+      box.remove();
+    }
+  } catch (e) {
+  }
+  if (why !== "touched") attractShieldDown();
+  if (attractClock) attractClock.reset(Date.now());
+  attractLog("attract loop ended (" + why + ")");
+  if (then === "resume") kioskResume();
+  else if (then === "advance") {
+    const item = playlist[currentIndex];
+    if (item && kioskConfigFor(item) && !advanceTimer) scheduleAdvance(nextItem, (item.duration_sec || 30) * 1e3);
+  }
+}
+function attractShieldUp() {
+  attractShieldDown();
+  const sh = document.createElement("div");
+  sh.id = "attractShield";
+  sh.style.cssText = "position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;background:transparent;touch-action:none;cursor:pointer;";
+  const swallow = (e) => {
+    try {
+      e.preventDefault();
+    } catch (x) {
+    }
+    try {
+      e.stopPropagation();
+    } catch (x) {
+    }
+    if (attractOn) {
+      if (attractClock) attractClock.touch(Date.now());
+      attractEnd("touched", "resume");
+    }
+    clearTimeout(attractShieldTimer);
+    attractShieldTimer = setTimeout(attractShieldDown, window.KioskLogic && window.KioskLogic.ATTRACT_WAKE_SHIELD_MS || 800);
+  };
+  ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup", "click", "contextmenu"].forEach((t) => {
+    try {
+      sh.addEventListener(t, swallow, { capture: true, passive: false });
+    } catch (e) {
+      sh.addEventListener(t, swallow, true);
+    }
+  });
+  document.body.appendChild(sh);
+  attractShield = sh;
+}
+function attractShieldDown() {
+  clearTimeout(attractShieldTimer);
+  attractShieldTimer = null;
+  const sh = attractShield;
+  attractShield = null;
+  try {
+    if (sh) sh.remove();
+  } catch (e) {
+  }
 }
 function kioskHostAdapter() {
   if (!BS || typeof BS.kioskSupported !== "function") return null;
@@ -2191,13 +2389,36 @@ const kioskStorage = (() => {
 })();
 const kioskQueue = window.KioskPlayer ? new window.KioskPlayer.SessionQueue(kioskStorage, "st_kiosk_sessions" + SCREEN_SUFFIX) : null;
 const kioskHeldErrors = window.KioskPlayer ? new window.KioskPlayer.ErrorHold() : null;
+let attractOn = false;
+let attractKey = null;
+let attractCfg = null;
+let attractClock = null;
+let attractBox = null;
+let attractShield = null;
+let attractShieldTimer = null;
+let attractTimers = {};
+const attractLogged = {};
+setInterval(() => {
+  try {
+    attractTick();
+  } catch (e) {
+  }
+}, 2e3);
 const kiosk = window.KioskPlayer && window.KioskLogic ? window.KioskPlayer.create({
   logic: window.KioskLogic,
   win: window,
   doc: document,
   container: () => document.getElementById("playerContainer"),
-  hold: kioskHold,
-  release: kioskRelease,
+  // #1006: a session starting or ending is a touch for the attract clock. Hold and release
+  // themselves are unchanged.
+  hold: () => {
+    attractNoteTouch();
+    kioskHold();
+  },
+  release: () => {
+    attractNoteTouch();
+    kioskRelease();
+  },
   skip: kioskSkip,
   report: sendKioskError,
   sessionEnd: (r) => {
@@ -5940,6 +6161,10 @@ function handlePlaylistUpdate(data) {
   var _a;
   if (data && data.suspended) {
     try {
+      if (typeof attractEnd === "function") attractEnd("suspended", "none");
+    } catch (e) {
+    }
+    try {
       if (kiosk && kiosk.isShowing()) kiosk.hide();
     } catch (e) {
     }
@@ -6111,8 +6336,22 @@ function handlePlaylistUpdate(data) {
       console.log("[trigger] " + triggers.length + " definition(s) synced");
     }
   }
+  {
+    const nextAttract = data.attract_playlists && typeof data.attract_playlists === "object" && !Array.isArray(data.attract_playlists) ? data.attract_playlists : {};
+    if (JSON.stringify(nextAttract) !== JSON.stringify(attractPlaylists)) {
+      attractPlaylists = nextAttract;
+      saveAttractCache(nextAttract);
+      triggersRepin = true;
+    }
+  }
   if (siteCacheChanged) triggersRepin = true;
-  if (adoptCampaign(data)) return;
+  if (adoptCampaign(data)) {
+    try {
+      attractEnd("campaign started", "none");
+    } catch (e) {
+    }
+    return;
+  }
   if (newFp === oldFp && playlist.length > 0 && !wallChanged && !layoutChanged) {
     console.log("Playlist unchanged");
     let patched = false;
@@ -6154,12 +6393,16 @@ function handlePlaylistUpdate(data) {
     if (triggersRepin) {
       requestOfflineCache(
         Array.isArray(data.assignments) ? data.assignments : playlist,
-        triggerItems(triggers)
+        pinExtras()
       );
     }
     return;
   }
   console.log("Playlist changed, updating");
+  try {
+    attractEnd("playlist changed", "none");
+  } catch (e) {
+  }
   const identityOf = itemIdentity;
   const oldPlaylist = playlist;
   const oldAnchorIdx = currentIndex;
@@ -6169,7 +6412,7 @@ function handlePlaylistUpdate(data) {
   if (playlist.length > 0) savePlaylistCache(playlist);
   requestOfflineCache(
     Array.isArray(data.assignments) ? data.assignments : playlist,
-    triggerItems(triggers)
+    pinExtras()
   );
   deferredRotation = false;
   deferredSuccessorId = null;
@@ -6458,6 +6701,7 @@ function nextItem() {
     console.log("[Kiosk] advance ignored \u2014 a visitor is using the interactive page");
     return;
   }
+  if (typeof attractOn !== "undefined" && attractOn) return;
   if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   if (typeof campaignActive === "function" && campaignActive()) return;
   const bySkip = typeof bundleSkipAdvancing !== "undefined" && bundleSkipAdvancing;
@@ -8704,7 +8948,7 @@ function adoptCampaign(data) {
   playlist = Array.isArray(data.assignments) ? data.assignments : [];
   if (playlist.length) savePlaylistCache(playlist);
   saveCampaignCache(c);
-  requestOfflineCache((Array.isArray(data.assignments) ? data.assignments : []).concat(campaignItemsOf(c)), triggerItems(triggers));
+  requestOfflineCache((Array.isArray(data.assignments) ? data.assignments : []).concat(campaignItemsOf(c)), pinExtras());
   if (campaign && campaign.sig === campaignSig(c)) {
     console.log("[campaign] unchanged");
     return true;
@@ -9771,7 +10015,7 @@ if ("serviceWorker" in navigator && !VIEWER_MODE) {
     navigator.serviceWorker.ready.then(() => {
       try {
         if (Array.isArray(playlist) && playlist.length) {
-          requestOfflineCache(playlist, triggerItems(triggers));
+          requestOfflineCache(playlist, pinExtras());
         }
       } catch (e) {
         console.warn("[cache] boot pin failed: " + (e && e.message || e));

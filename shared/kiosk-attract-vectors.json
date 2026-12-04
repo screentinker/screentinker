@@ -1,0 +1,80 @@
+{
+  "_comment": "#1006 idle attract loop. Every player's attract rules are checked against these: server/test/kiosk-attract.test.js (JS: web player, KioskLogic.parseAttract / inQuietHours / AttractClock), Android KioskAttractVectorsTest, native tests/test_kiosk_attract.py. Change a rule here and in all three, or a test fails. Clock steps: op reset|touch|tick, t in ms, min = minute of the day for tick, blocked for tick, expect = the return value (touch, tick) and active = the clock's state after the step.",
+  "parse": [
+    { "name": "off by default", "type": "webpage", "config": {"url": "https://k.example", "interactive": true}, "expect": null },
+    { "name": "zero minutes is off", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 0, "attract_playlist_id": "p1"}, "expect": null },
+    { "name": "negative minutes is off", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": -3, "attract_playlist_id": "p1"}, "expect": null },
+    { "name": "no playlist is off", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 5}, "expect": null },
+    { "name": "blank playlist is off", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 5, "attract_playlist_id": "  "}, "expect": null },
+    { "name": "not interactive is off", "type": "webpage", "config": {"url": "https://k.example", "attract_idle_min": 5, "attract_playlist_id": "p1"}, "expect": null },
+    { "name": "not a webpage widget", "type": "clock", "config": {"interactive": true, "attract_idle_min": 5, "attract_playlist_id": "p1"}, "expect": null },
+    { "name": "unparseable string", "type": "webpage", "config": "{nope", "expect": null },
+    { "name": "basic", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 5, "attract_playlist_id": "p1"},
+      "expect": {"idleMin": 5, "idleMs": 300000, "playlistId": "p1", "quietStart": null, "quietEnd": null} },
+    { "name": "config as a JSON string, minutes as text", "type": "webpage", "config": "{\"url\":\"https://k.example\",\"interactive\":true,\"attract_idle_min\":\"10\",\"attract_playlist_id\":\" p2 \"}",
+      "expect": {"idleMin": 10, "idleMs": 600000, "playlistId": "p2", "quietStart": null, "quietEnd": null} },
+    { "name": "minutes clamped to a day", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 99999, "attract_playlist_id": "p1"},
+      "expect": {"idleMin": 1440, "idleMs": 86400000, "playlistId": "p1", "quietStart": null, "quietEnd": null} },
+    { "name": "quiet hours across midnight", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 2, "attract_playlist_id": "p1", "attract_quiet_start": "22:00", "attract_quiet_end": "7:30"},
+      "expect": {"idleMin": 2, "idleMs": 120000, "playlistId": "p1", "quietStart": 1320, "quietEnd": 450} },
+    { "name": "half-set quiet hours are none", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 2, "attract_playlist_id": "p1", "attract_quiet_start": "22:00", "attract_quiet_end": ""},
+      "expect": {"idleMin": 2, "idleMs": 120000, "playlistId": "p1", "quietStart": null, "quietEnd": null} },
+    { "name": "equal quiet hours are none", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 2, "attract_playlist_id": "p1", "attract_quiet_start": "09:00", "attract_quiet_end": "09:00"},
+      "expect": {"idleMin": 2, "idleMs": 120000, "playlistId": "p1", "quietStart": null, "quietEnd": null} },
+    { "name": "bad quiet time is none", "type": "webpage", "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 2, "attract_playlist_id": "p1", "attract_quiet_start": "24:00", "attract_quiet_end": "07:00"},
+      "expect": {"idleMin": 2, "idleMs": 120000, "playlistId": "p1", "quietStart": null, "quietEnd": null} }
+  ],
+  "quiet": [
+    { "name": "no quiet hours", "start": null, "end": null, "minute": 0, "expect": false },
+    { "name": "same-day window, inside", "start": 720, "end": 840, "minute": 720, "expect": true },
+    { "name": "same-day window, end is exclusive", "start": 720, "end": 840, "minute": 840, "expect": false },
+    { "name": "same-day window, before", "start": 720, "end": 840, "minute": 719, "expect": false },
+    { "name": "across midnight, late evening", "start": 1320, "end": 420, "minute": 1380, "expect": true },
+    { "name": "across midnight, at midnight", "start": 1320, "end": 420, "minute": 0, "expect": true },
+    { "name": "across midnight, early morning", "start": 1320, "end": 420, "minute": 419, "expect": true },
+    { "name": "across midnight, end is exclusive", "start": 1320, "end": 420, "minute": 420, "expect": false },
+    { "name": "across midnight, daytime", "start": 1320, "end": 420, "minute": 720, "expect": false }
+  ],
+  "clock": [
+    { "name": "idle starts the loop, a touch wakes it",
+      "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 1, "attract_playlist_id": "p1"},
+      "steps": [
+        {"op": "reset", "t": 0, "active": false},
+        {"op": "tick", "t": 59999, "min": 600, "expect": "none", "active": false},
+        {"op": "tick", "t": 60000, "min": 600, "expect": "start", "active": true},
+        {"op": "tick", "t": 90000, "min": 600, "expect": "none", "active": true},
+        {"op": "touch", "t": 95000, "expect": "wake", "active": false},
+        {"op": "tick", "t": 120000, "min": 600, "expect": "none", "active": false},
+        {"op": "tick", "t": 155000, "min": 600, "expect": "start", "active": true}
+      ] },
+    { "name": "touches keep it from starting",
+      "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 1, "attract_playlist_id": "p1"},
+      "steps": [
+        {"op": "reset", "t": 0, "active": false},
+        {"op": "touch", "t": 50000, "expect": "none", "active": false},
+        {"op": "tick", "t": 100000, "min": 600, "expect": "none", "active": false},
+        {"op": "tick", "t": 110000, "min": 600, "expect": "start", "active": true}
+      ] },
+    { "name": "a held visitor session or a cover blocks it",
+      "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 1, "attract_playlist_id": "p1"},
+      "steps": [
+        {"op": "reset", "t": 0, "active": false},
+        {"op": "tick", "t": 600000, "min": 600, "blocked": true, "expect": "none", "active": false},
+        {"op": "reset", "t": 600000, "active": false},
+        {"op": "tick", "t": 630000, "min": 600, "expect": "none", "active": false},
+        {"op": "tick", "t": 660000, "min": 600, "expect": "start", "active": true}
+      ] },
+    { "name": "quiet hours across midnight: no start inside, start after, stop when they begin",
+      "config": {"url": "https://k.example", "interactive": true, "attract_idle_min": 1, "attract_playlist_id": "p1", "attract_quiet_start": "22:00", "attract_quiet_end": "06:00"},
+      "steps": [
+        {"op": "reset", "t": 0, "active": false},
+        {"op": "tick", "t": 120000, "min": 1380, "expect": "none", "active": false},
+        {"op": "tick", "t": 180000, "min": 30, "expect": "none", "active": false},
+        {"op": "tick", "t": 240000, "min": 359, "expect": "none", "active": false},
+        {"op": "tick", "t": 300000, "min": 360, "expect": "start", "active": true},
+        {"op": "tick", "t": 360000, "min": 1319, "expect": "none", "active": true},
+        {"op": "tick", "t": 420000, "min": 1320, "expect": "stop", "active": false},
+        {"op": "tick", "t": 999000, "min": 1400, "expect": "none", "active": false}
+      ] }
+  ]
+}

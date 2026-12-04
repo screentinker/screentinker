@@ -58,6 +58,8 @@ class KioskSession(
     private val onSkip: () -> Unit,
     private val onError: (reason: String, detail: String) -> Unit = { _, _ -> },
     private val onSessionEnd: (KioskSessionRecord) -> Unit = {},
+    /** #1006: every touch on the page (ACTION_DOWN), for the idle attract clock. */
+    private val onTouch: () -> Unit = {},
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var webView: WebView? = null
@@ -237,7 +239,7 @@ class KioskSession(
         wv.setOnLongClickListener { true }        // no long-press menu, no text-selection handles
         wv.setDownloadListener { url, _, _, _, _ -> DebugLog.w(TAG, "download blocked: ${LogUrl.redact(url)}") }
         wv.setOnTouchListener { _, ev ->
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) onActivity(touch = true)
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) { onActivity(touch = true); try { onTouch() } catch (_: Throwable) {} }
             false                                  // never consume: the page gets every touch
         }
         wv.addJavascriptInterface(Bridge(), "STKiosk")

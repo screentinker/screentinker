@@ -110,8 +110,10 @@ test('⚠️ PINNING: every trigger item contributes a URL the worker must not p
  * The player half, asserted against the shipped source rather than described in a comment.
  */
 test('the player pins trigger media in the SAME call as the base playlist', () => {
-  assert.match(PLAYER, /requestOfflineCache\(\s*Array\.isArray\(data\.assignments\)[^;]*triggerItems\(triggers\)\)/,
+  assert.match(PLAYER, /requestOfflineCache\(\s*Array\.isArray\(data\.assignments\)[^;]*pinExtras\(\)\)/,
     'trigger media must travel in the st-cache-playlist call, or pruneToPlaylist deletes it');
+  // #1006: pinExtras() is the trigger items plus the kiosk attract items, never fewer.
+  assert.match(PLAYER, /function pinExtras\(\) \{ return triggerItems\(triggers\)\.concat\(attractItemsAll\(\)\); \}/);
 });
 
 test('⚠️ triggers are NOT part of the item fingerprint', () => {
@@ -246,5 +248,5 @@ test('⚠️ a trigger-only change RE-PINS, or the media is evicted rather than 
   const call = unchanged.slice(unchanged.indexOf('if (triggersRepin)'));
   assert.match(call, /data\.assignments/,
     'pinning the split `playlist` would prune zone media the player is still showing');
-  assert.match(call, /triggerItems\(triggers\)/, 'trigger media must be in the keep-set');
+  assert.match(call, /pinExtras\(\)/, 'trigger media must be in the keep-set (pinExtras = triggers + #1006 attract items)');
 });

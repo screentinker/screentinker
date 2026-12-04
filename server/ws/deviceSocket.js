@@ -1354,7 +1354,11 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   if (bgPlaylistId && require('../lib/corporate/schema-probe').hasColumn(db, 'playlists', 'published_background_color')) {
     playlistBg = (db.prepare('SELECT published_background_color FROM playlists WHERE id = ?').get(bgPlaylistId) || {}).published_background_color || null;
   }
-  const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video) });
+  // #1006: the attract playlists this payload's interactive kiosk items name (lib/kiosk-attract.js).
+  const attract_workspaces = {};
+  const attract_playlists = require('../lib/kiosk-attract').resolve(db, assignments, deviceId,
+    { refreshWidgetRevs, refreshContentRevs, dropLiveIfUnsupported, stampFileUrls }, attract_workspaces);
+  const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video), attract_playlists, attract_workspaces });
   /*
    * A last-playlist cache is not offline scheduling: it cannot select a
    * playlist that has not become active yet, and it inevitably resurrects
@@ -1653,7 +1657,7 @@ function perOriginShaderSources(items, deviceWs) {
   return Object.keys(out).length ? out : null;
 }
 
-function assemblePayload({ assignments, layout, orientation, background_color, workspace_id, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints, native_video }) {
+function assemblePayload({ assignments, layout, orientation, background_color, workspace_id, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints, native_video, attract_playlists, attract_workspaces }) {
   let a = Array.isArray(assignments) ? assignments : [];
   /*
    * ⚠️ PER-ORIGIN, for corporate payloads. An item tagged __origin_ws (head office's content on a
@@ -1677,7 +1681,25 @@ function assemblePayload({ assignments, layout, orientation, background_color, w
       if (group.length) attachDataSourceBag(group, ws || workspace_id);
     }
   }
-  const customShaders = origins.length ? perOriginShaderSources(a, workspace_id) : customShaderSources(workspace_id, a);
+  let customShaders = origins.length ? perOriginShaderSources(a, workspace_id) : customShaderSources(workspace_id, a);
+  /*
+   * #1006: the attract playlists get the SAME normalization as the item list, each against the
+   * workspace the playlist belongs to: transition widgets folded into `transition`, the
+   * data-source bag for play_when, and the source of any uploaded shader they use. Nothing runs
+   * (and nothing changes) when there is no attract playlist.
+   */
+  if (attract_playlists && Object.keys(attract_playlists).length) {
+    const normalized = {};
+    for (const [pid, list] of Object.entries(attract_playlists)) {
+      const ws = (attract_workspaces && attract_workspaces[pid]) || workspace_id;
+      const items = normalizeTransitions(list, customShaderRegistry(ws));
+      attachDataSourceBag(items, ws);
+      const src = customShaderSources(ws, items);
+      if (src) for (const [k, v] of Object.entries(src)) if (!customShaders || !(k in customShaders)) customShaders = { ...(customShaders || {}), [k]: v };
+      if (items.length) normalized[pid] = items;
+    }
+    attract_playlists = normalized;
+  }
   if (origins.length) a = a.map((x) => { if (x && x.__origin_ws !== undefined) { const { __origin_ws, ...rest } = x; return rest; } return x; });
   const zoneCount = layout?.zones?.length || 0;
   if (zoneCount < 2) a = a.map(x => (x && x.zone_id != null ? { ...x, zone_id: null } : x));
@@ -1690,6 +1712,13 @@ function assemblePayload({ assignments, layout, orientation, background_color, w
     // on: a screen that never opted in gets a byte-identical payload to the previous release
     // (playlist-layout / device-simulate-equivalence pin that), and the player reads absent as off.
     ...(native_video ? { native_video: true } : {}),
+    /*
+     * #1006: { [playlistId]: items } for the idle attract loop of an interactive kiosk item.
+     * Top-level like triggers, so editing the attract playlist never restarts playback (#234), and
+     * sent ONLY when there is one: every other screen gets a byte-identical payload, and players
+     * read absent as "no attract playlists" (clearing what they held).
+     */
+    ...(attract_playlists && Object.keys(attract_playlists).length ? { attract_playlists } : {}),
     // #325: null means "the player's own default", so a screen that has never been given one keeps
     // the black it has always had. Sent top-level like orientation, not per item.
     background_color: background_color || null,
