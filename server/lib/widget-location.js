@@ -11,7 +11,8 @@
  *   radar    location_source: 'screen'   (the default for a radar; 'fixed' pins latitude/longitude)
  *   calendar timezone_source: 'screen'   (the default for a calendar; 'fixed' uses its own zone, #1002)
  *   slide    an element with "show when" (lib/slide-visibility.js): times and weekdays are read
- *            in the screen's zone
+ *            in the screen's zone; and a clock or date element with no zone of its own shows the
+ *            screen's zone (when the screen's zone is known, see screenPlace().timezoneKnown)
  *
  * Resolved on the SERVER, in /api/widgets/:id/render, from the ?device=<id> every player already
  * appends (web, Android, Tizen, native). No player changes, so it works on screens in the field.
@@ -42,9 +43,17 @@ function slideHasCondition(cfg) {
   return els.some((e) => !!(e && typeof e === 'object' && vis.normalize(e.visible_when)));
 }
 
+/* A slide also follows the screen when a clock or date element names no valid zone of its own. */
+function slideHasZonelessClock(cfg) {
+  const els = cfg && cfg.template && Array.isArray(cfg.template.elements) ? cfg.template.elements : [];
+  const { TZ_RE } = require('./slide-render');
+  return els.some((e) => !!(e && typeof e === 'object' && (e.kind === 'clock' || e.kind === 'date')
+    && !(typeof e.tz === 'string' && e.tz.length <= 64 && TZ_RE.test(e.tz))));
+}
+
 function followsScreen(type, cfg) {
   const c = cfg || {};
-  if (type === 'slide') return slideHasCondition(c);
+  if (type === 'slide') return slideHasCondition(c) || slideHasZonelessClock(c);
   if (type === 'radar') return c.location_source !== 'fixed';
   if (type === 'weather') return c.location_source === 'screen';
   if (type === 'clock') return c.timezone_source === 'screen';
@@ -80,6 +89,9 @@ function screenPlace(db, deviceId, workspaceId) {
     lon: hasPoint ? Math.round(lon * 10000) / 10000 : null,
     label: shortLabel(d.location_label),
     timezone: timezone || null,
+    // False when the zone is only the column's 'UTC' default with nothing reported: a slide clock
+    // then keeps the panel's own clock rather than switching to UTC.
+    timezoneKnown: !!((chosen && chosen !== 'UTC') || validZone(d.reported_timezone)),
   };
 }
 
