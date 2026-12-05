@@ -722,6 +722,35 @@ function isWebDevice(device) {
   return true;
 }
 
+/*
+ * "Preload the next item" (devices.preload_mode, docs/player-preload.md). Offered on the players
+ * that act on it: Android, the web player family and the native players (Raspberry Pi / Linux,
+ * Windows, macOS). Empty is "Standard", the player's behaviour
+ * from before the setting existed, which differs per player; the option says which one applies
+ * here. A screen that has never reported what it runs gets the plain "as before".
+ */
+const PRELOAD_STAGES = ['off', 'images', 'all'];
+function preloadSupported(device) {
+  return isAndroidDevice(device) || isWebDevice(device) || isNativeDevice(device);
+}
+function preloadStandardLabel(device) {
+  const known = !!(device && (device.platform || device.client_type));
+  const stage = !known ? null : (isAndroidDevice(device) || isNativeDevice(device)) ? 'off' : isWebDevice(device) ? 'images' : null;
+  return stage ? t('device.preload.standard_is', { mode: t(`device.preload.${stage}`) }) : t('device.preload.standard');
+}
+
+/*
+ * What the player reports it actually preloads (devices.preload_effective), shown only when a stage
+ * was chosen and the screen does less: little memory, a wall or a synced group. Absent (a player
+ * that does not report it) and Standard say nothing, like captureModeNotice.
+ */
+function preloadEffectiveNote(device) {
+  const chosen = device && device.preload_mode;
+  const eff = device && device.preload_effective;
+  if (!PRELOAD_STAGES.includes(chosen) || !PRELOAD_STAGES.includes(eff) || eff === chosen) return '';
+  return `<div style="font-size:11px;color:var(--warning);margin:4px 0 0 0">${esc(t('device.preload.effective', { mode: t(`device.preload.${eff}`) }))}</div>`;
+}
+
 // The one-shot shell's presets and wording, per native OS. Android keeps TERMINAL_PRESETS.
 function terminalPresets(device) {
   if (isWindowsDevice(device)) return WINDOWS_TERMINAL_PRESETS;
@@ -1703,6 +1732,16 @@ async function loadDevice(deviceId, activeTab = null) {
               <input type="checkbox" id="nativeVideoToggle" ${device.native_video === 1 ? 'checked' : ''}> ${t('device.native_video.toggle')}
             </label>
             <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.native_video.hint')}</div>
+          </div>` : ''}
+          ${preloadSupported(device) ? `
+          <div class="form-group" style="max-width:360px">
+            <label for="preloadModeSelect">${esc(t('device.preload.label'))}</label>
+            <select id="preloadModeSelect" class="input" style="background:var(--bg-input)">
+              <option value="" ${PRELOAD_STAGES.includes(device.preload_mode) ? '' : 'selected'}>${esc(preloadStandardLabel(device))}</option>
+              ${PRELOAD_STAGES.map((s) => `<option value="${s}" ${device.preload_mode === s ? 'selected' : ''}>${esc(t(`device.preload.${s}`))}</option>`).join('')}
+            </select>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 0">${esc(t('device.preload.hint'))}</div>
+            ${preloadEffectiveNote(device)}
           </div>` : ''}
           ${(!isEmbeddedDevice(device) || device.power_source === 'usb') ? `
           <div class="form-group" style="max-width:280px">
@@ -3334,11 +3373,16 @@ function setupActions(device) {
           ? { remote_enabled: document.getElementById('remoteEnabledToggle').checked ? 1 : 0 } : {}),
         ...(document.getElementById('terminalEnabledToggle')
           ? { terminal_enabled: document.getElementById('terminalEnabledToggle').checked ? 1 : 0 } : {}),
+        // Preload the next item. Only sent when its control rendered; "" (Standard) is sent as null.
+        ...(document.getElementById('preloadModeSelect')
+          ? { preload_mode: document.getElementById('preloadModeSelect').value || null } : {}),
         ...(epdProfileUpdate !== undefined ? { screen_profile: epdProfileUpdate } : {}),
       });
       if (saved && saved.screen_profile !== undefined) {
         device.screen_profile = saved.screen_profile;
       }
+      // A redraw of this card reads the stored stage, not the one the select showed before Save.
+      if (saved && saved.preload_mode !== undefined) device.preload_mode = saved.preload_mode;
       // A Remote or Terminal switch shows or hides a whole tab: draw the page again, on this tab.
       const remoteChanged = saved && saved.remote_enabled !== undefined && Number(saved.remote_enabled) !== (device.remote_enabled === 0 ? 0 : 1);
       const terminalChanged = saved && saved.terminal_enabled !== undefined && Number(saved.terminal_enabled) !== (device.terminal_enabled === 0 ? 0 : 1);
