@@ -1206,6 +1206,12 @@ function indexSlideMedia(all) {
       if (!m || !m.content_id || !m.filepath || m.remote_url) continue;
       out.push(m);
       next.set(m.content_id, m);
+      const p = m.poster;
+      if (p && typeof p.filepath === "string" && p.filepath && !/[\/\\]/.test(p.filepath) && Number(p.rev) > 0) {
+        const pm = { content_id: m.content_id, filepath: p.filepath, content_rev: Number(p.rev) };
+        out.push(pm);
+        next.set("poster:" + m.content_id, pm);
+      }
     }
   }
   slideMediaIndex = next;
