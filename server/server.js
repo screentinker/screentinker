@@ -36,6 +36,9 @@ const config = require('./config');
 const replicaProxy = require('./lib/replica-proxy');
 const VERSION = require('./version');
 const ghcrCheck = require('./lib/ghcr-check');
+const { resolveTenancy, accessContext, resourceAccess } = require('./lib/tenancy');
+// Public API token front door (Phase 1). Attached ONLY to the public routers.
+const { bearerAuth, tokenScopeGate } = require('./middleware/apiToken');
 
 // #114: last-resort crash safety net. better-sqlite3 is SYNCHRONOUS, so a constraint
 // violation (e.g. a FK write) inside a socket.io handler with no local try/catch
@@ -1923,39 +1926,20 @@ app.use('/api/stripe', stripeRouter);
 // URL (frontend/js/utils.js hydrateAuthImages), and nothing else ever used the query form — players,
 // mesh children and native apps don't call this route. Do not bring the query parameter back.
 const { resolveSessionUser } = require('./middleware/auth');
-app.get('/api/devices/:id/screenshot', (req, res) => {
-  let user = null;
-  const authHeader = req.headers.authorization;
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
-  if (!token) return res.status(401).json({ error: 'Authentication required' });
-  // resolveSessionUser is the same resolver requireAuth uses, so this route inherits the
-  // pre-TOTP refusal, the live-user check and the forced-password-change gate.
-  try {
-    const session = resolveSessionUser(token);
-    // Break-glass has no users row; the lookup this replaced returned nothing for it.
-    if (session.viaRecovery) return res.status(401).json({ error: 'User not found' });
-    user = session.user;
-  } catch (err) {
-    if (err.code === 'mfa_required') return res.status(401).json({ error: 'mfa_required' });
-    if (err.code === 'password_change_required') return res.status(403).json({ error: 'password_change_required' });
-    if (err.code === 'user_not_found') return res.status(401).json({ error: 'User not found' });
-    return res.status(401).json({ error: 'Invalid or expired token' });
-  }
+app.get('/api/devices/:id/screenshot', bearerAuth, resolveTenancy, tokenScopeGate, (req, res) => {
+  if (req.sessionKind === 'recovery') return res.status(401).json({ error: 'User not found' });
+
   const { db: sdb } = require('./db/database');
   const device = sdb.prepare('SELECT user_id, workspace_id FROM devices WHERE id = ?').get(req.params.id);
   if (!device) return res.status(404).json({ error: 'Device not found' });
-  // Authorize on the DEVICE'S WORKSPACE, the same way routes/devices.js does. The previous
-  // test was pre-tenancy (`device.user_id !== user.id`) with a role bypass listing
-  // 'admin'/'superadmin', which had three problems: it short-circuited on `device.user_id &&`
-  // so a device with NO owner was readable by any authenticated account (an unpaired panel
-  // displays its pairing code, so that image is also a claim vector); it omitted
-  // 'platform_admin', the name #14 migrated 'superadmin' to, so real platform admins were
-  // denied; and it denied workspace members who administer the device everywhere else.
-  // accessContext covers direct membership, org-level access and platform staff in one call.
-  // A device of a workspace this user cannot reach (or in no workspace) answers like an unknown id:
-  // a 403 told any account which device ids exist in other tenants (#1034, #1040).
-  const ws = device.workspace_id && sdb.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
-  if (!ws || !accessContext(user.id, user.role, ws)) return res.status(404).json({ error: 'Device not found' });
+  // A device in no workspace, or in one the caller cannot reach, answers like an unknown id (404).
+  if (!device.workspace_id) return res.status(404).json({ error: 'Device not found' });
+
+  const ws = sdb.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  if (!ws || !resourceAccess(req, ws)) {
+    return res.status(404).json({ error: 'Device not found' });
+  }
+
   // Serve from memory if available (device online), otherwise from disk (offline snapshot)
   const deviceSocket = require('./ws/deviceSocket');
   const memScreenshot = deviceSocket.lastScreenshots?.[req.params.id];
@@ -2390,9 +2374,7 @@ function hasUpEdges() {
 }
 let meshUplinks = null;
 const { sixDigitCode } = require('./lib/numeric-code');
-const { resolveTenancy, accessContext } = require('./lib/tenancy');
-// Public API token front door (Phase 1). Attached ONLY to the public routers below.
-const { bearerAuth, tokenScopeGate, agencyGate } = require('./middleware/apiToken');
+const { agencyGate } = require('./middleware/apiToken');
 
 
 // #public-api Phase 1: the router partition is data-driven from config/api-surface.js
