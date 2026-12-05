@@ -88,13 +88,13 @@ function configured() {
     notes: 'by the door', tags: JSON.stringify(['hall-c', 'left']), latitude: 51.5, longitude: -0.12, location_label: 'Hall C, left wall',
     playlist_id: pa, playlist_source: 'device', layout_id: mkLayout('Split'), default_content_id: mkContent('logo-left.png'),
     orientation: 'portrait', background_color: '#112233', timezone: 'Europe/London', native_video: 1, a11y_viewing_distance_m: 4, a11y_screen_diagonal_in: 55,
-    reboot_schedule: '03:00', reboot_last_date: '2026-11-30', live_video_enabled: 1, screen_share_guest: 1, screen_share_multi: 0,
+    reboot_schedule: '03:00', reboot_last_date: '2026-11-30', live_video_enabled: 1, preview_mode: 'manual', screen_share_guest: 1, screen_share_multi: 0,
   });
   const b = mkDevice('Hall C right', WS, {
     notes: null, tags: JSON.stringify(['hall-c', 'right']), latitude: null, longitude: null, location_label: 'Hall C, right wall',
     playlist_id: pb, playlist_source: 'device', layout_id: null, default_content_id: null,
     orientation: 'landscape', background_color: null, timezone: 'UTC', native_video: 0, a11y_viewing_distance_m: null, a11y_screen_diagonal_in: null,
-    reboot_schedule: null, live_video_enabled: 0, screen_share_guest: 0, screen_share_multi: 1,
+    reboot_schedule: null, live_video_enabled: 0, preview_mode: 'auto', screen_share_guest: 0, screen_share_multi: 1,
   });
   const g1 = mkGroup('Left side'); const g2 = mkGroup('Right side'); const both = mkGroup('Hall C', { sync: true });
   db.prepare('INSERT INTO device_group_members (device_id, group_id) VALUES (?, ?), (?, ?), (?, ?), (?, ?)').run(a, g1, b, g2, a, both, b, both);
@@ -174,7 +174,9 @@ test('every devices column is classified: copied (allowlist) or never copied, no
 
 test('the allowlist never names a secret or a hardware column', () => {
   const allow = Object.values(lib.COPY_COLUMNS).flatMap((o) => Object.keys(o));
-  const forbidden = /token|secret|pin|claim|enrol|view_|local_api|hardware_|reported_|mirror_|^ip_|version|^ota_|capabilit|^status$|heartbeat|pairing|user_id|workspace_id|team_id|screen_profile|^led_|^render_|^screen_(width|height)/;
+  // ^view_: the view-only access columns (view_token_*, view_enabled, view_cidrs) all start with it;
+  // anywhere in the name it also caught preview_mode, a per-position behaviour setting.
+  const forbidden = /token|secret|pin|claim|enrol|^view_|local_api|hardware_|reported_|mirror_|^ip_|version|^ota_|capabilit|^status$|heartbeat|pairing|user_id|workspace_id|team_id|screen_profile|^led_|^render_|^screen_(width|height)/;
   assert.deepEqual(allow.filter((c) => forbidden.test(c)), []);
   for (const c of SECRETS) assert.equal(lib.NEVER_COPY[c], 'credential', `${c} is a credential`);
   for (const t of Object.values(lib.ROW_TABLES).flat()) assert.notEqual(t.table, 'device_wifi_networks', 'Wi-Fi passwords never move');

@@ -254,7 +254,8 @@ function deviceDetail(db, grants, deviceId, summary) {
    * screen may contain whatever was behind it. Without the grant there is no path, not an empty
    * one — the page then renders its ordinary "no screenshot" state rather than a broken image.
    */
-  out.screenshot = has('display-capture') ? safe(() => db.prepare(
+  // ...and none for a display whose preview is 'off' (lib/device-preview.js).
+  out.screenshot = has('display-capture') && require('../device-preview').modeForId(db, deviceId) !== 'off' ? safe(() => db.prepare(
     'SELECT * FROM screenshots WHERE device_id = ? ORDER BY captured_at DESC LIMIT 1')
     .get(deviceId) || null, null) : null;
 
@@ -459,6 +460,11 @@ function answerRead(db, edge, req) {
      */
     const owns = visible.some((d) => d.id === seg[3]);
     if (!owns) return { ok: false, reason: 'No such screen on this server.' };
+    // A display whose preview is 'off' (lib/device-preview.js) has no picture to give a parent
+    // either: the same answer as one that never sent a screenshot.
+    if (require('../device-preview').modeForId(db, seg[3]) === 'off') {
+      return { ok: false, reason: 'No screenshot has been captured for that screen.' };
+    }
     try {
       const fs = require('fs');
       const path = require('path');

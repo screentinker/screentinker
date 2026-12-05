@@ -306,6 +306,12 @@ function deliverCommand(deviceNs, device, type, payload, opts = {}) {
     return { status: 'refused', code: 'ADMIN_ONLY_COMMAND', error: 'Only a workspace admin can send this command to a screen.' };
   }
 
+  // The display's own terminal switch (lib/device-remote-access.js): off refuses the one-shot shell
+  // on every door, like the admin rule above.
+  if (type === 'shell' && !require('./device-remote-access').terminalAllowed(device)) {
+    return { status: 'refused', code: 'TERMINAL_DISABLED', error: 'The terminal is switched off for this screen.' };
+  }
+
   const corp =require('./corporate/guard').assertDeviceControl(corpActor, device, type, payload);
   if (!corp.ok) return { status: 'refused', code: corp.code, error: corp.error, corporate: corp.corporate };
   payload = corp.payload;

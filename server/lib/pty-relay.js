@@ -223,11 +223,13 @@ function createPtyRelay(deps) {
    * torn down by the old one's late disconnect. The device room is still told to close each ended
    * session, so a PTY that survived the reconnect on the device side is not left running unowned.
    */
-  function deviceGone(deviceId, socketId) {
+  // reason: 'device_offline' by default; 'terminal_disabled' when the display's terminal switch was
+  // turned off (lib/device-remote-access.js), which ends every session on it.
+  function deviceGone(deviceId, socketId, reason = 'device_offline') {
     for (const [sid, s] of [...sessions]) {
       if (s.device_id !== deviceId) continue;
       if (socketId && s.deviceSocketId !== socketId) continue;
-      end(sid, { reason: 'device_offline', notifyDevice: true, notifyDashboard: true });
+      end(sid, { reason, notifyDevice: true, notifyDashboard: true });
     }
   }
 
@@ -287,6 +289,8 @@ function bind(io, overrides = {}) {
           if (require('./replica-proxy').isCopiedWorkspace(ws)) return 'replica';
         }
       } catch (_) { /* no mesh tables — not a replica */ }
+      // The display's own terminal switch (lib/device-remote-access.js).
+      if (!require('./device-remote-access').terminalAllowed(device)) return 'terminal_disabled';
       return null;
     },
     audit: ({ action, userId, deviceId, ip, details }) => {
