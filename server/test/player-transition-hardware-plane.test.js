@@ -201,6 +201,11 @@ function harnessBuffered({ transition = null, planeOk = true, rvfc = true, inter
     // did before the blob-from-cache path existed. (resolveVideoSrc/revokeBlobOnEmptied are only
     // reached on the async branch, which this gate skips, so they need not be provided.)
     blobVideoEligible: () => false,
+    // Preload the next item (preloadStage, docs/player-preload.md): this harness is the default stage,
+    // so no clip was warmed ahead and nothing looks ahead from a mounted video.
+    takeVideoWarm: () => null,
+    preloadStage: () => 'images',
+    preloadNextImage: () => {},
     // A still-loading widget swap is dropped first (emulator pass, 3.3.0). PEND.swap stands in for
     // pendingWidgetSwap; its late reveal would call teardownCurrentMedia and strand this clip.
     discardPendingSwap: () => { calls.discards = (calls.discards || 0) + 1; PEND.swap = null; },

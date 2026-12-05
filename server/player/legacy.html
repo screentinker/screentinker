@@ -2324,6 +2324,16 @@ function sendBlankFrame() {
 let playlist = [];
 let currentIndex = -1;
 let imgPreloadCache = {};
+let preloadMode = null;
+let reportedPreload = null;
+let videoWarm = null;
+function preloadStage() {
+  return preloadMode || "images";
+}
+function preloadEffective() {
+  const s = preloadStage();
+  return s === "all" && videoWarmBlocked() ? "images" : s;
+}
 let deferredRotation = false;
 let deferredRotationDeadline = null;
 let deferredSuccessorId = null;
@@ -5727,6 +5737,11 @@ function buildDeviceInfo() {
     screen_width: screen.width,
     screen_height: screen.height
   };
+  try {
+    info.preload_effective = preloadEffective();
+    reportedPreload = info.preload_effective;
+  } catch (e) {
+  }
   const r = renderSize();
   if (r) {
     info.render_width = r.w;
@@ -5756,6 +5771,13 @@ function maybeReportEdid() {
   if (!v) return;
   reportedEdid = true;
   register();
+}
+function maybeReportPreload() {
+  try {
+    if (preloadEffective() === reportedPreload || !socket || !socket.connected || !config.deviceId) return;
+    socket.emit("device:info", { device_id: config.deviceId, device_info: buildDeviceInfo() });
+  } catch (e) {
+  }
 }
 function maybeReportAppVersion() {
   const v = hostPackageVersion();
@@ -6443,6 +6465,9 @@ function handlePlaylistUpdate(data) {
   const prevDefault = defaultContent && defaultContent.content_rev;
   defaultContent = data.default_content && typeof data.default_content === "object" ? data.default_content : null;
   if ((defaultContent && defaultContent.content_rev) !== prevDefault) _defaultShownRev = null;
+  preloadMode = data.preload_mode === "off" || data.preload_mode === "images" || data.preload_mode === "all" ? data.preload_mode : null;
+  if (preloadStage() !== "all") releaseVideoWarm();
+  setTimeout(maybeReportPreload, 0);
   if (data.orientation) {
     if (BS && typeof BS.setOrientation === "function" && BS.hasHost()) {
       BS.setOrientation(effectiveOrientation).then((rotatedByHost) => {
@@ -6602,6 +6627,7 @@ function handlePlaylistUpdate(data) {
   const oldAnchorId = identityOf(oldPlaylist[oldAnchorIdx]);
   playlist = newItems;
   imgPreloadCache = {};
+  releaseVideoWarm();
   if (playlist.length > 0) savePlaylistCache(playlist);
   requestOfflineCache(
     Array.isArray(data.assignments) ? data.assignments : playlist,
@@ -7417,9 +7443,12 @@ function cacheImg(src, img) {
   while (keys.length > 4) delete imgPreloadCache[keys.shift()];
 }
 function preloadNextImage() {
+  const stage = preloadStage();
+  if (stage === "off") return;
   const nextIdx = commitNextIndex(currentIndex);
   if (nextIdx < 0 || nextIdx === currentIndex) return;
   const it = playlist[nextIdx];
+  if (stage === "all") warmNextVideo(it);
   if (!it || typeof it.mime_type !== "string" || !it.mime_type.startsWith("image/")) return;
   const src = imgSrcFor(it);
   if (imgPreloadCache[src]) return;
@@ -7427,6 +7456,81 @@ function preloadNextImage() {
     (img.decode ? img.decode() : Promise.resolve()).then(() => cacheImg(src, img)).catch(() => cacheImg(src, img));
   }, () => {
   });
+}
+function videoWarmBlocked() {
+  const nativeVideo = window.__STNative && window.__STNative.ready || typeof BS !== "undefined" && BS && typeof BS.hasHost === "function" && BS.hasHost();
+  return !!(wallConfig || groupSync || nativeVideo || onVega());
+}
+function warmNextVideo(it) {
+  const isVid = it && typeof it.mime_type === "string" && it.mime_type.indexOf("video/") === 0 && it.mime_type !== "video/youtube";
+  if (!isVid || it.mime_type === "video/hls" || videoWarmBlocked()) {
+    releaseVideoWarm();
+    return;
+  }
+  const key = mediaUrl(it);
+  if (videoWarm && videoWarm.key === key) return;
+  releaseVideoWarm();
+  const warm = { key, el: null, url: null, blob: false };
+  videoWarm = warm;
+  resolveVideoSrc(it).then((res) => {
+    if (videoWarm !== warm) {
+      if (res.blob) {
+        try {
+          URL.revokeObjectURL(res.url);
+        } catch (e) {
+        }
+      }
+      return;
+    }
+    try {
+      const v = newVideoElement();
+      v.crossOrigin = "anonymous";
+      v.muted = true;
+      v.playsInline = true;
+      v.preload = "auto";
+      v.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px";
+      if (res.blob) revokeBlobOnEmptied(v, res.url);
+      v.src = res.url;
+      v.load();
+      document.body.appendChild(v);
+      warm.el = v;
+      warm.url = res.url;
+      warm.blob = res.blob;
+    } catch (e) {
+      if (res.blob) {
+        try {
+          URL.revokeObjectURL(res.url);
+        } catch (e2) {
+        }
+      }
+      if (videoWarm === warm) videoWarm = null;
+    }
+  });
+}
+function releaseVideoWarm() {
+  const w = videoWarm;
+  videoWarm = null;
+  if (!w || !w.el) return;
+  try {
+    w.el.pause();
+    w.el.removeAttribute("src");
+    w.el.load();
+    w.el.remove();
+  } catch (e) {
+  }
+}
+function takeVideoWarm(key) {
+  const w = videoWarm;
+  if (!w || !w.el || w.key !== key) {
+    releaseVideoWarm();
+    return null;
+  }
+  videoWarm = null;
+  try {
+    w.el.remove();
+  } catch (e) {
+  }
+  return w;
 }
 function mountImage(img, item) {
   img.style.cssText = "width:100%;height:100%;object-fit:".concat(soloFit(item));
@@ -7933,7 +8037,8 @@ function renderVideoBuffered(item) {
     } catch (e) {
     }
   }
-  const video = newVideoElement();
+  const warmed = takeVideoWarm(src);
+  const video = warmed ? warmed.el : newVideoElement();
   video.crossOrigin = "anonymous";
   video.playsInline = true;
   video.preload = "auto";
@@ -7963,6 +8068,7 @@ function renderVideoBuffered(item) {
       loop: playlist.length === 1 || followerNow,
       role: wallConfig ? wallConfig.is_leader ? "leader" : "follower" : groupSync ? "group" : "solo"
     });
+    if (preloadStage() === "all") preloadNextImage();
   };
   const onFirstFrame = () => {
     if (done) return;
@@ -8043,7 +8149,24 @@ function renderVideoBuffered(item) {
     }, 800);
     video.src = resolvedUrl;
   };
-  if (blobVideoEligible(item)) {
+  if (warmed) {
+    if (video.error) {
+      done = true;
+      mediaFailureSkip(video, "video(buffered)", src);
+      abandon();
+      return;
+    }
+    watchdog = setTimeout(() => {
+      if (done) return;
+      done = true;
+      if (stale()) {
+        abandon();
+        return;
+      }
+      mountVideo();
+    }, 800);
+    if (video.readyState >= 2) video.play().then(armFrame).catch(armFrame);
+  } else if (blobVideoEligible(item)) {
     resolveVideoSrc(item).then((res) => armAndSet(res.url, res.blob));
   } else {
     armAndSet(src, false);
