@@ -363,7 +363,6 @@ class PlaybackEngine:
         # Preload the next item (logic/preload.py): the stage the last payload set, and a one-shot
         # timer that prepares the next item a moment after each full-screen item starts.
         self.preload_stage = PRE.STANDARD
-        self._low_ram = None
         self.preload_timer = QTimer()
         self.preload_timer.setSingleShot(True)
         self.preload_timer.setInterval(1500)
@@ -981,13 +980,7 @@ class PlaybackEngine:
         self.preload_timer.start()
 
     def _preload_effective(self):
-        if self._low_ram is None:
-            try:
-                from ..platform import deviceinfo
-                self._low_ram = PRE.is_low_ram(deviceinfo.meminfo_mb()[1])
-            except Exception:
-                self._low_ram = False
-        return PRE.effective(self.preload_stage, self._low_ram)
+        return PRE.effective(self.preload_stage)
 
     def preload_reported(self):
         """What this player prepares right now, for device_info.preload_effective: the effective

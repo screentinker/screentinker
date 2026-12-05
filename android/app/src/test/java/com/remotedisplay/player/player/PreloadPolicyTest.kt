@@ -34,27 +34,14 @@ class PreloadPolicyTest {
         assertNull(PreloadPolicy.fromPayload(JSONObject("""{"preload_mode":"off"}"""), offlineState = true))
     }
 
-    @Test fun `Standard is what Android did before - nothing ahead - on every device`() {
-        assertEquals(Stage.OFF, PreloadPolicy.effective(Stage.STANDARD, lowRam = false))
-        assertEquals(Stage.OFF, PreloadPolicy.effective(Stage.STANDARD, lowRam = true))
+    @Test fun `Standard is what Android did before - nothing ahead`() {
+        assertEquals(Stage.OFF, PreloadPolicy.effective(Stage.STANDARD))
     }
 
-    @Test fun `a chosen stage is honoured, except on a weak device`() {
-        assertEquals(Stage.IMAGES, PreloadPolicy.effective(Stage.IMAGES, lowRam = false))
-        assertEquals(Stage.ALL, PreloadPolicy.effective(Stage.ALL, lowRam = false))
-        assertEquals(Stage.OFF, PreloadPolicy.effective(Stage.OFF, lowRam = false))
-        assertEquals(Stage.OFF, PreloadPolicy.effective(Stage.IMAGES, lowRam = true))
-        assertEquals(Stage.OFF, PreloadPolicy.effective(Stage.ALL, lowRam = true))
-    }
-
-    @Test fun `weak means Android says low-RAM, or under 2 GB`() {
-        val gb = 1024L * 1024 * 1024
-        assertTrue(PreloadPolicy.isLowRam(true, 8 * gb))
-        assertTrue(PreloadPolicy.isLowRam(false, 2 * gb - 1))
-        assertTrue(PreloadPolicy.isLowRam(false, gb))
-        assertFalse(PreloadPolicy.isLowRam(false, 2 * gb))
-        assertFalse(PreloadPolicy.isLowRam(false, 4 * gb))
-        assertFalse("an unknown size is not a reason to switch it off", PreloadPolicy.isLowRam(false, 0))
+    @Test fun `a chosen stage is honoured as chosen, whatever the memory`() {
+        assertEquals(Stage.IMAGES, PreloadPolicy.effective(Stage.IMAGES))
+        assertEquals(Stage.ALL, PreloadPolicy.effective(Stage.ALL))
+        assertEquals(Stage.OFF, PreloadPolicy.effective(Stage.OFF))
     }
 
     @Test fun `images warm on both chosen stages, video only on all`() {
@@ -69,6 +56,6 @@ class PreloadPolicyTest {
         assertEquals("off", PreloadPolicy.wire(Stage.OFF))
         assertEquals("images", PreloadPolicy.wire(Stage.IMAGES))
         assertEquals("all", PreloadPolicy.wire(Stage.ALL))
-        assertEquals("off", PreloadPolicy.wire(PreloadPolicy.effective(Stage.STANDARD, false)))
+        assertEquals("off", PreloadPolicy.wire(PreloadPolicy.effective(Stage.STANDARD)))
     }
 }

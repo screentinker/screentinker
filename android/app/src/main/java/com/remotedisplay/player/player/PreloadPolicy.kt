@@ -13,9 +13,6 @@ import org.json.JSONObject
 object PreloadPolicy {
     enum class Stage { STANDARD, OFF, IMAGES, ALL }
 
-    /** Below this much RAM a device counts as weak, as does one Android itself calls low-RAM. */
-    const val LOW_RAM_BYTES = 2L * 1024 * 1024 * 1024
-
     /** A payload value: one of the three stages, anything else (absent, null, unknown) Standard. */
     fun parse(value: Any?): Stage = when (value) {
         "off" -> Stage.OFF
@@ -33,19 +30,12 @@ object PreloadPolicy {
     fun fromPayload(data: JSONObject, offlineState: Boolean): Stage? =
         if (offlineState) null else parse(if (data.isNull("preload_mode")) null else data.opt("preload_mode"))
 
-    fun isLowRam(isLowRamDevice: Boolean, totalMemBytes: Long): Boolean =
-        isLowRamDevice || (totalMemBytes in 1 until LOW_RAM_BYTES)
-
     /**
-     * What the player actually does. Standard stays "nothing ahead" on every device; a chosen stage
-     * is honoured unless the device is weak, where a second decoded picture or decoder could cost
-     * the one on screen.
+     * What the player actually does. Standard stays "nothing ahead" on every device. A chosen stage
+     * is honoured as chosen, on any hardware: the operator picked it for this screen, so the player
+     * does not second-guess it by memory size (the dashboard hint says what it costs).
      */
-    fun effective(stage: Stage, lowRam: Boolean): Stage = when {
-        stage == Stage.STANDARD -> Stage.OFF
-        lowRam -> Stage.OFF
-        else -> stage
-    }
+    fun effective(stage: Stage): Stage = if (stage == Stage.STANDARD) Stage.OFF else stage
 
     fun warmsImages(effective: Stage): Boolean = effective == Stage.IMAGES || effective == Stage.ALL
 

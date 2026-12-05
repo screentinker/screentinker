@@ -741,7 +741,7 @@ function preloadStandardLabel(device) {
 
 /*
  * What the player reports it actually preloads (devices.preload_effective), shown only when a stage
- * was chosen and the screen does less: little memory, a wall, a synced group, a device that never
+ * was chosen and the screen does less: a wall, a synced group, zones, a device that never
  * warms a second clip, or a screen that has not applied the new stage yet. Absent (a player
  * that does not report it) and Standard say nothing, like captureModeNotice.
  */

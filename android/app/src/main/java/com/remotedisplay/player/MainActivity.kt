@@ -2054,22 +2054,15 @@ class MainActivity : AppCompatActivity() {
 
     /*
      * Preload the next item (PreloadPolicy, docs/player-preload.md). `preloadStage` is what the last
-     * live payload said (absent = Standard); `lowRam` is read once. preloadNext runs a moment after
+     * live payload said (absent = Standard), honoured as chosen. preloadNext runs a moment after
      * each full-screen item starts, so the item on screen loads first.
      */
     private var preloadStage = com.remotedisplay.player.player.PreloadPolicy.Stage.STANDARD
-    private val lowRam: Boolean by lazy {
-        try {
-            val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-            com.remotedisplay.player.player.PreloadPolicy.isLowRam(am.isLowRamDevice, mi.totalMem)
-        } catch (_: Throwable) { false }
-    }
     private val preloadNextRunnable = Runnable { preloadNext() }
 
     private fun setPreloadStage(stage: com.remotedisplay.player.player.PreloadPolicy.Stage) {
         preloadStage = stage
-        val eff = com.remotedisplay.player.player.PreloadPolicy.effective(stage, lowRam)
+        val eff = com.remotedisplay.player.player.PreloadPolicy.effective(stage)
         reportPreload(com.remotedisplay.player.player.PreloadPolicy.wire(eff))
         if (::mediaPlayer.isInitialized && !com.remotedisplay.player.player.PreloadPolicy.warmsImages(eff)) mediaPlayer.dropPreloads(destroySpare = true)
     }
@@ -2090,7 +2083,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun preloadNext() {
         val P = com.remotedisplay.player.player.PreloadPolicy
-        val eff = P.effective(preloadStage, lowRam)
+        val eff = P.effective(preloadStage)
         if (!P.warmsImages(eff) || !::mediaPlayer.isInitialized || !::playlistController.isInitialized) return
         // A wall or a synced group has its own boundary (and its own clip double buffer); a zone
         // layout renders elsewhere; a kiosk session owns the screen.

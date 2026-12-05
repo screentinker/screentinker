@@ -29,19 +29,20 @@ step.
 
 ## Weak hardware
 
-Android: a device that reports little memory (`ActivityManager.isLowRamDevice()`, or under 2 GB)
-treats a chosen stage as Off. The native players do the same under 2 GB (`/proc/meminfo` or the OS
-equivalent; an unknown size does not count). Standard is not affected, it stays what the player
-always did.
+A chosen stage is used as chosen, on any hardware. The operator picks it for one screen, so the
+player does not override it by memory size. On a device with little memory (under 2 GB, for example
+a 2 GB TV stick or a Pi 4 with 2 GB, which report a little less), a second decoded page or clip can
+cost the one on screen: choose "Images only" or "Images and videos" there only if playback stays
+smooth. Standard is not affected, it stays what the player always did.
 
-The web player does not warm a second video on Amazon Vega sticks (a second decoder drains their
+What a player cannot do is still left out, whatever was chosen: the web player does not warm a second video on Amazon Vega sticks (a second decoder drains their
 video memory), on a wall or in group sync, or where video plays natively (Samsung SSSP, BrightSign).
 
 ## What the screen actually does
 
 Each player reports the stage it really prepares as `device_info.preload_effective` (stored in
 `devices.preload_effective`). When a stage was chosen and the screen does less, the dashboard says
-so under the select: little memory, a wall, a synced group, or (web player) a device where a second
+so under the select: a wall, a synced group, zones, or (web player) a device where a second
 clip is never warmed. A screen on Standard, or a player that does not report it, shows nothing.
 The players send it at registration and again whenever it changes. Saving a stage keeps the stored
 report: it says what the screen does, not what was chosen, and a choice that changes nothing on the

@@ -1,7 +1,7 @@
 """Preload the next item (logic/preload.py, docs/player-preload.md) on the native player.
 
 The rule above all: a screen nobody touched behaves as before. Absent is Standard, Standard here is
-"nothing ahead", and a weak device ignores a chosen stage. Then the pieces the engine and QML use:
+"nothing ahead", and a chosen stage holds as chosen. Then the pieces the engine and QML use:
 the hold fragment for a slide built ahead, the controller's peek at the next item, and the QML that
 prepares it in the back slot and reveals it on show."""
 import pathlib
@@ -27,25 +27,14 @@ def test_a_payload_without_the_field_is_standard_never_off():
 
 
 def test_standard_is_what_this_player_did_before_nothing_ahead():
-    assert P.effective(P.STANDARD, False) == P.OFF
-    assert P.effective(P.STANDARD, True) == P.OFF
+    assert P.effective(P.STANDARD) == P.OFF
 
 
-def test_a_chosen_stage_holds_except_on_a_weak_device():
-    assert P.effective(P.IMAGES, False) == P.IMAGES
-    assert P.effective(P.ALL, False) == P.ALL
-    assert P.effective(P.OFF, False) == P.OFF
-    assert P.effective(P.IMAGES, True) == P.OFF
-    assert P.effective(P.ALL, True) == P.OFF
-
-
-def test_weak_means_under_2_gb_and_unknown_is_not_weak():
-    assert P.is_low_ram(1850)          # a 2 GB Pi 4 reports a little less
-    assert P.is_low_ram(900)
-    assert not P.is_low_ram(2048)
-    assert not P.is_low_ram(3800)
-    for unknown in (None, 0, "x"):
-        assert not P.is_low_ram(unknown)
+def test_a_chosen_stage_holds_as_chosen_whatever_the_memory():
+    assert P.effective(P.IMAGES) == P.IMAGES
+    assert P.effective(P.ALL) == P.ALL
+    assert P.effective(P.OFF) == P.OFF
+    assert not hasattr(P, "is_low_ram"), "no memory rule overrides the operator's choice"
 
 
 def test_images_warm_on_both_chosen_stages_video_only_on_all():
@@ -140,7 +129,7 @@ def test_the_reported_stage_is_off_wherever_the_engine_never_prepares():
     from screentinker_native.player.engine import PlaybackEngine
 
     def eng(stage, **kw):
-        e = SimpleNamespace(preload_stage=stage, _low_ram=False, mode="single", wall=None, group_id=None,
+        e = SimpleNamespace(preload_stage=stage, mode="single", wall=None, group_id=None,
                             controller=SimpleNamespace(wall_follower=False))
         for k, v in kw.items():
             setattr(e, k, v)
@@ -149,7 +138,6 @@ def test_the_reported_stage_is_off_wherever_the_engine_never_prepares():
 
     assert eng(P.STANDARD) == P.OFF
     assert eng(P.IMAGES) == P.IMAGES and eng(P.ALL) == P.ALL
-    assert eng(P.ALL, _low_ram=True) == P.OFF
     assert eng(P.ALL, mode="zones") == P.OFF
     assert eng(P.ALL, wall={"rows": 2}) == P.OFF
     assert eng(P.ALL, group_id="g1") == P.OFF
