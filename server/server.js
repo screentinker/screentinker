@@ -1918,7 +1918,8 @@ app.get('/api/branding', (req, res) => {
 app.use('/api/stripe', stripeRouter);
 
 
-// Screenshot route (before protected routes; its own session check).
+// Screenshot route (before protected routes). Uses the shared token/JWT front door
+// (bearerAuth, resolveTenancy, tokenScopeGate), the same one the public /api/devices router gets.
 //
 // ⚠️ GHSA-rvxj (D): AUTHORIZATION HEADER ONLY. It used to accept `?token=<session JWT>` so a plain
 // <img src> could load it, which wrote a 7-day full session into reverse-proxy access logs, browser
@@ -1936,6 +1937,8 @@ app.get('/api/devices/:id/screenshot', bearerAuth, resolveTenancy, tokenScopeGat
   if (!device.workspace_id) return res.status(404).json({ error: 'Device not found' });
 
   const ws = sdb.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  // resourceAccess(req, ws) replaces the old user_id/role test: access is by the device's workspace,
+  // so a screen in another workspace answers 404 exactly like an unknown id (#1034, #1040).
   if (!ws || !resourceAccess(req, ws)) {
     return res.status(404).json({ error: 'Device not found' });
   }
