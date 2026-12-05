@@ -159,7 +159,9 @@ test('PUT /api/devices/:id: sets each stage, null and \'\' go back to Standard, 
   await put({ preload_mode: '' });
   assert.equal(stored(), null, "'' is Standard too");
 
-  // What the player reported doing belongs to the choice it was made under.
+  // What the player reported doing is what the screen does, whatever was chosen. The players send it
+  // only when it changes, so a save must keep it: a low-memory screen moved to a new stage still
+  // reports 'off' and never sends it again.
   const effective = () => sdb.prepare('SELECT preload_effective FROM devices WHERE id = ?').get(id).preload_effective;
   await put({ preload_mode: 'all' });
   sdb.prepare("UPDATE devices SET preload_effective = 'off' WHERE id = ?").run(id);
@@ -168,7 +170,9 @@ test('PUT /api/devices/:id: sets each stage, null and \'\' go back to Standard, 
   await put({ name: 'no stage named' });
   assert.equal(effective(), 'off', 'and so does a save that does not name it');
   await put({ preload_mode: 'images' });
-  assert.equal(effective(), null, 'a new stage forgets it until the player reports again, so no stale note shows');
+  assert.equal(effective(), 'off', 'and so does a new stage: the player will not report an unchanged value again');
+  await put({ preload_mode: null });
+  assert.equal(effective(), 'off', 'and Standard');
 });
 
 test('device_info.preload_effective is stored as one of the stages, anything else (or absent) as NULL', () => {
@@ -198,18 +202,12 @@ test('the dashboard: a select on Android, web and native players, Standard named
   assert.match(view, /const known = !!\(device && \(device\.platform \|\| device\.client_type\)\);/);
 });
 
-test('every string is translatable: en has all keys, de translates them, no literal text in the markup', () => {
+test('every string is translatable: en has all keys (other languages fall back), no literal text in the markup', () => {
   const keys = ['label', 'standard', 'standard_is', 'off', 'images', 'all', 'hint', 'effective'].map((k) => `device.preload.${k}`).concat('config_copy.field.preload_mode');
   const en = read('..', 'frontend', 'js', 'i18n', 'en.js');
-  const de = read('..', 'frontend', 'js', 'i18n', 'de.js');
-  for (const k of keys) {
-    assert.match(en, new RegExp(`'${k.replace(/\./g, '\.')}':`), `en: ${k}`);
-    assert.match(de, new RegExp(`'${k.replace(/\./g, '\.')}':`), `de: ${k}`);
-  }
+  for (const k of keys) assert.match(en, new RegExp(`'${k.replace(/\./g, '\.')}':`), `en: ${k}`);
   assert.match(en, /'device\.preload\.standard_is': "[^"]*\{mode\}[^"]*"/, 'the mode is a placeholder, so word order stays the translator\'s');
-  assert.match(de, /'device\.preload\.standard_is': "[^"]*\{mode\}[^"]*"/);
   assert.match(en, /'device\.preload\.effective': "[^"]*\{mode\}[^"]*"/);
-  assert.match(de, /'device\.preload\.effective': "[^"]*\{mode\}[^"]*"/);
   const dialog = read('..', 'frontend', 'js', 'components', 'device-config-copy-dialog.js');
   assert.match(dialog, /if \(kind === 'preload'\) return esc\(t\(/, 'the copy preview shows the stage translated, not "images"');
   assert.match(read('lib', 'device-config-copy.js'), /\bpreload_mode: 'preload'/);

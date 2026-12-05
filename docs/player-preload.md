@@ -43,9 +43,11 @@ Each player reports the stage it really prepares as `device_info.preload_effecti
 `devices.preload_effective`). When a stage was chosen and the screen does less, the dashboard says
 so under the select: little memory, a wall, a synced group, or (web player) a device where a second
 clip is never warmed. A screen on Standard, or a player that does not report it, shows nothing.
-Saving a different stage clears the stored report until the player sends a new one, so the note
-never describes the previous choice. The players send it at registration and again whenever it
-changes.
+The players send it at registration and again whenever it changes. Saving a stage keeps the stored
+report: it says what the screen does, not what was chosen, and a choice that changes nothing on the
+screen (a low-memory device moved to "Images only") is never reported again. Right after a save, a
+screen that has not applied the new payload yet (offline, for example) may show the note until it
+does.
 
 ## A slide built ahead
 
