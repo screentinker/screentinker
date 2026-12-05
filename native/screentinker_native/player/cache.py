@@ -49,6 +49,21 @@ def _ext(filename, mime=""):
     return "bin"
 
 
+# Server-made copies a slide may name (player/slide_cache.py media_entries caches one as
+# `<content_id>_<kind>`): fetched from the copy's own route, with the original's access gate.
+VARIANT_KINDS = ("webm",)
+
+
+def download_url(server, cid, rev):
+    """The URL an asset is fetched from: the original's /file, or a copy's /variant/<kind>."""
+    q = ("?rev=%d" % int(rev)) if rev else ""
+    for kind in VARIANT_KINDS:
+        sfx = "_" + kind
+        if cid.endswith(sfx) and len(cid) > len(sfx):
+            return "%s/api/content/%s/variant/%s%s" % (server, cid[:-len(sfx)], kind, q)
+    return "%s/api/content/%s/file%s" % (server, cid, q)
+
+
 def parse_content_range(h):
     m = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)", h or "")
     if not m or m.group(3) == "*":
@@ -246,7 +261,7 @@ class ContentCache:
                     os.unlink(p)
                 except OSError:
                     pass
-        url = "%s/api/content/%s/file" % (server, cid) + ("?rev=%d" % int(rev) if rev else "")
+        url = download_url(server, cid, rev)
         headers = {}
         if have:
             headers["Range"] = "bytes=%d-" % have

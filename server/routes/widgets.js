@@ -1067,6 +1067,21 @@ router.get('/:id/render', (req, res) => {
     const send = res.send.bind(res);
     res.send = (body) => send(typeof body === 'string' && res.statusCode < 300 ? backgrounds.forceTransparent(body) : body);
   }
+  /*
+   * A preview behind a login proxy (forward auth in front of the host): the page's own reads of public paths
+   * (news items, board data, template assets, pictures) are turned away in a sandboxed frame, so
+   * the page around it fills them in (lib/frame-bridge.js). Inert on a screen. Not in a slide, which
+   * has its own channel for its media (lib/slide-render.js), nor in the SSSP 1228 compat page.
+   */
+  if (widget.widget_type !== 'slide' && req.query.compat !== 'sssp1228') {
+    const sendBridged = res.send.bind(res);
+    res.send = (body) => {
+      const fb = require('../lib/frame-bridge');
+      const html = /html/i.test(String(res.getHeader('Content-Type') || ''));
+      return sendBridged(typeof body === 'string' && html && res.statusCode < 300 && !/data-st-cid=/.test(body)
+        && fb.allowsInlineScript(res.getHeader('Content-Security-Policy')) ? fb.inject(body) : body);
+    };
+  }
   // Caching is keyed on whether the caller pinned a revision.
   //
   // A URL carrying ?rev=<widget.updated_at> is content-addressed: those exact bytes cannot change
@@ -1253,7 +1268,7 @@ router.get('/:id/render', (req, res) => {
   if (widget.widget_type === 'template') {
     const out = require('../lib/templates/widget').renderTemplateWidget(widget, {
       origin: `${req.protocol}://${req.get('host')}`,
-      resolveImage: imageResolverFor(widget),
+      resolveImage: slideVideoAware(imageResolverFor(widget), widget, req.query.device),
       resolveFont: require('./fonts').fontResolverFor(widget),
       resolveData: dataResolverFor(widget),
     });
@@ -1304,7 +1319,7 @@ router.get('/:id/render', (req, res) => {
     // a static-text fallback, not author HTML flattened into the local origin.
     legacyDataFrame: req.query.compat === 'sssp1228',
     origin: `${req.protocol}://${req.get('host')}`,
-    resolveImage: imageResolverFor(widget),
+    resolveImage: slideVideoAware(imageResolverFor(widget), widget, req.query.device),
     resolvePoster: posterResolverFor(widget),
     resolveFont: require('./fonts').fontResolverFor(widget),
     resolveData: dataResolverFor(widget),
@@ -1339,6 +1354,33 @@ function dataResolverFor(widgetOrWorkspaceId) {
     } catch (_) {}
     return null;
   };
+}
+
+/*
+ * A slide (or a slide-kind template) shown on a screen whose slide engine cannot play H.264
+ * (lib/video-variants.js, kind 'webm'): its clips resolve to their ready WebM copy, the same file that
+ * screen's widget_media names. Any other screen, any other widget type, a photo, or a copy not ready
+ * yet: the plain resolver's answer.
+ *
+ * The device only has to declare the capability; it need not be in the widget's workspace. A
+ * corporate-mandated or feed slide (#488) and a platform template are rendered for screens of other
+ * workspaces, and their payload already names the copy (stampSlideMedia over widget_media, which
+ * slideMediaFor scoped to the widget). The content itself is held to imageResolverFor's rule inside
+ * slideVideoUrlFor: the widget's own workspace, or platform content for a platform template. So the
+ * id in the URL can only swap a clip the page shows anyway for that clip's copy.
+ */
+let slideDeviceStmt = null;
+function slideVideoAware(resolve, widget, deviceId) {
+  if ((widget.widget_type !== 'slide' && widget.widget_type !== 'template') || !deviceId) return resolve;
+  let device = null;
+  try {
+    slideDeviceStmt = slideDeviceStmt || db.prepare('SELECT id, workspace_id, capabilities, platform, client_type, android_version FROM devices WHERE id = ?');
+    device = slideDeviceStmt.get(String(deviceId).slice(0, 64));
+  } catch (_) { device = null; }
+  const vv = require('../lib/video-variants');
+  if (!device || !vv.wantsSlideWebm(device)) return resolve;
+  const ws = widget.workspace_id || null;
+  return (contentId) => vv.slideVideoUrlFor(contentId, device, ws) || resolve(contentId);
 }
 
 /*
@@ -1533,6 +1575,7 @@ router.post('/preview', (req, res) => {
   // origin whose localStorage holds the session.
   if (widget_type === 'cloud-doc') res.setHeader('Content-Security-Policy', require('../lib/cloud-docs').RENDER_CSP);
   else res.setHeader('Content-Security-Policy', `sandbox ${PREVIEW_IFRAME_SANDBOX}`);
+  if (widget_type !== 'slide' && widget_type !== 'cloud-doc') html = require('../lib/frame-bridge').inject(html);   // see the render route
   res.send(html);
 });
 
@@ -1587,6 +1630,7 @@ router.get('/preview-session/:id', (req, res) => {
   // iframe); this keeps the wrapper, and anything a future widget type emits, opaque as well.
   if (entry.widget_type === 'cloud-doc') res.setHeader('Content-Security-Policy', require('../lib/cloud-docs').RENDER_CSP);
   else res.setHeader('Content-Security-Policy', `sandbox ${PREVIEW_IFRAME_SANDBOX}`);
+  if (entry.widget_type !== 'slide' && entry.widget_type !== 'cloud-doc') html = require('../lib/frame-bridge').inject(html);   // see the render route
   res.send(html);
 });
 
@@ -2229,6 +2273,9 @@ function renderText(c, _iframeSandbox = 'allow-scripts', legacyDataFrame = false
   #st-wrap { width:100%; min-height:100%; will-change:transform; }
   ${c.css || ''}
 </style></head><body><div id="st-wrap">${html}</div>${fitScript}</body></html>`;
+  // The frame bridge in the markup's own frame too (lib/frame-bridge.js): its reads of public paths
+  // (an old inline newsfeed script) are what a login proxy turns away; the widget page relays them.
+  const innerBridged = require('../lib/frame-bridge').inject(inner);
   if (legacyDataFrame) {
     // The DB48E paints neither srcdoc, a data: frame, nor a document-written
     // sandbox when the wrapper itself is a cached file:// page. Its fallback is
@@ -2249,7 +2296,7 @@ function renderText(c, _iframeSandbox = 'allow-scripts', legacyDataFrame = false
   * { margin:0; padding:0; }
   html, body { width:100vw; height:100vh; overflow:hidden; background:${safeCss(c.background, 'transparent')}; }
   iframe { width:100%; height:100%; border:0; display:block; }
-</style></head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(inner)}"></iframe></body></html>`;
+</style></head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(innerBridged)}" data-st-bridge></iframe></body></html>`;
 }
 
 function renderWebpage(c, iframeSandbox = 'allow-scripts', origin, legacy = false) {

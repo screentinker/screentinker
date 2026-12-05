@@ -1,5 +1,6 @@
 import { api, assertLocalCallAllowed } from '../api.js';
 import { showToast } from '../components/toast.js';
+import { markPreviewFrame } from '../components/frame-asset-bridge.js';
 import { t, tn } from '../i18n.js';
 import { openHistoryModal } from '../components/history-modal.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
@@ -593,7 +594,7 @@ function showPreviewModal(sessionId, widgetType) {
       ${webpageNote}
     </div>`;
   document.body.appendChild(overlay);
-  overlay.querySelector('#pvIframe').src = '/api/widgets/preview-session/' + sessionId;
+  markPreviewFrame(overlay.querySelector('#pvIframe')).src = '/api/widgets/preview-session/' + sessionId;
   const close = () => overlay.remove();
   overlay.querySelector('#pvClose').onclick = close;
   overlay.onclick = (e) => { if (e.target === overlay) close(); };

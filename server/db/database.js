@@ -3546,11 +3546,13 @@ const migrations = [
    *   costs no re-encode), so a replaced file is never played from an old copy. A cache: never
    *   exported, rebuilt on demand. The file lives in contentDir and is removed with its row.
    * video_variant_usage: encoded source minutes per organization per month, for the hosted cap.
+   * Kind 'webm' (a slide clip as VP9 for the native Windows player's slide engine, which has no
+   * H.264) came later: an older table's CHECK is widened by migrateVideoVariantKinds below.
    */
   'ALTER TABLE content ADD COLUMN video_prerotated INTEGER NOT NULL DEFAULT 0',
   `CREATE TABLE IF NOT EXISTS content_video_variants (
      content_id TEXT NOT NULL,
-     kind TEXT NOT NULL CHECK (kind IN ('rot_cw','rot_ccw','fit')),
+     kind TEXT NOT NULL CHECK (kind IN ('rot_cw','rot_ccw','fit','webm')),
      workspace_id TEXT,
      source_file TEXT NOT NULL,
      status TEXT NOT NULL CHECK (status IN ('queued','running','ready','failed','denied')),
@@ -4290,6 +4292,45 @@ function migrateAudienceSegments(conn = db) {
     for (const sql of keep) db.exec(sql);
   })();
   console.log('[migrate] audience segments: audience_buckets rebuilt, unique on (device, minute, item, segment)');
+}
+
+/*
+ * content_video_variants.kind gained 'webm' (lib/video-variants.js: a slide clip as VP9 for a slide
+ * engine without H.264). SQLite cannot alter a CHECK, so an older table is rebuilt with the wider
+ * one, rows, indexes and triggers kept, in one transaction. A table that already allows 'webm' (or a
+ * fresh install, created with it) is left alone. A parameter so a test can run it on an old table.
+ */
+function migrateVideoVariantKinds(conn = db) {
+  const db = conn;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'content_video_variants'").get();
+  if (!row || /'webm'/.test(row.sql)) return;
+  const OLD_CHECK = /CHECK\s*\(\s*kind\s+IN\s*\(\s*'rot_cw'\s*,\s*'rot_ccw'\s*,\s*'fit'\s*\)\s*\)/;
+  if (!OLD_CHECK.test(row.sql) || !/^CREATE TABLE\s+"?content_video_variants"?\s*\(/.test(row.sql)) {
+    console.error('[migrate] video variant kinds: content_video_variants is not the shape expected, left as is');
+    return;
+  }
+  const createSql = row.sql
+    .replace(/^CREATE TABLE\s+"?content_video_variants"?/, 'CREATE TABLE content_video_variants_kinds_new')
+    .replace(OLD_CHECK, "CHECK (kind IN ('rot_cw','rot_ccw','fit','webm'))");
+  // Its indexes, and every trigger that names it: the delete trigger hangs on `content`, not on this
+  // table, and SQLite refuses the rename while a trigger points at a table that is gone.
+  const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'content_video_variants' AND type = 'index' AND sql IS NOT NULL").all().map((r) => r.sql);
+  const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%content_video_variants%'").all();
+  const keep = indexes.concat(triggers.map((trg) => trg.sql));
+  const names = db.prepare('PRAGMA table_info(content_video_variants)').all().map((c) => `"${c.name}"`).join(', ');
+  db.transaction(() => {
+    // security-ok(sql-dynamic): trigger names read from this database's own sqlite_master, double-quoted; no input reaches them
+    for (const trg of triggers) db.exec(`DROP TRIGGER IF EXISTS "${trg.name.replace(/"/g, '""')}"`);
+    // security-ok(sql-dynamic): the table's own CREATE statement from sqlite_master with two fixed regex edits
+    db.exec(createSql);
+    // security-ok(sql-dynamic): column names from PRAGMA table_info of this table, each double-quoted
+    db.exec(`INSERT INTO content_video_variants_kinds_new (${names}) SELECT ${names} FROM content_video_variants`);
+    db.exec('DROP TABLE content_video_variants');
+    db.exec('ALTER TABLE content_video_variants_kinds_new RENAME TO content_video_variants');
+    // security-ok(sql-dynamic): index and trigger DDL read back unchanged from this database's own sqlite_master
+    for (const sql of keep) db.exec(sql);
+  })();
+  console.log("[migrate] video variant kinds: content_video_variants rebuilt, kind 'webm' allowed");
 }
 
 /*
@@ -5225,6 +5266,8 @@ migrationStep('audience counting', () => {
   migrateAudienceSegments(db);
 });
 
+migrationStep('video variant kinds', () => migrateVideoVariantKinds(db));
+
 migrationStep('device tags and dynamic groups', () => {
   // Device tags (JSON array, lib/content-tags normalizer) and dynamic group rules
   // (lib/device-group-rules.js): NULL rules = a hand-built group, as before.
@@ -5848,6 +5891,16 @@ migrationStep('native video plane per display', () => {
   try { db.prepare('ALTER TABLE devices ADD COLUMN native_video INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.native_video added'); } catch (_) { /* present */ }
 });
 
+migrationStep('preview mode per display', () => {
+  // lib/device-preview.js: 'auto' (what every display did before), 'manual' (only on request) or
+  // 'off' (no pictures of this screen at all). A config column, so it replicates like the others.
+  try { db.prepare("ALTER TABLE devices ADD COLUMN preview_mode TEXT NOT NULL DEFAULT 'auto'").run(); console.log('[migrate] devices.preview_mode added'); } catch (_) { /* present */ }
+  // lib/device-remote-access.js: the Remote tab and the Terminal tab, each switchable per display.
+  // On by default, which is what every display had before.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN remote_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.remote_enabled added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE devices ADD COLUMN terminal_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.terminal_enabled added'); } catch (_) { /* present */ }
+});
+
 migrationStep('data source images', () => {
   /*
    * #940 (lib/data-sources/images.js): image URLs in a data source, downloaded by the server and
@@ -6223,4 +6276,4 @@ catch (e) { console.error(`[org-billing] mirror not installed: ${e.message}`); }
 // that sets it runs at require time, well above this line, so the value is already final here.
 module.exports = { db, pruneTelemetry, pruneTelemetryRetention, pruneScreenshots, pruneStatusLog, getMaintenanceStats,
                    playsMigrationTouched: _playsMigrationTouched, _migrateWallSchedules: migrateWallSchedules,
-                   _migrateAudienceSegments: migrateAudienceSegments };
+                   _migrateAudienceSegments: migrateAudienceSegments, _migrateVideoVariantKinds: migrateVideoVariantKinds };

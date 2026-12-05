@@ -22,6 +22,8 @@ const { ALLOWED_COMMANDS, LOCAL_API_COMMANDS, deliverCommand, validateCommand, r
 const { stripDeviceSecrets, stripDeviceSecretsForList, stripSecretsForTokens, stripSecretsForReadOnly } = require('../lib/device-sanitize');
 const { layoutZones, orphanCountsByDevice } = require('../lib/zone-validate');
 const deviceSettings = require('../lib/device-settings'); // #150 delete+re-pair settings preservation
+const devicePreview = require('../lib/device-preview');
+const remoteAccess = require('../lib/device-remote-access');
 const { normalizeTags, parseTags } = require('../lib/content-tags');
 const groupRules = require('../lib/device-group-rules');
 const playerCapabilities = require('../lib/player-capabilities');
@@ -44,13 +46,19 @@ router.get('/', (req, res) => {
       t.battery_level, t.battery_charging, t.storage_free_mb, t.storage_total_mb,
       t.ram_free_mb, t.ram_total_mb, t.wifi_rssi, t.uptime_seconds, t.local_ip, t.local_ip6, t.attached_display, t.video_mode,
       t.cpu_usage, t.temperature_c, t.humidity,
-      s.filepath as screenshot_path, s.captured_at as screenshot_at,
+      -- lib/device-preview.js: no picture for an 'off' display, nor for a mirror of one.
+      CASE WHEN d.preview_mode = 'off' OR o.preview_mode = 'off' THEN NULL ELSE s.filepath END as screenshot_path,
+      CASE WHEN d.preview_mode = 'off' OR o.preview_mode = 'off' THEN NULL ELSE s.captured_at END as screenshot_at,
+      CASE WHEN d.preview_mode = 'off' OR o.preview_mode = 'off' THEN 'off'
+           WHEN d.preview_mode = 'manual' OR o.preview_mode = 'manual' THEN 'manual'
+           ELSE 'auto' END as preview_mode_effective,
       u.email as owner_email, u.name as owner_name
     FROM devices d
     LEFT JOIN users u ON d.user_id = u.id
     -- #788: exactly one latest row per screen (ties on the whole-second timestamp duplicated it)
     LEFT JOIN device_telemetry t ON t.rowid = ${latestTelemetryIdSql('d.id')}
     LEFT JOIN screenshots s ON s.rowid = ${latestScreenshotIdSql('d.id')}
+    LEFT JOIN devices o ON o.id = d.mirror_of
     WHERE d.workspace_id = ?
       AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(d.tags) THEN d.tags ELSE '[]' END) WHERE value = ?))
     ORDER BY d.sort_order ASC, d.created_at ASC
@@ -304,6 +312,37 @@ router.post('/move-workspace', (req, res) => {
  * screen copied from another server (scale-out) is refused here like a workspace move.
  * Declared before GET '/:id' so 'config-copy' is never read as an id.
  */
+/*
+ * What the preview, Remote and Terminal switches stop when they change, shared by PUT /:id and
+ * Copy settings so a copied 'off' acts like a saved one. `was` is the row before the write; the
+ * row after it is read here. Only a real change acts: a save or copy that repeats the stored
+ * value stops nothing.
+ */
+function applyAccessSwitches(io, was) {
+  const now = db.prepare('SELECT * FROM devices WHERE id = ?').get(was.id);
+  if (!now) return;
+  // Leaving 'auto' ends a live stream that is running now; 'off' also deletes the stored picture,
+  // because a screen nobody may see should not leave its last frame behind on disk.
+  const mode = devicePreview.modeOf(now);
+  if (mode !== 'auto' && mode !== devicePreview.modeOf(was)) {
+    // The display's mirrors show the same content, so they follow (lib/device-preview.js).
+    const affected = [now.id, ...(now.mirror_of ? [] : require('../lib/mirrors').mirrorsOf(now.id).map((m) => m.id))];
+    for (const id of affected) {
+      try { require('../ws/deviceSocket').applyPreviewMode(io, id, devicePreview.modeForId(db, id)); } catch (_) { /* best effort */ }
+    }
+  }
+  // Switching Remote off, or the preview to 'off' (a Remote session streams the screen), ends a
+  // running session, not only the next one.
+  const remoteEnds = (remoteAccess.remoteAllowed(was) && !remoteAccess.remoteAllowed(now))
+    || (mode === 'off' && devicePreview.modeOf(was) !== 'off');
+  if (remoteEnds) {
+    try { if (io) io.of('/device').to(now.id).emit('device:remote-stop', {}); } catch (_) { /* best effort */ }
+  }
+  if (remoteAccess.terminalAllowed(was) && !remoteAccess.terminalAllowed(now)) {
+    try { require('../lib/pty-relay').relay().deviceGone(now.id, null, 'terminal_disabled'); } catch (_) { /* best effort */ }
+  }
+}
+
 function configCopyRequest(req, res, body) {
   const lib = require('../lib/device-config-copy');
   const v = lib.validate(db, req, body);
@@ -370,6 +409,8 @@ router.post('/config-copy', requireScope('full'), (req, res) => {
       || (now.a11y_screen_diagonal_in ?? null) !== (was.a11y_screen_diagonal_in ?? null)) a11yChanged = true;
   }
   if (a11yChanged) { try { require('../lib/a11y').invalidate(v.from.workspace_id); } catch (_) { /* best effort */ } }
+  // A copied preview 'off' or Remote 'off' stops what is running, as saving it on the screen does.
+  for (const id of ids) applyAccessSwitches(io, prev[id]);
   const fresh = (id) => {
     const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
     return d ? { ...stripSecretsForTokens(stripDeviceSecrets(d), req.viaToken), tags: parseTags(d.tags) } : null;
@@ -436,7 +477,11 @@ router.get('/:id', (req, res) => {
     'SELECT * FROM device_telemetry WHERE device_id = ? ORDER BY reported_at DESC LIMIT 20'
   ).all(req.params.id);
 
-  const screenshot = db.prepare(
+  // A display whose preview is 'off' has no picture to show (lib/device-preview.js). A mirror is at
+  // least as strict as its original, and the page needs that effective mode to decide its polling.
+  const previewEffective = devicePreview.effectiveMode(db, device);
+  device.preview_mode_effective = previewEffective;
+  const screenshot = previewEffective === 'off' ? null : db.prepare(
     'SELECT * FROM screenshots WHERE device_id = ? ORDER BY captured_at DESC LIMIT 1'
   ).get(req.params.id);
 
@@ -876,7 +921,13 @@ router.put('/:id', (req, res) => {
   const device = checkDeviceOwnership(req, res);
   if (!device) return;
 
-  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video } = req.body;
+  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video, preview_mode, remote_enabled, terminal_enabled } = req.body;
+  // Who may take a picture of this screen (lib/device-preview.js): auto, manual or off.
+  let previewMode;
+  if (preview_mode !== undefined) {
+    previewMode = devicePreview.parseMode(preview_mode);
+    if (!previewMode) return res.status(400).json({ error: `preview_mode must be one of: ${devicePreview.MODES.join(', ')}` });
+  }
   // Where the screen is (lib/local-conditions.js). Both coordinates or neither; both null clears.
   let locUpdate = null;
   if (req.body.latitude !== undefined || req.body.longitude !== undefined || req.body.location_label !== undefined) {
@@ -973,6 +1024,21 @@ router.put('/:id', (req, res) => {
   // travels in the playlist payload, so it is pushed below like orientation.
   if (native_video !== undefined) {
     updates.push('native_video = ?'); values.push(native_video ? 1 : 0);
+  }
+  if (previewMode !== undefined) {
+    updates.push('preview_mode = ?'); values.push(previewMode);
+  }
+  // The Remote and Terminal tabs per display (lib/device-remote-access.js). Coerced to 0/1.
+  if (remote_enabled !== undefined) {
+    updates.push('remote_enabled = ?'); values.push(remote_enabled ? 1 : 0);
+  }
+  if (terminal_enabled !== undefined) {
+    // The terminal runs commands on the panel, so only someone who may use it may switch it.
+    const termWs = device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+    if (req.viaToken || !canAdminWorkspace(db, req.user, termWs)) {
+      return res.status(403).json({ error: 'Only a workspace admin can switch the terminal of a screen.' });
+    }
+    updates.push('terminal_enabled = ?'); values.push(terminal_enabled ? 1 : 0);
   }
   // #12 scheduled reboot: device-local "HH:MM" (null/'' clears -> off). Reset the
   // once-per-day guard on any change so a newly-set time can still fire later today.
@@ -1117,6 +1183,9 @@ router.put('/:id', (req, res) => {
     const payloadFields = [orientation, timezoneValue, background_color, default_content_id, layout_id, native_video];
     if (!dynOps.length && payloadFields.some((v) => v !== undefined)) {
       groupRules.pushTo(req.app.get('io'), [req.params.id]);
+    }
+    if (previewMode !== undefined || remote_enabled !== undefined || terminal_enabled !== undefined) {
+      applyAccessSwitches(req.app.get('io'), device);
     }
   }
 
@@ -1887,6 +1956,8 @@ router.get('/:id/live', async (req, res) => {
   if (!device) return;
   const snapshot = { mode: 'snapshot', fallback: 'snapshot' };
   if (!liveVideoOn(device)) return res.json({ ...snapshot, reason: 'disabled' });
+  // Live video is automatic watching, so only a display whose preview is 'auto' streams.
+  if (devicePreview.effectiveMode(db, device) !== 'auto') return res.json({ ...snapshot, reason: 'preview_mode' });
   if (!go2rtc.enabled()) return res.json({ ...snapshot, reason: 'no_sidecar' });
   const name = go2rtc.streamName(device.workspace_id, device.id);
   // "present" must mean a publisher is ACTUALLY streaming, not just that ensureStream left an inert
@@ -1913,6 +1984,8 @@ router.get('/:id/live', async (req, res) => {
 router.post('/:id/live/webrtc', express.text({ type: ['application/sdp', 'text/plain'], limit: '256kb' }), async (req, res) => {
   const device = checkDeviceRead(req, res);
   if (!device) return;
+  // The same gate as the descriptor above: a client that skips GET /live must not get the stream.
+  if (devicePreview.effectiveMode(db, device) !== 'auto') return res.status(409).json({ error: 'Live video is not available for this device', reason: 'preview_mode' });
   if (!liveVideoOn(device) || !go2rtc.enabled()) return res.status(409).json({ error: 'Live video is not available for this device' });
   const name = go2rtc.streamName(device.workspace_id, device.id);
   if (!go2rtc.streamBelongsTo(name, device.workspace_id, device.id)) return res.status(403).json({ error: 'Stream does not belong to this device' });

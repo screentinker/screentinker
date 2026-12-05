@@ -3,6 +3,7 @@ import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken } 
 import { esc, canWrite } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
+import { enhanceFolderSelect } from '../components/folder-select.js';
 import { t, tn } from '../i18n.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
 import { mountHostedPicker } from '../components/ai-hosted-picker.js';
@@ -101,6 +102,8 @@ const QR_LEVELS = [['L', 'slides.props.qr_level_l'], ['M', 'slides.props.qr_leve
 const state = {
   decks: [], deck: null, si: 0, ei: 0, tab: 'content',
   dirty: false, saving: false, contentIndex: null,
+  // The Content library's folders (content_folders), for browsing the media pickers by folder.
+  contentFolders: [],
   // The multi-selection, as element indices. `ei` is its primary member (the one the inspector
   // shows and the handles sit on); a `sel` that does not contain `ei` is stale and means [ei].
   sel: [],
@@ -237,6 +240,16 @@ function ensureEditorStyles() {
     .sl-colour::-webkit-color-swatch { border:0; border-radius:2px; }
     .sl-colour::-moz-color-swatch { border:0; border-radius:2px; }
     .sl-note { font-size:11px; color:var(--text-muted); margin:2px 0 8px; line-height:1.35; }
+    /* Media pickers (components/folder-select.js). In an inspector row the open browser also takes the
+       label column, which leaves its rows some room in a 290px panel. In the deck bar it floats. */
+    .sl-row > .fsel { grid-column:2; min-width:0; }
+    .sl-row > .fsel .fsel-panel { margin-left:calc(-1 * (var(--sl-label, 56px) + var(--sl-gap, 8px))); }
+    .sl-row:has(> .fsel) > label { align-self:start; margin-top:10px; }
+    #deckMusicField { position:relative; }
+    #deckMusicField .fsel { width:190px; }
+    #deckMusicField .fsel-trigger { min-height:0; padding:3px 6px; font-size:12px; }
+    #deckMusicField .fsel-panel { position:absolute; top:100%; left:0; width:320px; z-index:40;
+      box-shadow:0 8px 24px rgba(0,0,0,.25); color:var(--text-primary); }
     .sl-link { background:none; border:0; padding:0; font-size:11.5px; color:var(--primary);
                cursor:pointer; text-decoration:underline; }
     .sl-seg { display:flex; }
@@ -323,6 +336,72 @@ function imageContent() {
 function audioContent() {
   return (state.contentIndex || []).filter((c) => String(c.mime_type || '').startsWith('audio/')
     || AUDIO_EXT.test(c.filename || ''));
+}
+
+/*
+ * The media pickers: photo, video and audio (voiceover, music bed), on the Slide and Content tabs
+ * and in the deck bar. Each is a plain <select> marked data-media-pick="image|video|audio", which
+ * syncMediaPicks() turns into a folder browser (components/folder-select.js, the same field the
+ * schedule dialog uses), with the Content library's folders and search.
+ *
+ * ⚠️ THE <select> STAYS THE SOURCE OF TRUTH. A deck stores content ids only (background_content_id,
+ * content_id, audio.vo, music), never a folder, so old decks open unchanged and moving a file to
+ * another folder changes nothing on a screen. The existing onchange handlers keep writing the id.
+ *
+ * ⚠️ A SAVED ID THAT IS NOT IN THE LIST KEEPS ITS OPTION. The file was deleted, or is not in this
+ * workspace (a file the deck uses beyond the list is fetched by id, loadDeckContent). Without an
+ * option for it, the field would show "none" while the slide still names the file; with one, it
+ * says "not available" and the id is kept until the operator picks something else.
+ */
+function mediaOptions(list, cur) {
+  const known = !cur || list.some((c) => c.id === cur);
+  return `<option value="">${esc(t('slides.none_option'))}</option>`
+    + (known ? '' : `<option value="${esc(cur)}" selected>${esc(t('slides.media_missing'))}</option>`)
+    + list.map((c) => `<option value="${esc(c.id)}"${c.id === cur ? ' selected' : ''}>${esc(c.filename)}</option>`).join('');
+}
+
+function mediaPickItems(kind) {
+  const list = kind === 'video' ? videoContent() : kind === 'audio' ? audioContent() : imageContent();
+  return list.map((c) => ({
+    id: c.id,
+    label: c.filename,
+    folderIds: c.folder_id ? [c.folder_id] : [],
+    // Audio has no picture; a photo or video without a stored thumbnail gets an empty box.
+    thumb: kind === 'audio' ? undefined
+      : (c.thumbnail_path ? `/api/content/${encodeURIComponent(c.id)}/thumbnail` : null),
+  }));
+}
+
+// select element -> its folder-select instance.
+const mediaPicks = new Map();
+
+/*
+ * Mounts a picker on every marked <select> under `root` that has none, refreshes the data of those
+ * that have one, and destroys the pickers whose <select> is gone. The inspector rewrites its
+ * innerHTML on every repaint, so each repaint leaves pickers behind; each holds a document listener
+ * (and through it every item and the detached DOM) until destroy() takes it off.
+ */
+function syncMediaPicks(root) {
+  for (const [sel, pick] of mediaPicks) {
+    if (!sel.isConnected) { pick.destroy(); mediaPicks.delete(sel); }
+  }
+  if (!root) return;
+  for (const sel of root.querySelectorAll('select[data-media-pick]')) {
+    const data = { folders: state.contentFolders, items: mediaPickItems(sel.dataset.mediaPick) };
+    const have = mediaPicks.get(sel);
+    if (have) { have.setData(data); continue; }
+    mediaPicks.set(sel, enhanceFolderSelect(sel, { ...data, noneLabel: t('slides.none_option') }));
+  }
+}
+
+function destroyMediaPicks() {
+  for (const pick of mediaPicks.values()) pick.destroy();
+  mediaPicks.clear();
+}
+
+/** Called by the router when the view is left (app.js route()). */
+export function cleanup() {
+  destroyMediaPicks();
 }
 
 function newElement(kind) {
@@ -665,6 +744,8 @@ function mountDeckLibrary(container, host) {
 function renderList(container) {
   const host = container.querySelector('#deckArea');
   if (!host) return;
+  // Back from the editor: its media pickers are gone with its markup.
+  syncMediaPicks(null);
   if (!deckLibrary || !host.querySelector('.lib.rl[data-kind="slide_deck"]')) mountDeckLibrary(container, host);
   deckLibrary.setItems(state.decks);
   deckLibrary.reloadFolders();
@@ -810,14 +891,14 @@ function renderEditor(container) {
             same track. Setting it per slide would let two slides disagree and the music would
             restart in the middle.
           -->
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
-            ${esc(t('slides.editor.music'))}
-            <select id="deckMusic" class="input" style="margin:0;padding:3px 6px;font-size:12px;max-width:170px">
+          <div id="deckMusicField" style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
+            <span id="deckMusicLabel">${esc(t('slides.deck_music'))}</span>
+            <select id="deckMusic" class="input" data-media-pick="audio" aria-labelledby="deckMusicLabel" style="margin:0;padding:3px 6px;font-size:12px;max-width:170px">
               <option value="">${esc(t('slides.none_option'))}</option>
             </select>
-          </label>
+          </div>
           <label id="deckMusicVolWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
-            ${esc(t('slides.editor.music_level'))}
+            ${esc(t('slides.deck_music_level'))}
             <input type="range" id="deckMusicVol" min="0" max="1" step="0.05" style="width:80px">
           </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
@@ -1373,9 +1454,7 @@ function renderStage(container) {
     const cur = (state.deck && state.deck.doc && state.deck.doc.music) || '';
     // Rebuilt rather than patched: the content library is fetched after this markup exists, so the
     // options are empty on the first paint and complete on the next.
-    const opts = [`<option value="">${esc(t('slides.none_option'))}</option>`].concat(
-      audioContent().map((c) => `<option value="${esc(c.id)}"${c.id === cur ? ' selected' : ''}>${esc(c.filename)}</option>`));
-    const next = opts.join('');
+    const next = mediaOptions(audioContent(), cur);
     if (musicSel.innerHTML !== next) musicSel.innerHTML = next;
     musicSel.value = cur;
     const volWrap = container.querySelector('#deckMusicVolWrap');
@@ -2160,7 +2239,9 @@ function bindEditorKeys() {
     if (!state.deck || !stage || !stage.isConnected) return;
     const target = ev.target;
     if (target && target !== document.body && !container.contains(target)) return;
-    if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]')) return;
+    // .fsel: a media picker's rows and chips are buttons, so Delete or an arrow key there would
+    // otherwise delete or move the selected element instead of moving through the list.
+    if (target && target.closest && target.closest('input, textarea, select, .fsel, [contenteditable="true"], [contenteditable="plaintext-only"]')) return;
     const mod = ev.ctrlKey || ev.metaKey;
     const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
     let act = null;
@@ -2465,6 +2546,9 @@ function slideIsTransparent(s) { return !!(s && s.template && s.template.transpa
 function slideBackdrop(s) { return slideIsTransparent(s) ? SLIDE_CHECKER : (s.template.background || '#000'); }
 
 function renderProps(container) {
+  // After this function has written the panel (every branch below returns early): mount the folder
+  // browsers on its media selects, and on the deck bar's music select, and drop the replaced ones.
+  queueMicrotask(() => syncMediaPicks(container));
   const host = container.querySelector('#props');
   const s = slide(); if (!s) { host.innerHTML = ''; return; }
 
@@ -2486,9 +2570,7 @@ function renderProps(container) {
        </div>`
       + `<div class="sl-group"><p class="sl-legend">${esc(t('slides.slide.voiceover'))}</p>
            <div class="sl-row"><label for="sVo">${esc(t('slides.slide.track'))}</label>
-             <select class="input" id="sVo"><option value="">${esc(t('slides.none_option'))}</option>${
-               audioContent().map((c) => `<option value="${esc(c.id)}" ${
-                 c.id === voId ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select></div>
+             <select class="input" id="sVo" data-media-pick="audio">${mediaOptions(audioContent(), voId)}</select></div>
            ${voId ? `<div class="sl-row"><label for="sVoVol">${esc(t('slides.slide.volume'))}</label>
              <div class="sl-slide"><input type="range" id="sVoVol" min="0" max="1" step="0.05" value="${voVol}">
                <input type="number" class="sl-num" id="sVoVoln" min="0" max="1" step="0.05" value="${voVol.toFixed(2)}"></div></div>
@@ -2508,13 +2590,9 @@ function renderProps(container) {
              <select class="input" id="sBgDs"><option value="">${esc(t('slides.ds_image.pick_field'))}</option>${dsFieldOptions(bgDs)}</select></div>
              <p class="sl-note">${esc(dsImageUrl(bgDs) ? t('slides.ds_image.note') : t('slides.ds_image.pending'))}</p>` : ''}
            <div class="sl-row"><label for="sBgImg">${esc(bgDs ? t('slides.ds_image.fallback') : t('slides.slide.photo'))}</label>
-             <select class="input" id="sBgImg"><option value="">${esc(t('slides.none_option'))}</option>${
-               imageContent().map((c) => `<option value="${esc(c.id)}" ${
-                 c.id === bgId ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select></div>
+             <select class="input" id="sBgImg" data-media-pick="image">${mediaOptions(imageContent(), bgId)}</select></div>
            <div class="sl-row"><label for="sBgVid">${esc(t('slides.slide.video'))}</label>
-             <select class="input" id="sBgVid"><option value="">${esc(t('slides.none_option'))}</option>${
-               videoContent().map((c) => `<option value="${esc(c.id)}" ${
-                 c.id === bgVid ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select></div>
+             <select class="input" id="sBgVid" data-media-pick="video">${mediaOptions(videoContent(), bgVid)}</select></div>
            ${bgVid ? `<p class="sl-note">${esc(t('slides.slide.poster_note'))} ${esc(t('slides.video_poster_photo_note'))}</p>` : ''}
            ${(bgId || bgDs || bgVid) ? `<div class="sl-row"><label for="sDim">${esc(t('slides.slide.dim'))}</label>
              <div class="sl-slide"><input type="range" id="sDim" min="0" max="0.9" step="0.05" value="${dim}">
@@ -2674,9 +2752,8 @@ function renderProps(container) {
                  <option value="ds" ${e.content_ds ? 'selected' : ''}>${esc(t('slides.ds_image.from_ds'))}</option></select>`)
             + (e.content_ds ? row(esc(t('slides.ds_image.field')), `<select class="input" id="pImgDs"><option value="">${esc(t('slides.ds_image.pick_field'))}</option>${dsFieldOptions(e.content_ds)}</select>`)
               + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(dsImageUrl(e.content_ds) ? t('slides.ds_image.note') : t('slides.ds_image.pending'))}</p>` : '')
-            + row(esc(e.content_ds ? t('slides.ds_image.fallback') : t('slides.slide.photo')), `<select class="input" id="pImg"><option value="">${esc(t('slides.none_option'))}</option>${
-              imageContent().map((c) => `<option value="${esc(c.id)}" ${
-                c.id === e.content_id ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select>`)
+            + row(esc(e.content_ds ? t('slides.ds_image.fallback') : t('slides.slide.photo')),
+              `<select class="input" id="pImg" data-media-pick="image">${mediaOptions(imageContent(), e.content_id || '')}</select>`)
             + row(esc(t('slides.props.fit')), `<select class="input" id="pFit">
                  <option value="cover" ${(e.fit || 'cover') === 'cover' ? 'selected' : ''}>${esc(t('slides.props.fit_cover'))}</option>
                  <option value="contain" ${e.fit === 'contain' ? 'selected' : ''}>${esc(t('slides.props.fit_contain_image'))}</option>
@@ -2684,9 +2761,8 @@ function renderProps(container) {
             + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${
                  tHtml('slides.props.image_note', { fit: `<strong>${esc(t('slides.props.fit_inside'))}</strong>` })}</p>`
           : e.kind === 'video'
-          ? row(esc(t('slides.slide.video')), `<select class="input" id="pImg"><option value="">${esc(t('slides.none_option'))}</option>${
-              videoContent().map((c) => `<option value="${esc(c.id)}" ${
-                c.id === e.content_id ? 'selected' : ''}>${esc(c.filename)}</option>`).join('')}</select>`)
+          ? row(esc(t('slides.slide.video')),
+              `<select class="input" id="pImg" data-media-pick="video">${mediaOptions(videoContent(), e.content_id || '')}</select>`)
             + row(esc(t('slides.props.fit')), `<select class="input" id="pFit">
                  <option value="cover" ${(e.fit || 'cover') === 'cover' ? 'selected' : ''}>${esc(t('slides.props.fit_cover'))}</option>
                  <option value="contain" ${e.fit === 'contain' ? 'selected' : ''}>${esc(t('slides.props.fit_contain_video'))}</option>
@@ -3922,8 +3998,14 @@ async function loadContent() {
      * filters were reduced to guessing from the filename — which fails outright for remote URLs,
      * where the name is whatever the operator typed and carries no extension at all.
      */
-    const lists = await Promise.all(['image', 'video', 'audio'].map((type) =>
-      api.getAllContent({ type }).catch(() => ({ items: [], truncated: false }))));
+    const [lists, folders] = await Promise.all([
+      Promise.all(['image', 'video', 'audio'].map((type) =>
+        api.getAllContent({ type }).catch(() => ({ items: [], truncated: false })))),
+      // The media pickers browse by the Content library's folders. Without them they are still a
+      // searchable list, so a failure here is not fatal either.
+      api.getFolders().catch(() => []),
+    ]);
+    state.contentFolders = Array.isArray(folders) ? folders : [];
     state.contentTruncated = lists.filter((l) => l.truncated).map((l) => l.items.length);
     state.contentIndex = lists
       .flatMap((l) => (Array.isArray(l.items) ? l.items : []))
@@ -3932,7 +4014,10 @@ async function loadContent() {
 }
 
 function indexRow(c) {
-  return { id: c.id, filename: c.filename, filepath: c.filepath, remote_url: c.remote_url, mime_type: c.mime_type };
+  return {
+    id: c.id, filename: c.filename, filepath: c.filepath, remote_url: c.remote_url, mime_type: c.mime_type,
+    folder_id: c.folder_id || null, thumbnail_path: c.thumbnail_path || null,
+  };
 }
 
 /** Every content id a deck refers to: music, voiceovers, background photo and video, element media. */
