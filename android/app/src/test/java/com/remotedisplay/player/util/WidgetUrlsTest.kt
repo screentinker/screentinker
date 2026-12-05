@@ -21,6 +21,13 @@ class WidgetUrlsTest {
         assertEquals("#panel=p&st-end=1764600000000", WidgetUrls.fragment("p", 1764600000000L))
     }
 
+    @Test fun `a slide built ahead carries the hold flag, after the panel, and no end`() {
+        assertEquals("#st-hold", WidgetUrls.holdFragment(null, media = false))
+        assertEquals("#st-hold=media", WidgetUrls.holdFragment("", media = true))
+        assertEquals("#panel=p&st-hold", WidgetUrls.holdFragment("p", media = false))
+        assertEquals("#panel=p&st-hold=media", WidgetUrls.holdFragment("p", media = true))
+    }
+
     @Test fun `the end changes no cache key - the slide page cache matches path and query only`() {
         val srv = "https://s.example"
         val base = "$srv/api/widgets/w1/render?device=d&rev=3"

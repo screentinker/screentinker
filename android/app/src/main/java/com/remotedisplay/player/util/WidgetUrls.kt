@@ -31,6 +31,16 @@ object WidgetUrls {
     }
 
     /**
+     * The fragment for a slide built ahead, out of sight (PreloadPolicy, server lib/slide-render.js
+     * HOLD_SCRIPT): the panel token as [fragment] carries it, then `st-hold` (clips do not load) or
+     * `st-hold=media` (clips load and wait). No `st-end`: the end is named when the slide is shown.
+     */
+    fun holdFragment(panelToken: String?, media: Boolean): String {
+        val panel = panelFragment(panelToken)
+        return (if (panel.isEmpty()) "#" else "$panel&") + (if (media) "st-hold=media" else "st-hold")
+    }
+
+    /**
      * #660 "Transparent background" on a playlist item: the query flag that asks the server for the
      * see-through page (server lib/backgrounds.js), or "". Goes before any fragment.
      */
