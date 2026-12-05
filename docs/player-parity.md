@@ -257,6 +257,13 @@ paths it uses (`FONT_SCRIPT`, `st-slide-fonts`); the player fetches them same-or
 worker, which keeps them (`rd-fonts-v1`, cache-first, spared by activate), and sends back those that
 failed; the frame adds them as `FontFace`s. `slide-media-offline-e2e` asserts the Inter face offline.
 
+**Slide video poster frame.** The server takes each video's first frame at full resolution and the slide
+names it as the video's `poster` ([video-poster.md](video-poster.md)). Android and native download it,
+scale it once to cover their screen and keep only that copy, so it shows offline. The web player (service
+worker pin, asked over `st-slide-media`) and Tizen 5.0+ (`MediaCache`) keep the original. Every other
+player loads it from the server while online. Tests: `video-poster.test.js`, `tizen-slide-cache.test.js`,
+`VideoPosterTest.kt`, `native/tests/test_video_poster.py`.
+
 **Slide element conditions ("show this element when").** No player code: the condition, the field
 values and the screen's zone travel in the slide page (`/api/widgets/:id/render?device=`), which
 decides the first frame on the server and then re-checks every second and on each #790 field patch
