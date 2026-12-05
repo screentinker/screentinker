@@ -159,9 +159,8 @@ function removeDeletedContentFiles(rows, { unlink } = {}) {
       console.warn(`[content-files] could not remove files of deleted content ${r.id}: ${e.message}`);
     }
   }
-  // The rows' first-frame stills (lib/video-poster.js): the delete trigger already took their poster
-  // rows, so the files are now orphans. Swept here rather than left to the next periodic pass.
-  if (rows && rows.length) { try { require('./video-poster').sweepOrphans(); } catch (_) { /* the periodic sweep gets them */ } }
+  // The rows' first-frame stills (lib/video-poster.js) are left to its orphan sweep at start and every
+  // six hours: the delete trigger already took their rows, and a directory scan here would stall a delete.
   return out;
 }
 

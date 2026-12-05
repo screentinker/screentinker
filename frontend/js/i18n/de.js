@@ -5138,8 +5138,6 @@ export default {
   'slides.slide.colour': "Farbe",
   'slides.slide.photo': "Foto",
   'slides.slide.video': "Video",
-  'slides.video_poster_note': "Bis das Video läuft, wird sein erstes Bild gezeigt.",
-  'slides.video_poster_photo_note': "Ohne Foto wird stattdessen das erste Bild des Videos verwendet.",
   'slides.slide.poster_note': "Das Foto oben wird zum Vorschaubild – es erscheint, während das Video lädt, und bleibt auf Bildschirmen, die es nicht abspielen können. Hintergrundvideo ist immer stumm; die Playlist entscheidet, welche Zone Ton hat.",
   'slides.slide.dim': "Abdunkeln",
   'slides.slide.dim_note': "Dunkelt ab, was hinter dem Text liegt. Ein helles Bild mit weißer Schrift ist quer durch den Raum unlesbar – das behebt es, ohne das Bild zu bearbeiten.",

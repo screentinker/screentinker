@@ -42,6 +42,12 @@ function addVideo(id, file, ws = WS, extra = {}) {
   return db.prepare('SELECT * FROM content WHERE id = ?').get(id);
 }
 
+// A slide widget in `ws` that shows these videos (the backfill and the upload hook only take those).
+function addSlide(id, contentIds, ws = WS) {
+  db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config) VALUES (?, ?, 'slide', ?, ?)")
+    .run(id, ws, id, JSON.stringify(slideOf({ elements: contentIds.map(vid) })));
+}
+
 async function makeReady(content) {
   assert.equal(poster.ensure(content), 'queued');
   await poster._tick();
@@ -60,6 +66,7 @@ before(() => {
 beforeEach(() => {
   poster._resetForTest({ extract: fakeExtract });
   db.prepare('DELETE FROM content_video_posters').run();
+  db.prepare('DELETE FROM widgets').run();
   db.prepare('DELETE FROM content').run();
   for (const n of fs.readdirSync(config.contentDir)) fs.rmSync(path.join(config.contentDir, n), { force: true, recursive: true });
 });
@@ -88,6 +95,8 @@ test('scale-out: a replica never extracts for a workspace copied from its primar
   poster._resetForTest({ extract: async ({ out }) => { extracted++; fs.writeFileSync(out, 'jpeg bytes'); } });
   const copy = addVideo('vp-copy', 'clip-copy.mp4', COPIED);
   const local = addVideo('vp-local', 'clip-local.mp4', WS);
+  addSlide('vp-slide-copy', [copy.id], COPIED);
+  addSlide('vp-slide-local', [local.id], WS);
   assert.equal(poster.isEligible(copy), false);
   assert.equal(poster.ensure(copy), null);
   poster.ensureForMedia([{ content_id: copy.id, mime_type: 'video/mp4' }]);
@@ -137,6 +146,7 @@ test('a still is only resolved for the workspace that owns the video', async () 
 
 test('replacing the video drops the old still and queues a new one', async () => {
   const v = addVideo(VIDEO, VIDEO_FILE);
+  addSlide('vp-slide', [VIDEO]);
   const first = await makeReady(v);
   // What content-replace does: new bytes under a new name, a newer revision.
   fs.writeFileSync(path.join(config.contentDir, 'clip-b.mp4'), 'new video bytes');
@@ -167,7 +177,11 @@ test('ensure alone also replaces a still made from old bytes', async () => {
 test('a still whose file vanished is taken again', async () => {
   const v = addVideo(VIDEO, VIDEO_FILE);
   const row = await makeReady(v);
+  assert.ok(poster.posterFor(VIDEO, WS), 'a render sees the file');
   fs.unlinkSync(path.join(config.contentDir, row.filepath));
+  // A file seen on disk is trusted for a minute (no stat per render); after that it is missed.
+  assert.ok(poster.posterFor(VIDEO, WS), 'still trusted within the minute');
+  poster._resetForTest({ extract: fakeExtract });
   assert.equal(poster.posterFor(VIDEO, WS), null);
   assert.equal(poster.ensure(v), 'queued');
 });
@@ -202,18 +216,21 @@ test('the orphan sweep keeps stills that rows still name and touches nothing els
   assert.ok(fs.existsSync(path.join(config.contentDir, VIDEO_FILE)));
 });
 
-test('removeUnreferencedContent and the tenant cascade cleanup take the still too', async () => {
+test('removeUnreferencedContent takes the still; after a tenant cascade the orphan sweep does', async () => {
   const files = require('../lib/content-files');
   const v = addVideo(VIDEO, VIDEO_FILE);
   const row = await makeReady(v);
   files.removeUnreferencedContent(VIDEO);
   assert.equal(fs.existsSync(path.join(config.contentDir, row.filepath)), false);
 
+  // The cascade cleanup does not scan the directory (a delete must not stall on it); the next
+  // periodic sweep removes the still.
   const v2 = addVideo('vp-video-3', 'clip-d.mp4');
   const row2 = await makeReady(v2);
   const gone = db.prepare('SELECT * FROM content WHERE id = ?').get('vp-video-3');
   db.prepare('DELETE FROM content WHERE id = ?').run('vp-video-3');
   files.removeDeletedContentFiles([gone]);
+  assert.equal(poster.sweepOrphans(), 1);
   assert.equal(fs.existsSync(path.join(config.contentDir, row2.filepath)), false);
 });
 
@@ -232,24 +249,46 @@ test('a failed extraction is marked failed, leaves no file, and is retried by th
   assert.equal(db.prepare('SELECT status FROM content_video_posters WHERE content_id = ?').get(VIDEO).status, 'failed');
 });
 
-test('the backfill queues existing videos without a still, and nothing else', () => {
+test('the backfill queues only videos a slide of their workspace shows', () => {
   addVideo(VIDEO, VIDEO_FILE);
+  addVideo('vp-unused', 'unused.mp4');
+  addVideo('vp-foreign', 'foreign.mp4');
   addVideo('vp-remote', 'remote.mp4', WS, { remote_url: 'https://example.test/r.mp4' });
   addVideo('vp-image', 'pic.jpg', WS, { mime: 'image/jpeg' });
+  addSlide('vp-slide', [VIDEO, 'vp-remote', 'vp-image']);
+  // A slide of another workspace naming this one's video does not count (and shows nothing).
+  addSlide('vp-slide-other', ['vp-foreign'], OTHER_WS);
+  db.prepare("INSERT INTO widgets (id, workspace_id, widget_type, name, config) VALUES ('vp-text', ?, 'text', 't', ?)")
+    .run(WS, JSON.stringify({ html: '"vp-unused"' }));
   assert.equal(poster.backfill(), 1);
   const rows = db.prepare('SELECT content_id FROM content_video_posters').all().map((r) => r.content_id);
   assert.deepEqual(rows, [VIDEO]);
 });
 
-test('ffmpeg takes frame 0 at the display size, reads only local files', () => {
+test('the upload hook queues a video only once a slide shows it', () => {
+  const v = addVideo(VIDEO, VIDEO_FILE);
+  poster.onContentIngested(v);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM content_video_posters').get().n, 0, 'a new upload no slide shows gets no still');
+  addSlide('vp-slide', [VIDEO]);
+  poster.onContentIngested(v);
+  assert.equal(db.prepare('SELECT status FROM content_video_posters WHERE content_id = ?').get(VIDEO).status, 'queued');
+});
+
+test('ffmpeg takes frame 0 at the display size up to 1920, reads only local video files', () => {
   const args = poster.ffmpegArgs('/in/clip.mp4', '/out/stp.part.jpg');
   assert.ok(!args.includes('-ss'), 'no seek: the first frame, not second 2 like the thumbnail');
   assert.deepEqual(args.slice(args.indexOf('-frames:v'), args.indexOf('-frames:v') + 2), ['-frames:v', '1']);
   assert.equal(args[args.indexOf('-protocol_whitelist') + 1], 'file,pipe');
+  // Only container demuxers: an upload is never read as an HLS or concat list naming other files.
+  const formats = args[args.indexOf('-format_whitelist') + 1].split(',');
+  for (const f of ['mp4', 'matroska', 'webm']) assert.ok(formats.includes(f), f);
+  for (const f of ['hls', 'concat', 'image2', 'lavfi']) assert.ok(!formats.includes(f), f);
+  assert.ok(args.indexOf('-format_whitelist') < args.indexOf('-i'), 'applies to the input');
   const vf = args[args.indexOf('-vf') + 1];
-  // Square pixels at the original size: no fixed width, no cap.
+  // Square pixels at the video's own size, the long side capped at 1920.
   assert.match(vf, /iw\*sar/);
-  assert.doesNotMatch(vf, /1920|3840|thumbnail/);
+  assert.match(vf, /1920\/max\(iw\*sar,ih\)/);
+  assert.equal(poster.POSTER_MAX_SIDE, 1920);
   assert.equal(args[args.length - 1], '/out/stp.part.jpg');
 });
 
@@ -319,6 +358,17 @@ test('real ffmpeg: the still is the first frame at the video\'s own size', { ski
   // The centre pixel is red.
   const rgb = execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', out, '-vf', 'crop=16:16:312:172,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
   assert.ok(rgb[0] > 200 && rgb[2] < 60, `expected red, got ${[...rgb]}`);
+
+  // A 4K clip gives a still of 1920 on the long side, same shape.
+  const big = 'real-4k.mp4';
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=3840x2160:d=0.2',
+    '-pix_fmt', 'yuv420p', path.join(config.contentDir, big)]);
+  db.prepare(`INSERT INTO content (id, workspace_id, filename, filepath, mime_type, file_size, created_at, updated_at)
+              VALUES (?, ?, ?, ?, 'video/mp4', 1, 1000, 1000)`).run('vp-real-4k', WS, big, big);
+  const bigRow = await makeReady(db.prepare('SELECT * FROM content WHERE id = ?').get('vp-real-4k'));
+  assert.equal(bigRow.status, 'ready', bigRow.error || '');
+  const bigProbe = JSON.parse(execFileSync('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_streams', path.join(config.contentDir, bigRow.filepath)]).toString());
+  assert.deepEqual([bigProbe.streams[0].width, bigProbe.streams[0].height], [1920, 1080]);
 });
 
 test('web player pins each still and answers it to the slide as poster:<id>', () => {

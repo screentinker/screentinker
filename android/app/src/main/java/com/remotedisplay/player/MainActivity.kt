@@ -271,7 +271,7 @@ class MainActivity : AppCompatActivity() {
         // A poster download or scaling cut off by the last shutdown leaves a source or a half-written
         // copy; nothing is in flight yet, so they go now (VideoPoster).
         try { contentCache.removeVideoPosterLeftovers() } catch (_: Throwable) {}
-        cacheJanitor =com.remotedisplay.player.data.CacheJanitor(java.io.File(filesDir, "content_cache"))
+        cacheJanitor = com.remotedisplay.player.data.CacheJanitor(java.io.File(filesDir, "content_cache"))
         bundleCache = com.remotedisplay.player.data.BundleCache(this)
         // #948: a slide's own photos and clips are answered from contentCache, not streamed.
         // #939: and the slide's page and fonts, so a slide plays with the server out of reach.

@@ -8,10 +8,10 @@
  * slide change. With poster= the element shows the clip's own first frame instead, and when the
  * video starts it starts on exactly that picture, so the hand-over is not visible.
  *
- * FRAME 0, ORIGINAL SIZE. Not the dashboard thumbnail: that is taken at second 2 (the picture would
- * jump when the clip starts) and scaled to thumbnail width (blurred on a screen). Each player that
- * caches it scales it to its own screen once, after the download (docs/video-poster.md); the
- * server keeps one size for everyone.
+ * FRAME 0, SCREEN SIZE. Not the dashboard thumbnail: that is taken at second 2 (the picture would
+ * jump when the clip starts) and scaled to thumbnail width (blurred on a screen). The still keeps
+ * the video's size up to 1920 on the long side. Android and native scale it to their own screen
+ * once, after the download (docs/video-poster.md); the server keeps one size for everyone.
  *
  * THE QUEUE IS THE TABLE (content_video_posters, one row per video): queued -> running -> ready |
  * failed. source_file and source_revision bind the still to the bytes it was taken from, so a
@@ -34,7 +34,8 @@ const { LOCAL_ROWS_SQL, isCopiedWorkspace } = require('./replica-proxy');
 const FILE_RE = /^stp_[a-f0-9]{20}_[a-f0-9]{12}\.jpg$/;
 const PART_RE = /^stp_[a-f0-9]{20}_[a-f0-9]{12}\.part\.jpg$/;
 // Bump when the extraction changes, so existing stills are taken again from the same video.
-const EXTRACT_REVISION = 1;
+// 2: the long side is capped at POSTER_MAX_SIDE, and only container formats are read.
+const EXTRACT_REVISION = 2;
 const MAX_ATTEMPTS = 3;
 const EXTRACT_TIMEOUT_MS = 30000;
 // The boot backfill queues at most this many videos per pass; the rest follow on the next pass.
@@ -88,11 +89,30 @@ function removeFile(filename) {
   if (!filename) return;
   const name = path.basename(String(filename));
   if (!FILE_RE.test(name) && !PART_RE.test(name)) return;
+  seen.delete(name);
   try { fs.unlinkSync(path.join(config.contentDir, name)); } catch (_) { /* already gone */ }
 }
 
+/*
+ * Is the still on disk? Asked for every slide video on every payload build and slide render, so a
+ * file seen there is trusted for SEEN_TTL_MS: an uploads dir on a network share (SMB) would block
+ * the event loop on a stat each time. removeFile forgets it at once; a file that vanished some
+ * other way is noticed within the minute, and until then GET answers 404 when it sends the file.
+ */
+const SEEN_TTL_MS = 60 * 1000;
+const SEEN_MAX = 5000;
+const seen = new Map();   // file name -> when it was last seen on disk
 function fileExists(name) {
-  return !!name && FILE_RE.test(name) && fs.existsSync(path.join(config.contentDir, name));
+  if (!name || !FILE_RE.test(name)) return false;
+  const at = seen.get(name);
+  if (at && Date.now() - at < SEEN_TTL_MS) return true;
+  const ok = fs.existsSync(path.join(config.contentDir, name));
+  if (!ok) seen.delete(name);
+  else {
+    if (seen.size >= SEEN_MAX) seen.clear();
+    seen.set(name, Date.now());
+  }
+  return ok;
 }
 
 // ---------------------------------------------------------------- queue rows
@@ -145,9 +165,28 @@ function ensureForMedia(media) {
   }
 }
 
-/** At upload and after a replace: queue the new video's poster. Never throws. */
+/*
+ * The slide widgets of the video's workspace that show it. Only slides ever show a still, so the
+ * upload hook and the backfill leave every other video alone: no CPU, disk or storage-backend
+ * download for stills nothing would show. The LIKE only narrows the rows; slideContentIds decides.
+ * Slide-kind templates and anything this misses are queued on demand by the payload builder
+ * (ensureForMedia).
+ */
+function slideWidgetsUsing(content) {
+  if (!content || !content.id || !content.workspace_id) return [];
+  const { slideContentIds } = require('./slide-media');
+  const rows = db.prepare("SELECT id, config FROM widgets WHERE workspace_id = ? AND widget_type = 'slide' AND config LIKE ? LIMIT 200")
+    .all(content.workspace_id, `%"${content.id}"%`);
+  return rows.filter((r) => {
+    try { return slideContentIds(JSON.parse(r.config || '{}')).includes(content.id); } catch (_) { return false; }
+  });
+}
+
+/** After a replace (and at upload): queue the video's poster when a slide shows it. Never throws. */
 function onContentIngested(content) {
-  try { ensure(content); } catch (e) { console.warn(`[video-poster] queue failed for ${content && content.id}: ${e.message}`); }
+  try {
+    if (isEligible(content) && slideWidgetsUsing(content).length) ensure(content);
+  } catch (e) { console.warn(`[video-poster] queue failed for ${content && content.id}: ${e.message}`); }
 }
 
 /**
@@ -246,18 +285,24 @@ async function tick() {
 }
 
 /*
- * ffmpeg reads only the local file (no network protocols), decodes the first frame and writes it
- * as a JPEG at the video's display size: rotation is applied (ffmpeg's default autorotate), and a
- * non-square pixel aspect ratio is turned into square pixels so the still has the shape the video
- * plays at. One thread, so a 4K clip does not take every core of a small server.
+ * ffmpeg reads only the local file (no network protocols) and only as a video container: the
+ * demuxer list keeps an upload from being parsed as an HLS or concat manifest that names other
+ * files (the same rule as stream-audio.js LOCAL_IN). It decodes the first frame and writes it as a
+ * JPEG at the video's display shape: rotation is applied (ffmpeg's default autorotate), and a
+ * non-square pixel aspect ratio is turned into square pixels. The long side is capped at
+ * POSTER_MAX_SIDE, so an older TV that shows the still next to the video never decodes a 4K JPEG.
+ * One thread, so a 4K clip does not take every core of a small server.
  */
+const POSTER_MAX_SIDE = 1920;
+const VIDEO_FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,asf,flv,ogg';
 function ffmpegArgs(src, out) {
+  const fit = `min(1,${POSTER_MAX_SIDE}/max(iw*sar,ih))`;
   return [
     '-hide_banner', '-nostdin', '-y', '-loglevel', 'error',
-    '-protocol_whitelist', 'file,pipe', '-threads', '1',
+    '-protocol_whitelist', 'file,pipe', '-format_whitelist', VIDEO_FORMATS, '-threads', '1',
     '-i', src,
     '-an', '-sn', '-dn', '-frames:v', '1',
-    '-vf', "scale='trunc(iw*sar/2)*2':'trunc(ih/2)*2',setsar=1",
+    '-vf', `scale='trunc(iw*sar*${fit}/2)*2':'trunc(ih*${fit}/2)*2',setsar=1`,
     '-q:v', '2', '-f', 'image2', '-update', '1', out,
   ];
 }
@@ -319,18 +364,9 @@ function pushFor(contentId) {
   if (!pushFn) return;
   try {
     const content = db.prepare('SELECT id, workspace_id FROM content WHERE id = ?').get(contentId);
-    if (!content || !content.workspace_id) return;
-    const { slideContentIds } = require('./slide-media');
     const { devicesPlayingWidget } = require('./devices-playing');
     const ids = new Set();
-    const rows = db.prepare('SELECT id, config FROM widgets WHERE workspace_id = ? AND config LIKE ? LIMIT 200')
-      .all(content.workspace_id, `%"${content.id}"%`);
-    for (const r of rows) {
-      let cfg;
-      try { cfg = JSON.parse(r.config || '{}'); } catch (_) { continue; }
-      if (!slideContentIds(cfg).includes(content.id)) continue;
-      for (const d of devicesPlayingWidget(r.id)) ids.add(d);
-    }
+    for (const r of slideWidgetsUsing(content)) for (const d of devicesPlayingWidget(r.id)) ids.add(d);
     if (ids.size) pushFn([...ids]);
   } catch (error) { console.warn(`[video-poster] playlist push failed: ${error.message}`); }
 }
@@ -365,21 +401,32 @@ function sweepOrphans() {
 }
 
 /*
- * Videos uploaded before this existed (or while ffmpeg was missing) get a row; failures with
- * attempts left go back in the queue. Bounded per pass, so a large library is healed over a few
- * passes rather than flooding the table at once.
+ * Videos that slides already showed before this existed (or while ffmpeg was missing) get a row;
+ * failures with attempts left go back in the queue. Only videos a slide of the same workspace shows
+ * (slideWidgetsUsing has why), and at most BACKFILL_BATCH per pass, so a large library is healed
+ * over a few passes rather than flooding the table at once.
  */
 function backfill() {
   let queued = 0;
   try {
-    // security-ok(sql-dynamic): only constant text, BACKFILL_BATCH and MAX_ATTEMPTS are module constants and LOCAL_ROWS_SQL is a fixed fragment with a literal alias (lib/replica-proxy.js)
-    const rows = db.prepare(`SELECT c.id, c.workspace_id, c.filepath, c.mime_type, c.remote_url, c.updated_at, c.created_at
+    const { slideContentIds } = require('./slide-media');
+    const wanted = new Map();   // content id -> the workspace of the slide that shows it
+    // security-ok(sql-dynamic): only constant text and LOCAL_ROWS_SQL, a fixed fragment with a literal alias (lib/replica-proxy.js)
+    const slides = db.prepare(`SELECT w.workspace_id, w.config FROM widgets w
+       WHERE w.widget_type = 'slide' AND w.workspace_id IS NOT NULL AND ${LOCAL_ROWS_SQL('w')}`).iterate();
+    for (const w of slides) {
+      let ids;
+      try { ids = slideContentIds(JSON.parse(w.config || '{}')); } catch (_) { continue; }
+      for (const id of ids) if (!wanted.has(id)) wanted.set(id, w.workspace_id);
+    }
+    const select = db.prepare(`SELECT c.id, c.workspace_id, c.filepath, c.mime_type, c.remote_url, c.updated_at, c.created_at
         FROM content c LEFT JOIN content_video_posters p ON p.content_id = c.id
-       WHERE p.content_id IS NULL AND c.mime_type LIKE 'video/%' AND c.filepath IS NOT NULL AND c.filepath != ''
-         AND (c.remote_url IS NULL OR c.remote_url = '')
-         AND ${LOCAL_ROWS_SQL('c')}
-       LIMIT ${BACKFILL_BATCH}`).all();
-    for (const c of rows) if (ensure(c) === 'queued') queued++;
+       WHERE c.id = ? AND c.workspace_id = ? AND p.content_id IS NULL AND c.mime_type LIKE 'video/%'`);
+    for (const [id, ws] of wanted) {
+      if (queued >= BACKFILL_BATCH) break;
+      const c = select.get(id, ws);
+      if (c && ensure(c) === 'queued') queued++;
+    }
     // security-ok(sql-dynamic): only constant text, BACKFILL_BATCH and MAX_ATTEMPTS are module constants and LOCAL_ROWS_SQL is a fixed fragment with a literal alias (lib/replica-proxy.js)
     db.prepare(`UPDATE content_video_posters SET status = 'queued', error = NULL, updated_at = strftime('%s','now')
                  WHERE status = 'failed' AND attempts < ${MAX_ATTEMPTS} AND ${LOCAL_ROWS_SQL('content_video_posters')}`).run();
@@ -409,12 +456,13 @@ function resetForTest({ extract = null } = {}) {
   pushFn = null;
   extractFn = extract;
   tools = null;
+  seen.clear();
   jobs.clear();
   running.clear();
 }
 
 module.exports = {
-  FILE_RE, EXTRACT_REVISION, MAX_ATTEMPTS,
+  FILE_RE, EXTRACT_REVISION, MAX_ATTEMPTS, POSTER_MAX_SIDE,
   isEligible, ensure, ensureForMedia, onContentIngested, posterFor, posterUrlFor, servePath, ffmpegArgs,
   removeFor, sweepOrphans, backfill, start,
   _resetForTest: resetForTest,
