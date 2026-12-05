@@ -146,7 +146,7 @@ describe content rendering. They are informational, and shown to the operator in
 
 | capability | Android | Web | Tizen | BrightSign | Raspberry Pi (native) | Windows (native) |
 |---|---|---|---|---|---|---|
-| `playback.video` | ✅ ExoPlayer (`MediaPlayerManager`) | ✅ `<video>` | ✅ AVPlay | ✅ hardware plane | ✅ QtMultimedia `MediaPlayer` (GStreamer on Bookworm, FFmpeg on Trixie); needs `gstreamer1.0-libav` for H.264/AAC (a Depends) | ✅ as Pi — shared engine (QtMultimedia `MediaPlayer`, Qt's Windows media backend); ❓ codec coverage not yet run on Windows |
+| `playback.video` | ✅ ExoPlayer (`MediaPlayerManager`) | ✅ `<video>` | ✅ AVPlay | ✅ hardware plane | ✅ QtMultimedia `MediaPlayer` (GStreamer on Bookworm, FFmpeg on Trixie); needs `gstreamer1.0-libav` for H.264/AAC (a Depends) | ✅ as Pi — shared engine (QtMultimedia `MediaPlayer`, Qt's Windows media backend); H.264 decodes (PySide6 6.8.3: `QMediaFormat` lists it, a test clip played, 2026-12-05). Video **inside a slide** is QtWebEngine's, which has no H.264 here: see "Slide video as WebM" below |
 | `playback.image` | ✅ `ImageLoader` | ✅ | ✅ | ✅ | ✅ QML `Image`, decoded at surface size (e2e) | ✅ as Pi — shared engine |
 | `playback.widget` | ✅ WebView | ✅ iframe | ✅ iframe | ✅ iframe | ✅ `WebEngineView`, same-URL reuse like Android (e2e: clock widget in a zone) | ✅ as Pi — shared engine (`WebEngineView`) |
 | `playback.youtube` | ✅ WebView embed | ✅ IFrame API | ✅ iframe embed | ✅ IFrame API | ✅ Android's embed wrapper byte-for-byte, `screentinker.com` base; live mute via the IFrame API | ✅ as Pi — shared engine |
@@ -256,6 +256,19 @@ fetches are never reused, and offline every face was status "error". The slide n
 paths it uses (`FONT_SCRIPT`, `st-slide-fonts`); the player fetches them same-origin through the
 worker, which keeps them (`rd-fonts-v1`, cache-first, spared by activate), and sends back those that
 failed; the frame adds them as `FontFace`s. `slide-media-offline-e2e` asserts the Inter face offline.
+
+**Slide video as WebM on the native Windows player.** A slide's clips play in QtWebEngine, and the
+QtWebEngine of the PySide6 wheels (the Windows installer bundles them) is built without proprietary
+codecs: `canPlayType('video/mp4; codecs="avc1.42E01E"')` is `""`, and an H.264 clip in a slide never
+plays, with nothing in the log. Measured 2026-12-05 on the installed v3.3.0 Windows player (the clip
+never started in 35 s of screenshots). Debian's QtWebEngine 6.8.2 (the `.deb`, so Linux and Pi) has
+H.264 and played the same slide. The native player now probes its engine at start
+(`ui/codec_probe.py`) and on "no H.264, VP9 yes" declares `playback.slide_video_webm`; the server then
+makes a VP9 copy of each uploaded non-WebM slide clip for that screen through the TV-safe copy queue
+(`lib/video-variants.js` kind `webm`, [tv-safe-video.md](tv-safe-video.md)) and names it in that
+screen's `widget_media` and slide page. Only the native player declares it; every other player's
+slide engine plays H.264 and is unchanged. Tests: `video-variants-slide-webm.test.js`,
+`native/tests/test_slide_video_webm.py`.
 
 **Slide element conditions ("show this element when").** No player code: the condition, the field
 values and the screen's zone travel in the slide page (`/api/widgets/:id/render?device=`), which

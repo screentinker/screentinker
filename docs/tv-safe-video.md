@@ -31,6 +31,29 @@ While a copy is being made, a Tizen TV says so on screen ("preparing a TV-friend
 automatically once ready") and switches to the copy by itself when it is ready. If the server cannot
 make one (no ffmpeg, switched off, failed, monthly allowance used up) the TV says that instead.
 
+## Slide videos on the native Windows player (WebM copies)
+
+The native player shows slides in its built-in Chromium (QtWebEngine). On **Windows** that engine
+comes from the PySide6 packages, which Qt builds **without H.264**: a video inside a slide (a video
+element or a background video) in the usual MP4/H.264 format never plays there, and nothing on the
+screen or in the log says why. Videos played as their own playlist item are not affected (they play
+through Qt's media player, which decodes H.264). The Linux and Raspberry Pi package uses Debian's
+build of the same engine, which has H.264, so it is not affected either.
+
+So the native player asks its own engine at start whether it plays H.264. When it does not but plays
+VP9, it declares the `playback.slide_video_webm` capability, and for that screen only:
+
+- every uploaded video in its slides that is not already WebM gets a **WebM copy** (VP9 + Opus, any
+  shape, longest side at most 1920, never enlarged), made by the same queue as the TV copies, with
+  the same CPU gates, time window and monthly allowance;
+- once the copy is ready, the slide names the copy for that screen, and the player downloads and
+  keeps it for offline playback like the slide's other media. Until then the slide stays as it was.
+
+Other screens keep the original file and cost no extra encoding. WebM is encoded in software
+(`libvpx-vp9` at real-time speed); the hardware encoders above are H.264 only. Uploading slide videos
+as WebM avoids the copy altogether. The content details show the copy's state as **WebM copy for
+slides**.
+
 ## "Already rotated for portrait screens"
 
 If you prefer to rotate the video yourself (for example, export it from your editor as a landscape
@@ -98,7 +121,8 @@ is missing.
 
 ## Storage, export and deletion
 
-Copies are stored next to the original (`stv_<content>_<kind>_<random>.mp4` in the content folder),
+Copies are stored next to the original (`stv_<content>_<kind>_<random>.mp4` in the content folder,
+`.webm` for the WebM copy of a slide video),
 served by `GET /api/content/:id/variant/:kind` with the same access rule as the original file.
 Like thumbnails, they do not count towards the storage allowance. They are a cache: they are not part
 of an organization export (the new server makes its own when its screens need them), and they are
@@ -117,3 +141,10 @@ removes any copy whose video is gone.
   turned copy in the unrotated `#flatVideo` layer.
 - A player opts in by declaring `playback.video_variants` and building
   `/api/content/:id/variant/:kind?rev=…` from `video_variants`.
+- WebM copies of slide videos (kind `webm`): a player declares `playback.slide_video_webm` (the
+  native player does after `native/screentinker_native/ui/codec_probe.py` found no H.264 in its
+  QtWebEngine). `stampSlideMedia` (lib/video-variants.js) queues the copy and, once it is ready,
+  rewrites that screen's `widget_media` entry to `{ content_id, filepath: <copy>, content_rev: <copy
+  rev>, mime_type: 'video/webm', variant: 'webm' }`, which also moves `widget_rev`; the slide render
+  with `?device=` names the same file (`routes/widgets.js slideVideoAware`). The native player caches
+  it as `<content_id>_webm` and fetches it from `/api/content/:id/variant/webm`.
