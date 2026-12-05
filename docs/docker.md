@@ -139,6 +139,20 @@ Docker's bridge networks, and from Cloudflare's
 published ranges, so client IPs in logs and rate limits are right behind any of those. With the
 proxy on the same host you can publish the port on loopback only: `ports: ["127.0.0.1:3001:3001"]`.
 
+### Behind a login proxy
+
+You can put a login proxy in front of the whole instance (Authentik, oauth2-proxy, Authelia or any
+forward-auth setup that lets a request through only after sign-in).
+
+- **The dashboard works behind it.** Previews of slides, widgets, kiosk pages and templates run in
+  sandboxed frames, and the browser sends no proxy cookie with their requests. The dashboard
+  fetches the media, fonts and API data such a frame needs with its own signed-in session and
+  hands them to the frame. The same applies to the web player opened in a signed-in browser
+  tab as a preview. Nothing needs to be configured for this.
+- **Screens need a way to the server that does not go through the proxy.** A player cannot sign
+  in to the proxy, so paired screens must reach the server directly, for example over a VPN or
+  on the LAN, with a server URL that points at that address.
+
 ## 5. Serving the Android APK
 
 Android screens update themselves from `/download/apk`. Download `ScreenTinker.apk` from the
