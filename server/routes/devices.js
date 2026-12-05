@@ -932,7 +932,7 @@ router.put('/:id', (req, res) => {
   const device = checkDeviceOwnership(req, res);
   if (!device) return;
 
-  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video, preview_mode, remote_enabled, terminal_enabled, os_update_policy, os_update_time } = req.body;
+  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video, preview_mode, remote_enabled, terminal_enabled, os_update_policy, os_update_time, preload_mode } = req.body;
   // Who may take a picture of this screen (lib/device-preview.js): auto, manual or off.
   let previewMode;
   if (preview_mode !== undefined) {
@@ -1050,6 +1050,16 @@ router.put('/:id', (req, res) => {
       return res.status(403).json({ error: 'Only a workspace admin can switch the terminal of a screen.' });
     }
     updates.push('terminal_enabled = ?'); values.push(terminal_enabled ? 1 : 0);
+  }
+  // Preload the next item (lib/preload-mode.js). null or '' is "Standard" (the player's own
+  // behaviour from before the setting); an unknown value is refused, never stored as "off".
+  if (preload_mode !== undefined) {
+    const mode = require('../lib/preload-mode').parsePreloadMode(preload_mode);
+    if (mode === undefined) return res.status(400).json({ error: `preload_mode must be one of ${require('../lib/preload-mode').PRELOAD_MODES.join(', ')} or null` });
+    updates.push('preload_mode = ?'); values.push(mode);
+    // What the player last reported doing was for the old choice: forget it until it reports again,
+    // so the dashboard never shows a stale "prepares less than chosen".
+    if (mode !== (device.preload_mode || null)) updates.push('preload_effective = NULL');
   }
   // #12 scheduled reboot: device-local "HH:MM" (null/'' clears -> off). Reset the
   // once-per-day guard on any change so a newly-set time can still fire later today.
@@ -1218,7 +1228,7 @@ router.put('/:id', (req, res) => {
      * one until it next reconnected. Push now (or queue for an offline screen). The group push
      * above already sent this screen a fresh payload when dynOps is set.
      */
-    const payloadFields = [orientation, timezoneValue, background_color, default_content_id, layout_id, native_video];
+    const payloadFields = [orientation, timezoneValue, background_color, default_content_id, layout_id, native_video, preload_mode];
     if (!dynOps.length && payloadFields.some((v) => v !== undefined)) {
       groupRules.pushTo(req.app.get('io'), [req.params.id]);
     }

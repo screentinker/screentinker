@@ -164,6 +164,13 @@ function render(device, telemetry) {
     activeLayoutIdOf: (d) => (d && d.layout_id) || null,
     layoutSourceNote: () => '',
     localStorage: { getItem: () => null, setItem: () => {} },
+    // "Preload the next item" (docs/player-preload.md). Mirrors preloadSupported() in
+    // device-detail.js: Android, the web player family and the native players, through the stubs
+    // above. The label is wording only, covered in test/device-preload-mode.test.js.
+    PRELOAD_STAGES: ['off', 'images', 'all'],
+    preloadSupported: (d) => sandbox.isAndroidDevice(d) || sandbox.isWebDevice(d) || sandbox.isNativeDevice(d),
+    preloadStandardLabel: () => 'device.preload.standard',
+    preloadEffectiveNote: () => '',
     // Role gate (a workspace viewer sees no Reload Player). Overridable per render for that test.
     canEditWorkspace: () => render.canEdit !== false,
     // Admin-only tools (Terminal tab, Change server URL). Overridable per render, like canEdit.
@@ -1084,4 +1091,13 @@ test('#720 net.wifi alone is enough for the Controls tab to appear', () => {
   const html = render({ client_type: 'apk', android_version: '10', capabilities: ['playback.video', 'net.wifi'] });
   assert.ok(html.includes('data-tab="controls"'), 'the tab is there');
   assert.ok(has(html, 'wifiHost'), 'with the Wi-Fi section in it');
+});
+
+test('the preload select is offered to the players that act on it, and only those', () => {
+  for (const [name, d] of [['Android', ANDROID_FULL], ['web', WEB], ['Pi', PI], ['Windows', WIN]]) {
+    assert.ok(has(render(d), 'preloadModeSelect'), `a ${name} player gets it`);
+  }
+  for (const [name, d] of [['Tizen', TIZEN], ['BrightSign', BRIGHTSIGN], ['Roku', ROKU]]) {
+    assert.equal(has(render(d), 'preloadModeSelect'), false, `not a ${name}, whose player ignores the setting`);
+  }
 });
