@@ -122,6 +122,9 @@ const NEVER_COPY = Object.freeze({
   offline_reason: 'state', offline_reason_at: 'state', offline_detail: 'state', offline_alert_heartbeat: 'state',
   offline_cache: 'state', offline_cache_at: 'state', reboot_last_date: 'state', sort_order: 'state',
   ota_status: 'state', ota_target_version: 'state', ota_attempts: 'state', ota_updated_at: 'state', ota_channel_served: 'state',
+  os_health: 'state', os_health_at: 'state', os_update_last_date: 'state',
+  // The OS update policy is about THIS panel's operating system, so it stays with the hardware.
+  os_update_policy: 'panel', os_update_time: 'panel',
   ota_enabled: 'panel', ota_beta: 'panel', ignore_battery: 'panel', storage_direct_fetch: 'panel', audience_enabled: 'panel',
 });
 

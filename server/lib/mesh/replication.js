@@ -160,6 +160,7 @@ const DEVICE_VOLATILE = Object.freeze([
   'hardware_edid', 'capabilities', 'trigger_status', 'trigger_status_at', 'capture_mode',
   'updated_at', 'tier', 'foreign_device_owner', 'can_write_settings', 'media_volume',
   'system_brightness', 'window_brightness', 'screen_off_timeout_ms', 'offline_cache', 'offline_cache_at',
+  'os_health', 'os_health_at', 'os_update_last_date',
 ]);
 
 /**

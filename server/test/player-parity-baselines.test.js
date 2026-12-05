@@ -117,6 +117,14 @@ const SRC = {
   ].map(read).join('\n'),
   tizen: ['tizen/js/app.js', 'tizen/js/device-control.js', 'tizen/js/capabilities.js'].map(readShipped).join('\n'),
   brightsign: ['brightsign/st-bridge.js', 'brightsign/autorun.brs'].map(read).join('\n'),
+  // The native Pi / Windows player: commands are `def _cmd_<name>` methods on the app, capabilities
+  // are declared in capabilities.py and by each OS backend's extra_capabilities().
+  native: [
+    'native/screentinker_native/app.py',
+    'native/screentinker_native/capabilities.py',
+    'native/screentinker_native/platform/linux/ops.py',
+    'native/screentinker_native/platform/windows/ops.py',
+  ].map(read).join('\n'),
 };
 
 /*
@@ -144,6 +152,7 @@ function assertBaseline(family, capability, playerCan, { claimedMsg, missingMsg 
  * button by construction — the socket delivers it and the handler falls off the end.
  */
 function handles(player, command) {
+  if (player === 'native') return new RegExp(`\\bdef _cmd_${command}\\(`).test(SRC.native);
   const src = player === 'brightsign' ? SRC.brightsign + SRC.web : SRC[player];
   // Kotlin `"reboot" ->`, JS `case 'reboot':`, JS `type === 'reboot'`, `data.type === 'reboot'`.
   return new RegExp(`['"]${command}['"]`).test(src);
@@ -173,7 +182,7 @@ test('THE DEAD-BUTTON RULE: every gated command is handled by some player', () =
   // Not "by every player" — display.power is Android/Tizen/BrightSign and that is correct. But a
   // command NO player names cannot do anything for anyone, and the capability gating it is a lie
   // wherever it is declared.
-  const players = ['android', 'web', 'tizen', 'brightsign'];
+  const players = ['android', 'web', 'tizen', 'brightsign', 'native'];
   for (const cmd of Object.keys(caps.COMMAND_CAPABILITY)) {
     const who = players.filter((p) => handles(p, cmd));
     assert.ok(who.length > 0, `no player has a branch for command '${cmd}' — it is a dead button everywhere`);

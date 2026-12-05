@@ -133,6 +133,32 @@ GET /download/pi   → the .deb (Content-Disposition carries the real filename; 
 - The device should verify `sha256` before installing and report the new version on its next
   register; the no-progress breaker stops offering a version the device keeps failing to install.
 
+## 5. Device health and OS updates (`system.os_update`)
+
+A packaged player on an apt system declares `system.os_update` and reports `device:os-health`
+(system/os_health.py, parsing in logic/os_health.py) about 90 seconds after it starts, every 6 hours,
+and when the dashboard sends `os_health_check`:
+
+- pending OS updates and how many are security updates (`apt list --upgradable`; the package lists
+  are refreshed through the helper's `apt-refresh` verb at most once a day);
+- whether the OS needs a reboot. Raspberry Pi OS does not create `/run/reboot-required` when it
+  installs a kernel, so a newer installed kernel of the running flavour (`/lib/modules`) counts too;
+- the firmware's power flags (`vcgencmd get_throttled`): under-voltage now or since boot, throttling;
+- how the last OS upgrade went (`/var/lib/screentinker-pi-os/last-upgrade.json`, written by the helper).
+
+The server keeps a sanitised copy (`devices.os_health`) and turns it, with disk and temperature from
+telemetry, into the warnings on the screen page and the badge on the screens list.
+
+`os_update` (`mode` = `security` | `all`, admin-only) runs `st-helper os-upgrade <mode> reboot` as a
+detached systemd unit: `apt-get upgrade --with-new-pkgs` (never `full-upgrade`, which may remove a
+package) or, for `security`, only the packages from a security suite, chosen by the helper. It
+reboots afterwards only if the OS needs it. The screen keeps playing while packages install.
+
+**Policy.** Each screen (or a group, for screens without their own) follows `notify` (the default:
+warn only), `security` or `all`, at a device-local maintenance time (default 03:00). The scheduler
+sends `os_update` once a day at that time to an online screen whose latest report (no older than three
+days) has something to install for its policy. Try `all` on one screen before a whole fleet.
+
 ## ❓ Open questions for the device side
 
 1. **Version string.** The check compares with semver (`ota-breaker`). A Debian revision

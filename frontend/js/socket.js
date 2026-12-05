@@ -128,6 +128,8 @@ export function connectSocket() {
   // Screenshot ready
   // Screen verification: a screen's verified/blank/frozen/... state changed (lib/screen-verify).
   dashboardSocket.on('dashboard:verification-state', (data) => emit('verification-state', data));
+  // Device health (lib/device-health.js): a screen sent a fresh OS report.
+  dashboardSocket.on('dashboard:device-health', (data) => emit('device-health', data));
   dashboardSocket.on('dashboard:screenshot-ready', (data) => {
     emit('screenshot-ready', data);
   });

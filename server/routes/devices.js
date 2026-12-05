@@ -25,6 +25,7 @@ const deviceSettings = require('../lib/device-settings'); // #150 delete+re-pair
 const { normalizeTags, parseTags } = require('../lib/content-tags');
 const groupRules = require('../lib/device-group-rules');
 const playerCapabilities = require('../lib/player-capabilities');
+const deviceHealth = require('../lib/device-health');
 const { latestTelemetryIdSql, latestScreenshotIdSql } = require('../lib/latest-row'); // #788
 
 // List devices in the caller's current workspace.
@@ -80,6 +81,10 @@ router.get('/', (req, res) => {
     // 3.0: { reason: 'trial_expired' | 'device_limit' } when the player is showing a paused card
     // because of the plan, else null. The owner used to learn this only from the screen itself.
     plan_paused: paused[d.id] || null,
+    // Device health warnings (lib/device-health.js) for the badge on the screen card: OS updates,
+    // reboot needed, power, disk and temperature. The full report is on GET /:id.
+    health_warnings: deviceHealth.healthWarnings(deviceHealth.parseStored(d.os_health), d.os_health_at, d),
+    os_health: undefined,
   })));
 });
 
@@ -625,7 +630,13 @@ router.get('/:id', (req, res) => {
   let resolved_layout = null;
   try { resolved_layout = require('../lib/resolve-device-playlist').resolvedLayoutInfo(req.params.id); } catch (_) { resolved_layout = null; }
 
-  res.json({ ...stripDeviceSecrets(device), tags: parseTags(device.tags), group_ids: groupIdsByDevice([device.id])[device.id] || [], local_weather: require('../lib/local-conditions').readingFor(device), capabilities, edid, telemetry, diagnostic_logs_latest, screenshot, assignments, active_layout_zones, resolved_layout, playlist_status, playlist_has_published, uptimeData, statusLog, deviceEvents, ...mirrorFields(device) });
+  // Device health: the player's latest OS report, the warnings it adds up to, and the OS update
+  // policy this screen actually follows (its own, its group's, or the default).
+  const dh = require('../lib/device-health');
+  const os_health = dh.parseStored(device.os_health);
+  const health_warnings = dh.healthWarnings(os_health, device.os_health_at, telemetry[0] || null);
+  const os_update_effective = dh.effectiveOsUpdate(db, device);
+  res.json({ ...stripDeviceSecrets(device), tags: parseTags(device.tags), group_ids: groupIdsByDevice([device.id])[device.id] || [], local_weather: require('../lib/local-conditions').readingFor(device), capabilities, edid, telemetry, os_health, health_warnings, os_update_effective, diagnostic_logs_latest, screenshot, assignments, active_layout_zones, resolved_layout, playlist_status, playlist_has_published, uptimeData, statusLog, deviceEvents, ...mirrorFields(device) });
 });
 
 /*
@@ -876,7 +887,7 @@ router.put('/:id', (req, res) => {
   const device = checkDeviceOwnership(req, res);
   if (!device) return;
 
-  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video } = req.body;
+  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video, os_update_policy, os_update_time } = req.body;
   // Where the screen is (lib/local-conditions.js). Both coordinates or neither; both null clears.
   let locUpdate = null;
   if (req.body.latitude !== undefined || req.body.longitude !== undefined || req.body.location_label !== undefined) {
@@ -986,6 +997,24 @@ router.put('/:id', (req, res) => {
     }
     updates.push('reboot_schedule = ?'); values.push(val);
     updates.push('reboot_last_date = ?'); values.push(null);
+  }
+  // OS updates (lib/device-health.js): null/'' = follow the group (or 'notify'). Changing either
+  // resets the once-per-day guard, the same as the reboot time above.
+  if (os_update_policy !== undefined) {
+    const v = os_update_policy === '' ? null : os_update_policy;
+    if (v !== null && !require('../lib/device-health').validPolicy(v)) {
+      return res.status(400).json({ error: "os_update_policy must be 'notify', 'security', 'all' or null" });
+    }
+    updates.push('os_update_policy = ?'); values.push(v);
+    updates.push('os_update_last_date = ?'); values.push(null);
+  }
+  if (os_update_time !== undefined) {
+    const v = os_update_time === '' ? null : os_update_time;
+    if (v !== null && !require('../lib/device-health').validTime(v)) {
+      return res.status(400).json({ error: 'os_update_time must be "HH:MM" (24h) or null' });
+    }
+    updates.push('os_update_time = ?'); values.push(v);
+    updates.push('os_update_last_date = ?'); values.push(null);
   }
   if (normTags !== undefined) { updates.push('tags = ?'); values.push(JSON.stringify(normTags)); }
   if (locUpdate) for (const [k, v] of Object.entries(locUpdate)) { updates.push(`${k} = ?`); values.push(v); }

@@ -421,6 +421,53 @@ test('device WS: device:ota-status persists the fields; a foreign device_id is a
   assert.equal(dev.body.ota_attempts, 3, 'and the foreign-id event did not overwrite it');
 });
 
+// Device health (lib/device-health.js): device:os-health is stored sanitised and comes back on the
+// device read with the warnings it adds up to; a foreign device_id is a no-op. The OS update policy
+// is validated on PUT.
+function deviceEmitSeq(payload, event, events, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    const sock = ioClient(`${BASE}/device`, { transports: ['websocket'], reconnection: false, forceNew: true });
+    const finish = () => { try { sock.close(); } catch { /* */ } resolve(); };
+    sock.on('connect', () => sock.emit('device:register', payload));
+    sock.on('device:registered', () => { for (const e of events) sock.emit(event, e); setTimeout(finish, 500); });
+    sock.on('device:auth-error', finish);
+    setTimeout(finish, timeoutMs);
+  });
+}
+test('device WS: device:os-health is stored sanitised and read back with its warnings', async () => {
+  await deviceEmitSeq(
+    { device_id: S.deviceId, device_token: S.deviceToken, device_info: { app_version: 'test' } },
+    'device:os-health',
+    [
+      { device_id: S.deviceId, health: { os: 'Debian GNU/Linux 13 (trixie)', updates: 491, security_updates: 6,
+        security_packages: ['libevent-2.1-7t64', '<b>x</b>'], reboot_required: true, power: { undervoltage_seen: true },
+        injected: 'dropped', checked_at: 1 } },
+      { device_id: 'nope-not-a-device', health: { updates: 1 } },
+    ]);
+  const dev = await jfetch(`/api/devices/${S.deviceId}`, auth(S.jwt));
+  assert.equal(dev.body.os_health.updates, 491);
+  assert.deepEqual(dev.body.os_health.security_packages, ['libevent-2.1-7t64']);
+  assert.equal('injected' in dev.body.os_health, false);
+  assert.deepEqual(dev.body.health_warnings.map((w) => w.code), ['undervoltage_seen', 'reboot_required', 'os_security_updates']);
+  assert.deepEqual(dev.body.os_update_effective, { policy: 'notify', time: '03:00', source: 'default' });
+  const list = await jfetch('/api/devices', auth(S.jwt));
+  const row = list.body.find((d) => d.id === S.deviceId);
+  assert.equal(row.health_warnings.length, 3, 'the list carries the warnings for the badge');
+  assert.equal(row.os_health, undefined, 'but not the whole report');
+});
+test('device PUT: the OS update policy and time are validated, and read back as effective', async () => {
+  const bad = await jfetch(`/api/devices/${S.deviceId}`, { method: 'PUT', ...auth(S.jwt), body: JSON.stringify({ os_update_policy: 'yolo' }) });
+  assert.equal(bad.status, 400);
+  const badT = await jfetch(`/api/devices/${S.deviceId}`, { method: 'PUT', ...auth(S.jwt), body: JSON.stringify({ os_update_time: '25:00' }) });
+  assert.equal(badT.status, 400);
+  const ok = await jfetch(`/api/devices/${S.deviceId}`, { method: 'PUT', ...auth(S.jwt), body: JSON.stringify({ os_update_policy: 'security', os_update_time: '04:15' }) });
+  assert.equal(ok.status, 200);
+  const dev = await jfetch(`/api/devices/${S.deviceId}`, auth(S.jwt));
+  assert.deepEqual(dev.body.os_update_effective, { policy: 'security', time: '04:15', source: 'device' });
+  const clear = await jfetch(`/api/devices/${S.deviceId}`, { method: 'PUT', ...auth(S.jwt), body: JSON.stringify({ os_update_policy: '', os_update_time: null }) });
+  assert.equal(clear.status, 200);
+});
+
 // ───────────────────────── TIER 4: #92 FOLLOW-UP COVERAGE ─────────────────────────
 // The non-security gaps named in the self-review (issue #92): the gap-fix fields + the
 // cross-tenant guard (the security-relevant one), docs serving, and the token lifecycle

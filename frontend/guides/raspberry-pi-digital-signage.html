@@ -123,6 +123,22 @@
     (<a href="https://github.com/screentinker/screentinker/issues/487" target="_blank" rel="noopener">#487</a>).
     Reports with your Pi model and OS version help.</p>
 
+    <h3 id="device-health">Device health and OS updates (native player)</h3>
+    <p>The native player tells the dashboard what the Pi itself needs. The screen's page shows a
+    <strong>Device health</strong> card, and the screens list shows a badge when something needs attention:</p>
+    <ul>
+      <li><strong>OS updates:</strong> how many are pending, and how many of them are security fixes.</li>
+      <li><strong>Reboot needed:</strong> after a kernel update, the new kernel only runs after a reboot.</li>
+      <li><strong>Power:</strong> under-voltage or throttling. A weak power supply makes a Pi glitch in ways that look like a player problem. Use the official supply.</li>
+      <li><strong>Disk and temperature:</strong> low free space, or running hot.</li>
+    </ul>
+    <p>Under <strong>Settings &rarr; OS updates</strong>, pick what each screen does (or set it on a group):
+    <strong>Notify only</strong> (the default), <strong>Security updates automatically</strong>, or
+    <strong>All updates automatically</strong>, at a maintenance time on the screen's own clock (03:00 if
+    left blank). The Pi keeps playing while updates install, and reboots afterwards only if the update
+    needs it. <strong>Check now</strong> and <strong>Install</strong> buttons on the card do the same on demand.
+    Try automatic "All updates" on one screen before turning it on for a whole fleet.</p>
+
     <h2>Step 3: Pair the Pi to your dashboard</h2>
     <p>Sign in to <a href="/app#/login">your ScreenTinker dashboard</a> and click <strong>+ Add Display</strong>. Enter the 6-digit code shown on the Pi and give the display a name (e.g. "Lobby TV"). The Pi will switch from the pairing screen to "Waiting for content".</p>
 
