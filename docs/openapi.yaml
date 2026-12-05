@@ -1981,7 +1981,7 @@ paths:
               schema: { type: string, format: binary }
         '401': { description: Missing or invalid credential. }
         '403': { description: The token scope cannot perform a read. }
-        '404': { description: No such device in this workspace, or no screenshot available. }
+        '404': { description: 'No such device in this workspace, or no screenshot available.' }
 
   /devices/{id}/command:
     post:
