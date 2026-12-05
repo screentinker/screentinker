@@ -1960,6 +1960,29 @@ paths:
         '404': { description: No such device. }
         '429': { description: Rate limit exceeded. }
 
+  /devices/{id}/screenshot:
+    get:
+      tags: [devices]
+      summary: Latest screenshot of a device
+      description: |
+        The most recent picture of what a screen is showing, as an image (JPEG): the live frame
+        when the device is online, otherwise the last stored snapshot. Send the credential in the
+        `Authorization: Bearer` header only; a `token` query parameter is not accepted. A device in
+        another workspace, an unpaired device and an unknown id all answer 404.
+        Requires scope: read.
+      x-required-scope: read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The screenshot.
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        '401': { description: Missing or invalid credential. }
+        '403': { description: The token scope cannot perform a read. }
+        '404': { description: 'No such device in this workspace, or no screenshot available.' }
+
   /devices/{id}/command:
     post:
       tags: [devices]
