@@ -1436,7 +1436,7 @@ function showEditModal(contentItem, onSave, { focus = null } = {}) {
 
   // 3.0 TV-safe video copies (server/lib/video-variants.js): for a tall video, say whether the copy
   // a Samsung TV plays is being prepared, ready or failed — and offer Retry on failure. A video in a
-  // slide shown by the native Windows player also gets a line for its WebM copy (kind 'webm').
+  // slide shown by a native desktop player without H.264 also gets a line for its WebM copy (kind 'webm').
   const tvEl = overlay.querySelector('#editTvCopies');
   const renderTvCopies = (st) => {
     const webm = st && st.slide_webm;

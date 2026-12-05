@@ -31,14 +31,16 @@ While a copy is being made, a Tizen TV says so on screen ("preparing a TV-friend
 automatically once ready") and switches to the copy by itself when it is ready. If the server cannot
 make one (no ffmpeg, switched off, failed, monthly allowance used up) the TV says that instead.
 
-## Slide videos on the native Windows player (WebM copies)
+## Slide videos on the native desktop player (WebM copies)
 
 The native player shows slides in its built-in Chromium (QtWebEngine). On **Windows** that engine
 comes from the PySide6 packages, which Qt builds **without H.264**: a video inside a slide (a video
 element or a background video) in the usual MP4/H.264 format never plays there, and nothing on the
 screen or in the log says why. Videos played as their own playlist item are not affected (they play
 through Qt's media player, which decodes H.264). The Linux and Raspberry Pi package uses Debian's
-build of the same engine, which has H.264, so it is not affected either.
+build of the same engine, which has H.264, so it is not affected either. The macOS build uses the
+same PySide6 packages as Windows, so it most likely behaves like Windows (not measured); the probe
+below decides on each screen, so neither case needs a setting.
 
 So the native player asks its own engine at start whether it plays H.264. When it does not but plays
 VP9, it declares the `playback.slide_video_webm` capability, and for that screen only:
@@ -53,6 +55,14 @@ Other screens keep the original file and cost no extra encoding. WebM is encoded
 (`libvpx-vp9` at real-time speed); the hardware encoders above are H.264 only. Uploading slide videos
 as WebM avoids the copy altogether. The content details show the copy's state as **WebM copy for
 slides**.
+
+A corporate-mandated or feed slide shown in another workspace's screens gets its copy the same way.
+The copy belongs to the slide's workspace and is made once for every screen that shows it.
+
+On hosted servers the WebM copies share the **monthly allowance** with the Samsung TV copies, and
+they are made for videos of every shape, not only portrait ones. One Windows screen showing many
+slide videos can therefore use up the allowance before a portrait copy for a Samsung TV is made.
+Uploading slide videos as WebM, or raising `VIDEO_VARIANTS_ORG_MONTHLY_MINUTES`, avoids that.
 
 ## "Already rotated for portrait screens"
 
@@ -128,6 +138,13 @@ Like thumbnails, they do not count towards the storage allowance. They are a cac
 of an organization export (the new server makes its own when its screens need them), and they are
 removed when the video is deleted or replaced (a replaced file gets new copies). A periodic sweep
 removes any copy whose video is gone.
+
+Going back to an older version after this one has run is harmless: the older version counts any WebM
+copies in a video's Samsung status line, and it never makes or plays them. Deleting a video in the
+library still removes its WebM copy. Only a copy whose video left another way (a workspace or account
+deletion, a retention sweep) stays on disk, because the older sweep only looks for `.mp4` copies; such
+files can be deleted by hand (`stv_*_webm_*.webm` in the content folder), or are removed by this
+version's sweep once it runs again.
 
 ## For developers
 

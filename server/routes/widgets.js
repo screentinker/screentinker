@@ -1340,6 +1340,33 @@ function dataResolverFor(widgetOrWorkspaceId) {
 }
 
 /*
+ * A slide (or a slide-kind template) shown on a screen whose slide engine cannot play H.264
+ * (lib/video-variants.js, kind 'webm'): its clips resolve to their ready WebM copy, the same file that
+ * screen's widget_media names. Any other screen, any other widget type, a photo, or a copy not ready
+ * yet: the plain resolver's answer.
+ *
+ * The device only has to declare the capability; it need not be in the widget's workspace. A
+ * corporate-mandated or feed slide (#488) and a platform template are rendered for screens of other
+ * workspaces, and their payload already names the copy (stampSlideMedia over widget_media, which
+ * slideMediaFor scoped to the widget). The content itself is held to imageResolverFor's rule inside
+ * slideVideoUrlFor: the widget's own workspace, or platform content for a platform template. So the
+ * id in the URL can only swap a clip the page shows anyway for that clip's copy.
+ */
+let slideDeviceStmt = null;
+function slideVideoAware(resolve, widget, deviceId) {
+  if ((widget.widget_type !== 'slide' && widget.widget_type !== 'template') || !deviceId) return resolve;
+  let device = null;
+  try {
+    slideDeviceStmt = slideDeviceStmt || db.prepare('SELECT id, workspace_id, capabilities, platform, client_type, android_version FROM devices WHERE id = ?');
+    device = slideDeviceStmt.get(String(deviceId).slice(0, 64));
+  } catch (_) { device = null; }
+  const vv = require('../lib/video-variants');
+  if (!device || !vv.wantsSlideWebm(device)) return resolve;
+  const ws = widget.workspace_id || null;
+  return (contentId) => vv.slideVideoUrlFor(contentId, device, ws) || resolve(contentId);
+}
+
+/*
  * Turn a slide's `content_id` into a URL, or into nothing.
  *
  * ⚠️ SCOPED TO THE WIDGET'S OWN WORKSPACE, AND THAT IS THE WHOLE JOB. The id comes out of a config
@@ -1351,25 +1378,6 @@ function dataResolverFor(widgetOrWorkspaceId) {
  * A widget with no workspace is a PLATFORM TEMPLATE (see checkWidgetRead), so it is held to the
  * matching rule — platform content only — rather than being treated as unscoped.
  */
-/*
- * A slide (or a slide-kind template) shown on a screen whose slide engine cannot play H.264 (lib/video-variants.js, kind
- * 'webm'): its clips resolve to their ready WebM copy, the same file that screen's widget_media
- * names. Any other screen, any other widget type, a photo, or a copy not ready yet: the plain
- * resolver's answer. The device must be in the widget's workspace (a slide never names another
- * tenant's file, and an id from elsewhere changes nothing).
- */
-function slideVideoAware(resolve, widget, deviceId) {
-  if ((widget.widget_type !== 'slide' && widget.widget_type !== 'template') || !deviceId) return resolve;
-  let device = null;
-  try {
-    device = db.prepare('SELECT id, workspace_id, capabilities, platform, client_type, android_version FROM devices WHERE id = ?').get(String(deviceId).slice(0, 64));
-  } catch (_) { device = null; }
-  if (!device || (device.workspace_id || null) !== (widget.workspace_id || null)) return resolve;
-  const vv = require('../lib/video-variants');
-  if (!vv.wantsSlideWebm(device)) return resolve;
-  return (contentId) => vv.slideVideoUrlFor(contentId, device) || resolve(contentId);
-}
-
 function imageResolverFor(widget) {
   return (contentId) => {
     if (!contentId) return null;

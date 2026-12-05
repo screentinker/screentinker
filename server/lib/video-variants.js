@@ -723,6 +723,10 @@ function readyCopy(content, kind) {
  * player downloads and holds the file its page will ask for. widget_rev moves with the entry's
  * revision (lib/slide-media.js mediaRevSalt), so a page cached before the copy existed is fetched
  * again, now naming the copy. Every other screen: untouched.
+ *
+ * No workspace check here on purpose: widget_media only ever holds the slide's own workspace's media
+ * (lib/slide-media.js slideMediaFor), whichever screen shows it, and slideVideoUrlFor holds the page
+ * to that same rule. A corporate slide's copy is made once and charged to the slide's workspace.
  */
 function stampSlideMedia(items, device, { lazy = true } = {}) {
   if (!Array.isArray(items) || !items.length || !wantsSlideWebm(device)) return;
@@ -752,13 +756,19 @@ function stampSlideMedia(items, device, { lazy = true } = {}) {
 /*
  * The page half (routes/widgets.js render ?device=): the URL a slide's video element or background
  * video uses on a screen that wants WebM, when its copy is ready; null otherwise (the original then).
- * The same answer stampSlideMedia gave that screen's widget_media, so page and cache agree.
+ *
+ * `widgetWorkspaceId` is the slide's own workspace (null: a platform template). The content must
+ * belong to exactly that workspace, the rule imageResolverFor and slideMediaFor apply, so platform
+ * content in a workspace slide, or another tenant's id, never resolves. The screen's own workspace
+ * plays no part: a corporate or feed slide shown in a store is still HQ's slide. That is the same
+ * answer stampSlideMedia gave that screen's widget_media (built by slideMediaFor under the same
+ * rule), so page and cache agree.
  */
-function slideVideoUrlFor(contentId, device) {
+function slideVideoUrlFor(contentId, device, widgetWorkspaceId) {
   if (!contentId || !wantsSlideWebm(device)) return null;
   try {
     const c = db.prepare('SELECT id, filepath, mime_type, remote_url, workspace_id FROM content WHERE id = ?').get(contentId);
-    if (!c || !isWebmCandidate(c) || (device.workspace_id && c.workspace_id && c.workspace_id !== device.workspace_id)) return null;
+    if (!c || !isWebmCandidate(c) || (c.workspace_id || null) !== (widgetWorkspaceId || null)) return null;
     const r = readyCopy(c, 'webm');
     return r ? `/uploads/content/${encodeURIComponent(r.filepath)}` : null;
   } catch (_) { return null; }

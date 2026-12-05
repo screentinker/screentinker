@@ -257,12 +257,13 @@ paths it uses (`FONT_SCRIPT`, `st-slide-fonts`); the player fetches them same-or
 worker, which keeps them (`rd-fonts-v1`, cache-first, spared by activate), and sends back those that
 failed; the frame adds them as `FontFace`s. `slide-media-offline-e2e` asserts the Inter face offline.
 
-**Slide video as WebM on the native Windows player.** A slide's clips play in QtWebEngine, and the
+**Slide video as WebM on the native desktop player.** A slide's clips play in QtWebEngine, and the
 QtWebEngine of the PySide6 wheels (the Windows installer bundles them) is built without proprietary
 codecs: `canPlayType('video/mp4; codecs="avc1.42E01E"')` is `""`, and an H.264 clip in a slide never
 plays, with nothing in the log. Measured 2026-12-05 on the installed v3.3.0 Windows player (the clip
 never started in 35 s of screenshots). Debian's QtWebEngine 6.8.2 (the `.deb`, so Linux and Pi) has
-H.264 and played the same slide. The native player now probes its engine at start
+H.264 and played the same slide. The macOS build bundles the same wheels, so it most likely declares
+the capability too (not measured on a Mac). The native player now probes its engine at start
 (`ui/codec_probe.py`) and on "no H.264, VP9 yes" declares `playback.slide_video_webm`; the server then
 makes a VP9 copy of each uploaded non-WebM slide clip for that screen through the TV-safe copy queue
 (`lib/video-variants.js` kind `webm`, [tv-safe-video.md](tv-safe-video.md)) and names it in that

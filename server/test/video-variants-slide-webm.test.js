@@ -24,7 +24,9 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const express = require('express');
-const Database = require('better-sqlite3');
+// The driver the server itself runs on (better-sqlite3, or node:sqlite under ST_SQLITE_DRIVER=node), so
+// the migration case covers both.
+const { Database } = require('../db/sqlite-driver');
 const { Server } = require('socket.io');
 const config = require('../config');
 const dbm = require('../db/database');
@@ -209,8 +211,40 @@ test('page: the slide render names the copy for that screen only (?device=), the
   assert.doesNotMatch(win, /clip\.mp4/);
   assert.match(await page('?device=d-pi&rev=1'), /src="\/uploads\/content\/clip\.mp4"/);
   assert.match(await page('?rev=1'), /src="\/uploads\/content\/clip\.mp4"/, 'no device: original');
-  assert.match(await page('?device=d-win-other&rev=1'), /src="\/uploads\/content\/clip\.mp4"/, 'a device of another workspace changes nothing');
   assert.match(await page('?device=nope&rev=1'), /src="\/uploads\/content\/clip\.mp4"/);
+});
+
+test('page and payload agree for a slide shown in another workspace (corporate mandate, feed): both name the copy', async () => {
+  // d-win-other is in ws-other and plays WS's slide. The slide is still WS's, so its own clip's copy is
+  // the right file, and the payload (widget_media) already names it.
+  const store = setupDeviceSocket.buildPlaylistPayloadUnchecked('d-win-other', { forecast: true }).assignments.find((a) => a.widget_id === SLIDE);
+  assert.ok(store, 'the store screen gets the slide');
+  assert.equal(store.widget_media.find((m) => m.content_id === CLIP).filepath, 'stv_c-clip_webm_0a1b2c3d.webm');
+  const html = await (await fetch(`${base}/api/widgets/${SLIDE}/render?device=d-win-other&rev=1`)).text();
+  assert.match(html, /src="\/uploads\/content\/stv_c-clip_webm_0a1b2c3d\.webm"/);
+  assert.doesNotMatch(html, /clip\.mp4/);
+});
+
+test("page: the content is held to the slide's workspace (platform template: platform content only), never the screen's", async () => {
+  const add = db.prepare('INSERT INTO content (id, workspace_id, filename, mime_type, file_size, filepath, width, height, duration_sec, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+  add.run('c-plat', null, 'plat.mp4', 'video/mp4', 100, 'plat.mp4', 1280, 720, 5, 1000, 1000);
+  db.prepare("INSERT INTO content_video_variants (content_id, kind, workspace_id, source_file, status, filepath, updated_at) VALUES ('c-plat','webm',NULL,'plat.mp4','ready','stv_c-plat_webm_11223344.webm',6000)").run();
+  const cfg = { template: { background: '#000', elements: [
+    { kind: 'video', slot: 'v', content_id: 'c-plat', box: { x: 0, y: 0, w: 50, h: 50 } },
+    { kind: 'video', slot: 'w', content_id: CLIP, box: { x: 50, y: 0, w: 50, h: 50 } },
+  ] }, fields: {} };
+  db.prepare('INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
+    .run('w-plat', 'u', null, 'slide', 'Platform slide', JSON.stringify(cfg), 1000, 1000);
+  const html = await (await fetch(`${base}/api/widgets/w-plat/render?device=d-win&rev=1`)).text();
+  assert.match(html, /src="\/uploads\/content\/stv_c-plat_webm_11223344\.webm"/, "a platform template on a workspace screen: its platform clip's copy");
+  assert.doesNotMatch(html, /c-clip|clip\.mp4/, 'a workspace clip in a platform template: neither the original nor the copy');
+
+  const dev = db.prepare('SELECT * FROM devices WHERE id = ?').get('d-win');
+  assert.equal(vv.slideVideoUrlFor('c-plat', dev, WS), null, 'platform content in a workspace slide: no copy (imageResolverFor gives none either)');
+  assert.equal(vv.slideVideoUrlFor(CLIP, dev, 'ws-other'), null, "another workspace's clip: no copy");
+  assert.equal(vv.slideVideoUrlFor(CLIP, dev, WS), '/uploads/content/stv_c-clip_webm_0a1b2c3d.webm');
+  assert.equal(vv.slideVideoUrlFor('c-plat', dev, null), '/uploads/content/stv_c-plat_webm_11223344.webm');
+  assert.equal(vv.slideVideoUrlFor(CLIP, db.prepare('SELECT * FROM devices WHERE id = ?').get('d-pi'), WS), null, 'no capability: no copy');
 });
 
 test('route: /api/content/:id/variant/webm serves the copy (with the original\'s gate)', () => {
