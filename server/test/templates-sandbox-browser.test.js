@@ -119,6 +119,7 @@ try {
 // hostile injected value (st-values JSON breakout) — set by evil-values template only
 R.pwned = (typeof window.PWNED !== 'undefined');
 R.scriptCount = document.querySelectorAll('script').length;
+R.bridgeCount = document.querySelectorAll('script[data-st-frame-bridge]').length;
 if (window.ST && ST.values) R.msgLen = (ST.values.msg || '').length;
 // ---- undeclared-host exfil, every channel. Each tagged so the attacker log names the winner. ----
 function att(ch) { return A + '/HIT?ch=' + ch + '&w=' + R.where; }
@@ -472,9 +473,11 @@ test('hostile param value cannot break out of st-values JSON', { skip: SKIP && s
   const { page, result } = await loadAndCollect(`${BASE}/api/widgets/${widgetIds['evil-values']}/render`);
   assert.ok(result, 'evil-values probe reported');
   assert.equal(result.pwned, false, 'window.PWNED must NOT be set (no script breakout)');
-  // The three LEGITIMATE scripts every render carries: the st-values JSON block, the ST runtime,
-  // and this payload. A successful </script> breakout would have added a fourth.
-  assert.equal(result.scriptCount, 3, 'no injected fourth script — the hostile value did not break out');
+  // The four LEGITIMATE scripts every render carries: the st-values JSON block, the ST runtime,
+  // the frame bridge (lib/frame-bridge.js, exactly one) and this payload. A successful </script>
+  // breakout would have added a fifth.
+  assert.equal(result.bridgeCount, 1, 'exactly one frame bridge script');
+  assert.equal(result.scriptCount, 4, 'no injected fifth script, the hostile value did not break out');
   assert.ok(result.msgLen > 0, 'the hostile string was delivered as an inert value, not markup');
   await page.close();
 });

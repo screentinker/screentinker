@@ -77,6 +77,42 @@ describe('kiosk pages on a screen and in the editor', { skip: SKIP }, () => {
     }
   });
 
+  test('Go to page: a page on this server replaces the kiosk page, another site opens under the Back bar', async () => {
+    const wifi = await srv.api('POST', '/kiosk', { name: 'Wi-Fi 2', config: { title: 'Wi-Fi again', buttons: [] } });
+    // localhost instead of 127.0.0.1: the same server on another origin, standing in for an outside site.
+    const outside = srv.base.replace('127.0.0.1', 'localhost') + `/api/kiosk/${wifi.id}/render`;
+    const home = await srv.api('POST', '/kiosk', { name: 'Home 2', config: { title: 'Pick one', buttons: [
+      { label: 'Ours', icon: '📶', action: 'page', page: `/api/kiosk/${wifi.id}/render` },
+      { label: 'Outside', icon: '🌐', action: 'page', page: outside },
+    ] } });
+    const ctx = await browser.createBrowserContext();
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${srv.base}/api/kiosk/${wifi.id}/render`, { waitUntil: 'domcontentloaded' });
+      // Framed as a preview frames it: sandboxed to allow-scripts, so location.origin is "null" in there.
+      const homePath = `/api/kiosk/${home.id}/render`;
+      await page.evaluate((src) => {
+        const f = document.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-scripts');
+        f.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:600px';
+        f.src = src;
+        document.body.appendChild(f);
+      }, homePath);
+      assert.equal(await waitFor(() => textIn(page, homePath, 'h1'), 15000), 'Pick one');
+      const kf = frameOf(page, homePath);
+      await kf.click('.kiosk-btn:nth-child(2)');
+      assert.ok(await waitFor(() => kf.evaluate(() => getComputedStyle(document.getElementById('siteView')).display === 'flex'), 5000),
+        'another site opens in the site view');
+      assert.equal(await kf.evaluate(() => document.getElementById('siteFrame').getAttribute('src')), outside);
+      assert.ok(page.frames().some((f) => f.url().includes(homePath)), 'the framed page is still the kiosk page');
+      await kf.click('#siteBack');
+      await kf.click('.kiosk-btn:nth-child(1)');
+      assert.ok(await waitFor(() => !page.frames().some((f) => f.url().includes(homePath)), 10000), 'a page on this server replaces it');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test('the editor: address before action, and a preview that shows every row', async () => {
     const buttons = Array.from({ length: 9 }, (_, i) => ({ label: `B${i + 1}`, sublabel: 'sub', icon: '⭐', action: '', url: '' }));
     const kp = await srv.api('POST', '/kiosk', { name: 'Editor page', config: { title: 'Nine buttons', buttons } });
