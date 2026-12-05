@@ -123,3 +123,41 @@ test('an unknown device id is still a 404, and no token is still a 401', async (
   assert.equal((await shot(crypto.randomUUID(), S.owner.token)).status, 404);
   assert.equal((await fetch(`${BASE}/api/devices/${S.owned}/screenshot`)).status, 401);
 });
+
+// ── API token access (read scope) ─────────────────────────────────────────────────────────────
+const mintToken = async (jwt, scope) => {
+  const r = await jfetch('/api/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwt }, body: JSON.stringify({ name: 'shot-' + scope, scope }) });
+  assert.ok(r.body && r.body.token && r.body.token.startsWith('st_'), `mint ${scope} failed: ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body.token;
+};
+
+test('a read-scope API token reads a screenshot of a device in its workspace (200)', async () => {
+  const tok = await mintToken(S.owner.token, 'read');
+  assert.equal((await shot(S.owned, tok)).status, 200);
+});
+
+test('an off-ladder token (billing:read) is refused on the screenshot route (403)', async () => {
+  const tok = await mintToken(S.admin.token, 'billing:read');
+  assert.equal((await shot(S.owned, tok)).status, 403);
+});
+
+test('a read token cannot read a device that belongs to another workspace (404)', async () => {
+  const otherWs = db.prepare('SELECT workspace_id FROM workspace_members WHERE user_id = ?').get(S.outsider.id).workspace_id;
+  const foreign = crypto.randomUUID();
+  db.prepare("INSERT INTO devices (id, user_id, workspace_id, name, status) VALUES (?,?,?,'Foreign','online')")
+    .run(foreign, S.outsider.id, otherWs);
+  seedScreenshot(foreign);
+  const tok = await mintToken(S.owner.token, 'read');
+  assert.equal((await shot(foreign, tok)).status, 404);
+});
+
+test('a read token cannot read an unpaired device (workspace_id null) (404)', async () => {
+  const tok = await mintToken(S.owner.token, 'read');
+  assert.equal((await shot(S.unpaired, tok)).status, 404);
+});
+
+test('a ?token= query string is not a credential (401)', async () => {
+  const tok = await mintToken(S.owner.token, 'read');
+  assert.equal((await fetch(`${BASE}/api/devices/${S.owned}/screenshot?token=${tok}`)).status, 401);
+  assert.equal((await fetch(`${BASE}/api/devices/${S.owned}/screenshot?token=${S.owner.token}`)).status, 401);
+});
