@@ -5,6 +5,8 @@ const { accessContext, accessibleWorkspaceIds } = require('../lib/tenancy');
 const { roomsForDashboard, deviceRoom } = require('../lib/socket-rooms');
 const { protectSocket } = require('../lib/safe-socket');
 const playerCapabilities = require('../lib/player-capabilities');
+const devicePreview = require('../lib/device-preview');   // who may picture a display
+const remoteAccess = require('../lib/device-remote-access');   // per-display Remote / Terminal switches
 const { ALLOWED_COMMANDS, deliverCommand, validateCommand, canRunAdminCommands } = require('../lib/device-command');
 const replicaProxy = require('../lib/replica-proxy');   // scale-out: copied devices are commanded on the primary
 const bsSnapshotQueue = require('../lib/brightsign-snapshot-queue');
@@ -177,6 +179,14 @@ module.exports = function setupDashboardSocket(io) {
     // Silent by design, unlike the command path: the fleet view asks EVERY visible card for a
     // screenshot every 30s, so a log line per refusal would be hundreds every half-minute on a
     // real fleet. The ack carries the reason to anyone who asked for one.
+    // The display's own Remote switch (lib/device-remote-access.js). Answered like a capability
+    // refusal, so an old tab still showing the pad learns why nothing happens.
+    function remoteRefused(device_id, ack) {
+      if (remoteAccess.remoteAllowed(remoteAccess.readFlags(db, device_id))) return false;
+      if (typeof ack === 'function') ack({ delivered: false, reason: 'remote_disabled' });
+      return true;
+    }
+
     function capabilityRefused(device_id, cap, ack) {
       const devRow = db.prepare('SELECT * FROM devices WHERE id = ?').get(device_id);
       if (playerCapabilities.supports(devRow, cap)) return false;
@@ -201,9 +211,20 @@ module.exports = function setupDashboardSocket(io) {
     });
 
     socket.on('dashboard:request-screenshot', (data, ack) => {
-      const { device_id } = data;
+      const { device_id } = data || {};
       if (!canActOnDevice(socket, device_id, 'read')) return;
       if (capabilityRefused(device_id, 'remote.screenshot', ack)) return;
+      /*
+       * The display's preview mode (lib/device-preview.js). A request counts as automatic (the
+       * dashboard's polling) unless it says a person pressed the button, so a client that keeps
+       * polling a 'manual' display is refused here and not only by its own good manners.
+       */
+      const previewMode = devicePreview.modeForId(db, device_id);
+      const manual = !!(data && data.manual === true);
+      if (previewMode === 'off' || (previewMode === 'manual' && !manual)) {
+        if (typeof ack === 'function') ack({ delivered: false, reason: previewMode === 'off' ? 'preview_off' : 'preview_manual' });
+        return;
+      }
       const conn = heartbeat.getConnection(device_id);
       if (conn) deviceNs.to(device_id).emit('device:screenshot-request', {});
       // BrightSign additionally leaves the request where its HOST can collect it. The page there
@@ -279,6 +300,7 @@ module.exports = function setupDashboardSocket(io) {
       const { device_id, x, y, x2, y2, duration, action } = data;
       if (!canActOnDevice(socket, device_id, 'write')) return;
       if (capabilityRefused(device_id, 'remote.input', ack)) return;
+      if (remoteRefused(device_id, ack)) return;
       // Allowed on a head office screen (D13), and recorded so head office can see who did it.
       corpGuard.auditMandatedAction(socketActor(socket), { id: device_id }, 'remote_touch');
       // #159: a swipe/drag carries an end point + duration (for scrolling); tap is just x/y.
@@ -291,6 +313,7 @@ module.exports = function setupDashboardSocket(io) {
       const { device_id, keycode } = data;
       if (!canActOnDevice(socket, device_id, 'write')) return;
       if (capabilityRefused(device_id, 'remote.input', ack)) return;
+      if (remoteRefused(device_id, ack)) return;
       corpGuard.auditMandatedAction(socketActor(socket), { id: device_id }, 'remote_key');
       console.log(`Remote key: ${keycode} -> ${device_id}`);
       deviceNs.to(device_id).emit('device:remote-key', { keycode });
@@ -310,6 +333,7 @@ module.exports = function setupDashboardSocket(io) {
         return;
       }
       if (capabilityRefused(device_id, 'remote.stream', ack)) return;
+      if (remoteRefused(device_id, ack)) return;
       const room = deviceNs.adapter.rooms.get(device_id);
       console.log(`Remote start for ${device_id}, room has ${room?.size || 0} socket(s)`);
       // Nobody in the room: say so. The page used to announce "Remote session started" without
@@ -459,7 +483,12 @@ module.exports = function setupDashboardSocket(io) {
         if (typeof ack === 'function') ack({ delivered: true });
         return;
       }
-      const device = db.prepare('SELECT workspace_id, live_video_enabled FROM devices WHERE id = ?').get(device_id);
+      const device = db.prepare('SELECT workspace_id, live_video_enabled, preview_mode FROM devices WHERE id = ?').get(device_id);
+      // Live video is automatic watching: only a display whose preview is 'auto' streams.
+      if (device && !devicePreview.allowsAutomatic(device)) {
+        if (typeof ack === 'function') ack({ delivered: false, reason: 'preview_mode' });
+        return;
+      }
       const ws = device && device.workspace_id
         ? db.prepare('SELECT live_video_enabled FROM workspaces WHERE id = ?').get(device.workspace_id) : null;
       const on = !!(appConfig.liveVideoEnabled && ws && ws.live_video_enabled && device && device.live_video_enabled);

@@ -1956,6 +1956,9 @@ app.get('/api/devices/:id/screenshot', (req, res) => {
   // a 403 told any account which device ids exist in other tenants (#1034, #1040).
   const ws = device.workspace_id && sdb.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
   if (!ws || !accessContext(user.id, user.role, ws)) return res.status(404).json({ error: 'Device not found' });
+  // A display whose preview is 'off' (lib/device-preview.js) has no picture to give, even one left
+  // over from before the switch: the same answer as a display that never sent one.
+  if (require('./lib/device-preview').modeForId(sdb, req.params.id) === 'off') return res.status(404).json({ error: 'No screenshot available' });
   // Serve from memory if available (device online), otherwise from disk (offline snapshot)
   const deviceSocket = require('./ws/deviceSocket');
   const memScreenshot = deviceSocket.lastScreenshots?.[req.params.id];
