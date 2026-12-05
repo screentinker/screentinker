@@ -51,6 +51,9 @@ class DownloadCoordinator(
     private val imageAsVideoVariantInFlight = Collections.synchronizedSet(HashSet<String>())
     private val imageAsVideoVariantAttempts = ConcurrentHashMap<String, Int>()
     private val imageAsVideoVariantNextAttemptAt = ConcurrentHashMap<String, Long>()
+    private val videoPosterInFlight = Collections.synchronizedSet(HashSet<String>())
+    private val videoPosterAttempts = ConcurrentHashMap<String, Int>()
+    private val videoPosterNextAttemptAt = ConcurrentHashMap<String, Long>()
 
     /**
      * Ensure [contentId] is (being) downloaded. Called for each local assignment on EVERY playlist
@@ -120,6 +123,58 @@ class DownloadCoordinator(
             imageAsVideoVariantInFlight.remove(key)
             Log.w("DownloadCoordinator", "could not schedule image-as-video variant download $contentId@$revision: ${e.message}")
         }
+    }
+
+    /**
+     * Cache a slide video's first-frame still for this screen (VideoPoster, server lib/video-poster.js):
+     * download the original, scale it to [screenLong] x [screenShort] with [scale], keep only that.
+     * Its own cache identity and failure state, like the image-as-video variant: it never touches the
+     * video's download, its ack or its backoff, and a failure only means the slide has no poster yet.
+     */
+    fun ensureVideoPoster(contentId: String, rev: Long, url: String, screenLong: Int, screenShort: Int,
+                          scale: (src: java.io.File, out: java.io.File) -> Boolean) {
+        if (contentId.isEmpty() || rev <= 0L || screenLong <= 0 || screenShort <= 0) return
+        if (cache.getCachedVideoPoster(contentId, rev, screenLong, screenShort) != null) return
+        val key = "$contentId:$rev:${screenLong}x$screenShort"
+        if (!socketAlive()) return
+        if (now() < (videoPosterNextAttemptAt[key] ?: 0L)) return
+        if (!videoPosterInFlight.add(key)) return
+        try {
+            executor.execute {
+                try {
+                    var link = 0
+                    while (link < MAX_RESUME_CHAIN) {
+                        link++
+                        when (val result = cache.fetchVideoPosterSource(url, contentId, rev)) {
+                            is ContentCache.Result.Done -> {
+                                if (cache.installVideoPoster(contentId, rev, screenLong, screenShort, scale) != null) {
+                                    videoPosterAttempts.remove(key)
+                                    videoPosterNextAttemptAt.remove(key)
+                                } else backoffVideoPoster(key)
+                                return@execute
+                            }
+                            is ContentCache.Result.Partial -> if (!result.progressed) { backoffVideoPoster(key); return@execute }
+                            is ContentCache.Result.Failed -> { backoffVideoPoster(key); return@execute }
+                        }
+                    }
+                    videoPosterNextAttemptAt[key] = now() + RESUME_HANDBACK_MS
+                } catch (e: Exception) {
+                    Log.w("DownloadCoordinator", "video poster $contentId@$rev failed: ${e.message}")
+                    backoffVideoPoster(key)
+                } finally {
+                    videoPosterInFlight.remove(key)
+                }
+            }
+        } catch (e: Exception) {
+            videoPosterInFlight.remove(key)
+            Log.w("DownloadCoordinator", "could not schedule video poster $contentId@$rev: ${e.message}")
+        }
+    }
+
+    private fun backoffVideoPoster(key: String) {
+        val n = (videoPosterAttempts[key] ?: 0) + 1
+        videoPosterAttempts[key] = n
+        videoPosterNextAttemptAt[key] = now() + minOf(BACKOFF_BASE_MS shl (n - 1).coerceIn(0, 20), BACKOFF_MAX_MS)
     }
 
     private fun backoffImageAsVideoVariant(key: String) {
@@ -209,6 +264,8 @@ class DownloadCoordinator(
         val prefix = "$contentId:"
         imageAsVideoVariantAttempts.keys.removeAll { it.startsWith(prefix) }
         imageAsVideoVariantNextAttemptAt.keys.removeAll { it.startsWith(prefix) }
+        videoPosterAttempts.keys.removeAll { it.startsWith(prefix) }
+        videoPosterNextAttemptAt.keys.removeAll { it.startsWith(prefix) }
     }
 
     /**
@@ -226,6 +283,7 @@ class DownloadCoordinator(
     fun resetAllBackoff() {
         attempts.clear(); nextAttemptAt.clear()
         imageAsVideoVariantAttempts.clear(); imageAsVideoVariantNextAttemptAt.clear()
+        videoPosterAttempts.clear(); videoPosterNextAttemptAt.clear()
     }
 
     /** Teardown (onDestroy): cancel in-flight downloads so none orphan or pin the Activity. */
@@ -233,6 +291,7 @@ class DownloadCoordinator(
         try { executor.shutdownNow() } catch (_: Throwable) {}
         inFlight.clear()
         imageAsVideoVariantInFlight.clear()
+        videoPosterInFlight.clear()
     }
 
     // test visibility

@@ -54,13 +54,25 @@ class SlideMediaResponder(
                 } catch (_: Exception) { null }
             }
         }
-        val entry = SlideMedia.match(server, url, request.method) ?: return null
+        val entry = SlideMedia.match(server, url, request.method) ?: return respondPoster(server, url, request)
         if (!cache.isContentCached(entry.contentId, entry.rev)) return null
         val file = cache.getCachedFile(entry.contentId) ?: return null
         val response = serve(file, SlideMedia.mimeOf(entry), rangeHeader(request.requestHeaders)) ?: return null
         if (announced.add(entry.contentId)) DebugLog.i(TAG, "playing ${entry.contentId} from cache (${file.length() / 1024} KB)")
         DebugLog.v(TAG, "local ${entry.contentId} ${response.statusCode} ${rangeHeader(request.requestHeaders) ?: "-"}")
         return response
+    }
+
+    /**
+     * A slide video's first-frame still (VideoPoster), answered from this screen's scaled copy. Not
+     * held yet (or held at another revision): null, and the WebView loads the server's original.
+     */
+    private fun respondPoster(server: String, url: String, request: WebResourceRequest): WebResourceResponse? {
+        val entry = SlideMedia.matchPoster(server, url, request.method) ?: return null
+        val poster = entry.poster ?: return null
+        val file = cache.getCachedVideoPoster(entry.contentId, poster.rev) ?: return null
+        if (announced.add("poster:" + entry.contentId)) DebugLog.i(TAG, "poster of ${entry.contentId} from cache (${file.length() / 1024} KB)")
+        return serve(file, "image/jpeg", rangeHeader(request.requestHeaders))
     }
 
     companion object {
