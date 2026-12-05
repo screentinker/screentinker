@@ -334,6 +334,13 @@ module.exports = function setupDashboardSocket(io) {
       }
       if (capabilityRefused(device_id, 'remote.stream', ack)) return;
       if (remoteRefused(device_id, ack)) return;
+      // A Remote session streams the screen. With the preview 'off' the server drops every frame
+      // anyway (ingestScreenshot), so the player would upload for nothing, which costs exactly the
+      // data volume this setting is there to save. The keys do not need the stream and stay.
+      if (devicePreview.modeForId(db, device_id) === 'off') {
+        if (typeof ack === 'function') ack({ delivered: false, reason: 'preview_off' });
+        return;
+      }
       const room = deviceNs.adapter.rooms.get(device_id);
       console.log(`Remote start for ${device_id}, room has ${room?.size || 0} socket(s)`);
       // Nobody in the room: say so. The page used to announce "Remote session started" without

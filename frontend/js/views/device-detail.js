@@ -3823,6 +3823,7 @@ function setupRemote(device) {
       if (ack && !ack.delivered && ack.reason === 'unsupported') { showToast(t('device.toast.remote_unsupported'), 'warning'); return; }
       if (ack && !ack.delivered && ack.reason === 'forbidden') { showToast(t('device.toast.remote_forbidden'), 'warning'); return; }
       if (ack && !ack.delivered && ack.reason === 'remote_disabled') { showToast(t('device.toast.remote_disabled'), 'warning'); return; }
+      if (ack && !ack.delivered && ack.reason === 'preview_off') { showToast(t('device.preview_mode.toast_remote_off'), 'warning'); return; }
       // Confirmed, or no answer at all (a server from before the answer existed): as before.
       remoteActive = true;
       requestScreenshot(device.id, null, { manual: true });   // a person started the session

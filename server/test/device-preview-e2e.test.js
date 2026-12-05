@@ -326,3 +326,64 @@ test('"Check now" on an off display says why instead of "not connected"', async 
   assert.equal(r.body.code, 'VERIFY_PREVIEW_OFF');
   dev.sock.disconnect();
 });
+
+/*
+ * Remote on an 'off' display (maintainer review, point 2). A Remote session streams the screen,
+ * and with 'off' the server drops every frame, so the player would upload for nothing on exactly
+ * the metered links this setting is for. The stream is refused; the keys do not need it and stay.
+ */
+test('off refuses the Remote stream but keeps the Remote keys, and switching to off ends a session', async () => {
+  const caps = JSON.stringify(['remote.stream', 'remote.input', 'remote.screenshot']);
+  db.prepare(`INSERT INTO devices (id, workspace_id, name, status, client_type, android_version, device_token, capabilities, preview_mode)
+    VALUES ('d-blind', ?, 'blind', 'online', 'apk', '14', 'tok-d-blind', ?, 'auto')`).run(workspaceId, caps);
+  const dash = await dashboard();
+  const dev = await device('d-blind');
+  await sleep(250);
+  assert.equal((await askEvent(dash, 'dashboard:remote-start', { device_id: 'd-blind' })).delivered, true, 'auto: as before');
+  dev.got.length = 0;
+  const r = await api('PUT', '/api/devices/d-blind', { preview_mode: 'off' });
+  assert.equal(r.status, 200);
+  await sleep(300);
+  assert.deepEqual(dev.got, ['remote-stop'], 'the running session ends with the switch');
+  dev.got.length = 0;
+  assert.deepEqual(await askEvent(dash, 'dashboard:remote-start', { device_id: 'd-blind' }), { delivered: false, reason: 'preview_off' });
+  assert.equal((await askEvent(dash, 'dashboard:remote-key', { device_id: 'd-blind', keycode: 4 })).delivered, true);
+  await sleep(300);
+  assert.deepEqual(dev.got, ['remote-key'], 'no remote-start reached the screen, the key did');
+  await api('PUT', '/api/devices/d-blind', { preview_mode: 'off' });
+  await sleep(300);
+  assert.deepEqual(dev.got, ['remote-key'], 'saving the stored off again stops nothing');
+  dev.sock.disconnect(); dash.sock.disconnect();
+});
+
+/*
+ * Copy settings (maintainer review, point 1): a copied 'off' and a copied Remote 'off' act like
+ * saved ones. Before, the copy wrote the columns but left the target's picture on disk and its
+ * Remote session running.
+ */
+test('Copy settings runs the same side effects as saving: picture deleted, Remote session stopped', async () => {
+  db.prepare(`INSERT INTO devices (id, workspace_id, name, status, client_type, android_version, device_token, preview_mode, remote_enabled)
+    VALUES ('d-copy-src', ?, 'copy source', 'offline', 'apk', '14', 'tok-d-copy-src', 'off', 0)`).run(workspaceId);
+  db.prepare(`INSERT INTO devices (id, workspace_id, name, status, client_type, android_version, device_token)
+    VALUES ('d-copy-dst', ?, 'copy target', 'online', 'apk', '14', 'tok-d-copy-dst')`).run(workspaceId);
+  const dash = await dashboard();
+  const dev = await device('d-copy-dst');
+  await sleep(250);
+  dev.sock.emit('device:screenshot', { device_id: 'd-copy-dst', image_b64: FRAME });
+  await sleep(500);
+  const row = db.prepare('SELECT filepath FROM screenshots WHERE device_id = ?').get('d-copy-dst');
+  assert.ok(row, 'auto stores the frame');
+  const file = path.join(DATA_DIR, 'screenshots', path.basename(row.filepath));
+  dev.got.length = 0;
+  const r = await api('POST', '/api/devices/config-copy', { from_device_id: 'd-copy-src', to_device_id: 'd-copy-dst', mode: 'copy', classes: ['behaviour'] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const after = db.prepare('SELECT preview_mode, remote_enabled FROM devices WHERE id = ?').get('d-copy-dst');
+  assert.deepEqual({ ...after }, { preview_mode: 'off', remote_enabled: 0 });
+  await sleep(300);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM screenshots WHERE device_id = ?').get('d-copy-dst').n, 0);
+  assert.equal(fs.existsSync(file), false, 'the file is gone too');
+  const shot = await fetch(`${BASE}/api/devices/d-copy-dst/screenshot`, { headers: { Authorization: 'Bearer ' + jwt } });
+  assert.equal(shot.status, 404);
+  assert.ok(dev.got.includes('remote-stop'), 'the target is told to stop streaming');
+  dev.sock.disconnect(); dash.sock.disconnect();
+});

@@ -312,6 +312,37 @@ router.post('/move-workspace', (req, res) => {
  * screen copied from another server (scale-out) is refused here like a workspace move.
  * Declared before GET '/:id' so 'config-copy' is never read as an id.
  */
+/*
+ * What the preview, Remote and Terminal switches stop when they change, shared by PUT /:id and
+ * Copy settings so a copied 'off' acts like a saved one. `was` is the row before the write; the
+ * row after it is read here. Only a real change acts: a save or copy that repeats the stored
+ * value stops nothing.
+ */
+function applyAccessSwitches(io, was) {
+  const now = db.prepare('SELECT * FROM devices WHERE id = ?').get(was.id);
+  if (!now) return;
+  // Leaving 'auto' ends a live stream that is running now; 'off' also deletes the stored picture,
+  // because a screen nobody may see should not leave its last frame behind on disk.
+  const mode = devicePreview.modeOf(now);
+  if (mode !== 'auto' && mode !== devicePreview.modeOf(was)) {
+    // The display's mirrors show the same content, so they follow (lib/device-preview.js).
+    const affected = [now.id, ...(now.mirror_of ? [] : require('../lib/mirrors').mirrorsOf(now.id).map((m) => m.id))];
+    for (const id of affected) {
+      try { require('../ws/deviceSocket').applyPreviewMode(io, id, devicePreview.modeForId(db, id)); } catch (_) { /* best effort */ }
+    }
+  }
+  // Switching Remote off, or the preview to 'off' (a Remote session streams the screen), ends a
+  // running session, not only the next one.
+  const remoteEnds = (remoteAccess.remoteAllowed(was) && !remoteAccess.remoteAllowed(now))
+    || (mode === 'off' && devicePreview.modeOf(was) !== 'off');
+  if (remoteEnds) {
+    try { if (io) io.of('/device').to(now.id).emit('device:remote-stop', {}); } catch (_) { /* best effort */ }
+  }
+  if (remoteAccess.terminalAllowed(was) && !remoteAccess.terminalAllowed(now)) {
+    try { require('../lib/pty-relay').relay().deviceGone(now.id, null, 'terminal_disabled'); } catch (_) { /* best effort */ }
+  }
+}
+
 function configCopyRequest(req, res, body) {
   const lib = require('../lib/device-config-copy');
   const v = lib.validate(db, req, body);
@@ -378,6 +409,8 @@ router.post('/config-copy', requireScope('full'), (req, res) => {
       || (now.a11y_screen_diagonal_in ?? null) !== (was.a11y_screen_diagonal_in ?? null)) a11yChanged = true;
   }
   if (a11yChanged) { try { require('../lib/a11y').invalidate(v.from.workspace_id); } catch (_) { /* best effort */ } }
+  // A copied preview 'off' or Remote 'off' stops what is running, as saving it on the screen does.
+  for (const id of ids) applyAccessSwitches(io, prev[id]);
   const fresh = (id) => {
     const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
     return d ? { ...stripSecretsForTokens(stripDeviceSecrets(d), req.viaToken), tags: parseTags(d.tags) } : null;
@@ -1151,22 +1184,8 @@ router.put('/:id', (req, res) => {
     if (!dynOps.length && payloadFields.some((v) => v !== undefined)) {
       groupRules.pushTo(req.app.get('io'), [req.params.id]);
     }
-    // Leaving 'auto' ends a live stream that is running now; 'off' also deletes the stored picture,
-    // because a screen nobody may see should not leave its last frame behind on disk.
-    if (previewMode !== undefined && previewMode !== 'auto' && devicePreview.modeOf(device) !== previewMode) {
-      // The display's mirrors show the same content, so they follow (lib/device-preview.js).
-      const affected = [req.params.id, ...(device.mirror_of ? [] : require('../lib/mirrors').mirrorsOf(req.params.id).map((m) => m.id))];
-      for (const id of affected) {
-        try { require('../ws/deviceSocket').applyPreviewMode(req.app.get('io'), id, devicePreview.modeForId(db, id)); } catch (_) { /* best effort */ }
-      }
-    }
-    // Switching Remote or Terminal off ends what is running now, not only what starts later. Only
-    // on the switch itself: a save that sends the stored 'off' again stops nothing.
-    if (remote_enabled !== undefined && !remote_enabled && remoteAccess.remoteAllowed(device)) {
-      try { const io = req.app.get('io'); if (io) io.of('/device').to(req.params.id).emit('device:remote-stop', {}); } catch (_) { /* best effort */ }
-    }
-    if (terminal_enabled !== undefined && !terminal_enabled && remoteAccess.terminalAllowed(device)) {
-      try { require('../lib/pty-relay').relay().deviceGone(req.params.id, null, 'terminal_disabled'); } catch (_) { /* best effort */ }
+    if (previewMode !== undefined || remote_enabled !== undefined || terminal_enabled !== undefined) {
+      applyAccessSwitches(req.app.get('io'), device);
     }
   }
 
