@@ -57,7 +57,7 @@ const COPY_COLUMNS = Object.freeze({
     a11y_viewing_distance_m: 'text', a11y_screen_diagonal_in: 'text',
   },
   // Per-position behaviour set from the dashboard.
-  behaviour: { reboot_schedule: 'text', live_video_enabled: 'bool', screen_share_guest: 'bool', screen_share_multi: 'bool' },
+  behaviour: { reboot_schedule: 'text', live_video_enabled: 'bool', preview_mode: 'text', remote_enabled: 'bool', screen_share_guest: 'bool', screen_share_multi: 'bool' },
   // Swap only, with the seat row below.
   wall: { wall_id: 'hidden' },
 });
@@ -126,6 +126,8 @@ const NEVER_COPY = Object.freeze({
   // The OS update policy is about THIS panel's operating system, so it stays with the hardware.
   os_update_policy: 'panel', os_update_time: 'panel',
   ota_enabled: 'panel', ota_beta: 'panel', ignore_battery: 'panel', storage_direct_fetch: 'panel', audience_enabled: 'panel',
+  // Only a workspace admin may switch the terminal (routes/devices.js), and a copy is open to editors.
+  terminal_enabled: 'panel',
 });
 
 /* Tables deliberately NOT moved, for the docs and the preview notes. */

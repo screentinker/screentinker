@@ -79,6 +79,12 @@ const CAPABILITIES = [
    * makes the server spend CPU on those copies: a workspace with no screen declaring it never gets
    * one. In NO baseline — an older player would not know what to do with the copy. */
   'playback.video_variants',
+  /* Slide video as WebM (lib/video-variants.js, kind 'webm'): this player's SLIDE engine plays WebM
+   * (VP9) but not H.264, so a slide's uploaded clip reaches it as a server-made VP9 copy. Declared
+   * by the native player only when a probe of its own QtWebEngine says so (the PySide6 wheels of the
+   * Windows build ship without proprietary codecs; the Debian build has them and does not declare
+   * it). Declaring it is what makes the server spend CPU on those copies. In NO baseline. */
+  'playback.slide_video_webm',
   /* High-resolution image-as-video copies (lib/image-as-video-variants.js): on a high-resolution
    * Android display, play a server-made 60-second looping H.264 variant of a large still through the
    * native video plane, bypassing the 1080p UI layer. Declaring it lets the server queue variants

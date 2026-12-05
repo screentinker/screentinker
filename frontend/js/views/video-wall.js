@@ -691,7 +691,7 @@ async function renderWallEditor(container, wallId) {
     // toast promising an image that was never coming.
     host.querySelectorAll('.wall-panel-shot').forEach(btn => {
       btn.addEventListener('click', () => {
-        requestScreenshot(btn.dataset.deviceId);
+        requestScreenshot(btn.dataset.deviceId, null, { manual: true });   // a person pressed it (lib/device-preview.js)
         showToast(t('wall.toast.screenshot_requested'), 'info');
       });
     });

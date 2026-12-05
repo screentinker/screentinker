@@ -238,16 +238,19 @@ function emit(event, data) {
 // take screenshots). Callers without a callback keep firing-and-forgetting — the
 // dashboard grid and the device-detail 5s poll stay silent; only the explicit
 // Screenshot button asks for the verdict.
-export function requestScreenshot(deviceId, callback) {
+// opts.manual marks a request a person made (the button). Without it the server treats the request
+// as automatic polling, which a display whose preview mode is 'manual' refuses (lib/device-preview.js).
+export function requestScreenshot(deviceId, callback, opts = {}) {
   console.log('requestScreenshot:', deviceId, 'socket connected:', dashboardSocket?.connected);
   if (!dashboardSocket) return;
+  const payload = { device_id: deviceId, ...(opts.manual ? { manual: true } : {}) };
   if (typeof callback === 'function') {
-    dashboardSocket.timeout(5000).emit('dashboard:request-screenshot', { device_id: deviceId }, (err, ack) => {
+    dashboardSocket.timeout(5000).emit('dashboard:request-screenshot', payload, (err, ack) => {
       if (err) callback({ delivered: false, reason: 'no_ack' });
       else callback(ack || { delivered: false, reason: 'no_ack' });
     });
   } else {
-    dashboardSocket.emit('dashboard:request-screenshot', { device_id: deviceId });
+    dashboardSocket.emit('dashboard:request-screenshot', payload);
   }
 }
 

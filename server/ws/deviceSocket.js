@@ -22,6 +22,7 @@ const nowPlaying = require('../lib/now-playing');
 const screenVerify = require('../lib/screen-verify');
 // 3.0.1: one fresh screenshot after pairing / new content, so the screen cards stop showing the old picture.
 const previewRefresh = require('../lib/preview-refresh');
+const devicePreview = require('../lib/device-preview');
 const reconnectThrottle = require('../lib/reconnect-throttle');
 const contentAckLimiter = require('../lib/content-ack-limiter');
 const heartbeatFloor = require('../lib/heartbeat-floor');   // #777: per-device floor on heartbeat side effects
@@ -1102,6 +1103,8 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
           refreshWidgetRevs(items, deviceId);
           refreshContentRevs(items);
           items = dropLiveIfUnsupported(items);   // a trigger playlist can carry a live item too
+          // A slide's clips as WebM for a slide engine without H.264, like the playlist's below.
+          try { require('../lib/video-variants').stampSlideMedia(items, device, { lazy: !opts.forecast }); } catch (_) { /* keep the originals */ }
         }
       }
       triggers.push(projectTrigger(t, items));
@@ -1339,6 +1342,9 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   // 3.0 TV-safe video: ready copies of tall videos, and for a screen that plays them, queue a missing
   // one now. Never from the forecast preview, which must not spend CPU on a "what if".
   try { require('../lib/video-variants').stampItems(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the payload playable */ }
+  // A slide's clips as WebM copies for a screen whose slide engine cannot play H.264 (the native
+  // Windows player): same queue, same lazy-vs-forecast rule; every other screen is untouched.
+  try { require('../lib/video-variants').stampSlideMedia(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the originals */ }
   // Large stills use the same lazy-vs-forecast rule; without a ready variant, Android keeps the original.
   try { require('../lib/image-as-video-variants').stampItems(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the original image playable */ }
   try { require('../lib/sssp3-fit-rendition').stampItems(assignments, layout, device, { lazy: !opts.forecast }); } catch (_) { /* keep the payload playable */ }
@@ -1358,6 +1364,10 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   const attract_workspaces = {};
   const attract_playlists = require('../lib/kiosk-attract').resolve(db, assignments, deviceId,
     { refreshWidgetRevs, refreshContentRevs, dropLiveIfUnsupported, stampFileUrls }, attract_workspaces);
+  try {
+    const vv = require('../lib/video-variants');
+    for (const list of Object.values(attract_playlists || {})) vv.stampSlideMedia(list, device, { lazy: !opts.forecast });
+  } catch (_) { /* keep the originals */ }
   const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video), attract_playlists, attract_workspaces });
   /*
    * A last-playlist cache is not offline scheduling: it cannot select a
@@ -1977,11 +1987,40 @@ function persistScreenshot(deviceId, imageB64) {
   }
 }
 
+/*
+ * A display's preview mode changed away from 'auto' (PUT /api/devices/:id). Any live stream ends
+ * now; 'off' also forgets the picture held in memory and deletes the stored one, so nothing of the
+ * screen is left to show.
+ */
+function applyPreviewMode(io, deviceId, mode) {
+  if (mode === 'auto') return;
+  try { if (io) io.of('/device').to(deviceId).emit('device:live-publish', { action: 'stop' }); } catch (_) { /* best effort */ }
+  if (mode !== 'off') return;
+  if (lastScreenshots) delete lastScreenshots[deviceId];
+  screenshotPersistedAt.delete(deviceId);
+  try {
+    const rows = db.prepare('SELECT filepath FROM screenshots WHERE device_id = ?').all(deviceId);
+    for (const r of rows) {
+      const file = r.filepath && resolveWithin(config.screenshotsDir, path.basename(r.filepath));
+      if (file && path.dirname(file) === path.resolve(config.screenshotsDir)) {
+        try { fs.unlinkSync(file); } catch (_) { /* already gone */ }
+      }
+    }
+    db.prepare('DELETE FROM screenshots WHERE device_id = ?').run(deviceId);
+  } catch (e) {
+    console.error('Failed to delete screenshots:', e.message);
+  }
+}
+
 function ingestScreenshot(deviceId, imageB64) {
   if (!deviceId || !imageB64) return false;
   // Same cap as the socket path enforced: max 2MB base64 (~1.5MB image).
   if (imageB64.length > 2 * 1024 * 1024) return false;
   if (!_dashboardNsRef) return false;
+  // A display whose preview is 'off' (lib/device-preview.js) is never pictured: a frame it sends
+  // anyway (an old player, a Remote session left open) is dropped, not stored, relayed or analysed.
+  // Accepted, so the sender does not retry.
+  if (devicePreview.modeForId(db, deviceId) === 'off') return true;
 
   if (!lastScreenshots) lastScreenshots = {};
   lastScreenshots[deviceId] = imageB64;
@@ -2810,6 +2849,8 @@ module.exports = function setupDeviceSocket(io) {
    */
   screenVerify.setRequester((deviceId) => {
     if (!heartbeat.getConnection(deviceId)) return false;
+    // Verification is opted into on its own, so it still runs on a 'manual' display, never on 'off'.
+    if (devicePreview.modeForId(db, deviceId) === 'off') return false;
     deviceNs.to(deviceId).emit('device:screenshot-request', {});
     return true;
   });
@@ -2822,6 +2863,7 @@ module.exports = function setupDeviceSocket(io) {
     if (!heartbeat.getConnection(deviceId)) return false;
     const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId);
     if (!d || d.status !== 'online' || !capsLib.supports(d, 'remote.screenshot')) return false;
+    if (devicePreview.effectiveMode(db, d) !== 'auto') return false;   // lib/device-preview.js
     deviceNs.to(deviceId).emit('device:screenshot-request', {});
     return true;
   });
@@ -4241,6 +4283,7 @@ module.exports = function setupDeviceSocket(io) {
 // Used by the BrightSign HTTP capture route: that host cannot deliver over the device socket, but
 // its frame must still land through the same ingest as everyone else's.
 module.exports.ingestScreenshot = ingestScreenshot;
+module.exports.applyPreviewMode = applyPreviewMode;
 module.exports.attachDataSourceBag = attachDataSourceBag;   // the dashboard preview's campaign (#977)
 module.exports.validateDeviceToken = validateDeviceToken;
 module.exports.__applyHardwareIdentity = applyHardwareIdentity;

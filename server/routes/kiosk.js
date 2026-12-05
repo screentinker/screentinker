@@ -219,7 +219,7 @@ router.get('/:id/render', (req, res) => {
         const url = btn.dataset.url;
         const page = btn.dataset.page;
         if (action === 'url' && url) openSite(url);
-        else if (action === 'page' && page) { const to = siteUrl(page); if (to) window.location.href = to; }
+        else if (action === 'page' && page) goToPage(page);
         else if (action === 'back') window.history.back();
         // Visual feedback
         btn.style.transform = 'scale(0.95)';
@@ -255,6 +255,26 @@ router.get('/:id/render', (req, res) => {
       if (!u) return;
       document.getElementById('siteFrame').src = u;
       document.getElementById('siteView').style.display = 'flex';
+    }
+    /*
+     * "Go to page" replaces this page with the address, as it always has: Android and the native
+     * player show kiosk pages top-level, where a site that refuses to be framed still opens this way.
+     * Only when this page is itself a frame (the web player, a dashboard preview) does another
+     * site open like "Open URL", under the Back bar, so the frame stays the kiosk page: the
+     * dashboard previews answer only the frame they mounted, and a kiosk button must not turn that
+     * frame into another site's (frontend/js/components/frame-asset-bridge.js markPreviewFrame). A
+     * site that refuses to be framed is blank in a frame either way.
+     */
+    function goToPage(raw) {
+      const to = siteUrl(raw);
+      if (!to) return;
+      let framed = true;
+      try { framed = window.parent !== window; } catch (e) { /* keep framed */ }
+      let here = false;
+      // From href: in the sandboxed frame location.origin is "null", the address is still real.
+      try { here = new URL(to).origin === new URL(window.location.href).origin; } catch (e) { /* not a URL */ }
+      if (here || !framed) window.location.href = to;
+      else openSite(to);
     }
     function closeSite() {
       const view = document.getElementById('siteView');
@@ -302,7 +322,9 @@ router.get('/:id/render', (req, res) => {
   res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'text/html');
-  res.send(html);
+  // A preview behind a login proxy: the dashboard fills in what the proxy turned away (the logo).
+  // Inert on a screen; see lib/frame-bridge.js.
+  res.send(require('../lib/frame-bridge').inject(html));
 });
 
 /*

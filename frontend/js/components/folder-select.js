@@ -70,6 +70,19 @@ export function enhanceFolderSelect(select, opts = {}) {
   const bar = $('.fsel-bar');
   const list = $('.fsel-list');
 
+  // The button is the field people reach, so it takes the hidden <select>'s name: its
+  // aria-labelledby, else its <label for>, followed by its own text ("Voiceover, intro.mp3").
+  // A label wrapping the select is skipped: it would contain this button too.
+  let nameId = select.getAttribute('aria-labelledby');
+  if (!nameId) {
+    const label = Array.prototype.find.call(select.labels || [], (l) => !l.contains(select));
+    if (label) { if (!label.id) label.id = `${id}-label`; nameId = label.id; }
+  }
+  if (nameId) {
+    trigger.id = `${id}-trigger`;
+    trigger.setAttribute('aria-labelledby', `${nameId} ${trigger.id}`);
+  } else if (opts.label) trigger.setAttribute('aria-label', opts.label);
+
   // ---------------------------------------------------------------- the value
   const proto = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
   Object.defineProperty(select, 'value', {

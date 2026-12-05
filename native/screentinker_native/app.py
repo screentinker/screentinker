@@ -48,6 +48,7 @@ from .system.power_schedule import PowerSchedule
 from .system.status_display import LastProblem, StatusDisplay
 from .system.updater import Updater
 from .ui.extras import QueueChimePlayer, SlideAudio, TriggerOverlay, new_frame_key, rtc_page
+from .ui import codec_probe
 from .ui.attract import AttractLoop
 from .ui.kiosk import KioskSession
 from .ui.stage import Stage
@@ -159,6 +160,11 @@ class App:
         self._stream_timer.setSingleShot(True)
         self._stream_timer.timeout.connect(self._stream_frame)
         self._brightness_supported = False
+        # Whether the slide engine plays H.264 (ui/codec_probe.py): the last start's answer until this
+        # start's probe has one, so the first register already declares what the engine can do.
+        _h = self.config.get("slide_h264")
+        self.slide_h264 = _h if isinstance(_h, bool) else None
+        self._codec_probe = None
         self.blanked = False
         self.talk_active = False
         self.live_active = False
@@ -230,7 +236,19 @@ class App:
         # counts is the organization's switch, sent in the payload.
         if self.audience.available:
             caps.append("audience.camera")
+        # The slide engine has no H.264 (the Windows build's QtWebEngine): slides' clips as WebM copies.
+        if self.slide_h264 is False:
+            caps.append(codec_probe.CAPABILITY)
         return caps
+
+    def _on_codec_probe(self, plays_h264):
+        """UI thread. A new answer is kept and declared at once; no answer keeps the last one."""
+        self._codec_probe = None
+        if plays_h264 is None or plays_h264 == self.slide_h264:
+            return
+        self.slide_h264 = plays_h264
+        self.config.set("slide_h264", plays_h264)
+        self.link.request_refresh(force=True)
 
     def device_info(self):
         w = self.stage.window
@@ -1391,6 +1409,9 @@ class App:
             return 1
         win = roots[0]
         self.stage.window = win
+        # Ask the slide engine whether it plays H.264 (ui/codec_probe.py); QtWebEngine is up by now.
+        self._codec_probe = codec_probe.CodecProbe(self._on_codec_probe)
+        self._codec_probe.start()
         # #473: every press/touch/key on the window is activity for an interactive page's idle clock.
         win.installEventFilter(self.stage)
         # ⚠️ Shader transitions need a GPU scene graph. Qt Quick silently falls back to its SOFTWARE

@@ -99,6 +99,10 @@ player ──publish──▶ go2rtc ──restream──▶ dashboard
    - per workspace: Settings → Live video
    - per device: the device's "Publish live video" toggle
 
+   The display's **Preview** setting must also be *Automatic* (the default). On *Only on request*
+   or *Off* every live video path refuses the display, the descriptor answers `mode: "snapshot"`
+   with `reason: "preview_mode"`. See [device-preview.md](device-preview.md).
+
 ## Why Cloudflare's orange cloud breaks UDP WebRTC
 
 Cloudflare's proxy (the orange cloud) only forwards HTTP(S). WebRTC's media does not travel over
