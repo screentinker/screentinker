@@ -35,7 +35,16 @@
  * failed | denied. A restart turns 'running' back into 'queued', so nothing is lost or doubled, and
  * the dashboard reads the same rows to say "preparing / ready / failed".
  *
- * Files are local to this server (contentDir, `stv_<content>_<kind>_<random>.mp4`), served by
+ * SLIDE VIDEO IN WEBM (kind `webm`). The native player's slide engine on Windows is the QtWebEngine of
+ * the PySide6 wheels, which Qt builds without proprietary codecs: a slide's H.264 clip never plays
+ * there, silently (the Debian build of the same player has the codecs). Such a player probes its
+ * engine and declares playback.slide_video_webm; for that screen only, a slide's uploaded non-WebM
+ * clip gets a VP9 copy, and its widget_media entry and its page (routes/widgets.js render ?device=)
+ * name the copy once it is ready. Same queue, gates and allowance as the TV-safe copies, but no
+ * hardware encoder (those are H.264 only) and any shape, not only tall videos.
+ *
+ * Files are local to this server (contentDir, `stv_<content>_<kind>_<random>.mp4`, `.webm` for the
+ * webm kind), served by
  * GET /api/content/:id/variant/:kind with the same player gate as the original. They are not
  * counted in the storage allowance, exactly like thumbnails (getUserStorageMB sums content.file_size
  * only), are never exported (a cache — the new server makes its own), and are removed with their
@@ -49,10 +58,13 @@ const { spawn, execFile } = require('child_process');
 const { db } = require('../db/database');
 const config = require('../config');
 
-const KINDS = ['rot_cw', 'rot_ccw', 'fit'];
+const KINDS = ['rot_cw', 'rot_ccw', 'fit', 'webm'];
 const FILTER = { rot_cw: 'transpose=1,', rot_ccw: 'transpose=2,', fit: '' };
-const FILE_RE = /^stv_[A-Za-z0-9-]+_(rot_cw|rot_ccw|fit)_[a-f0-9]{8}\.mp4$/;
+const FILE_RE = /^stv_[A-Za-z0-9-]+_(?:(?:rot_cw|rot_ccw|fit)_[a-f0-9]{8}\.mp4|webm_[a-f0-9]{8}\.webm)$/;
+const PART_RE = /^stv_.*\.part\.(mp4|webm)$/;
 const CAPABILITY = 'playback.video_variants';
+const SLIDE_WEBM_CAPABILITY = 'playback.slide_video_webm';
+const extFor = (kind) => (kind === 'webm' ? 'webm' : 'mp4');
 
 // Stream types that are never a file this server holds bytes for.
 const LIVE_MIMES = new Set(['video/youtube', 'video/hls', 'video/rtsp', 'video/hdmi-in']);
@@ -72,6 +84,25 @@ function isTallVideo(row) {
   if (Number(row.video_prerotated) === 1) return false;
   const w = Number(row.width), h = Number(row.height);
   return w > 0 && h > 0 && h > w;
+}
+
+/** An uploaded clip a WebM-only slide engine cannot play as it is (any shape; WebM itself is fine). */
+function isWebmCandidate(row) {
+  if (!row || !row.filepath || row.remote_url) return false;
+  const mime = String(row.mime_type || '');
+  if (!mime.startsWith('video/') || LIVE_MIMES.has(mime)) return false;
+  return mime !== 'video/webm' && !/\.webm$/i.test(String(row.filepath));
+}
+
+/** Whether this content row can have a copy of `kind`. */
+function isEligible(row, kind) {
+  return kind === 'webm' ? isWebmCandidate(row) : isTallVideo(row);
+}
+
+/** True when this screen's slide engine plays WebM but not H.264 (it declares so; see the header). */
+function wantsSlideWebm(device) {
+  if (!device) return false;
+  try { return require('./player-capabilities').supports(device, SLIDE_WEBM_CAPABILITY); } catch (_) { return false; }
 }
 
 /** The kind this device needs, or null when its player does not use copies. */
@@ -216,7 +247,7 @@ function removeFile(name) {
  * state after the call: 'ready' | 'queued' | 'running' | 'failed' | 'denied' | null (not eligible).
  */
 function ensure(content, kind, { now = new Date() } = {}) {
-  if (!isTallVideo(content) || !KINDS.includes(kind)) return null;
+  if (!KINDS.includes(kind) || !isEligible(content, kind)) return null;
   const source = path.basename(content.filepath);
   const cur = db.prepare('SELECT * FROM content_video_variants WHERE content_id = ? AND kind = ?').get(content.id, kind);
   if (cur && cur.source_file === source) {
@@ -273,7 +304,7 @@ function sweepOrphans() {
   // cascade migration rebuilds content) drops triggers until the next boot recreates them.
   try { db.prepare('DELETE FROM content_video_variants WHERE content_id NOT IN (SELECT id FROM content)').run(); } catch (_) { /* */ }
   let names = [];
-  try { names = fs.readdirSync(config.contentDir).filter((n) => FILE_RE.test(n) || /^stv_.*\.part\.mp4$/.test(n)); } catch (_) { return 0; }
+  try { names = fs.readdirSync(config.contentDir).filter((n) => FILE_RE.test(n) || PART_RE.test(n)); } catch (_) { return 0; }
   if (!names.length) return 0;
   const known = new Set(db.prepare('SELECT filepath FROM content_video_variants WHERE filepath IS NOT NULL').all().map((r) => r.filepath));
   const busy = new Set([...running.values()].map((j) => path.basename(j.tmp)));
@@ -381,7 +412,7 @@ async function tick() {
     .find((r) => !busyKeys.includes(`${r.content_id}:${r.kind}`));
   if (!job) return;
   const content = { id: job.c_id, filepath: job.c_filepath, mime_type: job.mime_type, width: job.c_width, height: job.c_height, remote_url: job.remote_url, video_prerotated: job.video_prerotated, workspace_id: job.c_ws, duration_sec: job.duration_sec, storage_profile_id: job.storage_profile_id };
-  if (!isTallVideo(content) || path.basename(content.filepath) !== job.source_file) {
+  if (!isEligible(content, job.kind) || path.basename(content.filepath) !== job.source_file) {
     // The row changed under the queue (replaced, marked pre-rotated): this job describes nothing.
     db.prepare('DELETE FROM content_video_variants WHERE content_id = ? AND kind = ? AND status = ?').run(job.content_id, job.kind, 'queued');
     schedule(0);
@@ -399,8 +430,9 @@ async function tick() {
     return;
   }
   db.prepare("UPDATE content_video_variants SET status = 'running', attempts = attempts + 1, updated_at = strftime('%s','now') WHERE content_id = ? AND kind = ?").run(job.content_id, job.kind);
-  const filename = `stv_${content.id}_${job.kind}_${crypto.randomBytes(4).toString('hex')}.mp4`;
-  const entry = { contentId: content.id, kind: job.kind, startedAt: Date.now(), filename, tmp: path.join(config.contentDir, filename.replace(/\.mp4$/, '.part.mp4')), sourceFile: job.source_file };
+  const ext = extFor(job.kind);
+  const filename = `stv_${content.id}_${job.kind}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  const entry = { contentId: content.id, kind: job.kind, startedAt: Date.now(), filename, tmp: path.join(config.contentDir, filename.slice(0, -ext.length) + 'part.' + ext), sourceFile: job.source_file };
   running.set(`${content.id}:${job.kind}`, entry);
   cpuBase = null;
   // Another slot may be free (concurrency > 1); it still has to pass the CPU gate on its own.
@@ -472,8 +504,30 @@ function scaleFilter(kind) {
   return `${FILTER[kind]}scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`;
 }
 
+/*
+ * The WebM copy for a slide engine without H.264: VP9 + Opus, upright (ffmpeg's autorotate applies
+ * the display matrix), longest side at most 1920 and never enlarged. Real-time speed settings: the
+ * copy is a stand-in on screens that otherwise show nothing, and VP9 at its default speed would cost
+ * many times the CPU of the x264 'veryfast' copies.
+ */
+function webmArgs({ src, out }) {
+  return [
+    '-hide_banner', '-nostdin', '-y', '-loglevel', 'error',
+    '-threads', '2',
+    '-i', src,
+    '-map', '0:v:0', '-map', '0:a:0?',
+    '-filter_threads', '1',
+    '-vf', "scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
+    '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-crf', '30', '-b:v', '0', '-threads', '2',
+    '-c:a', 'libopus', '-b:a', '128k', '-ac', '2',
+    '-map_metadata', '-1', '-metadata:s:v:0', 'rotate=0',
+    out,
+  ];
+}
+
 /** The ffmpeg argument list for one copy (exported for tests). */
 function ffmpegArgs({ src, out, kind, encoder }) {
+  if (kind === 'webm') return webmArgs({ src, out });
   const enc = encoder || SOFTWARE;
   return [
     '-hide_banner', '-nostdin', '-y', '-loglevel', 'error',
@@ -560,6 +614,10 @@ async function encodeWithFfmpeg({ src, out, kind, durationSec }) {
   // Generous: veryfast on two threads at nice 19 on a busy box is still faster than real time for
   // 1080p, but a stalled one must not hold the only slot forever.
   const timeoutMs = Math.min(3 * 3600e3, Math.max(10 * 60e3, (durationSec || 60) * 6000));
+  if (kind === 'webm') {
+    await run('ffmpeg', ffmpegArgs({ src, out, kind }), timeoutMs);
+    return { ...(await probeDims(out)), encoder: 'libvpx-vp9' };
+  }
   let enc = await pickEncoder(getSettings().hwaccel);
   try {
     await run('ffmpeg', ffmpegArgs({ src, out, kind, encoder: enc }), timeoutMs);
@@ -612,12 +670,17 @@ function stats() {
 /** One content row's copies, for the content details dialog. */
 function describe(content) {
   const tall = isTallVideo(content);
-  const rows = rowsOf(content.id).filter((r) => r.source_file === path.basename(content.filepath || ''));
+  const all = rowsOf(content.id).filter((r) => r.source_file === path.basename(content.filepath || ''));
+  const shape = (r) => ({ kind: r.kind, status: r.status, error: r.error, file_size: r.file_size, width: r.width, height: r.height, updated_at: r.updated_at });
+  // The WebM copy for slides is its own line in the dialog: it is not a Samsung copy, and a video of
+  // any shape may have one, so it never counts towards the TV-safe status (`copies`).
+  const webm = all.find((r) => r.kind === 'webm');
   return {
     tall,
     prerotated: Number(content.video_prerotated) === 1,
     needs: tall ? [...workspaceNeeds(content.workspace_id)] : [],
-    copies: rows.map((r) => ({ kind: r.kind, status: r.status, error: r.error, file_size: r.file_size, width: r.width, height: r.height, updated_at: r.updated_at })),
+    copies: all.filter((r) => r.kind !== 'webm').map(shape),
+    slide_webm: webm ? shape(webm) : null,
   };
 }
 
@@ -647,6 +710,60 @@ function stampItems(items, device, { lazy = true } = {}) {
   }
 }
 
+/** A ready copy of `kind` made from this row's current bytes, or null. */
+function readyCopy(content, kind) {
+  const r = db.prepare("SELECT filepath, updated_at, source_file FROM content_video_variants WHERE content_id = ? AND kind = ? AND status = 'ready'").get(content.id, kind);
+  return r && r.filepath && r.source_file === path.basename(String(content.filepath || '')) ? r : null;
+}
+
+/*
+ * The slide half of the webm kind (ws/deviceSocket.js, beside stampItems). For a screen that wants
+ * WebM: every uploaded non-WebM clip in a slide's widget_media is queued (lazy), and once its copy is
+ * ready the entry names the copy instead (filepath, mime, its own revision, variant: 'webm'), so the
+ * player downloads and holds the file its page will ask for. widget_rev moves with the entry's
+ * revision (lib/slide-media.js mediaRevSalt), so a page cached before the copy existed is fetched
+ * again, now naming the copy. Every other screen: untouched.
+ */
+function stampSlideMedia(items, device, { lazy = true } = {}) {
+  if (!Array.isArray(items) || !items.length || !wantsSlideWebm(device)) return;
+  const { mediaRevSalt } = require('./slide-media');
+  let stmt = null;
+  for (const a of items) {
+    if (!a || !Array.isArray(a.widget_media) || !a.widget_media.length) continue;
+    const before = mediaRevSalt(a.widget_media);
+    let changed = false;
+    a.widget_media = a.widget_media.map((m) => {
+      if (!m || m.remote_url || !m.content_id || !String(m.mime_type || '').startsWith('video/')) return m;
+      try {
+        stmt = stmt || db.prepare('SELECT id, filepath, mime_type, remote_url, workspace_id, duration_sec FROM content WHERE id = ?');
+        const c = stmt.get(m.content_id);
+        if (!c || !isWebmCandidate(c)) return m;
+        if (lazy && getSettings().enabled) ensure(c, 'webm');
+        const r = readyCopy(c, 'webm');
+        if (!r) return m;
+        changed = true;
+        return { content_id: m.content_id, filepath: r.filepath, content_rev: r.updated_at, mime_type: 'video/webm', variant: 'webm' };
+      } catch (_) { return m; }   // a copy is an improvement, never a reason to drop the entry
+    });
+    if (changed && Number.isFinite(Number(a.widget_rev))) a.widget_rev = Number(a.widget_rev) - before + mediaRevSalt(a.widget_media);
+  }
+}
+
+/*
+ * The page half (routes/widgets.js render ?device=): the URL a slide's video element or background
+ * video uses on a screen that wants WebM, when its copy is ready; null otherwise (the original then).
+ * The same answer stampSlideMedia gave that screen's widget_media, so page and cache agree.
+ */
+function slideVideoUrlFor(contentId, device) {
+  if (!contentId || !wantsSlideWebm(device)) return null;
+  try {
+    const c = db.prepare('SELECT id, filepath, mime_type, remote_url, workspace_id FROM content WHERE id = ?').get(contentId);
+    if (!c || !isWebmCandidate(c) || (device.workspace_id && c.workspace_id && c.workspace_id !== device.workspace_id)) return null;
+    const r = readyCopy(c, 'webm');
+    return r ? `/uploads/content/${encodeURIComponent(r.filepath)}` : null;
+  } catch (_) { return null; }
+}
+
 function _resetForTest({ clockFn, cpuFn, encodeFn, ffmpeg = true } = {}) {
   if (timer) clearTimeout(timer);
   timer = null; timerAt = 0;
@@ -660,9 +777,10 @@ function _resetForTest({ clockFn, cpuFn, encodeFn, ffmpeg = true } = {}) {
 }
 
 module.exports = {
-  KINDS, CAPABILITY, FILE_RE,
-  kindForOrientation, kindForDevice, isTallVideo, workspaceNeeds,
+  KINDS, CAPABILITY, SLIDE_WEBM_CAPABILITY, FILE_RE,
+  kindForOrientation, kindForDevice, isTallVideo, isWebmCandidate, isEligible, wantsSlideWebm, workspaceNeeds,
   ensure, onContentIngested, retry, removeFor, sweepOrphans, variantsForPayload, describe, stampItems,
+  stampSlideMedia, slideVideoUrlFor, readyCopy,
   getSettings, saveSettings, parseWindow, inWindow, monthKey, withinAllowance, chargeUsage, cpuGate,
   ffmpegArgs, scaleFilter, encodeWithFfmpeg,
   sourcePath,

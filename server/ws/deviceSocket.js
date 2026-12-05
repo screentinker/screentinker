@@ -1102,6 +1102,8 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
           refreshWidgetRevs(items, deviceId);
           refreshContentRevs(items);
           items = dropLiveIfUnsupported(items);   // a trigger playlist can carry a live item too
+          // A slide's clips as WebM for a slide engine without H.264, like the playlist's below.
+          try { require('../lib/video-variants').stampSlideMedia(items, device, { lazy: !opts.forecast }); } catch (_) { /* keep the originals */ }
         }
       }
       triggers.push(projectTrigger(t, items));
@@ -1339,6 +1341,9 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   // 3.0 TV-safe video: ready copies of tall videos, and for a screen that plays them, queue a missing
   // one now. Never from the forecast preview, which must not spend CPU on a "what if".
   try { require('../lib/video-variants').stampItems(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the payload playable */ }
+  // A slide's clips as WebM copies for a screen whose slide engine cannot play H.264 (the native
+  // Windows player): same queue, same lazy-vs-forecast rule; every other screen is untouched.
+  try { require('../lib/video-variants').stampSlideMedia(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the originals */ }
   // Large stills use the same lazy-vs-forecast rule; without a ready variant, Android keeps the original.
   try { require('../lib/image-as-video-variants').stampItems(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the original image playable */ }
   try { require('../lib/sssp3-fit-rendition').stampItems(assignments, layout, device, { lazy: !opts.forecast }); } catch (_) { /* keep the payload playable */ }
@@ -1358,6 +1363,10 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   const attract_workspaces = {};
   const attract_playlists = require('../lib/kiosk-attract').resolve(db, assignments, deviceId,
     { refreshWidgetRevs, refreshContentRevs, dropLiveIfUnsupported, stampFileUrls }, attract_workspaces);
+  try {
+    const vv = require('../lib/video-variants');
+    for (const list of Object.values(attract_playlists || {})) vv.stampSlideMedia(list, device, { lazy: !opts.forecast });
+  } catch (_) { /* keep the originals */ }
   const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video), attract_playlists, attract_workspaces });
   /*
    * A last-playlist cache is not offline scheduling: it cannot select a

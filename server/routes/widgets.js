@@ -1252,7 +1252,7 @@ router.get('/:id/render', (req, res) => {
   if (widget.widget_type === 'template') {
     const out = require('../lib/templates/widget').renderTemplateWidget(widget, {
       origin: `${req.protocol}://${req.get('host')}`,
-      resolveImage: imageResolverFor(widget),
+      resolveImage: slideVideoAware(imageResolverFor(widget), widget, req.query.device),
       resolveFont: require('./fonts').fontResolverFor(widget),
       resolveData: dataResolverFor(widget),
     });
@@ -1303,7 +1303,7 @@ router.get('/:id/render', (req, res) => {
     // a static-text fallback, not author HTML flattened into the local origin.
     legacyDataFrame: req.query.compat === 'sssp1228',
     origin: `${req.protocol}://${req.get('host')}`,
-    resolveImage: imageResolverFor(widget),
+    resolveImage: slideVideoAware(imageResolverFor(widget), widget, req.query.device),
     resolveFont: require('./fonts').fontResolverFor(widget),
     resolveData: dataResolverFor(widget),
     workspaceId: widget.workspace_id,
@@ -1351,6 +1351,25 @@ function dataResolverFor(widgetOrWorkspaceId) {
  * A widget with no workspace is a PLATFORM TEMPLATE (see checkWidgetRead), so it is held to the
  * matching rule — platform content only — rather than being treated as unscoped.
  */
+/*
+ * A slide (or a slide-kind template) shown on a screen whose slide engine cannot play H.264 (lib/video-variants.js, kind
+ * 'webm'): its clips resolve to their ready WebM copy, the same file that screen's widget_media
+ * names. Any other screen, any other widget type, a photo, or a copy not ready yet: the plain
+ * resolver's answer. The device must be in the widget's workspace (a slide never names another
+ * tenant's file, and an id from elsewhere changes nothing).
+ */
+function slideVideoAware(resolve, widget, deviceId) {
+  if ((widget.widget_type !== 'slide' && widget.widget_type !== 'template') || !deviceId) return resolve;
+  let device = null;
+  try {
+    device = db.prepare('SELECT id, workspace_id, capabilities, platform, client_type, android_version FROM devices WHERE id = ?').get(String(deviceId).slice(0, 64));
+  } catch (_) { device = null; }
+  if (!device || (device.workspace_id || null) !== (widget.workspace_id || null)) return resolve;
+  const vv = require('../lib/video-variants');
+  if (!vv.wantsSlideWebm(device)) return resolve;
+  return (contentId) => vv.slideVideoUrlFor(contentId, device) || resolve(contentId);
+}
+
 function imageResolverFor(widget) {
   return (contentId) => {
     if (!contentId) return null;
