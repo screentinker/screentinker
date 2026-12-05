@@ -288,6 +288,7 @@ def _engine(tmp_path):
 
     st = FakeStage()
     st.showItem, st.clearSurface, st.control, st.window = _Sig(), _Sig(), _Sig(), None
+    st.prepareItem = _Sig()   # preload the next item (engine._preload_next)
     app = types.SimpleNamespace(config=Cfg(), stage=st, cache=types.SimpleNamespace(), transitions_dir=str(tmp_path),
                                 request_refresh=lambda: None, emit=lambda *a: None, ensure_downloads=lambda *a, **k: None,
                                 hide_status=lambda: None, show_status=lambda *a: None, slide_audio=lambda it: None,

@@ -20,6 +20,8 @@ Item {
     property bool steeringPaused: false
     property string kind: item ? item.kind : ""
     property bool isReady: false
+    // Set by Surface.prepare while this slot holds the NEXT item, loaded ahead and not shown yet.
+    property string prepKey: ""
     signal ready()
     signal ended()
     signal failed(string msg)
@@ -60,6 +62,7 @@ Item {
         loader.sourceComponent = null
         item = null
         isReady = false
+        prepKey = ""
     }
     function markReady() {
         if (isReady) return
@@ -225,6 +228,8 @@ Item {
                     muted: slot.forceMute || (slot.item ? !!slot.item.muted : false) || !slot.front
                 }
                 onPlaybackStateChanged: if (playbackState === MediaPlayer.PlayingState) readyTimer.start()
+                // Prepared ahead (slot.prepKey): stop on the first decoded frame; Surface.show resumes.
+                property bool heldAtFirst: false
                 // A paused seek does not repaint on the FFmpeg backend (it showed frame 0), and a seek
                 // before playback starts is dropped, so a frozenEnd clip jumps on its first position
                 // report, PLAYS its last moment, and holdEnd stops it on the final frame.
@@ -263,7 +268,10 @@ Item {
             // signal fires once there is a picture, so the previous item stays up until then.
             Connections {
                 target: vo.videoSink
-                function onVideoFrameChanged() { slot.markReady() }
+                function onVideoFrameChanged() {
+                    slot.markReady()   // a slot prepared ahead is not revealed by this (Surface onReady)
+                    if (slot.prepKey !== "" && !player.heldAtFirst) { player.heldAtFirst = true; player.pause() }
+                }
             }
             // Fallback only, for a backend that never reports frames to the sink: a clip must not sit
             // hidden behind the previous item for ever. Long enough that a slow decoder wins first.

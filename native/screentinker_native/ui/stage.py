@@ -16,6 +16,7 @@ log = logging.getLogger("stage")
 class Stage(QObject):
     # --- signals to QML --------------------------------------------------------------------
     showItem = Signal(str, "QVariantMap")
+    prepareItem = Signal(str, "QVariantMap")   # preload the next item into a surface's back slot
     clearSurface = Signal(str)
     control = Signal(str, "QVariantMap")
     toast = Signal(str)
