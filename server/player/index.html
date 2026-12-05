@@ -796,6 +796,12 @@
     // #104: device-free dashboard preview mode (set by the ?preview=1 boot branch).
     // Gates the webpage-widget honest note and keeps the pairing/socket path off.
     let PREVIEW_MODE = false;
+    /*
+     * A dashboard preview, as opposed to a paired screen or a /view link (which reuses PREVIEW_MODE
+     * but is watched by someone with no session here). Only a preview sends the login proxy's cookie
+     * and fills in what a sandboxed frame could not load (lib/frame-bridge.js).
+     */
+    function previewSession() { return PREVIEW_MODE && !VIEWER_MODE; }
 
     // Restarting the player — the only way any call site should do it.
     //
@@ -1102,11 +1108,155 @@
     window.addEventListener('message', (ev) => {
       const d = ev.data;
       if (!d || d.type !== 'st-slide-media' || !Array.isArray(d.ids) || !ev.source) return;
-      if (!navigator.serviceWorker) return;
-      const ours = Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === ev.source);
+      const ours = Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === ev.source && frameBridgeFrame(f));
       if (!ours) return;
+      if (previewSession() && d.urls && typeof d.urls === 'object') answerSlideMediaFromNetwork(ev.source, d.urls);
+      if (!navigator.serviceWorker) return;
       answerSlideMedia(ev.source, d.ids.slice(0, 48));
     });
+    /*
+     * PREVIEW BEHIND A LOGIN PROXY (forward auth in front of the whole host).
+     *
+     * The slide frame is an opaque origin, so its own requests for /uploads/content carry no cookies
+     * (a SameSite=Lax session cookie is not sent from an opaque origin). A proxy that guards the
+     * whole host answers them with its login redirect, and the dashboard preview showed fonts and
+     * text but no photos or clips. This page is a real same-origin client WITH the proxy's cookie,
+     * so in preview it fetches what the frame reports as failed (`urls`: content id -> path) and
+     * hands back the bytes on the same reply channel as the offline cache. PREVIEW ONLY: a paired
+     * player has no proxy session to send, and keeps exactly the cache-only behaviour above. Only
+     * same-origin /uploads/content paths are fetched, which the frame shows anyway, and a clip
+     * larger than the blob cap is left alone rather than pulled into memory.
+     */
+    /*
+     * ⚠️ A path is fetched only as written. The rules accept `%`, and the URL parser turns an
+     * encoded dot segment (`%2e%2e`) into `..` when fetch() builds the request, so
+     * /uploads/content/%2e%2e/%2e%2e/api/auth/me would fetch /api/auth/me with the proxy's cookie.
+     * No literal `..`, no encoded dot, slash or backslash before the query, and the path must
+     * resolve to itself on this origin (the same check as the dashboard's and the frame's).
+     */
+    function bridgeSamePath(p) {
+      if (typeof p !== 'string' || p.charAt(0) !== '/') return false;
+      const q = p.indexOf('?');
+      const head = q < 0 ? p : p.slice(0, q);
+      if (head.indexOf('..') >= 0 || /%(?:2e|2f|5c)/i.test(head)) return false;
+      try {
+        const u = new URL(p, location.origin);
+        // Compared decoded: the parser percent-encodes a name like café.woff2, which is the same file.
+        return u.origin === location.origin && decodeURI(u.pathname + u.search) === decodeURI(p);
+      } catch (e) { return false; }
+    }
+    function slideMediaPath(p) {
+      if (typeof p !== 'string' || p.length > 512 || p.indexOf('/uploads/content/') !== 0) return null;
+      if (/[\\#\s]/.test(p) || !bridgeSamePath(p)) return null;
+      const q = p.indexOf('?');
+      if (q >= 0 && !/^\?rev=[A-Za-z0-9._-]{1,64}$/.test(p.slice(q))) return null;
+      return p;
+    }
+    // path without its query -> true: each failed file is fetched once per page load. Without the
+    // query because the static route ignores ?rev, so a frame cannot have one file fetched N times
+    // by varying it. One answer at a time holds one of the frame's bridge slots.
+    var slideMediaFetched = {};
+    async function answerSlideMediaFromNetwork(win, urls) {
+      const running = frameBridgeInFlight.get(win) || 0;
+      if (running >= FRAME_BRIDGE_MAX_IN_FLIGHT) return;
+      frameBridgeInFlight.set(win, running + 1);
+      const files = {};
+      let any = false;
+      try {
+        const ids = Object.keys(urls).slice(0, 48);
+        for (const id of ids) {
+          const p = id.length <= 128 ? slideMediaPath(urls[id]) : null;
+          const key = p && (p.indexOf('?') >= 0 ? p.slice(0, p.indexOf('?')) : p);
+          if (!p || slideMediaFetched[key]) continue;
+          slideMediaFetched[key] = true;
+          try {
+            const r = await fetch(p, { credentials: 'same-origin' });
+            if (!r.ok) continue;
+            if ((Number(r.headers.get('content-length')) || 0) > BLOB_VIDEO_MAX_BYTES) {
+              try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
+              continue;
+            }
+            const b = await r.blob();
+            if (b.size > BLOB_VIDEO_MAX_BYTES || /^text\/html/i.test(b.type || '')) continue;   // a login page is not a photo
+            files[id] = b; any = true;
+          } catch (e) { /* the slide keeps what it has */ }
+        }
+      } finally {
+        frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+      }
+      if (any) { try { win.postMessage({ type: 'st-slide-media-reply', files }, '*'); } catch (e) { /* frame gone */ } }
+    }
+    /*
+     * THE FRAME BRIDGE, this page's half (lib/frame-bridge.js has the frame's half and the reasons).
+     * A widget, kiosk or template frame asks once whether this page helps; only a dashboard preview
+     * says yes, a paired screen says no at once so its frames stand down without waiting. In preview
+     * it fetches, for a frame this page mounted, a GET of one of the public paths below (the same
+     * list as the server's; test/frame-bridge.test.js keeps them equal) with this page's
+     * cookie and never with the dashboard token, and hands back the bytes.
+     */
+    var FRAME_BRIDGE_RULES = [
+      /^\/uploads\/content\/[^?#\\\s]+(?:\?rev=[A-Za-z0-9._-]{1,64})?$/,
+      /^\/fonts\/[^?#\\\s]+$/,
+      /^\/api\/news-feeds\/(?:items|image)(?:\?[A-Za-z0-9=&%._~+-]*)?$/,
+      /^\/api\/widgets\/[A-Za-z0-9_-]{1,64}\/(?:data|queue|curbside|social)\.json(?:\?[A-Za-z0-9=&%._~+-]*)?$/,
+      /^\/api\/widgets\/[A-Za-z0-9_-]{1,64}\/bi-image\.png(?:\?[A-Za-z0-9=&%._~+-]*)?$/,
+      /^\/api\/templates\/asset\/[0-9a-f]{64}\/[^?#\\\s]+$/,
+    ];
+    function frameBridgePath(p) {
+      if (typeof p !== 'string' || !p || p.length > 2048 || !bridgeSamePath(p)) return null;
+      return FRAME_BRIDGE_RULES.some((r) => r.test(p)) ? p : null;
+    }
+    /*
+     * Only a frame this page mounted for one of its own pages: a srcdoc frame, or one whose src is
+     * on this server. A webpage item frames another site; that frame gets no answer at all. The
+     * slide media, slide font and bridge handlers all use it.
+     * ⚠️ "This server" is this page's origin OR the configured server's: widget frames are built
+     * from config.serverUrl, which a shell or a player opened on another address points elsewhere,
+     * and a paired screen must keep its offline slide media there.
+     */
+    function frameBridgeFrame(f) {
+      const src = f.getAttribute('src');
+      if (!src) return true;
+      let origin;
+      try { origin = new URL(src, location.href).origin; } catch (e) { return false; }
+      if (origin === location.origin) return true;
+      try { return !!config.serverUrl && new URL(config.serverUrl, location.href).origin === origin; } catch (e) { return false; }
+    }
+    // At most this many fetches in flight for one frame, so it cannot run the tab out of memory.
+    var FRAME_BRIDGE_MAX_IN_FLIGHT = 4;
+    var frameBridgeInFlight = new WeakMap();
+    window.addEventListener('message', (ev) => {
+      const d = ev.data;
+      if (!d || d.type !== 'st-frame-bridge' || !ev.source) return;
+      const ours = Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === ev.source && frameBridgeFrame(f));
+      if (!ours) return;
+      if (d.op === 'hello') {
+        try { ev.source.postMessage({ type: 'st-frame-bridge', op: 'ready', ok: previewSession() }, '*'); } catch (e) { /* frame gone */ }
+      } else if (d.op === 'get' && previewSession()) {
+        answerFrameBridge(ev.source, d);
+      }
+    });
+    async function answerFrameBridge(win, d) {
+      const reply = { type: 'st-frame-bridge', op: 'reply', id: d.id, ok: false };
+      const p = typeof d.id === 'number' ? frameBridgePath(d.path) : null;
+      const running = frameBridgeInFlight.get(win) || 0;
+      if (p && running < FRAME_BRIDGE_MAX_IN_FLIGHT) {
+        frameBridgeInFlight.set(win, running + 1);
+        try {
+          const r = await fetch(p, { credentials: 'same-origin', redirect: 'error' });
+          const ctype = r.headers.get('content-type') || '';
+          if (r.ok && (Number(r.headers.get('content-length')) || 0) <= BLOB_VIDEO_MAX_BYTES && !/^text\/html/i.test(ctype)) {
+            const b = await r.blob();
+            if (b.size <= BLOB_VIDEO_MAX_BYTES) { reply.ok = true; reply.status = r.status; reply.ctype = ctype; reply.body = b; }
+          } else {
+            try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) { /* */ }
+          }
+        } catch (e) { /* the frame keeps its own failure */ } finally {
+          frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+        }
+      }
+      try { win.postMessage(reply, '*'); } catch (e) { /* frame gone */ }
+    }
     /*
      * Rebuild the content id -> widget_media index from a set of items, and return the entries.
      * Called by requestOfflineCache AND on a cold start from the cached playlist: the slide frame
@@ -1157,12 +1307,12 @@
      */
     function slideFontPath(p) {
       return typeof p === 'string' && p.length < 512 && p.indexOf('/fonts/') === 0
-        && p.indexOf('..') < 0 && !/[?#\\]/.test(p) ? p : null;
+        && !/[?#\\]/.test(p) && bridgeSamePath(p) ? p : null;
     }
     window.addEventListener('message', (ev) => {
       const d = ev.data;
       if (!d || d.type !== 'st-slide-fonts' || !Array.isArray(d.paths) || !ev.source) return;
-      const ours = Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === ev.source);
+      const ours = Array.prototype.some.call(document.querySelectorAll('iframe'), (f) => f.contentWindow === ev.source && frameBridgeFrame(f));
       if (!ours) return;
       answerSlideFonts(ev.source, d.paths.slice(0, 16), Array.isArray(d.need) ? d.need : []);
     });
@@ -1177,7 +1327,7 @@
         const p = slideFontPath(raw);
         if (!p) continue;
         try {
-          const r = await fetch(p, { credentials: 'omit' });
+          const r = await fetch(p, { credentials: ((typeof previewSession === 'function' && previewSession()) ? 'same-origin' : 'omit') });
           if (r.ok && need.indexOf(p) >= 0) { files[p] = await r.blob(); any = true; }
         } catch (e) { /* not held and no network: the slide keeps its fallback face */ }
       }
@@ -1369,12 +1519,12 @@
         for (const it of all) {
           if (!it || (it.widget_type !== 'slide' && !it.widget_offline) || !it.widget_id) continue;
           fetch(`${config.serverUrl}/api/widgets/${it.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${it.widget_rev||0}${it.transparent_bg ? '&transparent=1' : ''}`,
-            { credentials: 'omit' }).catch(() => {});
+            { credentials: ((typeof previewSession === 'function' && previewSession()) ? 'same-origin' : 'omit') }).catch(() => {});
         }
         for (const it of all) {
           if (!it || it.mime_type !== BUNDLE_MIME || !it.content_id) continue;
           fetch(`${config.serverUrl}/api/content/${it.content_id}/bundle?rev=${it.content_rev || 0}${it.transparent_bg ? '&transparent=1' : ''}`,
-            { credentials: 'omit' }).catch(() => {});
+            { credentials: ((typeof previewSession === 'function' && previewSession()) ? 'same-origin' : 'omit') }).catch(() => {});
         }
       } catch (e) { /* never let caching break playback */ }
     }
@@ -8467,7 +8617,7 @@
        * trick, and why moving this mount to any page that has a CSP would break it invisibly.
        */
       const url = `${config.serverUrl}/api/content/${item.content_id}/bundle?rev=${item.content_rev || 0}${item.transparent_bg ? '&transparent=1' : ''}`;
-      fetch(url, { credentials: 'omit' })
+      fetch(url, { credentials: ((typeof previewSession === 'function' && previewSession()) ? 'same-origin' : 'omit') })
         .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
         .then((html) => { iframe.srcdoc = html; })
         .catch((e) => {
@@ -10055,7 +10205,7 @@
             (reg, reason) => zoneBundleSkip(reg, { zone, div, items, index, item: a, advance }, reason));
         }
         host.appendChild(iframe);
-        fetch(bundleUrl, { credentials: 'omit' })
+        fetch(bundleUrl, { credentials: ((typeof previewSession === 'function' && previewSession()) ? 'same-origin' : 'omit') })
           .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
           .then((html) => { if (iframe.isConnected !== false) iframe.srcdoc = html; })   // no isConnected on Chrome 53
           .catch(() => { if (iframe.isConnected !== false) iframe.src = bundleUrl; });

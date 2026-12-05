@@ -22,5 +22,8 @@
  *      screen that cached the sandboxed page (immutable for a year) would otherwise keep failing
  *   6  slides ask the web player for their fonts too (FONT_SCRIPT, #972): offline a framed slide had
  *      none, because its own font fetches are never reused
+ *   7  behind a login proxy (forward auth in front of the host) that turns a framed page's requests away:
+ *      slides report which photos and clips failed, and every other widget page carries the frame
+ *      bridge (lib/frame-bridge.js), so a preview can fill them in
  */
-module.exports = 6;
+module.exports = 7;
