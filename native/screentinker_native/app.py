@@ -281,6 +281,8 @@ class App:
             "window_brightness": self.window_brightness,
             "screen_off_timeout_ms": self.screen_off_timeout_ms,
             "capture_mode": "view",
+            # Preload the next item: what the engine prepares right now (logic/preload.py).
+            "preload_effective": self._preload_effective_info(),
             "hardware_model": deviceinfo.model(),
             "hardware_serial": deviceinfo.serial(),
             "hardware_os_version": deviceinfo.os_pretty(),
@@ -778,6 +780,14 @@ class App:
         except Exception as e:
             log.exception("command %s", typ)
             self.log_remote("warn", "command", "%s failed: %s" % (typ, e))
+
+    def _preload_effective_info(self):
+        try:
+            v = self.engine.preload_reported()
+            self.engine._preload_sent = v
+            return v
+        except Exception:
+            return None
 
     def _report_info(self):
         if self.config.device_id:

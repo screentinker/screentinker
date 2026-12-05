@@ -228,6 +228,10 @@ class FakeStage:
         self.showItem = _Sig(self.log, "show")
         self.clearSurface = _Sig(self.log, "clear")
         self.control = _Sig(self.log, "control")
+        # Preload the next item (engine._preload_next): its own log, so the show/clear sequences the
+        # tests below compare stay what they were.
+        self.prepared = []
+        self.prepareItem = _Sig(self.prepared, "prepare")
 
     def set(self, k, v):
         self.props[k] = v
