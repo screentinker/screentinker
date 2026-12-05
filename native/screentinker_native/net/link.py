@@ -106,9 +106,11 @@ class DeviceLink:
         if self.loop:
             self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._force_reopen("requested")))
 
-    def request_refresh(self):
+    def request_refresh(self, force=False):
+        """A fresh register soon. `force` skips the 55 s floor: for a changed declaration (a capability
+        learnt after the first register) that must not wait for the next heartbeat."""
         if self.loop:
-            self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.refresh_register()))
+            self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.refresh_register(force=force)))
 
     # ------------------------------------------------------------------ main loop
     async def run(self):
@@ -277,12 +279,12 @@ class DeviceLink:
         self._last_refresh = time.monotonic()
         await self.aemit("device:register", d)
 
-    async def refresh_register(self):
+    async def refresh_register(self, force=False):
         """Every 60s (4th heartbeat) and on network change: pull a fresh playlist."""
         if not self.connected or not self.config.device_id:
             return
         now = time.monotonic()
-        if now - self._last_refresh < REFRESH_MIN_S:
+        if not force and now - self._last_refresh < REFRESH_MIN_S:
             return
         self._last_refresh = now
         d = {"device_id": self.config.device_id, "device_info": self.h.device_info()}

@@ -1267,7 +1267,7 @@ router.get('/:id/render', (req, res) => {
   if (widget.widget_type === 'template') {
     const out = require('../lib/templates/widget').renderTemplateWidget(widget, {
       origin: `${req.protocol}://${req.get('host')}`,
-      resolveImage: imageResolverFor(widget),
+      resolveImage: slideVideoAware(imageResolverFor(widget), widget, req.query.device),
       resolveFont: require('./fonts').fontResolverFor(widget),
       resolveData: dataResolverFor(widget),
     });
@@ -1318,7 +1318,7 @@ router.get('/:id/render', (req, res) => {
     // a static-text fallback, not author HTML flattened into the local origin.
     legacyDataFrame: req.query.compat === 'sssp1228',
     origin: `${req.protocol}://${req.get('host')}`,
-    resolveImage: imageResolverFor(widget),
+    resolveImage: slideVideoAware(imageResolverFor(widget), widget, req.query.device),
     resolveFont: require('./fonts').fontResolverFor(widget),
     resolveData: dataResolverFor(widget),
     workspaceId: widget.workspace_id,
@@ -1352,6 +1352,33 @@ function dataResolverFor(widgetOrWorkspaceId) {
     } catch (_) {}
     return null;
   };
+}
+
+/*
+ * A slide (or a slide-kind template) shown on a screen whose slide engine cannot play H.264
+ * (lib/video-variants.js, kind 'webm'): its clips resolve to their ready WebM copy, the same file that
+ * screen's widget_media names. Any other screen, any other widget type, a photo, or a copy not ready
+ * yet: the plain resolver's answer.
+ *
+ * The device only has to declare the capability; it need not be in the widget's workspace. A
+ * corporate-mandated or feed slide (#488) and a platform template are rendered for screens of other
+ * workspaces, and their payload already names the copy (stampSlideMedia over widget_media, which
+ * slideMediaFor scoped to the widget). The content itself is held to imageResolverFor's rule inside
+ * slideVideoUrlFor: the widget's own workspace, or platform content for a platform template. So the
+ * id in the URL can only swap a clip the page shows anyway for that clip's copy.
+ */
+let slideDeviceStmt = null;
+function slideVideoAware(resolve, widget, deviceId) {
+  if ((widget.widget_type !== 'slide' && widget.widget_type !== 'template') || !deviceId) return resolve;
+  let device = null;
+  try {
+    slideDeviceStmt = slideDeviceStmt || db.prepare('SELECT id, workspace_id, capabilities, platform, client_type, android_version FROM devices WHERE id = ?');
+    device = slideDeviceStmt.get(String(deviceId).slice(0, 64));
+  } catch (_) { device = null; }
+  const vv = require('../lib/video-variants');
+  if (!device || !vv.wantsSlideWebm(device)) return resolve;
+  const ws = widget.workspace_id || null;
+  return (contentId) => vv.slideVideoUrlFor(contentId, device, ws) || resolve(contentId);
 }
 
 /*

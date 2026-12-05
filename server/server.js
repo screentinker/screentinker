@@ -2249,7 +2249,8 @@ app.get('/api/content/:id/thumbnail', (req, res) => {
 
 /*
  * 3.0 TV-safe video copies (lib/video-variants.js): a tall video re-encoded for a Tizen TV — turned
- * for a portrait-mounted screen (rot_cw / rot_ccw) or fitted inside 1920x1080 (fit). The SAME gate
+ * for a portrait-mounted screen (rot_cw / rot_ccw) or fitted inside 1920x1080 (fit), or a slide's
+ * clip as WebM for a slide engine without H.264 (webm, the native Windows player). The SAME gate
  * as /file: a copy is the original's pixels, so it is readable exactly when the original is. Local
  * files only (a cache this server made); a missing copy is a 404 and the player falls back.
  */

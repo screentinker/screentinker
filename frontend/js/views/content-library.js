@@ -1435,20 +1435,35 @@ function showEditModal(contentItem, onSave, { focus = null } = {}) {
   initAudioTracks(overlay, contentItem.id, contentItem.audio_guide_enabled);
 
   // 3.0 TV-safe video copies (server/lib/video-variants.js): for a tall video, say whether the copy
-  // a Samsung TV plays is being prepared, ready or failed — and offer Retry on failure.
+  // a Samsung TV plays is being prepared, ready or failed — and offer Retry on failure. A video in a
+  // slide shown by a native desktop player without H.264 also gets a line for its WebM copy (kind 'webm').
   const tvEl = overlay.querySelector('#editTvCopies');
   const renderTvCopies = (st) => {
-    if (!tvEl || !document.contains(tvEl) || !st || !st.tall) { if (tvEl) tvEl.hidden = true; return; }
+    const webm = st && st.slide_webm;
+    if (!tvEl || !document.contains(tvEl) || !st || (!st.tall && !webm)) { if (tvEl) tvEl.hidden = true; return; }
+    const lines = [];
     const copies = st.copies || [];
-    let line;
-    if (!st.enabled) line = t('content.tvsafe.off');
-    else if (!copies.length && !(st.needs || []).length) line = t('content.tvsafe.not_needed');
-    else if (copies.some((c) => c.status === 'failed' || c.status === 'denied')) {
-      line = copies.some((c) => c.status === 'denied') ? t('content.tvsafe.allowance') : t('content.tvsafe.failed');
-    } else if (copies.length && copies.every((c) => c.status === 'ready')) line = t('content.tvsafe.ready');
-    else line = t('content.tvsafe.preparing');
-    const retry = copies.some((c) => c.status === 'failed' || c.status === 'denied');
-    tvEl.innerHTML = `<strong>${esc(t('content.tvsafe.title'))}</strong> ${esc(line)}${retry ? ` <button type="button" class="btn btn-secondary btn-sm" id="editTvRetry">${esc(t('content.tvsafe.retry'))}</button>` : ''}`;
+    if (st.tall) {
+      let line;
+      if (!st.enabled) line = t('content.tvsafe.off');
+      else if (!copies.length && !(st.needs || []).length) line = t('content.tvsafe.not_needed');
+      else if (copies.some((c) => c.status === 'failed' || c.status === 'denied')) {
+        line = copies.some((c) => c.status === 'denied') ? t('content.tvsafe.allowance') : t('content.tvsafe.failed');
+      } else if (copies.length && copies.every((c) => c.status === 'ready')) line = t('content.tvsafe.ready');
+      else line = t('content.tvsafe.preparing');
+      lines.push(`<strong>${esc(t('content.tvsafe.title'))}</strong> ${esc(line)}`);
+    }
+    if (webm) {
+      let line;
+      if (!st.enabled) line = t('content.tvsafe.webm_off');
+      else if (webm.status === 'ready') line = t('content.tvsafe.webm_ready');
+      else if (webm.status === 'denied') line = t('content.tvsafe.webm_allowance');
+      else if (webm.status === 'failed') line = t('content.tvsafe.webm_failed');
+      else line = t('content.tvsafe.webm_preparing');
+      lines.push(`<strong>${esc(t('content.tvsafe.webm_title'))}</strong> ${esc(line)}`);
+    }
+    const retry = copies.concat(webm ? [webm] : []).some((c) => c.status === 'failed' || c.status === 'denied');
+    tvEl.innerHTML = `${lines.join('<br>')}${retry ? ` <button type="button" class="btn btn-secondary btn-sm" id="editTvRetry">${esc(t('content.tvsafe.retry'))}</button>` : ''}`;
     tvEl.hidden = false;
     overlay.querySelector('#editTvRetry')?.addEventListener('click', async (e) => {
       e.target.disabled = true;
