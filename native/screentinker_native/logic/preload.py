@@ -9,10 +9,6 @@ own lead either way).
 
 STANDARD, OFF, IMAGES, ALL = "standard", "off", "images", "all"
 
-# Below this much RAM (MB, as deviceinfo.meminfo_mb reports it) a device counts as weak: a Pi 4
-# with 1 or 2 GB, where a second decoded page or clip could cost the one on screen.
-LOW_RAM_MB = 2048
-
 
 def parse(value):
     """A payload value: one of the three stages, anything else (absent, null, unknown) STANDARD."""
@@ -25,16 +21,10 @@ def from_payload(payload):
     return parse((payload or {}).get("preload_mode"))
 
 
-def is_low_ram(total_mb):
-    """Weak when the total is known and under LOW_RAM_MB. Unknown is not a reason to switch it off."""
-    return isinstance(total_mb, (int, float)) and 0 < total_mb < LOW_RAM_MB
-
-
-def effective(stage, low_ram):
-    """What the player does: STANDARD stays "nothing ahead"; a chosen stage holds unless weak."""
-    if stage == STANDARD or low_ram:
-        return OFF
-    return stage
+def effective(stage):
+    """What the player does: STANDARD stays "nothing ahead"; a chosen stage holds as chosen, on any
+    hardware (the operator picked it for this screen; the dashboard hint says what it costs)."""
+    return OFF if stage == STANDARD else stage
 
 
 def warms_images(eff):
