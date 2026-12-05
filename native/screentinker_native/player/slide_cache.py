@@ -39,6 +39,7 @@ LOCAL_ORIGIN = "%s://%s" % (SCHEME, HOST)
 UPLOAD_PREFIX = "/uploads/content/"
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_VARIANT_RE = re.compile(r"^[a-z0-9]{1,16}$")
 _FONT_URL_RE = re.compile(r"""url\(\s*(['"]?)(/fonts/[^'")\s]+)\1\s*\)""")
 _RENDER_PATH_RE = re.compile(r"^/api/widgets/([A-Za-z0-9_-]{1,64})/render$")
 
@@ -139,7 +140,11 @@ def media_entries(items):
     """filepath -> MediaEntry for the cacheable media of every slide among `items` (assignment
     dicts). Remote media (`remote_url`) is fetched by the page itself and has no local copy; an
     entry without a filepath has no URL to match; a filepath with a separator is not a stored file
-    and must never be matched against a request path."""
+    and must never be matched against a request path.
+
+    An entry with `variant` (the server's WebM copy of a slide clip for an engine without H.264,
+    server/lib/video-variants.js) is cached under `<content_id>_<variant>`: the same clip may be a
+    playlist item too, whose original QtMultimedia plays, and the cache holds one file per id."""
     out = {}
     for it in items or []:
         if not isinstance(it, dict):
@@ -158,6 +163,9 @@ def media_entries(items):
                     rev = int(m.get("content_rev") or 0)
                 except (TypeError, ValueError):
                     rev = 0
+                variant = _str(m, "variant")
+                if variant and _VARIANT_RE.match(variant):
+                    cid = "%s_%s" % (cid, variant)
                 out[fp] = MediaEntry(cid, fp, rev, _str(m, "mime_type") or "")
     return out
 
