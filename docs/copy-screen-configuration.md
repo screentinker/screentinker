@@ -28,7 +28,7 @@ another workspace, [move it](corporate-playlists.md) there first, then copy or s
 | Name, notes, tags and location | name, notes, tags, location label, latitude and longitude |
 | What it plays | its own playlist, layout and default content (and the scheduler's current pick) |
 | Display | orientation, background colour, schedule time zone, native 4K video, viewing distance and screen diagonal |
-| Behaviour | daily reboot time, live video, guest screen sharing, languages; endpoints on a swap only |
+| Behaviour | daily reboot time, live video, [preview and Remote control](device-preview.md), guest screen sharing, languages; endpoints on a swap only |
 | Groups | group memberships; on a swap, a sync group's leader role moves with the position |
 | Schedules | the screen's own content schedules and power schedules |
 | Triggers | which triggers target the screen |
@@ -38,6 +38,10 @@ Screen sharing (meeting-room code, several presenters) and the accessibility vie
 diagonal are workspace-admin settings, as on their own pages: a workspace admin's copy or swap
 changes them (a new meeting-room code appears or the old one is withdrawn), an editor's leaves them
 as they are and the dialog marks them "Workspace admins only".
+
+A copied preview *Off* or Remote control *off* acts as if it had been saved on the screen: the
+stored picture is deleted and a running live stream or Remote session ends. The Terminal switch is
+never copied; it stays a workspace admin's decision on each screen.
 
 A copy **shares** the playlist, layout and default content: it points the other screen at the same
 ones, it does not duplicate them. Editing that playlist later changes both screens. A copy starts
