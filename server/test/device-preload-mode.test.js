@@ -92,7 +92,7 @@ test('offline schedule states do not carry it, so a replay cannot be read as a c
 
 test('the route: refuses an unknown value, takes null and \'\' as Standard, and pushes a change at once', () => {
   const src = read('routes', 'devices.js');
-  assert.match(src, /native_video, preload_mode \} = req\.body;/);
+  assert.match(src, /native_video,[^}]*\bpreload_mode \} = req\.body;/);
   assert.match(src, /if \(preload_mode !== undefined\) \{\s*const mode = require\('\.\.\/lib\/preload-mode'\)\.parsePreloadMode\(preload_mode\);\s*if \(mode === undefined\) return res\.status\(400\)/);
   const fields = src.match(/const payloadFields = \[([^\]]*)\]/);
   assert.ok(fields && /\bpreload_mode\b/.test(fields[1]), 'a change triggers a payload push, like orientation');
