@@ -951,6 +951,8 @@ function purgeContentRow(content) {
   // Image-as-video copies are revision-bound cache files too; remove them with the source image.
   try { require('../lib/image-as-video-variants').removeFor(id); } catch (_) { /* the orphan sweep gets them */ }
   try { require('../lib/sssp3-fit-rendition').removeFor(id); } catch (_) { /* the orphan sweep gets them */ }
+  // The first-frame still of a video (lib/video-poster.js): a cache file of this row only.
+  try { require('../lib/video-poster').removeFor(id); } catch (_) { /* the orphan sweep gets it */ }
 
   /*
    * ⚠️ And the provenance row goes with it, because nothing else will take it. The table declares
