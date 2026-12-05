@@ -1145,6 +1145,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .screenshot-container .live-badge::before { animation: none; }
 }
+/* The badge is shown only while a live stream plays; the viewer sets and clears `hidden`. The
+   display: inline-flex above outranks the browser's own [hidden] rule, so without this line the
+   badge said LIVE over every screenshot, and over the "preview is switched off" notice too. */
+.screenshot-container .live-badge[hidden] { display: none; }
 
 /* Remote Control */
 .remote-container {
