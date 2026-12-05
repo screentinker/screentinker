@@ -187,10 +187,12 @@ test('device_info.preload_effective is stored as one of the stages, anything els
   }
 });
 
-test('the dashboard: a select on Android, web and native players, Standard named per player, sent only when shown', () => {
+test('the dashboard: a select on Android, web-player and native players, Standard named per player, sent only when shown', () => {
   const view = read('..', 'frontend', 'js', 'views', 'device-detail.js');
-  assert.match(view, /function preloadSupported\(device\) \{\s*return isAndroidDevice\(device\) \|\| isWebDevice\(device\) \|\| isNativeDevice\(device\);/);
-  assert.match(view, /\(isAndroidDevice\(device\) \|\| isNativeDevice\(device\)\) \? 'off' : isWebDevice\(device\) \? 'images'/,
+  assert.match(view, /function preloadSupported\(device\) \{\s*return isAndroidDevice\(device\) \|\| runsWebPlayer\(device\) \|\| isNativeDevice\(device\);/);
+  assert.match(view, /function runsWebPlayer\(device\) \{\s*if \(!device\) return false;\s*return isWebDevice\(device\) \|\| isBrightSignDevice\(device\) \|\| String\(device\.platform \|\| ''\)\.toLowerCase\(\)\.includes\('vega'\);/,
+    'BrightSign and Vega run the web player too, so they get the select and the web Standard');
+  assert.match(view, /\(isAndroidDevice\(device\) \|\| isNativeDevice\(device\)\) \? 'off' : runsWebPlayer\(device\) \? 'images'/,
     'Standard reads "Off" where that is what the player always did');
   assert.match(view, /function preloadEffectiveNote\(device\)/, 'and a note when the screen reports doing less');
   assert.match(view, /\$\{preloadSupported\(device\) \? `[\s\S]{0,200}id="preloadModeSelect"/);
