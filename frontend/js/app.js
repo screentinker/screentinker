@@ -28,6 +28,7 @@ import * as qrCodes from './views/qr-codes.js';
 import * as queuePage from './views/queue.js';
 import * as curbsidePage from './views/curbside.js';
 import * as experiments from './views/experiments.js';
+import { installFrameAssetBridge } from './components/frame-asset-bridge.js';
 import * as socialFeeds from './views/social.js';
 import * as alerts from './views/alerts.js';
 import * as capFeeds from './views/cap-feeds.js';
@@ -1501,6 +1502,8 @@ window.addEventListener('hashchange', route);
 installFreshnessChips(app);
 // 3.0 accessibility: badges on content items, playlists and slide decks with errors or warnings.
 installA11yBadges(app);
+// Previews behind a login proxy (forward auth in front of the host): fill in what a frame could not load.
+installFrameAssetBridge();
 // 3.0: Simple and Advanced render #/ differently, so a view switch re-routes the current page.
 window.addEventListener('st:ui-mode', () => { if (isAuthenticated()) route(); });
 enableHelpTips();

@@ -144,7 +144,9 @@ test('the script swaps only what has not loaded, only on a reply from its parent
     Image: function () { return { complete: false, naturalWidth: 0 }; }, setTimeout: (f, ms) => timers.push(ms),
   });
   assert.equal(posted.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(posted[0])), { type: 'st-slide-media', ids: ['gone', 'v'] }, 'asks only for what is missing');
+  assert.deepEqual(JSON.parse(JSON.stringify(posted[0])),
+    { type: 'st-slide-media', ids: ['gone', 'v'], urls: { gone: '/uploads/content/gone' } },
+    'asks only for what is missing, and names the path of what failed (not what is still loading)');
   assert.deepEqual([...timers], [1500], 'and will ask again');
 
   listener({ source: { not: 'parent' }, data: { type: 'st-slide-media-reply', files: { gone: { name: 'x' } } } });
@@ -286,7 +288,9 @@ test('the player fetches slide fonts same-origin for its own frames, and the wor
   const p = read('player/index.html');
   const h = p.slice(p.indexOf("if (!d || d.type !== 'st-slide-fonts'"));
   assert.match(h, /f\.contentWindow === ev\.source/, 'a frame this page mounted');
-  assert.match(p, /function slideFontPath\(p\)[\s\S]{0,200}indexOf\('\/fonts\/'\) === 0[\s\S]{0,60}indexOf\('\.\.'\) < 0/, 'only /fonts paths');
+  assert.match(p, /function slideFontPath\(p\)[\s\S]{0,200}indexOf\('\/fonts\/'\) === 0[\s\S]{0,80}bridgeSamePath\(p\)/, 'only /fonts paths');
+  // bridgeSamePath refuses `..` and encoded dot segments (test/frame-bridge.test.js runs it).
+  assert.match(p, /function bridgeSamePath\(p\)[\s\S]{0,300}head\.indexOf\('\.\.'\) >= 0/);
   assert.match(p, /if \(r\.ok && need\.indexOf\(p\) >= 0\)/, 'only what the frame needs goes back');
   const sw = read('player/sw.js');
   assert.match(sw, /url\.pathname\.startsWith\('\/fonts\/'\)\) \{\s*event\.respondWith\(fontCacheFirst/);

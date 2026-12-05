@@ -5826,6 +5826,16 @@ migrationStep('native video plane per display', () => {
   try { db.prepare('ALTER TABLE devices ADD COLUMN native_video INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.native_video added'); } catch (_) { /* present */ }
 });
 
+migrationStep('preview mode per display', () => {
+  // lib/device-preview.js: 'auto' (what every display did before), 'manual' (only on request) or
+  // 'off' (no pictures of this screen at all). A config column, so it replicates like the others.
+  try { db.prepare("ALTER TABLE devices ADD COLUMN preview_mode TEXT NOT NULL DEFAULT 'auto'").run(); console.log('[migrate] devices.preview_mode added'); } catch (_) { /* present */ }
+  // lib/device-remote-access.js: the Remote tab and the Terminal tab, each switchable per display.
+  // On by default, which is what every display had before.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN remote_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.remote_enabled added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE devices ADD COLUMN terminal_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.terminal_enabled added'); } catch (_) { /* present */ }
+});
+
 migrationStep('data source images', () => {
   /*
    * #940 (lib/data-sources/images.js): image URLs in a data source, downloaded by the server and

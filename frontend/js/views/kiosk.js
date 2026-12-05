@@ -1,4 +1,5 @@
 import { showToast } from '../components/toast.js';
+import { markPreviewFrame } from '../components/frame-asset-bridge.js';
 import { t } from '../i18n.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 
@@ -243,6 +244,7 @@ async function renderEditor(container, rawPageId) {
 
   renderButtons();
 
+  markPreviewFrame(document.getElementById('kioskPreview'));
   const previewBox = document.getElementById('kioskPreviewBox');
   const fitPreview = () => {
     const frame = document.getElementById('kioskPreview');

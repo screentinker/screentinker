@@ -1194,7 +1194,9 @@ app.post('/api/devices/:id/live/publish',
     const device = ldb.prepare('SELECT id, workspace_id, live_video_enabled FROM devices WHERE id = ?').get(deviceId);
     if (!device || !device.workspace_id) return res.status(404).json({ error: 'device not found' });
     const ws = ldb.prepare('SELECT live_video_enabled FROM workspaces WHERE id = ?').get(device.workspace_id);
-    const on = !!(liveCfg.liveVideoEnabled && ws && ws.live_video_enabled && device.live_video_enabled);
+    // ...and only a display whose preview is 'auto' publishes its screen (lib/device-preview.js).
+    const on = !!(liveCfg.liveVideoEnabled && ws && ws.live_video_enabled && device.live_video_enabled)
+      && require('./lib/device-preview').modeForId(ldb, deviceId) === 'auto';
     if (!on || !go2rtc.enabled()) return res.status(409).json({ error: 'live video not enabled for this device' });
     const offer = typeof req.body === 'string' ? req.body : '';
     if (!offer) return res.status(400).json({ error: 'SDP offer required' });
@@ -1942,7 +1944,9 @@ app.get('/api/devices/:id/screenshot', bearerAuth, resolveTenancy, tokenScopeGat
   if (!ws || !resourceAccess(req, ws)) {
     return res.status(404).json({ error: 'Device not found' });
   }
-
+  // A display whose preview is 'off' (lib/device-preview.js) has no picture to give, even one left
+  // over from before the switch: the same answer as a display that never sent one.
+  if (require('./lib/device-preview').modeForId(sdb, req.params.id) === 'off') return res.status(404).json({ error: 'No screenshot available' });
   // Serve from memory if available (device online), otherwise from disk (offline snapshot)
   const deviceSocket = require('./ws/deviceSocket');
   const memScreenshot = deviceSocket.lastScreenshots?.[req.params.id];
