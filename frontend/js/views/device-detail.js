@@ -205,6 +205,27 @@ function stopLiveTile() {
   if (badge) badge.hidden = true;
 }
 
+const normPreviewMode = (m) => (m === 'manual' || m === 'off' ? m : 'auto');
+
+// What this page does: the EFFECTIVE mode, which for a display-link mirror is at least as strict as
+// its original's (server lib/device-preview.js). The settings select shows the display's own value.
+function previewModeOf(device) {
+  return normPreviewMode(device && (device.preview_mode_effective || device.preview_mode));
+}
+
+// Start or stop the automatic preview (5 s screenshot poll and live tile) to match the display's
+// preview mode. Called on load and again when Save Settings changes the mode.
+function applyPreviewPolling(device) {
+  if (screenshotInterval) { clearInterval(screenshotInterval); screenshotInterval = null; }
+  stopLiveTile();
+  if (device.status !== 'online' || previewModeOf(device) !== 'auto') return;
+  requestScreenshot(device.id);
+  screenshotInterval = setInterval(() => {
+    if (!document.hidden) requestScreenshot(device.id);
+  }, 5000);
+  startLiveTile(device.id);
+}
+
 let currentDevice = null;
 let statusHandler = null;
 let screenshotHandler = null;
@@ -904,6 +925,8 @@ async function loadDevice(deviceId, activeTab = null) {
      */
     const caps = Array.isArray(device.capabilities) ? device.capabilities : null;
     const can = (cap) => (caps ? caps.includes(cap) : true);   // no list at all => pre-capability server, show everything
+    // Who may take a picture of this screen (server lib/device-preview.js): auto, manual or off.
+    const previewMode = previewModeOf(device);
 
     const latestTelemetry = device.telemetry?.[0] || {};
     const diagWidget = (device.assignments || []).find(a => a && a.widget_type === 'diag-smoothness');
@@ -984,7 +1007,7 @@ async function loadDevice(deviceId, activeTab = null) {
         <div class="device-header-actions">
           <button class="btn btn-secondary btn-sm" id="devicePreviewBtn">${t('device.preview_btn')}</button>
           <button class="btn btn-secondary btn-sm" id="renameBtn">${t('device.rename')}</button>
-          ${can('remote.screenshot') ? `
+          ${can('remote.screenshot') && previewMode !== 'off' ? `
           <button class="btn btn-secondary btn-sm" id="screenshotBtn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
@@ -1046,9 +1069,12 @@ async function loadDevice(deviceId, activeTab = null) {
         <div class="tab active" data-tab="nowplaying">${t('device.tab.now_playing')} <span class="help-tip" data-tip="${t('device.tab.now_playing_tip')}">?</span></div>
         <div class="tab" data-tab="playlist">${t('device.tab.playlist')} <span class="help-tip" data-tip="${t('device.tab.playlist_tip')}">?</span></div>
         <div class="tab" data-tab="info">${t('device.tab.info')} <span class="help-tip" data-tip="${t('device.tab.info_tip')}">?</span></div>
-        ${(can('remote.stream') || can('remote.input') || can('remote.screenshot')) ? `<div class="tab" data-tab="remote" data-advanced-ui>${t('device.tab.remote')} <span class="help-tip" data-tip="${t('device.tab.remote_tip')}">?</span></div>` : ''}
+        ${device.remote_enabled !== 0 && (can('remote.stream') || can('remote.input') || can('remote.screenshot')) ? `<div class="tab" data-tab="remote" data-advanced-ui>${t('device.tab.remote')} <span class="help-tip" data-tip="${t('device.tab.remote_tip')}">?</span></div>` : ''}
         ${((can('audio.volume') || can('display.brightness') || can('system.brightness') || can('system.screen_timeout') || can('net.wifi')) || isEmbeddedDevice(device)) ? `<div class="tab" data-tab="controls" data-advanced-ui>${t('device.tab.controls')} <span class="help-tip" data-tip="${t('device.tab.controls_tip')}">?</span></div>` : ''}
-        ${canUseAdminTools() && (device.tier === 2 || can('system.shell') || can('system.pty')) ? `<div class="tab" data-tab="terminal" data-advanced-ui>${t('device.tab.terminal')} <span class="help-tip" data-tip="${t('device.tab.terminal_tip')}">?</span></div>` : ''}
+        ${/* Terminal switched off: the tab stays only for the package install it also holds. */
+          canUseAdminTools() && (device.terminal_enabled === 0
+            ? (device.tier === 2 || can('system.install_apk'))
+            : (device.tier === 2 || can('system.shell') || can('system.pty'))) ? `<div class="tab" data-tab="terminal" data-advanced-ui>${t('device.tab.terminal')} <span class="help-tip" data-tip="${t('device.tab.terminal_tip')}">?</span></div>` : ''}
         <!--
           #313 — only for a display that actually HAS an enrolment key, i.e. one created for a
           player that cannot stay paired. Every other display keeps its own credentials and would
@@ -1097,7 +1123,7 @@ async function loadDevice(deviceId, activeTab = null) {
                 <!-- The default copy tells the operator to click a button that is only rendered
                      for a panel that can capture. On one that cannot, pointing at a control that
                      is not on the page reads as a broken dashboard. -->
-                <span>${can('remote.screenshot') ? t('device.no_screenshot') : t('device.no_screenshot_unsupported')}</span>
+                <span>${previewMode === 'off' ? t('device.preview_mode.off_placeholder') : can('remote.screenshot') ? t('device.no_screenshot') : t('device.no_screenshot_unsupported')}</span>
               </div>`
           }
         </div>
@@ -1685,6 +1711,31 @@ async function loadDevice(deviceId, activeTab = null) {
             <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 0">${t('device.reboot_schedule.hint')}</div>
           </div>
           ` : ''}
+          ${can('remote.screenshot') ? `
+          <div class="form-group" style="max-width:420px;margin:12px 0">
+            <label for="previewModeSelect">${t('device.preview_mode.label')}</label>
+            <select id="previewModeSelect" class="input" style="background:var(--bg-input)">
+              <option value="auto"${device.preview_mode !== 'manual' && device.preview_mode !== 'off' ? ' selected' : ''}>${t('device.preview_mode.auto')}</option>
+              <option value="manual"${device.preview_mode === 'manual' ? ' selected' : ''}>${t('device.preview_mode.manual')}</option>
+              <option value="off"${device.preview_mode === 'off' ? ' selected' : ''}>${t('device.preview_mode.off')}</option>
+            </select>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 0">${t('device.preview_mode.hint')}</div>
+            <div id="previewModeOffWarning" style="font-size:11px;color:var(--warning);margin:4px 0 0 0"${device.preview_mode === 'off' ? '' : ' hidden'}>${t('device.preview_mode.off_warning')}</div>
+          </div>` : ''}
+          ${(can('remote.stream') || can('remote.input')) ? `
+          <div style="margin:12px 0">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="remoteEnabledToggle" ${device.remote_enabled === 0 ? '' : 'checked'}> ${t('device.remote_access.remote_toggle')}
+            </label>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.remote_access.remote_hint')}</div>
+          </div>` : ''}
+          ${canUseAdminTools() && (device.tier === 2 || can('system.shell') || can('system.pty')) ? `
+          <div style="margin:12px 0">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="terminalEnabledToggle" ${device.terminal_enabled === 0 ? '' : 'checked'}> ${t('device.remote_access.terminal_toggle')}
+            </label>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.remote_access.terminal_hint')}</div>
+          </div>` : ''}
           <div style="margin-top:16px;display:flex;gap:8px;align-items:center">
             <button class="btn btn-primary" id="saveNotesBtn">${t('device.form.save_settings')}</button>
             <button class="btn btn-secondary btn-sm" id="reAdoptBtn" title="${t('device.readopt.button_hint')}">${t('device.readopt.button')}</button>
@@ -1920,12 +1971,15 @@ async function loadDevice(deviceId, activeTab = null) {
            real PTY relayed by server/lib/pty-relay.js into xterm.js. Each half is gated on its own
            capability, so a player may offer either without the other. -->
       <div class="tab-content" id="tab-terminal">
-        ${can('system.pty') && (device.tier === 2 || can('system.shell')) ? `
+        ${/* The display's terminal switch (server lib/device-remote-access.js). Off: no shell and no
+              interactive terminal; the package install below stays, it is not the terminal. */
+          device.terminal_enabled === 0 ? `<div class="info-card" id="terminalOffNotice" style="margin-bottom:10px;padding:10px 14px">${t('device.remote_access.terminal_off')}</div>` : ''}
+        ${device.terminal_enabled !== 0 && can('system.pty') && (device.tier === 2 || can('system.shell')) ? `
         <div style="display:flex;gap:6px;margin-bottom:10px">
           <button class="btn btn-primary btn-sm" id="termModeOneshot">${t('device.terminal.mode_oneshot')}</button>
           <button class="btn btn-secondary btn-sm" id="termModeInteractive">${t('device.terminal.mode_interactive')}</button>
         </div>` : ''}
-        ${(device.tier === 2 || can('system.shell')) ? `
+        ${device.terminal_enabled !== 0 && (device.tier === 2 || can('system.shell')) ? `
         <div id="termOneshot">
           <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">
             ${terminalPresets(device).map(p => `<button class="btn btn-secondary btn-sm term-preset" data-cmd="${esc(p.cmd)}" title="${esc(p.cmd)}">${esc(t(p.label))}</button>`).join('')}
@@ -1939,7 +1993,7 @@ async function loadDevice(deviceId, activeTab = null) {
           </div>
           <div style="font-size:10px;color:var(--text-muted);margin-top:4px">${isWindowsDevice(device) ? t('device.terminal.uid_note_windows') : isLinuxDevice(device) ? t('device.terminal.uid_note_linux') : t('device.terminal.uid_note')}</div>
         </div>` : ''}
-        ${can('system.pty') ? `
+        ${device.terminal_enabled !== 0 && can('system.pty') ? `
         <div id="termInteractive" style="display:${(device.tier === 2 || can('system.shell')) ? 'none' : 'block'}">
           <div style="display:flex;gap:6px;margin-bottom:8px;align-items:center">
             <button class="btn btn-primary btn-sm" id="ptyConnect">${t('device.terminal.pty_connect')}</button>
@@ -2091,14 +2145,8 @@ async function loadDevice(deviceId, activeTab = null) {
     // because nothing re-requested it — the device only sends a frame on an explicit request or during
     // a live Remote session. Poll every 5s while this page is open so the Now Playing preview stays
     // current (cleared on view teardown). A Remote session streams at its own faster rate on top.
-    if (device.status === 'online') {
-      requestScreenshot(deviceId);
-      if (screenshotInterval) clearInterval(screenshotInterval);
-      screenshotInterval = setInterval(() => {
-        if (!document.hidden) requestScreenshot(deviceId);
-      }, 5000);
-      startLiveTile(deviceId);
-    }
+    // Only for a display whose preview mode is 'auto': 'manual' and 'off' take no picture on their own.
+    applyPreviewPolling(device);
 
   } catch (err) {
     contentEl.innerHTML = `<div class="empty-state"><h3>${t('device.failed_load')}</h3><p>${esc(err.message)}</p></div>`;
@@ -3049,12 +3097,14 @@ function setupActions(device) {
   // instead of the request silently going nowhere (offline device, or a player type
   // that can't capture at all, e.g. BrightSign).
   document.getElementById('screenshotBtn')?.addEventListener('click', () => {
+    // manual: a person pressed the button, which a 'manual' display still answers (lib/device-preview.js).
     requestScreenshot(device.id, (ack) => {
       if (ack?.delivered) showToast(t('device.toast.screenshot_requested'), 'info');
+      else if (ack?.reason === 'preview_off') showToast(t('device.preview_mode.toast_off'), 'warning');
       else if (ack?.reason === 'unsupported') showToast(t('device.toast.screenshot_unsupported'), 'warning');
       else if (ack?.reason === 'offline') showToast(t('device.toast.screenshot_offline'), 'warning');
       else showToast(t('device.toast.screenshot_failed'), 'error');
-    });
+    }, { manual: true });
   });
 
   // Rename
@@ -3169,6 +3219,12 @@ function setupActions(device) {
   document.getElementById('saveSettingsTopBtn')?.addEventListener('click', () => {
     document.getElementById('saveNotesBtn')?.click();
   });
+  // Say what 'off' costs while it is being chosen, not after the save.
+  document.getElementById('previewModeSelect')?.addEventListener('change', (e) => {
+    const warn = document.getElementById('previewModeOffWarning');
+    if (warn) warn.hidden = e.target.value !== 'off';
+  });
+
   document.getElementById('saveNotesBtn')?.addEventListener('click', async () => {
     try {
   // #325: "Use the default" clears the override. A colour input cannot be empty, so the intent is
@@ -3269,10 +3325,34 @@ function setupActions(device) {
         // Android native video plane. Only sent when its control rendered (Android players).
         ...(document.getElementById('nativeVideoToggle')
           ? { native_video: document.getElementById('nativeVideoToggle').checked ? 1 : 0 } : {}),
+        // Preview mode. Only sent when its control rendered (a player that can take screenshots).
+        ...(document.getElementById('previewModeSelect')
+          ? { preview_mode: document.getElementById('previewModeSelect').value } : {}),
+        // Remote and Terminal switches. Each only sent when its control rendered (the terminal one
+        // only for workspace admins, whom the server requires for it).
+        ...(document.getElementById('remoteEnabledToggle')
+          ? { remote_enabled: document.getElementById('remoteEnabledToggle').checked ? 1 : 0 } : {}),
+        ...(document.getElementById('terminalEnabledToggle')
+          ? { terminal_enabled: document.getElementById('terminalEnabledToggle').checked ? 1 : 0 } : {}),
         ...(epdProfileUpdate !== undefined ? { screen_profile: epdProfileUpdate } : {}),
       });
       if (saved && saved.screen_profile !== undefined) {
         device.screen_profile = saved.screen_profile;
+      }
+      // A Remote or Terminal switch shows or hides a whole tab: draw the page again, on this tab.
+      const remoteChanged = saved && saved.remote_enabled !== undefined && Number(saved.remote_enabled) !== (device.remote_enabled === 0 ? 0 : 1);
+      const terminalChanged = saved && saved.terminal_enabled !== undefined && Number(saved.terminal_enabled) !== (device.terminal_enabled === 0 ? 0 : 1);
+      if (remoteChanged || terminalChanged) {
+        showToast(t('device.toast.settings_saved'), 'success');
+        loadDevice(device.id, 'info');
+        return;
+      }
+      // A new preview mode takes effect on this page now: polling and live video start or stop. The
+      // page is drawn again because the effective mode (a mirror follows its original) is the server's.
+      if (saved && saved.preview_mode && saved.preview_mode !== normPreviewMode(device.preview_mode)) {
+        showToast(t('device.toast.settings_saved'), 'success');
+        loadDevice(device.id, 'info');
+        return;
       }
       // The next Save compares against what is stored now. The server stores the canonical spelling,
       // so the select is put on that value (Etc/UTC for an explicit UTC, '' for unset).
@@ -3742,9 +3822,11 @@ function setupRemote(device) {
       if (ack && !ack.delivered && ack.reason === 'offline') { showToast(t('device.toast.remote_offline'), 'warning'); return; }
       if (ack && !ack.delivered && ack.reason === 'unsupported') { showToast(t('device.toast.remote_unsupported'), 'warning'); return; }
       if (ack && !ack.delivered && ack.reason === 'forbidden') { showToast(t('device.toast.remote_forbidden'), 'warning'); return; }
+      if (ack && !ack.delivered && ack.reason === 'remote_disabled') { showToast(t('device.toast.remote_disabled'), 'warning'); return; }
+      if (ack && !ack.delivered && ack.reason === 'preview_off') { showToast(t('device.preview_mode.toast_remote_off'), 'warning'); return; }
       // Confirmed, or no answer at all (a server from before the answer existed): as before.
       remoteActive = true;
-      requestScreenshot(device.id);
+      requestScreenshot(device.id, null, { manual: true });   // a person started the session
       startBtn.style.display = 'none';
       stopBtn.style.display = '';
       overlay.style.display = 'none';

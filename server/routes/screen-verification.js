@@ -117,6 +117,11 @@ router.post('/devices/:id/check', (req, res) => {
   if (!require('../lib/player-capabilities').supports(d, 'remote.screenshot')) {
     return res.status(409).json({ error: 'This screen cannot take screenshots, so it cannot be checked.', code: 'VERIFY_NO_CAPTURE' });
   }
+  // A display whose preview is 'off' gives no pictures (lib/device-preview.js), so it cannot be
+  // checked. Said plainly: the requester refusing it would otherwise read as "not connected".
+  if (require('../lib/device-preview').modeForId(db, d.id) === 'off') {
+    return res.status(409).json({ error: 'The preview is switched off for this screen, so it cannot be checked.', code: 'VERIFY_PREVIEW_OFF' });
+  }
   const r = sv.requestNow(d.id);
   if (r === 'too_soon') return res.status(429).json({ error: 'A check was just requested. Try again in a few seconds.' });
   if (r === 'not_connected') return res.status(409).json({ error: 'The screen is not connected.', code: 'VERIFY_NOT_CONNECTED' });

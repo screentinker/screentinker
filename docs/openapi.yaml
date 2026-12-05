@@ -340,6 +340,27 @@ components:
         latitude: { type: [number, "null"], description: Where the screen is. Used by weather and area conditions. }
         longitude: { type: [number, "null"] }
         location_label: { type: [string, "null"] }
+        preview_mode:
+          type: string
+          enum: [auto, manual, off]
+          description: >
+            The display's own preview setting (docs/device-preview.md). `auto` takes screenshots
+            and allows live video as before, `manual` takes a picture only on request, `off` takes
+            none and the server refuses every picture of the screen.
+        preview_mode_effective:
+          type: string
+          enum: [auto, manual, off]
+          description: >
+            The preview setting that applies. Equal to `preview_mode`, except on a display-link
+            mirror, which uses the stricter of its own and its original's setting.
+        remote_enabled:
+          type: integer
+          enum: [0, 1]
+          description: 0 refuses remote sessions, touches and keys for this display. Default 1.
+        terminal_enabled:
+          type: integer
+          enum: [0, 1]
+          description: 0 refuses the interactive terminal and the shell command for this display. Default 1.
         created_at:
           type: integer
         playlist_source:
@@ -1489,6 +1510,18 @@ paths:
                 orientation: { type: string }
                 default_content_id: { type: string }
                 layout_id: { type: [string, "null"] }
+                preview_mode:
+                  type: string
+                  enum: [auto, manual, off]
+                  description: Anything else is refused with 400. Leaving `auto` ends a running live stream; `off` also deletes the stored picture and ends a running Remote session.
+                remote_enabled:
+                  type: integer
+                  enum: [0, 1]
+                  description: Switching it to 0 ends a running Remote session.
+                terminal_enabled:
+                  type: integer
+                  enum: [0, 1]
+                  description: Workspace admins only, and refused (403) for an API token. Switching it to 0 ends open terminal sessions.
       responses:
         '200':
           description: Updated device.

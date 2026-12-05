@@ -49,6 +49,9 @@ function render(device, telemetry) {
     // liveVideoAvailable. True here so the Talk controls render and their capability gating (the
     // subject of this file) is what decides visibility; the per-org flag is enforced server-side.
     talkAvailable: true,
+    // Preview mode (lib/device-preview.js), resolved in loadDevice() outside the slice. 'auto' is
+    // what every display had before the setting existed, so the Screenshot button renders as before.
+    previewMode: 'auto',
     latestTelemetry: telemetry || {},
     currentDither: 'floyd-steinberg',   // resolved in loadDevice() for embedded panels, outside the slice
     currentPreset: 'seeed-reterminal-sticky',

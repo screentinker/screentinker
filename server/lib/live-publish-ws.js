@@ -61,7 +61,9 @@ function liveWorkspace(deviceId) {
     const d = db.prepare('SELECT workspace_id, live_video_enabled FROM devices WHERE id = ?').get(deviceId);
     if (!d || !d.workspace_id) return null;
     const w = db.prepare('SELECT live_video_enabled FROM workspaces WHERE id = ?').get(d.workspace_id);
-    const on = !!(config.liveVideoEnabled && w && w.live_video_enabled && d.live_video_enabled);
+    // ...and only a display whose preview is 'auto' publishes its screen (lib/device-preview.js).
+    const on = !!(config.liveVideoEnabled && w && w.live_video_enabled && d.live_video_enabled)
+      && require('./device-preview').modeForId(db, deviceId) === 'auto';
     return on ? d.workspace_id : null;
   } catch (_) { return null; }
 }
