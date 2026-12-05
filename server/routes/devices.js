@@ -23,6 +23,7 @@ const { stripDeviceSecrets, stripDeviceSecretsForList, stripSecretsForTokens, st
 const { layoutZones, orphanCountsByDevice } = require('../lib/zone-validate');
 const deviceSettings = require('../lib/device-settings'); // #150 delete+re-pair settings preservation
 const devicePreview = require('../lib/device-preview');
+const remoteAccess = require('../lib/device-remote-access');
 const { normalizeTags, parseTags } = require('../lib/content-tags');
 const groupRules = require('../lib/device-group-rules');
 const playerCapabilities = require('../lib/player-capabilities');
@@ -1147,11 +1148,12 @@ router.put('/:id', (req, res) => {
     if (previewMode !== undefined && previewMode !== 'auto' && devicePreview.modeOf(device) !== previewMode) {
       try { require('../ws/deviceSocket').applyPreviewMode(req.app.get('io'), req.params.id, previewMode); } catch (_) { /* best effort */ }
     }
-    // Switching Remote or Terminal off ends what is running now, not only what starts later.
-    if (remote_enabled !== undefined && !remote_enabled) {
+    // Switching Remote or Terminal off ends what is running now, not only what starts later. Only
+    // on the switch itself: a save that sends the stored 'off' again stops nothing.
+    if (remote_enabled !== undefined && !remote_enabled && remoteAccess.remoteAllowed(device)) {
       try { const io = req.app.get('io'); if (io) io.of('/device').to(req.params.id).emit('device:remote-stop', {}); } catch (_) { /* best effort */ }
     }
-    if (terminal_enabled !== undefined && !terminal_enabled) {
+    if (terminal_enabled !== undefined && !terminal_enabled && remoteAccess.terminalAllowed(device)) {
       try { require('../lib/pty-relay').relay().deviceGone(req.params.id, null, 'terminal_disabled'); } catch (_) { /* best effort */ }
     }
   }

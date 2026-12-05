@@ -1687,6 +1687,27 @@ async function loadDevice(deviceId, activeTab = null) {
             </label>
             <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.live_video.hint')}</div>
           </div>` : ''}
+          ${!isEmbeddedDevice(device) ? `
+          <div style="margin:12px 0">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="ignoreBatteryToggle" ${device.ignore_battery === 1 ? 'checked' : ''}> ${t('device.ignore_battery.toggle')}
+            </label>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.ignore_battery.hint')}</div>
+          </div>` : ''}
+          ${isAndroidDevice(device) ? `
+          <div style="margin:12px 0">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="nativeVideoToggle" ${device.native_video === 1 ? 'checked' : ''}> ${t('device.native_video.toggle')}
+            </label>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.native_video.hint')}</div>
+          </div>` : ''}
+          ${(!isEmbeddedDevice(device) || device.power_source === 'usb') ? `
+          <div class="form-group" style="max-width:280px">
+            <label>${t('device.reboot_schedule.label')}</label>
+            <input type="time" id="rebootSchedule" class="input" style="background:var(--bg-input)" value="${esc(device.reboot_schedule || '')}">
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 0">${t('device.reboot_schedule.hint')}</div>
+          </div>
+          ` : ''}
           ${can('remote.screenshot') ? `
           <div class="form-group" style="max-width:420px;margin:12px 0">
             <label for="previewModeSelect">${t('device.preview_mode.label')}</label>
@@ -1712,27 +1733,6 @@ async function loadDevice(deviceId, activeTab = null) {
             </label>
             <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.remote_access.terminal_hint')}</div>
           </div>` : ''}
-          ${!isEmbeddedDevice(device) ? `
-          <div style="margin:12px 0">
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
-              <input type="checkbox" id="ignoreBatteryToggle" ${device.ignore_battery === 1 ? 'checked' : ''}> ${t('device.ignore_battery.toggle')}
-            </label>
-            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.ignore_battery.hint')}</div>
-          </div>` : ''}
-          ${isAndroidDevice(device) ? `
-          <div style="margin:12px 0">
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
-              <input type="checkbox" id="nativeVideoToggle" ${device.native_video === 1 ? 'checked' : ''}> ${t('device.native_video.toggle')}
-            </label>
-            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.native_video.hint')}</div>
-          </div>` : ''}
-          ${(!isEmbeddedDevice(device) || device.power_source === 'usb') ? `
-          <div class="form-group" style="max-width:280px">
-            <label>${t('device.reboot_schedule.label')}</label>
-            <input type="time" id="rebootSchedule" class="input" style="background:var(--bg-input)" value="${esc(device.reboot_schedule || '')}">
-            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 0">${t('device.reboot_schedule.hint')}</div>
-          </div>
-          ` : ''}
           <div style="margin-top:16px;display:flex;gap:8px;align-items:center">
             <button class="btn btn-primary" id="saveNotesBtn">${t('device.form.save_settings')}</button>
             <button class="btn btn-secondary btn-sm" id="reAdoptBtn" title="${t('device.readopt.button_hint')}">${t('device.readopt.button')}</button>
