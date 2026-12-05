@@ -25,6 +25,11 @@ slides.
 - A remote (URL) video has no poster. A background photo, when the slide has one, stays the
   poster of the background video.
 
+- Scale-out: every node runs its own queue against its own database and `uploads/content`, so no
+  two nodes ever claim the same row. A replica skips workspaces copied from its primary (the
+  primary extracts those), like the other background sweeps; a screen attached to a replica plays
+  such a slide without a poster.
+
 ### Cleanup
 
 The poster goes with its video: deleting the content, replacing its file, removing an

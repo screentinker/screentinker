@@ -79,6 +79,34 @@ test('only local uploaded videos get a poster', () => {
   assert.equal(poster.ensure({ ...v, mime_type: 'image/png' }), null);
 });
 
+test('scale-out: a replica never extracts for a workspace copied from its primary', async () => {
+  // ARCHITECTURE.md, test_replica_never_runs_primary_sweeps. The copied workspace is the primary's:
+  // no row, no file, no ffmpeg here, whether the video arrives by payload, backfill or an old row.
+  const COPIED = 'vp-ws-copied';
+  db.prepare("INSERT OR IGNORE INTO workspaces (id, organization_id, name, origin_node_id) VALUES (?, 'vp-org', 'Copied', 'some-primary')").run(COPIED);
+  let extracted = 0;
+  poster._resetForTest({ extract: async ({ out }) => { extracted++; fs.writeFileSync(out, 'jpeg bytes'); } });
+  const copy = addVideo('vp-copy', 'clip-copy.mp4', COPIED);
+  const local = addVideo('vp-local', 'clip-local.mp4', WS);
+  assert.equal(poster.isEligible(copy), false);
+  assert.equal(poster.ensure(copy), null);
+  poster.ensureForMedia([{ content_id: copy.id, mime_type: 'video/mp4' }]);
+  poster.backfill();
+  const rows = () => db.prepare('SELECT content_id FROM content_video_posters ORDER BY content_id').all().map((r) => r.content_id);
+  assert.deepEqual(rows(), [local.id], 'the backfill queues the local video only');
+  // A row left from before (queued, or failed with attempts left) is dropped, never run.
+  db.prepare(`INSERT INTO content_video_posters (content_id, workspace_id, source_file, source_revision, status, attempts, created_at, updated_at)
+              VALUES (?, ?, 'clip-copy.mp4', 1, 'failed', 1, 0, 0)`).run(copy.id, COPIED);
+  poster.backfill();
+  assert.equal(db.prepare('SELECT status FROM content_video_posters WHERE content_id = ?').get(copy.id).status, 'failed', 'a copied failure is not re-queued');
+  db.prepare("UPDATE content_video_posters SET status = 'queued', created_at = -1 WHERE content_id = ?").run(copy.id);
+  await poster._tick(); await poster._drain();
+  assert.equal(db.prepare('SELECT 1 FROM content_video_posters WHERE content_id = ?').get(copy.id), undefined, 'a queued copied row is dropped');
+  for (let i = 0; i < 3; i++) { await poster._tick(); await poster._drain(); }
+  assert.equal(extracted, 1, 'ffmpeg ran for the local video only');
+  assert.equal(db.prepare('SELECT status FROM content_video_posters WHERE content_id = ?').get(local.id).status, 'ready');
+});
+
 test('a queued video becomes a ready still, served only for its revision', async () => {
   const v = addVideo(VIDEO, VIDEO_FILE);
   const row = await makeReady(v);

@@ -29,6 +29,7 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { db } = require('../db/database');
 const config = require('../config');
+const { LOCAL_ROWS_SQL, isCopiedWorkspace } = require('./replica-proxy');
 
 const FILE_RE = /^stp_[a-f0-9]{20}_[a-f0-9]{12}\.jpg$/;
 const PART_RE = /^stp_[a-f0-9]{20}_[a-f0-9]{12}\.part\.jpg$/;
@@ -53,7 +54,21 @@ let tools = null;            // { ffmpeg: bool } once a conclusive probe said so
 /** Only local, uploaded videos. A remote URL or a YouTube link has no bytes here to read. */
 function isEligible(content) {
   return !!content && /^video\//i.test(String(content.mime_type || ''))
-    && !!content.filepath && !content.remote_url;
+    && !!content.filepath && !content.remote_url && !isCopied(content.workspace_id);
+}
+
+/*
+ * Scale-out (ARCHITECTURE.md, test_replica_never_runs_primary_sweeps): a workspace copied from a
+ * primary is the primary's. Its node extracts the poster; a replica never writes rows or files for
+ * it, so a replica-attached screen plays that slide without a poster, as before this feature.
+ * Each node has its own database and contentDir, so a claim is never contended across nodes.
+ */
+function isCopied(workspaceId) {
+  if (!workspaceId) return false;
+  try {
+    const ws = db.prepare('SELECT origin_node_id FROM workspaces WHERE id = ?').get(workspaceId);
+    return isCopiedWorkspace(ws);
+  } catch (_) { return false; }
 }
 
 function sourceRevision(content) {
@@ -195,14 +210,14 @@ async function ffmpegAvailable() {
 /** Take one queued poster, after checking that its video is still the one it was queued for. */
 async function tick() {
   if (running.size) return;
-  const job = db.prepare(`SELECT p.*, c.filepath AS current_filepath, c.mime_type, c.remote_url,
+  const job = db.prepare(`SELECT p.*, c.filepath AS current_filepath, c.mime_type, c.remote_url, c.workspace_id AS content_workspace_id,
       c.updated_at AS content_updated_at, c.created_at AS content_created_at
     FROM content_video_posters p JOIN content c ON c.id = p.content_id
     WHERE p.status = 'queued' ORDER BY p.created_at, p.content_id LIMIT 1`).get();
   if (!job) return;
   const content = {
     id: job.content_id, filepath: job.current_filepath, mime_type: job.mime_type, remote_url: job.remote_url,
-    updated_at: job.content_updated_at, created_at: job.content_created_at,
+    workspace_id: job.content_workspace_id, updated_at: job.content_updated_at, created_at: job.content_created_at,
   };
   if (!isEligible(content) || !isCurrent(job, content)) {
     db.prepare("DELETE FROM content_video_posters WHERE content_id = ? AND status = 'queued'").run(job.content_id);
@@ -357,14 +372,17 @@ function sweepOrphans() {
 function backfill() {
   let queued = 0;
   try {
+    // security-ok(sql-dynamic): only constant text, BACKFILL_BATCH and MAX_ATTEMPTS are module constants and LOCAL_ROWS_SQL is a fixed fragment with a literal alias (lib/replica-proxy.js)
     const rows = db.prepare(`SELECT c.id, c.workspace_id, c.filepath, c.mime_type, c.remote_url, c.updated_at, c.created_at
         FROM content c LEFT JOIN content_video_posters p ON p.content_id = c.id
        WHERE p.content_id IS NULL AND c.mime_type LIKE 'video/%' AND c.filepath IS NOT NULL AND c.filepath != ''
          AND (c.remote_url IS NULL OR c.remote_url = '')
+         AND ${LOCAL_ROWS_SQL('c')}
        LIMIT ${BACKFILL_BATCH}`).all();
     for (const c of rows) if (ensure(c) === 'queued') queued++;
+    // security-ok(sql-dynamic): only constant text, BACKFILL_BATCH and MAX_ATTEMPTS are module constants and LOCAL_ROWS_SQL is a fixed fragment with a literal alias (lib/replica-proxy.js)
     db.prepare(`UPDATE content_video_posters SET status = 'queued', error = NULL, updated_at = strftime('%s','now')
-                 WHERE status = 'failed' AND attempts < ${MAX_ATTEMPTS}`).run();
+                 WHERE status = 'failed' AND attempts < ${MAX_ATTEMPTS} AND ${LOCAL_ROWS_SQL('content_video_posters')}`).run();
   } catch (e) { console.warn(`[video-poster] backfill failed: ${e.message}`); }
   schedule(0);
   return queued;
