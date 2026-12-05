@@ -161,3 +161,16 @@ test('a ?token= query string is not a credential (401)', async () => {
   assert.equal((await fetch(`${BASE}/api/devices/${S.owned}/screenshot?token=${tok}`)).status, 401);
   assert.equal((await fetch(`${BASE}/api/devices/${S.owned}/screenshot?token=${S.owner.token}`)).status, 401);
 });
+
+test("a display whose preview is 'off' gives no picture to a read token or a session (404)", async () => {
+  // #1101 (lib/device-preview.js) and this route's token support landed separately; a token must
+  // not become a way around the switch.
+  const off = crypto.randomUUID();
+  db.prepare("INSERT INTO devices (id, user_id, workspace_id, name, status, preview_mode) VALUES (?,?,?,'Off','online','off')")
+    .run(off, S.owner.id, S.ownerWs);
+  seedScreenshot(off);
+  const tok = await mintToken(S.owner.token, 'read');
+  assert.equal((await shot(off, tok)).status, 404, 'read token');
+  assert.equal((await shot(off, S.owner.token)).status, 404, 'dashboard session');
+  assert.equal((await shot(S.owned, tok)).status, 200, 'the same token still reads a display with preview on');
+});
