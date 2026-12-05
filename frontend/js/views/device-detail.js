@@ -207,6 +207,7 @@ function stopLiveTile() {
 
 let currentDevice = null;
 let statusHandler = null;
+let healthHandler = null;
 let screenshotHandler = null;
 let playbackHandler = null;
 let logHandler = null;
@@ -671,6 +672,104 @@ function isRokuDevice(device) {
 
 // Any native player (the shared Python/Qt engine): what they have in common is that they are not
 // Android, have no device-owner tier, and carry an on-device settings menu behind the PIN.
+/*
+ * Device health (server lib/device-health.js): the warnings the server derived from the player's
+ * OS report and telemetry, and, for a player that manages its OS, the OS line, the last upgrade
+ * and the Check / Install buttons. Every value from the report goes through esc() or a number.
+ */
+const HEALTH_COLOR = { error: 'danger', warn: 'warning', info: 'text-muted' };
+function healthWarningText(w) {
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  switch (w.code) {
+    case 'os_security_updates': return t('device.health.w.os_security_updates', { count: n(w.count), total: n(w.total) });
+    case 'os_updates': return t('device.health.w.os_updates', { count: n(w.count) });
+    case 'low_disk': return t('device.health.w.low_disk', { mb: n(w.free_mb) });
+    case 'hot': return t('device.health.w.hot', { c: n(w.temperature_c) });
+    case 'os_upgrade_failed': return t('device.health.w.os_upgrade_failed', { code: n(w.exit_code) });
+    default: return t('device.health.w.' + String(w.code).replace(/[^a-z_]/g, ''));
+  }
+}
+function osUpdateEffectiveText(device) {
+  const e = device.os_update_effective;
+  if (!e) return '';
+  return esc(t('device.os_update.effective.' + (e.source === 'group' ? 'group' : e.source === 'device' ? 'device' : 'default'), {
+    policy: t('device.os_update.' + (['notify', 'security', 'all'].includes(e.policy) ? e.policy : 'notify')),
+    time: e.time,
+  }));
+}
+function renderHealthCard(device, can) {
+  const warnings = Array.isArray(device.health_warnings) ? device.health_warnings : [];
+  const h = device.os_health;
+  const osCapable = can('system.os_update');
+  if (!warnings.length && !h && !osCapable) return '';
+  const rows = warnings.map((w) => `
+      <div style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0">
+        <span style="color:var(--${HEALTH_COLOR[w.level] || 'text-muted'})">●</span>
+        <span>${esc(healthWarningText(w))}</span>
+      </div>`).join('');
+  let osLine = '';
+  if (h) {
+    const parts = [h.os, h.kernel ? t('device.health.kernel', { v: h.kernel }) : null].filter(Boolean).map(esc);
+    if (h.checked_at) parts.push(esc(t('device.health.checked', { when: new Date(Number(h.checked_at)).toLocaleString() })));
+    osLine = `<div style="font-size:12px;color:var(--text-muted);margin-top:6px">${parts.join(' · ')}</div>`;
+    const lu = h.last_upgrade;
+    if (lu) {
+      const key = lu.state === 'running' ? 'running' : lu.state === 'failed' ? 'failed' : 'done';
+      const when = lu.finished_at || lu.started_at;
+      osLine += `<div style="font-size:12px;color:var(--text-muted)">${esc(t('device.health.last_upgrade.' + key, {
+        mode: t('device.health.mode.' + (lu.mode === 'security' ? 'security' : 'all')),
+        count: Number(lu.upgraded) || 0,
+        when: when ? new Date(Number(when)).toLocaleString() : '',
+      }))}${lu.rebooted ? ' ' + esc(t('device.health.last_upgrade.rebooted')) : ''}</div>`;
+    }
+  }
+  const buttons = osCapable ? `
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm" id="osHealthCheckBtn">${t('device.health.check_now')}</button>
+        ${canUseAdminTools() ? `
+        <button class="btn btn-secondary btn-sm" id="osUpdateSecurityBtn" ${h && h.security_updates > 0 ? '' : 'disabled'}>${t('device.health.install_security')}</button>
+        <button class="btn btn-secondary btn-sm" id="osUpdateAllBtn" ${h && h.updates > 0 ? '' : 'disabled'}>${t('device.health.install_all')}</button>` : ''}
+      </div>` : '';
+  const empty = !warnings.length && h ? `<div style="font-size:13px;color:var(--success)">${t('device.health.all_good')}</div>` : '';
+  const waiting = !h && osCapable ? `<div style="font-size:13px;color:var(--text-muted)">${t('device.health.waiting')}</div>` : '';
+  return `
+    <div class="info-card" id="deviceHealthCard" style="margin-bottom:16px">
+      <div class="info-card-label">${t('device.health.title')}</div>
+      ${rows}${empty}${waiting}${osLine}${buttons}
+    </div>`;
+}
+
+function wireHealthCard(device) {
+  document.getElementById('osHealthCheckBtn')?.addEventListener('click', () => {
+    sendCommand(device.id, 'os_health_check', {}, (ack) => {
+      if (!reportCommandRefusal('os_health_check', ack)) showToast(t('device.health.toast.checking'), 'success');
+    });
+  });
+  for (const [id, mode] of [['osUpdateSecurityBtn', 'security'], ['osUpdateAllBtn', 'all']]) {
+    document.getElementById(id)?.addEventListener('click', () => {
+      if (!confirm(t('device.health.confirm_install.' + mode, { name: device.name || '' }))) return;
+      sendCommand(device.id, 'os_update', { mode, reboot: true }, (ack) => {
+        if (!reportCommandRefusal('os_update', ack)) showToast(t('device.health.toast.installing'), 'success');
+      });
+    });
+  }
+}
+
+/* A fresh OS report arrived: re-read the screen (the server derives the warnings) and redraw the card. */
+async function refreshHealthCard(deviceId) {
+  try {
+    const fresh = await api.getDevice(deviceId);
+    const caps = fresh && Array.isArray(fresh.capabilities) ? fresh.capabilities : null;
+    const can = (cap) => (caps ? caps.includes(cap) : true);
+    const card = document.getElementById('deviceHealthCard');
+    if (!fresh || !card) return;
+    const tmp = document.createElement('div');
+    // security-ok(dom-html-sink): renderHealthCard esc()s every report and i18n value and casts every count with Number()
+    tmp.innerHTML = renderHealthCard(fresh, can);
+    if (tmp.firstElementChild) { card.replaceWith(tmp.firstElementChild); wireHealthCard(fresh); }
+  } catch { /* the next report or a reload will redraw it */ }
+}
+
 function isNativeDevice(device) {
   return isLinuxDevice(device) || isWindowsDevice(device) || isMacDevice(device);
 }
@@ -853,6 +952,8 @@ export function render(container, deviceId) {
   };
 
   on('device-status', statusHandler);
+  healthHandler = (data) => { if (data && data.device_id === deviceId) refreshHealthCard(deviceId); };
+  on('device-health', healthHandler);
   on('screenshot-ready', screenshotHandler);
   on('playback-state', playbackHandler);
   on('device-log', logHandler);
@@ -1254,6 +1355,8 @@ async function loadDevice(deviceId, activeTab = null) {
             ${t('device.ctl.set_server_url')}
           </button>` : ''}
         </div>
+
+        ${renderHealthCard(device, can)}
 
         <div class="info-grid">
           <div class="info-card">
@@ -1683,6 +1786,21 @@ async function loadDevice(deviceId, activeTab = null) {
             <label>${t('device.reboot_schedule.label')}</label>
             <input type="time" id="rebootSchedule" class="input" style="background:var(--bg-input)" value="${esc(device.reboot_schedule || '')}">
             <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 0">${t('device.reboot_schedule.hint')}</div>
+          </div>
+          ` : ''}
+          ${can('system.os_update') || device.os_update_policy ? `
+          <div class="form-group" style="max-width:420px">
+            <label>${t('device.os_update.label')}</label>
+            <div style="display:flex;gap:8px;align-items:center">
+              <select id="osUpdatePolicy" class="input" style="background:var(--bg-input)">
+                <option value="" ${!device.os_update_policy ? 'selected' : ''}>${t('device.os_update.inherit')}</option>
+                <option value="notify" ${device.os_update_policy === 'notify' ? 'selected' : ''}>${t('device.os_update.notify')}</option>
+                <option value="security" ${device.os_update_policy === 'security' ? 'selected' : ''}>${t('device.os_update.security')}</option>
+                <option value="all" ${device.os_update_policy === 'all' ? 'selected' : ''}>${t('device.os_update.all')}</option>
+              </select>
+              <input type="time" id="osUpdateTime" class="input" style="background:var(--bg-input);max-width:130px" value="${esc(device.os_update_time || '')}" placeholder="03:00">
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 0">${osUpdateEffectiveText(device)} ${t('device.os_update.hint')}</div>
           </div>
           ` : ''}
           <div style="margin-top:16px;display:flex;gap:8px;align-items:center">
@@ -3259,6 +3377,10 @@ function setupActions(device) {
           ? { ota_beta: document.getElementById('otaBetaToggle').checked ? 1 : 0 } : {}),
         ...(document.getElementById('rebootSchedule')
           ? { reboot_schedule: document.getElementById('rebootSchedule').value || null } : {}),
+        // OS update policy: only when its controls rendered (a player that can update its OS).
+        ...(document.getElementById('osUpdatePolicy')
+          ? { os_update_policy: document.getElementById('osUpdatePolicy').value || null,
+              os_update_time: document.getElementById('osUpdateTime').value || null } : {}),
         // Only present when the live-video toggle rendered (server master on); otherwise omitted so
         // a save never flips a flag the operator could not see.
         ...(document.getElementById('liveVideoToggle')
@@ -3657,6 +3779,8 @@ function setupActions(device) {
 
   // Drops every staged APK on the panel so the next check downloads afresh. The escape hatch for a
   // player holding a bad download — a cached file that cannot install but is reused every attempt.
+  wireHealthCard(device);
+
   document.getElementById('clearUpdateCacheBtn')?.addEventListener('click', () => {
     sendWithFeedback('clear_update_cache', t('device.ctl.clear_update_cache'), 'device.toast.update_cache_cleared');
   });
@@ -4572,6 +4696,7 @@ export function cleanup() {
   if (forecastCleanup) { forecastCleanup(); forecastCleanup = null; }
   if (diagPollTimer) { clearInterval(diagPollTimer); diagPollTimer = null; }
   if (statusHandler) off('device-status', statusHandler);
+  if (healthHandler) { off('device-health', healthHandler); healthHandler = null; }
   if (screenshotHandler) off('screenshot-ready', screenshotHandler);
   if (playbackHandler) off('playback-state', playbackHandler);
   if (logHandler) off('device-log', logHandler);

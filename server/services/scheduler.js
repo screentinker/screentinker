@@ -78,6 +78,9 @@ function evaluateDevice(device, now, deviceNs, { skipReboots, noPush, refreshOff
   {
     // #12 scheduled reboot — evaluated independently of playlist/layout overrides.
     if (!skipReboots) maybeRebootDevice(device, now, deviceNs);
+    // OS updates at the maintenance time (lib/device-health.js). Same skip as the reboot: both
+    // are a once-a-day action at a wall-clock time, and both can reboot the screen.
+    if (!skipReboots) maybeOsUpdateDevice(device, now, deviceNs);
 
     // Which schedules this screen follows and on whose clock: one definition, shared with the
     // "what will this screen show at…" preview (lib/device-simulate.js), so the forecast and the
@@ -250,6 +253,29 @@ function maybeRebootDevice(device, now, deviceNs) {
   console.log(`[reboot] scheduled reboot fired for device ${device.id} (${device.name || 'unnamed'}) at local ${today}`);
 }
 
+/*
+ * OS updates on a schedule: at the screen's maintenance time (its own os_update_time, else its
+ * group's, else 03:00, device-local), once per local day, a screen whose policy installs updates
+ * and whose latest health report has something to install for that policy gets an os_update
+ * command. The player hands it to its root helper, which installs and reboots only if needed.
+ * Only a connected screen: a missed night waits for the next one rather than firing on reconnect
+ * in the middle of the day.
+ */
+function maybeOsUpdateDevice(device, now, deviceNs) {
+  if (device.status !== 'online') return;
+  const health = require('../lib/device-health');
+  const eff = health.effectiveOsUpdate(db, device);
+  if (eff.policy === 'notify') return;
+  const { due, today } = rebootDue(eff.time, deviceTz(device), now, device.os_update_last_date);
+  if (!due) return;
+  if (!playerCapabilities.supports(device, 'system.os_update')) return;
+  db.prepare('UPDATE devices SET os_update_last_date = ? WHERE id = ?').run(today, device.id);
+  const cmd = health.osUpdateCommand(eff.policy, health.parseStored(device.os_health), device.os_health_at);
+  if (!cmd) return;
+  deviceNs.to(device.id).emit('device:command', { type: 'os_update', payload: { mode: cmd.mode, reboot: true, scheduled: true } });
+  console.log(`[os-update] ${cmd.mode} updates sent to device ${device.id} (${device.name || 'unnamed'}) at local ${today}`);
+}
+
 function localStamp(parts) {
   const p2 = (n) => (n < 10 ? '0' : '') + n;
   const hh = Math.floor(parts.min / 60), mm = parts.min % 60;
@@ -337,7 +363,7 @@ function pushPlaylistToDevice(deviceId, deviceNs) {
 // evaluateSchedules is exported for tests: it is the whole of the scheduler's effect on what a
 // screen plays, and the columns it writes are the difference between a revertible override and the
 // permanent stranding the in-memory Map used to cause. Untested, that distinction is a comment.
-module.exports = { startScheduler, pushPlaylistToDevice, rebootDue, evaluateSchedules };
+module.exports = { startScheduler, pushPlaylistToDevice, rebootDue, evaluateSchedules, maybeOsUpdateDevice };
 // Exported for testing: whether a schedule is live right now is the single decision this service
 // exists to make, and it should be checkable without a ticking timer.
 module.exports.isScheduleActiveNow = isScheduleActiveNow;

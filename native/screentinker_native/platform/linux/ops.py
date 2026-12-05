@@ -51,6 +51,10 @@ def extra_capabilities(brightness_supported):
         # reboot/shutdown, the clock and timezone, and installing a package all go through the root
         # helper; without it (a dev checkout) they would be promises the panel cannot keep.
         caps += ["system.reboot", "system.time", "system.install_apk"]
+        # OS updates (system/os_health.py): the helper installs them, and only a packaged player on
+        # an apt system has a helper that knows the verb.
+        if os_updates_supported():
+            caps.append("system.os_update")
     if brightness_supported:
         caps.append("system.brightness")
     if screen_timeout_supported():
@@ -83,6 +87,18 @@ async def set_timezone(tz):
 
 async def block_uninstall(block):
     return await privileged.run("hold" if block else "unhold")
+
+
+def os_updates_supported():
+    return packaged() and shutil.which("apt-get") is not None and privileged.available()
+
+
+async def os_upgrade(mode, reboot=True):
+    return await privileged.run("os-upgrade", mode, "reboot" if reboot else "noreboot", timeout=60)
+
+
+async def apt_refresh():
+    return await privileged.run("apt-refresh", timeout=660)
 
 
 async def install_package(path):

@@ -166,6 +166,10 @@ const CAPABILITIES = [
   'remote.set_server_url',
   // lifecycle
   'system.reboot', 'system.restart_player', 'system.self_update',
+  /* The player can report and install its OPERATING SYSTEM's updates (lib/device-health.js): the
+   * native Pi player through its root helper's os-upgrade verb. In NO baseline: it installs
+   * software as root and reboots, so it goes only to a player that said it can. */
+  'system.os_update',
   // device management (Android device-owner territory)
   'system.kiosk', 'system.brightness', 'system.screen_timeout',
   'system.install_apk', 'system.shell', 'system.time',
@@ -830,6 +834,8 @@ const COMMAND_CAPABILITY = {
   launch: 'system.restart_player',
   refresh: 'system.restart_player',
   update: 'system.self_update',
+  os_update: 'system.os_update',
+  os_health_check: 'system.os_update',
   // Clearing the staged-APK cache is part of the same self-update surface: a player that can
   // update itself is a player that can hold a bad download and needs a way to drop it.
   clear_update_cache: 'system.self_update',

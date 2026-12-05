@@ -123,6 +123,34 @@ case "$verb" in
       exit $rc' sh "$copy"
     echo "install of $pkg started ($([[ $trusted == yes ]] && echo "verified release" || echo "operator-allowed package"))"
     ;;
+  apt-refresh)
+    # Refresh the package lists so the health report's "pending OS updates" is current. Debian
+    # only refreshes them on a timer when unattended-upgrades is configured, which a Pi is not.
+    timeout 600 apt-get update -q >/dev/null 2>&1 || die "apt-refresh: apt-get update failed"
+    echo "package lists refreshed"
+    ;;
+  os-upgrade)
+    # Install pending OS updates, then reboot if the OS needs it (device health, server
+    # lib/device-health.js). Arguments are words from a fixed list, never package names from the
+    # caller: in security mode THIS script decides which packages are security updates.
+    #   os-upgrade security|all reboot|noreboot
+    # ⚠️ `upgrade --with-new-pkgs`, never `full-upgrade`: unattended, an upgrade must not be able
+    # to REMOVE a package (full-upgrade may, to resolve a conflict, and the package it removes could
+    # be the player or its Qt). New packages a kernel upgrade depends on are still installed.
+    mode=${1:-}; rb=${2:-reboot}
+    [[ "$mode" == security || "$mode" == all ]] || die "os-upgrade: security|all"
+    [[ "$rb" == reboot || "$rb" == noreboot ]] || die "os-upgrade: reboot|noreboot"
+    state=/var/lib/screentinker-pi-os
+    install -d -o root -g root -m 0755 "$state"
+    # Detached, like install-deb: the run outlives the player (a Lite upgrade can restart its
+    # service) and ends in a reboot. A fixed unit name makes a second request fail while one runs.
+    # ⚠️ The run is its own script, never `bash -c '<script>'`: systemd expands ${...} in a unit's
+    # command line, which emptied "${opts[@]}" and made apt answer "Invalid operation" (found on a
+    # Pi 5, 2026-12-04).
+    systemd-run --quiet --unit=screentinker-pi-os-upgrade --collect \
+      /usr/lib/screentinker-pi/st-os-upgrade "$mode" "$rb" "$state" || die "os-upgrade: an OS upgrade is already running"
+    echo "os upgrade ($mode) started"
+    ;;
   *)
     die "unknown verb '${verb}'"
     ;;

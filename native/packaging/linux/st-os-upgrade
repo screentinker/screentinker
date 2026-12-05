@@ -1,0 +1,48 @@
+#!/bin/bash
+# ScreenTinker Pi player: one OS upgrade run (st-helper os-upgrade starts it as a transient systemd
+# unit, as root). Arguments come from st-helper, already validated there:
+#   st-os-upgrade security|all reboot|noreboot <state dir>
+# Writes <state dir>/last-upgrade.json (read by the player's health report) and last-upgrade.log.
+set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[[ "${1:-}" == security || "${1:-}" == all ]] || exit 2
+[[ "${2:-}" == reboot || "${2:-}" == noreboot ]] || exit 2
+[[ "${3:-}" == /var/lib/screentinker-pi-os ]] || exit 2
+
+mode=$1; rb=$2; state=$3
+log="$state/last-upgrade.log"; out="$state/last-upgrade.json"
+now() { date +%s%3N; }
+started=$(now)
+printf "{\"mode\":\"%s\",\"state\":\"running\",\"started_at\":%s}\n" "$mode" "$started" > "$out.tmp" && mv "$out.tmp" "$out"
+chmod 0644 "$out"
+: > "$log"; chmod 0644 "$log"
+export DEBIAN_FRONTEND=noninteractive
+opts=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+rc=0
+timeout 900 apt-get update -q >>"$log" 2>&1 || true
+if [ "$mode" = security ]; then
+  mapfile -t pkgs < <(apt list --upgradable 2>/dev/null | grep -E "^[a-z0-9][a-z0-9+.-]*/[^ ]*security" | cut -d/ -f1 | grep -E "^[a-z0-9][a-z0-9+.-]*$")
+  if [ ${#pkgs[@]} -gt 0 ]; then
+    timeout 3600 apt-get "${opts[@]}" install --only-upgrade -- "${pkgs[@]}" >>"$log" 2>&1 || rc=$?
+  fi
+else
+  timeout 5400 apt-get "${opts[@]}" upgrade --with-new-pkgs >>"$log" 2>&1 || rc=$?
+fi
+upgraded=$(grep -c "^Setting up " "$log" || true)
+# Reboot needed: the flag Debian sets, or a newer installed kernel of the running flavour
+# (Raspberry Pi OS installs kernels without setting the flag). Same rule as the player
+# (logic/os_health.py reboot_needed), here so the decision does not wait for the player.
+need=0
+[ -e /run/reboot-required ] && need=1
+run=$(uname -r)
+[ -d "/lib/modules/$run" ] || need=1
+flav=$(printf "%s" "$run" | sed -E "s/^[0-9.]+(-[0-9]+)?[+-]?((rpt|deb[0-9]+)-)?//")
+newest=$(ls /lib/modules | while read -r d; do f=$(printf "%s" "$d" | sed -E "s/^[0-9.]+(-[0-9]+)?[+-]?((rpt|deb[0-9]+)-)?//"); [ "$f" = "$flav" ] && echo "$d"; done | sort -V | tail -1)
+[ -n "$newest" ] && [ "$newest" != "$run" ] && [ "$(printf "%s\n%s\n" "$run" "$newest" | sort -V | tail -1)" = "$newest" ] && need=1
+st=done; [ "$rc" -ne 0 ] && st=failed
+reboot_now=false; [ "$rc" -eq 0 ] && [ "$need" = 1 ] && [ "$rb" = reboot ] && reboot_now=true
+printf "{\"mode\":\"%s\",\"state\":\"%s\",\"started_at\":%s,\"finished_at\":%s,\"exit_code\":%s,\"upgraded\":%s,\"rebooted\":%s}\n" \
+  "$mode" "$st" "$started" "$(now)" "$rc" "${upgraded:-0}" "$reboot_now" > "$out.tmp" && mv "$out.tmp" "$out"
+chmod 0644 "$out"
+if [ "$reboot_now" = true ]; then sleep 5; systemctl reboot; fi
+exit $rc

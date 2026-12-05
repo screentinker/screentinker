@@ -43,6 +43,7 @@ from .player.engine import PlaybackEngine
 from .player.slide_cache import SlidePageCache
 from .platform import audio, brightness, deviceinfo, display, ops, privileged, shell
 from .system.audience import AudienceController
+from .system.os_health import OsHealth
 from .system.power_schedule import PowerSchedule
 from .system.status_display import LastProblem, StatusDisplay
 from .system.updater import Updater
@@ -122,6 +123,7 @@ class App:
         self.downloads = None
         self.triggers = None
         self.updater = None
+        self.os_health = None
         self.pty = None
         self.poller = None
         self.play_queue = OfflinePlayQueue(path=os.path.join(self.config.state_dir, "offline-plays.json"))
@@ -200,6 +202,7 @@ class App:
                                              lambda cid, ok: self.on_ui(lambda: self.engine.on_download_result(cid, ok)))
         self.triggers = TriggerManager(self)
         self.updater = Updater(self.config, self.emit, self.log_remote)
+        self.os_health = OsHealth(ops, deviceinfo.os_pretty(), self.emit, lambda: self.config.device_id, self.log_remote)
         self.pty = shell.PtyManager(self.link.aemit)
         self.poller = device_http.EndpointPoller(self.emit, lambda: not self.blanked, lambda: self.config.device_id)
         self.loop.create_task(self._net_startup())
@@ -214,6 +217,7 @@ class App:
             self.media_volume = v
         await self._start_frame_server()
         self.updater.start()
+        self.os_health.start()
         cached = self.config.get("cached_payload")
         # Suspended: the cached payload's triggers must not arm a door that plays content.
         if isinstance(cached, dict) and not self.engine.suspension:
@@ -824,6 +828,30 @@ class App:
 
     def _cmd_update(self, p):
         self.on_net(self.updater.check(forced=True))
+
+    def _cmd_os_update(self, p):
+        """Install pending OS updates through the root helper (server lib/device-health.js). The
+        helper runs detached and reboots if the OS needs it; how it went is in the next health
+        report, which this player sends ~90 s after it comes back up."""
+        mode = p.get("mode")
+        if mode not in ("security", "all") or not hasattr(ops, "os_upgrade"):
+            self.log_remote("warn", "os_update", "os_update: unsupported mode or player")
+            return
+        reboot = p.get("reboot") is not False
+        self.log_remote("info", "os_update", "installing %s OS updates%s%s" % (
+            "security" if mode == "security" else "all", " (scheduled)" if p.get("scheduled") else "",
+            ", rebooting after if needed" if reboot else ""))
+        self.on_net(self._os_update(mode, reboot))
+
+    async def _os_update(self, mode, reboot):
+        if await self._op_log("os_update", ops.os_upgrade(mode, reboot)) and self.os_health:
+            # Tell the dashboard it is running (the helper has written its state file by now).
+            await asyncio.sleep(5)
+            self.os_health.check_now(refresh=False)
+
+    def _cmd_os_health_check(self, p):
+        if self.os_health and self.loop:
+            self.loop.call_soon_threadsafe(self.os_health.check_now)
 
     def _cmd_clear_update_cache(self, p):
         self.loop.call_soon_threadsafe(self.updater.clear_cache)

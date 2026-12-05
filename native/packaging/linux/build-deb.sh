@@ -39,6 +39,7 @@ cp "$REPO"/shared/Transitions/*.glsl "$LIB/screentinker_native/transitions/"
 sed -i "s/^_STAMPED = .*/_STAMPED = \"$VERSION\"/" "$LIB/screentinker_native/version.py"
 
 install -m 0755 "$HERE/st-helper" "$LIB/st-helper"
+install -m 0755 "$HERE/st-os-upgrade" "$LIB/st-os-upgrade"
 install -m 0755 "$HERE/screentinker-pi" "$ROOT/usr/bin/screentinker-pi"
 install -m 0644 "$HERE/screentinker-pi.service" "$ROOT/lib/systemd/system/screentinker-pi.service"
 install -m 0644 "$HERE/screentinker-pi-desktop.desktop" "$ROOT/etc/xdg/autostart/screentinker-pi.desktop"

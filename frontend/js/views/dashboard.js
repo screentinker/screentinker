@@ -290,7 +290,7 @@ function renderDeviceCard(device) {
           </span>` : ''}${device.ota_status === 'manual_update_required' ? `
           <span class="device-ota-badge" title="${esc(t('dashboard.device_ota_stuck', { version: device.ota_target_version || '?', n: device.ota_attempts || 0 }))}" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--warning);vertical-align:middle">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>update
-          </span>` : ''}</div>
+          </span>` : ''}${healthBadge(device)}</div>
         <div class="device-card-verify" data-sv-device="${esc(device.id)}"></div>${Array.isArray(device.tags) && device.tags.length ? `
         <div class="device-card-tags" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px">${device.tags.slice(0, 4).map((tg) => `<span style="font-size:10px;color:var(--text-secondary);background:var(--bg-primary);padding:1px 6px;border-radius:8px">#${esc(tg)}</span>`).join('')}${device.tags.length > 4 ? `<span style="font-size:10px;color:var(--text-muted)">+${device.tags.length - 4}</span>` : ''}</div>` : ''}
         ${device.plan_paused ? (plansVisible()
@@ -1946,4 +1946,19 @@ export function cleanup() {
   refreshInterval = null;
   progressTickInterval = null;
   playbackByDevice.clear();
+}
+
+/*
+ * Device health (server lib/device-health.js): a small badge when the screen reports problems worth
+ * acting on (power, a needed reboot, security updates, disk, heat). Plain "updates available" is an
+ * info and does not badge a card. The details are on the screen's page.
+ */
+function healthBadge(device) {
+  const ws = Array.isArray(device.health_warnings) ? device.health_warnings.filter((w) => w && w.level !== 'info') : [];
+  if (!ws.length) return '';
+  const color = ws.some((w) => w.level === 'error') ? 'danger' : 'warning';
+  return `
+          <span class="device-health-badge" title="${esc(t('device.health.badge', { n: ws.length }))}" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--${color});vertical-align:middle">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>${ws.length}
+          </span>`;
 }

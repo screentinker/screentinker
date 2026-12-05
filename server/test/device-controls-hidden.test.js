@@ -137,6 +137,10 @@ function render(device, telemetry) {
     // screen" + revert). It is not platform-dependent, so it is not this file's subject; it has
     // its own coverage in test/device-playlist-source-badge.test.js.
     playlistSourceBadge: () => '',
+    // Device health card (OS updates, power): a status card with its own coverage in
+    // test/device-health.test.js and the api.test.js round trip. Stubbed for the same reason.
+    renderHealthCard: () => '',
+    osUpdateEffectiveText: () => '',
     // The web player's offline-cache card: a status card, not a control, and covered by
     // test/offline-cache-report.test.js.
     offlineCacheCard: () => '',

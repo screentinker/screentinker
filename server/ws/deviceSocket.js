@@ -2288,6 +2288,21 @@ const EVENT_APPLIERS = Object.freeze({
     });
   },
 
+  /*
+   * Device health (lib/device-health.js): pending OS updates, reboot needed, power flags and the
+   * last OS upgrade, from a player that manages its OS (system.os_update). Sanitised to a fixed,
+   * bounded shape before it is stored: nothing from the device socket reaches the row unchecked.
+   */
+  'os-health'(deviceId, data, ctx) {
+    const { device_id, health } = data || {};
+    if (!device_id || device_id !== deviceId || !deviceExists(deviceId)) return;
+    const clean = require('../lib/device-health').sanitizeHealth(health);
+    if (!clean) return;
+    db.prepare("UPDATE devices SET os_health = ?, os_health_at = strftime('%s','now') WHERE id = ?")
+      .run(JSON.stringify(clean), deviceId);
+    emitToDeviceWorkspace(_dashboardNsRef, deviceId, 'dashboard:device-health', { device_id: deviceId, os_health: clean });
+  },
+
   'ota-status'(deviceId, data, ctx) {
     const { device_id, ota_status, ota_target_version, ota_attempts } = data || {};
     // Unknown / forged / mismatched id -> no-op. WHERE id = ? also makes an unregistered id a
@@ -3991,6 +4006,8 @@ module.exports = function setupDeviceSocket(io) {
     socket.on('device:log', (data) => dispatch('log', data));
 
     socket.on('device:ota-status', (data) => dispatch('ota-status', data));
+
+    socket.on('device:os-health', (data) => dispatch('os-health', data));
 
     /*
      * ⚠️ device:exit is sent AS THE SOCKET DIES, and socket.io would drop it.
