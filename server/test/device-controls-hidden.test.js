@@ -168,7 +168,8 @@ function render(device, telemetry) {
     // device-detail.js: Android, the web player family and the native players, through the stubs
     // above. The label is wording only, covered in test/device-preload-mode.test.js.
     PRELOAD_STAGES: ['off', 'images', 'all'],
-    preloadSupported: (d) => sandbox.isAndroidDevice(d) || sandbox.isWebDevice(d) || sandbox.isNativeDevice(d),
+    preloadSupported: (d) => sandbox.isAndroidDevice(d) || sandbox.isNativeDevice(d) || sandbox.isWebDevice(d)
+      || sandbox.isBrightSignDevice(d) || String((d && d.platform) || '').toLowerCase().includes('vega'),
     preloadStandardLabel: () => 'device.preload.standard',
     preloadEffectiveNote: () => '',
     // Role gate (a workspace viewer sees no Reload Player). Overridable per render for that test.
@@ -1094,10 +1095,14 @@ test('#720 net.wifi alone is enough for the Controls tab to appear', () => {
 });
 
 test('the preload select is offered to the players that act on it, and only those', () => {
-  for (const [name, d] of [['Android', ANDROID_FULL], ['web', WEB], ['Pi', PI], ['Windows', WIN]]) {
+  // BrightSign, Samsung SSSP and Vega run the web player itself, so they act on it too.
+  const SSSP = { ...WEB, platform: 'Samsung SSSP3/Orsay' };
+  const VEGA = { ...WEB, platform: 'vega' };
+  for (const [name, d] of [['Android', ANDROID_FULL], ['web', WEB], ['Pi', PI], ['Windows', WIN],
+    ['BrightSign', BRIGHTSIGN], ['Samsung SSSP', SSSP], ['Vega', VEGA]]) {
     assert.ok(has(render(d), 'preloadModeSelect'), `a ${name} player gets it`);
   }
-  for (const [name, d] of [['Tizen', TIZEN], ['BrightSign', BRIGHTSIGN], ['Roku', ROKU]]) {
+  for (const [name, d] of [['Tizen', TIZEN], ['Roku', ROKU]]) {
     assert.equal(has(render(d), 'preloadModeSelect'), false, `not a ${name}, whose player ignores the setting`);
   }
 });

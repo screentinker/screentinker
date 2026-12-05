@@ -2,8 +2,9 @@
 
 A per-display setting in the screen's settings, **Preload the next item**. It decides how much a
 player prepares of the next item while the current one plays, so the change is instant. It is
-offered on Android players, on the web player (browser, webOS, iOS) and on the native players
-(Raspberry Pi / Linux, Windows, macOS).
+offered on Android players, on every player that runs the web player (browser, webOS, iOS,
+Samsung SSSP, BrightSign, Amazon Vega) and on the native players (Raspberry Pi / Linux, Windows,
+macOS).
 
 | Stage | What the player prepares |
 | --- | --- |
@@ -63,5 +64,8 @@ normal way and reports its failure as before.
 
 ## Other players
 
-Tizen, BrightSign, Roku and the others do not offer the setting yet; see
-[player-parity.md](player-parity.md).
+Tizen and Roku have players of their own and do not offer the setting yet; see
+[player-parity.md](player-parity.md). On Samsung SSSP and BrightSign the next image and slide are
+prepared like in a browser, but a video plays natively, outside the page, so "Images and videos"
+works as "Images only" there and the setting says so. The same goes for Amazon Vega, where a
+second video decoder is not safe.

@@ -835,18 +835,30 @@ function isWebDevice(device) {
 
 /*
  * "Preload the next item" (devices.preload_mode, docs/player-preload.md). Offered on the players
- * that act on it: Android, the web player family and the native players (Raspberry Pi / Linux,
- * Windows, macOS). Empty is "Standard", the player's behaviour
+ * that act on it: Android, the native players (Raspberry Pi / Linux, Windows, macOS) and every
+ * player that runs the web player (runsWebPlayer). Empty is "Standard", the player's behaviour
  * from before the setting existed, which differs per player; the option says which one applies
  * here. A screen that has never reported what it runs gets the plain "as before".
  */
 const PRELOAD_STAGES = ['off', 'images', 'all'];
+/*
+ * The players that load /player itself: the web fallback (browser, webOS, iOS, Samsung SSSP), plus
+ * BrightSign (roHtmlWidget) and the Vega stick (a WebView), which have an arm of their own in
+ * platformFamily() but run the same page and so the same preload code. Where the clip plays outside
+ * the page (SSSP and BrightSign native video) or a second decoder is unsafe (Vega), the web player
+ * never warms a second clip (videoWarmBlocked) and reports 'images', so the note below shows.
+ * Not Tizen, Roku or embedded: players of their own that do not act on the setting.
+ */
+function runsWebPlayer(device) {
+  if (!device) return false;
+  return isWebDevice(device) || isBrightSignDevice(device) || String(device.platform || '').toLowerCase().includes('vega');
+}
 function preloadSupported(device) {
-  return isAndroidDevice(device) || isWebDevice(device) || isNativeDevice(device);
+  return isAndroidDevice(device) || runsWebPlayer(device) || isNativeDevice(device);
 }
 function preloadStandardLabel(device) {
   const known = !!(device && (device.platform || device.client_type));
-  const stage = !known ? null : (isAndroidDevice(device) || isNativeDevice(device)) ? 'off' : isWebDevice(device) ? 'images' : null;
+  const stage = !known ? null : (isAndroidDevice(device) || isNativeDevice(device)) ? 'off' : runsWebPlayer(device) ? 'images' : null;
   return stage ? t('device.preload.standard_is', { mode: t(`device.preload.${stage}`) }) : t('device.preload.standard');
 }
 
