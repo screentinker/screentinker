@@ -462,6 +462,19 @@ class PlaylistController(
     // #group-sync double buffer: resolve an item by index (for preloading the next clip).
     fun itemAt(index: Int): PlaylistItem? = if (index in items.indices) items[index] else null
 
+    /**
+     * The item [next] will most likely play, for preloading it (PreloadPolicy), or null. Only in
+     * sequential order: shuffle and weighted draw from a bag, and peeking must not consume it.
+     * Best effort: a schedule window or a download can still change the pick by the boundary, which
+     * only means the prepared item is not used.
+     */
+    fun peekNextItem(): PlaylistItem? {
+        if (playbackOrder != "sequential" || held || attractFrozen || pendingItems != null) return null
+        if (currentIndex !in items.indices) return null
+        val idx = PlaylistSelection.nextPlayableOrStale(items.size, currentIndex, { playableNow(it) }, { playableStale(it) })
+        return if (idx >= 0 && idx != currentIndex) items[idx] else null
+    }
+
     val currentContentId: String?
         get() = currentItem?.contentId
 

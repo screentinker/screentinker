@@ -3616,6 +3616,28 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sssp3_fit_content ON sssp3_fit_renditions(content_id)',
   `CREATE TRIGGER IF NOT EXISTS trg_sssp3_fit_content_del AFTER DELETE ON content
      BEGIN DELETE FROM sssp3_fit_renditions WHERE content_id = OLD.id; END`,
+  /*
+   * The first frame of each uploaded video as a still (lib/video-poster.js, docs/video-poster.md):
+   * a slide's <video poster=…>, shown until the clip has decoded its first frame. One row per video;
+   * source_file and source_revision bind the still to the bytes it was taken from. A cache: never
+   * exported, rebuilt from the video. The file (stp_*.jpg) lives in contentDir and goes with its row.
+   */
+  `CREATE TABLE IF NOT EXISTS content_video_posters (
+     content_id TEXT PRIMARY KEY,
+     workspace_id TEXT,
+     source_file TEXT NOT NULL,
+     source_revision INTEGER NOT NULL,
+     status TEXT NOT NULL CHECK (status IN ('queued','running','ready','failed')),
+     filepath TEXT,
+     file_size INTEGER,
+     error TEXT,
+     attempts INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+   )`,
+  'CREATE INDEX IF NOT EXISTS idx_content_video_posters_status ON content_video_posters(status, created_at)',
+  `CREATE TRIGGER IF NOT EXISTS trg_content_video_posters_content_del AFTER DELETE ON content
+     BEGIN DELETE FROM content_video_posters WHERE content_id = OLD.id; END`,
   `CREATE TABLE IF NOT EXISTS video_variant_usage (
      organization_id TEXT NOT NULL,
      month TEXT NOT NULL,
@@ -5877,6 +5899,17 @@ migrationStep('preview mode per display', () => {
   // On by default, which is what every display had before.
   try { db.prepare('ALTER TABLE devices ADD COLUMN remote_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.remote_enabled added'); } catch (_) { /* present */ }
   try { db.prepare('ALTER TABLE devices ADD COLUMN terminal_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.terminal_enabled added'); } catch (_) { /* present */ }
+});
+
+migrationStep('preload next item per display', () => {
+  // lib/preload-mode.js: 'off', 'images' or 'all'. NULL is "Standard": the player keeps what it did
+  // before this setting existed. Nothing is filled in for existing screens, on purpose: what
+  // "before" means depends on the player, and a filled-in value would pin a screen to it forever.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN preload_mode TEXT').run(); console.log('[migrate] devices.preload_mode added'); } catch (_) { /* present */ }
+  // What the player reports it actually does (device_info.preload_effective), which is less than the
+  // chosen stage on a device with little memory. NULL = a player that does not report it: the
+  // dashboard then says nothing. capture_mode style.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN preload_effective TEXT').run(); console.log('[migrate] devices.preload_effective added'); } catch (_) { /* present */ }
 });
 
 migrationStep('data source images', () => {

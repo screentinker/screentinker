@@ -121,6 +121,7 @@
 
     <h2 id="slide-settings">How long a slide stays up, and its background</h2>
     <p>Open the <strong>Slide</strong> tab. <strong>Dwell</strong> is how many seconds the slide stays on screen before the next one. Under <strong>Background</strong> you can set a <strong>Colour</strong>, a <strong>Photo</strong> or a <strong>Video</strong>. When there is a picture behind the words, <strong>Dim</strong> darkens it so the text can be read from across the room.</p>
+    <p>Until a video starts to play, the screen shows its first frame instead of an empty box. This happens by itself for every video in a slide, in a video element and as a background. If you set a background <strong>Photo</strong> as well, the photo shows until the background video plays.</p>
     <figure>
       <img src="/assets/guides/slides/slide-tab.webp" width="290" height="722" loading="lazy" decoding="async" alt="The Slide tab: Name Pumpkin latte, Dwell 10 seconds, Voiceover Track none, and under Background a brown Colour, Photo autumn-cafe.jpg, Video none and Dim 0.35, with a Delete this slide button at the bottom.">
       <figcaption>A 10-second slide with a photo behind it, dimmed a little.</figcaption>
@@ -175,6 +176,8 @@
     <p>Yes. When you rename a deck and save it, its playlist takes the new name too. The one exception is a playlist you renamed yourself in <strong>Playlists</strong>; it keeps the name you gave it.</p>
     <h3>Can one slide play only at lunchtime?</h3>
     <p>Yes. Each slide is an item in the deck's playlist, so you can give it its own days and hours in <strong>Playlists</strong>. See <a href="/guides/digital-signage-scheduling.html#item-schedules">Scheduling</a>.</p>
+    <h3 id="preload">Can the next slide appear without a pause?</h3>
+    <p>Yes. Open the screen in <strong>Devices</strong> and set <strong>Preload the next item</strong> in its settings. With <strong>Images only</strong>, Android and the native players (Raspberry Pi, Linux, Windows) build the next slide ahead, out of sight; its entrances and videos wait and start the moment it appears. <strong>Images and videos</strong> also loads the next video ahead and needs the most memory. Conditions on elements keep working while a slide waits. The screen uses the stage you chose; on a device with little memory (under 2 GB), choose a stage only if playback stays smooth. A screen in a video wall or a synced group prepares less, and so do Samsung SSSP, BrightSign and Amazon Vega for videos; the setting then says so.</p>
 
     <div class="cta">
       <h2>Try it on your own screens</h2>

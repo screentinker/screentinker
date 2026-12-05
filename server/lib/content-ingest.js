@@ -240,6 +240,8 @@ async function ingestUploadedFile({ file, userId, workspaceId, folderId = null, 
   // 3.0 TV-safe video: a tall video gets the copies this workspace's TVs need, queued in the
   // background (lib/video-variants.js). Nothing is queued when no screen needs one.
   try { require('./video-variants').onContentIngested(row); } catch { /* queued lazily later */ }
+  // The first frame as a still, for a slide's <video poster> (lib/video-poster.js). Background, best effort.
+  try { require('./video-poster').onContentIngested(row); } catch { /* the backfill takes it later */ }
   return row;
 }
 

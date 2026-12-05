@@ -33,7 +33,9 @@ from ..logic import rtsp_relay
 from ..logic import rtsp_tls
 from ..logic import schedule_eval
 from ..logic import wall_zones as wz
+from ..logic import preload as PRE
 from . import slide_cache as SC
+from . import video_poster as VP
 from . import transitions
 from .controller import PlaylistController
 from .items import BUNDLE_MIME, Item, slot_ms
@@ -358,12 +360,20 @@ class PlaybackEngine:
         self.align_pending = True
         self.last_aligned = -1
         self.preloaded_for = -1
+        # Preload the next item (logic/preload.py): the stage the last payload set, and a one-shot
+        # timer that prepares the next item a moment after each full-screen item starts.
+        self.preload_stage = PRE.STANDARD
+        self.preload_timer = QTimer()
+        self.preload_timer.setSingleShot(True)
+        self.preload_timer.setInterval(1500)
+        self.preload_timer.timeout.connect(self._preload_next)
         self.sync_timer = QTimer()
         self.sync_timer.setInterval(250)
         self.sync_timer.timeout.connect(self._sync_tick)
         self.trigger_items = []
         # #969: filepath -> MediaEntry of every slide's media in the current payload (slide_cache).
         self.slide_media = {}
+        self.slide_posters = {}
         self.payload = None
         self.playing = False
         # {reason, message, detail} while the account is suspended (trial expired / over the screen
@@ -457,6 +467,11 @@ class PlaybackEngine:
         self.timezone = p.get("timezone") or None
         self.controller.set_timezone(self.timezone)
         self.stage.set("background", p.get("background_color") or "black")
+        self.preload_stage = PRE.from_payload(p)   # absent = Standard, never "off"
+        if not PRE.warms_images(self._preload_effective()):
+            self.stage.prepareItem.emit("main", {})  # drop anything prepared
+        # Tell the server what it now prepares once this payload (wall, group) is fully applied.
+        QTimer.singleShot(0, self._maybe_report_preload)
         self.controller.set_default_content(p.get("default_content"))
         self.shaders.set_custom(p.get("custom_shaders"))
         self._apply_orientation(p.get("orientation"))
@@ -573,6 +588,10 @@ class PlaybackEngine:
         self.slide_media = SC.media_entries(slides)
         for e in self.slide_media.values():
             want.append((e.content_id, e.filepath, e.mime_type, e.rev))
+        # A slide video's first-frame still, scaled for this screen (player/video_poster.py).
+        self.slide_posters = VP.poster_entries(slides)
+        if self.slide_posters and hasattr(self.app, "ensure_posters"):
+            self.app.ensure_posters(list(self.slide_posters.values()))
         self.app.ensure_downloads(want, prune=bool(assignments))
         if hasattr(self.app, "ensure_slide_pages"):
             self.app.ensure_slide_pages({self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))},
@@ -589,10 +608,15 @@ class PlaybackEngine:
             return self.cache.cached_file(entry.content_id)
         return None
 
+    def slide_poster_file(self, poster):
+        """This screen's scaled copy of a slide video's still at the listed revision, or None."""
+        return self.cache.cached_poster(poster.content_id, poster.rev) if poster else None
+
     def resolve_slide_url(self, url):
         """The st-slide handler's answer for `url` (ui/slide_scheme.py). UI thread."""
         return SC.resolve(url, self.config.server_url, self.config.device_id, self.app.slide_pages,
-                          self.slide_media, self.slide_media_file)
+                          self.slide_media, self.slide_media_file,
+                          poster_index=self.slide_posters, poster_file=self.slide_poster_file)
 
     def on_download_result(self, cid, ok):
         if cid not in self.acked:
@@ -953,6 +977,53 @@ class PlaybackEngine:
         self.app.emit("device:playback-state", {"device_id": self.config.device_id,
                                                  "current_content_id": it.content_id or it.widget_id or "",
                                                  "position_sec": 0})
+        self.preload_timer.start()
+
+    def _preload_effective(self):
+        return PRE.effective(self.preload_stage)
+
+    def preload_reported(self):
+        """What this player prepares right now, for device_info.preload_effective: the effective
+        stage, or OFF where _preload_next never prepares (a wall, a synced group, zones, a follower)."""
+        eff = self._preload_effective()
+        if eff != PRE.OFF and (self.mode != "single" or self.wall or self.group_id
+                               or self.controller.wall_follower):
+            return PRE.OFF
+        return eff
+
+    def _maybe_report_preload(self):
+        try:
+            now = self.preload_reported()
+            if now != getattr(self, "_preload_sent", None):
+                self._preload_sent = now
+                self.app._report_info()
+        except Exception:
+            log.debug("preload report failed", exc_info=True)
+
+    def _preload_next(self):
+        """Load the next item into the main surface's back slot ahead of its turn (Surface.qml
+        prepare): a slide in hold (server HOLD_SCRIPT), an image, and on "all" a clip paused on its
+        first frame. Only full screen in sequential order: a wall, a synced group, a follower and
+        zones have their own boundaries."""
+        eff = self._preload_effective()
+        if (not PRE.warms_images(eff) or self.mode != "single" or self.wall or self.group_id
+                or self.controller.wall_follower or self.suspension):
+            return
+        nxt = self.controller.peek_next()
+        d = self.item_dict(nxt, loop=False) if nxt is not None else None
+        ok = d is not None and (
+            (d.get("kind") == "web" and nxt.is_widget and SC.is_slide(nxt.raw)) or
+            (d.get("kind") == "image" and not nxt.is_remote) or
+            (d.get("kind") == "video" and PRE.warms_video(eff) and not nxt.is_remote and not nxt.is_live))
+        if not ok:
+            self.stage.prepareItem.emit("main", {})
+            return
+        if d["kind"] == "web":
+            d["source"] = PRE.hold_fragment(d["source"], PRE.warms_video(eff))
+        d["prepared"] = True
+        d["token"] = self._new_token("main", nxt)
+        log.info("preparing the next item ahead: %s (%s)", nxt.filename, d["kind"])
+        self.stage.prepareItem.emit("main", d)
 
     def apply_hold(self, sid, it):
         """Show a hold item on a surface: freeze = pause what is there and keep it; blank = clear."""

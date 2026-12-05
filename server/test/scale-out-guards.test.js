@@ -260,7 +260,7 @@ test('test_no_builtin_primary_url: PRIMARY_URL has no default and nothing host-s
 /* ------------------------------------------------------------------------------------------ */
 
 test('test_replica_never_runs_primary_sweeps: every background writer filters to local rows, and a copied device is not swept', () => {
-  const rowSweeps = ['services/heartbeat', 'services/scheduler', 'services/content-expiry', 'services/threshold-alerts', 'services/alerts', 'lib/data-sources/service', 'lib/capture-date'];
+  const rowSweeps = ['services/heartbeat', 'services/scheduler', 'services/content-expiry', 'services/threshold-alerts', 'services/alerts', 'lib/data-sources/service', 'lib/capture-date', 'lib/video-poster'];
   for (const s of rowSweeps) assert.match(read(`${s}.js`), /LOCAL_ROWS_SQL\(/, `${s}.js must scope its sweep with LOCAL_ROWS_SQL`);
   // User-driven lifecycle sweeps (hosted-shaped) must skip the primary's users too — I8.
   for (const s of ['services/activationNudge', 'services/trialExpiry']) assert.match(read(`${s}.js`), /LOCAL_USERS_SQL\(/, `${s}.js must scope with LOCAL_USERS_SQL`);

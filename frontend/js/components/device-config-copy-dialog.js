@@ -39,6 +39,8 @@ function fmtRowItem(x) {
 function fmtValue(kind, v) {
   const none = `<span class="cc-none">${esc(t('config_copy.none'))}</span>`;
   if (kind === 'bool') return esc(v ? t('config_copy.on') : t('config_copy.off'));
+  // Preload the next item (lib/preload-mode.js): the stage in the user's language, empty = Standard.
+  if (kind === 'preload') return esc(t(['off', 'images', 'all'].includes(v) ? `device.preload.${v}` : 'device.preload.standard'));
   if (kind === 'list' || kind === 'rows') {
     const list = Array.isArray(v) ? v : [];
     return list.length ? list.map((x) => esc(fmtRowItem(x))).join('<br>') : none;

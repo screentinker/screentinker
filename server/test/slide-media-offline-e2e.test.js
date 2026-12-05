@@ -89,10 +89,13 @@ describe('slide media offline (web player)', { skip: SKIP }, () => {
       assert.ok(await waitFor(() => player(page, '!!(navigator.serviceWorker && navigator.serviceWorker.controller)'), 30000), 'the worker took control');
       await page.reload({ waitUntil: 'domcontentloaded' });
 
-      // The payload carries the slide's media.
-      assert.ok(await waitFor(() => player(page, 'slideMediaIndex.size === 2'), 30000),
+      // The payload carries the slide's media. A video's first-frame still is indexed next to it as
+      // "poster:<id>" once the server has extracted it (lib/video-poster.js, its own tests); with
+      // ffmpeg on the runner that can be any moment, so this counts the media themselves.
+      const MEDIA_KEYS = "Array.from(slideMediaIndex.keys()).filter((k) => k.indexOf('poster:') !== 0)";
+      assert.ok(await waitFor(() => player(page, `${MEDIA_KEYS}.length === 2`), 30000),
         `widget_media did not reach the player; log:\n${page.logs.slice(-15).join('\n')}`);
-      const listed = await player(page, 'Array.from(slideMediaIndex.keys()).sort()');
+      const listed = await player(page, `${MEDIA_KEYS}.sort()`);
       assert.deepEqual(listed, [photo.id, clip.id].sort());
 
       // Both are pinned in the worker's content cache.

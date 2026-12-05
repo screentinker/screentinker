@@ -24,6 +24,7 @@ import signal
 import sys
 import threading
 import time
+import urllib.parse
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QGuiApplication
@@ -52,6 +53,8 @@ from .ui.attract import AttractLoop
 from .ui.kiosk import KioskSession
 from .ui.stage import Stage
 from .version import VERSION
+from .ui.poster_scale import scale_poster
+
 
 log = logging.getLogger("app")
 
@@ -102,6 +105,12 @@ class App:
         self._post = _UiPost()
         self.stage = Stage(self)
         self.cache = ContentCache(os.path.join(self.config.state_dir, "content"))
+        # A poster download or scaling cut off by the last shutdown leaves a source or a half-written
+        # copy; nothing is in flight yet, so they go now (player/video_poster.py).
+        try:
+            self.cache.remove_poster_leftovers()
+        except Exception:
+            pass
         # #969: slide pages and their fonts (player/slide_cache.py); the media is in self.cache.
         self.slide_pages = SlidePageCache(os.path.join(self.config.state_dir, "slide_pages"))
         self._slide_fetching = set()
@@ -272,6 +281,8 @@ class App:
             "window_brightness": self.window_brightness,
             "screen_off_timeout_ms": self.screen_off_timeout_ms,
             "capture_mode": "view",
+            # Preload the next item: what the engine prepares right now (logic/preload.py).
+            "preload_effective": self._preload_effective_info(),
             "hardware_model": deviceinfo.model(),
             "hardware_serial": deviceinfo.serial(),
             "hardware_os_version": deviceinfo.os_pretty(),
@@ -445,6 +456,41 @@ class App:
                 keep |= {c for c in self.downloads.in_flight}
                 self.cache.prune(keep)
         if self.loop:
+            self.loop.call_soon_threadsafe(go)
+
+    def screen_pixels(self):
+        """This screen's size in physical pixels (what device_info reports), or (0, 0). UI thread."""
+        try:
+            w = self.stage.window
+            scr = (w.screen() if w is not None else None) or QGuiApplication.primaryScreen()
+            if scr is None:
+                return 0, 0
+            size, dpr = scr.size(), scr.devicePixelRatio()
+            return int(size.width() * dpr), int(size.height() * dpr)
+        except Exception:
+            return 0, 0
+
+    def ensure_posters(self, posters):
+        """A slide video's first-frame still for each Poster (player/video_poster.py): downloaded once,
+        scaled to this screen in a worker thread, answered to the slide from disk (slide_cache.resolve).
+        Keyed by the screen's long and short side, so a changed screen gets a new copy. Called on the
+        UI thread (the screen is read here); the work runs on the network loop."""
+        from .player import video_poster as VP
+        sw, sh = self.screen_pixels()
+        long_, short = VP.screen_key(sw, sh)
+        if long_ <= 0 or short <= 0:
+            return
+        server = (self.config.server_url or "").rstrip("/")
+        jobs = [(p.content_id, p.rev, "%s/api/content/%s/poster?rev=%d" % (server, urllib.parse.quote(p.content_id, safe=""), p.rev))
+                for p in posters]
+
+        def scale(src, out):
+            return scale_poster(src, out, long_, short)
+
+        def go():
+            for cid, rev, url in jobs:
+                self.downloads.ensure_poster(cid, rev, url, long_, short, scale)
+        if self.loop and jobs:
             self.loop.call_soon_threadsafe(go)
 
     def ensure_slide_pages(self, keys, prune):
@@ -734,6 +780,14 @@ class App:
         except Exception as e:
             log.exception("command %s", typ)
             self.log_remote("warn", "command", "%s failed: %s" % (typ, e))
+
+    def _preload_effective_info(self):
+        try:
+            v = self.engine.preload_reported()
+            self.engine._preload_sent = v
+            return v
+        except Exception:
+            return None
 
     def _report_info(self):
         if self.config.device_id:

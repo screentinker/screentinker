@@ -59,6 +59,18 @@ function slideMediaFor(db, rawConfig, workspaceId) {
     if (!r) continue;
     const m = { content_id: r.id, filepath: r.filepath || null, content_rev: r.rev || 0, mime_type: r.mime_type || null };
     if (r.remote_url) m.remote_url = r.remote_url;   // the player fetches these itself; nothing to cache
+    /*
+     * A video's first-frame still (lib/video-poster.js), named in the page as
+     * /uploads/content/<poster.filepath>. A player that knows the field fetches it from
+     * /api/content/<id>/poster?rev=<poster.rev>, scales it to its own screen and answers that URL
+     * from its cache, exactly like the clip itself. Only when the still is ready; a player that
+     * does not know the field ignores it and the page loads the still from the server.
+     */
+    else if (/^video\//i.test(String(r.mime_type || ''))) {
+      let p = null;
+      try { p = require('./video-poster').posterFor(r.id, workspaceId || null); } catch (_) { p = null; }
+      if (p) m.poster = { filepath: p.filepath, rev: p.rev };
+    }
     out.push(m);
   }
   return out;
@@ -74,6 +86,9 @@ function mediaRevSalt(media) {
   for (const m of media || []) {
     const r = Number(m && m.content_rev);
     if (Number.isFinite(r) && r > newest) newest = r;
+    // A still that became ready after the page was cached changes the page too (it gains poster=).
+    const pr = Number(m && m.poster && m.poster.rev);
+    if (Number.isFinite(pr) && pr > newest) newest = pr;
   }
   return newest;
 }

@@ -1,0 +1,71 @@
+# Preload the next item
+
+A per-display setting in the screen's settings, **Preload the next item**. It decides how much a
+player prepares of the next item while the current one plays, so the change is instant. It is
+offered on Android players, on every player that runs the web player (browser, webOS, iOS,
+Samsung SSSP, BrightSign, Amazon Vega) and on the native players (Raspberry Pi / Linux, Windows,
+macOS).
+
+| Stage | What the player prepares |
+| --- | --- |
+| **Standard** | What this player did before the setting existed. The dashboard names it: "Standard (on this screen: Images only)" on a web player, "Standard (on this screen: Off)" on Android and the native players, plain "Standard (as before)" on a screen that has never reported what it runs. |
+| **Off** | Nothing. |
+| **Images only** | The next image is decoded ahead. Android also builds the next slide in a hidden second WebView, the native players in the surface's hidden back slot; its videos show their first frame ([video-poster.md](video-poster.md)) and do not load yet. |
+| **Images and videos** | As "Images only", and the next video is loaded ahead: on Android in the second ExoPlayer, on the native players in the back slot (paused on its first frame), on the web player in a hidden `<video>` that the change then shows as it is. Needs the most memory. |
+
+Group sync keeps its own preload of the next clip whatever this says: that one is part of staying in
+step.
+
+## Existing screens do not change
+
+- `devices.preload_mode` is empty (`NULL`) for every screen, and empty is Standard. The migration
+  fills nothing in: what "as before" means depends on the player, and a filled-in value would pin a
+  screen to it even after its hardware changes.
+- The payload carries `preload_mode` only when a stage was chosen, so a screen on Standard gets the
+  exact payload it got before. Players read a missing field as Standard, never as Off; that includes
+  Android replaying a stored payload offline.
+- API: a save that does not name `preload_mode` leaves it alone, `null` or `""` set it back to
+  Standard, and an unknown value is refused with 400 (nothing in that save is written).
+- Copy settings carries it as it is, Standard included.
+
+## Weak hardware
+
+A chosen stage is used as chosen, on any hardware. The operator picks it for one screen, so the
+player does not override it by memory size. On a device with little memory (under 2 GB, for example
+a 2 GB TV stick or a Pi 4 with 2 GB, which report a little less), a second decoded page or clip can
+cost the one on screen: choose "Images only" or "Images and videos" there only if playback stays
+smooth. Standard is not affected, it stays what the player always did.
+
+What a player cannot do is still left out, whatever was chosen: the web player does not warm a second video on Amazon Vega sticks (a second decoder drains their
+video memory), on a wall or in group sync, or where video plays natively (Samsung SSSP, BrightSign).
+
+## What the screen actually does
+
+Each player reports the stage it really prepares as `device_info.preload_effective` (stored in
+`devices.preload_effective`). When a stage was chosen and the screen does less, the dashboard says
+so under the select: a wall, a synced group, zones, or (web player) a device where a second
+clip is never warmed. A screen on Standard, or a player that does not report it, shows nothing.
+The players send it at registration and again whenever it changes. Saving a stage keeps the stored
+report: it says what the screen does, not what was chosen, and a choice that changes nothing on the
+screen (a low-memory device moved to "Images only") is never reported again. Right after a save, a
+screen that has not applied the new payload yet (offline, for example) may show the note until it
+does.
+
+## A slide built ahead
+
+The slide is loaded with `#st-hold` (Images only: its clips do not load) or `#st-hold=media`
+(Images and videos: clips load and wait); entrances, exits and clips start when the player calls
+`window.__stGo(end)` on showing it (server `lib/slide-render.js` `HOLD_SCRIPT`). Element conditions
+keep working while it waits: the page re-checks them every second as usual, and a clip a condition
+hides is not started by `__stGo`; the condition script plays it once it is shown. If the slide's
+content changes in the meantime, its URL (`rev`) no longer matches and the player loads the new
+one the normal way. A page built ahead that failed to load is never shown; the item loads the
+normal way and reports its failure as before.
+
+## Other players
+
+Tizen and Roku have players of their own and do not offer the setting yet; see
+[player-parity.md](player-parity.md). On Samsung SSSP and BrightSign the next image and slide are
+prepared like in a browser, but a video plays natively, outside the page, so "Images and videos"
+works as "Images only" there and the setting says so. The same goes for Amazon Vega, where a
+second video decoder is not safe.

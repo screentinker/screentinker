@@ -69,6 +69,9 @@ class ContentCache internal constructor(
         val files = cacheDir.listFiles { _, name ->
             name.startsWith("$contentId.") &&
                 !name.startsWith("$contentId$IMAGE_AS_VIDEO_VARIANT_SUFFIX") &&
+                // A slide video's first-frame still sits next to it under the same id (VideoPoster):
+                // it is never the asset itself.
+                !VideoPoster.isPosterFileOf(name, contentId) &&
                 !name.contains(PART_SUFFIX) &&
                 !name.endsWith(REV_SUFFIX)
         }
@@ -82,6 +85,64 @@ class ContentCache internal constructor(
         if (revision <= 0L) return null
         val file = File(cacheDir, imageAsVideoVariantFilename(contentId, revision))
         return file.takeIf { it.isFile && it.length() > 0 && readRev(it) == revision }
+    }
+
+    /**
+     * The first-frame still of [contentId] at [rev], scaled for any screen, or null (VideoPoster).
+     * [screenLong] x [screenShort] picks the copy for this screen when given; the slide WebView is
+     * answered from whichever copy of the revision is there.
+     */
+    fun getCachedVideoPoster(contentId: String, rev: Long, screenLong: Int = 0, screenShort: Int = 0): File? {
+        if (rev <= 0L) return null
+        if (screenLong > 0 && screenShort > 0) {
+            return File(cacheDir, VideoPoster.scaledName(contentId, rev, screenLong, screenShort))
+                .takeIf { it.isFile && it.length() > 0 }
+        }
+        return cacheDir.listFiles { _, name -> VideoPoster.isScaledOf(name, contentId, rev) }
+            ?.filter { it.length() > 0 }?.maxByOrNull { it.lastModified() }
+    }
+
+    /** Download the original still (resumable, like every asset) to its source file. */
+    fun fetchVideoPosterSource(url: String, contentId: String, rev: Long): Result {
+        if (rev <= 0L) return Result.Failed
+        val name = VideoPoster.sourceName(contentId, rev)
+        return fetchUrl(url, name, name, rev)
+    }
+
+    /**
+     * Turn a downloaded source into this screen's copy. [scale] writes the scaled JPEG to the file it
+     * is given and returns false on failure. The copy is written under a temporary name and renamed,
+     * so a crash never leaves a half-written still that would be served. On success the source and
+     * every other copy of this id (an older revision, another screen size) are deleted; on failure the
+     * source goes too, and the next payload fetches it again.
+     */
+    fun installVideoPoster(contentId: String, rev: Long, screenLong: Int, screenShort: Int, scale: (src: File, out: File) -> Boolean): File? {
+        val src = File(cacheDir, VideoPoster.sourceName(contentId, rev))
+        if (!src.isFile || src.length() <= 0L) return null
+        val finalName = VideoPoster.scaledName(contentId, rev, screenLong, screenShort)
+        val out = File(cacheDir, finalName)
+        val tmp = File(cacheDir, "$finalName$PART_SUFFIX")
+        val ok = try { tmp.delete(); scale(src, tmp) && tmp.length() > 0L } catch (t: Throwable) {
+            Log.w("ContentCache", "video poster $contentId@$rev could not be scaled: ${t.message}"); false
+        }
+        if (!ok || !(out.delete() || !out.exists()) || !tmp.renameTo(out)) {
+            tmp.delete(); src.delete(); revFile(src).delete()
+            return null
+        }
+        cacheDir.listFiles { _, name -> VideoPoster.isPosterFileOf(name, contentId) && name != finalName }?.forEach { it.delete() }
+        Log.i("ContentCache", "video poster $contentId@$rev scaled for ${screenLong}x$screenShort (${out.length() / 1024} KB)")
+        return out
+    }
+
+    /**
+     * At start: remove what an interrupted poster download or scaling left behind (a source that was
+     * never scaled, a half-written copy). Nothing is in flight yet, so nothing in use is touched;
+     * finished copies stay and go with their video (CacheJanitor).
+     */
+    fun removeVideoPosterLeftovers(): Int {
+        var n = 0
+        cacheDir.listFiles { _, name -> VideoPoster.isLeftover(name) }?.forEach { if (it.delete()) n++ }
+        return n
     }
 
     fun isContentCached(contentId: String): Boolean {

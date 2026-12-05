@@ -41,7 +41,8 @@
 const crypto = require('crypto');
 
 /* What a field looks like in the preview: plain text, a list of labels, an on/off flag, a
- * reference to a named row (resolved to its name), or hidden (copied, never shown). */
+ * reference to a named row (resolved to its name), a preload stage (lib/preload-mode.js, shown
+ * translated, null as Standard), or hidden (copied, never shown). */
 const COPY_COLUMNS = Object.freeze({
   // Where the screen is and what people call it: the position's identity, so it swaps.
   label: { name: 'text', notes: 'text', tags: 'list', location_label: 'text', latitude: 'text', longitude: 'text' },
@@ -53,7 +54,7 @@ const COPY_COLUMNS = Object.freeze({
   },
   // How it is drawn: the mount decides orientation, the room decides colours and reading distance.
   display: {
-    orientation: 'text', background_color: 'text', timezone: 'text', native_video: 'bool',
+    orientation: 'text', background_color: 'text', timezone: 'text', native_video: 'bool', preload_mode: 'preload',
     a11y_viewing_distance_m: 'text', a11y_screen_diagonal_in: 'text',
   },
   // Per-position behaviour set from the dashboard.
@@ -117,6 +118,7 @@ const NEVER_COPY = Object.freeze({
   hardware_model: 'hardware', hardware_serial: 'hardware', hardware_os_version: 'hardware', hardware_edid: 'hardware', output_index: 'hardware',
   capabilities: 'hardware', tier: 'hardware', foreign_device_owner: 'hardware', can_write_settings: 'hardware',
   accessibility_enabled: 'hardware', overlay_granted: 'hardware', capture_mode: 'hardware', wifi_mode: 'hardware', power_source: 'hardware',
+  preload_effective: 'hardware',   // what the player reports it does, not a setting
   media_volume: 'hardware', system_brightness: 'hardware', window_brightness: 'hardware', screen_off_timeout_ms: 'hardware',
   mirror_of: 'hardware', mirror_fingerprint: 'hardware', mirror_location: 'hardware', attached_node_id: 'state',
   offline_reason: 'state', offline_reason_at: 'state', offline_detail: 'state', offline_alert_heartbeat: 'state',
