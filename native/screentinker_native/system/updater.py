@@ -25,13 +25,15 @@ import urllib.parse
 import aiohttp
 
 from ..logic import ota_throttle as T
-from ..version import VERSION
+from ..logic import upgrade_restart as UR
+from ..version import VERSION, on_disk
 from ..platform import ops
 
 log = logging.getLogger("ota")
 
 CHECK_EVERY_S = 30 * 60
 FIRST_CHECK_S = 60
+DISK_CHECK_S = 30   # how often the stamped version on disk is compared with ours (one small file read)
 def packaged():
     # SELF_UPDATE False (platform/macos) means this OS never installs itself: like a source checkout it
     # reports a newer version and stops there, so it never downloads a package it cannot install.
@@ -43,8 +45,12 @@ def packaged():
 
 
 class Updater:
-    def __init__(self, config, emit, log_remote):
+    def __init__(self, config, emit, log_remote, on_upgraded=None):
         self.config = config
+        # Called once (on the net loop) with the newer version when the package on disk has been
+        # upgraded under this process and nothing restarted it (logic/upgrade_restart.py).
+        self.on_upgraded = on_upgraded
+        self._disk_task = None
         self.emit = emit
         self.log_remote = log_remote
         self.ota_dir = os.path.join(config.state_dir, "ota")
@@ -71,6 +77,25 @@ class Updater:
     def start(self):
         if self._task is None:
             self._task = asyncio.ensure_future(self._loop())
+        # Every packaged player watches, extra instances (ST_INSTANCE) included: one upgrade replaces
+        # the program they all run, and only a supervised Lite service is restarted by postinst.
+        if self._disk_task is None and self.on_upgraded and hasattr(ops, "reexec_argv") and ops.packaged():
+            self._disk_task = asyncio.ensure_future(self._watch_disk())
+
+    async def _watch_disk(self):
+        first = None
+        while True:
+            await asyncio.sleep(DISK_CHECK_S)
+            try:
+                disk = on_disk()
+                first, now = UR.step(VERSION, disk, first, int(time.time() * 1000))
+                if now:
+                    self.log_remote("info", "ota", "%s is installed but this player runs %s: restarting into it"
+                                    % (disk, VERSION))
+                    self.on_upgraded(disk)
+                    return
+            except Exception:
+                log.exception("installed-version watch")
 
     async def _loop(self):
         await asyncio.sleep(FIRST_CHECK_S)
