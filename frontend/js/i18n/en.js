@@ -2975,7 +2975,7 @@ export default {
   'device.preload.off': "Off",
   'device.preload.images': "Images only",
   'device.preload.all': "Images and videos",
-  'device.preload.effective': "This screen currently preloads: {mode}. It has little memory, or plays in a wall or a synced group, so it prepares less than chosen.",
+  'device.preload.effective': "This screen currently preloads: {mode}, less than chosen. It has little memory, plays in a video wall or a synced group, cannot warm a second video, or has not applied the new setting yet.",
   'device.preload.hint': "Prepares the next item while the current one plays, so the change is instant. \"Images only\" also builds the next slide ahead; its videos show their first frame until they play. \"Images and videos\" also loads the next video ahead and needs the most memory. Android and native players with little memory (under 2 GB) switch it off by themselves. Standard keeps what this player did before.",
   'config_copy.field.preload_mode': "Preload the next item",
   'config_copy.field.a11y_viewing_distance_m': "Viewing distance (m)",

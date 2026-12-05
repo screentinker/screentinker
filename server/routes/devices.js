@@ -1045,10 +1045,10 @@ router.put('/:id', (req, res) => {
   if (preload_mode !== undefined) {
     const mode = require('../lib/preload-mode').parsePreloadMode(preload_mode);
     if (mode === undefined) return res.status(400).json({ error: `preload_mode must be one of ${require('../lib/preload-mode').PRELOAD_MODES.join(', ')} or null` });
+    // preload_effective is left alone: it is what the screen does now, whatever was chosen, and the
+    // players report it only when it changes. Cleared here, a choice that changes nothing on the
+    // screen (a low-memory one moved from Standard to "Images only") would never get its note.
     updates.push('preload_mode = ?'); values.push(mode);
-    // What the player last reported doing was for the old choice: forget it until it reports again,
-    // so the dashboard never shows a stale "prepares less than chosen".
-    if (mode !== (device.preload_mode || null)) updates.push('preload_effective = NULL');
   }
   // #12 scheduled reboot: device-local "HH:MM" (null/'' clears -> off). Reset the
   // once-per-day guard on any change so a newly-set time can still fire later today.
