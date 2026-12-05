@@ -250,7 +250,7 @@ function renderDeviceCard(device) {
   // Nor is a display whose preview is set to 'manual' or 'off' (server lib/device-preview.js, which
   // refuses the request anyway): the grid's 30-second refresh is automatic.
   const canShot = (!Array.isArray(device.capabilities) || device.capabilities.includes('remote.screenshot'))
-    && (!device.preview_mode || device.preview_mode === 'auto');
+    && (device.preview_mode_effective || device.preview_mode || 'auto') === 'auto';
   const behind = isBehindServedApk(device);
   // A 0% battery that is not charging, on a screen that is running, is no battery at all: a
   // mains-powered panel reporting the field it has no hardware for. Shown, it reads as a fault.

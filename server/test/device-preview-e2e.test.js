@@ -282,3 +282,47 @@ test('a new display starts with remote and terminal on and the preview on auto',
   const row = db.prepare('SELECT preview_mode, remote_enabled, terminal_enabled FROM devices WHERE id = ?').get('d-fresh');
   assert.deepEqual({ ...row }, { preview_mode: 'auto', remote_enabled: 1, terminal_enabled: 1 });
 });
+
+test('a mirror of an off display is off too: no request, no picture, and the list says so', async () => {
+  // A display-link mirror shows its original's content, so it must not be a way round 'off'.
+  db.prepare(`INSERT INTO devices (id, workspace_id, name, status, client_type, android_version, device_token, mirror_of)
+    VALUES ('d-mirror', ?, 'mirror of off', 'online', 'apk', '14', 'tok-d-mirror', 'd-off')`).run(workspaceId);
+  const dash = await dashboard();
+  const dev = await device('d-mirror');
+  await sleep(250);
+  dev.got.length = 0;
+  assert.deepEqual(await ask(dash, 'd-mirror', { manual: true }), { delivered: false, reason: 'preview_off' });
+  dev.sock.emit('device:screenshot', { device_id: 'd-mirror', image_b64: FRAME });
+  await sleep(500);
+  assert.deepEqual(dev.got, []);
+  assert.deepEqual(dash.frames, [], 'the frame of the mirror is dropped like that of the original');
+  const shot = await fetch(`${BASE}/api/devices/d-mirror/screenshot`, { headers: { Authorization: 'Bearer ' + jwt } });
+  assert.equal(shot.status, 404);
+  const detail = await api('GET', '/api/devices/d-mirror');
+  assert.equal(detail.body.preview_mode, 'auto', 'its own setting is untouched');
+  assert.equal(detail.body.preview_mode_effective, 'off', 'but it acts as its original does');
+  const list = await api('GET', '/api/devices');
+  const entry = (Array.isArray(list.body) ? list.body : list.body.devices || []).find((d) => d.id === 'd-mirror');
+  assert.equal(entry.preview_mode_effective, 'off');
+  dev.sock.disconnect(); dash.sock.disconnect();
+});
+
+test('the live video proxy refuses a display that is not on auto, even when called directly', async () => {
+  // live_video_enabled is on for d-manual (set above); skipping GET /live must not reach the stream.
+  const r = await fetch(`${BASE}/api/devices/d-manual/live/webrtc`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/sdp' }, body: 'v=0\r\n',
+  });
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).reason, 'preview_mode');
+});
+
+test('"Check now" on an off display says why instead of "not connected"', async () => {
+  const on = await api('PUT', '/api/screen-verification/settings', { enabled: true });
+  assert.equal(on.status, 200);
+  const dev = await device('d-off');
+  await sleep(250);
+  const r = await api('POST', '/api/screen-verification/devices/d-off/check');
+  assert.equal(r.status, 409);
+  assert.equal(r.body.code, 'VERIFY_PREVIEW_OFF');
+  dev.sock.disconnect();
+});

@@ -483,9 +483,9 @@ module.exports = function setupDashboardSocket(io) {
         if (typeof ack === 'function') ack({ delivered: true });
         return;
       }
-      const device = db.prepare('SELECT workspace_id, live_video_enabled, preview_mode FROM devices WHERE id = ?').get(device_id);
+      const device = db.prepare('SELECT workspace_id, live_video_enabled FROM devices WHERE id = ?').get(device_id);
       // Live video is automatic watching: only a display whose preview is 'auto' streams.
-      if (device && !devicePreview.allowsAutomatic(device)) {
+      if (device && devicePreview.modeForId(db, device_id) !== 'auto') {
         if (typeof ack === 'function') ack({ delivered: false, reason: 'preview_mode' });
         return;
       }

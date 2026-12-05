@@ -2839,7 +2839,7 @@ module.exports = function setupDeviceSocket(io) {
     if (!heartbeat.getConnection(deviceId)) return false;
     const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId);
     if (!d || d.status !== 'online' || !capsLib.supports(d, 'remote.screenshot')) return false;
-    if (!devicePreview.allowsAutomatic(d)) return false;   // lib/device-preview.js
+    if (devicePreview.effectiveMode(db, d) !== 'auto') return false;   // lib/device-preview.js
     deviceNs.to(deviceId).emit('device:screenshot-request', {});
     return true;
   });

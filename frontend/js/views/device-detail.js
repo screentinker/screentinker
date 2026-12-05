@@ -205,9 +205,12 @@ function stopLiveTile() {
   if (badge) badge.hidden = true;
 }
 
+const normPreviewMode = (m) => (m === 'manual' || m === 'off' ? m : 'auto');
+
+// What this page does: the EFFECTIVE mode, which for a display-link mirror is at least as strict as
+// its original's (server lib/device-preview.js). The settings select shows the display's own value.
 function previewModeOf(device) {
-  const m = device && device.preview_mode;
-  return m === 'manual' || m === 'off' ? m : 'auto';
+  return normPreviewMode(device && (device.preview_mode_effective || device.preview_mode));
 }
 
 // Start or stop the automatic preview (5 s screenshot poll and live tile) to match the display's
@@ -1712,12 +1715,12 @@ async function loadDevice(deviceId, activeTab = null) {
           <div class="form-group" style="max-width:420px;margin:12px 0">
             <label for="previewModeSelect">${t('device.preview_mode.label')}</label>
             <select id="previewModeSelect" class="input" style="background:var(--bg-input)">
-              <option value="auto"${previewMode === 'auto' ? ' selected' : ''}>${t('device.preview_mode.auto')}</option>
-              <option value="manual"${previewMode === 'manual' ? ' selected' : ''}>${t('device.preview_mode.manual')}</option>
-              <option value="off"${previewMode === 'off' ? ' selected' : ''}>${t('device.preview_mode.off')}</option>
+              <option value="auto"${device.preview_mode !== 'manual' && device.preview_mode !== 'off' ? ' selected' : ''}>${t('device.preview_mode.auto')}</option>
+              <option value="manual"${device.preview_mode === 'manual' ? ' selected' : ''}>${t('device.preview_mode.manual')}</option>
+              <option value="off"${device.preview_mode === 'off' ? ' selected' : ''}>${t('device.preview_mode.off')}</option>
             </select>
             <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 0">${t('device.preview_mode.hint')}</div>
-            <div id="previewModeOffWarning" style="font-size:11px;color:var(--warning);margin:4px 0 0 0"${previewMode === 'off' ? '' : ' hidden'}>${t('device.preview_mode.off_warning')}</div>
+            <div id="previewModeOffWarning" style="font-size:11px;color:var(--warning);margin:4px 0 0 0"${device.preview_mode === 'off' ? '' : ' hidden'}>${t('device.preview_mode.off_warning')}</div>
           </div>` : ''}
           ${(can('remote.stream') || can('remote.input')) ? `
           <div style="margin:12px 0">
@@ -3344,10 +3347,12 @@ function setupActions(device) {
         loadDevice(device.id, 'info');
         return;
       }
-      // A new preview mode takes effect on this page now: polling and live video start or stop.
-      if (saved && saved.preview_mode && saved.preview_mode !== previewModeOf(device)) {
-        device.preview_mode = saved.preview_mode;
-        applyPreviewPolling(device);
+      // A new preview mode takes effect on this page now: polling and live video start or stop. The
+      // page is drawn again because the effective mode (a mirror follows its original) is the server's.
+      if (saved && saved.preview_mode && saved.preview_mode !== normPreviewMode(device.preview_mode)) {
+        showToast(t('device.toast.settings_saved'), 'success');
+        loadDevice(device.id, 'info');
+        return;
       }
       // The next Save compares against what is stored now. The server stores the canonical spelling,
       // so the select is put on that value (Etc/UTC for an explicit UTC, '' for unset).

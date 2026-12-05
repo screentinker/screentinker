@@ -16,6 +16,11 @@
  * Enforced on the server, not only in the dashboard: a dashboard request counts as automatic unless
  * it says it came from the button (manual: true), so an old or scripted client that keeps polling is
  * refused too.
+ *
+ * ⚠️ A DISPLAY-LINK MIRROR (devices.mirror_of) SHOWS ITS ORIGINAL'S CONTENT. Its own setting starts
+ * at 'auto', so on its own it would let anyone picture exactly what the original was switched to
+ * 'off' to hide. A mirror's effective mode is therefore the stricter of its own and its original's
+ * (effectiveMode), and every path that holds only an id reads that (modeForId).
  */
 
 const MODES = Object.freeze(['auto', 'manual', 'off']);
@@ -25,6 +30,25 @@ const DEFAULT_MODE = 'auto';
 function modeOf(device) {
   const m = device && device.preview_mode;
   return MODES.includes(m) ? m : DEFAULT_MODE;
+}
+
+const STRICTNESS = Object.freeze({ auto: 0, manual: 1, off: 2 });
+
+/** The stricter of two modes. */
+function stricter(a, b) {
+  return STRICTNESS[a] >= STRICTNESS[b] ? a : b;
+}
+
+/** A row's mode, made at least as strict as its original's when the row is a mirror. */
+function effectiveMode(db, device) {
+  let mode = modeOf(device);
+  if (device && device.mirror_of && mode !== 'off') {
+    try {
+      const original = db.prepare('SELECT preview_mode FROM devices WHERE id = ?').get(device.mirror_of);
+      if (original) mode = stricter(mode, modeOf(original));
+    } catch (_) { /* no original row: the mirror's own setting */ }
+  }
+  return mode;
 }
 
 /** A value from a request body: the mode, or null when it is not one. */
@@ -42,14 +66,14 @@ function allowsManual(device) {
   return modeOf(device) !== 'off';
 }
 
-/** Read the mode straight from the database, for paths that hold only a device id. */
+/** Read the effective mode straight from the database, for paths that hold only a device id. */
 function modeForId(db, deviceId) {
   try {
-    return modeOf(db.prepare('SELECT preview_mode FROM devices WHERE id = ?').get(deviceId));
+    return effectiveMode(db, db.prepare('SELECT preview_mode, mirror_of FROM devices WHERE id = ?').get(deviceId));
   } catch (_) {
     // A database without the column yet (boot before the migration) behaves like before.
     return DEFAULT_MODE;
   }
 }
 
-module.exports = { MODES, DEFAULT_MODE, modeOf, parseMode, allowsAutomatic, allowsManual, modeForId };
+module.exports = { MODES, DEFAULT_MODE, modeOf, effectiveMode, stricter, parseMode, allowsAutomatic, allowsManual, modeForId };

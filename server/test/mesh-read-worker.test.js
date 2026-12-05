@@ -401,3 +401,31 @@ test('a screen in a workspace this edge cannot see has no debug either', () => {
     assert.equal(out.ok, false, 'the workspace scope applies to diagnostics like everything else');
   } finally { cleanup(db); }
 });
+
+/*
+ * Preview mode 'off' (lib/device-preview.js) holds over the mesh too. A parent with display-capture
+ * reads a child's screenshot through answerRead, which used to serve the stored row and the file on
+ * disk without asking the display's own setting. A screen switched off for privacy must not become
+ * visible again one hop up.
+ */
+test('a display whose preview is off gives a parent no screenshot, neither bytes nor record', () => {
+  const db = freshDb();
+  try {
+    db.prepare("INSERT INTO screenshots (device_id, filepath) VALUES ('d1', 'd1_latest.jpg')").run();
+    const capture = edge({ grant_categories: JSON.stringify(['health', 'identity', 'display-capture']) });
+
+    const before = nodeData.answerRead(db, capture, { path: '/api/devices/d1', method: 'GET' });
+    assert.equal(before.ok, true);
+    assert.ok(before.row.screenshot, 'auto: the record travels, as before');
+
+    db.prepare("UPDATE devices SET preview_mode = 'off' WHERE id = 'd1'").run();
+    const detail = nodeData.answerRead(db, capture, { path: '/api/devices/d1', method: 'GET' });
+    assert.equal(detail.ok, true);
+    assert.equal(detail.row.screenshot, null, 'off: no record');
+    const bytes = nodeData.answerRead(db, capture, { path: '/api/devices/d1/screenshot', method: 'GET' });
+    assert.equal(bytes.ok, false, 'off: no bytes');
+    assert.match(bytes.reason, /No screenshot/);
+  } finally {
+    db.close();
+  }
+});

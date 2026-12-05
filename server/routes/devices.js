@@ -46,14 +46,19 @@ router.get('/', (req, res) => {
       t.battery_level, t.battery_charging, t.storage_free_mb, t.storage_total_mb,
       t.ram_free_mb, t.ram_total_mb, t.wifi_rssi, t.uptime_seconds, t.local_ip, t.local_ip6, t.attached_display, t.video_mode,
       t.cpu_usage, t.temperature_c, t.humidity,
-      CASE WHEN d.preview_mode = 'off' THEN NULL ELSE s.filepath END as screenshot_path,
-      CASE WHEN d.preview_mode = 'off' THEN NULL ELSE s.captured_at END as screenshot_at,
+      -- lib/device-preview.js: no picture for an 'off' display, nor for a mirror of one.
+      CASE WHEN d.preview_mode = 'off' OR o.preview_mode = 'off' THEN NULL ELSE s.filepath END as screenshot_path,
+      CASE WHEN d.preview_mode = 'off' OR o.preview_mode = 'off' THEN NULL ELSE s.captured_at END as screenshot_at,
+      CASE WHEN d.preview_mode = 'off' OR o.preview_mode = 'off' THEN 'off'
+           WHEN d.preview_mode = 'manual' OR o.preview_mode = 'manual' THEN 'manual'
+           ELSE 'auto' END as preview_mode_effective,
       u.email as owner_email, u.name as owner_name
     FROM devices d
     LEFT JOIN users u ON d.user_id = u.id
     -- #788: exactly one latest row per screen (ties on the whole-second timestamp duplicated it)
     LEFT JOIN device_telemetry t ON t.rowid = ${latestTelemetryIdSql('d.id')}
     LEFT JOIN screenshots s ON s.rowid = ${latestScreenshotIdSql('d.id')}
+    LEFT JOIN devices o ON o.id = d.mirror_of
     WHERE d.workspace_id = ?
       AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(d.tags) THEN d.tags ELSE '[]' END) WHERE value = ?))
     ORDER BY d.sort_order ASC, d.created_at ASC
@@ -439,8 +444,11 @@ router.get('/:id', (req, res) => {
     'SELECT * FROM device_telemetry WHERE device_id = ? ORDER BY reported_at DESC LIMIT 20'
   ).all(req.params.id);
 
-  // A display whose preview is 'off' has no picture to show (lib/device-preview.js).
-  const screenshot = devicePreview.modeOf(device) === 'off' ? null : db.prepare(
+  // A display whose preview is 'off' has no picture to show (lib/device-preview.js). A mirror is at
+  // least as strict as its original, and the page needs that effective mode to decide its polling.
+  const previewEffective = devicePreview.effectiveMode(db, device);
+  device.preview_mode_effective = previewEffective;
+  const screenshot = previewEffective === 'off' ? null : db.prepare(
     'SELECT * FROM screenshots WHERE device_id = ? ORDER BY captured_at DESC LIMIT 1'
   ).get(req.params.id);
 
@@ -1146,7 +1154,11 @@ router.put('/:id', (req, res) => {
     // Leaving 'auto' ends a live stream that is running now; 'off' also deletes the stored picture,
     // because a screen nobody may see should not leave its last frame behind on disk.
     if (previewMode !== undefined && previewMode !== 'auto' && devicePreview.modeOf(device) !== previewMode) {
-      try { require('../ws/deviceSocket').applyPreviewMode(req.app.get('io'), req.params.id, previewMode); } catch (_) { /* best effort */ }
+      // The display's mirrors show the same content, so they follow (lib/device-preview.js).
+      const affected = [req.params.id, ...(device.mirror_of ? [] : require('../lib/mirrors').mirrorsOf(req.params.id).map((m) => m.id))];
+      for (const id of affected) {
+        try { require('../ws/deviceSocket').applyPreviewMode(req.app.get('io'), id, devicePreview.modeForId(db, id)); } catch (_) { /* best effort */ }
+      }
     }
     // Switching Remote or Terminal off ends what is running now, not only what starts later. Only
     // on the switch itself: a save that sends the stored 'off' again stops nothing.
@@ -1926,7 +1938,7 @@ router.get('/:id/live', async (req, res) => {
   const snapshot = { mode: 'snapshot', fallback: 'snapshot' };
   if (!liveVideoOn(device)) return res.json({ ...snapshot, reason: 'disabled' });
   // Live video is automatic watching, so only a display whose preview is 'auto' streams.
-  if (!devicePreview.allowsAutomatic(device)) return res.json({ ...snapshot, reason: 'preview_mode' });
+  if (devicePreview.effectiveMode(db, device) !== 'auto') return res.json({ ...snapshot, reason: 'preview_mode' });
   if (!go2rtc.enabled()) return res.json({ ...snapshot, reason: 'no_sidecar' });
   const name = go2rtc.streamName(device.workspace_id, device.id);
   // "present" must mean a publisher is ACTUALLY streaming, not just that ensureStream left an inert
@@ -1953,6 +1965,8 @@ router.get('/:id/live', async (req, res) => {
 router.post('/:id/live/webrtc', express.text({ type: ['application/sdp', 'text/plain'], limit: '256kb' }), async (req, res) => {
   const device = checkDeviceRead(req, res);
   if (!device) return;
+  // The same gate as the descriptor above: a client that skips GET /live must not get the stream.
+  if (devicePreview.effectiveMode(db, device) !== 'auto') return res.status(409).json({ error: 'Live video is not available for this device', reason: 'preview_mode' });
   if (!liveVideoOn(device) || !go2rtc.enabled()) return res.status(409).json({ error: 'Live video is not available for this device' });
   const name = go2rtc.streamName(device.workspace_id, device.id);
   if (!go2rtc.streamBelongsTo(name, device.workspace_id, device.id)) return res.status(403).json({ error: 'Stream does not belong to this device' });
