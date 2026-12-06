@@ -707,6 +707,7 @@ function healthWarningText(w) {
     case 'low_disk': return t('device.health.w.low_disk', { mb: n(w.free_mb) });
     case 'hot': return t('device.health.w.hot', { c: n(w.temperature_c) });
     case 'os_upgrade_failed': return t('device.health.w.os_upgrade_failed', { code: n(w.exit_code) });
+    case 'old_security_patch': return t('device.health.w.old_security_patch', { patch: String(w.patch || ''), months: n(w.months) });
     default: return t('device.health.w.' + String(w.code).replace(/[^a-z_]/g, ''));
   }
 }
@@ -721,8 +722,10 @@ function osUpdateEffectiveText(device) {
 function renderHealthCard(device, can) {
   const warnings = Array.isArray(device.health_warnings) ? device.health_warnings : [];
   const h = device.os_health;
+  // Installs (the Pi) or only reports and re-checks (Windows, Android): both get Check now.
   const osCapable = can('system.os_update');
-  if (!warnings.length && !h && !osCapable) return '';
+  const reports = osCapable || can('system.os_health');
+  if (!warnings.length && !h && !reports) return '';
   const rows = warnings.map((w) => `
       <div style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0">
         <span style="color:var(--${HEALTH_COLOR[w.level] || 'text-muted'})">●</span>
@@ -730,7 +733,8 @@ function renderHealthCard(device, can) {
       </div>`).join('');
   let osLine = '';
   if (h) {
-    const parts = [h.os, h.kernel ? t('device.health.kernel', { v: h.kernel }) : null].filter(Boolean).map(esc);
+    const parts = [h.os, h.kernel ? t('device.health.kernel', { v: h.kernel }) : null,
+      h.security_patch ? t('device.health.security_patch', { v: h.security_patch }) : null].filter(Boolean).map(esc);
     if (h.checked_at) parts.push(esc(t('device.health.checked', { when: new Date(Number(h.checked_at)).toLocaleString() })));
     osLine = `<div style="font-size:12px;color:var(--text-muted);margin-top:6px">${parts.join(' · ')}</div>`;
     const lu = h.last_upgrade;
@@ -761,15 +765,15 @@ function renderHealthCard(device, can) {
         ${total > shown ? `<div style="margin-top:4px">${esc(t('device.health.packages.more', { n: shown }))}</div>` : ''}
       </details>`;
   }
-  const buttons = osCapable ? `
+  const buttons = reports ? `
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
         <button class="btn btn-secondary btn-sm" id="osHealthCheckBtn">${t('device.health.check_now')}</button>
-        ${canUseAdminTools() ? `
+        ${osCapable && canUseAdminTools() ? `
         <button class="btn btn-secondary btn-sm" id="osUpdateSecurityBtn" ${h && h.security_updates > 0 ? '' : 'disabled'}>${t('device.health.install_security')}</button>
         <button class="btn btn-secondary btn-sm" id="osUpdateAllBtn" ${h && h.updates > 0 ? '' : 'disabled'}>${t('device.health.install_all')}</button>` : ''}
       </div>` : '';
   const empty = !warnings.length && h ? `<div style="font-size:13px;color:var(--success)">${t('device.health.all_good')}</div>` : '';
-  const waiting = !h && osCapable ? `<div style="font-size:13px;color:var(--text-muted)">${t('device.health.waiting')}</div>` : '';
+  const waiting = !h && reports ? `<div style="font-size:13px;color:var(--text-muted)">${t('device.health.waiting')}</div>` : '';
   return `
     <div class="info-card" id="deviceHealthCard" style="margin-bottom:16px">
       <div class="info-card-label">${t('device.health.title')}</div>

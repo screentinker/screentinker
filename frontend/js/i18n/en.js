@@ -3570,6 +3570,8 @@ export default {
   'device.health.w.os_updates': '{count} OS update(s) pending.',
   'device.health.w.low_disk': 'Low disk space: {mb} MB free.',
   'device.health.w.hot': 'Running hot: {c} C.',
+  'device.health.w.old_security_patch': 'Security patch {patch} is {months} months old. This device may no longer get updates from its maker.',
+  'device.health.security_patch': 'security patch {v}',
   'device.health.badge': 'Health: {n} issue(s)',
   'device.health.packages': 'Which packages ({n})',
   'device.health.packages.security': 'Security:',

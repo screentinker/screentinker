@@ -61,3 +61,35 @@ def test_report_shape():
     unread = O.report("x", "6.1.0-30-arm64", None, None, None, [], False, None, True, 1)
     assert unread["updates"] is None and unread["security_updates"] is None and unread["power"] == {}
     assert unread["other_packages"] == []
+
+
+WU = ('{"ok":true,"updates":['
+      '{"kb":"5070000","sec":true,"defs":false},'
+      '{"kb":"2267602","sec":false,"defs":true},'
+      '{"kb":"5069999","sec":false,"defs":false},'
+      '{"kb":"","sec":true,"defs":false}]}')
+
+
+def test_windows_updates_by_kb_without_defender_definitions():
+    total, sec, other, sec_count = O.parse_windows_updates(WU)
+    assert total == 3                      # the definition update is Windows' own business
+    assert sec == ["KB5070000"] and other == ["KB5069999"]
+    assert sec_count == 2                  # a security update with no KB still counts
+
+
+def test_windows_one_update_comes_as_an_object_and_failures_stay_unknown():
+    assert O.parse_windows_updates('{"ok":true,"updates":{"kb":"5070000","sec":true,"defs":false}}')[:2] == (1, ["KB5070000"])
+    assert O.parse_windows_updates('{"ok":true,"updates":[]}') == (0, [], [], 0)
+    assert O.parse_windows_updates('{"ok":false}') is None
+    assert O.parse_windows_updates("") is None
+    assert O.parse_windows_updates("not json") is None
+
+
+def test_windows_report_shape_installs_nothing():
+    r = O.windows_report("Windows 11 Pro", "10.0.26100.4349", WU, True, 1)
+    assert r["updates"] == 3 and r["security_updates"] == 2
+    assert r["security_packages"] == ["KB5070000"] and r["other_packages"] == ["KB5069999"]
+    assert r["reboot_required"] is True and r["reboot_reason"] == "windows"
+    assert r["auto_update_supported"] is False and r["last_upgrade"] is None
+    unread = O.windows_report("Windows 11 Pro", "10.0.26100", "", False, 1)
+    assert unread["updates"] is None and unread["security_updates"] is None and unread["reboot_required"] is False

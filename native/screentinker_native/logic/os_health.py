@@ -13,6 +13,7 @@ Three things a signage operator cannot see from the dashboard otherwise:
     player bug; the firmware's get_throttled flags say so directly.
 """
 
+import json
 import re
 
 # vcgencmd get_throttled bits (Raspberry Pi firmware).
@@ -134,5 +135,70 @@ def report(os_name, kernel, upgradable_text, lists_age_s, throttled_text, module
         "power": parse_throttled(throttled_text) or {},
         "auto_update_supported": bool(auto_supported),
         "last_upgrade": last_upgrade if isinstance(last_upgrade, dict) else None,
+        "checked_at": checked_at_ms,
+    }
+
+
+# --- Windows (report only: Windows Update / WSUS / Intune do the installing) -------------------
+
+_KB = re.compile(r"^\d{6,8}$")
+
+
+def parse_windows_updates(text):
+    """The Windows probe's JSON -> (total, [security KBs], [other KBs], security count), or None.
+
+    The probe (platform/windows/ops.py) prints {"ok": true, "updates": [{"kb": "5070000", "sec": true,
+    "defs": false}, ...]}. Definition updates (Defender's, every few hours, installed by Windows on
+    its own) are not counted: they would keep the screen permanently "behind". An update with no KB
+    number still counts, it just has no name to show.
+    """
+    try:
+        v = json.loads(text or "")
+    except ValueError:
+        return None
+    if not isinstance(v, dict) or v.get("ok") is not True:
+        return None
+    ups = v.get("updates")
+    if isinstance(ups, dict):            # ConvertTo-Json writes a one-item array as the item itself
+        ups = [ups]
+    if not isinstance(ups, list):
+        return None
+    total, sec_count, sec, other = 0, 0, [], []
+    for u in ups:
+        if not isinstance(u, dict) or u.get("defs"):
+            continue
+        total += 1
+        kbs = [k for k in str(u.get("kb") or "").split(",") if _KB.match(k.strip())]
+        name = ("KB" + kbs[0].strip()) if kbs else None
+        if u.get("sec"):
+            sec_count += 1
+            if name:
+                sec.append(name)
+        elif name:
+            other.append(name)
+    return total, sorted(set(sec)), sorted(set(other)), sec_count
+
+
+def windows_report(os_name, build, probe_text, reboot_pending, checked_at_ms):
+    """The device:os-health payload for a Windows player. Same shape as report(); installs nothing."""
+    parsed = parse_windows_updates(probe_text)
+    if parsed is None:
+        updates = sec_count = None
+        sec, other = [], []
+    else:
+        updates, sec, other, sec_count = parsed
+    return {
+        "os": os_name,
+        "kernel": build,
+        "updates": updates,
+        "security_updates": sec_count,
+        "security_packages": sec[:SECURITY_LIST_MAX],
+        "other_packages": [n for n in other if n not in sec][:SECURITY_LIST_MAX],
+        "lists_age_s": None,
+        "reboot_required": bool(reboot_pending),
+        "reboot_reason": "windows" if reboot_pending else None,
+        "power": {},
+        "auto_update_supported": False,
+        "last_upgrade": None,
         "checked_at": checked_at_ms,
     }

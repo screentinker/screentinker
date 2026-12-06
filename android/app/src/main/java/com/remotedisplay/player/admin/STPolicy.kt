@@ -28,6 +28,19 @@ class STPolicy(context: Context) {
 
     // ---- tier detection (read-only; safe on any device) ------------------------------------------
     fun isDeviceOwner(): Boolean = try { dpm?.isDeviceOwnerApp(pkg) == true } catch (_: Throwable) { false }
+
+    /**
+     * A system update the device has been offered but not installed (device health, server
+     * lib/device-health.js): null = cannot tell (not device owner, or older than Android 8);
+     * otherwise (pending, whether it carries a security patch). Read-only, never throws.
+     */
+    fun pendingSystemUpdate(): Pair<Boolean, Boolean>? {
+        if (android.os.Build.VERSION.SDK_INT < 26 || !isDeviceOwner()) return null
+        return try {
+            val info = dpm?.getPendingSystemUpdate(admin) ?: return Pair(false, false)
+            Pair(true, info.securityPatchState == android.app.admin.SystemUpdateInfo.SECURITY_PATCH_STATE_TRUE)
+        } catch (_: Throwable) { null }
+    }
     fun isAdminActive(): Boolean = try { dpm?.isAdminActive(admin) == true } catch (_: Throwable) { false }
 
     /** Scopes a foreign device owner (MDM) delegated to us. Empty when none / pre-O / unsupported. */

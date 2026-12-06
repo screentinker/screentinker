@@ -1,8 +1,9 @@
 """Device health reporter: pending OS updates, reboot needed, power, the last OS upgrade.
 
 Reads the machine (unprivileged, except the daily package-list refresh through the root helper)
-and sends `device:os-health`; the parsing is logic/os_health.py. Linux with apt only: on any other
-OS, or a dev checkout without the helper, it never starts.
+and sends `device:os-health`; the parsing is logic/os_health.py. Linux with apt (report and
+install), or Windows (report only, platform/windows/ops.py os_health_report). Elsewhere, or a dev
+checkout without the helper, it never starts.
 
 Cadence: once ~90 s after start (so a screen that just rebooted from an OS upgrade reports how it
 went within two minutes), then every CHECK_S, and on demand (the os_health_check command). The
@@ -30,7 +31,10 @@ LAST_UPGRADE = "/var/lib/screentinker-pi-os/last-upgrade.json"
 
 
 def supported(ops):
-    return bool(getattr(ops, "os_updates_supported", None)) and ops.os_updates_supported()
+    """apt (the Pi, which can also install) or a platform that only reports (Windows)."""
+    if getattr(ops, "os_updates_supported", None) and ops.os_updates_supported():
+        return True
+    return bool(getattr(ops, "os_health_supported", None)) and ops.os_health_supported()
 
 
 async def _out(argv, timeout=60):
@@ -106,6 +110,13 @@ class OsHealth:
                 pass
 
     async def check(self):
+        own = getattr(self.ops, "os_health_report", None)
+        if own is not None:                  # Windows: the platform builds the whole report
+            rep = await own(self.os_name)
+            did = self.device_id()
+            if did:
+                self.emit("device:os-health", {"device_id": did, "health": rep})
+            return rep
         age = _lists_age_s()
         if self._refresh_now or age is None or age > REFRESH_S:
             self._refresh_now = False

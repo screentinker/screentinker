@@ -176,6 +176,11 @@ const CAPABILITIES = [
    * native Pi player through its root helper's os-upgrade verb. In NO baseline: it installs
    * software as root and reboots, so it goes only to a player that said it can. */
   'system.os_update',
+  /* The player REPORTS its operating system's health (device:os-health: pending updates by name,
+   * reboot pending) and re-checks on os_health_check, but installs nothing: the Windows and Android
+   * players, where Windows Update / the device's own system-update policy does the installing.
+   * A player with system.os_update can also check, so the check takes either. */
+  'system.os_health',
   // device management (Android device-owner territory)
   'system.kiosk', 'system.brightness', 'system.screen_timeout',
   'system.install_apk', 'system.shell', 'system.time',
@@ -841,7 +846,7 @@ const COMMAND_CAPABILITY = {
   refresh: 'system.restart_player',
   update: 'system.self_update',
   os_update: 'system.os_update',
-  os_health_check: 'system.os_update',
+  os_health_check: ['system.os_update', 'system.os_health'],
   // Clearing the staged-APK cache is part of the same self-update surface: a player that can
   // update itself is a player that can hold a bad download and needs a way to drop it.
   clear_update_cache: 'system.self_update',
