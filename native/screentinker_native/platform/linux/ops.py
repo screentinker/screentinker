@@ -45,6 +45,18 @@ def packaged():
     return os.path.isdir(INSTALL_ROOT)
 
 
+LAUNCHER = "/usr/bin/screentinker-pi"
+
+
+def reexec_argv(argv):
+    """How a player restarts ITSELF into an upgraded package (logic/upgrade_restart.py): the
+    launcher's `run`, so the new package's launcher sets the environment, with this process's own
+    arguments. stdout/stderr (the desktop player.log) are inherited. None when not packaged."""
+    if not packaged() or not os.access(LAUNCHER, os.X_OK):
+        return None
+    return [LAUNCHER, "run"] + list(argv)
+
+
 def extra_capabilities(brightness_supported):
     caps = []
     if privileged.available():
