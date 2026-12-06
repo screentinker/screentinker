@@ -149,13 +149,13 @@ describe('dashboard preview behind a login proxy', { skip: SKIP }, () => {
       await page.evaluate((t) => localStorage.setItem('token', t), srv.token);
       await page.goto(proxy.base + '/app', { waitUntil: 'networkidle2' });
       // Mounted exactly as the dashboard's previews mount a widget: sandboxed to allow-scripts.
-      // Marked as a preview where it is made, as the dashboard's own previews are (markPreviewFrame).
+      // Loaded as a preview where it is made, as the dashboard's own previews are (setPreviewSrc).
       await page.evaluate(async (src) => {
-        const { markPreviewFrame } = await import('/js/components/frame-asset-bridge.js');
-        const f = markPreviewFrame(document.createElement('iframe'));
+        const { setPreviewSrc } = await import('/js/components/frame-asset-bridge.js');
+        const f = document.createElement('iframe');
         f.setAttribute('sandbox', 'allow-scripts');
         f.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999';
-        f.src = src;
+        setPreviewSrc(f, src);
         document.body.appendChild(f);
       }, `/api/widgets/${w.id}/render?rev=${Date.now()}`);
       const shown = await waitFor(async () => {
@@ -191,6 +191,43 @@ describe('dashboard preview behind a login proxy', { skip: SKIP }, () => {
       const s = await slideState(page);
       assert.ok(s && s.img, 'the slide page rendered');
       assert.ok(!(s.img.w > 0 && s.img.blob), `an unmarked frame was answered: ${JSON.stringify(s)}`);
+    } finally { await ctx.close(); }
+  });
+
+  test('#1106 a page that lands in a preview frame without its key is not answered', async () => {
+    const photo = await srv.upload(pngFile(), 'image/png');
+    const w = await srv.api('POST', '/widgets', { widget_type: 'slide', name: 'Navigates', config: { template: {
+      background: '#203040',
+      elements: [{ kind: 'image', slot: 'p', content_id: photo.id, box: { x: 5, y: 5, w: 40, h: 40 } }] }, fields: {} } });
+    const ctx = await browser.createBrowserContext();
+    const page = await playerPage(ctx);
+    try {
+      await page.goto(proxy.base + '/__proxy_login');
+      await page.evaluate((t) => localStorage.setItem('token', t), srv.token);
+      await page.goto(proxy.base + '/app', { waitUntil: 'networkidle2' });
+      await page.evaluate(async (src) => {
+        const { setPreviewSrc } = await import('/js/components/frame-asset-bridge.js');
+        const f = document.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-scripts');
+        f.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999';
+        setPreviewSrc(f, src);
+        document.body.appendChild(f);
+      }, `/api/widgets/${w.id}/render?rev=${Date.now()}`);
+      const first = await waitFor(async () => { const s = await slideState(page); return s && s.img && s.img.w > 0 ? s : null; }, 30000);
+      assert.ok(first && first.img.blob, 'the preview as loaded is answered');
+      // A new page lands in the same frame (same element, same window) without a key: what a
+      // frame navigating itself looks like to the dashboard. The dashboard CSP lets a preview frame
+      // reach only this server and YouTube, and behind the proxy a frame's own navigation to this
+      // server gets the login page, so the test loads it from the parent. The slide script in it
+      // asks for its photo exactly as before.
+      const next = `/api/widgets/${w.id}/render?rev=${Date.now() + 1}`;
+      await page.evaluate((u) => { document.querySelector('iframe[sandbox]').src = u; }, next);
+      await waitFor(async () => page.frames().find((f) => f.url().indexOf(next) >= 0) || null, 15000);
+      await waitFor(async () => { const s = await slideState(page); return s && s.img ? s : null; }, 15000);
+      await new Promise((r) => setTimeout(r, 4000));
+      const s = await slideState(page);
+      assert.ok(s && s.img, 'the next page rendered');
+      assert.ok(!(s.img.w > 0 && s.img.blob), `a page loaded without the key was answered: ${JSON.stringify(s)}`);
     } finally { await ctx.close(); }
   });
 
@@ -263,12 +300,12 @@ x.send();
       await page.evaluate((t) => localStorage.setItem('token', t), srv.token);
       await page.goto(proxy.base + '/app', { waitUntil: 'networkidle2' });
       await page.evaluate(async (srcs) => {
-        const { markPreviewFrame } = await import('/js/components/frame-asset-bridge.js');
+        const { setPreviewSrc } = await import('/js/components/frame-asset-bridge.js');
         for (const src of srcs) {
-          const f = markPreviewFrame(document.createElement('iframe'));
+          const f = document.createElement('iframe');
           f.setAttribute('sandbox', 'allow-scripts');   // as the dashboard mounts them
           f.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999';
-          f.src = src;
+          setPreviewSrc(f, src);
           document.body.appendChild(f);
         }
       }, [`/api/widgets/${w.id}/render?rev=${Date.now()}`, `/api/kiosk/${kiosk.id}/render`]);

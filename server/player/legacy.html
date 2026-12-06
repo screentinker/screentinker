@@ -1223,9 +1223,7 @@ function slideMediaPath(p) {
 var slideMediaFetched = {};
 function answerSlideMediaFromNetwork(win, urls) {
   return __async(this, null, function* () {
-    const running = frameBridgeInFlight.get(win) || 0;
-    if (running >= FRAME_BRIDGE_MAX_IN_FLIGHT) return;
-    frameBridgeInFlight.set(win, running + 1);
+    if (!(yield frameBridgeWaitSlot(win))) return;
     const files = {};
     let any = false;
     try {
@@ -1253,7 +1251,7 @@ function answerSlideMediaFromNetwork(win, urls) {
         }
       }
     } finally {
-      frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+      frameBridgeFreeSlot(win);
     }
     if (any) {
       try {
@@ -1293,6 +1291,29 @@ function frameBridgeFrame(f) {
 }
 var FRAME_BRIDGE_MAX_IN_FLIGHT = 4;
 var frameBridgeInFlight = /* @__PURE__ */ new WeakMap();
+var FRAME_BRIDGE_MAX_WAITING = 8;
+var frameBridgeWaiting = /* @__PURE__ */ new WeakMap();
+function frameBridgeWaitSlot(win) {
+  const running = frameBridgeInFlight.get(win) || 0;
+  if (running < FRAME_BRIDGE_MAX_IN_FLIGHT) {
+    frameBridgeInFlight.set(win, running + 1);
+    return Promise.resolve(true);
+  }
+  const queue = frameBridgeWaiting.get(win) || [];
+  if (queue.length >= FRAME_BRIDGE_MAX_WAITING) return Promise.resolve(false);
+  frameBridgeWaiting.set(win, queue);
+  return new Promise((resolve) => {
+    queue.push(resolve);
+  });
+}
+function frameBridgeFreeSlot(win) {
+  const queue = frameBridgeWaiting.get(win);
+  if (queue && queue.length) {
+    queue.shift()(true);
+    return;
+  }
+  frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+}
 window.addEventListener("message", (ev) => {
   const d = ev.data;
   if (!d || d.type !== "st-frame-bridge" || !ev.source) return;
@@ -1333,7 +1354,7 @@ function answerFrameBridge(win, d) {
         }
       } catch (e) {
       } finally {
-        frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+        frameBridgeFreeSlot(win);
       }
     }
     try {

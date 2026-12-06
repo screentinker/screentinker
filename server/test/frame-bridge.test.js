@@ -423,18 +423,27 @@ test('dashboard: only frames it marked as previews, whatever any other frame ask
   const saved = globalThis.document;
   globalThis.document = { querySelectorAll: () => [preview, designerUrl] };
   try {
-    assert.equal(mod.markPreviewFrame(preview), preview);
-    assert.equal(mod.isPreviewFrame(preview.contentWindow), true);
-    assert.equal(mod.isPreviewFrame(designerUrl.contentWindow), false, 'a frame of another site');
-    assert.equal(mod.isPreviewFrame({ id: 'gone' }), false);
+    assert.equal(mod.setPreviewSrc(preview, '/api/kiosk/k1/render'), preview);
+    const key = /#st-bridge=([0-9a-f]{32})$/.exec(preview.src)[1];
+    assert.equal(mod.isPreviewFrame(preview.contentWindow, key), true);
+    assert.equal(mod.isPreviewFrame(designerUrl.contentWindow, key), false, 'a frame of another site');
+    assert.equal(mod.isPreviewFrame({ id: 'gone' }, key), false);
+    assert.equal(mod.markPreviewFrame(designerUrl), designerUrl);
+    assert.equal(mod.isPreviewFrame(designerUrl.contentWindow, undefined), false, 'marked but never loaded with a key');
   } finally { if (saved === undefined) delete globalThis.document; else globalThis.document = saved; }
   const src = read('../frontend/js/components/frame-asset-bridge.js');
   assert.match(src, /answerFrameAssetRequest\(ev, \{ isOurFrame: isPreviewFrame \}\)/);
+  assert.match(src, /if \(!isOurFrame\(ev\.source, d\.key\)\) return;/);
   assert.ok(!/ok: true[^\n]*\n[^\n]*isOurFrame = \(src\) => Array/.test(src));
-  // Every preview the dashboard mounts marks its frame where it makes it.
-  for (const f of ['components/history-modal.js', 'views/reviews.js', 'views/kiosk.js', 'views/templates.js', 'views/widgets.js']) {
-    assert.match(read('../frontend/js/' + f), /markPreviewFrame\(/, f);
+  // Every preview the dashboard mounts is loaded with a key where it is made.
+  for (const f of ['components/history-modal.js', 'views/reviews.js']) {
+    assert.match(read('../frontend/js/' + f), /setPreviewSrcdoc\(f, html\)/, f);
+    assert.ok(!/\.srcdoc = /.test(read('../frontend/js/' + f)), f + ' sets srcdoc only through setPreviewSrcdoc');
   }
+  for (const f of ['views/kiosk.js', 'views/templates.js', 'views/widgets.js']) {
+    assert.match(read('../frontend/js/' + f), /setPreviewSrc\(/, f);
+  }
+  assert.ok(!/id="kioskPreview" src=/.test(read('../frontend/js/views/kiosk.js')), 'the kiosk preview is not loaded before it has a key');
 });
 
 test('dashboard: at most MAX_IN_FLIGHT fetches at once for one frame', async () => {
@@ -491,7 +500,7 @@ test('player: answers only frames of its own pages, with the same per-frame cap'
   assert.equal(run('javascript:alert(1)', ''), false);
   const a = p.slice(p.indexOf('async function answerFrameBridge('), p.indexOf('async function answerFrameBridge(') + 1600);
   assert.match(a, /running < FRAME_BRIDGE_MAX_IN_FLIGHT/);
-  assert.match(a, /finally \{\s*frameBridgeInFlight\.set\(win/);
+  assert.match(a, /finally \{\s*frameBridgeFreeSlot\(win\);/);
 });
 
 /* ------------------------------------------------------------------ review of a09a2f5a ---------- */
@@ -517,12 +526,16 @@ test('dashboard: slide media answers count against the same per-frame cap', asyn
   // A bridge get from that frame is over the cap too while they run.
   await answerFrameAssetRequest({ source: win, data: { type: 'st-frame-bridge', op: 'get', id: 1, path: DATA } }, { fetchFn, isOurFrame: () => true });
   assert.equal(calls, MAX_IN_FLIGHT);
+  // The asks past the cap wait for a slot (#1107) and run as the first ones finish.
+  release.splice(0).forEach((r) => r());
+  await tick(10);
+  assert.equal(calls, MAX_IN_FLIGHT + 3, 'the waiting asks took the freed slots');
   release.splice(0).forEach((r) => r());
   await Promise.all(running);
-  assert.equal(replies.filter((r) => r.type === 'st-slide-media-reply').length, MAX_IN_FLIGHT);
+  assert.equal(replies.filter((r) => r.type === 'st-slide-media-reply').length, MAX_IN_FLIGHT + 3);
   await answerFrameAssetRequest({ source: win, data: { type: 'st-slide-media', urls: { a: '/uploads/content/cap-after.png' } } },
     { fetchFn: async () => { calls++; return okMedia(); }, isOurFrame: () => true });
-  assert.equal(calls, MAX_IN_FLIGHT + 1, 'finished answers free their slots');
+  assert.equal(calls, MAX_IN_FLIGHT + 4, 'finished answers free their slots');
 });
 
 test('dashboard: ?rev does not make one file a new download, and what is kept is bounded', async () => {
@@ -569,10 +582,10 @@ test('dashboard: ?rev does not make one file a new download, and what is kept is
 test('player: the preview media answer keys files without the query and holds a bridge slot', () => {
   const p = read('player/index.html');
   const fn = p.slice(p.indexOf('async function answerSlideMediaFromNetwork('), p.indexOf('* THE FRAME BRIDGE, this page\'s half'));
-  assert.match(fn, /running >= FRAME_BRIDGE_MAX_IN_FLIGHT\) return;/);
+  assert.match(fn, /if \(!\(await frameBridgeWaitSlot\(win\)\)\) return;/);
   assert.match(fn, /slideMediaFetched\[key\]/);
   assert.match(fn, /p\.slice\(0, p\.indexOf\('\?'\)\)/);
-  assert.match(fn, /finally \{\s*frameBridgeInFlight\.set\(win/);
+  assert.match(fn, /finally \{\s*frameBridgeFreeSlot\(win\);/);
 });
 
 test('XHR used again after a bridged answer: the next request is native, not the old answer', async () => {

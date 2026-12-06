@@ -5,7 +5,7 @@
 import { api, fetchRevisionRender, fetchRevisionFileUrl } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from '../components/toast.js';
-import { markPreviewFrame } from './frame-asset-bridge.js';
+import { setPreviewSrcdoc } from './frame-asset-bridge.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const when = (sec) => sec ? new Date(sec * 1000).toLocaleString() : '';
@@ -75,7 +75,7 @@ export async function openHistoryModal(type, id, { name = '', onChanged } = {}) 
         const html = await fetchRevisionRender(type, id, revId);
         const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:240px;border:1px solid var(--border);border-radius:8px;background:#000';
         detail.innerHTML = `<div><strong>${esc(st.name || '')}</strong> <span style="color:var(--text-muted)">${esc(st.widget_type || '')}</span></div>`;
-        detail.appendChild(markPreviewFrame(f)); f.srcdoc = html;
+        detail.appendChild(f); setPreviewSrcdoc(f, html);
         detail.insertAdjacentHTML('beforeend', `<pre style="white-space:pre-wrap;font-size:11px;margin-top:8px">${esc(JSON.stringify(st.config || {}, null, 2))}</pre>`);
         return;
       }

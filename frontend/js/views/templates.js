@@ -1,6 +1,6 @@
 import { api, assertLocalCallAllowed, getAuthHeaders } from '../api.js';
 import { showToast } from '../components/toast.js';
-import { markPreviewFrame } from '../components/frame-asset-bridge.js';
+import { markPreviewFrame, setPreviewSrc } from '../components/frame-asset-bridge.js';
 import { t, getLanguage } from '../i18n.js';
 import { localName, localDescription, localParams, initialFormValues, langQuery } from '../lib/template-i18n.js';
 import {
@@ -975,7 +975,7 @@ export async function openUseModal({ tpl, widget = null, values: initialValues =
       const r = await TAPI(`${base}/preview`, { method: 'POST', body: JSON.stringify({ values: readValues() }) });
       if (closed || mine !== seq) return;
       // Only a same-server preview path is ever put in the frame.
-      if (typeof r.url === 'string' && r.url.startsWith('/api/templates/preview/')) frame.src = r.url;
+      if (typeof r.url === 'string' && r.url.startsWith('/api/templates/preview/')) setPreviewSrc(frame, r.url);
       stateEl.textContent = '';
       errEl.textContent = '';
     } catch (e) {

@@ -4,7 +4,7 @@
 import { api, fetchRevisionRender, fetchRevisionFileUrl } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from '../components/toast.js';
-import { markPreviewFrame } from '../components/frame-asset-bridge.js';
+import { setPreviewSrcdoc } from '../components/frame-asset-bridge.js';
 import { approvalSettings } from '../components/approval-actions.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -112,7 +112,7 @@ export async function render(container) {
     try {
       if (sub.resource_type === 'widget' && sub.revision) {
         const html = await fetchRevisionRender('widget', sub.resource_id, sub.revision.id);
-        const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:220px;border:1px solid var(--border);border-radius:8px;background:#000'; pv.appendChild(markPreviewFrame(f)); f.srcdoc = html;
+        const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:220px;border:1px solid var(--border);border-radius:8px;background:#000'; pv.appendChild(f); setPreviewSrcdoc(f, html);
       } else if (sub.resource_type === 'content' && sub.revision && /^image\//.test(st.mime_type || '')) {
         const url = await fetchRevisionFileUrl('content', sub.resource_id, sub.revision.id).catch(() => null);
         pv.innerHTML = url ? `<img src="${url}" style="max-width:100%;max-height:240px;border-radius:8px">` : esc(t('history.bytes_gone'));

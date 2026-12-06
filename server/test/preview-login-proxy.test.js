@@ -106,6 +106,9 @@ function loadNetworkAnswer(responses) {
     + extract(PLAYER, 'function bridgeSamePath(') + '\n'
     + extract(PLAYER, 'function slideMediaPath(') + '\n'
     + 'var slideMediaFetched = {};\nvar FRAME_BRIDGE_MAX_IN_FLIGHT = 4;\nvar frameBridgeInFlight = new WeakMap();\n'
+    + 'var FRAME_BRIDGE_MAX_WAITING = 8;\nvar frameBridgeWaiting = new WeakMap();\n'
+    + extract(PLAYER, 'function frameBridgeWaitSlot(') + '\n'
+    + extract(PLAYER, 'function frameBridgeFreeSlot(') + '\n'
     + extract(PLAYER, 'async function answerSlideMediaFromNetwork(') + '\n'
     + 'this.slideMediaPath = slideMediaPath; this.answer = answerSlideMediaFromNetwork;';
   const calls = [];
