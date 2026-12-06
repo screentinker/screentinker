@@ -55,9 +55,9 @@ options → USB debugging.
 ## Option A2 - One-shot server URL file (ADB or USB, no factory reset)
 
 If the APK is already installed and the player has no identity yet, you can hand it
-a server URL without the device-owner flow and without typing on the panel. This is
-the ADB/USB equivalent of the QR `server_url`: it fills in the address and an
-optional display name, then the normal pairing code still has to be confirmed in
+a server URL without the device-owner flow and without typing the address on the
+panel. This is the ADB equivalent of the QR `server_url`: it fills in the address,
+and the player goes straight to its pairing code, which still has to be confirmed in
 the dashboard.
 
 Create `st-config.json`:
@@ -66,24 +66,39 @@ Create `st-config.json`:
 { "server_url": "https://signage.example.com", "device_name": "Lobby-1" }
 ```
 
-`device_name` is optional. `server_url` must use `http` or `https`; any other
-scheme is ignored. The file carries no device id or token.
+`server_url` must use `http` or `https`; any other scheme is ignored. The file
+carries no device id or token. `device_name` is optional and only names the
+player until it is paired: pairing gives it the name set in the dashboard, as with
+the QR bundle.
 
-The player reads it once on first start, only when it has no identity yet (no
-server URL, no device id, and not paired), then deletes it whether or not it was
-valid. An absent, unreadable, or malformed file changes nothing. A paired or
-otherwise configured screen is never overwritten.
+The player reads it once at start, only when it has no identity yet (no server
+URL, no device id, and not paired), then deletes it whether or not it was valid. An
+absent, unreadable, or malformed file changes nothing. A paired or otherwise
+configured screen is never overwritten: a file pushed to one is ignored and deleted.
 
-Push it into the app's external files directory before launching the app:
+The file goes in the app's own folder, which Android creates the first time the app
+starts. On Android 11 and newer `adb push` cannot create that folder itself (it
+fails with `secure_mkdirs failed: Operation not permitted`), so start the app once,
+leave it on its setup screen, then push the file and restart the app:
 
 ```bash
+adb install ScreenTinker.apk
+adb shell am start -n com.remotedisplay.player/.MainActivity   # creates the folder; leave it on setup
 adb push st-config.json /sdcard/Android/data/com.remotedisplay.player/files/st-config.json
+adb shell am force-stop com.remotedisplay.player
+adb shell am start -n com.remotedisplay.player/.MainActivity
 ```
 
-On a USB stick, copy it to the same path
-(`Android/data/com.remotedisplay.player/files/st-config.json`) before the first
-launch. If the app has already been launched and configured, clear its data (or
-uninstall and reinstall it), then push the file again before the next start.
+After the permissions screen it connects and shows the pairing code without asking
+for the address. On older Android versions the push also works before the first
+start. A file on a USB stick is not read: the player only looks in its folder on the
+device's own storage. To redo a screen that was already set up, clear the app's data
+(or reinstall it) and repeat the steps.
+
+On Android 10 and older, other apps that hold the storage permission can also write
+to that folder. Such an app could point a player that has never been set up at
+another server before its first start. The pairing code still has to be confirmed
+on that server, and a screen that is already set up ignores the file.
 
 ---
 
