@@ -277,3 +277,20 @@ def test_the_relay_plays_a_session_over_the_one_tls_connection(rtsp_camera):
             break
         threading.Event().wait(0.05)
     assert relay.closed, "the relay ends when Qt hangs up"
+
+
+def test_a_client_that_waits_before_its_first_request_still_gets_an_answer(rtsp_camera):
+    # The fake camera speaks TLS 1.3, which sends session tickets right after the handshake. A relay
+    # that blocked reading them waited forever for the camera, which waits for this OPTIONS: every
+    # client slower than the tickets (Qt usually is) hung. 100% with this pause before the fix.
+    port, _ = rtsp_camera
+    relay = RR.RtspsRelay("rtsps://127.0.0.1:%d/cam" % port, True, connect_timeout=5)
+    relay.open()
+    q = socket.create_connection(("127.0.0.1", relay.port), timeout=5)
+    try:
+        threading.Event().wait(0.5)
+        q.sendall(b"OPTIONS rtsp://127.0.0.1/cam RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+        assert b"200 OK" in _read_reply(q)
+    finally:
+        q.close()
+        relay.close()
