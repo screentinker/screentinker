@@ -893,6 +893,16 @@ function cidAttr(url, contentId) {
 const MEDIA_SCRIPT = `<script>
 (function () {
   if (window.parent === window || !window.postMessage) return;
+  /* The key the dashboard gave this load (frontend frame-asset-bridge.js, #1106): in the URL fragment
+     for a src frame, in a meta for a srcdoc frame. A player ignores it. */
+  function stBridgeKey() {
+    try {
+      var m = /(?:^|[#&])st-bridge=([0-9a-f]{32})(?:&|$)/.exec(location.hash || '');
+      if (m) return m[1];
+      var e = document.querySelector ? document.querySelector('meta[name="st-bridge"]') : null;
+      return (e && e.getAttribute('content')) || '';
+    } catch (err) { return ''; }
+  }
   var els = document.querySelectorAll('[data-st-cid]'); if (!els.length) return;
   function loaded(el) {
     if (el.tagName === 'IMG') return el.complete && el.naturalWidth > 0;
@@ -959,6 +969,7 @@ const MEDIA_SCRIPT = `<script>
     }
     if (!missing.length) return;
     var msg = { type: 'st-slide-media', ids: missing }; if (urls) msg.urls = urls;
+    var key = stBridgeKey(); if (key) msg.key = key;
     try { window.parent.postMessage(msg, '*'); } catch (e) {}
     if (++tries < 4) setTimeout(ask, tries * 1500);
   })();
@@ -982,6 +993,16 @@ const MEDIA_SCRIPT = `<script>
 const FONT_SCRIPT = `<script>
 (function () {
   if (window.parent === window || !window.postMessage || !document.fonts || typeof FontFace !== 'function') return;
+  /* The key the dashboard gave this load (frontend frame-asset-bridge.js, #1106): in the URL fragment
+     for a src frame, in a meta for a srcdoc frame. A player ignores it. */
+  function stBridgeKey() {
+    try {
+      var m = /(?:^|[#&])st-bridge=([0-9a-f]{32})(?:&|$)/.exec(location.hash || '');
+      if (m) return m[1];
+      var e = document.querySelector ? document.querySelector('meta[name="st-bridge"]') : null;
+      return (e && e.getAttribute('content')) || '';
+    } catch (err) { return ''; }
+  }
   var origin = location.protocol + '//' + location.host;
   function unq(s) { return String(s || '').replace(/^\\s*["']|["']\\s*$/g, ''); }
   function pathOf(src) {
@@ -1017,7 +1038,8 @@ const FONT_SCRIPT = `<script>
       if (paths.indexOf(fc.path) < 0) paths.push(fc.path);
       if (failed[fc.family] && !added[fc.path] && need.indexOf(fc.path) < 0) need.push(fc.path);
     }
-    if (paths.length) { try { window.parent.postMessage({ type: 'st-slide-fonts', paths: paths, need: need }, '*'); } catch (e) {} }
+    var fmsg = { type: 'st-slide-fonts', paths: paths, need: need }, fkey = stBridgeKey(); if (fkey) fmsg.key = fkey;
+    if (paths.length) { try { window.parent.postMessage(fmsg, '*'); } catch (e) {} }
     /* Asked again while something is still missing: offline, the player may not be ready yet. */
     if (need.length && ++tries < 4) setTimeout(ask, tries * 1500);
   }

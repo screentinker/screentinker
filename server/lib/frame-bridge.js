@@ -71,6 +71,17 @@ const SCRIPT = `<script data-st-frame-bridge>
   var W = window;
   if (W.parent === W || !W.postMessage || W.__stFrameBridge) return;
   W.__stFrameBridge = 1;
+  /* The key the dashboard gave this load (frontend frame-asset-bridge.js, #1106): in the URL fragment
+     for a src frame, in a meta for a srcdoc frame. A player ignores it. */
+  function stBridgeKey() {
+    try {
+      var m = /(?:^|[#&])st-bridge=([0-9a-f]{32})(?:&|$)/.exec(location.hash || '');
+      if (m) return m[1];
+      var e = document.querySelector ? document.querySelector('meta[name="st-bridge"]') : null;
+      return (e && e.getAttribute('content')) || '';
+    } catch (err) { return ''; }
+  }
+  var KEY = stBridgeKey();
   var R = [${RULES.map((r) => JSON.stringify(r.source)).join(', ')}], rules = [];
   /* security-ok(regex-dynamic): R is the fixed RULES list written in by the server, never page or user input */
   for (var i = 0; i < R.length; i++) rules.push(new RegExp(R[i]));
@@ -138,7 +149,7 @@ const SCRIPT = `<script data-st-frame-bridge>
     }
   });
   setTimeout(function () { settle(-1); }, ${HELLO_MS});
-  try { W.parent.postMessage({ type: 'st-frame-bridge', op: 'hello' }, '*'); } catch (e) { settle(-1); }
+  try { W.parent.postMessage({ type: 'st-frame-bridge', op: 'hello', key: KEY }, '*'); } catch (e) { settle(-1); }
 
   /* Have the page fetch one path. cb(reply) with reply.ok, or cb(null). Never throws. */
   function ask(path, cb) {
@@ -146,7 +157,7 @@ const SCRIPT = `<script data-st-frame-bridge>
       if (state !== 1) { cb(null); return; }
       var id = ++seq;
       pending[id] = cb;
-      try { W.parent.postMessage({ type: 'st-frame-bridge', op: 'get', id: id, path: path }, '*'); } catch (e) { delete pending[id]; cb(null); return; }
+      try { W.parent.postMessage({ type: 'st-frame-bridge', op: 'get', id: id, path: path, key: KEY }, '*'); } catch (e) { delete pending[id]; cb(null); return; }
       setTimeout(function () { if (pending[id]) { delete pending[id]; cb(null); } }, 20000);
     });
   }

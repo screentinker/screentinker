@@ -1154,12 +1154,11 @@
     }
     // path without its query -> true: each failed file is fetched once per page load. Without the
     // query because the static route ignores ?rev, so a frame cannot have one file fetched N times
-    // by varying it. One answer at a time holds one of the frame's bridge slots.
+    // by varying it. One answer at a time holds one of the frame's bridge slots; with every slot
+    // taken it waits for one (#1107), since the slide reports a failed path only once.
     var slideMediaFetched = {};
     async function answerSlideMediaFromNetwork(win, urls) {
-      const running = frameBridgeInFlight.get(win) || 0;
-      if (running >= FRAME_BRIDGE_MAX_IN_FLIGHT) return;
-      frameBridgeInFlight.set(win, running + 1);
+      if (!(await frameBridgeWaitSlot(win))) return;
       const files = {};
       let any = false;
       try {
@@ -1182,7 +1181,7 @@
           } catch (e) { /* the slide keeps what it has */ }
         }
       } finally {
-        frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+        frameBridgeFreeSlot(win);
       }
       if (any) { try { win.postMessage({ type: 'st-slide-media-reply', files }, '*'); } catch (e) { /* frame gone */ } }
     }
@@ -1225,6 +1224,24 @@
     // At most this many fetches in flight for one frame, so it cannot run the tab out of memory.
     var FRAME_BRIDGE_MAX_IN_FLIGHT = 4;
     var frameBridgeInFlight = new WeakMap();
+    // A slide media ask that finds every slot busy waits for one, a few per frame at most; a bridge
+    // GET does not wait (it is answered "no" and the frame keeps its own failure).
+    var FRAME_BRIDGE_MAX_WAITING = 8;
+    var frameBridgeWaiting = new WeakMap();
+    function frameBridgeWaitSlot(win) {
+      const running = frameBridgeInFlight.get(win) || 0;
+      if (running < FRAME_BRIDGE_MAX_IN_FLIGHT) { frameBridgeInFlight.set(win, running + 1); return Promise.resolve(true); }
+      const queue = frameBridgeWaiting.get(win) || [];
+      if (queue.length >= FRAME_BRIDGE_MAX_WAITING) return Promise.resolve(false);
+      frameBridgeWaiting.set(win, queue);
+      return new Promise((resolve) => { queue.push(resolve); });
+    }
+    function frameBridgeFreeSlot(win) {
+      const queue = frameBridgeWaiting.get(win);
+      // The slot passes straight to the oldest waiting ask, so the count stays as it is.
+      if (queue && queue.length) { queue.shift()(true); return; }
+      frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+    }
     window.addEventListener('message', (ev) => {
       const d = ev.data;
       if (!d || d.type !== 'st-frame-bridge' || !ev.source) return;
@@ -1252,7 +1269,7 @@
             try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) { /* */ }
           }
         } catch (e) { /* the frame keeps its own failure */ } finally {
-          frameBridgeInFlight.set(win, (frameBridgeInFlight.get(win) || 1) - 1);
+          frameBridgeFreeSlot(win);
         }
       }
       try { win.postMessage(reply, '*'); } catch (e) { /* frame gone */ }
