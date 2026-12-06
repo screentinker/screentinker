@@ -26,8 +26,14 @@ object SlideMedia {
 
     const val UPLOAD_PREFIX = "/uploads/content/"
 
+    /**
+     * A video's first-frame still (server lib/video-poster.js), named in the page as
+     * `/uploads/content/<filepath>` and fetched from `/api/content/<id>/poster?rev=<rev>` (VideoPoster).
+     */
+    data class Poster(val filepath: String, val rev: Long)
+
     /** One entry of an assignment's `widget_media`, as the server sends it. */
-    data class Entry(val contentId: String, val filepath: String, val rev: Long, val mimeType: String?)
+    data class Entry(val contentId: String, val filepath: String, val rev: Long, val mimeType: String?, val poster: Poster? = null)
 
     /**
      * The cacheable media of every slide among [items]. Remote media (`remote_url`) is fetched by
@@ -45,10 +51,19 @@ object SlideMedia {
                 // The server only ever names stored files; anything with a separator is not one of
                 // them and must not be matched against a request path.
                 if (path.contains('/') || path.contains('\\')) continue
-                if (!out.containsKey(path)) out[path] = Entry(id, path, m.optLong("content_rev", 0L), str(m, "mime_type"))
+                if (!out.containsKey(path)) out[path] = Entry(id, path, m.optLong("content_rev", 0L), str(m, "mime_type"), posterOf(m))
             }
         }
         return out.values.toList()
+    }
+
+    /** The `poster` of one widget_media entry, or null: a stored file name and a positive revision. */
+    internal fun posterOf(m: JSONObject): Poster? {
+        val p = m.optJSONObject("poster") ?: return null
+        val path = str(p, "filepath") ?: return null
+        val rev = p.optLong("rev", 0L)
+        if (rev <= 0L || path.contains('/') || path.contains('\\')) return null
+        return Poster(path, rev)
     }
 
     fun entriesOf(items: JSONArray): List<Entry> =
@@ -57,7 +72,13 @@ object SlideMedia {
     /** filepath -> entry. Replaced whole on every payload; read from WebView IO threads. */
     @Volatile private var index: Map<String, Entry> = emptyMap()
 
-    fun setIndex(entries: List<Entry>) { index = entries.associateBy { it.filepath } }
+    /** poster filepath -> the video entry it belongs to. Replaced with [index]. */
+    @Volatile private var posterIndex: Map<String, Entry> = emptyMap()
+
+    fun setIndex(entries: List<Entry>) {
+        index = entries.associateBy { it.filepath }
+        posterIndex = entries.filter { it.poster != null }.associateBy { it.poster!!.filepath }
+    }
 
     fun indexSize(): Int = index.size
 
@@ -103,9 +124,13 @@ object SlideMedia {
      * ([serverUrl]: same scheme, host and port) under [UPLOAD_PREFIX] matches; the path is compared
      * decoded, because the page writes it with encodeURIComponent.
      */
-    fun match(serverUrl: String, requestUrl: String, method: String?): Entry? {
+    fun match(serverUrl: String, requestUrl: String, method: String?): Entry? = lookup(index, serverUrl, requestUrl, method)
+
+    /** The video entry whose first-frame still [requestUrl] asks for (same rules as [match]), or null. */
+    fun matchPoster(serverUrl: String, requestUrl: String, method: String?): Entry? = lookup(posterIndex, serverUrl, requestUrl, method)
+
+    private fun lookup(idx: Map<String, Entry>, serverUrl: String, requestUrl: String, method: String?): Entry? {
         if (method != null && !method.equals("GET", ignoreCase = true)) return null
-        val idx = index
         if (idx.isEmpty()) return null
         val req = parse(requestUrl) ?: return null
         val srv = parse(serverUrl) ?: return null

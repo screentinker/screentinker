@@ -906,11 +906,19 @@ const MEDIA_SCRIPT = `<script>
     }
     return false;
   }
+  /* A clip's first-frame still (poster=, lib/video-poster.js) is held by the player too, asked for as
+     "poster:<id>" while the clip has no frame of its own yet, and set once. */
+  function wantsPoster(el) {
+    /* Only the clip's own still (stp_*): an operator's background photo used as the poster is a photo. */
+    return el.tagName === 'VIDEO' && (el.getAttribute('poster') || '').indexOf('/stp_') >= 0 && !el.__stPoster && !loaded(el);
+  }
   window.addEventListener('message', function (ev) {
     var d = ev.data;
     if (!d || d.type !== 'st-slide-media-reply' || ev.source !== window.parent || !d.files) return;
     for (var j = 0; j < els.length; j++) {
       var el = els[j], b = d.files[el.getAttribute('data-st-cid')];
+      var pb = d.files['poster:' + el.getAttribute('data-st-cid')];
+      if (pb && wantsPoster(el)) { try { el.poster = URL.createObjectURL(pb); el.__stPoster = 1; } catch (e) {} }
       if (!b || loaded(el)) continue;
       var u; try { u = URL.createObjectURL(b); } catch (e) { continue; }
       if (el.tagName === 'IMG' || el.tagName === 'VIDEO') {
@@ -947,6 +955,7 @@ const MEDIA_SCRIPT = `<script>
       var id = els[k].getAttribute('data-st-cid'); if (missing.indexOf(id) < 0) missing.push(id);
       var p = failed(els[k]) ? pathOf(els[k]) : null;
       if (p && !reported[p]) { reported[p] = 1; urls = urls || {}; urls[id] = p; }
+      if (wantsPoster(els[k]) && missing.indexOf('poster:' + id) < 0) missing.push('poster:' + id);
     }
     if (!missing.length) return;
     var msg = { type: 'st-slide-media', ids: missing }; if (urls) msg.urls = urls;
@@ -1312,6 +1321,13 @@ function interpolateDataSources(text, resolveData) {
 function renderSlideHtml(rawConfig, opts = {}) {
   const slide = normalizeSlide(rawConfig);
   const resolveImage = typeof opts.resolveImage === 'function' ? opts.resolveImage : () => null;
+  /*
+   * `resolvePoster(contentId)`: the URL of a video's first-frame still (lib/video-poster.js), or null.
+   * Shown by <video poster> until the clip has its first frame decoded, so the box is the clip's own
+   * picture instead of black, and the clip starts on that same picture. Optional, like resolveImage:
+   * without it (a preview, a test, a renderer that does not pass it) the page is what it was.
+   */
+  const resolvePoster = typeof opts.resolvePoster === 'function' ? opts.resolvePoster : () => null;
 
   let resolveData = typeof opts.resolveData === 'function' ? opts.resolveData : null;
   if (!resolveData && opts.dataSources && typeof opts.dataSources === 'object') {
@@ -1482,8 +1498,10 @@ function renderSlideHtml(rawConfig, opts = {}) {
       const url = videoBudget > 0 ? resolveImage(e.contentId) : null;
       if (url) videoBudget -= 1;
       const fitCls = e.cfg.fit === 'contain' ? ' class="fit"' : '';
+      const posterUrl = url ? resolvePoster(e.contentId) : null;
       const inner = url
-        ? `<video${fitCls}${cidAttr(url, e.contentId)} autoplay muted loop playsinline hwz="off" src="${escapeHtml(url)}"></video>`
+        ? `<video${fitCls}${cidAttr(url, e.contentId)} autoplay muted loop playsinline hwz="off"`
+          + `${posterUrl ? ` poster="${escapeHtml(posterUrl)}"` : ''} src="${escapeHtml(url)}"></video>`
         : `<div class="ph"></div>`;
       return `<div class="e" style="${css.filter(Boolean).join(';')}">${inner}</div>`;
     }
@@ -1647,6 +1665,10 @@ function renderSlideHtml(rawConfig, opts = {}) {
    */
   const bgUrl = slide.backgroundContentId ? resolveImage(slide.backgroundContentId) : null;
   const bgVideoUrl = slide.backgroundVideoContentId ? resolveImage(slide.backgroundVideoContentId) : null;
+  // The operator's own background photo stays the poster when there is one; otherwise the clip's
+  // first frame (lib/video-poster.js), so a video background without a photo is no longer black
+  // until it decodes.
+  const bgPosterUrl = bgUrl || (bgVideoUrl ? resolvePoster(slide.backgroundVideoContentId) : null);
 
   /*
    * ⚠️ ALWAYS MUTED, AND THAT IS NOT A DEFAULT — IT IS THE ONLY OPTION.
@@ -1673,7 +1695,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
    */
   const bgLayers = (bgVideoUrl
     ? `<video class="bg"${cidAttr(bgVideoUrl, slide.backgroundVideoContentId)} autoplay muted loop playsinline hwz="off"`
-      + `${bgUrl ? ` poster="${escapeHtml(bgUrl)}"` : ''}`
+      + `${bgPosterUrl ? ` poster="${escapeHtml(bgPosterUrl)}"` : ''}`
       + ` src="${escapeHtml(bgVideoUrl)}"></video>`
     : bgUrl ? `<div class="bg"${cidAttr(bgUrl, slide.backgroundContentId)} style="background-image:url(${escapeHtml(cssUrl(bgUrl))})"></div>` : '')
     + ((bgUrl || bgVideoUrl) && slide.backgroundDim > 0

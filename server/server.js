@@ -2280,6 +2280,31 @@ app.get('/api/content/:id/image-as-video', (req, res) => {
   res.sendFile(file);
 });
 
+/*
+ * The first frame of a video as a still (lib/video-poster.js), for the players that cache a slide's
+ * media: the same access gate as the video itself, and only the still of the video's current bytes.
+ * `rev` (the poster's revision from widget_media) must match when given; a stale or missing still is
+ * a 404, and the slide then simply has no poster, as before.
+ */
+app.get('/api/content/:id/poster', (req, res) => {
+  const { db } = require('./db/database');
+  const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
+  if (!content || !content.filepath || !contentServable(db, content, req)) return contentNotFound(res);
+  let revision = null;
+  if (req.query.rev !== undefined) {
+    revision = Number(req.query.rev);
+    if (!Number.isSafeInteger(revision) || revision < 1) return res.status(400).json({ error: 'A valid poster revision is required' });
+  }
+  const file = require('./lib/video-poster').servePath(content, revision);
+  if (!file) return res.status(404).json({ error: 'No poster for this video' });
+  hardenUploadResponse(res, file);
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.sendFile(file);
+});
+
 // Protected API Routes.
 // Phase 2.1: resolveTenancy runs right after requireAuth on every resource
 // route. It attaches req.workspaceId, req.workspaceRole, req.orgRole,
@@ -3229,6 +3254,16 @@ require('./lib/video-variants').start({
 });
 // Resume image-as-video jobs; completion pushes fresh payloads so Android can fetch and use a ready copy.
 require('./lib/image-as-video-variants').start({
+  push: (deviceIds) => {
+    const { buildPlaylistPayload } = require('./ws/deviceSocket');
+    const commandQueue = require('./lib/command-queue');
+    for (const id of new Set(deviceIds || [])) commandQueue.queueOrEmitPlaylistUpdate(io.of('/device'), id, buildPlaylistPayload);
+  },
+});
+// First-frame stills of videos for slides (lib/video-poster.js): resume the queue, take the stills of
+// videos that have none yet, and sweep files whose rows are gone. A finished still re-sends the payload
+// of every screen showing a slide with that video, so it can cache the still now.
+require('./lib/video-poster').start({
   push: (deviceIds) => {
     const { buildPlaylistPayload } = require('./ws/deviceSocket');
     const commandQueue = require('./lib/command-queue');

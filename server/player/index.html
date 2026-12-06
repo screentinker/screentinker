@@ -1271,6 +1271,18 @@
           if (!m || !m.content_id || !m.filepath || m.remote_url) continue;
           out.push(m);
           next.set(m.content_id, m);
+          /*
+           * A video's first-frame still (lib/video-poster.js): pinned with the clip, and answered to
+           * the slide as "poster:<id>" (lib/slide-render.js MEDIA_SCRIPT). The original size: a
+           * browser cannot scale it without decoding it whole first, which an old TV must not do on
+           * the side. It leaves the cache like any pinned file, when the payload stops listing it.
+           */
+          const p = m.poster;
+          if (p && typeof p.filepath === 'string' && p.filepath && !/[\/\\]/.test(p.filepath) && Number(p.rev) > 0) {
+            const pm = { content_id: m.content_id, filepath: p.filepath, content_rev: Number(p.rev) };
+            out.push(pm);
+            next.set('poster:' + m.content_id, pm);
+          }
         }
       }
       slideMediaIndex = next;

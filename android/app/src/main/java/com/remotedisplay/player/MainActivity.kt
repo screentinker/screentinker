@@ -268,6 +268,9 @@ class MainActivity : AppCompatActivity() {
         try { systemControl.applyPersistedWindowBrightness(window) } catch (_: Throwable) {}
 
         contentCache = ContentCache(this)
+        // A poster download or scaling cut off by the last shutdown leaves a source or a half-written
+        // copy; nothing is in flight yet, so they go now (VideoPoster).
+        try { contentCache.removeVideoPosterLeftovers() } catch (_: Throwable) {}
         cacheJanitor = com.remotedisplay.player.data.CacheJanitor(java.io.File(filesDir, "content_cache"))
         bundleCache = com.remotedisplay.player.data.BundleCache(this)
         // #948: a slide's own photos and clips are answered from contentCache, not streamed.
@@ -1575,6 +1578,8 @@ class MainActivity : AppCompatActivity() {
                     for (m in slideMedia) {
                         if (contentChanged) downloadCoordinator.resetBackoff(m.contentId)
                         downloadCoordinator.ensure(m.contentId, m.filepath, m.rev)
+                        // A video's first-frame still, scaled for this screen (VideoPoster).
+                        m.poster?.let { requestVideoPoster(m.contentId, it) }
                     }
                 } catch (e: Exception) { Log.w("MainActivity", "slide media: ${e.message}") }
                 /*
@@ -2278,6 +2283,23 @@ class MainActivity : AppCompatActivity() {
             Log.w("MainActivity", "Image-as-video variant failed; showing original ${item.filename}")
             mediaPlayer.showImage(original)
         }
+
+    /*
+     * A slide video's first-frame still (server lib/video-poster.js): downloaded once, scaled to this
+     * window's size on the download thread (PosterScaler), and answered to the slide's WebView from
+     * disk (SlideMediaResponder). Keyed by the window's long and short side, so a changed screen gets
+     * a new copy and the old one is deleted. It goes with its video (CacheJanitor, same id).
+     */
+    private fun requestVideoPoster(contentId: String, poster: com.remotedisplay.player.data.SlideMedia.Poster) {
+        if (!::downloadCoordinator.isInitialized) return
+        val (w, h) = windowSize()
+        val (long, short) = com.remotedisplay.player.data.VideoPoster.screenKey(w.toInt(), h.toInt())
+        if (long <= 0 || short <= 0) return
+        val url = "${config.serverUrl.trimEnd('/')}/api/content/${android.net.Uri.encode(contentId)}/poster?rev=${poster.rev}"
+        downloadCoordinator.ensureVideoPoster(contentId, poster.rev, url, long, short) { src, out ->
+            com.remotedisplay.player.util.PosterScaler.scale(src, out, long, short)
+        }
+    }
 
     private fun requestImageAsVideoVariant(contentId: String, revision: Long) {
         if (!::downloadCoordinator.isInitialized) return

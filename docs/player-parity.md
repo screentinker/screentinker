@@ -257,6 +257,13 @@ paths it uses (`FONT_SCRIPT`, `st-slide-fonts`); the player fetches them same-or
 worker, which keeps them (`rd-fonts-v1`, cache-first, spared by activate), and sends back those that
 failed; the frame adds them as `FontFace`s. `slide-media-offline-e2e` asserts the Inter face offline.
 
+**Slide video poster frame.** The server takes the first frame of each video a slide shows, at most 1920
+pixels on the long side, and the slide names it as the video's `poster` ([video-poster.md](video-poster.md)). Android and native download it,
+scale it once to cover their screen and keep only that copy, so it shows offline. The web player (service
+worker pin, asked over `st-slide-media`) and Tizen 5.0+ (`MediaCache`) keep it as served. Every other
+player loads it from the server while online. Tests: `video-poster.test.js`, `tizen-slide-cache.test.js`,
+`VideoPosterTest.kt`, `native/tests/test_video_poster.py`.
+
 **Slide video as WebM on the native desktop player.** A slide's clips play in QtWebEngine, and the
 QtWebEngine of the PySide6 wheels (the Windows installer bundles them) is built without proprietary
 codecs: `canPlayType('video/mp4; codecs="avc1.42E01E"')` is `""`, and an H.264 clip in a slide never

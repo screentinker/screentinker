@@ -10177,6 +10177,8 @@ export default {
   'slides.slide.colour': "Colour",
   'slides.slide.photo': "Photo",
   'slides.slide.video': "Video",
+  'slides.video_poster_note': "Until the video plays, its first frame shows.",
+  'slides.video_poster_photo_note': "Without a photo, the video's first frame is used instead.",
   'slides.slide.poster_note': "The photo above becomes the poster — it shows while the video loads, and stays on any panel that cannot decode it. Background video is always silent; the playlist decides which zone has audio.",
   'slides.slide.dim': "Dim",
   'slides.slide.dim_note': "Darkens what is behind the text. A bright picture and white words is unreadable from across a room — this fixes that without editing the image.",

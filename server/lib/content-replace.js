@@ -227,6 +227,12 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   try { require('./sssp3-fit-rendition').removeFor(content.id); } catch (_) { /* orphan sweep is the fallback */ }
   try { require('./image-as-video-variants').removeFor(content.id); } catch (_) { /* rebuilt on the next payload */ }
   try { require('./video-variants').onContentIngested(db.prepare('SELECT * FROM content WHERE id = ?').get(content.id)); } catch (_) { /* lazily later */ }
+  // The old video's first-frame still goes; the new video's is taken in the background (lib/video-poster.js).
+  try {
+    const poster = require('./video-poster');
+    poster.removeFor(content.id);
+    poster.onContentIngested(db.prepare('SELECT * FROM content WHERE id = ?').get(content.id));
+  } catch (_) { /* the orphan sweep and the backfill are the fallback */ }
   const affected = devicesPlayingContent(content.id);
   pushDevices(reqOrIo, affected);
   // CORPORATE: a replaced video can be LONGER than a store slot allows. Re-judge every slot fill that

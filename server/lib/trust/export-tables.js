@@ -221,6 +221,7 @@ const EXCLUDED = {
   content_video_variants: 'TV-safe re-encoded copies of tall videos (lib/video-variants.js): a cache, made again on demand on the new server',
   content_image_as_video_variants: 'server-generated image-as-video variants of high-resolution stills: a cache, regenerated on demand from source images',
   sssp3_fit_renditions: 'derived fixed-geometry SSSP3 media cache: approved rows and files are rebuilt from content and layouts on the new server',
+  content_video_posters: 'the first frame of each video as a still for slides (lib/video-poster.js): a cache, taken again from the videos on the new server',
   video_variant_usage: 'per-month encoded source duration for the hosted TV-safe video and image-as-video variant allowance: instance accounting, not the organization\'s data',
   site_caches: 'a site cache box and the credential it signs in with: set the box up again on the new server (docs/site-cache.md)',
   device_wifi_networks: 'Wi-Fi passwords of the screens (#720, lib/device-wifi.js): credentials into the customer\'s network never leave a server; the screens keep the networks they already joined, and new ones are entered again on the new server',

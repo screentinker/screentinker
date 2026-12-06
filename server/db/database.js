@@ -3616,6 +3616,28 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sssp3_fit_content ON sssp3_fit_renditions(content_id)',
   `CREATE TRIGGER IF NOT EXISTS trg_sssp3_fit_content_del AFTER DELETE ON content
      BEGIN DELETE FROM sssp3_fit_renditions WHERE content_id = OLD.id; END`,
+  /*
+   * The first frame of each uploaded video as a still (lib/video-poster.js, docs/video-poster.md):
+   * a slide's <video poster=…>, shown until the clip has decoded its first frame. One row per video;
+   * source_file and source_revision bind the still to the bytes it was taken from. A cache: never
+   * exported, rebuilt from the video. The file (stp_*.jpg) lives in contentDir and goes with its row.
+   */
+  `CREATE TABLE IF NOT EXISTS content_video_posters (
+     content_id TEXT PRIMARY KEY,
+     workspace_id TEXT,
+     source_file TEXT NOT NULL,
+     source_revision INTEGER NOT NULL,
+     status TEXT NOT NULL CHECK (status IN ('queued','running','ready','failed')),
+     filepath TEXT,
+     file_size INTEGER,
+     error TEXT,
+     attempts INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+   )`,
+  'CREATE INDEX IF NOT EXISTS idx_content_video_posters_status ON content_video_posters(status, created_at)',
+  `CREATE TRIGGER IF NOT EXISTS trg_content_video_posters_content_del AFTER DELETE ON content
+     BEGIN DELETE FROM content_video_posters WHERE content_id = OLD.id; END`,
   `CREATE TABLE IF NOT EXISTS video_variant_usage (
      organization_id TEXT NOT NULL,
      month TEXT NOT NULL,
