@@ -135,6 +135,9 @@ GET /download/pi   → the .deb (Content-Disposition carries the real filename; 
 
 ## 5. Device health and OS updates (`system.os_update`)
 
+The Windows player and the Android app send the same health report but install nothing; they declare
+`system.os_health` instead (see docs/player-parity.md).
+
 A packaged player on an apt system declares `system.os_update` and reports `device:os-health`
 (system/os_health.py, parsing in logic/os_health.py) about 90 seconds after it starts, every 6 hours,
 and when the dashboard sends `os_health_check`:

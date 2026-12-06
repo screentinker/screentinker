@@ -167,7 +167,10 @@ object PlayerCapabilities {
                 "room.panel",
                 // App-UID `sh -c`. Deliberately NOT gated on device owner: it runs at any tier and
                 // is the diagnostic path the dashboard already relies on. Gated server-side instead.
-                "system.shell"
+                "system.shell",
+                // Device health, report only (telemetry/OsHealth.kt): the security patch date on every
+                // device, a pending system update as device owner. Installs nothing.
+                "system.os_health"
             )
 
             // ---- conditional on runtime state -------------------------------------------------------

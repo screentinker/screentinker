@@ -486,6 +486,7 @@ class WebSocketService : Service() {
                     flushKioskErrors()
                     audienceFlushInFlight = false
                     flushAudience()
+                    scheduleOsHealth()
                 }
 
                 // Audience counts the server has (or refused for good): drop them from the queue.
@@ -1021,6 +1022,32 @@ class WebSocketService : Service() {
     }
 
     private var heartbeatCount = 0
+
+    // Device health (telemetry/OsHealth.kt): 90 s after registering, then every 6 h, and on
+    // os_health_check. One runnable, re-posted, so a reconnect never starts a second loop.
+    private val osHealthRunnable = object : Runnable {
+        override fun run() {
+            reportOsHealth()
+            handler.removeCallbacks(this)
+            handler.postDelayed(this, 6 * 3600 * 1000L)
+        }
+    }
+
+    private fun scheduleOsHealth() {
+        handler.removeCallbacks(osHealthRunnable)
+        handler.postDelayed(osHealthRunnable, 90 * 1000L)
+    }
+
+    private fun reportOsHealth() {
+        try {
+            val id = config.deviceId
+            if (id.isEmpty() || socket?.connected() != true) return
+            socket?.emit("device:os-health", JSONObject().apply {
+                put("device_id", id)
+                put("health", com.remotedisplay.player.telemetry.OsHealth.report(applicationContext))
+            })
+        } catch (e: Throwable) { Log.w("WebSocketService", "os-health: ${e.message}") }
+    }
 
     private fun startHeartbeat() {
         stopHeartbeat()
@@ -2089,6 +2116,7 @@ class WebSocketService : Service() {
         private set
 
     override fun onDestroy() {
+        handler.removeCallbacks(osHealthRunnable)
         // Exit-signal contract v1 — 'clean_exit' (BEST-EFFORT). onDestroy runs ONLY on cooperative
         // teardown (stopService/unbind/memory-reclaim-with-grace); a force-stop / MDM-uninstall / SIGKILL
         // skips it entirely -> the server infers 'silent' (correct — not misclassified). Try the still-
@@ -2208,6 +2236,7 @@ class WebSocketService : Service() {
 
     private fun dispatchCommand(type: String, payload: org.json.JSONObject?) {
         when (type) {
+            "os_health_check" -> handler.post { reportOsHealth() }
             "launch" -> {
                 handler.post {
                     try {

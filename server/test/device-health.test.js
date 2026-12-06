@@ -133,3 +133,32 @@ test('the native Pi player declares system.os_update only with the helper on an 
   const build = require('fs').readFileSync(require('path').join(__dirname, '../../native/packaging/linux/build-deb.sh'), 'utf8');
   assert.match(build, /st-os-upgrade" "\$LIB\/st-os-upgrade"/, 'the .deb ships it');
 });
+
+test('report-only players (Windows, Android): Check now works, installing does not', () => {
+  const win = { client_type: 'native', platform: 'Windows 11', capabilities: JSON.stringify(['system.reboot', 'system.os_health']) };
+  assert.equal(caps.commandAllowed(win, 'os_health_check').ok, true);
+  assert.equal(caps.commandAllowed(win, 'os_update').ok, false, 'Windows Update installs, not the player');
+  const android = { client_type: 'apk', android_version: '14', capabilities: JSON.stringify(['system.os_health']) };
+  assert.equal(caps.commandAllowed(android, 'os_health_check').ok, true);
+  assert.equal(caps.commandAllowed(android, 'os_update').ok, false);
+});
+
+test('Windows updates are stored by KB number; anything else that is not a package name is dropped', () => {
+  const h = report({ security_packages: ['KB5070000', 'KB12', 'Cumulative Update (KB5070002)'], other_packages: ['KB5069999', 'firefox'] });
+  assert.deepEqual(h.security_packages, ['KB5070000']);
+  assert.deepEqual(h.other_packages, ['KB5069999', 'firefox']);
+});
+
+test('an Android security patch older than six months warns, a year old is an error', () => {
+  const at = (iso) => Math.floor(Date.parse(iso + 'T00:00:00Z') / 1000);
+  const warn = (patch, now) => H.healthWarnings(report({ updates: null, security_updates: null, security_patch: patch }), now - 60, null, now)
+    .filter((w) => w.code === 'old_security_patch');
+  const now = at('2026-12-06');
+  assert.deepEqual(warn('2026-11-01', now), [], 'last month is fine');
+  assert.equal(warn('2026-05-01', now)[0].level, 'warn');
+  assert.equal(warn('2026-05-01', now)[0].patch, '2026-05-01');
+  assert.equal(warn('2024-03-01', now)[0].level, 'error');
+  assert.equal(warn('2024-03-01', now)[0].months, 33);
+  assert.equal(report({ security_patch: '2024-3-1' }).security_patch, null, 'only YYYY-MM-DD is stored');
+  assert.equal(report({ security_patch: '<b>' }).security_patch, null);
+});

@@ -30,6 +30,9 @@ const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const HOT_C = 80;
 const LOW_DISK_MB = 1024;
 const LOW_DISK_RATIO = 0.05;
+// An Android security patch older than this is a warning, twice as old an error. Vendors ship
+// monthly or quarterly; half a year behind means the device gets no more updates.
+const OLD_PATCH_DAYS = 183;
 // A report older than this is not evidence of anything current: a screen that stopped reporting
 // (an old player, or one that lost its helper) must not keep showing yesterday's warning as live.
 const STALE_S = 3 * 24 * 3600;
@@ -45,7 +48,8 @@ function int(v, min, max) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 function bool(v) { return v === true || v === 1; }
-const PKG = /^[a-z0-9][a-z0-9+.-]{0,99}$/;
+// A Debian package name, or a Windows update by its KB number (KB5070000).
+const PKG = /^(?:[a-z0-9][a-z0-9+.-]{0,99}|KB\d{6,8})$/;
 
 function sanitizeLastUpgrade(u) {
   if (!u || typeof u !== 'object') return null;
@@ -94,6 +98,9 @@ function sanitizeHealth(raw) {
       soft_temp_limit_now: bool(pw.soft_temp_limit_now),
     },
     auto_update_supported: bool(raw.auto_update_supported),
+    // Android: the date of the security patch the device runs (Build.VERSION.SECURITY_PATCH).
+    security_patch: typeof raw.security_patch === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.security_patch)
+      ? raw.security_patch : null,
     last_upgrade: sanitizeLastUpgrade(raw.last_upgrade),
     checked_at: int(raw.checked_at, 0, 4102444800000),
   };
@@ -120,6 +127,12 @@ function healthWarnings(health, healthAt, telemetry, nowS = Math.floor(Date.now(
     const lu = health.last_upgrade;
     if (lu && lu.state === 'failed') out.push({ code: 'os_upgrade_failed', level: 'error', exit_code: lu.exit_code });
     if (health.reboot_required) out.push({ code: 'reboot_required', level: 'warn' });
+    if (health.security_patch) {
+      const days = Math.floor((nowS * 1000 - Date.parse(health.security_patch + 'T00:00:00Z')) / 86400000);
+      if (days > OLD_PATCH_DAYS) {
+        out.push({ code: 'old_security_patch', level: days > 2 * OLD_PATCH_DAYS ? 'error' : 'warn', patch: health.security_patch, months: Math.floor(days / 30) });
+      }
+    }
     if (health.security_updates > 0) {
       out.push({ code: 'os_security_updates', level: 'warn', count: health.security_updates, total: health.updates || health.security_updates });
     } else if (health.updates > 0) {

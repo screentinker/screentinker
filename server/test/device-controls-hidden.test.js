@@ -144,6 +144,11 @@ function render(device, telemetry) {
     // test/device-health.test.js and the api.test.js round trip. Stubbed for the same reason.
     renderHealthCard: () => '',
     osUpdateEffectiveText: () => '',
+    // The Health tab (components/device-health.js): rendered once before the template, and its
+    // tab mark. Empty here, so the tab is not offered, as for a player with no report.
+    healthCardHtml: render.healthCardHtml || '',
+    healthIcon: () => '',
+    worstLevel: () => null,
     // The web player's offline-cache card: a status card, not a control, and covered by
     // test/offline-cache-report.test.js.
     offlineCacheCard: () => '',
@@ -288,6 +293,16 @@ test('a tab trigger is never rendered without its content, or the click blanks t
         `tab "${m[1]}" has a trigger but no content for ${device.platform || device.android_version || 'apk'}`);
     }
   }
+});
+
+test('the Health tab is offered exactly when there is a card to show, with its content', () => {
+  assert.ok(!render(ANDROID_FULL).includes('data-tab="health"'), 'no report, no card: no tab');
+  render.healthCardHtml = '<div class="info-card" id="deviceHealthCard"></div>';
+  try {
+    const html = render(ANDROID_FULL);
+    assert.ok(html.includes('data-tab="health"') && has(html, 'tab-health') && html.includes('id="deviceHealthCard"'));
+    assert.ok(html.includes('id="healthTabMark"'), 'the tab carries the mark the page updates');
+  } finally { render.healthCardHtml = ''; }
 });
 
 test('the capability list is shown, so a missing control is explainable', () => {
