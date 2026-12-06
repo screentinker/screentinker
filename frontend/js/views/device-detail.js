@@ -21,6 +21,7 @@ import { openConfigCopyDialog } from '../components/device-config-copy-dialog.js
 import { setupViewAccess } from '../components/view-access-card.js';
 import { mountDeviceSection as mountScreenVerify } from '../components/screen-verify.js';
 import { mountPreviewAtTime, renderGroupAt } from '../components/preview-at-time.js';
+import { HEALTH_COLOR, healthWarningText, healthIcon, worstLevel } from '../components/device-health.js';
 
 // The player distinguishes three cases for the Wi-Fi name, because "--" was hiding a real
 // answer: Android 8.1+ refuses to reveal the SSID to an app without location permission, and a
@@ -698,19 +699,6 @@ function isRokuDevice(device) {
  * OS report and telemetry, and, for a player that manages its OS, the OS line, the last upgrade
  * and the Check / Install buttons. Every value from the report goes through esc() or a number.
  */
-const HEALTH_COLOR = { error: 'danger', warn: 'warning', info: 'text-muted' };
-function healthWarningText(w) {
-  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  switch (w.code) {
-    case 'os_security_updates': return t('device.health.w.os_security_updates', { count: n(w.count), total: n(w.total) });
-    case 'os_updates': return t('device.health.w.os_updates', { count: n(w.count) });
-    case 'low_disk': return t('device.health.w.low_disk', { mb: n(w.free_mb) });
-    case 'hot': return t('device.health.w.hot', { c: n(w.temperature_c) });
-    case 'os_upgrade_failed': return t('device.health.w.os_upgrade_failed', { code: n(w.exit_code) });
-    case 'old_security_patch': return t('device.health.w.old_security_patch', { patch: String(w.patch || ''), months: n(w.months) });
-    default: return t('device.health.w.' + String(w.code).replace(/[^a-z_]/g, ''));
-  }
-}
 function osUpdateEffectiveText(device) {
   const e = device.os_update_effective;
   if (!e) return '';
@@ -728,7 +716,7 @@ function renderHealthCard(device, can) {
   if (!warnings.length && !h && !reports) return '';
   const rows = warnings.map((w) => `
       <div style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0">
-        <span style="color:var(--${HEALTH_COLOR[w.level] || 'text-muted'})">●</span>
+        ${healthIcon(w.level, 14) || `<span style="color:var(--${HEALTH_COLOR[w.level] || 'text-muted'})">●</span>`}
         <span>${esc(healthWarningText(w))}</span>
       </div>`).join('');
   let osLine = '';
@@ -809,6 +797,9 @@ async function refreshHealthCard(deviceId) {
     // security-ok(dom-html-sink): renderHealthCard esc()s every report and i18n value and casts every count with Number()
     tmp.innerHTML = renderHealthCard(fresh, can);
     if (tmp.firstElementChild) { card.replaceWith(tmp.firstElementChild); wireHealthCard(fresh); }
+    const mark = document.getElementById('healthTabMark');
+    // security-ok(dom-html-sink): healthIcon returns a fixed SVG chosen by a level, no data in it
+    if (mark) mark.innerHTML = healthIcon(worstLevel(fresh));
   } catch { /* the next report or a reload will redraw it */ }
 }
 
@@ -1047,6 +1038,8 @@ async function loadDevice(deviceId, activeTab = null) {
      */
     const caps = Array.isArray(device.capabilities) ? device.capabilities : null;
     const can = (cap) => (caps ? caps.includes(cap) : true);   // no list at all => pre-capability server, show everything
+    // Rendered once: it decides whether the Health tab exists at all, and fills it.
+    const healthCardHtml = renderHealthCard(device, can);
     // Who may take a picture of this screen (server lib/device-preview.js): auto, manual or off.
     const previewMode = previewModeOf(device);
 
@@ -1191,6 +1184,7 @@ async function loadDevice(deviceId, activeTab = null) {
         <div class="tab active" data-tab="nowplaying">${t('device.tab.now_playing')} <span class="help-tip" data-tip="${t('device.tab.now_playing_tip')}">?</span></div>
         <div class="tab" data-tab="playlist">${t('device.tab.playlist')} <span class="help-tip" data-tip="${t('device.tab.playlist_tip')}">?</span></div>
         <div class="tab" data-tab="info">${t('device.tab.info')} <span class="help-tip" data-tip="${t('device.tab.info_tip')}">?</span></div>
+        ${healthCardHtml ? `<div class="tab" data-tab="health">${t('device.tab.health')} <span id="healthTabMark" style="display:inline-flex;vertical-align:-2px">${healthIcon(worstLevel(device))}</span> <span class="help-tip" data-tip="${t('device.tab.health_tip')}">?</span></div>` : ''}
         ${device.remote_enabled !== 0 && (can('remote.stream') || can('remote.input') || can('remote.screenshot')) ? `<div class="tab" data-tab="remote" data-advanced-ui>${t('device.tab.remote')} <span class="help-tip" data-tip="${t('device.tab.remote_tip')}">?</span></div>` : ''}
         ${((can('audio.volume') || can('display.brightness') || can('system.brightness') || can('system.screen_timeout') || can('net.wifi')) || isEmbeddedDevice(device)) ? `<div class="tab" data-tab="controls" data-advanced-ui>${t('device.tab.controls')} <span class="help-tip" data-tip="${t('device.tab.controls_tip')}">?</span></div>` : ''}
         ${/* Terminal switched off: the tab stays only for the package install it also holds. */
@@ -1316,6 +1310,12 @@ async function loadDevice(deviceId, activeTab = null) {
       </div>
 
       <!-- Info Tab -->
+      <!-- Device health (components/device-health.js): its own tab, marked when something is wrong. -->
+      <div class="tab-content" id="tab-health">
+        ${healthCardHtml}
+        ${device.os_update_effective && (can('system.os_update') || device.os_update_policy) ? `<div style="font-size:12px;color:var(--text-muted);margin-top:-6px">${osUpdateEffectiveText(device)} ${esc(t('device.health.policy_where'))}</div>` : ''}
+      </div>
+
       <div class="tab-content" id="tab-info">
         ${diagWidget ? renderDiagPanel(diagWidget) : ''}
 
@@ -1402,8 +1402,6 @@ async function loadDevice(deviceId, activeTab = null) {
             ${t('device.ctl.set_server_url')}
           </button>` : ''}
         </div>
-
-        ${renderHealthCard(device, can)}
 
         <div class="info-grid">
           <div class="info-card">

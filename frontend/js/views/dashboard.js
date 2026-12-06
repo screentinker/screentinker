@@ -8,6 +8,7 @@ import { esc, livenessBadge, isPlatformAdmin, screenshotUrl, compareVersions, ca
 import { mountWallLive } from '../components/wall-live.js';
 import { t, tn } from '../i18n.js';
 import * as gettingStarted from '../components/getting-started.js';
+import { healthWarningText, healthIcon, markedWarnings, worstLevel } from '../components/device-health.js';
 import * as whatsNew from '../components/whats-new.js';
 import { showDeviceOwnerQRModal } from '../components/device-owner-qr-modal.js';
 import { openMoveServerModal } from '../components/move-server-modal.js';
@@ -274,6 +275,10 @@ function renderDeviceCard(device) {
               <span>${t('dashboard.no_preview')}</span>
             </div>`
         }
+        ${worstLevel(device) === 'error' ? `
+        <div class="device-health-alert" title="${esc(markedWarnings(device).map((w) => healthWarningText(w)).join('\n'))}" style="position:absolute;top:8px;left:8px;display:inline-flex;align-items:center;gap:5px;background:rgba(0,0,0,0.78);color:#fff;border:1px solid var(--danger);padding:3px 8px 3px 5px;border-radius:999px;font-size:11px;font-weight:600">
+          ${healthIcon('error', 14)}${esc(t('device.health.needs_attention'))}
+        </div>` : ''}
         <div class="device-card-status is-liveness">
           ${(() => { const b = livenessBadge(device, { short: true }); return `<span class="device-status-badge ${b.state}" data-liveness="${b.state}" data-offline-reason="${esc(b.reason)}"${b.title ? ` title="${esc(b.title)}"` : ''}>${esc(b.label)}</span>`; })()}
         </div>
@@ -1957,11 +1962,13 @@ export function cleanup() {
  * info and does not badge a card. The details are on the screen's page.
  */
 function healthBadge(device) {
-  const ws = Array.isArray(device.health_warnings) ? device.health_warnings.filter((w) => w && w.level !== 'info') : [];
+  const ws = markedWarnings(device);
   if (!ws.length) return '';
-  const color = ws.some((w) => w.level === 'error') ? 'danger' : 'warning';
+  // A red ✕ when something needs someone (an error, e.g. a security patch over a year old), an
+  // orange ⚠ otherwise. Hovering lists every problem; the screen's Health tab has the details.
+  const tip = ws.map((w) => healthWarningText(w)).join('\n');
   return `
-          <span class="device-health-badge" title="${esc(t('device.health.badge', { n: ws.length }))}" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--${color});vertical-align:middle">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>${ws.length}
+          <span class="device-health-badge" title="${esc(tip)}" aria-label="${esc(t('device.health.badge', { n: ws.length }))}" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--${worstLevel(device) === 'error' ? 'danger' : 'warning'});vertical-align:middle">
+            ${healthIcon(worstLevel(device), 14)}${ws.length > 1 ? ws.length : ''}
           </span>`;
 }

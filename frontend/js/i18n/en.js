@@ -3544,6 +3544,10 @@ export default {
   'device.reboot_schedule.hint': 'Reboot this panel once a day at this device-local time (leave blank for off). A clean nightly reboot clears memory leaks and re-syncs the clock. Silent on device-owner panels; a no-op on panels that can\'t self-reboot.',
   // Device health and OS updates (server lib/device-health.js).
   'device.health.title': 'Device health',
+  'device.tab.health': 'Health',
+  'device.health.needs_attention': 'Needs attention',
+  'device.tab.health_tip': 'Problems this screen reports: power, pending OS updates, an old security patch, disk and heat.',
+  'device.health.policy_where': 'Change it under Device Info, Settings.',
   'device.health.all_good': 'No problems reported.',
   'device.health.waiting': 'Waiting for the first health report from this screen (it sends one about 90 seconds after it starts).',
   'device.health.kernel': 'kernel {v}',
