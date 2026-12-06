@@ -112,7 +112,11 @@ function boxes(n) {
     const st = document.getElementById('stage');
     const tagged = [...st.querySelectorAll(':scope > [data-ei]')].sort((a, b) => a.dataset.ei - b.dataset.ei);
     const kids = tagged.length ? tagged : [...st.children].slice(-count);
-    return kids.map((k) => { const r = k.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; });
+    // Relative to the stage, not the viewport: anything that shifts the whole canvas (a notice
+    // above it, a scroll) moves every element together, and is not an element moving. CI saw all
+    // of them 40px lower after a release once (main ce452dba, 2026-12-06), reported as "#0 moved".
+    const s = st.getBoundingClientRect();
+    return kids.map((k) => { const r = k.getBoundingClientRect(); return { l: r.left - s.left, t: r.top - s.top, w: r.width, h: r.height }; });
   }, n);
 }
 
