@@ -52,6 +52,41 @@ options → USB debugging.
 
 ---
 
+## Option A2 - One-shot server URL file (ADB or USB, no factory reset)
+
+If the APK is already installed and the player has no identity yet, you can hand it
+a server URL without the device-owner flow and without typing on the panel. This is
+the ADB/USB equivalent of the QR `server_url`: it fills in the address and an
+optional display name, then the normal pairing code still has to be confirmed in
+the dashboard.
+
+Create `st-config.json`:
+
+```json
+{ "server_url": "https://signage.example.com", "device_name": "Lobby-1" }
+```
+
+`device_name` is optional. `server_url` must use `http` or `https`; any other
+scheme is ignored. The file carries no device id or token.
+
+The player reads it once on first start, only when it has no identity yet (no
+server URL, no device id, and not paired), then deletes it whether or not it was
+valid. An absent, unreadable, or malformed file changes nothing. A paired or
+otherwise configured screen is never overwritten.
+
+Push it into the app's external files directory before launching the app:
+
+```bash
+adb push st-config.json /sdcard/Android/data/com.remotedisplay.player/files/st-config.json
+```
+
+On a USB stick, copy it to the same path
+(`Android/data/com.remotedisplay.player/files/st-config.json`) before the first
+launch. If the app has already been launched and configured, clear its data (or
+uninstall and reinstall it), then push the file again before the next start.
+
+---
+
 ## Option B — QR provisioning (operator-friendly, no ADB cable)
 
 Best non-expert path. The dashboard generates the QR (Devices → a panel →
