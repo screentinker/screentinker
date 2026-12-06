@@ -884,6 +884,7 @@ function renderLegacyLinkedWidget(linked, opts) {
   const common = {
     ...opts, workspaceId: widget.workspace_id,
     resolveImage: imageResolverFor(widget),
+    resolvePoster: posterResolverFor(widget),
     resolveFont: require('./fonts').fontResolverFor(widget),
     resolveData: dataResolverFor(widget),
   };
@@ -955,7 +956,7 @@ function renderWidgetHtml(type, config, opts = {}) {
      * object back for a slide without a binding, so its page is byte for byte what it was.
      */
     case 'slide': return slideRender.renderSlideHtml(opts.workspaceId ? require('../lib/data-sources/images').applyToSlideConfig(config, opts.workspaceId) : config, {
-      resolveImage: opts.resolveImage, resolveFont: opts.resolveFont,
+      resolveImage: opts.resolveImage, resolveFont: opts.resolveFont, resolvePoster: opts.resolvePoster,
       resolveData: opts.resolveData, dataSources: opts.dataSources,
       fieldMarkers: opts.fieldMarkers,   // #790
       timezone: opts.timezone,
@@ -1319,6 +1320,7 @@ router.get('/:id/render', (req, res) => {
     legacyDataFrame: req.query.compat === 'sssp1228',
     origin: `${req.protocol}://${req.get('host')}`,
     resolveImage: slideVideoAware(imageResolverFor(widget), widget, req.query.device),
+    resolvePoster: posterResolverFor(widget),
     resolveFont: require('./fonts').fontResolverFor(widget),
     resolveData: dataResolverFor(widget),
     workspaceId: widget.workspace_id,
@@ -1411,6 +1413,18 @@ function imageResolverFor(widget) {
     } catch (e) {
       return null;
     }
+  };
+}
+
+/*
+ * A slide video's first-frame still (lib/video-poster.js), held to the same workspace rule as
+ * imageResolverFor: only a video the slide's own workspace owns. Reads ready stills only; rendering
+ * a page never queues an extraction (the payload builder and the upload do that).
+ */
+function posterResolverFor(widget) {
+  return (contentId) => {
+    try { return require('../lib/video-poster').posterUrlFor(contentId, widget.workspace_id || null); }
+    catch (e) { return null; }
   };
 }
 

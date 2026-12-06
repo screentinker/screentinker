@@ -34,6 +34,7 @@ from ..logic import rtsp_tls
 from ..logic import schedule_eval
 from ..logic import wall_zones as wz
 from . import slide_cache as SC
+from . import video_poster as VP
 from . import transitions
 from .controller import PlaylistController
 from .items import BUNDLE_MIME, Item, slot_ms
@@ -364,6 +365,7 @@ class PlaybackEngine:
         self.trigger_items = []
         # #969: filepath -> MediaEntry of every slide's media in the current payload (slide_cache).
         self.slide_media = {}
+        self.slide_posters = {}
         self.payload = None
         self.playing = False
         # {reason, message, detail} while the account is suspended (trial expired / over the screen
@@ -573,6 +575,10 @@ class PlaybackEngine:
         self.slide_media = SC.media_entries(slides)
         for e in self.slide_media.values():
             want.append((e.content_id, e.filepath, e.mime_type, e.rev))
+        # A slide video's first-frame still, scaled for this screen (player/video_poster.py).
+        self.slide_posters = VP.poster_entries(slides)
+        if self.slide_posters and hasattr(self.app, "ensure_posters"):
+            self.app.ensure_posters(list(self.slide_posters.values()))
         self.app.ensure_downloads(want, prune=bool(assignments))
         if hasattr(self.app, "ensure_slide_pages"):
             self.app.ensure_slide_pages({self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))},
@@ -589,10 +595,15 @@ class PlaybackEngine:
             return self.cache.cached_file(entry.content_id)
         return None
 
+    def slide_poster_file(self, poster):
+        """This screen's scaled copy of a slide video's still at the listed revision, or None."""
+        return self.cache.cached_poster(poster.content_id, poster.rev) if poster else None
+
     def resolve_slide_url(self, url):
         """The st-slide handler's answer for `url` (ui/slide_scheme.py). UI thread."""
         return SC.resolve(url, self.config.server_url, self.config.device_id, self.app.slide_pages,
-                          self.slide_media, self.slide_media_file)
+                          self.slide_media, self.slide_media_file,
+                          poster_index=self.slide_posters, poster_file=self.slide_poster_file)
 
     def on_download_result(self, cid, ok):
         if cid not in self.acked:

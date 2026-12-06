@@ -672,6 +672,9 @@ function refreshWidgetRevs(assignments, deviceId = null) {
       if (off.media) {
         const sm = require('../lib/slide-media');
         a.widget_media = off.media;
+        // A slide video without its first-frame still yet gets one queued (lib/video-poster.js): content
+        // that arrived by a door other than an upload (mesh, import, a restored backup). Cheap when present.
+        try { require('../lib/video-poster').ensureForMedia(off.media); } catch (_) { /* the backfill gets it */ }
         // A replaced photo or clip gets a new filepath, but the slide's page is cached by URL
         // (immutable, keyed by widget_rev): without this a screen kept the old page, asked for the
         // deleted file and showed a broken video until the slide itself was edited (#948).

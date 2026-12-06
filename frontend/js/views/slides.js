@@ -2593,7 +2593,7 @@ function renderProps(container) {
              <select class="input" id="sBgImg" data-media-pick="image">${mediaOptions(imageContent(), bgId)}</select></div>
            <div class="sl-row"><label for="sBgVid">${esc(t('slides.slide.video'))}</label>
              <select class="input" id="sBgVid" data-media-pick="video">${mediaOptions(videoContent(), bgVid)}</select></div>
-           ${bgVid ? `<p class="sl-note">${esc(t('slides.slide.poster_note'))}</p>` : ''}
+           ${bgVid ? `<p class="sl-note">${esc(t('slides.slide.poster_note'))} ${esc(t('slides.video_poster_photo_note'))}</p>` : ''}
            ${(bgId || bgDs || bgVid) ? `<div class="sl-row"><label for="sDim">${esc(t('slides.slide.dim'))}</label>
              <div class="sl-slide"><input type="range" id="sDim" min="0" max="0.9" step="0.05" value="${dim}">
                <input type="number" class="sl-num" id="sDimn" min="0" max="0.9" step="0.05" value="${dim.toFixed(2)}"></div></div>
@@ -2767,7 +2767,7 @@ function renderProps(container) {
                  <option value="cover" ${(e.fit || 'cover') === 'cover' ? 'selected' : ''}>${esc(t('slides.props.fit_cover'))}</option>
                  <option value="contain" ${e.fit === 'contain' ? 'selected' : ''}>${esc(t('slides.props.fit_contain_video'))}</option>
                </select>`)
-            + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.props.video_note'))}</p>`
+            + `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.props.video_note'))} ${esc(t('slides.video_poster_note'))}</p>`
           : `<p style="font-size:12px;color:var(--text-muted)">${esc(t('slides.props.decorative'))}</p>`)
       + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
            <button class="btn btn-secondary btn-sm" id="pFwd">${esc(t('slides.props.forward'))}</button>

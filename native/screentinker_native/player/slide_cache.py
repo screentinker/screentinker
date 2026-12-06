@@ -386,7 +386,7 @@ class SlidePageCache:
 
 
 # ---------------------------------------------------------------------------------------------- serving
-def resolve(url, server, device_id, pages, media_index, media_file):
+def resolve(url, server, device_id, pages, media_index, media_file, poster_index=None, poster_file=None):
     """What the st-slide handler answers for `url` (a full, still percent-encoded st-slide URL):
 
       ("file", path, mime)   serve that file (Qt applies the request's Range itself)
@@ -395,7 +395,8 @@ def resolve(url, server, device_id, pages, media_index, media_file):
       ("fail", why)          nothing sensible to answer
 
     `media_index`: filepath -> MediaEntry of the current payload. `media_file(entry)`: the cached
-    file of that entry at its listed revision, or None.
+    file of that entry at its listed revision, or None. `poster_index` / `poster_file`: the same for
+    the slide videos' first-frame stills (player/video_poster.py), answered as image/jpeg.
     """
     try:
         u = urllib.parse.urlsplit(url)
@@ -436,5 +437,9 @@ def resolve(url, server, device_id, pages, media_index, media_file):
         f = media_file(entry) if entry else None
         if f:
             return ("file", f, entry.mime)
+        poster = (poster_index or {}).get(fp) if not entry else None
+        f = poster_file(poster) if poster and poster_file else None
+        if f:
+            return ("file", f, "image/jpeg")
         return ("redirect", upstream) if server else ("fail", "media not held")
     return ("redirect", upstream) if server else ("fail", "unknown path")

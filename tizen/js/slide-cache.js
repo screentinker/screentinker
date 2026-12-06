@@ -127,10 +127,24 @@
         if (!m || !m.content_id || m.remote_url || !m.filepath) return;
         if (own(out, m.content_id)) return;
         out[m.content_id] = { content_id: m.content_id, content_rev: m.content_rev || 0, mime_type: m.mime_type || '' };
+        /*
+         * A video's first-frame still (server lib/video-poster.js): its own MediaCache entry, keyed
+         * "<id>__poster" and fetched from its own path (like video-plan.js's copies), so it is pruned
+         * the moment the payload stops listing it. Kept at the server's size: scaling it here would
+         * mean decoding it whole on the TV first. Answered to the page as "poster:<id>".
+         */
+        var p = m.poster;
+        if (p && typeof p.filepath === 'string' && p.filepath && !/[\/\\]/.test(p.filepath) && Number(p.rev) > 0) {
+          var key = posterKey(m.content_id);
+          out[key] = { content_id: key, content_rev: Number(p.rev), mime_type: 'image/jpeg',
+            __path: '/api/content/' + encodeURIComponent(m.content_id) + '/poster?rev=' + encodeURIComponent(p.rev) };
+        }
       });
     });
     return out;
   }
+
+  function posterKey(cid) { return cid + '__poster'; }
 
   /* `items` plus the media of their slides, as MediaCache items: what one sweep keeps and fetches. */
   function withMedia(items) {
@@ -139,7 +153,10 @@
     list.forEach(function (it) { if (it && it.content_id) have[it.content_id] = 1; });
     var idx = mediaIndex(items);
     Object.keys(idx).forEach(function (cid) {
-      if (!have[cid]) list.push({ content_id: cid, content_rev: idx[cid].content_rev, mime_type: idx[cid].mime_type, __slide_media: true });
+      if (have[cid]) return;
+      var entry = { content_id: cid, content_rev: idx[cid].content_rev, mime_type: idx[cid].mime_type, __slide_media: true };
+      if (idx[cid].__path) entry.__path = idx[cid].__path;
+      list.push(entry);
     });
     return list;
   }
@@ -367,7 +384,9 @@
     function next(i) {
       if (i >= list.length) return Promise.resolve(any ? files : null);
       var cid = list[i];
-      var h = (typeof cid === 'string' && own(self.mediaById, cid)) ? self.heldMedia(self.mediaById[cid]) : null;
+      // "poster:<id>": the clip's first-frame still, held under its own key (mediaIndex).
+      var key = (typeof cid === 'string' && cid.indexOf('poster:') === 0) ? posterKey(cid.slice(7)) : cid;
+      var h = (typeof key === 'string' && own(self.mediaById, key)) ? self.heldMedia(self.mediaById[key]) : null;
       if (!h) return next(i + 1);
       var k = cid + '|' + h.rev;
       if (self.blobs[k]) { files[cid] = self.blobs[k].blob; any = true; return next(i + 1); }

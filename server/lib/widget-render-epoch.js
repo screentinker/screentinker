@@ -25,5 +25,7 @@
  *   7  behind a login proxy (forward auth in front of the host) that turns a framed page's requests away:
  *      slides report which photos and clips failed, and every other widget page carries the frame
  *      bridge (lib/frame-bridge.js), so a preview can fill them in
+ *   8  slide clips carry their video's first frame as a poster (#1102), so a screen shows a still
+ *      instead of a black box while the clip loads
  */
-module.exports = 7;
+module.exports = 8;

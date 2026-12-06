@@ -28,6 +28,8 @@ import time
 
 import aiohttp
 
+from . import video_poster as VP
+
 log = logging.getLogger("cache")
 
 MAX_CONCURRENT = 3
@@ -90,6 +92,112 @@ class ContentCache:
         except OSError:
             pass
         return None
+
+    # ------------------------------------------------------------------ slide video stills
+    # A slide video's first-frame still (player/video_poster.py), next to its video under the same
+    # id: prune() and delete() take it with the video; cached_file() never returns it (two dots).
+
+    def cached_poster(self, cid, rev, screen_long=0, screen_short=0):
+        """The scaled still of `cid` at `rev`: the copy for this screen when its sides are given, else
+        whichever copy of that revision is there. None when not held."""
+        if not rev or int(rev) <= 0:
+            return None
+        sid = self._safe_id(cid)
+        if screen_long and screen_short:
+            p = os.path.join(self.root, VP.scaled_name(sid, rev, screen_long, screen_short))
+            return p if os.path.isfile(p) and os.path.getsize(p) > 0 else None
+        best = None
+        try:
+            for n in os.listdir(self.root):
+                if VP.is_scaled_of(n, sid, rev):
+                    p = os.path.join(self.root, n)
+                    if os.path.getsize(p) > 0 and (best is None or os.path.getmtime(p) > os.path.getmtime(best)):
+                        best = p
+        except OSError:
+            return None
+        return best
+
+    async def fetch_poster_source(self, session, url, cid, rev):
+        """Download the original still (small: one attempt, no resume) to its source file.
+        Returns the path, or None."""
+        src = os.path.join(self.root, VP.source_name(self._safe_id(cid), rev))
+        part = src + ".part"
+        try:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=120, sock_connect=20, sock_read=60)) as r:
+                if r.status != 200:
+                    log.info("poster %s: HTTP %s", cid, r.status)
+                    return None
+                total = int(r.headers.get("Content-Length") or 0) or None
+                with open(part, "wb") as f:
+                    async for chunk in r.content.iter_chunked(256 * 1024):
+                        f.write(chunk)
+                    f.flush()
+                    os.fsync(f.fileno())
+            size = os.path.getsize(part)
+            if size <= 0 or (total is not None and size != total):
+                raise OSError("incomplete: %s of %s bytes" % (size, total))
+            os.replace(part, src)
+            return src
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+            log.info("poster %s not fetched: %s", cid, e)
+            try:
+                os.unlink(part)
+            except OSError:
+                pass
+            return None
+
+    def install_poster(self, cid, rev, screen_long, screen_short, scale):
+        """Turn the downloaded source into this screen's copy. `scale(src, out)` writes the scaled
+        JPEG to `out` and returns True. Written under a temporary name and renamed, so a crash never
+        leaves a half-written still that would be served. On success the source and every other copy
+        of this id (an older revision, another screen) go; on failure the source goes and the next
+        payload fetches it again. Returns the path, or None."""
+        sid = self._safe_id(cid)
+        src = os.path.join(self.root, VP.source_name(sid, rev))
+        name = VP.scaled_name(sid, rev, screen_long, screen_short)
+        out = os.path.join(self.root, name)
+        tmp = out + ".part"
+        ok = False
+        try:
+            ok = bool(scale(src, tmp)) and os.path.isfile(tmp) and os.path.getsize(tmp) > 0
+            if ok:
+                os.replace(tmp, out)
+        except Exception as e:      # a decoder failure must never reach the download loop
+            log.warning("poster %s could not be scaled: %s", cid, e)
+            ok = False
+        for p in ([tmp, src] if not ok else []):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+        if not ok:
+            return None
+        try:
+            for n in os.listdir(self.root):
+                if VP.is_poster_file_of(n, sid) and n != name:
+                    try:
+                        os.unlink(os.path.join(self.root, n))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        log.info("poster %s@%s scaled for %dx%d", cid, rev, screen_long, screen_short)
+        return out
+
+    def remove_poster_leftovers(self):
+        """At start, nothing in flight yet: drop sources never scaled and half-written copies."""
+        n = 0
+        try:
+            for name in os.listdir(self.root):
+                if VP.is_leftover(name):
+                    try:
+                        os.unlink(os.path.join(self.root, name))
+                        n += 1
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        return n
 
     def read_rev(self, path):
         try:
@@ -267,6 +375,43 @@ class DownloadCoordinator:
             log.exception("download %s crashed", cid)
         finally:
             self.in_flight.discard(cid)
+
+    def ensure_poster(self, cid, rev, url, screen_long, screen_short, scale):
+        """Cache a slide video's first-frame still for this screen (player/video_poster.py). Its own
+        single-flight and backoff, keyed per revision and screen: it never touches the video's
+        download or its ack, and a failure only means the slide has no poster yet. `scale(src, out)`
+        runs in a worker thread (decoding is not for the network loop)."""
+        if not cid or not rev or screen_long <= 0 or screen_short <= 0:
+            return
+        if self.cache.cached_poster(cid, rev, screen_long, screen_short):
+            return
+        key = "poster:%s:%s:%dx%d" % (cid, rev, screen_long, screen_short)
+        if key in self.in_flight or time.monotonic() < self.next_attempt.get(key, 0):
+            return
+        self.in_flight.add(key)
+        asyncio.ensure_future(self._run_poster(key, cid, rev, url, screen_long, screen_short, scale))
+
+    async def _run_poster(self, key, cid, rev, url, screen_long, screen_short, scale):
+        try:
+            async with self._sem:
+                sess = await self._sess()
+                src = await self.cache.fetch_poster_source(sess, url, cid, rev)
+                done = False
+                if src:
+                    loop = asyncio.get_event_loop()
+                    done = bool(await loop.run_in_executor(
+                        None, self.cache.install_poster, cid, rev, screen_long, screen_short, scale))
+            if done:
+                self.failures.pop(key, None)
+                self.next_attempt.pop(key, None)
+            else:
+                n = self.failures.get(key, 0) + 1
+                self.failures[key] = n
+                self.next_attempt[key] = time.monotonic() + min(BACKOFF_BASE_S * (2 ** (n - 1)), BACKOFF_MAX_S)
+        except Exception:
+            log.exception("poster %s crashed", cid)
+        finally:
+            self.in_flight.discard(key)
 
     def forget(self, cid):
         self.failures.pop(cid, None)

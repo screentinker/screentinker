@@ -125,6 +125,18 @@ test('withMedia: a slide\'s held-able media joins the media sweep once; remote a
   assert.equal(items.length, 4);
 });
 
+test('withMedia: a video first-frame still joins the sweep under its own key and path; a bad one does not', () => {
+  const clip = { content_id: 'c-clip', filepath: 'v1.mp4', content_rev: 12, mime_type: 'video/mp4', poster: { filepath: 'stp_a.jpg', rev: 99 } };
+  const out = SlideCache.withMedia([slide({ widget_media: [clip,
+    { content_id: 'c-bad', filepath: 'v2.mp4', content_rev: 1, mime_type: 'video/mp4', poster: { filepath: '../x.jpg', rev: 5 } },
+    { content_id: 'c-zero', filepath: 'v3.mp4', content_rev: 1, mime_type: 'video/mp4', poster: { filepath: 'stp_z.jpg', rev: 0 } }] })]);
+  const poster = out.find((i) => i.content_id === 'c-clip__poster');
+  assert.deepEqual(poster, { content_id: 'c-clip__poster', content_rev: 99, mime_type: 'image/jpeg', __slide_media: true, __path: '/api/content/c-clip/poster?rev=99' });
+  assert.ok(!out.some((i) => i.content_id === 'c-bad__poster' || i.content_id === 'c-zero__poster'));
+  // The clip itself is a plain entry, fetched from /file as before.
+  assert.equal(out.find((i) => i.content_id === 'c-clip').__path, undefined);
+});
+
 // ------------------------------------------------------------------ compose
 
 test('compose: base for what is not held, fonts inlined, held media handed over, #st-end set', () => {
@@ -277,6 +289,23 @@ test('wipe (screen deleted) removes everything', async () => {
   assert.deepEqual(sc.index.pages, {});
   assert.deepEqual(sc.index.fonts, {});
   assert.equal(be.files.size, 0);
+});
+
+test('answerMedia: "poster:<id>" is answered from the held still, under the name the page asked for', async () => {
+  const srv = fakeServer();
+  const be = fakeBackend(srv);
+  be.readBlob = (p, mime) => Promise.resolve({ blob: p, type: mime });
+  const held = { 'c-clip__poster': { rev: 99, size: 2e5 } };
+  const sc = new SlideCache(be, () => fakeMedia(held));
+  sc.setItems([slide({ widget_media: [{ content_id: 'c-clip', filepath: 'v1.mp4', content_rev: 12, mime_type: 'video/mp4', poster: { filepath: 'stp_a.jpg', rev: 99 } }] })]);
+  const files = await sc.answerMedia(['poster:c-clip', 'c-clip']);
+  assert.deepEqual(Object.keys(files), ['poster:c-clip']);
+  assert.deepEqual(files['poster:c-clip'], { blob: 'wgt-private/st-media/c-clip__poster', type: 'image/jpeg' });
+  // A still at another revision is not handed over.
+  held['c-clip__poster'].rev = 98;
+  const stale = new SlideCache(be, () => fakeMedia(held));
+  stale.setItems([slide({ widget_media: [{ content_id: 'c-clip', filepath: 'v1.mp4', content_rev: 12, mime_type: 'video/mp4', poster: { filepath: 'stp_a.jpg', rev: 99 } }] })]);
+  assert.equal(await stale.answerMedia(['poster:c-clip']), null);
 });
 
 test('answerMedia: held media at the listed rev as Blobs (async); nothing else, nothing too big', async () => {
