@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.io.File
 
 /**
  * Which of the two preference stores actually holds this display's identity.
@@ -48,7 +49,7 @@ internal object StoreChoice {
         !secureEverFailed && secure != null && useSecure(secure, plain)
 }
 
-class ServerConfig(context: Context) {
+class ServerConfig(private val context: Context) {
 
     /*
      * ⚠️ TWO STORES, AND THE ONE WE USE IS CHOSEN BY WHAT IS IN IT. #312.
@@ -151,10 +152,66 @@ class ServerConfig(context: Context) {
     val isUsingFallbackStorage: Boolean get() = prefs !== securePrefs
 
     init {
+        importStConfigFile()
         Log.i("ServerConfig", "using ${if (isUsingFallbackStorage) "plain" else "encrypted"} store " +
             "(secure=${StoreChoice.score(secureSnapshot)} plain=${StoreChoice.score(plainSnapshot)}" +
             "${if (encryptedEverFailed()) " secureEverFailed" else ""})")
         reconcileIdentity()
+    }
+
+    /**
+     * Apply a provisioning seed through the same setters the QR admin-extras bundle uses: the
+     * server URL, the one-shot auto-connect flag, and an optional display name. Returns false when
+     * there is no usable URL, in which case nothing is written.
+     */
+    internal fun applyProvisioning(serverUrl: String?, deviceName: String?): Boolean {
+        val url = serverUrl?.trim()?.trimEnd('/')
+        if (url.isNullOrEmpty()) return false
+        this.serverUrl = url
+        setPendingAutoConnect(true)                 // let the setup screen auto-advance to pairing
+        deviceName?.trim()?.takeIf { it.isNotEmpty() }?.let { this.deviceName = it }
+        return true
+    }
+
+    /*
+     * #1116: the ADB / USB counterpart to the device-owner QR flow's `server_url`. An operator who
+     * installed the APK over ADB or from a USB stick drops this file into the app's external files
+     * dir before first launch, and the first ServerConfig built in the first process consumes it.
+     * It is read only when the screen has no identity yet, so a paired or configured screen is
+     * never overwritten. The file is deleted after the attempt, valid or not; a missing, unreadable,
+     * or malformed file changes nothing. Non-http(s) URLs are ignored by StConfig.parse.
+     */
+    private fun importStConfigFile() {
+        val file = try {
+            context.getExternalFilesDir(null)?.let { File(it, StConfig.FILE_NAME) }
+        } catch (e: Exception) {
+            Log.w("ServerConfig", "st-config: external files dir unavailable: ${e.message}")
+            null
+        } ?: return
+        if (!file.isFile) return
+
+        val raw = try {
+            file.readText()
+        } catch (e: Exception) {
+            Log.w("ServerConfig", "st-config: unreadable, ignored: ${e.message}")
+            null
+        }
+        // One-shot: remove it whether it was valid or not, so a later boot cannot reinterpret it.
+        val removed = file.delete()
+        if (raw == null) return
+
+        if (!StConfig.mayApply(serverUrl, deviceId, isPaired)) {
+            Log.i("ServerConfig", "st-config ignored (screen already has an identity; file removed=$removed)")
+            return
+        }
+        val values = StConfig.parse(raw)
+        if (values == null) {
+            Log.w("ServerConfig", "st-config ignored (malformed or non-http(s) server_url; file removed=$removed)")
+            return
+        }
+        if (applyProvisioning(values.serverUrl, values.deviceName)) {
+            Log.i("ServerConfig", "pre-seeded server URL from ${file.path} (file removed=$removed)")
+        }
     }
 
     /*

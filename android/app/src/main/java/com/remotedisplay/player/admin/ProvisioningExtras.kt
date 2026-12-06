@@ -23,12 +23,8 @@ object ProvisioningExtras {
     fun apply(context: Context, intent: Intent?): Boolean {
         return try {
             val extras = extrasBundle(intent) ?: return false
-            val url = extras.getString("server_url")?.trim()?.trimEnd('/')
-            if (url.isNullOrEmpty()) return false
             val cfg = ServerConfig(context)
-            cfg.serverUrl = url
-            cfg.setPendingAutoConnect(true)                 // let the setup screen auto-advance to pairing
-            extras.getString("device_name")?.trim()?.takeIf { it.isNotEmpty() }?.let { cfg.deviceName = it }
+            if (!cfg.applyProvisioning(extras.getString("server_url"), extras.getString("device_name"))) return false
             Log.i(TAG, "Pre-seeded server URL from provisioning bundle")
             true
         } catch (e: Exception) {
