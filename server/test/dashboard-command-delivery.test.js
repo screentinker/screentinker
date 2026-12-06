@@ -45,6 +45,7 @@ const PAYLOADS = {
   set_system_brightness: { level: 0.5 },
   set_screen_timeout: { ms: 60000 },
   upload_logs: {},
+  os_update: { mode: 'security' },
 };
 
 before(async () => {

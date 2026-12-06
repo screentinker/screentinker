@@ -1,0 +1,135 @@
+'use strict';
+
+// Device health and OS updates (lib/device-health.js): what a player's OS report is allowed to
+// store, the warnings it turns into, which policy a screen follows, and when the scheduler may
+// send an OS upgrade. The player side is native/tests/test_os_health.py.
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const H = require('../lib/device-health');
+const caps = require('../lib/player-capabilities');
+const { validateCommand, ALLOWED_COMMANDS, ADMIN_ONLY_COMMANDS } = require('../lib/device-command');
+
+const NOW = 1_800_000_000;
+
+function report(over = {}) {
+  return H.sanitizeHealth({
+    os: 'Debian GNU/Linux 13 (trixie)', kernel: '6.12.47+rpt-rpi-2712',
+    updates: 491, security_updates: 6, security_packages: ['libevent-2.1-7t64', 'gstreamer1.0-libav'],
+    reboot_required: false, power: {}, auto_update_supported: true, checked_at: 1, ...over,
+  });
+}
+
+test('a report is cut down to known, typed, bounded fields', () => {
+  const r = H.sanitizeHealth({
+    os: 'x'.repeat(500), updates: '12', security_updates: -4, evil: '<script>',
+    security_packages: ['ok-pkg', '<img src=x>', 7, ...Array(100).fill('p')],
+    power: { undervoltage_now: 1, extra: true }, reboot_required: 'yes',
+    last_upgrade: { mode: 'rm -rf', state: 'done' },
+  });
+  assert.equal(r.os.length, 80);
+  assert.equal(r.updates, 12);
+  assert.equal(r.security_updates, 0);
+  assert.equal('evil' in r, false);
+  assert.equal(r.security_packages[0], 'ok-pkg');
+  assert.ok(!r.security_packages.includes('<img src=x>'));
+  assert.equal(r.security_packages.length, 50);
+  assert.deepEqual(Object.keys(r.power).sort(), ['soft_temp_limit_now', 'throttled_now', 'throttled_seen', 'undervoltage_now', 'undervoltage_seen']);
+  assert.equal(r.power.undervoltage_now, true);
+  assert.equal(r.reboot_required, false, 'only a real boolean (or 1) counts');
+  assert.equal(r.last_upgrade, null, 'an unknown mode is dropped');
+  assert.equal(H.sanitizeHealth(null), null);
+  assert.equal(H.sanitizeHealth([1, 2]), null);
+  assert.ok(JSON.stringify(H.sanitizeHealth({ os: 'a', security_packages: Array(5000).fill('a'.repeat(100)) })).length < 8000);
+});
+
+test('unknown (null) update counts stay unknown, never "up to date"', () => {
+  const r = H.sanitizeHealth({ updates: null, security_updates: null });
+  assert.equal(r.updates, null);
+  assert.equal(r.security_updates, null);
+  assert.deepEqual(H.healthWarnings(r, NOW, null, NOW), []);
+});
+
+test('warnings: power first, then reboot and updates, then disk and heat', () => {
+  const r = report({ reboot_required: true, power: { undervoltage_now: true } });
+  const w = H.healthWarnings(r, NOW, { storage_free_mb: 200, storage_total_mb: 30000, temperature_c: 84.6 }, NOW);
+  assert.deepEqual(w.map((x) => x.code), ['undervoltage_now', 'low_disk', 'reboot_required', 'os_security_updates', 'hot']);
+  assert.equal(w.find((x) => x.code === 'os_security_updates').count, 6);
+  assert.equal(w.find((x) => x.code === 'os_security_updates').total, 491);
+  assert.equal(w.find((x) => x.code === 'hot').temperature_c, 85);
+});
+
+test('only non-security updates are an info, a past under-voltage a warning', () => {
+  const w = H.healthWarnings(report({ security_updates: 0, power: { undervoltage_seen: true } }), NOW, null, NOW);
+  assert.deepEqual(w.map((x) => [x.code, x.level]), [['undervoltage_seen', 'warn'], ['os_updates', 'info']]);
+});
+
+test('a failed OS upgrade is an error', () => {
+  const w = H.healthWarnings(report({ last_upgrade: { mode: 'all', state: 'failed', exit_code: 100 } }), NOW, null, NOW);
+  assert.equal(w[0].code, 'os_upgrade_failed');
+  assert.equal(w[0].exit_code, 100);
+});
+
+test('a stale report raises nothing (the screen stopped reporting, not "still broken")', () => {
+  const w = H.healthWarnings(report({ reboot_required: true }), NOW - H.STALE_S - 1, null, NOW);
+  assert.deepEqual(w, []);
+});
+
+test('the scheduler installs only for an installing policy with something to install', () => {
+  const r = report();
+  assert.equal(H.osUpdateCommand('notify', r, NOW, NOW), null);
+  assert.deepEqual(H.osUpdateCommand('security', r, NOW, NOW), { mode: 'security' });
+  assert.deepEqual(H.osUpdateCommand('all', r, NOW, NOW), { mode: 'all' });
+  assert.equal(H.osUpdateCommand('security', report({ security_updates: 0 }), NOW, NOW), null);
+  assert.deepEqual(H.osUpdateCommand('all', report({ security_updates: 0 }), NOW, NOW), { mode: 'all' });
+  assert.equal(H.osUpdateCommand('all', null, null, NOW), null, 'no report: never fire blind');
+  assert.equal(H.osUpdateCommand('all', r, NOW - H.STALE_S - 1, NOW), null, 'stale report');
+  assert.equal(H.osUpdateCommand('all', report({ last_upgrade: { mode: 'all', state: 'running' } }), NOW, NOW), null);
+});
+
+function fakeDb(groupRows) {
+  return { prepare: () => ({ all: () => groupRows }) };
+}
+
+test('policy precedence: the screen, then its first group that sets one, then notify at 03:00', () => {
+  assert.deepEqual(H.effectiveOsUpdate(fakeDb([]), { id: 'd' }), { policy: 'notify', time: '03:00', source: 'default' });
+  assert.deepEqual(H.effectiveOsUpdate(fakeDb([{ os_update_policy: 'security', os_update_time: '04:30' }]), { id: 'd' }),
+    { policy: 'security', time: '04:30', source: 'group' });
+  assert.deepEqual(H.effectiveOsUpdate(fakeDb([{ os_update_policy: 'security', os_update_time: '04:30' }]),
+    { id: 'd', os_update_policy: 'all' }), { policy: 'all', time: '04:30', source: 'device' });
+  assert.deepEqual(H.effectiveOsUpdate(fakeDb([{ os_update_policy: 'bogus', os_update_time: '99:99' }, { os_update_policy: 'all', os_update_time: null }]),
+    { id: 'd', os_update_time: '02:15' }), { policy: 'all', time: '02:15', source: 'group' });
+});
+
+test('os_update is allowed, admin-only, validated and gated on system.os_update', () => {
+  assert.ok(ALLOWED_COMMANDS.includes('os_update'));
+  assert.ok(ALLOWED_COMMANDS.includes('os_health_check'));
+  assert.ok(ADMIN_ONLY_COMMANDS.includes('os_update'), 'it installs software as root');
+  assert.equal(validateCommand('os_update', { mode: 'all' }).ok, true);
+  assert.equal(validateCommand('os_update', { mode: 'security', reboot: false }).ok, true);
+  assert.equal(validateCommand('os_update', { mode: 'dist-upgrade' }).ok, false);
+  assert.equal(validateCommand('os_update', { mode: 'all', reboot: 'yes' }).ok, false);
+  assert.equal(validateCommand('os_update', {}).ok, false);
+
+  const undeclaredPi = { client_type: 'pi', platform: 'Linux/Debian 13 (Raspberry Pi 5)' };
+  assert.equal(caps.commandAllowed(undeclaredPi, 'os_update').ok, false, 'in no baseline');
+  const declared = { ...undeclaredPi, capabilities: JSON.stringify(['system.reboot', 'system.os_update']) };
+  assert.equal(caps.commandAllowed(declared, 'os_update').ok, true);
+  assert.equal(caps.commandAllowed(declared, 'os_health_check').ok, true);
+});
+
+test('the native Pi player declares system.os_update only with the helper on an apt system', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../native/screentinker_native/platform/linux/ops.py'), 'utf8');
+  assert.match(src, /if os_updates_supported\(\):\s*\n\s*caps\.append\("system\.os_update"\)/);
+  const helper = require('fs').readFileSync(require('path').join(__dirname, '../../native/packaging/linux/st-helper'), 'utf8');
+  assert.match(helper, /os-upgrade\)/);
+  // The run is its own script: systemd expands ${...} in a unit's command line, which emptied
+  // "${opts[@]}" when the script was inline (apt: "Invalid operation", seen on a Pi 5).
+  assert.doesNotMatch(helper, /systemd-run[^\n]*os-upgrade[\s\S]{0,200}bash -c/);
+  assert.match(helper, /\/usr\/lib\/screentinker-pi\/st-os-upgrade/);
+  const run = require('fs').readFileSync(require('path').join(__dirname, '../../native/packaging/linux/st-os-upgrade'), 'utf8');
+  assert.match(run, /upgrade --with-new-pkgs/, 'never full-upgrade unattended: it may remove packages');
+  assert.doesNotMatch(run, /apt-get[^\n]*full-upgrade/);
+  const build = require('fs').readFileSync(require('path').join(__dirname, '../../native/packaging/linux/build-deb.sh'), 'utf8');
+  assert.match(build, /st-os-upgrade" "\$LIB\/st-os-upgrade"/, 'the .deb ships it');
+});

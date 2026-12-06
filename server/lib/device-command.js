@@ -41,6 +41,13 @@ const ALLOWED_COMMANDS = Object.freeze([
   'set_time', 'set_timezone', 'status_bar', 'block_uninstall', 'unblock_uninstall',
   // #161 device-owner tooling: remote shell (app-UID diagnostics) + push/install an APK from a URL.
   'shell', 'install_apk',
+  /*
+   * OS updates (lib/device-health.js): os_update installs pending OS updates through the player's
+   * root helper (mode 'security' or 'all') and reboots if the OS needs it; os_health_check refreshes
+   * the package lists and re-sends the health report. Gated on system.os_update. os_update is
+   * ADMIN-ONLY below: it installs software as root, the same class as `update`.
+   */
+  'os_update', 'os_health_check',
   // #160 Track-A system control (no device owner): media volume + per-window brightness (Tier 0),
   // system brightness + screen-off timeout (Tier 1 / WRITE_SETTINGS). Panel no-ops if unsupported.
   'set_volume', 'set_brightness', 'set_system_brightness', 'set_screen_timeout',
@@ -235,6 +242,7 @@ function isMeshCommand(type) {
 const ADMIN_ONLY_COMMANDS = Object.freeze([
   'shell', 'install_apk', 'set_server_url',
   'http_request', 'kiosk_unlock', 'unblock_uninstall', 'status_bar', 'set_time', 'update',
+  'os_update',
 ]);
 
 /**
@@ -471,6 +479,13 @@ function validateCommand(type, payload) {
   }
 
   if (type === 'identify') return require('./identify').validate(payload);
+
+  if (type === 'os_update') {
+    const p = payload || {};
+    if (p.mode !== 'security' && p.mode !== 'all') return { ok: false, error: "os_update: mode must be 'security' or 'all'" };
+    if (p.reboot !== undefined && typeof p.reboot !== 'boolean') return { ok: false, error: 'os_update: reboot must be true or false' };
+    return { ok: true };
+  }
 
   if (type === 'camera_view') {
     const p = payload || {};

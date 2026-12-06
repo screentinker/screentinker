@@ -143,7 +143,18 @@ router.post('/', (req, res) => {
 
 // Update group
 router.put('/:id', requireGroupWrite, (req, res) => {
-  const { name, color, sync_enabled, leader_device_id, reboot_schedule, sync_backend } = req.body;
+  const { name, color, sync_enabled, leader_device_id, reboot_schedule, sync_backend, os_update_policy, os_update_time } = req.body;
+  // OS updates for every screen in the group that has no policy of its own (lib/device-health.js).
+  // Validated before anything is written, so a bad value changes nothing.
+  const dh = require('../lib/device-health');
+  const osPolicy = os_update_policy === '' ? null : os_update_policy;
+  const osTime = os_update_time === '' ? null : os_update_time;
+  if (osPolicy !== undefined && osPolicy !== null && !dh.validPolicy(osPolicy)) {
+    return res.status(400).json({ error: "os_update_policy must be 'notify', 'security', 'all' or null" });
+  }
+  if (osTime !== undefined && osTime !== null && !dh.validTime(osTime)) {
+    return res.status(400).json({ error: 'os_update_time must be "HH:MM" (24h) or null' });
+  }
   // Reject an unknown backend rather than storing it: the resolver reads anything unrecognised as
   // 'auto', so a typo would silently give the operator a different protocol from the one they
   // picked, with the UI still showing their typo back to them.
@@ -185,6 +196,8 @@ router.put('/:id', requireGroupWrite, (req, res) => {
     }
     db.prepare('UPDATE device_groups SET reboot_schedule = ? WHERE id = ?').run(val, req.params.id);
   }
+  if (osPolicy !== undefined) db.prepare('UPDATE device_groups SET os_update_policy = ? WHERE id = ?').run(osPolicy, req.params.id);
+  if (osTime !== undefined) db.prepare('UPDATE device_groups SET os_update_time = ? WHERE id = ?').run(osTime, req.params.id);
   if (name) db.prepare('UPDATE device_groups SET name = ? WHERE id = ?').run(name, req.params.id);
   if (color) db.prepare('UPDATE device_groups SET color = ? WHERE id = ?').run(color, req.params.id);
   // #group-sync: enable synchronized playback + optional pinned leader.

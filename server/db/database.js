@@ -3661,6 +3661,19 @@ const migrations = [
   // reads as mains everywhere (dashboard and alerts) regardless of what the board claims. Off by
   // default; the honest boards are handled by the player's EXTRA_PRESENT gate and need no switch.
   "ALTER TABLE devices ADD COLUMN ignore_battery INTEGER NOT NULL DEFAULT 0",
+  // Device health and OS updates (lib/device-health.js). os_health is the latest report a player
+  // sends on device:os-health (pending OS updates, reboot needed, power), as sanitised JSON.
+  // os_update_policy: 'notify' (warn only), 'security' (install security updates automatically) or
+  // 'all' (install everything), at os_update_time (device-local "HH:MM", null = 03:00) with a reboot
+  // if one is needed. NULL on a device inherits its group's policy; no policy at all = 'notify'.
+  // os_update_last_date (device-local YYYY-MM-DD) is the once-per-day guard, like reboot_last_date.
+  "ALTER TABLE devices ADD COLUMN os_health TEXT",
+  "ALTER TABLE devices ADD COLUMN os_health_at INTEGER",
+  "ALTER TABLE devices ADD COLUMN os_update_policy TEXT",
+  "ALTER TABLE devices ADD COLUMN os_update_time TEXT",
+  "ALTER TABLE devices ADD COLUMN os_update_last_date TEXT",
+  "ALTER TABLE device_groups ADD COLUMN os_update_policy TEXT",
+  "ALTER TABLE device_groups ADD COLUMN os_update_time TEXT",
   // Visitor audio sync: per-content multilingual narration tracks (audio + optional WebVTT caption)
   // that a visitor's phone plays in sync with the video on a display. Extends the single-subtitle
   // pattern (#216) to a LIST keyed by (content_id, lang); the single subtitle_url column cannot hold
