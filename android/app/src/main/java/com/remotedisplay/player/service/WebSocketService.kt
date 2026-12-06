@@ -1428,6 +1428,8 @@ class WebSocketService : Service() {
     private fun deviceInfoPayload(): org.json.JSONObject =
         deviceInfo.getDeviceInfo().apply {
             try { put("capture_mode", currentCaptureMode().wire) } catch (_: Throwable) { /* best-effort */ }
+            // What the player actually preloads (MainActivity keeps it current); absent until it ran.
+            com.remotedisplay.player.player.PreloadPolicy.reported?.let { try { put("preload_effective", it) } catch (_: Throwable) {} }
         }
 
     private fun captureScreen(): String? {

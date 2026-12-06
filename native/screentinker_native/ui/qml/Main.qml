@@ -31,6 +31,7 @@ Window {
     Connections {
         target: stage
         function onShowItem(sid, item) { var s = win.surfaces[sid]; if (s) s.show(item); else stage.slotEvent(sid, item.token, "failed", "no surface " + sid) }
+        function onPrepareItem(sid, item) { var s = win.surfaces[sid]; if (s) s.prepare(item) }
         function onClearSurface(sid) { var s = win.surfaces[sid]; if (s) s.clear() }
         function onControl(sid, cmd) { var s = win.surfaces[sid]; if (s) s.control(cmd) }
     }

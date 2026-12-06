@@ -5914,6 +5914,17 @@ migrationStep('preview mode per display', () => {
   try { db.prepare('ALTER TABLE devices ADD COLUMN terminal_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.terminal_enabled added'); } catch (_) { /* present */ }
 });
 
+migrationStep('preload next item per display', () => {
+  // lib/preload-mode.js: 'off', 'images' or 'all'. NULL is "Standard": the player keeps what it did
+  // before this setting existed. Nothing is filled in for existing screens, on purpose: what
+  // "before" means depends on the player, and a filled-in value would pin a screen to it forever.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN preload_mode TEXT').run(); console.log('[migrate] devices.preload_mode added'); } catch (_) { /* present */ }
+  // What the player reports it actually does (device_info.preload_effective), which is less than the
+  // chosen stage on a device with little memory. NULL = a player that does not report it: the
+  // dashboard then says nothing. capture_mode style.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN preload_effective TEXT').run(); console.log('[migrate] devices.preload_effective added'); } catch (_) { /* present */ }
+});
+
 migrationStep('data source images', () => {
   /*
    * #940 (lib/data-sources/images.js): image URLs in a data source, downloaded by the server and

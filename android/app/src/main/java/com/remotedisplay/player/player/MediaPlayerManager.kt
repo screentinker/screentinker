@@ -189,13 +189,18 @@ class MediaPlayerManager(
     private val webRendererGone: (WebView) -> Unit = { dead -> replaceDeadWebView(dead) }
 
     private fun replaceDeadWebView(dead: WebView) {
+        // The preload WebView shares the renderer: dropped, never replaced (the next item rebuilds it).
+        if (dead === spareWebView) {
+            spareWebView = null; spareBase = null; spareFailed = false
+            (dead.parent as? android.view.ViewGroup)?.removeView(dead)
+        }
         if (dead !== youtubeWebView) { com.remotedisplay.player.util.WebViewSupport.discardDead(dead); return }
         val parent = dead.parent as? android.view.ViewGroup
         val fresh = try { WebView(context) } catch (t: Throwable) { Log.e("MediaPlayerManager", "replacement WebView failed: ${t.message}"); null }
         if (parent != null && fresh != null) {
             // The replacement must handle the NEXT renderer death itself: until the next full-screen
             // item configured it, a second crash found it unhandled and Chromium killed the app.
-            com.remotedisplay.player.util.WebViewSupport.configure(fresh, "Fullscreen", webLoadState, webRendererGone)
+            configureFullscreen(fresh, "Fullscreen")
             fresh.id = dead.id
             fresh.visibility = dead.visibility
             parent.addView(fresh, parent.indexOfChild(dead), dead.layoutParams)
@@ -256,7 +261,128 @@ class MediaPlayerManager(
          * started straight into a zone layout or a PiP crashed on the first renderer death, even
          * though every zone handled it. Configured here, before anything else can create a renderer.
          */
-        youtubeWebView?.let { com.remotedisplay.player.util.WebViewSupport.configure(it, "Fullscreen", webLoadState, webRendererGone) }
+        youtubeWebView?.let { configureFullscreen(it, "Fullscreen") }
+    }
+
+    /*
+     * Every full-screen WebView is configured through here: its load state reaches the playlist only
+     * while it IS the full-screen one, so the preload WebView building the next slide (spareWebView)
+     * can never report a failed load against the item on screen. The lambda captures the view, so
+     * after a swap each one routes correctly with no reconfiguration.
+     */
+    private fun configureFullscreen(wv: WebView, tag: String) {
+        com.remotedisplay.player.util.WebViewSupport.configure(wv, tag,
+            { ok -> if (wv === youtubeWebView) { webLoadState(ok) } else if (wv === spareWebView) { spareFailed = !ok } },
+            webRendererGone)
+    }
+
+    // ---------------------------------------------------------------- preload the next item
+    // (docs/player-preload.md, PreloadPolicy). Driven by MainActivity.preloadNext; all main thread.
+
+    /*
+     * The next slide, built ahead in a second WebView under the full-screen one, INVISIBLE (laid out
+     * at full size so the slide fits itself, but never drawn). Loaded with the hold fragment
+     * (WidgetUrls.holdFragment, server lib/slide-render.js HOLD_SCRIPT): entrances, exits and clips
+     * wait. showWidget swaps it in and calls window.__stGo(end). One page at most.
+     */
+    private var spareWebView: WebView? = null
+    private var spareBase: String? = null      // the render URL without its fragment
+    // The page being built failed to load (configure hides it and retries): it is not swapped in, so
+    // the normal load path shows the item and reports the failure as it always did.
+    private var spareFailed = false
+
+    fun prerenderSlide(base: String, holdFragment: String) {
+        val main = youtubeWebView ?: return
+        val parent = main.parent as? android.view.ViewGroup ?: return
+        if (spareBase == base && spareWebView != null) return
+        val wv = spareWebView ?: try {
+            WebView(context).also { fresh ->
+                configureFullscreen(fresh, "Preload")
+                fresh.visibility = android.view.View.INVISIBLE
+                parent.addView(fresh, parent.indexOfChild(main), main.layoutParams)
+                spareWebView = fresh
+            }
+        } catch (t: Throwable) { Log.w("MediaPlayerManager", "preload WebView failed: ${t.message}"); return }
+        spareBase = base
+        spareFailed = false
+        wv.visibility = android.view.View.INVISIBLE
+        wv.loadUrl(base + holdFragment)
+        Log.i("MediaPlayerManager", "Building the next slide ahead: $base")
+    }
+
+    /** Forget the page being built; [destroy] also frees the second WebView (stage off, release). */
+    fun dropSpare(destroy: Boolean = false) {
+        val wv = spareWebView
+        spareBase = null
+        spareFailed = false
+        if (wv == null) return
+        if (destroy) {
+            spareWebView = null
+            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+            try { wv.destroy() } catch (_: Throwable) {}
+        } else {
+            try { wv.loadUrl("about:blank") } catch (_: Throwable) {}
+        }
+    }
+
+    /*
+     * Show the page built ahead for [url] if there is one: the two WebViews trade places (and the
+     * layout id, which MainActivity and the wall renderer look the full-screen one up by), the
+     * prepared page starts with the end the playlist named, the old one becomes the next spare.
+     * Returns false when nothing was prepared for this URL.
+     */
+    private fun swapInSpare(url: String): Boolean {
+        val spare = spareWebView ?: return false
+        val main = youtubeWebView ?: return false
+        if (spareBase == null || url.substringBefore('#') != spareBase || spareFailed) return false
+        val end = Regex("(?:^|[#&])st-end=(\\d{10,16})(?:&|$)").find(url.substringAfter('#', ""))?.groupValues?.get(1) ?: "0"
+        val mainId = main.id
+        main.id = android.view.View.NO_ID
+        spare.id = mainId
+        spare.visibility = android.view.View.VISIBLE
+        main.visibility = android.view.View.INVISIBLE
+        try { main.loadUrl("about:blank") } catch (_: Throwable) {}
+        youtubeWebView = spare
+        spareWebView = main
+        spareBase = null
+        spareFailed = false
+        // Bridges were installed on the other view; each show path re-installs what it needs.
+        youtubeBridgeInstalled = false
+        bundleBridgeInstalled = false
+        chimeBridgeInstalled = false
+        spare.evaluateJavascript("window.__stGo&&window.__stGo($end)", null)
+        Log.i("MediaPlayerManager", "Showing the slide built ahead: ${url.substringBefore('#')}")
+        return true
+    }
+
+    // The next image, decoded ahead off the main thread. showImage takes it when the file matches.
+    private var warmImagePath: String? = null
+    private var warmImage: Bitmap? = null
+    private var warmImageSeq = 0
+
+    fun preloadImage(file: File) {
+        val path = file.absolutePath
+        if (warmImagePath == path) return
+        val seq = ++warmImageSeq
+        warmImagePath = path
+        warmImage = null
+        val (w, h) = decodeBox()
+        Thread {
+            val bmp = try { ImageLoader.decodeFile(file, w, h) } catch (_: Throwable) { null }
+            mainHandler.post { if (seq == warmImageSeq && warmImagePath == path) warmImage = bmp }
+        }.start()
+    }
+
+    private fun takeWarmImage(file: File): Bitmap? {
+        val bmp = if (warmImagePath == file.absolutePath) warmImage else null
+        warmImagePath = null; warmImage = null; warmImageSeq++
+        return bmp
+    }
+
+    /** Everything prepared ahead goes (the stage was lowered, the playlist changed). */
+    fun dropPreloads(destroySpare: Boolean = false) {
+        dropSpare(destroySpare)
+        warmImagePath = null; warmImage = null; warmImageSeq++
     }
 
     // Build a player with the shared end/error listener so BOTH the active and the preload player
@@ -723,7 +849,7 @@ class MediaPlayerManager(
 
         youtubeWebView?.apply {
             // configure() leaves it transparent (#660): the letterbox shows what is behind it.
-            com.remotedisplay.player.util.WebViewSupport.configure(this, "YouTube", webLoadState, webRendererGone)
+            configureFullscreen(this, "YouTube")
             // Installed once; it takes effect from the next page load, which is the one below.
             if (!youtubeBridgeInstalled) { addJavascriptInterface(YoutubeBridge(), PlayToEnd.BRIDGE); youtubeBridgeInstalled = true }
             // Load via an embed wrapper with a valid youtube.com origin (Error 153 fix).
@@ -795,6 +921,15 @@ class MediaPlayerManager(
         Log.i("MediaPlayerManager", "Showing widget: $url")
         mountGeneration++
         stopLiveInputIfPlaying()
+        // The next slide was built ahead (prerenderSlide): show that page instead of loading this one.
+        if (swapInSpare(url)) {
+            currentType = MediaType.WIDGET
+            currentWidgetUrl = url
+            playerView.visibility = android.view.View.GONE
+            imageView.visibility = android.view.View.GONE
+            exoPlayer?.stop()
+            return
+        }
         currentType = MediaType.WIDGET
         currentWidgetUrl = url
 
@@ -805,7 +940,7 @@ class MediaPlayerManager(
         exoPlayer?.stop()
 
         youtubeWebView?.apply {
-            com.remotedisplay.player.util.WebViewSupport.configure(this, "Widget", webLoadState, webRendererGone)
+            configureFullscreen(this, "Widget")
             if (!chimeBridgeInstalled) {
                 // Asked at the moment of each call: only a widget render page on screen now, on a
                 // screen that may be heard (QueueChimeBridge: this WebView also shows YouTube and bundles).
@@ -1146,7 +1281,8 @@ class MediaPlayerManager(
     fun showImage(file: File, transition: TransitionSpec? = null) {
         clearImageAsVideoState()
         Log.i("MediaPlayerManager", "Showing image: ${file.absolutePath}")
-        val bitmap = decodeBox().let { (w, h) -> ImageLoader.decodeFile(file, w, h) }
+        // Decoded ahead (preloadImage) when this was the next item; otherwise decoded now, as before.
+        val bitmap = takeWarmImage(file) ?: decodeBox().let { (w, h) -> ImageLoader.decodeFile(file, w, h) }
         if (bitmap == null) {
             Log.w("MediaPlayerManager", "Skipping unloadable image: ${file.name}")
             onImageError?.invoke()
@@ -1204,6 +1340,7 @@ class MediaPlayerManager(
     }
 
     fun release() {
+        dropPreloads(destroySpare = true)
         liveInput?.release(); liveInput = null
         coverBitmap = null
         mainHandler.removeCallbacks(stallTick)

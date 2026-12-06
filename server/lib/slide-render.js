@@ -665,6 +665,97 @@ function exitFitTime(slide) {
 }
 
 /*
+ * HOLD: a slide built ahead, out of sight (docs/player-preload.md). ES5, like every script here.
+ *
+ * A player that prepares the NEXT slide while the current one plays loads it with `st-hold` in the
+ * render URL's fragment (never sent to a server, so the page and its media are found in every cache
+ * exactly as before). The page then lays itself out, shows each clip's poster frame and keeps the
+ * clock running, but holds everything that would otherwise be over or under way by the time it is
+ * shown: entrances and exits are paused at their first frame, and no clip plays.
+ *
+ *   st-hold          clips do not even load (the "images only" stage: memory and bandwidth stay
+ *                    with the slide on screen). Each <video> loses its src until shown.
+ *   st-hold=media    clips load and stop at their first frame (the "images and videos" stage).
+ *
+ * The player shows the page and calls window.__stGo(end), end being the epoch ms it will replace the
+ * slide at (0 or absent: no exit), exactly what `st-end` carries on a normal load. A fragment change
+ * would reload the page (EXIT_SCRIPT), so the player never changes it here.
+ *
+ * Without `st-hold` this does nothing, so every player that does not ask behaves as before; a player
+ * that asks of a page from before this existed simply gets a slide that already started.
+ */
+const HOLD_SCRIPT = `<script>
+(function () {
+  var m = /(?:^|[#&])st-hold(?:=(media))?(?:&|$)/.exec(location.hash || '');
+  if (!m) return;
+  var keepMedia = m[1] === 'media', root = document.documentElement, onGo = [];
+  window.__stHold = true;
+  window.__stOnGo = function (fn) { onGo.push(fn); };
+  root.className += ' st-hold';
+  function stop(ev) {
+    var v = ev.target;
+    if (window.__stHold && v && v.tagName === 'VIDEO') { try { v.pause(); } catch (e) {} }
+  }
+  try { document.addEventListener('play', stop, true); } catch (e) {}
+  var obs = null;
+  function strip(v) {
+    if (keepMedia || v.__stSrc !== undefined) return;
+    v.__stSrc = v.getAttribute('src');
+    v.__stAuto = v.autoplay;
+    v.autoplay = false;
+    v.setAttribute('preload', 'none');
+    if (v.__stSrc !== null) v.removeAttribute('src');
+  }
+  if (!keepMedia && window.MutationObserver) {
+    obs = new MutationObserver(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var added = list[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          var n = added[j];
+          if (n.nodeType !== 1) continue;
+          if (n.tagName === 'VIDEO') strip(n);
+          else if (n.getElementsByTagName) { var vs = n.getElementsByTagName('video'); for (var k = 0; k < vs.length; k++) strip(vs[k]); }
+        }
+      }
+    });
+    obs.observe(root, { childList: true, subtree: true });
+  }
+  function hidden(el) {
+    for (var n = el; n && n.nodeType === 1; n = n.parentNode) if ((' ' + n.className + ' ').indexOf(' vh ') >= 0) return true;
+    return false;
+  }
+  window.__stGo = function (end) {
+    if (!window.__stHold) return;
+    window.__stHold = false;
+    if (obs) { try { obs.disconnect(); } catch (e) {} }
+    try { document.removeEventListener('play', stop, true); } catch (e) {}
+    root.className = (' ' + root.className + ' ').replace(' st-hold ', ' ').replace(/^\\s+|\\s+$/g, '');
+    var vs = document.getElementsByTagName('video');
+    for (var i = 0; i < vs.length; i++) {
+      var v = vs[i];
+      try {
+        if (v.__stSrc !== undefined) {
+          v.setAttribute('preload', 'auto');
+          // security-ok(url-sink): __stSrc is this clip's own src attribute, taken off it on hold and put back unchanged
+          if (v.__stSrc !== null) v.setAttribute('src', v.__stSrc);
+          // A clip an element condition hides (class vh) does not autoplay on load: the condition
+          // script plays it once it is shown, so it never runs out of sight until the next tick.
+          v.autoplay = v.__stAuto !== false && !hidden(v);
+          delete v.__stSrc;
+          if (v.load) v.load();
+        }
+        // Not a clip an element condition hides (class vh): it stays paused until shown.
+        if (v.autoplay && !hidden(v)) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      } catch (e) { /* this clip stays on its poster */ }
+    }
+    var e = Number(end) > 0 ? String(Math.round(Number(end))) : '';
+    for (var j = 0; j < onGo.length; j++) { try { onGo[j](e); } catch (x) {} }
+  };
+})();
+</script>
+<style>html.st-hold *, html.st-hold *::before, html.st-hold *::after { animation-play-state:paused !important; }</style>`;
+
+/*
  * ⚠️ EXITS, ARMED FROM THE END THE PLAYER NAMES. ES5, like every script in this document.
  *
  * The player appends `st-end=<epoch ms>` to the render URL's FRAGMENT: the moment it will replace
@@ -694,6 +785,10 @@ const EXIT_SCRIPT = `<script>
   try {
     window.addEventListener('hashchange', function () { if (endOf() !== end) location.reload(); });
   } catch (e) { /* no reload on re-show: the slide still played once */ }
+  // Built ahead (HOLD_SCRIPT): the end is named when the slide is shown, and counted from then.
+  if (window.__stHold && window.__stOnGo) { window.__stOnGo(arm); return; }
+  arm(end);
+  function arm(end) {
   if (!end) return;
   var left = (Number(end) - Date.now()) / 1000;
   if (!(left > 0) || left > 86400) return;
@@ -722,6 +817,7 @@ const EXIT_SCRIPT = `<script>
       s.animationTimingFunction = has ? s.animationTimingFunction + ', ' + ease : ease;
       s.animationFillMode = has ? s.animationFillMode + ', forwards' : 'forwards';
     } catch (e) { /* this element keeps its entrance only */ }
+  }
   }
 })();
 </script>`;
@@ -1806,7 +1902,10 @@ function renderSlideHtml(rawConfig, opts = {}) {
   @keyframes st-slide-d-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateY(26%) } }
   @keyframes st-zoom-out    { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:scale(.86) } }
   @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}
-</style></head>
+</style>${
+  // Only a slide with something to hold: an entrance, an exit or a clip, and still in the head, so
+  // it sees every clip the parser adds. Every other slide renders byte for byte as before.
+  bgVideoUrl || slide.elements.some((e) => e.motion || e.exit || e.kind === 'video') ? HOLD_SCRIPT : ''}</head>
 <body><div class="stage"${hasVis
     // security-ok(server-html-interp): a zone matched by TZ_RE and a JSON object of data values, both escapeHtml'd into attributes; the page only compares them
     ? ` data-st-tz="${escapeHtml(visTz)}" data-st-vv="${escapeHtml(JSON.stringify(visValues))}"` : ''}${liveTz
@@ -1827,7 +1926,7 @@ module.exports = {
   CLOCK_FORMATS, DATE_FORMATS, QR_EC, IMAGE_FITS,
   MAX_ELEMENTS, MAX_FIELD_CHARS, MAX_FIELDS, MAX_SLIDE_VIDEOS,
   normalizeSlide, settleTime, exitFitTime, renderSlideHtml, interpolateDataSources,
-  EXIT_ANIMATIONS, EXIT_SCRIPT,
+  EXIT_ANIMATIONS, EXIT_SCRIPT, HOLD_SCRIPT,
   GRADIENT_TYPES, fillCss, gradientPaint,
   // Exported for tests: the QR matrix and the constant script are the two pieces whose properties
   // have to be asserted directly rather than inferred from a rendered document.

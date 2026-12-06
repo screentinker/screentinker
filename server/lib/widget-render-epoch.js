@@ -27,5 +27,7 @@
  *      bridge (lib/frame-bridge.js), so a preview can fill them in
  *   8  slide clips carry their video's first frame as a poster (#1102), so a screen shows a still
  *      instead of a black box while the clip loads
+ *   9  slides that move or play a clip carry HOLD_SCRIPT, and the exit script counts from the shown
+ *      moment, so a player that preloads can build the next slide ahead (docs/player-preload.md)
  */
-module.exports = 8;
+module.exports = 9;

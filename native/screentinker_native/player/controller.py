@@ -657,6 +657,18 @@ class PlaylistController:
             return self._ordered_scan(-1)
         return PL.first_playable_or_stale(len(self.items), self._playable_now, self._playable_stale)
 
+    def peek_next(self):
+        """The item next() will most likely play, for preloading it (logic/preload.py), or None.
+        Sequential order only: shuffle and weighted draw from a bag, and peeking must not consume it.
+        Best effort: a schedule window or a download can still change the pick at the boundary, which
+        only means the prepared item is not used."""
+        if self.playback_order != "sequential" or self.held or self.frozen or self.pending_items is not None:
+            return None
+        if not 0 <= self.current_index < len(self.items):
+            return None
+        idx = PL.next_playable_or_stale(len(self.items), self.current_index, self._playable_now, self._playable_stale)
+        return self.items[idx] if idx >= 0 and idx != self.current_index else None
+
     def _next_playable(self, frm):
         if self.playback_order in ("shuffle", "weighted"):
             return self._ordered_scan(frm)

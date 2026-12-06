@@ -124,6 +124,7 @@ class _Stage:
         self.muted = False
         self.showItem = _Sig()
         self.clearSurface = _Sig()
+        self.prepareItem = _Sig()   # preload the next item (engine._preload_next)
 
     def set(self, name, value):
         setattr(self, name, value)

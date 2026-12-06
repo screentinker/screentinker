@@ -352,7 +352,7 @@ function applyDeviceInfo(deviceId, di) {
   } catch (_) { /* incident feed is best-effort */ }
   db.prepare(`UPDATE devices SET android_version = ?, app_version = ?, screen_width = ?, screen_height = ?, render_width = ?, render_height = ?,
     ota_status = ?, ota_target_version = ?, ota_attempts = ?, tier = ?, foreign_device_owner = ?,
-    can_write_settings = ?, accessibility_enabled = ?, overlay_granted = ?, capture_mode = ?, wifi_mode = ?,
+    can_write_settings = ?, accessibility_enabled = ?, overlay_granted = ?, capture_mode = ?, wifi_mode = ?, preload_effective = ?,
     media_volume = ?, system_brightness = ?, window_brightness = ?, screen_off_timeout_ms = ?, ota_updated_at = strftime('%s','now') WHERE id = ?`)
     .run(di.android_version, di.app_version, px(di.screen_width), px(di.screen_height), px(di.render_width), px(di.render_height),
       di.ota_status ?? 'none', di.ota_target_version ?? null, di.ota_attempts ?? 0,
@@ -362,6 +362,8 @@ function applyDeviceInfo(deviceId, di) {
       ['projection', 'accessibility', 'view', 'none'].includes(di.capture_mode) ? di.capture_mode : null,
       // #720: same rule — an older player has no wifi_mode and must stay NULL (lib/device-wifi.js).
       require('../lib/device-wifi').cleanMode(di.wifi_mode),
+      // Preload the next item: what the player does, not what was chosen. Absent stays NULL.
+      require('../lib/preload-mode').parsePreloadMode(di.preload_effective) || null,
       num(di.media_volume), num(di.system_brightness), num(di.window_brightness), num(di.screen_off_timeout_ms),
       deviceId);
 }
@@ -877,7 +879,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
    * query.
    */
   const device = db.prepare(`SELECT r.playlist_id AS playlist_id, r.source AS playlist_source,
-      r.layout_id AS layout_id, d.orientation, d.background_color, d.native_video, d.wall_id, d.timezone, d.reported_timezone,
+      r.layout_id AS layout_id, d.orientation, d.background_color, d.native_video, d.preload_mode, d.wall_id, d.timezone, d.reported_timezone,
       d.triggers_accept_http, d.triggers_accept_udp, d.trigger_secret, d.trigger_http_port,
       d.trigger_udp_port, d.trigger_multicast_group, d.trigger_clear_all_token,
       d.local_api_enabled, d.local_api_secret,
@@ -1371,7 +1373,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
     const vv = require('../lib/video-variants');
     for (const list of Object.values(attract_playlists || {})) vv.stampSlideMedia(list, device, { lazy: !opts.forecast });
   } catch (_) { /* keep the originals */ }
-  const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video), attract_playlists, attract_workspaces });
+  const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video), preload_mode: require('../lib/preload-mode').parsePreloadMode(device && device.preload_mode) || null, attract_playlists, attract_workspaces });
   /*
    * A last-playlist cache is not offline scheduling: it cannot select a
    * playlist that has not become active yet, and it inevitably resurrects
@@ -1670,7 +1672,7 @@ function perOriginShaderSources(items, deviceWs) {
   return Object.keys(out).length ? out : null;
 }
 
-function assemblePayload({ assignments, layout, orientation, background_color, workspace_id, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints, native_video, attract_playlists, attract_workspaces }) {
+function assemblePayload({ assignments, layout, orientation, background_color, workspace_id, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints, native_video, preload_mode, attract_playlists, attract_workspaces }) {
   let a = Array.isArray(assignments) ? assignments : [];
   /*
    * ⚠️ PER-ORIGIN, for corporate payloads. An item tagged __origin_ws (head office's content on a
@@ -1725,6 +1727,10 @@ function assemblePayload({ assignments, layout, orientation, background_color, w
     // on: a screen that never opted in gets a byte-identical payload to the previous release
     // (playlist-layout / device-simulate-equivalence pin that), and the player reads absent as off.
     ...(native_video ? { native_video: true } : {}),
+    // Preload the next item (lib/preload-mode.js). Sent ONLY when an operator chose a stage: a
+    // screen left on "Standard" gets the previous release's exact payload, and every player reads
+    // absent as "keep doing what you did before".
+    ...(preload_mode ? { preload_mode } : {}),
     /*
      * #1006: { [playlistId]: items } for the idle attract loop of an interactive kiosk item.
      * Top-level like triggers, so editing the attract playlist never restarts playback (#234), and
@@ -4290,6 +4296,7 @@ module.exports.applyPreviewMode = applyPreviewMode;
 module.exports.attachDataSourceBag = attachDataSourceBag;   // the dashboard preview's campaign (#977)
 module.exports.validateDeviceToken = validateDeviceToken;
 module.exports.__applyHardwareIdentity = applyHardwareIdentity;
+module.exports.__applyDeviceInfo = applyDeviceInfo;
 module.exports.__hasPendingOffline = (deviceId) => pendingOfflines.has(deviceId);
 module.exports.__refreshWidgetRevs = refreshWidgetRevs;
 module.exports.__pendingOfflineCount = () => pendingOfflines.size;

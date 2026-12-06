@@ -421,7 +421,7 @@ class MainActivity : AppCompatActivity() {
                 // Audience counts are attributed to what is on screen — every item, including ones
                 // left out of proof-of-play (log_play=0), which is why this is not the onPlayLog hook.
                 audience?.setItem(if (item?.contentId?.isNotEmpty() == true) "content" else "widget", item?.contentId?.ifEmpty { item.widgetId } )
-                item?.let { playItem(it) }
+                item?.let { playItem(it); schedulePreloadNext() }
             },
             // #74/#75: clear the last frame when going idle (else a now-filtered item lingers on screen)
             onPlaylistEmpty = { audience?.setItem("none", null); attract?.disarm(); kiosk?.hide(); if (::mediaPlayer.isInitialized) mediaPlayer.stop(); showStatus(getString(R.string.waiting_for_content)) },
@@ -705,6 +705,8 @@ class MainActivity : AppCompatActivity() {
                     if (::mediaPlayer.isInitialized) {
                         mediaPlayer.setNativeVideo(cached.optBoolean("native_video", false))
                     }
+                    // The cached payload is a live one: absent = Standard, as on line.
+                    com.remotedisplay.player.player.PreloadPolicy.fromPayload(cached, false)?.let { setPreloadStage(it) }
                     // #74/#75: restore the cached effective timezone too (offline schedules)
                     playlistController.setTimezone(if (cached.isNull("timezone")) null else cached.optString("timezone", "").ifEmpty { null })
                     // #1006: the attract playlists ride the cached payload, so the loop works offline.
@@ -1448,6 +1450,9 @@ class MainActivity : AppCompatActivity() {
             // offline-schedule state (deviceSocket offlineStatePayload) is a subset of the payload
             // that never carries it, so it is tagged in driveOfflinePlan and leaves the setting alone.
             if (!data.optBoolean(OFFLINE_STATE_TAG, false) && ::mediaPlayer.isInitialized) mediaPlayer.setNativeVideo(data.optBoolean("native_video", false))
+            // Preload the next item: sent only when an operator chose a stage, so absent is Standard;
+            // an offline-schedule state never carries it and leaves it alone (PreloadPolicy.fromPayload).
+            com.remotedisplay.player.player.PreloadPolicy.fromPayload(data, data.optBoolean(OFFLINE_STATE_TAG, false))?.let { setPreloadStage(it) }
 
             // Check for multi-zone layout
             val layoutObj = if (data.isNull("layout")) null else data.optJSONObject("layout")
@@ -2047,6 +2052,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /*
+     * Preload the next item (PreloadPolicy, docs/player-preload.md). `preloadStage` is what the last
+     * live payload said (absent = Standard), honoured as chosen. preloadNext runs a moment after
+     * each full-screen item starts, so the item on screen loads first.
+     */
+    private var preloadStage = com.remotedisplay.player.player.PreloadPolicy.Stage.STANDARD
+    private val preloadNextRunnable = Runnable { preloadNext() }
+
+    private fun setPreloadStage(stage: com.remotedisplay.player.player.PreloadPolicy.Stage) {
+        preloadStage = stage
+        val eff = com.remotedisplay.player.player.PreloadPolicy.effective(stage)
+        reportPreload(com.remotedisplay.player.player.PreloadPolicy.wire(eff))
+        if (::mediaPlayer.isInitialized && !com.remotedisplay.player.player.PreloadPolicy.warmsImages(eff)) mediaPlayer.dropPreloads(destroySpare = true)
+    }
+
+    // device_info.preload_effective: register carries it, and a change is sent at once (the stage
+    // arrives with the payload, after register), so the dashboard's note is current.
+    private fun reportPreload(wire: String) {
+        val P = com.remotedisplay.player.player.PreloadPolicy
+        if (P.reported == wire) return
+        P.reported = wire
+        try { wsService?.reportInfoNow() } catch (_: Throwable) {}
+    }
+
+    private fun schedulePreloadNext() {
+        handler.removeCallbacks(preloadNextRunnable)
+        handler.postDelayed(preloadNextRunnable, 1500L)
+    }
+
+    private fun preloadNext() {
+        val P = com.remotedisplay.player.player.PreloadPolicy
+        val eff = P.effective(preloadStage)
+        if (!P.warmsImages(eff) || !::mediaPlayer.isInitialized || !::playlistController.isInitialized) return
+        // A wall or a synced group has its own boundary (and its own clip double buffer); a zone
+        // layout renders elsewhere; a kiosk session owns the screen.
+        if ((::wallController.isInitialized && wallController.isActive) ||
+            (::groupSchedule.isInitialized && groupSchedule.isActive) || playlistController.isFollower) {
+            reportPreload(P.wire(com.remotedisplay.player.player.PreloadPolicy.Stage.OFF))   // so the dashboard can say why
+            return
+        }
+        reportPreload(P.wire(eff))
+        val next = playlistController.peekNextItem()
+        if (next == null) { mediaPlayer.dropPreloads(); return }
+        if (next.isWidget) {
+            if (next.widgetType == "slide" && !next.widgetId.isNullOrEmpty()) {
+                mediaPlayer.prerenderSlide(widgetRenderBase(next),
+                    com.remotedisplay.player.util.WidgetUrls.holdFragment(next.widgetPanel, P.warmsVideo(eff)))
+            } else mediaPlayer.dropSpare()
+            return
+        }
+        mediaPlayer.dropSpare()
+        if (next.isRemote) return
+        val file = contentCache.getCachedFile(next.contentId) ?: return
+        when {
+            // Not when a server-made video variant would show it instead (playFile).
+            next.mimeType.startsWith("image/") && !(next.imageAsVideoRevision > 0L && next.transition == null) -> mediaPlayer.preloadImage(file)
+            P.warmsVideo(eff) && MediaKind.playsAsClip(next.mimeType) -> mediaPlayer.preloadVideo(file)
+        }
+    }
+
+    // A widget's render URL without the fragment: what playItem loads, and what a slide built ahead is matched by.
+    private fun widgetRenderBase(item: PlaylistItem): String =
+        "${config.serverUrl}/api/widgets/${item.widgetId}/render" +
+            (if (config.deviceId.isNotEmpty()) "?device=" + android.net.Uri.encode(config.deviceId) else "?d=") +
+            "&rev=${item.widgetRev}" +
+            com.remotedisplay.player.util.WidgetUrls.transparentParam(item.transparentBg)
+
     private fun playItem(item: PlaylistItem) {
         // Suspended: nothing plays and the card stays. A retry, a fault skip or a group/wall tick can
         // still ask the controller for an item, so stop it again (after it returns) rather than
@@ -2090,10 +2162,7 @@ class MainActivity : AppCompatActivity() {
         if (item.isWidget) {
             // rev makes the URL change when — and only when — the widget's content changed, so an
             // edit reloads while an untouched widget still hits the no-flash reuse path.
-            val url = "${config.serverUrl}/api/widgets/${item.widgetId}/render" +
-                (if (config.deviceId.isNotEmpty()) "?device=" + android.net.Uri.encode(config.deviceId) else "?d=") +
-                "&rev=${item.widgetRev}" +
-                com.remotedisplay.player.util.WidgetUrls.transparentParam(item.transparentBg) +
+            val url = widgetRenderBase(item) +
                 // st-end: when the controller will move on, so a slide's exits land before the cut.
                 // Never in a wall or a synced group: the shared tick ends the item there, and every
                 // screen of it has to look the same.
