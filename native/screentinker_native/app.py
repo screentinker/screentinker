@@ -100,6 +100,7 @@ class App:
             self.config.server_url = args.server
         self.qt = QGuiApplication.instance()
         self._operator_exit = False     # the on-screen "Exit player" was chosen (see run())
+        self._reexec = None             # argv to exec after Qt exits: restart into an upgraded package
         self._post = _UiPost()
         self.stage = Stage(self)
         self.cache = ContentCache(os.path.join(self.config.state_dir, "content"))
@@ -207,7 +208,8 @@ class App:
         self.downloads = DownloadCoordinator(self.cache, lambda: self.config.server_url,
                                              lambda cid, ok: self.on_ui(lambda: self.engine.on_download_result(cid, ok)))
         self.triggers = TriggerManager(self)
-        self.updater = Updater(self.config, self.emit, self.log_remote)
+        self.updater = Updater(self.config, self.emit, self.log_remote,
+                               on_upgraded=lambda v: self.on_ui(lambda: self._restart_into_upgrade(v)))
         self.os_health = OsHealth(ops, deviceinfo.os_pretty(), self.emit, lambda: self.config.device_id, self.log_remote)
         self.pty = shell.PtyManager(self.link.aemit)
         self.poller = device_http.EndpointPoller(self.emit, lambda: not self.blanked, lambda: self.config.device_id)
@@ -1384,6 +1386,17 @@ class App:
             self._operator_exit = True
             QTimer.singleShot(300, lambda: self.qt.exit(code))
 
+    def _restart_into_upgrade(self, version):
+        """An upgraded package is on disk and nothing restarted us (desktop mode has no supervisor):
+        leave Qt cleanly, then run() execs the new package in this same session (pid, display,
+        log file). Where the platform cannot, stay up on the old code rather than exit."""
+        argv = getattr(ops, "reexec_argv", lambda a: None)(sys.argv[1:])
+        if not argv:
+            return
+        self.emit("device:exit", {"device_id": self.config.device_id, "reason": "clean_exit", "detail": "upgrade %s" % version})
+        self._reexec = argv
+        QTimer.singleShot(500, lambda: self.qt.exit(0))
+
     # ------------------------------------------------------------------ Stage callbacks
     def on_slot_event(self, surface, token, event, detail):
         self.engine.on_slot_event(surface, token, event, detail)
@@ -1514,6 +1527,11 @@ class App:
         final = getattr(ops, "final_exit_code", None)
         if final is not None:
             rc = final(rc, self._operator_exit, bool(self.config.get("kiosk_locked")))
+        if self._reexec:
+            logging.getLogger("app").info("restarting into the upgraded package: %s", " ".join(self._reexec))
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os.execv(self._reexec[0], self._reexec)
         return rc
 
 
