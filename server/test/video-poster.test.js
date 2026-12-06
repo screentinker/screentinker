@@ -265,6 +265,16 @@ test('the backfill queues only videos a slide of their workspace shows', () => {
   assert.deepEqual(rows, [VIDEO]);
 });
 
+test('the backfill still finds a video when a slide of another workspace names its id first', () => {
+  addVideo(VIDEO, VIDEO_FILE);
+  // Iterated first: another workspace's slide naming the same id must not hide the video's own slide.
+  addSlide('vp-slide-other', [VIDEO], OTHER_WS);
+  addSlide('vp-slide', [VIDEO]);
+  assert.equal(poster.backfill(), 1);
+  const rows = db.prepare('SELECT content_id FROM content_video_posters').all().map((r) => r.content_id);
+  assert.deepEqual(rows, [VIDEO]);
+});
+
 test('the upload hook queues a video only once a slide shows it', () => {
   const v = addVideo(VIDEO, VIDEO_FILE);
   poster.onContentIngested(v);

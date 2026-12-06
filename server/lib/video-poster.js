@@ -410,22 +410,29 @@ function backfill() {
   let queued = 0;
   try {
     const { slideContentIds } = require('./slide-media');
-    const wanted = new Map();   // content id -> the workspace of the slide that shows it
+    const wanted = new Map();   // content id -> every workspace with a slide that names it
     // security-ok(sql-dynamic): only constant text and LOCAL_ROWS_SQL, a fixed fragment with a literal alias (lib/replica-proxy.js)
     const slides = db.prepare(`SELECT w.workspace_id, w.config FROM widgets w
        WHERE w.widget_type = 'slide' AND w.workspace_id IS NOT NULL AND ${LOCAL_ROWS_SQL('w')}`).iterate();
     for (const w of slides) {
       let ids;
       try { ids = slideContentIds(JSON.parse(w.config || '{}')); } catch (_) { continue; }
-      for (const id of ids) if (!wanted.has(id)) wanted.set(id, w.workspace_id);
+      for (const id of ids) {
+        // All of them, not the first: a slide of another workspace can name the same id, and only
+        // the content's own workspace matches the select below.
+        if (!wanted.has(id)) wanted.set(id, new Set());
+        wanted.get(id).add(w.workspace_id);
+      }
     }
     const select = db.prepare(`SELECT c.id, c.workspace_id, c.filepath, c.mime_type, c.remote_url, c.updated_at, c.created_at
         FROM content c LEFT JOIN content_video_posters p ON p.content_id = c.id
        WHERE c.id = ? AND c.workspace_id = ? AND p.content_id IS NULL AND c.mime_type LIKE 'video/%'`);
-    for (const [id, ws] of wanted) {
+    for (const [id, workspaces] of wanted) {
       if (queued >= BACKFILL_BATCH) break;
-      const c = select.get(id, ws);
-      if (c && ensure(c) === 'queued') queued++;
+      for (const ws of workspaces) {
+        const c = select.get(id, ws);
+        if (c) { if (ensure(c) === 'queued') queued++; break; }
+      }
     }
     // security-ok(sql-dynamic): only constant text, BACKFILL_BATCH and MAX_ATTEMPTS are module constants and LOCAL_ROWS_SQL is a fixed fragment with a literal alias (lib/replica-proxy.js)
     db.prepare(`UPDATE content_video_posters SET status = 'queued', error = NULL, updated_at = strftime('%s','now')
