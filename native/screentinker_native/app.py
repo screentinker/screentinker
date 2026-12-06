@@ -791,12 +791,12 @@ class App:
     def _cmd_reboot(self, p):
         self.log_remote("info", "command", "rebooting")
         self.emit("device:exit", {"device_id": self.config.device_id, "reason": "clean_exit", "detail": "reboot"})
-        self.on_net(ops.reboot())
+        self.on_net(self._op_log("reboot", ops.reboot()))   # says so when it waits for an OS install
 
     def _cmd_shutdown(self, p):
         self.log_remote("info", "command", "shutting down")
         self.emit("device:exit", {"device_id": self.config.device_id, "reason": "clean_exit", "detail": "shutdown"})
-        self.on_net(ops.poweroff())
+        self.on_net(self._op_log("shutdown", ops.poweroff()))
 
     def _cmd_power_menu(self, p):
         self.stage.openMenu.emit(2)

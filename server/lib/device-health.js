@@ -80,6 +80,9 @@ function sanitizeHealth(raw) {
     updates: raw.updates == null ? null : int(raw.updates, 0, 100000),
     security_updates: raw.security_updates == null ? null : int(raw.security_updates, 0, 100000),
     security_packages: secPkgs,
+    other_packages: Array.isArray(raw.other_packages)
+      ? raw.other_packages.filter((p) => typeof p === 'string' && PKG.test(p)).slice(0, 50)
+      : [],
     lists_age_s: raw.lists_age_s == null ? null : int(raw.lists_age_s, 0, 10 * 365 * 86400),
     reboot_required: bool(raw.reboot_required),
     reboot_reason: str(raw.reboot_reason, 120),

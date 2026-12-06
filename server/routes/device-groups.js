@@ -155,6 +155,16 @@ router.put('/:id', requireGroupWrite, (req, res) => {
   if (osTime !== undefined && osTime !== null && !dh.validTime(osTime)) {
     return res.status(400).json({ error: 'os_update_time must be "HH:MM" (24h) or null' });
   }
+  // Turning automatic installs on takes a workspace admin, as on a single screen (routes/devices.js).
+  if (osPolicy !== undefined && osPolicy !== null && osPolicy !== 'notify') {
+    const cur = db.prepare('SELECT workspace_id, os_update_policy FROM device_groups WHERE id = ?').get(req.params.id);
+    if (cur && cur.os_update_policy !== osPolicy) {
+      const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(cur.workspace_id);
+      if (!require('../lib/permissions').canAdminWorkspace(db, req.user, ws)) {
+        return res.status(403).json({ error: 'Only a workspace admin can turn on automatic OS updates.' });
+      }
+    }
+  }
   // Reject an unknown backend rather than storing it: the resolver reads anything unrecognised as
   // 'auto', so a typo would silently give the operator a different protocol from the one they
   // picked, with the UI still showing their typo back to them.

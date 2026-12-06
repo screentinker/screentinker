@@ -19,11 +19,22 @@ verb=${1:-}
 shift || true
 
 case "$verb" in
-  reboot)
-    systemctl reboot
-    ;;
-  poweroff)
-    systemctl poweroff
+  reboot|poweroff)
+    # ⚠️ Never in the middle of an OS install: a reboot during dpkg can leave the screen unbootable.
+    # While one runs, a small unit waits for it to end and then reboots (or powers off). It polls,
+    # so there is no window in which the install ends unseen. $verb is filled in by bash before
+    # systemd sees the line; nothing else may carry a $ (systemd expands it, see os-upgrade below).
+    # Proven on a Pi 5 (2026-12-05): reboot asked mid-install, install finished, then the reboot.
+    if systemctl is-active --quiet screentinker-pi-os-upgrade; then
+      if systemd-run --quiet --unit=screentinker-pi-after-os-upgrade --collect /bin/sh -c \
+          "while systemctl is-active --quiet screentinker-pi-os-upgrade; do sleep 10; done; systemctl $verb" 2>/dev/null; then
+        echo "an OS update is installing: $verb as soon as it finishes"
+      else
+        echo "an OS update is installing: a reboot or power-off is already waiting for it"
+      fi
+      exit 0
+    fi
+    systemctl "$verb"
     ;;
   set-time)
     # epoch milliseconds. Android's DevicePolicyManager.setTime refuses while automatic time is on;
@@ -126,7 +137,16 @@ case "$verb" in
   apt-refresh)
     # Refresh the package lists so the health report's "pending OS updates" is current. Debian
     # only refreshes them on a timer when unattended-upgrades is configured, which a Pi is not.
+    # At most once per 10 minutes: "Check now" is a dashboard button, and every press would
+    # otherwise hit the mirrors and keep the apt lock for up to a minute.
+    stamp=/var/lib/screentinker-pi-os/apt-refresh.stamp
+    if [ -n "$(find "$stamp" -mmin -10 2>/dev/null)" ]; then
+      echo "package lists refreshed less than 10 minutes ago"
+      exit 0
+    fi
     timeout 600 apt-get update -q >/dev/null 2>&1 || die "apt-refresh: apt-get update failed"
+    install -d -o root -g root -m 0755 /var/lib/screentinker-pi-os
+    touch "$stamp"
     echo "package lists refreshed"
     ;;
   os-upgrade)
