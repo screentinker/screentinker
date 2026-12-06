@@ -22,6 +22,7 @@ Pure sockets, no Qt, so it runs under pytest.
 import re
 import select
 import socket
+import ssl
 import threading
 import urllib.parse
 
@@ -161,6 +162,23 @@ class RtspsRelay:
         except OSError:
             return
 
+    @staticmethod
+    def _cam_recv(cam):
+        """Read what the camera sent, or None when the TLS record that woke select() carried no data.
+
+        ⚠️ Never a blocking read here. A TLS 1.3 server sends its session tickets just after the
+        handshake; they make the socket readable, and a blocking recv() then consumes them and waits
+        for application data. The camera sends none until it gets a request, and the request waits in
+        the client socket behind this very thread: the stream hung at its first OPTIONS whenever Qt
+        took longer than the tickets to arrive (seen as a flaky macOS CI test, 2026-12-05)."""
+        cam.settimeout(0.0)
+        try:
+            return cam.recv(65536)
+        except ssl.SSLWantReadError:
+            return None
+        finally:
+            cam.settimeout(None)
+
     def _pump_loop(self, client, cam, stream):
         while not self._closed.is_set():
             if cam.pending():
@@ -169,7 +187,12 @@ class RtspsRelay:
                 ready, _, _ = select.select([client, cam], [], [], 1.0)
             for s in ready:
                 try:
-                    data = s.recv(65536)
+                    if s is cam:
+                        data = self._cam_recv(cam)
+                        if data is None:
+                            continue
+                    else:
+                        data = s.recv(65536)
                 except ValueError:
                     return
                 if not data:
