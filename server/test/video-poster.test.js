@@ -389,3 +389,7 @@ test('web player pins each still and answers it to the slide as poster:<id>', ()
   assert.doesNotThrow(() => new Function(script));
   assert.doesNotMatch(script, /=>|\blet\b|\bconst\b|`/);
 });
+
+test('⚠️ the render epoch moved, so screens holding the old slide page fetch the one with poster=', () => {
+  assert.ok(require('../lib/widget-render-epoch') >= 8, 'a rev-pinned slide page is cached immutable for a year');
+});
