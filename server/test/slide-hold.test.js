@@ -162,3 +162,7 @@ test('the script is ES5 (old WebViews and TV engines render slides too)', () => 
   assert.doesNotMatch(src, /\b(const|let|class)\s|=>|`/);
   assert.ok(src.includes(".replace(/^\\s+|\\s+$/g, '')"), 'the trim survived the template literal');
 });
+
+test('⚠️ the render epoch moved, so screens holding the old slide page fetch the one with HOLD_SCRIPT', () => {
+  assert.ok(require('../lib/widget-render-epoch') >= 9, 'a rev-pinned slide page is cached immutable for a year');
+});
