@@ -744,6 +744,23 @@ function renderHealthCard(device, can) {
       }))}${lu.rebooted ? ' ' + esc(t('device.health.last_upgrade.rebooted')) : ''}</div>`;
     }
   }
+  // What is missing, by name: security updates first. The server keeps at most 50 of each.
+  let pkgList = '';
+  const secPk = h && Array.isArray(h.security_packages) ? h.security_packages : [];
+  const othPk = h && Array.isArray(h.other_packages) ? h.other_packages : [];
+  if (secPk.length || othPk.length) {
+    const shown = secPk.length + othPk.length;
+    const total = Number(h.updates) || shown;
+    const line = (label, list) => (list.length
+      ? `<div style="margin-top:4px"><strong>${esc(t(label))}</strong> <span style="font-family:var(--font-mono, monospace)">${list.map(esc).join(', ')}</span></div>`
+      : '');
+    pkgList = `
+      <details style="font-size:12px;color:var(--text-muted);margin-top:6px">
+        <summary style="cursor:pointer">${esc(t('device.health.packages', { n: total }))}</summary>
+        ${line('device.health.packages.security', secPk)}${line('device.health.packages.other', othPk)}
+        ${total > shown ? `<div style="margin-top:4px">${esc(t('device.health.packages.more', { n: shown }))}</div>` : ''}
+      </details>`;
+  }
   const buttons = osCapable ? `
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
         <button class="btn btn-secondary btn-sm" id="osHealthCheckBtn">${t('device.health.check_now')}</button>
@@ -756,7 +773,7 @@ function renderHealthCard(device, can) {
   return `
     <div class="info-card" id="deviceHealthCard" style="margin-bottom:16px">
       <div class="info-card-label">${t('device.health.title')}</div>
-      ${rows}${empty}${waiting}${osLine}${buttons}
+      ${rows}${empty}${waiting}${pkgList}${osLine}${buttons}
     </div>`;
 }
 

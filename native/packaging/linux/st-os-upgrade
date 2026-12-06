@@ -19,11 +19,14 @@ chmod 0644 "$out"
 export DEBIAN_FRONTEND=noninteractive
 opts=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 rc=0
+# Finish an install that was cut off earlier (power cut, a reboot from an old player): apt refuses
+# to do anything until it is, and the screen would report the same failure every night.
+timeout 1800 dpkg --force-confdef --force-confold --configure -a >>"$log" 2>&1 || true
 timeout 900 apt-get update -q >>"$log" 2>&1 || true
 if [ "$mode" = security ]; then
   mapfile -t pkgs < <(apt list --upgradable 2>/dev/null | grep -E "^[a-z0-9][a-z0-9+.-]*/[^ ]*security" | cut -d/ -f1 | grep -E "^[a-z0-9][a-z0-9+.-]*$")
   if [ ${#pkgs[@]} -gt 0 ]; then
-    timeout 3600 apt-get "${opts[@]}" install --only-upgrade -- "${pkgs[@]}" >>"$log" 2>&1 || rc=$?
+    timeout 3600 apt-get "${opts[@]}" install --only-upgrade --no-remove -- "${pkgs[@]}" >>"$log" 2>&1 || rc=$?
   fi
 else
   timeout 5400 apt-get "${opts[@]}" upgrade --with-new-pkgs >>"$log" 2>&1 || rc=$?

@@ -1071,6 +1071,15 @@ router.put('/:id', (req, res) => {
     if (v !== null && !require('../lib/device-health').validPolicy(v)) {
       return res.status(400).json({ error: "os_update_policy must be 'notify', 'security', 'all' or null" });
     }
+    // Automatic installs run as root and can reboot the screen, so turning them on takes the same
+    // rights as the os_update command (ADMIN_ONLY_COMMANDS in lib/device-command.js). 'notify' is
+    // always allowed: it only takes power away. null counts as turning on, since the group may install.
+    if (v !== 'notify' && v !== (device.os_update_policy ?? null)) {
+      const osWs = device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+      if (!canAdminWorkspace(db, req.user, osWs)) {
+        return res.status(403).json({ error: 'Only a workspace admin can turn on automatic OS updates.' });
+      }
+    }
     updates.push('os_update_policy = ?'); values.push(v);
     updates.push('os_update_last_date = ?'); values.push(null);
   }

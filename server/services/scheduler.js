@@ -77,10 +77,16 @@ function localParts(now, tz) {
 function evaluateDevice(device, now, deviceNs, { skipReboots, noPush, refreshOfflinePlan }) {
   {
     // #12 scheduled reboot — evaluated independently of playlist/layout overrides.
-    if (!skipReboots) maybeRebootDevice(device, now, deviceNs);
     // OS updates at the maintenance time (lib/device-health.js). Same skip as the reboot: both
     // are a once-a-day action at a wall-clock time, and both can reboot the screen.
-    if (!skipReboots) maybeOsUpdateDevice(device, now, deviceNs);
+    // ⚠️ When an update goes out, the nightly reboot waits for the next tick (it stays due for
+    // REBOOT_WINDOW_MIN): the player runs commands concurrently, so a reboot sent in the same tick
+    // could land before the install has started. A minute later the install is running and the
+    // helper holds the reboot until it ends (st-helper reboot).
+    if (!skipReboots) {
+      const osSent = maybeOsUpdateDevice(device, now, deviceNs);
+      if (!osSent) maybeRebootDevice(device, now, deviceNs);
+    }
 
     // Which schedules this screen follows and on whose clock: one definition, shared with the
     // "what will this screen show at…" preview (lib/device-simulate.js), so the forecast and the
@@ -262,18 +268,19 @@ function maybeRebootDevice(device, now, deviceNs) {
  * in the middle of the day.
  */
 function maybeOsUpdateDevice(device, now, deviceNs) {
-  if (device.status !== 'online') return;
+  if (device.status !== 'online') return false;
   const health = require('../lib/device-health');
   const eff = health.effectiveOsUpdate(db, device);
-  if (eff.policy === 'notify') return;
+  if (eff.policy === 'notify') return false;
   const { due, today } = rebootDue(eff.time, deviceTz(device), now, device.os_update_last_date);
-  if (!due) return;
-  if (!playerCapabilities.supports(device, 'system.os_update')) return;
+  if (!due) return false;
+  if (!playerCapabilities.supports(device, 'system.os_update')) return false;
   db.prepare('UPDATE devices SET os_update_last_date = ? WHERE id = ?').run(today, device.id);
   const cmd = health.osUpdateCommand(eff.policy, health.parseStored(device.os_health), device.os_health_at);
-  if (!cmd) return;
+  if (!cmd) return false;
   deviceNs.to(device.id).emit('device:command', { type: 'os_update', payload: { mode: cmd.mode, reboot: true, scheduled: true } });
   console.log(`[os-update] ${cmd.mode} updates sent to device ${device.id} (${device.name || 'unnamed'}) at local ${today}`);
+  return true;
 }
 
 function localStamp(parts) {

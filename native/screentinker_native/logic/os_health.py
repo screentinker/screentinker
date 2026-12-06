@@ -47,6 +47,16 @@ def parse_upgradable(text):
     return total, security
 
 
+def upgradable_names(text):
+    """Every package name in `apt list --upgradable` output, in apt's order."""
+    out = []
+    for line in (text or "").splitlines():
+        m = _LINE.match(line.strip())
+        if m and "upgradable" in line:
+            out.append(m.group(1))
+    return out
+
+
 def parse_throttled(text):
     """'throttled=0x50000' (or a bare hex number) -> flags dict, or None when unreadable."""
     m = re.search(r"(0x[0-9a-fA-F]+)", text or "")
@@ -103,11 +113,12 @@ def report(os_name, kernel, upgradable_text, lists_age_s, throttled_text, module
            reboot_flag, last_upgrade, auto_supported, checked_at_ms):
     """The device:os-health payload. `upgradable_text` None = apt could not be read."""
     if upgradable_text is None:
-        updates, sec = None, []
+        updates, sec, other = None, [], []
         sec_count = None
     else:
         updates, sec = parse_upgradable(upgradable_text)
         sec_count = len(sec)
+        other = sorted(set(upgradable_names(upgradable_text)) - set(sec))
     needed, reason = reboot_needed(kernel, module_dirs, reboot_flag)
     return {
         "os": os_name,
@@ -115,6 +126,8 @@ def report(os_name, kernel, upgradable_text, lists_age_s, throttled_text, module
         "updates": updates,
         "security_updates": sec_count,
         "security_packages": sorted(set(sec))[:SECURITY_LIST_MAX],
+        # The other pending updates by name, so the dashboard can say WHAT is missing.
+        "other_packages": other[:SECURITY_LIST_MAX],
         "lists_age_s": lists_age_s,
         "reboot_required": needed,
         "reboot_reason": reason,

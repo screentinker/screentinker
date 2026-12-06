@@ -98,3 +98,21 @@ test('scheduled reboot: an embedded panel is queued, a socket player is emitted 
   assert.ok(emitted.some((e) => e.room === apk && e.ev === 'device:command' && e.data.type === 'reboot'), 'apk: direct emit');
   assert.deepEqual(queue.popPendingCommands(apk), [], 'apk: nothing queued to fire later on reconnect');
 });
+
+test('an OS update and a nightly reboot due in the same tick: the update goes now, the reboot next tick', () => {
+  // The player runs commands concurrently, so a reboot sent with the update could land before the
+  // install starts. A minute later the install runs and the helper holds the reboot until it ends.
+  const t = hhmmUtc();
+  const id = mkDevice({ client_type: 'native', reported_timezone: 'Etc/UTC', reboot_schedule: t,
+    os_update_policy: 'security', os_update_time: t,
+    os_health: JSON.stringify({ updates: 2, security_updates: 1, security_packages: ['libgd3'], checked_at: Date.now() }),
+    os_health_at: Date.now(),
+    capabilities: JSON.stringify(['system.reboot', 'system.os_update']) });
+  const first = fakeIo();
+  evaluateSchedules(first.io);
+  assert.deepEqual(first.emitted.filter((e) => e.room === id).map((e) => e.data.type), ['os_update']);
+  assert.equal(db.prepare('SELECT reboot_last_date FROM devices WHERE id = ?').get(id).reboot_last_date, null, 'the reboot is still due');
+  const second = fakeIo();
+  evaluateSchedules(second.io);
+  assert.deepEqual(second.emitted.filter((e) => e.room === id).map((e) => e.data.type), ['reboot']);
+});

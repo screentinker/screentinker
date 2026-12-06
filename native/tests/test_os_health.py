@@ -55,7 +55,9 @@ def test_report_shape():
                  ["6.12.47+rpt-rpi-2712"], False, {"mode": "all", "state": "done"}, True, 1)
     assert r["updates"] == 4 and r["security_updates"] == 2
     assert r["security_packages"] == ["gstreamer1.0-libav", "libevent-2.1-7t64"]
+    assert r["other_packages"] == ["firefox", "linux-image-rpi-2712"]
     assert r["power"]["undervoltage_seen"] and not r["power"]["undervoltage_now"]
     assert r["reboot_required"] is False
     unread = O.report("x", "6.1.0-30-arm64", None, None, None, [], False, None, True, 1)
     assert unread["updates"] is None and unread["security_updates"] is None and unread["power"] == {}
+    assert unread["other_packages"] == []
