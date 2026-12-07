@@ -258,7 +258,7 @@ export async function render(app) {
       <div><h1>${esc(t('nav.os_updates'))}</h1><div class="subtitle">${esc(t('os_updates.intro'))}</div></div>
       <div><button type="button" class="btn btn-secondary" id="osuRefresh">${esc(t('os_updates.refresh'))}</button></div>
     </div>
-    <div id="osuBody"><p style="color:var(--text-muted)">${esc(t('common.loading'))}</p></div>`;
+    <div id="osuBody" class="os-updates-body"><p style="color:var(--text-muted)">${esc(t('common.loading'))}</p></div>`;
   document.getElementById('osuRefresh')?.addEventListener('click', () => load());
   // A fresh report from any screen: re-read the page, at most every few seconds.
   if (healthHandler) off('device-health', healthHandler);
