@@ -108,7 +108,7 @@ Everything the Android player declares, plus `system.pty`. The authoritative, pe
 `docs/player-parity.md`; the device protocol additions are in `docs/pi-native-player.md`.
 
 - Playback: images, video (incl. HLS/RTSP live streams), widgets, YouTube, HTML bundles, multi-zone
-  layouts, GL transitions (the shared library, baked for Qt with `qsb`), PiP, slide voiceover and music.
+  layouts, campaigns (whole layouts as playlist steps, `player/campaign.py`), GL transitions (the shared library, baked for Qt with `qsb`), PiP, slide voiceover and music.
 - Scheduling: per-item dayparts, date windows, `play_when` conditions, shuffle/weighted order, default
   (standby) content — all from the shared, vector-tested evaluators.
 - Offline: resumable, revision-keyed media cache; cold start from the cached playlist; proof-of-play

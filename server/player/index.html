@@ -6429,12 +6429,12 @@
         // Up to four shares at once, tiled (several people presenting in one meeting room).
         if (rtc && !shell && SS.tiles === true) caps.push('remote.screen_share_tiles');
         /*
-         * 3.0 campaigns: whole layouts switching with full-screen items (see Campaigns). Plain
-         * browser / desktop shell only, like screen share: inside the BrightSign, webOS, Vega and iOS
-         * shells two overlapping stages with video during the fade are unverified, and those players
-         * play the documented fallback instead.
+         * 3.0 campaigns: whole layouts switching with full-screen items (see Campaigns). A plain
+         * browser / desktop shell, and the webOS shell from webOS 5 (campaignOnWebos). Inside the
+         * BrightSign, Vega and iOS shells two overlapping stages with video during the fade are still
+         * unverified, so those players play the documented fallback instead.
          */
-        if (!shell) caps.push('layout.campaign');
+        if (!shell || campaignOnWebos()) caps.push('layout.campaign');
       } catch (e) { /* not declared */ }
       if (typeof triggerStats === 'object' && triggerStats.listeners && triggerStats.listeners.http) {
         caps.push('trigger.http');
@@ -10478,9 +10478,26 @@
     // (Its state is declared beside zoneTimers, near the top: the cold-start restore runs before
     // this point of the script, and a `let` read before its line is a ReferenceError.)
     function campaignActive() { return !!(campaign && campaignRun); }
+    /*
+     * Campaigns inside the webOS shell: webOS 5 (Chrome 68) and later. Checked on the LG emulators
+     * (2026-12-07): 5.0 and 6.0 switch layouts, zone video and full-screen video cleanly; on 4.0
+     * (Chrome 53) the whole TV stopped responding within seconds of the first switch from a layout with
+     * a video zone to a full-screen video, while the same emulator played the plain playlist for
+     * minutes. So webOS 4 keeps the simplified version.
+     */
+    function campaignOnWebos() {
+      try {
+        if (typeof HOST === 'undefined' || !HOST || HOST.platform !== 'webos') return false;
+        const m = /Chrome\/(\d+)/.exec(navigator.userAgent || '');
+        return !!m && Number(m[1]) >= 68;
+      } catch (e) { return false; }
+    }
+    // Same rule as the layout.campaign capability: a plain browser or desktop shell, or campaignOnWebos().
     function campaignSupported() {
-      try { return typeof window !== 'undefined' && !(typeof ON_BRIGHTSIGN !== 'undefined' && ON_BRIGHTSIGN) && !(typeof HOST !== 'undefined' && !!HOST); }
-      catch (e) { return false; }
+      try {
+        if (typeof window === 'undefined' || (typeof ON_BRIGHTSIGN !== 'undefined' && ON_BRIGHTSIGN)) return false;
+        return !(typeof HOST !== 'undefined' && !!HOST) || campaignOnWebos();
+      } catch (e) { return false; }
     }
     // Volatile per-payload fields (signed file URLs, data-source bags) are left out, so a refresh of
     // the same campaign does not restart it.

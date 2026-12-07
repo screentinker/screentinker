@@ -110,7 +110,10 @@
       var out = {}, k, i;
       if (typeof base === 'function') base = base();
       if (base && typeof base === 'object') {
-        for (k in base) if (own(base, k) && k !== 'offline_plan' && k !== 'suspended') out[k] = base[k];
+        // `campaign` (3.0) belongs to the playlist, not the screen, and a state never carries one
+        // (offlineStatePayload): kept, the last live campaign would play over every other interval's
+        // content. A state plays its own assignments (the campaign's simplified version included).
+        for (k in base) if (own(base, k) && k !== 'offline_plan' && k !== 'suspended' && k !== 'campaign') out[k] = base[k];
       }
       for (i = 0; i < STATE_KEYS.length; i++) {
         k = STATE_KEYS[i];

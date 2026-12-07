@@ -24,6 +24,7 @@ import urllib.parse
 from PySide6.QtCore import QTimer
 
 from ..logic import bundle_skip as BS
+from ..logic import campaign as campaign_logic
 from ..logic import queue_chime as QC
 from ..logic import transparent_bg as TB
 from ..logic import kiosk as kiosk_logic
@@ -37,6 +38,7 @@ from ..logic import preload as PRE
 from . import slide_cache as SC
 from . import video_poster as VP
 from . import transitions
+from .campaign import CampaignPlayer
 from .controller import PlaylistController
 from .items import BUNDLE_MIME, Item, slot_ms
 
@@ -169,6 +171,12 @@ class ZoneRunner:
         self.skip_guard = BS.Guard()       # #649: this zone's own pass
         self._skip_advancing = False
         self._skip_ignored_at = None
+        # 3.0 campaigns (player/campaign.py): on_show(item) records each item the zone shows (proof
+        # of play with zone_id + layout_id); a full-screen step's lone clip plays ONCE to its end
+        # (lone_clip_loops False) and reports it through on_end(event).
+        self.on_show = None
+        self.lone_clip_loops = True
+        self.on_end = None
 
     def stop(self):
         self.timer.stop()
@@ -201,6 +209,11 @@ class ZoneRunner:
             return
         prev, self.index = self.index, idx
         it = self.items[idx]
+        if self.on_show is not None:
+            try:
+                self.on_show(it)
+            except Exception:
+                log.debug("zone play log failed", exc_info=True)   # never let logging stop a zone
         if wz.is_hold(it):
             # A HOLD: nothing new for its duration — keep the zone's picture paused, or blank it.
             # Never "unknown type -> skip": that silently shortens the timeline the hold exists for.
@@ -218,7 +231,7 @@ class ZoneRunner:
         # st-end for a slide's exits: only a rotating zone reaches an end, and a widget's zone timer
         # is slot_ms (below), measured from now.
         ends_at = int(time.time() * 1000 + slot_ms(it)) if self.multi and it.is_widget else 0
-        rendered = self.e.render(it, surface=self.sid, loop=(not self.multi and not it.is_live),
+        rendered = self.e.render(it, surface=self.sid, loop=(not self.multi and not it.is_live and self.lone_clip_loops),
                                  fit=it.fit_mode or self.zone.get("fit_mode") or "cover",
                                  transition=prev >= 0 and idx != prev, play_to_end=self.to_end,
                                  ends_at=ends_at)
@@ -287,6 +300,8 @@ class ZoneRunner:
             return                         # an ENDED in the first seconds is spurious (#215)
         if event in ("ended", "failed") and self.multi:
             self.advance()
+        elif event in ("ended", "failed") and self.on_end is not None:
+            self.on_end(event)
 
 
 class WallZone:
@@ -390,6 +405,8 @@ class PlaybackEngine:
         self.wz_timer = QTimer()
         self.wz_timer.setInterval(WALL_ZONE_TICK_MS)
         self.wz_timer.timeout.connect(self._wz_tick)
+        # 3.0 campaigns: whole layouts switching with full-screen items (player/campaign.py).
+        self.campaign_player = CampaignPlayer(self)
 
     # ------------------------------------------------------------------ helpers
     def allows(self, item):
@@ -476,14 +493,27 @@ class PlaybackEngine:
         self.shaders.set_custom(p.get("custom_shaders"))
         self._apply_orientation(p.get("orientation"))
         assignments = [a for a in (p.get("assignments") or []) if isinstance(a, dict)]
-        self._queue_downloads(p, assignments)
-        if assignments and not from_cache:
-            self.config.set("cached_payload", p)
-
         wall = p.get("wall_config") if isinstance(p.get("wall_config"), dict) else None
         layout = p.get("layout") if isinstance(p.get("layout"), dict) else None
         zones = [z for z in (layout or {}).get("zones") or [] if isinstance(z, dict)]
         group = (p.get("group_sync") or {}).get("group_id") if isinstance(p.get("group_sync"), dict) else None
+        # 3.0 campaigns: sent only because capabilities.py declares layout.campaign, and never with a
+        # wall or a synced group (one shared clock), where the fallback in `assignments` plays.
+        camp = campaign_logic.parse(p) if not wall and not group else None
+        self._queue_downloads(p, assignments, campaign_logic.items(camp))
+        if (assignments or camp is not None) and not from_cache:
+            self.config.set("cached_payload", p)   # the campaign rides in it: a cold start resumes it offline
+
+        if camp is not None:
+            self._exit_wall()
+            self._exit_group()
+            if not self.campaign_player.apply(camp):
+                log.info("campaign unchanged")
+            return
+        if self.campaign_player.active:
+            log.info("campaign ended: back to the playlist")
+            self.campaign_player.stop()
+            self._zone_spec_sig = None       # the normal path below rebuilds every zone from scratch
 
         if group and not wall and self.group_id is None:
             # ⚠️ BEFORE update_playlist: a held controller would PARK this payload, and joining the
@@ -554,9 +584,12 @@ class PlaybackEngine:
         app = orientation_rot(self.orientation or "landscape", portrait)
         return ((exp - app) % 360 + 360) % 360
 
-    def _queue_downloads(self, p, assignments):
+    def _queue_downloads(self, p, assignments, campaign_items=()):
+        """`campaign_items`: every item a campaign can show (logic/campaign.items), downloaded and kept
+        like playlist items, so the next layout is on disk before the switch."""
+        campaign_items = [a for a in campaign_items if isinstance(a, dict)]
         want = []
-        for a in assignments:
+        for a in assignments + campaign_items:
             it = Item.parse(a)
             if it.content_id and not it.is_remote and not it.is_widget and not it.is_bundle \
                     and it.mime_type != "video/youtube" and not wz.is_hold(it):
@@ -584,7 +617,7 @@ class PlaybackEngine:
                     want.append((a["content_id"], a.get("filename") or "", a.get("mime_type") or "", a.get("content_rev") or 0))
         # #969: a slide's own photos and clips, downloaded and kept like any playlist file (the
         # filepath carries the extension the cache names the file by), and its page and fonts.
-        slides = [a for a in assignments + trigger_assignments if SC.holds_page(a)]
+        slides = [a for a in assignments + campaign_items + trigger_assignments if SC.holds_page(a)]
         self.slide_media = SC.media_entries(slides)
         for e in self.slide_media.values():
             want.append((e.content_id, e.filepath, e.mime_type, e.rev))
@@ -592,10 +625,11 @@ class PlaybackEngine:
         self.slide_posters = VP.poster_entries(slides)
         if self.slide_posters and hasattr(self.app, "ensure_posters"):
             self.app.ensure_posters(list(self.slide_posters.values()))
-        self.app.ensure_downloads(want, prune=bool(assignments))
+        prune = bool(assignments or campaign_items)
+        self.app.ensure_downloads(want, prune=prune)
         if hasattr(self.app, "ensure_slide_pages"):
             self.app.ensure_slide_pages({self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))},
-                                        prune=bool(assignments))
+                                        prune=prune)
 
     # ------------------------------------------------------------------ slides (#969)
     @staticmethod
@@ -724,7 +758,8 @@ class PlaybackEngine:
         for old in old_runners.values():     # a zone left with nothing (defensive; spec is unchanged)
             old.stop()
             self.stage.clearSurface.emit(old.sid)
-        QTimer.singleShot(0, lambda: [r.show(0) for r in runners])
+        # Only runners still in place: a campaign step that moved on in between must not draw.
+        QTimer.singleShot(0, lambda: [r.show(0) for r in runners if self.zone_runners.get(r.zone["id"]) is r])
 
     # ------------------------------------------------------------------ rendering
     def _new_token(self, surface, item):
@@ -1545,8 +1580,89 @@ class PlaybackEngine:
                 zs.video = False                  # leave it; the next slot moves the zone on
         # "ended": a clip as long as its slot stops on its last frame until the clock moves on.
 
+    # ------------------------------------------------------------------ campaigns (3.0)
+    # The stage half of player/campaign.py: each step drawn through the zone engine, a full-screen
+    # item as a one-zone layout (logic/campaign.full_screen_zone), as on Android (renderCampaignStep).
+    def campaign_take_stage(self):
+        """The single-item engine stands down: two engines on one stage is how a screen flickers."""
+        self._hide_kiosk()                   # interactive pages and the attract loop leave
+        self.controller.stop()               # ends any hold, closes the open play
+        self.playing = False
+        self.stage.clearSurface.emit("main")
+        self.stage.prepareItem.emit("main", {})
+        if self.mode == "wallzones":
+            self._stop_wall_zones()
+        self._zone_spec_sig = None
+
+    def campaign_stage_intact(self):
+        """#1094: is the layout the campaign drew still on screen (zones running)?"""
+        return self.mode == "zones" and bool(self.zone_runners)
+
+    def campaign_show_layout(self, step):
+        """A layout step: its zones, each running its own items. A new step starts every zone at its
+        first item (web, Android); a step that keeps the stage never comes here."""
+        self._zone_spec_sig = None
+        self._enter_zones(step.zones, step.assignments())
+        for zid, r in self.zone_runners.items():
+            r.on_show = (lambda it, z=zid, lid=step.layout_id: self.campaign_log_play(it, z, lid))
+
+    def campaign_show_item(self, step, on_end):
+        """A full-screen step: one item in a zone covering the screen. Returns True when it is a clip
+        that plays once to its end and calls on_end(event), False when its duration times it."""
+        it = Item.parse(step.item)
+        self._zone_spec_sig = None
+        self._enter_zones([campaign_logic.full_screen_zone(it.fit_mode)],
+                          [campaign_logic.full_screen_assignment(step.item)])
+        r = self.zone_runners.get(campaign_logic.FULL_ZONE_ID)
+        waits = bool(r is not None and it.is_clip and not it.is_live and (it.is_remote or self._ready(it)))
+        if r is not None and waits:
+            r.lone_clip_loops = False
+            r.on_end = on_end
+        return waits
+
+    def campaign_show_nothing(self):
+        """No step may play now: the standby image if there is one, else "Nothing scheduled right now"."""
+        dc = self.controller._default_item()
+        if dc is not None and (dc.is_remote or self._ready(dc) or self._usable(dc)):
+            self._zone_spec_sig = None
+            self._enter_zones([campaign_logic.full_screen_zone()], [dict(dc.raw, zone_id=campaign_logic.FULL_ZONE_ID)])
+            return
+        for r in self.zone_runners.values():
+            r.stop()
+            self.stage.clearSurface.emit(r.sid)
+        self.zone_runners.clear()
+        self._zone_spec_sig = None
+        self.mode = "zones"
+        self.stage.set("zones", [])
+        self.stage.set("layoutMode", "zones")
+        self.app.show_status("Nothing scheduled right now", "")
+
+    def campaign_log_play(self, it, zone_id, layout_id):
+        """Proof of play for an item a campaign shows (web campaignLogPlay): a play_start carrying the
+        zone and the layout it played in. Best effort."""
+        if self.suspension or not it.log_play:
+            return
+        fn = getattr(self.app, "campaign_play_start", None)
+        if fn is not None:
+            fn(it, zone_id, layout_id)
+
+    def campaign_log_item(self, step):
+        """A full-screen step is recorded like any item (no zone, no layout)."""
+        self.campaign_log_play(Item.parse(step.item), None, None)
+
+    def campaign_log_layout(self, step):
+        """A `layout_start` play event for the layout itself (web campaignLogLayout), every time a
+        layout step starts, kept stage or not."""
+        lp = step.gate.get("log_play")
+        if self.suspension or (lp is not None and lp == 0):
+            return
+        fn = getattr(self.app, "layout_start", None)
+        if fn is not None:
+            fn(step.layout_id, step.layout_name, step.duration_ms // 1000)
+
     # ------------------------------------------------------------------ lifecycle
     def stop_all(self):
+        self.campaign_player.stop()
         self._hide_kiosk()
         self.controller.stop()
         self.playing = False
@@ -1573,8 +1689,9 @@ class PlaybackEngine:
             self.show_suspension()
             return False
         p = self.config.get("cached_payload")
-        if isinstance(p, dict) and p.get("assignments"):
-            log.info("restoring cached playlist (%d items)", len(p["assignments"]))
+        if isinstance(p, dict) and (p.get("assignments") or p.get("campaign")):
+            log.info("restoring cached playlist (%d items%s)", len(p.get("assignments") or []),
+                     ", campaign" if p.get("campaign") else "")
             self.on_payload(p, from_cache=True)
             return True
         return False

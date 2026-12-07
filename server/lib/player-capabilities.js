@@ -238,7 +238,8 @@ const CAPABILITIES = [
    * full-screen items, preloading the next step. It CHANGES THE PAYLOAD (a top-level `campaign`), so
    * it is opt-in by declaration and in NO baseline: a player that does not declare it gets the
    * documented fallback in `assignments` and byte-for-byte nothing else. Declared by the web player
-   * in a plain browser and by the native Android player.
+   * in a plain browser (and the webOS shell from webOS 5), by the native Android player, by the
+   * Samsung Tizen player (js/campaign.js) and by the native Pi / Windows / macOS player.
    */
   'layout.campaign',
   /*

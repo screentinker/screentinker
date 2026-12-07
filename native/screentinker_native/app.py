@@ -582,6 +582,30 @@ class App:
                                         "content_id": cid or None, "content_name": item.filename,
                                         "completed": False, "skipped": True, "elapsed_ms": int(max(0, elapsed_ms))})
 
+    def campaign_play_start(self, item, zone_id, layout_id):
+        """3.0 campaigns: a play_start for an item a campaign step shows, carrying the zone and the
+        layout it played in (web campaignLogPlay). Online only and start only, as the web and Android
+        players do: these plays are not queued offline (the single-item controller's are)."""
+        if not self.link.connected:
+            return
+        raw = item.raw or {}
+        p = {"device_id": self.config.device_id, "event": "play_start",
+             "content_id": (item.content_id or item.widget_id or None),
+             "content_name": raw.get("filename") or raw.get("widget_name") or raw.get("title") or item.filename,
+             "duration_sec": item.duration_sec if item.duration_sec > 0 else None,
+             "zone_id": zone_id or None, "layout_id": layout_id or None}
+        if item.widget_id:
+            p["widget_id"] = item.widget_id
+        self.emit("device:play-event", p)
+
+    def layout_start(self, layout_id, name, duration_sec):
+        """3.0 campaigns: a layout went on screen for a campaign step (web campaignLogLayout). Online only."""
+        if not self.link.connected or not layout_id:
+            return
+        self.emit("device:play-event", {"device_id": self.config.device_id, "event": "layout_start",
+                                        "layout_id": layout_id, "content_name": name or None,
+                                        "duration_sec": duration_sec or None})
+
     async def flush_offline_plays(self):
         if self._flush_in_flight or self.play_queue.size() == 0:
             return

@@ -368,6 +368,9 @@ function PlaylistPlayer(stageEl, getBase, getDeviceId) {
   this._bundleReg = null;
   this._skipGuard = stNewSkipGuard();
   this._skipAdvancing = false;
+  // 3.0 campaigns (js/campaign.js): a full-screen campaign step plays its one item through this
+  // player, and its end (or its dwell) calls _stepDone instead of moving to a next item.
+  this._stepDone = null;
 }
 
 /*
@@ -544,6 +547,7 @@ PlaylistPlayer.prototype.load = function (assignments, playbackOrder) {
   // (playCurrent of the new item hides the interactive page, which closes the session record).
   if (this.held && this.interruptChanged(this.items, Array.isArray(assignments) ? assignments : [])) this.dropHold();
   if (this.park(function () { selfL.load(assignments, playbackOrder); })) return;   // #473 held: apply on release
+  this._stepDone = null;   // an ordinary playlist again: no campaign step owns this player
   var nextOrder = playbackOrder || this.playbackOrder || 'sequential';
   if (nextOrder !== this.playbackOrder) this.playOrderState = {};
   this.playbackOrder = nextOrder;
@@ -667,6 +671,7 @@ PlaylistPlayer.prototype.load = function (assignments, playbackOrder) {
 
 PlaylistPlayer.prototype.stop = function () {
   if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+  this._stepDone = null;
   this.dropHold(); this._playSeq++;   // #473: ends any hold; "playback moved", so release() can't advance (see release)
   // Here and not in clearStage(): that runs on every advance, and the bed has to survive those.
   this.stopSlideAudio();
@@ -782,6 +787,9 @@ PlaylistPlayer.prototype.advance = function () {
   if (this.held) return;   // #473: a visitor is using the page; release() advances
   // #649: any end but a bundle's own skip, after a real run, closes the skip guard's pass.
   if (!this._skipAdvancing && this._skipGuard) this._skipGuard.ended(Date.now() - this.itemStartedAt);
+  // 3.0 campaigns: a full-screen step ends here (the clip ended, or its dwell ran out); the campaign
+  // decides what comes next.
+  if (this._stepDone) { var stepDone = this._stepDone; stepDone(); return; }
   // #157: apply a deferred rotation-out — the removed-but-live item just finished, so swap in the
   // stashed list and continue at the preserved successor instead of interrupting/restarting.
   if (this._deferredRotation) {
@@ -961,13 +969,50 @@ PlaylistPlayer.prototype.nothingScheduled = function () {
   // Keep re-checking regardless of what we paint: a daypart may open, and startPlayback then swaps the
   // scheduled item back in over the fallback image.
   this.timer = setTimeout(function () { self.startPlayback(); }, 30000);
-  // A playlist exists but every item is filtered out by its schedule -> show the fallback image if the
-  // device has one, else the "nothing scheduled" card (renderImage owns the decode-gated swap).
+  this.paintNothingScheduled();
+};
+// A playlist exists but every item is filtered out by its schedule -> show the fallback image if the
+// device has one, else the "nothing scheduled" card (renderImage owns the decode-gated swap). Also
+// the idle screen of a campaign with no step allowed now (js/campaign.js), which re-checks itself.
+PlaylistPlayer.prototype.paintNothingScheduled = function () {
   if (this.showDefaultContent()) return;
   this.clearStage();
   this.stage.innerHTML =
     '<div class="card" style="position:relative"><h1>ScreenTinker</h1>' +
     '<p class="sub">' + tzt('nothing_scheduled') + '</p></div>';
+};
+
+/*
+ * 3.0 campaigns (js/campaign.js): play ONE item full screen as a campaign step. It renders exactly as
+ * a playlist item does (AVPlay for a portrait clip, the flat layer, slide audio, proof of play), but
+ * never as "single": a clip plays once to its end, an image or a page keeps its dwell, and that end
+ * calls onDone instead of looping or moving to another item. load() or stop() ends step mode.
+ */
+PlaylistPlayer.prototype.playStep = function (item, onDone) {
+  if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+  this.dropHold();
+  if (this._deferredDeadline) { clearTimeout(this._deferredDeadline); this._deferredDeadline = null; }
+  this._deferredRotation = false; this._deferredSuccessorId = null;
+  this._releasePreloadImage();
+  // playCurrent closes only a DIFFERENT outgoing item, and a campaign may show the same item object
+  // again (a one-step campaign, or the same step after a wrap): close its row here so every step is
+  // its own play.
+  if (this._loggedItem) { this._logPlay('play_end', this._loggedItem, true); this._loggedItem = null; }
+  this._stepDone = typeof onDone === 'function' ? onDone : null;
+  this.items = item ? [item] : [];
+  this.index = 0;
+  // A later load() must render, never treat its list as "unchanged" against this step.
+  this.sig = '';
+  this._forceRender = true;
+  this.playCurrent();
+};
+// The campaign moved off its full-screen step (or stopped): forget the step's item.
+PlaylistPlayer.prototype.endStep = function () {
+  this._stepDone = null;
+  this.items = [];
+  this.index = 0;
+  this.sig = '';
+  this._forceRender = true;
 };
 
 // Proof-of-play: build + forward a device:play-event payload via the onPlayEvent hook (set by app.js).
@@ -1095,7 +1140,7 @@ PlaylistPlayer.prototype.playCurrent = function () {
   // Scheduled playlists cycle even with one active item so windows re-evaluate.
   // A wall FOLLOWER also behaves "single": it holds the leader's current item
   // (looping, no auto-advance) and only switches when wall:sync says the index moved.
-  var single = this.wallFollower || (this.items.length === 1 && !this.anyScheduled());
+  var single = !this._stepDone && (this.wallFollower || (this.items.length === 1 && !this.anyScheduled()));
   // load() releases a "single" render when items are added around it (_releaseSoloHold); it must
   // know whether THIS render was single, not guess from the old list's length.
   this._renderedSingle = single;
@@ -1169,7 +1214,8 @@ PlaylistPlayer.prototype.renderHold = function (item, single) {
 
 // Give a broken item ~2s then move on so the loop never wedges.
 PlaylistPlayer.prototype.skipSoon = function () {
-  if (this.items.length > 1) { this.schedule(2000); return; }
+  // A campaign step that cannot play ends after the same beat, so the campaign moves on.
+  if (this.items.length > 1 || this._stepDone) { this.schedule(2000); return; }
   // A1: a SINGLE-item playlist used to WEDGE on a broken item — skipSoon did nothing, so a transient
   // failure (CDN blip, brief network loss, a 404 that later resolves) left a permanent black screen
   // while the heartbeat still reported the device online. Retry the SAME item after a backoff so it
@@ -1986,6 +2032,9 @@ function ZoneRenderer(stageEl, getBase, getDeviceId) {
   this.sig = '';
   this.DEFAULT_DURATION = 10;
   this.MIN_DURATION = 3;
+  // 3.0 campaigns: called with (item, zone) each time a zone shows an item (js/campaign.js records
+  // proof of play for it). null outside a campaign: an ordinary layout logs nothing here, as before.
+  this.onItemShow = null;
 }
 
 ZoneRenderer.prototype.setTimezone = function (tz) { this.timezone = tz || null; };
@@ -2202,6 +2251,9 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
   if (this.videos[zone.id]) { try { this.videos[zone.id].pause(); } catch (e) {} this.videos[zone.id] = null; }
   zone.el.innerHTML = '';
   if (activeIdx < 0) { this.scheduleAdvance(zone, 30000, function () { self.showItem(zone, list, 0); }); return; }
+  // 3.0 campaigns: proof of play for the item this zone now shows. Only for a zone still on the stage:
+  // a late callback of a zone that clear() already took down must not record a play.
+  if (this.onItemShow && this.zones.indexOf(zone) !== -1) { try { this.onItemShow(a, zone); } catch (e) { /* never stops a zone */ } }
   var dur = this.durationMs(a);
   var mime = a.mime_type || '';
 

@@ -125,6 +125,11 @@
      */
     if (window.KioskLogic && window.KioskSession) caps.push('playback.web_interactive_framed');
 
+    /* 3.0 campaigns (js/campaign.js): whole layouts and full-screen items as steps. It CHANGES THE
+     * PAYLOAD (a top-level `campaign`), so it is claimed only when the module actually loaded: a build
+     * without it keeps getting the simplified version in `assignments`, which it plays. */
+    if (window.CampaignPlayer && window.StCampaign) caps.push('layout.campaign');
+
     /* 3.0 screen share: only where the web engine documents WebRTC (Tizen 10+) AND the receiver's own
      * probe passes — js/screen-share-tizen.js explains the gate. */
     try { if (window.STShareTizen && STShareTizen.supported()) caps.push('remote.screen_share'); } catch (e) { /* not claimed */ }
