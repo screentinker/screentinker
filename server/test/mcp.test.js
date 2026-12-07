@@ -380,6 +380,22 @@ test('get_display surfaces device health, the OS update policy that applies and 
   assert.equal(bare.preload_mode, null);
 });
 
+test('#1094 zone playlists: two write tools, and get_display lists the zones to pick from', () => {
+  const d = tools.toRequest(tools.byName('set_display_zone_playlist'), { display_id: 'd1', zone_id: 'z/1', playlist_id: 'p1', extra: 'x' });
+  assert.equal(d.method, 'PUT');
+  assert.equal(d.path, '/api/devices/d1/zone-overrides/z%2F1', 'the zone id is encoded');
+  assert.deepEqual(d.body, { playlist_id: 'p1' });
+  const g = tools.toRequest(tools.byName('set_group_zone_playlist'), { group_id: 'g1', zone_id: 'z1', playlist_id: 'p1' });
+  assert.equal(g.path, '/api/groups/g1/zone-overrides/z1');
+  for (const n of ['set_display_zone_playlist', 'set_group_zone_playlist']) {
+    assert.equal(tools.byName(n).scope, 'write');
+    assert.equal(tools.toolsForScope('read').some((t) => t.name === n), false);
+  }
+  const shaped = tools.byName('get_display').shape({ id: 'd1', name: 'x', status: 'online', assignments: [],
+    active_layout_zones: [{ id: 'z1', name: 'Offers', width_percent: 30, is_main: 0 }] });
+  assert.deepEqual(shaped.layout_zones, [{ id: 'z1', name: 'Offers' }]);
+});
+
 test('update_display_settings sets preload, and never the OS update policy', () => {
   const def = tools.byName('update_display_settings');
   const req = tools.toRequest(def, { display_id: 'd1', preload_mode: 'all', os_update_policy: 'all', os_update_time: '02:00' });

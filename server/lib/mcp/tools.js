@@ -85,6 +85,8 @@ const TOOLS = [
         os_updates: d.os_update_effective ? { policy: d.os_update_effective.policy, time: d.os_update_effective.time, source: d.os_update_effective.source } : null,
         // Preload the next item: null = Standard (the player's own default).
         preload_mode: d.preload_mode || null,
+        // #1094: the zones of the layout this screen draws, for set_display_zone_playlist.
+        layout_zones: Array.isArray(d.active_layout_zones) ? d.active_layout_zones.map((z) => ({ id: z.id, name: z.name })) : [],
         now_playing: (d.assignments || []).map((a) => ({
           item_id: a.id,
           name: a.widget_name || a.filename || a.remote_url || '(unnamed item)',
@@ -364,6 +366,26 @@ const TOOLS = [
       properties: { playlist_id: { type: 'string' }, group_id: { type: 'string' } },
     },
     call: { method: 'POST', path: '/api/groups/{group_id}/assign-playlist', body: ['playlist_id'] },
+  },
+  {
+    name: 'set_display_zone_playlist',
+    scope: 'write',
+    description: 'Play a playlist in ONE zone of a screen\'s layout (for example a regional offers zone) while the other zones keep the shared playlist. Get the zone ids from get_display (layout_zones). The screen\'s own choice beats its group\'s.',
+    input: {
+      type: 'object', required: ['display_id', 'zone_id', 'playlist_id'],
+      properties: { display_id: { type: 'string' }, zone_id: { type: 'string' }, playlist_id: { type: 'string' } },
+    },
+    call: { method: 'PUT', path: '/api/devices/{display_id}/zone-overrides/{zone_id}', body: ['playlist_id'] },
+  },
+  {
+    name: 'set_group_zone_playlist',
+    scope: 'write',
+    description: 'Play a playlist in ONE zone of the layout on every screen in a group (screens with their own choice for that zone keep it); the other zones keep the shared playlist. Zone ids come from get_display on a member screen.',
+    input: {
+      type: 'object', required: ['group_id', 'zone_id', 'playlist_id'],
+      properties: { group_id: { type: 'string' }, zone_id: { type: 'string' }, playlist_id: { type: 'string' } },
+    },
+    call: { method: 'PUT', path: '/api/groups/{group_id}/zone-overrides/{zone_id}', body: ['playlist_id'] },
   },
   {
     name: 'send_command',

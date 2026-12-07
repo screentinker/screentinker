@@ -407,5 +407,6 @@ layouts, or a head office playlist (400), a video wall screen (400), a screen he
 playlist is assigned to or a group it covers (409). Deleting a playlist a zone plays is refused
 (409, `ZONE_OVERRIDE_IN_USE`, naming the screens and groups). A deleted zone, screen or group takes
 its choices with it. Activity log: `zone_override_set`, `zone_override_cleared`. The assistant
-(MCP) tool `set_zone_playlist` does the same as the PUT and DELETE.
+(MCP) tools `set_display_zone_playlist` and `set_group_zone_playlist` do the same as the PUTs, and
+`get_display` lists the layout's zones; clearing a zone is left to the dashboard and the REST API.
 

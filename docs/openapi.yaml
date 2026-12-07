@@ -1920,7 +1920,7 @@ paths:
       responses:
         '200': { description: '{ overrides: [{ zone_id, zone_name, layout_id, layout_name, playlist_id, playlist_name, updated_at }] }.' }
         '404': { description: No such group in this workspace. }
-  /groups/{id}/zone-overrides/{zoneId}:
+  /groups/{id}/zone-overrides/{zone_id}:
     put:
       tags: [groups]
       summary: Play a playlist in one zone on every screen of the group
@@ -1931,7 +1931,7 @@ paths:
       x-required-scope: write
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: zoneId, in: path, required: true, schema: { type: string } }
+        - { name: zone_id, in: path, required: true, schema: { type: string } }
       requestBody:
         required: true
         content:
@@ -1952,7 +1952,7 @@ paths:
       x-required-scope: write
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: zoneId, in: path, required: true, schema: { type: string } }
+        - { name: zone_id, in: path, required: true, schema: { type: string } }
       responses:
         '200': { description: '{ overrides } as in the GET.' }
         '404': { description: 'No such group, or it has no override for that zone.' }
@@ -2111,7 +2111,7 @@ paths:
         '200':
           description: '{ overrides: [{ zone_id, zone_name, layout_id, layout_name, playlist_id, playlist_name, updated_at }], from_groups: [{ zone_id, playlist_id, playlist_name, group_id, group_name, shadowed }] }.'
         '404': { description: No such screen in this workspace. }
-  /devices/{id}/zone-overrides/{zoneId}:
+  /devices/{id}/zone-overrides/{zone_id}:
     put:
       tags: [devices]
       summary: Play a playlist in one zone of this screen's layout
@@ -2125,7 +2125,7 @@ paths:
       x-required-scope: write
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: zoneId, in: path, required: true, schema: { type: string } }
+        - { name: zone_id, in: path, required: true, schema: { type: string } }
       requestBody:
         required: true
         content:
@@ -2147,7 +2147,7 @@ paths:
       x-required-scope: write
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: zoneId, in: path, required: true, schema: { type: string } }
+        - { name: zone_id, in: path, required: true, schema: { type: string } }
       responses:
         '200': { description: '{ overrides } as in the GET.' }
         '404': { description: 'No such screen, or it has no override for that zone.' }
