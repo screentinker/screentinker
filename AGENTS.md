@@ -7,7 +7,9 @@ for building plugins, templates, slides and data sources are in [docs/PROMPTS.md
 Two files hold rules that no single source file shows. Read them before a change in their area,
 and if a change seems to need breaking one, stop and say so instead of working around it:
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): mesh and scale-out invariants, each with the test that guards it.
+- [ARCHITECTURE.md](ARCHITECTURE.md): a one-screen code map (how the dashboard, server and players
+  connect, and how a playlist reaches a screen), then the mesh and scale-out invariants, each with
+  the test that guards it.
 - [docs/plugins.md](docs/plugins.md): plugin invariants P1 to P10 and the plugin API.
 
 ## Where things live
