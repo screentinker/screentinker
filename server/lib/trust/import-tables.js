@@ -85,6 +85,7 @@ const RESTORED = {
   devices: {},
   device_groups: {},
   device_group_members: {},
+  zone_overrides: {},   // #1094: zone_id / playlist_id are declared FKs; target_id below
   device_settings: {},
   device_endpoints: {},
   device_fingerprints: {},
@@ -240,6 +241,8 @@ const REFS = {
   playlists: { default_zone_id: 'layout_zones' },
   playlist_items: { experiment_id: 'experiments' },
   corporate_mandates: { target_id: '*' },
+  // #1094: a screen or a group, by target_type.
+  zone_overrides: { target_id: '*' },
   corporate_slot_fills: { scope_id: '*' },
   experiments: { playlist_id: 'playlists' },
   schedules: {},

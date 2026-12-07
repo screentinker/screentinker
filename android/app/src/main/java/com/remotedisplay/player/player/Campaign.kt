@@ -28,6 +28,17 @@ sealed class CampaignStep {
         override val durationMs: Long,
         override val gate: JSONObject,
     ) : CampaignStep() {
+        /**
+         * #1094: what the stage shows for this step, as text. A next step with the same signature (the
+         * same layout with the same zones and items, e.g. a campaign that repeats one layout) keeps
+         * the stage, so each zone carries on through its own loop instead of starting again at its
+         * first item. Mirrors campaignLayoutSig in server/player/index.html.
+         */
+        val stageSig: String by lazy {
+            val items = zoneItems.keys.sorted().joinToString("|") { k -> k + "=" + (zoneItems[k]?.toString() ?: "") }
+            layoutId + "#" + zones.toString() + "#" + items
+        }
+
         /** Every zone item, each carrying its zone_id: what ZoneManager.renderAssignments takes. */
         fun assignments(): JSONArray {
             val out = JSONArray()
@@ -52,6 +63,10 @@ sealed class CampaignStep {
 
 class Campaign(val steps: List<CampaignStep>, val sig: String) {
     companion object {
+        /** #1094: may `next` reuse the stage `shownSig` is on? Only a layout step with the same signature. */
+        fun keepsStage(shownSig: String?, next: CampaignStep): Boolean =
+            shownSig != null && next is CampaignStep.Layout && next.stageSig == shownSig
+
         const val FULL_ZONE_ID = "__campaign_full__"
         private const val MIN_MS = 1000L
         private const val MAX_MS = 43_200_000L

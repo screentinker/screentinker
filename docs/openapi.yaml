@@ -1090,6 +1090,11 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         '200': { description: '{ success }.' }
+        '409':
+          description: >
+            The playlist is in use and was not deleted: inside another playlist, as a kiosk's
+            attract playlist, or in a layout zone of screens or groups (`code: ZONE_OVERRIDE_IN_USE`,
+            with `used_by` naming them). The error says where.
   /playlists/{id}/publish:
     post:
       tags: [playlists]
@@ -1904,6 +1909,53 @@ paths:
         - { name: deviceId, in: path, required: true, schema: { type: string } }
       responses:
         '200': { description: '{ success }.' }
+  /groups/{id}/zone-overrides:
+    get:
+      tags: [groups]
+      summary: The zones this group's screens play the group's own playlist in
+      description: 'Requires scope: read. See /devices/{id}/zone-overrides.'
+      x-required-scope: read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '{ overrides: [{ zone_id, zone_name, layout_id, layout_name, playlist_id, playlist_name, updated_at }] }.' }
+        '404': { description: No such group in this workspace. }
+  /groups/{id}/zone-overrides/{zone_id}:
+    put:
+      tags: [groups]
+      summary: Play a playlist in one zone on every screen of the group
+      description: >
+        Requires scope: write. Every member without its own override for that zone plays this
+        playlist there. Same rules as for a screen; a group head office's playlist covers is
+        refused. Every member is updated at once.
+      x-required-scope: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: zone_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playlist_id]
+              properties:
+                playlist_id: { type: string }
+      responses:
+        '200': { description: '{ overrides } as in the GET.' }
+        '400': { description: 'Missing playlist_id, or a playlist that is not a plain list.' }
+        '404': { description: 'No such group, zone or playlist in this workspace.' }
+    delete:
+      tags: [groups]
+      summary: Put a zone back to the shared playlist for the group
+      description: 'Requires scope: write.'
+      x-required-scope: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: zone_id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '{ overrides } as in the GET.' }
+        '404': { description: 'No such group, or it has no override for that zone.' }
   /groups/{id}/assign-content:
     post:
       tags: [groups]
@@ -2042,6 +2094,63 @@ paths:
         '404': { description: No such device. }
         '429': { description: Rate limit exceeded. }
 
+  /devices/{id}/zone-overrides:
+    get:
+      tags: [devices]
+      summary: The zones this screen plays its own playlist in
+      description: >
+        Requires scope: read. A zone override plays another playlist in one zone of the layout
+        while the other zones keep the shared playlist (docs/layouts-and-campaigns.md). `overrides`
+        are this screen's own; `from_groups` are the ones it takes from its groups (`shadowed` when
+        its own row for that zone wins). A screen's row beats a group's; between groups the order is
+        the one that picks a group playlist.
+      x-required-scope: read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: '{ overrides: [{ zone_id, zone_name, layout_id, layout_name, playlist_id, playlist_name, updated_at }], from_groups: [{ zone_id, playlist_id, playlist_name, group_id, group_name, shadowed }] }.'
+        '404': { description: No such screen in this workspace. }
+  /devices/{id}/zone-overrides/{zone_id}:
+    put:
+      tags: [devices]
+      summary: Play a playlist in one zone of this screen's layout
+      description: >
+        Requires scope: write. The zone (a layout zone id) and the playlist must be in the screen's
+        workspace; the playlist must be a plain list (no nested playlists or layouts) and not a head
+        office playlist. Refused for a screen on a video wall (400) and for a screen head office's
+        playlist is assigned to (409). Applies while the screen's layout (or a campaign step's) has
+        that zone; it is not applied under an emergency or automation override. Setting it again
+        replaces the playlist. The screen is updated at once.
+      x-required-scope: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: zone_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playlist_id]
+              properties:
+                playlist_id: { type: string }
+      responses:
+        '200': { description: '{ overrides } as in the GET.' }
+        '400': { description: 'Missing playlist_id, a video wall screen, or a playlist that is not a plain list.' }
+        '404': { description: 'No such screen, zone or playlist in this workspace.' }
+        '409': { description: "Head office's playlist is assigned to this screen." }
+    delete:
+      tags: [devices]
+      summary: Put a zone back to the shared playlist (or the group's override)
+      description: 'Requires scope: write.'
+      x-required-scope: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: zone_id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '{ overrides } as in the GET.' }
+        '404': { description: 'No such screen, or it has no override for that zone.' }
   /devices/{id}/screenshot:
     get:
       tags: [devices]

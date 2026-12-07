@@ -13,6 +13,7 @@ import * as whatsNew from '../components/whats-new.js';
 import { showDeviceOwnerQRModal } from '../components/device-owner-qr-modal.js';
 import { openMoveServerModal } from '../components/move-server-modal.js';
 import { openGroupPowerScheduleModal } from '../components/group-power-schedule-modal.js';
+import { openGroupZonesModal } from '../components/zone-overrides.js';
 import { openGroupRulesModal, groupRulesSummary } from '../components/group-rules.js';
 import { frameDeviceOutput } from '../lib/device-frame.js';
 import { selectedRemoteOrg } from '../components/workspace-switcher.js';
@@ -489,6 +490,11 @@ function renderGroupSection(group, devices, playlists) {
           </select>
           ` : ''}
           ${devices.length > 0 ? `
+          ${corpGroupCovered(group) ? '' : `<!-- #1094: the group's own playlist in one zone (components/zone-overrides.js). -->
+          <button type="button" class="btn btn-secondary btn-sm group-zones-btn" data-group-id="${esc(group.id)}" data-group-name="${esc(group.name)}"
+                  data-playlist-id="${esc(group.playlist_id || '')}" data-advanced-ui style="padding:4px 8px;font-size:12px;white-space:nowrap">
+            ${esc(t('zones.override.group_btn'))}
+          </button>`}
           <!-- The weekly backlight schedule for every member that does not have its own. Opens the
                SAME editor the device page uses; see components/group-power-schedule-modal.js. -->
           <button class="btn btn-secondary btn-sm group-power-btn" data-group-id="${group.id}" data-group-name="${esc(group.name)}"
@@ -1682,6 +1688,13 @@ function attachGroupHandlers(groupsWithDevices) {
       }
       e.target.value = '';
     });
+  });
+
+  // #1094: a group's per-zone playlists.
+  document.querySelectorAll('.group-zones-btn').forEach((btn) => {
+    btn.addEventListener('click', () => openGroupZonesModal({
+      id: btn.dataset.groupId, name: btn.dataset.groupName, playlist_id: btn.dataset.playlistId || null, canEdit: canWrite(),
+    }));
   });
 
   // #group-sync: toggle synchronized playback for a group.

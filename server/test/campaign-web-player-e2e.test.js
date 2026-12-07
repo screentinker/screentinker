@@ -193,3 +193,62 @@ describe('a campaign switches whole layouts in the web player', { skip: SKIP }, 
     } finally { await ctx.close(); }
   });
 });
+
+describe('#1094: a repeated layout keeps its zones running', { skip: SKIP }, () => {
+  test('a single layout step does not restart its zone loop every "Show the layout for"', async () => {
+    const d = await srv.webPlayerDisplay('Zone loop screen');
+    const [m1, m2] = [await image('loop1.png'), await image('loop2.png')];
+    const L = await srv.api('POST', '/layouts', { name: 'Loop layout', zones: [
+      { name: 'Main', x_percent: 0, y_percent: 0, width_percent: 100, height_percent: 100 }] });
+    const mainId = L.zones[0].id;
+    // The zone loops m1 (2 s) -> m2 (2 s); the layout step is 3 s, so with the old behaviour the zone
+    // jumped back to m1 at 3 s. Kept running, it is still on m2 at 3.5 s.
+    const menu = await srv.api('POST', '/playlists', { name: 'Loop menu' });
+    await srv.api('POST', `/playlists/${menu.id}/items`, { content_id: m1.id, duration_sec: 2 });
+    await srv.api('POST', `/playlists/${menu.id}/items`, { content_id: m2.id, duration_sec: 2 });
+    await srv.api('POST', `/playlists/${menu.id}/publish`);
+    const pl = await srv.api('POST', '/playlists', { name: 'One layout' });
+    await srv.api('POST', `/playlists/${pl.id}/items`, { layout_ref_id: L.id, duration_sec: 3, zone_sources: { [mainId]: menu.id } });
+    await srv.api('POST', `/playlists/${pl.id}/publish`);
+    await srv.api('POST', `/playlists/${pl.id}/assign`, { device_id: d.id });
+
+    const ctx = await browser.createBrowserContext();
+    const page = await playerPage(ctx);
+    try {
+      await page.goto(`${srv.base}/player?k=${encodeURIComponent(d.key)}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => player(page, 'campaignActive()'), 30000), 'the player adopted the campaign');
+      // Start the clock when the zone first shows m1, and mark that stage.
+      assert.ok(await waitFor(() => player(page, `(() => {
+        const st = document.querySelector('#playerContainer > .campaign-stage');
+        const img = st && st.querySelector('img');
+        if (!img || !img.src.includes(${JSON.stringify(m1.filepath)})) return false;
+        st.__stMark = 1; window.__stT0 = Date.now(); return true;
+      })()`), 15000), 'the zone shows its first item');
+      const at = async (ms) => {
+        const t0 = await player(page, 'window.__stT0');
+        const wait = t0 + ms - await player(page, 'Date.now()');
+        if (wait > 0) await sleep(wait);
+        return player(page, `(() => {
+          const st = [...document.querySelectorAll('#playerContainer > .campaign-stage')].pop();
+          return { kept: !!(st && st.__stMark), stages: document.querySelectorAll('#playerContainer > .campaign-stage').length,
+            img: ((st && st.querySelector('img')) || {}).src || null, step: window.__stCampaignStep || null };
+        })()`);
+      };
+      const s35 = await at(3500);
+      assert.ok(s35.img && s35.img.includes(m2.filepath), `at 3.5 s the zone is still on its second item, not restarted: ${JSON.stringify(s35)}`);
+      assert.equal(s35.kept, true, 'the same stage carries on past the step boundary');
+      const s70 = await at(7000);
+      assert.equal(s70.kept, true, 'and past the next one');
+      assert.equal(s70.stages, 1, 'no second stage was built');
+      assert.deepEqual(page.errors, [], 'the player threw');
+
+      // The layout is still logged once per step, as before.
+      const Database = require('better-sqlite3');
+      const ro = new Database(path.join(srv.dataDir, 'db', 'remote_display.db'), { readonly: true });
+      try {
+        const n = ro.prepare("SELECT COUNT(*) AS n FROM play_logs WHERE device_id = ? AND trigger_type = 'layout'").get(d.id).n;
+        assert.ok(n >= 2, `layout plays logged: ${n}`);
+      } finally { ro.close(); }
+    } finally { await ctx.close(); }
+  });
+});

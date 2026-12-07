@@ -13,6 +13,9 @@ group played the zoned items squeezed into whatever layout it happened to have.
    shape, so one playlist layout works on landscape and portrait screens in the same group.
 3. **Campaigns** — playlists whose items can be whole layouts (part 3 below).
 
+And since 3.3.x, **zone overrides**: one screen or group plays its own playlist in one zone while
+the other zones keep the shared playlist (part 4 below).
+
 ---
 
 ## 1. A layout on a playlist
@@ -348,3 +351,62 @@ Copy/paste of rows skips layout items; bulk duplicate refuses them (the row's ow
 the layout and its zones). Export/import does not carry layout items yet (the zone-bound items
 import as ordinary items). Version history, approvals and Discard include layout items and their
 zone sources. Activity log: `playlist.layout_item_added`.
+
+---
+
+## 4. Zone overrides: one zone, a different playlist per screen or group
+
+### For everyone
+
+A head office layout often has zones that are the same everywhere and one that is not: the video
+and the logo are shared, the offers zone shows each region's own offers. Before, each region needed
+its own copy of the whole playlist just to change that one zone.
+
+Now a **screen** or a **group** can play its own playlist in one zone:
+
+- **A screen:** on the screen's page, under *Screen Layout*, the **Zones** card lists the zones of
+  the layout the screen draws. Pick a playlist for a zone, or *Shared playlist* to go back.
+- **A group:** the **Zones** button on the group's row (Advanced view) opens the same list for a
+  layout you pick, and applies to every screen in the group.
+
+The other zones keep playing the shared playlist, and a publish of either playlist reaches the
+screens straight away. A zone keeps looping on its own while the rest of the layout plays, also in
+a campaign that shows the same layout for several steps in a row (before 3.3.x every zone started
+again at its first item each time the layout's "Show the layout for" ran out).
+
+### Which playlist a zone plays (precedence)
+
+1. The screen's own choice for that zone.
+2. Else its groups' choices, in the same order that picks a group playlist (priority, then the
+   older group).
+3. Else the shared playlist's items for that zone.
+
+A choice waits while the screen's layout (or a campaign step's layout) does not have that zone.
+A playlist that was never published leaves the zone as it was; a published but empty one empties
+the zone, as chosen.
+
+**Not applied:** while head office's playlist is assigned to the screen, during an emergency or CAP
+alert or an automation override, and on a video wall (the API refuses a wall screen). In a synced
+group only the group's choices apply, so every member plays the same.
+
+**Player support:** every player that draws layouts, with no player update: the server sends the
+zone's items as part of the screen's normal playlist. In a campaign, the web and Android players
+(the ones that play campaigns) get it in every layout step with that zone.
+
+### API
+
+| Call | What |
+|---|---|
+| `GET /api/devices/:id/zone-overrides` | `{ overrides, from_groups }`: the screen's own and the ones it takes from its groups. |
+| `PUT /api/devices/:id/zone-overrides/:zoneId` `{ playlist_id }` | Set it (scope `write`). |
+| `DELETE /api/devices/:id/zone-overrides/:zoneId` | Back to the shared playlist (or the group's). |
+| `GET`, `PUT`, `DELETE /api/groups/:id/zone-overrides[/:zoneId]` | The same for a group. |
+
+**Refused:** a zone or playlist outside the workspace (404), a playlist holding nested playlists or
+layouts, or a head office playlist (400), a video wall screen (400), a screen head office's
+playlist is assigned to or a group it covers (409). Deleting a playlist a zone plays is refused
+(409, `ZONE_OVERRIDE_IN_USE`, naming the screens and groups). A deleted zone, screen or group takes
+its choices with it. Activity log: `zone_override_set`, `zone_override_cleared`. The assistant
+(MCP) tools `set_display_zone_playlist` and `set_group_zone_playlist` do the same as the PUTs, and
+`get_display` lists the layout's zones; clearing a zone is left to the dashboard and the REST API.
+

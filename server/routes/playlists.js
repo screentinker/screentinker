@@ -1032,6 +1032,10 @@ function pushToDevices(playlistId, reqOrIo, { skipCorporate = false } = {}) {
          WHERE pi.child_playlist_id = ? AND IFNULL(rp.source, '') != 'corporate'
       `).all(playlistId)) ids.add(r.id);
     } catch (e) { console.warn(`[playlist] ancestor fan-out failed: ${e && e.message}`); }
+    // #1094: and the screens that play this playlist in one zone (their own or their group's override).
+    try {
+      for (const id of require('../lib/zone-overrides').devicesUsingPlaylist(db, playlistId)) ids.add(id);
+    } catch (e) { console.warn(`[zone-overrides] fan-out failed: ${e && e.message}`); }
     // #1006: and the screens that loop this playlist as an interactive kiosk's attract playlist.
     try {
       const { devicesPlayingWidget } = require('../lib/devices-playing');
@@ -2131,6 +2135,22 @@ router.delete('/:id', requirePlaylistWrite, (req, res) => {
         + 'Choose another attract playlist there, or turn the attract loop off, first.',
       code: 'ATTRACT_PLAYLIST_IN_USE',
       used_by: attractUsers,
+    });
+  }
+  /*
+   * #1094: and refuse a playlist a screen or group plays in one zone (lib/zone-overrides.js), naming
+   * them. Deleted, the zone would quietly fall back to the shared playlist on those screens.
+   */
+  const zoneUsers = require('../lib/zone-overrides').usersOfPlaylist(db, req.params.id);
+  if (zoneUsers.length) {
+    const names = [...new Set(zoneUsers.map((u) => u.name).filter(Boolean))];
+    const shown = names.slice(0, 3).map((n) => `"${n}"`).join(', ');
+    const more = names.length > 3 ? ` and ${names.length - 3} more` : '';
+    return res.status(409).json({
+      error: `This playlist plays in a layout zone on ${shown || 'some screens'}${more}. `
+        + 'Set those zones back to the shared playlist, or to another playlist, first.',
+      code: 'ZONE_OVERRIDE_IN_USE',
+      used_by: zoneUsers.map((u) => ({ target_type: u.target_type, target_id: u.target_id, name: u.name })),
     });
   }
   if (usedBy.length) {

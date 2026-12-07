@@ -5,6 +5,7 @@ import { on, off, requestScreenshot, watchDevice, startRemote, stopRemote, sendT
 import { TalkClient } from '../lib/talk-client.js';
 import { renderScreenShareCard, startScreenShare } from '../components/screen-share.js';   // 3.0 screen share
 import { showToast } from '../components/toast.js';
+import { mountZoneOverrides } from '../components/zone-overrides.js';
 import { openContentPicker } from '../components/content-picker.js';
 import { esc, livenessBadge, hydrateAuthImages, screenshotUrl, compareVersions, canWrite } from '../utils.js';
 import { t, tn } from '../i18n.js';
@@ -1327,6 +1328,9 @@ async function loadDevice(deviceId, activeTab = null) {
           </div>
           <button class="btn btn-secondary btn-sm" id="applyLayoutBtn">${t('device.layout.apply')}</button>
         </div>
+        <!-- #1094: this screen's own playlist in one zone (components/zone-overrides.js). Filled in
+             below once the layout's zones are known; hidden for a layout with fewer than two. -->
+        <div id="zoneOverridesCard" hidden style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin-bottom:16px"></div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
           <div style="display:flex;align-items:center;gap:12px">
@@ -4417,6 +4421,10 @@ function attachRemoveHandlers(device) {
     if (device.active_layout_zones && device.active_layout_zones.length) {
       // Fast path: zones already in the device payload — no round-trip.
       populateZoneSelects(device.active_layout_zones);
+      // #1094: per-zone playlists for this screen.
+      mountZoneOverrides(document.getElementById('zoneOverridesCard'), {
+        kind: 'device', targetId: device.id, zones: device.active_layout_zones, canEdit: canWrite(),
+      }).catch(() => {});
     } else {
       // Fallback: payload field absent/empty (server/frontend version skew, or a payload
       // change) — fetch the layout so the dropdowns still populate. A missing field must

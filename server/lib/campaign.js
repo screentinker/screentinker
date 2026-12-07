@@ -134,8 +134,11 @@ function campaignOf(items) {
  * the layout always played; a weather / area / screens condition was never resolved at all. It
  * returns the step (with `_ds` attached, a server-side condition resolved and stripped) or null to
  * leave the step out. Omitted, steps go out as they are.
+ *
+ * `zoneOverrides` (#1094, lib/zone-overrides.js): zone_id -> items this screen plays in that zone
+ * in place of the step's own, in every layout step whose layout has the zone.
  */
-function payloadCampaign(db, campaign, device, processList, gateStep) {
+function payloadCampaign(db, campaign, device, processList, gateStep, zoneOverrides = null) {
   if (!campaign || !Array.isArray(campaign.steps)) return null;
   const pl = require('./playlist-layout');
   const variant = require('./layout-variants').canvasVariant(device);
@@ -148,7 +151,9 @@ function payloadCampaign(db, campaign, device, processList, gateStep) {
       const zones = {};
       let any = false;
       for (const z of layout.zones) {
-        const list = processList(Array.isArray(s.zones && s.zones[z.id]) ? s.zones[z.id].map((x) => ({ ...x })) : []);
+        // #1094: a zone this screen or its group overrides plays that playlist (lib/zone-overrides.js).
+        const own = zoneOverrides && zoneOverrides.has(z.id) ? zoneOverrides.get(z.id) : (s.zones && s.zones[z.id]);
+        const list = processList(Array.isArray(own) ? own.map((x) => ({ ...x })) : []);
         if (list.length) { zones[z.id] = list; any = true; }
       }
       const { zones: _z, layout_id: _l, ...rest } = s;   // eslint-disable-line no-unused-vars
