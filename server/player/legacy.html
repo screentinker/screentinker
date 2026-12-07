@@ -9165,6 +9165,17 @@ function preloadCampaignStep(s) {
     }
   }
 }
+function campaignLayoutSig(s) {
+  if (!s || s.type !== "layout" || !s.layout) return null;
+  if (s.__stSig === void 0) {
+    try {
+      s.__stSig = JSON.stringify([s.layout.id, s.layout.variant || null, s.layout.zones, s.zones || {}]);
+    } catch (e) {
+      s.__stSig = null;
+    }
+  }
+  return s.__stSig;
+}
 function runCampaignStep(from) {
   if (!campaign) return;
   const container = document.getElementById("playerContainer");
@@ -9182,13 +9193,32 @@ function runCampaignStep(from) {
   hideStatus();
   container.style.display = "block";
   const s = campaign.steps[idx];
+  const sig = campaignLayoutSig(s);
+  if (sig && prev && prev.stage && prev.sig === sig && prev.stage.isConnected) {
+    const kept = { idx, stage: prev.stage, timers: prev.timers, gen: prev.gen, timer: null, sig };
+    campaignRun = kept;
+    prev.stage.dataset.step = String(idx);
+    campaignLogLayout(s);
+    kept.timer = setTimeout(() => {
+      if (campaignRun === kept) runCampaignStep(idx + 1);
+    }, Math.max(1, Number(s.duration_sec) || 10) * 1e3);
+    const nxtKept = campaignNextAllowed(idx + 1);
+    preloadCampaignStep(nxtKept === -1 || campaignLayoutSig(campaign.steps[nxtKept]) === sig ? null : campaign.steps[nxtKept]);
+    if (PREVIEW_MODE) {
+      try {
+        window.__stCampaignStep = { index: idx, type: s.type, layout_id: s.layout.id, kept: true };
+      } catch (e) {
+      }
+    }
+    return;
+  }
   const stage = document.createElement("div");
   stage.className = "campaign-stage";
   stage.dataset.step = String(idx);
   stage.style.cssText = "position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;opacity:0;transition:opacity ".concat(CAMPAIGN_FADE_MS, "ms ease;z-index:").concat(10 + gen % 2);
   container.appendChild(stage);
   const timers = {};
-  const run = { idx, stage, timers, gen, timer: null };
+  const run = { idx, stage, timers, gen, timer: null, sig };
   campaignRun = run;
   const advance = () => {
     if (campaignRun === run) runCampaignStep(idx + 1);
@@ -9240,7 +9270,7 @@ function runCampaignStep(from) {
   if (prev && prev.stage) setTimeout(() => releaseStage(prev.stage, prev.timers), CAMPAIGN_FADE_MS + 50);
   else if (prev) releaseStage(null, prev.timers);
   const nxt = campaignNextAllowed(idx + 1);
-  preloadCampaignStep(nxt === -1 ? null : campaign.steps[nxt]);
+  preloadCampaignStep(nxt === -1 || sig && campaignLayoutSig(campaign.steps[nxt]) === sig ? null : campaign.steps[nxt]);
   if (PREVIEW_MODE) {
     try {
       window.__stCampaignStep = { index: idx, type: s.type, layout_id: s.type === "layout" ? s.layout.id : null };
