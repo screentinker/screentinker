@@ -527,3 +527,12 @@ test('a row is made symmetric: a bare region takes its mirror\'s panel; the cent
   assert.equal(f.regions.q.fill, '#CC5500', 'a region with its own colour keeps it');
   assert.equal(f.regions.an.fill, '#112233', 'away name matches home name');
 });
+
+test('real run: a background-coloured panel is no panel, and a 10-panel scoreboard keeps every panel', () => {
+  const L = require('../lib/ai-layout');
+  const f = { background: '#081524', regions: { clock: { fill: '#081524', elements: [{ role: 'value', text: '10:00' }] } } };
+  L.evenRowFills({ rows: [{ regions: [{ id: 'clock' }] }] }, f);
+  assert.equal(f.regions.clock.fill, null);
+  assert.ok(L.MAX_PANELS >= 10, 'names x2, quarter, scores x2 and four stat boxes all fit');
+});
+

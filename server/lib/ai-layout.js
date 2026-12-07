@@ -46,7 +46,10 @@ const MAX_REGIONS = 18;
 const MAX_ITEMS_PER_REGION = 8;
 /* Text and image elements. Decorative panels and accent bars are counted separately. */
 const MAX_CONTENT = 20;
-const MAX_PANELS = 8;
+/* Panels count toward MAX_DESIGN_ELEMENTS too (settle enforces it), so this only stops a runaway
+ * plan. It was 8: a real scoreboard needs 10 (names, quarter, scores, four stat boxes), and the
+ * cap left the last two (the away side) bare. */
+const MAX_PANELS = 12;
 const MAX_ACCENTS = 6;
 const MAX_CRITIQUE_FIXES = 40;
 /*
@@ -826,6 +829,9 @@ function pickVictim(layout, fill, ctx) {
  * contrast check in lintLayout runs after, so text on a new panel is still made readable.
  */
 function evenRowFills(plan, f) {
+  // A panel the colour of the background is invisible: it is no panel (and frees a slot).
+  const bg = String(f.background || '').toUpperCase();
+  for (const r of Object.values(f.regions || {})) if (r && r.fill && String(r.fill).toUpperCase() === bg) r.fill = null;
   for (const row of plan.rows || []) {
     const regs = row.regions.map((g) => f.regions[g.id]);
     for (let i = 0, j = regs.length - 1; i < j; i++, j--) {
