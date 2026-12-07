@@ -19,6 +19,9 @@ CAPABILITIES_ALWAYS = [
     # Hold items (blank / freeze for their duration) and a video wall's own layout, zones on the
     # shared clock (player/engine.py "wall zones", logic/wall_zones.py).
     "playback.hold", "playback.wall_zones",
+    # 3.0 campaigns: a playlist whose items are whole layouts (player/campaign.py, logic/campaign.py).
+    # The server then adds a top-level `campaign` to the payload; `assignments` stays the fallback.
+    "layout.campaign",
     "audio.mute", "audio.volume",
     "display.rotation", "display.brightness", "display.power", "display.power_schedule",
     # #964: the Identify overlay (ui/qml/Identify.qml, app._cmd_identify).

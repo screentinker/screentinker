@@ -284,7 +284,7 @@ contain layout items anyway.
 | Samsung Tizen | Not yet — simplified version | |
 | BrightSign (native autorun) | Not yet — simplified version | |
 | Roku | Not yet — simplified version | |
-| Pi / Windows / macOS native player | Not yet — simplified version | |
+| Pi / Windows / macOS native player | **Yes** | Steps drawn through the zone engine (a full-screen step is a one-zone layout), each zone looping on its own; the switch between steps is a cut, not a fade. Every campaign item is downloaded and kept with the playlist, so the next layout is on disk before the switch. A full-screen video plays to its end. Offline: the campaign rides in the cached payload and resumes on a cold start. Plays of campaign items are recorded while online only. |
 | E-ink (embedded renderer) | Not yet — simplified version | |
 
 A player tells the server it can play campaigns by declaring the capability `layout.campaign`.
@@ -390,8 +390,8 @@ alert or an automation override, and on a video wall (the API refuses a wall scr
 group only the group's choices apply, so every member plays the same.
 
 **Player support:** every player that draws layouts, with no player update: the server sends the
-zone's items as part of the screen's normal playlist. In a campaign, the web and Android players
-(the ones that play campaigns) get it in every layout step with that zone.
+zone's items as part of the screen's normal playlist. In a campaign, the web, Android and native
+(Pi / Windows / macOS) players (the ones that play campaigns) get it in every layout step with that zone.
 
 ### API
 
