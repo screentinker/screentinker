@@ -14,6 +14,41 @@ that deletes a feature.
 
 ---
 
+## Code map
+
+Orientation only: the rules start at the next section. One Node server sits in the middle. The
+dashboard talks to it over REST and Socket.IO, and every screen keeps a WebSocket open to it and
+plays what it sends.
+
+```
+ Dashboard (frontend/)           Server (server/)                        Players
+ browser, no build step          Node 22, Express 5, Socket.IO, SQLite   one per platform
+
+ js/views/       pages     -->   server.js      entry, middleware order
+ js/components/  shared UI       routes/        REST routers   <-- REST /api
+ js/api.js       REST client     ws/deviceSocket.js   <====== WebSocket ======>  android/   Android, Fire TV
+ js/i18n/        en.js + others  ws/dashboardSocket.js (live dashboard)          native/    Pi, Linux, Windows, macOS
+ guides/         user guides     lib/           shared logic, payload, slides    tizen/     Tizen (ES5)
+                                 services/      background jobs                  roku/, ios/, vega/ ...
+                                 db/            schema.sql + boot migrations
+                                 player/        the web player  ----- loaded by -->  browsers, webOS,
+                                                                                     BrightSign, Samsung SSSP, Vega
+```
+
+**How a playlist reaches a screen.** A change to a playlist, schedule, layout or device setting
+ends in `lib/command-queue.js` `queueOrEmitPlaylistUpdate()`, which asks
+`ws/deviceSocket.js` `buildPlaylistPayload()` for that screen's payload (assignments, layout,
+campaign steps through `lib/campaign.js`, slide pages from `lib/slide-render.js`) and sends it as
+`device:playlist-update`. Each player turns that one payload into what it shows, so a change to
+what players do usually touches every player folder, or adds a line to
+[`docs/player-parity.md`](docs/player-parity.md).
+
+Around the code: `server/test/` (one `node:test` file per concern), `docs/` (feature and design
+notes), `scripts/` (release, upgrade, version bump), `plugins/` and `catalog/` (sample plugins and
+the template catalog). [`AGENTS.md`](AGENTS.md) has the folder table and the commands.
+
+---
+
 ## Node mesh (2.0)
 
 Every ScreenTinker instance is a **node**. Player, site server, hub, proxy, analytics sink are not
