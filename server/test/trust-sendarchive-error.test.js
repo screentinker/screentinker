@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const { sendArchive } = require('../routes/trust');
 
-test('sendArchive answers 500 instead of crashing when the archive cannot be read', async () => {
+test('sendArchive answers 500 instead of crashing when the archive cannot be read', { timeout: 10000 }, async () => {
   const unreadable = fs.mkdtempSync(path.join(os.tmpdir(), 'st-sendarchive-dir-'));
   const uncaught = [];
   const onUncaught = (e) => uncaught.push(e);
