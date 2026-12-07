@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>E-Paper &amp; ESP32 Digital Signage &mdash; Battery Signs | ScreenTinker</title>
+  <title>E-Paper &amp; ESP32 Digital Signage - Battery Signs | ScreenTinker</title>
   <meta name="description" content="Run digital signage on e-paper and ESP32 with no browser on the device. The server renders, dithers and packs each frame, and tells the board how long to sleep.">
   <meta name="keywords" content="e-paper digital signage, eink digital signage, esp32 digital signage, epaper sign esp32, battery powered digital sign, waveshare epaper signage, low power signage">
   <meta name="robots" content="index, follow">
@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Run digital signage on e-paper and ESP32 with no browser on the device. The server renders, dithers and packs each frame, and tells the board how long to sleep.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -58,11 +58,11 @@
     </nav>
 
     <h1>E-paper and ESP32 signs</h1>
-    <p class="lead">A battery-powered sign with no browser on it. The board wakes, asks the server for a picture, draws it, and goes back to sleep &mdash; the rendering happens on the server, so the hardware can be a microcontroller and a coin cell.</p>
+    <p class="lead">A battery-powered sign with no browser on it. The board wakes, asks the server for a picture, draws it, and goes back to sleep - the rendering happens on the server, so the hardware can be a microcontroller and a coin cell.</p>
 
     <h2>Why this is different</h2>
     <p>Every other player on this site is a web page: the device runs a browser, fetches your content and
-    renders it. A microcontroller cannot do that, and a battery-powered panel should not want to &mdash; a
+    renders it. A microcontroller cannot do that, and a battery-powered panel should not want to - a
     browser is the single most expensive thing you could ask a coin cell to run.</p>
     <p>So the work moves to the server. ScreenTinker resolves which playlist item is due, resizes it to your
     panel, dithers it to the colours the panel actually has, packs it into the byte layout the controller
@@ -73,18 +73,18 @@
     <ol>
       <li>Wake from deep sleep.</li>
       <li>GET the render endpoint with its device token and the ETag of the frame it already has.</li>
-      <li>Receive a packed frame &mdash; or <strong>304 Not Modified</strong>, and skip the refresh entirely.</li>
+      <li>Receive a packed frame - or <strong>304 Not Modified</strong>, and skip the refresh entirely.</li>
       <li>Read the expiry header and deep sleep for exactly that long.</li>
     </ol>
     <p>The 304 is the part that matters for battery life. An e-paper refresh is the most power-hungry thing
-    the device does, and most wakes find nothing has changed &mdash; so most wakes cost one small HTTP round
+    the device does, and most wakes find nothing has changed - so most wakes cost one small HTTP round
     trip and nothing else.</p>
     <p>There is no local state to keep. Playlist timing and the cursor live on the server, so a board that
     loses power and reboots asks for the current frame and is immediately correct.</p>
 
     <h2 id="profile">Panels it already knows</h2>
     <p>Give a preset name and the rest is filled in. Or set width, height, rotation, colour depth, dithering
-    and output format yourself &mdash; the presets are a convenience, not a whitelist.</p>
+    and output format yourself - the presets are a convenience, not a whitelist.</p>
     <div class="compare-table-wrap">
     <table class="compare-table">
       <thead><tr><th>Preset</th><th>Panel</th><th>Output</th></tr></thead>
@@ -105,13 +105,13 @@
     </div>
     <p><strong>Two dithering algorithms, and they are not interchangeable.</strong> Floyd&ndash;Steinberg
     diffuses the full error and suits a large e-paper panel showing a photograph. Atkinson diffuses three
-    quarters of it, which keeps small OLED text legible instead of smearing it into grey &mdash; which is why
+    quarters of it, which keeps small OLED text legible instead of smearing it into grey - which is why
     the OLED presets use it and the e-paper ones do not.</p>
 
     <h2 id="render">What you can actually put on one</h2>
     <p>The same content library as every other screen, rendered down: images, and a layout renderer for
     multi-zone frames. A 296&times;128 panel is not going to show a video, and nothing pretends otherwise
-    &mdash; these are for the signs that carry a room name, a price, a status, a QR code, a meeting.</p>
+    - these are for the signs that carry a room name, a price, a status, a QR code, a meeting.</p>
 
     <h2 id="sleep">Honest limits</h2>
     <ul>
@@ -119,7 +119,7 @@
       <li><strong>Refresh is measured in seconds to minutes</strong>, not frames per second. E-paper physically
       cannot do better, and a battery does not want it to.</li>
       <li><strong>The device token is permanent</strong> and does not rotate. It lives in the board&rsquo;s
-      flash and stays valid until you delete the display or re-pair it &mdash; treat a board you are throwing
+      flash and stays valid until you delete the display or re-pair it - treat a board you are throwing
       away as a credential you should revoke.</li>
       <li><strong>You write the firmware.</strong> A reference ESP32 implementation ships in the repository
       documentation; it is a starting point, not a product.</li>

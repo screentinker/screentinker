@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Setup guides for every screen ScreenTinker runs on, from Raspberry Pi and Android TV to Samsung, LG, BrightSign and Windows, plus self-hosting and more.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -95,6 +95,15 @@
       <li><strong><a href="/guides/digital-signage-widgets.html">Widgets</a>.</strong> Make a menu board, clock, weather or news ticker on the Widgets page, preview it, copy it for another screen and roll it back from History.</li>
       <li><strong><a href="/guides/digital-signage-qr-codes.html">QR codes</a>.</strong> Make a QR code that counts scans, put it on a slide or a printed sign, and change where it goes without changing the code.</li>
       <li><strong><a href="/guides/digital-signage-now-serving-queue.html">Now serving queue</a>.</strong> Print a take-a-number QR code, show the number being served in a layout zone, and give staff a Next button on a phone.</li>
+      <li><strong><a href="/guides/digital-signage-curbside-pickup.html">Curbside pickup</a>.</strong> Put a QR code at each parking spot, let customers check in with their order number, and show staff and screens the cars waiting.</li>
+      <li><strong><a href="/guides/digital-signage-campaigns-zone-playlists.html">Campaigns and zone playlists</a>.</strong> Switch screens between whole layouts on a timer, and give one screen or group its own playlist in one zone of a shared layout.</li>
+      <li><strong><a href="/guides/digital-signage-approvals-history.html">Approvals, history and activity log</a>.</strong> Make changes wait for a reviewer, see every saved version, restore an old one, and check who changed what.</li>
+      <li><strong><a href="/guides/digital-signage-content-freshness.html">Content freshness</a>.</strong> Find stale screens, expired items and signs that mention a past date, and fix each one in a click.</li>
+      <li><strong><a href="/guides/digital-signage-experiments.html">Experiments</a>.</strong> A/B test two to four versions of a playlist item against sales, QR scans or audience, and keep the winner.</li>
+      <li><strong><a href="/guides/digital-signage-audience-counting.html">Audience counting</a>.</strong> Count how many people looked at a screen and for how long, with no images stored or sent.</li>
+      <li><strong><a href="/guides/digital-signage-energy.html">Energy</a>.</strong> Estimated kWh and CO2e for your screens, and what power schedules save.</li>
+      <li><strong><a href="/guides/digital-signage-accessibility.html">Accessibility checker</a>.</strong> Catch hard-to-read text, small text, flashing video and missing captions, and fix them.</li>
+      <li><strong><a href="/guides/digital-signage-home-kit.html">Home kit</a>.</strong> Turn a screen at home into a family wall: calendar, Immich photo memories and Home Assistant values, plus chores, groceries and notes on self-hosted servers and enterprise plans.</li>
       <li><strong><a href="/guides/digital-signage-slides.html">Slides</a>.</strong> Make your own slides with headlines, photos, prices, clocks and QR codes, then publish the deck as a playlist.</li>
       <li><strong><a href="/guides/digital-signage-social-feeds.html">Social feeds</a>.</strong> Collect posts from Instagram, Facebook, YouTube, X, Bluesky and Mastodon, approve them, and show them on a Social wall.</li>
       <li><strong><a href="/guides/digital-signage-interactive-kiosk.html">Kiosk pages</a>.</strong> Build a touchscreen page with big buttons, link pages together, and run it on a screen.</li>
@@ -140,6 +149,8 @@
       <li><strong><a href="/guides/led-wall-digital-signage.html">LED video walls</a>.</strong> Driving a large LED wall at its native resolution.</li>
       <li><strong><a href="/guides/eink-esp32-digital-signage.html">E-paper and ESP32 signs</a>.</strong> Low-power signs with no browser on the device at all.</li>
       <li><strong><a href="/guides/apple-tv-digital-signage.html">Apple TV</a>.</strong> Why Apple TV cannot run a sign, and what to use instead.</li>
+      <li><strong><a href="/guides/digital-signage-screen-health-settings.html">Screen health and settings</a>.</strong> See OS updates, power and disk warnings, set an OS update policy, preload the next item, and switch off previews or remote control on slow links.</li>
+      <li><strong><a href="/guides/digital-signage-site-caches-servers.html">Site caches and servers</a>.</strong> Cache media at a busy site and link several servers into one view (server links: self-hosted and enterprise).</li>
     </ul>
     <p>Not sure which device to buy? See <a href="/certified-hardware">Certified Hardware</a>. Already have a server? Its <a href="/download">download page</a> lists every player it can hand out.</p>
 
@@ -153,7 +164,7 @@
 
     <div class="cta">
       <h2>Put your first screen up today</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, every feature, no credit card.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
       <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
       <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
     </div>

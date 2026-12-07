@@ -62,7 +62,7 @@ router.post('/enterprise', async (req, res) => {
   const cleanMessage = clamp(message, 5000);
 
   const tenantLabel = multi_tenant === 'multi' ? 'Multiple organizations' : 'Single organization';
-  const hostingLabel = { hosted: 'Hosted for me', self: 'Self-host', unsure: 'Not sure yet' }[hosting];
+  const hostingLabel = { hosted: 'Hosted by ScreenTinker', self: 'On-prem (own servers), with support', unsure: 'Not sure yet' }[hosting];
 
   const subject = `Enterprise inquiry: ${cleanCompany}`;
   const text =

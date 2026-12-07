@@ -55,9 +55,11 @@ module.exports = function createTelemetryCollectorRouter(db) {
     const now = Date.now();
     if (!statsCache.body || now - statsCache.at > STATS_TTL_MS) {
       const row = db.prepare(
-        'SELECT COUNT(*) AS installs, COALESCE(SUM(screen_count), 0) AS screens FROM telemetry_reports'
+        'SELECT COALESCE(SUM(screen_count), 0) AS screens FROM telemetry_reports'
       ).get();
-      statsCache = { at: now, body: { screens: row.screens, installs: row.installs } };
+      // Screens only. The number of installs is not published (owner, 2026-12-07): it is in the
+      // table for the maintainers, and stays there.
+      statsCache = { at: now, body: { screens: row.screens } };
     }
     // Public and cacheable, but never for long by a shared cache: the number is meant to climb.
     res.set('Cache-Control', 'public, max-age=300');

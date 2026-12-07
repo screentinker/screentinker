@@ -2,24 +2,28 @@
    Matches the dark theme of landing.html. */
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
-:root { --accent:#3b82f6; --bg:#111827; --card:#1e293b; --border:#334155; --text:#f1f5f9; --muted:#94a3b8; --dim:#64748b; }
+/* Palette matches the homepage (landing.html): near-black, purple accent. --link is a lighter purple for
+   text links, which need more contrast on the dark page than a button does. */
+:root { --accent:#a855f7; --accent-2:#7c3aed; --link:#c4b5fd; --bg:#07070d; --bg-soft:#0f0f18; --card:#161624; --border:#262636; --text:#f8fafc; --muted:#94a3b8; --dim:#858d9c; }
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
-a { color: var(--accent); text-decoration: none; }
+a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
+/* Links inside running text are underlined, so they can be told apart without seeing colour (WCAG 1.4.1). */
+.article p a, .article li a, .article td a, .faq p a { text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 
 /* Nav (matches landing.html) */
-nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; background: rgba(17,24,39,0.9); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
+nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; background: rgba(7,7,13,0.82); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
 .nav-inner { max-width: 1200px; margin: 0 auto; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; }
 .nav-logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--accent); flex-shrink: 0; }
-.nav-logo a { color: var(--accent); }
+.nav-logo a { color: var(--text); }
 .nav-links { display: flex; align-items: center; flex-wrap: nowrap; }
 .nav-links a { color: var(--muted); margin-left: 24px; font-size: 14px; transition: color 0.2s; }
 .nav-links a:hover { color: var(--text); text-decoration: none; }
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; border-radius: 8px; font-weight: 600; font-size: 14px; transition: all 0.2s; border: none; cursor: pointer; }
-.btn-primary { background: var(--accent); color: white; }
-.btn-primary:hover { background: #2563eb; text-decoration: none; }
-.btn-outline { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-.btn-outline:hover { background: rgba(59,130,246,0.1); text-decoration: none; }
+.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: white; box-shadow: 0 4px 20px rgba(168,85,247,0.3); }
+.btn-primary:hover { filter: brightness(1.1); text-decoration: none; }
+.btn-outline { background: rgba(255,255,255,0.04); color: var(--text); border: 1px solid var(--border); }
+.btn-outline:hover { border-color: var(--accent); background: rgba(168,85,247,0.08); text-decoration: none; }
 
 /* Article container */
 .article { max-width: 880px; margin: 0 auto; padding: 120px 24px 60px; }
@@ -41,10 +45,10 @@ nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; background: rgba
 .article code { background: var(--card); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; color: #e2e8f0; }
 .article pre { background: var(--card); border: 1px solid var(--border); padding: 16px; border-radius: 8px; overflow-x: auto; margin: 16px 0; }
 .article pre code { background: transparent; border: none; padding: 0; font-size: 13px; }
-/* Keyboard keys — the setup guides name real key presses (F11, Win+R, Alt+F4), and an unstyled
+/* Keyboard keys: the setup guides name real key presses (F11, Win+R, Alt+F4), and an unstyled
    <kbd> is indistinguishable from body text, so the instruction reads as prose. */
 .article kbd { background: var(--card); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; color: #e2e8f0; white-space: nowrap; }
-.article blockquote { border-left: 3px solid var(--accent); padding: 8px 16px; margin: 16px 0; color: var(--muted); background: rgba(59,130,246,0.06); border-radius: 4px; }
+.article blockquote { border-left: 3px solid var(--accent); padding: 8px 16px; margin: 16px 0; color: var(--muted); background: rgba(168,85,247,0.07); border-radius: 4px; }
 
 /* Comparison table */
 .compare-table-wrap { width: 100%; overflow-x: auto; margin: 24px 0; -webkit-overflow-scrolling: touch; }
@@ -55,10 +59,10 @@ nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; background: rgba
 .compare-table .yes { color: #22c55e; font-weight: 600; }
 .compare-table .no { color: #ef4444; }
 .compare-table .partial { color: #f59e0b; }
-.compare-table tbody tr:hover { background: rgba(59,130,246,0.04); }
+.compare-table tbody tr:hover { background: rgba(168,85,247,0.05); }
 
 /* CTA */
-.cta { text-align: center; padding: 60px 24px; background: linear-gradient(135deg, rgba(59,130,246,0.1), rgba(139,92,246,0.1)); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin: 48px 0; border-radius: 12px; }
+.cta { text-align: center; padding: 60px 24px; background: linear-gradient(135deg, rgba(168,85,247,0.12), rgba(124,58,237,0.08)); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin: 48px 0; border-radius: 12px; }
 .cta h2 { font-size: 28px; margin: 0 0 12px; }
 .cta p { color: var(--muted); margin-bottom: 20px; font-size: 17px; }
 /* The secondary route under the trial button: self-hosting. Smaller on purpose; the trial is the ask. */

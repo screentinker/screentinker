@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Site Caches and Servers: Scale Out Your Signage | ScreenTinker</title>
+  <meta name="description" content="Put a site cache at a busy site so media downloads once, and link ScreenTinker servers to copy workspaces and watch every screen from one place.">
+  <meta name="keywords" content="digital signage site cache, signage content cache, digital signage bandwidth, signage server replica, multi-server digital signage, screentinker mesh">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/digital-signage-site-caches-servers.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/digital-signage-site-caches-servers.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/digital-signage-site-caches-servers.html">
+  <meta property="og:title" content="Site caches and servers: scale out your signage">
+  <meta property="og:description" content="Put a site cache at a busy site so media downloads once, and link ScreenTinker servers to copy workspaces and watch every screen from one place.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Site caches and servers: scale out your signage">
+  <meta name="twitter:description" content="Put a site cache at a busy site so media downloads once, and link ScreenTinker servers to copy workspaces and watch every screen from one place.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#compare">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+    <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Site caches and servers</span>
+    </nav>
+
+    <h1>Site caches and servers: scale out your signage</h1>
+    <p class="lead">Two tools for larger estates. A <strong>site cache</strong> is a small, always-on computer at a site that downloads your media once, so the screens there fetch it over the local network instead of the internet. <strong>Servers</strong> links several ScreenTinker servers together, so one server can keep a live copy of another&rsquo;s workspaces, take some of its load, and show every screen in one place.</p>
+
+    <div class="callout">
+      <span class="callout-title">Who can use which</span>
+      <p><strong>Site caches</strong> work on every plan, hosted or self-hosted. A cache belongs to one workspace: only that workspace's screens use it, and it only ever holds that workspace's media.</p>
+      <p><strong>Server links</strong> (replicas, and servers reporting to one view) are for people who run their own ScreenTinker server, or who have an enterprise agreement with us. They are not part of the standard hosted plans. If you need them, <a href="/solutions/enterprise-digital-signage.html">ask us about an enterprise plan</a>.</p>
+    </div>
+
+    <h2 id="which">Which one do you need?</h2>
+    <div class="compare-table-wrap">
+    <table class="compare-table">
+      <thead><tr><th>Your problem</th><th>Use</th></tr></thead>
+      <tbody>
+        <tr><td>A school with forty screens downloads every new video forty times.</td><td>A site cache</td></tr>
+        <tr><td>A shop on a metered 4G link pays for every copy of every file.</td><td>A site cache</td></tr>
+        <tr><td>Operators in another region find the dashboard slow or far away.</td><td>A second server holding a copy (a replica)</td></tr>
+        <tr><td>A site needs its own server that keeps working when the link to head office drops.</td><td>A replica that also accepts screens</td></tr>
+        <tr><td>You look after several customers&rsquo; servers and want one view of all their screens.</td><td>Servers, with each customer reporting to yours</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>A site cache only holds the media files. It has no database, no dashboard and no screens of its own. When a site needs its own server, use <a href="#servers">Servers</a>.</p>
+
+    <h2 id="site-caches">Site caches</h2>
+    <p>The dashboard puts it this way: &ldquo;A small always-on computer at a site downloads your media once, and the screens there fetch it over the local network instead of the internet.&rdquo; The computer can be a Raspberry Pi, a NUC, a spare Linux box, or a container on a NAS.</p>
+    <p>A site cache is a saving, nothing more. Every screen checks every file it gets from the cache against a fingerprint it got from your server. If the cache is down, slow, out of date, or hands over the wrong file, the screen downloads from your server as it always did. <strong>A broken cache costs bandwidth. It never blanks a screen.</strong></p>
+
+    <h3 id="cache-before">Before you start</h3>
+    <ul>
+      <li><strong>Site caches is in Advanced view.</strong> Switch with the <strong>Simple / Advanced</strong> buttons at the top of the menu. <strong>Site caches</strong> is in the sidebar, next to <strong>Video Walls</strong>.</li>
+      <li><strong>You need to be a workspace admin</strong> to add, change or delete a cache. Editors and viewers can see each cache&rsquo;s status but not change anything.</li>
+      <li><strong>A cache belongs to one workspace.</strong> Only that workspace&rsquo;s screens can use it.</li>
+      <li><strong>Give the computer a fixed address</strong> on the site network: a DHCP reservation or a local DNS name. Screens are told this address.</li>
+    </ul>
+
+    <h3 id="cache-setup">Add a site cache</h3>
+    <ol class="steps">
+      <li>Open <strong>Site caches</strong> and press <strong>Add site cache</strong>.</li>
+      <li>Give it a <strong>Name</strong>, such as &ldquo;Main campus&rdquo;.</li>
+      <li>Under <strong>Address screens use to reach it</strong>, type the cache computer&rsquo;s address on the site network and its port, for example <code>http://10.0.0.5:8088</code>. Your server never connects to this address. The cache connects to your server, and the address is only handed to screens.</li>
+      <li>Copy the <strong>Token</strong> from the window that opens. It is shown only once. If you lose it, press <strong>New token</strong> to make another one. The old token stops working.</li>
+      <li>Start the cache on the site computer (below). It shows as <strong>Online</strong> within a minute.</li>
+      <li>Press <strong>Assign screens</strong> and pick <strong>Groups</strong>, <strong>Screens</strong>, or both. A screen picked on its own uses this cache even if its group uses another one.</li>
+    </ol>
+    <p>Screens pick up the cache with their next playlist update. Android players use it from their next playlist update. Web players use it from their next restart.</p>
+
+    <h3 id="cache-run">Start the cache on the site computer</h3>
+    <p>The setup window shows both ways, with your server&rsquo;s address and the token filled in.</p>
+    <p><strong>On a Raspberry Pi or any Linux computer.</strong> Install Node.js 22.14 or newer, and copy the ScreenTinker download onto the computer (the same version as your server is best). The cache uses only what comes with Node.js, so nothing else needs installing. From the <code>server</code> folder, run it with these settings:</p>
+    <pre><code>SITE_CACHE_FOR=https://signage.example.com
+SITE_CACHE_TOKEN=stcn_paste_the_token_here
+SITE_CACHE_PORT=8088
+node server.js</code></pre>
+    <p>With <code>SITE_CACHE_FOR</code> set, <code>server.js</code> starts a cache instead of a server. To keep it running after a reboot, run it as a system service. The <a href="https://github.com/screentinker/screentinker/blob/main/docs/site-cache.md" target="_blank" rel="noopener">site cache reference</a> has a ready-made service file.</p>
+    <p><strong>With Docker.</strong> The normal ScreenTinker image becomes a cache when <code>SITE_CACHE_FOR</code> is set:</p>
+    <pre><code>docker run -d --name st-site-cache --restart unless-stopped \
+  -p 8088:8088 -v st-site-cache:/data \
+  -e SITE_CACHE_FOR=https://signage.example.com \
+  -e SITE_CACHE_TOKEN=stcn_paste_the_token_here \
+  -e SITE_CACHE_PORT=8088 \
+  ghcr.io/screentinker/screentinker</code></pre>
+    <p><strong>Disk space.</strong> Give the cache at least the size of everything its screens play, plus room for one replaced playlist. It always leaves 1 GB free and never fills the disk to download. To cap it, set <code>SITE_CACHE_MAX_BYTES</code>. Files that do not fit come from your server.</p>
+
+    <h3 id="cache-dashboard">What the dashboard shows</h3>
+    <p>Each cache shows its status: <strong>Online</strong>, <strong>Not reporting</strong>, <strong>Waiting for the cache to connect</strong> or <strong>Turned off</strong>. It also shows:</p>
+    <ul>
+      <li><strong>Disk</strong>: space used and free on the cache computer.</li>
+      <li><strong>Files ready</strong>: how many of the files its screens need are already on the cache.</li>
+      <li><strong>Hit rate</strong> and <strong>Served to screens</strong>.</li>
+      <li><strong>Internet saved</strong>: what the cache served to screens, minus what it downloaded itself.</li>
+      <li><strong>Last sync</strong>, and which groups and screens use it.</li>
+    </ul>
+    <p>To stop using a cache for a while, edit it and untick <strong>Turned on</strong>. Deleting a cache sends its screens back to downloading from your server.</p>
+
+    <h3 id="cache-network">Network and HTTPS</h3>
+    <ul>
+      <li><strong>Cache to server:</strong> outbound HTTPS to your ScreenTinker server, the same as a screen needs. No port needs to be open from the internet.</li>
+      <li><strong>Screens to cache:</strong> the cache&rsquo;s port on the local network (8088 unless you change it). Open it on the cache computer&rsquo;s firewall for the screens&rsquo; network only.</li>
+      <li><strong>Several buildings:</strong> screens only need to reach the address, so a campus can run one cache per building.</li>
+    </ul>
+    <div class="callout warn">
+      <span class="callout-title">Web players on an https server need an https cache</span>
+      <p>A browser will not let a page loaded over https fetch from an http address. So if your server uses https, web players (browsers, BrightSign, LG webOS, Samsung Tizen, Vega, Raspberry Pi kiosk) can only use the cache over https too, with a certificate the player trusts. Android players can use an http cache. Until the cache has https, web players simply keep downloading from your server, and the dashboard shows a warning. Set <code>SITE_CACHE_TLS_CERT</code> and <code>SITE_CACHE_TLS_KEY</code> on the cache to serve https.</p>
+    </div>
+
+    <h3 id="cache-players">Which players use a site cache</h3>
+    <ul>
+      <li><strong>Web players</strong> (browsers, Raspberry Pi kiosk, BrightSign, webOS, Tizen, Vega, iPad): yes, from the second time a new screen loads. Files over 768 MB come from your server.</li>
+      <li><strong>Android players</strong> (the native app): yes.</li>
+      <li><strong>Roku, e-ink, the native Raspberry Pi and Windows players, and older players:</strong> not yet. They keep downloading from your server, exactly as before.</li>
+    </ul>
+
+    <h3 id="cache-safe">Why a site cache is safe</h3>
+    <ul>
+      <li><strong>Screens check every file.</strong> A screen compares each file with the fingerprint your server gave it, never one from the cache. A cache that is broken or tampered with can hold files back, but it cannot make a screen show something else.</li>
+      <li><strong>Each screen gets only its own files.</strong> A screen can only fetch files its own playlist uses. A cache never holds or serves another workspace&rsquo;s media.</li>
+      <li><strong>It keeps working offline.</strong> The cache keeps what it needs on disk, so if the internet goes down, a screen that restarts can still fill from the cache.</li>
+      <li><strong>A stolen cache box</strong> gives away the media its screens play, and nothing else: no dashboard, no other workspace. Delete the cache or press <strong>New token</strong>.</li>
+      <li>Every add, change, assignment, new token and delete is in the <a href="/guides/digital-signage-users-roles.html">activity log</a>.</li>
+    </ul>
+
+    <h2 id="servers">Servers: link several ScreenTinker servers</h2>
+    <p>The <strong>Servers</strong> section shows &ldquo;Other ScreenTinker servers connected to this one.&rdquo; Each server keeps working on its own. A link adds what you choose to share, and nothing more.</p>
+    <p>There are two kinds of link:</p>
+    <ul>
+      <li><strong>Reporting.</strong> A server reports its screens to another one, which shows them alongside its own. You choose what is shared, down to &ldquo;whether screens are alive&rdquo; and nothing else. Good for a managed service provider watching customers&rsquo; servers, or head office watching regional ones.</li>
+      <li><strong>A copy (a replica).</strong> One server keeps a complete, live copy of another&rsquo;s workspaces and serves their dashboards. The original stays the main server, where every change is made. The replica can also accept screens and keep media files for them.</li>
+    </ul>
+
+    <h3 id="servers-on">Turn it on</h3>
+    <p>Server links are off on every server until you turn them on, and with them off nothing about them appears. In each server&rsquo;s settings file (or Docker environment):</p>
+    <ul>
+      <li><code>MESH_ACCEPT_ENROLLMENT=true</code> on a server that others report to, or that holds a copy.</li>
+      <li><code>MESH_ALLOW_UPLINK=true</code> on a server that reports to another one, or that is copied.</li>
+    </ul>
+    <p>Restart the server. <strong>Servers</strong> then appears in the sidebar in Advanced view. You can share the workspaces you administer. Only the server&rsquo;s owner can share every workspace.</p>
+    <p>Each server has a name, taken from its hostname to start with. Press <strong>Rename</strong> next to <strong>This server is</strong> to change it. Every server it reports to shows this name.</p>
+
+    <h3 id="servers-report">Report one server to another</h3>
+    <ol class="steps">
+      <li>On the server that will receive the reports, press <strong>+ Connect a server</strong>. Under <strong>Let another server report to this one</strong>, tick what the other server will be allowed to share, then press <strong>Generate a pairing code</strong>. The code can be used once and expires shortly.</li>
+      <li>On the server that will report, open <strong>Reporting upward</strong>. Under <strong>Report this server to another one</strong>, enter the first server&rsquo;s address and the <strong>pairing code</strong>.</li>
+      <li>Under <strong>What to share</strong>, pick the workspaces, or <strong>Every workspace on this server</strong> (which includes workspaces created later). Press <strong>Connect</strong>.</li>
+    </ol>
+    <p>What can be shared, each one off until ticked:</p>
+    <ul>
+      <li>Whether screens are alive and how they are coping.</li>
+      <li>What each screen is called and what it runs. Without this, screens appear as ids and cannot be searched by name.</li>
+      <li>What the screen hardware is doing, what is scheduled to play, and why something went wrong.</li>
+      <li>Private addresses on the local network, useful for on-site support.</li>
+      <li>Evidence that specific content played at specific times (proof of play).</li>
+      <li>The public internet address the screens appear from. This can locate the building.</li>
+      <li>Actual images of what is on screen. Screenshots may contain whatever was on the screen.</li>
+    </ul>
+    <p>The server that reports always shows what it shares, when it last synced, and a <strong>Stop reporting</strong> button. Nobody can be watched by a link they cannot see or end.</p>
+
+    <h3 id="servers-replica">Keep a copy on a second server</h3>
+    <p>A replica is useful when the dashboard is slow or far away: operators in another region, or a hundred people reloading the screen list while the main server is busy with a thousand screens. Reads come from the copy. Every change still goes to the main server.</p>
+    <ol class="steps">
+      <li>Give both servers <strong>the same <code>JWT_SECRET</code></strong>, so a sign-in on one works on the other. On the replica, set <code>PRIMARY_URL</code> to the main server&rsquo;s address. That is where it sends every change.</li>
+      <li>On the replica, press <strong>+ Connect a server</strong> and tick <strong>A complete, live copy of the shared workspaces, so this server can serve their dashboards</strong>. Read the note under it. Optionally tick <strong>Also let screens connect to this server</strong> and <strong>Also keep copies of the media files here</strong>. Press <strong>Generate a pairing code</strong>.</li>
+      <li>On the main server, open <strong>Reporting upward</strong>, enter the replica&rsquo;s address and the code, choose the workspaces to share, and press <strong>Connect</strong>.</li>
+    </ol>
+    <p>The copy starts as soon as the link is up. After that, changes reach the replica in about a second, and within 30 seconds at worst.</p>
+    <div class="callout">
+      <span class="callout-title">Passwords, tokens and secrets are never copied</span>
+      <p>Signing in on a replica is passed to the main server, and the replica never checks a password itself. A replica is not a backup: it cannot become the main server on its own. See the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> for backups.</p>
+    </div>
+
+    <h3 id="servers-invite">A replica behind a router</h3>
+    <p>The steps above need the main server to reach the replica. A replica on a PC behind an ordinary router cannot be reached, so turn the connection round and let the replica connect out:</p>
+    <ol class="steps">
+      <li>On the main server, open <strong>Reporting upward</strong>, choose the workspaces to share, and press <strong>Create a replica invite</strong>. The invite works once and lasts 7 days.</li>
+      <li>On the replica, press <strong>+ Connect a server</strong>. Under <strong>Copy a server this one can reach</strong>, enter the main server&rsquo;s address and the <strong>invite code</strong>, tick what this server takes on, and press <strong>Join</strong>.</li>
+    </ol>
+    <p>Or put the address and invite in the replica&rsquo;s settings as <code>PRIMARY_URL</code> and <code>REPLICA_JOIN_CODE</code>. It joins when it starts, with nobody opening its dashboard. No port forward and no VPN are needed at the replica&rsquo;s site.</p>
+
+    <h3 id="servers-screens">Screens on a replica</h3>
+    <p>A screen pointed at a replica is refused unless both sides agree. The replica ticks <strong>Also let screens connect to this server</strong>. Then, on the main server, open <strong>This server reports to</strong>, then <strong>What this server may change</strong>, and tick <strong>Let screens connect through the other server and report back here</strong> for the workspaces you choose.</p>
+    <p>After that, screens pair through the replica and are checked by the main server. They play from the copy and report back through the replica. Commands you send from either dashboard reach them. Proof of play is queued and arrives with the right times, even after an outage.</p>
+    <p>With <strong>Also keep copies of the media files here</strong> ticked, the replica stores media as it is used, up to 10 GB per main server unless you change <code>REPLICA_CACHE_BYTES</code>. Files a playlist still uses are kept first.</p>
+
+    <h3 id="servers-down">When the main server is unreachable</h3>
+    <ul>
+      <li>The dashboard on the replica keeps working from the copy. Changes are refused until the main server is back, and the dashboard says which server it could not reach.</li>
+      <li>Screens attached to the replica keep playing. Their reports queue up and arrive in order later.</li>
+      <li>Files the replica has stored are still served. A file it never stored has to wait for the main server, and screens play what they already downloaded.</li>
+      <li>A replica never switches to the main role on its own. If the main server is gone for good, moving the workspaces over is a manual job. The <a href="https://github.com/screentinker/screentinker/blob/main/docs/scale-out.md" target="_blank" rel="noopener">scale-out reference</a> lists the steps.</li>
+    </ul>
+
+    <h3 id="servers-watch">See every screen in one place</h3>
+    <ul>
+      <li><strong>Screens</strong>: one list of screens across all connected servers, with <strong>Search screens across all servers</strong>. Each screen&rsquo;s server is shown in its own column.</li>
+      <li><strong>Topology</strong>: every connected server, how it is linked, its version, when it last synced and whether it is <strong>Online</strong>, <strong>Offline</strong> or <strong>Last known</strong>. A server that cannot be reached shows its last known state, so a broken link does not paint healthy screens red.</li>
+      <li><strong>Open the live NOC</strong> (on the Topology tab): a live map of this server&rsquo;s links and screen counts, refreshed every few seconds while the page is open.</li>
+      <li><strong>Clients &amp; access</strong> (for staff of the server&rsquo;s owner): group the servers you look after under <strong>Customers</strong>, and name colleagues on each one as <strong>viewer</strong>, <strong>manager</strong> or <strong>publisher</strong>. Staff see only the customers they are named on.</li>
+    </ul>
+
+    <h3 id="servers-send">Send content to customers</h3>
+    <p>A customer&rsquo;s server can let yours change its playlists. On their side, under <strong>What this server may change</strong>, they choose the workspaces and set <strong>Storage it may use for content it sends you</strong>. They can see everything you stored and changed, and press <strong>Revoke write access</strong> at any time.</p>
+    <p>With that in place, <strong>Send content to several customers</strong> sends one campaign to several sites at once. Each server fetches the files itself, resumes if the link drops, and refuses anything beyond the storage it granted.</p>
+
+    <h3 id="servers-disconnect">Disconnect a server</h3>
+    <p>Either side can end a link. The reporting side presses <strong>Stop reporting</strong>. The receiving side presses <strong>Disconnect</strong> on the <strong>Topology</strong> tab. After a disconnect, copied workspaces are kept read-only and no longer updated. Media files cached for that server are removed. Screens already attached keep playing what they have.</p>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <h3>The site cache says &ldquo;Waiting for the cache to connect&rdquo;</h3>
+    <p>The cache computer has not reached your server yet. Check that <code>SITE_CACHE_FOR</code> is your server&rsquo;s address, that the token was pasted in full, and that the computer can reach your server over HTTPS.</p>
+    <h3>The cache is online, but web players still download from the server</h3>
+    <p>Your server uses https and the cache uses http. Give the cache https, or wait: Android players already use it. Also check that the web player has restarted since you assigned it.</p>
+    <h3>The cache shows &ldquo;Not reporting&rdquo;</h3>
+    <p>The cache computer is off, or has lost its internet link. Screens keep playing, and download from your server if they can.</p>
+    <h3>There is no Servers item in the sidebar</h3>
+    <p>Server links are off on this server. Set <code>MESH_ACCEPT_ENROLLMENT</code> or <code>MESH_ALLOW_UPLINK</code> and restart. Then switch to Advanced view.</p>
+    <h3>&ldquo;Playback history lives on the primary server&rdquo;</h3>
+    <p>Proof of play reports are not copied to a replica. Run them on the main server.</p>
+    <h3>A server further down does not appear</h3>
+    <p>Links go two levels deep unless you change <code>MESH_MAX_DEPTH</code> on the middle server. A server two links away also appears only after its owner ticks <strong>Let this server pass your screens further up</strong>.</p>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Can a broken site cache stop my screens?</h3>
+    <p>No. Screens check every file and go back to your server on any failure. The worst a broken cache can do is cost bandwidth.</p>
+    <h3>Do I need a site cache for every site?</h3>
+    <p>No. Add one where there are many screens, or where the internet link is slow or metered. Other sites keep downloading from your server as before.</p>
+    <h3>Is a replica a backup?</h3>
+    <p>No. It holds the shared workspaces without any passwords or secrets, and it cannot become the main server on its own. Keep normal backups of the main server.</p>
+    <h3>Does any of this phone home?</h3>
+    <p>No. Pairing codes and server ids are made on your own servers. There is no central directory, licence check or usage beacon. Servers with no internet access work.</p>
+    <h3>Can my hosted account report to my own server?</h3>
+    <p>Hosted and self-hosted servers can link either way, on an enterprise plan. <a href="/solutions/enterprise-digital-signage.html">Ask us about an enterprise plan</a>.</p>
+
+    <div class="cta">
+      <h2>Grow from one screen to many sites</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
+      <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage</a></li>
+        <li><a href="/guides/digital-signage-head-office.html">Head office</a></li>
+        <li><a href="/guides/digital-signage-groups-video-walls.html">Groups and video walls</a></li>
+        <li><a href="/guides/digital-signage-screen-health-settings.html">Screen health and settings</a></li>
+        <li><a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi digital signage</a></li>
+        <li><a href="/solutions/enterprise-digital-signage.html">Enterprise digital signage</a></li>
+        <li><a href="/guides/">All guides</a></li>
+      </ul>
+    </div>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="/guides/">Guides</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://screentinker.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Guides",
+      "item": "https://screentinker.com/guides/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Site caches and servers",
+      "item": "https://screentinker.com/guides/digital-signage-site-caches-servers.html"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Site caches and servers: scale out your signage",
+  "description": "Put a site cache at a busy site so media downloads once, and link ScreenTinker servers to copy workspaces and watch every screen from one place.",
+  "image": "https://screentinker.com/assets/social-card.png",
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Add a site cache",
+      "text": "In Advanced view open Site caches, press Add site cache, give it a name and the address screens use to reach it, and copy the token.",
+      "url": "https://screentinker.com/guides/digital-signage-site-caches-servers.html#cache-setup"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Start the cache on the site computer",
+      "text": "On a Raspberry Pi or Linux computer with Node.js 22, or with Docker, start ScreenTinker with SITE_CACHE_FOR and SITE_CACHE_TOKEN set, then press Assign screens.",
+      "url": "https://screentinker.com/guides/digital-signage-site-caches-servers.html#cache-run"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Turn on server links",
+      "text": "Set MESH_ACCEPT_ENROLLMENT on the server that receives reports or holds a copy, and MESH_ALLOW_UPLINK on the server that reports or is copied, then restart.",
+      "url": "https://screentinker.com/guides/digital-signage-site-caches-servers.html#servers-on"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Link two servers",
+      "text": "Press Connect a server and generate a pairing code on one server, then enter its address and the code under Reporting upward on the other and choose what to share.",
+      "url": "https://screentinker.com/guides/digital-signage-site-caches-servers.html#servers-report"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 5,
+      "name": "Watch every screen in one place",
+      "text": "Use the Screens and Topology tabs in Servers, or open the live NOC, to see screens and links across all connected servers.",
+      "url": "https://screentinker.com/guides/digital-signage-site-caches-servers.html#servers-watch"
+    }
+  ]
+}
+  </script>
+</body>
+</html>

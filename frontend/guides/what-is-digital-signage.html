@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="What is digital signage? A clear guide to how it works, what you can display, common use cases, the hardware you need, and what it costs.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -108,7 +108,7 @@
 
     <h2>How much does digital signage software cost?</h2>
     <p>Pricing splits into two models. Closed cloud SaaS products bill per screen, typically $5-15/screen/month, which adds up quickly across a fleet. Open-source and self-hosted software can be free: with ScreenTinker you can self-host for free with unlimited devices, paying only for a small server (a $5 VPS runs hundreds of screens).</p>
-    <p>If you prefer managed hosting, ScreenTinker's cloud has a Free plan (1 device, 500MB), Starter at $39/mo (5 devices, 5GB), Pro at $99/mo (15 devices, 20GB, all features), and custom Enterprise pricing. Either way, all player apps are free.</p>
+    <p>If you prefer managed hosting, ScreenTinker's cloud has a Free plan ({{plan:free.screens}} device, {{plan:free.storage}}), Starter at {{plan:starter.monthly}}/mo ({{plan:starter.screens}} devices, {{plan:starter.storage}}), Pro at {{plan:pro.monthly}}/mo ({{plan:pro.screens}} devices, {{plan:pro.storage}}, all features), and enterprise agreements for hosted or on-prem, with support. Either way, all player apps are free.</p>
 
     <h2>Digital signage software vs a plain TV</h2>
     <p>You could plug a USB stick into a TV and loop a video - but that is not digital signage. A signage platform adds the management layer that makes screens practical at scale:</p>
@@ -147,7 +147,7 @@
 
     <div class="cta">
       <h2>Try digital signage free</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, no credit card. Or self-host the open-source CMS on your own server.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, no credit card. Or self-host the open-source CMS on your own server.</p>
       <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a>
       <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">View on GitHub</a>
     </div>

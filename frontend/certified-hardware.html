@@ -24,7 +24,7 @@
   <meta name="twitter:description" content="Device models tested with ScreenTinker, what each one actually does, and which are not supported. Certified Hardware under ScreenTinker reseller agreements.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -60,7 +60,7 @@
     .compact-list th { color: var(--dim); font-weight: 600; }
     .compact-list td:nth-child(2) { font-family: monospace; white-space: nowrap; }
     .compact-list .anchor { margin-right: 6px; }
-    .compact-list tr:target { background: rgba(59,130,246,.12); }
+    .compact-list tr:target { background: rgba(168,85,247,.14); }
     .compact-list td:nth-child(3), .compact-list td.buy { white-space: nowrap; }
     .compact-list .row-note { color: var(--muted); font-size: 12px; margin-top: 2px; }
     .unknown { color: var(--dim); font-style: italic; }
@@ -82,7 +82,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -110,7 +110,7 @@
     <h1>Certified Hardware</h1>
     <p class="lead">The device models ScreenTinker has tested with ScreenTinker, what each one actually
       does, and which ones to avoid.</p>
-    <p class="updated">Last updated 2026-10-12. 7 devices currently certified.</p>
+    <p class="updated">Last updated 2026-12-07. 8 devices currently certified.</p>
 
     <p style="margin:20px 0 4px">
       <a href="/certified-hardware/submit" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Report hardware that works</a>
@@ -137,8 +137,34 @@
       As an Amazon Associate, ScreenTinker earns from qualifying purchases.</p>
 
     <section class="status-group status-certified">
-      <h2>Certified <span class="count">(6)</span></h2>
+      <h2>Certified <span class="count">(7)</span></h2>
       <p class="group-blurb">Tested by ScreenTinker, works, and supported under ScreenTinker agreements. A unit of each is kept in the ScreenTinker test lab for regression testing.</p>
+      <article class="device" id="raspberry-pi-5">
+        <h3><a class="anchor" href="#raspberry-pi-5" aria-label="Link to Raspberry Pi 5">#</a>Raspberry Pi 5</h3>
+        <dl class="device-spec">
+          <dt>Manufacturer</dt><dd>Raspberry Pi</dd>
+          <dt>Model numbers</dt><dd><span class="unknown">Not recorded</span></dd>
+          <dt>Category</dt><dd>Single-board computer</dd>
+          <dt>Operating system</dt><dd>Raspberry Pi OS (64-bit), Debian 13 &quot;Trixie&quot;, Desktop image</dd>
+          <dt>ScreenTinker player</dt><dd>Native player (the screentinker-pi package), installed by the setup script with --native. On Desktop it runs full screen in the desktop session.</dd>
+          <dt>Maximum resolution</dt><dd>3840x2160 (4K) on HDMI 0, the highest tested.</dd>
+          <dt>Validated on</dt><dd>2026-12-04</dd>
+          <dt>Validated by</dt><dd>ScreenTinker</dd>
+          <dt>Tested against</dt><dd>3.3.0</dd>
+          <dt>Minimum ScreenTinker version</dt><dd>3.3.0</dd>
+          <dt>Manufacturer end of life</dt><dd><span class="unknown">Not recorded</span></dd>
+        </dl>
+        <ul class="device-notes">
+          <li>Tested unit: 8 GB, kept in the ScreenTinker test lab. Other memory sizes have not been tested.</li>
+          <li>Tested on one 4K screen on HDMI 0. Two screens and video walls have not been tested on this board.</li>
+          <li>Use the official Raspberry Pi 27 W USB-C power supply (5 V, 5 A). The buy link is a CanaKit Raspberry Pi 5 starter kit.</li>
+          <li>The Pi 5 decodes HEVC (H.265) video in hardware. It has no H.264 hardware decoder, so H.264 video is decoded by the CPU.</li>
+          <li>Device health and OS updates: the screen reports pending and security updates, and can install them from the dashboard or on a schedule.</li>
+          <li>Tested: images, video, web widgets, multi-zone layouts, and an RTSPS camera stream.</li>
+        </ul>
+        <p class="setup-link"><a href="/guides/raspberry-pi-digital-signage.html">Setup guide for this device</a></p>
+        <p class="buy-link"><a href="https://link.amazon/B09hBm6gM" rel="sponsored nofollow" target="_blank">Buy this device</a> <span class="affiliate-tag">(affiliate link)</span></p>
+      </article>
       <article class="device" id="fire-tv-stick-4k-max">
         <h3><a class="anchor" href="#fire-tv-stick-4k-max" aria-label="Link to Amazon Fire TV Stick 4K Max">#</a>Amazon Fire TV Stick 4K Max</h3>
         <dl class="device-spec">
@@ -401,7 +427,7 @@
         </dl>
         <ul class="device-notes">
           <li>Reported by Watterott electronic GmbH (Leinefelde-Worbis, Germany), who run ScreenTinker on LED walls in production. ScreenTinker holds no LED wall and this entry carries no support commitment.</li>
-          <li>The LED processor is configured once with the wall&#39;s native resolution and advertises it to the player over EDID. The Pi picks it up on boot as if a monitor with that native mode had been plugged in — nothing is configured on the Pi and ScreenTinker needs no LED-wall feature.</li>
+          <li>The LED processor is configured once with the wall&#39;s native resolution and advertises it to the player over EDID. The Pi picks it up on boot as if a monitor with that native mode had been plugged in - nothing is configured on the Pi and ScreenTinker needs no LED-wall feature.</li>
           <li>⚠️ Android streaming sticks cannot drive one. Fire TV, Google TV Streamer and similar only output from a fixed list of resolutions, so they cannot produce a wall&#39;s native mode. Use a Raspberry Pi or a small x86 PC.</li>
           <li>Colorlight processors can crop and scale instead, but a 4K-class processor large enough to cover the wall without quality loss costs roughly double, and scaling means no longer driving the native pixel grid.</li>
           <li>Brightness, colour calibration and gamma belong to the LED processor and receiving cards, not to ScreenTinker.</li>
@@ -566,7 +592,7 @@
         <ul class="device-notes">
           <li>Vega OS, not Fire OS. The Android APK does not install. The player is vega/ (see docs/vega-player.md): the web player inside an installed WebView.</li>
           <li>Played on one AFTCA002 (ScreenTinker 2.1.6, Kepler 1.2): paired, reported 1920x1080, transitions ran, then the process died in-process. Not certified. Do not buy it for a sign until this entry changes.</li>
-          <li>Crashes on this stick were a compositor abort, not memory: three died on the same libkepler_slatium stack at a video/image boundary, one with 72 MB of CMA free and no memory stall. Drawing a &lt;video&gt; frame for a transition is what trips it, so video boundaries hard-cut and image transitions stay. CMA pressure is real but survivable — measured falling below 5 MB in 21 of 60 samples, bottoming at 668 kB, with no crash. A 13-minute run across a 44-second image/video cycle was clean.</li>
+          <li>Crashes on this stick were a compositor abort, not memory: three died on the same libkepler_slatium stack at a video/image boundary, one with 72 MB of CMA free and no memory stall. Drawing a &lt;video&gt; frame for a transition is what trips it, so video boundaries hard-cut and image transitions stay. CMA pressure is real but survivable - measured falling below 5 MB in 21 of 60 samples, bottoming at 668 kB, with no crash. A 13-minute run across a 44-second image/video cycle was clean.</li>
           <li>Group sync does not warm a second video decoder. A second decoder is another CMA claim.</li>
           <li>1920x1080 is what that AFTCA002 reported. The stick can output 4K, so this may be the panel or the HDMI link, not a device ceiling.</li>
           <li>Offline cache worked on that run: a service worker was in control, images cached, and video decoded offline.</li>
@@ -616,10 +642,10 @@
         <ul class="device-notes">
           <li>⚠️ tvOS ships no web view. WKWebView is not in the public tvOS SDK and Apple&#39;s Human Interface Guidelines state web views are not supported on tvOS. Every ScreenTinker player is the web player inside a shell, and there is no shell to build here.</li>
           <li>An app cannot carry its own engine: tvOS grants no JIT permission, and App Store guideline 2.5.6 requires web-browsing apps to use Apple&#39;s WebKit, which tvOS does not offer. Shipping a private web view is what gets apps rejected.</li>
-          <li>A native player was scoped and declined. It could do images, video, HLS, zones, schedules and proof-of-play; it could not do widgets, HTML bundles, web pages in a zone or picture-in-picture, or YouTube — all of which are HTML.</li>
-          <li>YouTube is not recoverable. The YouTube app on Apple TV is Google&#39;s own native client against their private backend. What Google publishes to third parties is the iframe embed, which their terms require to run in a web view and whose supported platforms are iOS, iPadOS and macOS — not tvOS.</li>
+          <li>A native player was scoped and declined. It could do images, video, HLS, zones, schedules and proof-of-play; it could not do widgets, HTML bundles, web pages in a zone or picture-in-picture, or YouTube - all of which are HTML.</li>
+          <li>YouTube is not recoverable. The YouTube app on Apple TV is Google&#39;s own native client against their private backend. What Google publishes to third parties is the iframe embed, which their terms require to run in a web view and whose supported platforms are iOS, iPadOS and macOS - not tvOS.</li>
           <li>⚠️ Unattended operation requires MDM. Without Single App Mode on a supervised device, an Apple TV sleeps and does not relaunch the app after a power cut. A screen that needs somebody to find the remote is not a digital sign.</li>
-          <li>No sideloading, and every update passes through App Review — so the release cadence would not be ours.</li>
+          <li>No sideloading, and every update passes through App Review - so the release cadence would not be ours.</li>
           <li>Use a Raspberry Pi, a small x86 PC, an Android TV box, or a Samsung/LG commercial panel. All cost less, install freely, recover from a power cut by themselves, and run the full player. See docs/tvos-player.md for the full decision record.</li>
           <li>This would change if Apple shipped a public web view on tvOS. It would then be the same small shell built for the Vega Fire TV sticks.</li>
         </ul>

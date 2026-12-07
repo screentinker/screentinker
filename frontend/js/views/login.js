@@ -642,6 +642,19 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     document.getElementById('mfaBackBtn').addEventListener('click', () => { window.location.reload(); });
   }
 
+  /*
+   * The marketing button this visitor last clicked (homepage / pricing data-cta), if within 30 days.
+   * Sent once with the signup so the funnel can tell which button converts; cleared after.
+   */
+  function signupSource() {
+    try {
+      const v = JSON.parse(localStorage.getItem('st_signup_src') || 'null');
+      localStorage.removeItem('st_signup_src');
+      if (v && typeof v.src === 'string' && /^[a-z0-9_-]{1,32}$/.test(v.src) && Date.now() - Number(v.at) < 30 * 86400000) return { signup_src: v.src };
+    } catch { /* storage blocked or bad value */ }
+    return {};
+  }
+
   async function doRegister(isFirstUser) {
     const email = document.getElementById(isFirstUser ? 'loginEmail' : 'regEmail').value.trim();
     const password = document.getElementById(isFirstUser ? 'loginPassword' : 'regPassword').value;
@@ -653,7 +666,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, name })
+        body: JSON.stringify({ email, password, name, ...signupSource() })
       });
       const data = await res.json();
       if (!res.ok) { showError(data.error); return; }

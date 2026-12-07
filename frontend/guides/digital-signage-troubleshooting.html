@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="A screen is offline, a pairing code is refused, new content does not show, the time is wrong or the screen is black: what it means and how to fix it.">
   <meta name="twitter:image" content="https://screentinker.com/assets/guides/troubleshooting/offline-card.webp">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -125,7 +125,7 @@
       <img src="/assets/guides/troubleshooting/unpublished.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Morning menu playlist in the editor with a new fourth item, flat-white.png. An orange banner at the top says Unpublished changes, Devices are still showing the last published version, with Discard Changes and Publish buttons.">
       <figcaption>A fourth item was added, but the screens still play the three published ones until someone presses Publish.</figcaption>
     </figure>
-    <p>Press <strong>Publish</strong>. You see "Playlist published — devices updated". Simple view publishes for you, so this only happens with edits made in Advanced view. A playlist that has never been published shows nothing on screens at all.</p>
+    <p>Press <strong>Publish</strong>. You see "Playlist published - devices updated". Simple view publishes for you, so this only happens with edits made in Advanced view. A playlist that has never been published shows nothing on screens at all.</p>
     <p><strong>2. Another playlist is meant to play.</strong> A schedule can swap in a different playlist for part of the day, and a schedule for the screen itself beats one for its group. Open the screen and choose <strong>Preview at…</strong>, then press <strong>Now</strong>. You see what the screen should be showing at this moment and, under <strong>Why</strong>, every schedule that applies and why it won or lost.</p>
     <figure>
       <img src="/assets/guides/troubleshooting/preview-at.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Preview at tab of Counter screen at 8:14 pm on Tuesday October 20, screen time zone America/Chicago. The day timeline shows Morning menu, then Lunch menu from 11 am to 2 pm, then Morning menu. The text says it shows Morning menu, chosen for this screen, 3 of 3 items play. Under Why: schedule Lunch is outside its hours, schedule Weekend brunch does not run on this day, and no schedule is running so the screen plays its own playlist.">
@@ -134,7 +134,7 @@
     <p>If the preview says the right thing but the screen does not, see <a href="#black-frozen">a black or frozen screen</a>. The <a href="/guides/digital-signage-scheduling.html">scheduling guide</a> explains in detail which schedule wins.</p>
 
     <h2 id="time-zone">Schedules start at the wrong time</h2>
-    <p>Schedules run in <strong>each screen's own time zone</strong>, and that time zone comes from the device's own settings. There is no field in the dashboard to change it. To see what the screen reported, open it, choose <strong>Device Info</strong> and look at <strong>Device clock</strong>: it shows the time zone and the time the device last reported. If the device's clock is more than two minutes out, it adds a warning: "clock off by … — schedules may fire at the wrong local time".</p>
+    <p>Schedules run in <strong>each screen's own time zone</strong>, and that time zone comes from the device's own settings. There is no field in the dashboard to change it. To see what the screen reported, open it, choose <strong>Device Info</strong> and look at <strong>Device clock</strong>: it shows the time zone and the time the device last reported. If the device's clock is more than two minutes out, it adds a warning: "clock off by … - schedules may fire at the wrong local time".</p>
     <figure>
       <img src="/assets/guides/troubleshooting/device-info.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Device Info tab of Counter screen, with Launch Player, Reload Player and Change server URL buttons at the top. Cards show Status online, IP Address, Local IP, Player Type Web Player, Uptime, App Version 3.0.1, Screen Resolution 800x600, and Device Clock America/Chicago, Oct 20, 08:12 PM reported. Below is the Player capabilities list.">
       <figcaption>Device clock shows the time zone the screen reported and its own time.</figcaption>
@@ -186,7 +186,7 @@
     <h2 id="plan-limit">The plan limit is reached</h2>
     <p>Each plan includes a number of screens and an amount of storage.</p>
     <ul>
-      <li><strong>Too many screens.</strong> When you try to add one more, you see "You've connected … screens — the most the … plan includes". Every screen you already have keeps playing. Every screen in the account counts, offline or not, so <strong>Remove</strong> screens you no longer use, or move to a bigger plan under <strong>Subscription</strong>. A screen over the limit shows "Device Limit Reached" instead of its content.</li>
+      <li><strong>Too many screens.</strong> When you try to add one more, you see "You've connected … screens - the most the … plan includes". Every screen you already have keeps playing. Every screen in the account counts, offline or not, so <strong>Remove</strong> screens you no longer use, or move to a bigger plan under <strong>Subscription</strong>. A screen over the limit shows "Device Limit Reached" instead of its content.</li>
       <li><strong>Library full.</strong> "Your library is full" means uploads are refused until you free up space. Everything already uploaded keeps playing. Delete content you no longer need under <strong>Content</strong>, or move to a plan with more storage.</li>
       <li><strong>After the free trial.</strong> When the 14-day trial ends you move to the Free plan. Nothing is deleted, but screens beyond the Free plan pause and show "Trial Expired" until you choose a plan. Then they come back exactly as you left them.</li>
     </ul>
@@ -215,7 +215,7 @@
 
     <div class="cta">
       <h2>Try it on your own screens</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, every feature, no credit card.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
       <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
       <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
     </div>

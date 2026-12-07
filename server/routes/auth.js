@@ -172,6 +172,9 @@ router.post('/register', (req, res) => {
   }
   const { email, password, name, createOrg } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
+  // Which marketing button led here (data-cta on the homepage and pricing page), for the signup funnel.
+  // A short label of our own, never free text: anything that is not one is dropped.
+  const signupSrc = typeof req.body.signup_src === 'string' && /^[a-z0-9_-]{1,32}$/.test(req.body.signup_src) ? req.body.signup_src : null;
   /*
    * Registration accepted anything with an @ in it, so `<img/src=q/onerror=alert(1)>@acme.test`
    * became a real row — markup with no spaces, which is why it also slipped the asserted-email
@@ -230,7 +233,7 @@ router.post('/register', (req, res) => {
     INSERT INTO users (id, email, name, password_hash, auth_provider, role, plan_id, trial_started, trial_plan, email_verified)
     VALUES (?, ?, ?, ?, 'local', ?, ?, ?, ?, ?)
   `).run(id, email.toLowerCase(), name || email.split('@')[0], passwordHash, role, plan, trialStarted, trialStarted ? 'pro' : null, emailVerified);
-  require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'password' } });
+  require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'password', ...(signupSrc ? { src: signupSrc } : {}) } });
 
   const user = db.prepare('SELECT id, email, name, role, auth_provider, avatar_url, plan_id, stripe_customer_id, stripe_subscription_id, subscription_status, subscription_ends, email_verified FROM users WHERE id = ?').get(id);
   // #12: org-on-create. Per-request createOrg overrides the deployment default

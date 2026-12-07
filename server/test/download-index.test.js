@@ -170,24 +170,38 @@ test('the new guides are indexable, canonical and in the sitemap', () => {
   }
 });
 
-test('the landing page links every platform it claims, and certified hardware from the nav', () => {
-  const landing = fs.readFileSync(
-    path.join(__dirname, '..', '..', 'frontend', 'landing.html'), 'utf8'
-  );
-  // Derived from the page's own claim rather than hardcoded: adding a platform without updating the
-  // social cards is the drift that left "9 platforms" on the page after Vega shipped.
-  const claimed = Number((landing.match(/across (\d+) platforms/) || [])[1]);
-  const tiles = landing.match(/class="platform-item"/g) || [];
-  assert.equal(tiles.length, claimed, `${tiles.length} tiles but the page claims ${claimed}`);
-  // Every tile is a link now — a tile that is a bare <div> is a platform with nowhere to go, which
-  // is what this change removed.
-  assert.equal(
-    (landing.match(/<a class="platform-item"/g) || []).length, claimed,
-    'every platform tile must be a link'
-  );
+test('the homepage links a setup guide for every platform, and certified hardware from the nav', () => {
+  const FRONTEND = path.join(__dirname, '..', '..', 'frontend');
+  const landing = fs.readFileSync(path.join(FRONTEND, 'landing.html'), 'utf8');
+  // The "Runs on the screens you already own" chips. Every chip is a link to a guide that exists: a
+  // platform with nowhere to go, or a link that 404s, is a buyer who stops at the first question.
+  const section = landing.slice(landing.indexOf('id="platforms"'), landing.indexOf('</section>', landing.indexOf('id="platforms"')));
+  const chips = section.slice(section.indexOf('<div class="chips">'), section.indexOf('Switching from another signage tool?'));
+  const items = chips.match(/<a [^>]*>[^<]*<\/a>/g) || [];
+  assert.ok(items.length >= 10, `expected the platform chips, found ${items.length}`);
+  const hrefs = items.map((a) => (a.match(/href="([^"]+)"/) || [])[1]);
+  for (const [i, href] of hrefs.entries()) {
+    assert.ok(href && href.startsWith('/guides/'), `a platform chip does not link a guide: ${items[i]}`);
+    assert.ok(fs.existsSync(path.join(FRONTEND, href)), `the platform chip links ${href}, which does not exist`);
+  }
+  /*
+   * ⚠️ The other direction, derived from the guides directory rather than from the page: adding a
+   * platform guide without a chip is the drift that left "9 platforms" on the old page after Vega
+   * shipped. A platform guide is one named for a player platform; the list is the set published today,
+   * and a new player's guide joins it here.
+   */
+  const PLATFORMS = ['apple-tv', 'brightsign', 'chromeos', 'digital-signage-android-tv', 'digital-signage-vega',
+    'eink-esp32', 'led-wall', 'lg-webos', 'mac-ipad', 'raspberry-pi', 'roku', 'samsung-tv', 'windows'];
+  const guides = fs.readdirSync(path.join(FRONTEND, 'guides'))
+    .filter((f) => PLATFORMS.some((p) => f === `${p}.html` || f === `${p}-digital-signage.html`));
+  assert.equal(guides.length, PLATFORMS.length, `expected a guide for each platform, found ${guides.join(', ')}`);
+  for (const f of guides) {
+    assert.ok(landing.includes(`href="/guides/${f}"`), `the homepage does not link the ${f} platform guide`);
+  }
   // Named in reseller agreements, and people were hunting for it: it belongs in the nav.
-  assert.match(landing, /<a href="\/certified-hardware">Certified Hardware<\/a>/);
-  assert.ok(!landing.includes('9 platforms'), 'the social cards must not still say 9 platforms');
+  const nav = landing.slice(landing.indexOf('<nav>'), landing.indexOf('</nav>'));
+  assert.match(nav, /<a href="\/certified-hardware">Certified Hardware<\/a>/);
+  assert.ok(!landing.includes('9 platforms'), 'the page must not still say 9 platforms');
 });
 
 /*

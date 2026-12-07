@@ -3,126 +3,109 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-  <!-- Primary SEO -->
-  <title>Open-Source Digital Signage Software for Business | ScreenTinker</title>
-  <meta name="description" content="Digital signage for business: Microsoft 365, Power BI, emergency alerts, room displays and SSO on the screens you own. Start a 14-day free trial.">
-  <meta name="keywords" content="digital signage software for business, enterprise digital signage, emergency alert digital signage, meeting room display, power bi on tv screen, saml sso digital signage, social media wall software, digital menu board software, digital signage, open source digital signage, self hosted signage, digital signage cms, free digital signage software, digital signage raspberry pi, digital signage android tv, video wall software, kiosk software, screen management, google sheets digital signage, digital signage templates, digital signage api data, yodeck alternative, optisigns alternative">
-  <meta name="author" content="ScreenTinker">
+  <title>Turn Every Screen Into a Living Display | ScreenTinker</title>
+  <meta name="description" content="Open-source digital signage for the TVs you already own: Now Serving queues, live data and video, no per-screen fees. Self-host free (MIT) or use our cloud.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://screentinker.com/">
+  <link rel="preload" as="image" href="/assets/hero.webp" type="image/webp" fetchpriority="high">
   <link rel="alternate" type="text/markdown" href="https://screentinker.com/index.md">
-
-  <!-- Open Graph / Facebook -->
-  <meta property="og:type" content="website">
+  <meta property="og:title" content="ScreenTinker - Open-Source Digital Signage">
+  <meta property="og:description" content="Turn every screen into a living display. Self-host free or use our cloud. No per-screen fees.">
+  <meta property="og:image" content="https://screentinker.com/assets/og-home.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta property="og:url" content="https://screentinker.com/">
-  <meta property="og:title" content="ScreenTinker - Open-Source Digital Signage for Business">
-  <meta property="og:description" content="Digital signage that works with Microsoft 365, Google, Power BI and your alert system, across 13 platforms. Hosted 14-day trial, or self-host.">
-  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
-  <meta property="og:image:width" content="2400">
-  <meta property="og:image:height" content="1260">
-  <meta property="og:image:alt" content="ScreenTinker, open-source digital signage: the content library dashboard and a café menu playing on a screen">
-  <meta property="og:site_name" content="ScreenTinker">
-
-  <!-- Twitter -->
+  <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ScreenTinker - Open-Source Digital Signage for Business">
-  <meta name="twitter:description" content="Digital signage with Microsoft 365, Power BI, emergency alerts, room displays and SSO, on 13 platforms. Start a 14-day free trial.">
-  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
-  <meta name="twitter:image:alt" content="ScreenTinker, open-source digital signage: the content library dashboard and a café menu playing on a screen">
-
-  <!-- Theme -->
-  <meta name="theme-color" content="#111827">
-  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
-  <link rel="icon" type="image/png" sizes="512x512" href="/assets/icon-512.png">
-  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <meta name="twitter:title" content="Turn every screen into a living display | ScreenTinker">
+  <meta name="twitter:description" content="Open-source digital signage for the screens you already own. Self-host free or use our cloud. No per-screen fees.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/og-home.jpg">
   <style>
-    * { margin:0; padding:0; box-sizing:border-box; }
-    :root { --accent:#3b82f6; --bg:#111827; --card:#1e293b; --border:#334155; --text:#f1f5f9; --muted:#94a3b8; --dim:#64748b; }
-    body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
-    a { color:var(--accent); text-decoration:none; }
-
-    /* Nav */
-    nav { position:fixed; top:0; left:0; right:0; z-index:100; background:rgba(17,24,39,0.9); backdrop-filter:blur(12px); border-bottom:1px solid var(--border); }
-    .nav-inner { max-width:1200px; margin:0 auto; padding:16px 24px; display:flex; align-items:center; justify-content:space-between; }
-    .nav-logo { display:flex; align-items:center; gap:10px; font-weight:700; font-size:18px; color:var(--accent); flex-shrink:0; }
-    .nav-links a { color:var(--muted); margin-left:24px; font-size:14px; transition:color 0.2s; }
-    .nav-links a:hover { color:var(--text); }
-    .btn { display:inline-flex; align-items:center; gap:8px; padding:10px 20px; border-radius:8px; font-weight:600; font-size:14px; transition:all 0.2s; border:none; cursor:pointer; }
-    .btn-primary { background:var(--accent); color:white; }
-    .btn-primary:hover { background:#2563eb; }
-    .btn-outline { background:transparent; color:var(--accent); border:1px solid var(--accent); }
-    .btn-outline:hover { background:rgba(59,130,246,0.1); }
-
-    /* Hero */
-    .hero { padding:140px 24px 80px; text-align:center; max-width:900px; margin:0 auto; }
-    .hero h1 { font-size:clamp(36px,5vw,64px); font-weight:800; line-height:1.1; margin-bottom:20px; }
-    .hero h1 span { background:linear-gradient(135deg,#3b82f6,#8b5cf6); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
-    .hero p { font-size:clamp(16px,2vw,20px); color:var(--muted); max-width:600px; margin:0 auto 32px; }
-    .hero-btns { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
-    .hero-badge { display:inline-block; background:var(--card); border:1px solid var(--border); border-radius:20px; padding:6px 16px; font-size:13px; color:var(--muted); margin-bottom:24px; }
-
-    /* Hero trust strip + price-math ribbon. Both stack on a phone: the strip goes 4->2 columns and
-       the ribbon's four prices go to one per row, because four prices side by side at 390px is
-       unreadable and the ribbon is the argument the page is making. */
-    .trust-strip { max-width:1000px; margin:34px auto 0; padding:18px 8px; border-top:1px solid var(--border); border-bottom:1px solid var(--border); display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
-    .trust-strip.cols-3 { grid-template-columns:repeat(3,minmax(0,1fr)); }
-    .trust-strip [hidden] { display:none; }
-    .trust-strip div { text-align:center; }
-    .trust-strip div + div { border-left:1px solid var(--border); }
-    .trust-strip .n { font-size:26px; font-weight:800; color:var(--text); font-variant-numeric:tabular-nums; }
-    .trust-strip .l { font-size:13px; color:var(--muted); margin-top:2px; }
-
-    .price-math { max-width:1000px; margin:30px auto 0; padding:22px 26px; background:var(--card); border:1px solid var(--border); border-radius:14px; text-align:left; display:flex; align-items:center; gap:26px; }
-    .price-math h2 { font-size:17px; font-weight:700; margin:0 0 12px; color:var(--text); }
-    .price-math .rows { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
-    .price-math .who { font-size:13px; color:#cbd5e1; }
-    .price-math .amt { font-size:22px; font-weight:700; color:var(--text); font-variant-numeric:tabular-nums; }
-    .price-math .cell { padding-left:12px; border-left:3px solid #475569; }
-    .price-math .cell.us { border-left-color:var(--accent); }
-    .price-math .cell.us .amt { color:#60a5fa; font-weight:800; }
-    .price-math .grow { flex-grow:1; }
-    @media (max-width:820px) {
-      .trust-strip { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 8px; }
-      .trust-strip div + div { border-left:none; }
-      .price-math { flex-direction:column; align-items:stretch; gap:16px; }
-      .price-math .rows { grid-template-columns:1fr; gap:10px; }
-      .price-math .cell { display:flex; align-items:baseline; justify-content:space-between; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #07070d;
+      --bg-soft: #0f0f18;
+      --card: #161624;
+      --accent: #a855f7;
+      --accent-2: #7c3aed;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #262636;
     }
-
-    /* Screenshot */
-    .screenshot { max-width:1100px; margin:0 auto 80px; padding:0 24px; }
-    .screenshot img, .screenshot .mock { width:100%; max-width:100%; height:auto; display:block; border-radius:12px; border:1px solid var(--border); box-shadow:0 20px 60px rgba(0,0,0,0.5); }
-    .mock { background:var(--card); aspect-ratio:16/9; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:18px; }
-
-    /* Features */
-    .features { max-width:1200px; margin:0 auto; padding:80px 24px; }
-    .features h2 { text-align:center; font-size:36px; margin-bottom:12px; }
-    .features .subtitle { text-align:center; color:var(--muted); margin-bottom:48px; font-size:18px; }
-    .feature-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:24px; }
-    .feature-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:28px; transition:border-color 0.2s; }
-    .feature-card:hover { border-color:var(--accent); }
-    .feature-icon { font-size:32px; margin-bottom:12px; }
-    .feature-card h3 { font-size:18px; margin-bottom:8px; }
-    .feature-card p { color:var(--muted); font-size:14px; }
-
-    /* Platforms */
-    .platforms { max-width:1200px; margin:0 auto; padding:80px 24px; text-align:center; }
-    .platforms h2 { font-size:36px; margin-bottom:12px; }
-    .platforms .subtitle { color:var(--muted); margin-bottom:40px; font-size:18px; }
-    .platform-grid { display:flex; justify-content:center; gap:32px; flex-wrap:wrap; }
-    .platform-item { text-align:center; width:100px; }
-
-    .platform-item .icon { font-size:40px; margin-bottom:8px; }
-    .platform-item { width:112px; }
-    .platform-item .name { font-size:13px; color:var(--text); font-weight:600; }
-    .platform-item .sub { font-size:11px; color:var(--muted); margin-top:3px; line-height:1.35; }
-
-    /* Modal (mirrors frontend/css/main.css conventions so screenshots look
-       consistent across landing and dashboard; copied inline since
-       landing.html doesn't import main.css). */
+    html { scroll-behavior: smooth; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+    a { color: var(--accent); text-decoration: none; }
+    nav { position: sticky; top: 36px; z-index: 100; background: rgba(7,7,13,0.8); backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); }
+    .nav-inner { max-width: 1200px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+    .logo { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+    .nav-links { display: flex; gap: 32px; font-size: 14px; }
+    .nav-links a { color: var(--muted); transition: color 0.2s; }
+    .nav-links a:hover { color: var(--text); }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 26px; border-radius: 12px; font-weight: 600; font-size: 15px; border: none; cursor: pointer; transition: all 0.2s; }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: white; box-shadow: 0 4px 20px rgba(168,85,247,0.3); }
+    .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn-outline { background: rgba(255,255,255,0.04); color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { border-color: var(--accent); background: rgba(168,85,247,0.08); }
+    .hero { position: relative; min-height: 88vh; display: flex; align-items: center; padding: 96px 24px 80px; overflow: hidden; }
+    .hero-inner { position: relative; z-index: 2; width: 100%; max-width: 1200px; margin: 0 auto;
+      /* 20% of the content width to the left of the nav's alignment, never closer than 24px to the window edge. */
+      transform: translateX(max(-20%, calc((1200px - 100vw) / 2))); }
+    .hero-bg { position: absolute; top: 0; bottom: 0; right: 0; width: 61%; background: url('assets/hero.webp') center/cover no-repeat;
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 24%); mask-image: linear-gradient(90deg, transparent 0%, #000 24%); }
+    .hero { background: radial-gradient(700px 500px at 15% 55%, rgba(168,85,247,0.14), transparent 70%), var(--bg); }
+    .hero-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, var(--bg) 0%, rgba(7,7,13,0) 22%); }
+    .hero-content { max-width: 430px; }
+    .badge { display: inline-flex; align-items: center; gap: 6px; background: rgba(168,85,247,0.12); border: 1px solid rgba(168,85,247,0.25); color: #c4b5fd; padding: 7px 16px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.6px; margin-bottom: 24px; }
+    .hero h1 { font-size: clamp(38px, 4.1vw, 58px); font-weight: 800; line-height: 1.02; letter-spacing: -1.5px; margin-bottom: 20px; }
+    .hero p { font-size: 17.5px; color: #cbd5e1; margin-bottom: 32px; max-width: 420px; }
+    .hero-btns { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+    .trust { font-size: 13.5px; color: var(--muted); }
+    .section { padding: 110px 24px; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .section h2 { font-size: clamp(34px, 4.5vw, 52px); font-weight: 800; text-align: center; letter-spacing: -1px; margin-bottom: 16px; }
+    .section .sub { text-align: center; color: var(--muted); font-size: 18px; margin-bottom: 64px; max-width: 640px; margin-left: auto; margin-right: auto; }
+    .dual-visual { width: 100%; height: auto; border-radius: 20px; margin-bottom: 48px; border: 1px solid var(--border); }
+    .dual-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+    .dual-card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 36px; }
+    .dual-card h3 { font-size: 26px; margin-bottom: 12px; }
+    .dual-card p { color: var(--muted); margin-bottom: 24px; font-size: 16px; }
+    .features-visual { width: 100%; height: auto; border-radius: 20px; margin-bottom: 40px; border: 1px solid var(--border); }
+    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+    .feature { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 32px; transition: all 0.2s; }
+    .feature:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .feature h3 { font-size: 22px; margin-bottom: 10px; }
+    .feature p { color: var(--muted); font-size: 15.5px; margin-bottom: 16px; }
+    .guides { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+    .guide { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 14px; padding: 22px; transition: border-color 0.2s; }
+    .guide:hover { border-color: var(--accent); }
+    .guide a { color: var(--text); font-weight: 600; font-size: 16px; }
+    .guide p { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
+    footer { border-top: 1px solid var(--border); padding: 70px 24px 40px; background: var(--bg-soft); }
+    .footer-grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 40px; }
+    .footer-grid h3 { margin-bottom: 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
+    .footer-grid a { display: block; color: var(--muted); font-size: 14.5px; margin-bottom: 10px; }
+    .footer-grid a:hover { color: var(--text); }
+    /* Sale banner: shown only while a sale runs (lib/promotions.js via /api/subscription/promotion). */
+    .sale-bar { position: sticky; top: 104px; z-index: 90; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 9px 16px; font-size: 14px; color: #fff; background: linear-gradient(90deg, #7c3aed, #a855f7, #16a34a); text-decoration: none; }
+    .sale-bar[hidden] { display: none; }
+    .sale-bar:hover { filter: brightness(1.08); }
+    .sale-tag { background: #fff; color: #6d28d9; font-weight: 800; font-size: 12px; letter-spacing: .04em; padding: 2px 9px; border-radius: 999px; }
+    .sale-head { font-weight: 700; }
+    .sale-clock { font-variant-numeric: tabular-nums; font-weight: 700; background: rgba(0,0,0,.25); padding: 2px 10px; border-radius: 6px; }
+    .sale-clock:empty { display: none; }
+    .sale-cta { font-weight: 600; opacity: .9; }
+    @media (max-width: 860px) { .sale-cta { display: none; } }
+    @media (max-width: 860px) {
+      .dual-grid { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .footer-grid { grid-template-columns: 1fr 1fr; }
+      .hero { min-height: 80vh; }
+      .hero-bg { width: 100%; -webkit-mask-image: none; mask-image: none; }
+      .hero-inner { transform: none; }
+      .hero-bg::after { background: linear-gradient(0deg, rgba(7,7,13,0.96) 30%, rgba(7,7,13,0.55) 100%); }
+    }
     .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:1000; padding:16px; }
-    .modal { background:var(--card); border:1px solid var(--border); border-radius:12px; width:100%; max-width:560px; max-height:90vh; overflow-y:auto; }
+    .modal { background:var(--card); border:1px solid var(--border); border-radius:18px; width:100%; max-width:560px; max-height:90vh; overflow-y:auto; }
     .modal-header { padding:20px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
     .modal-header h3 { font-size:18px; margin:0; }
     .modal-close { background:none; border:none; color:var(--muted); font-size:24px; cursor:pointer; padding:0; line-height:1; }
@@ -136,1008 +119,285 @@
     .contact-status-success { color:#10b981; font-size:13px; }
     .contact-status-error { color:#f87171; font-size:13px; }
 
-    /* Pricing */
-    .pricing { max-width:1200px; margin:0 auto; padding:80px 24px; }
-    .pricing h2 { text-align:center; font-size:36px; margin-bottom:12px; }
-    .pricing .subtitle { text-align:center; color:var(--muted); margin-bottom:48px; font-size:18px; }
-    .pricing-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:20px; }
-    .price-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:28px; position:relative; }
-    .price-card.featured { border-color:var(--accent); }
-    .price-card.featured::before { content:'Most Popular'; position:absolute; top:-12px; left:50%; transform:translateX(-50%); background:var(--accent); color:white; padding:4px 16px; border-radius:12px; font-size:12px; font-weight:600; }
-    .price-card h3 { font-size:20px; margin-bottom:4px; }
-    .price-card .price { font-size:36px; font-weight:700; color:var(--accent); margin:12px 0; }
-    .price-card .price span { font-size:16px; color:var(--muted); font-weight:400; }
-    .price-card .yearly { font-size:12px; color:var(--dim); margin-bottom:16px; }
-    .price-card ul { list-style:none; margin-bottom:20px; }
-    .price-card li { font-size:14px; color:var(--muted); padding:4px 0; }
-    .price-card li::before { content:'✓ '; color:var(--accent); }
-
-    .price-card .per-screen { background:var(--bg); border-radius:7px; padding:8px 10px; margin-bottom:14px; font-size:12px; color:var(--muted); line-height:1.5; }
-    .price-card .per-screen strong { color:var(--text); font-variant-numeric:tabular-nums; }
-
-    .billing-toggle { display:flex; justify-content:center; gap:4px; background:var(--card); border:1px solid var(--border); border-radius:999px; padding:4px; width:max-content; margin:0 auto 12px; }
-    .billing-toggle button { background:transparent; color:var(--muted); border:none; border-radius:999px; padding:9px 20px; font-size:14px; font-weight:600; cursor:pointer; min-height:40px; }
-    .billing-toggle button[aria-pressed="true"] { background:var(--accent); color:#fff; font-weight:700; }
-    .cycle-note { text-align:center; font-size:12px; color:var(--muted); margin:0 0 28px; }
-
-    .pricing-tail { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-top:20px; align-items:stretch; }
-    .selfhost-card { background:#14202e; border:1px solid var(--border); border-radius:12px; padding:28px; display:flex; flex-direction:column; }
-    .selfhost-card h3 { font-size:20px; margin:0 0 8px; }
-    .selfhost-card p { color:var(--muted); font-size:14px; margin:0; }
-    .selfhost-card .acts { margin-top:auto; padding-top:18px; display:flex; gap:10px; flex-wrap:wrap; }
-    @media (max-width:760px) {
-      .pricing-tail { grid-template-columns:1fr; }
-      .billing-toggle { width:100%; }
-      .billing-toggle button { flex:1; padding:9px 8px; }
-    }
-
-    /* Compare */
-    .compare { max-width:1000px; margin:0 auto; padding:80px 24px; }
-    .compare h2 { text-align:center; font-size:36px; margin-bottom:40px; }
-    .compare-table { width:100%; border-collapse:collapse; font-size:14px; }
-    .compare-table th, .compare-table td { padding:12px 16px; text-align:left; border-bottom:1px solid var(--border); }
-    .compare-table th { color:var(--dim); font-weight:500; }
-    .compare-table td:first-child { color:var(--muted); }
-    .compare-table .yes { color:#22c55e; }
-    .compare-table .no { color:#ef4444; }
-    .compare-table .paid { color:#f59e0b; }
-    .compare-table .partial { color:#f59e0b; }
-
-    /* Sale banner + sale prices */
-    .sale-bar { display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; padding:8px 16px; font-size:14px; color:#fff;
-      background:linear-gradient(90deg,#7c3aed,#6d28d9 40%,#15803d); border-top:1px solid rgba(255,255,255,.08); }
-    .sale-bar[hidden] { display:none; }
-    .sale-bar:hover { filter:brightness(1.08); }
-    .sale-tag { background:#fff; color:#6d28d9; font-weight:800; font-size:12px; letter-spacing:.04em; padding:2px 9px; border-radius:999px; }
-    .sale-head { font-weight:700; }
-    .sale-clock { font-variant-numeric:tabular-nums; font-weight:700; background:rgba(0,0,0,.25); padding:2px 10px; border-radius:6px; }
-    .sale-clock:empty { display:none; }
-    .sale-cta { font-weight:600; opacity:.9; }
-    .price-card .was { font-size:18px; color:var(--dim); font-weight:500; text-decoration:line-through; margin-right:6px; }
-    .price-card .off { position:absolute; top:14px; right:14px; background:linear-gradient(135deg,#8b5cf6,#22c55e); color:#fff; font-size:12px; font-weight:800; padding:3px 10px; border-radius:999px; }
-    .price-card .sale-note { font-size:12px; color:#86efac; margin:-8px 0 14px; }
-    @media (max-width:600px) { .sale-cta { display:none; } .sale-bar { font-size:13px; gap:8px; } }
-
-    /* What's new: the release spotlight. One wide "live data" story with a CSS-only sheet → screen
-       demo (no image to go stale when the UI changes), then two cards. */
-    .new-pill { display:inline-flex; align-items:center; gap:8px; margin-bottom:14px; padding:5px 14px 5px 6px; border-radius:999px; font-size:13px; font-weight:600;
-      color:#c4b5fd; background:rgba(139,92,246,0.12); border:1px solid rgba(139,92,246,0.35); }
-    .new-pill b { background:#8b5cf6; color:#fff; border-radius:999px; padding:2px 9px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
-    .new-pill:hover { border-color:#a78bfa; color:#ddd6fe; }
-    .whatsnew { max-width:1200px; margin:0 auto; padding:80px 24px 40px; scroll-margin-top:40px; }
-    .whatsnew .eyebrow { text-align:center; font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#a78bfa; margin-bottom:10px; }
-    .whatsnew h2 { text-align:center; font-size:clamp(28px,4vw,40px); line-height:1.15; margin-bottom:12px; }
-    .whatsnew .subtitle { text-align:center; color:var(--muted); font-size:18px; max-width:720px; margin:0 auto 44px; }
-    .spot { display:grid; grid-template-columns:1.05fr 1fr; gap:40px; align-items:center; padding:36px; border-radius:18px; border:1px solid var(--border);
-      background:radial-gradient(900px 320px at 0% 0%, rgba(22,163,74,0.10), transparent 60%), var(--card); }
-    .spot h3 { font-size:26px; line-height:1.2; margin-bottom:12px; }
-    .spot p { color:var(--muted); font-size:15.5px; margin-bottom:14px; }
-    .spot .kicker { color:#4ade80; font-weight:700; font-size:13px; letter-spacing:.08em; text-transform:uppercase; margin-bottom:8px; }
-    .chips { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 20px; }
-    .chip { font-size:13px; font-weight:600; padding:6px 12px; border-radius:999px; background:var(--bg); border:1px solid var(--border); color:var(--text); }
-    .chip.hot { border-color:rgba(74,222,128,0.5); color:#86efac; }
-    .tierline { font-size:14px; color:#cbd5e1; background:var(--bg); border-left:3px solid #4ade80; padding:10px 14px; border-radius:6px; }
-    .tierline strong { color:#fff; }
-    /* The demo: a sheet, an arrow, a menu board. */
-    .demo { display:grid; grid-template-columns:1fr auto 1fr; gap:14px; align-items:center; }
-    .sheet { background:#0b1220; border:1px solid #1f2937; border-radius:10px; overflow:hidden; font-size:12.5px; box-shadow:0 12px 30px rgba(0,0,0,.35); }
-    .sheet-bar { display:flex; align-items:center; gap:6px; padding:7px 10px; background:#0f5132; color:#d1fae5; font-weight:700; font-size:11.5px; }
-    .sheet .grid2 { display:grid; grid-template-columns:1.4fr 1fr; }
-    .sheet .grid2 span { border-right:1px solid #1f2937; border-bottom:1px solid #1f2937; padding:5px 8px; color:#e2e8f0; }
-    .sheet .grid2 .h { background:#111827; color:#94a3b8; font-weight:600; }
-    .sheet .edit { outline:2px solid #22c55e; outline-offset:-2px; color:#fff; background:rgba(34,197,94,.12); }
-    .arrow { color:#4ade80; font-size:26px; font-weight:800; }
-    .board { aspect-ratio:9/12; background:linear-gradient(160deg,#1c1917,#292524); border:6px solid #0a0a0a; border-radius:10px; padding:14px 14px 10px; display:flex; flex-direction:column; gap:6px;
-      box-shadow:0 12px 30px rgba(0,0,0,.45); font-family:Georgia,'Times New Roman',serif; color:#fef3c7; }
-    .board .t { font-size:15px; letter-spacing:.14em; text-transform:uppercase; color:#fbbf24; border-bottom:1px solid rgba(251,191,36,.35); padding-bottom:6px; margin-bottom:2px; }
-    .board .r { display:flex; justify-content:space-between; font-size:13px; }
-    .board .r.live span:last-child { color:#4ade80; }
-    .board code { margin-top:auto; font-family:ui-monospace,Menlo,monospace; font-size:10px; color:#7dd3fc; background:rgba(2,6,23,.6); padding:3px 6px; border-radius:4px; align-self:flex-start; }
-    .duo { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:20px; }
-    .duo .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:28px; position:relative; overflow:hidden; }
-    .duo .card::before { content:''; position:absolute; inset:0 0 auto 0; height:3px; }
-    .duo .tpl::before { background:linear-gradient(90deg,#ec4899,#8b5cf6); }
-    .duo .nat::before { background:linear-gradient(90deg,#3b82f6,#06b6d4); }
-    .duo h3 { font-size:21px; margin:6px 0 8px; }
-    .duo p { color:var(--muted); font-size:15px; }
-    .duo .kicker { font-size:12.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
-    .duo .tpl .kicker { color:#f472b6; }
-    .duo .nat .kicker { color:#38bdf8; }
-    .duo ul { list-style:none; margin-top:14px; display:grid; gap:7px; }
-    .duo li { font-size:14px; color:#cbd5e1; padding-left:22px; position:relative; }
-    .duo li::before { content:'✓'; position:absolute; left:0; color:#4ade80; font-weight:700; }
-    @media (max-width:900px) {
-      .spot { grid-template-columns:1fr; padding:24px; gap:28px; }
-      .duo { grid-template-columns:1fr; }
-    }
-    @media (max-width:480px) {
-      .demo { grid-template-columns:1fr; }
-      .arrow { transform:rotate(90deg); justify-self:center; }
-      .board { aspect-ratio:auto; }
-      .whatsnew { padding:60px 16px 30px; }
-    }
-
-    /* CTA */
-    .cta { text-align:center; padding:80px 24px; background:linear-gradient(135deg,rgba(59,130,246,0.1),rgba(139,92,246,0.1)); border-top:1px solid var(--border); border-bottom:1px solid var(--border); margin:80px 0; }
-    .cta h2 { font-size:36px; margin-bottom:12px; }
-    .cta p { color:var(--muted); margin-bottom:24px; font-size:18px; }
-
-    /* Footer */
-    footer { max-width:1200px; margin:0 auto; padding:40px 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; border-top:1px solid var(--border); }
-    /* The footer's links grid is a flex item; without this it keeps its min-content width (~1076px,
-       all columns at their 180px min) and refuses to shrink, so its auto-fit never collapses and the
-       page scrolls sideways below ~1080px. min-width:0 lets it shrink so auto-fit fits the viewport. */
-    footer > div { min-width:0; }
-    footer .links a { color:var(--dim); margin-left:16px; font-size:13px; }
-
-    /* Horizontal-scroll wrapper for wide tables on mobile */
-    .table-scroll { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
-
-    .nav-links { display:flex; align-items:center; flex-wrap:nowrap; }
-    .btn-short { display:none; }
-    @media (max-width:768px) {
-      /* Hide section anchor links on mobile; keep Try Free + Sign In */
-      .nav-links a:not(.btn) { display:none; }
-      .nav-inner { padding:12px 14px; gap:8px; }
-      .nav-links .btn { padding:8px 12px; font-size:13px; margin-left:8px !important; flex-shrink:0; min-height:0; }
-      .btn-full { display:none; }
-      .btn-short { display:inline; }
-    }
-    @media (max-width:420px) {
-      .nav-logo-text { display:none; }
-    }
-
-    @media (max-width:768px) {
-      .feature-grid { grid-template-columns:1fr; }
-      .pricing-grid { grid-template-columns:1fr; }
-      .compare-table { font-size:12px; min-width:560px; }
-      .compare-table th, .compare-table td { padding:8px; }
-      footer { flex-direction:column; text-align:center; }
-      /* The footer's auto-fit grid did not collapse on a phone: it stayed 5 columns (~1076px) and
-         overflowed the viewport. That horizontal overflow is what pushed the fixed nav (and its
-         Sign In / Start Free buttons) off the right of the screen on mobile. Force two columns so
-         the page never scrolls sideways. !important beats the element's inline grid-template. */
-      footer > div { grid-template-columns:repeat(2,minmax(0,1fr)) !important; text-align:left; }
-
-      /* 44px tap targets for all buttons on mobile */
-      .btn { min-height:44px; }
-      .hero { padding:110px 16px 60px; }
-      .features, .platforms, .pricing, .compare { padding:60px 16px; }
-      .cta { padding:60px 16px; }
-      .screenshot { padding:0 16px; margin-bottom:60px; }
-    }
-    /* ─── The release palette, carried through the whole page ────────────────────────────────────
-       Violet (#8b5cf6), green (#22c55e), blue (the accent), pink and cyan: each section gets an
-       uppercase eyebrow in its own colour, cards get a thin gradient top bar and a soft glow on hover,
-       and sections sit on faint radial light instead of a flat slab. Decoration only — no copy, no
-       CTA and no conversion element moves. */
-    :root { --violet:#8b5cf6; --violet-l:#a78bfa; --green:#22c55e; --green-l:#4ade80; --pink:#ec4899; --cyan:#06b6d4; }
-    .eyebrow2 { display:block; text-align:center; font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; margin-bottom:10px; }
-    /* Anchor jumps land below the fixed nav, which is taller while a sale banner is showing. */
-    main section[id] { scroll-margin-top:84px; }
-    body.has-sale main section[id] { scroll-margin-top:128px; }
-    body.has-sale .hero { padding-top:180px; }
-    @media (max-width:768px) { body.has-sale .hero { padding-top:170px; } }
-    .ey-violet { color:var(--violet-l); } .ey-green { color:var(--green-l); } .ey-blue { color:#60a5fa; } .ey-pink { color:#f472b6; } .ey-cyan { color:#22d3ee; }
-    .hero h1 span { background:linear-gradient(120deg,#3b82f6 0%,#8b5cf6 55%,#22c55e 110%); -webkit-background-clip:text; background-clip:text; }
-    .hero { position:relative; }
-    .hero::before { content:''; position:absolute; inset:40px 0 auto 0; height:520px; z-index:-1; pointer-events:none;
-      background:radial-gradient(600px 260px at 30% 30%, rgba(139,92,246,.16), transparent 70%), radial-gradient(520px 240px at 75% 40%, rgba(34,197,94,.09), transparent 70%); }
-    .price-math { background:linear-gradient(135deg, rgba(139,92,246,.10), rgba(34,197,94,.06)), var(--card); border-color:rgba(139,92,246,.35); }
-    .price-math .cell.us { border-left-color:var(--green); }
-    .price-math .cell.us .amt { color:var(--green-l); }
-
-    /* Section backdrops */
-    #how-it-works, #use-cases, #pricing, #faq { position:relative; }
-    #features { background:radial-gradient(900px 400px at 10% 0%, rgba(59,130,246,.07), transparent 70%); border-radius:24px; }
-    #use-cases { background:radial-gradient(900px 400px at 90% 10%, rgba(236,72,153,.06), transparent 70%); border-radius:24px; }
-    #pricing { background:radial-gradient(800px 380px at 50% 0%, rgba(139,92,246,.10), transparent 70%); border-radius:24px; }
-    #platforms { background:radial-gradient(800px 360px at 50% 20%, rgba(6,182,212,.07), transparent 70%); border-radius:24px; }
-
-    /* Cards: gradient bar + glow, colour cycling so a long grid does not read as one grey wall */
-    .feature-card { position:relative; overflow:hidden; transition:border-color .2s, transform .2s, box-shadow .2s; }
-    .feature-card::before { content:''; position:absolute; inset:0 0 auto 0; height:3px; background:linear-gradient(90deg,#3b82f6,#8b5cf6); opacity:.75; }
-    .feature-grid .feature-card:nth-child(5n+2)::before { background:linear-gradient(90deg,#8b5cf6,#ec4899); }
-    .feature-grid .feature-card:nth-child(5n+3)::before { background:linear-gradient(90deg,#22c55e,#06b6d4); }
-    .feature-grid .feature-card:nth-child(5n+4)::before { background:linear-gradient(90deg,#ec4899,#f59e0b); }
-    .feature-grid .feature-card:nth-child(5n+5)::before { background:linear-gradient(90deg,#06b6d4,#3b82f6); }
-    .feature-card:hover { border-color:rgba(139,92,246,.55); transform:translateY(-2px); box-shadow:0 12px 32px rgba(0,0,0,.35), 0 0 0 1px rgba(139,92,246,.15); }
-    .feature-icon { display:inline-grid; place-items:center; width:52px; height:52px; border-radius:14px; font-size:26px;
-      background:linear-gradient(135deg, rgba(139,92,246,.18), rgba(59,130,246,.12)); box-shadow:inset 0 0 0 1px rgba(139,92,246,.25); }
-    .feature-card a { color:var(--violet-l); font-weight:600; }
-
-    /* How it works: numbered gradient steps */
-    #how-it-works .feature-icon { width:44px; height:44px; border-radius:50%; font-size:0; background:linear-gradient(135deg,#8b5cf6,#22c55e); box-shadow:0 6px 18px rgba(139,92,246,.35); }
-    #how-it-works .feature-grid { counter-reset:step; }
-    #how-it-works .feature-card { counter-increment:step; }
-    #how-it-works .feature-icon::after { content:counter(step); font-size:19px; font-weight:800; color:#fff; }
-
-    /* Platforms: tiles become cards */
-    .platform-item { padding:18px 10px 14px; border-radius:14px; border:1px solid transparent; transition:border-color .2s, background .2s, transform .2s; }
-    .platform-item:hover { background:var(--card); border-color:rgba(6,182,212,.45); transform:translateY(-2px); }
-    .platform-item .sub { color:#7dd3fc; opacity:.85; }
-
-    /* Pricing */
-    .billing-toggle button[aria-pressed="true"] { background:linear-gradient(135deg,#8b5cf6,#6d28d9); }
-    .price-card { transition:transform .2s, box-shadow .2s, border-color .2s; }
-    .price-card:hover { transform:translateY(-2px); border-color:rgba(139,92,246,.5); }
-    .price-card.featured { border:1px solid transparent; background:linear-gradient(var(--card),var(--card)) padding-box, linear-gradient(135deg,#8b5cf6,#3b82f6,#22c55e) border-box;
-      box-shadow:0 18px 50px rgba(139,92,246,.22); }
-    .price-card.featured::before { background:linear-gradient(90deg,#8b5cf6,#22c55e); }
-    .price-card .price { color:#c4b5fd; }
-    .price-card li::before { color:var(--green-l); }
-    .price-card .per-screen { border:1px solid rgba(34,197,94,.25); }
-    .price-card .per-screen strong { color:var(--green-l); }
-    .selfhost-card { background:linear-gradient(135deg, rgba(34,197,94,.10), rgba(6,182,212,.06)), #14202e; border-color:rgba(34,197,94,.35); }
-
-    /* Compare: our column lit up */
-    .compare-table th:nth-child(2), .compare-table td:nth-child(2) { background:rgba(139,92,246,.07); }
-    .compare-table thead th:nth-child(2) { border-top-left-radius:10px; border-top-right-radius:10px; color:#c4b5fd !important; }
-    .compare-table .yes { color:var(--green-l); }
-
-    /* Resources: kicker colour by kind */
-    #resources a { transition:border-color .2s, transform .2s; }
-    #resources a:hover { border-color:rgba(139,92,246,.5) !important; transform:translateY(-2px); }
-    #resources a > div:first-child { font-weight:700; }
-    #resources a[href^="/compare/"] > div:first-child { color:var(--violet-l) !important; }
-    #resources a[href^="/guides/"] > div:first-child { color:var(--green-l) !important; }
-    #resources a[href^="/integrations/"] > div:first-child { color:#22d3ee !important; }
-
-    /* Open source + FAQ + CTA */
-    #opensource { border:1px solid rgba(34,197,94,.3); border-radius:18px; background:radial-gradient(600px 200px at 50% 0%, rgba(34,197,94,.10), transparent 70%), var(--card); margin-top:40px !important; }
-    #faq h3 { padding-left:14px; border-left:3px solid var(--violet); }
-    .cta { position:relative; overflow:hidden; background:linear-gradient(120deg, rgba(139,92,246,.28), rgba(59,130,246,.18) 50%, rgba(34,197,94,.22)); border-color:rgba(139,92,246,.35); }
-    .cta h2 { font-size:clamp(30px,4.5vw,44px); }
-    .cta .btn-primary { background:#fff; color:#4c1d95; box-shadow:0 10px 30px rgba(0,0,0,.3); }
-    .cta .btn-primary:hover { background:#f5f3ff; }
-    nav .btn-primary, .hero-btns .btn-primary { background:linear-gradient(135deg,#3b82f6,#7c3aed); }
-    nav .btn-primary:hover, .hero-btns .btn-primary:hover { filter:brightness(1.1); }
-    @media (prefers-reduced-motion: reduce) { .feature-card:hover, .price-card:hover, .platform-item:hover, #resources a:hover { transform:none; } }
-    /* ─── Buyer-journey sections (hero lead, works-with strip, grouped capabilities, trust) ─── */
-    .hero h1 span { display:block; font-size:.6em; line-height:1.2; margin-top:12px; }
-    .hero p.hero-lead { max-width:680px; }
-    .hero p.hero-sub { font-size:14px; color:var(--muted); margin:16px auto 0; max-width:640px; line-height:1.7; }
-    /* Live social proof under the trial line (/api/public/stats). Hidden until a real number arrives. */
-    .hero p.hero-proof { margin:14px auto 0; font-size:15px; color:var(--text); }
-    .hero p.hero-proof strong { font-size:18px; font-weight:800; font-variant-numeric:tabular-nums; color:#a5b4fc; }
-    .hero p.hero-proof span { color:var(--muted); font-size:12px; }
-    .gh-link { display:inline-flex; align-items:center; gap:5px; color:#93c5fd; font-weight:600; }
-    .gh-link:hover { text-decoration:underline; }
-    .works-with { max-width:1000px; margin:30px auto 0; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px; }
-    .works-with .ww-label { font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--dim); margin-right:4px; }
-    .works-with a { font-size:13px; font-weight:600; padding:6px 12px; border-radius:999px; background:var(--card); border:1px solid var(--border); color:var(--text); transition:border-color .2s; }
-    .works-with a:hover { border-color:rgba(139,92,246,.6); }
-    .group-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:20px; }
-    .feature-icon svg { width:26px; height:26px; stroke:#c4b5fd; }
-    .group-note { max-width:860px; margin:24px auto 0; font-size:14px; color:var(--muted); text-align:center; }
-    .group-note a, .group-more a { color:var(--violet-l); font-weight:600; }
-    .group-more { text-align:center; margin-top:22px; }
-    .beta { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.04em; padding:1px 7px; border-radius:999px; background:rgba(245,158,11,.15); color:#fbbf24; border:1px solid rgba(245,158,11,.35); vertical-align:middle; }
-    #safety { background:radial-gradient(900px 400px at 85% 0%, rgba(239,68,68,.07), transparent 70%); border-radius:24px; }
-    #enterprise { background:radial-gradient(900px 400px at 10% 0%, rgba(59,130,246,.08), transparent 70%); border-radius:24px; }
-    #why { background:radial-gradient(800px 360px at 50% 0%, rgba(34,197,94,.08), transparent 70%); border-radius:24px; }
-    #resources a[href^="/solutions/"] > div:first-child { color:#f472b6 !important; }
-    @media (max-width:768px) {
-      #integrations, #safety, #enterprise, #rooms, #measure, #why { padding:60px 16px; }
-      .group-grid { grid-template-columns:1fr; }
-    }
+    .nav-signin { color: var(--muted); font-size: 14px; }
+    .nav-signin:hover { color: var(--text); }
+    .trial-line { font-size: 14.5px; color: #e9d5ff; margin-bottom: 8px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 980px; margin: 0 auto; }
+    .chips a { padding: 9px 16px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--text); font-size: 14.5px; }
+    .chips a:hover { border-color: var(--accent); }
+    .faq { max-width: 820px; margin: 0 auto; display: grid; gap: 12px; }
+    .faq details { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px 22px; }
+    .faq summary { cursor: pointer; font-weight: 650; font-size: 16.5px; }
+    .faq details p { color: var(--muted); margin-top: 10px; }
+    .sub a, .trust a, .dual-card p a, .faq p a { text-decoration: underline; text-underline-offset: 2px; }
+    .footer-grid h3 { font-size: 13px; }
   </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", "@id": "https://screentinker.com/#org", "name": "ScreenTinker", "url": "https://screentinker.com/",
+        "logo": "https://screentinker.com/assets/icon-512.png",
+        "sameAs": ["https://github.com/screentinker/screentinker", "https://www.youtube.com/@ScreenTinker"] },
+      { "@type": "WebSite", "@id": "https://screentinker.com/#site", "name": "ScreenTinker", "url": "https://screentinker.com/", "publisher": { "@id": "https://screentinker.com/#org" } },
+      { "@type": "SoftwareApplication", "name": "ScreenTinker", "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, macOS, ChromeOS, Roku, web browser",
+        "license": "https://opensource.org/licenses/MIT", "url": "https://screentinker.com/", "image": "https://screentinker.com/assets/og-home.jpg",
+        "publisher": { "@id": "https://screentinker.com/#org" },
+        "offers": [
+          { "@type": "Offer", "name": "Self-hosted", "price": "0", "priceCurrency": "USD" },
+          { "@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD" },
+          { "@type": "Offer", "name": "Pro", "price": "{{plan:pro.monthly_number}}", "priceCurrency": "USD", "url": "https://screentinker.com/pricing" }
+        ] }
+    ]
+  }
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is there free digital signage software?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. ScreenTinker is free and open source under the MIT licence. Self-host it with no per-screen fee and no device cap, or use the hosted Free plan, which runs {{plan:free.screens}} screen with {{plan:free.storage}} of storage."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How does the free trial work?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Every new hosted account gets 14 days of the Pro plan: up to {{plan:pro.screens}} screens and {{plan:pro.storage}} of storage, with no credit card. At the end you pick a plan, or the account moves to the Free plan with one screen."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What screens and players does it run on?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, Mac, ChromeOS, Roku, e-paper displays and any web browser. Every player app is free."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do screens keep playing if the internet goes down?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Players keep their content on the device and keep playing through an internet or server outage, then catch up when the connection returns."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I switch between hosted and self-hosted later?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, either way. It is the same software, and the workspace export carries your media, playlists and schedules."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can it show emergency alerts?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Public alert feeds such as the US National Weather Service, or your own alerting system, can put the same alert on every screen at once. ScreenTinker is a display channel for alerts, not a certified life-safety system."
+      }
+    }
+  ]
+}
+  </script>
 </head>
 <body>
+
   <nav>
     <div class="nav-inner">
-      <div class="nav-logo">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-        <span class="nav-logo-text">ScreenTinker</span>
+      <div class="logo">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        ScreenTinker
       </div>
       <div class="nav-links">
-        <a href="#features">Features</a>
-        <a href="/templates">Templates</a>
+        <a href="/guides/">Guides</a>
         <a href="/solutions/">Solutions</a>
-        <a href="/certified-hardware">Certified Hardware</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#compare">Compare</a>
         <a href="/integrations/">Integrations</a>
-        <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" aria-label="ScreenTinker on GitHub" class="nav-github" style="margin-left:16px;display:inline-flex;align-items:center;color:var(--muted)">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11 11 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>
-        </a>
-        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
-        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px"><span class="btn-full">Start Free Trial</span><span class="btn-short">Try Free</span></a>
+        <a href="/pricing">Pricing</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="https://github.com/screentinker/screentinker" target="_blank">GitHub</a>
+      </div>
+      <div style="display:flex;gap:16px;align-items:center">
+        <a href="/app#/login" class="nav-signin">Sign in</a>
+        <a href="/app#/login" class="btn btn-primary" data-cta="home-nav">Start Free Today</a>
       </div>
     </div>
-    <!-- Sale banner (lib/promotions.js via /api/subscription/promotion). Hidden unless a sale is running.
-         The countdown is the sale's real end — the moment Stripe stops accepting its coupon. -->
-    <a class="sale-bar" id="saleBar" href="#pricing" hidden>
-      <span class="sale-tag" id="saleTag"></span>
-      <span class="sale-head" id="saleHead"></span>
-      <span class="sale-clock" id="saleClock"></span>
-      <span class="sale-cta">See prices &rarr;</span>
-    </a>
   </nav>
 
+  <!-- Sale banner, hidden unless a sale is running. Same source and countdown as the pricing page. -->
+  <a class="sale-bar" id="saleBar" href="/pricing" hidden>
+    <span class="sale-tag" id="saleTag"></span>
+    <span class="sale-head" id="saleHead"></span>
+    <span class="sale-clock" id="saleClock"></span>
+    <span class="sale-cta">See prices &rarr;</span>
+  </a>
+
   <main>
-  <!-- Hero -->
   <section class="hero">
-    <a href="#integrations" class="new-pill"><b>New</b> SAML SSO &middot; Microsoft 365 &middot; Power BI &middot; Emergency alerts &rarr;</a><br>
-    <div class="hero-badge">&#9889; Open source &middot; Free plan &middot; 14-day Pro trial, no credit card</div>
-    <h1>The right message on every screen.<br><span>Open-Source Digital Signage. Flat price, any screen.</span></h1>
-    <p class="hero-lead">One <strong>digital signage CMS</strong> for lobbies, meeting rooms, menu boards, dashboards and emergency alerts. It works with Microsoft 365, Google Workspace, Power BI and your sign-in provider, and runs on the screens you already own. Other vendors bill per screen, every month. We don&rsquo;t.</p>
-    <div class="hero-btns">
-      <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start Free Trial</a>
-      <a href="#compare" class="btn btn-outline" style="padding:14px 28px;font-size:16px">See How We Compare</a>
-    </div>
-    <p class="hero-sub">14 days of Pro on our hosted service: up to 15 screens, every feature, no credit card.<br>
-      Or host it yourself, free and open source:
-      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" class="gh-link"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11 11 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg> View on GitHub</a></p>
-    <!--
-      ⚠️ The LIVE deployed count. Only the deployment that collects install statistics answers
-      /api/public/stats, so on a self-hosted instance the endpoint 404s and on a brand-new one the
-      count is 0. The line starts hidden and stays hidden then: a marketing page must not show a zero
-      or an empty frame. It counts screens paired and not deleted, reported by installs that opted in.
-    -->
-    <p class="hero-proof" id="deployed-stat" hidden><strong id="deployed-count"></strong> screens deployed <span>(from installs that share statistics)</span></p>
-
-    <!-- Works-with strip: names, not logos (no trademark artwork, nothing heavy to load). Every chip
-         is a page that says how the integration works and what it needs. -->
-    <div class="works-with" aria-label="Works with">
-      <span class="ww-label">Works with</span>
-      <a href="/integrations/microsoft-365-digital-signage.html">Microsoft 365 &amp; SharePoint</a>
-      <a href="/integrations/google-slides-digital-signage.html">Google Workspace</a>
-      <a href="/integrations/power-bi-digital-signage.html">Power BI</a>
-      <a href="/integrations/tableau-digital-signage.html">Tableau</a>
-      <a href="/integrations/grafana-digital-signage.html">Grafana</a>
-      <a href="/integrations/canva-digital-signage.html">Canva</a>
-      <a href="/integrations/zapier-digital-signage.html">Zapier, Make &amp; n8n</a>
-      <a href="/integrations/slack-teams-offline-alerts.html">Slack &amp; Teams</a>
-      <a href="/solutions/enterprise-digital-signage.html">Okta &amp; Entra ID SSO</a>
-      <a href="/integrations/">All integrations &rarr;</a>
-    </div>
-
-    <p style="margin-top:18px;font-size:14px;color:var(--muted)">Not sure what to run it on?
-      <a href="/certified-hardware" style="color:var(--accent)">See certified hardware &rarr;</a></p>
-
-    <!-- Trust strip: three facts, none of them a claim a competitor can also make. The live deployed
-         count lives in the hero (#deployed-stat), not here, so it is shown once. -->
-    <div class="trust-strip cols-3" id="trustStrip">
-      <div><div class="n">13</div><div class="l">platforms, one CMS</div></div>
-      <div><div class="n">$0</div><div class="l">per extra screen</div></div>
-      <div><div class="n">Self-host</div><div class="l">or managed cloud</div></div>
-    </div>
-
-    <!--
-      The price-math ribbon: the whole flat-vs-per-screen argument, above the fold, in numbers.
-      ⚠️ EVERY FIGURE HERE IS A COMPETITOR'S PUBLISHED PRICE, read off their own pricing page on
-      2026-09-24, and the same numbers appear in the comparison table lower down. If one is edited,
-      edit both — a page that contradicts itself on price is worse than one that is merely out of
-      date. Ours is the Pro plan's annual price, which is what /api/subscription/plans returns.
-    -->
-    <div class="price-math">
-      <div class="grow">
-        <h2>15 screens for a year</h2>
-        <div class="rows">
-          <div class="cell us"><div class="who">ScreenTinker Pro</div><div class="amt">$989</div></div>
-          <div class="cell"><div class="who">Yodeck</div><div class="amt">$1,440&ndash;2,160</div></div>
-          <div class="cell"><div class="who">OptiSigns</div><div class="amt">$1,620&ndash;2,430</div></div>
-          <div class="cell"><div class="who">ScreenCloud</div><div class="amt">$3,600&ndash;5,400</div></div>
-        </div>
+    <div class="hero-bg"></div>
+    <div class="hero-inner"><div class="hero-content">
+      <div class="badge">● OPEN-SOURCE DIGITAL SIGNAGE</div>
+      <h1>Turn every screen into a living display.</h1>
+      <p>Menus that change with the day, a queue that calls the next customer, live data and video. Run it on the TVs, tablets and Raspberry Pis you already own - with no per-screen fees.</p>
+      <div class="hero-btns">
+        <a href="/app#/login" class="btn btn-primary" data-cta="home-hero">Start Free Today →</a>
+        <a href="https://github.com/screentinker/screentinker" class="btn btn-outline" target="_blank">View on GitHub</a>
       </div>
-      <a href="#compare" class="btn btn-primary" style="flex-shrink:0;padding:13px 22px;font-size:15px">Compare the math &rarr;</a>
-    </div>
+      <div class="trial-line">14-day Pro trial: up to {{plan:pro.screens}} screens, no credit card.</div>
+      <div class="trust">Open source (MIT) · Self-host free · Or use our cloud</div>
+      <div class="trust" id="deployed-stat" hidden><strong id="deployed-count"></strong> screens deployed (from installs that share statistics)</div>
+    </div></div>
   </section>
 
-  <!-- Intro video -->
-  <div style="max-width:800px;margin:32px auto;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
-    <div style="position:relative;padding-bottom:56.25%;height:0">
-      <iframe src="https://www.youtube-nocookie.com/embed/Sq3RbnuDgKw?rel=0" title="ScreenTinker - Open Source Digital Signage for Any Screen" loading="lazy" width="800" height="450" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="position:absolute;top:0;left:0;width:100%;height:100%"></iframe>
-    </div>
-  </div>
-
-  <!-- Dashboard preview -->
-  <div class="screenshot">
-    <img src="/assets/dashboard-preview.png" alt="ScreenTinker open-source digital signage dashboard showing 4 online displays with playlist assignments" loading="lazy" width="2500" height="1314">
-  </div>
-
-  <!--
-    The buyer journey, grouped the way buyers ask: "does it work with what we have?", "can it carry an
-    emergency?", "will IT approve it?", rooms, measurement, platforms, then "why trust it". ⚠️ Every
-    claim here is checked against docs/*.md and the CHANGELOG on the branch it shipped from; each card
-    links to the page that states the limits. Integrations need the customer's OWN app or keys.
-  -->
-  <section class="features" id="integrations">
-    <span class="eyebrow2 ey-cyan">Works with the tools you already use</span>
-    <h2>Show what your teams already make</h2>
-    <p class="subtitle">Connect the accounts you already pay for. Each integration uses your own app or keys, kept encrypted on the server and never sent to a screen.</p>
-    <div class="group-grid">
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M3 7h7l2 2h9v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div><h3>Microsoft 365, SharePoint and OneDrive</h3><p>Point at a SharePoint or OneDrive folder and its images and videos stay in your library: new files are added, changed files replaced, removed files taken out. PowerPoint, Word and Excel show through Microsoft&rsquo;s own viewer. <a href="/integrations/microsoft-365-digital-signage.html">How it works &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M7 9h10M7 13h6"/></svg></div><h3>Google Slides, Docs and Sheets</h3><p>Slides advance and loop on their own, Docs and Sheets reload themselves, and a Google Sheet can drive prices and numbers on any slide. Edit the file and the screens follow. <a href="/integrations/google-slides-digital-signage.html">How it works &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div><h3>Power BI, Tableau and Grafana</h3><p>Put live dashboards on a wall with your organization&rsquo;s own credentials. Screens get a view-only token or a rendered image, never the password. Pages and sheets can rotate. <a href="/integrations/power-bi-digital-signage.html">Power BI</a> &middot; <a href="/integrations/tableau-digital-signage.html">Tableau</a> &middot; <a href="/integrations/grafana-digital-signage.html">Grafana</a></p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12a4 4 0 0 1 8 0"/></svg></div><h3>Canva, kept in sync</h3><p>Import a design as images or a video. When someone edits it in Canva, screens pick up the new version within 30 minutes, through your approval step if you use one. <a href="/integrations/canva-digital-signage.html">How it works &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div><h3>Zapier, Make and n8n</h3><p>Start a workflow when a screen goes offline or content is approved. Raise an alert, switch a playlist or update a table from a Zap, a script, or any system that can call a web address. <a href="/integrations/zapier-digital-signage.html">How it works &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></div><h3>Slack, Teams and PagerDuty alerts</h3><p>Hear about a dark screen before a customer does. Offline and back-online alerts for all screens, some groups or single screens, and PagerDuty incidents that close themselves. <a href="/integrations/slack-teams-offline-alerts.html">How it works &rarr;</a></p></div>
-    </div>
-    <p class="group-more"><a href="/integrations/">See every integration, and what each one needs &rarr;</a></p>
-  </section>
-
-  <section class="features" id="safety">
-    <span class="eyebrow2" style="color:#f87171">Safety and emergency alerts</span>
-    <h2>When it matters, every screen says the same thing</h2>
-    <p class="subtitle">Emergency alert digital signage that connects to the systems you already run, and cuts in at once.</p>
-    <div class="group-grid">
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></svg></div><h3>Public alert feeds</h3><p>Subscribe to US National Weather Service alerts by state or zone, MeteoAlarm for 38 European countries, or any CAP feed. Matching alerts take over the screens you choose, and clear when cancelled or expired.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></svg></div><h3>Alertus, InformaCast and CAP 1.2</h3><p>Your mass notification system can raise alerts on screens through a secret hook address. The same alert sent twice shows once, and a cancel from the sender clears it.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><h3>Cuts in at once</h3><p>The alert card replaces whatever is playing straight away, mid-video, on every player. The all-clear brings the playlist back just as fast. Ordinary edits still wait for the current item.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h3"/></svg></div><h3>Wired to the building</h3><p>A fire panel, a PLC or a Crestron button can fire a trigger over the local network, and the screen acts on it with the internet down.</p></div>
-    </div>
-    <p class="group-note">ScreenTinker is a display channel for your alerts. It is not a certified life-safety or mass notification system, and it does not replace one. <a href="/solutions/emergency-alert-digital-signage.html">How emergency alerts work &rarr;</a></p>
-  </section>
-
-  <section class="features" id="enterprise">
-    <span class="eyebrow2 ey-blue">Enterprise ready</span>
-    <h2>Built to pass the IT review</h2>
-    <p class="subtitle">Single sign-on, roles, approvals and an audit trail on every plan, hosted by us or on your own infrastructure.</p>
-    <div class="group-grid">
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>SSO with SAML 2.0 or OIDC</h3><p>Connect Entra ID, Okta, Google Workspace, ADFS or OneLogin for your organization. Prove your domains with a DNS record, then require SSO for everyone at them.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-4-5.7"/></svg></div><h3>Roles and workspaces</h3><p>A workspace per site, brand or client, with admin, editor and viewer roles. Head office can lock playlists that stores can&rsquo;t change.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg></div><h3>Approvals and an audit trail</h3><p>Require approval before content goes live, keep version history, and see who changed what in the activity log.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.5 9 8 11 4.5-2 8-6 8-11V5z"/></svg></div><h3>Security basics, included</h3><p>Two-factor sign-in and API tokens scoped to one workspace. On a self-hosted server, our support can get in only when you grant it, for as long as you choose, with every action logged.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div><h3>Hosted, or on your own servers</h3><p>Use our hosted service, or run the same MIT-licensed server yourself. Keep media in your own Amazon S3, S3-compatible or Azure Blob storage.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg></div><h3>Safe updates across a fleet</h3><p>New player versions go out in waves and halt themselves if updated screens start failing. Raspberry Pi and Windows screens roll back on their own.</p></div>
-    </div>
-    <p class="group-more"><a href="/solutions/enterprise-digital-signage.html">Enterprise digital signage: SSO, roles, audit and scale &rarr;</a></p>
-  </section>
-
-  <section class="features" id="rooms">
-    <span class="eyebrow2 ey-green">Rooms and wayfinding</span>
-    <h2>Rooms people can find, and book</h2>
-    <p class="subtitle">Meeting room displays, directories and touch screens that help people get where they are going.</p>
-    <div class="group-grid">
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><h3>Meeting room displays</h3><p>Available or In use, readable from across a corridor, from Microsoft 365 or Google Workspace room calendars. On a touch screen, book the room for 15, 30 or 60 minutes, end a meeting early, and release rooms nobody checks in to. <a href="/solutions/meeting-room-display.html">How it works &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div><h3>Directory boards</h3><p>Scrolling lobby, tenant and staff directories, with categories, dark and light themes and anti-burn-in.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M9 11V6a2 2 0 0 1 4 0v5M13 10a2 2 0 0 1 4 0v3a7 7 0 0 1-7 7h-.5A5.5 5.5 0 0 1 5 14.5V12a2 2 0 0 1 4 0"/></svg></div><h3>Touch kiosks and wayfinding</h3><p>Interactive pages and touch screens for check-in, maps and wayfinding.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v7h-7"/></svg></div><h3>QR codes you can change later</h3><p>Put a tracked QR on a slide or in print. Change where it goes at any time and the printed code keeps working.</p></div>
-    </div>
-  </section>
-
-  <section class="features" id="measure">
-    <span class="eyebrow2 ey-pink">Measure what works</span>
-    <h2>Know what played, and who noticed</h2>
-    <p class="subtitle">Proof of play for every screen, and audience numbers that respect the people in front of it.</p>
-    <div class="group-grid">
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg></div><h3>Proof of play</h3><p>What played, when, and on which screen, with CSV export for campaign and ad reports.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></div><h3>Audience counting, privacy first</h3><p>How many people looked at a screen, and for how long, per item. Counts only: no image is stored or sent and nobody is identified. Off until an admin turns it on. Android, plus Raspberry Pi and Windows with an optional add-on. Check your local rules first. <a href="/solutions/audience-analytics.html">The privacy model &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></div><h3>QR scans, counted</h3><p>Totals, the last 30 days, and iPhone or Android, with no IP address or browser details stored about the person scanning.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div><h3>Fleet health</h3><p>Uptime reports, storage, network and battery telemetry, and offline alerts by email, Slack, Teams, PagerDuty or webhook.</p></div>
-    </div>
-  </section>
-
-  <!--
-    What's new. ⚠️ The tier claims here ("Premium", "Pro Plus", "Pro") and the per-year figures in the
-    compare table's live-data row were read off each vendor's own pricing page on 2026-09-30. Edit them
-    together with the table.
-  -->
-  <section class="whatsnew" id="whats-new">
-    <div class="eyebrow">Live data and templates</div>
-    <h2>Screens that update themselves.</h2>
-    <p class="subtitle">Connect the data you already keep, start from a ready-made template, and run it on a native player. No code, and no upgrade to a higher plan to unlock any of it.</p>
-
-    <div class="spot">
-      <div>
-        <div class="kicker">Live data sources</div>
-        <h3>Edit a spreadsheet. Every screen follows.</h3>
-        <p>Paste a <strong>Google Sheets</strong> link, point at any <strong>REST API</strong>, or type a table straight into the dashboard. Put a value on a slide with a tag like <code style="color:#7dd3fc">{{ds:menu.latte_price}}</code>. When the data changes, the screens change. Nobody re-publishes anything.</p>
-        <div class="chips">
-          <span class="chip hot">Google Sheets</span><span class="chip hot">REST / JSON API</span><span class="chip">CSV file</span>
-          <span class="chip">RSS &amp; news</span><span class="chip">Calendar (iCal)</span><span class="chip">Weather</span><span class="chip">Manual table</span>
+  <section class="section">
+    <div class="container">
+      <h2>One product. Two ways to run it.</h2>
+      <p class="sub">Same powerful signage either way. You choose where it lives.</p>
+      <img src="assets/dual.webp?v=20261207" width="1792" height="1008" alt="Self-host free or use ScreenTinker cloud" class="dual-visual" loading="lazy" decoding="async">
+      <div class="dual-grid">
+        <div class="dual-card">
+          <h3>Self-host free</h3>
+          <p>Run ScreenTinker on your own server. Unlimited screens, your data stays with you, MIT licensed. A $5 VPS can drive hundreds of screens.</p>
+          <a href="/guides/self-hosted-digital-signage.html" class="btn btn-outline">Self-hosting guide →</a>
         </div>
-        <p style="font-size:14px">Menu boards and price lists, KPI and sales dashboards, support queues, meeting rooms, status pages. API keys are encrypted and never sent to the screens. Name rows by a key column so a sorted sheet never shows the wrong price.</p>
-        <div class="tierline">Live data is <strong>Premium</strong> on Yodeck, <strong>Pro Plus</strong> on OptiSigns and <strong>Pro</strong> on ScreenCloud. On ScreenTinker it's on <strong>every plan, including Free</strong>.</div>
-      </div>
-      <div class="demo" aria-label="A Google Sheet with a price edited, and a café menu board showing the new price">
-        <div class="sheet" aria-hidden="true">
-          <div class="sheet-bar">&#9638; Café menu &mdash; Google Sheets</div>
-          <div class="grid2">
-            <span class="h">Item</span><span class="h">Price</span>
-            <span>Latte</span><span class="edit">3.75</span>
-            <span>Flat White</span><span>4.00</span>
-            <span>Mocha</span><span>4.50</span>
-            <span>Chai</span><span>3.95</span>
-          </div>
-        </div>
-        <div class="arrow" aria-hidden="true">&rarr;</div>
-        <div class="board" aria-hidden="true">
-          <div class="t">Today&rsquo;s coffee</div>
-          <div class="r live"><span>Latte</span><span>$3.75</span></div>
-          <div class="r"><span>Flat White</span><span>$4.00</span></div>
-          <div class="r"><span>Mocha</span><span>$4.50</span></div>
-          <div class="r"><span>Chai</span><span>$3.95</span></div>
-          <code>{{ds:menu.latte_price}}</code>
+        <div class="dual-card">
+          <h3>Hosted cloud</h3>
+          <p>We run it for you. Start with a free plan or jump into a 14-day Pro trial (up to {{plan:pro.screens}} screens). No credit card required. Need more, or your own servers with our support? <a href="#enterprise-contact">Talk to us about enterprise</a>.</p>
+          <a href="/app#/login" class="btn btn-primary" data-cta="home-hosted">Start Free Today →</a>
         </div>
       </div>
     </div>
+  </section>
 
-    <div class="duo">
-      <div class="card tpl">
-        <div class="kicker">Template library</div>
-        <h3>Start from a design, not a blank screen.</h3>
-        <p>Slide templates you fill in, and code templates for the things a slide can&rsquo;t do. Bind their fields to live data and they stay current on their own.</p>
-        <ul>
-          <li>Every catalog template is <strong>cryptographically signed</strong>. The server checks the signature, so a template can&rsquo;t be tampered with on its way to you.</li>
-          <li>Code templates run sandboxed on the screen; unsigned ones stay off until an admin allows them.</li>
-          <li>Import your own template packages alongside the catalog.</li>
-        </ul>
+  <section class="section" style="background: var(--bg-soft);">
+    <div class="container">
+      <h2>What you can do</h2>
+      <p class="sub">Capabilities that make screens feel alive.</p>
+      <img src="assets/features.webp?v=20261207b" width="1792" height="1008" alt="Now Serving queues, live vision mixer, and multi-platform support" class="features-visual" loading="lazy" decoding="async">
+      <div class="features">
+        <div class="feature">
+          <h3>Now Serving Queues</h3>
+          <p>Take-a-number QR codes, staff Next button on a phone, and a big “Now serving” number on any screen. Perfect for cafes, clinics, and retail.</p>
+          <a href="/guides/digital-signage-now-serving-queue.html">See the queue guide →</a>
+        </div>
+        <div class="feature">
+          <h3>Live Vision Mixer</h3>
+          <p>A broadcast desk with preview/program, transitions, keyed graphics, and streaming to YouTube, Twitch, or RTMP. Put the live feed on your signage.</p>
+          <p style="font-size:13.5px;color:#c4b5fd;margin-top:-6px;">Self-hosted (on-prem) or enterprise plans only.</p>
+          <a href="/guides/digital-signage-broadcast-view.html">Broadcast view guide →</a>
+        </div>
+        <div class="feature">
+          <h3>Works on any screen</h3>
+          <p>Android TV, Fire TV, Samsung Tizen, LG webOS, Raspberry Pi, Windows, browser, and more. No proprietary hardware required.</p>
+          <a href="/certified-hardware">Certified hardware →</a>
+        </div>
       </div>
-      <div class="card nat">
-        <div class="kicker">Native players</div>
-        <h3>Raspberry Pi and Windows, as real apps.</h3>
-        <p>A proper player app instead of a browser in kiosk mode, so it controls the device it runs on rather than just a browser tab.</p>
-        <ul>
-          <li>Starts on boot, and comes back on its own after a reboot or a crash.</li>
-          <li>Updates itself from your own server, and refuses an update package that isn&rsquo;t genuine.</li>
-          <li>The same playlists, schedules and remote control as every other screen. <a href="/download/">Downloads &rarr;</a></li>
-        </ul>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <h2>Guides & setup</h2>
+      <p class="sub">Everything you need to get screens running - already written.</p>
+      <div class="guides">
+        <div class="guide"><a href="/guides/digital-signage-getting-started.html">Getting started</a><p>Pair your first screen in minutes.</p></div>
+        <div class="guide"><a href="/guides/self-hosted-digital-signage.html">Self-hosting</a><p>Docker or Linux install.</p></div>
+        <div class="guide"><a href="/guides/digital-signage-layouts-zones.html">Layouts & zones</a><p>Split screens into areas.</p></div>
+        <div class="guide"><a href="/guides/digital-signage-scheduling.html">Scheduling</a><p>Dayparting and calendars.</p></div>
+        <div class="guide"><a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi</a><p>Native player setup.</p></div>
+        <div class="guide"><a href="/guides/digital-signage-android-tv.html">Android TV & Fire TV</a><p>App and kiosk mode.</p></div>
+        <div class="guide"><a href="/solutions/emergency-alert-digital-signage.html">Emergency alerts</a><p>Take over every screen.</p></div>
+        <div class="guide"><a href="/integrations/">Integrations</a><p>Microsoft 365, Power BI, more.</p></div>
       </div>
     </div>
   </section>
 
-  <!-- How it works -->
-  <section class="features" id="how-it-works">
-    <span class="eyebrow2 ey-green">How it works</span>
-    <h2>Up and Running in Minutes</h2>
-    <p class="subtitle">No proprietary hardware, no complicated setup.</p>
-    <div class="feature-grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">
-      <div class="feature-card"><div class="feature-icon">1&#65039;&#8419;</div><h3>Connect a screen</h3><p>Install the free player on an Android TV, Fire TV, Raspberry Pi, BrightSign, Samsung Tizen or a Windows PC. Or just open a browser tab. Then pair it with a code.</p></div>
-      <div class="feature-card"><div class="feature-icon">2&#65039;&#8419;</div><h3>Add your content</h3><p>Upload images and video, start from a template, connect live data from a sheet or an API, and arrange it all in playlists and multi-zone layouts.</p></div>
-      <div class="feature-card"><div class="feature-icon">3&#65039;&#8419;</div><h3>Schedule and publish</h3><p>Assign content to displays or groups, set day/time schedules, and push live. Change it any time from your phone.</p></div>
+  <section class="section" id="platforms">
+    <div class="container">
+      <h2>Runs on the screens you already own</h2>
+      <p class="sub">Every player app is free. Pick yours for a step-by-step setup guide, or see <a href="/certified-hardware">certified hardware</a>.</p>
+      <div class="chips">
+        <a href="/guides/digital-signage-android-tv.html">Android TV and Fire TV</a>
+        <a href="/guides/digital-signage-vega.html">Fire TV (Vega OS)</a>
+        <a href="/guides/samsung-tv-digital-signage.html">Samsung Tizen</a>
+        <a href="/guides/lg-webos-digital-signage.html">LG webOS</a>
+        <a href="/guides/brightsign-digital-signage.html">BrightSign</a>
+        <a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi</a>
+        <a href="/guides/windows-digital-signage.html">Windows</a>
+        <a href="/guides/mac-ipad-digital-signage.html">Mac and iPad (beta)</a>
+        <a href="/guides/chromeos-digital-signage.html">ChromeOS</a>
+        <a href="/guides/roku-digital-signage.html">Roku</a>
+        <a href="/guides/apple-tv-digital-signage.html">Apple TV</a>
+        <a href="/guides/eink-esp32-digital-signage.html">E-paper and ESP32</a>
+        <a href="/guides/led-wall-digital-signage.html">LED walls</a>
+        <a href="/guides/digital-signage-getting-started.html">Any web browser</a>
+      </div>
+      <p class="sub" style="margin:44px auto 18px">Switching from another signage tool?</p>
+      <div class="chips">
+        <a href="/compare/yodeck-alternative.html">Yodeck alternative</a>
+        <a href="/compare/optisigns-alternative.html">OptiSigns alternative</a>
+        <a href="/compare/screencloud-alternative.html">ScreenCloud alternative</a>
+        <a href="/compare/xibo-alternative.html">Xibo alternative</a>
+        <a href="/compare/magicinfo-alternative.html">MagicINFO alternative</a>
+        <a href="/compare/anthias-alternative.html">Anthias alternative</a>
+        <a href="/templates">Template gallery</a>
+      </div>
     </div>
   </section>
 
-  <!-- Features -->
-  <section class="features" id="features">
-    <span class="eyebrow2 ey-blue">Features</span>
-    <h2>Everything Else in the Box</h2>
-    <p class="subtitle">Video walls, scheduling, layouts, remote control and the rest of what a fleet needs. Hosted or self-hosted, it is the same software.</p>
-    <div class="feature-grid">
-      <div class="feature-card"><div class="feature-icon">&#128202;</div><h3>Live Data, No Code</h3><p>Google Sheets, any REST API, CSV files, RSS feeds, calendars, weather, or a table you type in. Values land on slides as tags and refresh on their own. <a href="#whats-new">See how &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#127912;</div><h3>Turnkey App &amp; Template Library</h3><p>Menu boards, meeting room signs, KPI dashboards, leaderboards, Wi-Fi QR codes, world clocks, animated weather. Fill in a form or bind them to a sheet, API, feed or calendar; they stay interactive and keep playing offline. New ones arrive from a signed catalog without an upgrade. <a href="/templates">Browse the templates &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#129302;</div><h3>Run It From Your AI Assistant</h3><p>ScreenTinker speaks the Model Context Protocol. Point Claude, or any MCP client, at your server and ask it in plain English &mdash; &ldquo;what&rsquo;s offline?&rdquo;, &ldquo;put this video on the lobby screen&rdquo;. <a href="/guides/mcp-digital-signage.html">Set it up &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#128220;</div><h3>E-Paper Signs That Run For Months</h3><p>A battery ESP32 and an e-paper panel, with no browser on the device. The server renders and dithers the frame, tells the board how long to sleep, and answers 304 when nothing changed so it never wakes the panel for nothing. <a href="/guides/eink-esp32-digital-signage.html">How it works &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#128336;</div><h3>Display Power Schedules</h3><p>Panels switch themselves off outside opening hours and back on before the doors do. Per screen or per group, on a calendar.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128257;</div><h3>Group Sync</h3><p>A wall of screens starts the same frame at the same moment &mdash; and keeps doing it with the internet unplugged.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127760;</div><h3>Node Mesh</h3><p>One screen on a site pulls a video once and hands it to its neighbours over the LAN. A whole store updates on one download.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127959;</div><h3>Scale-Out Replicas</h3><p>Put a server in each region and let screens connect to the nearest one. Thousands of displays without one box carrying them all.</p></div>
-            <div class="feature-card"><div class="feature-icon">&#128737;</div><h3>Two-Factor Authentication</h3><p>TOTP from any authenticator app, with recovery codes. Included, not an enterprise upsell.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127911;</div><h3>Consent-Gated Support Access</h3><p>On a self-hosted server, our support can only look inside after you grant it, for a window you choose, and every action is logged.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128241;</div><h3>Portrait-Native Panels</h3><p>Screens that are portrait in hardware &mdash; menu boards, wayfinders &mdash; fill edge to edge without a rotation hack.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128268;</div><h3>Plugins</h3><p>Extend ScreenTinker with plugins: extra widget types, data-source connectors, and event hooks, without forking core. Trusted local code on a self-hosted node, off by default.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128196;</div><h3>PDF to Playlist</h3><p>Upload a PDF and every page becomes a full-screen slide, rendered in the browser. No manual export step.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127828;</div><h3>Menu Boards</h3><p>Sections, sizes and prices, dietary tags and photos. Mark an item sold out from the till or a phone and it shows at once. Breakfast and happy-hour sections switch by each screen&rsquo;s clock. <a href="/solutions/digital-menu-boards.html">Menu boards &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#128172;</div><h3>Social Walls</h3><p>Posts from Instagram, Facebook, YouTube, X, Bluesky and Mastodon, with approval before anything shows if you want it. Screens never contact a social network. <a href="/solutions/social-media-wall.html">Social walls &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#9925;</div><h3>Weather and Location Rules</h3><p>Play an item only where it is raining, above a temperature, or within a distance of a place. Each screen is judged at its own location, on every player.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127991;</div><h3>Tags and Dynamic Groups</h3><p>Tag screens and let groups fill themselves from rules. Playlists, schedules and alerts follow the screens that match.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128250;</div><h3>Multi-Zone Layouts</h3><p>Split screens into zones with a drag-and-drop editor. 7 built-in templates or create your own.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127916;</div><h3>Video Wall</h3><p>Combine displays into one big screen, with zones across the bezels, a shared clock and wall schedules. Bezel compensation, any grid size.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128421;</div><h3>Remote Control</h3><p>See what's on screen in real-time. Send key presses, navigate menus, power on/off remotely.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128197;</div><h3>Scheduling</h3><p>Visual weekly calendar with recurrence rules. Schedule per device or for whole groups. Device rules override the group.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127926;</div><h3>Playlists</h3><p>Share one playlist across many displays. Draft changes, preview, then publish. Or revert to the last published version.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127970;</div><h3>Directory Board</h3><p>Scrolling lobby, building, and staff directories. Categories, dark &amp; light themes, anti-burn-in. Not found in any other open-source CMS.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128221;</div><h3>Slides</h3><p>Design a slide properly, with headlines, photos, panels and rules, plus live clocks, dates, countdowns and QR codes on the slide itself. Add a voiceover per slide, or music under the whole deck.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#9889;</div><h3>Triggers</h3><p>Let a Crestron or Extron panel, a PLC or a button put a playlist over whatever is showing. Resolved on the screen itself, so an alarm still works with the internet down.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128433;</div><h3>Kiosk Mode</h3><p>Create interactive touchscreen interfaces. Wayfinding, directories, check-in screens.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128202;</div><h3>Proof-of-Play</h3><p>Track what played, when, and on which device. Export CSV reports for ad verification.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128276;</div><h3>Alerts &amp; Monitoring</h3><p>Offline alerts by email, Slack, Microsoft Teams, PagerDuty or webhook. Full telemetry: battery, storage, WiFi, uptime.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128268;</div><h3>Offline Resilience</h3><p>Displays keep playing cached content when the internet or your server drops. They catch up automatically when you're back.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128241;</div><h3>Mobile Dashboard</h3><p>Manage everything from your phone. The full dashboard works on any mobile browser, so there is no separate app to install.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128274;</div><h3>Self-Hosted Option</h3><p>Deploy on your own infrastructure. Your data never leaves your network. Lock down signups with a single env var.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127912;</div><h3>White Label</h3><p>Custom branding, colors, logo, and domain. Resell under your own brand.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128101;</div><h3>Teams &amp; Workspaces</h3><p>Separate workspaces per client or site, with owner, editor and viewer roles. Invite by email, or sign in with your own identity provider.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128260;</div><h3>Auto-Update in Waves</h3><p>Players update themselves, a wave at a time, and a bad release stops spreading on its own.</p></div>
+  <section class="section" id="faq" style="background: var(--bg-soft);">
+    <div class="container">
+      <h2>Questions</h2>
+      <div class="faq">
+        <details><summary>Is there free digital signage software?</summary><p>Yes. ScreenTinker is free and open source under the MIT licence. Self-host it with no per-screen fee and no device cap, or use the hosted Free plan, which runs {{plan:free.screens}} screen with {{plan:free.storage}} of storage.</p></details>
+        <details><summary>How does the free trial work?</summary><p>Every new hosted account gets 14 days of the Pro plan: up to {{plan:pro.screens}} screens and {{plan:pro.storage}} of storage, with no credit card. At the end you pick a plan, or the account moves to the Free plan with one screen.</p></details>
+        <details><summary>What screens and players does it run on?</summary><p>Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, Mac, ChromeOS, Roku, e-paper displays and any web browser. Every player app is free.</p></details>
+        <details><summary>Do screens keep playing if the internet goes down?</summary><p>Yes. Players keep their content on the device and keep playing through an internet or server outage, then catch up when the connection returns.</p></details>
+        <details><summary>Can I switch between hosted and self-hosted later?</summary><p>Yes, either way. It is the same software, and the workspace export carries your media, playlists and schedules.</p></details>
+        <details><summary>Can it show emergency alerts?</summary><p>Yes. Public alert feeds such as the US National Weather Service, or your own alerting system, can put the same alert on every screen at once. ScreenTinker is a display channel for alerts, not a certified life-safety system.</p></details>
+      </div>
+      <p class="sub" style="margin-top:28px"><a href="/pricing">See pricing</a> &middot; <a href="#enterprise-contact">Talk to us about enterprise</a></p>
     </div>
   </section>
 
-  <!-- Use cases / industries -->
-  <section class="features" id="use-cases">
-    <span class="eyebrow2 ey-pink">Use cases</span>
-    <h2>Digital Signage for Any Space</h2>
-    <p class="subtitle">One platform, every use case. <a href="/solutions/">Browse solutions &rarr;</a></p>
-    <div class="feature-grid">
-      <div class="feature-card"><div class="feature-icon">&#128722;</div><h3>Retail &amp; QSR</h3><p>Menu boards, promotions and price updates pushed to every location, with head office playlists stores can&rsquo;t override. <a href="/solutions/digital-menu-boards.html">Menu boards &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#127869;</div><h3>Restaurants &amp; Cafés</h3><p>Digital menu boards with dayparting. Breakfast, lunch, and dinner menus that switch themselves on schedule.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#128161;</div><h3>LED Walls</h3><p>The LED processor hands the wall&rsquo;s native resolution to the player over EDID, so a 2808&times;648 wall is just a screen with an odd shape. &#9888;&#65039; Streaming sticks can&rsquo;t drive one &mdash; they only output standard resolutions &mdash; so use a Raspberry Pi or a small PC. Verified in production by Watterott electronic. <a href="/guides/led-wall-digital-signage.html">LED wall guide &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#127970;</div><h3>Offices &amp; Corporate</h3><p>Lobby welcome screens, bookable meeting room displays, Power BI and Tableau dashboards, and internal comms from SharePoint. <a href="/solutions/meeting-room-display.html">Room displays &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#127979;</div><h3>Schools &amp; Universities</h3><p>Campus announcements, event calendars, and emergency alerts from your notification system on every screen at once. <a href="/solutions/emergency-alert-digital-signage.html">Emergency alerts &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#127973;</div><h3>Healthcare &amp; Clinics</h3><p>Waiting-room information, take-a-number queues, wayfinding and check-in kiosks that keep playing offline, with sign-in through your hospital&rsquo;s identity provider. <a href="/solutions/enterprise-digital-signage.html">Enterprise features &rarr;</a> <a href="/solutions/queue-management-display.html">Queue displays &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#9962;</div><h3>Churches &amp; Nonprofits</h3><p>Free, self-hostable signage for lobbies and sanctuaries with no recurring cost.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127947;</div><h3>Gyms &amp; Fitness</h3><p>Class schedules, promos, and live directories on any screen you already own.</p></div>
-      <div class="feature-card"><div class="feature-icon">&#127881;</div><h3>Events &amp; Venues</h3><p>Moderated social walls for a hashtag or an account, schedules, and sponsor loops. <a href="/solutions/social-media-wall.html">Social walls &rarr;</a></p></div>
-      <div class="feature-card"><div class="feature-icon">&#127970;</div><h3>Building &amp; Staff Directories</h3><p>Scrolling lobby, tenant, and staff directories with categories and anti-burn-in.</p></div>
-    </div>
-  </section>
-
-  <!-- Platforms -->
-  <section class="platforms" id="platforms">
-    <span class="eyebrow2 ey-cyan">Every screen you own</span>
-    <h2>Runs on Everything</h2>
-    <p class="subtitle">No hardware lock-in. Use any screen you already have &mdash; every platform has its own setup guide, and every player is <a href="/download/">downloaded from your own server</a>. Apple TV can&rsquo;t run a player, and the Mac and iPad players are new, so try one screen first.</p>
-    <div class="platform-grid">
-      <a class="platform-item" href="/guides/digital-signage-android-tv.html" style="color:inherit"><div class="icon">&#129302;</div><div class="name">Android TV</div><div class="sub">Native APK</div></a>
-      <a class="platform-item" href="/guides/digital-signage-android-tv.html" style="color:inherit"><div class="icon">&#128293;</div><div class="name">Fire TV</div><div class="sub">Native APK</div></a>
-      <a class="platform-item" href="/guides/digital-signage-vega.html" style="color:inherit"><div class="icon">&#128250;</div><div class="name">Vega OS</div><div class="sub">Fire TV Stick 4K Select</div></a>
-      <a class="platform-item" href="/guides/roku-digital-signage.html" style="color:inherit"><div class="icon">&#128250;</div><div class="name">Roku</div><div class="sub">Native app &middot; read the limits</div></a>
-      <a class="platform-item" href="/guides/raspberry-pi-digital-signage.html" style="color:inherit"><div class="icon">&#129359;</div><div class="name">Raspberry Pi</div><div class="sub">Native player &middot; Pi 4 / 5</div></a>
-      <a class="platform-item" href="/guides/windows-digital-signage.html" style="color:inherit"><div class="icon">&#128187;</div><div class="name">Windows</div><div class="sub">Native app or kiosk</div></a>
-      <a class="platform-item" href="/guides/chromeos-digital-signage.html" style="color:inherit"><div class="icon">&#127760;</div><div class="name">ChromeOS</div><div class="sub">Managed kiosk</div></a>
-      <a class="platform-item" href="/guides/lg-webos-digital-signage.html" style="color:inherit"><div class="icon">&#128250;</div><div class="name">LG webOS</div><div class="sub">webOS 4 &rarr; 6+</div></a>
-      <a class="platform-item" href="/guides/samsung-tv-digital-signage.html" style="color:inherit"><div class="icon">&#128250;</div><div class="name">Samsung Tizen</div><div class="sub">.wgt package</div></a>
-      <a class="platform-item" href="/guides/brightsign-digital-signage.html" style="color:inherit"><div class="icon">&#128225;</div><div class="name">BrightSign</div><div class="sub">Series 5 / 6</div></a>
-      <a class="platform-item" href="/guides/mac-ipad-digital-signage.html" style="color:inherit"><div class="icon">&#127822;</div><div class="name">Mac, iPad &amp; iPhone</div><div class="sub">Beta</div></a>
-      <a class="platform-item" href="/guides/eink-esp32-digital-signage.html" style="color:inherit"><div class="icon">&#128220;</div><div class="name">E-Paper &amp; ESP32</div><div class="sub">Battery, no browser</div></a>
-      <a class="platform-item" href="/player" style="color:inherit"><div class="icon">&#127758;</div><div class="name">Any Browser</div><div class="sub">No install</div></a>
-    </div>
-    <!-- The page already links /certified-hardware from the nav and the hero, but this is where
-         somebody who has just decided WHICH platform actually needs it: prices and models. -->
-    <a href="/certified-hardware" class="btn btn-outline" style="margin-top:32px;padding:13px 24px;font-size:15px">Browse certified hardware, with prices &rarr;</a>
-  </section>
-
-  <!-- Trust and objection handling. The questions a buyer's IT, legal and finance people ask, answered
-       plainly. ⚠️ No certification, compliance, customer-count or uptime claims: we hold none. -->
-  <section class="features" id="why">
-    <span class="eyebrow2 ey-green">Why teams choose ScreenTinker</span>
-    <h2>No lock-in. No surprises.</h2>
-    <p class="subtitle">The questions IT, legal and finance ask before they sign, answered plainly.</p>
-    <div class="group-grid">
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg></div><h3>Open source, MIT licensed</h3><p>The server and the players are on GitHub. Your security team can read the code that runs your screens, not a datasheet about it.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21V12h6v9"/></svg></div><h3>Your data stays yours</h3><p>Run it on your own servers, or keep media in your own storage bucket. Credentials for Microsoft, Google, Canva and the rest are encrypted on the server and never sent to a screen.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div><h3>No hardware lock-in</h3><p>Use the TVs, sticks and players you already own, or <a href="/certified-hardware">hardware we have tested</a>. If you ever leave the hosted service, the same software runs on your own server.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div><h3>Flat plans, not per-screen bills</h3><p>Plans are priced by tier, with screens and storage the main difference. Integrations, SSO and emergency alerts are on every plan, not an enterprise upsell.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg></div><h3>An honest platform list</h3><p>We say what doesn&rsquo;t work. Apple TV can&rsquo;t run a player, the Mac and iPad players are beta, and LinkedIn and TikTok walls aren&rsquo;t supported. Each guide states its limits.</p></div>
-      <div class="feature-card"><div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><path d="M15 7h3a5 5 0 0 1 0 10h-3M9 17H6A5 5 0 0 1 6 7h3M8 12h8"/></svg></div><h3>Bring your own app</h3><p>Integrations connect through your own Entra app, Google service account, Canva integration or API keys, so access stays under your admins&rsquo; control and can be revoked there.</p></div>
-    </div>
-    <p class="group-more"><a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">Read the source on GitHub &rarr;</a></p>
-  </section>
-
-  <!-- Pricing -->
-  <section class="pricing" id="pricing">
-    <span class="eyebrow2 ey-violet">Pricing</span>
-    <h2>Simple, Honest Pricing</h2>
-    <p class="subtitle">All plans include remote control, monitoring, and unlimited content</p>
-    <!--
-      Annual / monthly toggle. ⚠️ MONTHLY IS THE DEFAULT, on purpose: it is the number this page has
-      always led with, and swapping the first figure a visitor reads from "$99" to "$989" is a pricing
-      experiment rather than a layout change. The toggle makes the cheaper annual price one click away
-      and labels the saving; flip DEFAULT_CYCLE below to change which is selected.
-    -->
-    <div class="billing-toggle" role="group" aria-label="Billing period">
-      <button type="button" id="cycleMonthly" aria-pressed="true">Monthly</button>
-      <button type="button" id="cycleAnnual" aria-pressed="false">Annual &mdash; 2 months free</button>
-    </div>
-    <div class="pricing-grid" id="pricingGrid"></div>
-    <!-- Quote-only plan and the self-host answer, side by side. Filled by the same renderer, so the
-         card keeps its title from the plans row. -->
-    <div class="pricing-tail" id="pricingTail"></div>
-  </section>
-
-  <!-- Compare -->
-  <section class="compare" id="compare">
-    <span class="eyebrow2 ey-violet">Compare</span>
-    <h2>How We Compare</h2>
-    <div class="table-scroll">
-    <table class="compare-table">
-      <thead><tr><th></th><th style="color:var(--accent);font-weight:700">ScreenTinker</th><th>Yodeck</th><th>OptiSigns</th><th>ScreenCloud</th></tr></thead>
-      <tbody>
-        <!--
-          ⚠️ EVERY PRICE BELOW WAS READ OFF THE VENDOR'S OWN PRICING PAGE ON 2026-09-24, and the
-          15-screen row also appears in the hero's price-math ribbon. Edit both together.
-            Yodeck     $8 / $12 / $16 per screen/month (same monthly or annual)
-            OptiSigns  $10 monthly, $9 annual (Standard); $15 / $13.50 (Pro-Plus)
-            ScreenCloud $20 (Core) / $30 (Pro) per screen/month, billed annually
-          Ranges are each vendor's cheapest to mid tier, on annual billing where they offer it.
-          ⚠️ OURS IS THE ANNUAL PRICE. This row used to read $1,188 — the monthly price times twelve —
-          which understated our own advantage by $199 against a plan the API already returns.
-        -->
-        <tr><td>Billing model</td><td style="color:var(--accent);font-weight:600">Flat per plan &mdash; extra screens free</td><td>Per screen, per month</td><td>Per screen, per month</td><td>Per screen, per month</td></tr>
-        <tr><td>Price (15 screens/yr)</td><td style="color:var(--accent);font-weight:600">$989</td><td>$1,440&ndash;2,160</td><td>$1,620&ndash;2,430</td><td>$3,600&ndash;5,400</td></tr>
-        <tr><td>Price (50 screens/yr)</td><td style="color:var(--accent);font-weight:600">$1,989</td><td>$4,800&ndash;7,200</td><td>$5,400&ndash;8,100</td><td>$12,000&ndash;18,000</td></tr>
-        <tr><td>Cost per screen/month at 50</td><td style="color:var(--accent);font-weight:600">$3.31</td><td>$8&ndash;12</td><td>$9&ndash;13.50</td><td>$20&ndash;30</td></tr>
-        <!--
-          Live-data rows: tiers read off each vendor's pricing page on 2026-09-30.
-            Yodeck: "Data Dashboards and Integrations" and "API" on Premium ($12) and up.
-            OptiSigns: Google Sheets app, OptiSync data integration and API on Pro Plus ($13.50 annual) and up.
-            ScreenCloud: "Dashboards" on Pro ($30).
-          The year figure is that tier x 15 screens x 12, the same arithmetic as the rows above.
-        -->
-        <tr><td>Live data (Google Sheets, APIs)</td><td class="yes">&#10003; Every plan, no code</td><td class="paid">Premium tier</td><td class="paid">Pro Plus tier</td><td class="paid">Pro tier (dashboards)</td></tr>
-        <tr><td>15 screens <em>with live data</em>, per year</td><td style="color:var(--accent);font-weight:600">$989</td><td>$2,160</td><td>$2,430</td><td>$5,400</td></tr>
-        <tr><td>Template library</td><td class="yes">&#10003; Signed catalog + your own</td><td class="yes">&#10003;</td><td class="yes">&#10003;</td><td class="yes">&#10003;</td></tr>
-        <tr><td>Free tier</td><td class="yes">&#10003; 1 device</td><td class="yes">&#10003; 1 screen</td><td class="yes">&#10003; 3 screens</td><td class="no">&#10007;</td></tr>
-        <tr><td>Self-Hosted</td><td class="yes">&#10003; Only us</td><td class="no">&#10007;</td><td class="no">&#10007;</td><td class="no">&#10007;</td></tr>
-        <tr><td>Source you can read and change</td><td class="yes">&#10003; Open source</td><td class="no">&#10007;</td><td class="no">&#10007;</td><td class="no">&#10007;</td></tr>
-        <tr><td>Video Wall</td><td class="yes">&#10003; Included</td><td class="partial">Basic</td><td class="partial">Paid add-on</td><td class="partial">Basic<!-- VERIFY: multi-screen confirmed; bezel-compensated video wall not confirmed --></td></tr>
-        <tr><td>Live screen view + remote key presses*</td><td class="yes">&#10003; All plans</td><td class="partial">Limited</td><td class="partial">Limited</td><td class="partial">Limited</td></tr>
-        <tr><td>Kiosk/Touchscreen</td><td class="yes">&#10003; Included</td><td class="yes">&#10003;</td><td class="yes">&#10003;</td><td class="partial">Limited</td></tr>
-        <tr><td>Proof-of-Play</td><td class="yes">&#10003; All plans</td><td class="paid">Paid tier</td><td class="paid">Paid</td><td class="paid">Paid</td></tr>
-        <tr><td>Display power schedules</td><td class="yes">&#10003; All plans</td><td class="partial">Player-dependent</td><td class="partial">Player-dependent</td><td class="partial">Player-dependent</td></tr>
-        <tr><td>E-paper / microcontroller displays</td><td class="yes">&#10003; Server-side rendering</td><td class="no">&#10007;</td><td class="no">&#10007;</td><td class="no">&#10007;</td></tr>
-        <tr><td>Control from an AI assistant (MCP)</td><td class="yes">&#10003; Built in</td><td class="no">&#10007;</td><td class="no">&#10007;</td><td class="no">&#10007;</td></tr>
-        <tr><td>Site-local content distribution</td><td class="yes">&#10003; Node mesh</td><td class="no">&#10007;</td><td class="no">&#10007;</td><td class="no">&#10007;</td></tr>
-        <tr><td>White Label</td><td class="yes">&#10003; Included</td><td class="paid">Paid</td><td class="paid">Paid tier</td><td class="paid">Enterprise</td></tr>
-        <tr><td>Email Alerts</td><td class="yes">&#10003; All plans</td><td class="paid">Paid</td><td class="paid">Paid</td><td class="paid">Paid</td></tr>
-        <tr><td>Platforms supported</td><td style="color:var(--accent);font-weight:600">13, incl. e-paper</td><td>Own player + a few OS</td><td>Several</td><td>Several</td></tr>
-      </tbody>
-    </table>
-    </div>
-    <p style="max-width:1000px;margin:16px auto 0;font-size:12px;color:var(--dim);line-height:1.6">
-      * Live screen view + remote key presses is Android only and requires granting the on-device accessibility permission.<br>
-      Prices read off each vendor's own pricing page on 24 September 2026; live-data tiers on 30 September 2026. Ranges are their cheapest to mid tier at that screen count, on annual billing where they offer it; ours is the annual price of the plan that covers those screens. Spot an error? <a href="https://github.com/screentinker/screentinker/issues" target="_blank" rel="noopener" style="color:var(--accent)">Open an issue on GitHub</a> and we'll fix it &mdash; and say who found it.
-    </p>
-
-    <!-- The table is the argument; this is the row that acts on it. The two comparison pages are the
-         ones with the detail a reader who got this far is looking for. -->
-    <div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:28px">
-      <a href="/app#/login" class="btn btn-primary" style="padding:15px 30px;font-size:16px">Start your free trial</a>
-      <a href="/compare/yodeck-alternative.html" class="btn btn-outline" style="padding:15px 26px;font-size:16px">Yodeck alternative &rarr;</a>
-      <a href="/compare/optisigns-alternative.html" class="btn btn-outline" style="padding:15px 26px;font-size:16px">OptiSigns alternative &rarr;</a>
-    </div>
-  </section>
-
-  <!-- Resources / internal linking for SEO -->
-  <section class="resources" id="resources" style="max-width:1000px;margin:0 auto;padding:60px 24px;">
-    <span class="eyebrow2 ey-green">Guides &amp; comparisons</span>
-    <h2 style="text-align:center;font-size:32px;margin-bottom:8px">Resources</h2>
-    <p style="text-align:center;color:var(--muted);margin-bottom:32px">Solutions, setup guides and honest comparisons.</p>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px">
-      <a href="/solutions/" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Solutions</div>
-        <div style="font-weight:600;margin-bottom:4px">Digital signage solutions by use case</div>
-        <div style="font-size:13px;color:var(--muted)">Alerts, rooms, queues, menus, social walls, analytics, enterprise.</div>
-      </a>
-      <a href="/solutions/emergency-alert-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Solution</div>
-        <div style="font-weight:600;margin-bottom:4px">Emergency alert digital signage</div>
-        <div style="font-size:13px;color:var(--muted)">CAP feeds, Alertus, InformaCast, and alerts that cut in at once.</div>
-      </a>
-      <a href="/solutions/meeting-room-display.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Solution</div>
-        <div style="font-weight:600;margin-bottom:4px">Meeting room displays</div>
-        <div style="font-size:13px;color:var(--muted)">Microsoft 365 and Google room calendars, book from the panel.</div>
-      </a>
-      <a href="/solutions/queue-management-display.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Solution</div>
-        <div style="font-weight:600;margin-bottom:4px">Queue management displays</div>
-        <div style="font-size:13px;color:var(--muted)">Take a number by QR code, Next from a phone, now serving on screen.</div>
-      </a>
-      <a href="/solutions/enterprise-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Solution</div>
-        <div style="font-weight:600;margin-bottom:4px">Enterprise digital signage</div>
-        <div style="font-size:13px;color:var(--muted)">SAML and OIDC SSO, roles, approvals, audit, self-host.</div>
-      </a>
-      <a href="/solutions/digital-menu-boards.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Solution</div>
-        <div style="font-weight:600;margin-bottom:4px">Digital menu boards</div>
-        <div style="font-size:13px;color:var(--muted)">Prices, sizes, dietary tags, sold out from the till.</div>
-      </a>
-      <a href="/solutions/social-media-wall.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Solution</div>
-        <div style="font-weight:600;margin-bottom:4px">Social media walls</div>
-        <div style="font-size:13px;color:var(--muted)">Six networks, moderation, three layouts.</div>
-      </a>
-      <a href="/solutions/audience-analytics.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Solution</div>
-        <div style="font-weight:600;margin-bottom:4px">Privacy-first audience analytics</div>
-        <div style="font-size:13px;color:var(--muted)">Counts only, no images, off by default.</div>
-      </a>
-      <a href="/integrations/microsoft-365-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Integration</div>
-        <div style="font-weight:600;margin-bottom:4px">SharePoint, OneDrive and Office files on screens</div>
-        <div style="font-size:13px;color:var(--muted)">Folder sync and PowerPoint, Word, Excel.</div>
-      </a>
-      <a href="/integrations/power-bi-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Integration</div>
-        <div style="font-weight:600;margin-bottom:4px">Power BI on a TV screen</div>
-        <div style="font-size:13px;color:var(--muted)">Your own service principal, view-only tokens.</div>
-      </a>
-      <a href="/guides/raspberry-pi-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">How to set up digital signage on Raspberry Pi</div>
-        <div style="font-size:13px;color:var(--muted)">Hardware, OS, install script, pairing.</div>
-      </a>
-      <a href="/guides/digital-signage-android-tv.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">Free digital signage for Android TV &amp; Fire TV</div>
-        <div style="font-size:13px;color:var(--muted)">APK sideload, kiosk mode, hardware tips.</div>
-      </a>
-      <a href="/guides/digital-signage-widgets-layouts-transitions.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">Widgets, layouts and transitions</div>
-        <div style="font-size:13px;color:var(--muted)">Zones, clocks, tickers, and a transition per zone.</div>
-      </a>
-      <a href="/guides/self-hosted-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">Self-hosted digital signage guide</div>
-        <div style="font-size:13px;color:var(--muted)">Sizing, deploy, TLS, backups.</div>
-      </a>
-      <a href="/compare/yodeck-alternative.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Compare</div>
-        <div style="font-weight:600;margin-bottom:4px">ScreenTinker vs Yodeck</div>
-        <div style="font-size:13px;color:var(--muted)">Features, pricing, platform support.</div>
-      </a>
-      <a href="/compare/screencloud-alternative.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Compare</div>
-        <div style="font-weight:600;margin-bottom:4px">ScreenTinker vs ScreenCloud</div>
-        <div style="font-size:13px;color:var(--muted)">Pricing breakdown at scale.</div>
-      </a>
-      <a href="/compare/optisigns-alternative.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Compare</div>
-        <div style="font-weight:600;margin-bottom:4px">ScreenTinker vs OptiSigns</div>
-        <div style="font-size:13px;color:var(--muted)">Side by side feature and price comparison.</div>
-      </a>
-      <a href="/guides/mcp-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">Manage your screens from Claude</div>
-        <div style="font-size:13px;color:var(--muted)">The MCP server: setup, the tools, and what a read-only token can do.</div>
-      </a>
-      <a href="/guides/brightsign-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">BrightSign with a CMS that is not BSN</div>
-        <div style="font-size:13px;color:var(--muted)">One archive, dual output, BrightWall sync, real reboots.</div>
-      </a>
-      <a href="/guides/lg-webos-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">Digital signage on LG webOS panels</div>
-        <div style="font-size:13px;color:var(--muted)">The .ipk, USB or SI server install, fleet provisioning.</div>
-      </a>
-      <a href="/guides/windows-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">Digital signage on Windows</div>
-        <div style="font-size:13px;color:var(--muted)">Kiosk-mode browser, autostart, and the settings that keep it up.</div>
-      </a>
-      <a href="/guides/chromeos-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">ChromeOS and Chromebox signage</div>
-        <div style="font-size:13px;color:var(--muted)">Managed kiosk through the Admin console, or by hand.</div>
-      </a>
-      <a href="/guides/open-source-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">Open-source digital signage explained</div>
-        <div style="font-size:13px;color:var(--muted)">Why open source, and how ScreenTinker fits.</div>
-      </a>
-      <a href="/guides/what-is-digital-signage.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Guide</div>
-        <div style="font-weight:600;margin-bottom:4px">What is digital signage?</div>
-        <div style="font-size:13px;color:var(--muted)">Beginner's guide: how it works and what it costs.</div>
-      </a>
-      <a href="/compare/xibo-alternative.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Compare</div>
-        <div style="font-weight:600;margin-bottom:4px">ScreenTinker vs Xibo</div>
-        <div style="font-size:13px;color:var(--muted)">Open source vs open source, and the paid players.</div>
-      </a>
-      <a href="/compare/anthias-alternative.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Compare</div>
-        <div style="font-weight:600;margin-bottom:4px">ScreenTinker vs Anthias</div>
-        <div style="font-size:13px;color:var(--muted)">Beyond one Pi, one screen.</div>
-      </a>
-      <a href="/compare/magicinfo-alternative.html" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Compare</div>
-        <div style="font-weight:600;margin-bottom:4px">Moving off MagicINFO</div>
-        <div style="font-size:13px;color:var(--muted)">Samsung is retiring it. Keep the screens.</div>
-      </a>
-      <a href="/integrations/" style="display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;color:var(--text);transition:border-color 0.2s">
-        <div style="font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Integrations</div>
-        <div style="font-weight:600;margin-bottom:4px">All integrations</div>
-        <div style="font-size:13px;color:var(--muted)">Microsoft 365, Google, BI dashboards, Canva, Zapier and more.</div>
-      </a>
-    </div>
-  </section>
-
-  <!-- FAQ (visible copy mirrors the FAQPage JSON-LD below) -->
-  <section class="features" id="faq" style="max-width:820px">
-    <span class="eyebrow2 ey-blue">FAQ</span>
-    <h2>Frequently Asked Questions</h2>
-    <p class="subtitle">What buyers ask us most about running ScreenTinker.</p>
-    <div style="display:flex;flex-direction:column;gap:20px">
-      <div><h3 style="font-size:18px;margin-bottom:6px">Is there free digital signage software?</h3><p style="color:var(--muted);font-size:15px">Yes. ScreenTinker is free and open source (MIT licensed). The free cloud plan runs 1 display with 500 MB of storage, and if you self-host there's no per-screen fee at all, so you can run as many displays as your own server can handle. New accounts also get a 14-day Pro trial (15 displays) with no credit card required.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">How long is the free trial, and what does it include?</h3><p style="color:var(--muted);font-size:15px">14 days of the Pro plan on our hosted service: up to 15 screens and 20 GB of storage, with every integration. No credit card is needed. At the end you choose a plan, or the account moves to the Free plan with one screen.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Does ScreenTinker support single sign-on with SAML or OIDC?</h3><p style="color:var(--muted);font-size:15px">Yes. Each organization can connect its own identity provider over SAML 2.0 or OpenID Connect, including Entra ID, Okta, Google Workspace, ADFS and OneLogin. You verify your domains with a DNS TXT record, and can then require single sign-on for everyone at them.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Can digital signage show emergency alerts?</h3><p style="color:var(--muted);font-size:15px">Yes. Subscribe to public CAP feeds such as the US National Weather Service or MeteoAlarm, or connect Alertus, Singlewire InformaCast or any system that sends CAP 1.2. The alert card replaces what is playing at once, on every player, and the all-clear brings the playlist back. ScreenTinker is a display channel for alerts, not a certified life-safety system.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Can I show a Power BI dashboard on a TV screen?</h3><p style="color:var(--muted);font-size:15px">Yes. An organization admin adds your Power BI service principal once, and editors pick a report. Screens get a view-only embed token that expires within the hour, never your secret. Embedding this way needs a Power BI Embedded, Fabric or Premium capacity. A public Publish to web link also works, for data that is meant to be public.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Does audience counting record people?</h3><p style="color:var(--muted);font-size:15px">No. The player counts faces turned toward the screen and discards each frame straight away. No image or video is stored or sent, nobody is recognised, and only per-minute counts reach the server. It is off by default, an admin has to allow it, and a small camera icon shows on screens that are counting. Camera rules differ by country and state, so check with your adviser and put up a notice first.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Can I run digital signage on a Raspberry Pi?</h3><p style="color:var(--muted);font-size:15px">Yes. A Raspberry Pi 4 or newer makes an excellent low-cost signage player. Our one-line installer sets up kiosk mode, auto-start, and pairing for you. See the full walkthrough in our <a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi digital signage guide</a>.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Does ScreenTinker work on Android TV and Fire TV?</h3><p style="color:var(--muted);font-size:15px">Yes. Install the free APK on any Android TV box or Amazon Fire TV Stick to turn it into a managed signage display, complete with kiosk mode and live remote control. Step-by-step instructions are in our <a href="/guides/digital-signage-android-tv.html">Android TV &amp; Fire TV guide</a>. ScreenTinker also runs on BrightSign players, Windows, ChromeOS, LG webOS, Samsung Tizen, and any web browser, with Mac and iPad/iPhone players in beta.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Does ScreenTinker run on BrightSign players?</h3><p style="color:var(--muted);font-size:15px">Yes. A BrightSign runs the same web player the browser does, so it gets the same playlists, layouts, scheduling and remote control as every other screen. It can even run the ScreenTinker server itself, so a small site needs no separate box. Most open-source signage never supports BrightSign at all.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">What's the difference between self-hosted and cloud digital signage?</h3><p style="color:var(--muted);font-size:15px">With cloud, we host everything and you just sign in. That is the fastest way to start. With self-hosting, you deploy ScreenTinker on your own server or VPS so your content and device data never leave your network, with no recurring SaaS fees. You can switch later. Our <a href="/guides/self-hosted-digital-signage.html">self-hosted digital signage guide</a> covers sizing, deployment, TLS, and backups.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Is ScreenTinker really open source?</h3><p style="color:var(--muted);font-size:15px">Yes. The full platform is released under the permissive MIT license on <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>. You can read the code, self-host it, modify it, and even white-label it. No vendor lock-in and no proprietary black box.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">What can I put on my screens?</h3><p style="color:var(--muted);font-size:15px">Images, video, PDFs, slides and templates, live data from Google Sheets and APIs, playlists, multi-zone layouts, and live widgets: clocks, weather, RSS tickers, countdowns, QR codes, web pages, and scrolling lobby/staff directories. You can schedule different content by day and time, per display or per group.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Can I show live data from Google Sheets or an API?</h3><p style="color:var(--muted);font-size:15px">Yes, on every plan including Free. Connect a Google Sheet by pasting its share link, or point at any REST/JSON API with a bearer token, API key or basic auth. CSV files, RSS feeds, calendars, weather and hand-typed tables work too. Values go on slides as tags like {{ds:menu.latte_price}} and update on their own. Credentials are encrypted and never sent to the screens.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Are there ready-made templates?</h3><p style="color:var(--muted);font-size:15px">Yes. The template library installs slide and code templates from a catalog in which every template is cryptographically signed, so the server can tell it hasn&rsquo;t been tampered with. You can also import your own and bind any template&rsquo;s fields to live data.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Do my displays keep playing if the internet goes down?</h3><p style="color:var(--muted);font-size:15px">Yes. ScreenTinker players cache their content locally and keep playing during an internet or server outage, then sync automatically once the connection returns. No blank screens.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Can I control my screens remotely?</h3><p style="color:var(--muted);font-size:15px">Yes, on every plan. See a live view of what's on each screen, push content instantly, and send remote key presses or power commands. (Live view and key presses on Android require the on-device accessibility permission.)</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">Is there a limit on how many screens I can manage?</h3><p style="color:var(--muted);font-size:15px">On cloud plans, your display count is set by your tier (1 free, up to 15 on Pro, more on Enterprise). If you self-host, there is no built-in device cap. You're limited only by your own hardware.</p></div>
-      <div><h3 style="font-size:18px;margin-bottom:6px">How does ScreenTinker compare to Yodeck, ScreenCloud, and OptiSigns?</h3><p style="color:var(--muted);font-size:15px">ScreenTinker is typically a fraction of the price at scale and is the only one of the four you can self-host. See the detailed breakdowns: <a href="/compare/yodeck-alternative.html">vs Yodeck</a>, <a href="/compare/screencloud-alternative.html">vs ScreenCloud</a>, and <a href="/compare/optisigns-alternative.html">vs OptiSigns</a>.</p></div>
-    </div>
-  </section>
-
-  <!-- CTA -->
-  <section class="cta">
-    <span class="eyebrow2 ey-green">14-day Pro trial &middot; no card</span>
-    <h2>Put it on one screen this week</h2>
-    <p>Start a 14-day Pro trial: up to 15 screens, every integration, no credit card. Pair a screen in minutes, then invite your team.</p>
-    <a href="/app#/login" class="btn btn-primary" style="padding:14px 32px;font-size:16px">Start Free Trial</a>
-    <a href="#pricing" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:8px;background:rgba(255,255,255,.06);color:#fff;border-color:rgba(255,255,255,.4)">See plans</a>
-    <p style="font-size:14px;margin:20px 0 0">Or host it yourself, free and open source, from <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" style="color:#fff;text-decoration:underline">GitHub</a>. Rolling out to a large estate? <a href="#pricing" style="color:#fff;text-decoration:underline">Talk to us</a>.</p>
-  </section>
   </main>
 
-  <!-- Footer -->
-  <footer style="border-top:1px solid var(--border);background:rgba(15,23,42,0.4)">
-    <div style="max-width:1200px;margin:0 auto;padding:48px 24px 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:32px">
+  <footer>
+    <div class="footer-grid">
       <div>
-        <div style="font-weight:700;color:var(--accent);margin-bottom:12px">ScreenTinker</div>
-        <div style="font-size:13px;color:var(--muted);line-height:1.6">Open-source digital signage for business. Hosted 14-day trial, or self-host. MIT licensed.</div>
+        <div class="logo" style="margin-bottom:14px;">ScreenTinker</div>
+        <p style="color:var(--muted);font-size:14.5px;max-width:280px;">Open-source digital signage for business. Hosted trial or self-host free.</p>
       </div>
       <div>
-        <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px">Guides</div>
-        <div style="display:flex;flex-direction:column;gap:6px;font-size:13px">
-          <a href="/certified-hardware" style="color:var(--muted)">Certified hardware</a>
-          <a href="/guides/raspberry-pi-digital-signage.html" style="color:var(--muted)">Raspberry Pi setup</a>
-          <a href="/guides/digital-signage-android-tv.html" style="color:var(--muted)">Android TV &amp; Fire TV</a>
-          <a href="/guides/self-hosted-digital-signage.html" style="color:var(--muted)">Self-hosting guide</a>
-          <a href="/guides/digital-signage-widgets-layouts-transitions.html" style="color:var(--muted)">Widgets, layouts &amp; transitions</a>
-          <a href="/cloud-digital-signage.html" style="color:var(--muted)">Hosted / cloud</a>
-        </div>
+        <h3>Product</h3>
+        <a href="/guides/">Guides</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Hardware</a>
       </div>
       <div>
-        <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px">Solutions</div>
-        <div style="display:flex;flex-direction:column;gap:6px;font-size:13px">
-          <a href="/solutions/emergency-alert-digital-signage.html" style="color:var(--muted)">Emergency alerts</a>
-          <a href="/solutions/meeting-room-display.html" style="color:var(--muted)">Meeting room displays</a>
-          <a href="/solutions/digital-menu-boards.html" style="color:var(--muted)">Menu boards</a>
-          <a href="/solutions/queue-management-display.html" style="color:var(--muted)">Queue displays</a>
-          <a href="/solutions/social-media-wall.html" style="color:var(--muted)">Social walls</a>
-          <a href="/solutions/audience-analytics.html" style="color:var(--muted)">Audience analytics</a>
-          <a href="/solutions/enterprise-digital-signage.html" style="color:var(--muted)">Enterprise</a>
-        </div>
+        <h3>Project</h3>
+        <a href="https://github.com/screentinker/screentinker" target="_blank">GitHub</a>
+        <a href="/guides/self-hosted-digital-signage.html">Self-host</a>
+        <a href="/download">Download players</a>
       </div>
       <div>
-        <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px">Integrations</div>
-        <div style="display:flex;flex-direction:column;gap:6px;font-size:13px">
-          <a href="/integrations/microsoft-365-digital-signage.html" style="color:var(--muted)">Microsoft 365</a>
-          <a href="/integrations/power-bi-digital-signage.html" style="color:var(--muted)">Power BI</a>
-          <a href="/integrations/tableau-digital-signage.html" style="color:var(--muted)">Tableau</a>
-          <a href="/integrations/grafana-digital-signage.html" style="color:var(--muted)">Grafana</a>
-          <a href="/integrations/canva-digital-signage.html" style="color:var(--muted)">Canva</a>
-          <a href="/integrations/" style="color:var(--muted)">All integrations</a>
-        </div>
+        <h3>Company</h3>
+        <a href="/legal/terms">Terms</a>
+        <a href="/legal/privacy">Privacy</a>
+        <a href="#enterprise-contact">Enterprise: hosted or on-prem</a>
+        <a href="mailto:dan.walters@bytetinker.net">Contact</a>
       </div>
-      <div>
-        <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px">Compare</div>
-        <div style="display:flex;flex-direction:column;gap:6px;font-size:13px">
-          <a href="/compare/yodeck-alternative.html" style="color:var(--muted)">vs Yodeck</a>
-          <a href="/compare/screencloud-alternative.html" style="color:var(--muted)">vs ScreenCloud</a>
-          <a href="/compare/optisigns-alternative.html" style="color:var(--muted)">vs OptiSigns</a>
-        </div>
-      </div>
-      <div>
-        <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px">Project</div>
-        <div style="display:flex;flex-direction:column;gap:6px;font-size:13px">
-          <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" style="color:var(--muted)">GitHub</a>
-          <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener" style="color:var(--muted)">Discord</a>
-          <a href="https://www.youtube.com/@ScreenTinker" target="_blank" rel="noopener" style="color:var(--muted)">YouTube</a>
-          <a href="/app#/login" style="color:var(--muted)">Sign in</a>
-        </div>
-      </div>
-      <div>
-        <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px">Legal</div>
-        <div style="display:flex;flex-direction:column;gap:6px;font-size:13px">
-          <a href="/legal/terms.html" style="color:var(--muted)">Terms</a>
-          <a href="/legal/privacy.html" style="color:var(--muted)">Privacy</a>
-          <a href="/legal/third-party.html" style="color:var(--muted)">Licenses</a>
-        </div>
-      </div>
-    </div>
-    <div style="max-width:1200px;margin:0 auto;padding:16px 24px 32px;border-top:1px solid var(--border);color:var(--dim);font-size:13px;text-align:center">
-      &copy; 2026 ScreenTinker. All rights reserved.
     </div>
   </footer>
-
   <!-- Enterprise contact form modal. Opened by the Enterprise / Custom card's
        Contact Us button. Submits to POST /api/contact/enterprise which sends
        the inquiry via Microsoft Graph to dan@bytetinker.net. -->
@@ -1148,7 +408,7 @@
         <button type="button" class="modal-close" onclick="closeContactModal()" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="modal-description">Tell us about your deployment and we'll get back to you within one business day.</p>
+        <p class="modal-description">Enterprise agreements cover our hosted cloud or your own servers on-prem, with support either way. Tell us about your deployment and we'll get back to you within one business day.</p>
         <form id="contactForm" novalidate>
           <label>Name *<input name="name" type="text" required autocomplete="name" maxlength="200"></label>
           <label>Email *<input name="email" type="email" required autocomplete="email" maxlength="200"></label>
@@ -1164,8 +424,8 @@
           <label>Hosting preference *
             <select name="hosting" required>
               <option value="">Select one</option>
-              <option value="hosted">Hosted for me</option>
-              <option value="self">Self-host</option>
+              <option value="hosted">Hosted by ScreenTinker</option>
+              <option value="self">On-prem on our own servers, with your support</option>
               <option value="unsure">Not sure yet</option>
             </select>
           </label>
@@ -1188,406 +448,7 @@
     </div>
   </div>
 
-  <!-- Structured Data for Google -->
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "ScreenTinker",
-    "applicationCategory": "BusinessApplication",
-    "applicationSubCategory": "Digital Signage",
-    "operatingSystem": "Android, Web browser, Windows, Linux, ChromeOS, LG webOS, Samsung Tizen, BrightSign, Fire TV, macOS, iPadOS, iOS",
-    "description": "Open-source digital signage CMS for business, hosted or self-hosted. MIT licensed. Microsoft 365, Google Workspace, Power BI, Tableau and Grafana, CAP emergency alerts, meeting room displays, SAML and OIDC single sign-on, and live data, on TVs, video walls and kiosks across Android, Raspberry Pi, Windows, ChromeOS, Mac (beta) and any browser.",
-    "url": "https://screentinker.com/",
-    "image": "https://screentinker.com/assets/social-card.png",
-    "screenshot": "https://screentinker.com/assets/dashboard-preview.png",
-    "license": "https://opensource.org/license/mit",
-    "isAccessibleForFree": true,
-    "softwareHelp": "https://screentinker.com/guides/self-hosted-digital-signage.html",
-    "publisher": {
-      "@type": "Organization",
-      "name": "ScreenTinker",
-      "url": "https://screentinker.com/",
-      "logo": "https://screentinker.com/assets/icon-512.png"
-    },
-    "offers": {
-      "@type": "AggregateOffer",
-      "priceCurrency": "USD",
-      "lowPrice": "0",
-      "highPrice": "99",
-      "offerCount": "3",
-      "offers": [
-        { "@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD", "description": "1 device, 500MB storage", "url": "https://screentinker.com/#pricing" },
-        { "@type": "Offer", "name": "Starter", "price": "39", "priceCurrency": "USD", "priceValidUntil": "2027-12-31", "description": "5 devices, 5GB storage, remote URL streaming", "url": "https://screentinker.com/#pricing" },
-        { "@type": "Offer", "name": "Pro", "price": "99", "priceCurrency": "USD", "priceValidUntil": "2027-12-31", "description": "15 devices, 20GB storage, all features", "url": "https://screentinker.com/#pricing" }
-      ]
-    },
-    "featureList": [
-      "SAML 2.0 and OpenID Connect single sign-on per organization, with DNS-verified domains",
-      "Microsoft 365: SharePoint and OneDrive folder sync, PowerPoint, Word and Excel documents",
-      "Google Slides, Docs and Sheets documents",
-      "Power BI, Tableau and Grafana dashboards",
-      "Canva import and sync",
-      "CAP 1.2 emergency alert feeds, Alertus and Singlewire InformaCast hooks",
-      "Meeting room displays for Microsoft 365 and Google Workspace calendars, with booking",
-      "Social walls with moderation: Instagram, Facebook, YouTube, X, Bluesky, Mastodon",
-      "Menu boards with dietary tags and sold-out from a till",
-      "Privacy-first audience counting (counts only, off by default)",
-      "Tracked QR links",
-      "Offline alerts to Slack, Microsoft Teams, PagerDuty, email and webhooks",
-      "Zapier, Make and n8n automation; inbound hooks",
-      "Device tags and dynamic groups",
-      "Player updates in waves with automatic halt",
-      "Live data sources: Google Sheets, REST/JSON APIs, CSV, RSS, iCal calendars, weather, manual tables",
-      "Cryptographically signed template library (slide and code templates)",
-      "Native players for Raspberry Pi and Windows",
-      "Multi-zone screen layouts",
-      "Video wall support",
-      "Remote control with live view",
-      "Content scheduling with calendar (device and group level)",
-      "Playlists with draft/publish workflow",
-      "Directory Board widget for lobby and staff directories",
-      "Built-in content designer",
-      "Interactive kiosk/touchscreen mode",
-      "Proof-of-play analytics",
-      "Device monitoring and alerts",
-      "Offline resilience with cached playback",
-      "Mobile-responsive dashboard",
-      "White-label/reseller support",
-      "Self-hosted option",
-      "Auto-update OTA"
-    ]
-  }
-  </script>
-
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "Organization",
-    "name": "ScreenTinker",
-    "url": "https://screentinker.com/",
-    "logo": "https://screentinker.com/assets/icon-512.png",
-    "description": "Open-source, self-hostable digital signage CMS. Free plan, self-host or managed cloud. MIT licensed.",
-    "sameAs": [
-      "https://github.com/screentinker/screentinker",
-      "https://discord.gg/utTdsrqq4Z",
-      "https://www.youtube.com/@ScreenTinker"
-    ]
-  }
-  </script>
-
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    "name": "ScreenTinker",
-    "url": "https://screentinker.com/",
-    "publisher": {
-      "@type": "Organization",
-      "name": "ScreenTinker",
-      "url": "https://screentinker.com/"
-    }
-  }
-  </script>
-
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
-    "mainEntity": [
-      { "@type": "Question", "name": "Is there free digital signage software?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. ScreenTinker is free and open source (MIT licensed). The free cloud plan runs 1 display with 500 MB of storage, and if you self-host there's no per-screen fee at all, so you can run as many displays as your own server can handle. New accounts also get a 14-day Pro trial (15 displays) with no credit card required." } },
-      { "@type": "Question", "name": "How long is the free trial, and what does it include?", "acceptedAnswer": { "@type": "Answer", "text": "14 days of the Pro plan on our hosted service: up to 15 screens and 20 GB of storage, with every integration. No credit card is needed. At the end you choose a plan, or the account moves to the Free plan with one screen." } },
-      { "@type": "Question", "name": "Does ScreenTinker support single sign-on with SAML or OIDC?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Each organization can connect its own identity provider over SAML 2.0 or OpenID Connect, including Entra ID, Okta, Google Workspace, ADFS and OneLogin. You verify your domains with a DNS TXT record, and can then require single sign-on for everyone at them." } },
-      { "@type": "Question", "name": "Can digital signage show emergency alerts?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Subscribe to public CAP feeds such as the US National Weather Service or MeteoAlarm, or connect Alertus, Singlewire InformaCast or any system that sends CAP 1.2. The alert card replaces what is playing at once, on every player, and the all-clear brings the playlist back. ScreenTinker is a display channel for alerts, not a certified life-safety system." } },
-      { "@type": "Question", "name": "Can I show a Power BI dashboard on a TV screen?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. An organization admin adds your Power BI service principal once, and editors pick a report. Screens get a view-only embed token that expires within the hour, never your secret. Embedding this way needs a Power BI Embedded, Fabric or Premium capacity. A public Publish to web link also works, for data that is meant to be public." } },
-      { "@type": "Question", "name": "Does audience counting record people?", "acceptedAnswer": { "@type": "Answer", "text": "No. The player counts faces turned toward the screen and discards each frame straight away. No image or video is stored or sent, nobody is recognised, and only per-minute counts reach the server. It is off by default, an admin has to allow it, and a small camera icon shows on screens that are counting. Camera rules differ by country and state, so check with your adviser and put up a notice first." } },
-      { "@type": "Question", "name": "Can I run digital signage on a Raspberry Pi?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. A Raspberry Pi 4 or newer makes an excellent low-cost signage player. Our one-line installer sets up kiosk mode, auto-start, and pairing for you." } },
-      { "@type": "Question", "name": "Does ScreenTinker work on Android TV and Fire TV?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Install the free APK on any Android TV box or Amazon Fire TV Stick to turn it into a managed signage display, complete with kiosk mode and live remote control. ScreenTinker also runs on BrightSign players, Windows, ChromeOS, LG webOS, Samsung Tizen, and any web browser, with Mac and iPad/iPhone players in beta." } },
-      { "@type": "Question", "name": "Does ScreenTinker run on BrightSign players?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. A BrightSign runs the same web player the browser does, so it gets the same playlists, layouts, scheduling and remote control as every other screen. It can even run the ScreenTinker server itself, so a small site needs no separate box. Most open-source signage never supports BrightSign at all." } },
-      { "@type": "Question", "name": "What's the difference between self-hosted and cloud digital signage?", "acceptedAnswer": { "@type": "Answer", "text": "With cloud, we host everything and you just sign in. That is the fastest way to start. With self-hosting, you deploy ScreenTinker on your own server or VPS so your content and device data never leave your network, with no recurring SaaS fees. You can switch later." } },
-      { "@type": "Question", "name": "Is ScreenTinker really open source?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The full platform is released under the permissive MIT license on GitHub. You can read the code, self-host it, modify it, and even white-label it. No vendor lock-in and no proprietary black box." } },
-      { "@type": "Question", "name": "What can I put on my screens?", "acceptedAnswer": { "@type": "Answer", "text": "Images, video, PDFs, slides and templates, live data from Google Sheets and APIs, playlists, multi-zone layouts, and live widgets: clocks, weather, RSS tickers, countdowns, QR codes, web pages, and scrolling lobby/staff directories. You can schedule different content by day and time, per display or per group." } },
-      { "@type": "Question", "name": "Can I show live data from Google Sheets or an API?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, on every plan including Free. Connect a Google Sheet by pasting its share link, or point at any REST/JSON API with a bearer token, API key or basic auth. CSV files, RSS feeds, calendars, weather and hand-typed tables work too. Values go on slides as tags like {{ds:menu.latte_price}} and update on their own. Credentials are encrypted and never sent to the screens." } },
-      { "@type": "Question", "name": "Are there ready-made templates?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The template library installs slide and code templates from a catalog in which every template is cryptographically signed, so the server can tell it hasn't been tampered with. You can also import your own and bind any template's fields to live data." } },
-      { "@type": "Question", "name": "Do my displays keep playing if the internet goes down?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. ScreenTinker players cache their content locally and keep playing during an internet or server outage, then sync automatically once the connection returns. No blank screens." } },
-      { "@type": "Question", "name": "Can I control my screens remotely?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, on every plan. See a live view of what's on each screen, push content instantly, and send remote key presses or power commands. Live view and key presses on Android require the on-device accessibility permission." } },
-      { "@type": "Question", "name": "Is there a limit on how many screens I can manage?", "acceptedAnswer": { "@type": "Answer", "text": "On cloud plans, your display count is set by your tier (1 free, up to 15 on Pro, more on Enterprise). If you self-host, there is no built-in device cap. You're limited only by your own hardware." } },
-      { "@type": "Question", "name": "How does ScreenTinker compare to Yodeck, ScreenCloud, and OptiSigns?", "acceptedAnswer": { "@type": "Answer", "text": "ScreenTinker is typically a fraction of the price at scale and is the only one of the four you can self-host. Detailed side-by-side breakdowns are available for Yodeck, ScreenCloud, and OptiSigns." } }
-    ]
-  }
-  </script>
-
   <script>
-    // Load pricing from API. The 'enterprise' plan is filtered out of the
-    // public render because its DB row has price=0 / max=-1 (renders as
-    // "Free" + "Unlimited") which would undercut the actual Free tier and
-    // confuse visitors. The row itself stays in the DB - it's actively used
-    // for self-hosted first-user assignment and white-label gating - we just
-    // replace it on the public marketing page with a hardcoded Contact Us
-    // card. Other consumers of /api/subscription/plans (billing.js,
-    // settings.js, admin.js) get the full list as before.
-    /* Screens deployed. Only the deployment that collects install statistics answers this;
-       everywhere else it 404s and the line stays hidden. Failures are silent by design —
-       a marketing page must not show a broken stat, and there is nothing a visitor could
-       do about it. */
-    fetch('/api/public/stats')
-      .then(r => (r.ok ? r.json() : null))
-      .then(s => {
-        if (!s || !(s.screens > 0)) return;
-        document.getElementById('deployed-count').textContent = s.screens.toLocaleString();
-        document.getElementById('deployed-stat').hidden = false;
-      })
-      .catch(() => {});
-
-    fetch('/api/subscription/plans').then(r => r.json()).then(plans => {
-      const grid = document.getElementById('pricingGrid');
-      const tail = document.getElementById('pricingTail');
-
-      /*
-       * The quote-only plan gets its OWN card, and is kept out of the grid.
-       *
-       * It is a real row in the plans table, and the grid cannot render it: on this deployment it is
-       * `name: 'enterprise'`, `display_name: 'Custom'`, `max_devices: -1`, `price_monthly: 0`, and a
-       * price of 0 makes the card say "Free" beside the actual Free plan.
-       *
-       * ⚠️ TWO CONDITIONS, DELIBERATELY. `name === 'enterprise'` is the reserved slot — the schema
-       * seeds that row on every new instance, priced ($49.99), so testing the shape alone would put a
-       * priced Enterprise card in the grid AND leave the quote card below it: two enterprise cards on
-       * every fresh self-hosted install. The shape test is the second condition, because `name` is
-       * the one field on the row nothing displays, and renaming it in admin — the natural thing to do
-       * when the card already reads "Custom" — would otherwise drop a $0 "Free" card into the grid.
-       * Each condition covers the case the other misses; the union is what holds.
-       */
-      const isQuoteSlot = (p) => p.name === 'enterprise'
-        || (p.max_devices === -1 && !(p.price_monthly > 0));
-      const publicPlans = plans.filter(p => p.active && !isQuoteSlot(p));
-      const quotePlan = plans.find(p => p.active && isQuoteSlot(p));
-
-      /*
-       * ⚠️ WHICH CARD IS "MOST POPULAR" IS NAMED, NOT COUNTED.
-       *
-       * This was `i === 2`, chosen when there were four plans and index 2 was Pro. Two plans were
-       * added since (Home, Business), index 2 became STARTER, and the badge moved off Pro silently —
-       * nothing about adding a plan tells you a marketing badge is positional. So for some months the
-       * page recommended Starter, which was nobody's decision.
-       *
-       * Pro is the intended one. A plan id, so adding or reordering plans cannot move it again.
-       * A deployment with no plan of this id simply shows no badge, which is harmless.
-       */
-      const FEATURED_PLAN = 'pro';
-
-      /*
-       * ⚠️ MONTHLY IS THE DEFAULT CYCLE. Leading with the annual figure is tempting — it is the
-       * cheaper effective price and the one the comparison table quotes — but it swaps "$99" for
-       * "$989" as the first number a visitor reads. This page converts at about seven signups a day;
-       * that is not a number to experiment with as a side effect of a layout change. The toggle puts
-       * annual one click away, and the per-screen figure below does the reframing.
-       */
-      const DEFAULT_CYCLE = 'monthly';
-      let cycle = DEFAULT_CYCLE;
-
-      /*
-       * A running sale (set by the promotion fetch below through window.__stPricingSetSale, or already
-       * waiting in window.__stSale if that fetch answered first). ⚠️ Checkout applies the same sale
-       * through a Stripe coupon (routes/stripe.js), so a struck-through price here is what is charged.
-       */
-      let sale = (typeof window !== 'undefined' && window.__stSale) || null;
-      const saleCovers = (p) => !!sale && p.price_monthly > 0
-        && (sale.cycles === 'both' || sale.cycles === (cycle === 'annual' ? 'yearly' : 'monthly'))
-        && (!sale.plan_ids || !sale.plan_ids.length || sale.plan_ids.includes(p.id));
-      const cut = (n) => Math.round(Number(n) * (100 - sale.percent_off)) / 100;
-      const saleNote = () => sale.duration === 'forever' ? 'Sale price for as long as you subscribe'
-        : sale.duration === 'repeating' ? `Sale price for your first ${sale.duration_in_months} months`
-        : (cycle === 'annual' ? 'Sale price for your first year' : 'Sale price for your first month');
-
-      /*
-       * Per-screen cost, computed from the row rather than written down. A flat plan's whole argument
-       * is what one screen ends up costing, and that is the number a reader is comparing against the
-       * per-screen price they are quoted everywhere else — so do the division for them.
-       * Always from the ANNUAL price: it is the plan's real cost over a year either way, so the figure
-       * does not jump around when somebody flips the toggle.
-       * Only shown where it means something: more than one device, and a yearly price to divide.
-       */
-      const perScreen = (p) => (p.max_devices > 1 && p.price_yearly > 0)
-        ? (p.price_yearly / p.max_devices / 12).toFixed(2)
-        : null;
-      /*
-       * During a sale the card's headline is the sale price but the per-screen figure is the regular
-       * annual one, so "$1/mo" for 2 screens next to "$4.13 per screen" read as broken math. A sale that
-       * lasts for the whole subscription on the annual price really does change the per-screen cost, so
-       * use it; a limited sale shows both: the sale per-screen for the sale period, then the regular one.
-       */
-      const saleForeverOnYearly = (p) => !!sale && sale.duration === 'forever'
-        && (sale.cycles === 'both' || sale.cycles === 'yearly')
-        && (!sale.plan_ids || !sale.plan_ids.length || sale.plan_ids.includes(p.id));
-      const perScreenLine = (p, onSale) => {
-        const ps = perScreen(p);
-        if (!ps) return '';
-        if (saleForeverOnYearly(p)) {
-          return `<div class="per-screen"><strong>$${(cut(p.price_yearly) / p.max_devices / 12).toFixed(2)}</strong> per screen / month at ${p.max_devices} screens, billed annually</div>`;
-        }
-        if (onSale) {
-          // The sale price for the cycle on show, per screen per month, for as long as the sale lasts.
-          const yearly = cycle === 'annual' && p.price_yearly > 0;
-          const salePs = (yearly ? cut(p.price_yearly) / 12 : cut(p.price_monthly)) / p.max_devices;
-          const period = sale.duration === 'forever' ? 'for as long as you subscribe'
-            : sale.duration === 'repeating' ? `your first ${sale.duration_in_months} months`
-            : (yearly ? 'your first year' : 'your first month');
-          return `<div class="per-screen"><strong>$${salePs.toFixed(2)}</strong> per screen ${yearly ? '/ month ' : ''}${period}, then <strong>$${ps}</strong> per screen / month billed annually (${p.max_devices} screens)</div>`;
-        }
-        return `<div class="per-screen"><strong>$${ps}</strong> per screen / month at ${p.max_devices} screens, billed annually</div>`;
-      };
-
-      const money = (n) => '$' + Number(n).toLocaleString('en-US', Number(n) % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
-      // Sale prices always carry cents ("$1.00", not "$1"), so a row of cut prices lines up.
-      const saleMoney = (n) => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-      function planCard(p) {
-        const annual = p.price_yearly > 0;
-        const save = annual ? Math.round((1 - p.price_yearly / (p.price_monthly * 12)) * 100) : 0;
-        let headline, second;
-        const onSale = saleCovers(p);
-        if (p.price_monthly > 0 && cycle === 'annual' && annual) {
-          headline = onSale
-            ? `<span class="was">${money(p.price_yearly)}</span>${saleMoney(cut(p.price_yearly))}<span>/year</span>`
-            : `${money(p.price_yearly)}<span>/year</span>`;
-          second = `${money(p.price_monthly)}/month billed monthly`;
-        } else if (p.price_monthly > 0) {
-          headline = onSale
-            ? `<span class="was">${money(p.price_monthly)}</span>${saleMoney(cut(p.price_monthly))}<span>/mo</span>`
-            : `${money(p.price_monthly)}<span>/mo</span>`;
-          second = annual ? `or ${money(p.price_yearly)}/year (save ${save}%)` : '&nbsp;';
-        } else {
-          headline = 'Free<span></span>';
-          second = '&nbsp;';
-        }
-        return `
-        <div class="price-card ${p.name === FEATURED_PLAN ? 'featured' : ''}">
-          ${onSale ? `<span class="off">&minus;${sale.percent_off}%</span>` : ''}
-          <h3>${p.display_name}</h3>
-          <div class="price">${headline}</div>
-          <div class="yearly">${second}</div>
-          ${onSale ? `<div class="sale-note">${saleNote()}</div>` : ''}
-          ${perScreenLine(p, onSale)}
-          <ul>
-            <li>${p.max_devices === -1 ? 'Unlimited' : p.max_devices} device${p.max_devices !== 1 ? 's' : ''}</li>
-            <li>${p.max_storage_mb === -1 ? 'Unlimited' : p.max_storage_mb >= 1024 ? (p.max_storage_mb / 1024) + ' GB' : p.max_storage_mb + ' MB'} storage</li>
-            <li>Remote control & live view</li>
-            ${p.remote_url ? '<li>Remote URL streaming</li>' : ''}
-            ${p.priority_support ? '<li>Priority support</li>' : ''}
-          </ul>
-          <a href="/app#/login" class="btn ${p.price_monthly > 0 ? 'btn-primary' : 'btn-outline'}" style="width:100%;justify-content:center">${p.price_monthly > 0 ? 'Start Trial' : 'Get Started'}</a>
-        </div>
-      `;
-      }
-
-      // The quote-only card. Its HEADING comes from the plans row, so renaming the plan in admin shows
-      // up here — that rename is the whole reason the page said "Enterprise / Custom" while the
-      // database said "Custom". The bullets and the button stay written here: they are sales copy and
-      // a contact route, not columns on the row.
-      //
-      // ⚠️ Rendered even when no such row exists. A self-hosted instance that deleted the plan still
-      // needs the way to reach us; dropping the card would remove the only enterprise contact path on
-      // the page, which is a worse failure than a card with a generic title.
-      const quoteTitle = (quotePlan && quotePlan.display_name) || 'Enterprise / Custom';
-      const tailHtml = `
-        <div class="price-card">
-          <h3>${quoteTitle}</h3>
-          <div class="price">Let's talk</div>
-          <div class="yearly">&nbsp;</div>
-          <ul>
-            <li>Everything in Business</li>
-            <li>Multi-tenant / multiple organizations</li>
-            <li>Volume device pricing</li>
-            <li>Custom hosting options</li>
-            <li>Priority support</li>
-          </ul>
-          <button type="button" class="btn btn-primary" style="width:100%;justify-content:center" onclick="openContactModal()">Contact Us</button>
-        </div>
-        <div class="selfhost-card">
-          <h3>Or run it yourself and pay nothing</h3>
-          <p>The same server, the same features, no device cap, no licence key, no phone-home. This is
-          the row none of the three competitors can put a tick in.</p>
-          <div class="acts">
-            <a href="/guides/self-hosted-digital-signage.html" class="btn btn-outline">Self-hosting guide &rarr;</a>
-            <a href="/download/" class="btn btn-primary">Downloads</a>
-          </div>
-        </div>
-      `;
-
-      function render() {
-        grid.innerHTML = publicPlans.map(planCard).join('');
-        // The tail does not depend on the cycle, so it is written once.
-        if (tail && !tail.innerHTML) tail.innerHTML = tailHtml;
-      }
-
-      // Wire the toggle. Buttons, not links: this changes what is displayed, not where you are.
-      const btns = { monthly: document.getElementById('cycleMonthly'), annual: document.getElementById('cycleAnnual') };
-      Object.entries(btns).forEach(([which, btn]) => {
-        if (!btn) return;
-        btn.setAttribute('aria-pressed', String(which === cycle));
-        btn.addEventListener('click', () => {
-          if (cycle === which) return;
-          cycle = which;
-          Object.entries(btns).forEach(([k, b]) => b && b.setAttribute('aria-pressed', String(k === cycle)));
-          render();
-        });
-      });
-
-      render();
-      if (typeof window !== 'undefined') window.__stPricingSetSale = (s) => { sale = s; render(); };
-    });
-
-    /*
-     * The running sale: banner + countdown, and the pricing cards via the hook above. Silent on any
-     * failure — no sale is the safe default. The countdown uses the SERVER's clock (server_now), so a
-     * visitor with a wrong system clock is not shown a sale that has ended, or a timer that lies.
-     * When it reaches zero the banner and the sale prices go away together.
-     */
-    fetch('/api/subscription/promotion')
-      .then(r => (r.ok ? r.json() : null))
-      .then(res => {
-        const promo = res && res.promotion;
-        if (!promo) return;
-        const skew = promo.server_now ? promo.server_now * 1000 - Date.now() : 0;
-        const now = () => Date.now() + skew;
-        if (promo.ends_at && promo.ends_at * 1000 <= now()) return;
-        window.__stSale = promo;
-        if (window.__stPricingSetSale) window.__stPricingSetSale(promo);
-        document.getElementById('saleTag').textContent = `${promo.percent_off}% off`;
-        document.getElementById('saleHead').textContent = promo.headline;
-        document.getElementById('saleBar').hidden = false;
-        document.body.classList.add('has-sale');
-        if (!promo.ends_at) return;
-        const clock = document.getElementById('saleClock');
-        const tick = () => {
-          const left = Math.max(0, Math.floor((promo.ends_at * 1000 - now()) / 1000));
-          if (left === 0) {
-            clearInterval(timer);
-            document.getElementById('saleBar').hidden = true;
-            document.body.classList.remove('has-sale');
-            window.__stSale = null;
-            if (window.__stPricingSetSale) window.__stPricingSetSale(null);
-            return;
-          }
-          const d = Math.floor(left / 86400), h = Math.floor(left % 86400 / 3600), m = Math.floor(left % 3600 / 60), sec = left % 60;
-          const p2 = (n) => String(n).padStart(2, '0');
-          clock.textContent = 'Ends in ' + (d ? `${d}d ` : '') + `${p2(h)}:${p2(m)}:${p2(sec)}`;
-        };
-        const timer = setInterval(tick, 1000);
-        tick();
-      })
-      .catch(() => {});
-
-    // Smooth scroll for anchor links
-    document.querySelectorAll('a[href^="#"]').forEach(a => {
-      if (a.getAttribute('href').startsWith('#/')) return; // Skip app routes
-      a.addEventListener('click', e => {
-        const target = document.querySelector(a.getAttribute('href'));
-        if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth' }); }
-      });
-    });
-
     // Contact modal: open/close, submit, validation. Functions are attached
     // to window so the inline onclick handlers on the Contact Us button (in
     // the dynamically-rendered pricing card) can find them.
@@ -1595,6 +456,11 @@
       document.getElementById('contactModal').style.display = 'flex';
       setTimeout(() => document.querySelector('#contactForm input[name="name"]')?.focus(), 50);
     };
+    // /#enterprise-contact opens the form straight away, so any page (and any email) can link to it.
+    // Not #enterprise: that is the "Built to pass the IT review" section's anchor.
+    const openIfAsked = () => { if (location.hash === '#enterprise-contact') window.openContactModal(); };
+    window.addEventListener('hashchange', openIfAsked);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openIfAsked); else openIfAsked();
     window.closeContactModal = function() {
       document.getElementById('contactModal').style.display = 'none';
       const status = document.getElementById('contactFormStatus');
@@ -1654,6 +520,58 @@
         window.closeContactModal();
       }
     });
+  </script>
+
+  <script>
+    // Remember which button a visitor pressed (data-cta), so a signup can say which one led to it.
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest && e.target.closest('[data-cta]');
+      if (!a) return;
+      try { localStorage.setItem('st_signup_src', JSON.stringify({ src: a.dataset.cta, at: Date.now() })); } catch (err) { /* storage blocked */ }
+    });
+  </script>
+  <script>
+    /*
+     * The running sale's banner. Silent on any failure: no sale is the safe default. The countdown
+     * uses the SERVER's clock (server_now), so a visitor with a wrong system clock is not shown a sale
+     * that has ended. A self-hosted server never answers with a sale (lib/promotions.js publicCurrent).
+     */
+    // Screens deployed: only the deployment that collects install statistics answers this; elsewhere
+    // it 404s and the line stays hidden. A marketing page must never show a zero or a broken stat.
+    fetch('/api/public/stats')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((st) => {
+        if (!st || !(st.screens > 0)) return;
+        document.getElementById('deployed-count').textContent = st.screens.toLocaleString();
+        document.getElementById('deployed-stat').hidden = false;
+      })
+      .catch(() => {});
+
+    fetch('/api/subscription/promotion')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        const promo = res && res.promotion;
+        if (!promo) return;
+        const skew = promo.server_now ? promo.server_now * 1000 - Date.now() : 0;
+        const now = () => Date.now() + skew;
+        if (promo.ends_at && promo.ends_at * 1000 <= now()) return;
+        const bar = document.getElementById('saleBar');
+        document.getElementById('saleTag').textContent = `${promo.percent_off}% off`;
+        document.getElementById('saleHead').textContent = promo.headline;
+        bar.hidden = false;
+        if (!promo.ends_at) return;
+        const clock = document.getElementById('saleClock');
+        const p2 = (n) => String(n).padStart(2, '0');
+        const tick = () => {
+          const left = Math.max(0, Math.floor((promo.ends_at * 1000 - now()) / 1000));
+          if (left === 0) { clearInterval(timer); bar.hidden = true; return; }
+          const d = Math.floor(left / 86400), h = Math.floor(left % 86400 / 3600), m = Math.floor(left % 3600 / 60), sec = left % 60;
+          clock.textContent = 'Ends in ' + (d ? `${d}d ` : '') + `${p2(h)}:${p2(m)}:${p2(sec)}`;
+        };
+        const timer = setInterval(tick, 1000);
+        tick();
+      })
+      .catch(() => {});
   </script>
 </body>
 </html>

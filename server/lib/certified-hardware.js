@@ -125,7 +125,7 @@ function deviceCard(d) {
    * A real installation photograph, credited.
    *
    * ⚠️ A PHOTO ON THIS PAGE IS A CLAIM, like every other field here. It shows THIS hardware running
-   * ScreenTinker, published with the owner's permission and credited to them — never a stock product
+   * ScreenTinker, published with the owner's permission and credited to them - never a stock product
    * shot, which would quietly turn a compatibility record into an advert on a page that reseller
    * agreements point at.
    *
@@ -246,7 +246,7 @@ function render(data) {
   <meta name="twitter:description" content="${esc(DESCRIPTION)}">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -282,7 +282,7 @@ function render(data) {
     .compact-list th { color: var(--dim); font-weight: 600; }
     .compact-list td:nth-child(2) { font-family: monospace; white-space: nowrap; }
     .compact-list .anchor { margin-right: 6px; }
-    .compact-list tr:target { background: rgba(59,130,246,.12); }
+    .compact-list tr:target { background: rgba(168,85,247,.14); }
     .compact-list td:nth-child(3), .compact-list td.buy { white-space: nowrap; }
     .compact-list .row-note { color: var(--muted); font-size: 12px; margin-top: 2px; }
     .unknown { color: var(--dim); font-style: italic; }
@@ -304,7 +304,7 @@ function render(data) {
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>

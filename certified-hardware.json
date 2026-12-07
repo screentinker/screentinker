@@ -35,9 +35,9 @@
     "                 older floor still held on the day it was tested. It goes UP, never DOWN:",
     "                 raise it when you learn older builds no longer qualify, and never lower it to a",
     "                 version nobody tested. Invariant, enforced by a test: min_version is never",
-    "                 newer than player_version — you cannot require more than you have tested.",
+    "                 newer than player_version - you cannot require more than you have tested.",
     "                 0.0.1 is meaningful and is not a placeholder: it means this has worked since the",
-    "                 very first release and has no floor. Do not 'tidy' it to null — null renders as",
+    "                 very first release and has no floor. Do not 'tidy' it to null - null renders as",
     "                 \"Not recorded\", which says the opposite of what is true.",
     "  provisioning_url  link to the setup guide for this device, or null",
     "  buy_url        affiliate / where-to-buy link (https URL) shown as a \"Buy this device\" link,",
@@ -63,8 +63,35 @@
     "",
     "Order within a status group is the order of this array. Groups are ordered by the list above."
   ],
-  "last_updated": "2026-10-12",
+  "last_updated": "2026-12-07",
   "devices": [
+    {
+      "id": "raspberry-pi-5",
+      "name": "Raspberry Pi 5",
+      "manufacturer": "Raspberry Pi",
+      "model_numbers": null,
+      "category": "sbc",
+      "os": "Raspberry Pi OS (64-bit), Debian 13 \"Trixie\", Desktop image",
+      "player": "Native player (the screentinker-pi package), installed by the setup script with --native. On Desktop it runs full screen in the desktop session.",
+      "status": "certified",
+      "max_resolution": "3840x2160 (4K) on HDMI 0, the highest tested.",
+      "validated_on": "2026-12-04",
+      "validated_by": "ScreenTinker",
+      "player_version": "3.3.0",
+      "min_version": "3.3.0",
+      "provisioning_url": "/guides/raspberry-pi-digital-signage.html",
+      "buy_url": "https://link.amazon/B09hBm6gM",
+      "photo": null,
+      "notes": [
+        "Tested unit: 8 GB, kept in the ScreenTinker test lab. Other memory sizes have not been tested.",
+        "Tested on one 4K screen on HDMI 0. Two screens and video walls have not been tested on this board.",
+        "Use the official Raspberry Pi 27 W USB-C power supply (5 V, 5 A). The buy link is a CanaKit Raspberry Pi 5 starter kit.",
+        "The Pi 5 decodes HEVC (H.265) video in hardware. It has no H.264 hardware decoder, so H.264 video is decoded by the CPU.",
+        "Device health and OS updates: the screen reports pending and security updates, and can install them from the dashboard or on a schedule.",
+        "Tested: images, video, web widgets, multi-zone layouts, and an RTSPS camera stream."
+      ],
+      "eol": null
+    },
     {
       "id": "fire-tv-stick-4k-max",
       "name": "Amazon Fire TV Stick 4K Max",
@@ -359,7 +386,7 @@
       },
       "notes": [
         "Reported by Watterott electronic GmbH (Leinefelde-Worbis, Germany), who run ScreenTinker on LED walls in production. ScreenTinker holds no LED wall and this entry carries no support commitment.",
-        "The LED processor is configured once with the wall's native resolution and advertises it to the player over EDID. The Pi picks it up on boot as if a monitor with that native mode had been plugged in — nothing is configured on the Pi and ScreenTinker needs no LED-wall feature.",
+        "The LED processor is configured once with the wall's native resolution and advertises it to the player over EDID. The Pi picks it up on boot as if a monitor with that native mode had been plugged in - nothing is configured on the Pi and ScreenTinker needs no LED-wall feature.",
         "⚠️ Android streaming sticks cannot drive one. Fire TV, Google TV Streamer and similar only output from a fixed list of resolutions, so they cannot produce a wall's native mode. Use a Raspberry Pi or a small x86 PC.",
         "Colorlight processors can crop and scale instead, but a 4K-class processor large enough to cover the wall without quality loss costs roughly double, and scaling means no longer driving the native pixel grid.",
         "Brightness, colour calibration and gamma belong to the LED processor and receiving cards, not to ScreenTinker.",
@@ -2334,7 +2361,7 @@
       "notes": [
         "Vega OS, not Fire OS. The Android APK does not install. The player is vega/ (see docs/vega-player.md): the web player inside an installed WebView.",
         "Played on one AFTCA002 (ScreenTinker 2.1.6, Kepler 1.2): paired, reported 1920x1080, transitions ran, then the process died in-process. Not certified. Do not buy it for a sign until this entry changes.",
-        "Crashes on this stick were a compositor abort, not memory: three died on the same libkepler_slatium stack at a video/image boundary, one with 72 MB of CMA free and no memory stall. Drawing a <video> frame for a transition is what trips it, so video boundaries hard-cut and image transitions stay. CMA pressure is real but survivable — measured falling below 5 MB in 21 of 60 samples, bottoming at 668 kB, with no crash. A 13-minute run across a 44-second image/video cycle was clean.",
+        "Crashes on this stick were a compositor abort, not memory: three died on the same libkepler_slatium stack at a video/image boundary, one with 72 MB of CMA free and no memory stall. Drawing a <video> frame for a transition is what trips it, so video boundaries hard-cut and image transitions stay. CMA pressure is real but survivable - measured falling below 5 MB in 21 of 60 samples, bottoming at 668 kB, with no crash. A 13-minute run across a 44-second image/video cycle was clean.",
         "Group sync does not warm a second video decoder. A second decoder is another CMA claim.",
         "1920x1080 is what that AFTCA002 reported. The stick can output 4K, so this may be the panel or the HDMI link, not a device ceiling.",
         "Offline cache worked on that run: a service worker was in control, images cached, and video decoded offline.",
@@ -2421,10 +2448,10 @@
       "notes": [
         "⚠️ tvOS ships no web view. WKWebView is not in the public tvOS SDK and Apple's Human Interface Guidelines state web views are not supported on tvOS. Every ScreenTinker player is the web player inside a shell, and there is no shell to build here.",
         "An app cannot carry its own engine: tvOS grants no JIT permission, and App Store guideline 2.5.6 requires web-browsing apps to use Apple's WebKit, which tvOS does not offer. Shipping a private web view is what gets apps rejected.",
-        "A native player was scoped and declined. It could do images, video, HLS, zones, schedules and proof-of-play; it could not do widgets, HTML bundles, web pages in a zone or picture-in-picture, or YouTube — all of which are HTML.",
-        "YouTube is not recoverable. The YouTube app on Apple TV is Google's own native client against their private backend. What Google publishes to third parties is the iframe embed, which their terms require to run in a web view and whose supported platforms are iOS, iPadOS and macOS — not tvOS.",
+        "A native player was scoped and declined. It could do images, video, HLS, zones, schedules and proof-of-play; it could not do widgets, HTML bundles, web pages in a zone or picture-in-picture, or YouTube - all of which are HTML.",
+        "YouTube is not recoverable. The YouTube app on Apple TV is Google's own native client against their private backend. What Google publishes to third parties is the iframe embed, which their terms require to run in a web view and whose supported platforms are iOS, iPadOS and macOS - not tvOS.",
         "⚠️ Unattended operation requires MDM. Without Single App Mode on a supervised device, an Apple TV sleeps and does not relaunch the app after a power cut. A screen that needs somebody to find the remote is not a digital sign.",
-        "No sideloading, and every update passes through App Review — so the release cadence would not be ours.",
+        "No sideloading, and every update passes through App Review - so the release cadence would not be ours.",
         "Use a Raspberry Pi, a small x86 PC, an Android TV box, or a Samsung/LG commercial panel. All cost less, install freely, recover from a power cut by themselves, and run the full player. See docs/tvos-player.md for the full decision record.",
         "This would change if Apple shipped a public web view on tvOS. It would then be the same small shell built for the Vega Fire TV sticks."
       ],

@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Use ready-made ScreenTinker templates: a menu board, guest Wi-Fi, opening hours. Fill in a form, get a widget, add it to a playlist. Installing explained.">
   <meta name="twitter:image" content="https://screentinker.com/assets/guides/templates/use-form.webp">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -162,14 +162,14 @@
     <h2 id="faq">FAQ</h2>
     <h3>Why don't I see Install or Settings?</h3>
     <p>Only a server administrator does. On screentinker.com, use the templates on the <strong>Installed</strong> tab. On your own server, sign in with the administrator account.</p>
-    <h3>A card says "Withdrawn by its catalog — no longer usable". What now?</h3>
+    <h3>A card says "Withdrawn by its catalog - no longer usable". What now?</h3>
     <p>The catalog has pulled that version, for example because it was broken. Its widgets show a black screen until an administrator installs a newer version from the Library, or you change those widgets to something else.</p>
     <h3>Do templates work when a screen is offline?</h3>
     <p>Yes. A template becomes an ordinary widget in a playlist, so screens keep showing it like the rest of the playlist.</p>
 
     <div class="cta">
       <h2>Try it on your own screens</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, every feature, no credit card.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
       <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
       <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
     </div>

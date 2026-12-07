@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Experiments: A/B Test Content on Your Screens | ScreenTinker</title>
+  <meta name="description" content="Run an experiment: try two to four versions of one playlist item, measure sales, QR scans or audience, then stop the test or keep the winning version.">
+  <meta name="keywords" content="digital signage a/b testing, signage experiments, test screen content, digital signage sales lift, screentinker experiments">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/digital-signage-experiments.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/digital-signage-experiments.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/digital-signage-experiments.html">
+  <meta property="og:title" content="Experiments: A/B test content on your screens">
+  <meta property="og:description" content="Run an experiment: try two to four versions of one playlist item, measure sales, QR scans or audience, then stop the test or keep the winning version.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Experiments: A/B test content on your screens">
+  <meta name="twitter:description" content="Run an experiment: try two to four versions of one playlist item, measure sales, QR scans or audience, then stop the test or keep the winning version.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#compare">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+    <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Experiments</span>
+    </nav>
+
+    <h1>Experiments: A/B test content on your screens</h1>
+    <p class="lead">An experiment swaps one item in a playlist for two to four versions, and compares what happens. You might test a sign with a photo against the same sign with the price. ScreenTinker tells you which version did better, in a plain sentence, measured against something that matters: sales, QR code scans, how many people looked, or your own numbers.</p>
+
+    <p>A result reads like this: &ldquo;B sold 12% more of the item (likely real: 95% interval 4% to 20%)&rdquo;. Or, when it is too early to tell: &ldquo;Not enough data yet. Needs about 9 more days.&rdquo; What each screen actually played comes from <a href="/guides/digital-signage-proof-of-play-reports.html">proof of play</a>, so nothing is guessed from the schedule.</p>
+
+    <h2 id="before">Before you start</h2>
+    <ul>
+      <li><strong>Experiments is in Advanced view.</strong> Switch with the <strong>Simple / Advanced</strong> buttons at the top of the menu. Experiments is under <strong>Insights</strong> in the sidebar. There is no Simple view version: a fair test needs a playlist item, a second version and a way to measure.</li>
+      <li><strong>You need a playlist.</strong> An experiment replaces one item in a playlist. If you have none yet, see <a href="/guides/digital-signage-content-playlists.html">Content and playlists</a>.</li>
+      <li><strong>You need edit access.</strong> Editors and admins create, start, stop and roll out experiments. A <strong>Viewer</strong> can open every experiment and its results, but change nothing.</li>
+      <li><strong>Approvals must be off.</strong> If your workspace reviews changes before they reach screens, an experiment cannot switch content on its own. Turn off approvals in Settings to run experiments.</li>
+      <li><strong>To judge by sales, connect Square or Shopify first</strong> as a <a href="/guides/digital-signage-data-sources.html">data source</a>. Reading sales needs one more permission on the connection: <code>ORDERS_READ</code> in Square, <code>read_orders</code> in Shopify. Without a point of sale, the other results (QR scans, audience, your own numbers) work as normal.</li>
+      <li><strong>Head office and smart playlists cannot be tested.</strong> Experiments run on a store&rsquo;s own ordinary playlists.</li>
+    </ul>
+
+    <h2 id="setup">Set up an experiment</h2>
+    <ol class="steps">
+      <li>Open <strong>Experiments</strong> and press <strong>New experiment</strong>. Give it a <strong>Name</strong>, such as &ldquo;Iced latte sign: photo or price?&rdquo;.</li>
+      <li>Under <strong>What to test</strong>, pick the <strong>Playlist</strong> and the <strong>Item to replace</strong>. The page tells you how many screens and locations play that playlist.</li>
+      <li>Under <strong>Versions</strong>, version A is what plays now: the control, which the others are compared with. Press <strong>Add a version</strong> for one to three more. Each version can be an <strong>Image or video</strong>, a <strong>Sign or slides</strong>, or a <strong>Widget</strong>.</li>
+      <li>To compare QR code scans, give each version its own <strong>Tracked QR code</strong> (made on the <a href="/guides/digital-signage-qr-codes.html">QR codes</a> page) and put that code on the version.</li>
+      <li>Choose <a href="#split">how to split the screens</a>.</li>
+      <li>Choose <a href="#judge">how to judge it</a>.</li>
+      <li>Optionally set an <strong>End date</strong>, then press <strong>Save</strong>.</li>
+    </ol>
+
+    <h2 id="split">How to split the screens</h2>
+    <ul>
+      <li><strong>By location.</strong> Each store shows one version for the whole test. Use this when you have several stores and sales are counted per store. Screens with the same location (set on each screen) count as one store and always show the same version. You need at least one store per version, and 3 stores on each version for a verdict. Stores are shared out so each version gets a similar mix of big and small stores. That split is decided once, at the start, and never changes.</li>
+      <li><strong>By time of day.</strong> Every screen shows every version, taking turns. Set how long <strong>Each turn lasts</strong>, from 1 to 4 hours. The turns rotate by weekday, so version A does not get every Monday morning. Use this for a single site.</li>
+    </ul>
+
+    <h2 id="judge">How to judge it</h2>
+    <p>Pick the <strong>Main result</strong> and, if you like, one more under <strong>Also show</strong>:</p>
+    <ul>
+      <li><strong>Units sold</strong>, <strong>Sales revenue</strong> or <strong>Orders</strong>, from Square or Shopify. Pick the connection under <strong>Sales from</strong>. Under <strong>Only these items (optional)</strong>, type names, SKUs or catalogue ids separated by commas to count just the promoted item. Leave it empty to count everything sold.</li>
+      <li><strong>QR code scans</strong>, counted per version from each version&rsquo;s own tracked QR code.</li>
+      <li><strong>People who looked (audience)</strong> and <strong>How long people looked (audience)</strong>, from <a href="/solutions/audience-analytics.html">audience counting</a>.</li>
+      <li><strong>Your own numbers (CSV upload)</strong>, for any other till: covers, sales, footfall, anything. See <a href="#csv">Upload your own numbers</a>.</li>
+    </ul>
+    <p>For sales and your own numbers there are three more settings:</p>
+    <ul>
+      <li><strong>Count sales up to</strong>: the same hour, or 1 to 3 hours after. Hours where two versions were on screen within this window are left out rather than guessed at.</li>
+      <li><strong>Compare with before</strong>: how many days before the test each store is compared with (28 days to start with). Sales from before the test are imported automatically.</li>
+      <li><strong>Smallest difference worth knowing</strong> (10% to start with). A smaller difference counts as &ldquo;No real difference&rdquo;.</li>
+    </ul>
+    <p>For a test by location with sales, open <strong>Locations</strong> on the experiment&rsquo;s page, press <strong>Look up POS locations</strong>, match each location to its store in Square or Shopify, and press <strong>Save locations</strong>. That way each store&rsquo;s sales count for the version it shows.</p>
+
+    <h2 id="start">Start the test</h2>
+    <p>On the experiment&rsquo;s page, press <strong>Start the test</strong>. The playlist is published with the versions in it, and screens pick it up like any other change. Players need no update.</p>
+    <div class="callout warn">
+      <span class="callout-title">Publish or discard drafts first</span>
+      <p>The playlist must have no unpublished changes when you start. Otherwise starting the test would publish them too.</p>
+    </div>
+    <p>While a test runs, the item in the playlist shows the badge <strong>In an experiment</strong>.</p>
+
+    <h2 id="results">Read the results</h2>
+    <p>The experiment&rsquo;s page updates while the test runs. It shows:</p>
+    <ul>
+      <li><strong>The verdict</strong> for each version against A, with a bar showing the 95% interval around zero.</li>
+      <li><strong>A table per result</strong>: <strong>Hours on screen</strong>, <strong>Total</strong>, <strong>Per hour on screen</strong>, <strong>Per store per day</strong>, and the change <strong>Compared with A</strong>.</li>
+      <li><strong>Checks</strong>: a version that has not played yet, versions that did not get a fair share of every weekday, stores that sold very differently before the test, and sales imports that are late or failed.</li>
+      <li><strong>Locations</strong>, and which version each one shows.</li>
+    </ul>
+    <p>Sales are imported every hour while the test runs. <strong>Import sales now</strong> fetches them straight away.</p>
+    <h3>What the verdict means</h3>
+    <div class="compare-table-wrap">
+    <table class="compare-table">
+      <thead><tr><th>Verdict</th><th>When</th></tr></thead>
+      <tbody>
+        <tr><td>&ldquo;B sold 12% more &hellip; (likely real)&rdquo;</td><td>The 95% interval is entirely above zero.</td></tr>
+        <tr><td>&ldquo;&hellip; less&rdquo; or &ldquo;&hellip; fewer&rdquo;</td><td>The 95% interval is entirely below zero.</td></tr>
+        <tr><td>&ldquo;No real difference&rdquo;</td><td>There is enough data, and the range is narrower than the smallest difference worth knowing.</td></tr>
+        <tr><td>&ldquo;Not enough data yet.&rdquo;</td><td>Fewer than 7 days (by time of day), fewer than 3 stores per version (by location), or the range is still too wide to tell.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>&ldquo;Needs about N more days&rdquo; is an estimate of how long until the range is narrow enough to tell. If that would take more than 180 days, the page says &ldquo;Any difference is small; it could take months to tell.&rdquo;</p>
+
+    <h2 id="how">How the result is worked out</h2>
+    <ul>
+      <li><strong>Only real plays count.</strong> What each screen really played comes from proof of play, so a screen that was off is not counted as showing anything. An hour counts for a version only when that version was the only one on screen. Hours with no plays at all (screens off, store closed) do not count.</li>
+      <li><strong>By location, each store is compared with its own normal.</strong> Each store is compared with its own sales at the same hours before the test, so a big store does not win just for being big. Without sales from before the test, stores are compared as they are, and the page says so.</li>
+      <li><strong>By time of day, no version gets all the busy hours.</strong> The versions take turns and rotate through the week.</li>
+      <li><strong>The range is honest.</strong> The 95% interval comes from re-sampling whole days or whole stores 2,000 times. When it does not include zero, the difference is likely real. The same data always gives the same answer.</li>
+    </ul>
+
+    <h2 id="end">End the test and keep the winner</h2>
+    <ul>
+      <li><strong>Stop the test</strong>: the original item goes back on every screen. The results are kept.</li>
+      <li><strong>End date</strong>: if you set one, the test stops by itself on that date, the same way.</li>
+      <li><strong>Keep this version</strong>: the chosen version replaces the item for good, on every screen, and the extra rows the test added to the playlist are removed. You can do this while the test runs or after it ended.</li>
+    </ul>
+    <p>Stopping a test is allowed even in a workspace that reviews changes, because it only puts back what was there before. Deleting an experiment deletes its results.</p>
+    <div class="callout">
+      <span class="callout-title">If the test ends while the playlist has drafts</span>
+      <p>When the end date passes while someone has unpublished changes in the playlist, the original item goes back in the playlist but is not published, so their draft is not published by accident. The experiment&rsquo;s page says so. Publish the playlist to put the original item back on the screens.</p>
+    </div>
+
+    <h2 id="csv">Upload your own numbers</h2>
+    <p>Choose <strong>Your own numbers (CSV upload)</strong> as the result, and name it under <strong>What your numbers are called</strong> (for example &ldquo;Covers&rdquo;). Then press <strong>Upload your numbers (CSV)</strong> on the experiment&rsquo;s page with a file like this:</p>
+    <pre><code>location,date,hour,value
+Main Street,2026-10-14,9,42
+Main Street,2026-10-14,10,57
+Harbour,2026-10-14,9,18</code></pre>
+    <ul>
+      <li><code>location</code>: the location name shown on the experiment&rsquo;s page. It can be left empty when the test has one location.</li>
+      <li><code>date</code>: written like 2026-10-14. <code>hour</code>: 0 to 23, local time at that location.</li>
+      <li><code>value</code>: a number of zero or more. Use <code>.</code> for decimals.</li>
+    </ul>
+    <p>The file is imported only if every row is valid. Problems are listed by row number. Each upload can be up to 2 MB or 50,000 rows. Uploading the same location and hour again replaces the value. For a test by location, include the weeks before the start too, so each store can be compared with its normal.</p>
+
+    <h2 id="privacy">Privacy</h2>
+    <p>Only totals per hour, store and item are imported from your point of sale: the number of orders, units and revenue. No customer, order, card or receipt details are ever read or stored. QR scans and audience counts are already anonymous totals, and experiments only read them.</p>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <h3>&ldquo;This workspace reviews changes before they reach screens&rdquo;</h3>
+    <p>Approvals are on. Turn them off in Settings to start or roll out an experiment.</p>
+    <h3>&ldquo;Make a playlist first.&rdquo;</h3>
+    <p>An experiment replaces one item in a playlist. Create a playlist with at least one image, video or widget item.</p>
+    <h3>A version &ldquo;has not played on any screen yet&rdquo;</h3>
+    <p>Check the screens are online. A screen that is off, or a version whose file never arrived, simply has no plays.</p>
+    <h3>&ldquo;By location needs at least 3 stores on each version.&rdquo;</h3>
+    <p>Add more locations, or use <strong>By time of day</strong> instead.</p>
+    <h3>The sales options are missing</h3>
+    <p>Connect Square or Shopify as a data source first, and give the connection permission to read orders.</p>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Do I need to update my players?</h3>
+    <p>No. Starting a test publishes the playlist the same way an editor would, and every player already knows how to show it.</p>
+    <h3>What happens to a screen added in the middle of a test by location?</h3>
+    <p>It shows the control, version A, instead of a gap.</p>
+    <h3>Are refunds and returns taken off?</h3>
+    <p>No. Square refunds and Shopify returns are not subtracted.</p>
+    <h3>What if the control&rsquo;s content also appears elsewhere in the playlist?</h3>
+    <p>Those plays count as control plays too, because plays are counted by what was shown.</p>
+
+    <div class="cta">
+      <h2>Find out what really works on your screens</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
+      <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/guides/digital-signage-content-playlists.html">Content and playlists</a></li>
+        <li><a href="/guides/digital-signage-proof-of-play-reports.html">Proof of play reports</a></li>
+        <li><a href="/guides/digital-signage-qr-codes.html">QR codes</a></li>
+        <li><a href="/guides/digital-signage-data-sources.html">Data Sources</a></li>
+        <li><a href="/solutions/audience-analytics.html">Audience analytics</a></li>
+        <li><a href="/guides/">All guides</a></li>
+      </ul>
+    </div>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="/guides/">Guides</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://screentinker.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Guides",
+      "item": "https://screentinker.com/guides/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Experiments",
+      "item": "https://screentinker.com/guides/digital-signage-experiments.html"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Experiments: A/B test content on your screens",
+  "description": "Run an experiment: try two to four versions of one playlist item, measure sales, QR scans or audience, then stop the test or keep the winning version.",
+  "image": "https://screentinker.com/assets/social-card.png",
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Set up an experiment",
+      "text": "In Advanced view open Insights, Experiments, press New experiment, pick the playlist and the item to replace, and add one to three versions to compare with the control.",
+      "url": "https://screentinker.com/guides/digital-signage-experiments.html#setup"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Choose how to split the screens",
+      "text": "Pick By location, where each store shows one version, or By time of day, where the versions take turns on the same screens.",
+      "url": "https://screentinker.com/guides/digital-signage-experiments.html#split"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Choose how to judge it",
+      "text": "Pick the main result: units sold, sales revenue or orders from Square or Shopify, QR code scans, audience, or your own numbers from a CSV upload. Then Save.",
+      "url": "https://screentinker.com/guides/digital-signage-experiments.html#judge"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Start the test",
+      "text": "With no unpublished changes in the playlist, press Start the test. The playlist is published with the versions in it.",
+      "url": "https://screentinker.com/guides/digital-signage-experiments.html#start"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 5,
+      "name": "End the test and keep the winner",
+      "text": "Read the verdict on the experiment's page, then press Stop the test to put the original back, or Keep this version to make the winner permanent on every screen.",
+      "url": "https://screentinker.com/guides/digital-signage-experiments.html#end"
+    }
+  ]
+}
+  </script>
+</body>
+</html>

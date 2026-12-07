@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Screen Health, OS Updates and Display Settings | ScreenTinker</title>
+  <meta name="description" content="Look after screens from the dashboard: the Health tab, OS update policies, preloading the next item, and the Preview, Remote and Terminal switches.">
+  <meta name="keywords" content="digital signage device health, signage os updates, raspberry pi signage updates, screen monitoring, preload next item, identify screens, screentinker health">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/digital-signage-screen-health-settings.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/digital-signage-screen-health-settings.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/digital-signage-screen-health-settings.html">
+  <meta property="og:title" content="Screen health, OS updates and display settings">
+  <meta property="og:description" content="Look after screens from the dashboard: the Health tab, OS update policies, preloading the next item, and the Preview, Remote and Terminal switches.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Screen health, OS updates and display settings">
+  <meta name="twitter:description" content="Look after screens from the dashboard: the Health tab, OS update policies, preloading the next item, and the Preview, Remote and Terminal switches.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#compare">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+    <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Screen health and settings</span>
+    </nav>
+
+    <h1>Screen health, OS updates and display settings</h1>
+    <p class="lead">Once your screens are up and playing, most of the work is keeping them that way. ScreenTinker tells you when a screen needs attention: a weak power supply, a full disk, pending security updates, an old security patch. On a Raspberry Pi it can also install operating system updates for you, at a quiet time of night. And a few settings per screen help on slow players and slow or metered connections.</p>
+
+    <p>This guide covers the <strong>Health</strong> tab, the OS update policy, <strong>Preload the next item</strong>, the <strong>Preview</strong>, Remote and Terminal settings, and two handy tools: <strong>Identify</strong> and pairing a screen by scanning its QR code.</p>
+
+    <h2 id="before">Before you start</h2>
+    <ul>
+      <li><strong>The screen must be paired and online.</strong> If you have not set one up yet, start with <a href="/guides/digital-signage-getting-started.html">Getting started</a>.</li>
+      <li><strong>Health reports come from the player.</strong> The native player on a Raspberry Pi (and other apt-based Linux), the Windows player and the Android app send them. Other players do not, so their screens have no Health tab.</li>
+      <li><strong>Some actions are for workspace admins only:</strong> installing OS updates, turning on automatic updates, and the Terminal switch. Editors can do the rest.</li>
+    </ul>
+
+    <h2 id="health">The Health tab</h2>
+    <p>Open a screen from the <strong>Screens</strong> page. When the player sends health reports, the screen has a <strong>Health</strong> tab with a <strong>Device health</strong> card. The tab carries a red &#x2715; when something is wrong and an orange &#x26A0; for a warning. It updates live when a new report arrives.</p>
+    <p>The player sends its first report about 90 seconds after it starts, then every 6 hours. Until the first one arrives, the card says it is waiting. When everything is fine, it says <strong>No problems reported.</strong></p>
+    <p>The card can show any of these:</p>
+    <ul>
+      <li><strong>Pending OS updates</strong>, with security fixes counted first, for example &ldquo;3 security update(s) pending (12 OS updates in all).&rdquo; Open <strong>Which packages</strong> to see their names, security updates first.</li>
+      <li><strong>&ldquo;A reboot is needed to finish installing OS updates.&rdquo;</strong> After a kernel update, for example, the new kernel only runs after a reboot.</li>
+      <li><strong>Under-voltage</strong>, right now or since the last boot. The power supply or cable is too weak. Expect glitches and slowdowns that look like a player problem. Use the official power supply.</li>
+      <li><strong>Throttling</strong>: the processor is being slowed down by heat or a lack of power, and playback may stutter.</li>
+      <li><strong>Low disk space</strong>, with the megabytes still free.</li>
+      <li><strong>Running hot</strong>, with the temperature.</li>
+      <li><strong>An old security patch</strong> (Android): &ldquo;This device may no longer get updates from its maker.&rdquo; It is a warning after 6 months and an error after 12.</li>
+      <li><strong>The last OS update</strong>: whether one is running, how many packages it installed and when, whether the screen rebooted afterwards, or that it <strong>FAILED</strong>.</li>
+    </ul>
+    <p>Under the warnings is a line with the operating system, its kernel or security patch date, and when the screen last checked.</p>
+
+    <h3 id="screens-list">On the Screens page</h3>
+    <p>You do not have to open every screen. On the <strong>Screens</strong> page, a screen with a problem gets a red &#x2715; or orange &#x26A0; next to its name (with a count if there are several). Hover over it to see every problem. A screen with an error, such as a security patch more than a year old, also gets a red <strong>Needs attention</strong> label on its picture.</p>
+
+    <h3 id="buttons">Check now and Install</h3>
+    <ul>
+      <li><strong>Check now</strong> asks the screen for a fresh report straight away, instead of waiting up to 6 hours. The result shows on the card when it arrives.</li>
+      <li><strong>Install security updates</strong> and <strong>Install all updates</strong> install the pending OS updates now. They are on Raspberry Pi screens only, and only workspace admins see them. Each asks you to confirm first. The screen keeps playing while the updates install, then reboots only if the update needs it. The result shows on the card afterwards.</li>
+    </ul>
+
+    <h2 id="players">What each player reports</h2>
+    <div class="compare-table-wrap">
+    <table class="compare-table">
+      <thead><tr><th>Player</th><th>What it reports</th><th>Installs OS updates</th></tr></thead>
+      <tbody>
+        <tr><td>Raspberry Pi (native player)</td><td>Pending OS updates and security fixes, reboot needed, under-voltage and throttling, the last OS update, plus disk and temperature</td><td class="yes">Yes, from the dashboard or on a schedule</td></tr>
+        <tr><td>Windows (native player)</td><td>Pending Windows updates by KB number, security updates first (Defender definitions are left out), and whether a reboot is pending</td><td class="no">No. Windows Update, WSUS or Intune install them</td></tr>
+        <tr><td>Android</td><td>The security patch date on every device. A pending system update, and whether it is a security one, when the app is device owner on Android 8 or later</td><td class="no">No</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>For the Pi player itself, see <a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi digital signage</a>. For the others, see <a href="/guides/windows-digital-signage.html">Windows</a> and <a href="/guides/digital-signage-android-tv.html">Android TV</a>.</p>
+
+    <h2 id="os-updates">The OS update policy (Raspberry Pi)</h2>
+    <p>On a Raspberry Pi screen, you can let ScreenTinker install OS updates by itself. Open the screen, go to the <strong>Device Info</strong> tab, and find <strong>OS updates</strong> in its settings. Choose one of:</p>
+    <ul>
+      <li><strong>Follow the group (default: notify only)</strong>: use the group&rsquo;s policy, if it has one.</li>
+      <li><strong>Notify only</strong>: the Health tab warns you, and nothing installs by itself. This is the default.</li>
+      <li><strong>Security updates automatically</strong>: install only security updates.</li>
+      <li><strong>All updates automatically</strong>: install every pending OS update.</li>
+    </ul>
+    <p>Next to it, set the maintenance time. It is the screen&rsquo;s own local time. Left blank, it is 03:00. Press <strong>Save Settings</strong>. The line under the setting tells you what applies now, for example &ldquo;Now: Security updates automatically at 03:00, from a group.&rdquo;</p>
+    <ol class="steps">
+      <li>Once a day, at the maintenance time, a screen that is online and has something to install for its policy starts the update. Its latest health report must be no more than three days old.</li>
+      <li>The screen keeps playing while the packages install.</li>
+      <li>It reboots afterwards only if the update needs it. A reboot asked for during an install, including a <strong>Nightly reboot</strong> due at the same time, waits until the install has finished.</li>
+      <li>The result appears on the Health tab.</li>
+    </ol>
+    <p>Updates never remove a package. Security mode installs only packages from a security source.</p>
+    <div class="callout warn">
+      <span class="callout-title">Try it on one screen first</span>
+      <p>Turn on <strong>All updates automatically</strong> on one screen and watch it for a while before you turn it on for a whole fleet. Only workspace admins can turn automatic updates on (or choose Follow the group). Editors can set Notify only.</p>
+    </div>
+
+    <h3 id="group-policy">A policy for a group</h3>
+    <p>A <a href="/guides/digital-signage-groups-video-walls.html">group</a> can carry an OS update policy and time too. Screens left on <strong>Follow the group</strong> use it, and a screen&rsquo;s own choice wins over the group&rsquo;s. The group policy is set through the REST API (<code>PUT /api/groups/{id}</code>). Turning on automatic installs through the API needs a workspace admin&rsquo;s token with the <strong>full</strong> scope.</p>
+
+    <h2 id="preload">Preload the next item</h2>
+    <p>While one item plays, a player can prepare the next one, so the change is instant. <strong>Preload the next item</strong>, in the screen&rsquo;s settings on the <strong>Device Info</strong> tab, decides how much it prepares:</p>
+    <ul>
+      <li><strong>Standard</strong>: what this player did before the setting existed. The dashboard names it, for example &ldquo;Standard (on this screen: Images only)&rdquo; on a web player, or &ldquo;Standard (on this screen: Off)&rdquo; on Android and the native players.</li>
+      <li><strong>Off</strong>: nothing is prepared.</li>
+      <li><strong>Images only</strong>: the next image is prepared ahead, and on Android and the native players so is the next slide. A slide&rsquo;s videos show their first frame until they play.</li>
+      <li><strong>Images and videos</strong>: as Images only, and the next video is loaded ahead too. It needs the most memory.</li>
+    </ul>
+    <p>It is offered on Android, on every player that runs the web player (browser, LG webOS, iOS, Samsung SSSP, BrightSign, Amazon Vega) and on the native players for Raspberry Pi and Linux, Windows and macOS. Samsung Tizen and Roku do not offer it yet. Existing screens stay on Standard until you change them.</p>
+    <div class="callout warn">
+      <span class="callout-title">Little memory? Test it</span>
+      <p>The screen uses the stage you choose, whatever its hardware. On a device with less than 2 GB of memory, such as a 2 GB TV stick or a 2 GB Pi 4, preparing a second page or video can cost the one on screen. Choose Images only or Images and videos there only if playback stays smooth.</p>
+    </div>
+    <p>Sometimes a screen does less than you chose. The dashboard then says so under the setting, for example on a video wall, in a synced group or in a layout with zones. On Samsung SSSP, BrightSign and Amazon Vega, Images and videos works as Images only. Right after you save, a screen that has not picked up the change yet (because it is offline, for example) can show the same note until it does.</p>
+
+    <h2 id="preview-remote-terminal">Preview, Remote and Terminal</h2>
+    <p>Three more settings on the <strong>Device Info</strong> tab, below <strong>Nightly reboot</strong>, decide what the dashboard may see and do on a screen. All three start the way ScreenTinker has always worked, so nothing changes until you change them.</p>
+    <div class="compare-table-wrap">
+    <table class="compare-table">
+      <thead><tr><th>Setting</th><th>Choices</th><th>Starts as</th><th>Who can change it</th></tr></thead>
+      <tbody>
+        <tr><td>Preview</td><td>Automatic, Only on request, Off</td><td>Automatic</td><td>Anyone who can edit the screen</td></tr>
+        <tr><td>Allow remote control (Remote tab)</td><td>On, off</td><td>On</td><td>Anyone who can edit the screen</td></tr>
+        <tr><td>Allow the terminal (Terminal tab)</td><td>On, off</td><td>On</td><td>Workspace admins only</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h3 id="preview">Preview</h3>
+    <p>The preview is the picture of the screen on its page, on the Screens page and in Remote. Taking it costs the player time and upload bandwidth.</p>
+    <ul>
+      <li><strong>Automatic</strong>: a picture every 5 seconds while someone has the screen open, one every 30 seconds on the Screens page, a fresh one after a content change, and live video where it is switched on.</li>
+      <li><strong>Only on request</strong>: no automatic pictures and no live video. A picture is taken only when someone presses <strong>Screenshot</strong> or starts a Remote session.</li>
+      <li><strong>Off</strong>: no pictures of this screen at all. Switching to Off also deletes the stored picture, stops screen verification for the screen, and ends live video and a running Remote session. The Remote keys (volume, back, home and so on) keep working.</li>
+    </ul>
+    <p>When to use which:</p>
+    <ul>
+      <li><strong>Slow or poor connections</strong> (mobile, satellite, a busy shared line): Only on request stops the regular uploads that compete with the content the screen has to download.</li>
+      <li><strong>Data billed by volume</strong> (a SIM card in the player or the router): every automatic picture is paid traffic. Only on request takes one only when someone wants it.</li>
+      <li><strong>Slow players</strong>: taking a picture every few seconds uses time a weak player needs for playback. Only on request or Off spares it.</li>
+      <li><strong>Confidential screens</strong> (a reception desk, a control room, a screen with personal data): Off.</li>
+    </ul>
+    <div class="callout warn">
+      <span class="callout-title">Only on request does not hide a screen</span>
+      <p>Anyone who can see the screen in the dashboard can still press Screenshot whenever they like. To keep a screen out of sight, use <strong>Off</strong>.</p>
+    </div>
+
+    <h3 id="remote">Remote control</h3>
+    <p>Turning off <strong>Allow remote control (Remote tab)</strong> hides the Remote tab and refuses remote sessions, touches and keys for the screen. A session that is running ends.</p>
+
+    <h3 id="terminal">Terminal</h3>
+    <p>Turning off <strong>Allow the terminal (Terminal tab)</strong> hides the shell and the interactive terminal and refuses shell commands for the screen. Open terminal sessions end. Installing an Android app (APK) from the Terminal tab is not affected. Only a workspace admin can change this switch, and an API token cannot change it at all.</p>
+    <p>All three settings are enforced by the server, not only hidden in the dashboard. Copying a screen&rsquo;s configuration copies Preview and Remote control, but never the Terminal switch. A screen that is deleted and paired again starts with all three at their defaults.</p>
+
+    <h2 id="identify">Identify screens</h2>
+    <p>When you are standing in front of a row of panels, <strong>Identify</strong> tells you which is which. Each screen shows its name and a QR code to its page in the dashboard for a few seconds. Scan the QR code to open that screen&rsquo;s page in your phone&rsquo;s browser or in the ScreenTinker Manager app.</p>
+    <ul>
+      <li><strong>One screen</strong>: press <strong>Identify</strong> on the screen&rsquo;s page. It shows its name for 10 seconds.</li>
+      <li><strong>A group</strong>: choose <strong>Identify screens</strong> from the group&rsquo;s command menu on the Screens page.</li>
+      <li><strong>Every screen in the workspace</strong>: press <strong>Identify screens</strong> at the top of the Screens page. It is in Advanced view, for workspace admins.</li>
+    </ul>
+    <p>Identify works on the web, Android and native players. If panels went back up in the wrong places, see <a href="/guides/digital-signage-groups-video-walls.html">groups and video walls</a> for how to swap their configuration.</p>
+
+    <h2 id="qr-pairing">Pair a screen by scanning its QR code</h2>
+    <p>A new screen shows a 6-digit pairing code, and next to it a QR code. Instead of typing the code:</p>
+    <ol class="steps">
+      <li>Scan the QR code with your phone. The dashboard opens and asks <strong>Connect this screen?</strong></li>
+      <li>Check that the code matches the one on the screen.</li>
+      <li>Under <strong>Add to workspace</strong>, choose the workspace the screen belongs in.</li>
+      <li>Press <strong>Connect screen</strong>.</li>
+    </ol>
+    <p>Nothing is connected until you press Connect screen. Anyone can scan a QR code, so only connect a screen you can see in front of you. If the screen shows no QR code, type the code under Add screen instead. See <a href="/guides/digital-signage-troubleshooting.html#pairing">troubleshooting pairing</a> for the reasons.</p>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <h3>The screen has no Health tab</h3>
+    <p>Its player does not send health reports. Only the Raspberry Pi native player, the Windows player and the Android app do. An older version of those players may not either: update it.</p>
+    <h3>&ldquo;Waiting for the first health report from this screen&rdquo;</h3>
+    <p>The screen sends its first report about 90 seconds after it starts. Check that it is online, or press <strong>Check now</strong>.</p>
+    <h3>I cannot see Install security updates or Install all updates</h3>
+    <p>They appear only on Raspberry Pi screens, and only for workspace admins. On Windows and Android, the card reports updates but the operating system installs them.</p>
+    <h3>&ldquo;The last OS update failed&rdquo;</h3>
+    <p>The card shows the exit code. Check the screen&rsquo;s log, or run the update again.</p>
+    <h3>Under-voltage keeps coming back</h3>
+    <p>The power supply or cable cannot give the Pi enough power. Use the official power supply. No setting in ScreenTinker can fix this.</p>
+    <h3>The Remote or Terminal tab is missing</h3>
+    <p>Someone switched it off on the <strong>Device Info</strong> tab. Anyone who can edit the screen can switch Remote back on. Only a workspace admin can switch the terminal back on.</p>
+    <p>For screens that go offline or will not pair, see <a href="/guides/digital-signage-troubleshooting.html">Troubleshooting</a>.</p>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Will an automatic update interrupt what is playing?</h3>
+    <p>No. The screen keeps playing while packages install. It reboots afterwards only if the update needs it, at the maintenance time you chose.</p>
+    <h3>Can ScreenTinker install Windows or Android updates?</h3>
+    <p>No. Those players only report. Windows Update (or WSUS or Intune) and the device maker install the updates.</p>
+    <h3>Which preload stage should I pick?</h3>
+    <p>Leave it on Standard unless changes between items are slow. Then try Images only, and Images and videos if your videos also need to start instantly. On a device with less than 2 GB of memory, check that playback stays smooth.</p>
+    <h3>Does Only on request save data on a metered connection?</h3>
+    <p>Yes. The screen stops uploading a picture every few seconds and takes one only when someone presses Screenshot or starts a Remote session.</p>
+
+    <div class="cta">
+      <h2>Keep your screens healthy</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
+      <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi digital signage</a></li>
+        <li><a href="/guides/windows-digital-signage.html">Windows digital signage</a></li>
+        <li><a href="/guides/digital-signage-android-tv.html">Android TV digital signage</a></li>
+        <li><a href="/guides/digital-signage-groups-video-walls.html">Groups and video walls</a></li>
+        <li><a href="/guides/digital-signage-troubleshooting.html">Troubleshooting</a></li>
+        <li><a href="/guides/">All guides</a></li>
+      </ul>
+    </div>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="/guides/">Guides</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://screentinker.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Guides",
+      "item": "https://screentinker.com/guides/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Screen health and settings",
+      "item": "https://screentinker.com/guides/digital-signage-screen-health-settings.html"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Screen health, OS updates and display settings",
+  "description": "Look after screens from the dashboard: the Health tab, OS update policies, preloading the next item, and the Preview, Remote and Terminal switches.",
+  "image": "https://screentinker.com/assets/social-card.png",
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Check the Health tab",
+      "text": "Open a screen from the Screens page and read the Device health card on its Health tab. Press Check now for a fresh report.",
+      "url": "https://screentinker.com/guides/digital-signage-screen-health-settings.html#health"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Choose an OS update policy",
+      "text": "On a Raspberry Pi screen, open Device Info, choose Notify only, Security updates automatically or All updates automatically under OS updates, set the maintenance time and press Save Settings.",
+      "url": "https://screentinker.com/guides/digital-signage-screen-health-settings.html#os-updates"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Set Preload the next item",
+      "text": "On the Device Info tab, choose Standard, Off, Images only or Images and videos under Preload the next item.",
+      "url": "https://screentinker.com/guides/digital-signage-screen-health-settings.html#preload"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Set Preview, Remote and Terminal",
+      "text": "Below Nightly reboot, choose Automatic, Only on request or Off for Preview, and switch remote control and the terminal on or off for the screen.",
+      "url": "https://screentinker.com/guides/digital-signage-screen-health-settings.html#preview-remote-terminal"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 5,
+      "name": "Identify screens",
+      "text": "Press Identify so each screen shows its name and a QR code to its page for a few seconds, then scan the QR code to open that screen.",
+      "url": "https://screentinker.com/guides/digital-signage-screen-health-settings.html#identify"
+    }
+  ]
+}
+  </script>
+</body>
+</html>

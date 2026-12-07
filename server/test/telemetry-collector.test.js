@@ -73,16 +73,16 @@ test('hostile or malformed bodies are refused, not stored', async () => {
     'nothing rejected reached the table');
 });
 
-test('the public aggregate sums screens across installs and names no one', async () => {
+test('the public aggregate sums screens across installs, names no one and does not count installs', async () => {
   db.prepare(`INSERT INTO telemetry_reports (instance_id, version, screen_count, first_seen, last_seen)
               VALUES (?,?,?,?,?)`).run(uuid(3), '1.9.34', 480, 1, 1);
   const res = await fetch(`${base}/api/public/stats`);
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.screens, 500, '20 + 480');
-  assert.equal(body.installs, 2);
-  // The whole payload — no instance ids, no versions, nothing per-install.
-  assert.deepEqual(Object.keys(body).sort(), ['installs', 'screens']);
+  // The whole payload: the screen total and nothing else. No instance ids, no versions, nothing
+  // per-install, and not the number of installs either (the owner does not publish it).
+  assert.deepEqual(Object.keys(body), ['screens']);
   assert.match(res.headers.get('cache-control') || '', /max-age=300/);
 });
 

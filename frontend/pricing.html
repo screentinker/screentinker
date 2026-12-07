@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Digital Signage Pricing: No Per-Screen Fees | ScreenTinker</title>
+  <meta name="description" content="Flat hosted plans with no per-screen fees, a free plan, or self-host free under MIT with unlimited screens. Start a 14-day Pro trial, no credit card.">
+  <link rel="canonical" href="https://screentinker.com/pricing">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/pricing.md">
+  <meta name="theme-color" content="#07070d">
+  <meta property="og:title" content="ScreenTinker pricing: pay for a plan, not for every screen">
+  <meta property="og:description" content="Flat hosted plans, a free plan, or self-host free with unlimited screens.">
+  <meta property="og:image" content="https://screentinker.com/assets/og-home.jpg">
+  <!-- Every price, screen count and storage figure below is a plan token, filled from the plans
+       table when the page is sent (server/lib/plan-copy.js). Competitor rates come from
+       server/lib/competitor-prices.js. Never type a figure into this page. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": "ScreenTinker",
+    "description": "Open-source digital signage software. Self-host free, or use the hosted cloud.",
+    "brand": { "@type": "Organization", "name": "ScreenTinker" },
+    "offers": [
+      { "@type": "Offer", "name": "Self-hosted", "price": "0", "priceCurrency": "USD" },
+      { "@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD" },
+      { "@type": "Offer", "name": "Starter", "price": "{{plan:starter.monthly_number}}", "priceCurrency": "USD" },
+      { "@type": "Offer", "name": "Pro", "price": "{{plan:pro.monthly_number}}", "priceCurrency": "USD" },
+      { "@type": "Offer", "name": "Business", "price": "{{plan:business.monthly_number}}", "priceCurrency": "USD" }
+    ]
+  }
+  </script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root { --bg: #07070d; --bg-soft: #0f0f18; --card: #161624; --accent: #a855f7; --accent-2: #7c3aed; --link: #c4b5fd; --text: #f8fafc; --muted: #94a3b8; --border: #262636; --green: #34d399; }
+    html { scroll-behavior: smooth; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+    a { color: var(--link); text-decoration: none; }
+    nav { position: sticky; top: 36px; z-index: 100; background: rgba(7,7,13,0.8); backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); }
+    .nav-inner { max-width: 1200px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+    .logo { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px; color: var(--text); }
+    .nav-links { display: flex; gap: 32px; font-size: 14px; }
+    .nav-links a { color: var(--muted); transition: color 0.2s; }
+    .nav-links a:hover, .nav-links a[aria-current] { color: var(--text); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 22px; border-radius: 12px; font-weight: 600; font-size: 15px; border: none; cursor: pointer; transition: all 0.2s; }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: white; box-shadow: 0 4px 20px rgba(168,85,247,0.3); }
+    .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn-outline { background: rgba(255,255,255,0.04); color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { border-color: var(--accent); background: rgba(168,85,247,0.08); }
+    .wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+    .head { text-align: center; padding: 96px 24px 56px; background: radial-gradient(800px 380px at 50% 0%, rgba(168,85,247,0.16), transparent 70%); }
+    .kicker { font-size: 12.5px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--link); }
+    h1 { font-size: clamp(36px, 5vw, 60px); font-weight: 800; letter-spacing: -1.5px; line-height: 1.05; margin: 14px auto 16px; max-width: 820px; }
+    .head p { color: var(--muted); font-size: 18.5px; max-width: 640px; margin: 0 auto; }
+    .cycle { display: inline-flex; margin-top: 30px; padding: 4px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); }
+    .cycle button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; padding: 8px 18px; border-radius: 999px; cursor: pointer; }
+    .cycle button[aria-pressed="true"] { background: rgba(168,85,247,0.18); color: var(--text); }
+    .plans { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-top: 8px; }
+    .plan { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px 22px; display: flex; flex-direction: column; gap: 6px; }
+    .plan h2 { font-size: 16px; font-weight: 600; color: var(--muted); }
+    .price { font-size: 38px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; margin-top: 6px; }
+    .price small { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+    .price-word { font-size: 30px; }
+    .alt { color: var(--muted); font-size: 13px; min-height: 20px; }
+    .plan ul { list-style: none; margin: 14px 0 20px; display: grid; gap: 8px; font-size: 14.5px; color: #d6d3e6; }
+    .plan li::before { content: '\2713'; color: var(--link); margin-right: 8px; font-weight: 700; }
+    .plan .btn { margin-top: auto; }
+    .plan.featured { border-color: rgba(168,85,247,0.6); background: linear-gradient(180deg, #1c1631, var(--card)); box-shadow: 0 24px 60px -24px rgba(168,85,247,0.45); position: relative; }
+    .tag { position: absolute; top: -12px; left: 22px; font-size: 11.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; padding: 4px 10px; border-radius: 999px; }
+    .home-note { text-align: center; color: var(--muted); font-size: 14.5px; margin-top: 18px; }
+    .selfhost { margin-top: 28px; display: grid; grid-template-columns: 1.3fr 1fr; gap: 28px; align-items: center; background: linear-gradient(135deg, rgba(52,211,153,0.08), rgba(168,85,247,0.06)); border: 1px solid rgba(52,211,153,0.3); border-radius: 20px; padding: 34px; }
+    .selfhost h2 { font-size: 28px; letter-spacing: -.5px; }
+    .selfhost p { color: var(--muted); margin: 8px 0 18px; }
+    .selfhost .big { font-size: 48px; font-weight: 800; color: var(--green); line-height: 1; }
+    .selfhost ul { list-style: none; display: grid; gap: 8px; color: #d6d3e6; font-size: 15px; }
+    .selfhost li::before { content: '\2713'; color: var(--green); margin-right: 8px; font-weight: 700; }
+    .section { padding: 96px 0 0; }
+    .section h2.title { font-size: clamp(28px, 3.4vw, 40px); font-weight: 800; letter-spacing: -1px; text-align: center; margin-bottom: 10px; }
+    .section .sub { text-align: center; color: var(--muted); margin-bottom: 40px; }
+    .included { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .included div { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; }
+    .included b { display: block; margin-bottom: 4px; }
+    .included span { color: var(--muted); font-size: 14.5px; }
+    .math { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .math div { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
+    .math .us { border-color: rgba(52,211,153,0.45); }
+    .math .who { color: var(--muted); font-size: 14px; }
+    .math .amt { font-size: 26px; font-weight: 800; margin-top: 4px; white-space: nowrap; }
+    .math .us .amt { color: var(--green); }
+    .fine { color: #858d9c; font-size: 12.5px; text-align: center; margin-top: 16px; }
+    .faq { max-width: 820px; margin: 0 auto; display: grid; gap: 12px; }
+    .faq details { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 14px; padding: 18px 22px; }
+    .faq summary { cursor: pointer; font-weight: 650; font-size: 16.5px; }
+    .faq details p { color: var(--muted); margin-top: 10px; }
+    .final { text-align: center; padding: 96px 24px 110px; }
+    .final h2 { font-size: clamp(28px, 3.4vw, 42px); font-weight: 800; letter-spacing: -1px; }
+    .final p { color: var(--muted); margin: 10px 0 26px; }
+    .final .row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+    footer { border-top: 1px solid var(--border); padding: 60px 24px 40px; background: var(--bg-soft); }
+    .footer-grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 40px; }
+    .footer-grid h3 { margin-bottom: 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
+    .footer-grid a { display: block; color: var(--muted); font-size: 14.5px; margin-bottom: 10px; }
+    .footer-grid a:hover { color: var(--text); }
+    /* Plan cards (drawn by the server, then by the script) */
+    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+    .price-card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px 22px; position: relative; display: flex; flex-direction: column; transition: border-color .2s, transform .2s; }
+    .price-card:hover { border-color: rgba(168,85,247,0.45); transform: translateY(-2px); }
+    .price-card.featured { border-color: rgba(168,85,247,0.6); background: linear-gradient(180deg, #1c1631, var(--card)); box-shadow: 0 24px 60px -24px rgba(168,85,247,0.45); }
+    .price-card.featured::before { content: 'Most popular'; position: absolute; top: -12px; left: 22px; font-size: 11.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; padding: 4px 10px; border-radius: 999px; }
+    .price-card h3 { font-size: 16px; font-weight: 600; color: var(--muted); }
+    .price-card .price { font-size: 36px; font-weight: 800; letter-spacing: -1px; line-height: 1.15; margin-top: 8px; color: var(--text); }
+    .price-card .price span { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+    .price-card .yearly { color: var(--muted); font-size: 13px; min-height: 20px; margin: 2px 0 12px; }
+    .price-card .per-screen { background: rgba(52,211,153,0.07); border: 1px solid rgba(52,211,153,0.25); border-radius: 9px; padding: 8px 10px; font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-bottom: 12px; }
+    .price-card .per-screen strong { color: var(--green); font-variant-numeric: tabular-nums; }
+    .price-card ul { list-style: none; display: grid; gap: 7px; font-size: 14.5px; color: #d6d3e6; margin-bottom: 20px; }
+    .price-card li::before { content: '\2713'; color: var(--link); margin-right: 8px; font-weight: 700; }
+    .price-card .btn { margin-top: auto; }
+    .price-card .was { font-size: 18px; color: #858d9c; font-weight: 500; text-decoration: line-through; margin-right: 6px; }
+    .price-card .off { position: absolute; top: 14px; right: 14px; background: linear-gradient(135deg, var(--accent), #22c55e); color: #fff; font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; }
+    .price-card .sale-note { font-size: 12.5px; color: #86efac; margin: -6px 0 12px; }
+    .pricing-tail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+    .selfhost-card { background: linear-gradient(135deg, rgba(52,211,153,0.08), rgba(168,85,247,0.06)); border: 1px solid rgba(52,211,153,0.3); border-radius: 18px; padding: 26px 26px; display: flex; flex-direction: column; }
+    .selfhost-card h3 { font-size: 22px; }
+    .selfhost-card .big { font-size: 40px; font-weight: 800; color: var(--green); line-height: 1.1; margin: 6px 0 8px; }
+    .selfhost-card p { color: var(--muted); }
+    .selfhost-card .acts { margin-top: auto; padding-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
+    /* Sale banner + sale prices */
+    .sale-bar { position: sticky; top: 104px; z-index: 90; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 9px 16px; font-size: 14px; color: #fff; background: linear-gradient(90deg, #7c3aed, #a855f7, #16a34a); text-decoration: none; }
+    .sale-bar[hidden] { display: none; }
+    .sale-tag { background: #fff; color: #6d28d9; font-weight: 800; font-size: 12px; letter-spacing: .04em; padding: 2px 9px; border-radius: 999px; }
+    .sale-head { font-weight: 700; }
+    .sale-clock { font-variant-numeric: tabular-nums; font-weight: 700; background: rgba(0,0,0,.25); padding: 2px 10px; border-radius: 6px; }
+    .sale-clock:empty { display: none; }
+    .sale-cta { font-weight: 600; opacity: .9; }
+    @media (max-width: 760px) { .pricing-tail { grid-template-columns: 1fr; } .sale-cta { display: none; } }
+    @media (max-width: 1040px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } .math { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 760px) { .nav-links { display: none; } .plans, .included, .selfhost, .math { grid-template-columns: 1fr; } .footer-grid { grid-template-columns: 1fr 1fr; } }
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:1000; padding:16px; }
+    .modal { background:var(--card); border:1px solid var(--border); border-radius:18px; width:100%; max-width:560px; max-height:90vh; overflow-y:auto; }
+    .modal-header { padding:20px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
+    .modal-header h3 { font-size:18px; margin:0; }
+    .modal-close { background:none; border:none; color:var(--muted); font-size:24px; cursor:pointer; padding:0; line-height:1; }
+    .modal-body { padding:20px 24px; }
+    .modal-description { color:var(--muted); font-size:14px; margin-bottom:16px; }
+    .modal-footer { padding:16px 24px; border-top:1px solid var(--border); display:flex; gap:12px; justify-content:flex-end; }
+    .modal-body label { display:block; margin-bottom:12px; font-size:13px; color:var(--text); }
+    .modal-body input, .modal-body select, .modal-body textarea { width:100%; margin-top:4px; padding:8px 10px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; font-size:14px; font-family:inherit; box-sizing:border-box; }
+    .modal-body input:focus, .modal-body select:focus, .modal-body textarea:focus { outline:none; border-color:var(--accent); }
+    .modal-body textarea { resize:vertical; }
+    .contact-status-success { color:#10b981; font-size:13px; }
+    .contact-status-error { color:#f87171; font-size:13px; }
+
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .fine a, .faq details p a, .selfhost-card p a { text-decoration: underline; text-underline-offset: 2px; }
+    .footer-grid h3 { font-size: 13px; }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <div class="nav-inner">
+      <a class="logo" href="/">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        ScreenTinker
+      </a>
+      <div class="nav-links">
+        <a href="/guides/">Guides</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/pricing" aria-current="page">Pricing</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      </div>
+      <a href="/app#/login" class="btn btn-primary" data-cta="pricing-nav">Start Free Today</a>
+    </div>
+  </nav>
+
+  <!-- Sale banner (lib/promotions.js via /api/subscription/promotion). Hidden unless a sale is running.
+       The countdown is the sale's real end, the moment Stripe stops accepting its coupon. -->
+  <a class="sale-bar" id="saleBar" href="#plans" hidden>
+    <span class="sale-tag" id="saleTag"></span>
+    <span class="sale-head" id="saleHead"></span>
+    <span class="sale-clock" id="saleClock"></span>
+    <span class="sale-cta">See prices &rarr;</span>
+  </a>
+
+  <header class="head">
+    <p class="kicker">Pricing</p>
+    <h1>Pay for a plan, not for every screen.</h1>
+    <p>Hosted plans differ mainly by how many screens you run. Pick one, or host it yourself for free with no limit at all.</p>
+    <div class="cycle" role="group" aria-label="Billing period">
+      <button type="button" id="cycleMonthly" aria-pressed="true">Monthly</button>
+      <button type="button" id="cycleAnnual" aria-pressed="false">Yearly</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- The cards are the VISIBLE plans (active = 1 in the Platform admin), in its sort order: drawn on
+         the server from the plans table (the cards token, lib/plan-copy.js) so search engines and
+         visitors without JavaScript see them, then drawn again by the script below from
+         /api/subscription/plans with the billing toggle and any running sale. A hidden plan never
+         shows. Nothing here names a plan. -->
+    <section id="plans" aria-label="Hosted plans">
+      <h2 class="sr-only">Hosted plans</h2>
+      <div class="pricing-grid" id="pricingGrid">
+        {{cards:visible}}
+      </div>
+      <div class="pricing-tail" id="pricingTail">
+        <div class="price-card quote-card">
+          <h3>Enterprise</h3>
+          <div class="price">Let's talk</div>
+          <div class="yearly">Hosted or on-prem</div>
+          <ul>
+            <li>More screens than our largest plan</li>
+            <li>Our cloud, or your own servers</li>
+            <li>A support agreement, with response times</li>
+            <li>Broadcast view (live mixer)</li>
+            <li>Contract and invoice billing</li>
+          </ul>
+          <button type="button" class="btn btn-primary" onclick="openContactModal()">Talk to us about enterprise</button>
+        </div>
+        <div class="selfhost-card">
+          <h3>Or run it yourself, free</h3>
+          <p class="big">$0</p>
+          <p>The same MIT-licensed software on your own server or VPS. No device cap, no licence key, and your content never leaves your network. Moving between hosted and self-hosted later is supported: the workspace export carries your media, playlists and schedules.</p>
+          <div class="acts">
+            <a href="/guides/self-hosted-digital-signage.html" class="btn btn-outline">Self-hosting guide &rarr;</a>
+            <a href="/download" class="btn btn-outline">Downloads</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="included-title">
+      <h2 class="title" id="included-title">Every plan includes</h2>
+      <p class="sub">On every hosted plan and on self-hosted servers.</p>
+      <div class="included">
+        <div><b>Every player</b><span>Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, Mac and any browser.</span></div>
+        <div><b>Integrations</b><span>Microsoft 365, Google Workspace, Power BI, Tableau, Grafana, Canva and more.</span></div>
+        <div><b>Single sign-on</b><span>SAML 2.0 and OpenID Connect with Entra ID, Okta, Google Workspace and others.</span></div>
+        <div><b>Emergency alerts</b><span>Public CAP feeds or your own system, on every screen at once.</span></div>
+        <div><b>Now Serving queues</b><span>Take-a-number QR tickets and a staff Next button on any phone.</span></div>
+        <div><b>Layouts and scheduling</b><span>Multi-zone layouts, campaigns, dayparting and per-group schedules.</span></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="math-title">
+      <h2 class="title" id="math-title">{{plan:pro.screens}} screens for a year</h2>
+      <p class="sub">What the same screens cost when every screen is billed every month.</p>
+      <div class="math">
+        <div class="us"><p class="who">ScreenTinker Pro</p><p class="amt">{{plan:pro.yearly}}</p></div>
+        <div><p class="who">Yodeck</p><p class="amt">{{rival:yodeck.year@pro}}</p></div>
+        <div><p class="who">OptiSigns</p><p class="amt">{{rival:optisigns.year@pro}}</p></div>
+        <div><p class="who">ScreenCloud</p><p class="amt">{{rival:screencloud.year@pro}}</p></div>
+      </div>
+      <p class="fine">Competitors' prices are their published per-screen rates, cheapest tier to the tier with live data, on annual billing where offered. Ours is the Pro plan's yearly price. <a href="/compare/yodeck-alternative.html">See the full comparisons</a>.</p>
+    </section>
+
+    <section class="section" aria-labelledby="faq-title">
+      <h2 class="title" id="faq-title">Questions</h2>
+      <div class="faq" style="margin-top:32px">
+        <details open>
+          <summary>How does the free trial work?</summary>
+          <p>Every new hosted account gets 14 days of the Pro plan: up to {{plan:pro.screens}} screens and {{plan:pro.storage}} of storage, with every integration. No credit card is needed. At the end you choose a plan, or the account moves to the Free plan with one screen.</p>
+        </details>
+        <details>
+          <summary>Is self-hosting really free?</summary>
+          <p>Yes. ScreenTinker is open source under the MIT licence. Run it on your own server with no per-screen fee and no device cap, limited only by your hardware. You pay for the server, not for screens.</p>
+        </details>
+        <details>
+          <summary>What do I get with an enterprise agreement?</summary>
+          <p>More screens than the Business plan, on our cloud or on your own servers, with a support agreement, installation and upgrade help on-prem, contract and invoice billing, and Broadcast view. <a href="#enterprise-contact">Tell us about your deployment</a>.</p>
+        </details>
+        <details>
+          <summary>Can I move between hosted and self-hosted?</summary>
+          <p>Yes, either way. It is the same software, and the workspace export carries your media, playlists and schedules. Content folders are not carried over yet, so expect to re-file media after a move.</p>
+        </details>
+        <details>
+          <summary>Do the players cost extra?</summary>
+          <p>No. Every player app is free, on every plan and on self-hosted servers.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <section class="final">
+    <h2>Put it on one screen this week.</h2>
+    <p>14 days of Pro, no credit card. Or host it yourself, free.</p>
+    <div class="row">
+      <a class="btn btn-primary" href="/app#/login" data-cta="pricing-final">Start Free Today</a>
+      <a class="btn btn-outline" href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">View on GitHub</a>
+    </div>
+  </section>
+
+  <footer>
+    <div class="footer-grid">
+      <div>
+        <div class="logo" style="margin-bottom:14px;">ScreenTinker</div>
+        <p style="color:var(--muted);font-size:14.5px;max-width:280px;">Open-source digital signage for business. Hosted trial or self-host free.</p>
+      </div>
+      <div>
+        <h3>Product</h3>
+        <a href="/guides/">Guides</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Hardware</a>
+      </div>
+      <div>
+        <h3>Project</h3>
+        <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+        <a href="/guides/self-hosted-digital-signage.html">Self-host</a>
+        <a href="/download">Download players</a>
+      </div>
+      <div>
+        <h3>Company</h3>
+        <a href="/legal/terms">Terms</a>
+        <a href="/legal/privacy">Privacy</a>
+        <a href="#enterprise-contact">Enterprise: hosted or on-prem</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Enterprise contact form modal. Opened by the Enterprise / Custom card's
+       Contact Us button. Submits to POST /api/contact/enterprise which sends
+       the inquiry via Microsoft Graph to dan@bytetinker.net. -->
+  <div class="modal-overlay" id="contactModal" style="display:none">
+    <div class="modal" role="dialog" aria-labelledby="contactModalTitle" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="contactModalTitle">Enterprise Inquiry</h3>
+        <button type="button" class="modal-close" onclick="closeContactModal()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-description">Enterprise agreements cover our hosted cloud or your own servers on-prem, with support either way. Tell us about your deployment and we'll get back to you within one business day.</p>
+        <form id="contactForm" novalidate>
+          <label>Name *<input name="name" type="text" required autocomplete="name" maxlength="200"></label>
+          <label>Email *<input name="email" type="email" required autocomplete="email" maxlength="200"></label>
+          <label>Company / organization *<input name="company" type="text" required autocomplete="organization" maxlength="200"></label>
+          <label>Estimated number of screens *<input name="screens" type="number" min="1" max="100000" required></label>
+          <label>Multi-tenant? *
+            <select name="multi_tenant" required>
+              <option value="">Select one</option>
+              <option value="single">Single organization</option>
+              <option value="multi">Multiple organizations / managing screens for multiple clients</option>
+            </select>
+          </label>
+          <label>Hosting preference *
+            <select name="hosting" required>
+              <option value="">Select one</option>
+              <option value="hosted">Hosted by ScreenTinker</option>
+              <option value="self">On-prem on our own servers, with your support</option>
+              <option value="unsure">Not sure yet</option>
+            </select>
+          </label>
+          <label>Message<textarea name="message" rows="4" maxlength="5000"></textarea></label>
+          <!-- Honeypot: hidden from real users (off-screen + aria-hidden +
+               tabindex=-1), bots fill anything they see. If this comes back
+               populated, the server returns success but drops the submission.
+               Field name 'fax_number' is plausible enough to fool mid-tier
+               bots that explicitly skip the obvious 'website' name. -->
+          <div style="position:absolute;left:-9999px" aria-hidden="true">
+            <label>Fax number<input name="fax_number" type="text" tabindex="-1" autocomplete="off"></label>
+          </div>
+          <div id="contactFormStatus" style="min-height:20px;margin-top:8px"></div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeContactModal()">Cancel</button>
+        <button type="button" class="btn btn-primary" id="contactSubmitBtn" onclick="submitContactForm()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/pricing-page.js" defer></script>
+</body>
+</html>

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Broadcast view: a vision mixer and live streaming | ScreenTinker</title>
-  <meta name="description" content="On your own ScreenTinker server, run screens like a live show: take sources to air, add graphics and guests, and stream to YouTube, Facebook or Twitch.">
+  <meta name="description" content="On your own server or an enterprise plan, run screens like a live show: take sources to air, add graphics and guests, and stream to YouTube or Twitch.">
   <meta name="keywords" content="vision mixer, church live stream, school live stream, stream to youtube, rtmp srt streaming, lower third graphics, remote guests, self-hosted digital signage, screentinker broadcast view">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://screentinker.com/guides/digital-signage-broadcast-view.html">
@@ -13,16 +13,16 @@
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://screentinker.com/guides/digital-signage-broadcast-view.html">
   <meta property="og:title" content="Broadcast view: a vision mixer and live streaming">
-  <meta property="og:description" content="On your own ScreenTinker server, run screens like a live show: take sources to air, add graphics and guests, and stream to YouTube, Facebook or Twitch.">
+  <meta property="og:description" content="On your own server or an enterprise plan, run screens like a live show: take sources to air, add graphics and guests, and stream to YouTube or Twitch.">
   <meta property="og:image" content="https://screentinker.com/assets/guides/broadcast-view/desk.webp">
   <meta property="og:site_name" content="ScreenTinker">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Broadcast view: a vision mixer and live streaming">
-  <meta name="twitter:description" content="On your own ScreenTinker server, run screens like a live show: take sources to air, add graphics and guests, and stream to YouTube, Facebook or Twitch.">
+  <meta name="twitter:description" content="On your own server or an enterprise plan, run screens like a live show: take sources to air, add graphics and guests, and stream to YouTube or Twitch.">
   <meta name="twitter:image" content="https://screentinker.com/assets/guides/broadcast-view/desk.webp">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -61,9 +61,9 @@
     <h1>Broadcast view: a vision mixer and live streaming for your own server</h1>
 
     <div class="callout warn">
-      <span class="callout-title">Only on a server you run yourself</span>
-      <p>Broadcast view exists only on self-hosted ScreenTinker, from version 3.2.0. On hosted ScreenTinker (screentinker.com) you won't find it: there is no Broadcast button, and the mixer and streaming are switched off.</p>
-      <p>The reason is the work it does. A live stream is encoded on the server itself, and each stream keeps one to two processor cores busy for as long as it runs. To do that, the server also runs a hidden web browser and the ffmpeg video program, and that browser opens your guests' cameras and microphones. That belongs on a machine you own and control, not on a shared hosted service. If you don't run your own server yet, start with the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a>.</p>
+      <span class="callout-title">Self-hosted servers and enterprise plans only</span>
+      <p>Broadcast view comes with self-hosted ScreenTinker, from version 3.2.0, and with hosted enterprise plans. The standard hosted plans (Free, Starter, Pro and Business) don't include it: there is no Broadcast button, and the mixer and streaming are switched off.</p>
+      <p>The reason is the work it does. A live stream is encoded on the server itself, and each stream keeps one to two processor cores busy for as long as it runs. To do that, the server also runs a hidden web browser and the ffmpeg video program, and that browser opens your guests' cameras and microphones. That needs a server set aside for it: one you run yourself, or one we run for you under an enterprise agreement, never a shared hosted service. If you don't run your own server yet, start with the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a>, or <a href="/solutions/enterprise-digital-signage.html">ask us about an enterprise plan</a>.</p>
     </div>
 
     <p class="lead">Broadcast view turns the ScreenTinker dashboard into a production desk. You pick what goes on air, see it in Preview, and press <strong>Take</strong> to put it on your screens. You can lay a name caption or a news crawl over the picture, steer a camera, bring in guests from their own homes, mix the sound, and send the whole thing live to YouTube, Facebook, Twitch or any RTMP or SRT address. You can also show that live picture on your signage screens, so the overflow room sees what the stream sees.</p>
@@ -72,7 +72,7 @@
 
     <h2 id="before">Before you start</h2>
     <ul>
-      <li><strong>A self-hosted server, version 3.2.0 or newer.</strong> Without it the <strong>Broadcast</strong> button does not appear.</li>
+      <li><strong>A self-hosted server (version 3.2.0 or newer) or a hosted enterprise plan.</strong> Without one of them the <strong>Broadcast</strong> button does not appear.</li>
       <li><strong>Playlists with something in them.</strong> Each one becomes a <em>source</em> on the desk: a welcome slide, the notices, the hymn words, a countdown video. Make them in <a href="/guides/digital-signage-content-playlists.html">Content and playlists</a>.</li>
       <li><strong>The desk itself needs nothing extra.</strong> Taking sources to your screens, graphics, scenes and camera control all work as soon as you switch to Broadcast view.</li>
       <li><strong>Streaming, recording and guests need programs installed on the server</strong>: ffmpeg, Chromium, and PulseAudio for the programme's own sound. Until they are there, the Streams page says what is missing. See <a href="#install">What the server needs</a>.</li>
@@ -242,7 +242,7 @@ ENV CHROME_PATH=/usr/bin/chromium</code></pre>
 
     <h2 id="faq">FAQ</h2>
     <h3>Can I use this on screentinker.com?</h3>
-    <p>No. Broadcast view, the mixer and streaming exist only on self-hosted servers. See the box at the top of this page for why.</p>
+    <p>On an enterprise plan, yes. The standard hosted plans (Free, Starter, Pro and Business) don't include Broadcast view, the mixer or streaming. See the box at the top of this page for why, and <a href="/solutions/enterprise-digital-signage.html">ask us about an enterprise plan</a>.</p>
     <h3>Does it stream to two places at once?</h3>
     <p>Add a destination for each and go live on each one. Every running stream is encoded separately and uses its own processor cores, up to the server's limit (2 unless changed).</p>
     <h3>Will a press of Take change what my screens play after the service?</h3>
@@ -252,9 +252,9 @@ ENV CHROME_PATH=/usr/bin/chromium</code></pre>
 
     <div class="cta">
       <h2>Run it on your own server</h2>
-      <p>Broadcast view comes with every self-hosted ScreenTinker server, free and open source.</p>
+      <p>Broadcast view comes with every self-hosted ScreenTinker server, free and open source, and with hosted enterprise plans.</p>
       <p><a href="/guides/self-hosted-digital-signage.html" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Read the self-hosting guide</a></p>
-      <p class="cta-alt">Or try signage first on hosted ScreenTinker: <a href="/app#/login">start a free trial</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+      <p class="cta-alt">Or <a href="/solutions/enterprise-digital-signage.html">ask about an enterprise plan</a> &middot; try signage first on hosted ScreenTinker: <a href="/app#/login">start a free trial</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
     </div>
 
     <div class="related">
@@ -314,14 +314,14 @@ ENV CHROME_PATH=/usr/bin/chromium</code></pre>
   "@context": "https://schema.org",
   "@type": "HowTo",
   "name": "Broadcast view: a vision mixer and live streaming for your own server",
-  "description": "On your own ScreenTinker server, run screens like a live show: take sources to air, add graphics and guests, and stream to YouTube, Facebook or Twitch.",
+  "description": "On your own server or an enterprise plan, run screens like a live show: take sources to air, add graphics and guests, and stream to YouTube or Twitch.",
   "image": "https://screentinker.com/assets/guides/broadcast-view/desk.webp",
   "step": [
     {
       "@type": "HowToStep",
       "position": 1,
       "name": "Switch to Broadcast view",
-      "text": "On a self-hosted server, press Broadcast at the top of the menu. The mixer becomes your home page.",
+      "text": "On a self-hosted server or an enterprise plan, press Broadcast at the top of the menu. The mixer becomes your home page.",
       "url": "https://screentinker.com/guides/digital-signage-broadcast-view.html#switch"
     },
     {

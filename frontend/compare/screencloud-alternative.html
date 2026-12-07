@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="ScreenCloud is great but expensive at scale. ScreenTinker is open source, MIT licensed, self-hostable, and a fraction of the price.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -74,7 +74,7 @@
         <tbody>
           <tr><td>Open source</td><td class="yes">Yes (MIT)</td><td class="no">No</td></tr>
           <tr><td>Self-host option</td><td class="yes">Yes</td><td class="no">No (cloud only)</td></tr>
-          <tr><td>Free plan</td><td class="yes">1 device, 500MB</td><td class="no">14-day trial only</td></tr>
+          <tr><td>Free plan</td><td class="yes">{{plan:free.screens}} device, {{plan:free.storage}}</td><td class="no">14-day trial only</td></tr>
           <tr><td>Android TV / Fire TV</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
           <tr><td>Raspberry Pi</td><td class="yes">Free setup script</td><td class="yes">ScreenCloud OS</td></tr>
           <tr><td>Web browser player</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
@@ -83,8 +83,8 @@
           <tr><td>App integrations</td><td class="yes">Built-in (Microsoft 365, Power BI, Tableau, Grafana, Canva, Slack/Teams alerts), using your own app keys</td><td class="yes">Built-in (Slack, Power BI, etc.)</td></tr>
           <tr><td>Live remote control*</td><td class="yes">Yes</td><td class="partial">Limited</td></tr>
           <tr><td>White-label / reseller</td><td class="yes">Yes</td><td class="partial">Enterprise only</td></tr>
-          <tr><td>Pricing for 5 devices</td><td>$39/mo Starter</td><td>~$108/mo</td></tr>
-          <tr><td>Pricing for 15 devices</td><td>$99/mo Pro</td><td>~$300+/mo</td></tr>
+          <tr><td>Pricing for {{plan:starter.screens}} devices</td><td>{{plan:starter.monthly}}/mo Starter</td><td>{{rival:screencloud.month@starter}}/mo</td></tr>
+          <tr><td>Pricing for {{plan:pro.screens}} devices</td><td>{{plan:pro.monthly}}/mo Pro</td><td>{{rival:screencloud.month@pro}}/mo</td></tr>
           <tr><td>Self-host cost</td><td>Free (your server)</td><td>Not available</td></tr>
         </tbody>
       </table>
@@ -113,17 +113,17 @@
 
     <h2>Where ScreenTinker is the better choice</h2>
     <ul>
-      <li><strong>Cost.</strong> At 15 screens ScreenCloud runs roughly $300/mo and up depending on plan; ScreenTinker Pro is $99/mo. Over a year that is more than $2,000 in savings on a single deployment.</li>
+      <li><strong>Cost.</strong> At {{plan:pro.screens}} screens ScreenCloud runs {{rival:screencloud.month@pro}} a month depending on plan; ScreenTinker Pro is {{plan:pro.monthly}}.</li>
       <li><strong>Self-hosting.</strong> ScreenCloud is cloud-only with no on-prem path. If your security team or compliance posture won't allow a third-party cloud, ScreenTinker is one of the few real options.</li>
       <li><strong>Source access.</strong> MIT licensed on <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>. Audit, extend, fork - all permitted.</li>
       <li><strong>No hardware lock-in.</strong> ScreenCloud sells "ScreenCloud OS" hardware; ScreenTinker runs on whatever you have - Pi, Android TV, Fire Stick, kiosk PC, browser.</li>
       <li><strong>Live remote control.</strong> Stream a live view of any display and inject taps or key events from the dashboard. Useful for remote troubleshooting without a site visit.</li>
     </ul>
 
-    <h2>Pricing example: 15 devices over 12 months</h2>
+    <h2>Pricing example: {{plan:pro.screens}} devices over 12 months</h2>
     <ul>
-      <li><strong>ScreenCloud (Pro plan):</strong> ~$3,600/year</li>
-      <li><strong>ScreenTinker (Pro plan):</strong> $1,188/year</li>
+      <li><strong>ScreenCloud:</strong> {{rival:screencloud.year@pro}} a year</li>
+      <li><strong>ScreenTinker (Pro plan):</strong> {{plan:pro.yearly}} a year</li>
       <li><strong>ScreenTinker (self-hosted):</strong> Server cost only, typically $5-50/month for a small VPS</li>
     </ul>
 

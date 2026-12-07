@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="A guide to open source digital signage software. Own your data, pay no per-screen fees, and self-host or use the cloud.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -101,7 +101,7 @@
           <tr><td>Player apps included free</td><td class="yes">All platforms</td><td class="partial">Varies / add-on hardware</td></tr>
           <tr><td>Fork / customize the code</td><td class="yes">Yes</td><td class="no">No</td></tr>
           <tr><td>Vendor lock-in risk</td><td class="yes">None (you own it)</td><td class="no">High</td></tr>
-          <tr><td>Managed cloud option available</td><td class="yes">Yes (free / $39 / $99)</td><td class="yes">Yes</td></tr>
+          <tr><td>Managed cloud option available</td><td class="yes">Yes (free / {{plan:starter.monthly}} / {{plan:pro.monthly}})</td><td class="yes">Yes</td></tr>
         </tbody>
       </table>
     </div>
@@ -149,7 +149,7 @@ node server.js</code></pre>
 
     <div class="cta">
       <h2>Start with open-source signage</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, no credit card. Or clone the repo and self-host today.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, no credit card. Or clone the repo and self-host today.</p>
       <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a>
       <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">View on GitHub</a>
     </div>

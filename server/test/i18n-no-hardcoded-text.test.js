@@ -29,6 +29,9 @@ const FRONTEND = path.join(__dirname, '..', '..', 'frontend', 'js');
 const UNWIRED_PAGES = new Set([
   'agency-portal.js', 'guest-page.js', 'guest-cutout.js', 'templates-gallery.js', 'workspace-joined.js',
   'seg-net.js',
+  // The public /pricing page (frontend/pricing.html), English like the homepage it moved from; it does
+  // not load i18n.js. Its words were inline in landing.html before, which this scan never read.
+  'pricing-page.js',
 ]);
 
 /*
