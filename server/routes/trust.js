@@ -261,7 +261,13 @@ function sendArchive(req, res, p, { name, sha256, onFirstByte }) {
     res.status(206);
     res.set('Content-Range', `bytes ${start}-${end}/${size}`);
   }
-  fs.createReadStream(p, { start, end }).pipe(res);
+  const stream = fs.createReadStream(p, { start, end });
+  stream.on('error', () => {
+    if (res.headersSent) return res.destroy();
+    for (const h of ['Content-Length', 'Content-Range', 'Content-Disposition', 'Content-Type']) res.removeHeader(h);
+    res.status(500).end();
+  });
+  stream.pipe(res);
 }
 
 module.exports = router;
