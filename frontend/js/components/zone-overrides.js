@@ -28,6 +28,9 @@ function el(tag, props = {}, ...kids) {
  */
 export async function mountZoneOverrides(container, { kind, targetId, zones, canEdit = true, onChange = null }) {
   if (!container) return;
+  // The page can draw itself twice in a row; only the latest call fills the card, or both would.
+  const run = (container.__stZoneRun || 0) + 1;
+  container.__stZoneRun = run;
   container.replaceChildren();
   const list = Array.isArray(zones) ? zones.filter((z) => z && z.id) : [];
   if (list.length < 2) { container.hidden = true; return; }
@@ -39,9 +42,11 @@ export async function mountZoneOverrides(container, { kind, targetId, zones, can
       api.getPlaylists(),
     ]);
   } catch (err) {
+    if (container.__stZoneRun !== run) return;
     container.appendChild(el('div', { text: err.message, style: 'font-size:12px;color:var(--danger)' }));
     return;
   }
+  if (container.__stZoneRun !== run) return;   // a newer call is filling it
   const own = new Map(((data && data.overrides) || []).map((o) => [o.zone_id, o.playlist_id]));
   const inherited = new Map(((data && data.from_groups) || []).map((o) => [o.zone_id, o]));
 
