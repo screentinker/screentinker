@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Apple TV cannot run ScreenTinker, and the reason is Apple’s: tvOS has no web view and no unattended operation without MDM. What to use instead, and why.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -63,24 +63,24 @@
     <h2>tvOS has no web view</h2>
     <p>The ScreenTinker player is a web page. That is the whole design, and it is why the same player
     runs on Android, Fire TV, Raspberry Pi, Windows, ChromeOS, Samsung, LG, BrightSign and any browser
-    &mdash; one implementation, one set of bugs, one place to fix them.</p>
+    - one implementation, one set of bugs, one place to fix them.</p>
     <p>Apple does not ship a web view on tvOS. <code>WKWebView</code> is not in the public SDK, and
     Apple&rsquo;s own Human Interface Guidelines say web views are not supported on tvOS. An app cannot
     bring its own browser engine either: tvOS grants no JIT permission, so a bundled engine would crawl,
-    and App Store rules require web-browsing apps to use Apple&rsquo;s WebKit &mdash; which is not
+    and App Store rules require web-browsing apps to use Apple&rsquo;s WebKit - which is not
     offered. Apps that ship a private web view to get around this are the ones that get rejected.</p>
     <p>So an Apple TV player would be a second, native implementation of everything. Which we could
     write. It still could not show you:</p>
     <ul>
-      <li><strong>Widgets</strong> &mdash; clocks, weather, RSS, directory boards, dashboards. They are HTML.</li>
-      <li><strong>HTML bundles</strong> &mdash; a bundle is a web page by definition.</li>
-      <li><strong>YouTube</strong> &mdash; see below.</li>
+      <li><strong>Widgets</strong> - clocks, weather, RSS, directory boards, dashboards. They are HTML.</li>
+      <li><strong>HTML bundles</strong> - a bundle is a web page by definition.</li>
+      <li><strong>YouTube</strong> - see below.</li>
       <li><strong>Web pages</strong> in a zone or picture-in-picture.</li>
     </ul>
 
     <h2>&ldquo;But YouTube works on Apple TV&rdquo;</h2>
     <p>It does, and that is Google&rsquo;s app playing Google&rsquo;s video. It is a native client
-    talking to their own backend, fetching their own streams &mdash; which they are allowed to do and
+    talking to their own backend, fetching their own streams - which they are allowed to do and
     nobody else is. They do not publish that player.</p>
     <p>What Google publishes for everyone else is the iframe embed. Their terms require it to run in a
     web view, and the platforms they support are iOS, iPadOS and macOS. Not tvOS. Pulling a stream URL
@@ -103,8 +103,8 @@
     <h2>What to use instead</h2>
     <p>A <a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi</a> costs a fraction of an
     Apple TV, installs in minutes, comes back by itself after a power cut, outputs whatever resolution
-    your screen actually is &mdash; which is what <a href="/guides/led-wall-digital-signage.html">LED
-    walls</a> need &mdash; and runs the full player with every feature in it.</p>
+    your screen actually is - which is what <a href="/guides/led-wall-digital-signage.html">LED
+    walls</a> need - and runs the full player with every feature in it.</p>
     <p>If you would rather not add a box at all, a
     <a href="/guides/samsung-tv-digital-signage.html">Samsung</a> or
     <a href="/guides/lg-webos-digital-signage.html">LG</a> commercial panel runs ScreenTinker itself,
@@ -190,7 +190,7 @@
         "@type": "HowToStep",
         "position": 1,
         "name": "Pick a Raspberry Pi or a small PC",
-        "text": "Both sideload freely, survive a power cut, and output arbitrary resolutions — which LED walls need.",
+        "text": "Both sideload freely, survive a power cut, and output arbitrary resolutions - which LED walls need.",
         "url": "https://screentinker.com/guides/apple-tv-digital-signage.html#instead"
       },
       {

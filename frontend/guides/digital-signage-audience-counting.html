@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audience Counting: Anonymous Screen Viewers | ScreenTinker</title>
+  <meta name="description" content="Count how many people looked at a screen, and for how long, with its camera. No images stored or sent, only per-minute counts. Off by default.">
+  <meta name="keywords" content="digital signage audience measurement, anonymous audience counting, signage camera analytics, digital signage impressions, screentinker audience">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/digital-signage-audience-counting.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/digital-signage-audience-counting.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/digital-signage-audience-counting.html">
+  <meta property="og:title" content="Audience counting: who looked at your screens, anonymously">
+  <meta property="og:description" content="Count how many people looked at a screen, and for how long, with its camera. No images stored or sent, only per-minute counts. Off by default.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Audience counting: who looked at your screens, anonymously">
+  <meta name="twitter:description" content="Count how many people looked at a screen, and for how long, with its camera. No images stored or sent, only per-minute counts. Off by default.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#compare">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+    <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Audience counting</span>
+    </nav>
+
+    <h1>Audience counting: who looked at your screens, anonymously</h1>
+    <p class="lead">Audience counting tells you how many people looked at your screens, and for how long, without recording anyone. The screen&rsquo;s own camera and a detector built into the player find faces looking at the screen. All of it happens on the screen. Only numbers are sent: per minute, how many people were in view, how many looked, and for how long.</p>
+
+    <p>It is <strong>off by default</strong>. Nothing counts until an organization owner or admin allows it for the organization <strong>and</strong> switches it on for a screen, or for a group of screens. For the business case, see <a href="/solutions/audience-analytics.html">audience analytics</a>.</p>
+
+    <h2 id="privacy">What it never does</h2>
+    <p>These rules are enforced in the player <strong>and</strong> on the server.</p>
+    <ul>
+      <li><strong>No picture leaves the screen, and none is kept on it.</strong> The player reads a small greyscale frame, finds the faces in it, and discards the frame straight away. Frames are never written to storage, logged, uploaded or shown. The live view and screenshots never include them.</li>
+      <li><strong>Nobody is recognised.</strong> There is no face recognition, no face &ldquo;template&rdquo; or embedding, and no ID for a person. A face is followed only while it stays in view. Once it leaves, nothing about it exists any more. The same person coming back counts as a new arrival.</li>
+      <li><strong>No age, gender or emotion</strong> is estimated.</li>
+      <li><strong>Only numbers are sent.</strong> The server accepts a fixed set of small whole numbers per minute and refuses anything else. Even a modified player could not upload more. The database has no column that could hold an image, a face or a person.</li>
+      <li><strong>Counts from a screen that is not switched on are thrown away.</strong> A screen cannot turn counting on for itself.</li>
+    </ul>
+    <div class="callout">
+      <span class="callout-title">People can see which screens count</span>
+      <p><strong>Show a small camera icon on screens that are counting</strong> is on by default. Leave it on so people know.</p>
+    </div>
+
+    <h2 id="counts">What it counts</h2>
+    <p>For each screen, each minute, and each item that was on screen during that minute:</p>
+    <div class="compare-table-wrap">
+    <table class="compare-table">
+      <thead><tr><th>Number</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td>People in view (most, average)</td><td>Faces turned towards the screen, at the most and on average.</td></tr>
+        <tr><td>Arrivals</td><td>Faces that came into view and then left.</td></tr>
+        <tr><td>Impressions</td><td>Arrivals that looked at the screen for at least the impression time (1 second by default).</td></tr>
+        <tr><td>How long they looked</td><td>How many looks lasted under 2s, 2 to 5s, 5 to 15s, 15 to 30s, 30 to 60s, and over 60s.</td></tr>
+        <tr><td>Time observed</td><td>How much of the minute the item was on screen while the camera was counting.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>A look is counted when it <strong>ends</strong>, because only then is its length known. It belongs to the item that was on screen when the person started looking.</p>
+
+    <h2 id="players">Which players can count</h2>
+    <div class="compare-table-wrap">
+    <table class="compare-table">
+      <thead><tr><th>Player</th><th>Counts?</th><th>How</th></tr></thead>
+      <tbody>
+        <tr><td>Android (phones, tablets, Android TV / Google TV, Fire TV with a USB camera)</td><td>Yes</td><td>The camera and Android&rsquo;s built-in face detector. No extra download, and no Google Play services needed.</td></tr>
+        <tr><td>Raspberry Pi and Windows (native)</td><td>Yes, with the add-on</td><td>A USB webcam plus the optional <strong>audience-counting add-on</strong>, chosen when you install the player. Off by default.</td></tr>
+        <tr><td>Web, Tizen, webOS, BrightSign</td><td>No</td><td>No camera access a signage player can rely on.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>On Android the player uses the front camera if there is one, then a USB camera, then any camera. On a Raspberry Pi or Windows player it uses the first USB webcam.</p>
+    <h3>The add-on for Raspberry Pi and Windows</h3>
+    <ul>
+      <li><strong>Windows:</strong> tick <strong>Audience counting add-on</strong> in the installer. For a silent install, add <code>/MERGETASKS=audience</code>. An upgrade keeps your choice. Running the installer again with the box unticked removes the add-on. The camera must be allowed for desktop apps under <strong>Settings &rarr; Privacy &amp; security &rarr; Camera</strong>.</li>
+      <li><strong>Raspberry Pi:</strong> answer <strong>y</strong> when the installer asks, or pass <code>--audience</code>. On a Pi that is already installed, run <code>sudo screentinker-pi audience-addon install</code>. It needs 64-bit Pi OS. Any USB (UVC) webcam works. A camera module on the ribbon connector does not.</li>
+    </ul>
+    <p>The add-on is about 54 MB to download. It comes from your own ScreenTinker server and is checked against the server&rsquo;s SHA-256 checksum. Nothing is installed if they do not match. Without the add-on, the player plays as normal and does not report a camera. See <a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi</a> and <a href="/guides/windows-digital-signage.html">Windows</a> for installing the players.</p>
+
+    <h2 id="turn-on">Turn it on</h2>
+    <p><strong>Audience</strong> is under <strong>Insights</strong> in the sidebar, in Advanced view. Switch with the <strong>Simple / Advanced</strong> buttons at the top of the menu.</p>
+    <ol class="steps">
+      <li>Under <strong>Organization settings</strong>, tick <strong>Allow audience counting in this organization</strong>. Only an organization owner or admin can change these. You are asked to confirm. No screen starts counting yet.</li>
+      <li>Set the options if you like: <strong>Show a small camera icon on screens that are counting</strong> (on by default), <strong>Frames checked per second</strong> (1 to 5, default 2), <strong>Seconds of looking that count as an impression</strong> (default 1), and <strong>Keep counts for (days)</strong> (default 90). Older counts are deleted automatically. Press <strong>Save</strong>.</li>
+      <li>Under <strong>Which screens count</strong>, tick <strong>Count</strong> for single screens, or for a <strong>Group</strong> to include every screen in it. Each screen shows <strong>Counting</strong> or <strong>Off</strong>.</li>
+      <li>The first time, the screen asks for camera permission. Someone at the screen allows it once. On a fully managed (device-owner) Android screen the player grants it itself, where Android allows that.</li>
+    </ol>
+    <p>Switching the organization or a screen off stops the camera within seconds. A screen that was offline at the time stops on its next connection.</p>
+    <div class="callout warn">
+      <span class="callout-title">Check the law and put up a notice first</span>
+      <p>The counts are not biometric data. But a camera pointed at the public is still regulated in many places, for example under GDPR in the EU and UK, BIPA in Illinois, and CCPA in California. Staff areas often need consultation first. Check with your own adviser before you switch it on. Put a notice where people can see it before they are in view. The project&rsquo;s <code>docs/audience-counting.md</code> has a ready-to-print notice.</p>
+    </div>
+
+    <h2 id="report">Read the report</h2>
+    <p><strong>Report</strong> on the Audience page shows, for the dates you pick:</p>
+    <ul>
+      <li><strong>Impressions</strong>, <strong>People in view</strong>, <strong>Average look</strong> and <strong>Most at once</strong>.</li>
+      <li><strong>Impressions by hour of day</strong> (in your time zone) and <strong>Impressions per day</strong>.</li>
+      <li><strong>How long people looked</strong>: the look-length chart.</li>
+      <li><strong>By content on screen</strong>, with <strong>Plays</strong> and <strong>Impressions per play</strong> beside each item.</li>
+      <li><strong>By screen</strong> and <strong>By playlist</strong>.</li>
+    </ul>
+    <p>The dates are days in <strong>your</strong> time zone, from your midnight to your midnight.</p>
+    <ul>
+      <li><strong>Plays</strong> and <strong>Impressions per play</strong> only count plays that started while that screen was counting. A play on a screen without a camera, or while the camera was off, could not have been seen.</li>
+      <li><strong>Between items</strong> means looks that started while nothing was on screen. <strong>Deleted item</strong> means content that has since been deleted.</li>
+      <li><strong>Export CSV</strong> gives one row per screen, per minute, per item, with the seconds observed in the last column.</li>
+    </ul>
+    <p>Audience counts can also judge an <a href="/guides/digital-signage-experiments.html">experiment</a>: <strong>People who looked (audience)</strong> and <strong>How long people looked (audience)</strong>.</p>
+
+    <h2 id="accuracy">How accurate it is</h2>
+    <ul>
+      <li>The detector looks for <strong>frontal faces</strong>: someone looking at the screen. Faces in profile, or turned away, are not counted. That is intended.</li>
+      <li>It works best within about 3 to 4 metres of a 720p camera, in reasonable light.</li>
+      <li>Two faces that cross each other can be counted as one look ending and a new one starting.</li>
+      <li>Treat the numbers as a <strong>consistent measure for comparing</strong> content, times and screens, not as an exact headcount.</li>
+    </ul>
+    <p>Android, Raspberry Pi and Windows screens use the same counting rules and send the same data, so screens in the same room report comparable numbers.</p>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <h3>The screens list says &ldquo;Allow audience counting for the organization above first.&rdquo;</h3>
+    <p>Tick <strong>Allow audience counting in this organization</strong> and press <strong>Save</strong>. You need to be an organization owner or admin.</p>
+    <h3>&ldquo;This player has not reported a camera it can count with.&rdquo;</h3>
+    <p>Web, Tizen, webOS and BrightSign players cannot count. A Raspberry Pi or Windows player also needs the audience-counting add-on and a USB webcam.</p>
+    <h3>&ldquo;No audience counts in this period.&rdquo;</h3>
+    <p>Check that the screen shows <strong>Counting</strong>, that someone allowed camera permission on the screen, and that the dates cover a time when it was counting.</p>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Does ScreenTinker store pictures or video of people?</h3>
+    <p>No. Each frame is discarded as soon as it has been counted. No picture, video, face or anything that could identify a person is stored or ever leaves the screen.</p>
+    <h3>Does it recognise returning visitors?</h3>
+    <p>No. Nobody is recognised or followed between minutes. A person who comes back counts as a new arrival.</p>
+    <h3>Can a screen turn counting on by itself?</h3>
+    <p>No. An organization owner or admin must allow it, and the screen must be switched on in <strong>Which screens count</strong>. Counts from any other screen are thrown away.</p>
+    <h3>How long are counts kept?</h3>
+    <p>90 days by default. Change it with <strong>Keep counts for (days)</strong>. Older counts are deleted automatically.</p>
+
+    <div class="cta">
+      <h2>See who is really watching your screens</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
+      <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/solutions/audience-analytics.html">Audience analytics</a></li>
+        <li><a href="/guides/digital-signage-experiments.html">Experiments</a></li>
+        <li><a href="/guides/digital-signage-proof-of-play-reports.html">Proof of play reports</a></li>
+        <li><a href="/guides/digital-signage-android-tv.html">Android TV</a></li>
+        <li><a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi</a></li>
+        <li><a href="/guides/">All guides</a></li>
+      </ul>
+    </div>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="/guides/">Guides</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://screentinker.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Guides",
+      "item": "https://screentinker.com/guides/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Audience counting",
+      "item": "https://screentinker.com/guides/digital-signage-audience-counting.html"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Audience counting: who looked at your screens, anonymously",
+  "description": "Count how many people looked at a screen, and for how long, with its camera. No images stored or sent, only per-minute counts. Off by default.",
+  "image": "https://screentinker.com/assets/social-card.png",
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Allow audience counting for the organization",
+      "text": "In Advanced view open Insights, Audience. As an organization owner or admin, tick Allow audience counting in this organization, set the options and press Save.",
+      "url": "https://screentinker.com/guides/digital-signage-audience-counting.html#turn-on"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Choose which screens count",
+      "text": "Under Which screens count, tick Count for single screens or for a group. The screen asks for camera permission the first time.",
+      "url": "https://screentinker.com/guides/digital-signage-audience-counting.html#turn-on"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Read the report",
+      "text": "Pick the dates under Report to see impressions, people in view, average look, impressions by hour and day, and results by content, screen and playlist. Export CSV for per-minute rows.",
+      "url": "https://screentinker.com/guides/digital-signage-audience-counting.html#report"
+    }
+  ]
+}
+  </script>
+</body>
+</html>

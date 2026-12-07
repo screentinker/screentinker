@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Looking for an OptiSigns alternative? ScreenTinker is open source, MIT licensed, self-hostable, and costs less at scale.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -74,7 +74,7 @@
         <tbody>
           <tr><td>Open source</td><td class="yes">Yes (MIT)</td><td class="no">No</td></tr>
           <tr><td>Self-host option</td><td class="yes">Yes</td><td class="no">No (cloud only)</td></tr>
-          <tr><td>Free plan</td><td class="yes">1 device, 500MB</td><td class="yes">Free, up to 3 screens</td></tr>
+          <tr><td>Free plan</td><td class="yes">{{plan:free.screens}} device, {{plan:free.storage}}</td><td class="yes">Free plan, 3 screens</td></tr>
           <tr><td>Android TV / Fire TV</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
           <tr><td>Raspberry Pi</td><td class="yes">Native player, free</td><td class="partial">Limited support<!-- VERIFY: OptiSigns markets 10+ platforms incl. Pi; exact Pi support level not confirmed --></td></tr>
           <tr><td>Windows / ChromeOS</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
@@ -86,7 +86,7 @@
           <tr><td>Template library</td><td class="yes">Signed catalog + import your own</td><td class="yes">Large library</td></tr>
           <tr><td>Live remote control*</td><td class="yes">Yes</td><td class="partial">Limited</td></tr>
           <tr><td>White-label / reseller</td><td class="yes">Yes</td><td class="paid">Paid tier</td></tr>
-          <tr><td>Pricing for 15 devices</td><td>$99/mo Pro</td><td>~$165/mo (11 USD/screen)</td></tr>
+          <tr><td>Pricing for {{plan:pro.screens}} devices</td><td>{{plan:pro.monthly}}/mo Pro</td><td>{{rival:optisigns.month@pro}}/mo ({{rival:optisigns.rate}} a screen)</td></tr>
           <tr><td>Self-host cost</td><td>Free (your server)</td><td>Not available</td></tr>
         </tbody>
       </table>
@@ -115,7 +115,7 @@
 
     <h2>Where ScreenTinker is the better choice</h2>
     <ul>
-      <li><strong>Cost at scale.</strong> OptiSigns is around $11/screen/month on the Pro plan. At 15 devices that is $165/mo; ScreenTinker Pro is $99/mo. The gap widens as you add screens.</li>
+      <li><strong>Cost at scale.</strong> OptiSigns is {{rival:optisigns.rate}} a screen a month on annual billing. At {{plan:pro.screens}} devices that is {{rival:optisigns.month@pro}} a month; ScreenTinker Pro is {{plan:pro.monthly}}. The gap widens as you add screens.</li>
       <li><strong>Self-hosting.</strong> If you cannot or will not put your signage data in a third-party cloud, ScreenTinker is one of the few real options. OptiSigns does not offer this.</li>
       <li><strong>Source access.</strong> MIT licensed on <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>. Read the code, modify it, fork it.</li>
       <li><strong>Live data on every plan.</strong> OptiSigns keeps its Google Sheets app and OptiSync data integration for Pro Plus and up. ScreenTinker connects Google Sheets, any REST API, CSV files and RSS feeds on every plan, including Free.</li>
@@ -123,10 +123,12 @@
       <li><strong>Runs on hardware you already own.</strong> Native Android APK, native Raspberry Pi and Windows players, and a web player for any browser, macOS included - no proprietary player to buy.</li>
     </ul>
 
-    <h2>Pricing example: 25 devices for one year</h2>
+    <h2>Pricing example: {{plan:pro.screens}} devices for one year</h2>
     <ul>
-      <li><strong>OptiSigns Pro:</strong> ~$3,300/year (25 x $11/mo)</li>
-      <li><strong>ScreenTinker:</strong> Custom Enterprise plan or self-host at server cost only</li>
+      <li><strong>OptiSigns:</strong> {{rival:optisigns.year@pro}} a year</li>
+      <li><strong>ScreenTinker Pro:</strong> {{plan:pro.yearly}} a year</li>
+      <li><strong>ScreenTinker self-hosted:</strong> server cost only</li>
+      <li><strong>More screens, or on-prem with support:</strong> <a href="/#enterprise-contact">talk to us about an enterprise agreement</a></li>
     </ul>
 
     <div class="related">

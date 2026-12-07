@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Campaigns and Per-Screen Zone Playlists | ScreenTinker</title>
+  <meta name="description" content="Switch screens between whole layouts with a campaign, and give one screen or group its own playlist in one zone while the other zones stay shared.">
+  <meta name="keywords" content="digital signage campaign, layout campaign, zone playlist, per screen zone override, regional offers zone, screentinker campaigns">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/digital-signage-campaigns-zone-playlists.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/digital-signage-campaigns-zone-playlists.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/digital-signage-campaigns-zone-playlists.html">
+  <meta property="og:title" content="Campaigns and per-screen zone playlists">
+  <meta property="og:description" content="Switch screens between whole layouts with a campaign, and give one screen or group its own playlist in one zone while the other zones stay shared.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Campaigns and per-screen zone playlists">
+  <meta name="twitter:description" content="Switch screens between whole layouts with a campaign, and give one screen or group its own playlist in one zone while the other zones stay shared.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#compare">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Campaigns and zone playlists</span>
+    </nav>
+
+    <h1>Campaigns and per-screen zone playlists</h1>
+    <p class="lead">A campaign is a playlist that switches the whole screen between layouts: the lunch menu board for 30 seconds, then a full-screen promo video, then an events layout, then back to the start. A zone playlist lets one screen or one group play its own playlist in a single zone of a shared layout, while every other zone keeps playing the shared playlist.</p>
+
+    <p>This guide builds on <a href="/guides/digital-signage-layouts-zones.html">Layouts and zones</a>. If you have not made a layout yet, start there.</p>
+
+    <h2 id="before">Before you start</h2>
+    <ul>
+      <li><strong>Campaigns and zone playlists are in Advanced view.</strong> New accounts start in Simple view. Switch with the <strong>Simple / Advanced</strong> buttons at the top of the menu.</li>
+      <li><strong>You need at least one layout.</strong> Any of your own layouts works, and so does a built-in template.</li>
+      <li><strong>Playlist changes are drafts until you press Publish.</strong> That includes adding a layout to a campaign and changing what its zones play.</li>
+    </ul>
+
+    <h2 id="what">What a campaign is</h2>
+    <p>Any playlist becomes a campaign as soon as it holds a <strong>layout item</strong>. A layout item shows a whole layout, each zone with its own content, for as long as you set. Everything else in the playlist is a <strong>full-screen step</strong>. Steps play in order and loop.</p>
+    <p>Take the layout items out again and it is an ordinary playlist.</p>
+    <div class="callout">
+      <span class="callout-title">A campaign or a playlist layout, not both</span>
+      <p>A playlist that has its own <strong>Layout</strong> set cannot hold layout items, and the reverse. Use a playlist layout when every item plays inside one layout. Use a campaign when the screen should switch between layouts.</p>
+    </div>
+
+    <h2 id="make">Make a campaign</h2>
+    <ol class="steps">
+      <li>Open a playlist and press <strong>Add layout</strong>.</li>
+      <li>Under <strong>Choose a layout</strong>, pick one of your layouts or a built-in template.</li>
+      <li>Set <strong>Show the layout for (seconds)</strong>: how long the layout stays on screen before the playlist moves on.</li>
+      <li>Under <strong>What each zone plays</strong>, choose for each zone either <strong>a playlist</strong> (the zone plays that playlist on a loop) or <strong>Items placed in this zone</strong>.</li>
+      <li>For a zone set to <strong>Items placed in this zone</strong>, add content to the campaign as usual. Then, in that item&rsquo;s row, choose the layout and zone under <strong>Where this item plays</strong>. Those items belong to the layout. They are not steps of their own.</li>
+      <li>Add any full-screen items you want between layouts. In an item&rsquo;s <strong>Where this item plays</strong> picker, <strong>Full screen (its own step)</strong> keeps it as a step.</li>
+      <li>Press <strong>Publish</strong>.</li>
+    </ol>
+    <p>To change what the zones play later, press the <strong>Zones</strong> button on the layout&rsquo;s row. To change how long the layout shows, edit it in the playlist row.</p>
+    <p>A playlist you pick for a zone must be a plain list: no nested playlists and no layouts inside it. A layout item can have dayparts, a play window and a data condition like any other item. Outside them, the whole layout is skipped.</p>
+
+    <h3 id="preview">Check it before it goes out</h3>
+    <ul>
+      <li>At the top of a campaign, the editor says <strong>This playlist switches between layouts</strong> and how many screens play it. In amber it lists the screens that will play a <a href="#simplified">simplified version</a>, and why.</li>
+      <li><strong>Preview</strong> plays the campaign exactly as a screen would, layout switches included.</li>
+      <li>On a screen&rsquo;s page, <strong>What will this screen show?</strong> lists the layouts and items in order, and which of them play at that moment.</li>
+    </ul>
+
+    <h2 id="same-layout">Zones keep playing when the layout repeats</h2>
+    <p>A campaign can show the same layout for several steps in a row. Each zone now keeps looping on its own through those steps. Before 3.3.x, every zone started again at its first item each time the layout&rsquo;s <strong>Show the layout for</strong> time ran out.</p>
+
+    <h2 id="zone-playlists">Give one zone its own playlist</h2>
+    <p>A head office layout often has zones that are the same everywhere and one that is not. The video and the logo are shared, but the offers zone shows each region&rsquo;s own offers. You used to need a copy of the whole playlist for each region just to change that one zone. Now a screen or a group can play its own playlist in one zone.</p>
+
+    <h3 id="screen">For one screen</h3>
+    <ol class="steps">
+      <li>Open the screen&rsquo;s page and go to its <strong>Playlist</strong> tab.</li>
+      <li>Under <strong>Screen Layout</strong>, find the <strong>Zones</strong> card. It lists the zones of the layout the screen draws.</li>
+      <li>Pick a playlist for a zone. The change is saved straight away and you see &ldquo;Zone updated&rdquo;.</li>
+      <li>To go back, pick <strong>Shared playlist</strong>. You see &ldquo;Zone back to the shared playlist&rdquo;.</li>
+    </ol>
+    <p>If one of the screen&rsquo;s groups already chose a playlist for that zone, the first choice reads <strong>From group</strong> followed by the group and its playlist, instead of <strong>Shared playlist</strong>. The <strong>Zones</strong> card only appears when the layout has two or more zones.</p>
+
+    <h3 id="group">For a group</h3>
+    <ol class="steps">
+      <li>On the dashboard, press the <strong>Zones</strong> button on the group&rsquo;s row (Advanced view).</li>
+      <li>The <strong>Zones for</strong> window opens. Under <strong>Layout</strong>, pick the layout. It starts on the layout the group already has zone choices for, else the layout of the group&rsquo;s playlist, else the first layout with two or more zones.</li>
+      <li>Pick a playlist for a zone, or <strong>Shared playlist</strong> to go back. It applies to every screen in the group.</li>
+    </ol>
+    <p>The other zones keep playing the shared playlist. When either playlist is published, the screens get it straight away. No Publish is needed for the zone choice itself.</p>
+
+    <h3 id="precedence">Which playlist a zone plays</h3>
+    <ol>
+      <li>The screen&rsquo;s own choice for that zone.</li>
+      <li>Else its groups&rsquo; choices, in the same order that picks a group playlist: priority, then the older group.</li>
+      <li>Else the shared playlist&rsquo;s items for that zone.</li>
+    </ol>
+    <p>A choice waits while the screen&rsquo;s layout (or a campaign step&rsquo;s layout) does not have that zone. A playlist that was never published leaves the zone as it was. A published but empty playlist empties the zone, as chosen.</p>
+    <p>In a campaign, every layout step that has that zone plays the chosen playlist there.</p>
+
+    <div class="callout warn">
+      <span class="callout-title">When a zone choice is not applied</span>
+      <p>Zone choices do not apply while head office&rsquo;s playlist is assigned to the screen, during an emergency or CAP alert or an automation override, or on a video wall (a wall screen cannot have one). In a synced group, only the group&rsquo;s choices apply, so every member plays the same.</p>
+    </div>
+    <p>The playlist you pick cannot hold nested playlists or layouts, and cannot be a head office playlist. A playlist that a zone plays cannot be deleted until you clear that zone: the message names the screens and groups that use it.</p>
+
+    <h2 id="players">Which players play campaigns</h2>
+    <p>Zone playlists work on every player that draws layouts, with no player update. The server sends the zone&rsquo;s items as part of the screen&rsquo;s normal playlist. Campaigns need a player that can switch layouts:</p>
+    <div class="compare-table-wrap">
+    <table class="compare-table">
+      <thead><tr><th>Player</th><th>Campaigns</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Web player (browser, Chromium kiosk, desktop)</td><td class="yes">Yes</td><td>Each step fades in over the last. The next step&rsquo;s images and videos load while the current one plays.</td></tr>
+        <tr><td>Android (native app)</td><td class="yes">Yes</td><td>Short fade between steps. Every campaign item is downloaded with the playlist.</td></tr>
+        <tr><td>Raspberry Pi, Windows and macOS native player</td><td class="yes">Yes</td><td>Steps switch with a cut, not a fade. Every campaign item is downloaded with the playlist.</td></tr>
+        <tr><td>Samsung Tizen</td><td class="yes">Yes</td><td>Steps switch with a hard cut, no fade. Interactive pages are not interactive inside a campaign.</td></tr>
+        <tr><td>LG webOS 5 and later</td><td class="yes">Yes</td><td>As the web player.</td></tr>
+        <tr><td>LG webOS 4</td><td class="partial">Simplified version</td><td>Plays the fallback playlist.</td></tr>
+        <tr><td>BrightSign, Roku, Vega, iOS, e-ink</td><td class="no">Not yet</td><td>Simplified version.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>On the web, Tizen and native players, the last campaign is kept on the device and resumes after a restart without a connection.</p>
+
+    <h3 id="simplified">The simplified version</h3>
+    <p>A player that cannot switch layouts yet gets a plain playlist built from the campaign, so it never shows anything it cannot play:</p>
+    <ul>
+      <li>A full-screen item plays as it is.</li>
+      <li>A layout item becomes the items of its <strong>main zone</strong>, played full screen, each for its own duration. The main zone is the one ticked <strong>Main zone</strong> in the layout editor, else the largest one. If that zone is empty, the largest zone with content is used.</li>
+      <li>A layout item whose layout was deleted is skipped.</li>
+    </ul>
+    <p>Video walls and synced groups always play the simplified version, because they run on one shared clock. For other screens, updating the player app fixes it where an update exists.</p>
+
+    <h2 id="reports">Proof of play</h2>
+    <p>Every time a layout step starts, a play is recorded for the layout, and Reports show it under the layout&rsquo;s name. Items in a layout&rsquo;s zones are recorded like any zone item, along with the layout they played in. Full-screen steps are recorded like any item. See <a href="/guides/digital-signage-proof-of-play-reports.html">Proof of play reports</a>.</p>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Do I need a separate playlist for every region just to change the offers zone?</h3>
+    <p>No. Keep one shared playlist and give each region&rsquo;s group its own playlist in the offers zone with the group&rsquo;s <strong>Zones</strong> button.</p>
+    <h3>One screen in the group should show something else in that zone. Can it?</h3>
+    <p>Yes. Set it on the screen&rsquo;s <strong>Zones</strong> card. A screen&rsquo;s own choice wins over its group&rsquo;s.</p>
+    <h3>Some screens show the campaign without the layouts. Why?</h3>
+    <p>They play the simplified version: their player cannot switch layouts yet, or they are part of a video wall or a synced group. The campaign editor lists them in amber at the top.</p>
+    <h3>I chose a playlist for a zone, but nothing changed.</h3>
+    <p>Check that the layout on screen has that zone, that the chosen playlist has been published, and that head office, an alert or an automation override is not in control of the screen.</p>
+    <h3>Can I use a schedule to run a campaign only at certain times?</h3>
+    <p>A campaign is a playlist, so you can schedule it like one. See <a href="/guides/digital-signage-scheduling.html">Scheduling</a>. You can also give a single layout item dayparts or a play window.</p>
+
+    <div class="cta">
+      <h2>Try it on your own screens</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
+      <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/guides/digital-signage-layouts-zones.html">Layouts and zones</a></li>
+        <li><a href="/guides/digital-signage-content-playlists.html">Content and playlists</a></li>
+        <li><a href="/guides/digital-signage-groups-video-walls.html">Groups and video walls</a></li>
+        <li><a href="/guides/digital-signage-scheduling.html">Scheduling content on your screens</a></li>
+        <li><a href="/guides/">All guides</a></li>
+      </ul>
+    </div>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="/guides/">Guides</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://screentinker.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Guides",
+      "item": "https://screentinker.com/guides/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Campaigns and zone playlists",
+      "item": "https://screentinker.com/guides/digital-signage-campaigns-zone-playlists.html"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Campaigns and per-screen zone playlists",
+  "description": "Switch screens between whole layouts with a campaign, and give one screen or group its own playlist in one zone while the other zones stay shared.",
+  "image": "https://screentinker.com/assets/social-card.png",
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Add a layout to a playlist",
+      "text": "In Advanced view open a playlist, press Add layout, choose a layout and set Show the layout for (seconds).",
+      "url": "https://screentinker.com/guides/digital-signage-campaigns-zone-playlists.html#make"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Choose what each zone plays",
+      "text": "Under What each zone plays, pick a playlist for each zone or Items placed in this zone, then Publish.",
+      "url": "https://screentinker.com/guides/digital-signage-campaigns-zone-playlists.html#make"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Give one screen its own zone playlist",
+      "text": "On the screen's Playlist tab, under Screen Layout, use the Zones card to pick a playlist for one zone. Shared playlist goes back.",
+      "url": "https://screentinker.com/guides/digital-signage-campaigns-zone-playlists.html#screen"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Give a group its own zone playlist",
+      "text": "Press the Zones button on the group's row, pick the layout, and choose a playlist for a zone. It applies to every screen in the group.",
+      "url": "https://screentinker.com/guides/digital-signage-campaigns-zone-playlists.html#group"
+    }
+  ]
+}
+  </script>
+</body>
+</html>

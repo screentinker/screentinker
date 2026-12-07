@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Turn any Android TV box or Amazon Fire Stick into a digital signage display with ScreenTinker. Free APK, kiosk mode, remote control.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -78,7 +78,7 @@
 
     <h3>On Fire TV / Fire Stick</h3>
     <p>Install <strong>Downloader</strong> from the Amazon App Store. In Settings &gt; My Fire TV &gt; Developer Options, enable <strong>Apps from Unknown Sources</strong>. Open Downloader, enter <code>https://screentinker.com/download/apk</code>, and install.</p>
-    <p><strong>Not these sticks.</strong> Fire TV Stick 4K Select (2025, model AFTCA002) and Fire TV Stick HD (2026, model AFTCL001) run Vega OS, not Fire OS. The APK will not install. They need the Vega player, which is not yet certified — see the <a href="/guides/digital-signage-vega.html">Vega OS guide</a> and do not buy them for a sign until that page says otherwise.</p>
+    <p><strong>Not these sticks.</strong> Fire TV Stick 4K Select (2025, model AFTCA002) and Fire TV Stick HD (2026, model AFTCL001) run Vega OS, not Fire OS. The APK will not install. They need the Vega player, which is not yet certified - see the <a href="/guides/digital-signage-vega.html">Vega OS guide</a> and do not buy them for a sign until that page says otherwise.</p>
 
     <h3>On Apolosign / commercial Android signage hardware</h3>
     <p>These devices typically expose a system file manager. Plug in a USB drive containing the APK, open the file manager, and tap the APK to install. Some Apolosign units allow direct URL install via the built-in browser.</p>
@@ -91,6 +91,22 @@
       <li><strong>Accessibility service</strong> (optional) - enables remote touch and key injection from the dashboard</li>
     </ul>
     <p>The app will then show a 6-digit pairing code. Sign in to your <a href="/app#/login">ScreenTinker dashboard</a>, click <strong>+ Add Display</strong>, and enter the code.</p>
+
+    <h3 id="st-config">Setting up many screens: preconfigure the server address</h3>
+    <p>If you set up screens over a USB cable with <code>adb</code>, you can skip typing the server address on each one. Put a small file called <code>st-config.json</code> in the app's folder, and the player connects and shows its pairing code straight away.</p>
+<pre><code>{ "server_url": "https://signage.example.com", "device_name": "Lobby-1" }</code></pre>
+    <p><code>server_url</code> must start with <code>http</code> or <code>https</code>. <code>device_name</code> is optional and only names the screen until it is paired. The file holds no password or key.</p>
+    <p>On Android 11 and newer, start the app once and leave it on its setup screen (that creates its folder), then push the file and restart the app:</p>
+<pre><code>adb install ScreenTinker.apk
+adb shell am start -n com.remotedisplay.player/.MainActivity
+adb push st-config.json /sdcard/Android/data/com.remotedisplay.player/files/st-config.json
+adb shell am force-stop com.remotedisplay.player
+adb shell am start -n com.remotedisplay.player/.MainActivity</code></pre>
+    <ul>
+      <li>The player reads the file once, only on a screen that has never been set up, and then deletes it.</li>
+      <li>A screen that is already paired ignores the file, so it can never be moved to another server this way.</li>
+      <li>A file on a USB stick is not read. To redo a screen, clear the app's data or reinstall it, then repeat the steps.</li>
+    </ul>
 
     <h2>Step 4: Push content</h2>
     <p>Same as any other ScreenTinker display:</p>
@@ -130,7 +146,7 @@
 
     <div class="cta">
       <h2>Ready to deploy?</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, no credit card. After the trial, the Free plan keeps one screen running.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, no credit card. After the trial, the Free plan keeps one screen running.</p>
       <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a>
       <a href="/download/apk" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">Download APK</a>
     </div>

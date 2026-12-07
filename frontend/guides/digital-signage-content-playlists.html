@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Upload photos, videos and PDFs to ScreenTinker, put them in a playlist, set how long each one shows, publish it and put it on a screen or a group of screens.">
   <meta name="twitter:image" content="https://screentinker.com/assets/guides/playlists/editor.webp">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -109,7 +109,7 @@
     </ul>
     <div class="callout">
       <span class="callout-title">On the hosted service</span>
-      <p>The Free plan includes 500 MB of storage; paid plans include more (see the pricing page). <strong>Subscription</strong> in the menu shows how much <strong>Storage</strong> you have used. <strong>Media URL</strong> is not on every plan; where it is missing, the tile shows a Pro label. Your uploads are stored by ScreenTinker, and screens download them from ScreenTinker.</p>
+      <p>The Free plan includes {{plan:free.storage}} of storage; paid plans include more (see the pricing page). <strong>Subscription</strong> in the menu shows how much <strong>Storage</strong> you have used. <strong>Media URL</strong> is not on every plan; where it is missing, the tile shows a Pro label. Your uploads are stored by ScreenTinker, and screens download them from ScreenTinker.</p>
     </div>
     <div class="callout self-hosted">
       <span class="callout-title">On a self-hosted server</span>
@@ -162,7 +162,7 @@
     <p>Above the list, <strong>Order</strong> plays the items <strong>In order</strong>, in a <strong>Shuffle</strong>, or as <strong>Weighted random</strong> (each item then gets a <strong>Weight</strong>). Tick several rows to change them together with the buttons above the list, for example <strong>Duration</strong> or <strong>Delete</strong>. <strong>Transition</strong> there plays a transition into the ticked items, once your workspace has transition widgets (see <a href="/guides/digital-signage-widgets-layouts-transitions.html">widgets, layouts and transitions</a>). <strong>Add hold screen</strong> adds a pause step: a blank screen or the last frame frozen, for 1 to 86400 seconds.</p>
 
     <h2 id="publish">Publish your changes</h2>
-    <p>As soon as you change a playlist, an orange <strong>Unpublished changes</strong> banner appears at the top. Your screens carry on showing the last published version until you press <strong>Publish</strong>. Then they get the new version, and you see "Playlist published — devices updated".</p>
+    <p>As soon as you change a playlist, an orange <strong>Unpublished changes</strong> banner appears at the top. Your screens carry on showing the last published version until you press <strong>Publish</strong>. Then they get the new version, and you see "Playlist published - devices updated".</p>
     <figure>
       <img src="/assets/guides/playlists/editor.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Morning menu playlist with four images: 1-morning-menu.png, 2-loyalty-card.png and 3-pastry-of-the-week.png for 10 seconds each, and cinnamon-buns.png for 15 seconds. Each row has a Duration box, From and To date fields and small icons for schedule, replace, duplicate, move and remove. At the top, an orange banner says Unpublished changes, Devices are still showing the last published version, with Discard Changes and Publish buttons.">
       <figcaption>A new item has been added, so the playlist is a draft. The screens still show the old three items until Publish is pressed.</figcaption>
@@ -185,7 +185,7 @@
       <li><strong>A group:</strong> on the <strong>Screens</strong> page, pick the playlist in <strong>Set Playlist...</strong> on the group's bar and confirm. Every screen in the group gets it. Playlists with unpublished changes are marked "(draft)"; the screens get the published version.</li>
     </ul>
     <figure>
-      <img src="/assets/guides/playlists/device-tab.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Playlist tab of the screen Counter screen. An Unpublished changes banner with Discard and Publish buttons, then Screen Layout set to Fullscreen (default), then Playlist set to Morning menu — 4 items, with the note Set for this screen, a Use inherited button, Copy To... and + Add Content. Below are the four items with their durations.">
+      <img src="/assets/guides/playlists/device-tab.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Playlist tab of the screen Counter screen. An Unpublished changes banner with Discard and Publish buttons, then Screen Layout set to Fullscreen (default), then Playlist set to Morning menu - 4 items, with the note Set for this screen, a Use inherited button, Copy To... and + Add Content. Below are the four items with their durations.">
       <figcaption>A screen's Playlist tab. "Set for this screen" means it was chosen here, not passed down from its group.</figcaption>
     </figure>
     <p>A playlist chosen on the screen itself wins over its group's. <strong>Use inherited</strong> hands the choice back to the group. A schedule can swap in a different playlist at set times; see <a href="/guides/digital-signage-scheduling.html">Scheduling content on your screens</a>.</p>
@@ -218,7 +218,7 @@
 
     <div class="cta">
       <h2>Try it on your own screens</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, every feature, no credit card.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
       <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
       <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
     </div>

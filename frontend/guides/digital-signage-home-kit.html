@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Home kit: a family kitchen wall display | ScreenTinker</title>
+  <meta name="description" content="Turn a screen at home into a family wall: calendar, photo memories from Immich, Home Assistant values, chores, groceries and notes, and kitchen templates.">
+  <meta name="keywords" content="family wall display, kitchen wall display, home dashboard screen, immich slideshow, home assistant display, family calendar screen, chore chart screen, screentinker home kit">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/digital-signage-home-kit.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/digital-signage-home-kit.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/digital-signage-home-kit.html">
+  <meta property="og:title" content="Home kit: a family kitchen wall display">
+  <meta property="og:description" content="Turn a screen at home into a family wall: calendar, photo memories from Immich, Home Assistant values, chores, groceries and notes, and kitchen templates.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Home kit: a family kitchen wall display">
+  <meta name="twitter:description" content="Turn a screen at home into a family wall: calendar, photo memories from Immich, Home Assistant values, chores, groceries and notes, and kitchen templates.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#compare">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+    <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Home kit</span>
+    </nav>
+
+    <h1>Home kit: a family wall for the kitchen</h1>
+    <p class="lead">A screen in the kitchen or the hall can be the family's noticeboard. It can show today's plans and the countdown to a birthday, photos from this day in earlier years, the temperature from Home Assistant, and whose turn it is to empty the dishwasher. ScreenTinker 3.3.0 added a set of pieces for exactly that. We call it the home kit.</p>
+
+    <p>This guide walks through each piece. Use the ones you want and skip the rest: they all work on their own.</p>
+
+    <h2 id="before">Before you start</h2>
+    <ul>
+      <li><strong>What is in the kit:</strong> a calendar widget, Immich album sync, an "On this day" photo playlist, Home Assistant data, the Kitchen wall templates, an attract loop for touch screens, and the Family apps plugin (chores, groceries and dinners, notes).</li>
+      <li><strong>Hosted or your own server.</strong> Everything except the Family apps plugin works on hosted ScreenTinker. For a couple of screens at home there is a Home plan: {{plan:home.monthly}} a month for {{plan:home.screens}} screens (see <a href="/pricing">Pricing</a>). The Family apps plugin needs a self-hosted server or an enterprise plan: plugins are off on the standard hosted plans.</li>
+      <li><strong>Your Immich and Home Assistant must be reachable.</strong> A hosted server can only reach them if they are reachable from the internet. A self-hosted server on your home network can reach them once its administrator allows their address (see <a href="#self-hosted">On a self-hosted server</a>).</li>
+      <li><strong>You need to be an Editor or an Admin</strong> of the workspace to set things up. Adding an Immich album needs an organization owner or admin.</li>
+    </ul>
+
+    <h2 id="calendar">The calendar widget</h2>
+    <p>The <strong>Calendar</strong> widget shows today and the next few days from one or more calendars, with countdowns such as "Pizza night, 3 days" or "Mia's birthday, 9 days".</p>
+    <ol class="steps">
+      <li>Open <strong>Widgets</strong>, make a new widget and pick <strong>Calendar</strong>.</li>
+      <li>Under <strong>Add a calendar by its address</strong>, give it a name (for example Family) and paste the calendar's iCal address. In Google Calendar, that is the calendar's settings, "Secret address in iCal format". In Outlook, publish the calendar and copy the ICS link. In iCloud, share it as a public calendar. Press <strong>Add calendar</strong>.</li>
+      <li>For a birthdays or holidays calendar, tick <strong>Birthdays or holidays: read a year ahead and count down to every event</strong>.</li>
+      <li>Under <strong>Calendars</strong>, tick the ones to show and give each a colour.</li>
+      <li>In <strong>Count down to events whose title contains</strong>, type words such as <code>birthday, holiday, pizza night</code>. Matching events from any calendar get a countdown.</li>
+      <li>Choose <strong>Days to show (1 to 7)</strong>, <strong>Most countdowns shown (0 to 6)</strong>, the time format, a dark or light <strong>Look</strong> and the time zone. Save, and add the widget to a playlist.</li>
+    </ol>
+    <div class="callout warn">
+      <span class="callout-title">A secret calendar address is like a password</span>
+      <p>Anyone who has it can read the calendar. ScreenTinker keeps it on the server. It is never sent to a screen, and members with view-only access see only its host. The screen gets the events, not the address, so it keeps showing the last calendar it received when the network is down.</p>
+    </div>
+    <p>Each event shows its time (or "All day"), its title and, if you want, its location. Descriptions and attendees are never shown. The words on the screen ("Today", "All day", "Coming up") are English for now; dates and times follow the language you choose.</p>
+
+    <h2 id="immich">Photos from an Immich album</h2>
+    <p><a href="https://immich.app" rel="noopener" target="_blank">Immich</a> is a self-hosted photo server. ScreenTinker can sync one Immich album into your content library: add a photo to the album and it appears on your screens, take it out and it leaves. The album gets its own playlist.</p>
+    <ol class="steps">
+      <li>In Immich, open <strong>Account Settings</strong>, then <strong>API Keys</strong>, then <strong>New API Key</strong>. Give it <code>album.read</code>, <code>asset.read</code>, <code>asset.download</code> and <code>asset.view</code> (or all). Copy the key: Immich shows it once.</li>
+      <li>In ScreenTinker's content library, open <strong>SharePoint, OneDrive, Google Drive &amp; Immich folders…</strong>, add a folder and choose <strong>Immich album</strong>.</li>
+      <li>Enter the <strong>Immich server address</strong> (the address you open Immich at) and the <strong>Immich API key</strong>.</li>
+      <li>Press <strong>Load albums</strong> and choose the album, or paste the album's link into <strong>Or paste the album's link</strong>. Add it, and the first sync starts at once.</li>
+    </ol>
+    <p>The album syncs every 15 minutes by default, and up to 500 photos and videos per album. iPhone HEIC photos arrive as JPEG, using the copy your own Immich already made. That is why the key needs <code>asset.view</code>. RAW files and audio are skipped.</p>
+    <div class="callout">
+      <span class="callout-title">Tip: a key for the screens only</span>
+      <p>The sync sees what the key's Immich user sees. Make a separate "screens" user in Immich, share the album with it, and create the key as that user. The rest of your photo library stays out of reach.</p>
+    </div>
+    <div class="callout">
+      <span class="callout-title">Sharp photos on a 4K screen</span>
+      <p>By default Immich keeps a preview copy that is fine for a 1080p screen. For 4K, turn on <strong>Full-size image</strong> in Immich (Administration, Settings, Image Settings), then run <strong>Generate thumbnails</strong> for all assets. The next sync picks up the full-size copies.</p>
+    </div>
+
+    <h2 id="on-this-day">An "On this day" memories playlist</h2>
+    <p>A smart playlist can play the photos and videos from today's date in earlier years. Every day it changes on its own.</p>
+    <ol class="steps">
+      <li>Create a playlist and tick <strong>Smart playlist</strong> (or open a smart playlist and press <strong>Edit rules</strong>).</li>
+      <li>Add a <strong>Date</strong> rule and choose <strong>taken on this day in earlier years</strong>.</li>
+      <li>To use only family photos, add a second rule, for example <strong>Folder</strong> is "Family", and match <strong>all</strong> rules.</li>
+      <li>Check the preview, then <strong>Publish</strong>.</li>
+    </ol>
+    <p>"Taken" means the date in the photo itself (the EXIF date that phones and cameras write) or the video's creation date. Files with no such date, like most screenshots, use the day they were uploaded. Photos synced from an Immich album count too, so an album plus this rule makes a memories wall.</p>
+    <p>Use <strong>taken on this day</strong> for a newly synced album. The other choice, <strong>uploaded on this day in earlier years</strong>, has nothing to show until the files have been in the library for a year.</p>
+    <p>The day changes at local midnight. <strong>Day changes at midnight in</strong> is <strong>Automatic</strong> by default, which uses the time zone of the screens that play the playlist.</p>
+
+    <h2 id="home-assistant">Home Assistant values</h2>
+    <p>Show the kitchen temperature, the weather, who is home or what the speaker is playing. The connection is read-only: it reads the entities you list and never switches anything.</p>
+    <ol class="steps">
+      <li>In Home Assistant, open your profile (bottom left), go to the <strong>Security</strong> tab and create a long-lived access token. Name it, for example, Screens, and copy it.</li>
+      <li>In ScreenTinker, open <strong>Data Sources</strong> (in Advanced view), press <strong>Connect data</strong> and pick <strong>Home Assistant</strong>.</li>
+      <li>Enter the <strong>Home Assistant address</strong> and paste the <strong>Long-lived access token</strong>.</li>
+      <li>Under <strong>Entities to show</strong>, list one entity id per line, up to 40, for example <code>sensor.kitchen_temperature</code> or <code>person.alex</code>. Home Assistant shows the ids under Settings, Devices &amp; services, Entities.</li>
+      <li>Give the source a short slug, such as <code>home</code>. Press <strong>Test &amp; preview</strong>, then <strong>Save &amp; connect</strong>.</li>
+    </ol>
+    <p>Now put a tag on a slide. Each entity id becomes a field name with the dot replaced by an underscore. For example, <code>Kitchen {{ds:home.sensor_kitchen_temperature}}</code> shows "Kitchen 21.5 °C", and <code>Alex is {{ds:home.person_alex_state}}</code> shows "Alex is home". Values update every 5 minutes by default, or at once with <strong>Sync Now</strong>.</p>
+    <div class="callout warn">
+      <span class="callout-title">Use a separate Home Assistant user</span>
+      <p>A long-lived token can do everything its user can. ScreenTinker stores it encrypted and only reads states with it, but it is safer to create a non-administrator Home Assistant user for your screens and make the token as that user.</p>
+    </div>
+    <p>For a weather forecast, use ScreenTinker's built-in <strong>Weather</strong> data source: Home Assistant no longer puts the forecast on its weather entity.</p>
+
+    <h2 id="templates">Kitchen wall templates</h2>
+    <p>Four ready-made slide templates give the wall a finished look. Find them on the <strong>Templates</strong> page and press <strong>Use…</strong> (see the <a href="/guides/digital-signage-templates.html">templates guide</a>). In the public template gallery they sit under the <strong>Home &amp; Family</strong> filter.</p>
+    <ul>
+      <li><strong>Kitchen wall: Today</strong>: a big clock and the date, today's weather from your Weather data source, a typed list of what is coming up, and two countdowns.</li>
+      <li><strong>Kitchen wall: Photo memories</strong>: one photo in a frame with a caption and a small clock. Make one per photo and put them in a playlist.</li>
+      <li><strong>Kitchen wall: Dinners and notes</strong>: the week's dinners, one line per day, beside a notes card. Everything is typed in; there is nothing to connect.</li>
+      <li><strong>Kitchen wall: Night mode</strong>: a dim clock in warm amber with a goodnight line and a reminder for tomorrow. Put it in its own playlist and schedule it for the night hours.</li>
+    </ul>
+    <p>Each one comes in a light look by default and lists colours for a dark one. The Today template needs a <strong>Weather</strong> data source first.</p>
+
+    <h2 id="attract">A touch screen that plays photos when idle</h2>
+    <p>If the wall is a touch screen or a tablet, the attract loop plays a playlist (your "On this day" memories, for example) after a few minutes without a touch. The first touch brings the touch page back, and it never presses the button under your finger.</p>
+    <ol class="steps">
+      <li>Open the <strong>Webpage</strong> widget the touch screen plays and tick <strong>Interactive (walk-up kiosk)</strong>.</li>
+      <li>Under <strong>Attract loop when nobody is using the screen</strong>, set <strong>Start after this many minutes without a touch</strong> and choose the <strong>Attract playlist</strong>.</li>
+      <li>Optionally set <strong>Quiet hours</strong>, for example 22:00 to 07:00, so the loop does not start overnight. Press <strong>Save</strong>.</li>
+    </ol>
+    <p>Android, the Windows and Raspberry Pi players, and web screens play the loop. Samsung Tizen, Roku and the embedded players ignore it. The <a href="/guides/digital-signage-interactive-kiosk.html#attract">interactive kiosk guide</a> has the details.</p>
+
+    <h2 id="family-apps">Family apps: chores, groceries and notes</h2>
+    <p>Family apps is an optional plugin for self-hosted servers and enterprise plans (it is not on the standard hosted plans). It adds four pages to the dashboard sidebar, under <strong>Plugins</strong>:</p>
+    <ul>
+      <li><strong>Chores and coins</strong>: chores per person with a coin value and the days they are due, and a reward list. A child asks for a reward; a parent approves it, and only then do the coins move.</li>
+      <li><strong>Groceries and dinner</strong>: a shared grocery list, and a dinner for each of the next 14 days.</li>
+      <li><strong>Notes board</strong>: short notes pinned to the wall.</li>
+      <li><strong>Family wall setup</strong>: the time zone that decides what "today" is, the wall key and ready-made wall links.</li>
+    </ul>
+    <p>Use first names or nicknames. There are no accounts or PINs for children. Workspace editors and admins are the "parents".</p>
+
+    <h3 id="family-apps-install">Turn it on</h3>
+    <ol class="steps">
+      <li>On your server, set <code>PLUGINS_ENABLED=true</code> and restart.</li>
+      <li>In a git checkout, the plugin is already in the <code>plugins/family-apps</code> folder. On another install, copy that folder to <code>plugins/family-apps</code> inside <code>DATA_DIR</code>, or zip it and upload it in <strong>Admin &gt; Plugins</strong> for a platform admin to approve.</li>
+      <li>A platform admin opens <strong>Admin &gt; Plugins</strong>, enables <strong>Family apps</strong>, and restarts the server again.</li>
+    </ol>
+    <div class="callout warn">
+      <span class="callout-title">Plugins are trusted code</span>
+      <p>A plugin runs as part of your server, with no sandbox around it. That is why only a platform admin can enable one. Until it is enabled, Family apps does nothing: no pages, no wall, no files.</p>
+    </div>
+
+    <h3 id="family-apps-wall">Put it on the wall</h3>
+    <p>There are two ways, and you can mix them.</p>
+    <ul>
+      <li><strong>A touch wall or tablet.</strong> On <strong>Family wall setup</strong>, press <strong>Make a key</strong>. The key is shown once, with links for the whole wall or just chores, dinner, notes or groceries. Open a link in the wall's browser, or add it to a playlist as a <strong>Webpage</strong> widget. People can tick off chores, ask for a reward, and add or tick grocery items. That is all the wall can change.</li>
+      <li><strong>Slides on any screen.</strong> In <strong>Data Sources</strong>, connect a source of type <strong>Family apps (chores, dinner, notes)</strong> and set it to refresh every minute. Then use fields like <code>{{ds:family.tonight_dinner}}</code>, <code>{{ds:family.grocery_list}}</code> or <code>{{ds:family.chores_left}}</code> on a slide (if you named the source <code>family</code>). This works on every player, even ones that cannot show a web page.</li>
+    </ul>
+    <p>The wall has no login, so it only answers from your own network. A leaked wall link is useless from outside. Anyone on your network who has it can tick chores and edit the grocery list, but cannot approve rewards. A Webpage widget's address is visible to everyone in the workspace, so use <strong>Rotate the key (old walls stop)</strong> when someone leaves.</p>
+
+    <div class="callout self-hosted" id="self-hosted">
+      <span class="callout-title">On a self-hosted server</span>
+      <p>Your server refuses addresses on your home network until you allow them. To reach an Immich or Home Assistant at home, add just that host to <code>OUTBOUND_ALLOW_HOSTS</code> (for example <code>OUTBOUND_ALLOW_HOSTS=homeassistant.local,192.168.1.20</code>) and restart.</p>
+      <p>Family apps keeps its data in <code>PLUGIN_DATA_DIR</code> (by default <code>plugin-data</code> inside <code>DATA_DIR</code>), not in the database. <strong>Back up <code>PLUGIN_DATA_DIR</code> along with the database.</strong> It is not part of the organization export either; use <strong>Download family data</strong> on Family wall setup for a copy.</p>
+    </div>
+
+    <h2 id="credit">Where the idea came from</h2>
+    <p>The home kit is inspired by NetworkChuck's <a href="https://github.com/theNetworkChuck/the-burrow" target="_blank" rel="noopener">The Burrow</a> (MIT licence), a home wall dashboard. ScreenTinker's home kit is a reimplementation, and no code was copied.</p>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Can I use the chores and groceries on hosted ScreenTinker?</h3>
+    <p>Not on the standard hosted plans: Family apps is a plugin, and plugins are off there. Everything else in the home kit works on them. For the plugin, run your own server (see the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a>) or <a href="/#enterprise-contact">ask us about an enterprise plan</a>.</p>
+    <h3>Which screen should I use?</h3>
+    <p>Any screen that runs a ScreenTinker player. A Raspberry Pi behind a TV is a popular choice for a kitchen wall: see the <a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi guide</a>. For a touch wall with the attract loop, use Android, the Windows or Raspberry Pi player, or a web screen.</p>
+    <h3>Can the screen turn my lights on or off?</h3>
+    <p>No. The Home Assistant connection only reads the states of the entities you list. It never calls a service or switches anything.</p>
+    <h3>A photo from my iPhone does not show up.</h3>
+    <p>Screens cannot show HEIC photos. Put the photo in an Immich album synced to ScreenTinker: the sync brings it in as JPEG. Give the Immich key the <code>asset.view</code> permission for that.</p>
+
+    <div class="cta">
+      <h2>Try it on your own screens</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
+      <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/guides/digital-signage-interactive-kiosk.html">Interactive kiosk pages for touchscreens</a></li>
+        <li><a href="/guides/digital-signage-templates.html">Templates</a></li>
+        <li><a href="/guides/digital-signage-data-sources.html">Live data on your screens: Data Sources</a></li>
+        <li><a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi digital signage</a></li>
+        <li><a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage</a></li>
+        <li><a href="/guides/">All guides</a></li>
+      </ul>
+    </div>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="/guides/">Guides</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://screentinker.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Guides",
+      "item": "https://screentinker.com/guides/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Home kit",
+      "item": "https://screentinker.com/guides/digital-signage-home-kit.html"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Home kit: a family wall for the kitchen",
+  "description": "Turn a screen at home into a family wall: calendar, photo memories from Immich, Home Assistant values, chores, groceries and notes, and kitchen templates.",
+  "image": "https://screentinker.com/assets/social-card.png",
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Add the calendar widget",
+      "text": "Create a Calendar widget, add your calendars by their iCal address, and choose the days to show and the countdown words.",
+      "url": "https://screentinker.com/guides/digital-signage-home-kit.html#calendar"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Sync an Immich album",
+      "text": "Create an Immich API key, then add the album under SharePoint, OneDrive, Google Drive & Immich folders in the content library.",
+      "url": "https://screentinker.com/guides/digital-signage-home-kit.html#immich"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Make an On this day playlist",
+      "text": "Create a smart playlist with a Date rule set to taken on this day in earlier years, then Publish it.",
+      "url": "https://screentinker.com/guides/digital-signage-home-kit.html#on-this-day"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Connect Home Assistant",
+      "text": "Create a long-lived access token in Home Assistant, connect a Home Assistant data source with the entities to show, and put its tags on a slide.",
+      "url": "https://screentinker.com/guides/digital-signage-home-kit.html#home-assistant"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 5,
+      "name": "Use the Kitchen wall templates",
+      "text": "On the Templates page, press Use on Kitchen wall: Today, Photo memories, Dinners and notes or Night mode, and add the widget to a playlist.",
+      "url": "https://screentinker.com/guides/digital-signage-home-kit.html#templates"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 6,
+      "name": "Set an attract loop",
+      "text": "On an interactive Webpage widget, set Start after this many minutes without a touch and choose an Attract playlist.",
+      "url": "https://screentinker.com/guides/digital-signage-home-kit.html#attract"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 7,
+      "name": "Turn on Family apps (self-hosted or enterprise)",
+      "text": "Set PLUGINS_ENABLED=true, have a platform admin enable Family apps under Admin > Plugins, restart, and make a wall key on Family wall setup.",
+      "url": "https://screentinker.com/guides/digital-signage-home-kit.html#family-apps"
+    }
+  ]
+}
+  </script>
+</body>
+</html>

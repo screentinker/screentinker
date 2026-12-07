@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Let a fire alarm, a control panel or a button put a playlist over your screens, even offline. How ScreenTinker triggers work and how to set one up.">
   <meta name="twitter:image" content="https://screentinker.com/assets/guides/triggers/list.webp">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -128,12 +128,12 @@
     <p>The trigger is half of it. Each screen also has to be told to listen, and it needs a password the sender must know. Both are off until you turn them on.</p>
     <ol class="steps">
       <li>Open the screen from <strong>Screens</strong> and choose the <strong>Device Info</strong> tab.</li>
-      <li>Find <strong>Triggers — listener settings</strong>. Tick <strong>Accept HTTP</strong>, <strong>Accept UDP</strong> or both. The boxes next to them hold the port numbers: leave them empty to use 8079 for HTTP and 7847 for UDP, or type another number from 1024 to 65534.</li>
+      <li>Find <strong>Triggers - listener settings</strong>. Tick <strong>Accept HTTP</strong>, <strong>Accept UDP</strong> or both. The boxes next to them hold the port numbers: leave them empty to use 8079 for HTTP and 7847 for UDP, or type another number from 1024 to 65534.</li>
       <li>Press <strong>Save trigger settings</strong>.</li>
-      <li>Next to <strong>Shared secret</strong>, press <strong>Generate</strong>. A long code appears. Until there is one, the screen says "not set — triggers cannot fire".</li>
+      <li>Next to <strong>Shared secret</strong>, press <strong>Generate</strong>. A long code appears. Until there is one, the screen says "not set - triggers cannot fire".</li>
     </ol>
     <figure>
-      <img src="/assets/guides/triggers/listener.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Triggers — listener settings section on a screen's Device Info tab. Accept HTTP is ticked with the port box showing 8079, Accept UDP is not ticked, there are boxes for a multicast group and a clear-all token, a Save trigger settings button, and a Shared secret of 32 letters and digits with a Rotate button.">
+      <img src="/assets/guides/triggers/listener.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Triggers - listener settings section on a screen's Device Info tab. Accept HTTP is ticked with the port box showing 8079, Accept UDP is not ticked, there are boxes for a multicast group and a clear-all token, a Save trigger settings button, and a Shared secret of 32 letters and digits with a Rotate button.">
       <figcaption>This screen listens for HTTP on the usual port, and has a shared secret.</figcaption>
     </figure>
     <p>A toast tells you whether the screen got the change right away or will pick it up when it reconnects. The screen starts listening the next time its player starts.</p>
@@ -175,7 +175,7 @@
 
     <div class="cta">
       <h2>Try it on your own screens</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, every feature, no credit card.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
       <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
       <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
     </div>
@@ -258,7 +258,7 @@
       "@type": "HowToStep",
       "position": 3,
       "name": "Turn on listening on each screen",
-      "text": "Open the screen, choose the Device Info tab, tick Accept HTTP or Accept UDP under Triggers — listener settings, press Save trigger settings, then Generate a Shared secret.",
+      "text": "Open the screen, choose the Device Info tab, tick Accept HTTP or Accept UDP under Triggers - listener settings, press Save trigger settings, then Generate a Shared secret.",
       "url": "https://screentinker.com/guides/digital-signage-triggers.html#screen"
     },
     {

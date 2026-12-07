@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Accessible Digital Signage: Accessibility Checker | ScreenTinker</title>
+  <meta name="description" content="Check signage for hard-to-read text, small text, flashing video and missing captions. Fix colours in one click and generate captions for videos.">
+  <meta name="keywords" content="accessible digital signage, signage contrast checker, wcag digital signage, video captions signage, flashing video check, screentinker accessibility">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/digital-signage-accessibility.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/digital-signage-accessibility.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/digital-signage-accessibility.html">
+  <meta property="og:title" content="Accessible digital signage: the Accessibility checker">
+  <meta property="og:description" content="Check signage for hard-to-read text, small text, flashing video and missing captions. Fix colours in one click and generate captions for videos.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Accessible digital signage: the Accessibility checker">
+  <meta name="twitter:description" content="Check signage for hard-to-read text, small text, flashing video and missing captions. Fix colours in one click and generate captions for videos.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#compare">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+    <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Accessibility</span>
+    </nav>
+
+    <h1>Accessible digital signage: the Accessibility checker</h1>
+    <p class="lead">ScreenTinker checks what goes on your screens for the problems that make signage hard or unsafe to read: text that does not stand out from its background, text too small for the distance people read it from, videos that flash, and videos with sound but no captions. It explains each problem in plain words, says how to fix it, and fixes it in one click where it can.</p>
+
+    <p>This guide covers the <strong>Accessibility</strong> page, the warnings you see before publishing, the one-click fixes, and how to make captions for a video. Most signage systems make their own dashboard accessible. This checks the <em>content</em> on your screens.</p>
+
+    <div class="callout">
+      <span class="callout-title">A tool, not a certificate</span>
+      <p>The checker tests what can be measured automatically, says plainly what it could not measure, and never claims more. Always look at your screens too.</p>
+    </div>
+
+    <h2 id="before">Before you start</h2>
+    <ul>
+      <li><strong>Accessibility is in Advanced view.</strong> New accounts start in Simple view. Switch with the <strong>Simple / Advanced</strong> buttons at the top of the menu. <strong>Accessibility</strong> is under <strong>Insights</strong> in the sidebar.</li>
+      <li><strong>Everyone in the workspace can see the report.</strong> That includes a <strong>Viewer</strong>. Using a one-click fix or making captions needs edit access. Changing the settings, the per-screen values and the speech-to-text service needs a workspace admin.</li>
+      <li><strong>Everything is per workspace.</strong> The report, the settings and the speech-to-text service belong to the workspace you are in.</li>
+    </ul>
+
+    <h2 id="page">The Accessibility page</h2>
+    <p>Choose <strong>Accessibility</strong> in the sidebar. The page lists text that may be hard to read, videos that flash, and videos without captions, worst first, with fixes. At the top are four counts:</p>
+    <ul>
+      <li><strong>Errors</strong>: problems that make something hard to read or unsafe to show.</li>
+      <li><strong>Warnings</strong>: things worth checking.</li>
+      <li><strong>Could not check</strong>: things the checker could not measure automatically.</li>
+      <li><strong>Still being checked</strong>: for example a video that was just uploaded.</li>
+    </ul>
+    <p>Under <strong>Needs attention</strong>, each item says whether it is <strong>Media</strong>, a <strong>Widget</strong> or <strong>Slides</strong>, which part has the problem (for example <strong>Title</strong>, <strong>Ticker text</strong> or <strong>Slide 3</strong>), how many screens show it, why it is a problem, and how to fix it. When there is nothing to fix, the page says: &ldquo;Nothing to fix. Everything we can check reads well and plays safely.&rdquo;</p>
+    <p>Items the checker could not measure are listed separately. These are not errors. Check them on a screen.</p>
+
+    <h2 id="checks">What is checked</h2>
+    <div class="compare-table-wrap">
+    <table class="compare-table">
+      <thead><tr><th>Check</th><th>Applies to</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Text contrast</td><td>Slides and slide decks, Make a sign signs, slide-style community templates, and the clock, weather, ticker (RSS), menu board and directory widgets</td><td>Error when the contrast is below 4.5:1, or 3:1 for large text (WCAG 2.2 AA)</td></tr>
+        <tr><td>Text over a photo</td><td>Slides with a photo background</td><td>Error, or a warning when the text colour sits inside the photo&rsquo;s own brightness range</td></tr>
+        <tr><td>Text size for the viewing distance</td><td>The same slides, signs, templates and widgets</td><td>Warning or error when the text is too small to read from the viewing distance</td></tr>
+        <tr><td>Flashing</td><td>Uploaded videos and animated GIFs</td><td>Error at more than 3 flashes, or more than 3 red flashes, in any one second</td></tr>
+        <tr><td>Captions</td><td>Uploaded videos with sound</td><td>Error when there is no subtitle track</td></tr>
+        <tr><td>YouTube captions</td><td>YouTube items</td><td>Warning when captions are switched off for the item</td></tr>
+        <tr><td>Words in a picture</td><td>Images whose name suggests a poster, menu, flyer or timetable, and PDFs</td><td>Note only: words inside pictures cannot be read</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>Videos are checked for flashing and captions as soon as they are uploaded. Only the first 10 minutes of a video are checked for flashing, and a note says so for longer ones. Replacing a file checks it again.</p>
+
+    <h2 id="badges">Badges and the check before publishing</h2>
+    <p>You do not have to open the Accessibility page to see problems:</p>
+    <ul>
+      <li><strong>Badges.</strong> In Media, Playlists and Slides, an item with findings shows a small <strong>Hard to read</strong> badge (errors) or <strong>Check readability</strong> badge (warnings). It links to the report.</li>
+      <li><strong>Before you publish.</strong> When a playlist or slide deck has errors or warnings, a short list appears first. Choose <strong>Go back and fix</strong>, <strong>Publish anyway</strong>, or <strong>See everything in Accessibility</strong>. It never stops you on its own, unless your workspace turned on blocking (see <a href="#blocking">Blocking publishing</a>).</li>
+      <li><strong>Make a sign (Simple view).</strong> If a colour you picked is hard to read, one sentence says so, with a <strong>Use the suggested colour</strong> button. If the words may be too small for your screens&rsquo; viewing distance, a sentence says that too. See <a href="/guides/digital-signage-templates.html">Templates</a> for making signs.</li>
+    </ul>
+
+    <h2 id="fix">Fix a problem</h2>
+    <p>Each item in the report has a button for the fix that applies:</p>
+    <ul>
+      <li><strong>Use the suggested colour</strong>: the suggestion is the same colour, only lighter or darker until it is easy to read, so a brand blue stays that blue.</li>
+      <li><strong>Darken the photo</strong>: raises the slide&rsquo;s <strong>Dim photo</strong> setting so the text stands out.</li>
+      <li><strong>Turn on captions</strong>: for YouTube items.</li>
+      <li><strong>Generate captions</strong>: see <a href="#captions">Captions</a> below.</li>
+      <li><strong>Open</strong>: goes to the editor for anything that needs a person, such as text size or a flashing video.</li>
+    </ul>
+    <p>For a slide deck that is already on screens, a colour fix is saved and published (&ldquo;Fixed and published to the screens.&rdquo;). If your workspace reviews changes, the fix goes to review like any other edit (&ldquo;Fixed. The change is waiting for review.&rdquo;).</p>
+    <p>For problems that need a person, the report suggests what to do. For small text: make it bigger, use fewer words, or set the screen&rsquo;s real viewing distance. For a flashing video: edit the video to slow down or remove the flashing, or take it off the screens.</p>
+
+    <h2 id="distance">Viewing distance and screen size</h2>
+    <p>Whether text is big enough depends on how far away people stand. The report says which assumption it uses, for example &ldquo;Text size is checked for a 55&Prime; screen seen from 3 m, unless a screen has its own setting below.&rdquo;</p>
+    <ol class="steps">
+      <li>Open <strong>Settings</strong> on the Accessibility page.</li>
+      <li>Set <strong>Typical viewing distance (metres)</strong>: how far away most people read the screens from. It starts at 3 m.</li>
+      <li>Set <strong>Typical screen size (inches, diagonal)</strong>. It starts at 55&Prime;.</li>
+      <li>Under <strong>Screens</strong>, give a screen its own <strong>Distance (m)</strong> or <strong>Size (&Prime;)</strong> when it differs, such as a menu board above a counter read from 2 m, or a lobby wall read from 10 m. Leave a box empty to use the workspace setting.</li>
+    </ol>
+    <p>A screen that reports its own size uses it automatically, and the list shows &ldquo;reports 55&Prime;&rdquo; (or its real size) next to it. An item is checked on the screen where its text looks smallest. Only a workspace admin can change these settings.</p>
+
+    <h2 id="captions">Captions</h2>
+    <p>ScreenTinker can make captions for a video with one click, using a speech-to-text service your admin chooses. The captions become the video&rsquo;s normal subtitle track, the same as uploading a <code>.vtt</code> file, so every player that shows subtitles shows them.</p>
+    <h3>Set up speech-to-text (admins, once)</h3>
+    <ol class="steps">
+      <li>On the Accessibility page, under <strong>Captions</strong>, press <strong>Speech-to-text settings</strong>. The <strong>AI settings</strong> button in the Slides editor leads to the same place.</li>
+      <li>Under <strong>Speech-to-text (captions)</strong>, enter the <strong>Speech-to-text base URL</strong>, the <strong>Speech-to-text model</strong> and, if needed, the <strong>Speech-to-text API key</strong>. By default it uses the same service and key as the AI text settings.</li>
+      <li>Any OpenAI-compatible service works: OpenAI, or a Whisper server on your own network (faster-whisper-server, whisper.cpp or LocalAI). A local server usually needs no key.</li>
+    </ol>
+    <h3>Make captions for a video</h3>
+    <ol class="steps">
+      <li>On a video with sound, press <strong>Generate captions</strong>. It is on the Accessibility page, and in <strong>Media</strong> when you edit the video.</li>
+      <li>Wait. It takes from a few seconds to a few minutes.</li>
+      <li>The captions open in an editor. Each caption is a time line followed by its words. Fix any wrong words, keep the time lines, and press <strong>Save</strong>.</li>
+    </ol>
+    <p>You can change them later with <strong>Edit captions</strong> on the video in Media. Speech-to-text gets names and special terms wrong sometimes, so always read the captions before they go on screen.</p>
+    <div class="callout warn">
+      <span class="callout-title">What is sent, and where</span>
+      <p>Only the video&rsquo;s sound is sent, never the picture, only to the one service your admin entered, and only when someone presses <strong>Generate captions</strong>. With no speech-to-text service set up, captions are off, the button is not shown, and nothing is sent anywhere.</p>
+    </div>
+
+    <h2 id="blocking">Blocking publishing (optional)</h2>
+    <p>A workspace admin can turn on <strong>Block publishing when there are accessibility errors</strong> under <strong>Settings</strong> on the Accessibility page. It is off by default. With it off, people are warned before publishing and can publish anyway.</p>
+    <p>With it on, a playlist or slide deck with accessibility <strong>errors</strong> is not published, whether someone publishes from the dashboard, Simple view, or an API token. The page says &ldquo;This workspace does not publish with accessibility errors. Fix these first.&rdquo; Warnings and notes never block. If a video in it is still being checked for flashing, publishing waits: &ldquo;Try again in a minute.&rdquo; Automatic publishes, such as schedules and cloud-folder sync, are not blocked.</p>
+
+    <h2 id="limits">What it cannot check</h2>
+    <p>These show up as &ldquo;could not check&rdquo; notes where they apply:</p>
+    <ul>
+      <li>Text on a moving video, or on a see-through background where what is behind it decides whether it reads well.</li>
+      <li>Custom HTML widgets, web pages, social walls and HTML community templates.</li>
+      <li>Words inside pictures and PDFs.</li>
+      <li>Videos that play from a link, and files that are not stored on this server.</li>
+    </ul>
+    <p>The size check assumes a widget fills the screen. A widget in a small zone is smaller still, so check small zones by eye. The flashing check follows the WCAG limits. It is not a clinical test.</p>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <h3>&ldquo;Generate captions is off: no speech-to-text service is set up for this workspace.&rdquo;</h3>
+    <p>Ask a workspace admin to set one up. See <a href="#captions">Captions</a>.</p>
+    <h3>&ldquo;This has changed since the check. Reload the page and try again.&rdquo;</h3>
+    <p>Someone edited the item after the report was made. Reload the page and use the fix again.</p>
+    <h3>A video says &ldquo;Still being checked for flashing and captions.&rdquo;</h3>
+    <p>The video was just uploaded. Videos are checked one at a time, so give it a few minutes.</p>
+    <h3>Text is flagged as too small but looks fine</h3>
+    <p>Check the viewing distance and screen size for the screens that show it. A screen read from close up can have its own distance under <strong>Screens</strong>.</p>
+
+    <div class="callout self-hosted" id="self-hosted">
+      <span class="callout-title">On a self-hosted server</span>
+      <p>The checks run on your own server and read only files stored on it. For captions, you can point speech-to-text at a Whisper server on your own network, so the sound of your videos never leaves it. There is no instance-wide default: each workspace sets up its own service.</p>
+    </div>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Which standards does it follow?</h3>
+    <p>Contrast, flashing and captions follow WCAG 2.2 (success criteria 1.4.3, 2.3.1 and 1.2.2). The text size check uses the ISO 9241-303 minimum character height for the viewing distance.</p>
+    <h3>Does it make my signage compliant?</h3>
+    <p>It helps you find and fix the problems it can measure, but it is a tool, not a certificate. It tells you plainly what it could not check.</p>
+    <h3>Are the built-in Make a sign designs accessible?</h3>
+    <p>Yes for contrast. Every built-in design passes contrast with its default colours and with any brand colours, because the text colours are worked out from the background rather than picked by hand.</p>
+    <h3>Can I upload my own captions instead?</h3>
+    <p>Yes. Add a <code>.vtt</code> subtitle file to the video in Media. Generated captions use the same subtitle track.</p>
+
+    <div class="cta">
+      <h2>Check your own screens</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
+      <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/guides/digital-signage-slides.html">Slides</a></li>
+        <li><a href="/guides/digital-signage-content-playlists.html">Content and playlists</a></li>
+        <li><a href="/guides/digital-signage-widgets.html">Widgets</a></li>
+        <li><a href="/guides/digital-signage-templates.html">Templates</a></li>
+        <li><a href="/guides/digital-signage-users-roles.html">Users and roles</a></li>
+        <li><a href="/guides/">All guides</a></li>
+      </ul>
+    </div>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="/guides/">Guides</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://screentinker.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Guides",
+      "item": "https://screentinker.com/guides/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Accessibility",
+      "item": "https://screentinker.com/guides/digital-signage-accessibility.html"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Accessible digital signage: the Accessibility checker",
+  "description": "Check signage for hard-to-read text, small text, flashing video and missing captions. Fix colours in one click and generate captions for videos.",
+  "image": "https://screentinker.com/assets/social-card.png",
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Open the Accessibility page",
+      "text": "In Advanced view choose Accessibility under Insights. The report lists what needs attention, worst first, with fixes.",
+      "url": "https://screentinker.com/guides/digital-signage-accessibility.html#page"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Set the viewing distance and screen size",
+      "text": "Under Settings, set the typical viewing distance and screen size, and give screens their own values under Screens when they differ.",
+      "url": "https://screentinker.com/guides/digital-signage-accessibility.html#distance"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Fix the problems",
+      "text": "Use the suggested colour, darken the photo, turn on YouTube captions, or open the editor for anything that needs a person.",
+      "url": "https://screentinker.com/guides/digital-signage-accessibility.html#fix"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Generate captions",
+      "text": "After an admin sets up a speech-to-text service, press Generate captions on a video with sound, then check and save the captions.",
+      "url": "https://screentinker.com/guides/digital-signage-accessibility.html#captions"
+    }
+  ]
+}
+  </script>
+</body>
+</html>

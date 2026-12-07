@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Turn a Samsung TV or SSSP signage display into a managed digital sign using its built-in web browser. No box, no MagicINFO.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -58,8 +58,8 @@
       <span>Samsung TV Signage</span>
     </nav>
 
-    <h1>Digital Signage on a Samsung TV — No App, No MagicINFO</h1>
-    <p class="lead">Samsung displays already ship with everything they need to run signage: a web browser. Point it at one address and the screen becomes a fully managed sign — no streaming stick, no app to sideload, no MagicINFO licence, and no per-screen fees.</p>
+    <h1>Digital Signage on a Samsung TV - No App, No MagicINFO</h1>
+    <p class="lead">Samsung displays already ship with everything they need to run signage: a web browser. Point it at one address and the screen becomes a fully managed sign - no streaming stick, no app to sideload, no MagicINFO licence, and no per-screen fees.</p>
 
     <div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:10px;margin:28px 0">
       <iframe style="position:absolute;top:0;left:0;width:100%;height:100%;border:0"
@@ -74,7 +74,7 @@
     <ul>
       <li><strong>Samsung signage displays (SSSP / Tizen)</strong>, the QM, QB, BE and OM series, signage boxes (SBB) and similar, using the built-in <strong>Web Browser</strong> where the model has one, or the native app through <strong>URL Launcher</strong> once a Samsung partner-signed build is available (see <a href="#url-launcher">URL Launcher needs a signed app</a>)</li>
       <li><strong>Samsung smart TVs</strong> from roughly the 2022 model year onward, using the built-in web browser (see <a href="#which-tvs">which Samsung TVs work</a> below)</li>
-      <li><strong>Any Samsung panel already wired to a small PC or Pi</strong> — but the whole point of this guide is that you usually don't need one</li>
+      <li><strong>Any Samsung panel already wired to a small PC or Pi</strong> - but the whole point of this guide is that you usually don't need one</li>
     </ul>
     <p>You do not need MagicINFO or a MagicINFO server licence for any of this. The browser route also needs no Samsung partner agreement.</p>
 
@@ -83,7 +83,7 @@
     <ul>
       <li><strong>2022 model year and newer: yes.</strong> The built-in browser on these sets is current enough to run the player, and the browser path below works as written.</li>
       <li><strong>Samsung signage displays (SSSP / Tizen)</strong> in the QM, QB, BE and OM series and SBB boxes: yes, through the built-in Web Browser app where the model has one. URL Launcher is a different thing (it installs a signed app), see below.</li>
-      <li><strong>Older consumer sets: usually not.</strong> The browser shipped on pre-2022 TVs is too old to run a modern web app — below roughly Chromium 80, several things the player relies on are simply missing.</li>
+      <li><strong>Older consumer sets: usually not.</strong> The browser shipped on pre-2022 TVs is too old to run a modern web app - below roughly Chromium 80, several things the player relies on are simply missing.</li>
     </ul>
     <p><strong>The symptom to look for.</strong> On a set that is too old, the page often loads and looks correct, and then the <strong>Connect</strong> button does nothing at all when you press it. No error, no message. If that is what you are seeing, the TV's browser is the problem and no amount of retrying the URL will change it.</p>
     <p>To check what you have, open <strong>Menu &rarr; Support &rarr; About This TV</strong> and look at the model year. If you are on the edge, the fastest test is simply to try it: it either pairs within a few seconds or the button is dead.</p>
@@ -94,13 +94,13 @@
     </ul>
 
     <h2>Why there's no app to install</h2>
-    <p>The ScreenTinker player is a web page. Your server hosts it at <code>/player</code>, so a display that can open a URL can run it. That is the entire trick — the TV opens a web address, the page pairs itself, and from then on it behaves like any other display in your dashboard.</p>
+    <p>The ScreenTinker player is a web page. Your server hosts it at <code>/player</code>, so a display that can open a URL can run it. That is the entire trick - the TV opens a web address, the page pairs itself, and from then on it behaves like any other display in your dashboard.</p>
 
     <h2>Step 1: Have a server to point at</h2>
     <p>The TV needs a ScreenTinker instance to talk to. Either works:</p>
     <ul>
-      <li><strong>Hosted</strong> — sign up at <a href="/app#/login">screentinker.com</a>. The free plan runs one display, so it's enough to try this end to end.</li>
-      <li><strong>Self-hosted</strong> — run it yourself and it's free for any number of screens. See the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a>.</li>
+      <li><strong>Hosted</strong> - sign up at <a href="/app#/login">screentinker.com</a>. The free plan runs one display, so it's enough to try this end to end.</li>
+      <li><strong>Self-hosted</strong> - run it yourself and it's free for any number of screens. See the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a>.</li>
     </ul>
     <p>Note the address you'll use. For hosted that's <code>https://screentinker.com/player</code>; self-hosted it's your own domain or LAN address followed by <code>/player</code>.</p>
 
@@ -135,12 +135,12 @@
       <li>Build a <strong>Playlist</strong></li>
       <li>Publish it and assign it to the display</li>
     </ol>
-    <p>Updates land within seconds. You can schedule by time of day, split the screen into zones, add widgets like clocks and menu boards, and span a video wall across several panels — the browser player supports the same layouts as every other platform.</p>
+    <p>Updates land within seconds. You can schedule by time of day, split the screen into zones, add widgets like clocks and menu boards, and span a video wall across several panels - the browser player supports the same layouts as every other platform.</p>
 
     <h2>Booting straight into the sign</h2>
     <ul>
       <li><strong>Make the browser (or the installed app) the startup source</strong> so a power cut brings the sign back on its own.</li>
-      <li><strong>Turn off the screensaver and any auto-standby</strong> in the display's settings — these are the usual cause of a sign that "goes blank overnight".</li>
+      <li><strong>Turn off the screensaver and any auto-standby</strong> in the display's settings - these are the usual cause of a sign that "goes blank overnight".</li>
       <li><strong>Use the panel's on/off schedule</strong> rather than pulling power, so the display comes back cleanly.</li>
       <li><strong>Content keeps playing if the network drops.</strong> The player caches its playlist and carries on, then catches up when the connection returns.</li>
     </ul>
@@ -165,7 +165,7 @@
 
     <div class="cta">
       <h2>Ready to deploy?</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to 15 screens, no credit card. Self-hosting is free for any number of screens.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, no credit card. Self-hosting is free for any number of screens.</p>
       <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a>
       <a href="/guides/self-hosted-digital-signage.html" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">Self-host it</a>
     </div>

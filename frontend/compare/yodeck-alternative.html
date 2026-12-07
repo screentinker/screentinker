@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Looking for a Yodeck alternative? ScreenTinker is open source, MIT licensed, self-hostable, and runs on any screen with no hardware lock-in.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -74,7 +74,7 @@
         <tbody>
           <tr><td>Open source</td><td class="yes">Yes (MIT)</td><td class="no">No</td></tr>
           <tr><td>Self-host option</td><td class="yes">Yes</td><td class="no">No (cloud only)</td></tr>
-          <tr><td>Free plan</td><td class="yes">1 device, 500MB</td><td class="yes">1 device</td></tr>
+          <tr><td>Free plan</td><td class="yes">{{plan:free.screens}} device, {{plan:free.storage}}</td><td class="yes">1 device</td></tr>
           <tr><td>Android TV / Fire TV</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
           <tr><td>Raspberry Pi</td><td class="yes">Native player, free</td><td class="yes">Player included on paid plans</td></tr>
           <tr><td>Windows / ChromeOS</td><td class="yes">Yes (native Windows app, or web player)</td><td class="yes">Yes</td></tr>
@@ -87,7 +87,7 @@
           <tr><td>Template library</td><td class="yes">Signed catalog + import your own</td><td class="yes">800+ templates on paid plans</td></tr>
           <tr><td>Kiosk / interactive mode</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
           <tr><td>White-label / reseller</td><td class="yes">Yes</td><td class="partial">Enterprise tier</td></tr>
-          <tr><td>Pricing for 15 devices</td><td>$99/mo Pro</td><td>~$120/mo (8 USD/screen)</td></tr>
+          <tr><td>Pricing for {{plan:pro.screens}} devices</td><td>{{plan:pro.monthly}}/mo Pro</td><td>{{rival:yodeck.month@pro}}/mo ({{rival:yodeck.rate}} a screen)</td></tr>
           <tr><td>Self-host cost</td><td>Free (your server)</td><td>Not available</td></tr>
         </tbody>
       </table>
@@ -117,7 +117,7 @@
     <h2>Where ScreenTinker is the better choice</h2>
     <ul>
       <li><strong>You need data sovereignty.</strong> If your content includes PII, internal documents, or you operate in regulated industries (healthcare, government, finance), self-hosting is the only way to keep data off a third-party cloud. Yodeck cannot do this.</li>
-      <li><strong>You have more than a handful of screens.</strong> Per-screen pricing scales linearly. ScreenTinker Pro is flat at $99/mo for 15 devices, and self-hosters pay nothing per device. At 50+ screens the total cost difference is significant.</li>
+      <li><strong>You have more than a handful of screens.</strong> Per-screen pricing scales linearly. ScreenTinker Pro is flat at {{plan:pro.monthly}}/mo for {{plan:pro.screens}} devices, and self-hosters pay nothing per device. At 50+ screens the total cost difference is significant.</li>
       <li><strong>You want platform flexibility.</strong> ScreenTinker runs on any device with a browser - Smart TVs, ChromeOS, kiosk PCs, even old Macs. You are not locked into a specific Pi SKU.</li>
       <li><strong>You want to read or modify the source.</strong> ScreenTinker is MIT licensed on <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>. Audit the code, extend it, or fork it.</li>
       <li><strong>You want live data without the Premium plan.</strong> Yodeck puts data integrations and its API on Premium ($12 a screen). ScreenTinker connects Google Sheets, any REST API, CSV files and RSS feeds on every plan, so a menu board that follows a spreadsheet costs nothing extra.</li>
@@ -125,7 +125,7 @@
     </ul>
 
     <h2>Pricing snapshot</h2>
-    <p>Yodeck charges per screen per month, typically <strong>$8/screen/mo</strong> on the standard plan with annual billing. ScreenTinker Pro is a flat <strong>$99/mo for 15 devices</strong>. Crossover happens around 12-13 screens; above that ScreenTinker is meaningfully cheaper. Self-hosters pay nothing per device.</p>
+    <p>Yodeck charges per screen per month, typically <strong>$8/screen/mo</strong> on the standard plan with annual billing. ScreenTinker Pro is a flat <strong>{{plan:pro.monthly}}/mo for {{plan:pro.screens}} devices</strong>. From {{crossover:yodeck}} screens up, ScreenTinker costs less, and the gap grows with every screen. Self-hosters pay nothing per device.</p>
 
     <div class="related">
       <h2>Related guides</h2>

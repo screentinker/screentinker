@@ -24,7 +24,7 @@
   <script src="/js/nav-prime.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <!-- #238: the players' own rotation rule (server/lib/orientation-style.js), served under /player
-       because it IS the player's — the dashboard previews of rotated screens went sideways for as
+       because it IS the player's - the dashboard previews of rotated screens went sideways for as
        long as this side derived its own geometry. Classic script: it publishes window.OrientationStyle
        for both the player and the ES-module dashboard. -->
   <script src="/player/orientation-style.js"></script>
@@ -561,7 +561,7 @@
            -->
            <p style="font-size:11px;color:var(--text-muted,#64748b);margin-top:10px;line-height:1.6">
              <a href="/download/" target="_blank" style="color:var(--primary,#3b82f6);font-weight:600" data-i18n="add_display.all_downloads">All players &amp; downloads</a>
-             <span data-i18n="add_display.all_downloads_hint">&mdash; BrightSign, LG webOS, Samsung Tizen and more, each with a setup guide.</span>
+             <span data-i18n="add_display.all_downloads_hint">- BrightSign, LG webOS, Samsung Tizen and more, each with a setup guide.</span>
            </p>
            <p style="font-size:11px;color:var(--text-muted,#64748b);margin-top:6px;line-height:1.5"><span data-i18n="add_display.smart_tv_prefix">Smart TVs (LG/Samsung): open the built-in browser and navigate to</span> <code id="addDeviceSmartTvUrl" style="background:var(--bg-input,#0f172a);padding:1px 4px;border-radius:3px;white-space:nowrap">/player</code></p>
            <div style="background:var(--bg-input,#0f172a);border-radius:6px;padding:10px 12px;margin-top:12px;border:1px solid var(--border,#1e293b)">
@@ -580,7 +580,7 @@
         <details class="add-display-section" id="addDeviceAdvanced">
           <summary data-i18n="add_display.advanced_options">Advanced options</summary>
           <!--
-            #313 — the escape hatch for a player that cannot remember it was paired. A vMix browser
+            #313 - the escape hatch for a player that cannot remember it was paired. A vMix browser
             input deletes its whole profile when vMix closes, so pairing it the ordinary way works
             exactly once. Ticking this creates the display here and hands back a URL that carries its
             identity, so there is no code to type and nothing for the player to forget.
@@ -599,10 +599,10 @@
         </details>
        </div>
        <!--
-         #313 — the URL shown after creating a display for a player that cannot stay paired.
+         #313 - the URL shown after creating a display for a player that cannot stay paired.
          A SIBLING of the form, not a replacement for it: this markup is in the page once and the
          dialog is reopened from it every time, so overwriting the body left the dialog permanently
-         stuck on this panel — and took normal pairing with it, because the open handler clears
+         stuck on this panel - and took normal pairing with it, because the open handler clears
          inputs that were no longer there.
        -->
        <div id="addDeviceResult" style="display:none">

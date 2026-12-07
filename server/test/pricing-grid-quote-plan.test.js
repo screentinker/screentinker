@@ -1,21 +1,21 @@
 'use strict';
 
 /*
- * The quote-only plan on the marketing page.
+ * The quote-only plan on the pricing page (frontend/pricing.html, script in js/pricing-page.js).
  *
- * It IS a row in the plans table — today `name: 'enterprise'`, `display_name: 'Custom'`,
- * `max_devices: -1`, `price_monthly: 0` — and it is the one row the pricing grid cannot render,
+ * It IS a row in the plans table (today `name: 'enterprise'`, `display_name: 'Custom'`,
+ * `max_devices: -1`, `price_monthly: 0`) and it is the one row the pricing grid cannot render,
  * because a price of 0 makes the card say "Free" beside the actual Free plan. So it is excluded and
  * given its own card.
  *
  * ⚠️ WHAT THIS GUARDS. The exclusion used to test `p.name !== 'enterprise'`. `name` is the one field
- * on that row nothing displays, so renaming it in admin — the natural thing to do when the card
- * already reads "Custom" — would put a $0 "Free" card in the grid AND leave the hardcoded card below
+ * on that row nothing displays, so renaming it in admin (the natural thing to do when the card
+ * already reads "Custom") would put a $0 "Free" card in the grid AND leave the hardcoded card below
  * it. Two wrong cards, from an edit that looks like tidying up. The exclusion now tests the shape
  * that actually means "ask us": unlimited devices, no price.
  *
- * Asserted against the real rendering logic lifted out of the page, rather than by reading the
- * source for a string, because the failure is in what the filter SELECTS.
+ * Asserted against the real rendering logic lifted out of the page's script, rather than by reading
+ * the source for a string, because the failure is in what the filter SELECTS.
  */
 
 const { test } = require('node:test');
@@ -23,15 +23,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const LANDING = fs.readFileSync(
-  path.join(__dirname, '..', '..', 'frontend', 'landing.html'), 'utf8'
-);
+const FRONTEND = path.join(__dirname, '..', '..', 'frontend');
+const SCRIPT = fs.readFileSync(path.join(FRONTEND, 'js', 'pricing-page.js'), 'utf8');
+const PAGE = fs.readFileSync(path.join(FRONTEND, 'pricing.html'), 'utf8');
 
-// The two lines the page uses to decide. Lifted from the page so this cannot pass while the page
+// The lines the page uses to decide. Lifted from the script so this cannot pass while the page
 // does something else.
 function extract(re, what) {
-  const m = LANDING.match(re);
-  assert.ok(m, `could not find ${what} in landing.html`);
+  const m = SCRIPT.match(re);
+  assert.ok(m, `could not find ${what} in js/pricing-page.js`);
   return m[1];
 }
 const isQuoteSlotSrc = extract(
@@ -106,22 +106,52 @@ test('a priced unlimited plan outside the reserved slot stays in the grid', () =
   assert.ok(grid([...PLANS, priced]).some((p) => p.display_name === 'Unlimited'));
 });
 
-test('the card title comes from the row, and survives the row being absent', () => {
-  const src = extract(/const quoteTitle = ([^;]+);/, 'the quoteTitle expression');
+/*
+ * The quote card is static HTML in pricing.html (so it is there with no script and no plans row),
+ * and the script only renames its heading to the quote plan's display_name. Run that part of the
+ * script against the page's own card to see the title a visitor reads.
+ */
+function quoteTitleFor(plans) {
+  const body = SCRIPT.match(
+    /fetch\('\/api\/subscription\/plans'\)\.then\(r => r\.json\(\)\)\.then\(plans => \{([\s\S]*?)\n    \}\)/
+  );
+  assert.ok(body, 'could not find the pricing-grid renderer in js/pricing-page.js');
+  const h3 = { textContent: (PAGE.match(/<div class="price-card quote-card">\s*<h3>([^<]*)<\/h3>/) || [])[1] };
+  const nop = { setAttribute() {}, addEventListener() {} };
+  const els = {
+    pricingGrid: { innerHTML: '' },
+    pricingTail: { querySelector: (sel) => (sel === '.quote-card h3' ? h3 : null) },
+    cycleMonthly: nop,
+    cycleAnnual: nop,
+  };
   // eslint-disable-next-line no-new-func
-  const titleOf = new Function('quotePlan', `return ${src}`);
-  assert.equal(titleOf(PLANS.find(isQuoteSlot)), 'Custom', 'follows display_name');
-  assert.equal(titleOf({ display_name: 'Enterprise' }), 'Enterprise');
+  new Function('plans', 'document', body[1])(plans, { getElementById: (id) => els[id] || null });
+  // The DOM turns a null or undefined textContent into an empty string.
+  return h3.textContent == null ? '' : String(h3.textContent);
+}
+
+test('the card title comes from the row, and survives the row being absent', () => {
+  assert.equal(quoteTitleFor(PLANS), 'Custom', 'follows display_name');
+  const relabelled = PLANS.map((p) => (p.name === 'enterprise' ? { ...p, display_name: 'Enterprise' } : p));
+  assert.equal(quoteTitleFor(relabelled), 'Enterprise');
   // ⚠️ A self-hosted instance that deleted the plan still needs a way to reach sales. Dropping the
   // card would remove the only enterprise contact path on the page.
-  assert.equal(titleOf(undefined), 'Enterprise / Custom', 'falls back rather than rendering blank');
-  assert.equal(titleOf({ display_name: '' }), 'Enterprise / Custom', 'an empty name is not a title');
+  const without = PLANS.filter((p) => p.name !== 'enterprise');
+  assert.ok(quoteTitleFor(without).trim(), 'the card keeps a title with no quote plan, rather than rendering blank');
+  assert.match(PAGE, /<div class="price-card quote-card">/, 'and the card itself is in the page, not drawn from the row');
+  // An empty name is not a title: the admin clearing the field must not blank the card's heading.
+  const blanked = PLANS.map((p) => (p.name === 'enterprise' ? { ...p, display_name: '' } : p));
+  assert.ok(quoteTitleFor(blanked).trim(), 'an empty display_name must not blank the quote card title');
 });
 
 test('the contact route is still on the card', () => {
   // The button is the point of the card. A refactor that loses it loses every enterprise lead the
   // page would have produced, silently.
-  assert.match(LANDING, /onclick="openContactModal\(\)"[^>]*>Contact Us</);
-  assert.match(LANDING, /id="contactModal"/);
-  assert.match(LANDING, /Enterprise Inquiry/);
+  const card = PAGE.slice(PAGE.indexOf('<div class="price-card quote-card">'), PAGE.indexOf('<div class="selfhost-card">'));
+  assert.match(card, /onclick="openContactModal\(\)"[^>]*>Talk to us about enterprise</);
+  assert.match(PAGE, /id="contactModal"/);
+  assert.match(PAGE, /Enterprise Inquiry/);
+  // The handler the button calls is defined by the page's script, which pricing.html loads.
+  assert.match(SCRIPT, /window\.openContactModal = function/);
+  assert.match(PAGE, /<script src="\/js\/pricing-page\.js"/);
 });

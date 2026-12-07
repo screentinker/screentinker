@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="The native macOS player for a Mac mini or iMac, and the ScreenTinker app for iPad and iPhone.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -64,7 +64,7 @@
     <ul>
       <li><strong>A Mac</strong> (Mac mini, iMac, MacBook, macOS 12 or later) runs the <strong>native player</strong>, the same engine as the Raspberry Pi and Windows players. It plays from its own offline cache, does zones, transitions, video walls, LAN triggers and the remote terminal.</li>
       <li><strong>An iPad or iPhone</strong> (iPadOS / iOS 16 or later) runs the <strong>ScreenTinker app</strong>, which shows the <a href="/player">web player</a> full screen with the screen kept awake. It needs the network to start: iOS does not let an app's web view keep an offline media cache for a server it does not know in advance.</li>
-      <li><strong>Apple TV</strong> cannot run a player — tvOS has no web view. <a href="/guides/apple-tv-digital-signage.html">Why, and what to use instead.</a></li>
+      <li><strong>Apple TV</strong> cannot run a player - tvOS has no web view. <a href="/guides/apple-tv-digital-signage.html">Why, and what to use instead.</a></li>
     </ul>
 
     <h2 id="mac">Set up a Mac</h2>
@@ -91,11 +91,11 @@
     <h2 id="unattended">Keeping it up unattended</h2>
     <ul>
       <li><strong>A Mac</strong> keeps its displays awake while the player runs. Turn on <strong>automatic login</strong> for the player account and <strong>Start up automatically after a power failure</strong> (System Settings &rarr; Energy), so a power cut ends with the sign back up.</li>
-      <li><strong>An iPad</strong> stays awake while the app is open. Keep it on power, and use Single App Mode so the app comes back after a restart — without device management, an iPad that restarts waits at the lock screen.</li>
+      <li><strong>An iPad</strong> stays awake while the app is open. Keep it on power, and use Single App Mode so the app comes back after a restart - without device management, an iPad that restarts waits at the lock screen.</li>
     </ul>
 
     <h2>What the dashboard can and cannot do</h2>
-    <p>Playlists, schedules, layouts, widgets, proof-of-play, mute and the live view work on both. A Mac also takes screen on/off, volume, the remote terminal and LAN triggers; an iPad or iPhone does not — iOS gives an app no control over the panel or the media volume. Neither can be rebooted or updated from the dashboard: a Mac is updated from the .dmg or by device management, and the app updates through Apple. The dashboard only shows the buttons a screen can honour.</p>
+    <p>Playlists, schedules, layouts, widgets, proof-of-play, mute and the live view work on both. A Mac also takes screen on/off, volume, the remote terminal and LAN triggers; an iPad or iPhone does not - iOS gives an app no control over the panel or the media volume. Neither can be rebooted or updated from the dashboard: a Mac is updated from the .dmg or by device management, and the app updates through Apple. The dashboard only shows the buttons a screen can honour.</p>
 
     <div class="related">
       <h2>Related guides</h2>

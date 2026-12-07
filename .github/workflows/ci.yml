@@ -530,7 +530,7 @@ jobs:
         run: |
           STATS="$(curl -sf http://localhost:3001/api/public/stats)"
           echo "stats: $STATS"
-          test "$(echo "$STATS" | jq -r 'has("screens") and has("installs")')" = "true"
+          test "$(echo "$STATS" | jq -r 'has("screens") and (has("installs") | not)')" = "true"
           REPORT="$(curl -s -o /dev/null -w '%{http_code}' -X POST \
             -H 'Content-Type: application/json' -d '{"bad":1}' \
             http://localhost:3001/api/telemetry/report)"

@@ -321,12 +321,17 @@ test('entities are decoded, including the ones this site actually uses', () => {
 });
 
 test('the homepage renders as prose, not as a script dump', () => {
-  const home = md.toMarkdown(fs.readFileSync(path.join(FRONTEND, 'landing.html'), 'utf8'),
-    { url: BASE + '/', origin: BASE });
-  assert.match(home, /Flat price, any screen/);
-  assert.match(home, /digital signage CMS/);
-  // The landing page carries JSON-LD and a pricing fetch; neither is prose.
-  assert.ok(!/@context|fetch\(|function /.test(home), 'script content leaked into the rendition');
+  // Filled the way sendMarkdown fills it (plan tokens from the plans table; here the built-in plans).
+  const html = require('../lib/plan-copy').fill(fs.readFileSync(path.join(FRONTEND, 'landing.html'), 'utf8'), {});
+  const home = md.toMarkdown(html, { url: BASE + '/', origin: BASE });
+  // The hero and the FAQ, which are the prose an agent came for.
+  assert.match(home, /Turn every screen into a living display\./);
+  assert.match(home, /14-day Pro trial: up to \d+ screens, no credit card\./);
+  assert.match(home, /Do screens keep playing if the internet goes down\?/);
+  // The homepage carries JSON-LD, a stats fetch, a sale countdown and the contact form's handlers;
+  // none of it is prose.
+  assert.ok(!/@context|fetch\(|function |=>|getElementById/.test(home), 'script content leaked into the rendition');
+  assert.ok(!/\{\{/.test(home), 'an unfilled plan token reached the rendition');
   assert.ok(home.length > 2000 && home.length < 60000, `implausible size: ${home.length}`);
 });
 

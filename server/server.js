@@ -419,6 +419,7 @@ const mcpProtocol = require('./lib/mcp/protocol');
 const agentSkills = require('./lib/agent-skills');
 const aiSurface = require('./lib/ai-surface');
 const mdRendition = require('./lib/markdown-rendition');
+const planCopy = require('./lib/plan-copy');
 
 // RFC 9727. One API, described by the OpenAPI document CI already lints — so the catalogue cannot
 // point at a description that has drifted without the build failing first.
@@ -564,7 +565,7 @@ app.get('/.well-known/auth.md', serveAuthMarkdown);
 function sendMarkdown(req, res, file, canonicalPath) {
   const base = aiSurface.origin(req);
   try {
-    const html = fs.readFileSync(file, 'utf8');
+    const html = planCopy.fill(fs.readFileSync(file, 'utf8'), planCopy.currentPlans(require('./db/database').db));
     res.type('text/markdown; charset=utf-8');
     // Never cached, by the edge or anyone else: agents always read the current page. Safe only because
     // `.md` is its own URL; the HTML page URL keeps its edge caching.
@@ -655,13 +656,53 @@ app.use((req, res, next) => {
   return next();
 });
 
+/*
+ * Marketing pages with plan figures (lib/plan-copy.js): "{{plan:pro.screens}}" and friends are filled
+ * from the plans table when the page is sent, so a plan edited in the Platform admin updates every
+ * page that quotes it. Only the pages that hold a token are served here, found once at boot; every
+ * other file is express.static's, untouched. Same headers as static (lib/static-headers.js).
+ */
+const setPageHeaders = require('./lib/static-headers').staticHeaders(config.frontendDir);
+const PLAN_PAGES = new Map(); // URL path -> file, for pages that hold a token
+(function findPlanPages(dir, urlBase) {
+  let names = [];
+  try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+  for (const d of names) {
+    if (d.name.startsWith('.') || d.name === 'node_modules' || d.name === 'vendor') continue;
+    const file = path.join(dir, d.name);
+    if (d.isDirectory()) { if (urlBase.split('/').length < 3) findPlanPages(file, urlBase + d.name + '/'); continue; }
+    if (!d.name.endsWith('.html')) continue;
+    try { if (planCopy.tokens(fs.readFileSync(file, 'utf8')).length) PLAN_PAGES.set(urlBase + d.name, file); } catch (e) { /* unreadable: static serves it */ }
+  }
+})(config.frontendDir, '/');
+function filledPage(file) {
+  return planCopy.fill(fs.readFileSync(file, 'utf8'), planCopy.currentPlans(require('./db/database').db));
+}
+function sendPage(res, file) {
+  if (![...PLAN_PAGES.values()].includes(file)) return res.sendFile(file);
+  setPageHeaders(res, file);
+  return res.type('html').send(filledPage(file));
+}
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const file = PLAN_PAGES.get(req.path);
+  if (!file) return next();
+  try { return sendPage(res, file); } catch (e) { return next(); }
+});
+
 // Landing page BEFORE static middleware (so / doesn't serve index.html).
 // When DISABLE_HOMEPAGE is set, redirect to the app instead - for self-hosted
 // internal deployments that don't want the public marketing page. 302 (not
 // 301) so flipping the var back later isn't hard-cached by browsers.
 app.get('/', (req, res) => {
   if (config.disableHomepage) return res.redirect(302, '/app');
-  res.sendFile(path.join(config.frontendDir, 'landing.html'));
+  sendPage(res, path.join(config.frontendDir, 'landing.html'));
+});
+
+// The pricing page. Its figures are plan tokens (lib/plan-copy.js), so it goes through sendPage.
+app.get('/pricing', (req, res) => {
+  if (config.disableHomepage) return res.redirect(302, '/app');
+  sendPage(res, path.join(config.frontendDir, 'pricing.html'));
 });
 
 // Dashboard app. Inject the resolved instance / custom-domain branding into the
@@ -768,18 +809,18 @@ app.get('/account-deleted', (req, res) => {
 // Serve it explicitly (the spoke pages are real .html files and static already handles them).
 app.get(['/integrations', '/integrations/'], (req, res) => {
   if (req.path === '/integrations') return res.redirect(301, '/integrations/');
-  res.sendFile(path.join(config.frontendDir, 'integrations', 'index.html'));
+  sendPage(res, path.join(config.frontendDir, 'integrations', 'index.html'));
 });
 // The guides hub: same shape. Without it /guides/ was a 404 and /guides redirected into it.
 app.get(['/guides', '/guides/'], (req, res) => {
   if (req.path === '/guides') return res.redirect(301, '/guides/');
-  res.sendFile(path.join(config.frontendDir, 'guides', 'index.html'));
+  sendPage(res, path.join(config.frontendDir, 'guides', 'index.html'));
 });
 // The solutions hub (use cases: emergency alerts, meeting rooms, menu boards...) is served the same
 // way, for the same reason: static runs with index:false.
 app.get(['/solutions', '/solutions/'], (req, res) => {
   if (req.path === '/solutions') return res.redirect(301, '/solutions/');
-  res.sendFile(path.join(config.frontendDir, 'solutions', 'index.html'));
+  sendPage(res, path.join(config.frontendDir, 'solutions', 'index.html'));
 });
 
 // Express 5 (send 1.x) ignores dotfile paths by default: certbot webroot needs this mount.

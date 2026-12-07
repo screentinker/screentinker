@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Looking for a Xibo alternative? ScreenTinker is open source, MIT licensed, self-hostable, and every player is free on every platform.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#07070d">
   <link rel="icon" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <link rel="stylesheet" href="/css/seo-page.css">
@@ -31,7 +31,7 @@
   <nav>
     <div class="nav-inner">
       <div class="nav-logo">
-        <a href="/" style="display:flex;align-items:center;gap:10px">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-logo-text">ScreenTinker</span>
         </a>
@@ -41,7 +41,7 @@
         <a href="/solutions/">Solutions</a>
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
-        <a href="/#pricing">Pricing</a>
+        <a href="/pricing">Pricing</a>
         <a href="/#compare">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
@@ -74,7 +74,7 @@
         <tbody>
           <tr><td>Open source</td><td class="yes">Yes (MIT)</td><td class="yes">Yes (AGPLv3, CMS)</td></tr>
           <tr><td>Self-host option</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <tr><td>Free plan</td><td class="yes">1 device, 500MB</td><td class="no">No (14-day trial)</td></tr>
+          <tr><td>Free plan</td><td class="yes">{{plan:free.screens}} device, {{plan:free.storage}}</td><td class="no">No (14-day trial)</td></tr>
           <tr><td>Windows player</td><td class="yes">Yes (web player)</td><td class="yes">Yes (free)</td></tr>
           <tr><td>Android / Fire TV player</td><td class="yes">Free</td><td class="paid">Paid licence</td></tr>
           <tr><td>Samsung Tizen player</td><td class="yes">Free</td><td class="paid">Paid licence</td></tr>
@@ -116,7 +116,7 @@
     <h2>Where ScreenTinker is the better choice</h2>
     <ul>
       <li><strong>Every player is free.</strong> The players most people actually deploy - Android TV, Fire TV, Samsung Tizen, LG webOS - all cost money on Xibo as paid perpetual per-device licences. On ScreenTinker they are free, with no per-device player fee.</li>
-      <li><strong>There is a real free plan.</strong> Xibo funnels you into a 14-day trial and a paid cloud CMS. ScreenTinker has a genuine free tier (1 device, 500MB) and free unlimited self-hosting.</li>
+      <li><strong>There is a real free plan.</strong> Xibo funnels you into a 14-day trial and a paid cloud CMS. ScreenTinker has a genuine free tier ({{plan:free.screens}} device, {{plan:free.storage}}) and free unlimited self-hosting.</li>
       <li><strong>Broader player support out of the box.</strong> Amazon Vega OS, a first-class web player for any browser, and a free Raspberry Pi setup script - all included, no licence gate.</li>
       <li><strong>Live remote control.</strong> ScreenTinker streams a live view of an Android display and forwards taps and key events back to the device.</li>
       <li><strong>Simple MIT licence.</strong> ScreenTinker is MIT licensed on <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a> - audit it, extend it, or fork it without AGPL copyleft obligations.</li>
