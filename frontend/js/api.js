@@ -819,6 +819,13 @@ export const api = {
   getGroups: () => request('/groups'),
   createGroup: (name, color) => request('/groups', { method: 'POST', body: JSON.stringify({ name, color }) }),
   updateGroup: (id, data) => request(`/groups/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  // #1094 zone overrides: a screen or group plays its own playlist in one zone of the layout.
+  getDeviceZoneOverrides: (deviceId) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides`),
+  setDeviceZoneOverride: (deviceId, zoneId, playlist_id) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'PUT', body: JSON.stringify({ playlist_id }) }),
+  clearDeviceZoneOverride: (deviceId, zoneId) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'DELETE' }),
+  getGroupZoneOverrides: (groupId) => request(`/groups/${encodeURIComponent(groupId)}/zone-overrides`),
+  setGroupZoneOverride: (groupId, zoneId, playlist_id) => request(`/groups/${encodeURIComponent(groupId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'PUT', body: JSON.stringify({ playlist_id }) }),
+  clearGroupZoneOverride: (groupId, zoneId) => request(`/groups/${encodeURIComponent(groupId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'DELETE' }),
   groupRulesPreview: (rules) => request('/groups/rules-preview', { method: 'POST', body: JSON.stringify({ rules }) }),
   resyncGroup: (id) => request(`/groups/${id}/resync`, { method: 'POST' }),
   // opts.acknowledge_impact: resend after the person ticked "I've checked these" (store triggers
