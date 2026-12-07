@@ -124,7 +124,7 @@ test('LAYOUT_BUDGET is scaled by the env default when the workspace has no choic
   process.env.AI_TIMEOUT_SCALE = '3';
   const b = ai._budgetFor(WS);
   for (const k of Object.keys(BUDGET_DEFAULT)) assert.equal(b[k], BUDGET_DEFAULT[k] * 3, k);
-  assert.equal(b.planMs + b.fillMs + b.oneShotMs, 3 * 330000, 'the ceiling is scaled too');
+  assert.equal(b.planMs + b.fillMs + b.oneShotMs, 3 * 600000, 'the ceiling is scaled too');
   process.env.AI_TIMEOUT_SCALE = '0.2';
   assert.equal(ai._budgetFor(WS).planMs, BUDGET_DEFAULT.planMs * 0.5, 'clamped at 0.5');
 });
@@ -143,14 +143,16 @@ test('the workspace choice wins over the env default, in both directions', () =>
 });
 
 test('a press really gets the scaled budget: a plan slower than the 1x cap succeeds at 4x', async () => {
-  // A 1x plan cap of 80 ms and a model that answers in 200 ms: at 1x the plan times out and the
-  // one-shot runs; at 4x (320 ms) the plan's own answer is taken (this stub answers a one-shot
-  // design to every prompt, which the planned path accepts as finished).
+  // A 1x plan cap of 80 ms and a model that answers in 200 ms: at 1x the plan times out, and a slow
+  // model is not sent down the old path, so the press ends with "took too long"; at 4x (320 ms) the
+  // plan's own answer is taken (this stub answers a one-shot design to every prompt, which the
+  // planned path accepts as finished).
   Object.assign(BUDGET, { planMs: 80, fillMs: 80, oneShotMs: 5000, minReviewMs: 999999 });
   stub.delay = 200;
   let r = await call('POST', '/api/ai/generate-design', 'editor', { prompt: 'hello' });
-  assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.equal(stub.calls.length, 2, '1x: the plan timed out, then the one-shot');
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  assert.match(r.json.error, /took too long/);
+  assert.equal(stub.calls.length, 1, '1x: the plan timed out, and nothing else was asked');
 
   stub.calls.length = 0;
   db.prepare('UPDATE ai_settings SET timeout_scale = 4 WHERE workspace_id = ?').run(WS);
@@ -302,7 +304,7 @@ test('self-hosted: redirects are followed like fetch, and the key does not follo
   } finally { a.close(); b.close(); }
 });
 
-test('an undici header or body timeout counts as a timeout: the planned generation falls back to the one-shot', async () => {
+test('an undici header or body timeout counts as a timeout: a planned generation ends with "took too long", not the one-shot', async () => {
   const fx = require('../lib/ai-fetch');
   const undiciTimeout = (code, name) => new TypeError('fetch failed', { cause: Object.assign(new Error(name), { code, name }) });
   assert.equal(fx.isTimeoutError(undiciTimeout('UND_ERR_HEADERS_TIMEOUT', 'HeadersTimeoutError')), true);
@@ -319,9 +321,9 @@ test('an undici header or body timeout counts as a timeout: the planned generati
   });
   try {
     const r = await call('POST', '/api/ai/generate-design', 'editor', { prompt: 'hello' });
-    assert.equal(r.status, 200, JSON.stringify(r.json));
-    assert.equal(n, 2, 'the plan timed out and the one-shot ran');
-    assert.equal(r.json.elements.find((e) => e.type === 'text').text, 'Fallback');
+    assert.equal(r.status, 400, JSON.stringify(r.json));
+    assert.match(r.json.error, /took too long/);
+    assert.equal(n, 1, 'the plan timed out and no one-shot was sent');
   } finally { fx._setTransport(null); }
 });
 

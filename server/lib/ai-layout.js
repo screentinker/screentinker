@@ -222,7 +222,9 @@ const blockHeight = (lines, em, ctx) => lines * em * ctx.lineHeight * ctx.aspect
 const ARCHETYPES = Object.freeze([
   {
     id: 'scoreboard', label: 'sports scoreboard',
-    strong: [/\bscore ?boards?\b/, /\bbasketball\b/, /\bfootball\b/, /\bsoccer\b/, /\bhockey\b/, /\bbaseball\b/, /\bvolleyball\b/, /\brugby\b/, /\bcricket\b/, /\blacrosse\b/, /\bhandball\b/, /\bgame clock\b/, /\bhome (?:vs\.?|v\.?|and|team) away\b/],
+    strong: [/\bscore ?boards?\b/, /\bbasketball\b/, /\bfootball\b/, /\bsoccer\b/, /\bhockey\b/, /\bbaseball\b/, /\bvolleyball\b/, /\brugby\b/, /\bcricket\b/, /\blacrosse\b/, /\bhandball\b/, /\bgame clock\b/, /\bhome (?:vs\.?|v\.?|and|team) away\b/,
+      // Leagues and broadcast words people use for the same thing ("NBA style", "a score bug").
+      /\b(?:nba|wnba|nfl|nhl|mlb|mls|ncaa|euroleague|b\.? ?league|b[123] league)\b/, /\bscore ?bugs?\b/, /\bjumbotron\b/],
     weak: [/\bscores?\b/, /\bhome\b/, /\baway\b/, /\bperiod\b/, /\bquarter\b/, /\binnings?\b/, /\bfouls?\b/, /\btimeouts?\b/, /\bmatch\b/, /\bgame\b/],
     grid: { rows: [
       { height: 2, regions: [{ id: 'home_name', width: 3, purpose: 'Home team name' }, { id: 'period', width: 2, purpose: 'Period or quarter label and number' }, { id: 'away_name', width: 3, purpose: 'Away team name' }] },

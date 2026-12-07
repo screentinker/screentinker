@@ -112,15 +112,19 @@ What does not fit is left out as whole elements, least important first (captions
 and body text), and listed in `layout.notes`; a text is never cut in half to meet a limit. The
 Designer draws each wrapped line as its own element, so a planned design stays within 34 elements.
 
-If the plan or the fill comes back unusable, generation falls back to the single prompt it used
-before, so nothing that worked stops working. A press makes at most four requests to your text
-endpoint (plan, fill, the optional review and the fallback), all on the workspace's own key and
-through the same endpoint checks. Slow models keep working: the plan gets 60 seconds and the fill
-90, and whenever either fails or runs out of time the single prompt still gets its full old
-180-second budget on top, so a model that answered the old prompt in time still does. A press
-never takes longer than 5.5 minutes; the review only runs when at least 45 seconds of that are
-left. All of these are the 1x numbers: **AI model speed** multiplies them (see
-[Timeouts](#timeouts)). Closing the page stops the request to your endpoint, and any image generation still to come
+If the plan or the fill comes back unusable (the model answers, but not in the planned format),
+generation falls back to the single prompt it used before, so nothing that worked stops working. A
+press makes at most four requests to your text endpoint (plan, fill, the optional review and the
+fallback), all on the workspace's own key and through the same endpoint checks.
+
+A slow model is waited for, not sent down the old path: generation runs in the background while the
+editor shows the build, so a long wait costs only time and the planned layout is the better one.
+The plan gets 3 minutes and the fill 4. A plan that still runs out of time, for a sign type the
+planner recognises (scoreboard, menu, schedule, stats board, countdown, promotion), goes on with that
+type's starter grid; otherwise, and for a fill that runs out of time, the press ends with "took too
+long" (raise **AI model speed**, or use a faster model). The review only runs when at least 45
+seconds of the press are left. All of these are the 1x numbers: **AI model speed** multiplies them
+(see [Timeouts](#timeouts)). Closing the page stops the request to your endpoint, and any image generation still to come
 for that press. Generated text never uses hosted AI credits, which pay for
 images only.
 
@@ -130,14 +134,14 @@ Every AI timeout is multiplied by one number, the **AI model speed** (`server/li
 
 | Call | At 1x |
 |---|---|
-| Sign generation: plan / fill / review / single-prompt fallback / ceiling | 60 s / 90 s / 45 s / 180 s / 5.5 min |
+| Sign generation: plan / fill / review / single-prompt fallback (unusable answers only) / ceiling | 180 s / 240 s / 45 s / 180 s / 10 min |
 | Layered slide plan, each image generation (Designer, backgrounds, layers) | 180 s each |
 | **Test** | 30 s |
 | Model discovery (**Load models**, the check on Save, Local / private) | 15 s (6 s for the check on Save) |
 | Local / private chat calls (starter content, suggestions) | 180 s |
 | Speech-to-text (captions) | 10 min, and never longer: a slower setting does not lengthen it (below) |
 
-At 2x a sign gets 120 s to plan, 360 s for the fallback and an 11-minute ceiling; at 4x everything
+At 2x a sign gets 6 minutes to plan, 8 to fill and a 20-minute ceiling; at 4x everything
 is four times as long. The scale is:
 
 1. the workspace's own choice in Settings > AI (1x, 2x or 4x), set by a workspace admin; else
