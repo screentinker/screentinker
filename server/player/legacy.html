@@ -1130,8 +1130,9 @@ function saveConfig(cfg) {
 }
 const PLAYLIST_CACHE_KEY = "rd_playlist_cache" + SCREEN_SUFFIX;
 function savePlaylistCache(items) {
+  const own = (it) => it && it.transition && it.transition.take ? Object.assign({}, it, { transition: it.transition.after || void 0 }) : it;
   try {
-    localStorage.setItem(PLAYLIST_CACHE_KEY, JSON.stringify(items));
+    localStorage.setItem(PLAYLIST_CACHE_KEY, JSON.stringify(Array.isArray(items) ? items.map(own) : items));
   } catch (e) {
   }
 }
@@ -5661,6 +5662,7 @@ function declaredCapabilities() {
   try {
     if (typeof transitionRuntimeReady === "function" && transitionRuntimeReady()) {
       caps.push("playback.transitions");
+      if (typeof takeTransitionsSettle === "function") caps.push("playback.take_transition");
     }
   } catch (e) {
   }
@@ -6888,6 +6890,18 @@ function updateAudioGuideQR(item) {
     if (on && !audioGuideInfo) maybeFetchAudioGuide();
   }
 }
+function takeTransitionsSettle(current) {
+  for (const it of playlist) {
+    const t = it && it.transition;
+    if (!t || !t.take) continue;
+    if (it === current && !t.shown) {
+      t.shown = true;
+      continue;
+    }
+    if (t.after) it.transition = t.after;
+    else delete it.transition;
+  }
+}
 function playCurrentItem() {
   if (typeof accountSuspension !== "undefined" && accountSuspension) {
     isPlaying = false;
@@ -6932,6 +6946,7 @@ function playCurrentItem() {
       duration_sec: item.duration_sec || null
     });
   }
+  if (typeof takeTransitionsSettle === "function") takeTransitionsSettle(item);
   renderContent(item);
   if (PREVIEW_MODE) postPreviewState();
   if (wallConfig == null ? void 0 : wallConfig.is_leader) emitWallSync();

@@ -5,7 +5,8 @@
  *
  *   GET  /api/mixer         what the desk needs: the screens (outputs), their groups, the
  *                           published playlists (sources), and the graphics on offer
- *   POST /api/mixer/take    { device_ids: [...], playlist_id }  put a source on air NOW
+ *   POST /api/mixer/take    { device_ids: [...], playlist_id, transition? }  put a source on air NOW
+ *                           (transition: cut, fade, flash, wipe, or a shader: see takeTransition)
  *
  * TAKE is the existing "this screen plays this playlist" (the device override the Playlists page
  * sets, with every rule that has: same workspace, head office's screens are not yours to
@@ -36,6 +37,39 @@ router.use((req, res, next) => (config.selfHosted ? next() : res.status(404).jso
 router.use(require('../lib/hidden-pages').unlessHidden('hideMixer'));
 
 const TRANSITIONS = ['cut', 'fade', 'flash', 'wipe'];
+/*
+ * A take can also use one of the players' GL shader transitions (shared/Transitions, plus the
+ * workspace's uploaded ones): { type: 'shader', shader, ms, params? }. It is resolved exactly as a
+ * transition widget is (lib/transition-config.js: the manifest first, then this workspace's own
+ * shaders; params clamped, never trusted; length clamped to its range) and put on the first item the
+ * screen shows after the take, in the per-item shape the players already read, marked `take` so it
+ * plays once (see takeTransition below). Streams and layouts of several zones take it as a cut.
+ */
+const { resolveTransitionConfig, MANIFEST } = require('../lib/transition-config');
+const takeCaps = require('../lib/player-capabilities');
+/** This workspace's uploaded shaders: id -> { id, name, params }, as transition-config wants them. */
+function customShadersOf(ws) {
+  try {
+    return new Map(db.prepare('SELECT shader_id, name, params FROM custom_shaders WHERE workspace_id = ? ORDER BY LOWER(name)').all(ws)
+      .map((r) => { let params = []; try { params = JSON.parse(r.params || '[]'); } catch { params = []; } return [r.shader_id, { id: r.shader_id, name: r.name, params: Array.isArray(params) ? params : [] }]; }));
+  } catch { return new Map(); }   // no table on an old database: the shipped shaders only
+}
+/**
+ * The payload of one take with a shader: the resolved transition on the first item (the item a player
+ * switching with cut_now starts on), marked `take` with the item's own transition in `after`, so a
+ * player that knows the mark plays it once and puts the item's own back. Fullscreen only, as the GL
+ * effects are: a layout of several zones is taken as a cut (its zones restart together, and a zone
+ * only ever crossfades). Copies: the payload buildPlaylistPayload returned is not changed.
+ */
+function takeTransition(p, tx, source) {
+  const items = p.assignments || [];
+  const zones = p.layout && Array.isArray(p.layout.zones) ? p.layout.zones.length : 0;
+  if (!items.length || zones > 1) return p;
+  const first = items[0];
+  const out = { ...p, assignments: [{ ...first, transition: { effects: tx.effects, durationMs: tx.durationMs, take: true, after: first.transition || null } }, ...items.slice(1)] };
+  if (source) out.custom_shaders = { ...(p.custom_shaders || {}), ...source };
+  return out;
+}
 
 function requireFleetWrite(req, res, next) {
   if (!req.workspaceId) return res.status(403).json({ error: 'No workspace context' });
@@ -72,7 +106,9 @@ router.get('/', (req, res) => {
     cameras = db.prepare("SELECT id, filename, onvif FROM content WHERE workspace_id = ? AND onvif IS NOT NULL AND onvif != '' ORDER BY LOWER(filename)").all(ws)
       .map((c) => { let o = null; try { o = JSON.parse(c.onvif); } catch { o = null; } return o && o.ptz ? { id: c.id, name: c.filename } : null; }).filter(Boolean);
   } catch { cameras = []; }
-  res.json({ screens, groups, sources, cameras, scenes: scenesOf(ws), transitions: TRANSITIONS, graphics: gfx.KINDS.map((k) => ({ kind: k, box: gfx.BOX[k] })) });
+  // The shader transitions a take can use: the shipped ones by their manifest name, then this workspace's own.
+  const shaders = [...MANIFEST.map((m) => ({ id: m.id, name: m.name })), ...[...customShadersOf(ws).values()].map((c) => ({ id: c.id, name: c.name, custom: true }))];
+  res.json({ screens, groups, sources, cameras, scenes: scenesOf(ws), transitions: TRANSITIONS, shaders, graphics: gfx.KINDS.map((k) => ({ kind: k, box: gfx.BOX[k] })) });
 });
 
 // ── scenes: a named look recalled with one key ───────────────────────────────────────────────────
@@ -133,13 +169,26 @@ router.post('/take', requireScope('full'), requireFleetWrite, (req, res) => {
   if (!playlist || playlist.workspace_id !== req.workspaceId) return res.status(404).json({ error: 'Playlist not found in this workspace' });
 
   // The transition: none is a cut. Players that do not know take_fx cut (or switch at their next item).
-  let fx = null;
+  let fx = null, shaderTx = null, shaderSrc = null;
   if (b.transition != null) {
     const tr = b.transition;
-    if (typeof tr !== 'object' || !TRANSITIONS.includes(tr.type)) return res.status(400).json({ error: `transition.type is one of: ${TRANSITIONS.join(', ')}` });
-    const ms = Number(tr.ms == null ? 600 : tr.ms);
-    if (!Number.isFinite(ms) || ms < 200 || ms > 3000) return res.status(400).json({ error: 'transition.ms is 200 to 3000' });
-    if (tr.type !== 'cut') fx = { type: tr.type, ms: Math.round(ms), ...(/^#[0-9a-fA-F]{6}$/.test(tr.color || '') ? { color: tr.color } : {}) };
+    if (tr && typeof tr === 'object' && tr.type === 'shader') {
+      const ms = Number(tr.ms == null ? 800 : tr.ms);
+      if (!Number.isFinite(ms)) return res.status(400).json({ error: 'transition.ms must be a number' });
+      if (typeof tr.shader !== 'string' || !tr.shader) return res.status(400).json({ error: 'transition.shader required' });
+      const params = tr.params && typeof tr.params === 'object' && !Array.isArray(tr.params) ? tr.params : {};
+      shaderTx = resolveTransitionConfig({ shader: tr.shader, params, durationMs: ms }, customShadersOf(req.workspaceId));
+      if (!shaderTx) return res.status(400).json({ error: 'Unknown shader transition' });
+      if (!MANIFEST.some((m) => m.id === shaderTx.effects[0].shader)) {
+        const row = db.prepare('SELECT source FROM custom_shaders WHERE workspace_id = ? AND shader_id = ?').get(req.workspaceId, shaderTx.effects[0].shader);
+        if (row) shaderSrc = { [shaderTx.effects[0].shader]: row.source };
+      }
+    } else {
+      if (typeof tr !== 'object' || !TRANSITIONS.includes(tr.type)) return res.status(400).json({ error: `transition.type is one of: ${[...TRANSITIONS, 'shader'].join(', ')}` });
+      const ms = Number(tr.ms == null ? 600 : tr.ms);
+      if (!Number.isFinite(ms) || ms < 200 || ms > 3000) return res.status(400).json({ error: 'transition.ms is 200 to 3000' });
+      if (tr.type !== 'cut') fx = { type: tr.type, ms: Math.round(ms), ...(/^#[0-9a-fA-F]{6}$/.test(tr.color || '') ? { color: tr.color } : {}) };
+    }
   }
 
   const corpGuard = require('../lib/corporate/guard');
@@ -150,7 +199,13 @@ router.post('/take', requireScope('full'), requireFleetWrite, (req, res) => {
     const { buildPlaylistPayload } = require('../ws/deviceSocket');
     const commandQueue = require('../lib/command-queue');
     // cut_now: switch at once, not at the end of the current item (player/index.html).
-    const cutPayload = (id) => { const p = buildPlaylistPayload(id); return p && !p.suspended ? { ...p, cut_now: true, ...(fx ? { take_fx: fx } : {}) } : p; };
+    const cutPayload = (id) => {
+      const p = buildPlaylistPayload(id);
+      const out = p && !p.suspended ? { ...p, cut_now: true, ...(fx ? { take_fx: fx } : {}) } : p;
+      // Only to a player that says it plays it once (the web player): one that does not know the mark
+      // would play it on every round, so it gets the take as before, as a cut.
+      return out && out.cut_now && shaderTx && takeCaps.supports(db.prepare('SELECT * FROM devices WHERE id = ?').get(id), 'playback.take_transition') ? takeTransition(out, shaderTx, shaderSrc) : out;
+    };
     if (io && typeof buildPlaylistPayload === 'function') push = (id) => commandQueue.queueOrEmitPlaylistUpdate(io.of('/device'), id, cutPayload);
   } catch { push = null; }
 
@@ -170,11 +225,13 @@ router.post('/take', requireScope('full'), requireFleetWrite, (req, res) => {
     const s = db.prepare('SELECT id, name, workspace_id, playlist_id FROM stream_outputs WHERE id = ?').get(id);
     if (!s || s.workspace_id !== req.workspaceId) { skipped.push({ stream_id: id, reason: 'not_found' }); continue; }
     db.prepare('UPDATE stream_outputs SET playlist_id = ? WHERE id = ?').run(playlist.id, id);
+    // A stream's renderer draws only the cover transitions (take_fx): a shader take reaches a stream as a cut.
     try { require('./stream-out').noteTake(id, fx); } catch { /* the stream still takes it, as a cut */ }
     streams.push({ stream_id: id, name: s.name, previous_playlist_id: s.playlist_id || null });
   }
-  res.json({ success: taken.length + streams.length > 0, playlist: { id: playlist.id, name: playlist.name }, taken, streams, skipped });
+  res.json({ success: taken.length + streams.length > 0, playlist: { id: playlist.id, name: playlist.name }, taken, streams, skipped, ...(shaderTx ? { transition: { shader: shaderTx.effects[0].shader, ms: shaderTx.durationMs } } : {}) });
 });
 
 module.exports = router;
 module.exports.requireFleetWrite = requireFleetWrite;
+module.exports.takeTransition = takeTransition;

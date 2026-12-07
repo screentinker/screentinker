@@ -301,6 +301,12 @@ const CAPABILITIES = [
    * 3.2.6 kept cycling its cached playlist behind the card. In NO baseline: only a build that
    * actually holds the suspension may claim it. */
   'player.suspend_hold',
+  /* A vision-mixer take's shader transition (routes/mixer.js takeTransition): the player switches at
+   * once on cut_now, plays the first item's transition marked `take` ONCE, then puts the item's own
+   * transition back, and never caches it. Declared by the web player (and so the shells that load
+   * it) when its transition runtime loaded. In NO baseline: a player that does not know the mark
+   * would play it on every round, so it is only sent to a player that says it can. */
+  'playback.take_transition',
 ];
 
 const CAP_SET = new Set(CAPABILITIES);

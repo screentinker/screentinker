@@ -243,6 +243,121 @@ test('a take accepts the known transitions within a sane rate and refuses the re
   assert.deepEqual((await call('GET', '/api/mixer', A.jwt)).body.transitions, ['cut', 'fade', 'flash', 'wipe']);
 });
 
+// ── shader transitions on a take ─────────────────────────────────────────────────────────────────
+/** A screen with a live device socket; `payloads` collects what the server pushes to it. */
+async function liveScreen(o, name, capabilities) {
+  const id = crypto.randomUUID(), token = crypto.randomBytes(16).toString('hex');
+  db.prepare(`INSERT INTO devices (id, name, status, workspace_id, user_id, device_token, client_type, created_at) VALUES (?, ?, 'online', ?, ?, ?, 'web', strftime('%s','now'))`)
+    .run(id, name, o.wsId, o.userId, token);
+  const ioClient = require('socket.io-client');
+  const sock = ioClient(`${BASE}/device`, { transports: ['websocket'], reconnection: false, forceNew: true });
+  const out = { id, sock, payloads: [] };
+  sock.on('device:playlist-update', (p) => out.payloads.push(p));
+  await new Promise((resolve) => {
+    sock.on('connect', () => sock.emit('device:register', { device_id: id, device_token: token, device_info: { app_version: 'test', ...(capabilities ? { capabilities } : {}) } }));
+    sock.on('device:registered', resolve);
+    setTimeout(resolve, 4000);
+  });
+  await sleep(300);
+  return out;
+}
+const waitFor = async (fn, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await sleep(50); } return fn(); };
+function customShader(o, shaderId, name) {
+  db.prepare(`INSERT INTO custom_shaders (id, workspace_id, shader_id, name, source, params, created_at) VALUES (?, ?, ?, ?, ?, ?, strftime('%s','now'))`)
+    .run(crypto.randomUUID(), o.wsId, shaderId, name, '// ' + name + '\nvec4 transition(vec2 uv) { return mix(getFromColor(uv), getToColor(uv), progress); }',
+      JSON.stringify([{ name: 'glow', default: 0.5, min: 0, max: 1 }]));
+}
+
+test('the desk lists the shader transitions: the shipped ones, then this workspace\'s own, never another\'s', async () => {
+  customShader(A, 'custom-alpha-glow', 'Alpha glow');
+  customShader(B, 'custom-beta-glow', 'Beta glow');
+  const a = (await call('GET', '/api/mixer', A.jwt)).body.shaders;
+  const manifest = require('../../shared/Transitions/manifest.json');
+  assert.deepEqual(a.filter((x) => !x.custom).map((x) => [x.id, x.name]), manifest.map((m) => [m.id, m.name]));
+  assert.ok(a.some((x) => x.id === 'custom-alpha-glow' && x.name === 'Alpha glow' && x.custom));
+  assert.ok(!a.some((x) => x.id === 'custom-beta-glow'), 'not another workspace\'s shader');
+});
+
+test('a shader take is validated like a transition widget: unknown and other workspaces\' shaders are refused', async () => {
+  const s = screen(A, 'ShaderV'), p = await playlist(A, 'ShaderV');
+  for (const transition of [{ type: 'shader', shader: 'NoSuchShader' }, { type: 'shader' }, { type: 'shader', shader: 'custom-beta-glow' }, { type: 'shader', shader: 'Crossfade', ms: 'slow' }]) {
+    assert.equal((await call('POST', '/api/mixer/take', A.jwt, { device_ids: [s], playlist_id: p, transition })).status, 400, JSON.stringify(transition));
+  }
+  const ok = await call('POST', '/api/mixer/take', A.jwt, { device_ids: [s], playlist_id: p, transition: { type: 'shader', shader: 'custom-alpha-glow', ms: 900 } });
+  assert.equal(ok.status, 200, ok.text);
+  assert.deepEqual(ok.body.transition, { shader: 'custom-alpha-glow', ms: 900 });
+  const clamped = await call('POST', '/api/mixer/take', A.jwt, { device_ids: [s], playlist_id: p, transition: { type: 'shader', shader: 'Crossfade', ms: 60000 } });
+  assert.deepEqual(clamped.body.transition, { shader: 'Crossfade', ms: 3000 }, 'the length is clamped to the players\' range');
+});
+
+test('a shader take reaches the screen on the first item only, clamped, marked to play once, and only on that push', async () => {
+  const scr = await liveScreen(A, 'ShaderLive', ['playback.image', 'playback.transitions', 'playback.take_transition']);
+  const old = await liveScreen(A, 'ShaderOld', ['playback.image', 'playback.transitions']);
+  try {
+    const p = await playlist(A, 'ShaderPush');
+    const cid = crypto.randomUUID();
+    db.prepare(`INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec) VALUES (?, ?, ?, 'b.png', 'b.png', 'image/png', 10, 10)`).run(cid, A.userId, A.wsId);
+    assert.equal((await call('POST', `/api/playlists/${p}/items`, A.jwt, { content_id: cid })).status, 201);
+    const pub = await call('POST', `/api/playlists/${p}/publish`, A.jwt, {});
+    assert.ok(pub.status < 300, pub.text);
+    const n = scr.payloads.length, o0 = old.payloads.length;
+    const r = await call('POST', '/api/mixer/take', A.jwt, { device_ids: [scr.id, old.id], playlist_id: p,
+      transition: { type: 'shader', shader: 'Crossfade', ms: 50, params: { ease: 9, dipToBlack: -4, evil: 'x' } } });
+    assert.equal(r.status, 200, r.text);
+    const pushed = await waitFor(() => scr.payloads.slice(n).find((x) => x.cut_now));
+    assert.ok(pushed, 'the take was pushed with cut_now');
+    const [first, second] = pushed.assignments;
+    assert.deepEqual(first.transition, { effects: [{ shader: 'Crossfade', params: { ease: 1, dipToBlack: 0 } }], durationMs: 150, take: true, after: null },
+      'resolved like a widget: params clamped to the manifest, unknown ones dropped, length clamped to 150..3000');
+    assert.ok(!second.transition, 'only the first item the screen shows carries it');
+    assert.ok(!pushed.take_fx, 'a shader take is not also a cover transition');
+    const oldPush = await waitFor(() => old.payloads.slice(o0).find((x) => x.cut_now));
+    assert.ok(oldPush && !oldPush.assignments.some((x) => x.transition && x.transition.take),
+      'a player that does not declare playback.take_transition gets the take as before, without it (it would replay it every round)');
+    // The next ordinary push of the same playlist (what a reconnect or a refresh sends) does not carry it.
+    const m = scr.payloads.length;
+    await call('POST', '/api/mixer/take', A.jwt, { device_ids: [scr.id], playlist_id: p });
+    const plain = await waitFor(() => scr.payloads[m]);
+    assert.ok(plain && !plain.assignments.some((x) => x.transition && x.transition.take), 'no later push replays it');
+    // A custom shader goes with its source.
+    const k = scr.payloads.length;
+    await call('POST', '/api/mixer/take', A.jwt, { device_ids: [scr.id], playlist_id: p, transition: { type: 'shader', shader: 'custom-alpha-glow', ms: 700 } });
+    const custom = await waitFor(() => scr.payloads[k]);
+    assert.equal(custom.assignments[0].transition.effects[0].shader, 'custom-alpha-glow');
+    assert.match(custom.custom_shaders['custom-alpha-glow'], /Alpha glow/);
+  } finally { for (const x of [scr, old]) { try { x.sock.close(); } catch { /* */ } } }
+});
+
+test('takeTransition marks the first item only, leaves a layout of zones as a cut, and changes nothing it was given', () => {
+  const { takeTransition } = require('../routes/mixer');
+  const own = { effects: [{ shader: 'Etch', params: {} }], durationMs: 800 };
+  const given = { assignments: [{ content_id: 'a', transition: own }, { content_id: 'b', transition: own }], custom_shaders: { x: '1' } };
+  const snapshot = JSON.stringify(given);
+  const tx = { effects: [{ shader: 'Crossfade', params: { ease: 1, dipToBlack: 0 } }], durationMs: 600 };
+  const out = takeTransition(given, tx, { y: '2' });
+  assert.equal(JSON.stringify(given), snapshot, 'the payload it was handed is not changed');
+  assert.deepEqual(out.assignments[0].transition, { ...tx, take: true, after: own }, 'the item\'s own transition is kept to come back after');
+  assert.equal(out.assignments[1].transition, own, 'the rest are as published');
+  assert.deepEqual(out.custom_shaders, { x: '1', y: '2' });
+  const zoned = { layout: { zones: [{ id: 'z1' }, { id: 'z2' }] }, assignments: [{ content_id: 'c', zone_id: 'z1' }] };
+  assert.equal(takeTransition(zoned, tx, null), zoned, 'several zones: a cut, as the GL effects are fullscreen only');
+});
+
+test('the web player plays a take\'s shader transition once, keeps it out of its cache, and declares it can', () => {
+  for (const f of ['index.html', 'legacy.html']) {
+    const player = fs.readFileSync(path.join(__dirname, '..', 'player', f), 'utf8');
+    const at = player.indexOf('function takeTransitionsSettle');
+    assert.ok(at > 0, f);
+    const settle = player.slice(at, player.indexOf('function playCurrentItem', at));
+    assert.match(settle, /it === current && !t\.shown/, `${f}: played into the item the take landed on, once`);
+    assert.match(settle, /t\.after/, `${f}: then the item's own transition is back`);
+    assert.match(player, /takeTransitionsSettle\(item\);\s*renderContent\(item\);/, `${f}: settled before each item renders`);
+    const cache = player.slice(player.indexOf('function savePlaylistCache'), player.indexOf('function loadPlaylistCache'));
+    assert.match(cache, /transition\.take/, `${f}: never cached`);
+    assert.match(player, /caps\.push\(['"]playback\.take_transition['"]\)/, `${f}: declared, so the server sends it`);
+  }
+});
+
 test('the web player runs a transition as a cover under the graphics layer, once, and fails open', () => {
   for (const f of ['index.html', 'legacy.html']) {
     const player = fs.readFileSync(path.join(__dirname, '..', 'player', f), 'utf8');

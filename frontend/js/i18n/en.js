@@ -949,6 +949,8 @@ export default {
   'mixer.bus_pgm_on': '{name} is on Program',
   'mixer.bus_pvw_tip': 'Put {name} in Preview',
   'mixer.tbar': 'Transition fader',
+  'mixer.tx_shaders': 'Shaders',
+  'mixer.tx_shader_tip': '{name}: a shader transition, played by screens running the web player on a full-screen item. Other screens and streams cut.',
   'mixer.tbar_tip': 'Transition fader: pull it all the way through to take Preview to air with the selected transition. The faster the pull, the shorter the transition.',
   'mixer.tally': 'Tally',
   'mixer.live': 'Live',

@@ -158,6 +158,7 @@ describe content rendering. They are informational, and shown to the operator in
 | `playback.transitions` — full screen | ✅ `TransitionCompositor` (one full-screen GL overlay): image↔image and image/local video↔local video wipe; into or out of a widget, bundle, YouTube, stream or live input it cuts | ⚠️ declared only when the bundle loads (`transitionRuntimeReady()`) — a failed load hard-cuts rather than breaking playback | ✅ `transitions.js` | ⚠️ composites DOM over video; with hwz it may be **invisible over video** and degrade to a hard cut | ✅ the shared GLSL wrapped for Qt 6 (GLSL-4.40 reserved words renamed) and baked with `qsb`: all 15 bake on Bookworm arm64, and VanEck ran on an OpenGL scene graph (e2e). On a **software** scene graph (no GPU) it crossfades instead — never the black frames ShaderEffect gives there. ❓ not yet seen on a Pi's V3D | ✅ as Pi — shared engine (the same baked shaders); ❓ not yet seen on a Windows GPU (D3D11 RHI) |
 | `playback.transitions` — in layout zones | ✅ `ZoneManager` + `ZoneTransitionEngine`: every zone plays its own transition concurrently (one shared GL thread, a TextureView per zone wipe). Same media rule as full screen. Missing shader → GL crossfade; more than 4 GL zone wipes at once (2 on low-RAM / <2.5 GB devices) → a view crossfade; not started in 1.2 s → cut. Emulator: 4 concurrent wipes on a rotated stage, image↔video, layout switch mid-wipe. ❓ not yet seen on a Fire TV Stick | ❌ zones cut (the transition is ignored) | ❌ zones cut | ❌ zones cut (inherits the web player) | ✅ each zone `Surface` has its own `TransitionRunner` (live snapshots, so widgets wipe too); missing/uncompiled shader → crossfade | ✅ as Pi — shared engine |
 | `playback.pip` | ✅ `PipOverlay` | ✅ `#pipContainer` | ✅ `pip-overlay.js` | ⚠️ same hwz caveat as transitions | ✅ `PipLayer.qml` (Android geometry) | ✅ as Pi — shared engine |
+| `playback.take_transition` (a mixer take with a shader transition) | ❌ not declared. No `cut_now` handling (read in code): the take arrives without the shader and plays at the next item, as before | ✅ declared when the transition runtime loaded: switches at once on `cut_now`, plays the shader into the first item once, then the item's own transition is back; never cached. Headless-Chrome e2e on a paired player (PixelSort and Crossfade drawn over 2.5 s; the cached copy and the next showing are clean) | ❌ not declared. Tizen's own player has no `cut_now` (read in code) | ⚠️ declared (it is the web player); the hwz caveat of transitions applies; not run on hardware | ❌ not declared. No `cut_now` in the native engine (read in code) | ❌ as Pi |
 | `playback.bundle` | ✅ WebView, `playItem` + `ZoneManager` | ✅ `renderBundleBuffered`, server-flattened document | ✅ `renderBundle` + zone branch | ✅ inherits the web player | ✅ server-flattened render, cached on disk (24 MB) like Android's `BundleCache` | ✅ as Pi — shared engine |
 | bundle skip, `screentinker:skip` (#649; no capability: nothing on the dashboard depends on it) | ⚠️ full screen only: `BundleSkip.inject` + `STBundleSkip` bridge, token per mount (JVM-tested); zone bundles load by URL and play their duration | ✅ full screen + zones (headless-Chrome e2e with real zips) | ✅ full screen + zones (`player.js` in the vm harness); ❓ not on a panel | ✅ inherits the web player; ❓ not run on hardware | ⚠️ from the cached render only (not a bundle's first, uncached play): console bridge + token (pytest) | ⚠️ as Pi — shared engine |
 
@@ -178,6 +179,17 @@ whose long edge is at most 960. What wipes there:
 
 Players that ignore zone transitions simply cut, so no capability gates them: the server sends
 the same payload either way.
+
+**Mixer takes with a shader transition.** A take on the vision mixer can use a shader
+(`POST /api/mixer/take` with `{ type: 'shader', shader, ms }`, server/routes/mixer.js). The server
+resolves it as a transition widget is (`resolveTransitionConfig`: manifest first, then the
+workspace's own shaders, params clamped, 150 to 3000 ms) and puts it on the first item of the pushed
+payload, marked `take` with the item's own transition in `after`. It is sent only to a screen that
+declares `playback.take_transition`, because a player that does not know the mark would play it on
+every round of the playlist; every other screen gets the take as before (`cut_now`, no shader).
+Full screen only: a layout of several zones, and a stream output, take it as a cut. Vega loads the
+web player, so it declares it and plays image→image takes (a `<video>` boundary hard-cuts there);
+not run on a stick.
 
 `playback.bundle` is an uploaded HTML bundle (`.wgt` / `.zip`) played as a playlist item. It means
 the player can **mount** one — today that is the server's flattened single-document render at

@@ -36,7 +36,7 @@ let section = 'desk';         // which page of the desk: desk (everything), audi
 const SECTIONS = ['desk', 'audio', 'cameras', 'graphics', 'streams'];
 let cued = null;             // the scene waiting on TAKE, if one was recalled
 // The transition TAKE uses, remembered in this browser: { type: cut|fade|flash|wipe, ms }.
-let tx = (() => { try { const v = JSON.parse(localStorage.getItem('st_mixer_tx') || 'null'); if (v && typeof v.type === 'string' && Number(v.ms) >= 200) return { type: v.type, ms: Number(v.ms) }; } catch { /* default */ } return { type: 'cut', ms: 600 }; })();
+let tx = (() => { try { const v = JSON.parse(localStorage.getItem('st_mixer_tx') || 'null'); if (v && typeof v.type === 'string' && Number(v.ms) >= 200) return { type: v.type, ms: Number(v.ms), ...(v.type === 'shader' && typeof v.shader === 'string' ? { shader: v.shader } : {}) }; } catch { /* default */ } return { type: 'cut', ms: 600 }; })();
 const RATES = [300, 600, 1000, 2000];
 const FIXED = ['programme', 'bed', 'mic', 'line', 'net', 'net2', 'pads'];
 /** The guests of a stream who have a strip on its console (all of them, while they are here). */
@@ -593,7 +593,9 @@ let pgmFx = null;            // the transition the Program monitor should show f
 let tbarAt = 0;              // where the T-bar rests: 0 or 100. Pulling it to the other end takes.
 const TX_MS_MIN = 200, TX_MS_MAX = 3000;     // the transition lengths POST /api/mixer/take accepts (routes/mixer.js)
 /** The T-bar's caption: the selected transition, and how long it lasts (a cut has no length). */
-const tbarCaption = (ms) => (tx.type === 'cut' ? t('mixer.tx.cut') : `${t('mixer.tx.' + tx.type)} ${(ms / 1000).toFixed(1)} s`);
+const tbarCaption = (ms) => (tx.type === 'cut' ? t('mixer.tx.cut') : `${txName()} ${(ms / 1000).toFixed(1)} s`);
+/** The selected transition's name: a quick key's word, or a shader's own name. */
+const txName = () => (tx.type === 'shader' ? (((state && state.shaders) || []).find((x) => x.id === tx.shader) || {}).name || tx.shader : t('mixer.tx.' + tx.type));
 let clockTimer = null;
 const MV_MAX = 8;            // the multiview shows this many sources (each is a running preview player)
 /*
@@ -784,16 +786,30 @@ function draw(root) {
   root.querySelector('#mxPvwLabel').innerHTML = `<span class="mx-mon-tag"><span class="mx-lamp mx-lamp-pvw"></span>${esc(t('mixer.preview'))}</span><span class="mx-mon-chip${pvw || scene ? '' : ' is-empty'}">${esc(pvw ? sourceName(pvw) : scene ? scene.name : t('mixer.nothing_selected'))}</span>`;
   root.querySelector('#mxPgmLabel').innerHTML = `<span class="mx-mon-tag"><span class="mx-lamp mx-lamp-pgm"></span>${esc(t('mixer.program'))}</span><span class="mx-live-badge" id="mxLiveBadge" ${live ? '' : 'hidden'}>${esc(t('mixer.live'))}</span><span class="mx-mon-chip mx-mon-chip-pgm${pgm ? '' : ' is-empty'}">${esc(pgm ? `${pgm.name}${pgm.playlist_name ? ': ' + pgm.playlist_name : ''}` : t('mixer.nothing_selected'))}</span>`;
   const canTake = !!((pvw || scene) && outputs.size);
+  const shaders = state.shaders || [];
+  // A shader that is no longer offered (a custom one deleted) falls back to a cut.
+  if (tx.type === 'shader' && !shaders.some((x) => x.id === tx.shader)) tx = { type: 'cut', ms: tx.ms };
+  const shaderScroll = (root.querySelector('.mx-tx-shaders') || {}).scrollTop || 0;
   // security-ok(dom-html-sink): fixed markup; every text and attribute is esc()'d, the rest are numbers (RATES) and fixed class names
   root.querySelector('#mxTakeCol').innerHTML = `
           <span class="mx-dk-head">${esc(t('mixer.transition'))}</span>
-          <div class="mx-tx" role="radiogroup" aria-label="${esc(t('mixer.transition'))}">
-            ${(state.transitions || ['cut']).map((k) => `<button type="button" role="radio" class="mx-tx-key${tx.type === k ? ' is-on' : ''}" aria-checked="${tx.type === k}" data-tx="${esc(k)}">${esc(t(`mixer.tx.${k}`))}</button>`).join('')}
+          <div class="mx-tx-group" role="radiogroup" aria-label="${esc(t('mixer.transition'))}">
+            <div class="mx-tx">
+            ${(state.transitions || ['cut']).map((k) => `<button type="button" role="radio" class="mx-tx-key${tx.type === k ? ' is-on' : ''}" aria-checked="${tx.type === k}" data-tx="${esc(k)}"><span class="mx-dk-t">${esc(t(`mixer.tx.${k}`))}</span></button>`).join('')}
+            </div>
+            ${shaders.length ? `<span class="mx-tx-sub">${esc(t('mixer.tx_shaders'))}</span>
+            <div class="mx-tx mx-tx-shaders">${shaders.map((x) => { const on = tx.type === 'shader' && tx.shader === x.id; return `<button type="button" role="radio" class="mx-tx-key mx-tx-shader${on ? ' is-on' : ''}" aria-checked="${on}" data-tx="shader" data-shader="${esc(x.id)}" aria-label="${esc(t('mixer.tx_shader_tip', { name: x.name }))}" title="${esc(t('mixer.tx_shader_tip', { name: x.name }))}"><span class="mx-dk-t">${esc(x.name)}</span></button>`; }).join('')}</div>` : ''}
           </div>
           <label class="mx-tx-rate${tx.type === 'cut' ? ' is-off' : ''}">${esc(t('mixer.tx_rate'))}
             <select class="input" id="mxTxRate" ${tx.type === 'cut' ? 'disabled' : ''}>${RATES.map((r) => `<option value="${r}"${r === tx.ms ? ' selected' : ''}>${(r / 1000).toFixed(1)} s</option>`).join('')}</select></label>
           <button type="button" class="btn mx-take" id="mxTake" ${canTake ? '' : 'disabled'}>${esc(t('mixer.take'))}</button>
           <div class="mx-take-hint">${esc(outputs.size ? t('mixer.to_n_screens', { n: outputs.size }) : t('mixer.pick_output'))}${scene ? `<br><b>${esc(t('mixer.scene_cued', { name: scene.name }))}</b>` : ''}</div>`;
+  const shList = root.querySelector('.mx-tx-shaders');
+  if (shList) {
+    shList.scrollTop = shaderScroll;
+    const lit = shList.querySelector('.is-on');
+    if (lit && (lit.offsetTop < shList.scrollTop || lit.offsetTop + lit.offsetHeight > shList.scrollTop + shList.clientHeight)) shList.scrollTop = lit.offsetTop - 4;
+  }
   multiview(root, pgm);
   // security-ok(dom-html-sink): busesHtml() esc()s every source, screen, stream and scene name and id; the rest is fixed markup
   root.querySelector('#mxBuses').innerHTML = busesHtml(pgm);
@@ -1004,7 +1020,7 @@ async function take(root, direct, ms) {
     const color = (root.querySelector('#mxC') || {}).value || undefined;
     const len = ms || tx.ms;
     const r = await call('/mixer/take', { method: 'POST', body: JSON.stringify({ device_ids: screenIds, stream_ids: streamIds, playlist_id: src,
-      transition: direct ? { type: 'cut', ms: tx.ms } : { type: tx.type, ms: len, color } }) });
+      transition: direct ? { type: 'cut', ms: tx.ms } : tx.type === 'shader' ? { type: 'shader', shader: tx.shader, ms: len } : { type: tx.type, ms: len, color } }) });
     for (const tk of r.streams || []) { const s = streams().find((x) => x.id === tk.stream_id); if (s) { s.playlist_id = r.playlist.id; s.playlist_name = r.playlist.name; } }
     const n = (r.taken || []).length + (r.streams || []).length, skipped = (r.skipped || []).length;
     showToast(skipped ? t('mixer.toast.taken_skipped', { n, name: r.playlist.name, skipped }) : t('mixer.toast.taken', { n, name: r.playlist.name }), n ? 'success' : 'warning');
@@ -1012,7 +1028,8 @@ async function take(root, direct, ms) {
     if (n) markOnAir();
     if (!direct) {
       // Flip-flop: what was on Program is now in Preview, one key press from going back.
-      if (tx.type !== 'cut') pgmFx = { type: tx.type, ms: len, color };
+      // The Program monitor shows the cover transitions; a shader take is played by the screens themselves.
+      if (tx.type !== 'cut' && tx.type !== 'shader') pgmFx = { type: tx.type, ms: len, color };
       if (cutBackTo && state.sources.some((s) => s.id === cutBackTo)) pvw = cutBackTo;
       if (scene) { await applyScene(root, scene); cued = null; }
     }
@@ -1350,7 +1367,7 @@ function bind(root) {
     tbar.addEventListener('keydown', (e) => { if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) { e.preventDefault(); if (!e.repeat) through(tx.ms); } });
   }
   const keepTx = () => { try { localStorage.setItem('st_mixer_tx', JSON.stringify(tx)); } catch { /* this page only */ } };
-  root.querySelectorAll('[data-tx]').forEach((b) => b.addEventListener('click', () => { tx = { ...tx, type: b.dataset.tx }; keepTx(); draw(root); }));
+  root.querySelectorAll('[data-tx]').forEach((b) => b.addEventListener('click', () => { tx = { type: b.dataset.tx, ms: tx.ms, ...(b.dataset.tx === 'shader' ? { shader: b.dataset.shader } : {}) }; keepTx(); draw(root); }));
   const rate = root.querySelector('#mxTxRate'); if (rate) rate.addEventListener('change', () => { tx = { ...tx, ms: Number(rate.value) }; keepTx(); const cap = root.querySelector('#mxTbarCap'); if (cap) cap.textContent = tbarCaption(tx.ms); });
   root.querySelectorAll('[data-gfx]').forEach((b) => b.addEventListener('click', () => key(root, b.dataset.gfx)));
   const cl = root.querySelector('#mxClear'); if (cl) cl.addEventListener('click', clearGfx);

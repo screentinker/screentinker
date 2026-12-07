@@ -1005,7 +1005,10 @@
     }
     const PLAYLIST_CACHE_KEY = 'rd_playlist_cache' + SCREEN_SUFFIX;
     function savePlaylistCache(items) {
-      try { localStorage.setItem(PLAYLIST_CACHE_KEY, JSON.stringify(items)); } catch {}
+      // A vision-mixer take's one-off transition (see takeTransitionsSettle) is never kept: a reload
+      // replaying it would be a take nobody made.
+      const own = (it) => (it && it.transition && it.transition.take ? Object.assign({}, it, { transition: it.transition.after || undefined }) : it);
+      try { localStorage.setItem(PLAYLIST_CACHE_KEY, JSON.stringify(Array.isArray(items) ? items.map(own) : items)); } catch {}
     }
     function loadPlaylistCache() {
       try { return JSON.parse(localStorage.getItem(PLAYLIST_CACHE_KEY) || '[]'); } catch { return []; }
@@ -6459,6 +6462,9 @@
       try {
         if (typeof transitionRuntimeReady === 'function' && transitionRuntimeReady()) {
           caps.push('playback.transitions');
+          // The mixer's one-off take transition: switched at once on cut_now and played once
+          // (takeTransitionsSettle), so the server may send it to this player.
+          if (typeof takeTransitionsSettle === 'function') caps.push('playback.take_transition');
         }
       } catch (e) { /* bundle absent: hard cuts, and we do not claim the capability */ }
 
@@ -8044,6 +8050,20 @@
       }
     }
 
+    /*
+     * A vision-mixer take with a shader transition (server/routes/mixer.js takeTransition) arrives as
+     * the first item's `transition`, marked `take`, with the item's own transition in `after`. It
+     * plays once, into the item the take lands on. Any other item carrying one (the take landed on
+     * another item) and that item from its second showing on get their own transition back.
+     */
+    function takeTransitionsSettle(current) {
+      for (const it of playlist) {
+        const t = it && it.transition;
+        if (!t || !t.take) continue;
+        if (it === current && !t.shown) { t.shown = true; continue; }
+        if (t.after) it.transition = t.after; else delete it.transition;
+      }
+    }
     function playCurrentItem() {
       // Suspended: nothing plays and no play is logged (wall sync, group tick, viewer join all land here).
       if (typeof accountSuspension !== 'undefined' && accountSuspension) { isPlaying = false; return; }
@@ -8106,6 +8126,8 @@
         });
       }
 
+      // typeof: playCurrentItem is extracted on its own by the playback tests.
+      if (typeof takeTransitionsSettle === 'function') takeTransitionsSettle(item);
       renderContent(item);
 
       // #239: the dashboard's "3 of 7" follows the player's own advance, not just operator presses,
