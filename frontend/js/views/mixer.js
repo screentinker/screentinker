@@ -1,18 +1,25 @@
 /*
  * The vision mixer: run your screens like a live channel.
  *
- * Laid out as a production desk, left to right the way one is used:
+ * Laid out as a production desk: two monitors, and under them a control surface.
  *
- *   PREVIEW  what you are about to put on air (the real player, rendering the chosen playlist)
- *   PROGRAM  what the first selected screen is showing right now (its own playlist, rendered)
- *   SOURCES  a bank of keys, one per playlist. Pressing one puts it in Preview. Nothing changes on
- *            any screen until TAKE.
- *   OUTPUTS  a bank of keys, one per screen, with its tally. Select the screens the next TAKE
- *            goes to; a group key selects its members.
- *   TAKE     puts Preview on the selected screens, now (POST /api/mixer/take). What was on
- *            Program drops into Preview, so TAKE again cuts back: the mixer's flip-flop.
- *   GRAPHICS lower third, crawl, bug and title card, keyed over the selected screens through the
- *            overlay the players already have (POST /api/pip), and CLEAR to take them off.
+ *   PREVIEW    what you are about to put on air (the real player, rendering the chosen playlist)
+ *   PROGRAM    what the first selected output is showing right now (its own playlist, rendered)
+ *   MULTIVIEW  a small live picture of each of the first sources (the same preview player). Pressing
+ *              one puts it in Preview.
+ *   PGM bus    a key per source; the one on Program is lit red. Pressing another cuts it straight to
+ *              the selected outputs (the same take, with a cut, leaving Preview alone).
+ *   PVW bus    a key per source (1 to 9 on the keyboard). Pressing one puts it in Preview. Nothing
+ *              changes on any screen until TAKE.
+ *   OUT bus    a key per screen and stream, with its tally: the outputs the next TAKE goes to.
+ *   TAKE       puts Preview on the selected outputs, now (POST /api/mixer/take), with the chosen
+ *              transition. What was on Program drops into Preview, so TAKE again cuts back: the
+ *              mixer's flip-flop. The T-bar does the same TAKE when it is pulled all the way through
+ *              (there is no partial dissolve: the screens switch when the take is made).
+ *   FADERS     the volume of each stream (its master) and of the selected screens, as on the Audio page.
+ *   TALLY      the sources by name, LIVE while Program is on air, and how long it has been there.
+ *   GRAPHICS   lower third, crawl, bug and title card, keyed over the selected screens through the
+ *              overlay the players already have (POST /api/pip), and CLEAR to take them off.
  *
  * Keys: 1 to 9 choose a source, Enter or Space takes, Escape clears graphics.
  * The server does the work and enforces the rules (routes/mixer.js); this is the desk.
@@ -567,6 +574,10 @@ function monitorLevels() {
 }
 // An AudioContext only runs after the person has done something on the page; any click on the desk is that.
 const wakeAudio = () => { if (actx && actx.state === 'suspended') actx.resume().catch(() => {}); };
+// A monitor's player can take the keyboard focus for itself (it is built to run alone on a screen),
+// and then the desk's keys (1 to 9, Enter) stop reaching this page. The pictures cannot be pressed, so
+// the focus is handed back to the desk.
+const keepKeys = () => setTimeout(() => { const a = document.activeElement; if (a && a.matches && a.matches('iframe.mx-frame')) { a.blur(); window.focus(); } }, 0);
 const volumes = new Map();   // screen id -> { level 0..100, muted } as last set from this desk
 let pvw = null;              // playlist id in Preview
 let outputs = new Set();     // selected screen ids
@@ -579,6 +590,40 @@ const call = (path, opts) => api.desk(path, opts);
 let deskRoot = null;         // the desk's container, for a redraw asked for from outside draw()
 let padEdit = null;          // the stream whose pads are being set up
 let pgmFx = null;            // the transition the Program monitor should show for the take just made
+let tbarAt = 0;              // where the T-bar rests: 0 or 100. Pulling it to the other end takes.
+let clockTimer = null;
+const MV_MAX = 8;            // the multiview shows this many sources (each is a running preview player)
+/*
+ * The on-air timer counts from the moment THIS desk took what is on Program. It is kept in this
+ * browser tab only (sessionStorage): the server does not record when a take happened, so a source put
+ * on air from somewhere else, or before this tab was opened, shows no time (--:--:--).
+ */
+let onAirSince = (() => { try { const v = JSON.parse(sessionStorage.getItem('mx_onair') || 'null'); return v && typeof v.key === 'string' && Number(v.at) > 0 ? v : null; } catch { return null; } })();
+const pgmKey = (p) => (p ? `${p.id}:${p.playlist_id || ''}` : '');
+function markOnAir() {
+  const p = onProgram();
+  onAirSince = p && p.playlist_id ? { key: pgmKey(p), at: Date.now() } : null;
+  try { sessionStorage.setItem('mx_onair', JSON.stringify(onAirSince)); } catch { /* this page only */ }
+}
+/** Whether something is really on air: the Program output (a screen online with a source, or a stream that is live), or any live stream. */
+function liveNow() {
+  const p = onProgram();
+  if (streams().some((s) => s.status.state === 'live')) return true;
+  if (!p) return false;
+  return isStream(p) ? p.status.state === 'live' : (p.status === 'online' && !!p.playlist_id);
+}
+const hms = (ms) => { const s = Math.floor(ms / 1000); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':'); };
+/** The tally strip's LIVE light and clock, moved in place once a second (no redraw). */
+function tickClock() {
+  const clock = document.getElementById('mxClock'); if (!clock) return;
+  const live = liveNow(), p = onProgram();
+  const since = live && onAirSince && onAirSince.key === pgmKey(p) ? onAirSince.at : null;
+  const text = since ? hms(Date.now() - since) : '--:--:--';
+  if (clock.textContent !== text) clock.textContent = text;
+  clock.classList.toggle('is-live', !!since);
+  const lamp = document.getElementById('mxOnAir'); if (lamp) lamp.classList.toggle('is-live', live);
+  const badge = document.getElementById('mxLiveBadge'); if (badge) badge.hidden = !live;
+}
 const playlistFeed = (id, tag) => ({ page: `/player?preview=1&playlist=${encodeURIComponent(id)}&orientation=landscape`,
   feed: `/api/playlists/${encodeURIComponent(id)}/preview-payload?orientation=landscape`, key: `${tag}:${id}` });
 /** Shows `src` in a monitor. A monitor that is already running is switched in place, with the
@@ -624,6 +669,81 @@ function tallyOf(s) {
 const cuedScene = () => (cued && state.scenes.find((s) => s.id === cued)) || null;
 const DIRS = [[-1, 1, '↖'], [0, 1, '↑'], [1, 1, '↗'], [-1, 0, '←'], null, [1, 0, '→'], [-1, -1, '↙'], [0, -1, '↓'], [1, -1, '↘']];
 
+/**
+ * The multiview: a small live picture of each of the first sources, played by the same preview player
+ * as the monitors. Built once per list of sources (a redraw must not reload every picture); its lights
+ * are set again on every draw. Pressing a picture puts that source in Preview.
+ */
+function multiview(root, pgm) {
+  const el = root.querySelector('#mxMulti'); if (!el) return;
+  const list = state.sources.slice(0, MV_MAX);
+  const key = list.map((s) => `${s.id}:${s.name}`).join('|');
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    el.style.setProperty('--mv-cols', String(list.length > 6 ? 4 : Math.max(list.length, 4)));
+    el.innerHTML = list.length ? list.map((s, i) => `<button type="button" class="mx-mv" data-mv="${esc(s.id)}" aria-label="${esc(t('mixer.mv_tile', { name: s.name }))}" title="${esc(s.name)}"><span class="mx-mv-pic"></span><span class="mx-mv-name"><b>${i + 1}</b>${esc(s.name)}</span></button>`).join('')
+      + (state.sources.length > MV_MAX ? `<p class="mx-mv-more">${esc(t('mixer.mv_more', { n: MV_MAX }))}</p>` : '')
+      : `<p class="mx-note mx-note-top">${esc(t('mixer.no_sources'))}</p>`;
+    el.querySelectorAll('[data-mv]').forEach((b) => {
+      const f = document.createElement('iframe');
+      f.className = 'mx-frame'; f.title = ''; f.tabIndex = -1; f.setAttribute('aria-hidden', 'true'); f.loading = 'lazy';
+      f.src = playlistFeed(b.dataset.mv, 'mv').page;   // security-ok(url-sink): a fixed same-origin path (/player?preview=1) with the id through encodeURIComponent
+      b.querySelector('.mx-mv-pic').appendChild(f);
+      b.addEventListener('click', () => { pvw = b.dataset.mv; cued = null; draw(root); });
+    });
+  }
+  el.querySelectorAll('[data-mv]').forEach((b) => {
+    const id = b.dataset.mv;
+    b.classList.toggle('is-pvw', id === pvw);
+    b.classList.toggle('is-pgm', !!pgm && pgm.playlist_id === id);
+    b.setAttribute('aria-pressed', String(id === pvw));
+  });
+}
+/** The multiview's pictures are for the eye: whatever their players would sound is kept silent. */
+function muteMultiview() {
+  document.querySelectorAll('.mx-mv iframe').forEach((f) => {
+    let doc = null; try { doc = f.contentDocument; } catch { doc = null; }
+    if (doc) doc.querySelectorAll('video, audio').forEach((m) => { if (!m.muted) m.muted = true; });
+  });
+}
+/** The rows of keys: Program bus, Preview bus, outputs, and the scenes if there are any. */
+function busesHtml(pgm) {
+  const can = outputs.size > 0;
+  const row = (cls, label, group, keys) => `<div class="mx-bus ${cls}" role="group" aria-label="${esc(group)}"><span class="mx-bus-label" aria-hidden="true">${esc(label)}</span><div class="mx-bus-keys">${keys}</div></div>`;
+  if (!state.sources.length && !state.screens.length && !streams().length) return '';
+  const pgmKeys = state.sources.map((s) => {
+    const on = !!pgm && pgm.playlist_id === s.id;
+    const tip = !can ? t('mixer.pick_output') : t(on ? 'mixer.bus_pgm_on' : 'mixer.bus_pgm_tip', { name: s.name });
+    return `<button type="button" class="mx-dk mx-dk-pgm${on ? ' is-lit' : ''}" data-pgmsrc="${esc(s.id)}" aria-pressed="${on}" aria-label="${esc(tip)}" title="${esc(tip)}" ${can ? '' : 'disabled'}>${esc(s.name)}</button>`;
+  }).join('');
+  const pvwKeys = state.sources.map((s, i) => `<button type="button" class="mx-dk mx-dk-pvw${s.id === pvw ? ' is-lit' : ''}" data-src="${esc(s.id)}" aria-pressed="${s.id === pvw}" aria-label="${esc(t('mixer.bus_pvw_tip', { name: s.name }))}" title="${esc(s.name)}">${i < 9 ? `<span class="mx-dk-n">${i + 1}</span>` : ''}${esc(s.name)}</button>`).join('');
+  const outKeys = [...state.screens.map((s) => [s, tallyOf(s)]), ...streams().map((s) => [s, streamTally(s)])].map(([s, tl]) => `<button type="button" class="mx-dk mx-dk-out mx-tally-${tl}${outputs.has(s.id) ? ' is-lit' : ''}" data-out="${esc(s.id)}" aria-pressed="${outputs.has(s.id)}" title="${esc(s.name)}"><span class="mx-dk-tally" aria-hidden="true"></span>${esc(s.name)}</button>`).join('');
+  const sceneKeys = state.scenes.map((s) => `<button type="button" class="mx-dk mx-dk-scene${s.id === cued ? ' is-lit' : ''}" data-scene="${esc(s.id)}" aria-pressed="${s.id === cued}" title="${esc(s.name)}">${esc(s.name)}</button>`).join('');
+  return (state.sources.length ? row('mx-bus-pgm', t('mixer.bus_pgm'), t('mixer.bus_pgm_group'), pgmKeys) + row('mx-bus-pvw', t('mixer.bus_pvw'), t('mixer.bus_pvw_group'), pvwKeys) : '')
+    + (outKeys ? row('mx-bus-out', t('mixer.bus_out'), t('mixer.bus_out_group'), outKeys) : '')
+    + (sceneKeys ? row('mx-bus-scene', t('mixer.bus_scene'), t('mixer.bus_scene_group'), sceneKeys) : '');
+}
+/** The desk's faders: each stream's master and the selected screens' volume, the same controls as on the Audio page. */
+function deskFadersHtml() {
+  const list = [...streams().map((s) => ({ s })), ...state.screens.filter((x) => outputs.has(x.id)).map((d) => ({ d }))].slice(0, 4);
+  if (!list.length) return `<p class="mx-dfaders-none">${esc(t('mixer.faders_none'))}</p>`;
+  return `<div class="mx-dfader-row">${list.map(({ s, d }) => {
+    if (s) {
+      const st = s.audio.mix.master, pk = s.status.audio_peaks || {}, name = t('mixer.fader_master', { name: s.name });
+      return `<div class="mx-dfader${st.muted ? ' is-muted' : ''}"><div class="mx-dfader-track"><div class="mx-meter" aria-hidden="true"><i data-meter="${esc(s.id)}:master" style="height:${meterPct(pk.master || 0)}%"></i></div>
+        <input type="range" class="mx-fader" min="0" max="${Math.round((so.max_level || 1.5) * 100)}" value="${Math.round(st.level * 100)}" data-svol="${esc(s.id)}" data-strip="master" aria-label="${esc(t('mixer.audio_level_of', { name }))}"></div>
+        <span class="mx-dfader-val">${st.muted ? esc(t('mixer.audio_muted')) : Math.round(st.level * 100) + '%'}</span>
+        <button type="button" class="mx-dk mx-dk-mute${st.muted ? ' is-lit' : ''}" data-smute="${esc(s.id)}" data-strip="master" aria-pressed="${!!st.muted}" aria-label="${esc(t('mixer.audio_mute') + ': ' + name)}">${esc(t('mixer.audio_mute'))}</button>
+        <span class="mx-dfader-name" title="${esc(name)}">${esc(s.name)}</span></div>`;
+    }
+    const v = volumes.get(d.id) || { level: 100, muted: false };
+    return `<div class="mx-dfader${v.muted ? ' is-muted' : ''}"><div class="mx-dfader-track"><input type="range" class="mx-fader" min="0" max="100" value="${v.level}" data-vol="${esc(d.id)}" aria-label="${esc(t('mixer.audio_level_of', { name: d.name }))}"></div>
+      <span class="mx-dfader-val">${v.muted ? esc(t('mixer.audio_muted')) : v.level + '%'}</span>
+      <button type="button" class="mx-dk mx-dk-mute${v.muted ? ' is-lit' : ''}" data-mute="${esc(d.id)}" aria-pressed="${v.muted}" aria-label="${esc(t('mixer.audio_mute') + ': ' + d.name)}">${esc(t('mixer.audio_mute'))}</button>
+      <span class="mx-dfader-name" title="${esc(d.name)}">${esc(d.name)}</span></div>`;
+  }).join('')}</div>`;
+}
+
 function draw(root) {
   const pgm = onProgram();
   const scene = cuedScene();
@@ -638,25 +758,53 @@ function draw(root) {
     </div>
     <div class="mx">
       <section class="mx-monitors">
-        <div class="mx-mon mx-pvw"><div class="mx-mon-label" id="mxPvwLabel"></div><div class="mx-screen" id="mxPvwScreen"></div><div class="mx-mon-meter" aria-hidden="true"><i></i></div></div>
-        <div class="mx-take-col" id="mxTakeCol"></div>
-        <div class="mx-mon mx-pgm"><div class="mx-mon-label" id="mxPgmLabel"></div><div class="mx-screen" id="mxPgmScreen"></div><div class="mx-mon-meter" aria-hidden="true"><i></i></div></div>
+        <div class="mx-mon mx-pvw"><div class="mx-bezel"><div class="mx-screen" id="mxPvwScreen"></div><div class="mx-mon-label" id="mxPvwLabel"></div><div class="mx-mon-meter" aria-hidden="true"><i></i></div></div></div>
+        <div class="mx-mon mx-pgm"><div class="mx-bezel"><div class="mx-screen" id="mxPgmScreen"></div><div class="mx-mon-label" id="mxPgmLabel"></div><div class="mx-mon-meter" aria-hidden="true"><i></i></div></div></div>
+      </section>
+      <section class="mx-desk" aria-label="${esc(t('mixer.desk'))}">
+        <div class="mx-desk-top">
+          <div class="mx-desk-left">
+            <div class="mx-multi" id="mxMulti" role="group" aria-label="${esc(t('mixer.multiview'))}"></div>
+            <div class="mx-buses" id="mxBuses"></div>
+          </div>
+          <div class="mx-take-col" id="mxTakeCol"></div>
+          <div class="mx-desk-right" id="mxDeskRight"></div>
+        </div>
+        <div class="mx-tally" id="mxTally"></div>
       </section>
       <div class="mx-rest" id="mxRest"></div>
     </div>`;
   }
   root.querySelector('.mx').dataset.section = section;
   root.querySelector('.page-header h1').textContent = t('mixer.section.' + section);
-  root.querySelector('#mxPvwLabel').innerHTML = `<span class="mx-lamp mx-lamp-pvw"></span>${esc(t('mixer.preview'))}<b>${esc(pvw ? sourceName(pvw) : t('mixer.nothing_selected'))}</b>`;
-  root.querySelector('#mxPgmLabel').innerHTML = `<span class="mx-lamp mx-lamp-pgm"></span>${esc(t('mixer.program'))}<b>${esc(pgm ? `${pgm.name}${pgm.playlist_name ? ': ' + pgm.playlist_name : ''}` : t('mixer.nothing_selected'))}</b>`;
+  const live = liveNow();
+  root.querySelector('#mxPvwLabel').innerHTML = `<span class="mx-mon-tag"><span class="mx-lamp mx-lamp-pvw"></span>${esc(t('mixer.preview'))}</span><span class="mx-mon-chip${pvw || scene ? '' : ' is-empty'}">${esc(pvw ? sourceName(pvw) : scene ? scene.name : t('mixer.nothing_selected'))}</span>`;
+  root.querySelector('#mxPgmLabel').innerHTML = `<span class="mx-mon-tag"><span class="mx-lamp mx-lamp-pgm"></span>${esc(t('mixer.program'))}</span><span class="mx-live-badge" id="mxLiveBadge" ${live ? '' : 'hidden'}>${esc(t('mixer.live'))}</span><span class="mx-mon-chip mx-mon-chip-pgm${pgm ? '' : ' is-empty'}">${esc(pgm ? `${pgm.name}${pgm.playlist_name ? ': ' + pgm.playlist_name : ''}` : t('mixer.nothing_selected'))}</span>`;
+  const canTake = !!((pvw || scene) && outputs.size);
+  // security-ok(dom-html-sink): fixed markup; every text and attribute is esc()'d, the rest are numbers (RATES) and fixed class names
   root.querySelector('#mxTakeCol').innerHTML = `
-          <button type="button" class="btn mx-take" id="mxTake" ${(pvw || scene) && outputs.size ? '' : 'disabled'}>${esc(t('mixer.take'))}</button>
+          <span class="mx-dk-head">${esc(t('mixer.transition'))}</span>
           <div class="mx-tx" role="radiogroup" aria-label="${esc(t('mixer.transition'))}">
             ${(state.transitions || ['cut']).map((k) => `<button type="button" role="radio" class="mx-tx-key${tx.type === k ? ' is-on' : ''}" aria-checked="${tx.type === k}" data-tx="${esc(k)}">${esc(t(`mixer.tx.${k}`))}</button>`).join('')}
           </div>
           <label class="mx-tx-rate${tx.type === 'cut' ? ' is-off' : ''}">${esc(t('mixer.tx_rate'))}
             <select class="input" id="mxTxRate" ${tx.type === 'cut' ? 'disabled' : ''}>${RATES.map((r) => `<option value="${r}"${r === tx.ms ? ' selected' : ''}>${(r / 1000).toFixed(1)} s</option>`).join('')}</select></label>
+          <button type="button" class="btn mx-take" id="mxTake" ${canTake ? '' : 'disabled'}>${esc(t('mixer.take'))}</button>
           <div class="mx-take-hint">${esc(outputs.size ? t('mixer.to_n_screens', { n: outputs.size }) : t('mixer.pick_output'))}${scene ? `<br><b>${esc(t('mixer.scene_cued', { name: scene.name }))}</b>` : ''}</div>`;
+  multiview(root, pgm);
+  // security-ok(dom-html-sink): busesHtml() esc()s every source, screen, stream and scene name and id; the rest is fixed markup
+  root.querySelector('#mxBuses').innerHTML = busesHtml(pgm);
+  // security-ok(dom-html-sink): fixed markup with esc(t()) labels, the number tbarAt, and deskFadersHtml(), which esc()s every name and id
+  root.querySelector('#mxDeskRight').innerHTML = `
+          <div class="mx-tbar-col"><span class="mx-dk-head">${esc(t('mixer.tbar'))}</span>
+            <div class="mx-tbar-slot"><input type="range" class="mx-tbar" id="mxTbar" min="0" max="100" step="1" value="${tbarAt}" aria-label="${esc(t('mixer.tbar_tip'))}" title="${esc(t('mixer.tbar_tip'))}" ${canTake ? '' : 'disabled'}></div></div>
+          <div class="mx-dfaders" role="group" aria-label="${esc(t('mixer.faders'))}"><span class="mx-dk-head">${esc(t('mixer.faders'))}</span>${deskFadersHtml()}</div>`;
+  // security-ok(dom-html-sink): each source name is esc()'d, the labels are esc(t()), the rest is fixed markup
+  root.querySelector('#mxTally').innerHTML = `
+          <div class="mx-tally-names" aria-label="${esc(t('mixer.tally'))}">${state.sources.map((s) => `<span class="mx-tally-src${pgm && pgm.playlist_id === s.id ? ' is-pgm' : ''}${s.id === pvw ? ' is-pvw' : ''}">${esc(s.name)}</span>`).join('')}</div>
+          <span class="mx-onair${live ? ' is-live' : ''}" id="mxOnAir" role="status"><span class="mx-onair-lamp" aria-hidden="true"></span>${esc(t('mixer.live'))}</span>
+          <span class="mx-onair-clock" id="mxClock" role="timer" aria-label="${esc(t('mixer.on_air_timer'))}" title="${esc(t('mixer.on_air_timer'))}">--:--:--</span>`;
+  tickClock();
   monitor(root.querySelector('#mxPvwScreen'), pvw ? playlistFeed(pvw, 'p') : null, t('mixer.pick_source'));
   monitor(root.querySelector('#mxPgmScreen'), !pgm ? null : isStream(pgm) ? (pgm.playlist_id ? playlistFeed(pgm.playlist_id, 's:' + pgm.id) : null)
     : { page: `/player?preview=1&device=${encodeURIComponent(pgm.id)}`, feed: `/api/devices/${encodeURIComponent(pgm.id)}/preview-payload`, key: `d:${pgm.id}:${pgm.playlist_id || ''}` },
@@ -725,16 +873,6 @@ function draw(root) {
           </div>` : ''}
         </div>
         <p class="mx-note">${esc(t(so && so.available && !so.programme_audio && streams().length ? 'mixer.audio_note_no_programme' : 'mixer.audio_note'))}</p>` : `<p class="mx-note mx-note-top">${esc(t('mixer.audio_none'))}</p>`}
-      </section>
-
-      <section class="mx-bank mx-sources">
-        <h3>${esc(t('mixer.sources'))}</h3>
-        <div class="mx-keys">
-          ${state.sources.length ? state.sources.map((s, i) => `
-            <button type="button" class="mx-key mx-src${s.id === pvw ? ' is-pvw' : ''}${pgm && pgm.playlist_id === s.id ? ' is-pgm' : ''}" data-src="${esc(s.id)}" title="${esc(s.name)}">
-              <span class="mx-key-n">${i < 9 ? i + 1 : ''}</span><span class="mx-key-name">${esc(s.name)}</span><span class="mx-key-sub">${esc(t('mixer.n_items', { n: s.items }))}</span>
-            </button>`).join('') : `<p class="mx-note">${esc(t('mixer.no_sources'))}</p>`}
-        </div>
       </section>
 
       <section class="mx-bank mx-outputs">
@@ -835,13 +973,19 @@ function draw(root) {
   bind(root);
 }
 
-async function take(root) {
-  const scene = cuedScene();
-  if ((!pvw && !scene) || !outputs.size) return;
-  if (!pvw) { await applyScene(root, scene); cued = null; if (alive) draw(root); return; }
+/**
+ * TAKE: puts Preview (or a cued scene) on the selected outputs with the chosen transition. With
+ * `direct` (a key on the Program bus), that source is cut straight to the same outputs instead, and
+ * Preview is left as it is.
+ */
+async function take(root, direct) {
+  const scene = direct ? null : cuedScene();
+  const src = direct || pvw;
+  if ((!src && !scene) || !outputs.size) return;
+  if (!src) { await applyScene(root, scene); cued = null; if (alive) draw(root); return; }
   // What is on Program now (a screen showing a stream is live with the stream's source, not its own playlist).
   const before = onProgram();
-  const cutBackTo = before && before.playlist_id && before.playlist_id !== pvw ? before.playlist_id : null;
+  const cutBackTo = !direct && before && before.playlist_id && before.playlist_id !== src ? before.playlist_id : null;
   const btn = root.querySelector('#mxTake');
   if (btn) btn.disabled = true;
   try {
@@ -853,16 +997,20 @@ async function take(root) {
     let followed = null;
     // A screen that cannot show a stream's picture (an older player, offline) takes the source itself, as before.
     if (lead && screenIds.length) { followed = await streamToScreens(lead, screenIds); if (followed) screenIds = followed.skipped.map((x) => x.device_id); }
-    const r = await call('/mixer/take', { method: 'POST', body: JSON.stringify({ device_ids: screenIds, stream_ids: streamIds, playlist_id: pvw,
-      transition: { type: tx.type, ms: tx.ms, color: (root.querySelector('#mxC') || {}).value || undefined } }) });
+    const color = (root.querySelector('#mxC') || {}).value || undefined;
+    const r = await call('/mixer/take', { method: 'POST', body: JSON.stringify({ device_ids: screenIds, stream_ids: streamIds, playlist_id: src,
+      transition: direct ? { type: 'cut', ms: tx.ms } : { type: tx.type, ms: tx.ms, color } }) });
     for (const tk of r.streams || []) { const s = streams().find((x) => x.id === tk.stream_id); if (s) { s.playlist_id = r.playlist.id; s.playlist_name = r.playlist.name; } }
     const n = (r.taken || []).length + (r.streams || []).length, skipped = (r.skipped || []).length;
     showToast(skipped ? t('mixer.toast.taken_skipped', { n, name: r.playlist.name, skipped }) : t('mixer.toast.taken', { n, name: r.playlist.name }), n ? 'success' : 'warning');
     for (const tk of r.taken || []) { const s = state.screens.find((x) => x.id === tk.device_id); if (s) { s.playlist_id = r.playlist.id; s.playlist_name = r.playlist.name; } }
-    // Flip-flop: what was on Program is now in Preview, one key press from going back.
-    if (tx.type !== 'cut') pgmFx = { type: tx.type, ms: tx.ms, color: (root.querySelector('#mxC') || {}).value };
-    if (cutBackTo && state.sources.some((s) => s.id === cutBackTo)) pvw = cutBackTo;
-    if (scene) { await applyScene(root, scene); cued = null; }
+    if (n) markOnAir();
+    if (!direct) {
+      // Flip-flop: what was on Program is now in Preview, one key press from going back.
+      if (tx.type !== 'cut') pgmFx = { type: tx.type, ms: tx.ms, color };
+      if (cutBackTo && state.sources.some((s) => s.id === cutBackTo)) pvw = cutBackTo;
+      if (scene) { await applyScene(root, scene); cued = null; }
+    }
   } catch (err) { showToast(err.message, 'error'); }
   if (alive) draw(root);
 }
@@ -1164,6 +1312,21 @@ function bind(root) {
   const ons = root.querySelector('#mxOnScreens'); if (ons) ons.addEventListener('click', async () => { ons.disabled = true; const p = screenPlan(); if (p.lead && p.ids.length) await streamToScreens(p.lead, p.ids); if (alive) draw(root); });
   const none = root.querySelector('#mxNone'); if (none) none.addEventListener('click', () => { outputs = new Set(); draw(root); });
   const tk = root.querySelector('#mxTake'); if (tk) tk.addEventListener('click', () => take(root));
+  // Program bus: a key cuts its source straight to the selected outputs (the key already lit does nothing).
+  root.querySelectorAll('[data-pgmsrc]').forEach((b) => b.addEventListener('click', () => {
+    const p = onProgram(); if (p && p.playlist_id === b.dataset.pgmsrc) return;
+    take(root, b.dataset.pgmsrc);
+  }));
+  // The T-bar is TAKE by hand: pulled all the way to its other end, it takes (with the chosen
+  // transition) and stays there, ready to be pulled back for the next take. Let go short of the end,
+  // it springs back and nothing happens: the server cannot hold two pictures half mixed. From the
+  // keyboard, an arrow, Page or Home/End key throws it through in one go.
+  const tbar = root.querySelector('#mxTbar');
+  if (tbar) {
+    const through = () => { tbarAt = tbarAt ? 0 : 100; tbar.value = String(tbarAt); take(root); };
+    tbar.addEventListener('change', () => { if (Math.abs(Number(tbar.value) - tbarAt) >= 97) through(); else tbar.value = String(tbarAt); });
+    tbar.addEventListener('keydown', (e) => { if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) { e.preventDefault(); if (!e.repeat) through(); } });
+  }
   const keepTx = () => { try { localStorage.setItem('st_mixer_tx', JSON.stringify(tx)); } catch { /* this page only */ } };
   root.querySelectorAll('[data-tx]').forEach((b) => b.addEventListener('click', () => { tx = { ...tx, type: b.dataset.tx }; keepTx(); draw(root); }));
   const rate = root.querySelector('#mxTxRate'); if (rate) rate.addEventListener('change', () => { tx = { ...tx, ms: Number(rate.value) }; keepTx(); });
@@ -1201,7 +1364,7 @@ export async function render(container, which) {
     try {
       const sig = () => JSON.stringify([state.screens.map((s) => [s.id, s.status, s.playlist_id]), state.sources.length, streams().map((s) => [s.id, s.status.state, s.status.error, s.playlist_id])]);
       const before = sig();
-      if (container.querySelector('#mxStreamForm, #mxSceneForm') || holdTimer || (document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-net], [data-proc], [data-chname], [data-consolen], .mx-fader'))) return;      // someone is typing or steering: leave the desk alone
+      if (container.querySelector('#mxStreamForm, #mxSceneForm') || holdTimer || (document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-net], [data-proc], [data-chname], [data-consolen], .mx-fader, .mx-tbar'))) return;      // someone is typing or steering: leave the desk alone
       state = await load();
       if (sig() !== before && alive) draw(container);
     } catch { /* keep the desk as it is */ }
@@ -1212,7 +1375,9 @@ export async function render(container, which) {
   // stops asking is forgotten by the server, and its guests' live pictures and Talk lines with it.
   guestTimer = setInterval(() => { if (!alive) return; if (document.hidden && ++hiddenTicks % 3) return; guestsRefresh(false); }, 1000);
   monTimer = setInterval(() => { if (alive && !document.hidden) monitorLevels(); }, 100);
+  clockTimer = setInterval(() => { if (alive && !document.hidden) { tickClock(); muteMultiview(); } }, 1000);
   document.addEventListener('pointerdown', wakeAudio);
+  window.addEventListener('blur', keepKeys);
   meterTimer = setInterval(async () => {
     if (!alive || document.hidden || meterBusy || !streams().some((s) => s.status.state !== 'off')) return;
     meterBusy = true;
@@ -1220,7 +1385,7 @@ export async function render(container, which) {
       const { levels } = await call('/stream-out/levels');
       for (const s of streams()) {
         const l = levels[s.id], pk = l ? l.peaks : {};
-        for (const k of stripsOf(s)) { const bar = container.querySelector(`[data-meter="${CSS.escape(s.id + ':' + k)}"]`); if (bar) bar.style.height = meterPct(pk[k] || 0) + '%'; }
+        for (const k of stripsOf(s)) container.querySelectorAll(`[data-meter="${CSS.escape(s.id + ':' + k)}"]`).forEach((bar) => { bar.style.height = meterPct(pk[k] || 0) + '%'; });
         // Which pads are sounding, and how far through each is.
         const sounding = new Map(((l && l.pads) || []).map((p) => [p.pad, p.at]));
         container.querySelectorAll(`[data-padfire="${CSS.escape(s.id)}"]`).forEach((b) => { const n = Number(b.dataset.n); b.classList.toggle('is-on', sounding.has(n)); const bar = b.querySelector('.mx-spad-bar'); if (bar) bar.style.width = Math.round((sounding.get(n) || 0) * 100) + '%'; });
@@ -1243,6 +1408,7 @@ export function cleanup() {
   clearInterval(guestTimer); guestTimer = null;
   // Moving between the desk's own pages keeps the guests' pictures; leaving the desk lets them go.
   setTimeout(() => { if (!alive) { talking.clear(); merged.clear(); for (const gid of [...guestLive.keys()]) liveDrop(gid); listening.clear(); route(); } }, 800);
-  clearInterval(monTimer); monTimer = null; document.removeEventListener('pointerdown', wakeAudio);
+  clearInterval(clockTimer); clockTimer = null;
+  clearInterval(monTimer); monTimer = null; document.removeEventListener('pointerdown', wakeAudio); window.removeEventListener('blur', keepKeys);
   releaseMove();
 }
