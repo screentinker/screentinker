@@ -253,6 +253,8 @@ function sanitizeStored(templateIn, fieldsIn) {
       ...(e.exit ? { exit: e.exit } : {}),
       // "Show when ..." (lib/slide-visibility.js), already in its stored shape. Only when set.
       ...(e.visibleWhen ? { visible_when: e.visibleWhen } : {}),
+      // Element group (editor only). Only when set, so an ungrouped deck keeps its stored shape.
+      ...(e.group ? { group: e.group } : {}),
       ...storedCfg(e),
     })),
   };

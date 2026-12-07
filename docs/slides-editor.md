@@ -17,6 +17,23 @@ PowerPoint does. Everything below applies to decks you build by hand, decks made
 - The layers list under the inspector tabs selects the same way (Shift/Ctrl-click for more
   than one).
 
+## Groups
+
+Group elements that belong together, such as a panel with its label and value, so they move as one.
+
+- Select two or more elements and press **Ctrl/Cmd+G** (or **Group** in the arrange toolbar or the
+  right-click menu). **Ctrl/Cmd+Shift+G** (**Ungroup**) takes the group apart again.
+- **Click** any member to select the whole group, then drag, align, copy or delete it as one.
+- **Alt+click** a member to pick just that one element, for example to edit one text in a group.
+  Clicking it in the layers list does the same. Grouped elements are marked ⧉ in the layers list.
+- Grouping an element that is already in a group merges the two groups. A copy or duplicate of a
+  group is a new group of its own.
+- A selection box picks up a group only when it encloses every member.
+- **Generate slide** (and a sign laid out by **Generate layers**) comes back grouped by region:
+  each panel with its label and value is one group.
+
+Groups only affect the editor; a screen shows the slide exactly the same either way.
+
 ## Moving and resizing
 
 - **Drag** an element to move it. With several selected, they move together.

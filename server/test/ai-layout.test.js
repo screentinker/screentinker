@@ -560,3 +560,18 @@ test('a portrait canvas gets the stacked grid: the scoreboard puts home above aw
   assert.equal(L.detectArchetype('basketball scoreboard').grid, wide.grid, 'no canvas given: the landscape grid, as before');
 });
 
+
+test('a slide made by the planner comes back grouped by region (panel, label and value move as one)', () => {
+  const { layout } = build(slideCtx(), scoreboardFill());
+  const spec = L.toSlide(layout);
+  const els = spec.template.elements;
+  const groupOf = (slot) => (els.find((e) => e.slot === slot) || {}).group;
+  // A region with more than one piece is a group; its pieces share the id.
+  const byGroup = new Map();
+  for (const e of els) if (e.group) byGroup.set(e.group, (byGroup.get(e.group) || 0) + 1);
+  assert.ok(byGroup.size >= 1, 'some regions are grouped');
+  for (const [g, n] of byGroup) assert.ok(n >= 2, `${g} has ${n} member`);
+  for (const e of els) if (e.group) assert.match(e.group, /^[A-Za-z0-9_-]{1,40}$/);
+  // The two scores are in different groups (never one group across regions).
+  assert.ok(!groupOf('home_score') || groupOf('home_score') !== groupOf('away_score'));
+});
