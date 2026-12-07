@@ -249,7 +249,6 @@ function sendArchive(req, res, p, { name, sha256, onFirstByte }) {
       return res.status(416).end();
     }
   }
-  if (start === 0 && onFirstByte) onFirstByte();
   res.set('Referrer-Policy', 'no-referrer');
   res.set('Cache-Control', 'private, no-store');
   res.set('Content-Type', 'application/zip');
@@ -261,7 +260,14 @@ function sendArchive(req, res, p, { name, sha256, onFirstByte }) {
     res.status(206);
     res.set('Content-Range', `bytes ${start}-${end}/${size}`);
   }
-  fs.createReadStream(p, { start, end }).pipe(res);
+  const stream = fs.createReadStream(p, { start, end });
+  stream.on('error', () => {
+    if (res.headersSent) return res.destroy();
+    for (const h of ['Content-Length', 'Content-Range', 'Content-Disposition', 'Content-Type', 'Accept-Ranges', 'X-Export-SHA256']) res.removeHeader(h);
+    res.status(500).end();
+  });
+  if (start === 0 && onFirstByte) stream.once('open', onFirstByte);
+  stream.pipe(res);
 }
 
 module.exports = router;
