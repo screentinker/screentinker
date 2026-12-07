@@ -5649,7 +5649,7 @@ function declaredCapabilities() {
     const shell = typeof ON_BRIGHTSIGN !== "undefined" && ON_BRIGHTSIGN || typeof HOST !== "undefined" && !!HOST && !ios;
     if (rtc && !shell) caps.push("remote.screen_share");
     if (rtc && !shell && SS.tiles === true) caps.push("remote.screen_share_tiles");
-    if (!shell) caps.push("layout.campaign");
+    if (!shell || campaignOnWebos()) caps.push("layout.campaign");
   } catch (e) {
   }
   if (typeof triggerStats === "object" && triggerStats.listeners && triggerStats.listeners.http) {
@@ -9025,9 +9025,19 @@ function showZoneItem(zone, div, items, index, timers = zoneTimers) {
 function campaignActive() {
   return !!(campaign && campaignRun);
 }
+function campaignOnWebos() {
+  try {
+    if (typeof HOST === "undefined" || !HOST || HOST.platform !== "webos") return false;
+    const m = /Chrome\/(\d+)/.exec(navigator.userAgent || "");
+    return !!m && Number(m[1]) >= 68;
+  } catch (e) {
+    return false;
+  }
+}
 function campaignSupported() {
   try {
-    return typeof window !== "undefined" && !(typeof ON_BRIGHTSIGN !== "undefined" && ON_BRIGHTSIGN) && !(typeof HOST !== "undefined" && !!HOST);
+    if (typeof window === "undefined" || typeof ON_BRIGHTSIGN !== "undefined" && ON_BRIGHTSIGN) return false;
+    return !(typeof HOST !== "undefined" && !!HOST) || campaignOnWebos();
   } catch (e) {
     return false;
   }
