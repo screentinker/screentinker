@@ -46,7 +46,10 @@ const MAX_REGIONS = 18;
 const MAX_ITEMS_PER_REGION = 8;
 /* Text and image elements. Decorative panels and accent bars are counted separately. */
 const MAX_CONTENT = 20;
-const MAX_PANELS = 8;
+/* Panels count toward MAX_DESIGN_ELEMENTS too (settle enforces it), so this only stops a runaway
+ * plan. It was 8: a real scoreboard needs 10 (names, quarter, scores, four stat boxes), and the
+ * cap left the last two (the away side) bare. */
+const MAX_PANELS = 12;
 const MAX_ACCENTS = 6;
 const MAX_CRITIQUE_FIXES = 40;
 /*
@@ -157,7 +160,11 @@ function charEm(ch) {
   if (/[iIl.,:;'!|`]/.test(ch)) return 0.28;
   if (/[fjrt()[\]{}\-"/\\]/.test(ch)) return 0.36;
   if (/[mwMW@%&]/.test(ch)) return 0.86;
-  if (/[0-9$#*+=<>?~^_]/.test(ch)) return 0.56;
+  // Digits measured in the slide renderer's own font (Inter, 2026-12-07): "0" is 0.63 em at 400 and
+  // 0.69 at 800. At 0.56 a portrait scoreboard's "00" came out 4% too wide for its box and the
+  // renderer (word-break: break-word) split it onto two lines. 0.66 x the bold factor covers 0.69.
+  if (/[0-9]/.test(ch)) return 0.66;
+  if (/[$#*+=<>?~^_]/.test(ch)) return 0.56;
   if (/[A-Z]/.test(ch)) return 0.68;
   if (/[a-z]/.test(ch)) return 0.53;
   return 0.6;
@@ -222,8 +229,21 @@ const blockHeight = (lines, em, ctx) => lines * em * ctx.lineHeight * ctx.aspect
 const ARCHETYPES = Object.freeze([
   {
     id: 'scoreboard', label: 'sports scoreboard',
-    strong: [/\bscore ?boards?\b/, /\bbasketball\b/, /\bfootball\b/, /\bsoccer\b/, /\bhockey\b/, /\bbaseball\b/, /\bvolleyball\b/, /\brugby\b/, /\bcricket\b/, /\blacrosse\b/, /\bhandball\b/, /\bgame clock\b/, /\bhome (?:vs\.?|v\.?|and|team) away\b/],
+    strong: [/\bscore ?boards?\b/, /\bbasketball\b/, /\bfootball\b/, /\bsoccer\b/, /\bhockey\b/, /\bbaseball\b/, /\bvolleyball\b/, /\brugby\b/, /\bcricket\b/, /\blacrosse\b/, /\bhandball\b/, /\bgame clock\b/, /\bhome (?:vs\.?|v\.?|and|team) away\b/,
+      // Leagues and broadcast words people use for the same thing ("NBA style", "a score bug").
+      /\b(?:nba|wnba|nfl|nhl|mlb|mls|ncaa|euroleague|b\.? ?league|b[123] league)\b/, /\bscore ?bugs?\b/, /\bjumbotron\b/],
     weak: [/\bscores?\b/, /\bhome\b/, /\baway\b/, /\bperiod\b/, /\bquarter\b/, /\binnings?\b/, /\bfouls?\b/, /\btimeouts?\b/, /\bmatch\b/, /\bgame\b/],
+    // A tall screen stacks the teams instead of squeezing three columns side by side (a real 9:16
+    // run left each score in a thin column with empty space above and below).
+    portrait: { rows: [
+      { height: 2, regions: [{ id: 'home_name', width: 1, purpose: 'Home team name' }] },
+      { height: 4, regions: [{ id: 'home_score', width: 1, purpose: 'Home score, the biggest thing on the sign' }] },
+      { height: 1, regions: [{ id: 'home_fouls', width: 1, purpose: 'Home fouls: small label and value' }, { id: 'home_timeouts', width: 1, purpose: 'Home timeouts left: small label and value' }] },
+      { height: 2, regions: [{ id: 'period', width: 1, purpose: 'Period or quarter label and number' }, { id: 'game_clock', width: 2, purpose: 'Game clock' }] },
+      { height: 2, regions: [{ id: 'away_name', width: 1, purpose: 'Away team name' }] },
+      { height: 4, regions: [{ id: 'away_score', width: 1, purpose: 'Away score, the biggest thing on the sign' }] },
+      { height: 1, regions: [{ id: 'away_fouls', width: 1, purpose: 'Away fouls: small label and value' }, { id: 'away_timeouts', width: 1, purpose: 'Away timeouts left: small label and value' }] },
+    ] },
     grid: { rows: [
       { height: 2, regions: [{ id: 'home_name', width: 3, purpose: 'Home team name' }, { id: 'period', width: 2, purpose: 'Period or quarter label and number' }, { id: 'away_name', width: 3, purpose: 'Away team name' }] },
       { height: 5, regions: [{ id: 'home_score', width: 3, purpose: 'Home score, the biggest thing on the sign' }, { id: 'game_clock', width: 2, purpose: 'Game clock' }, { id: 'away_score', width: 3, purpose: 'Away score, the biggest thing on the sign' }] },
@@ -234,6 +254,11 @@ const ARCHETYPES = Object.freeze([
     id: 'menu', label: 'menu board',
     strong: [/\bmenu\b/, /\bmenu ?board\b/, /\bcaf(?:e|é)(?![a-z])/, /\bcoffee\b/, /\brestaurant\b/, /\bbakery\b/, /\bpizz(?:a|eria)\b/, /\bburgers?\b/, /\bdrinks? list\b/, /\bbrunch\b/],
     weak: [/\bprices?\b/, /\bbreakfast\b/, /\blunch\b/, /\bdinner\b/, /\bdrinks?\b/, /\bfood\b/, /\bdishes\b/, /\bspecials?\b/, /\bdesserts?\b/],
+    portrait: { rows: [
+      { height: 1, regions: [{ id: 'title', width: 1, purpose: 'Menu title' }] },
+      { height: 8, regions: [{ id: 'items', width: 1, purpose: 'One column of items, each a name with its price' }] },
+      { height: 1, regions: [{ id: 'footer', width: 1, purpose: 'Short note, e.g. dietary info or hours' }] },
+    ] },
     grid: { rows: [
       { height: 1, regions: [{ id: 'title', width: 1, purpose: 'Menu title' }] },
       { height: 5, regions: [{ id: 'items_left', width: 1, purpose: 'First column of items, each a name with its price' }, { id: 'items_right', width: 1, purpose: 'Second column of items, each a name with its price' }] },
@@ -253,6 +278,12 @@ const ARCHETYPES = Object.freeze([
     id: 'kpi', label: 'KPI or stats board',
     strong: [/\bkpis?\b/, /\bdashboard\b/, /\bmetrics\b/, /\bstats\b/, /\bstatistics\b/, /\bleaderboard\b/, /\bsales figures\b/, /\bscorecard\b/],
     weak: [/\brevenue\b/, /\btargets?\b/, /\bperformance\b/, /\bnumbers\b/, /\bsales\b/, /\bgoals?\b/, /\bcount\b/],
+    portrait: { rows: [
+      { height: 1, regions: [{ id: 'title', width: 1, purpose: 'Board title' }] },
+      { height: 2, regions: [{ id: 'stat_1', width: 1, purpose: 'First figure: label and big value' }, { id: 'stat_2', width: 1, purpose: 'Second figure: label and big value' }] },
+      { height: 2, regions: [{ id: 'stat_3', width: 1, purpose: 'Third figure: label and big value' }, { id: 'stat_4', width: 1, purpose: 'Fourth figure: label and big value' }] },
+      { height: 2, regions: [{ id: 'stat_5', width: 1, purpose: 'Fifth figure: label and big value' }, { id: 'stat_6', width: 1, purpose: 'Sixth figure: label and big value' }] },
+    ] },
     grid: { rows: [
       { height: 1, regions: [{ id: 'title', width: 1, purpose: 'Board title' }] },
       { height: 3, regions: [{ id: 'stat_1', width: 1, purpose: 'First figure: label and big value' }, { id: 'stat_2', width: 1, purpose: 'Second figure: label and big value' }, { id: 'stat_3', width: 1, purpose: 'Third figure: label and big value' }] },
@@ -263,6 +294,12 @@ const ARCHETYPES = Object.freeze([
     id: 'countdown', label: 'event countdown',
     strong: [/\bcount ?down\b/, /\bdays (?:until|to go|left)\b/, /\bopening in\b/, /\blaunch(?:es|ing)? in\b/, /\btime left\b/],
     weak: [/\blaunch\b/, /\bnew year\b/, /\buntil\b/, /\bdays\b/, /\bhours\b/],
+    portrait: { rows: [
+      { height: 2, regions: [{ id: 'event', width: 1, purpose: 'What is being counted down to' }] },
+      { height: 3, regions: [{ id: 'days', width: 1, purpose: 'Days: big value with small label' }] },
+      { height: 2, regions: [{ id: 'hours', width: 1, purpose: 'Hours: big value with small label' }, { id: 'minutes', width: 1, purpose: 'Minutes: big value with small label' }] },
+      { height: 1, regions: [{ id: 'when', width: 1, purpose: 'The date and time of the event' }] },
+    ] },
     grid: { rows: [
       { height: 2, regions: [{ id: 'event', width: 1, purpose: 'What is being counted down to' }] },
       { height: 4, regions: [{ id: 'days', width: 1, purpose: 'Days: big value with small label' }, { id: 'hours', width: 1, purpose: 'Hours: big value with small label' }, { id: 'minutes', width: 1, purpose: 'Minutes: big value with small label' }] },
@@ -273,6 +310,13 @@ const ARCHETYPES = Object.freeze([
     id: 'promo', label: 'promotion or sale',
     strong: [/\bsale\b/, /\b\d{1,2} ?% ?off\b/, /\bdiscount\b/, /\bpromo(?:tion)?\b/, /\bclearance\b/, /\bcoupon\b/, /\bblack friday\b/, /\bbuy one\b/, /\bspecial offer\b/],
     weak: [/\boffer\b/, /\bdeals?\b/, /\bsave\b/, /\bfree\b/, /\blimited time\b/],
+    portrait: { rows: [
+      { height: 1, regions: [{ id: 'eyebrow', width: 1, purpose: 'Short kicker line' }] },
+      { height: 4, regions: [{ id: 'offer', width: 1, purpose: 'The offer itself, very large' }] },
+      { height: 3, regions: [{ id: 'price', width: 1, purpose: 'Price or discount figure' }] },
+      { height: 1, regions: [{ id: 'details', width: 1, purpose: 'One line of detail' }] },
+      { height: 1, regions: [{ id: 'dates', width: 1, purpose: 'When the offer runs' }] },
+    ] },
     grid: { rows: [
       { height: 1, regions: [{ id: 'eyebrow', width: 1, purpose: 'Short kicker line' }] },
       { height: 4, regions: [{ id: 'offer', width: 3, purpose: 'The offer itself, very large' }, { id: 'price', width: 2, purpose: 'Price or discount figure' }] },
@@ -291,8 +335,11 @@ const ARCHETYPES = Object.freeze([
   },
 ]);
 
-/** The archetype a prompt describes, or null. */
-function detectArchetype(prompt) {
+/**
+ * The archetype a prompt describes, or null. With a canvas that is portrait, its grid is the
+ * portrait one (when it has one), so the plan hint and the starter-grid fallback both stack.
+ */
+function detectArchetype(prompt, ctx) {
   const p = String(prompt || '').toLowerCase().slice(0, 500);
   if (!p) return null;
   let best = null;
@@ -302,7 +349,9 @@ function detectArchetype(prompt) {
     for (const re of a.weak) if (re.test(p)) score += 1;
     if (score >= 2 && (!best || score > best.score)) best = { score, a };
   }
-  return best ? { id: best.a.id, label: best.a.label, grid: best.a.grid } : null;
+  if (!best) return null;
+  const tall = ctx && ctx.orientation === 'portrait' && best.a.portrait;
+  return { id: best.a.id, label: best.a.label, grid: tall ? best.a.portrait : best.a.grid };
 }
 
 /* ------------------------------------------------------------------ prompts */
@@ -814,8 +863,33 @@ function pickVictim(layout, fill, ctx) {
  * is dropped as WHOLE elements, lowest priority first, and listed in `dropped`, never cut mid-text.
  * Returns { layout, lint, fill, dropped }. The fill passed in is not modified.
  */
+/*
+ * A row should be symmetric where the layout is: a model often puts the home side's regions on
+ * panels and leaves the mirrored away side bare (a real run: home fouls and timeouts on navy panels,
+ * away fouls and timeouts on the background). So a bare region takes the panel of its MIRROR in the
+ * row (first and last, second and second-to-last, ...). The middle region of an odd row has no
+ * mirror and is never touched, so a deliberately bare centre (a clock floating between two score
+ * panels) and a region with its own colour (an orange "quarter") stay as the model made them. The
+ * contrast check in lintLayout runs after, so text on a new panel is still made readable.
+ */
+function evenRowFills(plan, f) {
+  // A panel the colour of the background is invisible: it is no panel (and frees a slot).
+  const bg = String(f.background || '').toUpperCase();
+  for (const r of Object.values(f.regions || {})) if (r && r.fill && String(r.fill).toUpperCase() === bg) r.fill = null;
+  for (const row of plan.rows || []) {
+    const regs = row.regions.map((g) => f.regions[g.id]);
+    for (let i = 0, j = regs.length - 1; i < j; i++, j--) {
+      const a = regs[i], b = regs[j];
+      if (!a || !b || !a.elements || !a.elements.length || !b.elements || !b.elements.length) continue;
+      if (a.fill && !b.fill) b.fill = a.fill;
+      else if (b.fill && !a.fill) a.fill = b.fill;
+    }
+  }
+}
+
 function settle(plan, fill, ctx) {
   let f = JSON.parse(JSON.stringify(fill));
+  evenRowFills(plan, f);
   const dropped = [];
   for (let guard = 0; guard < 80; guard++) {
     const layout = computeLayout(plan, f, ctx);
@@ -950,6 +1024,7 @@ function toSlide(layout) {
 }
 
 module.exports = {
+  evenRowFills,
   MAX_ROWS, MAX_COLS, MAX_REGIONS, MAX_CONTENT, MAX_PANELS, MAX_ACCENTS, MAX_DESIGN_ELEMENTS, MIN_IMAGE_PCT,
   ROLES, SIZES, ARCHETYPES,
   layoutContext, detectArchetype, canvasLine, planPrompt, fillPrompt, critiquePrompt,

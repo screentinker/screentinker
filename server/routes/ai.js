@@ -762,23 +762,28 @@ async function askModelForJson({ workspaceId, system, user, timeoutMs = aiTimeou
  * see lib/ai-hosted.js), so there is nothing to charge here; the per-route rate limits in server.js
  * still count presses.
  *
- * ⚠️ THE TIME BUDGET KEEPS SLOW MODELS WORKING. The old path was one call with 180 s, and slow
- * local models that fit in that must still work. So plan and fill are capped (planMs, fillMs), and
- * whenever either fails or times out the one-shot fallback gets its FULL old budget (oneShotMs) on
- * top, however long they took: a model that answered the old prompt in 170 s still does. The hard
- * ceiling for a press is planMs + fillMs + oneShotMs (5.5 minutes); the review only runs after a
- * fill that worked, with at least minReviewMs left, inside the same ceiling. When the person's
- * request goes away (tab closed, a proxy cutting at 100 s), the in-flight upstream call is aborted
- * and nothing more is sent.
+ * ⚠️ A SLOW MODEL WAITS; IT IS NOT SENT DOWN THE OLD PATH. Generation runs as a background job
+ * the editor polls (dispatch, async: true), so a long wait costs nothing but time, and the planned
+ * layout is far better than the one-shot answer. Until 2026-12 a plan or fill that ran past a
+ * short cap (60 s / 90 s) was thrown away for the old single prompt, which meant the slowest models
+ * always got the worst layout, and often later. Now plan and fill get long caps (planMs, fillMs). A
+ * plan that still times out, for a sign type we recognise, is replaced by that type's starter grid
+ * and filled; otherwise, and for a fill that times out, the press ends with "took too long". The
+ * one-shot prompt (oneShotMs) is kept only for a model that ANSWERS but cannot follow the planned
+ * format (junk). Ceiling for a press: planMs + fillMs, plus oneShotMs only after junk (about 10
+ * minutes). The review only runs after a fill that worked, with at least minReviewMs left. When the
+ * person's request goes away (a cancel, or a synchronous caller's connection closing), the
+ * in-flight upstream call is aborted and nothing more is sent. A synchronous caller (no async:
+ * true) behind Cloudflare is cut at 100 s, so long generations should use async: true.
  *
  * These are the 1x numbers. generateSign multiplies every one of them by the workspace's "AI model
  * speed" (lib/ai-timeout, env AI_TIMEOUT_SCALE), so a 2x workspace gets 120 s to plan, 360 s for the
  * one-shot and an 11-minute ceiling. budgetFor() is that scaled copy.
  */
 const LAYOUT_BUDGET = {
-  planMs: 60000,        // pass 1
-  fillMs: 90000,        // pass 2
-  oneShotMs: 180000,    // the old single prompt, ALWAYS with its full old budget
+  planMs: 180000,       // pass 1: long, a slow model waits rather than falling back
+  fillMs: 240000,       // pass 2: the biggest answer, so the longest cap
+  oneShotMs: 180000,    // the old single prompt: only for a model that answers junk, never for a slow one
   critiqueMs: 45000,    // the optional review (only after a fill that worked, so never before a fallback)
   minReviewMs: 45000,   // the review only starts with at least this much of the press left
 };
@@ -942,15 +947,17 @@ async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, a
   // A finished answer in THIS route's schema, with something left after its normalizer.
   const usable = (p) => !!p && aiLayout.looksOneShot(p, ctx.target) && acceptOneShot(p);
   const fatal = (o) => !!(o.aborted || (o.error && !o.junk && !o.timeout));
-  const archetype = aiLayout.detectArchetype(prompt);
+  const archetype = aiLayout.detectArchetype(prompt, ctx);
 
+  const tooSlow = { error: 'The AI endpoint took too long to answer. Try again, raise "AI model speed" in the AI settings, or use a faster model.', timeout: true };
   report({ stage: 'planning' });
   const p1 = await ask(aiLayout.planPrompt(ctx, archetype), prompt, B.planMs);
   if (fatal(p1)) return p1;
   if (usable(p1.parsed)) return { oneShot: p1.parsed };
-  // A plan that times out means a slow model: give it the old single prompt and the old budget.
-  if (p1.timeout) return oneShot();
-  let plan = p1.parsed ? aiLayout.normalizePlan(p1.parsed) : null;
+  // A plan that times out is a slow model, not a confused one: the old prompt would be slower still.
+  // A recognised sign type goes on with its starter grid; anything else ends here.
+  if (p1.timeout && !archetype) return tooSlow;
+  let plan = !p1.timeout && p1.parsed ? aiLayout.normalizePlan(p1.parsed) : null;
   // A junk plan for a recognised sign type still has a good grid to fill: the starter one.
   if (!plan && archetype) plan = aiLayout.normalizePlan(archetype.grid);
   if (!plan) return oneShot();
@@ -959,6 +966,7 @@ async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, a
   report({ stage: 'filling', grid: aiLayout.regionRects(plan, ctx).map(({ id, x, y, w, h }) => ({ id, x, y, w, h })) });
   const p2 = await ask(aiLayout.fillPrompt(ctx, plan), prompt, B.fillMs);
   if (fatal(p2)) return p2;
+  if (p2.timeout) return tooSlow;
   if (usable(p2.parsed)) return { oneShot: p2.parsed };
   const fill = p2.parsed ? aiLayout.normalizeFill(p2.parsed, plan, ctx) : null;
   if (!fill) return oneShot();
@@ -1020,12 +1028,16 @@ router.post('/generate-slide', async (req, res) => {
   return dispatch(req, res, 'slide', (job) => slideWork(req, prompt, ctx, job));
 });
 
-/** The long part of /generate-slide (see dispatch). Resolves {status, body} or {aborted}. */
-async function slideWork(req, prompt, ctx, job) {
+/**
+ * The words and shapes of a slide from a prompt, laid out by the planner (generateSign): what
+ * /generate-slide answers with, and what /generate-layered puts over its background for a
+ * recognised sign type. Resolves { aborted } | { fail: {status, body} } | { template, fields, settled, layoutInfo }.
+ */
+async function plannedSlide(req, prompt, ctx, job) {
   /*
    * Planned first (lib/ai-layout.js): the model plans a grid and fills it by role, our code places
-   * everything. A failed or slow plan or fill falls back to the one-shot prompt, so nothing that
-   * worked before stops working.
+   * everything. A plan or fill the model cannot follow (junk) falls back to the one-shot prompt; a
+   * slow one is waited for (see LAYOUT_BUDGET).
    */
   const planned = await generateSign({
     workspaceId: req.workspaceId, prompt, ctx, signal: job.signal,
@@ -1035,7 +1047,7 @@ async function slideWork(req, prompt, ctx, job) {
   });
   if (planned.aborted) return { aborted: true }; // nobody is waiting for the answer
   // Never 502: Cloudflare replaces a 502 body, and the reason is the point (see UPSTREAM_STATUS).
-  if (planned.error) return { status: planned.status && planned.status !== 502 ? planned.status : UPSTREAM_STATUS, body: { error: planned.error, ...(planned.code ? { code: planned.code } : {}) } };
+  if (planned.error) return { fail: { status: planned.status && planned.status !== 502 ? planned.status : UPSTREAM_STATUS, body: { error: planned.error, ...(planned.code ? { code: planned.code } : {}) } } };
 
   let spec;
   let layoutInfo = { planned: false };
@@ -1053,7 +1065,7 @@ async function slideWork(req, prompt, ctx, job) {
    */
   const withWords = Object.values(spec.fields).filter((v) => String(v || '').trim()).length;
   if (!spec.template.elements.length || !withWords) {
-    return { status: UPSTREAM_STATUS, body: { error: 'AI returned an empty slide. Try a more specific prompt.' } };
+    return { fail: { status: UPSTREAM_STATUS, body: { error: 'AI returned an empty slide. Try a more specific prompt.' } } };
   }
 
   /*
@@ -1092,6 +1104,15 @@ async function slideWork(req, prompt, ctx, job) {
     if (Object.prototype.hasOwnProperty.call(spec.fields, e.slot)) fields[e.slot] = spec.fields[e.slot];
   }
 
+  return { template, fields, settled, layoutInfo };
+}
+
+/** The long part of /generate-slide (see dispatch). Resolves {status, body} or {aborted}. */
+async function slideWork(req, prompt, ctx, job) {
+  const r = await plannedSlide(req, prompt, ctx, job);
+  if (r.aborted) return r;
+  if (r.fail) return r.fail;
+  const { template, fields, settled, layoutInfo } = r;
   // The live build: the finished words and shapes, so the stage can bring them in one by one.
   job.part({ type: 'elements', target: 'slide', template, fields });
   logActivity(req.user.id, 'ai_generate_slide',
@@ -1406,11 +1427,92 @@ router.post('/generate-layered', async (req, res) => {
   return dispatch(req, res, 'layered', (job) => layeredWork(req, prompt, row, job));
 });
 
+/**
+ * /generate-layered for a sign type the planner recognises (a scoreboard, menu, schedule, stats
+ * board, countdown...): the words laid out by the same planner as /generate-slide, over a generated
+ * background picture. No cut-out objects and no painted lettering: the layout already fills the
+ * screen, and every value has to stay an editable text element (a painted "48" cannot be updated).
+ * A failed background still returns the slide, on its own colour, with a note.
+ */
+async function layeredSignWork(req, prompt, row, job, W, H, archetype) {
+  const gone = job.signal;
+  const ctx = layoutContextFor(req, 'slide', false,
+    { width: Math.round(W * 1080 / Math.min(W, H)), height: Math.round(H * 1080 / Math.min(W, H)) });
+  const r = await plannedSlide(req, prompt, ctx, job);
+  if (r.aborted) return r;
+  if (r.fail) return r.fail;
+  const notes = [...((r.layoutInfo && r.layoutInfo.notes) || [])];
+  // The live build: the finished words and shapes first; the picture fills in behind them.
+  job.part({ type: 'elements', target: 'slide', background_image: true, template: r.template, fields: r.fields });
+  job.progress({ stage: 'images', done: 0, total: 1 });
+
+  let backgroundId = null;
+  try {
+    const { content } = await generateAndIngest({
+      row,
+      // ⚠️ No frames or panels: a real run painted its own scoreboard frame behind the game clock,
+      // which then fought the real panels laid over it. The layout draws every panel itself.
+      prompt: `${prompt}. Only the backdrop for a ${archetype.label} sign: calm and low in detail so the text laid over it stays easy to read. No text, no words, no numbers, no lettering, and no frames, panels, boxes, borders, screens or ${archetype.label} graphics anywhere in the image.`,
+      width: W, height: H,
+      name: `ai-layer-bg-${prompt.slice(0, 32).replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'slide'}.png`,
+      userId: req.user.id, workspaceId: req.workspaceId, signal: gone,
+    });
+    backgroundId = content.id;
+    job.part({ type: 'image', key: 'background', content_id: content.id, url: contentFileUrl(content) });
+  } catch (e) {
+    if (gone.aborted) return { aborted: true };
+    const why = scrubSecrets(String(e && e.message || e)).slice(0, 200);
+    if (!(e && e.upstreamLogged)) console.warn('[ai] layered sign background failed:', why);
+    notes.push(`The background picture could not be generated (${why.slice(0, 120)}), so the slide keeps its plain colour.`);
+  }
+  job.progress({ stage: 'images', done: 1, total: 1 });
+  notes.push(`Laid out as a ${archetype.label}: every value is its own text element. Cut-out pictures and painted lettering are left out for this kind of sign.`);
+
+  // Through the renderer's own normalizer, as everywhere else (see slideWork).
+  const settled = SLIDE_RENDER.normalizeSlide({
+    template: { ...r.template, ...(backgroundId ? { background_content_id: backgroundId, background_dim: 0.35 } : {}) },
+    fields: r.fields,
+  });
+  logActivity(req.user.id, 'ai_layered_generated', `${prompt.slice(0, 90)} (${archetype.id} layout)`,
+    null, getClientIp(req), req.workspaceId);
+  return { status: 200, body: {
+    template: {
+      background: settled.background,
+      background_content_id: settled.backgroundContentId,
+      background_dim: settled.backgroundDim,
+      elements: settled.elements.map((e) => ({
+        slot: e.slot, kind: e.kind,
+        box: { x: e.x, y: e.y, w: e.w, ...(e.h == null ? {} : { h: e.h }) },
+        style: {
+          color: e.style.color, font: e.style.font, size_cqw: e.style.size,
+          weight: e.style.weight, align: e.style.align,
+          radius_cqw: e.style.radius, opacity: e.style.opacity,
+        },
+        motion: e.motion,
+      })),
+    },
+    fields: settled.fields,
+    generated: 0,
+    requested: 0,
+    notes,
+    layout: r.layoutInfo,
+  } };
+}
+
 /** The long part of /generate-layered (see dispatch). Resolves {status, body} or {aborted}. */
 async function layeredWork(req, prompt, row, job) {
   const want = clampN(req.body && req.body.objects, 1, MAX_OBJECTS, 3);
   const W = clampN(req.body && req.body.width, 256, 4096, 1792);
   const H = clampN(req.body && req.body.height, 256, 4096, 1024);
+  /*
+   * ⚠️ A SCOREBOARD IS NOT A POSTER. This route's own plan is a poster: a background, a few cut-out
+   * pictures and exactly two words in a fixed corner (a headline and a subhead). Asked for a
+   * scoreboard it gave two small text boxes over a nice background (a real report, 2026-12-06). A
+   * prompt the planner recognises as a sign type goes through the same planner as /generate-slide
+   * instead, with the generated background behind it.
+   */
+  const archetype = aiLayout.detectArchetype(prompt);
+  if (archetype) return layeredSignWork(req, prompt, row, job, W, H, archetype);
 
   /*
    * ⚠️ CHECKED BEFORE EVERY PAID CALL, AND PASSED INTO EACH ONE. The image calls run one after

@@ -84,6 +84,20 @@ widgets and HTML bundles, and for a slide you only want see-through in one playl
 For the full recipe, see
 [An overlay banner over a slideshow](layouts-and-campaigns.md#an-overlay-banner-over-a-slideshow).
 
+## The AI buttons
+
+Above the editor, type what the slide is for and pick one:
+
+- **Generate slide**: the whole slide as editable text and shapes. The AI plans the screen region by
+  region and our layout code places, sizes and aligns everything ([ai-settings.md](ai-settings.md)).
+  Use this for anything with several values: a scoreboard, a menu, a schedule, a stats board.
+- **Generate background**: only a background picture, from the same prompt.
+- **Generate layers**: for posters and promotions. A background picture, separate cut-out objects
+  that each animate in, and a headline (painted lettering when it can) with a subhead. A prompt for
+  a scoreboard, menu, schedule, stats board or countdown (including "NBA style", "B.League", "score
+  bug") is laid out exactly like **Generate slide** instead, over a generated background, with every
+  value its own editable text and no cut-outs.
+
 ## Lettering needs AI image generation (#1072)
 
 A **Lettering** element is a picture of words, painted by AI image generation. Its artwork is

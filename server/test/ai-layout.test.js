@@ -504,3 +504,59 @@ test('a panel goes with the last element of its region when that is dropped for 
   }
   assert.equal(out.layout.panels.length, 3 - out.dropped.length, 'each emptied region lost its panel');
 });
+
+test('a row is made symmetric: a bare region takes its mirror\'s panel; the centre and own colours stay', () => {
+  const L = require('../lib/ai-layout');
+  const plan = { rows: [
+    { regions: [{ id: 'hf' }, { id: 'ht' }, { id: 'at' }, { id: 'af' }] },
+    { regions: [{ id: 'home' }, { id: 'clock' }, { id: 'away' }] },
+    { regions: [{ id: 'hn' }, { id: 'q' }, { id: 'an' }] },
+  ] };
+  const el = [{ role: 'value', text: '1' }];
+  const f = { regions: {
+    // The real run: home fouls and timeouts on panels, away ones bare.
+    hf: { fill: '#112233', elements: el }, ht: { fill: '#112233', elements: el }, at: { fill: null, elements: el }, af: { fill: null, elements: el },
+    // A clock left bare between two score panels, on purpose.
+    home: { fill: '#1E293B', elements: el }, clock: { fill: null, elements: el }, away: { fill: '#1E293B', elements: el },
+    // An orange centre between two navy panels.
+    hn: { fill: '#112233', elements: el }, q: { fill: '#CC5500', elements: el }, an: { fill: null, elements: el },
+  } };
+  L.evenRowFills(plan, f);
+  assert.deepEqual(['hf', 'ht', 'at', 'af'].map((k) => f.regions[k].fill), ['#112233', '#112233', '#112233', '#112233'], 'the away side matches the home side');
+  assert.equal(f.regions.clock.fill, null, 'the centre has no mirror and stays bare');
+  assert.equal(f.regions.q.fill, '#CC5500', 'a region with its own colour keeps it');
+  assert.equal(f.regions.an.fill, '#112233', 'away name matches home name');
+});
+
+test('real run: a background-coloured panel is no panel, and a 10-panel scoreboard keeps every panel', () => {
+  const L = require('../lib/ai-layout');
+  const f = { background: '#081524', regions: { clock: { fill: '#081524', elements: [{ role: 'value', text: '10:00' }] } } };
+  L.evenRowFills({ rows: [{ regions: [{ id: 'clock' }] }] }, f);
+  assert.equal(f.regions.clock.fill, null);
+  assert.ok(L.MAX_PANELS >= 10, 'names x2, quarter, scores x2 and four stat boxes all fit');
+});
+
+test('digits are estimated at least as wide as Inter bold draws them (a score never wraps)', () => {
+  const L = require('../lib/ai-layout');
+  // Measured in the renderer: Inter 800 "0" = 0.692 em. The bold estimate must cover it.
+  assert.ok(L.textWidthEm('00', true) >= 2 * 0.692, `estimated ${L.textWidthEm('00', true)} em for "00"`);
+});
+
+test('a portrait canvas gets the stacked grid: the scoreboard puts home above away', () => {
+  const L = require('../lib/ai-layout');
+  const tall = L.detectArchetype('basketball scoreboard', { orientation: 'portrait' });
+  const wide = L.detectArchetype('basketball scoreboard', { orientation: 'landscape' });
+  assert.equal(Math.max(...wide.grid.rows.map((r) => r.regions.length)), 4);
+  assert.ok(tall.grid.rows.length >= 6, 'stacked');
+  assert.ok(tall.grid.rows.every((r) => r.regions.length <= 2), 'never three columns on a tall screen');
+  const ids = tall.grid.rows.flatMap((r) => r.regions.map((g) => g.id));
+  assert.ok(ids.indexOf('home_score') < ids.indexOf('away_score'));
+  assert.deepEqual([...ids].sort(), wide.grid.rows.flatMap((r) => r.regions.map((g) => g.id)).sort(), 'the same values, rearranged');
+  // Every portrait grid is a valid plan, within the limits.
+  for (const p of ['menu board for a cafe', 'sales kpi dashboard', 'countdown to launch', '50% off sale', 'basketball scoreboard']) {
+    const a = L.detectArchetype(p, { orientation: 'portrait' });
+    assert.ok(L.normalizePlan(a.grid), p);
+  }
+  assert.equal(L.detectArchetype('basketball scoreboard').grid, wide.grid, 'no canvas given: the landscape grid, as before');
+});
+

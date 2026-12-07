@@ -377,41 +377,55 @@ test('design: a busy sign keeps every label whole and stays within the cap (lowe
 
 /* ------------------------------------------------------------------ time budget and disconnects */
 
-test('a slow plan falls back to the one-shot prompt with its own budget (slow local models still work)', async () => {
-  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 3000, critiqueMs: 300 });
-  stub.answer = (kind) => (kind === 'plan' ? { slow: 1500, then: SCOREBOARD_PLAN } : { slow: 600, then: ONE_SHOT_SLIDE });
+test('a slow model is waited for: a plan inside its cap is used, never swapped for the one-shot', async () => {
+  /*
+   * Generation is a background job the editor polls, so a slow model costs only time. Before this,
+   * a plan past a short cap went to the old single prompt: the slowest models always got the worst
+   * layout, and often later. Scaled down here: the plan takes most of its cap and is still used.
+   */
+  withBudget({ planMs: 3000, fillMs: 3000, oneShotMs: 3000, critiqueMs: 300 });
+  stub.answer = (kind) => (kind === 'plan' ? { slow: 1500, then: SCOREBOARD_PLAN } : kind === 'fill' ? { slow: 1500, then: SCOREBOARD_FILL } : ONE_SHOT_SLIDE);
   const r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'oneshot'], 'the one-shot got longer than the plan cap');
-  assert.equal(r.json.layout.planned, false);
-  assert.ok(stub.cutOff >= 1, 'the timed-out plan call was cut off upstream');
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill'], 'no one-shot for a slow model');
+  assert.equal(r.json.layout.planned, true);
 });
 
-test('IMPORTANT: a slow fill never starves the fallback: the one-shot gets its full old budget', async () => {
-  /*
-   * The reported scenario, scaled down: a plan that only just fits its cap (43 of 60 s), a fill
-   * that would need 170 s (cut at its cap), and the old single prompt that the model used to answer
-   * in ~160 of 180 s. Before the fix the fallback got only what was left of a shared deadline.
-   */
-  withBudget({ planMs: 600, fillMs: 600, oneShotMs: 1800, critiqueMs: 300 });
-  stub.answer = (kind) => (kind === 'plan' ? { slow: 430, then: SCOREBOARD_PLAN }
-    : kind === 'fill' ? { slow: 1700, then: SCOREBOARD_FILL } : { slow: 1600, then: ONE_SHOT_SLIDE });
-  const t0 = Date.now();
-  let r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
+test('IMPORTANT: a plan past its cap uses the starter grid for a known sign type; otherwise it ends with "took too long"', async () => {
+  // A recognised sign type: the starter grid is filled, and the result is still planned.
+  withBudget({ planMs: 300, fillMs: 3000, oneShotMs: 3000, critiqueMs: 300 });
+  stub.answer = (kind) => (kind === 'plan' ? { slow: 1500, then: SCOREBOARD_PLAN } : kind === 'fill' ? SCOREBOARD_FILL : ONE_SHOT_SLIDE);
+  let r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'basketball scoreboard' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill', 'oneshot']);
-  assert.equal(Object.values(r.json.fields)[0], 'Hello');
-  assert.ok(stub.cutOff >= 1, 'the slow fill was cut off upstream');
-  assert.ok(Date.now() - t0 < 600 + 600 + 1800 + 500, 'within the hard ceiling');
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill'], 'starter grid, then the fill; no one-shot');
+  assert.equal(r.json.layout.planned, true);
+  assert.equal(r.json.layout.archetype, 'scoreboard');
+  assert.ok(stub.cutOff >= 1, 'the timed-out plan call was cut off upstream');
 
-  // A one-shot slower than its own budget ends with a clear message, never a bare 502.
+  // An unrecognised prompt: nothing to fill, so a clear message (400, never a bare 502).
   stub.calls.length = 0;
-  withBudget({ planMs: 300, fillMs: 300, oneShotMs: 400, critiqueMs: 300 });
-  stub.answer = (kind) => (kind === 'plan' ? 'junk' : { slow: 1500, then: ONE_SHOT_SLIDE });
+  stub.answer = (kind) => (kind === 'plan' ? { slow: 1500, then: SCOREBOARD_PLAN } : ONE_SHOT_SLIDE);
   r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'something lovely' });
   assert.equal(r.status, 400, 'UPSTREAM_STATUS: a proxy keeps the reason');
   assert.match(r.json.error, /took too long/);
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan'], 'no one-shot after a timeout');
+});
+
+test('a fill past its cap ends with "took too long", and junk still gets the one-shot', async () => {
+  withBudget({ planMs: 3000, fillMs: 300, oneShotMs: 3000, critiqueMs: 300 });
+  stub.answer = (kind) => (kind === 'plan' ? SCOREBOARD_PLAN : kind === 'fill' ? { slow: 1500, then: SCOREBOARD_FILL } : ONE_SHOT_SLIDE);
+  let r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'scoreboard' });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /took too long/);
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill']);
+
+  // A model that answers but cannot follow the planned format still gets the old single prompt.
+  stub.calls.length = 0;
+  stub.answer = (kind) => (kind === 'plan' ? 'junk' : ONE_SHOT_SLIDE);
+  r = await call('POST', '/api/ai/generate-slide', 'editor', { prompt: 'something lovely' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'oneshot']);
+  assert.equal(Object.values(r.json.fields)[0], 'Hello');
 });
 
 test('generate-slide reports upstream failures as 400 with the reason (a 502 body is replaced by Cloudflare)', async () => {
@@ -469,15 +483,54 @@ function leaveAfter(route, body, ms) {
 test('generate-layered: leaving after the first image stops every later image call', async () => {
   withImages();
   stub.answer = (kind) => (kind === 'image' ? { slow: 500, then: null } : {
-    background_prompt: 'a basketball court at night', headline: '', subhead: '',
-    objects: [{ subject: 'a basketball', backdrop: 'magenta', x: 70, y: 40, w: 20, h: 30 }, { subject: 'a whistle', backdrop: 'magenta', x: 70, y: 10, w: 10, h: 10 }],
+    background_prompt: 'a festival field at dusk', headline: '', subhead: '',
+    objects: [{ subject: 'a paper lantern', backdrop: 'magenta', x: 70, y: 40, w: 20, h: 30 }, { subject: 'a drum', backdrop: 'magenta', x: 70, y: 10, w: 10, h: 10 }],
   });
-  const leftAt = await leaveAfter('/api/ai/generate-layered', { prompt: 'a basketball poster', objects: 2 }, 1000);
+  // A poster prompt (a sports one now goes through the planner, see the next test).
+  const leftAt = await leaveAfter('/api/ai/generate-layered', { prompt: 'a summer festival poster', objects: 2 }, 1000);
   await sleep(2500);
   const images = stub.calls.filter((c) => c.kind === 'image');
   assert.ok(images.length >= 1, 'the background image was requested');
   assert.ok(images.length < 3, `${images.length} image calls: the later layers were still generated`);
   assert.equal(images.filter((c) => c.t > leftAt + 50).length, 0, 'no image call started after the person left');
+});
+
+test('generate-layered: a scoreboard goes through the planner (every value its own text) over one background picture', async () => {
+  /*
+   * The report: "Arena scoreboard ... (B3 League style) ... Big home vs away team panels" through
+   * Generate layers came back as two small text boxes on a nice background, because this route
+   * always made a poster (a headline and a subhead in a fixed corner, plus cut-outs).
+   */
+  withImages();
+  stub.answer = (kind) => (kind === 'plan' ? SCOREBOARD_PLAN : kind === 'fill' ? SCOREBOARD_FILL : null);
+  const r = await call('POST', '/api/ai/generate-layered', 'editor',
+    { prompt: 'Arena scoreboard screen for a Japanese minor league basketball game (B3 League style), NBA style broadcast look', objects: 3 });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(stub.calls.map((c) => c.kind), ['plan', 'fill', 'image'], 'the planner, then ONE image: no cut-outs, no lettering');
+  assert.ok(r.json.template.background_content_id, 'the generated background is behind it');
+  assert.equal(r.json.layout.planned, true);
+  assert.equal(r.json.layout.archetype, 'scoreboard');
+  const fields = r.json.fields;
+  for (const f of ['home_score', 'away_score', 'game_clock', 'period']) assert.ok(f in fields, `${f} is its own editable text`);
+  assert.ok(r.json.template.elements.length >= 8, `${r.json.template.elements.length} elements, not two`);
+  assert.equal(r.json.template.elements.filter((e) => e.kind === 'image' || e.kind === 'lettering').length, 0);
+  assert.ok(r.json.notes.some((n) => /scoreboard/.test(n)), 'it says why the cut-outs were left out');
+
+  // A failed background still returns the layout, on its own colour, with a note.
+  stub.calls.length = 0;
+  stub.answer = (kind) => (kind === 'plan' ? SCOREBOARD_PLAN : kind === 'fill' ? SCOREBOARD_FILL : { status: 500 });
+  const r2 = await call('POST', '/api/ai/generate-layered', 'editor', { prompt: 'NBA style score bug', objects: 3 });
+  assert.equal(r2.status, 200, JSON.stringify(r2.json));
+  assert.equal(r2.json.template.background_content_id || null, null);
+  assert.ok(r2.json.notes.some((n) => /background picture could not be generated/.test(n)));
+});
+
+test('the scoreboard words include leagues and broadcast terms', () => {
+  const L = require('../lib/ai-layout');
+  for (const p of ['NBA style graphics', 'B3 League game screen', 'B.League arena', 'an NFL score bug', 'jumbotron for the game', 'basketball scoreboard']) {
+    assert.equal((L.detectArchetype(p) || {}).id, 'scoreboard', p);
+  }
+  assert.equal(L.detectArchetype('a summer festival poster'), null);
 });
 
 test('generate-design: leaving during the image phase aborts the image calls in flight', async () => {
