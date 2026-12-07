@@ -363,6 +363,31 @@ test('#732 get_display surfaces the Device Info settings (and still no secrets)'
   assert.ok(!JSON.stringify(shaped).includes('SECRET'), 'still no secrets');
 });
 
+test('get_display surfaces device health, the OS update policy that applies and preload', () => {
+  const shaped = tools.byName('get_display').shape({
+    id: 'd1', name: 'Lobby', status: 'online', assignments: [],
+    health_warnings: [{ code: 'os_security_updates', level: 'warn', count: 2, total: 5 }],
+    os_update_effective: { policy: 'security', time: '03:00', source: 'group' },
+    os_health: { security_packages: ['libgd3'] }, preload_mode: 'images', device_token: 'SECRET',
+  });
+  assert.deepEqual(shaped.health_warnings, [{ code: 'os_security_updates', level: 'warn', count: 2, total: 5 }]);
+  assert.deepEqual(shaped.os_updates, { policy: 'security', time: '03:00', source: 'group' });
+  assert.equal(shaped.preload_mode, 'images');
+  assert.equal(shaped.os_health, undefined, 'the raw OS report stays out of the answer');
+  const bare = tools.byName('get_display').shape({ id: 'd2', name: 'x', status: 'offline', assignments: [] });
+  assert.deepEqual(bare.health_warnings, []);
+  assert.equal(bare.os_updates, null);
+  assert.equal(bare.preload_mode, null);
+});
+
+test('update_display_settings sets preload, and never the OS update policy', () => {
+  const def = tools.byName('update_display_settings');
+  const req = tools.toRequest(def, { display_id: 'd1', preload_mode: 'all', os_update_policy: 'all', os_update_time: '02:00' });
+  assert.deepEqual(req.body, { preload_mode: 'all' }, 'root-level OS installs are not a write-scope assistant setting');
+  assert.equal(def.input.properties.os_update_policy, undefined);
+  assert.equal(tools.toRequest(def, { display_id: 'd1', preload_mode: null }).body.preload_mode, null, 'null sets it back to Standard');
+});
+
 test('#732 update_display_settings sends only declared fields and echoes the settings', () => {
   // mass-assignment guard: a model passing extra keys cannot set fields the tool never advertised.
   const req = tools.toRequest(tools.byName('update_display_settings'), {

@@ -52,7 +52,7 @@ const TOOLS = [
   {
     name: 'get_display',
     scope: 'read',
-    description: 'Full detail for one screen: telemetry, what it is playing, resolution, app version and schedule.',
+    description: 'Full detail for one screen: telemetry, what it is playing, resolution, app version, schedule, health warnings (pending OS updates, an old security patch, power or disk problems) and its OS update and preload settings.',
     input: { type: 'object', required: ['display_id'], properties: { display_id: { type: 'string' } } },
     call: { method: 'GET', path: '/api/devices/{display_id}' },
     // The raw row is ~80 columns and the assignments carry filepaths and thumbnail paths. A model
@@ -79,6 +79,12 @@ const TOOLS = [
         ota_beta: !!d.ota_beta,
         playlist_id: d.playlist_id || null,
         ...groupsOf(d),
+        // Device health (lib/device-health.js): the warnings the dashboard shows, worst first, e.g.
+        // { code: 'os_security_updates', level: 'warn', count: 2 }. Empty = nothing to report.
+        health_warnings: Array.isArray(d.health_warnings) ? d.health_warnings : [],
+        os_updates: d.os_update_effective ? { policy: d.os_update_effective.policy, time: d.os_update_effective.time, source: d.os_update_effective.source } : null,
+        // Preload the next item: null = Standard (the player's own default).
+        preload_mode: d.preload_mode || null,
         now_playing: (d.assignments || []).map((a) => ({
           item_id: a.id,
           name: a.widget_name || a.filename || a.remote_url || '(unnamed item)',
@@ -411,7 +417,7 @@ const TOOLS = [
   {
     name: 'update_display_settings',
     scope: 'write',
-    description: 'Change a screen\'s settings — the same fields as the Save Settings button on the Device Info tab (tags, location, notes, orientation, background colour, default content, nightly reboot, OTA). Pass only the fields you want to change; omit the rest. Read the current values first with get_display.',
+    description: 'Change a screen\'s settings — the same fields as the Save Settings button on the Device Info tab (tags, location, notes, orientation, background colour, default content, nightly reboot, OTA, preload the next item). Pass only the fields you want to change; omit the rest. Read the current values first with get_display.',
     input: {
       type: 'object',
       required: ['display_id'],
@@ -428,11 +434,15 @@ const TOOLS = [
         reboot_schedule: { type: 'string', description: 'Device-local nightly reboot time as "HH:MM" (24h), or empty string for off.' },
         ota_enabled: { type: 'boolean', description: 'Whether the player auto-updates over the air.' },
         ota_beta: { type: 'boolean', description: 'Whether it takes pre-release (beta) OTA builds.' },
+        preload_mode: { type: ['string', 'null'], enum: ['off', 'images', 'all', null], description: 'Preload the next item: "off", "images" (next image and slide), "all" (also the next video, most memory), or null for Standard (the player\'s own default).' },
       },
     },
+    // Automatic OS updates (os_update_policy) are deliberately not offered here: they run as root
+    // and can reboot the screen, so they take a workspace admin and a 'full' token in the dashboard
+    // or the REST API, not a write-scope assistant tool.
     call: {
       method: 'PUT', path: '/api/devices/{display_id}',
-      body: ['tags', 'notes', 'latitude', 'longitude', 'location_label', 'orientation', 'background_color', 'default_content_id', 'reboot_schedule', 'ota_enabled', 'ota_beta'],
+      body: ['tags', 'notes', 'latitude', 'longitude', 'location_label', 'orientation', 'background_color', 'default_content_id', 'reboot_schedule', 'ota_enabled', 'ota_beta', 'preload_mode'],
     },
     // Echo back the settings that now apply (the raw row is ~80 columns), plus whether a tag change
     // moved the screen into or out of a dynamic group.
@@ -442,7 +452,7 @@ const TOOLS = [
           tags: Array.isArray(d.tags) ? d.tags : [], location: locationOf(d), notes: d.notes || null,
           orientation: d.orientation || null, background_color: d.background_color || null,
           default_content_id: d.default_content_id || null, reboot_schedule: d.reboot_schedule || null,
-          ota_enabled: !!d.ota_enabled, ota_beta: !!d.ota_beta,
+          ota_enabled: !!d.ota_enabled, ota_beta: !!d.ota_beta, preload_mode: d.preload_mode || null,
           ...(d.groups_changed ? { groups_changed: d.groups_changed } : {}),
         }
       : d),

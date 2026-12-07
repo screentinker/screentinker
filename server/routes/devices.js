@@ -1085,6 +1085,11 @@ router.put('/:id', (req, res) => {
     // rights as the os_update command (ADMIN_ONLY_COMMANDS in lib/device-command.js). 'notify' is
     // always allowed: it only takes power away. null counts as turning on, since the group may install.
     if (v !== 'notify' && v !== (device.os_update_policy ?? null)) {
+      // An API token also needs the 'full' scope, as the os_update command does (commandScope):
+      // a 'write' token must not switch on what it could not send by hand.
+      if (req.viaToken && !require('../middleware/apiToken').scopeAllows(req.tokenScope, 'full')) {
+        return res.status(403).json({ error: "An API token needs the 'full' scope to turn on automatic OS updates." });
+      }
       const osWs = device.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
       if (!canAdminWorkspace(db, req.user, osWs)) {
         return res.status(403).json({ error: 'Only a workspace admin can turn on automatic OS updates.' });
