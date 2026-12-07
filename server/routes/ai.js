@@ -1450,7 +1450,9 @@ async function layeredSignWork(req, prompt, row, job, W, H, archetype) {
   try {
     const { content } = await generateAndIngest({
       row,
-      prompt: `${prompt}. A background for a ${archetype.label} sign: calm and low in detail so the text laid over it stays easy to read. No text, no words, no numbers, no lettering anywhere in the image.`,
+      // ⚠️ No frames or panels: a real run painted its own scoreboard frame behind the game clock,
+      // which then fought the real panels laid over it. The layout draws every panel itself.
+      prompt: `${prompt}. Only the backdrop for a ${archetype.label} sign: calm and low in detail so the text laid over it stays easy to read. No text, no words, no numbers, no lettering, and no frames, panels, boxes, borders, screens or ${archetype.label} graphics anywhere in the image.`,
       width: W, height: H,
       name: `ai-layer-bg-${prompt.slice(0, 32).replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'slide'}.png`,
       userId: req.user.id, workspaceId: req.workspaceId, signal: gone,

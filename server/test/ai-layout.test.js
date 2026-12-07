@@ -504,3 +504,26 @@ test('a panel goes with the last element of its region when that is dropped for 
   }
   assert.equal(out.layout.panels.length, 3 - out.dropped.length, 'each emptied region lost its panel');
 });
+
+test('a row is made symmetric: a bare region takes its mirror\'s panel; the centre and own colours stay', () => {
+  const L = require('../lib/ai-layout');
+  const plan = { rows: [
+    { regions: [{ id: 'hf' }, { id: 'ht' }, { id: 'at' }, { id: 'af' }] },
+    { regions: [{ id: 'home' }, { id: 'clock' }, { id: 'away' }] },
+    { regions: [{ id: 'hn' }, { id: 'q' }, { id: 'an' }] },
+  ] };
+  const el = [{ role: 'value', text: '1' }];
+  const f = { regions: {
+    // The real run: home fouls and timeouts on panels, away ones bare.
+    hf: { fill: '#112233', elements: el }, ht: { fill: '#112233', elements: el }, at: { fill: null, elements: el }, af: { fill: null, elements: el },
+    // A clock left bare between two score panels, on purpose.
+    home: { fill: '#1E293B', elements: el }, clock: { fill: null, elements: el }, away: { fill: '#1E293B', elements: el },
+    // An orange centre between two navy panels.
+    hn: { fill: '#112233', elements: el }, q: { fill: '#CC5500', elements: el }, an: { fill: null, elements: el },
+  } };
+  L.evenRowFills(plan, f);
+  assert.deepEqual(['hf', 'ht', 'at', 'af'].map((k) => f.regions[k].fill), ['#112233', '#112233', '#112233', '#112233'], 'the away side matches the home side');
+  assert.equal(f.regions.clock.fill, null, 'the centre has no mirror and stays bare');
+  assert.equal(f.regions.q.fill, '#CC5500', 'a region with its own colour keeps it');
+  assert.equal(f.regions.an.fill, '#112233', 'away name matches home name');
+});

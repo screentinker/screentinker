@@ -816,8 +816,30 @@ function pickVictim(layout, fill, ctx) {
  * is dropped as WHOLE elements, lowest priority first, and listed in `dropped`, never cut mid-text.
  * Returns { layout, lint, fill, dropped }. The fill passed in is not modified.
  */
+/*
+ * A row should be symmetric where the layout is: a model often puts the home side's regions on
+ * panels and leaves the mirrored away side bare (a real run: home fouls and timeouts on navy panels,
+ * away fouls and timeouts on the background). So a bare region takes the panel of its MIRROR in the
+ * row (first and last, second and second-to-last, ...). The middle region of an odd row has no
+ * mirror and is never touched, so a deliberately bare centre (a clock floating between two score
+ * panels) and a region with its own colour (an orange "quarter") stay as the model made them. The
+ * contrast check in lintLayout runs after, so text on a new panel is still made readable.
+ */
+function evenRowFills(plan, f) {
+  for (const row of plan.rows || []) {
+    const regs = row.regions.map((g) => f.regions[g.id]);
+    for (let i = 0, j = regs.length - 1; i < j; i++, j--) {
+      const a = regs[i], b = regs[j];
+      if (!a || !b || !a.elements || !a.elements.length || !b.elements || !b.elements.length) continue;
+      if (a.fill && !b.fill) b.fill = a.fill;
+      else if (b.fill && !a.fill) a.fill = b.fill;
+    }
+  }
+}
+
 function settle(plan, fill, ctx) {
   let f = JSON.parse(JSON.stringify(fill));
+  evenRowFills(plan, f);
   const dropped = [];
   for (let guard = 0; guard < 80; guard++) {
     const layout = computeLayout(plan, f, ctx);
@@ -952,6 +974,7 @@ function toSlide(layout) {
 }
 
 module.exports = {
+  evenRowFills,
   MAX_ROWS, MAX_COLS, MAX_REGIONS, MAX_CONTENT, MAX_PANELS, MAX_ACCENTS, MAX_DESIGN_ELEMENTS, MIN_IMAGE_PCT,
   ROLES, SIZES, ARCHETYPES,
   layoutContext, detectArchetype, canvasLine, planPrompt, fillPrompt, critiquePrompt,
