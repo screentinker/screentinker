@@ -542,3 +542,21 @@ test('digits are estimated at least as wide as Inter bold draws them (a score ne
   assert.ok(L.textWidthEm('00', true) >= 2 * 0.692, `estimated ${L.textWidthEm('00', true)} em for "00"`);
 });
 
+test('a portrait canvas gets the stacked grid: the scoreboard puts home above away', () => {
+  const L = require('../lib/ai-layout');
+  const tall = L.detectArchetype('basketball scoreboard', { orientation: 'portrait' });
+  const wide = L.detectArchetype('basketball scoreboard', { orientation: 'landscape' });
+  assert.equal(Math.max(...wide.grid.rows.map((r) => r.regions.length)), 4);
+  assert.ok(tall.grid.rows.length >= 6, 'stacked');
+  assert.ok(tall.grid.rows.every((r) => r.regions.length <= 2), 'never three columns on a tall screen');
+  const ids = tall.grid.rows.flatMap((r) => r.regions.map((g) => g.id));
+  assert.ok(ids.indexOf('home_score') < ids.indexOf('away_score'));
+  assert.deepEqual([...ids].sort(), wide.grid.rows.flatMap((r) => r.regions.map((g) => g.id)).sort(), 'the same values, rearranged');
+  // Every portrait grid is a valid plan, within the limits.
+  for (const p of ['menu board for a cafe', 'sales kpi dashboard', 'countdown to launch', '50% off sale', 'basketball scoreboard']) {
+    const a = L.detectArchetype(p, { orientation: 'portrait' });
+    assert.ok(L.normalizePlan(a.grid), p);
+  }
+  assert.equal(L.detectArchetype('basketball scoreboard').grid, wide.grid, 'no canvas given: the landscape grid, as before');
+});
+

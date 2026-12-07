@@ -947,7 +947,7 @@ async function generateSign({ workspaceId, prompt, ctx, signal, oneShotSystem, a
   // A finished answer in THIS route's schema, with something left after its normalizer.
   const usable = (p) => !!p && aiLayout.looksOneShot(p, ctx.target) && acceptOneShot(p);
   const fatal = (o) => !!(o.aborted || (o.error && !o.junk && !o.timeout));
-  const archetype = aiLayout.detectArchetype(prompt);
+  const archetype = aiLayout.detectArchetype(prompt, ctx);
 
   const tooSlow = { error: 'The AI endpoint took too long to answer. Try again, raise "AI model speed" in the AI settings, or use a faster model.', timeout: true };
   report({ stage: 'planning' });
