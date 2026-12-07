@@ -98,3 +98,30 @@ test('the same rule on a group', async () => {
   assert.equal((await api('PUT', '/api/groups/g-os', { os_update_policy: 'notify' }, editorJwt)).status, 200);
   assert.equal(grpPolicy(), 'notify');
 });
+
+test("an API token needs the 'full' scope to turn automatic OS updates on, as the os_update command does", async () => {
+  const mint = async (scope) => (await api('POST', '/api/tokens', { name: 'os ' + scope, scope }, ownerJwt)).body.token;
+  const write = await mint('write');
+  const full = await mint('full');
+  assert.ok(write && full, 'tokens minted');
+  // Reset to 'notify' with the owner's session first.
+  assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: 'notify' }, ownerJwt)).status, 200);
+  assert.equal((await api('PUT', '/api/groups/g-os', { os_update_policy: 'notify' }, ownerJwt)).status, 200);
+
+  // A write token whose owner is a workspace admin: everything else still works, OS installs do not.
+  assert.equal((await api('PUT', '/api/devices/d-os', { notes: 'via write token' }, write)).status, 200, 'the write token can edit the screen');
+  const dw = await api('PUT', '/api/devices/d-os', { os_update_policy: 'security' }, write);
+  assert.equal(dw.status, 403);
+  assert.match(dw.body.error, /full/);
+  assert.equal(devPolicy(), 'notify');
+  assert.equal((await api('PUT', '/api/groups/g-os', { os_update_policy: 'all' }, write)).status, 403);
+  assert.equal(grpPolicy(), 'notify');
+  // 'notify' only takes power away, so a write token may set it.
+  assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: 'notify' }, write)).status, 200);
+
+  // A full token of the same admin may turn them on.
+  assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: 'security' }, full)).status, 200);
+  assert.equal(devPolicy(), 'security');
+  assert.equal((await api('PUT', '/api/groups/g-os', { os_update_policy: 'all' }, full)).status, 200);
+  assert.equal(grpPolicy(), 'all');
+});

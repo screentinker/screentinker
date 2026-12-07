@@ -194,5 +194,5 @@ function requireBillingRead(req, res, next) {
 module.exports = {
   tokenReadsWorkspace,
   bearerAuth, apiTokenAuth, tokenScopeGate, requireScope, agencyGate, requireBillingRead,
-  hashToken, generateToken, displayPrefix, TOKEN_PREFIX,
+  hashToken, generateToken, displayPrefix, TOKEN_PREFIX, scopeAllows,
 };

@@ -361,6 +361,56 @@ components:
           type: integer
           enum: [0, 1]
           description: 0 refuses the interactive terminal and the shell command for this display. Default 1.
+        os_update_policy:
+          type: [string, "null"]
+          enum: [notify, security, all, null]
+          description: >
+            The screen's own OS update policy (players that report `system.os_update`, such as the
+            Raspberry Pi player). `notify` only warns, `security` installs security updates, `all`
+            installs every update, at `os_update_time` in the screen's timezone. null follows the
+            first group that sets one, else `notify`. See `os_update_effective` for what applies.
+        os_update_time:
+          type: [string, "null"]
+          description: 'Local "HH:MM" (24h) for automatic installs. null follows the group, else 03:00.'
+        os_update_effective:
+          type: object
+          description: The policy and time that apply after the group fallback (single-device read).
+          properties:
+            policy: { type: string, enum: [notify, security, all] }
+            time: { type: string, description: '"HH:MM"' }
+            source: { type: string, enum: [device, group, default] }
+        preload_mode:
+          type: [string, "null"]
+          enum: [off, images, all, null]
+          description: >
+            Preload the next item (docs/player-preload.md). null is Standard: each player does what
+            it did before the setting existed. `off` prepares nothing, `images` the next image and
+            slide, `all` the next video as well.
+        preload_effective:
+          type: [string, "null"]
+          enum: [off, images, all, null]
+          description: What the player reports it really prepares, which can be less than `preload_mode` (a wall, group sync, a player that cannot warm a second video). null when the player does not report it.
+        health_warnings:
+          type: array
+          description: >
+            Device health warnings, worst first. Each is `{ code, level }` plus the numbers its
+            message needs. Codes: `os_security_updates` (count, total), `os_updates` (count),
+            `old_security_patch` (patch, months), `os_upgrade_failed` (exit_code),
+            `reboot_required`, `undervoltage_now`, `undervoltage_seen`, `throttled_now`,
+            `low_disk` (free_mb), `hot` (temperature_c). Empty when there is nothing to say.
+          items:
+            type: object
+            required: [code, level]
+            properties:
+              code: { type: string }
+              level: { type: string, enum: [error, warn, info] }
+        os_health:
+          type: [object, "null"]
+          description: >
+            The player's latest OS report (single-device read; null when the player has not sent
+            one). Fields include os, kernel, updates, security_updates, security_packages,
+            other_packages, reboot_required, power, security_patch (Android, "YYYY-MM-DD"),
+            last_upgrade and checked_at (ms). Ask for a fresh one with the `os_health_check` command.
         created_at:
           type: integer
         playlist_source:
@@ -1522,6 +1572,22 @@ paths:
                   type: integer
                   enum: [0, 1]
                   description: Workspace admins only, and refused (403) for an API token. Switching it to 0 ends open terminal sessions.
+                os_update_policy:
+                  type: [string, "null"]
+                  enum: [notify, security, all, null, ""]
+                  description: >
+                    null or "" follows the group. Anything other than `notify` turns automatic
+                    installs on (they run as root and can reboot the screen), so it takes a
+                    workspace admin, and for an API token also the `full` scope, as the `os_update`
+                    command does; otherwise 403 and nothing in the request is saved. `notify` is
+                    always allowed. An unknown value is a 400.
+                os_update_time:
+                  type: [string, "null"]
+                  description: 'Local "HH:MM" (24h); null or "" follows the group. Anything else is a 400.'
+                preload_mode:
+                  type: [string, "null"]
+                  enum: [off, images, all, null, ""]
+                  description: null or "" sets it back to Standard. Left out, it is not changed. An unknown value is a 400 and nothing in the request is saved.
       responses:
         '200':
           description: Updated device.
@@ -1776,9 +1842,20 @@ paths:
                   oneOf:
                     - $ref: '#/components/schemas/GroupRules'
                     - type: "null"
+                os_update_policy:
+                  type: [string, "null"]
+                  enum: [notify, security, all, null, ""]
+                  description: >
+                    The OS update policy for every member that has none of its own. `security` and
+                    `all` take a workspace admin, and for an API token also the `full` scope (403
+                    otherwise). null or "" clears it.
+                os_update_time:
+                  type: [string, "null"]
+                  description: 'Local "HH:MM" (24h) for the members'' automatic installs; null or "" clears it.'
       responses:
         '200': { description: Updated group. }
-        '400': { description: Invalid rules. }
+        '400': { description: 'Invalid rules, or an invalid OS update policy or time.' }
+        '403': { description: Turning automatic OS updates on without the rights described above. }
     delete:
       tags: [groups]
       summary: Delete a group (converts group schedules to per-device)
@@ -1925,7 +2002,12 @@ paths:
                   # ⚠️ http_request answers with an `id` alongside status. The result arrives
                   # separately, tagged with that id — it is how a caller matches an answer to its
                   # own request when more than one is in flight to the same screen.
-                payload: { type: object }
+                payload:
+                  type: object
+                  description: >
+                    Command options. `os_update` takes `{ mode: 'security' | 'all', reboot?: boolean }`
+                    (workspace admins, `full` scope); `os_health_check` takes none and makes the
+                    player send a fresh OS report (see `os_health` on the device).
       responses:
         '200': { description: '{ success, sent, offline, total, results }.' }
 
@@ -2034,7 +2116,12 @@ paths:
                   # ⚠️ http_request answers with an `id` alongside status. The result arrives
                   # separately, tagged with that id — it is how a caller matches an answer to its
                   # own request when more than one is in flight to the same screen.
-                payload: { type: object }
+                payload:
+                  type: object
+                  description: >
+                    Command options. `os_update` takes `{ mode: 'security' | 'all', reboot?: boolean }`
+                    (workspace admins, `full` scope); `os_health_check` takes none and makes the
+                    player send a fresh OS report (see `os_health` on the device).
       responses:
         '200':
           description: |
