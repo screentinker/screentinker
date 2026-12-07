@@ -170,6 +170,43 @@ router.get('/:id', (req, res) => {
 });
 
 /*
+ * #1093: copy a deck, so one built for a landscape screen can be reworked for a portrait one
+ * without rebuilding it. The copy lands in the SOURCE deck's workspace, unpublished.
+ *
+ * ⚠️ EVERY slide.widget_id IS CLEARED. Publish reuses the widget a slide names when that widget is
+ * in the same workspace (lib/slide-deck.js), so a copy that kept them would, on its first publish,
+ * write its slides over the ORIGINAL deck's widgets: the original's screens would start showing
+ * the copy. Cleared, each slide gets its own widget on the copy's first publish. playlist_id and
+ * published_widget_ids are left at their defaults for the same reason: the copy has published
+ * nothing.
+ *
+ * Reading is enough to see a deck, but making a new one is a write: a read-only member is refused,
+ * as POST / refuses them. A corporate (head-office) deck may be copied; the copy is an ordinary
+ * deck of this workspace and the original stays locked.
+ */
+router.post('/:id/duplicate', (req, res) => {
+  const deck = checkDeckAccess(req, res);
+  if (!deck) return;
+  // The caller's role in the DECK's workspace (as checkDeckAccess judges it), not in whichever
+  // workspace their session happens to be switched to.
+  const ctx = resourceAccess(req, db.prepare('SELECT * FROM workspaces WHERE id = ?').get(deck.workspace_id));
+  if (!ctx || (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer')) {
+    return res.status(403).json({ error: 'Read-only access' });
+  }
+  const asked = String((req.body && req.body.name) || '').trim();
+  const name = (asked || `${deck.name} (copy)`).slice(0, 120);
+  const doc = deckLib.normalizeDeck(parseDoc(deck));
+  for (const s of doc.slides) s.widget_id = null;
+
+  const id = uuidv4();
+  const ts = nowSec();
+  db.prepare(`INSERT INTO slide_decks (id, workspace_id, user_id, name, doc, created_at, updated_at)
+              VALUES (?,?,?,?,?,?,?)`)
+    .run(id, deck.workspace_id, req.user.id, name, JSON.stringify(doc), ts, ts);
+  res.status(201).json(present(db.prepare('SELECT * FROM slide_decks WHERE id = ?').get(id)));
+});
+
+/*
  * Save the document. ⚠️ SAVING IS NOT PUBLISHING, and the split is the point: an operator part-way
  * through a deck has every right to a slide that does not add up yet, and nothing should reach a
  * screen until they say so. Warnings come back on every save so the editor can show the problem
