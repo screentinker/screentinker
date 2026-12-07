@@ -49,13 +49,36 @@ test('the deep link is the dashboard pair route on the public origin; loopback o
   }
 });
 
+test('ST_HIDE_PAIRING_QR suppresses the deep link and QR rows even when a public origin is set', () => {
+  const prevApp = process.env.APP_URL;
+  const prevHide = process.env.ST_HIDE_PAIRING_QR;
+  process.env.APP_URL = APP_URL;
+  try {
+    for (const off of ['', '0', 'false', 'no']) {
+      process.env.ST_HIDE_PAIRING_QR = off;
+      assert.equal(pairLink.isHidden(), false, `off for ${JSON.stringify(off)}`);
+      assert.equal(pairLink.pairUrl('123456', APP_URL), `${APP_URL}/app#/pair?code=123456`);
+    }
+    for (const on of ['true', '1', 'YES']) {
+      process.env.ST_HIDE_PAIRING_QR = on;
+      assert.equal(pairLink.isHidden(), true, `on for ${JSON.stringify(on)}`);
+      assert.equal(pairLink.pairUrl('123456', APP_URL), '');
+      assert.equal(pairLink.buildPairLink('123456', APP_URL), null);
+      assert.equal(pairLink.forSocket('123456', { headers: { host: 'signage.example.test' }, secure: true }), null);
+    }
+  } finally {
+    if (prevApp === undefined) delete process.env.APP_URL; else process.env.APP_URL = prevApp;
+    if (prevHide === undefined) delete process.env.ST_HIDE_PAIRING_QR; else process.env.ST_HIDE_PAIRING_QR = prevHide;
+  }
+});
+
 let srv;
 before(async () => { srv = await startServer('pair-link-qr', { APP_URL }); });
 after(() => { if (srv) srv.stop(); });
 
-function register(msg) {
+function register(msg, base = srv.base) {
   return new Promise((resolve) => {
-    const sock = ioClient(`${srv.base}/device`, { transports: ['websocket'], reconnection: false, forceNew: true });
+    const sock = ioClient(`${base}/device`, { transports: ['websocket'], reconnection: false, forceNew: true });
     const done = (v) => { try { sock.close(); } catch { /* */ } resolve(v); };
     sock.on('connect', () => sock.emit('device:register', msg));
     sock.on('device:registered', (d) => setTimeout(() => done(d), 50));
@@ -100,6 +123,32 @@ test('GET /api/pair-qr.png draws any well-formed code without looking it up, and
   }
   const arr = await fetch(`${srv.base}/api/pair-qr.png?code=123456&code=654321`);
   assert.equal(arr.status, 400, 'a repeated parameter (an array) is refused');
+});
+
+test('server with ST_HIDE_PAIRING_QR=true omits pair_link, answers 404 on /api/pair-qr.png, and still pairs by 6-digit code', async () => {
+  const hiddenSrv = await startServer('pair-link-qr-hidden', { APP_URL, ST_HIDE_PAIRING_QR: 'true' });
+  try {
+    const code = code6();
+    const first = await register({ pairing_code: code, device_info: { app_version: 'test' } }, hiddenSrv.base);
+    assert.ok(first && first.device_id, 'registered');
+    assert.equal(first.status, 'provisioning');
+    assert.equal(first.pair_link, undefined, 'no pair_link on first register');
+
+    const again = await register({ device_id: first.device_id, device_token: first.device_token, device_info: { app_version: 'test' } }, hiddenSrv.base);
+    assert.ok(again && again.device_id, 'reconnected');
+    assert.equal(again.pair_link, undefined, 'no pair_link on reconnect while unpaired');
+
+    const png = await fetch(`${hiddenSrv.base}/api/pair-qr.png?code=${code}`);
+    assert.equal(png.status, 404, '/api/pair-qr.png answers 404');
+    assert.deepEqual(await png.json(), { error: 'Not found' });
+    const badPng = await fetch(`${hiddenSrv.base}/api/pair-qr.png?code=bad`);
+    assert.equal(badPng.status, 404, '/api/pair-qr.png answers 404 regardless of query');
+
+    const paired = await hiddenSrv.api('POST', '/provision/pair', { pairing_code: code, name: 'Code-only screen' });
+    assert.equal(paired && paired.id, first.device_id, '6-digit code pairing still works');
+  } finally {
+    hiddenSrv.stop();
+  }
 });
 
 test('the pair endpoint still locks out wrong codes (the deep link adds no way around it)', async () => {

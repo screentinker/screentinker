@@ -115,7 +115,7 @@
       <li><strong>"Enter a valid 6-digit pairing code"</strong>: the code must be exactly 6 digits.</li>
       <li><strong>"That pairing link is not valid"</strong>: the QR code or link you opened does not hold a 6-digit code. Type the code shown on the screen instead.</li>
     </ul>
-    <p>Scanning the QR code on the pairing screen goes through the same checks as typing the code, including the 5-wrong-codes limit. If the screen shows no QR code, its server has no address a phone can reach (on a self-hosted server, set <code>APP_URL</code>), or the player app is older; type the code.</p>
+    <p>Scanning the QR code on the pairing screen goes through the same checks as typing the code, including the 5-wrong-codes limit. If the screen shows no QR code, its server has no address a phone can reach (on a self-hosted server, set <code>APP_URL</code>), the operator hid it with <code>ST_HIDE_PAIRING_QR=true</code>, or the player app is older; type the code.</p>
     <p>If you removed a screen from the dashboard and want it back, it shows a pairing code again; pair it as if it were new. The <a href="/guides/digital-signage-getting-started.html">getting started guide</a> walks through pairing step by step.</p>
 
     <h2 id="not-updating">My changes are not showing</h2>

@@ -17,25 +17,35 @@
  */
 
 const identify = require('./identify');
+const { envFlag } = require('./hidden-pages');
 
 const CODE_RE = /^[0-9]{6}$/;
+const CONFIG_PATH = require.resolve('../config');
+
+/** True when the operator turned off the pairing-screen QR code (ST_HIDE_PAIRING_QR=true). */
+function isHidden(env = process.env) {
+  if (env !== process.env) return envFlag(env && env.ST_HIDE_PAIRING_QR);
+  const loaded = require.cache[CONFIG_PATH];
+  if (loaded && loaded.exports && loaded.exports.hidePairingQr) return true;
+  return envFlag(process.env.ST_HIDE_PAIRING_QR);
+}
 
 /** True for a well-formed pairing code: exactly six ASCII digits, as a string. */
 function isValidCode(code) {
   return typeof code === 'string' && CODE_RE.test(code);
 }
 
-/** The dashboard deep link for `code` on `origin`, or '' when either is unusable. */
+/** The dashboard deep link for `code` on `origin`, or '' when hidden or either is unusable. */
 function pairUrl(code, origin) {
-  if (!isValidCode(code)) return '';
+  if (isHidden() || !isValidCode(code)) return '';
   const base = identify.resolveOrigin(origin);   // APP_URL fallback; never loopback (a phone can't reach it)
   if (!base) return '';
   return `${base}/app#/pair?code=${code}`;
 }
 
 /**
- * What a player is sent beside its pairing code: { url, qr: { size, rows } }, or null when there is
- * no usable public origin or the code is malformed (the screen then shows the code alone).
+ * What a player is sent beside its pairing code: { url, qr: { size, rows } }, or null when hidden,
+ * when there is no usable public origin, or when the code is malformed (the screen shows the code alone).
  */
 function buildPairLink(code, origin) {
   const url = pairUrl(code, origin);
@@ -56,4 +66,4 @@ function forSocket(code, handshake) {
   }
 }
 
-module.exports = { CODE_RE, isValidCode, pairUrl, buildPairLink, forSocket };
+module.exports = { CODE_RE, isHidden, isValidCode, pairUrl, buildPairLink, forSocket };
