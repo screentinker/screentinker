@@ -703,7 +703,7 @@ function isRokuDevice(device) {
 function osUpdateEffectiveText(device) {
   const e = device.os_update_effective;
   if (!e) return '';
-  return esc(t('device.os_update.effective.' + (e.source === 'group' ? 'group' : e.source === 'device' ? 'device' : 'default'), {
+  return esc(t('device.os_update.effective.' + (['device', 'group', 'workspace'].includes(e.source) ? e.source : 'default'), {
     policy: t('device.os_update.' + (['notify', 'security', 'all'].includes(e.policy) ? e.policy : 'notify')),
     time: e.time,
   }));

@@ -13,7 +13,7 @@
  *   - healthWarnings(): turns a stored report (plus the latest telemetry for disk and temperature)
  *     into warning CODES. The dashboard renders each code through i18n; nothing here is prose.
  *   - effectiveOsUpdate(): the policy and time a screen follows (its own, else its first group's
- *     that sets one, else 'notify' at 03:00), the same precedence as the nightly reboot.
+ *     that sets one, else the workspace default, else 'notify' at 03:00).
  *   - osUpdateCommand(): what the scheduler should send at the maintenance time, if anything.
  *
  * Policies: 'notify' only warns. 'security' installs security updates. 'all' installs every
@@ -157,8 +157,27 @@ function healthWarnings(health, healthAt, telemetry, nowS = Math.floor(Date.now(
 function validPolicy(v) { return POLICIES.includes(v); }
 function validTime(v) { return HHMM.test(String(v)); }
 
-/** { policy, time, source: 'device' | 'group' | 'default' } for a device row. */
-function effectiveOsUpdate(db, device) {
+/** The workspace's default OS update policy and time, or nulls. */
+function workspaceOsUpdate(db, workspaceId) {
+  if (!workspaceId) return { policy: null, time: null };
+  let row = null;
+  try {
+    row = db.prepare('SELECT os_update_policy, os_update_time FROM workspaces WHERE id = ?').get(workspaceId);
+  } catch { row = null; }
+  return {
+    policy: row && validPolicy(row.os_update_policy) ? row.os_update_policy : null,
+    time: row && row.os_update_time && validTime(row.os_update_time) ? row.os_update_time : null,
+  };
+}
+
+/**
+ * { policy, time, source: 'device' | 'group' | 'workspace' | 'default' } for a device row. Each of
+ * policy and time resolves on its own along the same chain: the screen, its first group (by
+ * created_at) that sets one, the workspace default, then notify at 03:00. `source` names where the
+ * policy came from. `wsDefault` lets a caller that resolves many screens of one workspace pass the
+ * workspace's { policy, time } once instead of reading it per screen.
+ */
+function effectiveOsUpdate(db, device, wsDefault) {
   let policy = validPolicy(device.os_update_policy) ? device.os_update_policy : null;
   let time = device.os_update_time && validTime(device.os_update_time) ? device.os_update_time : null;
   let source = policy ? 'device' : 'default';
@@ -177,6 +196,11 @@ function effectiveOsUpdate(db, device) {
       if (!time && g.os_update_time && validTime(g.os_update_time)) time = g.os_update_time;
       if (policy && time) break;
     }
+  }
+  if (!policy || !time) {
+    const ws = wsDefault || workspaceOsUpdate(db, device.workspace_id);
+    if (!policy && ws.policy) { policy = ws.policy; source = 'workspace'; }
+    if (!time && ws.time) time = ws.time;
   }
   return { policy: policy || DEFAULT_POLICY, time: time || DEFAULT_TIME, source };
 }
@@ -197,5 +221,5 @@ function osUpdateCommand(policy, health, healthAt, nowS = Math.floor(Date.now() 
 
 module.exports = {
   POLICIES, DEFAULT_POLICY, DEFAULT_TIME, STALE_S, HOT_C, LOW_DISK_MB,
-  sanitizeHealth, parseStored, healthWarnings, effectiveOsUpdate, osUpdateCommand, validPolicy, validTime,
+  sanitizeHealth, parseStored, healthWarnings, effectiveOsUpdate, workspaceOsUpdate, osUpdateCommand, validPolicy, validTime,
 };

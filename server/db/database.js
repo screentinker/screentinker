@@ -3709,7 +3709,8 @@ const migrations = [
   // sends on device:os-health (pending OS updates, reboot needed, power), as sanitised JSON.
   // os_update_policy: 'notify' (warn only), 'security' (install security updates automatically) or
   // 'all' (install everything), at os_update_time (device-local "HH:MM", null = 03:00) with a reboot
-  // if one is needed. NULL on a device inherits its group's policy; no policy at all = 'notify'.
+  // if one is needed. NULL on a device inherits its group's policy, then the workspace default
+  // (workspaces.os_update_policy, added with the workspace settings below); none at all = 'notify'.
   // os_update_last_date (device-local YYYY-MM-DD) is the once-per-day guard, like reboot_last_date.
   "ALTER TABLE devices ADD COLUMN os_health TEXT",
   "ALTER TABLE devices ADD COLUMN os_health_at INTEGER",
@@ -4868,6 +4869,11 @@ migrationStep('workspace and organization settings', () => {
   // #1007 LAN fence (lib/lan-fence.js): JSON {enabled, cidrs, scopes}; NULL = no fence, as before.
   // Replicates with the rest of the row, so a scale-out replica enforces the same fence.
   try { db.prepare('ALTER TABLE workspaces ADD COLUMN lan_fence TEXT').run(); console.log('[migrate] workspaces.lan_fence added (default off)'); } catch (_) { /* present */ }
+  // OS updates (lib/device-health.js): the workspace default policy and time, used by a screen that
+  // has neither its own nor a group's. NULL = notify only at 03:00, as before. Replicates with the
+  // rest of the row, like device_groups.os_update_policy / os_update_time.
+  try { db.prepare('ALTER TABLE workspaces ADD COLUMN os_update_policy TEXT').run(); console.log('[migrate] workspaces.os_update_policy added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE workspaces ADD COLUMN os_update_time TEXT').run(); } catch (_) { /* present */ }
 });
 
 migrationStep('smart playlists', () => {

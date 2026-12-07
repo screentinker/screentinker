@@ -261,7 +261,7 @@ function maybeRebootDevice(device, now, deviceNs) {
 
 /*
  * OS updates on a schedule: at the screen's maintenance time (its own os_update_time, else its
- * group's, else 03:00, device-local), once per local day, a screen whose policy installs updates
+ * group's, else the workspace default, else 03:00, device-local), once per local day, a screen whose policy installs updates
  * and whose latest health report has something to install for that policy gets an os_update
  * command. The player hands it to its root helper, which installs and reboots only if needed.
  * Only a connected screen: a missed night waits for the next one rather than firing on reconnect

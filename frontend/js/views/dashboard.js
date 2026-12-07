@@ -13,6 +13,7 @@ import * as whatsNew from '../components/whats-new.js';
 import { showDeviceOwnerQRModal } from '../components/device-owner-qr-modal.js';
 import { openMoveServerModal } from '../components/move-server-modal.js';
 import { openGroupPowerScheduleModal } from '../components/group-power-schedule-modal.js';
+import { openGroupOsUpdateModal } from '../components/group-os-update-modal.js';
 import { openGroupZonesModal } from '../components/zone-overrides.js';
 import { openGroupRulesModal, groupRulesSummary } from '../components/group-rules.js';
 import { frameDeviceOutput } from '../lib/device-frame.js';
@@ -501,6 +502,11 @@ function renderGroupSection(group, devices, playlists) {
                   style="padding:4px 8px;font-size:12px;white-space:nowrap" title="${esc(t('power.section_title'))}">
             ${t('power.group_button')}
           </button>
+          ${group.os_capable > 0 ? `<!-- OS updates for the members without a policy of their own (components/group-os-update-modal.js). -->
+          <button type="button" class="btn btn-secondary btn-sm group-os-update-btn" data-group-id="${esc(group.id)}" data-advanced-ui
+                  style="padding:4px 8px;font-size:12px;white-space:nowrap" title="${esc(t('os_updates.group_modal.hint'))}">
+            ${esc(t('os_updates.group_button'))}
+          </button>` : ''}
           <!-- 3.0 multi share: revealed by wireGroupShareButtons when the feature is on and a member can show one. -->
           <button type="button" class="btn btn-secondary btn-sm" data-group-share="${esc(group.id)}" data-group-name="${esc(group.name)}"
                   data-share-capable="${devices.filter((d) => Array.isArray(d.capabilities) && d.capabilities.includes('remote.screen_share')).length}"
@@ -1387,7 +1393,10 @@ async function loadDashboard() {
       // Use full device data from the main devices list (has telemetry/screenshots)
       // and exclude any wall members.
       const fullDevices = dashboardDevices.filter(d => memberIds.has(d.id));
-      return { ...g, devices: fullDevices, memberIds };
+      // Members that can install OS updates (the Pi player), counted over every member, not only
+      // the ones drawn in this group: the group's OS update policy reaches all of them.
+      const osCapable = devices.filter(d => memberIds.has(d.id) && Array.isArray(d.capabilities) && d.capabilities.includes('system.os_update')).length;
+      return { ...g, devices: fullDevices, memberIds, os_capable: osCapable };
     }));
 
     // Render each device exactly once: the first group it belongs to wins.
@@ -1486,6 +1495,16 @@ function attachGroupHandlers(groupsWithDevices) {
     });
   });
   wireGroupShareButtons(document);   // 3.0 multi share: "Share my screen to this group"
+  document.querySelectorAll('.group-os-update-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const g = groupsWithDevices.find((x) => x.id === btn.getAttribute('data-group-id'));
+      if (!g) return;
+      openGroupOsUpdateModal({ id: g.id, name: g.name, os_update_policy: g.os_update_policy, os_update_time: g.os_update_time }, {
+        onSaved: (u) => { g.os_update_policy = u.os_update_policy; g.os_update_time = u.os_update_time; },
+      });
+    });
+  });
   document.querySelectorAll('.group-power-btn').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
