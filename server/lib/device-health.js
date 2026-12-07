@@ -206,6 +206,40 @@ function effectiveOsUpdate(db, device, wsDefault) {
 }
 
 /**
+ * Would clearing a policy (setting it to "Inherit", null) start or change automatic installs on any
+ * screen? Inheriting only ever reaches a policy someone already chose (a group's, the workspace
+ * default) or 'notify', so the answer depends on what each affected screen RESOLVES to: true when
+ * one of them would end up on a STRONGER policy than it follows now (notify < security < all).
+ *
+ * `apply` makes the change on `db`; it runs inside a transaction that is always rolled back, so the
+ * answer is read from the real resolution chain (the screen, its groups by created_at, the
+ * workspace) without writing anything. `deviceIds` are the screens the change can affect.
+ */
+const ROLLBACK = Symbol('rollback');
+const STRENGTH = { notify: 0, security: 1, all: 2 };
+function inheritTurnsOnInstalls(db, deviceIds, apply) {
+  if (!deviceIds.length) return false;
+  const rows = () => deviceIds
+    .map((id) => db.prepare('SELECT id, workspace_id, os_update_policy, os_update_time FROM devices WHERE id = ?').get(id))
+    .filter(Boolean);
+  const before = new Map(rows().map((d) => [d.id, effectiveOsUpdate(db, d).policy]));
+  let turnsOn = false;
+  try {
+    db.transaction(() => {
+      apply();
+      turnsOn = rows().some((d) => {
+        // Stronger only: notify < security < all. Falling back from 'all' to 'security' installs less.
+        return STRENGTH[effectiveOsUpdate(db, d).policy] > STRENGTH[before.get(d.id)];
+      });
+      throw ROLLBACK;
+    })();
+  } catch (e) {
+    if (e !== ROLLBACK) throw e;
+  }
+  return turnsOn;
+}
+
+/**
  * What to send at the maintenance time: { mode } or null. Only for a policy that installs, and
  * only when the latest fresh report says there is something to install for it. No report (an old
  * player, or one whose check failed) sends nothing: an upgrade is never fired blind.
@@ -222,4 +256,5 @@ function osUpdateCommand(policy, health, healthAt, nowS = Math.floor(Date.now() 
 module.exports = {
   POLICIES, DEFAULT_POLICY, DEFAULT_TIME, STALE_S, HOT_C, LOW_DISK_MB,
   sanitizeHealth, parseStored, healthWarnings, effectiveOsUpdate, workspaceOsUpdate, osUpdateCommand, validPolicy, validTime,
+  inheritTurnsOnInstalls,
 };

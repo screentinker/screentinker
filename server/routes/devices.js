@@ -1143,8 +1143,12 @@ router.put('/:id', (req, res) => {
     }
     // Automatic installs run as root and can reboot the screen, so turning them on takes the same
     // rights as the os_update command (ADMIN_ONLY_COMMANDS in lib/device-command.js). 'notify' is
-    // always allowed: it only takes power away. null counts as turning on, since the group may install.
-    if (v !== 'notify' && v !== (device.os_update_policy ?? null)) {
+    // always allowed: it only takes power away. null ("Inherit") counts only when what the screen
+    // would then follow (its groups, the workspace default) installs and is not what it follows now.
+    const osDh = require('../lib/device-health');
+    if (v !== 'notify' && v !== (device.os_update_policy ?? null) && (v !== null || osDh.inheritTurnsOnInstalls(
+      db, [device.id], () => db.prepare('UPDATE devices SET os_update_policy = NULL WHERE id = ?').run(device.id),
+    ))) {
       // An API token also needs the 'full' scope, as the os_update command does (commandScope):
       // a 'write' token must not switch on what it could not send by hand.
       if (req.viaToken && !require('../middleware/apiToken').scopeAllows(req.tokenScope, 'full')) {
