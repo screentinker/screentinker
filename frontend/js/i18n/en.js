@@ -1256,7 +1256,7 @@ export default {
   'audience.report_heading': 'Report',
   'audience.no_data': 'No audience counts in this period.',
   'audience.impressions': 'Impressions',
-  'audience.arrivals': 'People in view',
+  'audience.arrivals': 'People who came by',
   'audience.avg_dwell': 'Average look',
   'audience.peak': 'Most at once',
   'audience.by_hour': 'Impressions by hour of day',

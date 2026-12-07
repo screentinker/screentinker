@@ -1290,7 +1290,7 @@ export default {
   'audience.report_heading': "Отчёт",
   'audience.no_data': "За этот период нет данных об аудитории.",
   'audience.impressions': "Показы",
-  'audience.arrivals': "Людей в поле зрения",
+  'audience.arrivals': "Людей прошло мимо",
   'audience.avg_dwell': "Средняя длительность взгляда",
   'audience.peak': "Максимум одновременно",
   'audience.by_hour': "Показы по часам суток",

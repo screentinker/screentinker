@@ -951,7 +951,7 @@ export default {
   'audience.report_heading': "Relatório",
   'audience.no_data': "Nenhuma contagem de público neste período.",
   'audience.impressions': "Impressões",
-  'audience.arrivals': "Pessoas à vista",
+  'audience.arrivals': "Pessoas que passaram",
   'audience.avg_dwell': "Tempo médio de olhar",
   'audience.peak': "Pico ao mesmo tempo",
   'audience.by_hour': "Impressões por hora do dia",
