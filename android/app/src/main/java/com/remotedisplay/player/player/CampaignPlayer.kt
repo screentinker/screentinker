@@ -30,6 +30,8 @@ class CampaignPlayer(
     private var campaign: Campaign? = null
     private var index = -1
     private var advance: Runnable? = null
+    // #1094: the signature of the layout step on the stage (null: an item step, or nothing drawn yet).
+    private var shownSig: String? = null
 
     val isActive: Boolean get() = campaign != null
     val currentIndex: Int get() = index
@@ -48,6 +50,7 @@ class CampaignPlayer(
         advance = null
         campaign = null
         index = -1
+        shownSig = null
     }
 
     private fun allowed(s: CampaignStep): Boolean = try {
@@ -60,17 +63,29 @@ class CampaignPlayer(
         val idx = Campaign.nextAllowed(c.steps, from) { allowed(it) }
         if (idx == -1) {
             index = -1
+            shownSig = null
             onNothingAllowed()
             schedule(30_000L) { runStep(from) }
             return
         }
         index = idx
         val step = c.steps[idx]
+        if (step is CampaignStep.Layout && Campaign.keepsStage(shownSig, step)) {
+            // #1094: the same layout with the same zones is already on the stage. Keep it, so every
+            // zone carries on through its own loop; only the step's timer and its log start again.
+            try { onLayoutStart(step) } catch (e: Throwable) { Log.w(TAG, "layout log failed: ${e.message}") }
+            schedule(step.durationMs) { runStep(idx + 1) }
+            return
+        }
         // Fade out, swap, fade in: the old layout never blinks to black for a frame first.
         stage.animate().cancel()
         stage.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
             if (campaign !== c || index != idx) return@withEndAction
-            try { render(step) } catch (e: Throwable) { Log.w(TAG, "step $idx failed to render: ${e.message}") }
+            shownSig = null
+            try {
+                render(step)
+                shownSig = (step as? CampaignStep.Layout)?.stageSig
+            } catch (e: Throwable) { Log.w(TAG, "step $idx failed to render: ${e.message}") }
             when (step) {
                 is CampaignStep.Layout -> onLayoutStart(step)
                 is CampaignStep.Item -> onItemStart(step)

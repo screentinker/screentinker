@@ -111,6 +111,26 @@ class CampaignTest {
         assertTrue(Campaign.items(null).isEmpty())
     }
 
+    @Test fun `#1094 a repeated layout keeps the stage, anything else redraws it`() {
+        val c = Campaign.parse(payload())!!
+        val a = c.steps[0] as CampaignStep.Layout
+        val b = c.steps[2] as CampaignStep.Layout
+        // A single-step campaign: the next step is the same step, so the zones keep running.
+        assertTrue(Campaign.keepsStage(a.stageSig, a))
+        // An identical copy (a campaign repeating one layout as several steps) keeps it too.
+        val again = Campaign.parse(payload())!!.steps[0]
+        assertTrue(Campaign.keepsStage(a.stageSig, again))
+        // Another layout, an item step, or nothing drawn yet: a fresh stage.
+        assertFalse(Campaign.keepsStage(a.stageSig, b))
+        assertFalse(Campaign.keepsStage(a.stageSig, c.steps[1]))
+        assertFalse(Campaign.keepsStage(null, a))
+        // The same layout with different zone items is not the same stage.
+        val p = payload()
+        p.getJSONObject("campaign").getJSONArray("steps").getJSONObject(0).getJSONObject("zones")
+            .put("side", JSONArray().put(item("s2")))
+        assertFalse(Campaign.keepsStage(a.stageSig, Campaign.parse(p)!!.steps[0]))
+    }
+
     @Test fun `a full-screen step is drawn as one zone covering the screen`() {
         val z = Campaign.fullScreenZones()
         assertEquals(1, z.length())
