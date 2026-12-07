@@ -1,5 +1,145 @@
 # Changelog
 
+## 3.3.1
+
+3.3.1 rolls in everything merged since 3.3.0.
+
+Thanks to **@Thieme-GmbH**, who authored 8 of the 33 pull requests in this release (per-display
+preview, remote and terminal switches, video posters in slides, preloading the next item, H.264
+slide videos on the Windows player, folder browsing in the slide media pickers, previews behind a
+login proxy, the complete German translation and its docs) and reported the issues behind more
+(#1065, #1104, #1106, #1107, #1114). **@MashaWaleed** for preconfiguring an Android screen's
+server with `st-config.json` (#1116, #1118), **@be090129** for screenshots with a scoped API token
+(#1103) and the switch that hides the pairing QR code (#1131), **@ofri-peretz** for fixing a
+server crash on an unreadable export archive (#1127), **@Semetra22** for asking for a playlist per
+zone on individual screens (#1094) and **@der8en** for asking for deck duplication (#1093).
+
+### ⚠️ Security
+
+Found in internal reviews unless noted.
+
+- **Turning on automatic OS installs needs a `full` API token** (#1121). A `write` token could
+  switch a Pi to install OS updates as root. Setting the OS update policy through the API now needs
+  the `full` scope, as in the dashboard (admins only, #1110).
+- **The dashboard's preview bridge answers only the page it loaded** (#1106, #1117). A widget frame
+  that navigated to another site could still ask the dashboard for slide media. Each preview load now
+  carries its own random key. Reported by @Thieme-GmbH.
+- **An export archive that cannot be read answers 500 instead of crashing the server** (#1127,
+  @ofri-peretz). The trust-center archive download had no error handler on its file stream.
+- **minimatch 11.0.11** for a Dependabot advisory (#1133).
+
+### ⚠️ Behaviour changes
+
+- **AI: a slow model is waited for** (#1124). The planned layout used to be dropped for the old
+  single prompt after 60 s (plan) or 90 s (fill). Generation runs in the background, so it now waits
+  up to 3 minutes for the plan and 4 for the fill; a timed-out plan for a recognised sign type uses
+  its starter grid, anything else ends with "took too long". **AI model speed** still scales it.
+- **AI: Generate layers lays out scoreboards, menus, schedules and stats boards like Generate
+  slide** (#1124), over one generated background, with every value its own editable text and no
+  cut-outs. Poster prompts are unchanged. The **Generate** button is now **Generate slide**.
+- **The automatic OS update policy is admin-only** (#1110), and a reboot never lands in the middle
+  of an OS install. A screen follows its own policy, then its group's, then the new workspace
+  default, then "notify only" at 03:00 (#1129). An editor may still switch to "notify only", and
+  may switch to "follow the group" when what it would follow does not install anything (#1133).
+- **`DISABLE_HOMEPAGE` also covers `/landing.html` and `/pricing.html`** (#1133). They used to
+  serve the marketing pages even with the homepage off; they now redirect to `/app` like `/` and
+  `/pricing`.
+- **The audience "People in view" card reads "People who came by"** (#1129): it counts people who
+  came into view and left during the period.
+
+### Added: screens and players
+
+- **A playlist for one zone of a screen or group** (#1094, #1122). A screen or a group can play its
+  own playlist in one zone of a shared layout, while the other zones stay shared. Device page
+  **Zones** card, group **Zones** button, REST (`/api/devices/:id/zone-overrides`,
+  `/api/groups/:id/zone-overrides`), OpenAPI and MCP tools. A playlist used as an override cannot
+  be deleted (409 `ZONE_OVERRIDE_IN_USE`). Campaign steps that keep the same layout no longer
+  restart every zone at its first item (web and Android).
+- **Campaigns on more players** (#1123): the Pi, Windows and macOS player, Tizen, and webOS 5 and
+  newer. webOS 4 keeps playing the fallback playlist.
+- **Device health and OS updates on the Pi** (#1100, #1110): pending updates (security first),
+  reboot needed, under-voltage, disk and heat on a health card, and a per-screen or per-group policy
+  (notify only, security updates, all updates) at a maintenance time. **Windows and Android** report
+  their health too, without installing anything (#1113).
+- **An OS updates page** (Insights > OS updates, #1129): every Pi screen with its pending and
+  security updates, reboot needed, last result and where its policy comes from, with Check now,
+  Install security and Install all per screen or in bulk. A **workspace default** policy and an
+  **OS updates** button per group on the Screens page. API: `GET /api/os-updates`,
+  `PUT /api/os-updates/workspace` (dashboard sessions only).
+- **`ST_HIDE_PAIRING_QR`** hides the QR code next to a screen's pairing code, for screens waiting to
+  be paired in public view (#1131, @be090129). The 6-digit code still shows; no player update
+  needed.
+- **Preload the next item**, a per-display setting (#1109, @Thieme-GmbH): off, images only, or
+  images and videos, so the change to the next item is instant.
+- **Per-display preview mode, remote and terminal switches** (#1101, @Thieme-GmbH), for screens on
+  slow or metered connections.
+- **Android: preconfigure the server URL with `st-config.json`** over ADB (#1116, #1118,
+  @MashaWaleed). Steps for Android 11 and newer are in docs/device-owner-provisioning.md (#1119).
+- **Screenshots with a scoped API token** (`GET /api/devices/:id/screenshot`, `read` scope or
+  higher) (#1103, @be090129).
+
+### Added: slides and content
+
+- **Element groups in the slide editor** (#1125). Ctrl/Cmd+G groups, Ctrl/Cmd+Shift+G ungroups; a
+  click selects the whole group and Alt+click one member. AI slides come back grouped by region.
+- **Duplicate a slide deck** from its card (#1093, #1132), for example to lay a 16:9 deck out
+  again for portrait screens. The copy keeps every slide but is not linked to a widget.
+  `POST /api/slide-decks/:id/duplicate`.
+- **Text bound to a data field with no value shows a `{field}` placeholder in the editor** (#1128,
+  #1132), dimmed and underlined, instead of painting nothing. Screens are unchanged.
+- **Widget preview in portrait** (#1126, #1132): Landscape and Portrait buttons in the preview, so
+  a menu board can be checked at the shape it will play.
+- **A slide video's first frame shows as its poster** while the video loads (#1102, @Thieme-GmbH).
+- **The slide media pickers browse by Content folder** (#1074, @Thieme-GmbH).
+- **AI: portrait layouts** (#1124). On a portrait slide a scoreboard stacks home above away, and
+  menus, stats boards, countdowns and promotions have their own portrait grids.
+- **German dashboard: the 4,380 missing strings are translated** (#1114, #1115, @Thieme-GmbH).
+
+### Fixed
+
+- **H.264 videos in slides play on the Windows player**, through a WebM copy made by the TV-friendly
+  video copies job (#1104, #1105, @Thieme-GmbH).
+- **Previews behind a login proxy** are filled in (photos, clips, feeds, live data) (#1065, #1067,
+  #1108, @Thieme-GmbH).
+- **A desktop-mode Pi player restarts itself into an upgraded package** instead of reinstalling the
+  same version every 30 minutes (#1099).
+- **Android OTA:** one update check at a time, so "Force update" no longer reports a good server as
+  stale (#1098).
+- **RTSPS live video:** the relay no longer hangs on a TLS 1.3 camera's session tickets (#1111).
+- **Billing:** a checkout that would cover no screens is refused, and a person who can buy for
+  several organizations is asked which one (#1095, #1096, #1097).
+- **Slide media asks are queued** when a preview frame's bridge slots are busy, instead of being
+  dropped (#1107, #1117).
+- **AI layouts:** score digits are measured at the real font width so a score never wraps, a row of
+  panels is made symmetric, and a scoreboard keeps all ten panels (#1124).
+- **An encoded URL such as `/pric%69ng.html` no longer serves the pricing page with its plan
+  figures unfilled** (#1133).
+
+### Website
+
+- **Homepage and pricing redesign** (#1130). Plan figures come from the plans table, so a plan
+  edited in the Platform admin updates the pages; a sale banner while a promotion runs; an
+  enterprise inquiry form; links to all 13 platform guides; a FAQ; share cards and structured data.
+  Self-hosted servers that set `DISABLE_HOMEPAGE` never show these pages.
+
+### Database
+
+Migrations run on first start. New tables: `zone_overrides` (with delete triggers on devices,
+groups, playlists and layout zones) and `content_video_posters`. New columns on `devices`
+(`os_health`, `os_health_at`, `os_update_policy`, `os_update_time`, `os_update_last_date`,
+`preload_mode`, `preload_effective`, `preview_mode`, `remote_enabled`, `terminal_enabled`) and
+`device_groups` and `workspaces` (`os_update_policy`, `os_update_time`). `content_video_variants` is rebuilt once to
+allow the WebM copy. At start, posters are made in the background for existing videos.
+
+### Upgrade notes
+
+- **If you applied a fix between releases** (docs/operations.md), put those files back
+  (`git checkout -- <files>`) before upgrading: the upgrade needs a clean tree.
+- **API clients that set the OS update policy** need a token with the `full` scope.
+- **Windows players with H.264 slide videos:** the WebM copies come from the TV-friendly video copies
+  job (on by default; Platform > System). If you switched it off, those videos still will not play
+  there.
+
 ## 3.3.0
 
 3.3.0 rolls in everything merged since 3.2.6 (there was no 3.2.7 release).

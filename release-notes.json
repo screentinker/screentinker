@@ -14,6 +14,17 @@
   ],
   "releases": [
     {
+      "version": "3.3.1",
+      "date": "2026-12-07",
+      "notes": [
+        "A screen or a group can play its own playlist in one zone of a shared layout, from the screen's Zones card or the group's Zones button. Campaigns now also run on the Pi, Windows and macOS player, Tizen and webOS 5+.",
+        "Pi screens show a device health card and can install OS updates on a schedule you choose, per screen, per group or as a workspace default. A new OS updates page under Insights shows every screen at once. Windows and Android report their health too.",
+        "Slides: duplicate a deck, group elements with Ctrl+G, and see a placeholder where a data field has no value yet. Videos show their first frame while they load. AI layouts wait for slow models, work in portrait, and Generate layers handles scoreboards and menus.",
+        "New per-screen settings: preload the next item for instant changes, and switch off previews, remote control or the terminal on slow or metered connections.",
+        "The German dashboard is fully translated, H.264 slide videos play on the Windows player, and an Android screen can be preconfigured with st-config.json."
+      ]
+    },
+    {
       "version": "3.3.0",
       "date": "2026-12-04",
       "notes": [
