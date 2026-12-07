@@ -167,14 +167,32 @@ test('the workspace default reaches a screen: device > group > workspace > defau
   assert.equal(h.body.groups[0].os_update_policy, 'all');
 });
 
-test("an editor cannot clear a group's policy once the workspace default may install", async () => {
-  // Clearing the group hands its screens to the workspace default ('security' here).
+test("clearing a group's policy needs an admin only when its screens would then install MORE", async () => {
+  const grp = () => db.prepare("SELECT os_update_policy FROM device_groups WHERE id = 'osu-g'").get().os_update_policy;
+  // Group 'all', workspace default 'security': clearing the group moves its screen (osu-tv) from
+  // 'all' down to 'security'. That installs less, so an editor may do it.
+  assert.equal(grp(), 'all');
+  assert.equal((await api('PUT', '/api/groups/osu-g', { os_update_policy: null }, editorJwt, wsA)).status, 200);
+  assert.equal(grp(), null);
+
+  // Group 'notify': clearing it moves osu-tv from 'notify' up to the workspace's 'security'. That
+  // turns installs on, so it takes an admin.
+  assert.equal((await api('PUT', '/api/groups/osu-g', { os_update_policy: 'notify' }, editorJwt, wsA)).status, 200, "'notify' is always allowed");
   const r = await api('PUT', '/api/groups/osu-g', { os_update_policy: null }, editorJwt, wsA);
   assert.equal(r.status, 403);
-  assert.equal(db.prepare("SELECT os_update_policy FROM device_groups WHERE id = 'osu-g'").get().os_update_policy, 'all');
-  assert.equal((await api('PUT', '/api/groups/osu-g', { os_update_policy: 'notify' }, editorJwt, wsA)).status, 200, "'notify' is always allowed");
+  assert.equal(grp(), 'notify');
+  assert.equal(db.prepare("SELECT os_update_policy FROM devices WHERE id = 'osu-tv'").get().os_update_policy, null, 'the dry run wrote nothing');
   assert.equal((await api('PUT', '/api/groups/osu-g', { os_update_policy: '' }, ownerJwt, wsA)).status, 200, 'an admin may clear it');
-  assert.equal(db.prepare("SELECT os_update_policy FROM device_groups WHERE id = 'osu-g'").get().os_update_policy, null);
+  assert.equal(grp(), null);
+});
+
+test("clearing a group while the fallback is 'notify' is not refused (the misleading 403)", async () => {
+  const grp = () => db.prepare("SELECT os_update_policy FROM device_groups WHERE id = 'osu-g'").get().os_update_policy;
+  db.prepare("UPDATE workspaces SET os_update_policy = 'notify' WHERE id = ?").run(wsA);
+  assert.equal((await api('PUT', '/api/groups/osu-g', { os_update_policy: 'notify' }, editorJwt, wsA)).status, 200);
+  assert.equal((await api('PUT', '/api/groups/osu-g', { os_update_policy: null }, editorJwt, wsA)).status, 200);
+  assert.equal(grp(), null);
+  db.prepare("UPDATE workspaces SET os_update_policy = 'security' WHERE id = ?").run(wsA);
 });
 
 test('the router is dashboard-only: an API token, even a full one, gets 401 and changes nothing', async () => {

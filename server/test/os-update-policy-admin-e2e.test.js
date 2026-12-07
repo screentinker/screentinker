@@ -78,13 +78,27 @@ test('an editor can edit the screen, but cannot turn automatic OS updates on', a
   assert.equal(db.prepare("SELECT notes FROM devices WHERE id = 'd-os'").get().notes, 'editor was here', 'a refused PUT changes nothing');
 });
 
-test("an editor can always switch a screen to 'notify'; 'follow the group' needs an admin", async () => {
+test("an editor can always switch a screen to 'notify'; 'follow the group' needs an admin only when the group installs", async () => {
   assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: 'all' }, ownerJwt)).status, 200);
   assert.equal(devPolicy(), 'all');
   assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: 'notify' }, editorJwt)).status, 200);
   assert.equal(devPolicy(), 'notify');
-  // The group may install automatically, so leaving 'notify' for it is turning installs on.
-  assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: '' }, editorJwt)).status, 403);
+
+  // In a group that installs automatically, leaving 'notify' to follow it is turning installs on.
+  db.prepare("INSERT INTO device_groups (id, workspace_id, user_id, name, os_update_policy) SELECT 'g-os-all', workspace_id, user_id, 'installs', 'all' FROM device_groups WHERE id = 'g-os'").run();
+  db.prepare("INSERT INTO device_group_members (device_id, group_id) VALUES ('d-os', 'g-os-all')").run();
+  const refused = await api('PUT', '/api/devices/d-os', { os_update_policy: '' }, editorJwt);
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error, /workspace admin/);
+  assert.equal(devPolicy(), 'notify');
+  db.prepare("DELETE FROM device_group_members WHERE group_id = 'g-os-all'").run();
+  db.prepare("DELETE FROM device_groups WHERE id = 'g-os-all'").run();
+
+  // With nothing above it that installs (no group policy, no workspace default), "follow the group"
+  // resolves to 'notify': nothing turns on, so it is not refused. This 403 was the misleading one.
+  assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: '' }, editorJwt)).status, 200);
+  assert.equal(devPolicy(), null);
+  assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: 'notify' }, editorJwt)).status, 200);
   assert.equal(devPolicy(), 'notify');
   // Sending back the value the screen already has is not a change.
   assert.equal((await api('PUT', '/api/devices/d-os', { os_update_policy: 'notify', os_update_time: '04:15' }, editorJwt)).status, 200);

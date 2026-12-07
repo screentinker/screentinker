@@ -683,10 +683,21 @@ function sendPage(res, file) {
   setPageHeaders(res, file);
   return res.type('html').send(filledPage(file));
 }
+// The marketing homepage's own files. DISABLE_HOMEPAGE sends `/` and `/pricing` to the app; their
+// file URLs have to follow, or the switch only hides the short paths.
+const HOMEPAGE_FILES = new Set(['landing.html', 'pricing.html'].map((f) => path.join(config.frontendDir, f)));
 app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-  const file = PLAN_PAGES.get(req.path);
+  /*
+   * Looked up by the DECODED path, the way express.static resolves a file. Raw, `/pric%69ng.html`
+   * missed this map, fell through to static, and served the page with its {{plan:...}} tokens
+   * unfilled. A path that does not decode is left to the next handler.
+   */
+  let p;
+  try { p = decodeURIComponent(req.path); } catch (e) { return next(); }
+  const file = PLAN_PAGES.get(p);
   if (!file) return next();
+  if (config.disableHomepage && HOMEPAGE_FILES.has(file)) return res.redirect(302, '/app');
   try { return sendPage(res, file); } catch (e) { return next(); }
 });
 

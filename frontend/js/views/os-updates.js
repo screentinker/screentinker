@@ -1,6 +1,6 @@
 /*
  * OS updates across the workspace (server: routes/os-updates.js, lib/device-health.js;
- * docs/device-health.md).
+ * frontend/guides/digital-signage-screen-health-settings.html).
  *
  *   #/os-updates
  *

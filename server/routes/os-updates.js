@@ -1,8 +1,9 @@
 'use strict';
 
 /*
- * OS updates across the workspace (lib/device-health.js, docs/device-health.md): one page that
- * shows every screen's OS update state, the workspace default policy, and each group's policy.
+ * OS updates across the workspace (lib/device-health.js; the user guide is
+ * frontend/guides/digital-signage-screen-health-settings.html): one page that shows every
+ * screen's OS update state, the workspace default policy, and each group's policy.
  *
  * Mounted JWT-only with resolveTenancy (config/api-surface.js): every handler acts on the caller's
  * ACTIVE workspace and never takes a workspace id from the request. An integrator with an API token

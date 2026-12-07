@@ -197,11 +197,18 @@ router.put('/:id', requireGroupWrite, (req, res) => {
     return res.status(400).json({ error: 'os_update_time must be "HH:MM" (24h) or null' });
   }
   // Turning automatic installs on takes a workspace admin, as on a single screen (routes/devices.js).
-  // Clearing the group's policy (null) counts too: its screens then follow the workspace default,
-  // which may install.
+  // Clearing the group's policy (null, "Inherit") counts only when it would actually start or change
+  // installs on one of its screens (one that then falls through to a later group or the workspace
+  // default that installs). Clearing it while that fallback is 'notify' takes nothing away from an
+  // admin, and refusing it said "turn on automatic OS updates" about a change that turns nothing on.
   if (osPolicy !== undefined && osPolicy !== 'notify') {
     const cur = db.prepare('SELECT workspace_id, os_update_policy FROM device_groups WHERE id = ?').get(req.params.id);
-    if (cur && (cur.os_update_policy ?? null) !== osPolicy) {
+    const turnsOn = cur && (cur.os_update_policy ?? null) !== osPolicy && (osPolicy !== null || dh.inheritTurnsOnInstalls(
+      db,
+      db.prepare('SELECT device_id FROM device_group_members WHERE group_id = ?').all(req.params.id).map((r) => r.device_id),
+      () => db.prepare('UPDATE device_groups SET os_update_policy = NULL WHERE id = ?').run(req.params.id),
+    ));
+    if (turnsOn) {
       // An API token also needs the 'full' scope, as on a single screen (routes/devices.js).
       if (req.viaToken && !require('../middleware/apiToken').scopeAllows(req.tokenScope, 'full')) {
         return res.status(403).json({ error: "An API token needs the 'full' scope to turn on automatic OS updates." });

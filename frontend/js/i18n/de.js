@@ -9123,7 +9123,7 @@ export default {
   'device.health.packages.other': "Sonstige:",
   'device.health.packages.more': "(erste {n} angezeigt)",
   'device.os_update.label': "Betriebssystem-Updates",
-  'device.os_update.inherit': "Der Gruppe folgen (Standard: nur benachrichtigen)",
+  'device.os_update.inherit': "Der Gruppe oder dem Arbeitsbereich folgen (Standard: nur benachrichtigen)",
   'device.os_update.notify': "Nur benachrichtigen",
   'device.os_update.security': "Sicherheitsupdates automatisch",
   'device.os_update.all': "Alle Updates automatisch",
