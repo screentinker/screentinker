@@ -14,9 +14,9 @@
  *   OUT bus    a key per screen and stream, with its tally: the outputs the next TAKE goes to.
  *   TAKE       puts Preview on the selected outputs, now (POST /api/mixer/take), with the chosen
  *              transition. What was on Program drops into Preview, so TAKE again cuts back: the
- *              mixer's flip-flop. The T-bar does the same TAKE when it is pulled all the way through
- *              (there is no partial dissolve: the screens switch when the take is made).
- *   FADERS     the volume of each stream (its master) and of the selected screens, as on the Audio page.
+ *              mixer's flip-flop.
+ *   T-BAR      the transition fader: pulled all the way through, it takes with the selected
+ *              transition, lasting as long as the pull took.
  *   TALLY      the sources by name, LIVE while Program is on air, and how long it has been there.
  *   GRAPHICS   lower third, crawl, bug and title card, keyed over the selected screens through the
  *              overlay the players already have (POST /api/pip), and CLEAR to take them off.
@@ -591,6 +591,9 @@ let deskRoot = null;         // the desk's container, for a redraw asked for fro
 let padEdit = null;          // the stream whose pads are being set up
 let pgmFx = null;            // the transition the Program monitor should show for the take just made
 let tbarAt = 0;              // where the T-bar rests: 0 or 100. Pulling it to the other end takes.
+const TX_MS_MIN = 200, TX_MS_MAX = 3000;     // the transition lengths POST /api/mixer/take accepts (routes/mixer.js)
+/** The T-bar's caption: the selected transition, and how long it lasts (a cut has no length). */
+const tbarCaption = (ms) => (tx.type === 'cut' ? t('mixer.tx.cut') : `${t('mixer.tx.' + tx.type)} ${(ms / 1000).toFixed(1)} s`);
 let clockTimer = null;
 const MV_MAX = 8;            // the multiview shows this many sources (each is a running preview player)
 /*
@@ -744,27 +747,6 @@ function busesHtml(pgm) {
     + (outKeys ? row('mx-bus-out', t('mixer.bus_out'), t('mixer.bus_out_group'), outKeys) : '')
     + (sceneKeys ? row('mx-bus-scene', t('mixer.bus_scene'), t('mixer.bus_scene_group'), sceneKeys) : '');
 }
-/** The desk's faders: each stream's master and the selected screens' volume, the same controls as on the Audio page. */
-function deskFadersHtml() {
-  const list = [...streams().map((s) => ({ s })), ...state.screens.filter((x) => outputs.has(x.id)).map((d) => ({ d }))].slice(0, 4);
-  if (!list.length) return `<p class="mx-dfaders-none">${esc(t('mixer.faders_none'))}</p>`;
-  return `<div class="mx-dfader-row">${list.map(({ s, d }) => {
-    if (s) {
-      const st = s.audio.mix.master, pk = s.status.audio_peaks || {}, name = t('mixer.fader_master', { name: s.name });
-      return `<div class="mx-dfader${st.muted ? ' is-muted' : ''}"><div class="mx-dfader-track"><div class="mx-meter" aria-hidden="true"><i data-meter="${esc(s.id)}:master" style="height:${meterPct(pk.master || 0)}%"></i></div>
-        <input type="range" class="mx-fader" min="0" max="${Math.round((so.max_level || 1.5) * 100)}" value="${Math.round(st.level * 100)}" data-svol="${esc(s.id)}" data-strip="master" aria-label="${esc(t('mixer.audio_level_of', { name }))}"></div>
-        <span class="mx-dfader-val">${st.muted ? esc(t('mixer.audio_muted')) : Math.round(st.level * 100) + '%'}</span>
-        <button type="button" class="mx-dk mx-dk-mute${st.muted ? ' is-lit' : ''}" data-smute="${esc(s.id)}" data-strip="master" aria-pressed="${!!st.muted}" aria-label="${esc(t('mixer.audio_mute') + ': ' + name)}">${esc(t('mixer.audio_mute'))}</button>
-        <span class="mx-dfader-name" title="${esc(name)}"><span class="mx-dk-t">${esc(s.name)}</span></span></div>`;
-    }
-    const v = volumes.get(d.id) || { level: 100, muted: false };
-    return `<div class="mx-dfader${v.muted ? ' is-muted' : ''}"><div class="mx-dfader-track"><input type="range" class="mx-fader" min="0" max="100" value="${v.level}" data-vol="${esc(d.id)}" aria-label="${esc(t('mixer.audio_level_of', { name: d.name }))}"></div>
-      <span class="mx-dfader-val">${v.muted ? esc(t('mixer.audio_muted')) : v.level + '%'}</span>
-      <button type="button" class="mx-dk mx-dk-mute${v.muted ? ' is-lit' : ''}" data-mute="${esc(d.id)}" aria-pressed="${v.muted}" aria-label="${esc(t('mixer.audio_mute') + ': ' + d.name)}">${esc(t('mixer.audio_mute'))}</button>
-      <span class="mx-dfader-name" title="${esc(d.name)}"><span class="mx-dk-t">${esc(d.name)}</span></span></div>`;
-  }).join('')}</div>`;
-}
-
 function draw(root) {
   const pgm = onProgram();
   const scene = cuedScene();
@@ -815,11 +797,11 @@ function draw(root) {
   multiview(root, pgm);
   // security-ok(dom-html-sink): busesHtml() esc()s every source, screen, stream and scene name and id; the rest is fixed markup
   root.querySelector('#mxBuses').innerHTML = busesHtml(pgm);
-  // security-ok(dom-html-sink): fixed markup with esc(t()) labels, the number tbarAt, and deskFadersHtml(), which esc()s every name and id
+  // security-ok(dom-html-sink): fixed markup with esc(t()) labels and the number tbarAt
   root.querySelector('#mxDeskRight').innerHTML = `
           <div class="mx-tbar-col"><span class="mx-dk-head">${esc(t('mixer.tbar'))}</span>
-            <div class="mx-tbar-slot"><input type="range" class="mx-tbar" id="mxTbar" min="0" max="100" step="1" value="${tbarAt}" aria-label="${esc(t('mixer.tbar_tip'))}" title="${esc(t('mixer.tbar_tip'))}" ${canTake ? '' : 'disabled'}></div></div>
-          <div class="mx-dfaders" role="group" aria-label="${esc(t('mixer.faders'))}"><span class="mx-dk-head">${esc(t('mixer.faders'))}</span>${deskFadersHtml()}</div>`;
+            <div class="mx-tbar-slot"><input type="range" class="mx-tbar" id="mxTbar" min="0" max="100" step="1" value="${tbarAt}" aria-label="${esc(t('mixer.tbar_tip'))}" aria-describedby="mxTbarCap" title="${esc(t('mixer.tbar_tip'))}" ${canTake ? '' : 'disabled'}></div>
+            <span class="mx-tbar-cap" id="mxTbarCap" aria-live="off">${esc(tbarCaption(tx.ms))}</span></div>`;
   // security-ok(dom-html-sink): each source name is esc()'d, the labels are esc(t()), the rest is fixed markup
   root.querySelector('#mxTally').innerHTML = `
           <div class="mx-tally-names" aria-label="${esc(t('mixer.tally'))}">${state.sources.map((s) => `<span class="mx-tally-src${pgm && pgm.playlist_id === s.id ? ' is-pgm' : ''}${s.id === pvw ? ' is-pvw' : ''}" title="${esc(s.name)}"><span class="mx-dk-t">${esc(s.name)}</span></span>`).join('')}</div>
@@ -998,9 +980,9 @@ function draw(root) {
 /**
  * TAKE: puts Preview (or a cued scene) on the selected outputs with the chosen transition. With
  * `direct` (a key on the Program bus), that source is cut straight to the same outputs instead, and
- * Preview is left as it is.
+ * Preview is left as it is. `ms` (from the T-bar) is how long this transition lasts instead of the Rate.
  */
-async function take(root, direct) {
+async function take(root, direct, ms) {
   const scene = direct ? null : cuedScene();
   const src = direct || pvw;
   if ((!src && !scene) || !outputs.size) return;
@@ -1020,8 +1002,9 @@ async function take(root, direct) {
     // A screen that cannot show a stream's picture (an older player, offline) takes the source itself, as before.
     if (lead && screenIds.length) { followed = await streamToScreens(lead, screenIds); if (followed) screenIds = followed.skipped.map((x) => x.device_id); }
     const color = (root.querySelector('#mxC') || {}).value || undefined;
+    const len = ms || tx.ms;
     const r = await call('/mixer/take', { method: 'POST', body: JSON.stringify({ device_ids: screenIds, stream_ids: streamIds, playlist_id: src,
-      transition: direct ? { type: 'cut', ms: tx.ms } : { type: tx.type, ms: tx.ms, color } }) });
+      transition: direct ? { type: 'cut', ms: tx.ms } : { type: tx.type, ms: len, color } }) });
     for (const tk of r.streams || []) { const s = streams().find((x) => x.id === tk.stream_id); if (s) { s.playlist_id = r.playlist.id; s.playlist_name = r.playlist.name; } }
     const n = (r.taken || []).length + (r.streams || []).length, skipped = (r.skipped || []).length;
     showToast(skipped ? t('mixer.toast.taken_skipped', { n, name: r.playlist.name, skipped }) : t('mixer.toast.taken', { n, name: r.playlist.name }), n ? 'success' : 'warning');
@@ -1029,7 +1012,7 @@ async function take(root, direct) {
     if (n) markOnAir();
     if (!direct) {
       // Flip-flop: what was on Program is now in Preview, one key press from going back.
-      if (tx.type !== 'cut') pgmFx = { type: tx.type, ms: tx.ms, color };
+      if (tx.type !== 'cut') pgmFx = { type: tx.type, ms: len, color };
       if (cutBackTo && state.sources.some((s) => s.id === cutBackTo)) pvw = cutBackTo;
       if (scene) { await applyScene(root, scene); cued = null; }
     }
@@ -1339,19 +1322,36 @@ function bind(root) {
     const p = onProgram(); if (p && p.playlist_id === b.dataset.pgmsrc) return;
     take(root, b.dataset.pgmsrc);
   }));
-  // The T-bar is TAKE by hand: pulled all the way to its other end, it takes (with the chosen
-  // transition) and stays there, ready to be pulled back for the next take. Let go short of the end,
-  // it springs back and nothing happens: the server cannot hold two pictures half mixed. From the
-  // keyboard, an arrow, Page or Home/End key throws it through in one go.
+  // The T-bar is the transition fader. Pulled all the way to its other end, it takes with the selected
+  // transition and stays there, ready to be pulled back for the next take; let go short of the end, it
+  // springs back and nothing happens. The players cannot hold a partial wipe (the server has no live mix
+  // of two pictures), so the speed of the pull sets the transition's length instead of its position
+  // driving it: from the first movement to reaching the end, kept within what the server accepts.
+  // From the keyboard, an arrow, Page or Home/End key throws it through at the Rate.
   const tbar = root.querySelector('#mxTbar');
   if (tbar) {
-    const through = () => { tbarAt = tbarAt ? 0 : 100; tbar.value = String(tbarAt); take(root); };
-    tbar.addEventListener('change', () => { if (Math.abs(Number(tbar.value) - tbarAt) >= 97) through(); else tbar.value = String(tbarAt); });
-    tbar.addEventListener('keydown', (e) => { if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) { e.preventDefault(); if (!e.repeat) through(); } });
+    const cap = root.querySelector('#mxTbarCap');
+    const lenOf = (from, to) => Math.min(TX_MS_MAX, Math.max(TX_MS_MIN, Math.round(to - from)));
+    let pullFrom = 0, pullEnd = 0;
+    const through = (ms) => { tbarAt = tbarAt ? 0 : 100; tbar.value = String(tbarAt); pullFrom = 0; pullEnd = 0; take(root, null, tx.type === 'cut' ? undefined : ms); };
+    tbar.addEventListener('input', () => {
+      const v = Number(tbar.value), now = performance.now();
+      if (!pullFrom && v !== tbarAt) pullFrom = now;
+      if (!pullFrom) return;
+      const atEnd = Math.abs(v - tbarAt) >= 97;
+      if (atEnd && !pullEnd) pullEnd = now; else if (!atEnd) pullEnd = 0;
+      if (cap) cap.textContent = tbarCaption(lenOf(pullFrom, pullEnd || now));
+    });
+    tbar.addEventListener('change', () => {
+      if (pullFrom && Math.abs(Number(tbar.value) - tbarAt) >= 97) { through(lenOf(pullFrom, pullEnd || performance.now())); return; }
+      pullFrom = 0; pullEnd = 0; tbar.value = String(tbarAt);
+      if (cap) cap.textContent = tbarCaption(tx.ms);
+    });
+    tbar.addEventListener('keydown', (e) => { if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) { e.preventDefault(); if (!e.repeat) through(tx.ms); } });
   }
   const keepTx = () => { try { localStorage.setItem('st_mixer_tx', JSON.stringify(tx)); } catch { /* this page only */ } };
   root.querySelectorAll('[data-tx]').forEach((b) => b.addEventListener('click', () => { tx = { ...tx, type: b.dataset.tx }; keepTx(); draw(root); }));
-  const rate = root.querySelector('#mxTxRate'); if (rate) rate.addEventListener('change', () => { tx = { ...tx, ms: Number(rate.value) }; keepTx(); });
+  const rate = root.querySelector('#mxTxRate'); if (rate) rate.addEventListener('change', () => { tx = { ...tx, ms: Number(rate.value) }; keepTx(); const cap = root.querySelector('#mxTbarCap'); if (cap) cap.textContent = tbarCaption(tx.ms); });
   root.querySelectorAll('[data-gfx]').forEach((b) => b.addEventListener('click', () => key(root, b.dataset.gfx)));
   const cl = root.querySelector('#mxClear'); if (cl) cl.addEventListener('click', clearGfx);
   for (const [id, k] of [['mxA', 'mx_a'], ['mxB', 'mx_b'], ['mxC', 'mx_c']]) {
@@ -1414,7 +1414,7 @@ export async function render(container, which) {
       const { levels } = await call('/stream-out/levels');
       for (const s of streams()) {
         const l = levels[s.id], pk = l ? l.peaks : {};
-        for (const k of stripsOf(s)) container.querySelectorAll(`[data-meter="${CSS.escape(s.id + ':' + k)}"]`).forEach((bar) => { bar.style.height = meterPct(pk[k] || 0) + '%'; });
+        for (const k of stripsOf(s)) { const bar = container.querySelector(`[data-meter="${CSS.escape(s.id + ':' + k)}"]`); if (bar) bar.style.height = meterPct(pk[k] || 0) + '%'; }
         // Which pads are sounding, and how far through each is.
         const sounding = new Map(((l && l.pads) || []).map((p) => [p.pad, p.at]));
         container.querySelectorAll(`[data-padfire="${CSS.escape(s.id)}"]`).forEach((b) => { const n = Number(b.dataset.n); b.classList.toggle('is-on', sounding.has(n)); const bar = b.querySelector('.mx-spad-bar'); if (bar) bar.style.width = Math.round((sounding.get(n) || 0) * 100) + '%'; });
