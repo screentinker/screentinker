@@ -13,6 +13,7 @@ import { isPrivateHost, urlHost } from '../components/private-host.js';
 import {
   resizeRect, boundsOf, alignRects, distributeRects, reorder, repairSlots,
   copyElements, pasteElements, duplicateSlide, createHistory,
+  expandToGroups, canGroup, canUngroup, groupElements, ungroupElements, pruneGroups,
 } from '../components/slide-arrange.js';
 import { fillCss, normalizeGradient } from '../components/slide-gradient.js';
 import { renderWhenPanel, previewVisibility, hasCondition, loadSlideVis } from '../components/slide-visibility-panel.js';
@@ -1815,13 +1816,15 @@ function onStagePointerDown(ev, container) {
     ev.preventDefault();
     const i = Number(node.dataset.ei);
     const sel = selection();
+    // A click picks the element's whole group; Alt+click picks just that one element inside it.
+    const members = ev.altKey ? [i] : expandToGroups(elementsOf(slide()), [i]);
     if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
-      select(sel.includes(i) ? sel.filter((k) => k !== i) : sel.concat(i), i);
+      select(sel.includes(i) ? sel.filter((k) => !members.includes(k)) : sel.concat(members), i);
       paintSelection(container);
       return;
     }
     // Pressing on a member of a multi-selection drags the whole group, as in PowerPoint.
-    if (!sel.includes(i)) select([i], i); else state.ei = i;
+    if (!sel.includes(i)) select(members, i); else state.ei = i;
     paintSelection(container);
     startMove(ev, container);
     return;
@@ -1923,8 +1926,11 @@ function startMarquee(ev, container, additive) {
     const p1 = at(m);
     const box = { x: Math.min(p0.x, p1.x), y: Math.min(p0.y, p1.y), w: Math.abs(p1.x - p0.x), h: Math.abs(p1.y - p0.y) };
     // As in PowerPoint, an element is picked up only when the marquee encloses all of it.
-    const inside = rects.map((q, k) => (q.x >= box.x && q.y >= box.y && q.x + q.w <= box.x + box.w
+    const enclosed = rects.map((q, k) => (q.x >= box.x && q.y >= box.y && q.x + q.w <= box.x + box.w
       && q.y + q.h <= box.y + box.h ? k : -1)).filter((k) => k >= 0);
+    // A grouped element comes along only when its whole group is enclosed.
+    const els = elementsOf(slide());
+    const inside = enclosed.filter((k) => expandToGroups(els, [k]).every((m) => enclosed.includes(m)));
     select(base.concat(inside), state.ei);
     paintOutlines(container);
     paintOverlay(container, [], box);
@@ -1996,6 +2002,7 @@ function deleteSelection(container) {
     const [gone] = arr.splice(i, 1);
     if (gone && !arr.some((x) => x.slot === gone.slot)) delete s.fields[gone.slot];
   }
+  pruneGroups(arr);
   select([], -1);
   touch(container);
 }
@@ -2104,6 +2111,16 @@ function runAction(container, act) {
     case 'dist-h': case 'dist-v':
       applyAlign(container, act); break;
     case 'snap': state.snap = !state.snap; updateArrangeBar(container); break;
+    case 'group': {
+      const members = groupElements(elementsOf(slide()), selection());
+      if (members.length) { select(members, state.ei); touch(container); }
+      break;
+    }
+    case 'ungroup': {
+      const freed = ungroupElements(elementsOf(slide()), selection());
+      if (freed.length) { select(freed, state.ei); touch(container); }
+      break;
+    }
     default: break;
   }
 }
@@ -2130,6 +2147,8 @@ const ARRANGE_ICONS = {
   duplicate: ICON('<rect x="5" y="5" width="9" height="9"/><path d="M11 2H2v9"/>'),
   delete: ICON('<path d="M3 4h10M6 4V2h4v2m-6 0 1 10h6l1-10"/>'),
   snap: ICON('<path d="M3 1v14M1 13h14"/><path d="M6 10 12 4" stroke-dasharray="2 2"/>'),
+  group: ICON('<rect x="1" y="1" width="14" height="14" stroke-dasharray="2 2"/><rect x="3.5" y="3.5" width="5" height="4"/><rect x="7.5" y="8.5" width="5" height="4"/>'),
+  ungroup: ICON('<rect x="1.5" y="1.5" width="6" height="5"/><rect x="8.5" y="9.5" width="6" height="5"/>'),
 };
 
 /* Every label is a literal t() key, so the i18n guard can see each one is defined. */
@@ -2144,11 +2163,12 @@ function actionLabels() {
     top: t('slides.edit.align_top'), middle: t('slides.edit.align_middle'), bottom: t('slides.edit.align_bottom'),
     'dist-h': t('slides.edit.distribute_h'), 'dist-v': t('slides.edit.distribute_v'),
     snap: t('slides.edit.snap'),
+    group: t('slides.edit.group'), ungroup: t('slides.edit.ungroup'),
   };
 }
 const SHORTCUTS = {
   undo: 'Ctrl+Z', redo: 'Ctrl+Shift+Z', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', duplicate: 'Ctrl+D',
-  delete: 'Del', front: 'Ctrl+Shift+]', forward: 'Ctrl+]', backward: 'Ctrl+[', back: 'Ctrl+Shift+[',
+  delete: 'Del', group: 'Ctrl+G', ungroup: 'Ctrl+Shift+G', front: 'Ctrl+Shift+]', forward: 'Ctrl+]', backward: 'Ctrl+[', back: 'Ctrl+Shift+[',
 };
 
 function arrangeBarHtml() {
@@ -2157,7 +2177,7 @@ function arrangeBarHtml() {
       title="${esc(L[act] + (SHORTCUTS[act] ? ` (${SHORTCUTS[act]})` : ''))}" aria-label="${esc(L[act])}">${ARRANGE_ICONS[act]}</button>`;
   const sep = '<span class="sl-tool-sep" aria-hidden="true"></span>';
   return [['undo', 'redo'], ['front', 'forward', 'backward', 'back'],
-    ['left', 'center', 'right', 'top', 'middle', 'bottom'], ['dist-h', 'dist-v'], ['duplicate', 'delete'], ['snap']]
+    ['left', 'center', 'right', 'top', 'middle', 'bottom'], ['dist-h', 'dist-v'], ['group', 'ungroup'], ['duplicate', 'delete'], ['snap']]
     .map((g) => g.map(btn).join('')).join(sep);
 }
 
@@ -2169,6 +2189,8 @@ function actionEnabled(act) {
   if (act === 'paste') return !!(clip && clip.length);
   if (act === 'dist-h' || act === 'dist-v') return n >= 3;
   if (act === 'snap' || act === 'select-all') return true;
+  if (act === 'group') return canGroup(elementsOf(slide()), selection());
+  if (act === 'ungroup') return canUngroup(elementsOf(slide()), selection());
   return n > 0;
 }
 
@@ -2193,14 +2215,14 @@ function onStageContextMenu(ev, container) {
   const node = ev.target.closest('#stage > [data-ei]');
   if (node) {
     const i = Number(node.dataset.ei);
-    if (!selection().includes(i)) select([i], i);
+    if (!selection().includes(i)) select(expandToGroups(elementsOf(slide()), [i]), i);
   } else {
     select([], -1);
   }
   paintSelection(container);
   const n = selection().length;
   const L = actionLabels();
-  const groups = [['cut', 'copy', 'paste', 'duplicate', 'delete'], ['front', 'forward', 'backward', 'back']];
+  const groups = [['cut', 'copy', 'paste', 'duplicate', 'delete'], ['group', 'ungroup'], ['front', 'forward', 'backward', 'back']];
   if (n > 1) groups.push(['left', 'center', 'right', 'top', 'middle', 'bottom']);
   if (n > 2) groups.push(['dist-h', 'dist-v']);
   const menu = document.createElement('div');
@@ -2252,6 +2274,7 @@ function bindEditorKeys() {
     else if (mod && key === 'x') act = 'cut';
     else if (mod && key === 'v') act = 'paste';
     else if (mod && key === 'd') act = 'duplicate';
+    else if (mod && key === 'g') act = ev.shiftKey ? 'ungroup' : 'group';
     else if (mod && ev.code === 'BracketRight') act = ev.shiftKey ? 'front' : 'forward';
     else if (mod && ev.code === 'BracketLeft') act = ev.shiftKey ? 'back' : 'backward';
     else if (!mod && (key === 'Delete' || key === 'Backspace')) act = 'delete';
@@ -2481,6 +2504,7 @@ function renderLayers(container) {
       <span style="width:14px;text-align:center;color:var(--text-muted);font-size:12px">${KINDS[e.kind].icon}</span>
       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px">
         ${esc(TEXT_KINDS.includes(e.kind) ? (s.fields[e.slot] || kindLabel(e.kind)) : kindLabel(e.kind))}</span>
+      ${e.group ? `<span title="${esc(t('slides.edit.in_group'))}" style="font-size:11px;color:var(--text-muted)">⧉</span>` : ''}
       ${hasCondition(e) ? `<span title="${esc(t('slides.when.has_condition'))}" style="font-size:11px;color:var(--text-muted)">◐</span>` : ''}
       <span style="font-size:10px;color:var(--text-muted);font-variant-numeric:tabular-nums">${
         !e.motion || e.motion.animation === 'none' ? '—' : `${e.motion.delay.toFixed(2)}+${e.motion.duration.toFixed(2)}`}</span>

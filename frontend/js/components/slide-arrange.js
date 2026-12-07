@@ -176,12 +176,19 @@ export function pasteElements(slide, clip, offset = 2, max = Infinity) {
   if (!slide.fields || typeof slide.fields !== 'object') slide.fields = {};
   const taken = new Set(els.map((e) => e.slot));
   const ids = new Set(els.map((e) => e.id).filter((v) => v != null));
+  const groups = new Set(els.map((e) => e.group).filter(Boolean));
+  const groupMap = new Map();
   const out = [];
   for (const c of clip) {
     if (els.length >= max) break;
     const e = JSON.parse(JSON.stringify(c.el));
     e.slot = freshSlot(taken); taken.add(e.slot);
     if (e.id != null) { e.id = freshSlot(ids, 'el'); ids.add(e.id); }
+    // A pasted group is a NEW group: the copies move together, never with the originals.
+    if (e.group) {
+      if (!groupMap.has(e.group)) { const g = freshSlot(groups, 'g'); groups.add(g); groupMap.set(e.group, g); }
+      e.group = groupMap.get(e.group);
+    }
     if (e.box) { e.box.x = (Number(e.box.x) || 0) + offset; e.box.y = (Number(e.box.y) || 0) + offset; }
     if (c.text !== undefined) slide.fields[e.slot] = c.text;
     els.push(e);
@@ -261,3 +268,62 @@ export function createHistory(limit = 100, windowMs = 600) {
     get canRedo() { return redoStack.length > 0; },
   };
 }
+
+/* ------------------------------------------------------------ element groups */
+
+/*
+ * Element groups: elements sharing a `group` id select, move, copy and delete as one in the editor.
+ * The renderer ignores the key. A group is just that shared id, so there is nothing to keep in step:
+ * a group whose other members were deleted is a lone element that behaves like any other.
+ */
+
+/** `indices` plus every other member of any group they belong to, ascending. */
+export function expandToGroups(els, indices) {
+  const groups = new Set(indices.map((i) => els[i] && els[i].group).filter(Boolean));
+  const out = new Set(indices.filter((i) => els[i]));
+  if (groups.size) els.forEach((e, i) => { if (e && e.group && groups.has(e.group)) out.add(i); });
+  return [...out].sort((a, b) => a - b);
+}
+
+/** Whether Group would do anything: two or more elements, not already exactly one group. */
+export function canGroup(els, indices) {
+  const sel = indices.filter((i) => els[i]);
+  if (sel.length < 2) return false;
+  const g = els[sel[0]].group;
+  if (!g) return true;
+  if (sel.some((i) => els[i].group !== g)) return true;
+  return els.some((e, i) => e.group === g && !sel.includes(i));
+}
+
+/** Whether any of `indices` is in a group. */
+export function canUngroup(els, indices) {
+  return indices.some((i) => els[i] && els[i].group);
+}
+
+/*
+ * Put `indices` in one new group (merging any groups they were in: their other members join too,
+ * as in PowerPoint, so nothing is left half in a group). Returns the members, or [] if fewer than 2.
+ */
+export function groupElements(els, indices) {
+  const members = expandToGroups(els, indices);
+  if (members.length < 2) return [];
+  const taken = new Set(els.map((e) => e && e.group).filter(Boolean));
+  const g = freshSlot(taken, 'g');
+  for (const i of members) els[i].group = g;
+  return members;
+}
+
+/** Take every group that any of `indices` belongs to apart. Returns the elements that were freed. */
+export function ungroupElements(els, indices) {
+  const members = expandToGroups(els, indices).filter((i) => els[i].group);
+  for (const i of members) delete els[i].group;
+  return members;
+}
+
+/** Drop the group id from an element left alone in its group (after a delete or a partial copy). */
+export function pruneGroups(els) {
+  const count = new Map();
+  for (const e of els) if (e && e.group) count.set(e.group, (count.get(e.group) || 0) + 1);
+  for (const e of els) if (e && e.group && count.get(e.group) < 2) delete e.group;
+}
+

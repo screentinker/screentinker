@@ -291,6 +291,8 @@ const dsImages = require('./data-sources/images');
 
 /** A slot name — the join key between template and record. */
 const SLOT_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
+/* An element group id (editor only): short, and safe anywhere it is echoed. */
+const GROUP_RE = /^[A-Za-z0-9_-]{1,40}$/;
 /* `W:H`, both small positive integers. Matched rather than checked against slide-deck's ASPECTS
  * list so this module keeps no dependency on the deck editor's menu: a shape the editor stops
  * offering must still render on the panels that already have it. */
@@ -486,6 +488,12 @@ function normalizeSlide(raw) {
        * did and its page stays byte for byte the same (screens cache it by widget_rev).
        */
       ...(slideVis.normalize(src.visible_when) ? { visibleWhen: slideVis.normalize(src.visible_when) } : {}),
+      /*
+       * Element groups (editor only): elements sharing a `group` id select and move together in
+       * the slide editor. The renderer draws nothing for it. Present only when set, so a slide
+       * without groups normalizes to exactly the object it always did.
+       */
+      ...(typeof src.group === 'string' && GROUP_RE.test(src.group) ? { group: src.group } : {}),
       style: {
         color: color(style.color, '#FFFFFF'),
         /*

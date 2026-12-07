@@ -993,6 +993,7 @@ const WEIGHT_OF_ROLE = { headline: 800, value: 800, label: 600, subhead: 500 };
 /** Slide config: {template:{background, elements}, fields}. Value-like text carries its named field as the slot. */
 function toSlide(layout) {
   const elements = [];
+  const regionOf = [];
   const fields = {};
   const usedSlots = new Set();
   const slotFor = (want, fallback) => {
@@ -1003,14 +1004,17 @@ function toSlide(layout) {
     return s;
   };
   layout.panels.forEach((p, i) => {
+    regionOf.push(p.regionId);
     elements.push({ slot: slotFor(null, `panel_${i + 1}`), kind: 'box', box: { x: r2(p.x), y: r2(p.y), w: r2(p.w), h: r2(p.h) }, style: { color: p.color, opacity: p.opacity, radius_cqw: 0.6 }, motion: null });
   });
   layout.accents.forEach((a, i) => {
+    regionOf.push(a.regionId);
     elements.push({ slot: slotFor(null, `accent_${i + 1}`), kind: 'rule', box: { x: a.x, y: a.y, w: a.w, h: a.h }, style: { color: a.color, opacity: 1 }, motion: null });
   });
   layout.texts.forEach((t, i) => {
     const kind = t.part === 'value' ? 'stat' : (KIND_OF_ROLE[t.role] || 'body');
     const slot = slotFor(t.field, `t${i + 1}_${t.role}${t.part ? `_${t.part}` : ''}`);
+    regionOf.push(t.regionId);
     elements.push({
       slot, kind,
       box: { x: r2(t.x), y: r2(t.y), w: r2(t.w) },
@@ -1019,6 +1023,14 @@ function toSlide(layout) {
     });
     // Line breaks are ours (the fit chose them); .t renders them with white-space: pre-wrap.
     fields[slot] = t.lines.join('\n');
+  });
+  // Group each region's pieces (its panel, accent, label and value) so the editor moves them as one.
+  // A region with a single piece is left ungrouped.
+  const count = new Map();
+  for (const r of regionOf) if (r) count.set(r, (count.get(r) || 0) + 1);
+  elements.forEach((e, i) => {
+    const r = regionOf[i];
+    if (r && count.get(r) > 1) e.group = `g_${String(r).replace(/[^A-Za-z0-9_-]/g, '_')}`.slice(0, 40);
   });
   return { template: { background: layout.background, elements }, fields };
 }

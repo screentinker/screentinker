@@ -166,3 +166,36 @@ test('a duplicated slide is a new, unpublished copy placed right after its origi
   assert.equal(duplicateSlide(slides, 9), -1);
   assert.equal(slides.length, 4);
 });
+
+test('element groups: expand, group, ungroup, prune, and a pasted group is a new group', async () => {
+  const A = await load();
+  const el = (slot, group) => ({ slot, kind: 'body', box: { x: 10, y: 10, w: 10 }, ...(group ? { group } : {}) });
+  const els = [el('a'), el('b'), el('c'), el('d')];
+  assert.equal(A.canGroup(els, [0]), false, 'one element is not a group');
+  assert.equal(A.canGroup(els, [0, 1]), true);
+  assert.deepEqual(A.groupElements(els, [0, 1]), [0, 1]);
+  const g = els[0].group;
+  assert.ok(g && els[1].group === g && !els[2].group);
+  assert.deepEqual(A.expandToGroups(els, [1]), [0, 1], 'a click on one member picks the group');
+  assert.equal(A.canGroup(els, [0, 1]), false, 'already exactly one group');
+  // Grouping a member with an outsider merges: the whole old group comes along.
+  assert.deepEqual(A.groupElements(els, [1, 2]), [0, 1, 2]);
+  assert.ok(els[0].group === els[2].group && els[0].group !== g, 'one new group');
+  assert.equal(A.canUngroup(els, [3]), false);
+  assert.deepEqual(A.ungroupElements(els, [2]), [0, 1, 2], 'ungroup frees the whole group');
+  assert.ok(els.every((e) => !e.group));
+
+  // Paste: the copies get a fresh group id, shared among themselves, never the originals'.
+  const s = { template: { elements: [el('a', 'g1'), el('b', 'g1'), el('c')] }, fields: { a: 'A', b: 'B', c: 'C' } };
+  const clip = A.copyElements(s, [0, 1]);
+  const idx = A.pasteElements(s, clip, 2);
+  const [p1, p2] = idx.map((i) => s.template.elements[i]);
+  assert.ok(p1.group && p1.group === p2.group && p1.group !== 'g1');
+  assert.equal(s.template.elements[0].group, 'g1', 'the originals keep theirs');
+
+  // A lone survivor of a group (after a delete) drops the id.
+  const left = [el('x', 'g9'), el('y')];
+  A.pruneGroups(left);
+  assert.ok(!left[0].group);
+});
+

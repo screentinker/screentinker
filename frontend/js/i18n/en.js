@@ -9310,6 +9310,9 @@ export default {
   'slides.edit.align_bottom': 'Align bottom',
   'slides.edit.distribute_h': 'Distribute horizontally',
   'slides.edit.distribute_v': 'Distribute vertically',
+  'slides.edit.group': 'Group',
+  'slides.edit.ungroup': 'Ungroup',
+  'slides.edit.in_group': 'In a group: a click on the canvas selects the whole group. Alt+click, or click it here, to pick just this one.',
   'slides.edit.snap': 'Snap to guides (hold Alt to override)',
   'slides.edit.too_many': 'A slide holds up to {max} elements.',
   // #1072: the Lettering tool when the workspace has no image endpoint of its own (credits alone cannot make lettering)
