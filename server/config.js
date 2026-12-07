@@ -391,6 +391,8 @@ module.exports = {
   // 3.0: self-hosted operators see an occasional, dismissible GitHub Sponsors ask (frontend
   // plan-nudges.js). ST_HIDE_SPONSOR=true turns it off for the whole instance.
   hideSponsor: ['1', 'true', 'yes'].includes(String(process.env.ST_HIDE_SPONSOR || '').toLowerCase()),
+  // Hide the pairing-screen QR code (lib/pair-link.js, GET /api/pair-qr.png); screens show the 6-digit code alone.
+  hidePairingQr: require('./lib/hidden-pages').envFlag(process.env.ST_HIDE_PAIRING_QR),
   // #1069: hide dashboard pages on this instance, one switch each: ST_HIDE_MIXER, ST_HIDE_WALLS,
   // ST_HIDE_QUEUE, ST_HIDE_CURBSIDE, ST_HIDE_KIOSK, ST_HIDE_QR_CODES (true/1/yes). Sets hideMixer,
   // hideWalls, hideQueue, hideCurbside, hideKiosk and hideQrCodes. What each one does: lib/hidden-pages.js.

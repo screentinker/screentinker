@@ -180,7 +180,7 @@
     <div class="callout self-hosted">
       <span class="callout-title">On a self-hosted server</span>
       <p>The server address to type into the player apps is your own server's address. The setup guide and the <strong>Add screen</strong> window both show it under <strong>Server URL</strong>. For running your own server, see <a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage</a>.</p>
-      <p>The pairing QR code points at your server's public address: <code>APP_URL</code> when it is set, otherwise the address the player connected to. A player connected to <code>localhost</code> shows no QR code, because a phone cannot reach it. Set <code>APP_URL</code> to the address your phones can open.</p>
+      <p>The pairing QR code points at your server's public address: <code>APP_URL</code> when it is set, otherwise the address the player connected to. A player connected to <code>localhost</code> shows no QR code, because a phone cannot reach it. Set <code>APP_URL</code> to the address your phones can open. To hide the pairing QR code so unclaimed screens show only the 6-digit code, set <code>ST_HIDE_PAIRING_QR=true</code>.</p>
     </div>
 
     <h2 id="faq">FAQ</h2>

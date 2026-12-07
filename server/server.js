@@ -3553,6 +3553,7 @@ app.get('/api/provision/device-owner-qr', requireAuth, require('./lib/permission
  */
 app.get('/api/pair-qr.png', rateLimit(60000, 30), async (req, res) => {
   const pairLink = require('./lib/pair-link');
+  if (pairLink.isHidden()) return res.status(404).json({ error: 'Not found' });
   const code = typeof req.query.code === 'string' ? req.query.code : '';
   if (!pairLink.isValidCode(code)) return res.status(400).json({ error: 'code must be 6 digits' });
   const url = pairLink.pairUrl(code, require('./lib/public-origin').publicOrigin(req));
