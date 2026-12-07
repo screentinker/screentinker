@@ -32,7 +32,8 @@ index.html          setup / pairing / stage screens
 css/style.css
 js/app.js           device protocol client (register, pair, heartbeat, state)
 js/device-control.js Samsung B2B/system fleet control (device:command) — #125
-js/player.js        fullscreen playlist renderer
+js/player.js        fullscreen playlist renderer + layout zones (ZoneRenderer)
+js/campaign.js      3.0 campaigns: whole layouts and full-screen items as steps
 js/kiosk-logic.js   #473 interactive-page rules (copied from server/lib by build-wgt.sh)
 js/kiosk-session.js #473 interactive-page surface (framed iframe, idle reset, usage queue)
 js/socket.io.min.js socket.io-client v4.7.5 (bundled)

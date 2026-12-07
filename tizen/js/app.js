@@ -175,6 +175,8 @@
       if (wp) { try { onPlaylist(JSON.parse(wp)); } catch (e) {} }
     } else if (stageOwner === 'player') {
       player.playCurrent();
+    } else if (stageOwner === 'campaign' && campaignPlayer) {
+      campaignPlayer.remount();   // the current step again; the campaign does not move on
     }
   }
   function onVisibility() {
@@ -949,6 +951,7 @@
   function teardownSession() {
     stopHeartbeat();
     stopStreaming();
+    try { if (campaignPlayer) campaignPlayer.stop(); } catch (e) {}
     try { player.stop(); } catch (e) {}
     try { wallZones.clear(); } catch (e) {}
     stageOwner = ''; // #162: stage cleared — next playlist must repaint
@@ -1104,6 +1107,26 @@
   // Wall zones: a video wall's own layout, every zone paced by the SAME server-disciplined clock
   // group sync uses (syncedNow), no leader relay. Owns the stage as 'wallzones'.
   var wallZones = new WallZoneRenderer(elStage, function () { return serverUrl.replace(/\/+$/, ''); }, function () { return deviceId || ''; }, function () { return syncedNow(); }, reportSync);
+  /*
+   * 3.0 campaigns (js/campaign.js): whole layouts switching with full-screen items. Layout steps draw
+   * through zoneRenderer, full-screen steps play through player, so the stage keeps one owner at a
+   * time ('campaign'). Zone plays and layout_start go out live only, like the web player's: the
+   * offline play queue pairs one start with one end, and a full-screen step's item is already
+   * recorded (and queued offline) by player.onPlayEvent like any item.
+   */
+  var campaignPlayer = (window.CampaignPlayer && window.StCampaign) ? new CampaignPlayer({
+    player: player,
+    zones: zoneRenderer,
+    getDeviceId: function () { return deviceId || ''; },
+    emit: function (payload) {
+      if (socket && socket.connected && deviceId && authenticated) socket.emit('device:play-event', payload);
+    }
+  }) : null;
+  // The campaign in a payload this player plays, or null (no campaign, a wall, a synced group, or
+  // this build without js/campaign.js).
+  function payloadCampaign(payload) {
+    try { return campaignPlayer ? StCampaign.parse(payload) : null; } catch (e) { return null; }
+  }
   // #109: PiP overlay layer. Renders into #pip (above #stage); never touches the
   // playlist. Reports show/clear over device:log (tag 'pip').
   var pipOverlay = new PipOverlay(elPip, { log: reportPip });
@@ -1251,8 +1274,12 @@
     // release — a layout or wall change would otherwise restart the page under them. A suspension
     // is the operator taking the screen away, so it applies now (stop() ends the session).
     if (!payload.suspended && player.park(function () { onPlaylist(payload); })) return;
+    // 3.0 campaigns: parsed once here; null for a wall, a synced group or a payload without one.
+    var camp = payload.suspended ? null : payloadCampaign(payload);
     // Interactive pages are fullscreen-only: a wall or a synced group renders them passively.
     var interactiveOk = !payload.wall_config && !payload.group_sync;
+    // So does a campaign: its steps move on by its own clock, which a held page would fight.
+    if (camp) interactiveOk = false;
     if (!interactiveOk) player.dropHold();
     player.setInteractiveAllowed(interactiveOk);
     applyBackground(payload.background_color);
@@ -1262,6 +1289,7 @@
       suspension = { reason: payload.reason || null, message: payload.message || null, detail: payload.detail || null };
       set(LS.suspended, JSON.stringify(suspension));
       // player.stop() ends playback, slide audio and proof-of-play with it.
+      if (campaignPlayer) campaignPlayer.stop();
       player.stop();
       zoneRenderer.clear();
       wallZones.clear();
@@ -1293,6 +1321,9 @@
       var mc = window.__stMediaCache;
       if (mc && serverUrl) {
         var mcItems = payload.assignments || [];
+        // 3.0 campaigns: every zone item and full-screen item a campaign can show is cached too, or
+        // the sweep would prune them and the campaign could not play offline.
+        if (camp) mcItems = mcItems.concat(StCampaign.itemsOf(camp));
         // 3.0 TV-safe video: a tall video that plays the server's copy here is cached AS that copy
         // (its own key and revision); the original it replaces is one this TV cannot decode.
         if (window.StVideoPlan) mcItems = window.StVideoPlan.cacheItems(mcItems, payload.wall_config ? 'landscape' : (payload.orientation || 'landscape'));
@@ -1310,6 +1341,7 @@
         // Prune only when THIS payload has assignments (the MediaCache rule): plan items alone never
         // turn an empty payload into a prune.
         var scPrune = !!(payload.assignments && payload.assignments.length);
+        if (camp && StCampaign.itemsOf(camp).length) scPrune = true;   // a campaign's items are this payload's too
         setTimeout(function () {
           if (sc) { try { sc.sync(scItems, mcBase, deviceId, scPrune); } catch (e) { /* never blocks media */ } }
           var swept = mc.sync(mcItems, function (it) {
@@ -1332,6 +1364,16 @@
     // it INSTEAD of the "nothing scheduled" card. It is NOT a playlist item — it never enters assignments
     // or the sig, so it can't restart playback.
     player.defaultContent = payload.default_content || null;
+
+    // A payload without a campaign ends one: hand the stage back to the normal path below, which
+    // repaints from scratch because stageOwner no longer names a renderer.
+    if (!camp && campaignPlayer && campaignPlayer.active()) {
+      console.log('[campaign] ended, back to the playlist');
+      campaignPlayer.stop();
+      player.stop();
+      zoneRenderer.clear();
+      stageOwner = '';
+    }
 
     if (payload.wall_config && WallZoneRenderer.wanted(payload.wall_config, payload.layout)) {
       // Video wall WITH its own layout (wall_config.canvas_layout): the zones are in percent of the
@@ -1383,6 +1425,20 @@
     // the whole integration and the packaged .wgt needs no rebuild. Missing id -> hard cut, as before.
     mergeCustomShaders(payload.custom_shaders);
     applyOrientation(payload.orientation || 'landscape');
+    if (camp) {
+      // 3.0 campaigns: the campaign owns the stage; `assignments` (its simplified version) is only
+      // what the media cache and the offline replay keep. Adopting the same campaign again (a refresh,
+      // the heartbeat re-register) is a no-op, so its steps and zones keep playing.
+      if (stageOwner !== 'campaign') { player.stop(); zoneRenderer.clear(); }
+      player.setTimezone(payload.timezone || null);
+      zoneRenderer.setTimezone(payload.timezone || null);
+      zoneRenderer.setPlaybackOrder(payload.playback_order || 'sequential');
+      campaignPlayer.setTimezone(payload.timezone || null);
+      if (stageOwner !== 'campaign') campaignPlayer.stop();   // a stage taken over: start again
+      campaignPlayer.adopt(camp);
+      stageOwner = 'campaign';
+      return;
+    }
     var layout = payload.layout;
     if (layout && Array.isArray(layout.zones) && layout.zones.length) { // B3: non-array zones would throw in zoneRenderer
       // Multi-zone layout (matches the Android player). Leave single-zone mode first — but only

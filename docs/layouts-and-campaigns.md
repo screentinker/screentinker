@@ -281,7 +281,7 @@ contain layout items anyway.
 | Web player (browser, Chromium kiosk, desktop) | **Yes** | Each step fades in over the last (400 ms); the next step's images and videos are preloaded while the current one plays. A full-screen video plays to its end. Offline: the last campaign is cached and resumes on a cold start. |
 | Android (native app) | **Yes** | Steps drawn through the zone engine with a short fade; every campaign item is downloaded with the playlist, so the next layout is on disk before the switch. A full-screen step lasts its item's duration. |
 | Web player inside the BrightSign, webOS, Vega and iOS shells | Not yet — simplified version | Overlapping video stages are unverified on those hosts. |
-| Samsung Tizen | Not yet — simplified version | |
+| Samsung Tizen | **Yes** | Layout steps drawn by the player's zone renderer, full-screen steps by its playlist player (a portrait clip through AVPlay, one session at a time); steps switch with a hard cut, no fade. A full-screen video plays to its end. Every campaign item is cached with the playlist, and the last campaign is replayed on a cold start offline. While an offline schedule plan is driving the screen, its intervals play their simplified version. Zone plays and `layout_start` are recorded only while online (a full-screen step's play is queued offline like any item). Interactive pages are not interactive inside a campaign. vm tests only; not yet run on a TV. |
 | BrightSign (native autorun) | Not yet — simplified version | |
 | Roku | Not yet — simplified version | |
 | Pi / Windows / macOS native player | **Yes** | Steps drawn through the zone engine (a full-screen step is a one-zone layout), each zone looping on its own; the switch between steps is a cut, not a fade. Every campaign item is downloaded and kept with the playlist, so the next layout is on disk before the switch. A full-screen video plays to its end. Offline: the campaign rides in the cached payload and resumes on a cold start. Plays of campaign items are recorded while online only. |
@@ -390,8 +390,9 @@ alert or an automation override, and on a video wall (the API refuses a wall scr
 group only the group's choices apply, so every member plays the same.
 
 **Player support:** every player that draws layouts, with no player update: the server sends the
-zone's items as part of the screen's normal playlist. In a campaign, the web, Android and native
-(Pi / Windows / macOS) players (the ones that play campaigns) get it in every layout step with that zone.
+zone's items as part of the screen's normal playlist. In a campaign, the web (including the webOS app
+from webOS 5), Android, Tizen and native (Pi / Windows / macOS) players (the ones that play campaigns)
+get it in every layout step with that zone.
 
 ### API
 

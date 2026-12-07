@@ -178,7 +178,7 @@ test('compose: a restore URL cannot close the script it sits in', () => {
 
 test('ES5: slide-cache.js parses as ECMAScript 5 (Tizen 4.0 loads it even where it cannot use it)', () => {
   const acorn = require('acorn');
-  for (const f of ['slide-cache.js', 'media-cache.js', 'player.js', 'app.js', 'offline-plan-tizen.js']) {
+  for (const f of ['slide-cache.js', 'media-cache.js', 'player.js', 'app.js', 'offline-plan-tizen.js', 'campaign.js', 'capabilities.js']) {
     assert.doesNotThrow(() => acorn.parse(fs.readFileSync(path.join(TIZEN, f), 'utf8'), { ecmaVersion: 5 }), f);
   }
 });
