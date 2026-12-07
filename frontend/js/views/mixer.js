@@ -669,6 +669,27 @@ function tallyOf(s) {
 const cuedScene = () => (cued && state.scenes.find((s) => s.id === cued)) || null;
 const DIRS = [[-1, 1, '↖'], [0, 1, '↑'], [1, 1, '↗'], [-1, 0, '←'], null, [1, 0, '→'], [-1, -1, '↙'], [0, -1, '↓'], [1, -1, '↘']];
 
+/*
+ * Labels on the desk fit their key: each one is set in its styled size and, if it does not fit, its
+ * font is stepped down to FIT_MIN px. Only a name too long even at that size is cut with an ellipsis;
+ * its key keeps the full name in its title and aria-label. Run after every draw and when the desk
+ * changes size (a ResizeObserver, set up in render).
+ */
+const FIT_MIN = 8;
+const fitRange = document.createRange();
+/** Whether a label's text is wider than the box it has (measured in fractions of a pixel: an ellipsis is drawn for less than one). */
+const overflows = (el) => { fitRange.selectNodeContents(el); return fitRange.getBoundingClientRect().width > el.getBoundingClientRect().width + 0.25; };
+function fitText(root) {
+  if (!root) return;
+  root.querySelectorAll('.mx-dk-t').forEach((el) => {
+    el.style.fontSize = ''; el.style.letterSpacing = '';
+    if (!el.clientWidth || !overflows(el)) return;
+    let size = parseFloat(getComputedStyle(el).fontSize) || 10;
+    while (overflows(el) && size > FIT_MIN) { size = Math.max(FIT_MIN, size - 0.5); el.style.fontSize = size + 'px'; }
+    if (overflows(el)) el.style.letterSpacing = '0';     // the last step before the ellipsis
+  });
+}
+let fitObs = null, fitRaf = 0;
 /**
  * The multiview: a small live picture of each of the first sources, played by the same preview player
  * as the monitors. Built once per list of sources (a redraw must not reload every picture); its lights
@@ -681,7 +702,7 @@ function multiview(root, pgm) {
   if (el.dataset.key !== key) {
     el.dataset.key = key;
     el.style.setProperty('--mv-cols', String(list.length > 6 ? 4 : Math.max(list.length, 4)));
-    el.innerHTML = list.length ? list.map((s, i) => `<button type="button" class="mx-mv" data-mv="${esc(s.id)}" aria-label="${esc(t('mixer.mv_tile', { name: s.name }))}" title="${esc(s.name)}"><span class="mx-mv-pic"></span><span class="mx-mv-name"><b>${i + 1}</b>${esc(s.name)}</span></button>`).join('')
+    el.innerHTML = list.length ? list.map((s, i) => `<button type="button" class="mx-mv" data-mv="${esc(s.id)}" aria-label="${esc(t('mixer.mv_tile', { name: s.name }))}" title="${esc(s.name)}"><span class="mx-mv-pic"></span><span class="mx-mv-name"><b>${i + 1}</b><span class="mx-dk-t">${esc(s.name)}</span></span></button>`).join('')
       + (state.sources.length > MV_MAX ? `<p class="mx-mv-more">${esc(t('mixer.mv_more', { n: MV_MAX }))}</p>` : '')
       : `<p class="mx-note mx-note-top">${esc(t('mixer.no_sources'))}</p>`;
     el.querySelectorAll('[data-mv]').forEach((b) => {
@@ -714,11 +735,11 @@ function busesHtml(pgm) {
   const pgmKeys = state.sources.map((s) => {
     const on = !!pgm && pgm.playlist_id === s.id;
     const tip = !can ? t('mixer.pick_output') : t(on ? 'mixer.bus_pgm_on' : 'mixer.bus_pgm_tip', { name: s.name });
-    return `<button type="button" class="mx-dk mx-dk-pgm${on ? ' is-lit' : ''}" data-pgmsrc="${esc(s.id)}" aria-pressed="${on}" aria-label="${esc(tip)}" title="${esc(tip)}" ${can ? '' : 'disabled'}>${esc(s.name)}</button>`;
+    return `<button type="button" class="mx-dk mx-dk-pgm${on ? ' is-lit' : ''}" data-pgmsrc="${esc(s.id)}" aria-pressed="${on}" aria-label="${esc(tip)}" title="${esc(tip)}" ${can ? '' : 'disabled'}><span class="mx-dk-t">${esc(s.name)}</span></button>`;
   }).join('');
-  const pvwKeys = state.sources.map((s, i) => `<button type="button" class="mx-dk mx-dk-pvw${s.id === pvw ? ' is-lit' : ''}" data-src="${esc(s.id)}" aria-pressed="${s.id === pvw}" aria-label="${esc(t('mixer.bus_pvw_tip', { name: s.name }))}" title="${esc(s.name)}">${i < 9 ? `<span class="mx-dk-n">${i + 1}</span>` : ''}${esc(s.name)}</button>`).join('');
-  const outKeys = [...state.screens.map((s) => [s, tallyOf(s)]), ...streams().map((s) => [s, streamTally(s)])].map(([s, tl]) => `<button type="button" class="mx-dk mx-dk-out mx-tally-${tl}${outputs.has(s.id) ? ' is-lit' : ''}" data-out="${esc(s.id)}" aria-pressed="${outputs.has(s.id)}" title="${esc(s.name)}"><span class="mx-dk-tally" aria-hidden="true"></span>${esc(s.name)}</button>`).join('');
-  const sceneKeys = state.scenes.map((s) => `<button type="button" class="mx-dk mx-dk-scene${s.id === cued ? ' is-lit' : ''}" data-scene="${esc(s.id)}" aria-pressed="${s.id === cued}" title="${esc(s.name)}">${esc(s.name)}</button>`).join('');
+  const pvwKeys = state.sources.map((s, i) => `<button type="button" class="mx-dk mx-dk-pvw${s.id === pvw ? ' is-lit' : ''}" data-src="${esc(s.id)}" aria-pressed="${s.id === pvw}" aria-label="${esc(t('mixer.bus_pvw_tip', { name: s.name }))}" title="${esc(s.name)}">${i < 9 ? `<span class="mx-dk-n">${i + 1}</span>` : ''}<span class="mx-dk-t">${esc(s.name)}</span></button>`).join('');
+  const outKeys = [...state.screens.map((s) => [s, tallyOf(s)]), ...streams().map((s) => [s, streamTally(s)])].map(([s, tl]) => `<button type="button" class="mx-dk mx-dk-out mx-tally-${tl}${outputs.has(s.id) ? ' is-lit' : ''}" data-out="${esc(s.id)}" aria-pressed="${outputs.has(s.id)}" title="${esc(s.name)}"><span class="mx-dk-tally" aria-hidden="true"></span><span class="mx-dk-t">${esc(s.name)}</span></button>`).join('');
+  const sceneKeys = state.scenes.map((s) => `<button type="button" class="mx-dk mx-dk-scene${s.id === cued ? ' is-lit' : ''}" data-scene="${esc(s.id)}" aria-pressed="${s.id === cued}" title="${esc(s.name)}"><span class="mx-dk-t">${esc(s.name)}</span></button>`).join('');
   return (state.sources.length ? row('mx-bus-pgm', t('mixer.bus_pgm'), t('mixer.bus_pgm_group'), pgmKeys) + row('mx-bus-pvw', t('mixer.bus_pvw'), t('mixer.bus_pvw_group'), pvwKeys) : '')
     + (outKeys ? row('mx-bus-out', t('mixer.bus_out'), t('mixer.bus_out_group'), outKeys) : '')
     + (sceneKeys ? row('mx-bus-scene', t('mixer.bus_scene'), t('mixer.bus_scene_group'), sceneKeys) : '');
@@ -734,13 +755,13 @@ function deskFadersHtml() {
         <input type="range" class="mx-fader" min="0" max="${Math.round((so.max_level || 1.5) * 100)}" value="${Math.round(st.level * 100)}" data-svol="${esc(s.id)}" data-strip="master" aria-label="${esc(t('mixer.audio_level_of', { name }))}"></div>
         <span class="mx-dfader-val">${st.muted ? esc(t('mixer.audio_muted')) : Math.round(st.level * 100) + '%'}</span>
         <button type="button" class="mx-dk mx-dk-mute${st.muted ? ' is-lit' : ''}" data-smute="${esc(s.id)}" data-strip="master" aria-pressed="${!!st.muted}" aria-label="${esc(t('mixer.audio_mute') + ': ' + name)}">${esc(t('mixer.audio_mute'))}</button>
-        <span class="mx-dfader-name" title="${esc(name)}">${esc(s.name)}</span></div>`;
+        <span class="mx-dfader-name" title="${esc(name)}"><span class="mx-dk-t">${esc(s.name)}</span></span></div>`;
     }
     const v = volumes.get(d.id) || { level: 100, muted: false };
     return `<div class="mx-dfader${v.muted ? ' is-muted' : ''}"><div class="mx-dfader-track"><input type="range" class="mx-fader" min="0" max="100" value="${v.level}" data-vol="${esc(d.id)}" aria-label="${esc(t('mixer.audio_level_of', { name: d.name }))}"></div>
       <span class="mx-dfader-val">${v.muted ? esc(t('mixer.audio_muted')) : v.level + '%'}</span>
       <button type="button" class="mx-dk mx-dk-mute${v.muted ? ' is-lit' : ''}" data-mute="${esc(d.id)}" aria-pressed="${v.muted}" aria-label="${esc(t('mixer.audio_mute') + ': ' + d.name)}">${esc(t('mixer.audio_mute'))}</button>
-      <span class="mx-dfader-name" title="${esc(d.name)}">${esc(d.name)}</span></div>`;
+      <span class="mx-dfader-name" title="${esc(d.name)}"><span class="mx-dk-t">${esc(d.name)}</span></span></div>`;
   }).join('')}</div>`;
 }
 
@@ -801,10 +822,11 @@ function draw(root) {
           <div class="mx-dfaders" role="group" aria-label="${esc(t('mixer.faders'))}"><span class="mx-dk-head">${esc(t('mixer.faders'))}</span>${deskFadersHtml()}</div>`;
   // security-ok(dom-html-sink): each source name is esc()'d, the labels are esc(t()), the rest is fixed markup
   root.querySelector('#mxTally').innerHTML = `
-          <div class="mx-tally-names" aria-label="${esc(t('mixer.tally'))}">${state.sources.map((s) => `<span class="mx-tally-src${pgm && pgm.playlist_id === s.id ? ' is-pgm' : ''}${s.id === pvw ? ' is-pvw' : ''}">${esc(s.name)}</span>`).join('')}</div>
+          <div class="mx-tally-names" aria-label="${esc(t('mixer.tally'))}">${state.sources.map((s) => `<span class="mx-tally-src${pgm && pgm.playlist_id === s.id ? ' is-pgm' : ''}${s.id === pvw ? ' is-pvw' : ''}" title="${esc(s.name)}"><span class="mx-dk-t">${esc(s.name)}</span></span>`).join('')}</div>
           <span class="mx-onair${live ? ' is-live' : ''}" id="mxOnAir" role="status"><span class="mx-onair-lamp" aria-hidden="true"></span>${esc(t('mixer.live'))}</span>
           <span class="mx-onair-clock" id="mxClock" role="timer" aria-label="${esc(t('mixer.on_air_timer'))}" title="${esc(t('mixer.on_air_timer'))}">--:--:--</span>`;
   tickClock();
+  fitText(root.querySelector('.mx-desk'));
   monitor(root.querySelector('#mxPvwScreen'), pvw ? playlistFeed(pvw, 'p') : null, t('mixer.pick_source'));
   monitor(root.querySelector('#mxPgmScreen'), !pgm ? null : isStream(pgm) ? (pgm.playlist_id ? playlistFeed(pgm.playlist_id, 's:' + pgm.id) : null)
     : { page: `/player?preview=1&device=${encodeURIComponent(pgm.id)}`, feed: `/api/devices/${encodeURIComponent(pgm.id)}/preview-payload`, key: `d:${pgm.id}:${pgm.playlist_id || ''}` },
@@ -1378,6 +1400,13 @@ export async function render(container, which) {
   clockTimer = setInterval(() => { if (alive && !document.hidden) { tickClock(); muteMultiview(); } }, 1000);
   document.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('blur', keepKeys);
+  const desk = container.querySelector('.mx-desk');
+  if (fitObs) fitObs.disconnect();
+  if (desk && window.ResizeObserver) {
+    fitObs = new ResizeObserver(() => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(() => fitText(desk)); });
+    fitObs.observe(desk);
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (alive) fitText(container.querySelector('.mx-desk')); });
   meterTimer = setInterval(async () => {
     if (!alive || document.hidden || meterBusy || !streams().some((s) => s.status.state !== 'off')) return;
     meterBusy = true;
@@ -1409,6 +1438,6 @@ export function cleanup() {
   // Moving between the desk's own pages keeps the guests' pictures; leaving the desk lets them go.
   setTimeout(() => { if (!alive) { talking.clear(); merged.clear(); for (const gid of [...guestLive.keys()]) liveDrop(gid); listening.clear(); route(); } }, 800);
   clearInterval(clockTimer); clockTimer = null;
-  clearInterval(monTimer); monTimer = null; document.removeEventListener('pointerdown', wakeAudio); window.removeEventListener('blur', keepKeys);
+  clearInterval(monTimer); monTimer = null; document.removeEventListener('pointerdown', wakeAudio); window.removeEventListener('blur', keepKeys); if (fitObs) { fitObs.disconnect(); fitObs = null; } cancelAnimationFrame(fitRaf);
   releaseMove();
 }

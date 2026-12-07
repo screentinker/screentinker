@@ -835,41 +835,45 @@
 .mx-desk .mx-take-hint b { color: #c084fc; }
 
 /* T-bar and faders */
-.mx-desk-right { display: flex; gap: 14px; align-items: stretch; }
+.mx-desk-right { display: flex; gap: 16px; align-items: flex-start; justify-content: center; }
 .mx-tbar-col, .mx-dfaders { display: flex; flex-direction: column; gap: 8px; align-items: center; }
-.mx-tbar-slot { display: flex; justify-content: center; padding: 8px 10px; background: #08080a; border: 1px solid #000; border-radius: 6px; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8); }
+.mx-desk-right .mx-dk-head { width: 100%; text-align: center; }
+.mx-tbar-slot { display: flex; justify-content: center; align-items: center; box-sizing: border-box; height: 140px; padding: 7px 9px; background: #08080a; border: 1px solid #000; border-radius: 6px; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8); }
 .mx-tbar, .mx-desk .mx-fader { -webkit-appearance: none; appearance: none; writing-mode: vertical-lr; direction: rtl; margin: 0; background: transparent; cursor: grab; }
-.mx-tbar { width: 54px; height: 164px; }
+.mx-tbar { display: block; width: 54px; height: 124px; }
 .mx-tbar:disabled { cursor: not-allowed; opacity: 0.55; }
-.mx-tbar::-webkit-slider-runnable-track { width: 6px; margin: 0 auto; background: linear-gradient(90deg, #000, #26252b, #000); border-radius: 3px; }
-.mx-tbar::-moz-range-track { width: 6px; background: #1b1a20; border-radius: 3px; }
+.mx-tbar::-webkit-slider-runnable-track { width: 100%; background: linear-gradient(90deg, transparent calc(50% - 3px), #000 calc(50% - 3px), #2e2d34 50%, #000 calc(50% + 3px), transparent calc(50% + 3px)); }
+.mx-tbar::-moz-range-track { width: 100%; background: linear-gradient(90deg, transparent calc(50% - 3px), #1b1a20 calc(50% - 3px), #1b1a20 calc(50% + 3px), transparent calc(50% + 3px)); }
 .mx-tbar::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 54px; height: 18px; border-radius: 4px; border: 1px solid #1a0b2a; background: linear-gradient(180deg, #d8b4fe, #a855f7 45%, #7e22ce); box-shadow: 0 0 14px rgba(168, 85, 247, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.6); }
 .mx-tbar::-moz-range-thumb { width: 54px; height: 18px; border-radius: 4px; border: 1px solid #1a0b2a; background: linear-gradient(180deg, #d8b4fe, #a855f7 45%, #7e22ce); box-shadow: 0 0 14px rgba(168, 85, 247, 0.8); }
 .mx-tbar:disabled::-webkit-slider-thumb { background: linear-gradient(180deg, #55525e, #34323a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); border-color: #060607; }
 .mx-tbar:focus-visible, .mx-desk .mx-fader:focus-visible { outline: 2px solid var(--dk-glow); outline-offset: 3px; }
-.mx-dfaders { align-items: stretch; min-width: 0; }
-.mx-dfader-row { display: flex; gap: 8px; }
-.mx-dfader { display: grid; justify-items: center; align-content: start; gap: 5px; width: 64px; }
-.mx-dfader-track { position: relative; display: flex; justify-content: center; gap: 6px; height: 140px; padding: 6px 4px; background: #08080a; border: 1px solid #000; border-radius: 6px; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8); }
-.mx-dfader .mx-meter { position: static; width: 5px; height: auto; background: #1b1a20; }
+.mx-dfaders { min-width: 0; }
+.mx-dfader-row { display: flex; gap: 8px; justify-content: center; }
+.mx-dfader { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 72px; text-align: center; }
+.mx-dfader-track { position: relative; display: flex; justify-content: center; align-items: center; box-sizing: border-box; width: 52px; height: 140px; padding: 6px 0; background: #08080a; border: 1px solid #000; border-radius: 6px; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8); }
+.mx-dfader .mx-meter { position: absolute; left: 4px; top: 7px; bottom: 7px; width: 5px; height: auto; background: #1b1a20; }
 .mx-dfader .mx-meter i { background-size: 100% 132px; }
-.mx-desk .mx-fader { width: 30px; height: 126px; }
-.mx-desk .mx-fader::-webkit-slider-runnable-track { width: 4px; margin: 0 auto; background: #26252b; border-radius: 2px; }
-.mx-desk .mx-fader::-moz-range-track { width: 4px; background: #26252b; }
+.mx-desk .mx-fader { display: block; width: 28px; height: 126px; }
+.mx-desk .mx-fader::-webkit-slider-runnable-track { width: 100%; background: linear-gradient(90deg, transparent calc(50% - 2px), #26252b calc(50% - 2px), #26252b calc(50% + 2px), transparent calc(50% + 2px)); }
+.mx-desk .mx-fader::-moz-range-track { width: 100%; background: linear-gradient(90deg, transparent calc(50% - 2px), #26252b calc(50% - 2px), #26252b calc(50% + 2px), transparent calc(50% + 2px)); }
 .mx-desk .mx-fader::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 28px; height: 14px; border-radius: 3px; border: 1px solid #060607; background: linear-gradient(180deg, #e7e4ee 0 42%, #1a0b2a 42% 58%, #bdb8c8 58%); box-shadow: 0 2px 4px rgba(0, 0, 0, 0.7); }
 .mx-desk .mx-fader::-moz-range-thumb { width: 28px; height: 14px; border-radius: 3px; border: 1px solid #060607; background: #d6d2df; }
 .mx-dfader.is-muted .mx-fader { opacity: 0.45; }
 .mx-dfader-val { font-size: 10.5px; color: #8d86a0; font-variant-numeric: tabular-nums; }
-.mx-dk-mute { width: 100%; min-height: 26px; font-size: 9.5px; }
+.mx-dk-mute { width: 100%; box-sizing: border-box; min-height: 26px; font-size: 9.5px; }
 .mx-dk-mute.is-lit { border-color: #4a0b07; background: linear-gradient(180deg, #ff7a70, #ff3b30 50%, #d0241a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 12px rgba(255, 59, 48, 0.7), 0 2px 0 #050506; }
-.mx-dfader-name { max-width: 100%; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #bdb7cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-dfader-name { display: flex; justify-content: center; width: 100%; min-width: 0; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #bdb7cc; }
 .mx-dfaders-none { max-width: 150px; margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: #8d86a0; }
+
+/* A label that fits its key: js fitText() steps its font down first, the ellipsis comes last */
+.mx-dk-t { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Tally strip: the sources by name, LIVE, and time on air */
 .mx-tally { display: flex; align-items: center; gap: 18px; margin: 14px -16px 0; padding: 11px 18px; background: linear-gradient(180deg, #0c0c0e, #121215); border-top: 1px solid #000; border-radius: 0 0 15px 15px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
-.mx-tally-names { display: flex; gap: 22px; flex: 1; min-width: 0; overflow: hidden; mask-image: linear-gradient(90deg, #000 92%, transparent); }
-.mx-tally-src { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #a7a1b6; white-space: nowrap; }
-.mx-tally-src::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #3a3742; }
+.mx-tally-names { display: flex; gap: 18px; flex: 1; min-width: 0; overflow: hidden; }
+.mx-tally-src { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #a7a1b6; white-space: nowrap; }
+.mx-tally-src::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #3a3742; }
 .mx-tally-src.is-pvw { color: #4ade80; }
 .mx-tally-src.is-pvw::before { background: var(--dk-green); box-shadow: 0 0 6px var(--dk-green); }
 .mx-tally-src.is-pgm { color: #ff6b62; }
@@ -883,7 +887,7 @@
 
 @media (max-width: 1180px) {
   .mx-desk-top { grid-template-columns: minmax(0, 1fr) 176px; }
-  .mx-desk-right { grid-column: 1 / -1; justify-content: flex-start; }
+  .mx-desk-right { grid-column: 1 / -1; justify-content: center; }
 }
 @media (max-width: 760px) {
   .mx-monitors, .mx[data-section="desk"] .mx-monitors { grid-template-columns: 1fr; }
@@ -893,6 +897,6 @@
   .mx-bus-label { text-align: left; }
   .mx-desk-right { flex-wrap: wrap; }
   .mx-tally { flex-wrap: wrap; gap: 10px 16px; }
-  .mx-tally-names { flex-basis: 100%; flex-wrap: wrap; gap: 6px 16px; mask-image: none; }
+  .mx-tally-names { flex-basis: 100%; flex-wrap: wrap; gap: 6px 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .mx-dk:active:not(:disabled) { transform: none; } }
