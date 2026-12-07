@@ -576,10 +576,14 @@ function showPreviewModal(sessionId, widgetType) {
     ? `<div style="padding:8px 16px;border-top:1px solid var(--border);color:var(--text-secondary);font-size:13px;text-align:center">${t(widgetType === 'cloud-doc' ? 'widget.cloud.preview_note' : 'widget.webpage_blocked_note')}</div>`
     : '';
   overlay.innerHTML = `
-    <div style="width:100%;max-width:1400px;height:90vh;background:var(--bg-card);border-radius:8px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border)">
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--border)">
+    <div style="max-width:95vw;max-height:92vh;background:var(--bg-card);border-radius:8px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border)">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--border);gap:12px">
         <strong style="color:var(--text-primary)">${t('widget.preview_title')}</strong>
-        <button class="btn btn-secondary btn-sm" id="pvClose">${t('widget.close')}</button>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn btn-primary btn-sm" id="pvLandscape">${t('device.form.orientation.landscape')}</button>
+          <button class="btn btn-secondary btn-sm" id="pvPortrait">${t('device.form.orientation.portrait')}</button>
+          <button class="btn btn-secondary btn-sm" id="pvClose">${t('widget.close')}</button>
+        </div>
       </div>
       <!-- ALWAYS 'allow-scripts', never allow-same-origin, regardless of the org's
            widget_sandbox_isolation_disabled setting. This preview loads
@@ -590,11 +594,32 @@ function showPreviewModal(sessionId, widgetType) {
            the preview — an editor -> admin escalation. The org setting exists to let
            PLAYERS embed origin-strict sites; it is not a licence to de-isolate the
            dashboard. Covered by widget-preview-stays-isolated.test.js. -->
-      <iframe id="pvIframe" sandbox="allow-scripts" style="flex:1;width:100%;border:0;background:#000"></iframe>
+      <!-- #1126: the stage has the screen's shape. A widget lays itself out from its own viewport
+           (menu boards size type in vmin and fit their columns to it), so a 9:16 stage shows the
+           portrait layout a rotated screen would get; the old fixed wide box made every widget
+           look landscape-only. No rotation is needed, unlike the playlist preview's player. -->
+      <div style="padding:16px;display:flex;align-items:center;justify-content:center;background:#000">
+        <div id="pvStage" style="position:relative;width:min(92vw, calc(74vh * 16 / 9));aspect-ratio:16/9;background:#000">
+          <iframe id="pvIframe" sandbox="allow-scripts" style="position:absolute;inset:0;width:100%;height:100%;border:0;background:#000"></iframe>
+        </div>
+      </div>
       ${webpageNote}
     </div>`;
   document.body.appendChild(overlay);
   setPreviewSrc(overlay.querySelector('#pvIframe'), '/api/widgets/preview-session/' + sessionId);
+  const stage = overlay.querySelector('#pvStage');
+  const btnL = overlay.querySelector('#pvLandscape');
+  const btnP = overlay.querySelector('#pvPortrait');
+  const setOrientation = (portrait) => {
+    // Resizing the frame is enough: the widget re-lays itself out on resize, no reload needed.
+    // Width from the height budget, so the shape holds on a narrow window instead of squashing.
+    stage.style.width = portrait ? 'min(92vw, calc(74vh * 9 / 16))' : 'min(92vw, calc(74vh * 16 / 9))';
+    stage.style.aspectRatio = portrait ? '9/16' : '16/9';
+    btnL.className = 'btn btn-sm ' + (portrait ? 'btn-secondary' : 'btn-primary');
+    btnP.className = 'btn btn-sm ' + (portrait ? 'btn-primary' : 'btn-secondary');
+  };
+  btnL.onclick = () => setOrientation(false);
+  btnP.onclick = () => setOrientation(true);
   const close = () => overlay.remove();
   overlay.querySelector('#pvClose').onclick = close;
   overlay.onclick = (e) => { if (e.target === overlay) close(); };

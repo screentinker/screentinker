@@ -128,29 +128,69 @@ const slide = () => state.deck && state.deck.doc.slides[state.si];
 /* The document stores template.elements; this is just a shorthand so the code below reads. */
 function elementsOf(s) { return (s.template && Array.isArray(s.template.elements)) ? s.template.elements : []; }
 
-function resolveInterpolatedText(str) {
-  if (typeof str !== 'string' || !str.includes('{{ds:')) return str;
+/* A field's value as the editor knows it (last sync), formatted for text, or undefined when the tag
+ * does not resolve: unknown source or key, a source not synced yet, an empty cell. */
+const DS_TAG_RE = /\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}\}/g;
+function dsTextValue(slug, key) {
   const formatVal = (val) => {
-    if (val === undefined || val === null) return '';
     if (typeof val === 'object') {
       try { return JSON.stringify(val).slice(0, 2000); } catch (_) { return ''; }
     }
     return String(val).slice(0, 2000);
   };
-  return str.replace(/\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}\}/g, (match, slug, key) => {
-    const ds = DATA_SOURCES_LIST.find((x) => x.slug === slug || x.slug === slug.toLowerCase());
-    if (ds) {
-      if (ds.data && ds.data[key] !== undefined && ds.data[key] !== null) return formatVal(ds.data[key]);
-      if (ds.cached_data) {
-        try {
-          const parsed = typeof ds.cached_data === 'string' ? JSON.parse(ds.cached_data) : ds.cached_data;
-          if (parsed && parsed[key] !== undefined && parsed[key] !== null) return formatVal(parsed[key]);
-        } catch (_) {}
-      }
-    }
-    return '';
+  const ds = DATA_SOURCES_LIST.find((x) => x.slug === slug || x.slug === slug.toLowerCase());
+  if (!ds) return undefined;
+  if (ds.data && ds.data[key] !== undefined && ds.data[key] !== null) return formatVal(ds.data[key]);
+  if (ds.cached_data) {
+    try {
+      const parsed = typeof ds.cached_data === 'string' ? JSON.parse(ds.cached_data) : ds.cached_data;
+      if (parsed && parsed[key] !== undefined && parsed[key] !== null) return formatVal(parsed[key]);
+    } catch (_) {}
+  }
+  return undefined;
+}
+
+/* The text as a screen will show it: a tag that does not resolve shows nothing (the renderer's rule). */
+function resolveInterpolatedText(str) {
+  if (typeof str !== 'string' || !str.includes('{{ds:')) return str;
+  return str.replace(DS_TAG_RE, (match, slug, key) => {
+    const v = dsTextValue(slug, key);
+    return v === undefined ? '' : v;
   });
 }
+
+/*
+ * #1128: the editor canvas paints a text element the way the screen will, EXCEPT that a tag with no
+ * value yet is drawn as a dimmed {field} placeholder. On a screen it shows nothing, which is right
+ * there; in the editor it left an invisible box nobody could find or place ("we can't see the
+ * position unless previewed"). Built from text nodes, never markup: the words and the field names
+ * come from the document and from a synced sheet.
+ */
+function paintBoundText(d, str) {
+  if (typeof str !== 'string' || !str.includes('{{ds:')) { d.textContent = str || ''; return; }
+  const parts = [];
+  let last = 0;
+  for (const m of str.matchAll(DS_TAG_RE)) {
+    if (m.index > last) parts.push(document.createTextNode(str.slice(last, m.index)));
+    const v = dsTextValue(m[1], m[2]);
+    if (v !== undefined && v !== '') parts.push(document.createTextNode(v));
+    else {
+      const ph = document.createElement('span');
+      ph.className = 'sl-unbound';
+      ph.textContent = `{${m[2]}}`;
+      ph.title = t('slides.field_no_value', { field: `${m[1]}.${m[2]}` });
+      ph.style.cssText = 'opacity:.45;text-decoration:underline dashed;text-underline-offset:.15em';
+      parts.push(ph);
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < str.length) parts.push(document.createTextNode(str.slice(last)));
+  d.replaceChildren(...parts);
+}
+
+/* #1128: "From a data source" takes a field holding an IMAGE address; text goes through the text
+ * box's insert list. People reached for the first while placing text, so both say so. */
+const dsTextHint = () => t('slides.ds_image.text_hint', { insert: t('slides.insert_var').replace(/^[^\p{L}\p{N}]+|[\s.…。]+$/gu, '') });
 
 /*
  * The keys a data source can fill, from its last sync — what the Data Sources page lists. Only the
@@ -766,11 +806,27 @@ function drawDeckRows(container, box, list, h) {
           ${h.folderLine(d) ? `<div style="margin-top:4px">${h.folderLine(d)}</div>` : ''}
         </div>
         <button class="btn btn-secondary btn-sm" data-open="${esc(d.id)}">${esc(t('common.edit'))}</button>
+        <button class="btn btn-secondary btn-sm" ${canWrite() ? '' : 'hidden'} data-dup="${esc(d.id)}">${esc(t('slides.edit.duplicate'))}</button>
         <button class="btn btn-secondary btn-sm" ${canWrite() ? '' : 'hidden'} data-del="${esc(d.id)}">${esc(t('common.delete'))}</button>
       </div>`).join('')}
   </div>`;
   box.querySelectorAll('[data-open]').forEach((b) =>
     b.addEventListener('click', () => openDeck(container, b.dataset.open)));
+  // #1093: a copy to rework for another screen shape. Made on the server, which clears every
+  // slide's published widget so the copy's first publish cannot overwrite the original's screens.
+  box.querySelectorAll('[data-dup]').forEach((b) => b.addEventListener('click', async () => {
+    const d = state.decks.find((x) => x.id === b.dataset.dup);
+    b.disabled = true;
+    try {
+      const name = d ? d.name : '';
+      await api.post(`/slide-decks/${b.dataset.dup}/duplicate`, { name: t('slides.slide.copy_name', { name }) });
+      state.decks = await api.get('/slide-decks');
+      renderList(container);
+    } catch (e) {
+      b.disabled = false;
+      showToast(e.message || t('slides.editor.duplicate_failed'), 'error');
+    }
+  }));
   box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
     const d = state.decks.find((x) => x.id === b.dataset.del);
     // ⚠️ Spelled out, because the honest answer is surprising: deleting the document does NOT take
@@ -1567,7 +1623,7 @@ function renderStage(container) {
       d.dataset.live = e.kind;
       paintLive(d, e);
     } else if (TEXT_KINDS.includes(e.kind)) {
-      d.textContent = resolveInterpolatedText(s.fields[e.slot] || '');
+      paintBoundText(d, s.fields[e.slot] || '');
     }
     paintVisibility(d, e);
     stage.appendChild(d);
@@ -2612,7 +2668,8 @@ function renderProps(container) {
                <option value="ds" ${bgDs ? 'selected' : ''}>${esc(t('slides.ds_image.from_ds'))}</option></select></div>
            ${bgDs ? `<div class="sl-row"><label for="sBgDs">${esc(t('slides.ds_image.field'))}</label>
              <select class="input" id="sBgDs"><option value="">${esc(t('slides.ds_image.pick_field'))}</option>${dsFieldOptions(bgDs)}</select></div>
-             <p class="sl-note">${esc(dsImageUrl(bgDs) ? t('slides.ds_image.note') : t('slides.ds_image.pending'))}</p>` : ''}
+             <p class="sl-note">${esc(dsImageUrl(bgDs) ? t('slides.ds_image.note') : t('slides.ds_image.pending'))}</p>
+             <p class="sl-note">${esc(dsTextHint())}</p>` : ''}
            <div class="sl-row"><label for="sBgImg">${esc(bgDs ? t('slides.ds_image.fallback') : t('slides.slide.photo'))}</label>
              <select class="input" id="sBgImg" data-media-pick="image">${mediaOptions(imageContent(), bgId)}</select></div>
            <div class="sl-row"><label for="sBgVid">${esc(t('slides.slide.video'))}</label>
@@ -2655,7 +2712,7 @@ function renderProps(container) {
     host.querySelector('#sBgSrc').onchange = (e) => {
       if (e.target.value === 'ds') {
         const tag = s.template.background_ds || firstDsTag();
-        if (!tag) { showToast(t('slides.ds_image.no_source'), 'error'); e.target.value = 'library'; return; }
+        if (!tag) { showToast(`${t('slides.ds_image.no_source')} ${dsTextHint()}`, 'error'); e.target.value = 'library'; return; }
         s.template.background_ds = tag;
       } else delete s.template.background_ds;
       if (s.template.background_ds && s.template.background_dim == null) s.template.background_dim = 0.35;
@@ -2907,7 +2964,7 @@ function renderProps(container) {
       host.querySelector('#pImgSrc').onchange = (ev) => {
         if (ev.target.value === 'ds') {
           const tag = e.content_ds || firstDsTag();
-          if (!tag) { showToast(t('slides.ds_image.no_source'), 'error'); ev.target.value = 'library'; return; }
+          if (!tag) { showToast(`${t('slides.ds_image.no_source')} ${dsTextHint()}`, 'error'); ev.target.value = 'library'; return; }
           e.content_ds = tag;
         } else delete e.content_ds;
         state.dirty = true; paintAll(container);

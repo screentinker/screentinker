@@ -2350,6 +2350,31 @@ paths:
         '404': { description: 'No such deck in this workspace.' }
         '500': { description: 'The deck could not be published.' }
 
+  /slide-decks/{id}/duplicate:
+    post:
+      tags: [slides]
+      summary: Copy a deck
+      description: |
+        Makes an unpublished copy of the deck in the same workspace, for example to rework a
+        landscape deck for a portrait screen. The copy has no playlist, and none of its slides are
+        linked to the original's widgets, so publishing the copy never changes what the original's
+        screens show.
+      x-required-scope: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120, description: 'Name of the copy. Default: the original name followed by "(copy)".' }
+      responses:
+        '201': { description: 'The new deck, in the same shape as GET /slide-decks/{id}.' }
+        '403': { description: 'Read-only access.' }
+        '404': { description: 'No such deck in this workspace.' }
+
   # -------------------------------------------------------------- slide fonts
   /fonts:
     get:
