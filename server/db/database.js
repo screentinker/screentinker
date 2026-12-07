@@ -3531,6 +3531,28 @@ const migrations = [
      BEGIN DELETE FROM playlist_item_zone_sources WHERE item_id = OLD.id; END`,
   `CREATE TRIGGER IF NOT EXISTS trg_pizs_zone_del AFTER DELETE ON layout_zones
      BEGIN DELETE FROM playlist_item_zone_sources WHERE zone_id = OLD.id; END`,
+  /*
+   * #1094 zone overrides (lib/zone-overrides.js): a screen or a group plays its own playlist in one
+   * zone of the layout. One row per (target, zone). Deleting a playlist a zone plays is refused in
+   * the route with the screens and groups named (routes/playlists.js); the CASCADE is for every other
+   * path (a workspace or organization removal), where the zone simply falls back to the shared
+   * playlist. The triggers clean up after a zone, screen or group delete, including paths that
+   * delete with foreign_keys off.
+   */
+  `CREATE TABLE IF NOT EXISTS zone_overrides (
+     target_type TEXT NOT NULL CHECK (target_type IN ('device','group')),
+     target_id TEXT NOT NULL,
+     zone_id TEXT NOT NULL REFERENCES layout_zones(id) ON DELETE CASCADE,
+     playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+     workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+     PRIMARY KEY (target_type, target_id, zone_id))`,
+  'CREATE INDEX IF NOT EXISTS idx_zone_overrides_playlist ON zone_overrides(playlist_id)',
+  'CREATE INDEX IF NOT EXISTS idx_zone_overrides_ws ON zone_overrides(workspace_id)',
+  `CREATE TRIGGER IF NOT EXISTS trg_zone_overrides_zone_del AFTER DELETE ON layout_zones
+     BEGIN DELETE FROM zone_overrides WHERE zone_id = OLD.id; END`,
+  // The device, group and playlist clean-up triggers are created at the END of this file (see there).
   'ALTER TABLE playlists ADD COLUMN published_campaign TEXT',
   'ALTER TABLE play_logs ADD COLUMN layout_id TEXT',
   /*
@@ -6294,6 +6316,21 @@ try {
 // reads it yet; `users` stays the source of truth. LAST, so every column it copies already exists.
 try { require('../lib/org-billing').install(db); }
 catch (e) { console.error(`[org-billing] mirror not installed: ${e.message}`); }
+
+/*
+ * #1094 zone overrides: clean-up triggers on devices, device_groups and playlists. HERE, at the end,
+ * and not in the migrations array: later boot steps rebuild those tables (the tenant cascade, the
+ * schedules rebuild), and rebuilding a table drops its triggers, so one created earlier was gone by
+ * the time the server took requests. IF NOT EXISTS makes every boot put back what a rebuild took.
+ */
+try {
+  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_zone_overrides_device_del AFTER DELETE ON devices
+             BEGIN DELETE FROM zone_overrides WHERE target_type = 'device' AND target_id = OLD.id; END`);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_zone_overrides_group_del AFTER DELETE ON device_groups
+             BEGIN DELETE FROM zone_overrides WHERE target_type = 'group' AND target_id = OLD.id; END`);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_zone_overrides_playlist_del AFTER DELETE ON playlists
+             BEGIN DELETE FROM zone_overrides WHERE playlist_id = OLD.id; END`);
+} catch (e) { console.error(`[migrate] zone override clean-up triggers not installed: ${e.message}`); }
 
 // `playsMigrationTouched`: did THIS boot build a play_logs index or add a play_logs column?
 // Read once by services/heartbeat to arm the 2.0.1 player defer (lib/boot-defer.js). The loop

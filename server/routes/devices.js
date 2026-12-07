@@ -928,6 +928,66 @@ router.delete('/:id/playlist', (req, res) => {
   res.json({ success: true, ...(stillMandated ? { still_mandated: true } : {}) });
 });
 
+/*
+ * #1094 ZONE OVERRIDES (lib/zone-overrides.js): this screen plays its own playlist in one zone of
+ * the layout, while the other zones keep the shared playlist. GET lists them (with the group rows
+ * this screen inherits, so the dashboard can say where a zone's playlist comes from). PUT sets one,
+ * DELETE goes back to the shared playlist (or the group's override). Each change pushes the screen.
+ */
+function pushOneDevice(req, deviceId) {
+  try {
+    const io = req.app.get('io');
+    if (!io) return;
+    const { buildPlaylistPayload } = require('../ws/deviceSocket');
+    require('../lib/command-queue').queueOrEmitPlaylistUpdate(io.of('/device'), deviceId, buildPlaylistPayload);
+  } catch (_) { /* the row is the truth; the next connect sends it */ }
+}
+
+router.get('/:id/zone-overrides', (req, res) => {
+  const r = reachableDevice(req, res, 'ids');
+  if (!r) return;
+  const zo = require('../lib/zone-overrides');
+  const own = zo.listFor(db, 'device', req.params.id);
+  const inherited = [];
+  for (const [zoneId, o] of zo.forDevice(db, req.params.id)) {
+    if (o.source !== 'group') continue;
+    const g = db.prepare('SELECT name FROM device_groups WHERE id = ?').get(o.group_id);
+    const p = db.prepare('SELECT name FROM playlists WHERE id = ?').get(o.playlist_id);
+    inherited.push({ zone_id: zoneId, playlist_id: o.playlist_id, playlist_name: p ? p.name : null,
+      group_id: o.group_id, group_name: g ? g.name : null, shadowed: own.some((x) => x.zone_id === zoneId) });
+  }
+  res.json({ overrides: own, from_groups: inherited });
+});
+
+router.put('/:id/zone-overrides/:zoneId', (req, res) => {
+  const device = checkDeviceOwnership(req, res);
+  if (!device) return;
+  const zo = require('../lib/zone-overrides');
+  const playlistId = req.body && req.body.playlist_id;
+  const bad = zo.refusal(db, { targetType: 'device', target: device, zoneId: req.params.zoneId, playlistId, req });
+  if (bad) return res.status(bad.status).json({ error: bad.error });
+  // Head office decides the whole screen while its playlist is mandated here: a store's zone choice
+  // would never show, so say so instead of saving something that does nothing.
+  if (require('../lib/corporate/guard').activeMandateFor(db, device.id)) {
+    return res.status(409).json({ error: 'Head office\'s playlist is assigned to this screen, so its zones cannot be changed here.', code: 'CORPORATE_MANDATED' });
+  }
+  zo.set(db, { targetType: 'device', targetId: device.id, workspaceId: device.workspace_id, zoneId: req.params.zoneId, playlistId });
+  try { logActivity(req.user.id, 'zone_override_set', `zone ${req.params.zoneId} plays playlist ${playlistId}`, device.id, getClientIp(req), device.workspace_id); } catch (_) { /* never fail the change over its log line */ }
+  pushOneDevice(req, device.id);
+  res.json({ overrides: zo.listFor(db, 'device', device.id) });
+});
+
+router.delete('/:id/zone-overrides/:zoneId', (req, res) => {
+  const device = checkDeviceOwnership(req, res);
+  if (!device) return;
+  const zo = require('../lib/zone-overrides');
+  const n = zo.clear(db, { targetType: 'device', targetId: device.id, zoneId: req.params.zoneId });
+  if (!n) return res.status(404).json({ error: 'This screen has no override for that zone' });
+  try { logActivity(req.user.id, 'zone_override_cleared', `zone ${req.params.zoneId} back to the shared playlist`, device.id, getClientIp(req), device.workspace_id); } catch (_) { /* never fail the change over its log line */ }
+  pushOneDevice(req, device.id);
+  res.json({ overrides: zo.listFor(db, 'device', device.id) });
+});
+
 router.put('/:id', (req, res) => {
   const device = checkDeviceOwnership(req, res);
   if (!device) return;

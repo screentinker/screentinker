@@ -116,6 +116,17 @@ function devicesPlayingItem(column, value) {
   } catch (e) { /* no campaign tables (a hand-built fixture) */ }
 
   /*
+   * #1094 ZONE OVERRIDES, the eighth case (lib/zone-overrides.js). A screen or group can play a
+   * playlist in one zone; that playlist is nobody's resolved playlist, so a widget or file in it
+   * reaches no screen through the joins above. Holders: the item directly or through one nested child.
+   */
+  try {
+    const holders = db.prepare(column === 'content_id' ? HOLDERS_SQL.content_id : HOLDERS_SQL.widget_id).all(value, value);
+    const zo = require('./zone-overrides');
+    for (const h of holders) for (const devId of zo.devicesUsingPlaylist(db, h.id)) ids.add(devId);
+  } catch (e) { /* no override table (a hand-built fixture) */ }
+
+  /*
    * ⚠️ CORPORATE — the fourth and fifth cases, same rule: kept in this helper, not a new call site.
    *   (a) STORE SLOT CONTENT. A fill playlist is never any screen's resolved playlist: mandated
    *       screens resolve to head office's playlist and play the fill spliced into it. So a widget

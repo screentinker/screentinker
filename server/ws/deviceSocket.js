@@ -100,6 +100,8 @@ function offlineStateRevision(workspaceId) {
   parts.push(rows('SELECT id,updated_at,filepath,mime_type FROM content WHERE workspace_id = ? ORDER BY id'));
   parts.push(rows('SELECT id,updated_at,widget_type,config FROM widgets WHERE workspace_id = ? ORDER BY id'));
   parts.push(rows('SELECT l.id,l.updated_at,z.id AS zone_id,z.x_percent,z.y_percent,z.width_percent,z.height_percent,z.z_index,z.fit_mode FROM layouts l LEFT JOIN layout_zones z ON z.layout_id = l.id WHERE l.workspace_id = ? ORDER BY l.id,z.id'));
+  // #1094: a zone override changes what a future state plays without touching any of the above.
+  parts.push(rows('SELECT target_type,target_id,zone_id,playlist_id,updated_at FROM zone_overrides WHERE workspace_id = ? ORDER BY target_type,target_id,zone_id'));
   return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 const OFFLINE_DEBOUNCE_MS = 5000;
@@ -1290,6 +1292,32 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   // also group-synced). Null unless the device is on a sync-enabled group's matching playlist.
   const group_sync = wall_config || overrideNow || hookNow ? null : resolveGroupSync(device, deviceId);
 
+  /*
+   * #1094 ZONE OVERRIDES (lib/zone-overrides.js): this screen's or its groups' own playlist in one
+   * zone of the layout. Never under head office, an emergency, a CAP alert, an automation hook or a
+   * wall, which decide the whole screen. In a synced group only group rows apply, so every member
+   * plays the same. The items get the passes the base playlist got above; stamping and the
+   * weather/area filter below run on them like on every other item. Never fatal.
+   */
+  let zoneOverrideItems = null;
+  if (!overrideNow && !hookNow && !corporateSource && !wall_config && device) {
+    try {
+      const zo = require('../lib/zone-overrides');
+      zoneOverrideItems = zo.itemsForDevice(db, device, {
+        groupsOnly: !!group_sync,
+        prepare: (l) => { refreshWidgetRevs(l, deviceId); refreshContentRevs(l); return dropLiveIfUnsupported(l, baseSink); },
+      });
+      if (layout && layout.zones) {
+        // Copies, so the campaign pass below starts from the playlist's own items, not these.
+        const copied = new Map([...zoneOverrideItems].map(([z, l]) => [z, l.map((x) => ({ ...x }))]));
+        assignments = zo.applyToAssignments(assignments, layout.zones, copied);
+      }
+    } catch (e) {
+      console.warn(`[zone-overrides] skipped for ${deviceId}: ${e && e.message}`);
+      zoneOverrideItems = null;
+    }
+  }
+
   // Device default / standby content: what a screen shows when it would otherwise be IDLE — no
   // playlist assigned, or a playlist whose every item is filtered out by its schedule (LED-wall
   // "off times"). Resolved PER-DEVICE from the live devices row (not baked into a playlist
@@ -1513,7 +1541,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
         attachDataSourceBag(l, device.workspace_id || null);
         return l[0];
       };
-      const c = require('../lib/campaign').payloadCampaign(db, JSON.parse(campaignRaw), device, processList, gateStep);
+      const c = require('../lib/campaign').payloadCampaign(db, JSON.parse(campaignRaw), device, processList, gateStep, zoneOverrideItems);
       if (c) assembled.campaign = c;
     } catch (e) {
       console.warn(`[campaign] structure for ${deviceId} skipped: ${e && e.message}`);

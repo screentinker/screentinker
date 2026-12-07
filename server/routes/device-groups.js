@@ -142,6 +142,47 @@ router.post('/', (req, res) => {
 });
 
 // Update group
+/*
+ * #1094 ZONE OVERRIDES for a group (lib/zone-overrides.js): every member without its own override
+ * for that zone plays this playlist there. Same rules as a screen's (routes/devices.js); a group head
+ * office's playlist covers is refused, and each change pushes every member.
+ */
+function pushMembers(req, groupId) {
+  try {
+    const io = req.app.get('io');
+    if (!io) return;
+    const { buildPlaylistPayload } = require('../ws/deviceSocket');
+    const q = require('../lib/command-queue');
+    for (const id of require('../lib/zone-overrides').devicesForTarget(db, 'group', groupId)) q.queueOrEmitPlaylistUpdate(io.of('/device'), id, buildPlaylistPayload);
+  } catch (_) { /* the row is the truth; the next connect sends it */ }
+}
+
+router.get('/:id/zone-overrides', requireGroupRead, (req, res) => {
+  res.json({ overrides: require('../lib/zone-overrides').listFor(db, 'group', req.params.id) });
+});
+
+router.put('/:id/zone-overrides/:zoneId', requireGroupWrite, (req, res) => {
+  const zo = require('../lib/zone-overrides');
+  const playlistId = req.body && req.body.playlist_id;
+  const bad = zo.refusal(db, { targetType: 'group', target: req.group, zoneId: req.params.zoneId, playlistId, req });
+  if (bad) return res.status(bad.status).json({ error: bad.error });
+  const coverage = corpGuard.guarded(req, res, () => corpGuard.assertGroupNotCovered(req, req.group));
+  if (!coverage) return;
+  zo.set(db, { targetType: 'group', targetId: req.params.id, workspaceId: req.group.workspace_id, zoneId: req.params.zoneId, playlistId });
+  try { require('../services/activity').logActivity(req.user.id, 'zone_override_set', `group ${req.group.name}: zone ${req.params.zoneId} plays playlist ${playlistId}`, null, require('../services/activity').getClientIp(req), req.group.workspace_id); } catch (_) { /* never fail the change over its log line */ }
+  pushMembers(req, req.params.id);
+  res.json({ overrides: zo.listFor(db, 'group', req.params.id) });
+});
+
+router.delete('/:id/zone-overrides/:zoneId', requireGroupWrite, (req, res) => {
+  const zo = require('../lib/zone-overrides');
+  const n = zo.clear(db, { targetType: 'group', targetId: req.params.id, zoneId: req.params.zoneId });
+  if (!n) return res.status(404).json({ error: 'This group has no override for that zone' });
+  try { require('../services/activity').logActivity(req.user.id, 'zone_override_cleared', `group ${req.group.name}: zone ${req.params.zoneId} back to the shared playlist`, null, require('../services/activity').getClientIp(req), req.group.workspace_id); } catch (_) { /* never fail the change over its log line */ }
+  pushMembers(req, req.params.id);
+  res.json({ overrides: zo.listFor(db, 'group', req.params.id) });
+});
+
 router.put('/:id', requireGroupWrite, (req, res) => {
   const { name, color, sync_enabled, leader_device_id, reboot_schedule, sync_backend, os_update_policy, os_update_time } = req.body;
   // OS updates for every screen in the group that has no policy of its own (lib/device-health.js).

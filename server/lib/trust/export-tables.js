@@ -124,6 +124,7 @@ const EXPORTED = {
   devices: { category: 'devices', scope: ws() },
   device_groups: { category: 'devices', scope: ws() },
   device_group_members: { category: 'devices', scope: via('group_id', 'device_groups') },
+  zone_overrides: { category: 'devices', scope: ws() },
   device_settings: { category: 'devices', scope: ws() },
   device_endpoints: { category: 'devices', scope: ws() },
   device_fingerprints: { category: 'devices', scope: via('device_id', 'devices') },
