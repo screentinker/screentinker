@@ -536,3 +536,9 @@ test('real run: a background-coloured panel is no panel, and a 10-panel scoreboa
   assert.ok(L.MAX_PANELS >= 10, 'names x2, quarter, scores x2 and four stat boxes all fit');
 });
 
+test('digits are estimated at least as wide as Inter bold draws them (a score never wraps)', () => {
+  const L = require('../lib/ai-layout');
+  // Measured in the renderer: Inter 800 "0" = 0.692 em. The bold estimate must cover it.
+  assert.ok(L.textWidthEm('00', true) >= 2 * 0.692, `estimated ${L.textWidthEm('00', true)} em for "00"`);
+});
+

@@ -160,7 +160,11 @@ function charEm(ch) {
   if (/[iIl.,:;'!|`]/.test(ch)) return 0.28;
   if (/[fjrt()[\]{}\-"/\\]/.test(ch)) return 0.36;
   if (/[mwMW@%&]/.test(ch)) return 0.86;
-  if (/[0-9$#*+=<>?~^_]/.test(ch)) return 0.56;
+  // Digits measured in the slide renderer's own font (Inter, 2026-12-07): "0" is 0.63 em at 400 and
+  // 0.69 at 800. At 0.56 a portrait scoreboard's "00" came out 4% too wide for its box and the
+  // renderer (word-break: break-word) split it onto two lines. 0.66 x the bold factor covers 0.69.
+  if (/[0-9]/.test(ch)) return 0.66;
+  if (/[$#*+=<>?~^_]/.test(ch)) return 0.56;
   if (/[A-Z]/.test(ch)) return 0.68;
   if (/[a-z]/.test(ch)) return 0.53;
   return 0.6;
