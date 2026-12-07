@@ -368,17 +368,18 @@ components:
             The screen's own OS update policy (players that report `system.os_update`, such as the
             Raspberry Pi player). `notify` only warns, `security` installs security updates, `all`
             installs every update, at `os_update_time` in the screen's timezone. null follows the
-            first group that sets one, else `notify`. See `os_update_effective` for what applies.
+            first group that sets one, else the workspace default, else `notify`. See
+            `os_update_effective` for what applies.
         os_update_time:
           type: [string, "null"]
-          description: 'Local "HH:MM" (24h) for automatic installs. null follows the group, else 03:00.'
+          description: 'Local "HH:MM" (24h) for automatic installs. null follows the group, else the workspace default, else 03:00.'
         os_update_effective:
           type: object
-          description: The policy and time that apply after the group fallback (single-device read).
+          description: The policy and time that apply after the group and workspace fallback (single-device read).
           properties:
             policy: { type: string, enum: [notify, security, all] }
             time: { type: string, description: '"HH:MM"' }
-            source: { type: string, enum: [device, group, default] }
+            source: { type: string, enum: [device, group, workspace, default] }
         preload_mode:
           type: [string, "null"]
           enum: [off, images, all, null]
@@ -1581,7 +1582,7 @@ paths:
                   type: [string, "null"]
                   enum: [notify, security, all, null, ""]
                   description: >
-                    null or "" follows the group. Anything other than `notify` turns automatic
+                    null or "" follows the group, else the workspace default. Anything other than `notify` turns automatic
                     installs on (they run as root and can reboot the screen), so it takes a
                     workspace admin, and for an API token also the `full` scope, as the `os_update`
                     command does; otherwise 403 and nothing in the request is saved. `notify` is

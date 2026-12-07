@@ -101,6 +101,31 @@ test('policy precedence: the screen, then its first group that sets one, then no
     { id: 'd', os_update_time: '02:15' }), { policy: 'all', time: '02:15', source: 'group' });
 });
 
+// A fake db for the whole chain: group rows for .all(), the workspace row for .get().
+function chainDb(groupRows, wsRow) {
+  return { prepare: (sql) => ({ all: () => groupRows, get: () => (/FROM workspaces/.test(sql) ? wsRow : undefined) }) };
+}
+
+test('policy precedence with a workspace default: screen, then group, then workspace, then notify at 03:00', () => {
+  const ws = { os_update_policy: 'security', os_update_time: '01:30' };
+  const dev = { id: 'd', workspace_id: 'w' };
+  assert.deepEqual(H.effectiveOsUpdate(chainDb([], ws), dev), { policy: 'security', time: '01:30', source: 'workspace' });
+  assert.deepEqual(H.effectiveOsUpdate(chainDb([{ os_update_policy: 'all', os_update_time: null }], ws), dev),
+    { policy: 'all', time: '01:30', source: 'group' }, 'the group policy wins, the time still falls through to the workspace');
+  assert.deepEqual(H.effectiveOsUpdate(chainDb([{ os_update_policy: null, os_update_time: '04:00' }], ws), dev),
+    { policy: 'security', time: '04:00', source: 'workspace' }, 'a group that sets only a time keeps the workspace policy');
+  assert.deepEqual(H.effectiveOsUpdate(chainDb([], ws), { ...dev, os_update_policy: 'notify' }),
+    { policy: 'notify', time: '01:30', source: 'device' });
+  assert.deepEqual(H.effectiveOsUpdate(chainDb([], { os_update_policy: 'bogus', os_update_time: '25:00' }), dev),
+    { policy: 'notify', time: '03:00', source: 'default' }, 'an invalid stored value is ignored');
+  assert.deepEqual(H.effectiveOsUpdate(chainDb([], undefined), dev), { policy: 'notify', time: '03:00', source: 'default' });
+  assert.deepEqual(H.effectiveOsUpdate(chainDb([], ws), { id: 'd' }), { policy: 'notify', time: '03:00', source: 'default' },
+    'a screen in no workspace has no workspace default');
+  // A caller resolving many screens passes the workspace default once.
+  assert.deepEqual(H.effectiveOsUpdate(chainDb([], undefined), dev, { policy: 'all', time: '02:00' }),
+    { policy: 'all', time: '02:00', source: 'workspace' });
+});
+
 test('os_update is allowed, admin-only, validated and gated on system.os_update', () => {
   assert.ok(ALLOWED_COMMANDS.includes('os_update'));
   assert.ok(ALLOWED_COMMANDS.includes('os_health_check'));

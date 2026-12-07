@@ -5909,7 +5909,7 @@ export default {
   'audience.report_heading': 'Informe',
   'audience.no_data': 'No hay recuentos de audiencia en este periodo.',
   'audience.impressions': 'Impresiones',
-  'audience.arrivals': 'Personas visibles',
+  'audience.arrivals': 'Personas que pasaron',
   'audience.avg_dwell': 'Tiempo medio de atención',
   'audience.peak': 'Máximo simultáneo',
   'audience.by_hour': 'Impresiones por hora del día',

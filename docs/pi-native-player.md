@@ -157,10 +157,34 @@ detached systemd unit: `apt-get upgrade --with-new-pkgs` (never `full-upgrade`, 
 package) or, for `security`, only the packages from a security suite, chosen by the helper. It
 reboots afterwards only if the OS needs it. The screen keeps playing while packages install.
 
-**Policy.** Each screen (or a group, for screens without their own) follows `notify` (the default:
-warn only), `security` or `all`, at a device-local maintenance time (default 03:00). The scheduler
-sends `os_update` once a day at that time to an online screen whose latest report (no older than three
-days) has something to install for its policy. Try `all` on one screen before a whole fleet.
+**Policy.** Each screen follows `notify` (warn only), `security` or `all`, at a device-local
+maintenance time. The policy and the time each resolve along the same chain
+(`effectiveOsUpdate` in lib/device-health.js): the screen's own, else its first group (by creation)
+that sets one, else the workspace default (`workspaces.os_update_policy` / `os_update_time`), else
+`notify` at 03:00. The scheduler sends `os_update` once a day at that time to an online screen whose
+latest report (no older than three days) has something to install for its policy. Try `all` on one
+screen before a whole fleet.
+
+Where each is set:
+
+- **Screen:** the policy select on the screen's page (`PUT /api/devices/:id`).
+- **Group:** the **OS updates** button on the group's row on the Screens page, shown when a member
+  declares `system.os_update`, or the Groups list on the OS updates page (`PUT /api/groups/:id`).
+- **Workspace:** the OS updates page (`#/os-updates`, `PUT /api/os-updates/workspace`, dashboard
+  session only, not an API token).
+
+Turning automatic installs on at any level takes a workspace admin, and an API token also needs the
+`full` scope. Clearing a screen's or a group's policy counts as turning installs on, because what it
+then follows may install. Any change to the workspace default takes a workspace admin.
+
+**OS updates page** (`#/os-updates`, `GET /api/os-updates`). For the active workspace: tiles for the
+screens that can update their OS, those with updates, with security updates, needing a reboot, and
+whose last update failed (counted from reports no older than three days); the workspace default;
+a table of every capable screen with pending and security updates, reboot needed, the last upgrade,
+and the policy in effect with where it comes from (this screen, a group, the workspace, the default);
+per-screen **Check now** / **Install security** / **Install all** and bulk **Check all now** /
+**Install security updates on N screens**, which go to online capable screens only; and each group's
+policy with an Edit control. Screens that cannot update their OS from here are listed, collapsed.
 
 ## ❓ Open questions for the device side
 

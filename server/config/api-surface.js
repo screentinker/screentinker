@@ -132,6 +132,13 @@ const JWT_ONLY_ROUTERS = [
    * store's sales through a saved POS credential — a person's decision, made in the dashboard.
    */
   { path: '/api/experiments', mod: './routes/experiments',  tenancy: true },
+  /*
+   * OS updates across the workspace (routes/os-updates.js): the overview page and the workspace
+   * default policy. JWT only: the default reaches every screen in the workspace and can make them
+   * install software as root, so it is a signed-in admin's call. A token still sets a screen's or a
+   * group's policy on /api/devices and /api/groups, with the 'full' scope.
+   */
+  { path: '/api/os-updates', mod: './routes/os-updates', tenancy: true },
   { path: '/api/workspaces',  mod: './routes/workspaces' },
   // Player rollouts (lib/ota-rollout.js). Before /api/admin: Express walks mounts in order.
   { path: '/api/admin/ota-rollouts', mod: './routes/ota-rollouts' },

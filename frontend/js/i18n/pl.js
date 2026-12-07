@@ -1260,7 +1260,7 @@ export default {
   'audience.report_heading': "Raport",
   'audience.no_data': "Brak danych o widowni w tym okresie.",
   'audience.impressions': "Wyświetlenia",
-  'audience.arrivals': "Osoby w polu widzenia",
+  'audience.arrivals': "Osoby, które przeszły obok",
   'audience.avg_dwell': "Średni czas patrzenia",
   'audience.peak': "Najwięcej naraz",
   'audience.by_hour': "Wyświetlenia według godziny",

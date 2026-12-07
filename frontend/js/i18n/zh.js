@@ -5491,7 +5491,7 @@ export default {
   'audience.report_heading': "报告",
   'audience.no_data': "此期间没有受众计数。",
   'audience.impressions': "曝光次数",
-  'audience.arrivals': "视野中的人数",
+  'audience.arrivals': "经过的人数",
   'audience.avg_dwell': "平均注视时长",
   'audience.peak': "同时最多人数",
   'audience.by_hour': "按一天中各小时的曝光次数",

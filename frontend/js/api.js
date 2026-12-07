@@ -819,6 +819,9 @@ export const api = {
   getGroups: () => request('/groups'),
   createGroup: (name, color) => request('/groups', { method: 'POST', body: JSON.stringify({ name, color }) }),
   updateGroup: (id, data) => request(`/groups/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  // OS updates across the workspace (routes/os-updates.js): the overview and the workspace default.
+  getOsUpdates: () => request('/os-updates'),
+  setWorkspaceOsUpdate: (body) => request('/os-updates/workspace', { method: 'PUT', body: JSON.stringify(body) }),
   // #1094 zone overrides: a screen or group plays its own playlist in one zone of the layout.
   getDeviceZoneOverrides: (deviceId) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides`),
   setDeviceZoneOverride: (deviceId, zoneId, playlist_id) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'PUT', body: JSON.stringify({ playlist_id }) }),

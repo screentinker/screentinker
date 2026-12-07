@@ -3582,3 +3582,6 @@ a.stock-credit:hover { text-decoration: underline; color: var(--text-secondary);
 .ui-broadcast .nav-broadcast { display: block; }
 .ui-broadcast .nav-links > .nav-group { display: none !important; }
 html:not(.has-broadcast) [data-broadcast-only] { display: none !important; }
+
+/* OS updates page (views/os-updates.js): a disabled action must look disabled (offline screen, or nothing to install). */
+.os-updates-body .btn:disabled { opacity: .45; cursor: not-allowed; }

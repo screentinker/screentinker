@@ -7662,7 +7662,7 @@ export default {
   'audience.report_heading': "Bericht",
   'audience.no_data': "Keine Publikumszählungen in diesem Zeitraum.",
   'audience.impressions': "Impressionen",
-  'audience.arrivals': "Personen im Blickfeld",
+  'audience.arrivals': "Personen, die vorbeikamen",
   'audience.avg_dwell': "Durchschnittliche Blickdauer",
   'audience.peak': "Höchstzahl gleichzeitig",
   'audience.by_hour': "Impressionen nach Tageszeit",

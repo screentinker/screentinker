@@ -197,9 +197,11 @@ router.put('/:id', requireGroupWrite, (req, res) => {
     return res.status(400).json({ error: 'os_update_time must be "HH:MM" (24h) or null' });
   }
   // Turning automatic installs on takes a workspace admin, as on a single screen (routes/devices.js).
-  if (osPolicy !== undefined && osPolicy !== null && osPolicy !== 'notify') {
+  // Clearing the group's policy (null) counts too: its screens then follow the workspace default,
+  // which may install.
+  if (osPolicy !== undefined && osPolicy !== 'notify') {
     const cur = db.prepare('SELECT workspace_id, os_update_policy FROM device_groups WHERE id = ?').get(req.params.id);
-    if (cur && cur.os_update_policy !== osPolicy) {
+    if (cur && (cur.os_update_policy ?? null) !== osPolicy) {
       // An API token also needs the 'full' scope, as on a single screen (routes/devices.js).
       if (req.viaToken && !require('../middleware/apiToken').scopeAllows(req.tokenScope, 'full')) {
         return res.status(403).json({ error: "An API token needs the 'full' scope to turn on automatic OS updates." });

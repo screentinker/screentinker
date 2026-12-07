@@ -926,7 +926,7 @@ export default {
   'audience.report_heading': "Rapport",
   'audience.no_data': "Ingen publikumstal i denne periode.",
   'audience.impressions': "Visninger",
-  'audience.arrivals': "Personer i synsfeltet",
+  'audience.arrivals': "Personer, der kom forbi",
   'audience.avg_dwell': "Gennemsnitligt blik",
   'audience.peak': "Flest på én gang",
   'audience.by_hour': "Visninger efter tidspunkt på dagen",

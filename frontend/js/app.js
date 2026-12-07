@@ -37,6 +37,7 @@ import * as corporate from './views/corporate.js';
 import * as activity from './views/activity.js';
 import * as freshness from './views/freshness.js';
 import * as energy from './views/energy.js';
+import * as osUpdates from './views/os-updates.js';
 import * as migrate from './views/migrate.js';
 import { installFreshnessChips } from './components/freshness-chips.js';
 import * as accessibility from './views/accessibility.js';
@@ -299,6 +300,7 @@ const NAV_LABEL_KEYS = {
   activity: 'nav.activity',
   freshness: 'nav.freshness',
   energy: 'nav.energy',
+  'os-updates': 'nav.os_updates',
   accessibility: 'nav.accessibility',
   teams: 'nav.teams',
   members: 'nav.members',
@@ -790,6 +792,7 @@ function route() {
     else if ((hash === '#/freshness' || hash.startsWith('#/freshness?')) && link.dataset.view === 'freshness') link.classList.add('active');
     else if ((hash === '#/energy' || hash.startsWith('#/energy?')) && link.dataset.view === 'energy') link.classList.add('active');
     else if (hash === '#/accessibility' && link.dataset.view === 'accessibility') link.classList.add('active');
+    else if (hash === '#/os-updates' && link.dataset.view === 'os-updates') link.classList.add('active');
     else if ((hash === '#/designer' || hash.startsWith('#/designer/')) && link.dataset.view === 'designer') link.classList.add('active');
     else if ((hash === '#/kiosk' || hash.startsWith('#/kiosk/')) && link.dataset.view === 'kiosk') link.classList.add('active');
     else if (hash === '#/help' && link.dataset.view === 'help') link.classList.add('active');
@@ -935,6 +938,10 @@ function route() {
     // 3.0 energy & carbon: estimated kWh / CO2e, schedule savings, what-if, ESG exports.
     currentView = energy;
     energy.render(app);
+  } else if (hash === '#/os-updates') {
+    // OS updates across the workspace: what is waiting, the workspace default, group policies.
+    currentView = osUpdates;
+    osUpdates.render(app);
   } else if (hash === '#/accessibility') {
     // 3.0 accessibility checker: what on the screens may be hard to read or unsafe, worst first.
     currentView = accessibility;
