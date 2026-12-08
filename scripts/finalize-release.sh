@@ -13,14 +13,42 @@
 #
 #   KEYSTORE_PASSWORD=... KEY_PASSWORD=... scripts/finalize-release.sh
 #
+# Or keep the two passwords in a file only you can read, and run it with no variables set:
+#
+#   ~/.config/screentinker/release.env   (chmod 600; ST_RELEASE_ENV points elsewhere)
+#     KEYSTORE_PASSWORD=...
+#     KEY_PASSWORD=...
+#
+# The file is read for those two names only, never run as shell, and refused if anyone but its
+# owner can read it. Variables already set in the environment win over the file.
+#
 # Requires: Android SDK + the release keystore (android/release-key.jks), the
 # Tizen .wgt already on the release, and an authenticated gh CLI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="$(cat VERSION)"
 TAG="v$VERSION"
-: "${KEYSTORE_PASSWORD:?set KEYSTORE_PASSWORD}"
-: "${KEY_PASSWORD:?set KEY_PASSWORD}"
+
+RELEASE_ENV="${ST_RELEASE_ENV:-$HOME/.config/screentinker/release.env}"
+if { [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; } && [ -f "$RELEASE_ENV" ]; then
+  mode="$(stat -c '%a' "$RELEASE_ENV" 2>/dev/null || stat -f '%Lp' "$RELEASE_ENV")"
+  if [ $(( 8#$mode & 077 )) -ne 0 ]; then
+    echo "Refusing $RELEASE_ENV: mode $mode lets others read it. Run: chmod 600 $RELEASE_ENV" >&2
+    exit 1
+  fi
+  read_release_env() {   # the value after NAME=, with one layer of matching quotes removed
+    local v
+    v="$(grep -E "^(export )?$1=" "$RELEASE_ENV" | tail -n 1 | sed -E "s/^(export )?$1=//")" || true
+    v="${v%$'\r'}"
+    case "$v" in \"*\") v="${v#\"}"; v="${v%\"}" ;; \'*\') v="${v#\'}"; v="${v%\'}" ;; esac
+    printf '%s' "$v"
+  }
+  [ -n "${KEYSTORE_PASSWORD:-}" ] || KEYSTORE_PASSWORD="$(read_release_env KEYSTORE_PASSWORD)"
+  [ -n "${KEY_PASSWORD:-}" ] || KEY_PASSWORD="$(read_release_env KEY_PASSWORD)"
+  echo "==> Keystore passwords read from $RELEASE_ENV"
+fi
+: "${KEYSTORE_PASSWORD:?set KEYSTORE_PASSWORD (or put it in $RELEASE_ENV)}"
+: "${KEY_PASSWORD:?set KEY_PASSWORD (or put it in $RELEASE_ENV)}"
 
 cleanup() { rm -f ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "screentinker-$VERSION.tar.gz" screentinker-roku.zip; }
 trap cleanup EXIT
