@@ -372,6 +372,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
            */
           try {
             const ends = periodEndOf(await stripe.subscriptions.retrieve(session.subscription));
+            // security-ok(sql-dynamic): T() is billingTable(), which returns only the literal 'organizations' or 'users' (middleware/subscription.js); values are ? placeholders
             if (ends) db.prepare(`UPDATE ${T()} SET subscription_ends = ? WHERE id = ? AND stripe_subscription_id = ?`).run(ends, userId, session.subscription);
           } catch (e) {
             console.warn(`Could not read the period end of ${session.subscription}: ${e && e.message}`);
