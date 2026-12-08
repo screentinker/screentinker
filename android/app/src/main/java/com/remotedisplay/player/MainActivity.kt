@@ -2304,6 +2304,11 @@ class MainActivity : AppCompatActivity() {
     private fun playBundle(item: PlaylistItem) {
         val key = bundleKey(item)
         val look = { html: String -> bundleLook(item, html) }
+        // Built ahead: nothing to read.
+        if (mediaPlayer.showBundleAhead(key)) {
+            wsService?.sendPlaybackState(item.contentId, 0f)
+            return
+        }
         val cached = bundleCache.cachedHtml(item.contentId, item.contentRev)
         if (cached != null) {
             Log.i("MainActivity", "Playing HTML bundle from cache: $key")

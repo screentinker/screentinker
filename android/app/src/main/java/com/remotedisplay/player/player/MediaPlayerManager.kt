@@ -1037,6 +1037,29 @@ class MediaPlayerManager(
      * re-shows the same item every duration_sec, and re-loading a running document restarts any
      * animation or state it was holding.
      */
+    /*
+     * Show the page prerenderBundle built for [key], if it is ready: false when there is none, and
+     * the caller loads the bundle as before. MainActivity asks this BEFORE it reads the bundle from
+     * the cache, since that read (several MB, main thread) is wasted when the page is already built,
+     * and it is time the last frame of a video before it stays on screen.
+     */
+    fun showBundleAhead(key: String): Boolean {
+        val token = spareBundleToken ?: return false
+        if (spareBase != BUNDLE_SPARE_PREFIX + key || spareFailed || !BundleAhead.served(token)) return false
+        if (currentType == MediaType.WIDGET && key == currentWidgetUrl) return false
+        clearImageAsVideoState()
+        mountGeneration++
+        stopLiveInputIfPlaying()
+        val adopted = swapInSpareBundle(key) ?: return false
+        bundleMount.adopt(adopted, mountGeneration)
+        currentType = MediaType.WIDGET
+        currentWidgetUrl = key
+        playerView.visibility = android.view.View.GONE
+        imageView.visibility = android.view.View.GONE
+        exoPlayer?.stop()
+        return true
+    }
+
     fun showBundle(html: String, key: String) {
         clearImageAsVideoState()
         if (currentType == MediaType.WIDGET && key == currentWidgetUrl && youtubeWebView != null) {
@@ -1044,18 +1067,9 @@ class MediaPlayerManager(
             youtubeWebView?.visibility = android.view.View.VISIBLE
             return
         }
+        if (showBundleAhead(key)) return
         mountGeneration++
         stopLiveInputIfPlaying()
-        // The bundle was built ahead (prerenderBundle): show that page instead of loading it now.
-        swapInSpareBundle(key)?.let { token ->
-            bundleMount.adopt(token, mountGeneration)
-            currentType = MediaType.WIDGET
-            currentWidgetUrl = key
-            playerView.visibility = android.view.View.GONE
-            imageView.visibility = android.view.View.GONE
-            exoPlayer?.stop()
-            return
-        }
         Log.i("MediaPlayerManager", "Showing HTML bundle: $key (${html.length} chars)")
         currentType = MediaType.WIDGET
         currentWidgetUrl = key
