@@ -339,7 +339,9 @@ class MediaPlayerManager(
         wv.visibility = android.view.View.INVISIBLE
         // Installed before the load, so it applies to this document.
         wv.addJavascriptInterface(BundleSkipBridge(), BundleSkip.BRIDGE)
-        wv.loadDataWithBaseURL(null, BundleSkip.inject(html, token), "text/html", "UTF-8", null)
+        // The document reaches the WebView off the main thread (BundleAhead); this loads a stub.
+        BundleAhead.prepare(token) { BundleSkip.inject(html, token).toByteArray(Charsets.UTF_8) }
+        wv.loadDataWithBaseURL(null, BundleAhead.stub(token), "text/html", "UTF-8", null)
         Log.i("MediaPlayerManager", "Building the next HTML bundle ahead: $key")
     }
 
@@ -356,6 +358,7 @@ class MediaPlayerManager(
         spareBase = null
         spareFailed = false
         spareBundleToken = null
+        BundleAhead.clear()
         if (wv == null) return
         if (destroy) {
             spareWebView = null
@@ -385,6 +388,8 @@ class MediaPlayerManager(
     private fun swapInSpareBundle(key: String): String? {
         val token = spareBundleToken ?: return null
         if (spareBase != BUNDLE_SPARE_PREFIX + key || spareFailed) return null
+        // Still the empty stub (its document not fetched yet): the old way is the faster one now.
+        if (!BundleAhead.served(token)) { dropSpare(); return null }
         val spare = swapViews() ?: return null
         bundleBridgeInstalled = true   // prerenderBundle installed it on this view
         spare.evaluateJavascript("try{window.dispatchEvent(new Event('screentinker:show'))}catch(e){}", null)
@@ -410,6 +415,7 @@ class MediaPlayerManager(
         spareBase = null
         spareFailed = false
         spareBundleToken = null
+        BundleAhead.clear()
         // Bridges were installed on the other view; each show path re-installs what it needs.
         youtubeBridgeInstalled = false
         bundleBridgeInstalled = false
