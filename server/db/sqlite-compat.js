@@ -99,7 +99,21 @@ class Statement {
     return this._stmt.run(...this._args(args));
   }
 
-  iterate(...args) { return this._stmt.iterate(...this._args(args)); }
+  /*
+   * `busy` mirrors better-sqlite3: true from the first iterate() until the iterator is finished or
+   * returned (a for...of that breaks returns it). db/statement-cache.js never hands out a busy
+   * statement, so a second caller of the same SQL gets its own instead of resetting this iteration.
+   */
+  iterate(...args) {
+    const it = this._stmt.iterate(...this._args(args));
+    const self = this;
+    self.busy = true;
+    return {
+      [Symbol.iterator]() { return this; },
+      next() { const r = it.next(); if (r.done) self.busy = false; return r; },
+      return(value) { self.busy = false; return typeof it.return === 'function' ? it.return(value) : { done: true, value }; },
+    };
+  }
 
   /* better-sqlite3 returns `this` so it chains: db.prepare(sql).pluck().get(id) */
   pluck(toggle = true) { this._pluck = toggle !== false; return this; }

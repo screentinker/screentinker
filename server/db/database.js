@@ -12,6 +12,8 @@ if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
 
 const dbExistedBefore = fs.existsSync(config.dbPath) && fs.statSync(config.dbPath).size > 0;
 const db = new Database(config.dbPath);
+// Compile each SQL string once (db/statement-cache.js explains the rules that keep reuse safe).
+require('./statement-cache').installStatementCache(db);
 
 // Wait through a brief writer lock instead of failing the statement outright. better-sqlite3
 // defaults this to 5000ms, which is why the native path never saw "database is locked"; the
