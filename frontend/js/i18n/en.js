@@ -3591,6 +3591,7 @@ export default {
   'device.health.w.undervoltage_now': 'Under-voltage right now: the power supply is too weak. Expect glitches and slowdowns; use the official power supply.',
   'device.health.w.undervoltage_seen': 'Under-voltage happened since the last boot. The power supply or cable may be too weak.',
   'device.health.w.throttled_now': 'The processor is being throttled (heat or power). Playback may stutter.',
+  'device.health.w.low_power_standby': 'Low Power Standby is on (the \'Optimized\' energy mode on Google TV). While the screen sleeps it is cut off from the network, so it drops off the dashboard overnight and cannot be reached until it wakes. Turn it off in Settings > System > Power & energy, or with adb: settings put global low_power_standby_enabled 0.',
   'device.health.w.os_upgrade_failed': 'The last OS update failed (exit code {code}). Check the screen\'s log, or run it again.',
   'device.health.w.reboot_required': 'A reboot is needed to finish installing OS updates.',
   'device.health.w.os_security_updates': '{count} security update(s) pending ({total} OS updates in all).',

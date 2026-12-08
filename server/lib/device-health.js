@@ -96,6 +96,9 @@ function sanitizeHealth(raw) {
       throttled_now: bool(pw.throttled_now),
       throttled_seen: bool(pw.throttled_seen),
       soft_temp_limit_now: bool(pw.soft_temp_limit_now),
+      // Android 13+ Low Power Standby (Google TV "Optimized" energy mode): the player loses its
+      // network a few seconds after the panel sleeps.
+      low_power_standby: bool(pw.low_power_standby),
     },
     auto_update_supported: bool(raw.auto_update_supported),
     // Android: the date of the security patch the device runs (Build.VERSION.SECURITY_PATCH).
@@ -124,6 +127,7 @@ function healthWarnings(health, healthAt, telemetry, nowS = Math.floor(Date.now(
     if (p.undervoltage_now) out.push({ code: 'undervoltage_now', level: 'error' });
     else if (p.undervoltage_seen) out.push({ code: 'undervoltage_seen', level: 'warn' });
     if (p.throttled_now || p.soft_temp_limit_now) out.push({ code: 'throttled_now', level: 'warn' });
+    if (p.low_power_standby) out.push({ code: 'low_power_standby', level: 'warn' });
     const lu = health.last_upgrade;
     if (lu && lu.state === 'failed') out.push({ code: 'os_upgrade_failed', level: 'error', exit_code: lu.exit_code });
     if (health.reboot_required) out.push({ code: 'reboot_required', level: 'warn' });

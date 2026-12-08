@@ -9109,6 +9109,7 @@ export default {
   'device.health.w.undervoltage_now': "Gerade Unterspannung: Das Netzteil ist zu schwach. Rechnen Sie mit Aussetzern und Verlangsamungen; verwenden Sie das offizielle Netzteil.",
   'device.health.w.undervoltage_seen': "Seit dem letzten Start trat Unterspannung auf. Netzteil oder Kabel sind möglicherweise zu schwach.",
   'device.health.w.throttled_now': "Der Prozessor wird gedrosselt (Hitze oder Stromversorgung). Die Wiedergabe kann ruckeln.",
+  'device.health.w.low_power_standby': 'Low Power Standby ist an (Energiemodus \'Optimiert\' bei Google TV). Solange der Bildschirm schläft, hat er kein Netzwerk: Er verschwindet nachts aus dem Dashboard und ist erst nach dem Aufwachen wieder erreichbar. Unter Einstellungen > System > Energie ausschalten, oder per adb: settings put global low_power_standby_enabled 0.',
   'device.health.w.os_upgrade_failed': "Das letzte Betriebssystem-Update ist fehlgeschlagen (Exit-Code {code}). Prüfen Sie das Protokoll des Bildschirms oder führen Sie es erneut aus.",
   'device.health.w.reboot_required': "Ein Neustart ist nötig, um die Installation der Betriebssystem-Updates abzuschließen.",
   'device.health.w.os_security_updates': "{count} Sicherheitsupdate(s) ausstehend ({total} Betriebssystem-Updates insgesamt).",

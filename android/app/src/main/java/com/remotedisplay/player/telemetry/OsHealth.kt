@@ -32,9 +32,24 @@ object OsHealth {
                 put("updates", JSONObject.NULL)
                 put("security_updates", JSONObject.NULL)
             }
+            lowPowerStandby(context)?.let { put("power", JSONObject().put("low_power_standby", it)) }
             put("reboot_required", false)
             put("auto_update_supported", false)
             put("checked_at", System.currentTimeMillis())
         }
+    }
+
+    /**
+     * Android 13+ Low Power Standby. Where it is on (Google TV's "Optimized" energy mode turns it on
+     * by default), a few seconds after the panel sleeps every app not on the system's allow-list
+     * loses its network: the dashboard loses the screen overnight and nothing sent to it arrives
+     * until someone wakes it by hand. The player cannot turn it off (MANAGE_LOW_POWER_STANDBY is
+     * signature-only), so it is reported. null where the API does not exist.
+     */
+    private fun lowPowerStandby(context: Context): Boolean? {
+        if (Build.VERSION.SDK_INT < 33) return null
+        return try {
+            (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isLowPowerStandbyEnabled
+        } catch (_: Throwable) { null }
     }
 }

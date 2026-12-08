@@ -43,6 +43,13 @@
          WS-Discovery probe listens. Normal permission, granted at install. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 14+: lets a wake lock's ACQUIRE_CAUSES_WAKEUP turn the screen on once the
+         TURN_SCREEN_ON app-op is allowed (appop permission; stock 14 does not enforce it for
+         targetSdk 34, later releases and some vendor builds do). Declaring it is what makes
+         `appops set com.remotedisplay.player TURN_SCREEN_ON allow` take at all. The scheduled
+         wake does not depend on it: it relaunches MainActivity with turnScreenOn
+         (WebSocketService.wakePanel). -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />

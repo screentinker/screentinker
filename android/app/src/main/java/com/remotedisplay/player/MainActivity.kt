@@ -197,6 +197,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyWakeIntent(intent)   // a wake that found no Activity: turn the screen on as this one shows
 
         config = ServerConfig(this)
         suspendGate = SuspendGate(config.suspendStore)
@@ -2851,6 +2852,27 @@ class MainActivity : AppCompatActivity() {
      * pre-O_MR1 window flags). screen_on sets them again when the panel is woken on purpose. Must run
      * on the main thread, BEFORE lockNow() — see WebSocketService.onBeforeBlank.
      */
+    /**
+     * A launch from WebSocketService.wakePanel: turn the screen on and show over the keyguard. Set
+     * before the Activity becomes visible, which is when the window manager acts on it.
+     */
+    private fun applyWakeIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_WAKE, false) != true) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                )
+            }
+            Log.i("MainActivity", "launched to wake the screen")
+        } catch (e: Throwable) { Log.w("MainActivity", "applyWakeIntent: ${e.message}") }
+    }
+
     private fun releaseLockScreenWake() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -3075,6 +3097,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        applyWakeIntent(intent)
         // Home press brings us back - just re-apply immersive mode
         Log.i("MainActivity", "onNewIntent - returning to foreground")
         @Suppress("DEPRECATION")
@@ -3096,6 +3119,13 @@ class MainActivity : AppCompatActivity() {
      */
     override fun onStop() {
         super.onStop()
+        playerVisible = false
+        // Stopped by the screen going to sleep (not by someone leaving the player): the service
+        // brings it back after the next wake, whoever wakes the panel (WebSocketService.onScreenOn).
+        // Only SET here, never cleared: on a Google TV wake the player comes back and the launcher
+        // then pushes it off, and that second stop (screen on) must not disarm the bring-back.
+        val asleep = try { !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive } catch (_: Throwable) { false }
+        if (asleep) stoppedBySleep = true
         if (::mediaPlayer.isInitialized) mediaPlayer.onAppBackgrounded()
         // The camera runs only while the player is on screen.
         try { audience?.onStop() } catch (e: Throwable) { }
@@ -3111,6 +3141,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        playerVisible = true
         if (::mediaPlayer.isInitialized) mediaPlayer.onAppForegrounded()
         try { audience?.onStart() } catch (e: Throwable) { }
 
@@ -3224,15 +3255,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private companion object {
+    companion object {
+        /** Set by WebSocketService.wakePanel: this launch is to turn the screen on (applyWakeIntent). */
+        const val EXTRA_WAKE = "com.remotedisplay.player.EXTRA_WAKE"
+        /** The player is on screen (onStart..onStop). */
+        @Volatile var playerVisible = false
+        /** The player was on screen when the panel went to sleep; cleared by the bring-back after the next wake. */
+        @Volatile var stoppedBySleep = false
         // The routine refresh lands every ~60s with an unchanged playlist; a sweep then has nothing
         // new to decide, so it runs on a real change or at most this often.
-        const val CACHE_SWEEP_EVERY_MS = 30L * 60 * 1000
+        private const val CACHE_SWEEP_EVERY_MS = 30L * 60 * 1000
         // Marks a payload replayed from the offline plan (driveOfflinePlan). Those are a subset of
         // the live payload, so a field they never carry (native_video) must not be read as "off".
-        const val OFFLINE_STATE_TAG = "__st_offline_state"
+        private const val OFFLINE_STATE_TAG = "__st_offline_state"
         // Marks a payload the offline-plan driver built (mergeOfflineState); the server never sends it.
-        const val OFFLINE_REPLAY_KEY = "_st_offline_replay"
+        private const val OFFLINE_REPLAY_KEY = "_st_offline_replay"
     }
 }
 
