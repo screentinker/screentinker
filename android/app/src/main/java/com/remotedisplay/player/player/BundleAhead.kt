@@ -27,6 +27,8 @@ import java.util.concurrent.TimeUnit
 object BundleAhead {
     /** Reserved, never resolvable host: a request for anything else under it fails offline. */
     const val HOST = "screentinker-bundle-ahead.invalid"
+    /** The JavascriptInterface the stub tells it has written its document. */
+    const val BRIDGE = "ScreenTinkerAhead"
     private const val WAIT_SECONDS = 10L
 
     private class Doc(val id: String, val bytes: Future<ByteArray>?) {
@@ -52,7 +54,8 @@ object BundleAhead {
     fun stub(id: String): String =
         "<!doctype html><meta charset=\"utf-8\"><script>fetch(\"${url(id)}\")" +
             ".then(function(r){if(!r.ok)throw r.status;return r.text()})" +
-            ".then(function(t){document.open();document.write(t);document.close()})" +
+            ".then(function(t){document.open();document.write(t);document.close();" +
+            "try{window.$BRIDGE.written(\"$id\")}catch(e){}})" +
             ".catch(function(){})</script>"
 
     /** Pure: is this the stub's fetch? (GET on https://HOST/<id>) */

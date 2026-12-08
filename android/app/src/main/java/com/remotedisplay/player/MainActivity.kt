@@ -2303,12 +2303,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun playBundle(item: PlaylistItem) {
         val key = bundleKey(item)
-        val look = { html: String -> bundleLook(item, html) }
-        // Built ahead: nothing to read.
+        // Built ahead: nothing to read. If it waited to draw and was dropped meanwhile, load it now.
+        mediaPlayer.onBundleAheadLost = { lost ->
+            playlistController.currentItem?.let { cur ->
+                if (cur.mimeType == ItemTiming.BUNDLE_MIME && bundleKey(cur) == lost) loadBundle(cur)
+            }
+        }
         if (mediaPlayer.showBundleAhead(key)) {
             wsService?.sendPlaybackState(item.contentId, 0f)
             return
         }
+        loadBundle(item)
+    }
+
+    /** The bundle loaded the normal way: from the cache, else fetched. */
+    private fun loadBundle(item: PlaylistItem) {
+        val key = bundleKey(item)
+        val look = { html: String -> bundleLook(item, html) }
         val cached = bundleCache.cachedHtml(item.contentId, item.contentRev)
         if (cached != null) {
             Log.i("MainActivity", "Playing HTML bundle from cache: $key")

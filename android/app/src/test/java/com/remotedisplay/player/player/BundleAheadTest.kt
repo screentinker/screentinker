@@ -18,6 +18,7 @@ class BundleAheadTest {
         assertTrue(stub.length < 512)
         assertTrue(stub.contains("\"https://${BundleAhead.HOST}/abc123\""))
         assertTrue(stub.contains("document.write"))
+        assertTrue(stub.contains("${BundleAhead.BRIDGE}.written(\"abc123\")"))
     }
 
     @Test fun nothingCountsAsServedBeforeTheFetch() {

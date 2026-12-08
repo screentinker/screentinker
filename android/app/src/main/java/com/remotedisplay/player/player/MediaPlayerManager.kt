@@ -145,6 +145,12 @@ class MediaPlayerManager(
         }
     }
     private var bundleBridgeInstalled = false
+
+    // The stub of a bundle built ahead says it has written its document (BundleAhead.BRIDGE).
+    private inner class BundleAheadBridge {
+        @android.webkit.JavascriptInterface
+        fun written(id: String?) { mainHandler.post { onBundleAheadWritten(id) } }
+    }
     // The "Now serving" chime bridge (QueueChimeBridge), installed once on the shared WebView.
     private var chimeBridgeInstalled = false
     /** The full-screen widget's own mute (its item's flag, or the live mute toggle). Set before showWidget. */
@@ -293,6 +299,8 @@ class MediaPlayerManager(
 
     // The bridge token of an HTML bundle built ahead; adopted when it is shown (BundleSkip.MountToken).
     private var spareBundleToken: String? = null
+    // The bundle built ahead has drawn a frame (onBundleAheadWritten): showing it shows a finished page.
+    private var spareDrawnToken: String? = null
 
     /** The second WebView, created on first use under the full-screen one; null when it cannot be. */
     private fun spareView(): WebView? {
@@ -339,6 +347,7 @@ class MediaPlayerManager(
         wv.visibility = android.view.View.INVISIBLE
         // Installed before the load, so it applies to this document.
         wv.addJavascriptInterface(BundleSkipBridge(), BundleSkip.BRIDGE)
+        wv.addJavascriptInterface(BundleAheadBridge(), BundleAhead.BRIDGE)
         // The document reaches the WebView off the main thread (BundleAhead); this loads a stub.
         BundleAhead.prepare(token) { BundleSkip.inject(html, token).toByteArray(Charsets.UTF_8) }
         wv.loadDataWithBaseURL(null, BundleAhead.stub(token), "text/html", "UTF-8", null)
@@ -358,6 +367,7 @@ class MediaPlayerManager(
         spareBase = null
         spareFailed = false
         spareBundleToken = null
+        spareDrawnToken = null
         BundleAhead.clear()
         if (wv == null) return
         if (destroy) {
@@ -415,6 +425,7 @@ class MediaPlayerManager(
         spareBase = null
         spareFailed = false
         spareBundleToken = null
+        spareDrawnToken = null
         BundleAhead.clear()
         // Bridges were installed on the other view; each show path re-installs what it needs.
         youtubeBridgeInstalled = false
@@ -646,6 +657,8 @@ class MediaPlayerManager(
         const val COVER_MAX_MS = 2_500L
         // spareBase of a bundle built ahead: never a URL, so a slide can never match it.
         const val BUNDLE_SPARE_PREFIX = "bundle:"
+        // How long the item on screen stays while a bundle built ahead finishes drawing.
+        const val AHEAD_DRAW_WAIT_MS = 1_000L
     }
 
     /*
@@ -1047,10 +1060,37 @@ class MediaPlayerManager(
         val token = spareBundleToken ?: return false
         if (spareBase != BUNDLE_SPARE_PREFIX + key || spareFailed || !BundleAhead.served(token)) return false
         if (currentType == MediaType.WIDGET && key == currentWidgetUrl) return false
+        val gen = ++mountGeneration
+        if (spareDrawnToken == token) return revealBundleAhead(key, gen)
+        /*
+         * Written but not drawn yet: what is on screen stays (a video's last frame) until the page
+         * has drawn, for at most AHEAD_DRAW_WAIT_MS. Then it is shown as it is, which is still
+         * further along than a load started now.
+         */
+        Log.i("MediaPlayerManager", "Waiting for the HTML bundle built ahead to draw: $key")
+        aheadWaiting = token
+        mainHandler.postDelayed({ if (gen == mountGeneration && aheadWaiting == token) revealBundleAhead(key, gen) }, AHEAD_DRAW_WAIT_MS)
+        aheadReveal = { if (gen == mountGeneration) revealBundleAhead(key, gen) }
+        return true
+    }
+
+    /** Called by MainActivity: a bundle that waited to draw and then could not be shown, to load now. */
+    var onBundleAheadLost: ((key: String) -> Unit)? = null
+    private var aheadWaiting: String? = null
+    private var aheadReveal: (() -> Unit)? = null
+
+    private fun revealBundleAhead(key: String, gen: Long): Boolean {
+        aheadWaiting = null
+        aheadReveal = null
+        if (gen != mountGeneration) return false
         clearImageAsVideoState()
-        mountGeneration++
         stopLiveInputIfPlaying()
-        val adopted = swapInSpareBundle(key) ?: return false
+        val adopted = swapInSpareBundle(key)
+        if (adopted == null) {
+            // Only after a wait (the spare was dropped meanwhile); right away, showBundleAhead's checks hold.
+            onBundleAheadLost?.invoke(key)
+            return false
+        }
         bundleMount.adopt(adopted, mountGeneration)
         currentType = MediaType.WIDGET
         currentWidgetUrl = key
@@ -1058,6 +1098,19 @@ class MediaPlayerManager(
         imageView.visibility = android.view.View.GONE
         exoPlayer?.stop()
         return true
+    }
+
+    /* The stub wrote its document: once the WebView has a frame of it, the bundle counts as drawn. */
+    private fun onBundleAheadWritten(id: String?) {
+        val wv = spareWebView ?: return
+        if (id == null || id != spareBundleToken) return
+        wv.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (spareBundleToken != id || spareWebView !== wv) return
+                spareDrawnToken = id
+                if (aheadWaiting == id) aheadReveal?.invoke()
+            }
+        })
     }
 
     fun showBundle(html: String, key: String) {

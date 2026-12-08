@@ -79,7 +79,9 @@ it to the WebView in one call held the main thread for a few hundred millisecond
 hitch in the video playing at that moment. The hidden WebView loads a small stub instead, which
 fetches the document from a reserved host the player answers off the main thread, and writes it into
 itself. The page keeps the stub's origin, which is the same opaque origin as before. When the item
-comes up, the player shows the built page without reading the bundle from the cache again.
+comes up, the player shows the built page without reading the bundle from the cache again. It shows
+it once the page has drawn its first frame; a page that has not drawn yet keeps the item before it on
+screen for at most a second, then is shown as it is.
 
 The page runs while it waits, hidden. A bundle that wants to start something at the moment it is
 shown can listen for `screentinker:show` on `window`; a bundle that ignores it simply keeps running
