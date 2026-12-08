@@ -95,7 +95,7 @@ function heartbeatTick(io, deviceNs) {
     // heartbeat and mark it offline ("Stopped sending heartbeats"), seconds before it registers.
     // On alpha a 6,000-screen storm did that to 1,224 screens. While sockets are waiting to
     // register, timeouts pause (registrationBacklog explains the threshold and the cap).
-    const backlog = registrationBacklog(deviceNs, now);
+    const backlog = registrationBacklog(deviceNs, now, onlineDevices.length);
     if (backlog.deferring) return afterSweep();
 
     for (const device of onlineDevices) {
@@ -418,39 +418,96 @@ const socketOwner = new Map(); // socketId -> deviceId
 const isMeshConn = (socketId) => typeof socketId === 'string' && socketId.startsWith('mesh:');
 
 /*
- * Is a mass reconnect still registering? Sockets in /device that no device owns yet have connected
- * but their device:register has not been handled. The server cannot tell WHICH screen each one is
- * (the id arrives inside that queued message), so while there is a real backlog the offline sweep
- * pauses rather than mark screens dead for waiting in the queue.
+ * Is the fleet in the middle of a mass reconnect? While it is, the timeout sweep pauses, because a
+ * screen on its way back would otherwise be judged by its pre-outage heartbeat and reported as
+ * "Stopped sending heartbeats" seconds before it registers. A 6,000-screen storm on alpha did that
+ * to 1,224 to 1,433 screens; a throttled local one to 2,854 of 3,000.
  *
- *   - A backlog is at least BACKLOG_MIN pending sockets and BACKLOG_SHARE of all /device sockets,
- *     so the few strays every server has (a scanner, a half-open socket) never pause anything.
- *   - The pause is capped at BACKLOG_MAX_MS per episode. A backlog that never drains must not hide
- *     real outages, so after the cap the sweep runs normally until the backlog clears.
- *   - A dead screen is still marked offline once the queue drains: at most BACKLOG_MAX_MS late.
+ * Where the reconnects queue decides what the server can see. They mostly wait BELOW Socket.IO (the
+ * OS accept queue, unread socket data, the proxy in front), not as connected-but-unregistered
+ * sockets, so three signals start a pause:
+ *   - a mass disconnect: at least MASS_MIN registered screens, and MASS_SHARE of the fleet, dropped
+ *     within MASS_WINDOW_MS (noteDeviceDisconnect, called from the /device disconnect handler);
+ *   - boot: at least MASS_MIN screens still marked online from before a restart are not back yet
+ *     at the first sweep (they are all reconnecting at once);
+ *   - sockets connected but not yet registered: at least BACKLOG_MIN and BACKLOG_SHARE of /device.
+ *
+ * A pause ends when the fleet is back (RECOVERED_SHARE of the count from before the drop), or after
+ * BACKLOG_MAX_MS, whichever is first. After the cap, the disconnect rate has to calm down before
+ * another pause can start, so a fleet that flaps without end cannot hide real outages. A screen
+ * that never comes back is marked offline when the pause ends: at most BACKLOG_MAX_MS late.
  */
 const BACKLOG_MIN = 25;
 const BACKLOG_SHARE = 0.02;
+const MASS_MIN = 25;
+const MASS_SHARE = 0.10;
+const MASS_WINDOW_MS = 30 * 1000;
+const RECOVERED_SHARE = 0.95;
 const BACKLOG_MAX_MS = 3 * 60 * 1000;
-let backlogSince = 0;
+const bootAt = Date.now();
+let pause = null;              // { since, reason, baseline } while paused
+let rearmed = true;            // false after a capped pause until the disconnect rate calms down
+let recentDrops = [];          // timestamps of registered screens disconnecting
+let bootChecked = false;       // the server-start check runs on the first sweep only
+let calmConnected = 0;         // registered screens at the last sweep with no storm: the count a pause waits to get back to
 
-function registrationBacklog(deviceNs, now = Date.now()) {
+function noteDeviceDisconnect(now = Date.now()) {
+  recentDrops.push(now);
+  if (recentDrops.length > 100000) recentDrops = recentDrops.slice(-50000);
+}
+
+function localConnectedCount() {
+  let n = 0;
+  for (const c of deviceConnections.values()) if (!isMeshConn(c.socketId)) n++;
+  return n;
+}
+
+function registrationBacklog(deviceNs, now = Date.now(), onlineInDb = 0) {
+  recentDrops = recentDrops.filter((t) => now - t < MASS_WINDOW_MS);
+  const drops = recentDrops.length;
+  const connected = localConnectedCount();
   const sockets = deviceNs && deviceNs.sockets;
   const total = sockets ? sockets.size : 0;
   let pending = 0;
   if (sockets) for (const id of sockets.keys()) if (!socketOwner.has(id)) pending++;
-  const isBacklog = pending >= BACKLOG_MIN && pending >= total * BACKLOG_SHARE;
-  if (!isBacklog) {
-    if (backlogSince) console.log(`[heartbeat] registration backlog cleared after ${Math.round((now - backlogSince) / 1000)}s; offline timeouts resumed`);
-    backlogSince = 0;
-    return { pending, total, deferring: false };
+
+  const massDrop = drops >= MASS_MIN && drops >= (connected + drops) * MASS_SHARE;
+  const unregistered = pending >= BACKLOG_MIN && pending >= total * BACKLOG_SHARE;
+  const info = { pending, total, drops, connected };
+
+  if (pause) {
+    const recovered = pause.baseline > 0 && connected >= pause.baseline * RECOVERED_SHARE && !unregistered;
+    const capped = now - pause.since >= BACKLOG_MAX_MS;
+    if (recovered || capped) {
+      console.log(`[heartbeat] reconnect pause (${pause.reason}) ended after ${Math.round((now - pause.since) / 1000)}s: ` +
+        `${recovered ? `${connected} screens back` : 'time limit reached'}; offline timeouts resumed`);
+      if (capped && !recovered) rearmed = false;
+      pause = null;
+      return { ...info, deferring: false };
+    }
+    return { ...info, deferring: true, reason: pause.reason };
   }
-  if (!backlogSince) {
-    backlogSince = now;
-    console.log(`[heartbeat] registration backlog: ${pending} of ${total} sockets waiting to register; offline timeouts paused (at most ${BACKLOG_MAX_MS / 1000}s)`);
+
+  if (!massDrop && !unregistered) { rearmed = true; calmConnected = connected; }   // calm: remember the fleet size; the next storm may pause
+  // The first sweep after a start: screens still marked online from before it are on their way back.
+  if (!bootChecked) {
+    bootChecked = true;
+    // Same minimum as a mass disconnect: a handful of screens is not a storm, and keeps today's behaviour.
+    if (onlineInDb - connected - pending >= MASS_MIN && now - bootAt < BACKLOG_MAX_MS) {
+      pause = { since: bootAt, reason: 'server start', baseline: onlineInDb };
+      console.log(`[heartbeat] reconnect pause (server start): ${onlineInDb} screens were online before the start, ` +
+        `${connected} back so far; offline timeouts paused (at most ${BACKLOG_MAX_MS / 1000}s from start)`);
+      return { ...info, deferring: true, reason: pause.reason };
+    }
   }
-  const deferring = now - backlogSince < BACKLOG_MAX_MS;
-  return { pending, total, deferring };
+  const reason = massDrop ? 'mass disconnect' : unregistered ? 'sockets waiting to register' : null;
+  if (!reason || !rearmed) return { ...info, deferring: false };
+  // Dropped screens stay in the connection map for the disconnect debounce, so connected + drops
+  // would count them twice: wait for the fleet size seen at the last calm sweep instead.
+  pause = { since: now, reason, baseline: calmConnected || connected };
+  console.log(`[heartbeat] reconnect pause (${reason}): ${drops} screens dropped in ${MASS_WINDOW_MS / 1000}s, ` +
+    `${pending} of ${total} sockets waiting to register, ${connected} registered; offline timeouts paused (at most ${BACKLOG_MAX_MS / 1000}s)`);
+  return { ...info, deferring: true, reason };
 }
 function registerConnection(deviceId, socketId) {
   if (isMeshConn(socketId)) { deviceConnections.set(deviceId, { socketId, lastHeartbeat: Date.now() }); return; }
@@ -575,7 +632,9 @@ module.exports = {
   startHeartbeatChecker,
   reapStaleConnections,
   registrationBacklog,
-  _resetBacklogForTests: () => { backlogSince = 0; },
+  noteDeviceDisconnect,
+  _resetBacklogForTests: ({ boot = false } = {}) => { pause = null; rearmed = true; recentDrops = []; bootChecked = !boot; calmConnected = 0; },
+  _BACKLOG: { MASS_MIN, MASS_SHARE, MASS_WINDOW_MS, BACKLOG_MAX_MS, bootAt },
   _heartbeatTickForTests: (io, deviceNs) => heartbeatTick(io, deviceNs),
   registerConnection,
   updateHeartbeat,
