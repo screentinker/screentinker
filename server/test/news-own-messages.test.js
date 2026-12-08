@@ -62,15 +62,18 @@ test('a ticker with only own messages scrolls them, and an expired one drops off
   try {
     await page.evaluateOnNewDocument(FAST_TIMERS);
     await page.setViewport({ width: 1280, height: 120 });
+    // The expiry is stamped before the page loads, so it has to outlast a slow page load on a busy
+    // runner (1.5 s did not: the message had already expired at the first check). The wait below
+    // is longer than this, so the drop-off is still seen.
     const html = renderWidgetHtml('rss', { layout: 'ticker', messages: [
-      { text: 'Elevator out of service', until: Date.now() + 1500 },
+      { text: 'Elevator out of service', until: Date.now() + 6000 },
       { text: 'Lobby doors close at 9pm' },
     ] });
     // A navigation (not setContent) so the timer hook above runs before the page's script.
     await page.goto('data:text/html;charset=utf-8,' + encodeURIComponent(html));
     const titles = () => page.$$eval('.ticker .set:first-child .title', (els) => els.map((e) => e.textContent));
     assert.deepEqual(await titles(), ['Elevator out of service', 'Lobby doors close at 9pm']);
-    await page.waitForFunction(() => document.querySelectorAll('.ticker .set:first-child .title').length === 1, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelectorAll('.ticker .set:first-child .title').length === 1, { timeout: 20000 });
     assert.deepEqual(await titles(), ['Lobby doors close at 9pm']);
   } finally { await page.close(); }
 });
