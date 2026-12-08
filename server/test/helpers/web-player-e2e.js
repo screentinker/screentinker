@@ -118,12 +118,25 @@ async function startServer(tag, env = {}) {
   };
 }
 
+// A busy CI runner can take longer than puppeteer's default 30 s to print Chrome's WebSocket
+// endpoint ("Timed out after 30000 ms while waiting for the WS endpoint URL"), which failed whole
+// test files before they started. Give it longer, and one more try with a fresh Chrome.
+const LAUNCH_TIMEOUT_MS = 90000;
+
 async function launch(extraArgs = []) {
-  return puppeteer.launch({
+  const opts = () => ({
     executablePath: CHROME,
     headless: 'new',
+    timeout: LAUNCH_TIMEOUT_MS,
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--mute-audio', ...extraArgs],
   });
+  try {
+    return await puppeteer.launch(opts());
+  } catch (e) {
+    if (!/Timed out|WS endpoint/i.test(String(e && e.message))) throw e;
+    console.warn(`[web-player-e2e] Chrome did not start in ${LAUNCH_TIMEOUT_MS} ms, trying once more`);
+    return puppeteer.launch(opts());
+  }
 }
 
 /** A page that records uncaught errors, so a test can assert the player never threw. */

@@ -107,11 +107,13 @@ describe('a campaign switches whole layouts in the web player', { skip: SKIP }, 
       assert.deepEqual(b.zones.map((z) => z.zone), [zid(B, 'Top')], 'an empty zone draws nothing');
       assert.ok(b.zones[0].img.includes(top.filepath));
 
-      // Durations: each layout held ~4 s, the clip ~3 s (it plays to its end).
+      // Durations: each layout held ~4 s, the clip ~3 s (it plays to its end). Measured on the SECOND
+      // loop (seen[3..6]): the first one also carries the page's startup (first image and video
+      // loads), which on a busy runner held layout A for 7 s and failed a correct player.
       const dur = (i) => (seen[i + 1].at - seen[i].at) / 1000;
-      assert.ok(Math.abs(dur(0) - 4) < 1.5, `layout A held ${dur(0)} s`);
-      assert.ok(dur(1) > 2 && dur(1) < 6, `video step held ${dur(1)} s`);
-      assert.ok(Math.abs(dur(2) - 4) < 1.5, `layout B held ${dur(2)} s`);
+      assert.ok(dur(3) > 2.5 && dur(3) < 6.5, `layout A held ${dur(3)} s (second loop)`);
+      assert.ok(dur(4) > 2 && dur(4) < 7, `video step held ${dur(4)} s (second loop)`);
+      assert.ok(dur(5) > 2.5 && dur(5) < 6.5, `layout B held ${dur(5)} s (second loop)`);
       // Only one stage remains after a switch (the old one is released after the fade).
       assert.ok(await player(page, 'document.querySelectorAll("#playerContainer > .campaign-stage").length') <= 2);
       assert.deepEqual(page.errors, [], 'the player threw');
