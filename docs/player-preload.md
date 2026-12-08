@@ -74,6 +74,13 @@ the system reports low memory, or with less than 350 MB free, the bundle loads t
 moment it is shown. When the system asks the player to give memory back, a bundle built ahead is
 dropped first.
 
+The document never passes through the main thread whole. A bundle render is several MB, and handing
+it to the WebView in one call held the main thread for a few hundred milliseconds, which showed as a
+hitch in the video playing at that moment. The hidden WebView loads a small stub instead, which
+fetches the document from a reserved host the player answers off the main thread, and writes it into
+itself. The page keeps the stub's origin, which is the same opaque origin as before. When the item
+comes up, the player shows the built page without reading the bundle from the cache again.
+
 The page runs while it waits, hidden. A bundle that wants to start something at the moment it is
 shown can listen for `screentinker:show` on `window`; a bundle that ignores it simply keeps running
 as before. Its skip bridge (#649) only counts once it is shown. A bundle that is not cached yet, or
