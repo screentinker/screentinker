@@ -46,17 +46,20 @@
     .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
     .btn-outline { background: rgba(255,255,255,0.04); color: var(--text); border: 1px solid var(--border); }
     .btn-outline:hover { border-color: var(--accent); background: rgba(168,85,247,0.08); }
-    .hero { position: relative; min-height: 88vh; display: flex; align-items: center; padding: 96px 24px 80px; overflow: hidden; }
+    /* container-type lets .hero-inner measure the hero's own content box (100cqw): 100vw counts a classic
+       scrollbar (about 17px on Windows) and ignores the 24px padding, which pushed the text past the edge. */
+    .hero { position: relative; min-height: 88vh; display: flex; align-items: center; padding: 96px 24px 80px; overflow: hidden; container-type: inline-size; }
     .hero-inner { position: relative; z-index: 2; width: 100%; max-width: 1200px; margin: 0 auto;
-      /* 20% of the content width to the left of the nav's alignment, never closer than 24px to the window edge. */
-      transform: translateX(max(-20%, calc((1200px - 100vw) / 2))); }
+      /* Up to 20% of the content width to the left of the nav's alignment, but never past the hero's
+         24px padding: the shift is capped by the free space beside the 1200px column, and is never positive. */
+      transform: translateX(clamp(-20%, calc((1200px - 100cqw) / 2), 0px)); }
     .hero-bg { position: absolute; top: 0; bottom: 0; right: 0; width: 61%; background: url('assets/hero.webp') center/cover no-repeat;
       -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 24%); mask-image: linear-gradient(90deg, transparent 0%, #000 24%); }
     .hero { background: radial-gradient(700px 500px at 15% 55%, rgba(168,85,247,0.14), transparent 70%), var(--bg); }
     .hero-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, var(--bg) 0%, rgba(7,7,13,0) 22%); }
     .hero-content { max-width: 430px; }
     .badge { display: inline-flex; align-items: center; gap: 6px; background: rgba(168,85,247,0.12); border: 1px solid rgba(168,85,247,0.25); color: #c4b5fd; padding: 7px 16px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.6px; margin-bottom: 24px; }
-    .hero h1 { font-size: clamp(38px, 4.1vw, 58px); font-weight: 800; line-height: 1.02; letter-spacing: -1.5px; margin-bottom: 20px; }
+    .hero h1 { font-size: clamp(34px, min(4.1vw, 7.4vh), 58px); font-weight: 800; line-height: 1.02; letter-spacing: -1.5px; margin-bottom: 20px; }
     .hero p { font-size: 17.5px; color: #cbd5e1; margin-bottom: 32px; max-width: 420px; }
     .hero-btns { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
     .trust { font-size: 13.5px; color: var(--muted); }
@@ -95,6 +98,15 @@
     .sale-clock:empty { display: none; }
     .sale-cta { font-weight: 600; opacity: .9; }
     @media (max-width: 860px) { .sale-cta { display: none; } }
+    /* Short laptop windows (1280x670 at 150% scaling and the like): the whole hero, trial line included,
+       fits above the fold instead of running past it. */
+    @media (min-width: 861px) and (max-height: 820px) {
+      .hero { min-height: auto; padding: 76px 24px 40px; }
+      .badge { margin-bottom: 16px; }
+      .hero h1 { margin-bottom: 14px; }
+      .hero p { font-size: 16px; margin-bottom: 22px; }
+      .hero-btns { margin-bottom: 14px; }
+    }
     @media (max-width: 860px) {
       .dual-grid { grid-template-columns: 1fr; }
       .nav-links { display: none; }
