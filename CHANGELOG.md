@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added (self-hosting)
+
+- **The release Docker image now serves the players out of the box.** A fresh Docker install used
+  to answer `/download/apk` with "APK Not Available ... mount a built APK at
+  /data/ScreenTinker.apk", because CI publishes the image before the APK is signed. The release
+  step that signs the APK now adds the signed `ScreenTinker.apk`, the Tizen `.wgt` and both LG
+  webOS `.ipk` builds to the published image (amd64 and arm64, same tags), in
+  `/app/player-dist`. A file you mount at `/data/<name>` still wins, and git + systemd installs
+  are unchanged. See [docs/docker.md](docs/docker.md#5-serving-the-android-apk-and-the-other-players).
+
 ## 3.3.1
 
 3.3.1 rolls in everything merged since 3.3.0.

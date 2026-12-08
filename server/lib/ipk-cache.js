@@ -33,12 +33,14 @@ function candidates(file = FILE) {
       path.join(config.dataDir, 'com.lg.app.signage.ipk'),
       path.join(__dirname, '..', '..', 'com.lg.app.signage.ipk'),
       path.join(__dirname, '..', '..', 'webos', 'com.lg.app.signage.ipk'),
+      path.join(config.playerDistDir, 'com.lg.app.signage.ipk'),
     ];
   }
   return [
     path.join(config.dataDir, 'ScreenTinker.ipk'),          // operator mount — wins
     path.join(__dirname, '..', '..', 'ScreenTinker.ipk'),   // repo root (release artifact)
     path.join(__dirname, '..', '..', 'webos', 'ScreenTinker.ipk'), // in-repo build
+    path.join(config.playerDistDir, 'ScreenTinker.ipk'),     // bundled in the release image
   ];
 }
 
@@ -179,6 +181,6 @@ function versionJson(ipk = cache, local = localCache) {
 }
 
 module.exports = {
-  start, refresh, get, getLocal, versionJson, readIpk, compareVersions, resolveAmong,
+  start, refresh, get, getLocal, versionJson, readIpk, compareVersions, resolveAmong, candidates,
   APP_ID, FILE, LOCAL_APP_ID, LOCAL_FILE,
 };

@@ -1,0 +1,26 @@
+# The player install files, added as ONE last layer on top of a published release image.
+#
+# Built and pushed by scripts/finalize-release.sh, never by CI: the Android APK is signed with the
+# local release keystore, which never leaves the release machine, and CI has already pushed the
+# image by the time the APK exists. finalize stages exactly these files in an otherwise empty build
+# context and builds this for the same platforms release.yml does (linux/amd64, linux/arm64). There
+# is no RUN step, so no emulation is needed: the files are architecture-independent.
+#
+#   ScreenTinker.apk, ScreenTinker.apk.version   /download/apk + /api/update/check (lib/apk-cache.js)
+#   ScreenTinker.wgt                             /tizen (lib/wgt-cache.js)
+#   ScreenTinker.ipk, com.lg.app.signage.ipk     /webos (lib/ipk-cache.js)
+#
+# /app/player-dist is config.playerDistDir (PLAYER_DIST_DIR), checked LAST by every player cache,
+# so an operator's copy at /data/<name> still wins. Nothing else changes: CMD, ENV, VOLUME, user
+# and ports are inherited from BASE_IMAGE as they are.
+#
+# BASE_IMAGE is the image CI published for this release, pinned BY DIGEST (finalize resolves it),
+# so a re-run of finalize builds on the CI image again instead of stacking a second copy of these
+# files on the first.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+ARG BASE_IMAGE
+ARG VERSION
+LABEL io.screentinker.players.version="${VERSION}" \
+      io.screentinker.players.base="${BASE_IMAGE}"
+COPY --chown=0:0 . /app/player-dist/

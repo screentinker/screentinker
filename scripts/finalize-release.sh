@@ -9,7 +9,10 @@
 #   4. build the Roku sideload zip (roku/, packaged by bsc),
 #   5. build the native Raspberry Pi player .deb (#634) and bundle it in the tarball at native/dist/,
 #   6. upload the APK + the complete tarball + the Roku zip + the Pi .deb to the release (replacing the
-#      source-only tarball CI uploaded).
+#      source-only tarball CI uploaded),
+#   7. push a players layer over the release's image tags (docker/Dockerfile.players), so the published
+#      image serves the APK, .wgt and .ipk builds out of the box. FINALIZE_SKIP_IMAGE=1 skips it; it
+#      also skips itself (with a message) without docker buildx or a registry login.
 #
 #   KEYSTORE_PASSWORD=... KEY_PASSWORD=... scripts/finalize-release.sh
 #
@@ -248,3 +251,135 @@ if [ "$M_VER" != "$VERSION" ]; then
   exit 1
 fi
 echo "    manifest and payload agree ($M_VER, ${M_SHA%"${M_SHA#????????}"}...)"
+
+# ---------------------------------------------------------------------------
+# THE PLAYERS IMAGE LAYER. CI pushed ghcr.io/screentinker/screentinker:<version> (and :latest for a
+# final release) before the signed APK existed, so the published image served no players: /download
+# said "APK Not Available ... mount a built APK at /data/ScreenTinker.apk" on every Docker install.
+# This adds ONE layer holding the files the server serves (docker/Dockerfile.players, into
+# /app/player-dist, which every player cache checks LAST) and pushes it over the SAME tags CI pushed,
+# for the same platforms. The keystore never leaves this machine: only the signed output goes in.
+#
+# Runs LAST, after every upload and check above passed, so an image is never published with files
+# the release itself does not carry.
+#
+# Base = the CI image BY DIGEST. On a re-run the tag already points at a players image, whose label
+# io.screentinker.players.base names the CI image it was built on, so the layer is rebuilt on that
+# rather than stacked on itself.
+#
+# The -av image (docs/broadcast-docker.md) is built by the operator FROM the release tag, so it
+# inherits these files with no step here. Dockerfile.embedded is not published by CI, so neither.
+#
+# Skip with FINALIZE_SKIP_IMAGE=1. A missing docker/buildx or registry login skips with a message
+# rather than failing: the release assets above are already complete and correct.
+IMAGE="${FINALIZE_IMAGE_REPO:-ghcr.io/screentinker/screentinker}"
+IMAGE_REGISTRY="${IMAGE%%/*}"
+IMAGE_PLATFORMS="linux/amd64,linux/arm64"    # keep equal to the docker job in release.yml
+PLAYER_FILES="ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt ScreenTinker.ipk com.lg.app.signage.ipk"
+IMAGE_TAGS="$IMAGE:$VERSION"
+case "$VERSION" in *-*) ;; *) IMAGE_TAGS="$IMAGE_TAGS $IMAGE:latest" ;; esac   # #80, as release.yml: a pre-release never moves :latest
+
+image_skip() {
+  echo "==> SKIPPING the players image layer: $1"
+  echo "    $IMAGE:$VERSION serves no players until this runs. Fix the above and re-run this script"
+  echo "    (every step before this one is safe to repeat), or see RELEASING.md."
+}
+
+# Logged in? Looks for an entry for the registry in the docker client config (or a credential
+# store, which cannot be asked without using it). Prints nothing from the file.
+registry_logged_in() {
+  python3 - "$IMAGE_REGISTRY" <<'PY'
+import json, os, sys
+p = os.path.join(os.environ.get('DOCKER_CONFIG') or os.path.expanduser('~/.docker'), 'config.json')
+try:
+    c = json.load(open(p))
+except Exception:
+    sys.exit(1)
+host = sys.argv[1]
+ok = host in (c.get('auths') or {}) or host in (c.get('credHelpers') or {}) or bool(c.get('credsStore'))
+sys.exit(0 if ok else 1)
+PY
+}
+
+if [ "${FINALIZE_SKIP_IMAGE:-}" = "1" ]; then
+  image_skip "FINALIZE_SKIP_IMAGE=1"
+elif ! command -v docker >/dev/null 2>&1 || ! docker buildx version >/dev/null 2>&1; then
+  image_skip "docker with the buildx plugin is not available on this machine"
+elif ! registry_logged_in; then
+  image_skip "not logged in to $IMAGE_REGISTRY (docker login $IMAGE_REGISTRY, with a token that has write:packages)"
+elif ! docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+  image_skip "cannot read $IMAGE:$VERSION (has the release workflow's docker job finished?)"
+else
+  echo "==> Building the players image layer over $IMAGE_TAGS ($IMAGE_PLATFORMS)"
+  STAGE="$(mktemp -d)"
+  trap 'cleanup; rm -rf "$STAGE"' EXIT
+  gh release download "$TAG" -p ScreenTinker.ipk -p com.lg.app.signage.ipk -D "$STAGE" --clobber
+  cp ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "$STAGE/"
+  for f in $PLAYER_FILES; do
+    [ -s "$STAGE/$f" ] || { echo "ERROR: $f is missing or empty, refusing to build the players layer." >&2; exit 1; }
+  done
+  chmod 0644 "$STAGE"/*
+
+  # The CI image to build on: the label of an earlier players layer if there is one, else the tag.
+  INSPECT_JSON="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .}}')"
+  PREV_BASE="$(printf '%s' "$INSPECT_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin); img = d.get("image") or {}
+imgs = [img] if "config" in img else list(img.values())
+for i in imgs:
+    b = ((i.get("config") or {}).get("Labels") or {}).get("io.screentinker.players.base")
+    if b:
+        print(b); break
+')"
+  if [ -n "$PREV_BASE" ]; then
+    BASE_REF="$PREV_BASE"
+    echo "    $IMAGE:$VERSION already carries a players layer; rebuilding it on $BASE_REF"
+  else
+    BASE_DIGEST="$(printf '%s' "$INSPECT_JSON" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("manifest",{}).get("digest",""))')"
+    # Fallback: the digest of the raw index bytes is the index digest by definition.
+    [ -n "$BASE_DIGEST" ] || BASE_DIGEST="sha256:$(docker buildx imagetools inspect --raw "$IMAGE:$VERSION" | sha256sum | awk '{print $1}')"
+    BASE_REF="$IMAGE@$BASE_DIGEST"
+  fi
+  case "$BASE_REF" in "$IMAGE"@sha256:*) ;; *) echo "ERROR: could not resolve the CI image digest (got '$BASE_REF')." >&2; exit 1 ;; esac
+
+  # A multi-platform push needs a docker-container builder; the default docker driver cannot do it.
+  BUILDER=st-finalize-players
+  docker buildx inspect "$BUILDER" >/dev/null 2>&1 || docker buildx create --name "$BUILDER" --driver docker-container >/dev/null
+  TAG_ARGS=()
+  for t in $IMAGE_TAGS; do TAG_ARGS+=(-t "$t"); done
+  docker buildx build --builder "$BUILDER" --platform "$IMAGE_PLATFORMS" \
+    --build-arg BASE_IMAGE="$BASE_REF" --build-arg VERSION="$VERSION" \
+    -f docker/Dockerfile.players "${TAG_ARGS[@]}" --push "$STAGE"
+
+  # Verify what was PUSHED, not what was built: every tag lists both platforms, and the files sit in
+  # the image at the sizes staged here (apk_size on /api/update/check is the size of that file).
+  echo "==> Verifying the pushed players image"
+  for t in $IMAGE_TAGS; do
+    PLATS="$(docker buildx imagetools inspect "$t" --format '{{json .Manifest}}' | python3 -c '
+import json, sys
+m = json.load(sys.stdin)
+print(" ".join(sorted("%s/%s" % (x["platform"]["os"], x["platform"]["architecture"])
+                      for x in m.get("manifests", []) if x.get("platform", {}).get("os") not in (None, "unknown"))))')"
+    [ "$PLATS" = "linux/amd64 linux/arm64" ] || { echo "ERROR: $t lists platforms '$PLATS', expected linux/amd64 linux/arm64." >&2; exit 1; }
+  done
+  EXPECT_SIZES="$(cd "$STAGE" && for f in $PLAYER_FILES; do printf '%s %s\n' "$(wc -c < "$f" | tr -d ' ')" "$f"; done)"
+  LIST_CMD="cd /app/player-dist && for f in $PLAYER_FILES; do printf '%s %s\n' \"\$(wc -c < \"\$f\" | tr -d ' ')\" \"\$f\"; done"
+  for plat in linux/amd64 linux/arm64; do
+    if ! GOT_SIZES="$(docker run --rm --pull always --platform "$plat" --entrypoint sh "$IMAGE:$VERSION" -c "$LIST_CMD" 2>/dev/null)"; then
+      # A host without binfmt emulation cannot start the other architecture. The platform list above
+      # already proved the tag carries it; say how to finish the check instead of failing the release.
+      echo "    WARNING: could not run the $plat image here. Check it on a $plat host with:"
+      echo "      docker run --rm --entrypoint ls $IMAGE:$VERSION -l /app/player-dist"
+      continue
+    fi
+    if [ "$GOT_SIZES" != "$EXPECT_SIZES" ]; then
+      echo "ERROR: $IMAGE:$VERSION ($plat) /app/player-dist does not match the staged files." >&2
+      echo "  expected:" >&2; printf '    %s\n' "$EXPECT_SIZES" >&2
+      echo "  got:" >&2; printf '    %s\n' "${GOT_SIZES:-<nothing>}" >&2
+      exit 1
+    fi
+    echo "    $plat: /app/player-dist matches"
+  done
+  echo "==> $IMAGE_TAGS now serve the players (/download, /download/apk, /tizen, /webos) out of the box:"
+  printf '      %s\n' "$EXPECT_SIZES"
+fi

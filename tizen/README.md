@@ -121,7 +121,8 @@ flow. The panel fetches `<url>/sssp_config.xml`, reads the version + byte size, 
 whenever `<ver>` bumps on the next release.
 
 **The ScreenTinker server hosts this for you.** Drop a signed build at `/data/ScreenTinker.wgt`
-(same convention as `/data/ScreenTinker.apk`) and it's served at:
+(same convention as `/data/ScreenTinker.apk`; it wins over the unsigned CI build the release Docker
+image bundles in `/app/player-dist`) and it's served at:
 - `GET /tizen/sssp_config.xml` — manifest, generated dynamically so `<size>` always matches the
   exact `.wgt` bytes (a mismatch fails the install).
 - `GET /tizen/ScreenTinker.wgt` — the package.

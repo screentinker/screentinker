@@ -40,10 +40,13 @@ function apkVersionOf(slot) {
   return version;
 }
 
-// A copy under DATA_DIR wins (container operators mount /data/ScreenTinker.apk),
-// else the legacy in-repo root path — same order as the old resolveApkPath().
+// A copy under DATA_DIR wins (container operators mount /data/ScreenTinker.apk), else the legacy
+// in-repo root path (same order as the old resolveApkPath(); prod's /opt/screentinker copy), else
+// the copy bundled in the release image (config.playerDistDir, /app/player-dist). The first hit is
+// the ONE slot: its size is apk_size, its path is what /download/apk streams and its sidecar is
+// the <path>.version beside it, so the check and the download can never describe different files.
 function candidates(name) {
-  return [path.join(config.dataDir, name), path.join(__dirname, '..', '..', name)];
+  return [path.join(config.dataDir, name), path.join(__dirname, '..', '..', name), path.join(config.playerDistDir, name)];
 }
 
 const EMPTY = { path: null, exists: false, size: 0, mtime: 0, version: null };
@@ -131,4 +134,4 @@ function start() {
   return stable;
 }
 
-module.exports = { start, refresh, get, getBeta, forChannel, betaAvailable, betaSuperseded };
+module.exports = { start, refresh, get, getBeta, forChannel, betaAvailable, betaSuperseded, candidates };
