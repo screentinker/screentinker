@@ -4279,6 +4279,8 @@ module.exports = function setupDeviceSocket(io) {
       // newer socket's share is not ended by an old socket's late disconnect.
       try { require('../lib/screen-share').deviceGone(deviceId); } catch (_) { /* never block the offline path */ }
       console.log(`Device disconnected: ${deviceId} (offline transition deferred ${OFFLINE_DEBOUNCE_MS}ms)`);
+      // The heartbeat sweep pauses when many registered screens drop at once (a mass reconnect).
+      heartbeat.noteDeviceDisconnect();
 
       // Defensive: clear any existing timer for this device. Shouldn't happen
       // (register would have cleared it), but if two disconnects fire in
