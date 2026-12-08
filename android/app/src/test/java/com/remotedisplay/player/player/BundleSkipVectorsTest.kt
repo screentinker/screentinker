@@ -88,6 +88,19 @@ class BundleSkipVectorsTest {
         assertTrue(m.accepts(b, 7))
     }
 
+    @Test fun aBundleBuiltAheadCannotSkipUntilItIsShown() {
+        var n = 0
+        val m = BundleSkip.MountToken { "tok" + (++n) }
+        val onScreen = m.mount(3)
+        val ahead = m.issue()
+        assertFalse("waiting hidden, it is not the mounted bundle", m.accepts(ahead, 3))
+        assertTrue("the bundle on screen keeps its token meanwhile", m.accepts(onScreen, 3))
+        m.adopt(ahead, 4)
+        assertTrue("shown: it is the mounted one", m.accepts(ahead, 4))
+        assertFalse("the bundle it replaced", m.accepts(onScreen, 4))
+        assertFalse("only under the mount it was shown in", m.accepts(ahead, 5))
+    }
+
     @Test fun theListenerRunsFirstButNeverBeforeTheDoctype() {
         val t = "abc123"
         val s = BundleSkip.bridgeScript(t)

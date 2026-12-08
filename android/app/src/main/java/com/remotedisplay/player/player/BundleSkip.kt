@@ -72,6 +72,14 @@ object BundleSkip {
         private var generation = Long.MIN_VALUE
         fun mount(gen: Long): String { val t = newToken(); token = t; generation = gen; return t }
         fun accepts(t: String?, gen: Long): Boolean = t != null && t == token && gen == generation
+
+        /**
+         * A token for a bundle built ahead (preload). It is not accepted until [adopt] makes it the
+         * mounted one, at the moment that bundle is shown: while it waits hidden, it cannot skip
+         * the item on screen.
+         */
+        fun issue(): String = newToken()
+        fun adopt(t: String, gen: Long) { token = t; generation = gen }
     }
 
     /** The human half of a refusal, for the device log. */

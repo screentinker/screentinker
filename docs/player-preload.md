@@ -11,7 +11,7 @@ macOS).
 | **Standard** | What this player did before the setting existed. The dashboard names it: "Standard (on this screen: Images only)" on a web player, "Standard (on this screen: Off)" on Android and the native players, plain "Standard (as before)" on a screen that has never reported what it runs. |
 | **Off** | Nothing. |
 | **Images only** | The next image is decoded ahead. Android also builds the next slide in a hidden second WebView, the native players in the surface's hidden back slot; its videos show their first frame ([video-poster.md](video-poster.md)) and do not load yet. |
-| **Images and videos** | As "Images only", and the next video is loaded ahead: on Android in the second ExoPlayer, on the native players in the back slot (paused on its first frame), on the web player in a hidden `<video>` that the change then shows as it is. Needs the most memory. |
+| **Images and videos** | As "Images only", and the next video is loaded ahead: on Android in the second ExoPlayer (and the next HTML bundle is built in the hidden second WebView), on the native players in the back slot (paused on its first frame), on the web player in a hidden `<video>` that the change then shows as it is. Needs the most memory. |
 
 Group sync keeps its own preload of the next clip whatever this says: that one is part of staying in
 step.
@@ -61,6 +61,21 @@ hides is not started by `__stGo`; the condition script plays it once it is shown
 content changes in the meantime, its URL (`rev`) no longer matches and the player loads the new
 one the normal way. A page built ahead that failed to load is never shown; the item loads the
 normal way and reports its failure as before.
+
+## An HTML bundle built ahead (Android)
+
+On "Images and videos", Android builds the next HTML bundle the way it shows one: the cached
+document, loaded with the same null base URL (so the bundle's origin, storage and requests behave
+exactly as before), in the hidden second WebView. The change then swaps the two WebViews, so the
+bundle appears complete instead of building up on screen after a black frame. A bundle is a whole
+page that may hold its own clips, which is why it waits for "Images and videos" and is not built on
+"Images only".
+
+The page runs while it waits, hidden. A bundle that wants to start something at the moment it is
+shown can listen for `screentinker:show` on `window`; a bundle that ignores it simply keeps running
+as before. Its skip bridge (#649) only counts once it is shown. A bundle that is not cached yet, or
+that failed to load, is never swapped in: the item loads the normal way. A playlist that shows the
+same bundle again keeps the page on screen as it always did.
 
 ## Other players
 

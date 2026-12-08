@@ -2102,6 +2102,22 @@ class MainActivity : AppCompatActivity() {
             } else mediaPlayer.dropSpare()
             return
         }
+        // An HTML bundle is built ahead like a slide, but only on "Images and videos": a bundle is a
+        // whole page that may hold its own clips, so it costs what a warmed video costs.
+        if (next.mimeType == ItemTiming.BUNDLE_MIME) {
+            if (!P.warmsVideo(eff) || !bundleCache.isCached(next.contentId, next.contentRev)) { mediaPlayer.dropSpare(); return }
+            val key = bundleKey(next)
+            // A render is several MB: read it off the main thread, so the item on screen keeps playing.
+            Thread {
+                val doc = cachedBundle(next)
+                handler.post {
+                    // Only if it is still what comes next, on a stage that still builds bundles ahead.
+                    val still = playlistController.peekNextItem()?.let { it.mimeType == ItemTiming.BUNDLE_MIME && bundleKey(it) == key } == true
+                    if (doc != null && still && P.warmsVideo(P.effective(preloadStage))) mediaPlayer.prerenderBundle(doc.second, doc.first)
+                }
+            }.start()
+            return
+        }
         mediaPlayer.dropSpare()
         if (next.isRemote) return
         val file = contentCache.getCachedFile(next.contentId) ?: return
@@ -2252,11 +2268,23 @@ class MainActivity : AppCompatActivity() {
      * The last-resort fallback loads the URL directly. That path cannot work offline, but it is
      * strictly better than a black screen on a player whose cache was evicted while online.
      */
+    // #660: the cache holds the plain document; a see-through item gets the server's style added
+    // here, and its own key so the same bundle shown plain is not reused for it.
+    private fun bundleKey(item: PlaylistItem): String =
+        "${item.contentId}@${item.contentRev}" + (if (item.transparentBg) ":t" else "")
+
+    private fun bundleLook(item: PlaylistItem, html: String): String =
+        if (item.transparentBg) com.remotedisplay.player.util.WidgetUrls.forceTransparent(html) else html
+
+    /** The document playBundle would show for [item] from the cache, with its key; null when not cached. */
+    private fun cachedBundle(item: PlaylistItem): Pair<String, String>? {
+        val cached = bundleCache.cachedHtml(item.contentId, item.contentRev) ?: return null
+        return bundleKey(item) to bundleLook(item, cached)
+    }
+
     private fun playBundle(item: PlaylistItem) {
-        // #660: the cache holds the plain document; a see-through item gets the server's style added
-        // here, and its own key so the same bundle shown plain is not reused for it.
-        val key = "${item.contentId}@${item.contentRev}" + (if (item.transparentBg) ":t" else "")
-        val look = { html: String -> if (item.transparentBg) com.remotedisplay.player.util.WidgetUrls.forceTransparent(html) else html }
+        val key = bundleKey(item)
+        val look = { html: String -> bundleLook(item, html) }
         val cached = bundleCache.cachedHtml(item.contentId, item.contentRev)
         if (cached != null) {
             Log.i("MainActivity", "Playing HTML bundle from cache: $key")

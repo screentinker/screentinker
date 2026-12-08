@@ -291,23 +291,56 @@ class MediaPlayerManager(
     // the normal load path shows the item and reports the failure as it always did.
     private var spareFailed = false
 
-    fun prerenderSlide(base: String, holdFragment: String) {
-        val main = youtubeWebView ?: return
-        val parent = main.parent as? android.view.ViewGroup ?: return
-        if (spareBase == base && spareWebView != null) return
-        val wv = spareWebView ?: try {
+    // The bridge token of an HTML bundle built ahead; adopted when it is shown (BundleSkip.MountToken).
+    private var spareBundleToken: String? = null
+
+    /** The second WebView, created on first use under the full-screen one; null when it cannot be. */
+    private fun spareView(): WebView? {
+        spareWebView?.let { return it }
+        val main = youtubeWebView ?: return null
+        val parent = main.parent as? android.view.ViewGroup ?: return null
+        return try {
             WebView(context).also { fresh ->
                 configureFullscreen(fresh, "Preload")
                 fresh.visibility = android.view.View.INVISIBLE
                 parent.addView(fresh, parent.indexOfChild(main), main.layoutParams)
                 spareWebView = fresh
             }
-        } catch (t: Throwable) { Log.w("MediaPlayerManager", "preload WebView failed: ${t.message}"); return }
+        } catch (t: Throwable) { Log.w("MediaPlayerManager", "preload WebView failed: ${t.message}"); null }
+    }
+
+    fun prerenderSlide(base: String, holdFragment: String) {
+        if (spareBase == base && spareWebView != null) return
+        val wv = spareView() ?: return
         spareBase = base
         spareFailed = false
+        spareBundleToken = null
         wv.visibility = android.view.View.INVISIBLE
         wv.loadUrl(base + holdFragment)
         Log.i("MediaPlayerManager", "Building the next slide ahead: $base")
+    }
+
+    /*
+     * The next HTML bundle (#649 document, BundleCache), built ahead in the second WebView exactly as
+     * showBundle would load it: same document, same null base URL (so the bundle's origin, storage
+     * and CORS behave as they always did), its own bridge token. The view stays INVISIBLE until
+     * showBundle swaps it in and dispatches `screentinker:show` on window. [key] is showBundle's key.
+     */
+    fun prerenderBundle(html: String, key: String) {
+        val base = BUNDLE_SPARE_PREFIX + key
+        if (spareBase == base && spareWebView != null) return
+        // A single-bundle playlist re-shows the bundle on screen; showBundle keeps it without a reload.
+        if (currentType == MediaType.WIDGET && currentWidgetUrl == key) { dropSpare(); return }
+        val wv = spareView() ?: return
+        val token = bundleMount.issue()
+        spareBase = base
+        spareFailed = false
+        spareBundleToken = token
+        wv.visibility = android.view.View.INVISIBLE
+        // Installed before the load, so it applies to this document.
+        wv.addJavascriptInterface(BundleSkipBridge(), BundleSkip.BRIDGE)
+        wv.loadDataWithBaseURL(null, BundleSkip.inject(html, token), "text/html", "UTF-8", null)
+        Log.i("MediaPlayerManager", "Building the next HTML bundle ahead: $key")
     }
 
     /** Forget the page being built; [destroy] also frees the second WebView (stage off, release). */
@@ -315,6 +348,7 @@ class MediaPlayerManager(
         val wv = spareWebView
         spareBase = null
         spareFailed = false
+        spareBundleToken = null
         if (wv == null) return
         if (destroy) {
             spareWebView = null
@@ -332,10 +366,32 @@ class MediaPlayerManager(
      * Returns false when nothing was prepared for this URL.
      */
     private fun swapInSpare(url: String): Boolean {
-        val spare = spareWebView ?: return false
-        val main = youtubeWebView ?: return false
         if (spareBase == null || url.substringBefore('#') != spareBase || spareFailed) return false
         val end = Regex("(?:^|[#&])st-end=(\\d{10,16})(?:&|$)").find(url.substringAfter('#', ""))?.groupValues?.get(1) ?: "0"
+        val spare = swapViews() ?: return false
+        spare.evaluateJavascript("window.__stGo&&window.__stGo($end)", null)
+        Log.i("MediaPlayerManager", "Showing the slide built ahead: ${url.substringBefore('#')}")
+        return true
+    }
+
+    /** The HTML bundle built ahead for [key], swapped in: its bridge token; null when none was (or it failed). */
+    private fun swapInSpareBundle(key: String): String? {
+        val token = spareBundleToken ?: return null
+        if (spareBase != BUNDLE_SPARE_PREFIX + key || spareFailed) return null
+        val spare = swapViews() ?: return null
+        bundleBridgeInstalled = true   // prerenderBundle installed it on this view
+        spare.evaluateJavascript("try{window.dispatchEvent(new Event('screentinker:show'))}catch(e){}", null)
+        Log.i("MediaPlayerManager", "Showing the HTML bundle built ahead: $key")
+        return token
+    }
+
+    /*
+     * The two WebViews trade places: the spare becomes the full-screen one (with its layout id), the
+     * old one goes blank and becomes the next spare. Null when there is no spare to swap in.
+     */
+    private fun swapViews(): WebView? {
+        val spare = spareWebView ?: return null
+        val main = youtubeWebView ?: return null
         val mainId = main.id
         main.id = android.view.View.NO_ID
         spare.id = mainId
@@ -346,13 +402,12 @@ class MediaPlayerManager(
         spareWebView = main
         spareBase = null
         spareFailed = false
+        spareBundleToken = null
         // Bridges were installed on the other view; each show path re-installs what it needs.
         youtubeBridgeInstalled = false
         bundleBridgeInstalled = false
         chimeBridgeInstalled = false
-        spare.evaluateJavascript("window.__stGo&&window.__stGo($end)", null)
-        Log.i("MediaPlayerManager", "Showing the slide built ahead: ${url.substringBefore('#')}")
-        return true
+        return spare
     }
 
     // The next image, decoded ahead off the main thread. showImage takes it when the file matches.
@@ -576,6 +631,8 @@ class MediaPlayerManager(
     private companion object {
         const val STALL_POLL_MS = 2_000L
         const val COVER_MAX_MS = 2_500L
+        // spareBase of a bundle built ahead: never a URL, so a slide can never match it.
+        const val BUNDLE_SPARE_PREFIX = "bundle:"
     }
 
     /*
@@ -974,9 +1031,19 @@ class MediaPlayerManager(
             youtubeWebView?.visibility = android.view.View.VISIBLE
             return
         }
-        Log.i("MediaPlayerManager", "Showing HTML bundle: $key (${html.length} chars)")
         mountGeneration++
         stopLiveInputIfPlaying()
+        // The bundle was built ahead (prerenderBundle): show that page instead of loading it now.
+        swapInSpareBundle(key)?.let { token ->
+            bundleMount.adopt(token, mountGeneration)
+            currentType = MediaType.WIDGET
+            currentWidgetUrl = key
+            playerView.visibility = android.view.View.GONE
+            imageView.visibility = android.view.View.GONE
+            exoPlayer?.stop()
+            return
+        }
+        Log.i("MediaPlayerManager", "Showing HTML bundle: $key (${html.length} chars)")
         currentType = MediaType.WIDGET
         currentWidgetUrl = key
 
