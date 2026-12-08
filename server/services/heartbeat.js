@@ -90,6 +90,14 @@ function heartbeatTick(io, deviceNs) {
     // Check database for devices that should be offline
     const onlineDevices = db.prepare(`SELECT id, last_heartbeat, heartbeat_expected_by FROM devices WHERE status = 'online' AND ${LOCAL_ROWS_SQL('devices')}`).all();
 
+    // During a mass reconnect, a screen whose new socket is connected but whose device:register is
+    // still queued has no registered socket yet, so the sweep below would judge it by its pre-outage
+    // heartbeat and mark it offline ("Stopped sending heartbeats"), seconds before it registers.
+    // On alpha a 6,000-screen storm did that to 1,224 screens. While sockets are waiting to
+    // register, timeouts pause (registrationBacklog explains the threshold and the cap).
+    const backlog = registrationBacklog(deviceNs, now);
+    if (backlog.deferring) return afterSweep();
+
     for (const device of onlineDevices) {
       try { sweepDevice(device); } catch (e) {
         console.error(`[heartbeat] offline check for ${device.id} failed: ${e && e.message}`);
@@ -158,11 +166,16 @@ function heartbeatTick(io, deviceNs) {
       }
     }
 
+    afterSweep();
+
     // #146: all table-growth maintenance runs OFF the interval body — async, chunked,
     // band-gated, re-entrancy-guarded — so a sweep can never block the loop or stack.
     // The offline-marking above stays synchronous (it's the core heartbeat function).
-    try { reapStaleConnections(deviceNs, now); } catch (e) { console.error(`[heartbeat] connection reap failed: ${e && e.message}`); }
-    try { runMaintenance(); } catch (e) { console.error(`[heartbeat] maintenance failed to start: ${e && e.message}`); }
+    // Runs whether or not the offline sweep was paused for a registration backlog.
+    function afterSweep() {
+      try { reapStaleConnections(deviceNs, now); } catch (e) { console.error(`[heartbeat] connection reap failed: ${e && e.message}`); }
+      try { runMaintenance(); } catch (e) { console.error(`[heartbeat] maintenance failed to start: ${e && e.message}`); }
+    }
   }
 }
 
@@ -403,6 +416,42 @@ const socketOwner = new Map(); // socketId -> deviceId
 // A mesh replica's screens share one pseudo-socket id (`mesh:<node>`, ws/deviceSocket.js), so the
 // one-per-socket rule and the reaper apply only to real local sockets.
 const isMeshConn = (socketId) => typeof socketId === 'string' && socketId.startsWith('mesh:');
+
+/*
+ * Is a mass reconnect still registering? Sockets in /device that no device owns yet have connected
+ * but their device:register has not been handled. The server cannot tell WHICH screen each one is
+ * (the id arrives inside that queued message), so while there is a real backlog the offline sweep
+ * pauses rather than mark screens dead for waiting in the queue.
+ *
+ *   - A backlog is at least BACKLOG_MIN pending sockets and BACKLOG_SHARE of all /device sockets,
+ *     so the few strays every server has (a scanner, a half-open socket) never pause anything.
+ *   - The pause is capped at BACKLOG_MAX_MS per episode. A backlog that never drains must not hide
+ *     real outages, so after the cap the sweep runs normally until the backlog clears.
+ *   - A dead screen is still marked offline once the queue drains: at most BACKLOG_MAX_MS late.
+ */
+const BACKLOG_MIN = 25;
+const BACKLOG_SHARE = 0.02;
+const BACKLOG_MAX_MS = 3 * 60 * 1000;
+let backlogSince = 0;
+
+function registrationBacklog(deviceNs, now = Date.now()) {
+  const sockets = deviceNs && deviceNs.sockets;
+  const total = sockets ? sockets.size : 0;
+  let pending = 0;
+  if (sockets) for (const id of sockets.keys()) if (!socketOwner.has(id)) pending++;
+  const isBacklog = pending >= BACKLOG_MIN && pending >= total * BACKLOG_SHARE;
+  if (!isBacklog) {
+    if (backlogSince) console.log(`[heartbeat] registration backlog cleared after ${Math.round((now - backlogSince) / 1000)}s; offline timeouts resumed`);
+    backlogSince = 0;
+    return { pending, total, deferring: false };
+  }
+  if (!backlogSince) {
+    backlogSince = now;
+    console.log(`[heartbeat] registration backlog: ${pending} of ${total} sockets waiting to register; offline timeouts paused (at most ${BACKLOG_MAX_MS / 1000}s)`);
+  }
+  const deferring = now - backlogSince < BACKLOG_MAX_MS;
+  return { pending, total, deferring };
+}
 function registerConnection(deviceId, socketId) {
   if (isMeshConn(socketId)) { deviceConnections.set(deviceId, { socketId, lastHeartbeat: Date.now() }); return; }
   const prior = socketOwner.get(socketId);
@@ -525,6 +574,8 @@ async function pruneProvisioningDevices() {
 module.exports = {
   startHeartbeatChecker,
   reapStaleConnections,
+  registrationBacklog,
+  _resetBacklogForTests: () => { backlogSince = 0; },
   _heartbeatTickForTests: (io, deviceNs) => heartbeatTick(io, deviceNs),
   registerConnection,
   updateHeartbeat,
