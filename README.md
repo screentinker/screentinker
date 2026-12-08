@@ -238,8 +238,9 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `JWT_SECRET` | JWT signing key, also the source of the key that encrypts saved secrets. Auto-generated into `certs/.jwt_secret` if not set. ⚠️ Changing it later signs everyone out and makes saved secrets unreadable; the server warns at boot if it changed. | _(auto)_ |
 | `SSL_CERT` | Path to SSL certificate | `server/certs/cert.pem` |
 | `SSL_KEY` | Path to SSL private key | `server/certs/key.pem` |
-| `PING_INTERVAL` | Socket.IO Engine.IO ping interval (ms). Raise for slow TV WebKits that miss pongs under decode load. | `30000` |
+| `PING_INTERVAL` | Socket.IO Engine.IO ping interval (ms). Raise for slow TV WebKits that miss pongs under decode load. | `15000` |
 | `PING_TIMEOUT` | Socket.IO Engine.IO pong wait (ms). Lower = faster dead-socket detection; higher = more forgiving of laggy clients. | `30000` |
+| `STORM_PING_TIMEOUT` | Pong wait (ms) used instead of `PING_TIMEOUT` while many screens are reconnecting at once (a mass disconnect or a server start). Screens that connect during it keep this value until their next reconnect. `0` turns it off. | `120000` |
 | `HEARTBEAT_INTERVAL` | App-level offline-checker frequency (ms). How often the server sweeps the device list looking for stale heartbeats. | `10000` |
 | `HEARTBEAT_TIMEOUT` | How long without an app-level heartbeat (ms) before marking a device offline. Raise for slow/jittery networks. | `45000` |
 | `RATE_LIMIT_BACKSTOP` | Global abuse backstop: requests per minute allowed for ONE credential (dashboard session, API token, device token), wherever it connects from. Sits above the per-endpoint limits (login, uploads, MCP...), which are unchanged. Static assets, content downloads, `/download/*` and socket.io are never counted. `0` turns the backstop off entirely. | `6000` |

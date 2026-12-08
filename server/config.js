@@ -323,6 +323,13 @@ module.exports = {
   // a dead peer ~25% sooner. Do NOT drop pingTimeout below ~30s (see the decode-load note).
   pingInterval: parseInt(process.env.PING_INTERVAL) || 15000,
   pingTimeout:  parseInt(process.env.PING_TIMEOUT)  || 30000,
+  // While the heartbeat sweep is paused for a mass reconnect (services/heartbeat.js), new connections
+  // are told this longer pong timeout instead, and the server waits this long for pongs. Through a
+  // proxy, pings to screens still queued behind thousands of registrations arrived too late: in a
+  // 6,000-screen storm on alpha about 4,000 clients gave up ("ping timeout") and reconnected again.
+  // A screen keeps the value it was told until its next reconnect. 0 disables.
+  stormPingTimeout: /^\d+$/.test(String(process.env.STORM_PING_TIMEOUT || '').trim())
+    ? parseInt(process.env.STORM_PING_TIMEOUT, 10) : 120000,
   // #148 Item 4: TCP SO_KEEPALIVE idle delay — OS-level dead-peer probing independent of the
   // app ping, so a half-open TCP can't persist indefinitely.
   tcpKeepAliveMs: parseInt(process.env.TCP_KEEPALIVE_MS) || 20000,

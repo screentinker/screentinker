@@ -456,6 +456,24 @@ function noteDeviceDisconnect(now = Date.now()) {
   if (recentDrops.length > 100000) recentDrops = recentDrops.slice(-50000);
 }
 
+/*
+ * During a pause, new handshakes get config.stormPingTimeout and the server waits that long for
+ * pongs (engine.io reads server.opts on every ping and sends it in each handshake). Restored when
+ * the pause ends. Normal dead-peer detection is unchanged outside a mass reconnect.
+ */
+let savedPingTimeout = null;
+function setStormPing(on) {
+  const opts = _io && _io.engine && _io.engine.opts;
+  if (!opts || !(config.stormPingTimeout > 0)) return;
+  if (on && savedPingTimeout === null && config.stormPingTimeout > opts.pingTimeout) {
+    savedPingTimeout = opts.pingTimeout;
+    opts.pingTimeout = config.stormPingTimeout;
+  } else if (!on && savedPingTimeout !== null) {
+    opts.pingTimeout = savedPingTimeout;
+    savedPingTimeout = null;
+  }
+}
+
 function localConnectedCount() {
   let n = 0;
   for (const c of deviceConnections.values()) if (!isMeshConn(c.socketId)) n++;
@@ -483,6 +501,7 @@ function registrationBacklog(deviceNs, now = Date.now(), onlineInDb = 0) {
         `${recovered ? `${connected} screens back` : 'time limit reached'}; offline timeouts resumed`);
       if (capped && !recovered) rearmed = false;
       pause = null;
+      setStormPing(false);
       return { ...info, deferring: false };
     }
     return { ...info, deferring: true, reason: pause.reason };
@@ -495,6 +514,7 @@ function registrationBacklog(deviceNs, now = Date.now(), onlineInDb = 0) {
     // Same minimum as a mass disconnect: a handful of screens is not a storm, and keeps today's behaviour.
     if (onlineInDb - connected - pending >= MASS_MIN && now - bootAt < BACKLOG_MAX_MS) {
       pause = { since: bootAt, reason: 'server start', baseline: onlineInDb };
+      setStormPing(true);
       console.log(`[heartbeat] reconnect pause (server start): ${onlineInDb} screens were online before the start, ` +
         `${connected} back so far; offline timeouts paused (at most ${BACKLOG_MAX_MS / 1000}s from start)`);
       return { ...info, deferring: true, reason: pause.reason };
@@ -505,6 +525,7 @@ function registrationBacklog(deviceNs, now = Date.now(), onlineInDb = 0) {
   // Dropped screens stay in the connection map for the disconnect debounce, so connected + drops
   // would count them twice: wait for the fleet size seen at the last calm sweep instead.
   pause = { since: now, reason, baseline: calmConnected || connected };
+  setStormPing(true);
   console.log(`[heartbeat] reconnect pause (${reason}): ${drops} screens dropped in ${MASS_WINDOW_MS / 1000}s, ` +
     `${pending} of ${total} sockets waiting to register, ${connected} registered; offline timeouts paused (at most ${BACKLOG_MAX_MS / 1000}s)`);
   return { ...info, deferring: true, reason };
@@ -633,7 +654,8 @@ module.exports = {
   reapStaleConnections,
   registrationBacklog,
   noteDeviceDisconnect,
-  _resetBacklogForTests: ({ boot = false } = {}) => { pause = null; rearmed = true; recentDrops = []; bootChecked = !boot; calmConnected = 0; },
+  _resetBacklogForTests: ({ boot = false } = {}) => { setStormPing(false); pause = null; rearmed = true; recentDrops = []; bootChecked = !boot; calmConnected = 0; },
+  _setIoForTests: (io) => { _io = io; },
   _BACKLOG: { MASS_MIN, MASS_SHARE, MASS_WINDOW_MS, BACKLOG_MAX_MS, bootAt },
   _heartbeatTickForTests: (io, deviceNs) => heartbeatTick(io, deviceNs),
   registerConnection,
