@@ -69,7 +69,10 @@ document, loaded with the same null base URL (so the bundle's origin, storage an
 exactly as before), in the hidden second WebView. The change then swaps the two WebViews, so the
 bundle appears complete instead of building up on screen after a black frame. A bundle is a whole
 page that may hold its own clips, which is why it waits for "Images and videos" and is not built on
-"Images only".
+"Images only". It also needs memory to spare, checked before every bundle: on a low-RAM device, when
+the system reports low memory, or with less than 350 MB free, the bundle loads the old way, at the
+moment it is shown. When the system asks the player to give memory back, a bundle built ahead is
+dropped first.
 
 The page runs while it waits, hidden. A bundle that wants to start something at the moment it is
 shown can listen for `screentinker:show` on `window`; a bundle that ignores it simply keeps running

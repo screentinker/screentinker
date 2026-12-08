@@ -343,6 +343,13 @@ class MediaPlayerManager(
         Log.i("MediaPlayerManager", "Building the next HTML bundle ahead: $key")
     }
 
+    /** A bundle built ahead is dropped and its WebView freed (memory pressure); a slide stays. */
+    fun dropBundleSpare() {
+        if (spareBundleToken == null) return
+        Log.i("MediaPlayerManager", "Memory is low: dropping the HTML bundle built ahead")
+        dropSpare(destroy = true)
+    }
+
     /** Forget the page being built; [destroy] also frees the second WebView (stage off, release). */
     fun dropSpare(destroy: Boolean = false) {
         val wv = spareWebView

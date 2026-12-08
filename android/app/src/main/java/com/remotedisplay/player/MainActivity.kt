@@ -2105,7 +2105,7 @@ class MainActivity : AppCompatActivity() {
         // An HTML bundle is built ahead like a slide, but only on "Images and videos": a bundle is a
         // whole page that may hold its own clips, so it costs what a warmed video costs.
         if (next.mimeType == ItemTiming.BUNDLE_MIME) {
-            if (!P.warmsVideo(eff) || !bundleCache.isCached(next.contentId, next.contentRev)) { mediaPlayer.dropSpare(); return }
+            if (!bundleAheadAllowed(eff) || !bundleCache.isCached(next.contentId, next.contentRev)) { mediaPlayer.dropSpare(); return }
             val key = bundleKey(next)
             // A render is several MB: read it off the main thread, so the item on screen keeps playing.
             Thread {
@@ -2113,7 +2113,7 @@ class MainActivity : AppCompatActivity() {
                 handler.post {
                     // Only if it is still what comes next, on a stage that still builds bundles ahead.
                     val still = playlistController.peekNextItem()?.let { it.mimeType == ItemTiming.BUNDLE_MIME && bundleKey(it) == key } == true
-                    if (doc != null && still && P.warmsVideo(P.effective(preloadStage))) mediaPlayer.prerenderBundle(doc.second, doc.first)
+                    if (doc != null && still && bundleAheadAllowed(P.effective(preloadStage))) mediaPlayer.prerenderBundle(doc.second, doc.first)
                 }
             }.start()
             return
@@ -2126,6 +2126,25 @@ class MainActivity : AppCompatActivity() {
             next.mimeType.startsWith("image/") && !(next.imageAsVideoRevision > 0L && next.transition == null) -> mediaPlayer.preloadImage(file)
             P.warmsVideo(eff) && MediaKind.playsAsClip(next.mimeType) -> mediaPlayer.preloadVideo(file)
         }
+    }
+
+    // PreloadPolicy.buildsBundleAhead with this device's memory now.
+    private fun bundleAheadAllowed(eff: com.remotedisplay.player.player.PreloadPolicy.Stage): Boolean {
+        val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo()
+        try { am?.getMemoryInfo(mi) } catch (_: Throwable) {}
+        val ok = com.remotedisplay.player.player.PreloadPolicy.buildsBundleAhead(eff, am?.isLowRamDevice == true, mi.lowMemory, mi.availMem)
+        if (!ok && com.remotedisplay.player.player.PreloadPolicy.warmsVideo(eff)) {
+            Log.i("MainActivity", "Not building the next HTML bundle ahead: ${mi.availMem / (1024 * 1024)} MB free${if (mi.lowMemory) ", low memory" else ""}")
+        }
+        return ok
+    }
+
+    // The system is short of memory: a bundle built ahead is the first thing to give back.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::mediaPlayer.isInitialized) mediaPlayer.dropBundleSpare()
     }
 
     // A widget's render URL without the fragment: what playItem loads, and what a slide built ahead is matched by.
