@@ -492,6 +492,7 @@ Public, rate-limited (10/min per address):
 | No code on the screen | The code is off for this screen, the workspace switch is off, someone is sharing, or the screen's player cannot show a share (see the table). |
 | *"One share can reach at most N screens"* | Pick fewer screens, or raise `SCREEN_SHARE_MAX_TARGETS` for sharers on a wired uplink. |
 | Some screens of a group were skipped | They cannot take a share now (player without a receiver, offline, busy); the toast names them. |
+| A share from a high-resolution screen (Retina Mac, 4K) stays on *"Connecting"* on a TV | Fixed: a browser screen share is sent at most 1920x1080 (the browser scales a bigger capture down), because many TV hardware decoders stop at 1080p (a Sony BRAVIA's VP8 decoder fails above 1920x1088). On an older server, share a smaller window or from a 1080p display. |
 | A Raspberry Pi share stutters with video | The Pi decodes the share in software (QtWebEngine has no H.264, so it is VP8/VP9). Slides are fine; share a lower resolution or a window for video. |
 | No sound | Tick **Include sound** *and* choose "Share tab audio"/"Share system audio" in the browser's picker (Chrome/Edge). |
 
