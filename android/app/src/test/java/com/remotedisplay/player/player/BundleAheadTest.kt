@@ -74,6 +74,8 @@ class BundleAheadTest {
             "<script>new Audio('a.mp3').play()</script>",
             "<script>var c=new (window.AudioContext||window.webkitAudioContext)()</script>",
             "<script>speechSynthesis.speak(u)</script>",
+            "<script>navigator.mediaDevices.getUserMedia({video:true})</script>",
+            "<script>var ms=new MediaSource()</script>",
             "<script>document.createElement('video')</script>",
             "<script>document.createElement( \"iframe\" )</script>",
         ).forEach { assertTrue(it, BundleAhead.holdsMedia(it)) }

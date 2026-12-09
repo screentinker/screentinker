@@ -59,7 +59,7 @@ object BundleAhead {
      * anything. Pure; called off the main thread, the document is several MB.
      */
     private val MEDIA = Regex(
-        "<\\s*(video|audio|iframe|embed|object)\\b|new\\s+Audio\\s*\\(|AudioContext|speechSynthesis|" +
+        "<\\s*(video|audio|iframe|embed|object)\\b|new\\s+Audio\\s*\\(|AudioContext|speechSynthesis|getUserMedia|MediaSource|" +
             "createElement\\s*\\(\\s*['\"](video|audio|iframe)['\"]",
         RegexOption.IGNORE_CASE,
     )
