@@ -68,8 +68,7 @@ On "Images and videos", Android builds the next HTML bundle the way it shows one
 document, loaded with the same null base URL (so the bundle's origin, storage and requests behave
 exactly as before), in the hidden second WebView. The change then swaps the two WebViews, so the
 bundle appears complete instead of building up on screen after a black frame. A bundle is a whole
-page that may hold its own clips, which is why it waits for "Images and videos" and is not built on
-"Images only". It also needs memory to spare, checked before every bundle: on a low-RAM device, when
+page, which is why it waits for "Images and videos" and is not built on "Images only". It also needs memory to spare, checked before every bundle: on a low-RAM device, when
 the system reports low memory, or with less than 350 MB free, the bundle loads the old way, at the
 moment it is shown. When the system asks the player to give memory back, a bundle built ahead is
 dropped first.
@@ -83,11 +82,13 @@ comes up, the player shows the built page without reading the bundle from the ca
 it once the page has drawn its first frame; a page that has not drawn yet keeps the item before it on
 screen for at most a second, then is shown as it is.
 
-The page runs while it waits, hidden. A bundle that wants to start something at the moment it is
-shown can listen for `screentinker:show` on `window`; a bundle that ignores it simply keeps running
-as before. Its skip bridge (#649) only counts once it is shown. A bundle that is not cached yet, or
-that failed to load, is never swapped in: the item loads the normal way. A playlist that shows the
-same bundle again keeps the page on screen as it always did.
+The page runs while it waits, hidden, so a bundle that can play sound or video of its own (a
+`<video>`, `<audio>`, `<iframe>`, `<embed>` or `<object>`, or audio started from script) is not built
+ahead: it loads the normal way, when it is shown. A skip it asks for while hidden (#649, for example
+"nothing to show" at load) is kept and done the moment it is shown. While the player waits for a
+page to draw, a video on screen holds its frame and its end no longer moves the playlist on. A
+bundle that is not cached yet, or that failed to load, is never swapped in: the item loads the
+normal way. A playlist that shows the same bundle again keeps the page on screen as it always did.
 
 ## Other players
 
