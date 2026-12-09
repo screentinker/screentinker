@@ -84,7 +84,8 @@ screen for at most a second, then is shown as it is.
 
 The page runs while it waits, hidden, so a bundle that can play sound or video of its own (a
 `<video>`, `<audio>`, `<iframe>`, `<embed>` or `<object>`, or audio started from script) is not built
-ahead: it loads the normal way, when it is shown. A skip it asks for while hidden (#649, for example
+ahead: it loads the normal way, when it is shown. As a safety net behind that check, a page built
+ahead may not start media on its own until it is shown. A skip it asks for while hidden (#649, for example
 "nothing to show" at load) is kept and done the moment it is shown. While the player waits for a
 page to draw, a video on screen holds its frame and its end no longer moves the playlist on. A
 bundle that is not cached yet, or that failed to load, is never swapped in: the item loads the

@@ -330,6 +330,7 @@ class MediaPlayerManager(
         spareFailed = false
         spareBundle.clear()
         BundleAhead.clear()
+        wv.settings.mediaPlaybackRequiresUserGesture = false   // as every page on screen (a bundle spare set it)
         wv.visibility = android.view.View.INVISIBLE
         wv.loadUrl(base + holdFragment)
         Log.i("MediaPlayerManager", "Building the next slide ahead: $base")
@@ -353,6 +354,9 @@ class MediaPlayerManager(
         spareBase = base
         spareFailed = false
         spareBundle.build(token, key)
+        // A safety net behind holdsMedia: while hidden, nothing on this page may start playing on its
+        // own. Lifted when it is shown (swapInSpareBundle); a page only ever gets that gesture then.
+        wv.settings.mediaPlaybackRequiresUserGesture = true
         wv.visibility = android.view.View.INVISIBLE
         // Installed before the load, so it applies to this document.
         wv.addJavascriptInterface(BundleSkipBridge(), BundleSkip.BRIDGE)
@@ -412,7 +416,8 @@ class MediaPlayerManager(
         if (!BundleAhead.served(token)) { dropSpare(); return null }
         if (spareWebView == null || youtubeWebView == null) return null
         val revealed = spareBundle.reveal()
-        swapViews() ?: return null
+        val shown = swapViews() ?: return null
+        shown.settings.mediaPlaybackRequiresUserGesture = false   // on screen: as every page (prerenderBundle)
         bundleBridgeInstalled = true   // prerenderBundle installed it on this view
         Log.i("MediaPlayerManager", "Showing the HTML bundle built ahead: $key")
         return revealed
