@@ -50,6 +50,17 @@ test('a sheet becomes sections by its headers, with several prices and sold-out 
   assert.equal(s[1].items.length, 1);
 });
 
+test('size price columns keep the sheet\'s order, so each price sits under its label', () => {
+  // A sheet laid out Item | Small | Large with price columns "Small, Large", as the editor
+  // suggests. Sorted by name the columns came out Large, Small: the large price under "Small".
+  const tab = require('../lib/data-sources/tabular');
+  const sheet = (rows) => tab.flattenTable(tab.rowsToTable(rows, { headerRow: true }));
+  const sizes = menu.sectionsFromData(sheet([['Section', 'Item', 'Small', 'Medium', 'Large'], ['Coffee', 'Latte', '3', '3.5', '4.5']]));
+  assert.deepEqual(sizes[0].items[0].prices, ['3', '3.5', '4.5']);
+  const wine = menu.sectionsFromData(sheet([['Item', 'Glass', 'Bottle'], ['House red', '6', '24']]));
+  assert.deepEqual(wine[0].items[0].prices, ['6', '24'], 'the editor\'s Glass, Bottle preset');
+});
+
 test('rendering escapes every string and drops unsafe image URLs', () => {
   const html = menu.renderMenuBoard({
     title: '<img src=x onerror=alert(1)>', footer: '"quoted" & <b>',
