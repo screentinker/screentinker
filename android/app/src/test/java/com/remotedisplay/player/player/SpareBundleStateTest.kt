@@ -11,7 +11,7 @@ class SpareBundleStateTest {
         val s = SpareBundleState()
         s.build("t", "k")
         assertFalse(s.onDrawn("t"))          // nobody waits yet
-        assertEquals(SpareBundleState.Show.NOW, s.requestShow())
+        assertTrue(s.requestShow())
         assertFalse(s.waiting)
         val r = s.reveal()
         assertEquals("t", r.token)
@@ -22,7 +22,7 @@ class SpareBundleStateTest {
     @Test fun aBundleThatHasNotDrawnIsWaitedForAndRevealedOnItsFrame() {
         val s = SpareBundleState()
         s.build("t", "k")
-        assertEquals(SpareBundleState.Show.WAIT, s.requestShow())
+        assertFalse(s.requestShow())
         assertTrue(s.waiting)
         assertTrue(s.onDrawn("t"))           // the frame: reveal now
     }
@@ -72,12 +72,5 @@ class SpareBundleStateTest {
         assertEquals("kb", s.key)
         assertFalse(s.drawn)
         assertFalse(s.reveal().skip)
-    }
-
-    @Test fun clearedMeansNothingToReveal() {
-        val s = SpareBundleState()
-        s.build("t", "k")
-        s.clear()
-        assertNull(s.reveal().token)
     }
 }

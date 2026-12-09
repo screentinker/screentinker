@@ -545,6 +545,12 @@ class MainActivity : AppCompatActivity() {
             // #649: the bundle on screen asked to be skipped.
             onBundleSkip = { reason -> playlistController.onBundleSkip(reason) }
         )
+        // A bundle built ahead that waited to draw and was dropped meanwhile loads the normal way.
+        mediaPlayer.onBundleAheadLost = { lost ->
+            playlistController.currentItem?.let { cur ->
+                if (cur.mimeType == ItemTiming.BUNDLE_MIME && bundleKey(cur) == lost) loadBundle(cur)
+            }
+        }
         playlistController.onBundleLog = { msg -> Log.i("BundleSkip", msg); wsService?.sendLog("bundle", "info", msg) }
         playlistController.onPlaySkipped = { item, elapsedMs ->
             wsService?.sendPlaySkipped(item.contentId.ifEmpty { item.widgetId ?: "" }, item.filename, elapsedMs)
@@ -2136,35 +2142,18 @@ class MainActivity : AppCompatActivity() {
         val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
         val mi = android.app.ActivityManager.MemoryInfo()
         try { am?.getMemoryInfo(mi) } catch (_: Throwable) {}
-        val ok = com.remotedisplay.player.player.PreloadPolicy.buildsBundleAhead(eff, am?.isLowRamDevice == true, mi.lowMemory, mi.availMem)
-        // Logged when it changes, not on every preload while memory stays short.
-        if (com.remotedisplay.player.player.PreloadPolicy.warmsVideo(eff) && ok == bundleAheadRefused) {
-            bundleAheadRefused = !ok
-            if (ok) Log.i("MainActivity", "Building HTML bundles ahead again: ${mi.availMem / (1024 * 1024)} MB free")
-            else Log.i("MainActivity", "Not building HTML bundles ahead: ${mi.availMem / (1024 * 1024)} MB free${if (mi.lowMemory) ", low memory" else ""}")
-        }
-        return ok
+        return com.remotedisplay.player.player.PreloadPolicy.buildsBundleAhead(eff, am?.isLowRamDevice == true, mi.lowMemory, mi.availMem)
     }
-    private var bundleAheadRefused = false
 
-    /*
-     * The system is short of memory: a bundle built ahead is the first thing to give back. RUNNING_LOW
-     * and RUNNING_CRITICAL while in front; BACKGROUND and up once the screen is not ours (nothing to
-     * show it on anyway). From API 34 the RUNNING_* levels are not delivered, so there the check
-     * before every bundle (bundleAheadAllowed) and onLowMemory are what hold.
-     */
+    // The system is short of memory: a bundle built ahead is the first thing to give back. Not on
+    // UI_HIDDEN (that is no shortage). From API 34 the RUNNING_* levels are not delivered; there
+    // the memory check before every bundle (bundleAheadAllowed) is what holds.
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        val short = level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-        if (short && ::mediaPlayer.isInitialized) mediaPlayer.dropBundleSpare()
-    }
-
-    override fun onLowMemory() {
-        super.onLowMemory()
-        if (::mediaPlayer.isInitialized) mediaPlayer.dropBundleSpare()
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+            level != android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN &&
+            ::mediaPlayer.isInitialized) mediaPlayer.dropBundleSpare()
     }
 
     // A widget's render URL without the fragment: what playItem loads, and what a slide built ahead is matched by.
@@ -2296,17 +2285,6 @@ class MainActivity : AppCompatActivity() {
         playFile(item, file)
     }
 
-    /**
-     * Play an HTML bundle: the server's flattened document, from disk when we have it.
-     *
-     * ⚠️ CACHE FIRST, AND SYNCHRONOUSLY, because this is the offline path. A cached render is shown
-     * immediately on the main thread — no fetch, no await, nothing that can fail with the WAN down.
-     * Only a MISS goes to the network, and it does so on a background thread so a slow or dead
-     * server cannot stall playback; the item advances on its timer either way (ItemTiming).
-     *
-     * The last-resort fallback loads the URL directly. That path cannot work offline, but it is
-     * strictly better than a black screen on a player whose cache was evicted while online.
-     */
     // #660: the cache holds the plain document; a see-through item gets the server's style added
     // here, and its own key so the same bundle shown plain is not reused for it.
     private fun bundleKey(item: PlaylistItem): String =
@@ -2321,15 +2299,20 @@ class MainActivity : AppCompatActivity() {
         return bundleKey(item) to bundleLook(item, cached)
     }
 
+    /**
+     * Play an HTML bundle: the server's flattened document, from disk when we have it.
+     *
+     * ⚠️ CACHE FIRST, AND SYNCHRONOUSLY, because this is the offline path. A cached render is shown
+     * immediately on the main thread — no fetch, no await, nothing that can fail with the WAN down.
+     * Only a MISS goes to the network, and it does so on a background thread so a slow or dead
+     * server cannot stall playback; the item advances on its timer either way (ItemTiming).
+     *
+     * The last-resort fallback loads the URL directly. That path cannot work offline, but it is
+     * strictly better than a black screen on a player whose cache was evicted while online.
+     */
     private fun playBundle(item: PlaylistItem) {
-        val key = bundleKey(item)
-        // Built ahead: nothing to read. If it waited to draw and was dropped meanwhile, load it now.
-        mediaPlayer.onBundleAheadLost = { lost ->
-            playlistController.currentItem?.let { cur ->
-                if (cur.mimeType == ItemTiming.BUNDLE_MIME && bundleKey(cur) == lost) loadBundle(cur)
-            }
-        }
-        if (mediaPlayer.showBundleAhead(key)) {
+        // Built ahead: nothing to read.
+        if (mediaPlayer.showBundleAhead(bundleKey(item))) {
             wsService?.sendPlaybackState(item.contentId, 0f)
             return
         }

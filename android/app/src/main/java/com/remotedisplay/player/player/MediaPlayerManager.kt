@@ -141,9 +141,7 @@ class MediaPlayerManager(
         fun skip(token: String?, reason: String?) {
             mainHandler.post {
                 if (bundleMount.accepts(token, mountGeneration) && currentType == MediaType.WIDGET) onBundleSkip(reason)
-                else if (spareBundle.onSkipWhileHidden(token, reason)) {
-                    Log.i("MediaPlayerManager", "The HTML bundle built ahead asked to skip while hidden; it is skipped when shown")
-                }
+                else spareBundle.onSkipWhileHidden(token, reason)
             }
         }
     }
@@ -414,7 +412,6 @@ class MediaPlayerManager(
         if (spareBase != BUNDLE_SPARE_PREFIX + key || spareFailed) return null
         // Still the empty stub (its document not fetched yet): the old way is the faster one now.
         if (!BundleAhead.served(token)) { dropSpare(); return null }
-        if (spareWebView == null || youtubeWebView == null) return null
         val revealed = spareBundle.reveal()
         val shown = swapViews() ?: return null
         shown.settings.mediaPlaybackRequiresUserGesture = false   // on screen: as every page (prerenderBundle)
@@ -1078,7 +1075,7 @@ class MediaPlayerManager(
         if (spareBase != BUNDLE_SPARE_PREFIX + key || spareFailed || !BundleAhead.served(token)) return false
         if (currentType == MediaType.WIDGET && key == currentWidgetUrl) return false
         val gen = ++mountGeneration
-        if (spareBundle.requestShow() == SpareBundleState.Show.NOW) return revealBundleAhead(key, gen, afterWait = false)
+        if (spareBundle.requestShow()) return revealBundleAhead(key, gen, afterWait = false)
         /*
          * Written but not drawn yet: what is on screen stays until the page has drawn, for at most
          * AHEAD_DRAW_WAIT_MS. Then it is shown as it is, which is still further along than a load
@@ -1088,7 +1085,7 @@ class MediaPlayerManager(
          */
         Log.i("MediaPlayerManager", "Waiting for the HTML bundle built ahead to draw: $key")
         aheadGeneration = gen
-        if (currentType == MediaType.VIDEO) try { exoPlayer?.playWhenReady = false } catch (_: Throwable) {}
+        if (currentType == MediaType.VIDEO) exoPlayer?.playWhenReady = false
         val timeout = Runnable {
             aheadTimeout = null
             if (gen == mountGeneration && spareBundle.waiting) revealBundleAhead(key, gen, afterWait = true)
@@ -1166,7 +1163,6 @@ class MediaPlayerManager(
             youtubeWebView?.visibility = android.view.View.VISIBLE
             return
         }
-        if (showBundleAhead(key)) return
         mountGeneration++
         stopLiveInputIfPlaying()
         Log.i("MediaPlayerManager", "Showing HTML bundle: $key (${html.length} chars)")

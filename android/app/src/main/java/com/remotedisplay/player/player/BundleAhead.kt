@@ -80,7 +80,7 @@ object BundleAhead {
     /**
      * The document for the stub's fetch of [id], or null (answered 404, and the bundle then loads
      * the normal way). Served once: the WebView has its own copy from then on. Blocks until the
-     * worker has built it, at most WAIT_SECONDS. Pure apart from the shared slot, so it is tested.
+     * worker has built it, at most WAIT_SECONDS.
      */
     fun answer(id: String?): ByteArray? {
         val d = doc.get() ?: return null

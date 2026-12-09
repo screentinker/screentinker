@@ -44,10 +44,8 @@ class SpareBundleState {
         return true
     }
 
-    enum class Show { NOW, WAIT }
-
-    /** The bundle came up: shown now when it has drawn, else it waits for its frame (or the timeout). */
-    fun requestShow(): Show = if (drawn) Show.NOW else { waiting = true; Show.WAIT }
+    /** The bundle came up: true to show it now (it has drawn), else it waits for its frame (or the timeout). */
+    fun requestShow(): Boolean = drawn.also { if (!it) waiting = true }
 
     /** The wait ends without a reveal (the player moved on, stopped, or dropped the page). */
     fun cancelWait() { waiting = false }
