@@ -50,7 +50,7 @@
   },
   "optionalDependencies": {
     "better-sqlite3": "13.0.3",
-    "puppeteer-core": "^25.19.0"
+    "puppeteer-core": "^26.0.0"
   },
   "devDependencies": {
     "acorn": "^8.19.0",
