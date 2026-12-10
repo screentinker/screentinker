@@ -709,12 +709,17 @@ export async function render(container) {
 
   // Loaded alongside the decks so the photo picker has something in it. Failure is not fatal:
   // a deck without its image list is still perfectly editable, and every other control works.
-  if (state.contentIndex === null) {
-    await loadContent();
-    // #1068: a kind with more files than getAllContent lists says so, once, instead of looking complete.
-    if (state.contentTruncated && state.contentTruncated.length) {
-      showToast(t('content.list_truncated', { n: Math.min(...state.contentTruncated) }), 'info');
-    }
+  /*
+   * ⚠️ ON EVERY VISIT, NOT ONCE PER PAGE LOAD (#1148). This used to load only while the index was
+   * still null, and nothing ever cleared it: open Slides, go to Content and upload a logo, come back,
+   * and the logo was missing from every picker until a browser refresh. Other images were there, so
+   * it looked like something was wrong with that one file.
+   */
+  const firstLoad = state.contentIndex === null;
+  await loadContent();
+  // #1068: a kind with more files than getAllContent lists says so, once, instead of looking complete.
+  if (firstLoad && state.contentTruncated && state.contentTruncated.length) {
+    showToast(t('content.list_truncated', { n: Math.min(...state.contentTruncated) }), 'info');
   }
   if (!FONT_CATALOGUE.length) await loadFonts();
   if (stale()) return;
@@ -728,7 +733,12 @@ export async function render(container) {
     return;
   }
   if (stale()) return;
-  if (state.deck) return renderEditor(container);
+  if (state.deck) {
+    renderEditor(container);
+    // The refresh above replaced the index, which drops the files this deck uses beyond the list (#1068).
+    loadDeckContent(container).catch(() => {});
+    return;
+  }
   // 3.0 accessibility: "Open the editor" from the Accessibility page lands on #/slides?deck=<id>.
   const want = new URLSearchParams((window.location.hash.split('?')[1]) || '').get('deck');
   if (want && state.decks.some((d) => d.id === want)) return openDeck(container, want);
@@ -4081,17 +4091,25 @@ async function loadContent() {
      */
     const [lists, folders] = await Promise.all([
       Promise.all(['image', 'video', 'audio'].map((type) =>
-        api.getAllContent({ type }).catch(() => ({ items: [], truncated: false })))),
+        api.getAllContent({ type }).catch(() => null))),
       // The media pickers browse by the Content library's folders. Without them they are still a
       // searchable list, so a failure here is not fatal either.
       api.getFolders().catch(() => []),
     ]);
+    /*
+     * #1148: this runs on every visit now, so a refresh that fails keeps the list from the last one
+     * instead of emptying pickers that worked a moment ago. With no list yet, a failed kind is empty.
+     */
+    if (lists.some((l) => l === null) && Array.isArray(state.contentIndex)) return;
     state.contentFolders = Array.isArray(folders) ? folders : [];
+    for (let i = 0; i < lists.length; i++) if (!lists[i]) lists[i] = { items: [], truncated: false };
     state.contentTruncated = lists.filter((l) => l.truncated).map((l) => l.items.length);
     state.contentIndex = lists
       .flatMap((l) => (Array.isArray(l.items) ? l.items : []))
       .map(indexRow);
-  } catch (e) { state.contentIndex = []; state.contentTruncated = []; }
+  } catch (e) {
+    if (!Array.isArray(state.contentIndex)) { state.contentIndex = []; state.contentTruncated = []; }
+  }
 }
 
 function indexRow(c) {
