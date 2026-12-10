@@ -156,9 +156,20 @@ test('the same slug in another organization shows that organization\'s calendar 
 });
 
 test('a calendar change moves the widget\'s revision; an unchanged sync does not', async () => {
-  const before = sqlite.prepare('SELECT updated_at FROM widgets WHERE id = ?').get(W.a).updated_at;
-  let r = await api(U.a, 'POST', `/api/data-sources/${DS.a}/refresh`);
-  assert.equal(r.status, 200, r.text);
+  // A sync labels events "Today" / "Tomorrow", so two syncs either side of midnight really do
+  // differ (CI once ran this at 00:00:00 UTC). Sync once to catch up, then compare a second sync
+  // straight after; if a midnight still falls between the two, try once more. A sync that always
+  // reports a change still fails.
+  let before;
+  let r;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    r = await api(U.a, 'POST', `/api/data-sources/${DS.a}/refresh`);
+    assert.equal(r.status, 200, r.text);
+    before = sqlite.prepare('SELECT updated_at FROM widgets WHERE id = ?').get(W.a).updated_at;
+    r = await api(U.a, 'POST', `/api/data-sources/${DS.a}/refresh`);
+    assert.equal(r.status, 200, r.text);
+    if (r.json.changed === false) break;
+  }
   assert.equal(r.json.changed, false);
   assert.equal(sqlite.prepare('SELECT updated_at FROM widgets WHERE id = ?').get(W.a).updated_at, before);
   // Back-date so the bump is visible within the same second.
