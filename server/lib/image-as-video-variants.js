@@ -13,7 +13,8 @@
  * reaches the server process. One conversion runs at a time.
  *
  * ONLY MAKE A COPY WHEN IT CAN HELP:
- *   - the source is a local image larger than FHD on either axis and no larger than 8192px per axis;
+ *   - the source is a local image larger than FHD on either axis, no larger than 8192px per axis,
+ *     and small enough for the conversion's image decoder (see MAX_SOURCE_PIXELS);
  *   - the device declares playback.image_as_video, has a native video plane and a display
  *     larger than FHD; its UI render surface is smaller than the source or its size is unreported;
  *     the item is full-screen, landscape and outside a wall or transition;
@@ -36,12 +37,27 @@ const crypto = require('node:crypto');
 const { db } = require('../db/database');
 const config = require('../config');
 const videoVariants = require('./video-variants');
+const { MAX_DECODE_PIXELS } = require('./image-ops-core');
 
 const CAPABILITY = 'playback.image_as_video';
 const FILE_RE = /^saiv_[a-f0-9]{20}_[a-f0-9]{12}\.mp4$/;
 const MAX_SOURCE_DIMENSION = 8192;
+/*
+ * The conversion decodes the source with readImage (lib/image-ops-core), so an image it cannot decode
+ * would only queue, fail and show "Unavailable" for good. Two limits apply:
+ *   - every format: readImage refuses more than MAX_DECODE_PIXELS (~52 MP) before decoding;
+ *   - JPEG: jpeg-js refuses once its own allocation count passes 512 MB (its default; Jimp does not
+ *     change it). Measured with jpeg-js 0.4, that count is about 10 bytes per pixel for greyscale,
+ *     14.5 for 4:2:0 (what cameras and phones write), 22 for 4:4:4 and 28 for CMYK, plus the file
+ *     itself. 15 per pixel admits 4:2:0 photos up to ~35.8 MP (e.g. 7300x4900); a 4:4:4 or CMYK JPEG
+ *     between ~19 and ~36 MP still fails, but uploads measure dimensions with the same decoder, so
+ *     such a file usually has no width or height and is never eligible in the first place.
+ */
+const MAX_SOURCE_PIXELS = MAX_DECODE_PIXELS;
+const MAX_JPEG_SOURCE_PIXELS = Math.floor((512 * 1024 * 1024) / 15);
 const IMAGE_CLIP_DURATION_SEC = 1;
-const ENCODER_REVISION = 6; // 6: own still encoder, fitted to 3840x2160 (5 and earlier: ffmpeg x264 at source size)
+// Bump when the encoder's output changes.
+const ENCODER_REVISION = 6;
 const jobs = new Set();
 const running = new Map();
 let timer = null;
@@ -52,14 +68,17 @@ let encodeFn = null;
 
 // ---------------------------------------------------------------- eligibility and revision
 
-/** Only local, decodable stills that exceed FHD and remain within the encoder's dimension limit. */
+/** Only local, decodable stills that exceed FHD and remain within the encoder's and decoder's limits. */
 function isEligibleImage(content) {
   const width = Number(content && content.width);
   const height = Number(content && content.height);
-  return !!content && /^image\//i.test(String(content.mime_type || '')) &&
+  const mime = String((content && content.mime_type) || '');
+  const maxPixels = /^image\/(jpeg|jpg|pjpeg)$/i.test(mime) ? MAX_JPEG_SOURCE_PIXELS : MAX_SOURCE_PIXELS;
+  return !!content && /^image\//i.test(mime) &&
     !!content.filepath && !content.remote_url &&
     (width > 1920 || height > 1080) &&
-    width <= MAX_SOURCE_DIMENSION && height <= MAX_SOURCE_DIMENSION;
+    width <= MAX_SOURCE_DIMENSION && height <= MAX_SOURCE_DIMENSION &&
+    width * height <= maxPixels;
 }
 
 function sourceRevision(content) {
