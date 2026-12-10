@@ -689,7 +689,19 @@ function encodeStill({ width, height, y, u, v, qp = 14 }) {
   s.u(1, 0);               // nal_hrd_parameters_present_flag
   s.u(1, 0);               // vcl_hrd_parameters_present_flag
   s.u(1, 0);               // pic_struct_present_flag
-  s.u(1, 0);               // bitstream_restriction_flag
+  // bitstream_restriction: state what the stream really does. Without it a decoder must assume the
+  // level's worst case: up to 5 frames reordered at 4K (Level 5.1's DPB), which a decoder that
+  // follows the output process literally holds before showing the first one (5 s at 1 fps), and
+  // limits on picture and macroblock size (half the raw picture, 3200 bits per macroblock) that a
+  // noisy or finely detailed picture can exceed, since this encoder has no I_PCM fallback.
+  s.u(1, 1);               // bitstream_restriction_flag
+  s.u(1, 0);               // motion_vectors_over_pic_boundaries_flag: every vector is zero (P_Skip)
+  s.ue(0);                 // max_bytes_per_pic_denom: no limit
+  s.ue(0);                 // max_bits_per_mb_denom: no limit
+  s.ue(0);                 // log2_max_mv_length_horizontal: all vectors are (0,0)
+  s.ue(0);                 // log2_max_mv_length_vertical
+  s.ue(0);                 // max_num_reorder_frames: output order = decode order
+  s.ue(1);                 // max_dec_frame_buffering: one reference, the previous picture
   s.trailing();
   const sps = nal(3, 7, s.bytes());
 
