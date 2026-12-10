@@ -141,6 +141,27 @@ test('parameters are Constrained Baseline with a level that fits the size, and c
   assert.throws(() => encodeStill({ width: 63, height: 32, y: new Uint8Array(1), u: new Uint8Array(1), v: new Uint8Array(1) }), /even/);
 });
 
+test('the SPS states its real limits in VUI bitstream_restriction, so strict decoders hold no frames', { skip: !FFMPEG && 'ffmpeg not installed' }, () => {
+  const file = path.join(tmp, 'vui.h264');
+  fs.writeFileSync(file, annexB(encodeStill({ ...picture(64, 32), qp: 20 }), 2));
+  // trace_headers logs every parsed syntax element as "<bit offset> <name> <bits> = <value>".
+  const trace = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'info', '-i', file,
+    '-c', 'copy', '-bsf:v', 'trace_headers', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  const field = (name) => {
+    const m = new RegExp(`\\s${name}\\s+\\S+\\s+=\\s+(\\d+)`).exec(trace);
+    assert.ok(m, `${name} not in the trace`);
+    return Number(m[1]);
+  };
+  assert.equal(field('bitstream_restriction_flag'), 1);
+  assert.equal(field('motion_vectors_over_pic_boundaries_flag'), 0);
+  assert.equal(field('max_bytes_per_pic_denom'), 0);
+  assert.equal(field('max_bits_per_mb_denom'), 0);
+  assert.equal(field('log2_max_mv_length_horizontal'), 0);
+  assert.equal(field('log2_max_mv_length_vertical'), 0);
+  assert.equal(field('max_num_reorder_frames'), 0);
+  assert.equal(field('max_dec_frame_buffering'), 1);
+});
+
 // ------------------------------------------------------------------ MP4 + conversion
 
 test('the MP4 is fast-start, indexes every sample, and plays as a still of the requested length', { skip: !FFMPEG && 'ffmpeg not installed' }, () => {
