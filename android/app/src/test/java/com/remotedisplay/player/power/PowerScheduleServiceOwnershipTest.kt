@@ -85,7 +85,7 @@ class PowerScheduleServiceOwnershipTest {
         assertTrue(service.contains("private fun wakePanel(bringToFront: Boolean"))
         assertTrue(
             "the service must relaunch MainActivity on a wake, whether or not one is attached",
-            service.contains("wake: started MainActivity to turn the screen on (attached=\$attached)")
+            service.contains("wake: started MainActivity to turn the screen on (attached=\$attached, screenOn=\$screenOn)")
         )
         assertTrue(
             "a scheduled edge must ask for the relaunch",

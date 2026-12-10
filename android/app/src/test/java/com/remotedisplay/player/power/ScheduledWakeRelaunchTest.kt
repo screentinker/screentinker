@@ -36,7 +36,11 @@ class ScheduledWakeRelaunchTest {
     @Test
     fun everyWakeStartsTheActivityEvenWhenOneIsAttached() {
         val wake = body(src("service/WebSocketService.kt"), "private fun wakePanel(")
-        assertTrue("the relaunch must not be limited to 'no Activity attached'", !wake.contains("bringToFront && !attached"))
+        assertTrue("the relaunch must not be limited to 'no Activity attached'", !wake.contains("bringToFront && !attached)"))
+        // ...but a reconnect re-applies "on" with the screen already lit: that must not pull the
+        // player over Settings. Only a screen still off after the wake lock gets the relaunch.
+        assertTrue("relaunch when nothing is attached OR the screen is still off", wake.contains("if (bringToFront && (!attached || !screenOn))"))
+        assertTrue("screenOn is the PowerManager's", wake.contains(".isInteractive"))
         assertTrue("it starts MainActivity", wake.contains("startActivity(Intent(this@WebSocketService, MainActivity::class.java)"))
         assertTrue("as a wake", wake.contains("putExtra(MainActivity.EXTRA_WAKE, true)"))
         assertTrue("and checks that the screen really came on", wake.contains("checkWoke()"))

@@ -1267,14 +1267,21 @@ class WebSocketService : Service() {
              * a no-op: the Kogan Google TV report, 2026-12. Starting it (singleTask: onNewIntent) is
              * a new launch, and it also puts the player back in front of the Google TV launcher.
              * A device-owner app may start an Activity from the background.
+             *
+             * ⚠️ BUT ONLY WHEN THE SCREEN IS STILL OFF (or nothing is attached). The schedule
+             * re-applies "on" on EVERY socket reconnect (applyNow(force = true)), on every Android
+             * screen, schedule or not. Starting the Activity there unconditionally pulled the player
+             * over Settings or a setup screen someone was using. Where the wake lock worked, the
+             * screen is already on here and there is nothing to fix.
              */
-            if (bringToFront) {
+            val screenOn = try { (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive } catch (_: Throwable) { false }
+            if (bringToFront && (!attached || !screenOn)) {
                 try {
                     startActivity(Intent(this@WebSocketService, MainActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         putExtra(MainActivity.EXTRA_WAKE, true)
                     })
-                    Log.i("WebSocketService", "wake: started MainActivity to turn the screen on (attached=$attached)")
+                    Log.i("WebSocketService", "wake: started MainActivity to turn the screen on (attached=$attached, screenOn=$screenOn)")
                 } catch (e: Throwable) { Log.e("WebSocketService", "wake relaunch: ${e.message}") }
             }
             handler.postDelayed({ checkWoke() }, WAKE_VERIFY_MS)
