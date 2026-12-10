@@ -112,8 +112,10 @@ function sectionsFromData(data) {
     from: one(/^(show_?from|from|available_?from)$/),
     until: one(/^(show_?until|until|to|available_?until)$/),
   };
+  // In the sheet's column order, which is the order the price labels are typed in. Sorted by name,
+  // Small | Large became Large, Small (and Glass | Bottle, Half | Full the same), so every price
+  // sat under the wrong label.
   const priceCols = colsOf(/^price(_?\d+)?$|^(small|medium|large|regular|half|full|glass|bottle)$/);
-  priceCols.sort();
   const sections = [];
   const bySection = new Map();
   for (let r = 1; r <= n; r++) {
