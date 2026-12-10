@@ -34,7 +34,7 @@ test('a report is cut down to known, typed, bounded fields', () => {
   assert.equal(r.security_packages[0], 'ok-pkg');
   assert.ok(!r.security_packages.includes('<img src=x>'));
   assert.equal(r.security_packages.length, 50);
-  assert.deepEqual(Object.keys(r.power).sort(), ['soft_temp_limit_now', 'throttled_now', 'throttled_seen', 'undervoltage_now', 'undervoltage_seen']);
+  assert.deepEqual(Object.keys(r.power).sort(), ['low_power_standby', 'soft_temp_limit_now', 'throttled_now', 'throttled_seen', 'undervoltage_now', 'undervoltage_seen']);
   assert.equal(r.power.undervoltage_now, true);
   assert.equal(r.reboot_required, false, 'only a real boolean (or 1) counts');
   assert.equal(r.last_upgrade, null, 'an unknown mode is dropped');
@@ -186,4 +186,12 @@ test('an Android security patch older than six months warns, a year old is an er
   assert.equal(warn('2024-03-01', now)[0].months, 33);
   assert.equal(report({ security_patch: '2024-3-1' }).security_patch, null, 'only YYYY-MM-DD is stored');
   assert.equal(report({ security_patch: '<b>' }).security_patch, null);
+});
+
+test('Android Low Power Standby is a warning: the screen drops off the network while it sleeps', () => {
+  const w = H.healthWarnings(report({ security_updates: 0, updates: 0, power: { low_power_standby: true } }), NOW, null, NOW);
+  assert.deepEqual(w.map((x) => [x.code, x.level]), [['low_power_standby', 'warn']]);
+  assert.equal(H.sanitizeHealth({ power: { low_power_standby: 'yes' } }).power.low_power_standby, false, 'only a real true counts');
+  const en = require('fs').readFileSync(require('path').join(__dirname, '../../frontend/js/i18n/en.js'), 'utf8');
+  assert.match(en, /'device\.health\.w\.low_power_standby':/);
 });

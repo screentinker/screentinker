@@ -80,12 +80,12 @@ class PowerScheduleServiceOwnershipTest {
     fun aScheduledWakeStillWorksWithNoActivityAttached() {
         val service = src("service/WebSocketService.kt")
         // "The screen never came back on" is a site visit, so the wake must not depend on a UI:
-        // the wake lock needs only WAKE_LOCK (held by this service), and the player is relaunched
-        // when nothing is attached.
+        // the player is relaunched on every wake, attached or not. The relaunch is what turns the
+        // screen on (see ScheduledWakeRelaunchTest); the wake lock alone did not on Android 14 TV.
         assertTrue(service.contains("private fun wakePanel(bringToFront: Boolean"))
         assertTrue(
-            "the service must relaunch MainActivity when no Activity is attached",
-            service.contains("wake: no Activity attached — relaunched MainActivity")
+            "the service must relaunch MainActivity on a wake, whether or not one is attached",
+            service.contains("wake: started MainActivity to turn the screen on (attached=\$attached, screenOn=\$screenOn)")
         )
         assertTrue(
             "a scheduled edge must ask for the relaunch",

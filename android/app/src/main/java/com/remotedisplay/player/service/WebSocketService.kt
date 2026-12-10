@@ -102,6 +102,14 @@ class WebSocketService : Service() {
     private var screenReceiver: BroadcastReceiver? = null
 
     companion object {
+        /** How long after a wake request the screen must be on, or the dashboard is told it is not. */
+        private const val WAKE_VERIFY_MS = 4_000L
+        /**
+         * When to look after a wake: the launcher may need a few seconds to come up over the player,
+         * and a check that runs first would see the player and stand down.
+         */
+        private val BACK_IN_FRONT_MS = longArrayOf(3_000L, 8_000L)
+        private val BACK_IN_FRONT_TOKEN = Any()
         // feat/offline-cause-log: if the process's FIRST connect happens within this long of boot
         // (elapsedRealtime, which is wall-time since boot), treat it as a cold start (power/reboot)
         // rather than a network gap. Generous so a slow panel's boot→launch→network still counts.
@@ -286,7 +294,7 @@ class WebSocketService : Service() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     when (intent?.action) {
                         Intent.ACTION_SCREEN_OFF -> emitEvent("display_off", detail = "Screen off / sleep")
-                        Intent.ACTION_SCREEN_ON -> emitEvent("display_on", detail = "Screen on")
+                        Intent.ACTION_SCREEN_ON -> { emitEvent("display_on", detail = "Screen on"); onScreenOn() }
                     }
                 }
             }
@@ -1247,15 +1255,79 @@ class WebSocketService : Service() {
             // The Activity's half: dismiss the keyguard and show itself over it.
             val attached = onCommand != null
             try { onCommand?.invoke("screen_on", payload) } catch (_: Throwable) { }
-            if (bringToFront && !attached) {
+            /*
+             * ⚠️ START THE ACTIVITY EVEN WHEN ONE IS ATTACHED. That is the wake that works.
+             *
+             * The wake lock above is ignored on Android 14 Google TV (reproduced on the API 34
+             * google-tv image: lock "acquired", panel stays Asleep, nothing logged). And
+             * setTurnScreenOn(true) on an Activity that a lock has STOPPED does nothing by itself:
+             * the window manager turns the screen on only when an Activity carrying that flag is
+             * LAUNCHED and becomes visible, once per launch. Before this, an attached-but-stopped
+             * Activity only had its flag set and was never started, so a scheduled morning wake was
+             * a no-op: the Kogan Google TV report, 2026-12. Starting it (singleTask: onNewIntent) is
+             * a new launch, and it also puts the player back in front of the Google TV launcher.
+             * A device-owner app may start an Activity from the background.
+             *
+             * ⚠️ BUT ONLY WHEN THE SCREEN IS STILL OFF (or nothing is attached). The schedule
+             * re-applies "on" on EVERY socket reconnect (applyNow(force = true)), on every Android
+             * screen, schedule or not. Starting the Activity there unconditionally pulled the player
+             * over Settings or a setup screen someone was using. Where the wake lock worked, the
+             * screen is already on here and there is nothing to fix.
+             */
+            val screenOn = try { (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive } catch (_: Throwable) { false }
+            if (bringToFront && (!attached || !screenOn)) {
                 try {
                     startActivity(Intent(this@WebSocketService, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra(MainActivity.EXTRA_WAKE, true)
                     })
-                    Log.i("WebSocketService", "wake: no Activity attached — relaunched MainActivity")
+                    Log.i("WebSocketService", "wake: started MainActivity to turn the screen on (attached=$attached, screenOn=$screenOn)")
                 } catch (e: Throwable) { Log.e("WebSocketService", "wake relaunch: ${e.message}") }
             }
+            handler.postDelayed({ checkWoke() }, WAKE_VERIFY_MS)
         }
+    }
+
+    /**
+     * Back in front after ANY wake, when sleep is what took the player off the screen. A Google TV
+     * woken with the remote shows its own launcher (the Kogan report, 2026-12), and an unattended
+     * sign then plays to nobody until someone opens the app. Once, a moment after the wake, and
+     * only if the player is still not showing: someone who woke the TV to open Settings can still
+     * press Home or Settings, and the player does not come back until the next sleep.
+     */
+    private fun onScreenOn() {
+        if (!MainActivity.stoppedBySleep) return
+        handler.removeCallbacksAndMessages(BACK_IN_FRONT_TOKEN)
+        for ((i, delay) in BACK_IN_FRONT_MS.withIndex()) {
+            val last = i == BACK_IN_FRONT_MS.lastIndex
+            handler.postAtTime({ bringBackIfGone(last) }, BACK_IN_FRONT_TOKEN, android.os.SystemClock.uptimeMillis() + delay)
+        }
+    }
+
+    private fun bringBackIfGone(last: Boolean) {
+        if (!MainActivity.stoppedBySleep) return
+        if (!MainActivity.playerVisible) {
+            MainActivity.stoppedBySleep = false   // once per wake
+            try {
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                })
+                Log.i("WebSocketService", "screen on: the player was in front before the sleep - brought it back")
+            } catch (e: Throwable) { Log.w("WebSocketService", "screen on: bring to front: ${e.message}") }
+        } else if (last) {
+            MainActivity.stoppedBySleep = false
+        }
+    }
+
+    /**
+     * Say so when a wake did not take. Without this the dashboard shows "on" (the schedule's
+     * state) over a dark panel, and the first anyone hears of it is a customer at opening time.
+     */
+    private fun checkWoke() {
+        val on = try { (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive } catch (_: Throwable) { true }
+        if (on) return
+        Log.w("WebSocketService", "wake: the screen is still off ${WAKE_VERIFY_MS}ms after the wake")
+        emitEvent("display_off", reason = "wake_failed", detail = "Asked the screen to turn on, but it stayed off")
     }
 
     /**

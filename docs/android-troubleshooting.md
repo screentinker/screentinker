@@ -197,8 +197,11 @@ CEC), and leave this schedule off for those screens.
   ⚠️ Releasing the flag is the part that is easy to miss: `MainActivity` holds it unconditionally so a
   kiosk never sleeps mid-playback, and if it is still held, the first person who touches the panel at
   23:00 relights it **for the rest of the night** — the OS will not sleep a window asking to stay awake.
-- **Coming on** — re-adds the flag, takes a wake lock and asks for the keyguard to be dismissed, exactly
-  as a remote `screen_on` does.
+- **Coming on** — re-adds the flag, takes a wake lock, and **starts the player's screen again** with
+  "turn screen on" set, exactly as a remote `screen_on` does. The relaunch is what actually turns the
+  screen on: on Android 14 Google TV the wake lock alone is ignored, and "turn screen on" only acts when
+  the player is launched, not on a player the lock has stopped. About 4 seconds later the player checks
+  the screen really is on; if not, the screen's event log shows `display_off` / `wake_failed`.
 - **A manual `screen_on` inside a window** wins until the window **ends**, then the schedule resumes on
   its own. Not permanent (the operator would silently lose the schedule) and not ignored (the panel
   would fight them, going dark again within 60 seconds).
@@ -225,6 +228,26 @@ Turning an Android device fully off on a timer is OEM-specific and unreliable, a
 a device that is off cannot be told to come back on. A schedule that can only run in one direction is a
 schedule that strands screens, and recovering one means someone walking to it. Blanking the panel gets
 essentially the same backlight saving and is reversible from the dashboard at any moment.
+
+### Google TV (and other Android TVs with Low Power Standby)
+
+- **Low Power Standby.** Google TV's "Optimized" energy mode turns on Android's Low Power Standby: a few
+  seconds after the panel sleeps, every app the TV maker did not allow-list loses its network. The screen
+  drops off the dashboard overnight and nothing sent to it arrives until it wakes. The schedule itself
+  still runs (it is local), but switch this off on signage screens. The device page shows a health
+  warning when it is on. Turn it off in the TV's energy settings, or with adb:
+
+  ```bash
+  adb shell settings put global low_power_standby_enabled 0
+  ```
+
+- **The launcher after a wake.** Woken with the remote, Google TV shows its own home screen. If the player
+  was on screen when the TV went to sleep, it brings itself back once, a few seconds after the wake.
+  Home and the remote's Settings button still work afterwards; the player only comes back after the next
+  sleep. Do not disable or replace the Google TV launcher on a device-owner TV: the remote's Settings
+  button belongs to it.
+- **TURN_SCREEN_ON.** The player declares it, so where a build does enforce it you can allow it with
+  `adb shell appops set com.remotedisplay.player TURN_SCREEN_ON allow`. The scheduled wake does not need it.
 
 ### If a screen does not sleep when it should
 
