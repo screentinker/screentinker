@@ -80,13 +80,23 @@ export async function pickCamera({ facing = 'environment', audio = false } = {})
   return stream;
 }
 
+/*
+ * The largest frame a screen share sends. Without a bound a Retina window goes out at its full
+ * backing size (2880x1444 and up), and many TV decoders stop at 1080p: a Sony BRAVIA's hardware VP8
+ * decoder takes at most 1920x1088 and fails on anything bigger, so the share sat on "Connecting"
+ * (#1151). Browsers scale a bigger capture down to fit; smaller captures are untouched.
+ * Only `max` is used: getDisplayMedia rejects `min` and `exact`.
+ */
+export const SCREEN_MAX_WIDTH = 1920;
+export const SCREEN_MAX_HEIGHT = 1080;
+
 /**
  * Ask the person what to share. MUST be called straight from a click: browsers only open the picker
  * on a user gesture. Resolves to a MediaStream, or rejects (NotAllowedError when they cancel).
  */
 export async function pickScreen({ audio = false } = {}) {
   const stream = await navigator.mediaDevices.getDisplayMedia({
-    video: { frameRate: { ideal: 30, max: 30 } },
+    video: { width: { max: SCREEN_MAX_WIDTH }, height: { max: SCREEN_MAX_HEIGHT }, frameRate: { ideal: 30, max: 30 } },
     audio: !!audio,
     // Chrome: offer the whole system's sound where it can (Windows, ChromeOS) and keep the sound
     // playing on the sharer's own computer too. Other browsers ignore these.
