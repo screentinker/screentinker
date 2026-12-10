@@ -118,6 +118,7 @@ ExecStart=/usr/bin/node server.js
 EnvironmentFile=/opt/screentinker/.env
 Restart=always
 User=screentinker
+OOMPolicy=continue
 
 [Install]
 WantedBy=multi-user.target</code></pre>
