@@ -60,6 +60,32 @@ if all_installed "$@"; then
   exit 0
 fi
 
+# ⚠️ Some hosts on runner image ubuntu-26.04 20261207.23.1 boot with NO Ubuntu archive in their apt
+# sources: `apt-get update` fetches packages.microsoft.com only, and both the deb cache and the
+# mirror fail with "Unable to locate package fail2ban" (apt ignores cached lists for a source it
+# has no entry for). Other hosts on the same image are fine. When no Ubuntu archive entry exists,
+# add one (deb822, signed by the image's own ubuntu-archive-keyring) so either path can resolve.
+ensure_ubuntu_sources() {
+  if grep -rqsE 'ubuntu\.com|mirror\+file:' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+    return 0
+  fi
+  local codename keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+  codename="$(. /etc/os-release && echo "${VERSION_CODENAME:-}")"
+  if [ -z "$codename" ] || [ ! -s "$keyring" ]; then
+    echo "::warning::no Ubuntu archive in the apt sources and no codename/keyring to add one; apt may not find $*"
+    return 0
+  fi
+  echo "::warning::this runner has no Ubuntu archive in its apt sources; adding $codename main universe"
+  sudo tee /etc/apt/sources.list.d/ci-ubuntu-archive.sources >/dev/null <<SRC
+Types: deb
+URIs: http://azure.archive.ubuntu.com/ubuntu/
+Suites: $codename $codename-updates $codename-security
+Components: main universe
+Signed-By: $keyring
+SRC
+}
+ensure_ubuntu_sources "$@"
+
 if [ -n "$CACHE_DIR" ]; then
   MANIFEST="image=${ImageOS:-unknown}/${ImageVersion:-unknown} arch=$(dpkg --print-architecture) packages=$*"
   # The package lists are cached with the .debs. apt cannot be handed the .debs as files instead
