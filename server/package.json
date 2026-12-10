@@ -16,9 +16,9 @@
     "node": ">=22.14.0"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1180.0",
-    "@aws-sdk/s3-request-presigner": "^3.1180.0",
-    "@azure/msal-node": "^7.2.3",
+    "@aws-sdk/client-s3": "^3.1185.0",
+    "@aws-sdk/s3-request-presigner": "^3.1185.0",
+    "@azure/msal-node": "^7.2.4",
     "@azure/storage-blob": "^12.34.0",
     "@jsquash/avif": "^2.1.1",
     "@jsquash/webp": "^1.5.0",
@@ -32,13 +32,13 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "htmlparser2": "^12.0.0",
-    "jimp": "^2.2.1",
+    "jimp": "^2.3.0",
     "jsonwebtoken": "^9.0.3",
-    "ldapts": "9.3.1",
+    "ldapts": "9.3.6",
     "minimatch": "^11.0.11",
     "multer": "^2.4.0",
     "node-ical": "^0.27.7",
-    "nodemailer": "^10.6.1",
+    "nodemailer": "^10.6.4",
     "omggif": "^1.0.10",
     "otplib": "^13.6.0",
     "qrcode": "^1.5.4",
@@ -56,7 +56,7 @@
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "esbuild": "0.28.2",
-    "js-yaml": "^5.5.0",
+    "js-yaml": "^5.5.1",
     "sharp": "^0.35.6"
   },
   "overrides": {
