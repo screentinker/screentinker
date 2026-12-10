@@ -1253,14 +1253,28 @@ async function loadPlans() {
   } catch (err) { el.innerHTML = `<p style="color:var(--danger)">${esc(err.message)}</p>`; }
 }
 
+// #1162: the server learns the latest version from its first registry poll, 30s after it starts.
+// Right after an update (or any restart) /api/version has no latest_version yet, and the card said
+// "Checking..." forever because nothing asked again. Platform admins force one check per page load;
+// if that still finds nothing (offline, registry down) the card says "Unknown" instead of "Checking...".
+let latestAutoCheck = null; // null = not tried, 'running', 'done'
+
 async function loadSystem() {
   const el = document.getElementById('systemInfo');
   try {
     const version = await fetch('/api/version').then(r => r.json());
+    const platformAdmin = isPlatformAdmin(JSON.parse(localStorage.getItem('user') || '{}'));
+    if (!version.latest_version && platformAdmin && latestAutoCheck === null) {
+      latestAutoCheck = 'running';
+      fetch('/api/admin/check-update', { method: 'POST', headers: headers() })
+        .catch(() => {})
+        .finally(() => { latestAutoCheck = 'done'; if (document.getElementById('systemInfo')) loadSystem(); });
+    }
+    const stillChecking = !platformAdmin || latestAutoCheck !== 'done';
     // Platform admins only (the route enforces it); anyone else just gets the version cards.
     // ⚠️ isPlatformAdmin needs the user. Called bare it was always false, so this page never asked:
     // no "Updater ready" card, no confirm before Update Now, and no progress after a reload.
-    const updateStatus = isPlatformAdmin(JSON.parse(localStorage.getItem('user') || '{}'))
+    const updateStatus = platformAdmin
       ? await fetch('/api/admin/update-status', { headers: headers() }).then(r => (r.ok ? r.json() : null)).catch(() => null)
       : null;
     const updaterInfo = updateStatus?.updater || null;
@@ -1276,7 +1290,7 @@ async function loadSystem() {
          </div>`
       : `<div class="info-card">
            <div class="info-card-label">${t('admin.latest_version')}</div>
-           <div class="info-card-value small" style="color:var(--text-muted)">${t('admin.checking')}</div>
+           <div class="info-card-value small" style="color:var(--text-muted)">${stillChecking ? t('admin.checking') : t('common.unknown')}</div>
          </div>`;
 
     el.innerHTML = `
