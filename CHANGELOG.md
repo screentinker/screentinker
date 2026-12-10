@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased
+## 3.3.2
+
+3.3.2 is a security release: it moves the server to **Node.js 22.24.0**, and rolls in the fixes merged
+since 3.3.1.
+
+Thanks to **@debeeldbrekers** for building the next HTML bundle ahead on Android (#1143),
+**@Xeltic69** for fixing menu board prices from a sheet (#1154), and **@AndyN7** for the detailed
+report behind the screen share fix (#1151).
+
+### ⚠️ Security
+
+- **Node.js 22.24.0** (#1160), the December 2026 Node security release: 4 High and 10 Medium CVEs,
+  mostly in TLS and HTTP/2 (CVE-2026-143941, CVE-2026-143942, CVE-2026-143943, CVE-2026-143948).
+  The Docker images and the Windows server bundle both ship it. **If you installed ScreenTinker
+  without Docker, upgrade Node itself too** (`sudo apt-get install --only-upgrade nodejs`) and
+  restart. The Windows bundle had also stayed on 22.23.4; a new CI check now fails when it and the
+  Docker image name different Node versions, and Dependabot no longer holds Node images back.
+- **puppeteer-core 26** (#1156) for the stream renderer and page rendering. Checked live: the
+  broadcast stream-out tab capture works as before (Chromium; branded Google Chrome ignores
+  `--load-extension`).
 
 ### Added (self-hosting)
 
@@ -11,6 +30,36 @@
   webOS `.ipk` builds to the published image (amd64 and arm64, same tags), in
   `/app/player-dist`. A file you mount at `/data/<name>` still wins, and git + systemd installs
   are unchanged. See [docs/docker.md](docs/docker.md#5-serving-the-android-apk-and-the-other-players).
+
+### Added: players
+
+- **Android builds the next HTML bundle ahead** on "Images and videos" preload (#1143,
+  @debeeldbrekers), so a bundle item changes as quickly as an image does.
+
+### Fixed
+
+- **A screen switched off for the evening no longer halts a player rollout** (#1146).
+- **Scheduled wake turns the screen on again on Android 14 Google TV** (#1147). The player now
+  starts its activity at the "on" edge (the turn-screen-on flag did nothing on a stopped one),
+  comes back in front of the Google TV launcher, reports a wake that failed, and shows Low Power
+  Standby as a health warning.
+- **A browser screen share is capped at 1920x1080** (#1151, #1152), the limit of most TV hardware
+  decoders; uncapped captures left Android TVs on "Connecting".
+- **Images uploaded after Slides was opened show in the pickers** (#1148, #1149).
+- **Menu board prices from a sheet stay under their size labels** (#1154, @Xeltic69).
+- **Reconnecting screens are not reported offline during a mass reconnect or a restart** (#1139).
+- **An old subscription winding down can no longer overwrite the plan just bought** (#1140).
+- **The homepage hero is no longer cut off on Windows laptops** and short windows fit it (#1137).
+
+### Performance
+
+- **Each SQL statement is compiled once** (#1138): reconnect storms are about twice as fast.
+
+### Maintenance
+
+- `finalize-release.sh` reads the keystore passwords from `~/.config/screentinker/release.env`
+  (#1135). Busy-runner fixes for three browser tests (#1136) and the calendar test at midnight UTC
+  (#1158). Dependency updates (#1155, #1157).
 
 ## 3.3.1
 
