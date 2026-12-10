@@ -3,7 +3,7 @@
 # (Seeed Studio reTerminal Sticky, TRMNL, Inky, ESP32-S3 E-Paper displays).
 
 # --- builder: install production + optional deps (better-sqlite3, puppeteer-core) ---
-FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS builder
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
 WORKDIR /app/server
 # build toolchain in case a native prebuild is missing for the target arch
 RUN apt-get update \
@@ -13,7 +13,7 @@ COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
 
 # --- runtime ---
-FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 # ffmpeg (video thumbnails/duration extraction) + chromium & fonts for headless rendering
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

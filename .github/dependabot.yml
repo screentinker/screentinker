@@ -45,6 +45,11 @@ updates:
     directories: ["/", "/docker/updater", "/docker/go2rtc-vp8"]
     schedule:
       interval: weekly
+    # GitHub's default cooldown held back node 22.24.0 (a security release) on the 12-09 run, so
+    # Node images are proposed on the first weekly run after they publish. Other images keep a delay.
+    cooldown:
+      default-days: 3
+      exclude: ["node"]
     ignore:
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
