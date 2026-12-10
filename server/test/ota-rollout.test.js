@@ -169,3 +169,34 @@ test('OTA_STAGED_ROLLOUT=off restores the old behaviour', () => {
   try { assert.equal(R.gate('pi', pkgFile('9.9.9'), { deviceId: FLEET[5] }).action, 'offer'); }
   finally { delete process.env.OTA_STAGED_ROLLOUT; }
 });
+
+test('a screen switched off for the evening is not a bad release (prod, Android 3.3.1, 2026-12-08)', () => {
+  NOW += 5 * 86400 * 1000;
+  const v = '7.0.0';
+  const t0 = sec();
+  db.prepare(`INSERT INTO ota_rollouts (family, version, status, wave, started_at, wave_started_at) VALUES ('pi', ?, 'rolling', 1, ?, ?)`).run(v, t0, t0);
+  const row = db.prepare('SELECT * FROM ota_rollouts WHERE version = ?').get(v);
+  const ev = (id, type, reason, at) => db.prepare('INSERT INTO device_events (device_id, type, reason, timestamp) VALUES (?, ?, ?, ?)').run(id, type, reason, at);
+  const ids = ['tv-off', 'tv-habit', 'tv-dead', 'tv-since', 'tv-ok1', 'tv-ok2'];
+  for (const id of ids) pi(id, '6.9.0');
+  for (const id of ids) upgrade(id, '6.9.0', v);
+  NOW += (24 + 6) * 3600 * 1000;                                // the next evening
+  const quiet = sec() - 20 * 60;
+  for (const id of ['tv-off', 'tv-habit', 'tv-dead', 'tv-since']) {
+    db.prepare("UPDATE devices SET status = 'offline', last_heartbeat = ? WHERE id = ?").run(quiet, id);
+  }
+  for (const id of ['tv-ok1', 'tv-ok2']) db.prepare("UPDATE devices SET status = 'online', last_heartbeat = ? WHERE id = ?").run(sec(), id);
+  ev('tv-off', 'display_off', null, quiet + 4);                 // "Screen off / sleep", then the socket drops
+  ev('tv-habit', 'offline', 'ping_timeout', quiet - 2 * 86400 + 10 * 60);  // same hour two days ago, on the OLD version
+  ev('tv-since', 'offline', 'ping_timeout', quiet - 86400 + 5 * 60);   // same hour yesterday, but already on 7.0.0
+  const h = R.health(db, row);
+  assert.equal(h.updated, 6);
+  assert.equal(h.bad, 2, 'tv-dead, and tv-since: going quiet daily only since the update excuses nothing');
+});
+
+test('no halt on fewer than 5 updated screens, unless the platform is that small', () => {
+  const h = { updated: 4, bad: 4, bad_share: 1, baseline_share: 0, family_size: 100 };
+  assert.equal(R.verdict(h), null);
+  assert.equal(R.verdict({ ...h, updated: 5, bad: 5 }), 'halt');
+  assert.equal(R.verdict({ ...h, family_size: 4 }), 'halt', 'a 4-screen platform can still halt');
+});

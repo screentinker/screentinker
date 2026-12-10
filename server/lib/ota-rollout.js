@@ -167,8 +167,38 @@ function gate(family, pkg, ctx = {}) {
  * A screen counts as BAD when, after updating, it crashed twice, or it is now dark (offline for 15+
  * minutes since its upgrade). The baseline is the same "dark" share among this platform's screens
  * that have not updated, so a site-wide outage does not read as a bad release.
+ *
+ * A screen that was SWITCHED OFF is not dark, updated or not (switchedOff below). Without this an
+ * evening halted a healthy release: Android 3.3.1 on prod, 2026-12-08 20:09Z, "3 of 6 updated
+ * screens went dark (50%, against 27%)", where two were TVs turned off for the night, exactly as
+ * they had been the night before on the old version.
  */
+const OFF_NEAR_S = 10 * 60;        // a display_off this close to the last heartbeat: the screen was turned off
+const HABIT_WINDOW_S = 90 * 60;    // went quiet within this of the same time on one of the previous days
+const HABIT_DAYS = 2;
+
+/**
+ * Did this screen go quiet because it was turned off, rather than because it broke? Either its own
+ * OS reported the screen off (display_off) around its last heartbeat, or it also went quiet at about
+ * the same time of day on one of the previous days, BEFORE `notBefore` (for an updated screen, its
+ * upgrade: a release that kills the player at the same hour every day must not excuse itself).
+ */
+function switchedOffCheck(db) {
+  const offNear = db.prepare("SELECT 1 FROM device_events WHERE device_id = ? AND type = 'display_off' AND timestamp BETWEEN ? AND ? LIMIT 1");
+  const quietThen = db.prepare(`SELECT 1 FROM device_events WHERE device_id = ? AND type IN ('offline', 'display_off')
+    AND timestamp BETWEEN ? AND ? AND timestamp < ? LIMIT 1`);
+  return (deviceId, lastHeartbeat, notBefore = Infinity) => {
+    if (offNear.get(deviceId, lastHeartbeat - OFF_NEAR_S, lastHeartbeat + OFF_NEAR_S)) return true;
+    for (let d = 1; d <= HABIT_DAYS; d++) {
+      const t = lastHeartbeat - d * 86400;
+      if (quietThen.get(deviceId, t - HABIT_WINDOW_S, t + HABIT_WINDOW_S, Number.isFinite(notBefore) ? notBefore : Number.MAX_SAFE_INTEGER)) return true;
+    }
+    return false;
+  };
+}
+
 function health(db, row, now = Math.floor(clock() / 1000)) {
+  const switchedOff = switchedOffCheck(db);
   const ups = db.prepare(`SELECT e.device_id, MIN(e.timestamp) AS at FROM device_events e
     WHERE e.type = 'upgrade' AND e.detail LIKE ? AND e.timestamp >= ? GROUP BY e.device_id`).all(`% → ${row.version}`, row.started_at);
   const fam = new Set(familyDevices(db, row.family).map((d) => d.id));
@@ -179,7 +209,8 @@ function health(db, row, now = Math.floor(clock() / 1000)) {
   for (const u of updated) {
     const c = crashes.get(u.device_id, u.at).n;
     const s = state.get(u.device_id) || {};
-    const dark = s.status === 'offline' && (s.last_heartbeat || 0) < now - 15 * 60 && (s.last_heartbeat || 0) >= u.at - 60;
+    const dark = s.status === 'offline' && (s.last_heartbeat || 0) < now - 15 * 60 && (s.last_heartbeat || 0) >= u.at - 60
+      && !switchedOff(u.device_id, s.last_heartbeat, u.at);
     if (c >= 2 || dark) bad++;
   }
   const updatedIds = new Set(updated.map((u) => u.device_id));
@@ -189,16 +220,20 @@ function health(db, row, now = Math.floor(clock() / 1000)) {
     const s = state.get(d.id) || {};
     if (!s.last_heartbeat || s.last_heartbeat < now - 24 * 3600) continue;   // long-dead screens say nothing
     otherSeen++;
-    if (s.status === 'offline' && s.last_heartbeat < now - 15 * 60) otherDark++;
+    if (s.status === 'offline' && s.last_heartbeat < now - 15 * 60 && !switchedOff(d.id, s.last_heartbeat)) otherDark++;
   }
   const badShare = updated.length ? bad / updated.length : 0;
   const baseShare = otherSeen ? otherDark / otherSeen : 0;
   return { updated: updated.length, bad, bad_share: badShare, baseline_share: baseShare, family_size: fam.size };
 }
 
-/** Halt when the updated screens are clearly worse than the rest. */
+/**
+ * Halt when the updated screens are clearly worse than the rest. Not on fewer than 5 updated screens
+ * (fewer where the whole platform is smaller): at 3, one unlucky screen was already 33%.
+ */
+const MIN_SAMPLE = 5;
 function verdict(h) {
-  const minSample = Math.min(3, Math.max(1, h.family_size));
+  const minSample = Math.min(MIN_SAMPLE, Math.max(1, h.family_size));
   if (h.updated < minSample) return null;
   if (h.bad_share >= 0.3 && h.bad_share - h.baseline_share >= 0.2) return 'halt';
   return null;
