@@ -135,6 +135,8 @@ object WebViewSupport {
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                // The next HTML bundle's document, for the stub in the preload WebView (BundleAhead).
+                if (request != null) com.remotedisplay.player.player.BundleAhead.serve(request)?.let { return it }
                 val serve = localMedia
                 if (request != null && serve != null) {
                     try { serve(request)?.let { return it } } catch (t: Throwable) {

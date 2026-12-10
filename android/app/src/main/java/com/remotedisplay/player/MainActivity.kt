@@ -546,6 +546,12 @@ class MainActivity : AppCompatActivity() {
             // #649: the bundle on screen asked to be skipped.
             onBundleSkip = { reason -> playlistController.onBundleSkip(reason) }
         )
+        // A bundle built ahead that waited to draw and was dropped meanwhile loads the normal way.
+        mediaPlayer.onBundleAheadLost = { lost ->
+            playlistController.currentItem?.let { cur ->
+                if (cur.mimeType == ItemTiming.BUNDLE_MIME && bundleKey(cur) == lost) loadBundle(cur)
+            }
+        }
         playlistController.onBundleLog = { msg -> Log.i("BundleSkip", msg); wsService?.sendLog("bundle", "info", msg) }
         playlistController.onPlaySkipped = { item, elapsedMs ->
             wsService?.sendPlaySkipped(item.contentId.ifEmpty { item.widgetId ?: "" }, item.filename, elapsedMs)
@@ -2103,6 +2109,25 @@ class MainActivity : AppCompatActivity() {
             } else mediaPlayer.dropSpare()
             return
         }
+        // An HTML bundle is built ahead like a slide, but only on "Images and videos": a bundle is a
+        // whole page, so it costs what a warmed video costs. One with media of its own is not built
+        // ahead at all (BundleAhead.holdsMedia): it would run, and be heard, while it waits hidden.
+        if (next.mimeType == ItemTiming.BUNDLE_MIME) {
+            if (!bundleAheadAllowed(eff) || !bundleCache.isCached(next.contentId, next.contentRev)) { mediaPlayer.dropSpare(); return }
+            val key = bundleKey(next)
+            // A render is several MB: read it off the main thread, so the item on screen keeps playing.
+            Thread {
+                val doc = cachedBundle(next)?.takeUnless { com.remotedisplay.player.player.BundleAhead.holdsMedia(it.second) }
+                handler.post {
+                    if (isDestroyed || isFinishing) return@post
+                    // Only if it is still what comes next, on a stage that still builds bundles ahead.
+                    val still = playlistController.peekNextItem()?.let { it.mimeType == ItemTiming.BUNDLE_MIME && bundleKey(it) == key } == true
+                    if (doc == null) { if (still) mediaPlayer.dropSpare(); return@post }
+                    if (still && bundleAheadAllowed(P.effective(preloadStage))) mediaPlayer.prerenderBundle(doc.second, doc.first)
+                }
+            }.start()
+            return
+        }
         mediaPlayer.dropSpare()
         if (next.isRemote) return
         val file = contentCache.getCachedFile(next.contentId) ?: return
@@ -2111,6 +2136,25 @@ class MainActivity : AppCompatActivity() {
             next.mimeType.startsWith("image/") && !(next.imageAsVideoRevision > 0L && next.transition == null) -> mediaPlayer.preloadImage(file)
             P.warmsVideo(eff) && MediaKind.playsAsClip(next.mimeType) -> mediaPlayer.preloadVideo(file)
         }
+    }
+
+    // PreloadPolicy.buildsBundleAhead with this device's memory now.
+    private fun bundleAheadAllowed(eff: com.remotedisplay.player.player.PreloadPolicy.Stage): Boolean {
+        val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo()
+        try { am?.getMemoryInfo(mi) } catch (_: Throwable) {}
+        return com.remotedisplay.player.player.PreloadPolicy.buildsBundleAhead(eff, am?.isLowRamDevice == true, mi.lowMemory, mi.availMem)
+    }
+
+    // The system is short of memory: a bundle built ahead is the first thing to give back. Not on
+    // UI_HIDDEN (that is no shortage). From API 34 the RUNNING_* levels are not delivered; there
+    // the memory check before every bundle (bundleAheadAllowed) is what holds.
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+            level != android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN &&
+            ::mediaPlayer.isInitialized) mediaPlayer.dropBundleSpare()
     }
 
     // A widget's render URL without the fragment: what playItem loads, and what a slide built ahead is matched by.
@@ -2242,6 +2286,20 @@ class MainActivity : AppCompatActivity() {
         playFile(item, file)
     }
 
+    // #660: the cache holds the plain document; a see-through item gets the server's style added
+    // here, and its own key so the same bundle shown plain is not reused for it.
+    private fun bundleKey(item: PlaylistItem): String =
+        "${item.contentId}@${item.contentRev}" + (if (item.transparentBg) ":t" else "")
+
+    private fun bundleLook(item: PlaylistItem, html: String): String =
+        if (item.transparentBg) com.remotedisplay.player.util.WidgetUrls.forceTransparent(html) else html
+
+    /** The document playBundle would show for [item] from the cache, with its key; null when not cached. */
+    private fun cachedBundle(item: PlaylistItem): Pair<String, String>? {
+        val cached = bundleCache.cachedHtml(item.contentId, item.contentRev) ?: return null
+        return bundleKey(item) to bundleLook(item, cached)
+    }
+
     /**
      * Play an HTML bundle: the server's flattened document, from disk when we have it.
      *
@@ -2254,10 +2312,18 @@ class MainActivity : AppCompatActivity() {
      * strictly better than a black screen on a player whose cache was evicted while online.
      */
     private fun playBundle(item: PlaylistItem) {
-        // #660: the cache holds the plain document; a see-through item gets the server's style added
-        // here, and its own key so the same bundle shown plain is not reused for it.
-        val key = "${item.contentId}@${item.contentRev}" + (if (item.transparentBg) ":t" else "")
-        val look = { html: String -> if (item.transparentBg) com.remotedisplay.player.util.WidgetUrls.forceTransparent(html) else html }
+        // Built ahead: nothing to read.
+        if (mediaPlayer.showBundleAhead(bundleKey(item))) {
+            wsService?.sendPlaybackState(item.contentId, 0f)
+            return
+        }
+        loadBundle(item)
+    }
+
+    /** The bundle loaded the normal way: from the cache, else fetched. */
+    private fun loadBundle(item: PlaylistItem) {
+        val key = bundleKey(item)
+        val look = { html: String -> bundleLook(item, html) }
         val cached = bundleCache.cachedHtml(item.contentId, item.contentRev)
         if (cached != null) {
             Log.i("MainActivity", "Playing HTML bundle from cache: $key")

@@ -58,4 +58,16 @@ class PreloadPolicyTest {
         assertEquals("all", PreloadPolicy.wire(Stage.ALL))
         assertEquals("off", PreloadPolicy.wire(PreloadPolicy.effective(Stage.STANDARD)))
     }
+
+    @Test fun bundlesAreBuiltAheadOnlyOnImagesAndVideosWithMemoryToSpare() {
+        val plenty = 800L * 1024 * 1024
+        assertTrue(PreloadPolicy.buildsBundleAhead(Stage.ALL, false, false, plenty))
+        assertFalse("Images only builds slides, not bundles", PreloadPolicy.buildsBundleAhead(Stage.IMAGES, false, false, plenty))
+        assertFalse(PreloadPolicy.buildsBundleAhead(Stage.OFF, false, false, plenty))
+        assertFalse("a low-RAM device loads it the old way", PreloadPolicy.buildsBundleAhead(Stage.ALL, true, false, plenty))
+        assertFalse("the system reports low memory", PreloadPolicy.buildsBundleAhead(Stage.ALL, false, true, plenty))
+        assertFalse("too little free", PreloadPolicy.buildsBundleAhead(Stage.ALL, false, false, PreloadPolicy.BUNDLE_MIN_AVAIL_BYTES - 1))
+        assertTrue("at the floor", PreloadPolicy.buildsBundleAhead(Stage.ALL, false, false, PreloadPolicy.BUNDLE_MIN_AVAIL_BYTES))
+        assertFalse("unknown (0) counts as too little", PreloadPolicy.buildsBundleAhead(Stage.ALL, false, false, 0L))
+    }
 }

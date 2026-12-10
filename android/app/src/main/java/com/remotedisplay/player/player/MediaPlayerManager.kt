@@ -141,10 +141,17 @@ class MediaPlayerManager(
         fun skip(token: String?, reason: String?) {
             mainHandler.post {
                 if (bundleMount.accepts(token, mountGeneration) && currentType == MediaType.WIDGET) onBundleSkip(reason)
+                else spareBundle.onSkipWhileHidden(token, reason)
             }
         }
     }
     private var bundleBridgeInstalled = false
+
+    // The stub of a bundle built ahead says it has written its document (BundleAhead.BRIDGE).
+    private inner class BundleAheadBridge {
+        @android.webkit.JavascriptInterface
+        fun written(id: String?) { mainHandler.post { onBundleAheadWritten(id) } }
+    }
     // The "Now serving" chime bridge (QueueChimeBridge), installed once on the shared WebView.
     private var chimeBridgeInstalled = false
     /** The full-screen widget's own mute (its item's flag, or the live mute toggle). Set before showWidget. */
@@ -291,30 +298,89 @@ class MediaPlayerManager(
     // the normal load path shows the item and reports the failure as it always did.
     private var spareFailed = false
 
-    fun prerenderSlide(base: String, holdFragment: String) {
-        val main = youtubeWebView ?: return
-        val parent = main.parent as? android.view.ViewGroup ?: return
-        if (spareBase == base && spareWebView != null) return
-        val wv = spareWebView ?: try {
+    // The HTML bundle built ahead: its bridge token (adopted when it is shown, BundleSkip.MountToken),
+    // whether it has drawn, whether it is waited for, and a skip it asked for while hidden.
+    private val spareBundle = SpareBundleState()
+    // The reveal of a bundle that came up before it had drawn (AHEAD_DRAW_WAIT_MS), and its mount.
+    private var aheadTimeout: Runnable? = null
+    private var aheadGeneration = Long.MIN_VALUE
+
+    /** The second WebView, created on first use under the full-screen one; null when it cannot be. */
+    private fun spareView(): WebView? {
+        spareWebView?.let { return it }
+        val main = youtubeWebView ?: return null
+        val parent = main.parent as? android.view.ViewGroup ?: return null
+        return try {
             WebView(context).also { fresh ->
                 configureFullscreen(fresh, "Preload")
                 fresh.visibility = android.view.View.INVISIBLE
                 parent.addView(fresh, parent.indexOfChild(main), main.layoutParams)
                 spareWebView = fresh
             }
-        } catch (t: Throwable) { Log.w("MediaPlayerManager", "preload WebView failed: ${t.message}"); return }
+        } catch (t: Throwable) { Log.w("MediaPlayerManager", "preload WebView failed: ${t.message}"); null }
+    }
+
+    fun prerenderSlide(base: String, holdFragment: String) {
+        if (spareBase == base && spareWebView != null) return
+        val wv = spareView() ?: return
+        cancelAheadWait(loadInstead = true)
         spareBase = base
         spareFailed = false
+        spareBundle.clear()
+        BundleAhead.clear()
+        wv.settings.mediaPlaybackRequiresUserGesture = false   // as every page on screen (a bundle spare set it)
         wv.visibility = android.view.View.INVISIBLE
         wv.loadUrl(base + holdFragment)
         Log.i("MediaPlayerManager", "Building the next slide ahead: $base")
     }
 
+    /*
+     * The next HTML bundle (#649 document, BundleCache), built ahead in the second WebView exactly as
+     * showBundle would load it: same document, same null base URL (so the bundle's origin, storage
+     * and CORS behave as they always did), its own bridge token. The view stays INVISIBLE until
+     * showBundleAhead swaps it in. [key] is showBundle's key. MainActivity builds only bundles
+     * without media of their own (BundleAhead.holdsMedia): this page runs while it waits.
+     */
+    fun prerenderBundle(html: String, key: String) {
+        val base = BUNDLE_SPARE_PREFIX + key
+        if (spareBase == base && spareWebView != null) return
+        // A single-bundle playlist re-shows the bundle on screen; showBundle keeps it without a reload.
+        if (currentType == MediaType.WIDGET && currentWidgetUrl == key) { dropSpare(); return }
+        val wv = spareView() ?: return
+        cancelAheadWait(loadInstead = true)
+        val token = bundleMount.issue()
+        spareBase = base
+        spareFailed = false
+        spareBundle.build(token, key)
+        // A safety net behind holdsMedia: while hidden, nothing on this page may start playing on its
+        // own. Lifted when it is shown (swapInSpareBundle); a page only ever gets that gesture then.
+        wv.settings.mediaPlaybackRequiresUserGesture = true
+        wv.visibility = android.view.View.INVISIBLE
+        // Installed before the load, so it applies to this document.
+        wv.addJavascriptInterface(BundleSkipBridge(), BundleSkip.BRIDGE)
+        wv.addJavascriptInterface(BundleAheadBridge(), BundleAhead.BRIDGE)
+        // The document reaches the WebView off the main thread (BundleAhead); this loads a stub.
+        BundleAhead.prepare(token) { BundleSkip.inject(html, token).toByteArray(Charsets.UTF_8) }
+        wv.loadDataWithBaseURL(null, BundleAhead.stub(token), "text/html", "UTF-8", null)
+        Log.i("MediaPlayerManager", "Building the next HTML bundle ahead: $key")
+    }
+
+    /** A bundle built ahead is dropped and its WebView freed (memory pressure); a slide stays. */
+    fun dropBundleSpare() {
+        if (spareBundle.token == null) return
+        Log.i("MediaPlayerManager", "Memory is low: dropping the HTML bundle built ahead")
+        dropSpare(destroy = true)
+    }
+
     /** Forget the page being built; [destroy] also frees the second WebView (stage off, release). */
     fun dropSpare(destroy: Boolean = false) {
         val wv = spareWebView
+        // A bundle waiting to be revealed from this page loads the normal way instead.
+        cancelAheadWait(loadInstead = true)
         spareBase = null
         spareFailed = false
+        spareBundle.clear()
+        BundleAhead.clear()
         if (wv == null) return
         if (destroy) {
             spareWebView = null
@@ -332,10 +398,35 @@ class MediaPlayerManager(
      * Returns false when nothing was prepared for this URL.
      */
     private fun swapInSpare(url: String): Boolean {
-        val spare = spareWebView ?: return false
-        val main = youtubeWebView ?: return false
         if (spareBase == null || url.substringBefore('#') != spareBase || spareFailed) return false
         val end = Regex("(?:^|[#&])st-end=(\\d{10,16})(?:&|$)").find(url.substringAfter('#', ""))?.groupValues?.get(1) ?: "0"
+        val spare = swapViews() ?: return false
+        spare.evaluateJavascript("window.__stGo&&window.__stGo($end)", null)
+        Log.i("MediaPlayerManager", "Showing the slide built ahead: ${url.substringBefore('#')}")
+        return true
+    }
+
+    /** The HTML bundle built ahead for [key], swapped in: its token and hidden skip; null when none was (or it failed). */
+    private fun swapInSpareBundle(key: String): SpareBundleState.Revealed? {
+        val token = spareBundle.token ?: return null
+        if (spareBase != BUNDLE_SPARE_PREFIX + key || spareFailed) return null
+        // Still the empty stub (its document not fetched yet): the old way is the faster one now.
+        if (!BundleAhead.served(token)) { dropSpare(); return null }
+        val revealed = spareBundle.reveal()
+        val shown = swapViews() ?: return null
+        shown.settings.mediaPlaybackRequiresUserGesture = false   // on screen: as every page (prerenderBundle)
+        bundleBridgeInstalled = true   // prerenderBundle installed it on this view
+        Log.i("MediaPlayerManager", "Showing the HTML bundle built ahead: $key")
+        return revealed
+    }
+
+    /*
+     * The two WebViews trade places: the spare becomes the full-screen one (with its layout id), the
+     * old one goes blank and becomes the next spare. Null when there is no spare to swap in.
+     */
+    private fun swapViews(): WebView? {
+        val spare = spareWebView ?: return null
+        val main = youtubeWebView ?: return null
         val mainId = main.id
         main.id = android.view.View.NO_ID
         spare.id = mainId
@@ -346,13 +437,13 @@ class MediaPlayerManager(
         spareWebView = main
         spareBase = null
         spareFailed = false
+        spareBundle.clear()
+        BundleAhead.clear()
         // Bridges were installed on the other view; each show path re-installs what it needs.
         youtubeBridgeInstalled = false
         bundleBridgeInstalled = false
         chimeBridgeInstalled = false
-        spare.evaluateJavascript("window.__stGo&&window.__stGo($end)", null)
-        Log.i("MediaPlayerManager", "Showing the slide built ahead: ${url.substringBefore('#')}")
-        return true
+        return spare
     }
 
     // The next image, decoded ahead off the main thread. showImage takes it when the file matches.
@@ -394,6 +485,8 @@ class MediaPlayerManager(
                 // own state changes (it's parked with playWhenReady=false and never ENDs while parked).
                 // A still on the video plane loops until the playlist moves on: it never "ends"
                 // (a looping change elsewhere must not cut an image short).
+                // Not while a bundle built ahead is waited for: it already took this clip's turn.
+                if (spareBundle.waiting) return
                 if (playbackState == Player.STATE_ENDED && player === exoPlayer && !imageAsVideoActive) onVideoComplete()
             }
             // Root-2: a corrupt/undecodable video used to freeze the playlist forever — only
@@ -576,6 +669,10 @@ class MediaPlayerManager(
     private companion object {
         const val STALL_POLL_MS = 2_000L
         const val COVER_MAX_MS = 2_500L
+        // spareBase of a bundle built ahead: never a URL, so a slide can never match it.
+        const val BUNDLE_SPARE_PREFIX = "bundle:"
+        // How long the item on screen stays while a bundle built ahead finishes drawing.
+        const val AHEAD_DRAW_WAIT_MS = 1_000L
     }
 
     /*
@@ -967,6 +1064,98 @@ class MediaPlayerManager(
      * re-shows the same item every duration_sec, and re-loading a running document restarts any
      * animation or state it was holding.
      */
+    /*
+     * Show the page prerenderBundle built for [key], if it is ready: false when there is none, and
+     * the caller loads the bundle as before. MainActivity asks this BEFORE it reads the bundle from
+     * the cache, since that read (several MB, main thread) is wasted when the page is already built,
+     * and it is time the last frame of a video before it stays on screen.
+     */
+    fun showBundleAhead(key: String): Boolean {
+        val token = spareBundle.token ?: return false
+        if (spareBase != BUNDLE_SPARE_PREFIX + key || spareFailed || !BundleAhead.served(token)) return false
+        if (currentType == MediaType.WIDGET && key == currentWidgetUrl) return false
+        val gen = ++mountGeneration
+        if (spareBundle.requestShow()) return revealBundleAhead(key, gen, afterWait = false)
+        /*
+         * Written but not drawn yet: what is on screen stays until the page has drawn, for at most
+         * AHEAD_DRAW_WAIT_MS. Then it is shown as it is, which is still further along than a load
+         * started now. A clip on screen holds its frame and goes quiet (pause), and its end no
+         * longer advances the playlist (the bundle has its turn already). stop(), a new item and
+         * dropSpare end the wait (cancelAheadWait).
+         */
+        Log.i("MediaPlayerManager", "Waiting for the HTML bundle built ahead to draw: $key")
+        aheadGeneration = gen
+        if (currentType == MediaType.VIDEO) exoPlayer?.playWhenReady = false
+        val timeout = Runnable {
+            aheadTimeout = null
+            if (gen == mountGeneration && spareBundle.waiting) revealBundleAhead(key, gen, afterWait = true)
+        }
+        aheadTimeout = timeout
+        mainHandler.postDelayed(timeout, AHEAD_DRAW_WAIT_MS)
+        return true
+    }
+
+    /** Called by MainActivity: a bundle that waited to draw and then could not be shown, to load now. */
+    var onBundleAheadLost: ((key: String) -> Unit)? = null
+
+    /*
+     * End a wait for a bundle built ahead. [loadInstead]: the page it waited for is gone (dropped,
+     * replaced), so the bundle loads the normal way; without it (stop, hold blank) nothing follows.
+     */
+    private fun cancelAheadWait(loadInstead: Boolean) {
+        aheadTimeout?.let { mainHandler.removeCallbacks(it) }
+        aheadTimeout = null
+        if (!spareBundle.waiting) return
+        val key = spareBundle.key
+        val gen = aheadGeneration
+        spareBundle.cancelWait()
+        if (loadInstead && key != null) mainHandler.post { if (gen == mountGeneration) onBundleAheadLost?.invoke(key) }
+    }
+
+    private fun revealBundleAhead(key: String, gen: Long, afterWait: Boolean): Boolean {
+        aheadTimeout?.let { mainHandler.removeCallbacks(it) }
+        aheadTimeout = null
+        if (gen != mountGeneration) { spareBundle.cancelWait(); return false }
+        clearImageAsVideoState()
+        stopLiveInputIfPlaying()
+        val revealed = swapInSpareBundle(key)
+        if (revealed?.token == null) {
+            spareBundle.cancelWait()
+            // Right away, the caller loads it; after a wait, nobody else will.
+            if (afterWait) onBundleAheadLost?.invoke(key)
+            return false
+        }
+        bundleMount.adopt(revealed.token, mountGeneration)
+        currentType = MediaType.WIDGET
+        currentWidgetUrl = key
+        playerView.visibility = android.view.View.GONE
+        imageView.visibility = android.view.View.GONE
+        exoPlayer?.stop()
+        // The skip it asked for while hidden (refused then, the token was not adopted), honoured now.
+        if (revealed.skip) {
+            val shown = mountGeneration
+            mainHandler.post {
+                if (bundleMount.accepts(revealed.token, shown) && currentType == MediaType.WIDGET) onBundleSkip(revealed.reason)
+            }
+        }
+        return true
+    }
+
+    /* The stub wrote its document: once the WebView has a frame of it, the bundle counts as drawn. */
+    private fun onBundleAheadWritten(id: String?) {
+        val wv = spareWebView ?: return
+        if (!spareBundle.isFor(id)) return
+        wv.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (spareWebView !== wv) return
+                val key = spareBundle.key
+                if (spareBundle.onDrawn(id) && key != null && aheadGeneration == mountGeneration) {
+                    revealBundleAhead(key, mountGeneration, afterWait = true)
+                }
+            }
+        })
+    }
+
     fun showBundle(html: String, key: String) {
         clearImageAsVideoState()
         if (currentType == MediaType.WIDGET && key == currentWidgetUrl && youtubeWebView != null) {
@@ -974,9 +1163,9 @@ class MediaPlayerManager(
             youtubeWebView?.visibility = android.view.View.VISIBLE
             return
         }
-        Log.i("MediaPlayerManager", "Showing HTML bundle: $key (${html.length} chars)")
         mountGeneration++
         stopLiveInputIfPlaying()
+        Log.i("MediaPlayerManager", "Showing HTML bundle: $key (${html.length} chars)")
         currentType = MediaType.WIDGET
         currentWidgetUrl = key
 
@@ -1325,6 +1514,7 @@ class MediaPlayerManager(
     private fun isFrozen(): Boolean = frozenGeneration == mountGeneration
 
     fun stop() {
+        cancelAheadWait(loadInstead = false)
         stall.reset()
         clearImageAsVideoState()
         exoPlayer?.stop()

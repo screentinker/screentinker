@@ -53,4 +53,19 @@ object PreloadPolicy {
      */
     @Volatile var reported: String? = null
     fun warmsVideo(effective: Stage): Boolean = effective == Stage.ALL
+
+    /**
+     * Free memory below which the next HTML bundle is not built ahead: a bundle is a whole second
+     * page in a second renderer, and on a device short of memory that can cost the item on screen.
+     */
+    const val BUNDLE_MIN_AVAIL_BYTES = 350L * 1024 * 1024
+
+    /**
+     * Whether the next HTML bundle is built ahead right now. Only on "Images and videos", and only
+     * while the device has memory to spare: a low-RAM device, one the system reports low on memory,
+     * or one with less than [BUNDLE_MIN_AVAIL_BYTES] free (0 = unknown) loads it the old way, at
+     * the moment it is shown. Checked again before every bundle.
+     */
+    fun buildsBundleAhead(effective: Stage, lowRamDevice: Boolean, lowMemoryNow: Boolean, availBytes: Long): Boolean =
+        warmsVideo(effective) && !lowRamDevice && !lowMemoryNow && availBytes >= BUNDLE_MIN_AVAIL_BYTES
 }
