@@ -67,6 +67,13 @@ test('only eligible, opted-in Android full-screen images are queued', () => {
   assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), remote_url: 'https://example.test/image.jpg' }), false);
   assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), mime_type: 'video/mp4' }), false);
   assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), width: 9000 }), false);
+  // Within 8192 per axis but past what the conversion's decoder accepts (#904 review): a JPEG over
+  // ~35.8 MP (jpeg-js's 512 MB budget), any other format over ~52 MP (readImage's limit).
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), width: 7300, height: 4890 }), true);
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), width: 7500, height: 5000 }), false);
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), mime_type: 'image/png', width: 7500, height: 5000 }), true);
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), mime_type: 'image/png', width: 7240, height: 7240 }), true);
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), mime_type: 'image/png', width: 8192, height: 8192 }), false);
 
   const assignment = () => ({ content_id: CONTENT_ID, mime_type: 'image/jpeg' });
   for (const ineligible of [
