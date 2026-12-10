@@ -128,14 +128,14 @@ function ensure(content, { now = new Date() } = {}) {
   if (current && current.source_file === sourceFile && Number(current.source_revision) === revision) {
     if (current.error === 'monthly allowance reached' &&
         videoVariants.monthKey(new Date(Number(current.updated_at) * 1000)) !== videoVariants.monthKey(now)) {
-      db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, updated_at = ? WHERE content_id = ? AND status = 'failed'")
+      db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, attempts = 0, updated_at = ? WHERE content_id = ? AND status = 'failed'")
         .run(Math.floor(now.getTime() / 1000), content.id);
       schedule(0);
       return 'queued';
     }
     if (current.status === 'ready' &&
         (!current.filepath || !fs.existsSync(path.join(config.contentDir, path.basename(current.filepath))))) {
-      db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', filepath = NULL, updated_at = strftime('%s','now') WHERE content_id = ?")
+      db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', filepath = NULL, attempts = 0, updated_at = strftime('%s','now') WHERE content_id = ?")
         .run(content.id);
       schedule(0);
       return 'queued';
@@ -368,11 +368,23 @@ function sweepOrphans() {
   return removed;
 }
 
+/*
+ * A row still 'running' at startup was interrupted: the server stopped mid-conversion. Usually that
+ * is a restart or an update, so the conversion runs again. But if the conversion itself took the
+ * server down (the host ran out of memory and the service was stopped with it), running it again
+ * at every start would restart the server forever. `attempts` counts the runs of the current job, so
+ * a job interrupted a second time is marked failed instead, and the display keeps the original image.
+ */
+const MAX_INTERRUPTED_RUNS = 2;
+const INTERRUPTED_ERROR = 'the conversion was interrupted twice; the server may be running out of memory converting this image';
+
 /** Resume interrupted work and periodically remove files whose cache rows no longer exist. */
 function start({ push = null } = {}) {
   if (started) return;
   started = true;
   pushFn = push;
+  db.prepare(`UPDATE content_image_as_video_variants SET status = 'failed', error = ?, updated_at = strftime('%s','now')
+    WHERE status = 'running' AND attempts >= ?`).run(INTERRUPTED_ERROR, MAX_INTERRUPTED_RUNS);
   db.prepare("UPDATE content_image_as_video_variants SET status = 'queued' WHERE status = 'running'").run();
   sweepOrphans();
   schedule(0);

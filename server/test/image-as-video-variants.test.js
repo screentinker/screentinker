@@ -260,3 +260,33 @@ test('the operator switch and time window for video copies hold image encodes to
     imageAsVideoVariants._resetForTest();
   }
 });
+
+test('a conversion interrupted twice by a restart is failed, not run again at every start', async () => {
+  const hang = () => new Promise(() => {});   // the server "stops" while this conversion runs
+  const row = () => db.prepare('SELECT status, attempts, error FROM content_image_as_video_variants WHERE content_id = ?').get(CONTENT_ID);
+  imageAsVideoVariants._resetForTest({ encode: hang });
+  try {
+    imageAsVideoVariants.ensure(content());
+    await imageAsVideoVariants._tick();
+    assert.deepEqual([row().status, row().attempts], ['running', 1]);
+
+    // First restart: probably an ordinary restart or update, so the conversion runs again.
+    imageAsVideoVariants._resetForTest({ encode: hang });
+    imageAsVideoVariants.start();
+    assert.equal(row().status, 'queued');
+    imageAsVideoVariants._resetForTest({ encode: hang });
+    await imageAsVideoVariants._tick();
+    assert.deepEqual([row().status, row().attempts], ['running', 2]);
+
+    // Second restart in the middle of the same conversion: it may be what takes the server down
+    // (out of memory), so it is not run again and the display keeps the original image.
+    imageAsVideoVariants._resetForTest({ encode: hang });
+    imageAsVideoVariants.start();
+    assert.equal(row().status, 'failed');
+    assert.match(row().error, /interrupted twice/);
+    assert.equal(imageAsVideoVariants.describe(content()).status, 'unavailable');
+  } finally {
+    imageAsVideoVariants._resetForTest();
+    imageAsVideoVariants.removeFor(CONTENT_ID);
+  }
+});

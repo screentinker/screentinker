@@ -303,6 +303,9 @@ RestartSec=5
 RestartPreventExitStatus=78
 StartLimitBurst=5
 StartLimitIntervalSec=60
+# A process the kernel kills for memory is usually the image converter, which offers itself first;
+# systemd's default (stop) would take the whole server down with it.
+OOMPolicy=continue
 
 Environment=NODE_ENV=production
 Environment=PORT=${SCREENTINKER_PORT}
