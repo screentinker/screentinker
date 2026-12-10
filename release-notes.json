@@ -14,6 +14,16 @@
   ],
   "releases": [
     {
+      "version": "3.3.2",
+      "date": "2026-12-10",
+      "notes": [
+        "Security update: the server now runs on Node.js 22.24.0, which fixes several serious flaws in secure connections. If you installed ScreenTinker without Docker, also upgrade Node itself (sudo apt-get install --only-upgrade nodejs) and restart.",
+        "Screens on a power schedule wake up reliably again on Android 14 Google TV, and come back in front of the Google TV home screen.",
+        "Screen sharing to Android TVs no longer gets stuck on Connecting, and a screen switched off for the evening no longer holds up a player update.",
+        "Android builds the next HTML item ahead of time, so it changes as smoothly as an image. Menu board prices from a sheet stay under the right sizes, and new uploads show in the Slides pickers straight away."
+      ]
+    },
+    {
       "version": "3.3.1",
       "date": "2026-12-07",
       "notes": [
