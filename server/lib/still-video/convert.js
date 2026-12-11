@@ -74,19 +74,29 @@ function rgbToYuv420(rgb, w, h) {
 }
 
 /**
+ * The most bytes the intra frame may take. Android's player (media3) sizes the decoder's input
+ * buffer for H.264 at half the raw size of the 16-aligned picture (a minimum compression ratio of
+ * 2), and the largest sample plus the SPS and PPS must fit in it; a frame past that fails to
+ * decode, or forces a new decoder at every clip switch. The MP4 sample adds a 4-byte length.
+ */
+function intraBudget(width, height, sps, pps) {
+  const coded = Math.ceil(width / 16) * 16 * Math.ceil(height / 16) * 16;
+  return Math.floor((coded * 3) / 4) - 4 - sps.length - pps.length;
+}
+
+/**
  * RGBA bitmap -> MP4 bytes. `seconds` 1-fps frames: one intra frame, the rest "unchanged" frames.
- * QP rises in steps if the intra frame would break the level's minimum compression ratio (only
+ * QP rises in steps if the intra frame would not fit the decoder's input buffer (intraBudget; only
  * pathological noise gets near it at the default QP).
  */
 function stillToMp4({ data, width, height }, { maxWidth = 3840, maxHeight = 2160, qp = 14, seconds = 60 } = {}) {
   const size = fitSize(width, height, maxWidth, maxHeight);
   const rgb = resampleRgb(data, width, height, size.width, size.height);
   const yuv = rgbToYuv420(rgb, size.width, size.height);
-  const rawBytes = size.width * size.height * 1.5;
   let enc;
   for (let q = qp; ; q += 4) {
     enc = encodeStill({ width: size.width, height: size.height, ...yuv, qp: Math.min(q, 40) });
-    if (enc.idr.length <= rawBytes / 2 || q >= 40) break;
+    if (enc.idr.length <= intraBudget(size.width, size.height, enc.sps, enc.pps) || q >= 40) break;
   }
   const frames = Math.max(1, Math.floor(seconds));
   const samples = [[enc.idr]];
@@ -95,4 +105,4 @@ function stillToMp4({ data, width, height }, { maxWidth = 3840, maxHeight = 2160
   return { mp4, width: size.width, height: size.height, qp: enc.qp, frames };
 }
 
-module.exports = { stillToMp4, fitSize, resampleRgb, rgbToYuv420 };
+module.exports = { stillToMp4, fitSize, resampleRgb, rgbToYuv420, intraBudget };

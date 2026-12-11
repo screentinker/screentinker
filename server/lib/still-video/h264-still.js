@@ -380,7 +380,7 @@ function encodeStill({ width, height, y, u, v, qp = 14 }) {
   bw.ue(0);        // idr_pic_id
   bw.u(1, 0);      // no_output_of_prior_pics_flag
   bw.u(1, 0);      // long_term_reference_flag
-  bw.se(0);        // slice_qp_delta (pic_init_qp carries qp)
+  bw.se(qp - 26);  // slice_qp_delta: the QP lives here, so the PPS is the same for every clip
   bw.ue(1);        // disable_deblocking_filter_idc: off
 
   const pred = new Int32Array(256);
@@ -692,8 +692,9 @@ function encodeStill({ width, height, y, u, v, qp = 14 }) {
   // bitstream_restriction: state what the stream really does. Without it a decoder must assume the
   // level's worst case: up to 5 frames reordered at 4K (Level 5.1's DPB), which a decoder that
   // follows the output process literally holds before showing the first one (5 s at 1 fps), and
-  // limits on picture and macroblock size (half the raw picture, 3200 bits per macroblock) that a
-  // noisy or finely detailed picture can exceed, since this encoder has no I_PCM fallback.
+  // limits on picture and macroblock size (half the raw picture, 3200 bits per macroblock). A noisy
+  // or finely detailed macroblock can exceed the second, since this encoder has no I_PCM fallback;
+  // the picture limit is kept by stillToMp4 (convert.js), not here, so "no limit" is stated for both.
   s.u(1, 1);               // bitstream_restriction_flag
   s.u(1, 0);               // motion_vectors_over_pic_boundaries_flag: every vector is zero (P_Skip)
   s.ue(0);                 // max_bytes_per_pic_denom: no limit
@@ -712,7 +713,9 @@ function encodeStill({ width, height, y, u, v, qp = 14 }) {
   p.ue(0);                 // num_slice_groups_minus1
   p.ue(0); p.ue(0);        // num_ref_idx_l0/l1_default_active_minus1
   p.u(1, 0); p.u(2, 0);    // weighted_pred_flag, weighted_bipred_idc
-  p.se(qp - 26);           // pic_init_qp_minus26
+  // pic_init_qp 26 whatever the QP (the IDR slice header carries it): with the SPS the same for
+  // every clip of a size, a player can switch clips without reconfiguring its decoder.
+  p.se(0);                 // pic_init_qp_minus26
   p.se(0);                 // pic_init_qs_minus26
   p.se(0);                 // chroma_qp_index_offset
   p.u(1, 1);               // deblocking_filter_control_present_flag
