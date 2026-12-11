@@ -66,6 +66,12 @@ class NativeVideoPlaneTest {
         assertTrue("keeps the cover when this mount owns it", mount.contains("if (coverGeneration != myGeneration) imageView.visibility = android.view.View.GONE"))
         assertTrue("removes the cover after a real video frame renders", source.contains("override fun onRenderedFirstFrame()") && source.contains("if (player === exoPlayer) clearSwitchCover()"))
         assertTrue("the cover falls back to the incoming still", source.contains("captureCoverFrame() else null) ?: incomingStill"))
+        // #904: a picture that does not fill the screen must not let the incoming video show around it.
+        val gap = source.substringAfter("private fun coverSwitchGap(").substringBefore("private fun clearSwitchCover(")
+        assertTrue("both cover paths fill the empty area", gap.split("setCoverBackdrop(true)").size == 3)
+        assertTrue("taking the cover down removes the fill", source.substringAfter("private fun clearSwitchCover(").substringBefore("}\n").contains("setCoverBackdrop(false)") ||
+            source.substringAfter("private fun clearSwitchCover(").substringBefore("}\r\n").contains("setCoverBackdrop(false)"))
+        assertTrue("an image mount never keeps a cover's fill", source.substringAfter("private fun mountImageBitmap(").substringBefore("setImageBitmap(bitmap)").contains("setCoverBackdrop(false)"))
     }
 
     @Test
