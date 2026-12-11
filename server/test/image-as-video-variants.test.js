@@ -67,6 +67,13 @@ test('only eligible, opted-in Android full-screen images are queued', () => {
   assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), remote_url: 'https://example.test/image.jpg' }), false);
   assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), mime_type: 'video/mp4' }), false);
   assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), width: 9000 }), false);
+  // Within 8192 per axis but past what the conversion's decoder accepts (#904 review): a JPEG over
+  // ~35.8 MP (jpeg-js's 512 MB budget), any other format over ~52 MP (readImage's limit).
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), width: 7300, height: 4890 }), true);
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), width: 7500, height: 5000 }), false);
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), mime_type: 'image/png', width: 7500, height: 5000 }), true);
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), mime_type: 'image/png', width: 7240, height: 7240 }), true);
+  assert.equal(imageAsVideoVariants.isEligibleImage({ ...content(), mime_type: 'image/png', width: 8192, height: 8192 }), false);
 
   const assignment = () => ({ content_id: CONTENT_ID, mime_type: 'image/jpeg' });
   for (const ineligible of [
@@ -251,5 +258,35 @@ test('the operator switch and time window for video copies hold image encodes to
     appSettings.set('video_variants_window', '');
     imageAsVideoVariants.removeFor(CONTENT_ID);
     imageAsVideoVariants._resetForTest();
+  }
+});
+
+test('a conversion interrupted twice by a restart is failed, not run again at every start', async () => {
+  const hang = () => new Promise(() => {});   // the server "stops" while this conversion runs
+  const row = () => db.prepare('SELECT status, attempts, error FROM content_image_as_video_variants WHERE content_id = ?').get(CONTENT_ID);
+  imageAsVideoVariants._resetForTest({ encode: hang });
+  try {
+    imageAsVideoVariants.ensure(content());
+    await imageAsVideoVariants._tick();
+    assert.deepEqual([row().status, row().attempts], ['running', 1]);
+
+    // First restart: probably an ordinary restart or update, so the conversion runs again.
+    imageAsVideoVariants._resetForTest({ encode: hang });
+    imageAsVideoVariants.start();
+    assert.equal(row().status, 'queued');
+    imageAsVideoVariants._resetForTest({ encode: hang });
+    await imageAsVideoVariants._tick();
+    assert.deepEqual([row().status, row().attempts], ['running', 2]);
+
+    // Second restart in the middle of the same conversion: it may be what takes the server down
+    // (out of memory), so it is not run again and the display keeps the original image.
+    imageAsVideoVariants._resetForTest({ encode: hang });
+    imageAsVideoVariants.start();
+    assert.equal(row().status, 'failed');
+    assert.match(row().error, /interrupted twice/);
+    assert.equal(imageAsVideoVariants.describe(content()).status, 'unavailable');
+  } finally {
+    imageAsVideoVariants._resetForTest();
+    imageAsVideoVariants.removeFor(CONTENT_ID);
   }
 });

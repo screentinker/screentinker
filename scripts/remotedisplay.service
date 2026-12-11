@@ -14,6 +14,9 @@ RestartSec=5
 # 78 = the server refused to start because Node is below engines.node (lib/node-guard.js).
 # Restarting cannot fix that, so stop instead of looping.
 RestartPreventExitStatus=78
+# A process the kernel kills for memory is usually the image converter, which offers itself first;
+# systemd's default (stop) would take the whole server down with it.
+OOMPolicy=continue
 Environment=NODE_ENV=production
 StandardOutput=journal
 StandardError=journal

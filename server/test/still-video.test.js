@@ -141,6 +141,27 @@ test('parameters are Constrained Baseline with a level that fits the size, and c
   assert.throws(() => encodeStill({ width: 63, height: 32, y: new Uint8Array(1), u: new Uint8Array(1), v: new Uint8Array(1) }), /even/);
 });
 
+test('the SPS states its real limits in VUI bitstream_restriction, so strict decoders hold no frames', { skip: !FFMPEG && 'ffmpeg not installed' }, () => {
+  const file = path.join(tmp, 'vui.h264');
+  fs.writeFileSync(file, annexB(encodeStill({ ...picture(64, 32), qp: 20 }), 2));
+  // trace_headers logs every parsed syntax element as "<bit offset> <name> <bits> = <value>".
+  const trace = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'info', '-i', file,
+    '-c', 'copy', '-bsf:v', 'trace_headers', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  const field = (name) => {
+    const m = new RegExp(`\\s${name}\\s+\\S+\\s+=\\s+(\\d+)`).exec(trace);
+    assert.ok(m, `${name} not in the trace`);
+    return Number(m[1]);
+  };
+  assert.equal(field('bitstream_restriction_flag'), 1);
+  assert.equal(field('motion_vectors_over_pic_boundaries_flag'), 0);
+  assert.equal(field('max_bytes_per_pic_denom'), 0);
+  assert.equal(field('max_bits_per_mb_denom'), 0);
+  assert.equal(field('log2_max_mv_length_horizontal'), 0);
+  assert.equal(field('log2_max_mv_length_vertical'), 0);
+  assert.equal(field('max_num_reorder_frames'), 0);
+  assert.equal(field('max_dec_frame_buffering'), 1);
+});
+
 // ------------------------------------------------------------------ MP4 + conversion
 
 test('the MP4 is fast-start, indexes every sample, and plays as a still of the requested length', { skip: !FFMPEG && 'ffmpeg not installed' }, () => {
@@ -184,6 +205,31 @@ test('BT.709 limited-range conversion round-trips colours within one level', () 
     const back = [Y + 1.79274 * Cr, Y - 0.21325 * Cb - 0.53291 * Cr, Y + 2.1124 * Cb].map((x) => Math.round(Math.min(255, Math.max(0, x))));
     back.forEach((c, i) => assert.ok(Math.abs(c - [R, G, B][i]) <= 1, `${[R, G, B]} -> ${back}`));
   }
+});
+
+test('every clip of a size has the same SPS and PPS, so a player can switch clips on one decoder', () => {
+  const a = encodeStill({ ...picture(320, 192, 1), qp: 14 });
+  const b = encodeStill({ ...picture(320, 192, 99), qp: 30 });
+  assert.deepEqual(Buffer.from(a.pps), Buffer.from(b.pps), 'the QP is in the slice header, not the PPS');
+  assert.deepEqual(Buffer.from(a.sps), Buffer.from(b.sps));
+  assert.notDeepEqual(Buffer.from(encodeStill({ ...picture(336, 192), qp: 14 }).sps), Buffer.from(a.sps), 'a different size is a different SPS');
+});
+
+test('the intra frame fits the input buffer Android allocates (half the raw 16-aligned picture)', () => {
+  // Pure noise at the lowest QP is far over the budget at first, so the QP has to rise.
+  const w = 336, h = 200;   // not multiples of 16: the budget uses the 16-aligned size, as media3 does
+  let s = 7;
+  const data = new Uint8Array(w * h * 4);
+  for (let i = 0; i < data.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; data[i] = (i & 3) === 3 ? 255 : s >> 23; }
+  const first = encodeStill({ width: w, height: h, ...rgbToYuv420(Uint8Array.from(data.filter((_, i) => (i & 3) !== 3)), w, h), qp: 10 });
+  const { intraBudget } = require('../lib/still-video/convert');
+  assert.ok(first.idr.length > intraBudget(w, h, first.sps, first.pps), 'the test picture must start over the budget');
+  const out = stillToMp4({ data, width: w, height: h }, { maxWidth: w, maxHeight: h, qp: 10, seconds: 2 });
+  assert.ok(out.qp > 10, `QP rose to ${out.qp}`);
+  const coded = Math.ceil(w / 16) * 16 * Math.ceil(h / 16) * 16;
+  // Same size, alpha 255: stillToMp4 encoded exactly this picture at out.qp.
+  const again = encodeStill({ width: w, height: h, ...rgbToYuv420(Uint8Array.from(data.filter((_, i) => (i & 3) !== 3)), w, h), qp: out.qp });
+  assert.ok(again.idr.length + 4 + again.sps.length + again.pps.length <= Math.floor((coded * 3) / 4));
 });
 
 test('stillToMp4 scales an oversized RGBA image down to the box and composites alpha over black', () => {

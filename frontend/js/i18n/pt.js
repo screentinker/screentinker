@@ -8612,6 +8612,7 @@ export default {
   'platform.tvsafe.window_hint': 'Horário do servidor. Deixe vazio para permitir a qualquer hora.',
   'platform.tvsafe.concurrency': 'Cópias criadas ao mesmo tempo',
   'platform.tvsafe.max_cpu': 'Pausar enquanto a CPU do servidor estiver acima de (%)',
+  'platform.tvsafe.max_cpu_hint': 'Apenas cópias de vídeo. As imagens convertidas em vídeo não são limitadas por esta configuração.',
   'platform.tvsafe.minutes': 'Cota mensal por organização (minutos de vídeo, 0 = sem limite)',
   'platform.tvsafe.env_hint': 'Os padrões vêm das variáveis de ambiente VIDEO_VARIANTS_*; um valor salvo aqui tem prioridade.',
   'platform.tvsafe.save': 'Salvar',

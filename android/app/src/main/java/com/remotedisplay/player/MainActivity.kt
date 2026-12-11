@@ -2471,6 +2471,8 @@ class MainActivity : AppCompatActivity() {
         val c = if (p.isNull("background_color")) null
             else com.remotedisplay.player.player.WallZones.parseCssColor(p.optString("background_color", ""))
         rootView.setBackgroundColor(c ?: android.graphics.Color.BLACK)
+        // The switch cover fills its empty area with the same colour (#904).
+        if (::mediaPlayer.isInitialized) mediaPlayer.stageBackgroundColor = c ?: android.graphics.Color.BLACK
     }
 
     private fun zoneAssignmentSig(assignments: org.json.JSONArray): String =
