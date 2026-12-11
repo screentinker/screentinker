@@ -478,7 +478,8 @@ class MediaPlayerManager(
 
     // Build a player with the shared end/error listener so BOTH the active and the preload player
     // advance/self-heal identically once either is the visible one.
-    private fun buildPlayer(): ExoPlayer = ExoPlayer.Builder(context).build().also { player ->
+    // StillClip: one decoder for every image clip on the native plane (#904).
+    private fun buildPlayer(): ExoPlayer = buildStillClipAwarePlayer(context).also { player ->
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 // Only the ACTIVE (view-attached) player drives advance; ignore the preload player's
