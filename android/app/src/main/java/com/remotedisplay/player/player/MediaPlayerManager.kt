@@ -1416,12 +1416,17 @@ class MediaPlayerManager(
     private fun mountVideo(
         file: File, muted: Boolean = false, audioCard: Bitmap? = null,
         imageAsVideo: Boolean = false, imageStill: Bitmap? = null, onImageFallback: (() -> Unit)? = null,
+        holdPlane: Boolean = false,
     ) {
         clearImageAsVideoState()
         val myGeneration = ++mountGeneration
         // #298: grab the outgoing frame BEFORE currentType moves — captureCurrentFrame() reads it.
         // Not for audio: it shows its card at once and never renders a frame to take a cover down.
-        if (audioCard == null) coverSwitchGap(myGeneration, imageStill)
+        // holdPlane (#904): image clip to image clip on a kept decoder, where the plane itself holds
+        // the outgoing picture at full resolution until the incoming one renders; no cover needed.
+        if (holdPlane) {
+            try { playerView.setKeepContentOnPlayerReset(true) } catch (_: Throwable) {}
+        } else if (audioCard == null) coverSwitchGap(myGeneration, imageStill)
         if (imageAsVideo) {
             // Set BEFORE the player starts, so its loop and fault handling treat it as a still.
             imageAsVideoActive = true
@@ -1589,9 +1594,20 @@ class MediaPlayerManager(
          * The cover is the image itself at UI size, only when the outgoing item is on the native plane
          * (nothing to grab there); from an image the ImageView already shows the right pixels.
          */
-        val still = if (currentType == MediaType.VIDEO && !audioOnly && original != null)
+        /*
+         * Image clip to image clip on a decoder sized for all of them: the decoder is kept, and the
+         * plane shows the outgoing image at full resolution until the incoming one renders. The
+         * UI-size still on top would only be a visible drop in resolution between the two (#904).
+         */
+        val holdPlane = StillClip.holdPlaneOnSwitch(
+            outgoingIsImageClip = currentType == MediaType.VIDEO && imageAsVideoActive,
+            onNativePlane = nativePlayerView != null && playerView === nativePlayerView,
+            decoderSizedForImageClips = exoPlayer?.decoderSizedForImageClips() == true,
+        )
+        val still = if (!holdPlane && currentType == MediaType.VIDEO && !audioOnly && original != null)
             decodeBox().let { (w, h) -> ImageLoader.decodeFile(original, w, h) } else null
-        mountVideo(file, muted = true, imageAsVideo = true, imageStill = still, onImageFallback = onFallback)
+        if (holdPlane) Log.i("MediaPlayerManager", "Image clip switch: holding the video plane (decoder kept)")
+        mountVideo(file, muted = true, imageAsVideo = true, imageStill = still, onImageFallback = onFallback, holdPlane = holdPlane)
         return true
     }
 

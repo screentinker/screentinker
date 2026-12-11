@@ -50,6 +50,17 @@ object StillClip {
             codecs != null && codecs.startsWith("avc1.42C0", ignoreCase = true) &&
             frameRate > 0.5f && frameRate < 1.5f
 
+    /**
+     * Whether a switch from one image clip to the next can skip the cover still and let the video
+     * plane keep showing the outgoing image until the incoming one renders. Only when the decoder
+     * will be kept: the outgoing item is an image clip on the native plane and the player's decoder
+     * is the one sized for every image clip. Then the plane holds a full-resolution picture
+     * throughout, and covering it with the UI-size still is a visible drop in resolution. Anything
+     * else may get a new decoder, and the plane can show black meanwhile, so it keeps the cover.
+     */
+    fun holdPlaneOnSwitch(outgoingIsImageClip: Boolean, onNativePlane: Boolean, decoderSizedForImageClips: Boolean): Boolean =
+        outgoingIsImageClip && onNativePlane && decoderSizedForImageClips
+
     /** The input buffer media3 gives an H.264 stream of this size: half the raw 16-aligned picture. */
     fun h264MaxInputSize(width: Int, height: Int): Int =
         ((width + 15) / 16) * ((height + 15) / 16) * 16 * 16 * 3 / 4
@@ -69,23 +80,58 @@ class StillClipVideoRenderer(
     context, codecAdapterFactory, mediaCodecSelector, allowedJoiningTimeMs, enableDecoderFallback,
     eventHandler, eventListener, maxDroppedFramesToNotify,
 ) {
+    /**
+     * True while the decoder that exists now was sized for every image clip, so the next image clip
+     * will keep it. Written on the playback thread, read on the main thread.
+     */
+    @Volatile var decoderSizedForImageClips = false
+        private set
+    private var configuringForImageClips = false
+
     override fun getCodecMaxValues(codecInfo: MediaCodecInfo, format: Format, streamFormats: Array<Format>): CodecMaxValues {
         val base = super.getCodecMaxValues(codecInfo, format, streamFormats)
+        configuringForImageClips = false
         if (!StillClip.isStillClip(format.sampleMimeType, format.codecs, format.frameRate)) return base
         // A decoder that cannot change size mid-stream cannot be reused across shapes anyway.
         if (!codecInfo.adaptive) return base
         if (!codecInfo.isVideoSizeAndRateSupportedV21(StillClip.MAX_WIDTH, StillClip.MAX_HEIGHT, format.frameRate.toDouble())) return base
+        configuringForImageClips = true
         return CodecMaxValues(
             max(base.width, StillClip.MAX_WIDTH),
             max(base.height, StillClip.MAX_HEIGHT),
             max(base.inputSize, StillClip.h264MaxInputSize(StillClip.MAX_WIDTH, StillClip.MAX_HEIGHT)),
         )
     }
+
+    // The flag follows the decoder that actually exists: set once it is created with the sizes
+    // above, cleared when it is released (stop, an error, or a format it cannot take).
+    override fun onCodecInitialized(
+        name: String, configuration: MediaCodecAdapter.Configuration, initializedTimestampMs: Long, initializationDurationMs: Long,
+    ) {
+        super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
+        decoderSizedForImageClips = configuringForImageClips
+    }
+
+    override fun onCodecReleased(name: String) {
+        decoderSizedForImageClips = false
+        super.onCodecReleased(name)
+    }
 }
+
+/** The image-clip renderer of each player built by [buildStillClipAwarePlayer]. */
+private val stillClipRenderers = java.util.WeakHashMap<ExoPlayer, StillClipVideoRenderer>()
+
+/** True when this player's current decoder is the one sized for every image clip. Main thread. */
+fun ExoPlayer.decoderSizedForImageClips(): Boolean =
+    synchronized(stillClipRenderers) { stillClipRenderers[this] }?.decoderSizedForImageClips == true
 
 /** ExoPlayer's default renderers, with the video one able to keep its decoder across image clips. */
 @OptIn(UnstableApi::class)
 class StillClipRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    /** The renderer built for the player, once ExoPlayer.Builder.build() has asked for it. */
+    var videoRenderer: StillClipVideoRenderer? = null
+        private set
+
     override fun buildVideoRenderers(
         context: Context,
         extensionRendererMode: Int,
@@ -106,7 +152,7 @@ class StillClipRenderersFactory(context: Context) : DefaultRenderersFactory(cont
         out[i] = StillClipVideoRenderer(
             context, codecAdapterFactory, mediaCodecSelector, allowedVideoJoiningTimeMs, enableDecoderFallback,
             eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY,
-        )
+        ).also { videoRenderer = it }
     }
 }
 
@@ -126,11 +172,14 @@ fun logStillClipDecoderReuse(format: Format, evaluation: DecoderReuseEvaluation?
 
 /** The player MediaPlayerManager plays everything on: default renderers plus the two above. */
 @OptIn(UnstableApi::class)
-fun buildStillClipAwarePlayer(context: Context): ExoPlayer =
-    ExoPlayer.Builder(context, StillClipRenderersFactory(context)).build().also { player ->
+fun buildStillClipAwarePlayer(context: Context): ExoPlayer {
+    val factory = StillClipRenderersFactory(context)
+    return ExoPlayer.Builder(context, factory).build().also { player ->
+        factory.videoRenderer?.let { r -> synchronized(stillClipRenderers) { stillClipRenderers[player] = r } }
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoInputFormatChanged(
                 eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?,
             ) = logStillClipDecoderReuse(format, decoderReuseEvaluation)
         })
     }
+}
