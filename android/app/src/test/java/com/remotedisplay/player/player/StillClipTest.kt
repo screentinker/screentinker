@@ -26,6 +26,16 @@ class StillClipTest {
     }
 
     @Test
+    fun `the plane holds the outgoing image only when the decoder will be kept`() {
+        // Image clip to image clip on the plane, decoder sized for every image clip: no cover still.
+        assertTrue(StillClip.holdPlaneOnSwitch(outgoingIsImageClip = true, onNativePlane = true, decoderSizedForImageClips = true))
+        // Anything else may get a new decoder, and the plane can show black meanwhile: keep the cover.
+        assertFalse("from a real video", StillClip.holdPlaneOnSwitch(false, true, true))
+        assertFalse("TextureView, not the plane", StillClip.holdPlaneOnSwitch(true, false, true))
+        assertFalse("decoder not sized for image clips (not adaptive, or not rated for 4K)", StillClip.holdPlaneOnSwitch(true, true, false))
+    }
+
+    @Test
     fun `the input buffer matches media3 for H264, half the raw 16-aligned picture`() {
         // 3840x2160: 240 x 135 macroblocks, 256 pixels each, 1.5 bytes per pixel, halved.
         assertEquals(6_220_800, StillClip.h264MaxInputSize(3840, 2160))
