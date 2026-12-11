@@ -9832,6 +9832,7 @@ export default {
   'platform.tvsafe.window_hint': 'Server time. Leave empty to allow any time.',
   'platform.tvsafe.concurrency': 'Copies made at the same time',
   'platform.tvsafe.max_cpu': 'Pause while server CPU is above (%)',
+  'platform.tvsafe.max_cpu_hint': 'Video copies only. Images converted to video are not restricted by this setting.',
   'platform.tvsafe.minutes': 'Monthly allowance per organization (minutes of video, 0 = no limit)',
   'platform.tvsafe.env_hint': 'Defaults come from the VIDEO_VARIANTS_* environment variables; a value saved here wins.',
   'platform.tvsafe.save': 'Save',

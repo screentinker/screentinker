@@ -4081,6 +4081,7 @@ export default {
   'platform.tvsafe.window_hint': '服务器时间。留空表示任何时间都可以。',
   'platform.tvsafe.concurrency': '同时制作的副本数',
   'platform.tvsafe.max_cpu': '服务器 CPU 高于此值时暂停（%）',
+  'platform.tvsafe.max_cpu_hint': '仅适用于视频副本。转换为视频的图片不受此设置限制。',
   'platform.tvsafe.minutes': '每个组织的月度额度（视频分钟数，0 = 不限）',
   'platform.tvsafe.env_hint': '默认值来自环境变量 VIDEO_VARIANTS_*；此处保存的值优先。',
   'platform.tvsafe.save': '保存',
