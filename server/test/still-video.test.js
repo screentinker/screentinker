@@ -207,6 +207,31 @@ test('BT.709 limited-range conversion round-trips colours within one level', () 
   }
 });
 
+test('every clip of a size has the same SPS and PPS, so a player can switch clips on one decoder', () => {
+  const a = encodeStill({ ...picture(320, 192, 1), qp: 14 });
+  const b = encodeStill({ ...picture(320, 192, 99), qp: 30 });
+  assert.deepEqual(Buffer.from(a.pps), Buffer.from(b.pps), 'the QP is in the slice header, not the PPS');
+  assert.deepEqual(Buffer.from(a.sps), Buffer.from(b.sps));
+  assert.notDeepEqual(Buffer.from(encodeStill({ ...picture(336, 192), qp: 14 }).sps), Buffer.from(a.sps), 'a different size is a different SPS');
+});
+
+test('the intra frame fits the input buffer Android allocates (half the raw 16-aligned picture)', () => {
+  // Pure noise at the lowest QP is far over the budget at first, so the QP has to rise.
+  const w = 336, h = 200;   // not multiples of 16: the budget uses the 16-aligned size, as media3 does
+  let s = 7;
+  const data = new Uint8Array(w * h * 4);
+  for (let i = 0; i < data.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; data[i] = (i & 3) === 3 ? 255 : s >> 23; }
+  const first = encodeStill({ width: w, height: h, ...rgbToYuv420(Uint8Array.from(data.filter((_, i) => (i & 3) !== 3)), w, h), qp: 10 });
+  const { intraBudget } = require('../lib/still-video/convert');
+  assert.ok(first.idr.length > intraBudget(w, h, first.sps, first.pps), 'the test picture must start over the budget');
+  const out = stillToMp4({ data, width: w, height: h }, { maxWidth: w, maxHeight: h, qp: 10, seconds: 2 });
+  assert.ok(out.qp > 10, `QP rose to ${out.qp}`);
+  const coded = Math.ceil(w / 16) * 16 * Math.ceil(h / 16) * 16;
+  // Same size, alpha 255: stillToMp4 encoded exactly this picture at out.qp.
+  const again = encodeStill({ width: w, height: h, ...rgbToYuv420(Uint8Array.from(data.filter((_, i) => (i & 3) !== 3)), w, h), qp: out.qp });
+  assert.ok(again.idr.length + 4 + again.sps.length + again.pps.length <= Math.floor((coded * 3) / 4));
+});
+
 test('stillToMp4 scales an oversized RGBA image down to the box and composites alpha over black', () => {
   const w = 400, h = 200, data = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i++) { data[i * 4] = 255; data[i * 4 + 3] = i % w < w / 2 ? 255 : 0; }
