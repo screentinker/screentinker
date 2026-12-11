@@ -5327,6 +5327,7 @@ export default {
   'platform.tvsafe.window_hint': 'サーバー時刻。空欄にすると時間を問わず許可します。',
   'platform.tvsafe.concurrency': '同時に作成するコピー数',
   'platform.tvsafe.max_cpu': 'サーバーの CPU 使用率がこの値を超えたら一時停止（%）',
+  'platform.tvsafe.max_cpu_hint': '動画のコピーにのみ適用されます。動画に変換された画像はこの設定の制限を受けません。',
   'platform.tvsafe.minutes': '組織ごとの月間上限（動画の分数、0 = 無制限）',
   'platform.tvsafe.env_hint': '既定値は環境変数 VIDEO_VARIANTS_* から読み込まれます。ここで保存した値が優先されます。',
   'platform.tvsafe.save': '保存',

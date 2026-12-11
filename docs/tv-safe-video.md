@@ -94,7 +94,11 @@ Re-encoding video is the expensive part, so the server is careful about it:
 - **One at a time, at low priority.** By default one encode runs at a time, under `nice -n 19`, with
   `-threads 2` and the x264 `veryfast` preset.
 - **Paused while the server is busy.** A job waits while the host CPU was above the threshold (70%
-  by default) over the last minute, and starts once it calms down.
+  by default) over the last minute, and starts once it calms down. This applies to video copies only.
+  Image-as-video conversions (large stills turned into a looping clip for Android's native video
+  plane) do not wait for it: each takes a few seconds of one core at the lowest priority, one image
+  at a time, and a minute's measurement before each would take far longer than the work. They do
+  follow the on/off switch, the time window and the monthly allowance.
 - **Optional time window**, e.g. `22-6` to only encode overnight (server local time).
 - **Monthly allowance per organization** (hosted): minutes of source video encoded per month. When it
   is used up the copy is refused politely (the TV and the content details say so) and is tried again
@@ -121,7 +125,7 @@ Each Platform setting has an environment default; a value saved in Platform → 
 | `VIDEO_VARIANTS_ENABLED` | `true` | Make copies at all. |
 | `VIDEO_VARIANTS_WINDOW` | empty (any time) | Hours to encode in, e.g. `22-6`. |
 | `VIDEO_VARIANTS_CONCURRENCY` | `1` | Encodes at the same time (1–4). |
-| `VIDEO_VARIANTS_MAX_CPU` | `70` | Pause while host CPU over the last minute is above this %. |
+| `VIDEO_VARIANTS_MAX_CPU` | `70` | Pause while host CPU over the last minute is above this %. Video copies only; image-as-video conversions do not wait for it. |
 | `VIDEO_VARIANTS_ORG_MONTHLY_MINUTES` | `600` hosted, `0` self-hosted | Per-organization monthly allowance in minutes of encoded source duration: video duration plus 1 second per generated image-as-video variant (0 = no limit). |
 | `VIDEO_VARIANTS_HWACCEL` | `auto` | `off` for libx264 only, or `nvenc` / `qsv` / `vaapi` to try just that one. |
 

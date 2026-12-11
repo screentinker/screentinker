@@ -8349,6 +8349,7 @@ export default {
   'platform.tvsafe.window_hint': "Servertid. Lad feltet stå tomt for at tillade alle tidspunkter.",
   'platform.tvsafe.concurrency': "Kopier, der laves samtidig",
   'platform.tvsafe.max_cpu': "Sæt på pause, mens serverens CPU er over (%)",
+  'platform.tvsafe.max_cpu_hint': "Kun videokopier. Billeder, der konverteres til video, begrænses ikke af denne indstilling.",
   'platform.tvsafe.minutes': "Månedlig kvote pr. organisation (minutter video, 0 = ingen grænse)",
   'platform.tvsafe.env_hint': "Standardværdier kommer fra miljøvariablerne VIDEO_VARIANTS_*; en værdi, der gemmes her, vinder.",
   'platform.tvsafe.save': "Gem",

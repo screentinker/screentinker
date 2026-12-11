@@ -3256,6 +3256,7 @@ export default {
   'platform.tvsafe.window_hint': 'सर्वर का समय। किसी भी समय के लिए खाली छोड़ें।',
   'platform.tvsafe.concurrency': 'एक साथ बनने वाली कॉपी',
   'platform.tvsafe.max_cpu': 'सर्वर CPU इससे ऊपर हो तो रोकें (%)',
+  'platform.tvsafe.max_cpu_hint': 'केवल वीडियो कॉपी पर लागू। वीडियो में बदली गई छवियों पर यह सेटिंग लागू नहीं होती।',
   'platform.tvsafe.minutes': 'प्रति संगठन मासिक सीमा (वीडियो के मिनट, 0 = कोई सीमा नहीं)',
   'platform.tvsafe.env_hint': 'डिफ़ॉल्ट मान VIDEO_VARIANTS_* एनवायरनमेंट वेरिएबल से आते हैं; यहाँ सहेजा गया मान प्राथमिक है।',
   'platform.tvsafe.save': 'सहेजें',

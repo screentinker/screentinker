@@ -6298,6 +6298,7 @@ export default {
   'platform.tvsafe.window_hint': 'Servertijd. Laat leeg om altijd toe te staan.',
   'platform.tvsafe.concurrency': 'Kopieën tegelijk gemaakt',
   'platform.tvsafe.max_cpu': 'Pauzeren als de server-CPU hoger is dan (%)',
+  'platform.tvsafe.max_cpu_hint': 'Alleen videokopieën. Afbeeldingen die naar video worden omgezet, worden niet door deze instelling beperkt.',
   'platform.tvsafe.minutes': 'Maandtegoed per organisatie (minuten video, 0 = geen limiet)',
   'platform.tvsafe.env_hint': 'Standaardwaarden komen uit de omgevingsvariabelen VIDEO_VARIANTS_*; een hier opgeslagen waarde gaat voor.',
   'platform.tvsafe.save': 'Opslaan',
