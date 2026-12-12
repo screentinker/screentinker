@@ -803,6 +803,8 @@ class MainActivity : AppCompatActivity() {
         // #139 Phase 2 (Option B): announce OTA status transitions (clear / enter-backoff) so the
         // dashboard badge clears/lights up promptly without waiting for a reconnect.
         updateChecker.otaStatusReporter = { wsService?.sendOtaStatus() }
+        // #1167: an update that cannot install (signed by another key) shows on the device page.
+        updateChecker.otaFailureReporter = { code, version -> wsService?.sendOtaFailure(code, version) }
         updateChecker.startPeriodicCheck()
 
         // Periodic connection-failure check so the "Stuck connecting?" banner appears

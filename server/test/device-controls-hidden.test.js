@@ -144,6 +144,9 @@ function render(device, telemetry) {
     // test/device-health.test.js and the api.test.js round trip. Stubbed for the same reason.
     renderHealthCard: () => '',
     osUpdateEffectiveText: () => '',
+    // #1167: the APK update failure line on the App version card, covered in test/apk-ota-failure.test.js
+    // and the api.test.js round trip. A status line, not a control.
+    apkFailureLine: () => '',
     // The Health tab (components/device-health.js): rendered once before the template, and its
     // tab mark. Empty here, so the tab is not offered, as for a player with no report.
     healthCardHtml: render.healthCardHtml || '',
