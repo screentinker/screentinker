@@ -50,7 +50,14 @@ export function requestError(status, body) {
       if (needed.every((k) => vars[k])) msg = t(key, vars);
     }
   }
+  // #1153: a member group made this area view only for this person. Their language, not the
+  // server's English; readonly-banner.js listens for the event and shows it once.
+  const readOnly = status === 403 && code === 'area_read_only';
+  if (readOnly) msg = uiText('api.err.area_read_only', 'This area is view-only for you.');
   const err = Object.assign(new Error(msg), { status, code, body: b });
+  if (readOnly && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('st:area-read-only', { detail: { area: b.area || null } }));
+  }
   /*
    * 3.0: a plan limit is a moment to explain, not just an error. The upgrade prompt
    * (components/plan-nudges.js) listens for this and calls preventDefault() when it takes over —
@@ -452,7 +459,7 @@ export const api = {
     const text = await res.text();
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
-    if (!res.ok) throw new Error((body && body.error) || uiText('api.err.upload_failed_status', 'Upload failed ({status})', { status: res.status }));
+    if (!res.ok) throw requestError(res.status, { ...(body && typeof body === 'object' ? body : {}), error: (body && body.error) || uiText('api.err.upload_failed_status', 'Upload failed ({status})', { status: res.status }) });
     return body;
   },
 

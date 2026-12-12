@@ -3030,6 +3030,13 @@ a.stock-credit:hover { text-decoration: underline; color: var(--text-secondary);
 .simple-backbar .simple-switch { min-width: 170px; }
 .simple-backbar .simple-switch button:not([data-simple-mode]) { cursor: default; }
 
+/* #1153: a page the person's member group made view only (js/components/readonly-banner.js). */
+.readonly-banner {
+  padding: 8px 24px; font-size: 13px; border-bottom: 1px solid var(--border);
+  border-left: 3px solid var(--warning);
+  background: var(--bg-secondary); color: var(--text-secondary);
+}
+
 /* Self-hosted sponsor ask (js/components/plan-nudges.js updateSponsorBanner) */
 .trial-banner--sponsor { border-bottom-color: #db61a2; }
 .trial-banner--sponsor .trial-banner-cta { background: #db61a2; }

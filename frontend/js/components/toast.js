@@ -10,10 +10,20 @@ function esc(v) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-export function showToast(message, type = 'info', duration = 4000) {
+/*
+ * `once`: a toast that must not stack. While it is on screen, the same text again (from it or from any
+ * caller) shows nothing new. Used for the view-only refusal (components/readonly-banner.js), which
+ * the api layer toasts itself and many callers toast again as err.message.
+ */
+export function showToast(message, type = 'info', duration = 4000, { once = false } = {}) {
   const container = document.getElementById('toastContainer');
+  const text = String(message == null ? '' : message);
+  for (const el of container.querySelectorAll('.toast[data-once]')) {
+    if (el.dataset.once === text) return el;
+  }
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
+  if (once) toast.dataset.once = text;
   toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
   toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
   toast.innerHTML = `
