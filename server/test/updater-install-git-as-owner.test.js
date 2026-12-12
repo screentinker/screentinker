@@ -36,24 +36,40 @@ test('runuser is checked before it is first needed', () => {
 });
 
 /*
- * The service name. The README makes screentinker.service; scripts/install-service.sh made
- * remotedisplay.service, so install-systemd.sh and upgrade.sh (default screentinker) could not find
- * an install made with it. New installs are screentinker; an existing remotedisplay unit is kept
- * and found. Reported by the same self-hoster.
+ * The service name. The README and install-service.sh make screentinker.service; the Debian 13 and
+ * Raspberry Pi setup scripts make screentinker-server.service (#1170: upgrade.sh and the updater
+ * did not look for it); install-service.sh made remotedisplay.service before 3.x. Unset, each
+ * script takes the first of those that exists, else screentinker. Run for real against a fake
+ * systemctl that knows only the units in FAKE_UNITS.
  */
+const { execFileSync } = require('child_process');
+const os = require('os');
 const read = (rel) => fs.readFileSync(path.join(__dirname, '..', '..', rel), 'utf8');
-test('install-service.sh creates screentinker.service, and keeps an existing remotedisplay unit', () => {
-  const s = read('scripts/install-service.sh');
-  assert.match(s, /SERVICE_NAME=screentinker\n/);
-  assert.match(s, /systemctl cat remotedisplay[^\n]*\n\s*SERVICE_NAME=remotedisplay/);
-  assert.match(s, /sudo tee "\/etc\/systemd\/system\/\$SERVICE_NAME\.service"/);
-  assert.doesNotMatch(s.replace(/^\s*#.*$/gm, ''), /systemctl (enable|start|status) remotedisplay/);
-  assert.match(read('scripts/remotedisplay.service'), /SyslogIdentifier=@NAME@/);
-});
-for (const rel of ['scripts/updater/install-systemd.sh', 'scripts/upgrade.sh']) {
-  test(`${rel} finds screentinker.service, else remotedisplay.service, when SERVICE_NAME is unset`, () => {
-    const s = read(rel);
-    assert.doesNotMatch(s, /SERVICE_NAME="\$\{SERVICE_NAME:-screentinker\}"/, 'no fixed default');
-    assert.match(s, /if \[ -z "\$\{SERVICE_NAME:-\}" \]; then\n\s*SERVICE_NAME=screentinker\n[\s\S]{0,200}systemctl cat remotedisplay[\s\S]{0,60}SERVICE_NAME=remotedisplay/);
+function detectedName(rel, units) {
+  const s = read(rel);
+  const m = s.match(/^if \[ -z "\$\{SERVICE_NAME:-\}" \]; then\n[\s\S]*?\n^fi$/m);
+  assert.ok(m, `${rel}: the SERVICE_NAME detection block`);
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'st-svc-'));
+  fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\n[ "$1" = cat ] || exit 1\nfor u in $FAKE_UNITS; do [ "$u" = "$2" ] && exit 0; done\nexit 1\n', { mode: 0o755 });
+  try {
+    return execFileSync('bash', ['-c', `${m[0]}\necho "$SERVICE_NAME"`], {
+      env: { PATH: `${bin}:/usr/bin:/bin`, FAKE_UNITS: units.join(' ') }, encoding: 'utf8',
+    }).trim();
+  } finally { fs.rmSync(bin, { recursive: true, force: true }); }
+}
+for (const rel of ['scripts/install-service.sh', 'scripts/updater/install-systemd.sh', 'scripts/upgrade.sh']) {
+  test(`${rel} finds the server's unit under any of its names when SERVICE_NAME is unset`, () => {
+    assert.doesNotMatch(read(rel), /SERVICE_NAME="\$\{SERVICE_NAME:-screentinker\}"/, 'no fixed default');
+    assert.equal(detectedName(rel, []), 'screentinker', 'nothing installed: the new name');
+    assert.equal(detectedName(rel, ['screentinker-server']), 'screentinker-server', 'a setup-script install');
+    assert.equal(detectedName(rel, ['remotedisplay']), 'remotedisplay', 'an old install-service.sh install');
+    assert.equal(detectedName(rel, ['remotedisplay', 'screentinker']), 'screentinker', 'screentinker first');
+    assert.equal(detectedName(rel, ['remotedisplay', 'screentinker-server']), 'screentinker-server');
   });
 }
+test('install-service.sh writes the unit it found, from the one template', () => {
+  const s = read('scripts/install-service.sh');
+  assert.match(s, /sudo tee "\/etc\/systemd\/system\/\$SERVICE_NAME\.service"/);
+  assert.match(s, /SERVICE_FILE="\$SCRIPT_DIR\/systemd\/screentinker-server\.service"/);
+  assert.doesNotMatch(s.replace(/^\s*#.*$/gm, ''), /systemctl (enable|start|status) remotedisplay/);
+});

@@ -286,39 +286,14 @@ if [ "$NEED_SERVER" = true ]; then
     chown -R "$RUNTIME_USER":"$RUNTIME_USER" "$SCREENTINKER_DIR"
 
     log "Creating screentinker-server service..."
-    cat > /etc/systemd/system/screentinker-server.service << SERVICEEOF
-[Unit]
-Description=ScreenTinker Digital Signage Server
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=${RUNTIME_USER}
-WorkingDirectory=${SCREENTINKER_DIR}/server
-ExecStart=/usr/bin/node server.js
-Restart=always
-RestartSec=5
-# 78 = refused to start: Node below engines.node (server/lib/node-guard.js). Do not loop on it.
-RestartPreventExitStatus=78
-StartLimitBurst=5
-StartLimitIntervalSec=60
-# A process the kernel kills for memory is usually the image converter, which offers itself first;
-# systemd's default (stop) would take the whole server down with it.
-OOMPolicy=continue
-
-Environment=NODE_ENV=production
-Environment=PORT=${SCREENTINKER_PORT}
-Environment=SELF_HOSTED=true
-Environment=HOST=0.0.0.0
-
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=screentinker-server
-
-[Install]
-WantedBy=multi-user.target
-SERVICEEOF
+    # #1170: rendered from the checkout's scripts/systemd/screentinker-server.service, the one copy
+    # of the server unit (install-service.sh and the README use it too).
+    UNIT_ENV="PORT=${SCREENTINKER_PORT}
+SELF_HOSTED=true
+HOST=0.0.0.0" bash "$SCREENTINKER_DIR/scripts/systemd/render-unit.sh" \
+        "$SCREENTINKER_DIR/scripts/systemd/screentinker-server.service" \
+        USER="${RUNTIME_USER}" WORKDIR="${SCREENTINKER_DIR}/server" NODE=/usr/bin/node NAME=screentinker-server \
+        > /etc/systemd/system/screentinker-server.service
 
     systemctl daemon-reload
     systemctl enable screentinker-server.service
@@ -456,8 +431,8 @@ ExecStartPre=/bin/sleep 3
 ExecStart=/usr/bin/startx ${RUNTIME_HOME}/.xinitrc -- :0 -nolisten tcp vt1
 Restart=on-failure
 RestartSec=10
-StartLimitBurst=5
-StartLimitIntervalSec=120
+# No start limit: an unattended screen should keep trying. (StartLimit* used to sit here, under
+# [Service], where systemd ignores the interval, so it never took effect; #1170.)
 
 TTYPath=/dev/tty1
 StandardInput=tty
