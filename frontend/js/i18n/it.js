@@ -6861,6 +6861,7 @@ export default {
   'admin.update_state_install': "Installazione...",
   'admin.update_state_restart': "Riavvio del server...",
   'admin.update_state_verify': "Verifica della nuova versione...",
+  'admin.update_state_players': "Aggiornamento dei pacchetti del player...",
   'admin.update_state_rollback': "Ripristino della versione precedente...",
   'wall.no_playlist': "Nessuna playlist",
   'wall.playlist': "Playlist",

@@ -7600,6 +7600,7 @@ export default {
   'admin.update_state_install': "インストール中...",
   'admin.update_state_restart': "サーバーを再起動中...",
   'admin.update_state_verify': "新しいバージョンを確認中...",
+  'admin.update_state_players': "プレーヤーパッケージを更新しています...",
   'admin.update_state_rollback': "ロールバック中...",
   'wall.zones': "ゾーン",
   'wall.cmd_placeholder': "すべてのパネルに送信…",

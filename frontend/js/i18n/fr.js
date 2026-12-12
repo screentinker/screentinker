@@ -7600,6 +7600,7 @@ export default {
   'admin.update_state_install': "Installation...",
   'admin.update_state_restart': "Redémarrage du serveur...",
   'admin.update_state_verify': "Vérification de la nouvelle version...",
+  'admin.update_state_players': "Mise à jour des paquets du lecteur...",
   'admin.update_state_rollback': "Retour arrière...",
   'wall.zones': "Zones",
   'wall.cmd_placeholder': "Envoyer à toutes les dalles…",
