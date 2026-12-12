@@ -137,18 +137,38 @@ function ensure(content, { now = new Date() } = {}) {
 }
 
 /** Stamp only eligible full-screen Android items; forecast payloads read state without queueing. */
-function stampItems(items, device, { lazy = true } = {}) {
-  if (!Array.isArray(items)) return;
+/** Does this screen show eligible stills as clips at all (its side of the rules above)? */
+function deviceSupports(device) {
   const outputPixels = Number(device && device.screen_width) * Number(device && device.screen_height);
-  const renderWidth = Number(device && device.render_width);
-  const renderHeight = Number(device && device.render_height);
-  const hasRenderSize = Number.isFinite(renderWidth) && renderWidth > 0 &&
-    Number.isFinite(renderHeight) && renderHeight > 0;
-  const supports = !!device && Number(device.native_video) === 1 &&
+  return !!device && Number(device.native_video) === 1 &&
     outputPixels > 1920 * 1080 && !device.wall_id &&
     (!device.orientation || device.orientation === 'landscape') &&
     require('./player-capabilities').platformFamily(device) === 'android' &&
     require('./player-capabilities').supports(device, CAPABILITY);
+}
+
+/** Is the UI render surface already at least as large as the image (then the clip cannot help)? */
+function rendersFull(device, content) {
+  const renderWidth = Number(device && device.render_width);
+  const renderHeight = Number(device && device.render_height);
+  const hasRenderSize = Number.isFinite(renderWidth) && renderWidth > 0 &&
+    Number.isFinite(renderHeight) && renderHeight > 0;
+  return hasRenderSize && renderWidth >= Number(content.width) && renderHeight >= Number(content.height);
+}
+
+/**
+ * #1166: does this screen show this full-screen image as a clip on the native video plane right
+ * now (a ready clip, the same rules as stampItems)? Screen verification asks, because a capture of
+ * the native plane is black and must not be read as a blank screen.
+ */
+function playsAsVideo(device, content) {
+  if (!deviceSupports(device) || !isEligibleImage(content) || rendersFull(device, content)) return false;
+  return describe(content).status === 'ready';
+}
+
+function stampItems(items, device, { lazy = true } = {}) {
+  if (!Array.isArray(items)) return;
+  const supports = deviceSupports(device);
   let select = null;
   for (const item of items) {
     if (!item || !item.content_id || !/^image\//i.test(String(item.mime_type || ''))) continue;
@@ -160,8 +180,7 @@ function stampItems(items, device, { lazy = true } = {}) {
           updated_at, created_at FROM content WHERE id = ?`);
       const content = select.get(item.content_id);
       if (!isEligibleImage(content)) continue;
-      if (hasRenderSize && renderWidth >= Number(content.width) &&
-          renderHeight >= Number(content.height)) continue;
+      if (rendersFull(device, content)) continue;
       if (lazy) {
         ensure(content);
       } else {
@@ -375,7 +394,7 @@ function resetForTest({ encode = null } = {}) {
 }
 
 module.exports = {
-  CAPABILITY, FILE_RE, MAX_OUTPUT, CLIP_SECONDS, isEligibleImage, describe, ensure, stampItems,
+  CAPABILITY, FILE_RE, MAX_OUTPUT, CLIP_SECONDS, isEligibleImage, describe, ensure, stampItems, playsAsVideo,
   servePath, removeFor, sweepOrphans, start,
   _resetForTest: resetForTest,
   _tick: tick,

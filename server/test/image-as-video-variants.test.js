@@ -182,6 +182,12 @@ test('worker creates a revision-bound video and exposes it only when ready', asy
   imageAsVideoVariants.stampItems([item], device());
   assert.equal(item.image_as_video_state, 'ready');
   assert.equal(item.image_as_video_revision, row.updated_at);
+  // #1166: screen verification asks the same rules whether this screen shows the still as a clip.
+  assert.equal(imageAsVideoVariants.playsAsVideo(device(), content()), true);
+  assert.equal(imageAsVideoVariants.playsAsVideo(device({ native_video: 0 }), content()), false);
+  assert.equal(imageAsVideoVariants.playsAsVideo(device({ orientation: 'portrait' }), content()), false);
+  assert.equal(imageAsVideoVariants.playsAsVideo(device({ render_width: 3840, render_height: 2160 }), content()), false, 'the UI can show it at full size');
+  assert.equal(imageAsVideoVariants.playsAsVideo(device({ capabilities: JSON.stringify(['playback.video']) }), content()), false);
 
   db.prepare('UPDATE content SET updated_at = 1001 WHERE id = ?').run(CONTENT_ID);
   assert.equal(imageAsVideoVariants.servePath(content()), null, 'a stale image-as-video variant is never served after the image changes');
