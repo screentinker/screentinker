@@ -171,6 +171,13 @@ function render(device, telemetry) {
     // device-detail.js: Android, the web player family and the native players, through the stubs
     // above. The label is wording only, covered in test/device-preload-mode.test.js.
     PRELOAD_STAGES: ['off', 'images', 'all'],
+    // #1174: the codecs the player reported it cannot decode, shown under the H.264 copies switch.
+    // The page's own function, evaluated from the source, so the fixed-names-only rule is what runs.
+    reportedMissingCodecs: (() => {
+      const i = SRC.indexOf('function reportedMissingCodecs(');
+      const end = SRC.indexOf('\n}\n', i) + 2;
+      return vm.runInNewContext(`(${SRC.slice(i, end)})`);
+    })(),
     preloadSupported: (d) => sandbox.isAndroidDevice(d) || sandbox.isNativeDevice(d) || sandbox.isWebDevice(d)
       || sandbox.isBrightSignDevice(d) || String((d && d.platform) || '').toLowerCase().includes('vega'),
     preloadStandardLabel: () => 'device.preload.standard',

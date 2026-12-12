@@ -1440,7 +1440,9 @@ function showEditModal(contentItem, onSave, { focus = null } = {}) {
   const tvEl = overlay.querySelector('#editTvCopies');
   const renderTvCopies = (st) => {
     const webm = st && st.slide_webm;
-    if (!tvEl || !document.contains(tvEl) || !st || (!st.tall && !webm)) { if (tvEl) tvEl.hidden = true; return; }
+    // #1174: an AV1/VP9/HEVC video's H.264 copy, for screens that cannot decode the original.
+    const h264 = st && st.h264;
+    if (!tvEl || !document.contains(tvEl) || !st || (!st.tall && !webm && !h264)) { if (tvEl) tvEl.hidden = true; return; }
     const lines = [];
     const copies = st.copies || [];
     if (st.tall) {
@@ -1462,7 +1464,16 @@ function showEditModal(contentItem, onSave, { focus = null } = {}) {
       else line = t('content.tvsafe.webm_preparing');
       lines.push(`<strong>${esc(t('content.tvsafe.webm_title'))}</strong> ${esc(line)}`);
     }
-    const retry = copies.concat(webm ? [webm] : []).some((c) => c.status === 'failed' || c.status === 'denied');
+    if (h264) {
+      let line;
+      if (!st.enabled) line = t('content.tvsafe.h264_off');
+      else if (h264.status === 'ready') line = t('content.tvsafe.h264_ready');
+      else if (h264.status === 'denied') line = t('content.tvsafe.h264_allowance');
+      else if (h264.status === 'failed') line = t('content.tvsafe.h264_failed');
+      else line = t('content.tvsafe.h264_preparing');
+      lines.push(`<strong>${esc(t('content.tvsafe.h264_title'))}</strong> ${esc(line)}`);
+    }
+    const retry = copies.concat(webm ? [webm] : [], h264 ? [h264] : []).some((c) => c.status === 'failed' || c.status === 'denied');
     tvEl.innerHTML = `${lines.join('<br>')}${retry ? ` <button type="button" class="btn btn-secondary btn-sm" id="editTvRetry">${esc(t('content.tvsafe.retry'))}</button>` : ''}`;
     tvEl.hidden = false;
     overlay.querySelector('#editTvRetry')?.addEventListener('click', async (e) => {

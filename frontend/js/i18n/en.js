@@ -2645,6 +2645,9 @@ export default {
   'device.remote_access.terminal_off': 'The terminal is switched off for this display. A workspace admin can switch it on in the settings on the Info tab.',
   'device.toast.remote_disabled': 'Remote control is switched off for this display',
   'device.native_video.hint':'Uses the display\'s hardware video plane for full-screen video on supported Android devices. Converts local images larger than 1080p to a looping H.264 variant. This lets 4K clips and images render at full resolution on boxes whose UI renders at a lower resolution (Chromecast with Google TV, most TV sticks). If screen info shows a lower "UI" resolution next to the screen resolution (for example 3840x2160 (UI 1920x1080)), this setting can get past it. Items displayed this way cut in and out with no transition and show black in screenshots. Rotated screens, video walls, and layouts with zones keep the normal path.',
+  'device.h264_copies.toggle': "Play AV1/VP9/HEVC videos from an H.264 copy",
+  'device.h264_copies.hint': "For players that cannot decode these formats, such as some Android TV boxes that show a 1080p YouTube download (AV1) as a black screen. The server makes an H.264 copy of each such video for this screen and sends it once it is ready; until then the original is sent. Copies use server CPU and count towards the monthly allowance for video copies.",
+  'device.h264_copies.reported': "This player reports it cannot decode {codecs}, so it gets H.264 copies of those videos even with this switch off.",
   'device.ignore_battery.hint': 'For TVs and panels with no battery whose board still reports a fake level (e.g. a permanent "42%, charging"). Forces the battery reading to blank so it reads as mains everywhere, including alerts. Leave off for real battery devices.',
   // Shown instead of the line above on a player that cannot capture its own screen — pointing at
   // a "Screenshot" button that is correctly not rendered reads as a broken dashboard.
@@ -9966,6 +9969,12 @@ export default {
   'content.tvsafe.webm_failed': 'Couldn’t be made, so native desktop players without H.264 can’t play this video in a slide yet.',
   'content.tvsafe.webm_allowance': 'Waiting: this month’s allowance for video copies is used up. It will be made next month, or try again.',
   'content.tvsafe.webm_off': 'Turned off on this server, so native desktop players without H.264 can’t play this video in a slide. Ask your administrator.',
+  'content.tvsafe.h264_title': "H.264 copy:",
+  'content.tvsafe.h264_preparing': "Preparing… Some screens can’t decode this video’s format (AV1, VP9 or HEVC), so ScreenTinker is making an H.264 copy for them. It plays automatically once ready.",
+  'content.tvsafe.h264_ready': "Ready. Screens that can’t decode the original play this copy.",
+  'content.tvsafe.h264_failed': "Couldn’t be made, so screens that can’t decode this video’s format can’t play it yet.",
+  'content.tvsafe.h264_allowance': "Waiting: this month’s allowance for video copies is used up. It will be made next month, or try again.",
+  'content.tvsafe.h264_off': "Turned off on this server, so screens that can’t decode this video’s format can’t play it. Ask your administrator.",
   'content.tvsafe.prerotated_short': 'Pre-rotated',
   'content.tvsafe.prerotated_item_hint': 'This video file is already turned for portrait screens: they play it as-is. This is the file’s own setting, so it applies in every playlist.',
   'platform.tvsafe.title': 'TV-friendly video copies',

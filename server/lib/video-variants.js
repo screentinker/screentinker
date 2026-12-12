@@ -43,6 +43,21 @@
  * name the copy once it is ready. Same queue, gates and allowance as the TV-safe copies, but no
  * hardware encoder (those are H.264 only) and any shape, not only tall videos.
  *
+ * H264 (#1174). An Android TV box without an AV1 decoder (Amlogic S905L3 on Android 9) plays a
+ * YouTube download (AV1) as nothing at all. For a screen that cannot decode the source codec, a
+ * video whose codec is av1, vp9 or hevc gets an H.264 copy (kind 'h264': upright, scaled to fit
+ * 1920x1080 only when larger, AAC audio; the same encoder path as 'fit'), and that screen's payload
+ * names the copy instead of the original once it is ready. A screen needs it when its "Play
+ * AV1/VP9/HEVC videos from an H.264 copy" setting is on (devices.h264_copies: all three codecs), or
+ * when its player declares playback.missing_video_codecs and reports which ones it lacks
+ * (devices.missing_video_codecs). The swap is plain payload fields (filepath, content_rev,
+ * file_size, mime_type), so every existing player follows it: one that builds
+ * /uploads/content/<filepath> gets the copy's file, and one that fetches /api/content/:id/file?rev=
+ * gets it too, because that route serves the copy when the rev is the copy's (server.js). Every
+ * other screen's payload is untouched. The codec is read at upload (content.video_codec, tied to
+ * the file it was read from by video_codec_file) and, for older rows, lazily by ffprobe when a
+ * screen that needs to know is sent the video.
+ *
  * Files are local to this server (contentDir, `stv_<content>_<kind>_<random>.mp4`, `.webm` for the
  * webm kind), served by
  * GET /api/content/:id/variant/:kind with the same player gate as the original. They are not
@@ -58,12 +73,15 @@ const { spawn, execFile } = require('child_process');
 const { db } = require('../db/database');
 const config = require('../config');
 
-const KINDS = ['rot_cw', 'rot_ccw', 'fit', 'webm'];
-const FILTER = { rot_cw: 'transpose=1,', rot_ccw: 'transpose=2,', fit: '' };
-const FILE_RE = /^stv_[A-Za-z0-9-]+_(?:(?:rot_cw|rot_ccw|fit)_[a-f0-9]{8}\.mp4|webm_[a-f0-9]{8}\.webm)$/;
+const KINDS = ['rot_cw', 'rot_ccw', 'fit', 'webm', 'h264'];
+const FILTER = { rot_cw: 'transpose=1,', rot_ccw: 'transpose=2,', fit: '', h264: '' };
+const FILE_RE = /^stv_[A-Za-z0-9-]+_(?:(?:rot_cw|rot_ccw|fit|h264)_[a-f0-9]{8}\.mp4|webm_[a-f0-9]{8}\.webm)$/;
 const PART_RE = /^stv_.*\.part\.(mp4|webm)$/;
 const CAPABILITY = 'playback.video_variants';
 const SLIDE_WEBM_CAPABILITY = 'playback.slide_video_webm';
+const MISSING_CODECS_CAPABILITY = 'playback.missing_video_codecs';
+// The source codecs an H.264 copy is made for (ffprobe's names). Fixed: a player may report only these.
+const H264_SOURCE_CODECS = Object.freeze(['av1', 'vp9', 'hevc']);
 const extFor = (kind) => (kind === 'webm' ? 'webm' : 'mp4');
 
 // Stream types that are never a file this server holds bytes for.
@@ -94,9 +112,84 @@ function isWebmCandidate(row) {
   return mime !== 'video/webm' && !/\.webm$/i.test(String(row.filepath));
 }
 
+/** ffprobe's codec_name, lowercased and checked; null for anything that is not a plain name. */
+function normalizeCodec(name) {
+  const v = String(name == null ? '' : name).trim().toLowerCase();
+  if (!v || v.length > 32 || !/^[a-z0-9_.-]+$/.test(v)) return null;
+  return v === 'h265' ? 'hevc' : v;
+}
+
+/** The video codec of this row's CURRENT file, or null when it was never read for that file. */
+function codecOf(row) {
+  if (!row || !row.filepath || !row.video_codec) return null;
+  return row.video_codec_file === path.basename(String(row.filepath)) ? normalizeCodec(row.video_codec) : null;
+}
+
+/** An uploaded video file this server holds bytes for (no stream, no remote URL). */
+function isLocalVideo(row) {
+  if (!row || !row.filepath || row.remote_url) return false;
+  const mime = String(row.mime_type || '');
+  return mime.startsWith('video/') && !LIVE_MIMES.has(mime);
+}
+
+/** An uploaded video whose codec is one an H.264 copy is made for (av1, vp9, hevc). */
+function isH264Candidate(row) {
+  return isLocalVideo(row) && H264_SOURCE_CODECS.includes(codecOf(row));
+}
+
 /** Whether this content row can have a copy of `kind`. */
 function isEligible(row, kind) {
-  return kind === 'webm' ? isWebmCandidate(row) : isTallVideo(row);
+  if (kind === 'webm') return isWebmCandidate(row);
+  if (kind === 'h264') return isH264Candidate(row);
+  return isTallVideo(row);
+}
+
+/*
+ * What a player reports it cannot decode (`missing_video_codecs`). Only names from the fixed set
+ * count; anything else in the list is dropped, so a newer player cannot grow the column. null =
+ * absent or malformed (not a list, or an absurd one): that says nothing, and the stored value stays.
+ * [] is a real statement ("I lack none of them") and is kept. Sorted, without duplicates.
+ */
+function parseMissingCodecs(raw) {
+  if (raw === null || raw === undefined) return null;
+  let list = raw;
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (!t || t.length > 256) return null;
+    try { list = JSON.parse(t); } catch (_) { return null; }
+  }
+  if (!Array.isArray(list) || list.length > 16) return null;
+  const out = new Set();
+  for (const c of list) {
+    if (typeof c !== 'string') continue;
+    const v = c.trim().toLowerCase();
+    if (H264_SOURCE_CODECS.includes(v)) out.add(v);
+  }
+  return H264_SOURCE_CODECS.filter((c) => out.has(c));
+}
+
+/*
+ * The codecs this screen cannot decode, as a Set: all three while its setting is on, else what its
+ * player declared and reported, else nothing. Empty = this screen never gets an H.264 copy.
+ */
+function missingCodecsFor(device) {
+  if (!device) return new Set();
+  if (Number(device.h264_copies) === 1) return new Set(H264_SOURCE_CODECS);
+  let declared = false;
+  try { declared = require('./player-capabilities').supports(device, MISSING_CODECS_CAPABILITY); } catch (_) { declared = false; }
+  if (!declared) return new Set();
+  return new Set(parseMissingCodecs(device.missing_video_codecs) || []);
+}
+
+/** True when some screen of this workspace lacks `codec` (for the upload-time queue). */
+function workspaceLacksCodec(workspaceId, codec) {
+  if (!workspaceId || !H264_SOURCE_CODECS.includes(codec)) return false;
+  let rows = [];
+  try {
+    rows = db.prepare(`SELECT h264_copies, missing_video_codecs, capabilities, platform, client_type, android_version
+                         FROM devices WHERE workspace_id = ? AND (h264_copies = 1 OR missing_video_codecs IS NOT NULL)`).all(workspaceId);
+  } catch (_) { return false; }
+  return rows.some((d) => missingCodecsFor(d).has(codec));
 }
 
 /** True when this screen's slide engine plays WebM but not H.264 (it declares so; see the header). */
@@ -275,9 +368,11 @@ function ensure(content, kind, { now = new Date() } = {}) {
 /** At upload: queue whatever the workspace's screens already need. */
 function onContentIngested(content) {
   try {
-    if (!isTallVideo(content)) return;
-    for (const k of workspaceNeeds(content.workspace_id)) ensure(content, k);
+    if (isTallVideo(content)) for (const k of workspaceNeeds(content.workspace_id)) ensure(content, k);
   } catch (e) { console.warn(`[video-variants] ingest queue failed: ${e.message}`); }
+  try {
+    if (isH264Candidate(content) && workspaceLacksCodec(content.workspace_id, codecOf(content))) ensure(content, 'h264');
+  } catch (e) { console.warn(`[video-variants] ingest h264 queue failed: ${e.message}`); }
 }
 
 /** Retry a content row's failed/denied copies (dashboard button). Returns how many were re-queued. */
@@ -325,6 +420,9 @@ function variantsForPayload(contentId, neededKind) {
   let rows = [];
   try { rows = rowsOf(contentId); } catch (_) { return out; }
   for (const r of rows) {
+    // The H.264 copy is not a TV-safe copy: it reaches a screen by stampH264 or not at all, so a
+    // screen that does not need it sees exactly the payload it saw before the kind existed.
+    if (r.kind === 'h264') continue;
     if (r.status === 'ready' && r.filepath) {
       out.variants = out.variants || {};
       out.variants[r.kind] = r.updated_at;
@@ -408,10 +506,10 @@ async function tick() {
   deferred = null;
 
   const busyKeys = [...running.keys()];
-  const job = db.prepare("SELECT v.*, c.filepath AS c_filepath, c.mime_type, c.width AS c_width, c.height AS c_height, c.duration_sec, c.remote_url, c.video_prerotated, c.id AS c_id, c.workspace_id AS c_ws, c.storage_profile_id FROM content_video_variants v JOIN content c ON c.id = v.content_id WHERE v.status = 'queued' ORDER BY v.created_at, v.content_id LIMIT 20").all()
+  const job = db.prepare("SELECT v.*, c.filepath AS c_filepath, c.mime_type, c.width AS c_width, c.height AS c_height, c.duration_sec, c.remote_url, c.video_prerotated, c.video_codec, c.video_codec_file, c.id AS c_id, c.workspace_id AS c_ws, c.storage_profile_id FROM content_video_variants v JOIN content c ON c.id = v.content_id WHERE v.status = 'queued' ORDER BY v.created_at, v.content_id LIMIT 20").all()
     .find((r) => !busyKeys.includes(`${r.content_id}:${r.kind}`));
   if (!job) return;
-  const content = { id: job.c_id, filepath: job.c_filepath, mime_type: job.mime_type, width: job.c_width, height: job.c_height, remote_url: job.remote_url, video_prerotated: job.video_prerotated, workspace_id: job.c_ws, duration_sec: job.duration_sec, storage_profile_id: job.storage_profile_id };
+  const content = { id: job.c_id, filepath: job.c_filepath, mime_type: job.mime_type, width: job.c_width, height: job.c_height, remote_url: job.remote_url, video_prerotated: job.video_prerotated, video_codec: job.video_codec, video_codec_file: job.video_codec_file, workspace_id: job.c_ws, duration_sec: job.duration_sec, storage_profile_id: job.storage_profile_id };
   if (!isEligible(content, job.kind) || path.basename(content.filepath) !== job.source_file) {
     // The row changed under the queue (replaced, marked pre-rotated): this job describes nothing.
     db.prepare('DELETE FROM content_video_variants WHERE content_id = ? AND kind = ? AND status = ?').run(job.content_id, job.kind, 'queued');
@@ -675,12 +773,16 @@ function describe(content) {
   // The WebM copy for slides is its own line in the dialog: it is not a Samsung copy, and a video of
   // any shape may have one, so it never counts towards the TV-safe status (`copies`).
   const webm = all.find((r) => r.kind === 'webm');
+  // The H.264 copy (#1174) is its own line too: it is about the codec, not the shape.
+  const h264 = all.find((r) => r.kind === 'h264');
   return {
     tall,
     prerotated: Number(content.video_prerotated) === 1,
     needs: tall ? [...workspaceNeeds(content.workspace_id)] : [],
-    copies: all.filter((r) => r.kind !== 'webm').map(shape),
+    copies: all.filter((r) => r.kind !== 'webm' && r.kind !== 'h264').map(shape),
     slide_webm: webm ? shape(webm) : null,
+    codec: codecOf(content),
+    h264: h264 ? shape(h264) : null,
   };
 }
 
@@ -712,8 +814,146 @@ function stampItems(items, device, { lazy = true } = {}) {
 
 /** A ready copy of `kind` made from this row's current bytes, or null. */
 function readyCopy(content, kind) {
-  const r = db.prepare("SELECT filepath, updated_at, source_file FROM content_video_variants WHERE content_id = ? AND kind = ? AND status = 'ready'").get(content.id, kind);
+  const r = db.prepare("SELECT filepath, file_size, updated_at, source_file FROM content_video_variants WHERE content_id = ? AND kind = ? AND status = 'ready'").get(content.id, kind);
   return r && r.filepath && r.source_file === path.basename(String(content.filepath || '')) ? r : null;
+}
+
+/*
+ * The codec of an older row (uploaded before the column existed, or whose bytes changed by a path
+ * that does not read it): ffprobe in the background, only when a screen that needs to know is sent
+ * the video. The answer is stored with the file name it describes. When the codec turns out to need
+ * a copy, the screens playing it get a fresh payload, which queues it.
+ *
+ * Probes go through a small queue (PROBE_CONCURRENCY at a time), and only while copies may be made
+ * at all (the settings' enabled switch and time window), because a probe of a storage-backed row
+ * downloads the whole original first: a playlist of 80 older videos must not start 80 downloads and
+ * 80 ffprobes in one payload build. A row is stored as 'unknown' ONLY when ffprobe ran and found no
+ * video stream it could name; a failure that may pass (no source yet, a download error, a timeout,
+ * ffprobe failing) leaves the column NULL and the row is tried again after PROBE_RETRY_MS.
+ */
+const PROBE_CONCURRENCY = 1;
+const PROBE_RETRY_MS = 10 * 60 * 1000;
+const probing = new Set();       // content ids queued or running
+const probeQueue = [];           // content rows waiting
+const probeFailedAt = new Map(); // content id -> ms of the last transient failure
+let probesRunning = 0;
+let probeCodec = null;           // test seam: async (absPath) -> codec_name | null; a throw = transient
+
+/** codec_name of the first video stream; null when there is none; REJECTS when ffprobe could not tell. */
+function ffprobeCodec(file) {
+  return new Promise((resolve, reject) => execFile('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-select_streams', 'v:0', file], { timeout: 15000, maxBuffer: 1024 * 1024 }, (e, out) => {
+    if (e) return reject(e);
+    let st;
+    try { st = (JSON.parse(out).streams || [])[0] || {}; } catch (err) { return reject(err); }
+    resolve(st.codec_name || null);
+  }));
+}
+
+function learnCodec(content) {
+  if (!content || !content.id || probing.has(content.id) || !isLocalVideo(content)) return null;
+  const failed = probeFailedAt.get(content.id);
+  if (failed && Date.now() - failed < PROBE_RETRY_MS) return null;
+  probing.add(content.id);
+  probeQueue.push({ id: content.id, filepath: content.filepath, mime_type: content.mime_type, remote_url: content.remote_url });
+  pumpProbes();
+  return true;
+}
+
+function pumpProbes() {
+  while (probesRunning < PROBE_CONCURRENCY && probeQueue.length) {
+    const s = getSettings();
+    if (!s.enabled || !inWindow(parseWindow(s.window) || null, clock())) {
+      // Not now: forget the queue; the next payload that needs to know asks again.
+      for (const c of probeQueue.splice(0)) probing.delete(c.id);
+      return;
+    }
+    const content = probeQueue.shift();
+    probesRunning++;
+    const p = probeOne(content).catch(() => {}).finally(() => {
+      probesRunning--;
+      probing.delete(content.id);
+      jobs.delete(p);
+      pumpProbes();
+    });
+    jobs.add(p);
+  }
+}
+
+async function probeOne(content) {
+  const file = path.basename(String(content.filepath));
+  let codec;
+  try {
+    const src = await sourcePath(content);
+    if (!src) throw new Error('the original file is not on this server');
+    codec = normalizeCodec(await (probeCodec || ffprobeCodec)(src));
+  } catch (_) {
+    probeFailedAt.set(content.id, Date.now());   // transient: leave the row as it is
+    return;
+  }
+  probeFailedAt.delete(content.id);
+  // Only if the row still names the file that was read.
+  const r = db.prepare('UPDATE content SET video_codec = ?, video_codec_file = ? WHERE id = ? AND filepath = ?')
+    .run(codec || 'unknown', file, content.id, content.filepath);
+  if (r.changes && H264_SOURCE_CODECS.includes(codec)) pushFor(content);
+}
+
+/** True for the file name of an H.264 copy (stv_<id>_h264_<hex>.mp4). */
+function isH264CopyFile(name) {
+  return typeof name === 'string' && FILE_RE.test(name) && /_h264_[a-f0-9]{8}\.mp4$/.test(name);
+}
+
+/*
+ * The H.264 half (ws/deviceSocket.js, after stampItems). For a screen that lacks a codec (see
+ * missingCodecsFor): every uploaded video item whose codec is in that set is queued (lazy), and once
+ * its copy is ready the item names the copy (filepath, content_rev = the copy's revision, its size,
+ * video/mp4). A tall item on a screen that already plays TV-safe copies is left to those: they are
+ * H.264 too. Every other screen, and every other item, is untouched: no field is added or removed.
+ */
+function stampH264(items, device, { lazy = true } = {}) {
+  if (!Array.isArray(items) || !items.length) return;
+  const lacking = missingCodecsFor(device);
+  if (!lacking.size) return;
+  const tvKind = kindForDevice(device);
+  let stmt = null;
+  for (const a of items) {
+    if (!a || !a.content_id || !String(a.mime_type || '').startsWith('video/')) continue;
+    try {
+      stmt = stmt || db.prepare('SELECT id, filepath, mime_type, width, height, remote_url, video_prerotated, video_codec, video_codec_file, workspace_id, duration_sec FROM content WHERE id = ?');
+      const c = stmt.get(a.content_id);
+      if (!c || !isLocalVideo(c)) continue;
+      if (tvKind && isTallVideo(c)) continue;
+      const codec = codecOf(c);
+      if (!codec) { if (lazy) learnCodec(c); continue; }
+      if (!lacking.has(codec) || !isH264Candidate(c)) continue;
+      if (lazy && getSettings().enabled) ensure(c, 'h264');
+      const r = readyCopy(c, 'h264');
+      if (!r) continue;
+      a.filepath = r.filepath;
+      a.content_rev = r.updated_at;
+      a.mime_type = 'video/mp4';
+      if (r.file_size != null) a.file_size = r.file_size;
+      // A storage-backend URL names the original's bytes; the copy is on this server.
+      delete a.file_url;
+    } catch (_) { /* a copy is an improvement, never a reason to drop the item */ }
+  }
+}
+
+/*
+ * The file route's half (server.js GET /api/content/:id/file): a player that fetches by id asks
+ * with ?rev=<content_rev>, and a screen sent the H.264 copy was given the copy's revision. Returns
+ * the copy's file name when `rev` is exactly that (and not also the original's own revision), else
+ * null, so every other request gets the original exactly as before.
+ */
+function h264FileForRev(content, rev) {
+  if (!content || (typeof rev !== 'string' && typeof rev !== 'number') || rev === '') return null;
+  const n = Number(rev);
+  if (!Number.isSafeInteger(n) || n <= 0) return null;
+  const own = Number(content.updated_at) || Number(content.created_at) || 0;
+  if (n === own) return null;
+  try {
+    const r = readyCopy(content, 'h264');
+    return r && Number(r.updated_at) === n && FILE_RE.test(r.filepath) ? r.filepath : null;
+  } catch (_) { return null; }
 }
 
 /*
@@ -783,17 +1023,25 @@ function _resetForTest({ clockFn, cpuFn, encodeFn, ffmpeg = true } = {}) {
   clock = clockFn || (() => new Date());
   readCpu = cpuFn || (() => require('./host-stats').cpuTimes());
   runEncode = encodeFn || null;
+  probeCodec = null;
+  probing.clear();
+  probeQueue.length = 0;
+  probeFailedAt.clear();
+  probesRunning = 0;
   started = false;
 }
 
 module.exports = {
-  KINDS, CAPABILITY, SLIDE_WEBM_CAPABILITY, FILE_RE,
+  KINDS, CAPABILITY, SLIDE_WEBM_CAPABILITY, MISSING_CODECS_CAPABILITY, H264_SOURCE_CODECS, FILE_RE,
   kindForOrientation, kindForDevice, isTallVideo, isWebmCandidate, isEligible, wantsSlideWebm, workspaceNeeds,
   ensure, onContentIngested, retry, removeFor, sweepOrphans, variantsForPayload, describe, stampItems,
   stampSlideMedia, slideVideoUrlFor, readyCopy,
+  normalizeCodec, codecOf, isH264Candidate, parseMissingCodecs, missingCodecsFor, workspaceLacksCodec,
+  stampH264, h264FileForRev, learnCodec, isH264CopyFile,
   getSettings, saveSettings, parseWindow, inWindow, monthKey, withinAllowance, chargeUsage, cpuGate,
   ffmpegArgs, scaleFilter, encodeWithFfmpeg,
   sourcePath,
   start, stats, tick,
-  _resetForTest, _running: () => running, _drain: () => Promise.all([...jobs]), _setPush: (fn) => { pushFn = fn; },
+  _resetForTest, _running: () => running, _drain: async () => { while (jobs.size) await Promise.all([...jobs]); }, _setPush: (fn) => { pushFn = fn; },
+  _setProbeCodec: (fn) => { probeCodec = fn; },
 };

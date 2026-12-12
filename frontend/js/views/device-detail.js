@@ -910,6 +910,18 @@ function runsWebPlayer(device) {
   if (!device) return false;
   return isWebDevice(device) || isBrightSignDevice(device) || String(device.platform || '').toLowerCase().includes('vega');
 }
+/*
+ * #1174: the video codecs this screen's player reported it cannot decode (devices.missing_video_codecs,
+ * a JSON list from av1/vp9/hevc), shown under the H.264 copies switch. Only the fixed names, in
+ * capitals, so nothing the player sent is ever drawn as it came.
+ */
+function reportedMissingCodecs(device) {
+  let list = [];
+  try { list = JSON.parse(device && device.missing_video_codecs || '[]'); } catch (_) { list = []; }
+  if (!Array.isArray(list)) return [];
+  const names = { av1: 'AV1', vp9: 'VP9', hevc: 'HEVC' };
+  return Object.keys(names).filter((k) => list.includes(k)).map((k) => names[k]);
+}
 function preloadSupported(device) {
   return isAndroidDevice(device) || runsWebPlayer(device) || isNativeDevice(device);
 }
@@ -1944,6 +1956,14 @@ async function loadDevice(deviceId, activeTab = null) {
               <input type="checkbox" id="nativeVideoToggle" ${device.native_video === 1 ? 'checked' : ''}> ${t('device.native_video.toggle')}
             </label>
             <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${t('device.native_video.hint')}</div>
+          </div>` : ''}
+          ${!isEmbeddedDevice(device) ? `
+          <div style="margin:12px 0">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="h264CopiesToggle" ${Number(device.h264_copies) === 1 ? 'checked' : ''}> ${esc(t('device.h264_copies.toggle'))}
+            </label>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${esc(t('device.h264_copies.hint'))}</div>
+            ${reportedMissingCodecs(device).length ? `<div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${esc(t('device.h264_copies.reported', { codecs: reportedMissingCodecs(device).join(', ') }))}</div>` : ''}
           </div>` : ''}
           ${preloadSupported(device) ? `
           <div class="form-group" style="max-width:360px">
@@ -3595,6 +3615,9 @@ function setupActions(device) {
         // Android native video plane. Only sent when its control rendered (Android players).
         ...(document.getElementById('nativeVideoToggle')
           ? { native_video: document.getElementById('nativeVideoToggle').checked ? 1 : 0 } : {}),
+        // #1174: H.264 copies of AV1/VP9/HEVC videos. Only sent when its control rendered.
+        ...(document.getElementById('h264CopiesToggle')
+          ? { h264_copies: document.getElementById('h264CopiesToggle').checked ? 1 : 0 } : {}),
         // Preview mode. Only sent when its control rendered (a player that can take screenshots).
         ...(document.getElementById('previewModeSelect')
           ? { preview_mode: document.getElementById('previewModeSelect').value } : {}),

@@ -130,7 +130,7 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   //     thumbnailed without .rotate(), re-introducing the EXIF-orientation bug (#170) that
   //     ingest fixes — a portrait photo came back landscape with blue bars;
   //   - both left width/height NULL for video, which is what the orientation-aware paths read.
-  const { width, height, durationSec, thumbnailPath, takenAt } = await deriveMediaMetadata(abs, filepath, mime);
+  const { width, height, durationSec, thumbnailPath, takenAt, videoCodec } = await deriveMediaMetadata(abs, filepath, mime);
 
   // Bump the revision: this is the ONLY operation in the product that changes an asset's bytes
   // without changing its id, so it is the only thing that can make a player's cached copy wrong.
@@ -209,9 +209,10 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
     db.prepare(`UPDATE content
                    SET filepath = ?, mime_type = ?, file_size = ?, thumbnail_path = ?, width = ?, height = ?,
                        duration_sec = ?, byte_digest = ?, bundle_entry = ?, taken_at = ?,
+                       video_codec = ?, video_codec_file = ?,
                        updated_at = MAX(CAST(strftime('%s','now') AS INTEGER), COALESCE(NULLIF(updated_at, 0), created_at) + 1)
                  WHERE id = ?`)
-      .run(filepath, mime, file.size, thumbnailPath, width, height, durationSec, newDigest, bundleEntry, takenAt || '', content.id);
+      .run(filepath, mime, file.size, thumbnailPath, width, height, durationSec, newDigest, bundleEntry, takenAt || '', videoCodec || null, videoCodec ? filepath : null, content.id);
     // Copies of the OLD bytes that were not retained above are not this row's any more.
     const stale = db.prepare("SELECT * FROM content_locations WHERE content_id = ? AND kind IN ('asset','thumb')").all(content.id);
     db.prepare("DELETE FROM content_locations WHERE content_id = ? AND kind IN ('asset','thumb')").run(content.id);

@@ -85,6 +85,13 @@ const CAPABILITIES = [
    * Windows build ship without proprietary codecs; the Debian build has them and does not declare
    * it). Declaring it is what makes the server spend CPU on those copies. In NO baseline. */
   'playback.slide_video_webm',
+  /* #1174: this player's video decoder lacks one or more of AV1, VP9 and HEVC, and it reports which
+   * (`missing_video_codecs` beside the capabilities, a list from av1/vp9/hevc; lib/video-variants.js
+   * parseMissingCodecs). A video in one of those codecs then reaches it as a server-made H.264 copy
+   * (kind 'h264'). Declared by the Android player after probing MediaCodecList. Declaring it is what
+   * makes the server spend CPU on those copies. In NO baseline: a player that says nothing is assumed
+   * to decode what it is sent, as before (the per-screen setting covers one that cannot). */
+  'playback.missing_video_codecs',
   /* High-resolution image-as-video copies (lib/image-as-video-variants.js): on a high-resolution
    * Android display, play a server-made 60-second looping H.264 variant of a large still through the
    * native video plane, bypassing the 1080p UI layer. Declaring it lets the server queue variants

@@ -1011,7 +1011,7 @@ router.put('/:id', (req, res) => {
   const device = checkDeviceOwnership(req, res);
   if (!device) return;
 
-  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video, preview_mode, remote_enabled, terminal_enabled, os_update_policy, os_update_time, preload_mode } = req.body;
+  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video, preview_mode, remote_enabled, terminal_enabled, os_update_policy, os_update_time, h264_copies, preload_mode } = req.body;
   // Who may take a picture of this screen (lib/device-preview.js): auto, manual or off.
   let previewMode;
   if (preview_mode !== undefined) {
@@ -1114,6 +1114,12 @@ router.put('/:id', (req, res) => {
   // travels in the playlist payload, so it is pushed below like orientation.
   if (native_video !== undefined) {
     updates.push('native_video = ?'); values.push(native_video ? 1 : 0);
+  }
+  // #1174: play AV1/VP9/HEVC videos from an H.264 copy (lib/video-variants.js stampH264). It changes
+  // what the screen is sent, so it is pushed below like native_video, and logged when it changes.
+  const h264Copies = h264_copies === undefined ? undefined : (h264_copies && h264_copies !== '0' ? 1 : 0);
+  if (h264Copies !== undefined) {
+    updates.push('h264_copies = ?'); values.push(h264Copies);
   }
   if (previewMode !== undefined) {
     updates.push('preview_mode = ?'); values.push(previewMode);
@@ -1316,7 +1322,10 @@ router.put('/:id', (req, res) => {
      * one until it next reconnected. Push now (or queue for an offline screen). The group push
      * above already sent this screen a fresh payload when dynOps is set.
      */
-    const payloadFields = [orientation, timezoneValue, background_color, default_content_id, layout_id, native_video, preload_mode];
+    if (h264Copies !== undefined && h264Copies !== (Number(device.h264_copies) === 1 ? 1 : 0)) {
+      try { logActivity(req.user.id, 'device_h264_copies', h264Copies ? 'H.264 copies for AV1/VP9/HEVC videos on' : 'H.264 copies for AV1/VP9/HEVC videos off', device.id, getClientIp(req), device.workspace_id); } catch (_) { /* never fail the change over its log line */ }
+    }
+    const payloadFields = [orientation, timezoneValue, background_color, default_content_id, layout_id, native_video, preload_mode, h264Copies];
     if (!dynOps.length && payloadFields.some((v) => v !== undefined)) {
       groupRules.pushTo(req.app.get('io'), [req.params.id]);
     }

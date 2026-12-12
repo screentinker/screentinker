@@ -3579,12 +3579,13 @@ const migrations = [
    *   exported, rebuilt on demand. The file lives in contentDir and is removed with its row.
    * video_variant_usage: encoded source minutes per organization per month, for the hosted cap.
    * Kind 'webm' (a slide clip as VP9 for the native Windows player's slide engine, which has no
-   * H.264) came later: an older table's CHECK is widened by migrateVideoVariantKinds below.
+   * H.264) came later, then kind 'h264' (#1174: an AV1/VP9/HEVC video as H.264 for a screen whose
+   * decoder lacks that codec): an older table's CHECK is widened by migrateVideoVariantKinds below.
    */
   'ALTER TABLE content ADD COLUMN video_prerotated INTEGER NOT NULL DEFAULT 0',
   `CREATE TABLE IF NOT EXISTS content_video_variants (
      content_id TEXT NOT NULL,
-     kind TEXT NOT NULL CHECK (kind IN ('rot_cw','rot_ccw','fit','webm')),
+     kind TEXT NOT NULL CHECK (kind IN ('rot_cw','rot_ccw','fit','webm','h264')),
      workspace_id TEXT,
      source_file TEXT NOT NULL,
      status TEXT NOT NULL CHECK (status IN ('queued','running','ready','failed','denied')),
@@ -4342,22 +4343,24 @@ function migrateAudienceSegments(conn = db) {
 
 /*
  * content_video_variants.kind gained 'webm' (lib/video-variants.js: a slide clip as VP9 for a slide
- * engine without H.264). SQLite cannot alter a CHECK, so an older table is rebuilt with the wider
- * one, rows, indexes and triggers kept, in one transaction. A table that already allows 'webm' (or a
- * fresh install, created with it) is left alone. A parameter so a test can run it on an old table.
+ * engine without H.264), then 'h264' (#1174: an AV1/VP9/HEVC video as H.264 for a screen without that
+ * decoder). SQLite cannot alter a CHECK, so an older table is rebuilt with the wider one, rows,
+ * indexes and triggers kept, in one transaction. A table that already allows 'h264' (or a fresh
+ * install, created with it) is left alone. A parameter so a test can run it on an old table.
  */
 function migrateVideoVariantKinds(conn = db) {
   const db = conn;
   const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'content_video_variants'").get();
-  if (!row || /'webm'/.test(row.sql)) return;
-  const OLD_CHECK = /CHECK\s*\(\s*kind\s+IN\s*\(\s*'rot_cw'\s*,\s*'rot_ccw'\s*,\s*'fit'\s*\)\s*\)/;
+  if (!row || /'h264'/.test(row.sql)) return;
+  // Either older CHECK: the 3.0 one (three kinds) or the one with 'webm' (four).
+  const OLD_CHECK = /CHECK\s*\(\s*kind\s+IN\s*\(\s*'rot_cw'\s*,\s*'rot_ccw'\s*,\s*'fit'\s*(?:,\s*'webm'\s*)?\)\s*\)/;
   if (!OLD_CHECK.test(row.sql) || !/^CREATE TABLE\s+"?content_video_variants"?\s*\(/.test(row.sql)) {
     console.error('[migrate] video variant kinds: content_video_variants is not the shape expected, left as is');
     return;
   }
   const createSql = row.sql
     .replace(/^CREATE TABLE\s+"?content_video_variants"?/, 'CREATE TABLE content_video_variants_kinds_new')
-    .replace(OLD_CHECK, "CHECK (kind IN ('rot_cw','rot_ccw','fit','webm'))");
+    .replace(OLD_CHECK, "CHECK (kind IN ('rot_cw','rot_ccw','fit','webm','h264'))");
   // Its indexes, and every trigger that names it: the delete trigger hangs on `content`, not on this
   // table, and SQLite refuses the rename while a trigger points at a table that is gone.
   const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'content_video_variants' AND type = 'index' AND sql IS NOT NULL").all().map((r) => r.sql);
@@ -4376,7 +4379,7 @@ function migrateVideoVariantKinds(conn = db) {
     // security-ok(sql-dynamic): index and trigger DDL read back unchanged from this database's own sqlite_master
     for (const sql of keep) db.exec(sql);
   })();
-  console.log("[migrate] video variant kinds: content_video_variants rebuilt, kind 'webm' allowed");
+  console.log("[migrate] video variant kinds: content_video_variants rebuilt, kinds 'webm' and 'h264' allowed");
 }
 
 /*
@@ -5950,6 +5953,20 @@ migrationStep('preview mode per display', () => {
   // On by default, which is what every display had before.
   try { db.prepare('ALTER TABLE devices ADD COLUMN remote_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.remote_enabled added'); } catch (_) { /* present */ }
   try { db.prepare('ALTER TABLE devices ADD COLUMN terminal_enabled INTEGER NOT NULL DEFAULT 1').run(); console.log('[migrate] devices.terminal_enabled added'); } catch (_) { /* present */ }
+});
+
+migrationStep('h264 copies for screens without AV1/VP9/HEVC (#1174)', () => {
+  // lib/video-variants.js kind 'h264'. content.video_codec is the first video stream's codec as
+  // ffprobe names it (lowercase), and video_codec_file the file name it was read from: a codec only
+  // counts while the row still names that file, so any writer that changes the bytes (replace,
+  // restore, a draft release, a mesh copy) leaves it unknown, and the payload path reads it again.
+  // NULL for existing rows: filled lazily, only for a screen that needs to know.
+  try { db.prepare('ALTER TABLE content ADD COLUMN video_codec TEXT').run(); console.log('[migrate] content.video_codec added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE content ADD COLUMN video_codec_file TEXT').run(); } catch (_) { /* present */ }
+  // The per-screen setting "Play AV1/VP9/HEVC videos from an H.264 copy" (off by default), and what
+  // the player itself reports it cannot decode (a JSON array from av1/vp9/hevc; NULL = says nothing).
+  try { db.prepare('ALTER TABLE devices ADD COLUMN h264_copies INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.h264_copies added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE devices ADD COLUMN missing_video_codecs TEXT').run(); } catch (_) { /* present */ }
 });
 
 migrationStep('preload next item per display', () => {

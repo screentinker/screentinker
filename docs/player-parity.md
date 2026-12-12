@@ -280,6 +280,14 @@ screen's `widget_media` and slide page. Only the native player declares it; ever
 slide engine plays H.264 and is unchanged. Tests: `video-variants-slide-webm.test.js`,
 `native/tests/test_slide_video_webm.py`.
 
+**AV1/VP9/HEVC videos as H.264 copies (#1174).** No player change is needed: for a screen whose
+"Play AV1/VP9/HEVC videos from an H.264 copy" setting is on, the payload names the server's H.264
+copy (file name and revision) once it is ready, which every player already loads. The Android player
+(not shipped yet) probes `MediaCodecList` at start and, when a decoder for AV1, VP9 or HEVC is
+missing, declares `playback.missing_video_codecs` and reports the list as `missing_video_codecs`, so
+such a box needs no setting. Details in [tv-safe-video.md](tv-safe-video.md). Tests:
+`video-variants-h264.test.js`, `video-variants-h264-route.test.js`.
+
 **Slide element conditions ("show this element when").** No player code: the condition, the field
 values and the screen's zone travel in the slide page (`/api/widgets/:id/render?device=`), which
 decides the first frame on the server and then re-checks every second and on each #790 field patch
