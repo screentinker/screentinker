@@ -6166,6 +6166,11 @@ migrationStep('OS update snooze and risk acceptance', () => {
   `);
 });
 
+migrationStep('#1153 view-only areas', () => {
+  // lib/page-access.js: the core pages a member group makes view only (a JSON list of nav ids).
+  try { db.prepare("ALTER TABLE member_groups ADD COLUMN readonly_pages TEXT NOT NULL DEFAULT '[]'").run(); console.log('[migrate] member_groups.readonly_pages added'); } catch (_) { /* present */ }
+});
+
 /*
  * #792: a content request can carry a WEBSITE instead of a file. It becomes a webpage widget (the
  * thing every player already renders for a URL), so the request points at a widget instead of a

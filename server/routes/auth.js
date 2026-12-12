@@ -1079,7 +1079,12 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
     // and sends their addresses home; the server 404s the APIs that belong to them (lib/hidden-pages.js).
     // Plus the core pages this person's member groups hide in the active workspace (lib/page-access.js).
     // Hidden plugin pages are left out of GET /api/plugin-pages instead.
-    hidden_pages: [...new Set([...hiddenPages(), ...require('../lib/page-access').accessForReq(db, req).core])],
+    // #1153 step 3: readonly_pages, the core pages they may see but not change (never one hidden).
+    ...(() => {
+      const access = require('../lib/page-access').accessForReq(db, req);
+      const hidden = [...new Set([...hiddenPages(), ...access.core])];
+      return { hidden_pages: hidden, readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)) };
+    })(),
     // 3.0: everything the app shell needs to pick a menu, a first-run route and a trial banner,
     // without a second request. See accountSummary().
     ...accountSummary(req.user.id, req.workspaceId),

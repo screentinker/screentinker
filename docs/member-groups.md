@@ -1,9 +1,10 @@
-# Member groups that hide pages
+# Member groups: hidden and view-only pages
 
 The first part of #1153 (custom workspace roles). Code: `server/lib/page-access.js` (the rules),
 `server/routes/member-groups.js` (`/api/member-groups`), `frontend/js/components/member-groups.js`
 (the card on the Members page), `frontend/js/lib/hidden-pages.js` (the sidebar and the route guard).
-Tests: `server/test/page-access.test.js`, `server/test/member-groups-e2e.test.js`.
+Tests: `server/test/page-access.test.js`, `server/test/member-groups-e2e.test.js`, and for view only
+`server/test/page-access-readonly.test.js`, `server/test/member-groups-readonly-e2e.test.js`.
 
 ## What a group is
 
@@ -48,10 +49,77 @@ only applies within its own group: another group that hides the page still hides
   on), because hiding a page must never break one the person can still see.
 
 So hiding is a way to declutter the dashboard and keep people on the pages they need. It is not a
-permission boundary for shared data: what someone may change is still decided by their role.
-Per-area edit rights are the roles part of #1153.
+permission boundary for shared data: what someone may change is decided by their role, and per area
+by view only (below).
 
 API tokens are not people and are never affected. Screens never are either.
+
+## View only
+
+The third part of #1153. For each dashboard page a group chooses **Can edit** (the default), **View
+only** or **Hidden**. A view-only page stays in the sidebar and opens as usual, with a banner saying
+the group can look but not change anything. The server is the boundary, not the buttons:
+
+- Every write (any method but `GET`, `HEAD`, `OPTIONS`) to an API mount that belongs to the page's
+  area answers **403** `{ "error": "This area is view-only for you.", "code": "area_read_only", "area": "<page id>" }`.
+  Reading is never blocked, and neither are the few POSTs that only read (`READ_POSTS` in
+  `lib/page-access.js`): live view of a screen (`/api/devices/:id/live/webrtc`), the bundle preview
+  (`/api/content/:id/bundle-preview`), widget previews and the cloud document check
+  (`/api/widgets/preview`, `/preview-session`, `/cloud-doc/check`), the smart playlist preview
+  (`/api/playlists/smart-preview`) and the accessibility check of a sign
+  (`/api/accessibility/check/sign`). Which mounts belong to which area is `CORE_PAGES[id].write` in
+  `lib/page-access.js`; for example Content owns `/api/content`, `/api/folders`, Canva, Microsoft 365,
+  stock media, ONVIF cameras and the import from another CMS, and Screens (`dashboard`) owns
+  `/api/devices`, `/api/groups`, assignments, picture in picture, power schedules, Wi-Fi, LED settings,
+  pairing, screen verification and screen share.
+- Three mounts are split by their first path segment (`WRITE_BY_SEGMENT`; the segment is decoded and
+  lower-cased first, so `%63ontent` and `Content` count as `content`): version history
+  (`/api/revisions/<type>/...`, so restoring a playlist is Playlists and restoring content is Content),
+  library folders (`/api/library-folders/<kind>/...`) and the private AI (`/api/ai/private`: translating
+  signs and approving, editing or deleting translations is Slides, a screen's language under `screens/`
+  is Screens). A segment that is not listed is not gated; on the private AI those are its admin-only
+  settings, test, allowed hosts and policy, and `starter`, which only returns proposals.
+- The workspace import (`POST /api/status/import`) is mounted at app level, outside the tenant
+  routers, so the write gate never sees it. It checks for itself: when any area it writes (Screens,
+  Content, Kiosk, Widgets, Layouts, Playlists, Schedule, Walls, Alerts, Settings) is view only or
+  hidden for the member, it answers the same 403 `area_read_only` with that area.
+- The dashboard socket refuses what changes a screen when Screens is view only: device commands
+  (reboot, volume and so on), remote control (start, keys, taps), talk and group talk, and the
+  terminal. The refusal's ack is `{ delivered: false, reason: 'area_read_only', area: 'dashboard' }`.
+  Stopping a remote or talk session is always allowed, so a session started before the change can be
+  closed. Watching a screen and asking for screenshots are reads and stay allowed.
+- A **hidden** core page refuses writes too: the mounts its area owns answer the same 403
+  `area_read_only`. Most areas have no API of their own to answer 404, so without this a hidden page
+  would stay writable through its API. In the dashboard a page in both lists is simply hidden (hidden
+  wins: it redirects, no banner), and `GET /api/auth/me` `readonly_pages` carries the view-only core
+  pages for the active workspace, never one that is hidden.
+
+Who is not affected:
+
+- **API tokens** and **platform staff**, as with hiding.
+- **Workspace admins keep Members and Settings**, even in an everyone-group that makes them view only
+  or hides them.
+  Every other area can be view only for an admin too.
+- **Viewers** are refused by their role exactly as before (the role's own 403, not `area_read_only`).
+
+Mounts no area owns the writes of (`WRITE_UNGATED`, each with its reason in the code):
+
+| Mount | Why |
+| --- | --- |
+| `/api/member-groups` | the groups themselves: workspace admins only, and an admin always keeps Members |
+| `/api/teams` | disabled, every method answers 503 |
+| `/api/ai`, `/api/ai/hosted` | AI tools used from several editors; what they make is saved through the owning area |
+| `/api/news-feeds` | its POSTs are previews that change nothing |
+| `/api/plugin-submissions`, `/api/plugin-pages` | plugins (see below); the pages list is read only |
+| `/api/zapier` | an integration surface for API tokens, which view only never affects |
+
+Mounts outside the tenant lists (`/api/workspaces`, `/api/admin`, `/api/auth` and the personal pages)
+are not areas: they target a workspace by id and are gated by role inside. A new tenant mount must be
+classified before the tests pass (`page-access-readonly.test.js`).
+
+Not covered yet: **plugin pages** can only be shown or hidden, not made view only (a plugin's own API
+is not gated). Some actions that start in one page are owned by the area of the API they call, for
+example submitting content for review is a write to Reviews (`/api/approvals`).
 
 ## Simple view and the Manager app
 
@@ -81,18 +149,18 @@ is turned off instead of uploading.
 
 | | |
 | --- | --- |
-| `GET /` | `{ groups, members, core_pages: [{ id, api_gated }], plugin_pages, locked_for_admins }`. `plugin_pages` lists every page of every plugin the server knows, loaded or not. |
-| `POST /` | `{ name, description?, everyone?, hidden_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids? }` |
+| `GET /` | `{ groups, members, core_pages: [{ id, api_gated, write_gated }], plugin_pages, locked_for_admins }`. `plugin_pages` lists every page of every plugin the server knows, loaded or not. |
+| `POST /` | `{ name, description?, everyone?, hidden_pages?, readonly_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids? }` |
 | `PUT /:id` | the same fields, each optional; `member_ids` replaces the list |
 | `DELETE /:id` | |
 
 An unknown core page id or a malformed plugin id is a 400, so a typo is caught when it is saved instead
-of silently hiding nothing. `member_ids` must be members of the workspace. A group of another workspace
+of silently hiding nothing. `readonly_pages` takes core page ids only: a plugin page id there is a 400. `member_ids` must be members of the workspace. A group of another workspace
 answers 404. Every change is in the activity log. `GET /api/auth/me` `hidden_pages` carries the hidden
-core pages for the active workspace.
+core pages for the active workspace, and `readonly_pages` the view-only ones.
 
 ## Data
 
-`member_groups` and `member_group_members`, workspace-scoped, not replicated by the mesh. A trust export
+`member_groups` (with `readonly_pages`, a JSON list of core page ids) and `member_group_members`, workspace-scoped, not replicated by the mesh. A trust export
 carries them (category `members`); an organization import skips them (they name people, who arrive as
 invites), and a whole-server restore restores them.

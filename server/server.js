@@ -2620,8 +2620,11 @@ const { mountGate } = require('./lib/hidden-pages');
 const withHiddenGate = (r, ...handlers) => { const g = mountGate(r); return g ? [g, ...handlers] : handlers; };
 // Member groups (lib/page-access.js): a page a person's groups hide answers 404 on the API that
 // belongs to that page alone. After resolveTenancy, which says whose workspace it is.
+// #1153 step 3: then the view-only gate, a 403 area_read_only on a write to a mount whose area the
+// person's groups make view only (lib/page-access.js writeGate).
 const pageGate = (r) => require('./lib/page-access').mountGate(r.path);
-const withPageGate = (r, mw) => { const g = pageGate(r); return g ? [mw, g] : [mw]; };
+const writeGate = (r) => require('./lib/page-access').writeGate(r.path);
+const withPageGate = (r, mw) => [mw, pageGate(r), writeGate(r)].filter(Boolean);
 for (const r of PUBLIC_ROUTERS) {
   // renderBypass routers let the public /:id/render through (req._skipAuth) before bearerAuth.
   const front = r.renderBypass

@@ -143,6 +143,32 @@ export function hiddenPageForHash(user, hash) {
   return null;
 }
 
+/*
+ * #1153 view-only areas: /me lists `readonly_pages`, the core pages a member group lets this person
+ * look at but not change (hidden wins over view only, so a page in both is just hidden). The server
+ * is the boundary: a write to such a page's API answers 403 with code area_read_only. The dashboard
+ * only says so (components/readonly-banner.js); it does not take edit buttons away.
+ */
+export function isPageReadonly(user, page) {
+  return !!user && Array.isArray(user.readonly_pages) && user.readonly_pages.includes(page) && !isPageHidden(user, page);
+}
+
+/**
+ * The view-only page an address opens, in either view, or null. A Simple task counts as its owner
+ * page; the Simple home (#/ in Simple view) mixes several pages and is never marked.
+ */
+export function readonlyPageForAddress(user, hash, { simple = false } = {}) {
+  if (!user || !Array.isArray(user.readonly_pages) || !user.readonly_pages.length) return null;
+  const task = simpleTaskPage(hash);
+  if (task) return isPageReadonly(user, task) ? task : null;
+  const h = String(hash || '');
+  if (simple && (h === '' || h === '#' || h === '#/')) return null;
+  for (const page of user.readonly_pages) {
+    if (ROUTES[page] && ROUTES[page](h) && isPageReadonly(user, page)) return page;
+  }
+  return null;
+}
+
 /** Broadcast (the vision mixer) is offered on self-hosted instances only, and not when it is hidden. */
 export function mixerAvailable(user) {
   return !!user && user.self_hosted === true && !isPageHidden(user, 'mixer');

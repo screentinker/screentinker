@@ -562,6 +562,7 @@ async function extractImportZip(zipPath, extractDir) {
  * denySession returns never removed it. This resolves the same session, with the same statuses and
  * bodies, before a byte of the upload is accepted, and hands the result to the handler.
  */
+const IMPORT_AREAS = Object.freeze(['dashboard', 'content', 'kiosk', 'widgets', 'layouts', 'playlists', 'schedule', 'walls', 'alerts', 'settings']);
 function authenticateImport(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) return res.status(401).json({ error: 'Token required' });
@@ -598,6 +599,18 @@ function authenticateImport(req, res, next) {
     const ctx = ws && accessContext(userId, sessionRole, ws);
     if (!ctx || (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer')) {
       return res.status(403).json({ error: 'Read-only access' });
+    }
+    /*
+     * View-only areas (#1153): this route is mounted at app level, outside the tenant router loops,
+     * so lib/page-access.js writeGate never runs here. An import writes screens, content, kiosk
+     * pages, widgets, layouts, playlists, schedules, walls, alerts and branding, so a member whose
+     * groups make any of those areas view only (or hide it) may not run one. Staff are exempt.
+     */
+    if (!require('../middleware/auth').isPlatformStaff(sessionRole)) {
+      const pa = require('../lib/page-access');
+      const access = pa.accessFor(db, { workspaceId, userId, isAdmin: !!ctx.actingAs || ctx.workspaceRole === 'workspace_admin' });
+      const blocked = IMPORT_AREAS.find((area) => pa.writeBlocked(access, area));
+      if (blocked) return res.status(403).json(pa.readOnlyBody(blocked));
     }
   } catch (err) {
     return res.status(403).json({ error: 'Access denied' });

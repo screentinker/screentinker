@@ -70,6 +70,7 @@ import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
 import { hiddenPageForHash, hiddenPageForAddress, syncHiddenNav, mixerAvailable, homeHashFor } from './lib/hidden-pages.js';
 import * as simpleHome from './views/simple-home.js';
+import { syncReadonlyBanner, installReadonlyToast } from './components/readonly-banner.js';
 import { installPlanNudges, updateTrialBanner } from './components/plan-nudges.js';
 import { maybeShowFeedbackPrompt, openFeedback } from './components/feedback-prompt.js';
 import { renderWorkspaceSwitcher, selectedRemoteOrg, clearRemoteOrg } from './components/workspace-switcher.js';
@@ -132,6 +133,7 @@ import { emailChangeToast } from './components/email-change.js';
 
 // Head office (corporate) refusals arrive with a code; show them in the viewer's language.
 setErrorTranslator(t);
+installReadonlyToast();
 
 const app = document.getElementById('app');
 const sidebar = document.querySelector('.sidebar');
@@ -421,6 +423,8 @@ async function refreshCurrentUser() {
       window.location.reload();
     }
     else if (currentView === mixer && !mixerAvailable(fresh)) route();
+    // #1153: and a view-only rule that changed since the cached account (or arrived with it).
+    else if (!hash.startsWith('#/login')) syncReadonlyBanner(fresh, hash, { simple: isSimpleMode() });
   } catch {}
 }
 
@@ -534,6 +538,8 @@ function route() {
   if (currentView && currentView.cleanup) currentView.cleanup();
 
   let hash = window.location.hash || '#/';
+  // #1153: the view-only banner belongs to one page; the branches below that show a page put it back.
+  syncReadonlyBanner(null, hash);
   // The admin page became the Platform area (#/platform/<section>). Old links, bookmarks and the
   // SSO-removal notification emails say #/admin: send them to the overview without a history entry.
   if (hash === '#/admin' || hash === '#/platform' || hash === '#/platform/') {
@@ -743,6 +749,7 @@ function route() {
     if (smb) smb.style.display = 'none';
     updateSidebarUser(); // banners (trial, billing, verify) and the view switch stay in step
     currentView = simpleHome;
+    syncReadonlyBanner(getCurrentUser(), hash, { simple: true });
     simpleHome.render(app, hash);
     return;
   }
@@ -778,6 +785,8 @@ function route() {
     if (simple) return route();
     hash = home;
   }
+  // #1153: a page this person's member group made view only says so above the page.
+  syncReadonlyBanner(getCurrentUser(), hash, { simple: isSimpleMode() });
 
   const navLinks = document.querySelectorAll('.nav-link');
   navLinks.forEach(link => {

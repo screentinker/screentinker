@@ -12,8 +12,26 @@ import { esc } from '../utils.js';
  * plugin it knows, loaded or not. A group can also keep rules for plugin pages that are not
  * installed now; they are listed as such and kept unless removed.
  *
+ * Each core page is Can edit (the default), View only (#1153: the member sees it, the server refuses
+ * every write to its API with 403 area_read_only) or Hidden. Hidden wins when a page is in both
+ * lists. Plugin pages keep show/hide only: view only does not cover them yet.
+ *
  * Every server value reaches the page through esc() or textContent.
  */
+
+/* The presets only fill the form; the admin still reviews and saves. */
+const CONTENT_EDITOR_PAGES = { dashboard: 'readonly', content: 'edit', playlists: 'edit', slides: 'edit' };
+const PRESETS = {
+  content_editor: (id) => CONTENT_EDITOR_PAGES[id] || 'hidden',
+  viewer: () => 'readonly',
+};
+
+/* The state of one core page in a group: 'edit', 'readonly' or 'hidden'. */
+function coreState(g, id) {
+  if (g && g.hidden_pages.includes(id)) return 'hidden';
+  if (g && (g.readonly_pages || []).includes(id)) return 'readonly';
+  return 'edit';
+}
 
 function navInfo(id) {
   const link = document.querySelector(`.nav-link[data-view="${CSS.escape(id)}"]`);
@@ -39,10 +57,12 @@ export async function renderMemberGroups(el) {
   }
   const byId = new Map((data.members || []).map((m) => [m.id, m]));
   const rows = (data.groups || []).map((g) => {
+    const ro = (g.readonly_pages || []).filter((p) => !(g.hidden_pages || []).includes(p));
     const who = g.everyone ? t('member_groups.everyone') : tn('member_groups.n_members', (g.members || []).filter((id) => byId.has(id)).length);
     return `<tr>
       <td><strong>${esc(g.name)}</strong>${g.description ? `<div style="font-size:12px;color:var(--text-muted)">${esc(g.description)}</div>` : ''}</td>
       <td>${esc(who)}</td>
+      <td>${ro.length ? esc(tn('member_groups.n_hidden', ro.length)) : ''}</td>
       <td>${esc(tn('member_groups.n_hidden', g.hidden_pages.filter((p) => !p.startsWith('plugin:')).length))}${g.hidden_pages.some((p) => p.startsWith('plugin:')) ? `<div style="font-size:12px;color:var(--text-muted)">${esc(tn('member_groups.n_plugin_rules', g.hidden_pages.filter((p) => p.startsWith('plugin:')).length))}</div>` : ''}${g.plugin_pages_default === 'hide' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.plus_unlisted_plugins'))}</div>` : ''}</td>
       <td style="white-space:nowrap;text-align:right">
         <button type="button" class="btn btn-secondary btn-sm" data-mg-edit="${esc(g.id)}">${esc(t('common.edit'))}</button>
@@ -57,9 +77,9 @@ export async function renderMemberGroups(el) {
         <h3 style="margin:0">${esc(t('member_groups.title'))}</h3>
         <button type="button" class="btn btn-secondary btn-sm" id="mgNew">${esc(t('member_groups.new'))}</button>
       </div>
-      <p style="font-size:13px;color:var(--text-muted);margin:6px 0 10px">${esc(t('member_groups.intro'))}</p>
+      <p style="font-size:13px;color:var(--text-muted);margin:6px 0 10px">${esc(t('member_groups.intro'))} ${esc(t('member_groups.intro_view_only'))}</p>
       ${rows ? `<div class="table-wrap"><table class="corp-table"><thead><tr>
-        <th>${esc(t('member_groups.col.group'))}</th><th>${esc(t('member_groups.col.applies'))}</th><th>${esc(t('member_groups.col.hides'))}</th><th></th>
+        <th>${esc(t('member_groups.col.group'))}</th><th>${esc(t('member_groups.col.applies'))}</th><th>${esc(t('member_groups.col.view_only'))}</th><th>${esc(t('member_groups.col.hides'))}</th><th></th>
       </tr></thead><tbody>${rows}</tbody></table></div>` : `<p style="color:var(--text-muted)">${esc(t('member_groups.none'))}</p>`}
     </div>`;
   el.querySelector('#mgNew').addEventListener('click', () => openEditor(data, null, () => renderMemberGroups(el)));
@@ -86,7 +106,7 @@ function pluginState(g, id) {
 }
 
 function openEditor(data, group, onSaved) {
-  const g = group || { name: '', description: '', everyone: false, hidden_pages: [], plugin_pages_default: 'show', plugin_pages_shown: [], members: [] };
+  const g = group || { name: '', description: '', everyone: false, hidden_pages: [], readonly_pages: [], plugin_pages_default: 'show', plugin_pages_shown: [], members: [] };
   const locked = new Set(data.locked_for_admins || []);
   // Core pages, by sidebar section, in sidebar order.
   const sections = new Map();
@@ -97,11 +117,12 @@ function openEditor(data, group, onSaved) {
   }
   const corePart = [...sections.entries()].map(([section, pages]) => `
     <div style="margin:8px 0 4px;font-weight:600;font-size:12px;color:var(--text-muted)">${esc(section)}</div>
-    ${pages.map((p) => `<label style="display:flex;gap:6px;align-items:center;font-weight:normal;margin:2px 0">
-      <input type="checkbox" data-mg-core="${esc(p.id)}" ${g.hidden_pages.includes(p.id) ? 'checked' : ''}>
-      <span>${esc(p.label)}</span>
-      ${locked.has(p.id) ? `<span style="font-size:11px;color:var(--text-muted)">${esc(t('member_groups.locked_hint'))}</span>` : ''}
-    </label>`).join('')}`).join('');
+    ${pages.map((p) => `<div style="display:flex;gap:8px;align-items:center;margin:2px 0">
+      <span style="flex:1">${esc(p.label)}${locked.has(p.id) ? ` <span style="font-size:11px;color:var(--text-muted)">${esc(t('member_groups.locked_full_hint'))}</span>` : ''}</span>
+      <select class="input" data-mg-core="${esc(p.id)}" aria-label="${esc(p.label)}" style="background:var(--bg-input);max-width:170px;padding:2px 6px">
+        ${['edit', 'readonly', 'hidden'].map((s) => `<option value="${s}" ${coreState(g, p.id) === s ? 'selected' : ''}>${esc(t('member_groups.access.' + s))}</option>`).join('')}
+      </select>
+    </div>`).join('')}`).join('');
 
   // Plugin pages: each known page, a whole-plugin row per plugin, then rules for pages not installed now.
   const known = data.plugin_pages || [];
@@ -117,6 +138,7 @@ function openEditor(data, group, onSaved) {
       ${['default', 'show', 'hide'].map((s) => `<option value="${s}" ${pluginState(g, id) === s ? 'selected' : ''}>${esc(t('member_groups.plugin_state.' + s))}</option>`).join('')}
     </select>`;
   const pluginPart = `
+    <div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.readonly_plugin_note'))}</div>
     <div class="form-group" style="margin-top:10px">
       <label for="mgPluginDefault">${esc(t('member_groups.plugin_default'))}</label>
       <select id="mgPluginDefault" class="input" style="background:var(--bg-input);max-width:260px">
@@ -166,8 +188,13 @@ function openEditor(data, group, onSaved) {
           <label style="display:flex;gap:6px;align-items:center;font-weight:normal"><input type="radio" name="mgWho" value="members" ${g.everyone ? '' : 'checked'}> ${esc(t('member_groups.applies_members'))}</label>
           <div id="mgMembers" style="margin:6px 0 0 22px;max-height:160px;overflow:auto">${memberPart || `<span style="color:var(--text-muted)">${esc(t('member_groups.no_members'))}</span>`}</div>
         </div>
-        <div class="form-group"><label>${esc(t('member_groups.pages'))}</label>
-          <div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.pages_hint'))}</div>
+        <div class="form-group"><label>${esc(t('member_groups.page_access'))}</label>
+          <div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.page_access_hint'))}</div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0">
+            <span style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.presets'))}</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-mg-preset="content_editor" title="${esc(t('member_groups.preset.content_editor_hint'))}">${esc(t('member_groups.preset.content_editor'))}</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-mg-preset="viewer" title="${esc(t('member_groups.preset.viewer_hint'))}">${esc(t('member_groups.preset.viewer'))}</button>
+          </div>
           ${corePart}
         </div>
         <div class="form-group"><label>${esc(t('member_groups.plugin_pages'))}</label>${pluginPart}</div>
@@ -186,6 +213,19 @@ function openEditor(data, group, onSaved) {
   overlay.querySelectorAll('input[name="mgWho"]').forEach((r) => r.addEventListener('change', syncWho));
   syncWho();
 
+  // Presets fill the choices only. The content editor sees four pages, so plugin pages go too.
+  overlay.querySelectorAll('[data-mg-preset]').forEach((b) => b.addEventListener('click', () => {
+    const name = b.getAttribute('data-mg-preset');
+    const pick = PRESETS[name];
+    if (!pick) return;
+    overlay.querySelectorAll('[data-mg-core]').forEach((sel) => { sel.value = pick(sel.getAttribute('data-mg-core')); });
+    if (name === 'content_editor') {
+      overlay.querySelector('#mgPluginDefault').value = 'hide';
+      overlay.querySelectorAll('[data-mg-plugin]').forEach((sel) => { sel.value = 'default'; });
+    }
+    showToast(t('member_groups.preset_applied'), 'info');
+  }));
+
   // A rule for a plugin page that is not installed (yet): checked by shape here, and again on the server.
   const extra = new Map();
   overlay.querySelector('#mgPluginAddBtn').addEventListener('click', () => {
@@ -199,7 +239,12 @@ function openEditor(data, group, onSaved) {
 
   const save = overlay.querySelector('#mgSave');
   save.addEventListener('click', async () => {
-    const hidden = [...overlay.querySelectorAll('[data-mg-core]:checked')].map((c) => c.getAttribute('data-mg-core'));
+    const hidden = [];
+    const readonly = [];
+    for (const sel of overlay.querySelectorAll('[data-mg-core]')) {
+      if (sel.value === 'hidden') hidden.push(sel.getAttribute('data-mg-core'));
+      else if (sel.value === 'readonly') readonly.push(sel.getAttribute('data-mg-core'));
+    }
     const shown = [];
     for (const sel of overlay.querySelectorAll('[data-mg-plugin]')) {
       const id = sel.getAttribute('data-mg-plugin');
@@ -212,6 +257,7 @@ function openEditor(data, group, onSaved) {
       description: overlay.querySelector('#mgDesc').value.trim(),
       everyone: overlay.querySelector('input[name="mgWho"]:checked').value === 'everyone',
       hidden_pages: hidden,
+      readonly_pages: readonly,
       plugin_pages_default: overlay.querySelector('#mgPluginDefault').value,
       plugin_pages_shown: shown,
       member_ids: [...overlay.querySelectorAll('[data-mg-member]:checked')].map((c) => c.getAttribute('data-mg-member')),
