@@ -17,6 +17,7 @@ const go2rtc = require('../lib/go2rtc');
 const orgWebrtc = require('../lib/org-webrtc');   // #talk: per-org talk flag + ICE override
 const appConfig = require('../config');
 const ptyRelay = require('../lib/pty-relay');   // interactive terminal (system.pty) — one socket, never a room
+const pageAccess = require('../lib/page-access');   // #1153 step 3: view-only areas
 
 // Phase 2.3: workspace-scoped socket rooms + per-command permission gates.
 // Replaces the previous flat dashboardNs.emit broadcast (which leaked every
@@ -70,7 +71,26 @@ function canWriteWorkspace(socket, workspaceId) {
   return ctx.actingAs || ctx.workspaceRole === 'workspace_editor' || ctx.workspaceRole === 'workspace_admin';
 }
 
-function canActOnDevice(socket, deviceId, tier /* 'read' | 'write' */) {
+/*
+ * #1153 step 3: is the Screens area ('dashboard', lib/page-access.js) view only for this socket's
+ * user on this device's workspace? Every event that changes a screen (commands, remote input,
+ * remote and talk sessions, the terminal) belongs to that area, as the REST /api/devices does.
+ */
+function deviceAreaReadOnly(socket, deviceId) {
+  const device = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(deviceId);
+  if (!device || !device.workspace_id) return false;
+  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(device.workspace_id);
+  if (!ws) return false;
+  const ctx = accessContext(socket.userId, socket.userRole, ws);
+  return pageAccess.areaReadOnlyFor(db, { userId: socket.userId, role: socket.userRole, workspaceId: ws.id, ctx, area: 'dashboard' });
+}
+
+/*
+ * tier: 'read'; 'write' (also refused when the Screens area is view only for the user); or 'stop',
+ * the write tier WITHOUT the view-only check, for ending a remote or talk session: a session must
+ * always be closable, even by someone whose area became view only while it ran.
+ */
+function canActOnDevice(socket, deviceId, tier /* 'read' | 'write' | 'stop' */) {
   if (tier !== 'read' && !revalidateSocket(socket)) return false;
   const device = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(deviceId);
   if (!device || !device.workspace_id) return false;
@@ -78,10 +98,12 @@ function canActOnDevice(socket, deviceId, tier /* 'read' | 'write' */) {
   if (!ws) return false;
   const ctx = accessContext(socket.userId, socket.userRole, ws);
   if (!ctx) return false;
-  if (ctx.actingAs) return true; // platform_admin or org admin
-  if (tier === 'read') return !!ctx.workspaceRole; // viewer/editor/admin all OK
-  // write tier: workspace_editor or workspace_admin
-  return ctx.workspaceRole === 'workspace_editor' || ctx.workspaceRole === 'workspace_admin';
+  if (tier === 'read') return ctx.actingAs || !!ctx.workspaceRole; // viewer/editor/admin all OK
+  // write tier: platform_admin or org admin (actingAs), workspace_editor or workspace_admin
+  const writer = ctx.actingAs || ctx.workspaceRole === 'workspace_editor' || ctx.workspaceRole === 'workspace_admin';
+  if (!writer) return false;
+  if (tier === 'write' && pageAccess.areaReadOnlyFor(db, { userId: socket.userId, role: socket.userRole, workspaceId: ws.id, ctx, area: 'dashboard' })) return false;
+  return true;
 }
 
 /*
@@ -185,6 +207,15 @@ module.exports = function setupDashboardSocket(io) {
       if (remoteAccess.remoteAllowed(remoteAccess.readFlags(db, device_id))) return false;
       if (typeof ack === 'function') ack({ delivered: false, reason: 'remote_disabled' });
       return true;
+    }
+
+    // A write-tier refusal, told apart: 'area_read_only' when the person's member groups make the
+    // Screens area view only (the page shows the same toast as a REST 403 area_read_only).
+    function refusal(device_id) {
+      let ro = false;
+      try { ro = deviceAreaReadOnly(socket, device_id); } catch (_) { ro = false; }
+      return ro ? { delivered: false, reason: 'area_read_only', code: 'area_read_only', area: 'dashboard', error: pageAccess.READ_ONLY_ERROR }
+        : { delivered: false, reason: 'forbidden' };
     }
 
     function capabilityRefused(device_id, cap, ack) {
@@ -298,7 +329,7 @@ module.exports = function setupDashboardSocket(io) {
     socket.on('dashboard:remote-touch', (data, ack) => {
       if (remoteInputLimited(ack)) return;
       const { device_id, x, y, x2, y2, duration, action } = data;
-      if (!canActOnDevice(socket, device_id, 'write')) return;
+      if (!canActOnDevice(socket, device_id, 'write')) { if (typeof ack === 'function') ack(refusal(device_id)); return; }
       if (capabilityRefused(device_id, 'remote.input', ack)) return;
       if (remoteRefused(device_id, ack)) return;
       // Allowed on a head office screen (D13), and recorded so head office can see who did it.
@@ -311,7 +342,7 @@ module.exports = function setupDashboardSocket(io) {
     socket.on('dashboard:remote-key', (data, ack) => {
       if (remoteInputLimited(ack)) return;
       const { device_id, keycode } = data;
-      if (!canActOnDevice(socket, device_id, 'write')) return;
+      if (!canActOnDevice(socket, device_id, 'write')) { if (typeof ack === 'function') ack(refusal(device_id)); return; }
       if (capabilityRefused(device_id, 'remote.input', ack)) return;
       if (remoteRefused(device_id, ack)) return;
       corpGuard.auditMandatedAction(socketActor(socket), { id: device_id }, 'remote_key');
@@ -329,7 +360,7 @@ module.exports = function setupDashboardSocket(io) {
       const { device_id } = data || {};
       if (!canActOnDevice(socket, device_id, 'write')) {
         // Answered, so the page does not take a refusal's silence for "started".
-        if (typeof ack === 'function') ack({ delivered: false, reason: 'forbidden' });
+        if (typeof ack === 'function') ack(refusal(device_id));
         return;
       }
       if (capabilityRefused(device_id, 'remote.stream', ack)) return;
@@ -360,7 +391,7 @@ module.exports = function setupDashboardSocket(io) {
     // refusing it would strand that panel capturing forever.
     socket.on('dashboard:remote-stop', (data) => {
       const { device_id } = data;
-      if (!canActOnDevice(socket, device_id, 'write')) return;
+      if (!canActOnDevice(socket, device_id, 'stop')) return;
       socket.remoteSessions.delete(device_id);
       deviceNs.to(device_id).emit('device:remote-stop', {});
       console.log(`Remote session stopped for device ${device_id}`);
@@ -374,7 +405,7 @@ module.exports = function setupDashboardSocket(io) {
     socket.on('dashboard:talk-start', (data, ack) => {
       const { device_id } = data || {};
       const duplex = !!(data && data.duplex);   // true = 2-way (device also sends its mic)
-      if (!canActOnDevice(socket, device_id, 'write')) return;
+      if (!canActOnDevice(socket, device_id, 'write')) { if (typeof ack === 'function') ack(refusal(device_id)); return; }
       /*
        * ⚠️ TWO-WAY IS NO LONGER GATED ON A DECLARED remote.mic.
        *
@@ -403,7 +434,7 @@ module.exports = function setupDashboardSocket(io) {
     // always be closable. Tears down the device's audio and drops the go2rtc talk streams.
     socket.on('dashboard:talk-stop', (data) => {
       const { device_id } = data || {};
-      if (!canActOnDevice(socket, device_id, 'write')) return;
+      if (!canActOnDevice(socket, device_id, 'stop')) return;
       deviceNs.to(device_id).emit('device:talk-stop', {});
       try {
         const d = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(device_id);
@@ -464,7 +495,7 @@ module.exports = function setupDashboardSocket(io) {
       } catch (_) { scopeWs = null; }
       if (!canWriteWorkspace(socket, scopeWs)) return;
       for (const d of scopeDevices(kind, id)) {
-        if (canActOnDevice(socket, d.id, 'write')) deviceNs.to(d.id).emit('device:talk-stop', {});
+        if (canActOnDevice(socket, d.id, 'stop')) deviceNs.to(d.id).emit('device:talk-stop', {});
       }
       try { const nm = go2rtc.broadcastTalkStreamName(kind, id); if (nm) go2rtc.deleteStream(nm); } catch (_) {}
     });
@@ -523,7 +554,7 @@ module.exports = function setupDashboardSocket(io) {
         if (typeof rawAck === 'function') rawAck(reply);
       };
       if (!canActOnDevice(socket, device_id, 'write')) {
-        if (typeof ack === 'function') ack({ delivered: false, reason: 'forbidden' });
+        if (typeof ack === 'function') ack(refusal(device_id));
         return;
       }
 

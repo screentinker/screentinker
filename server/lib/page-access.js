@@ -25,50 +25,97 @@
  *   - The APIs that belong to one page and nothing else (CORE_PAGES[id].api) answer 404 to the member,
  *     exactly like a path that does not exist. An API another page also uses is NOT gated: hiding a
  *     page must never break a page the member can still see. So hiding is a declutter and a guard
- *     rail, not a permission boundary for shared data; edit rights per area are the roles part of
- *     #1153.
+ *     rail, not a permission boundary for shared data; edit rights per area are VIEW ONLY below.
  *   - API tokens are not people and are never affected; screens never are either.
+ *
+ * VIEW ONLY (#1153 step 3): a group can also make a core page view only (readonly_pages). The member
+ * still sees the page, but every write to the mounts its area owns (CORE_PAGES[id].write,
+ * WRITE_BY_SEGMENT) answers 403 { code: 'area_read_only', area }, and the dashboard socket refuses
+ * the screen-changing events for the 'dashboard' area (ws/dashboardSocket.js). Hidden wins over view
+ * only; an admin keeps full access to LOCKED_FOR_ADMINS; tokens and platform staff are never affected.
+ * Plugin pages can only be shown or hidden.
  *
  * NO LOCKOUT: a workspace admin always keeps LOCKED_FOR_ADMINS (Members and Settings), so the person
  * who can change the groups can always reach them. Platform staff are never affected.
  */
 
+/*
+ * api:   mounts whose whole API belongs to this page and nothing else (hiding answers 404 there).
+ * write: mounts whose WRITES (anything but GET, HEAD, OPTIONS) belong to this area: a person whose
+ *        group makes the area view only gets 403 area_read_only on them (writeGate below). Every
+ *        tenant mount in config/api-surface.js is owned by exactly one area, split by path segment
+ *        (WRITE_BY_SEGMENT), or listed in WRITE_UNGATED with the reason (test/page-access.test.js).
+ */
 const CORE_PAGES = Object.freeze({
-  dashboard: { api: [] },              // the Screens home (#/, #/screens, #/device/...)
-  walls: { api: [] },                  // /api/walls is also read by Schedule and the layout editor
-  'site-caches': { api: ['/api/site-caches'] },
-  mixer: { api: ['/api/mixer', '/api/stream-out'] },
-  content: { api: [] },
-  playlists: { api: [] },
-  corporate: { api: [] },
-  layouts: { api: [] },
-  schedule: { api: [] },
-  reviews: { api: [] },
-  requests: { api: [] },               // the home page also counts open requests
-  templates: { api: [] },
-  slides: { api: [] },
-  'qr-codes': { api: [] },             // /api/qr-links is also used by the slide editor
-  queue: { api: ['/api/queues'] },
-  curbside: { api: ['/api/curbside'] },
-  social: { api: [] },
-  widgets: { api: [] },
-  kiosk: { api: [] },
-  designer: { api: [] },
-  triggers: { api: [] },               // /api/triggers is also read by Automation
-  alerts: { api: ['/api/alert-channels'] },
-  'emergency-feeds': { api: ['/api/cap-feeds'] },
-  automation: { api: ['/api/automation'] },
-  'data-sources': { api: [] },
-  reports: { api: [] },
-  audience: { api: ['/api/audience'] },
-  experiments: { api: ['/api/experiments'] },
-  freshness: { api: [] },              // the home page shows freshness chips
-  energy: { api: [] },                 // the home page shows the energy glance
-  'os-updates': { api: ['/api/os-updates'] },
-  accessibility: { api: [] },          // the sign maker and the badges use it
-  activity: { api: [] },
-  members: { api: [] },
-  settings: { api: [] },
+  // the Screens home (#/, #/screens, #/device/...): screens, their groups, what plays on them and
+  // their per-screen settings.
+  dashboard: {
+    api: [],
+    write: ['/api/devices', '/api/groups', '/api/assignments', '/api/pip', '/api/display-power-schedules',
+      '/api/device-endpoints', '/api/device-wifi', '/api/device-led', '/api/provision', '/api/screen-verification',
+      '/api/screen-share'],
+  },
+  walls: { api: [], write: ['/api/walls'] },           // /api/walls is also read by Schedule and the layout editor
+  'site-caches': { api: ['/api/site-caches'], write: ['/api/site-caches'] },
+  mixer: { api: ['/api/mixer', '/api/stream-out'], write: ['/api/mixer', '/api/stream-out'] },
+  content: {
+    api: [],
+    write: ['/api/content', '/api/folders', '/api/canva', '/api/m365', '/api/stock', '/api/onvif', '/api/migrate'],
+  },
+  playlists: { api: [], write: ['/api/playlists'] },
+  corporate: { api: [], write: ['/api/corporate'] },
+  layouts: { api: [], write: ['/api/layouts'] },
+  schedule: { api: [], write: ['/api/schedules'] },
+  reviews: { api: [], write: ['/api/approvals'] },
+  requests: { api: [], write: ['/api/content-requests'] },   // the home page also counts open requests
+  templates: { api: [], write: ['/api/templates'] },
+  slides: { api: [], write: ['/api/slide-decks', '/api/fonts', '/api/signs', '/api/brand-kit'] },
+  'qr-codes': { api: [], write: ['/api/qr-links'] },          // /api/qr-links is also used by the slide editor
+  queue: { api: ['/api/queues'], write: ['/api/queues'] },
+  curbside: { api: ['/api/curbside'], write: ['/api/curbside'] },
+  social: { api: [], write: ['/api/social'] },
+  widgets: { api: [], write: ['/api/widgets', '/api/transitions/custom', '/api/bi-connections', '/api/rooms'] },
+  kiosk: { api: [], write: ['/api/kiosk'] },
+  designer: { api: [], write: [] },                    // saves through widgets and content
+  triggers: { api: [], write: ['/api/triggers'] },     // /api/triggers is also read by Automation
+  alerts: { api: ['/api/alert-channels'], write: ['/api/alert-channels'] },
+  'emergency-feeds': { api: ['/api/cap-feeds'], write: ['/api/cap-feeds'] },
+  automation: { api: ['/api/automation'], write: ['/api/automation'] },
+  'data-sources': { api: [], write: ['/api/data-sources'] },
+  reports: { api: [], write: ['/api/reports'] },
+  audience: { api: ['/api/audience'], write: ['/api/audience'] },
+  experiments: { api: ['/api/experiments'], write: ['/api/experiments'] },
+  freshness: { api: [], write: ['/api/freshness'] },   // the home page shows freshness chips
+  energy: { api: [], write: ['/api/energy'] },         // the home page shows the energy glance
+  'os-updates': { api: ['/api/os-updates'], write: ['/api/os-updates'] },
+  accessibility: { api: [], write: ['/api/accessibility'] },   // the sign maker and the badges use it
+  activity: { api: [], write: ['/api/activity'] },
+  members: { api: [], write: [] },                     // member admin is /api/workspaces (not a tenant mount)
+  settings: { api: [], write: ['/api/white-label', '/api/storage-profiles', '/api/trust', '/api/org-import', '/api/tokens'] },
+});
+
+/*
+ * Mounts whose writes are split between areas by the first path segment (/:type/...). A segment not
+ * listed is not gated here (the route itself answers 400 or 404 for it).
+ */
+const WRITE_BY_SEGMENT = Object.freeze({
+  // Version history: restore, publish draft and discard draft for each resource type.
+  '/api/revisions': Object.freeze({ content: 'content', playlist: 'playlists', layout: 'layouts', slide_deck: 'slides', widget: 'widgets' }),
+  // #796 library folders: one folder tree per library.
+  '/api/library-folders': Object.freeze({ widget: 'widgets', playlist: 'playlists', schedule: 'schedule', slide_deck: 'slides' }),
+});
+
+/* Tenant mounts no area owns the writes of, and why. View only never blocks these. */
+const WRITE_UNGATED = Object.freeze({
+  '/api/member-groups': 'the groups themselves: workspace admins only, and an admin always keeps Members',
+  '/api/teams': 'disabled: every method answers 503',
+  '/api/ai/hosted': 'an AI tool used from several editors; what it makes is saved through the owning area',
+  '/api/ai/private': 'an AI tool used from several editors; its settings are admin-only inside the router',
+  '/api/ai': 'an AI tool used from several editors; what it makes is saved through the owning area',
+  '/api/news-feeds': 'its POSTs are previews (find feeds, preview items) that change nothing',
+  '/api/plugin-submissions': 'plugins: plugin pages are not covered by view only yet',
+  '/api/plugin-pages': 'read only: it only lists the plugin pages a person may see',
+  '/api/zapier': 'an integration surface for API tokens, which view only never affects',
 });
 const LOCKED_FOR_ADMINS = Object.freeze(['members', 'settings']);
 const PLUGIN_ID = /^plugin:([a-z][a-z0-9-]{1,63})\/(\*|[a-z][a-z0-9-]{0,63})$/;
@@ -84,6 +131,7 @@ function pluginKey(pluginId, pageId) { return `plugin:${pluginId}/${pageId}`; }
 function parseList(text) {
   try { const v = JSON.parse(text || '[]'); return Array.isArray(v) ? v.filter(validPageId) : []; } catch { return []; }
 }
+function parseCoreList(text) { return parseList(text).filter(isCorePage); }
 
 /**
  * Validates a group's page settings from a request. Returns { value } or { error }.
@@ -92,13 +140,16 @@ function parseList(text) {
  */
 function cleanPages(body) {
   const out = {};
-  for (const key of ['hidden_pages', 'plugin_pages_shown']) {
+  for (const key of ['hidden_pages', 'plugin_pages_shown', 'readonly_pages']) {
     if (body[key] === undefined) continue;
     if (!Array.isArray(body[key])) return { error: `${key} must be a list of page ids` };
     const bad = body[key].find((p) => !validPageId(p));
     if (bad !== undefined) return { error: `${key}: unknown page id ${JSON.stringify(String(bad).slice(0, 80))}` };
     if (key === 'plugin_pages_shown' && body[key].some((p) => !isPluginPageId(p))) {
       return { error: 'plugin_pages_shown takes plugin page ids only' };
+    }
+    if (key === 'readonly_pages' && body[key].some((p) => !isCorePage(p))) {
+      return { error: 'readonly_pages takes dashboard page ids only: a plugin page can be shown or hidden, not made view only' };
     }
     const uniq = [...new Set(body[key])];
     if (uniq.length > MAX_PAGES) return { error: `${key}: at most ${MAX_PAGES} pages` };
@@ -124,7 +175,8 @@ function groupsFor(db, workspaceId, userId) {
 }
 
 /**
- * The person's access in a workspace: { core: Set of hidden core ids, pluginHidden(pluginId, pageId) }.
+ * The person's access in a workspace: { core: Set of hidden core ids, readonly: Set of view-only core
+ * ids (never one that is also hidden), pluginHidden(pluginId, pageId) }.
  * `exempt` (platform staff) hides nothing. `isAdmin` keeps LOCKED_FOR_ADMINS visible.
  */
 function accessFor(db, { workspaceId, userId, isAdmin = false, exempt = false }) {
@@ -132,10 +184,16 @@ function accessFor(db, { workspaceId, userId, isAdmin = false, exempt = false })
     hidden: new Set(parseList(g.hidden_pages)),
     shown: new Set(parseList(g.plugin_pages_shown)),
     hideNewPlugins: g.plugin_pages_default === 'hide',
+    readonly: parseCoreList(g.readonly_pages),
   }));
   const core = new Set();
   for (const g of groups) for (const p of g.hidden) if (isCorePage(p)) core.add(p);
   if (isAdmin) for (const p of LOCKED_FOR_ADMINS) core.delete(p);
+  // View only: the union over the groups, minus what is hidden (hidden wins), minus what an admin
+  // always keeps. An admin keeps full access to LOCKED_FOR_ADMINS, so it is never view only for them.
+  const readonly = new Set();
+  for (const g of groups) for (const p of g.readonly) if (!core.has(p)) readonly.add(p);
+  if (isAdmin) for (const p of LOCKED_FOR_ADMINS) readonly.delete(p);
   function pluginHidden(pluginId, pageId) {
     const exact = pluginKey(pluginId, pageId);
     const all = pluginKey(pluginId, '*');
@@ -145,7 +203,7 @@ function accessFor(db, { workspaceId, userId, isAdmin = false, exempt = false })
       return g.hideNewPlugins && !g.shown.has(exact) && !g.shown.has(all);
     });
   }
-  return { core, pluginHidden, groups: groups.length };
+  return { core, readonly, pluginHidden, groups: groups.length };
 }
 
 /** The same, from an Express request after resolveTenancy. */
@@ -183,6 +241,65 @@ function mountGate(mountPath) {
   };
 }
 
+/* Area that owns a mount's writes: path -> page id. */
+const AREA_BY_WRITE = (() => {
+  const m = new Map();
+  for (const [id, def] of Object.entries(CORE_PAGES)) for (const p of def.write) m.set(p, id);
+  return m;
+})();
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/* The area a write to subPath (the path below the mount) belongs to, or null. */
+function writeAreaFor(mountPath, subPath) {
+  if (AREA_BY_WRITE.has(mountPath)) return AREA_BY_WRITE.get(mountPath);
+  const seg = WRITE_BY_SEGMENT[mountPath];
+  if (!seg) return null;
+  const first = String(subPath || '').split('/').filter(Boolean)[0] || '';
+  return Object.prototype.hasOwnProperty.call(seg, first) ? seg[first] : null;
+}
+
+const READ_ONLY_ERROR = 'This area is view-only for you.';
+function readOnlyBody(area) { return { error: READ_ONLY_ERROR, code: 'area_read_only', area }; }
+
+/*
+ * The view-only gate server.js puts on a mount right after resolveTenancy (and the page gate), or
+ * null when no area owns the mount's writes. A write (any method but GET, HEAD, OPTIONS) by a person
+ * whose groups make the owning area view only answers 403 area_read_only. Not affected: API tokens
+ * (an integration is not a member of a group), platform staff, and people whose role cannot write
+ * anyway (a viewer gets the route's own refusal, unchanged).
+ */
+function writeGate(mountPath, { db: dbOverride } = {}) {
+  if (!AREA_BY_WRITE.has(mountPath) && !WRITE_BY_SEGMENT[mountPath]) return null;
+  return (req, res, next) => {
+    if (SAFE_METHODS.has(req.method)) return next();
+    if (!req.user || req.viaToken || !req.workspaceId || req.isPlatformStaff) return next();
+    const area = writeAreaFor(mountPath, req.path);
+    if (!area) return next();
+    let access;
+    try {
+      const { canWrite } = require('./permissions');
+      if (!canWrite(req)) return next();
+      access = accessForReq(dbOverride || require('../db/database').db, req);
+    } catch { return next(); }
+    if (access.readonly.has(area)) return res.status(403).json(readOnlyBody(area));
+    next();
+  };
+}
+
+/*
+ * The same question for a dashboard socket, which never passes resolveTenancy: is `area` view only
+ * for this user in this workspace? `ctx` is lib/tenancy accessContext's answer for them there.
+ * Platform staff are exempt, a viewer is left to the socket's own write-tier refusal.
+ */
+function areaReadOnlyFor(db, { userId, role, workspaceId, ctx, area }) {
+  if (!userId || !workspaceId || !ctx) return false;
+  const { isPlatformStaff } = require('../middleware/auth');
+  if (isPlatformStaff(role)) return false;
+  if (!ctx.actingAs && ctx.workspaceRole !== 'workspace_editor' && ctx.workspaceRole !== 'workspace_admin') return false;
+  const isAdmin = !!ctx.actingAs || ctx.workspaceRole === 'workspace_admin';
+  try { return accessFor(db, { workspaceId, userId, isAdmin }).readonly.has(area); } catch { return false; }
+}
+
 function groupView(row, members) {
   return {
     id: row.id,
@@ -192,6 +309,7 @@ function groupView(row, members) {
     hidden_pages: parseList(row.hidden_pages),
     plugin_pages_default: row.plugin_pages_default === 'hide' ? 'hide' : 'show',
     plugin_pages_shown: parseList(row.plugin_pages_shown),
+    readonly_pages: parseCoreList(row.readonly_pages),
     members: members || [],
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -199,7 +317,7 @@ function groupView(row, members) {
 }
 
 module.exports = {
-  CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX,
+  CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_ONLY_ERROR,
   isCorePage, isPluginPageId, validPageId, pluginKey, cleanPages, groupsFor, accessFor, accessForReq,
-  mountGate, groupView, parseList,
+  mountGate, writeGate, writeAreaFor, readOnlyBody, areaReadOnlyFor, groupView, parseList, parseCoreList,
 };

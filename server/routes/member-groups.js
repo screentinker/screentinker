@@ -1,14 +1,14 @@
 'use strict';
 
 /*
- * Member groups that hide dashboard pages (lib/page-access.js, docs/member-groups.md).
+ * Member groups that hide dashboard pages or make them view only (lib/page-access.js, docs/member-groups.md).
  *
  * Mounted JWT-only with resolveTenancy (config/api-surface.js): every handler acts on the caller's
  * ACTIVE workspace and never takes a workspace id from the request. Workspace admins only: a group's
  * membership says who is limited, which is not for every member to read.
  *
  *   GET    /       { groups, members, core_pages, plugin_pages, locked_for_admins }
- *   POST   /       { name, description?, everyone?, hidden_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids? }
+ *   POST   /       { name, description?, everyone?, hidden_pages?, readonly_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids? }
  *   PUT    /:id    the same fields, each optional
  *   DELETE /:id
  *
@@ -88,6 +88,7 @@ function readBody(req, res, { creating }) {
   if (pages.error) { res.status(400).json({ error: pages.error }); return null; }
   if (pages.value.hidden_pages) fields.hidden_pages = JSON.stringify(pages.value.hidden_pages);
   if (pages.value.plugin_pages_shown) fields.plugin_pages_shown = JSON.stringify(pages.value.plugin_pages_shown);
+  if (pages.value.readonly_pages) fields.readonly_pages = JSON.stringify(pages.value.readonly_pages);
   if (pages.value.plugin_pages_default) fields.plugin_pages_default = pages.value.plugin_pages_default;
 
   let memberIds;
@@ -110,8 +111,10 @@ function setMembers(groupId, memberIds, byUser) {
 
 function summary(g) {
   const hidden = pa.parseList(g.hidden_pages);
+  const readonly = pa.parseCoreList(g.readonly_pages).filter((p) => !hidden.includes(p));
   return `${g.name}: ${g.everyone ? 'everyone' : `${membersOf(g.id).length} members`}, hides ${hidden.length ? hidden.join(', ') : 'nothing'}`
-    + `${g.plugin_pages_default === 'hide' ? ', and plugin pages not listed' : ''}`;
+    + `${g.plugin_pages_default === 'hide' ? ', and plugin pages not listed' : ''}`
+    + `${readonly.length ? `; view only: ${readonly.join(', ')}` : ''}`;
 }
 
 router.get('/', (req, res) => {
@@ -121,7 +124,7 @@ router.get('/', (req, res) => {
   res.json({
     groups: rows.map((g) => pa.groupView(g, membersOf(g.id))),
     members: workspaceMembers(req.workspaceId),
-    core_pages: Object.keys(pa.CORE_PAGES).map((id) => ({ id, api_gated: pa.CORE_PAGES[id].api.length > 0 })),
+    core_pages: Object.keys(pa.CORE_PAGES).map((id) => ({ id, api_gated: pa.CORE_PAGES[id].api.length > 0, write_gated: pa.CORE_PAGES[id].write.length > 0 || Object.values(pa.WRITE_BY_SEGMENT).some((m) => Object.values(m).includes(id)) })),
     plugin_pages: knownPluginPages(),
     locked_for_admins: pa.LOCKED_FOR_ADMINS,
   });
@@ -136,9 +139,9 @@ router.post('/', (req, res) => {
   const id = crypto.randomUUID();
   const f = body.fields;
   db.transaction(() => {
-    db.prepare(`INSERT INTO member_groups (id, workspace_id, name, description, everyone, hidden_pages, plugin_pages_default, plugin_pages_shown, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, req.workspaceId, f.name, f.description || null, f.everyone || 0,
-      f.hidden_pages || '[]', f.plugin_pages_default || 'show', f.plugin_pages_shown || '[]', req.user.id);
+    db.prepare(`INSERT INTO member_groups (id, workspace_id, name, description, everyone, hidden_pages, plugin_pages_default, plugin_pages_shown, readonly_pages, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, req.workspaceId, f.name, f.description || null, f.everyone || 0,
+      f.hidden_pages || '[]', f.plugin_pages_default || 'show', f.plugin_pages_shown || '[]', f.readonly_pages || '[]', req.user.id);
     if (body.memberIds) setMembers(id, body.memberIds, req.user.id);
   })();
   const g = db.prepare('SELECT * FROM member_groups WHERE id = ?').get(id);
