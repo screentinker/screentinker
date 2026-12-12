@@ -1,6 +1,6 @@
 {
   "name": "ScreenTinker Seeed Studio XIAO ESP32-S3 LED Controller",
-  "version": "1.4.3",
+  "version": "1.6.1",
   "home_assistant_domain": "screentinker",
   "new_install_prompt_erase": false,
   "builds": [

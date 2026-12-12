@@ -1,6 +1,6 @@
 {
   "name": "ScreenTinker Seeed Studio reTerminal Sticky (3.97\" Mono)",
-  "version": "1.4.3",
+  "version": "1.6.1",
   "home_assistant_domain": "screentinker",
   "new_install_prompt_erase": false,
   "builds": [
