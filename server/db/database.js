@@ -6063,6 +6063,14 @@ migrationStep('AI background jobs', () => {
   `);
 });
 
+migrationStep('#1167 APK update failure', () => {
+  // lib/apk-ota-failure.js: why the player's last APK update could not install ('signature_mismatch'),
+  // for which version, and when. NULL = nothing to report, as before. Reported by the player.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN ota_failure TEXT').run(); console.log('[migrate] devices.ota_failure added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE devices ADD COLUMN ota_failure_version TEXT').run(); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE devices ADD COLUMN ota_failure_at INTEGER').run(); } catch (_) { /* present */ }
+});
+
 migrationStep('Immich album sync', () => {
   /*
    * lib/immich.js: an Immich album synced like a folder (cloud_folders provider 'immich'). Its API key

@@ -421,6 +421,40 @@ test('device WS: device:ota-status persists the fields; a foreign device_id is a
   assert.equal(dev.body.ota_attempts, 3, 'and the foreign-id event did not overwrite it');
 });
 
+// #1167: an APK update that cannot install (signed by another key) reaches the device read, from
+// the structured ota-status field and from the Force update log line every 3.x player sends.
+test('device WS: an APK signature mismatch is stored and shown on the device and the list (#1167)', async () => {
+  await deviceOtaSeq(
+    { device_id: S.deviceId, device_token: S.deviceToken, device_info: { app_version: '3.3.1' } },
+    [{ device_id: S.deviceId, ota_status: 'pending', ota_target_version: '3.3.2', ota_attempts: 0, ota_failure: 'signature_mismatch', ota_failure_version: '3.3.2' }]);
+  let dev = await jfetch(`/api/devices/${S.deviceId}`, auth(S.jwt));
+  assert.equal(dev.body.ota_failure_current.code, 'signature_mismatch');
+  assert.equal(dev.body.ota_failure_current.version, '3.3.2');
+  const list = await jfetch('/api/devices', auth(S.jwt));
+  assert.equal(list.body.find((d) => d.id === S.deviceId).ota_failure_current.code, 'signature_mismatch');
+  // An older player sends ota-status without ota_failure: that keeps the stored failure.
+  await deviceOtaSeq(
+    { device_id: S.deviceId, device_token: S.deviceToken, device_info: { app_version: '3.3.1' } },
+    [{ device_id: S.deviceId, ota_status: 'none', ota_target_version: null, ota_attempts: 0 },
+      { device_id: S.deviceId, ota_status: 'none', ota_failure: 'made_up' }]);
+  dev = await jfetch(`/api/devices/${S.deviceId}`, auth(S.jwt));
+  assert.equal(dev.body.ota_failure_current.code, 'signature_mismatch', 'an absent or unknown reason changes nothing');
+  // Once the screen runs that version, the failure is history.
+  await deviceOtaSeq({ device_id: S.deviceId, device_token: S.deviceToken, device_info: { app_version: '3.3.2' } }, []);
+  dev = await jfetch(`/api/devices/${S.deviceId}`, auth(S.jwt));
+  assert.equal(dev.body.ota_failure_current, null);
+  // An explicit null clears it; then the Force update log line from a 3.x player sets it again.
+  await deviceOtaSeq({ device_id: S.deviceId, device_token: S.deviceToken, device_info: { app_version: '3.3.1' } },
+    [{ device_id: S.deviceId, ota_status: 'none', ota_failure: null }]);
+  dev = await jfetch(`/api/devices/${S.deviceId}`, auth(S.jwt));
+  assert.equal(dev.body.ota_failure_current, null);
+  await deviceEmitSeq({ device_id: S.deviceId, device_token: S.deviceToken, device_info: { app_version: '3.3.1' } }, 'device:log',
+    [{ tag: 'ota', level: 'error', message: 'Force update: 3.3.2 not installed \u2014 APK is signed by a different key than the installed app (downloaded 30061367 bytes)' }]);
+  dev = await jfetch(`/api/devices/${S.deviceId}`, auth(S.jwt));
+  assert.deepEqual([dev.body.ota_failure_current.code, dev.body.ota_failure_current.version], ['signature_mismatch', '3.3.2']);
+  assert.equal(dev.body.platform_family !== undefined, true);
+});
+
 // Device health (lib/device-health.js): device:os-health is stored sanitised and comes back on the
 // device read with the warnings it adds up to; a foreign device_id is a no-op. The OS update policy
 // is validated on PUT.

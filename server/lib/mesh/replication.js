@@ -154,7 +154,7 @@ const DEVICE_VOLATILE = Object.freeze([
   'status', 'last_heartbeat', 'ip_address', 'android_version', 'app_version', 'screen_width',
   'screen_height', 'reported_timezone', 'reported_utc', 'reported_at', 'client_version', 'platform',
   'contract_version', 'offline_reason', 'offline_reason_at', 'offline_detail', 'render_width',
-  'render_height', 'ota_status', 'ota_target_version', 'ota_attempts', 'ota_updated_at',
+  'render_height', 'ota_status', 'ota_target_version', 'ota_attempts', 'ota_updated_at', 'ota_failure', 'ota_failure_version', 'ota_failure_at',
   'ota_channel_served', 'reboot_last_date', 'accessibility_enabled', 'overlay_granted',
   'offline_alert_heartbeat', 'hardware_model', 'hardware_serial', 'hardware_os_version',
   'hardware_edid', 'capabilities', 'trigger_status', 'trigger_status_at', 'capture_mode',
