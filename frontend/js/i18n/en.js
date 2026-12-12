@@ -10606,6 +10606,7 @@ export default {
   'nav.toggle_menu': 'Toggle navigation menu',
   'nav.view_mode': 'View',
   'nav.update_badge': 'Update',
+  'nav.update_badge_title': 'Version {version} is available. Open the System page to update.',
   'widget.type.curbside.name': 'Curbside',
   'widget.type.curbside.desc': 'Cars waiting for curbside pickup: order number, spot and status, never a name',
   'curbside.widget.location': 'Curbside location',
