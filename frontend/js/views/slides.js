@@ -2666,6 +2666,14 @@ function renderProps(container) {
                <input type="number" class="sl-num" id="sVoVoln" min="0" max="1" step="0.05" value="${voVol.toFixed(2)}"></div></div>
              <p class="sl-note">${esc(t('slides.slide.vo_note'))}</p>` : ''}
          </div>`
+      // Interactive slides (server lib/slide-tap.js): the slide waits while someone uses it.
+      + `<div class="sl-group"><p class="sl-legend">${esc(t('slides.interactive.title'))}</p>
+           <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px;cursor:pointer">
+             <input type="checkbox" id="sInteractive" style="margin:0"${s.template.interactive ? ' checked' : ''}> ${esc(t('slides.interactive.wait'))}</label>
+           ${s.template.interactive ? `<div class="sl-row"><label for="sIdle">${esc(t('slides.interactive.idle'))}</label>
+             <input type="number" class="input sl-num" id="sIdle" min="15" max="3600" step="5" value="${Number(s.template.interactive.idle_sec) || 30}"></div>` : ''}
+           <p class="sl-note">${esc(t('slides.interactive.note'))}</p>
+         </div>`
       + `<div class="sl-group"><p class="sl-legend">${esc(t('slides.slide.background'))}</p>
            <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px;cursor:pointer">
              <input type="checkbox" id="sBgClear" style="margin:0"${slideIsTransparent(s) ? ' checked' : ''}> ${esc(t('slides.slide.transparent'))}</label>
@@ -2699,6 +2707,16 @@ function renderProps(container) {
     host.querySelector('#sBg').oninput = (e) => { s.template.background = e.target.value; touchValue(container); };
     // Rebuilds the panel: the colour row hides and the hint shows. The colour itself is kept, so
     // unticking brings back the one the slide had.
+    host.querySelector('#sInteractive').onchange = (e) => {
+      if (e.target.checked) s.template.interactive = { idle_sec: 30 }; else delete s.template.interactive;
+      state.dirty = true; paintAll(container);
+    };
+    const idleIn = host.querySelector('#sIdle');
+    // Commits on change, never on input: a half-typed number must not be saved (the editor's rule).
+    if (idleIn) idleIn.onchange = (e) => {
+      const n = Math.round(Number(e.target.value));
+      if (Number.isFinite(n)) { s.template.interactive = { idle_sec: Math.min(3600, Math.max(15, n)) }; touchValue(container); }
+    };
     host.querySelector('#sBgClear').onchange = (e) => {
       if (e.target.checked) s.template.transparent_bg = true; else delete s.template.transparent_bg;
       state.dirty = true; paintAll(container);
@@ -2777,6 +2795,7 @@ function renderProps(container) {
       rawValue: dsRawValue,
       changed: (rebuild) => (rebuild ? touch(container) : touchValue(container)),
     });
+    renderTapPanel(host, e, s, container);
     return;
   }
 
@@ -3305,6 +3324,42 @@ function renderProps(container) {
  * The other elements are drawn too, because motion is choreography — you are choosing when THIS
  * element lands relative to the ones around it, not in a vacuum.
  */
+/*
+ * Interactive slides: "When tapped" for one element (server lib/slide-tap.js). Open a web page over
+ * the slide, show another slide of this deck, or go back to where the visitor started. Stored as
+ * e.tap only when set; the server checks every value again.
+ */
+function renderTapPanel(host, e, s, container) {
+  const tap = e.tap || null;
+  const action = tap ? tap.action : '';
+  const others = ((state.deck && state.deck.doc && state.deck.doc.slides) || []).filter((x) => x.id !== s.id);
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+  const box = document.createElement('div');
+  box.className = 'sl-group';
+  // security-ok(dom-html-sink): labels are esc(t()), slide names and the URL are esc()'d, option values are fixed words or slide ids
+  box.innerHTML = `<p class="sl-legend">${esc(t('slides.tap.title'))}</p>
+    <div class="sl-row"><label for="tAction">${esc(t('slides.tap.action'))}</label>
+      <select class="input" id="tAction">${opt('', t('slides.tap.none'), action)}${opt('url', t('slides.tap.url'), action)}${opt('slide', t('slides.tap.slide'), action)}${opt('back', t('slides.tap.back'), action)}</select></div>
+    ${action === 'url' ? `<div class="sl-row"><label for="tUrl">${esc(t('slides.tap.address'))}</label>
+      <input class="input" id="tUrl" type="url" placeholder="https://" value="${esc(tap.url || '')}"></div>` : ''}
+    ${action === 'slide' ? `<div class="sl-row"><label for="tSlide">${esc(t('slides.tap.which'))}</label>
+      <select class="input" id="tSlide">${others.map((x) => opt(x.id, x.name || x.id, tap.slide)).join('')}</select></div>` : ''}
+    <p class="sl-note">${esc(t(s.template.interactive ? 'slides.tap.note' : 'slides.tap.note_not_waiting'))}</p>`;
+  host.appendChild(box);
+  box.querySelector('#tAction').onchange = (ev) => {
+    const a = ev.target.value;
+    if (!a) delete e.tap;
+    else if (a === 'url') e.tap = { action: 'url', url: (tap && tap.url) || '' };
+    else if (a === 'slide') e.tap = { action: 'slide', slide: others[0] ? others[0].id : '' };
+    else e.tap = { action: 'back' };
+    touch(container);
+  };
+  const url = box.querySelector('#tUrl');
+  if (url) url.oninput = (ev) => { e.tap = { action: 'url', url: ev.target.value.trim() }; touchValue(container); };
+  const sl = box.querySelector('#tSlide');
+  if (sl) sl.onchange = (ev) => { e.tap = { action: 'slide', slide: ev.target.value }; touchValue(container); };
+}
+
 function renderMiniTimeline(container) {
   const host = container.querySelector('#mTimeline');
   const s = slide();

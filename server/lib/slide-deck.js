@@ -204,6 +204,8 @@ function sanitizeStored(templateIn, fieldsIn) {
      * published widget config does not change (no rev bump, no screen reload for nothing).
      */
     ...(settled.transparent ? { transparent_bg: true } : {}),
+    // Interactive slides (lib/slide-tap.js): the slide waits while someone uses it. Only when set.
+    ...(settled.interactive ? { interactive: { idle_sec: settled.interactive.idle_sec } } : {}),
     /*
      * ⚠️ THE VOICEOVER ONLY. THE BED IS DELIBERATELY NOT STORED PER SLIDE.
      *
@@ -255,6 +257,8 @@ function sanitizeStored(templateIn, fieldsIn) {
       ...(e.visibleWhen ? { visible_when: e.visibleWhen } : {}),
       // Element group (editor only). Only when set, so an ungrouped deck keeps its stored shape.
       ...(e.group ? { group: e.group } : {}),
+      // What a tap on this element does (lib/slide-tap.js). Only when set.
+      ...(e.tap ? { tap: e.tap } : {}),
       ...storedCfg(e),
     })),
   };
@@ -387,9 +391,18 @@ function deckWarnings(deck, durations = {}) {
  * screen — and must write it in exactly the shape a later publish of the same deck would, or that
  * publish would see a "change" and bump every screen's render URL for nothing.
  */
-function slideWidgetConfig(normalized, s) {
+function slideWidgetConfig(normalized, s, widgetBySlide = null) {
+  /*
+   * Interactive slides: where this slide's "show another slide" taps go, as widget ids, because a
+   * slide plays as its own widget and cannot ask the deck. Only the slides it taps to, and only
+   * when it has such a tap, so every other slide's config (and so its widget_rev) stays the same.
+   */
+  const targets = require('./slide-tap').slideTargets(s.template.elements);
+  const links = {};
+  if (widgetBySlide) for (const id of targets) if (widgetBySlide.get(id)) links[id] = widgetBySlide.get(id);
   const template = {
     ...s.template,
+    ...(Object.keys(links).length ? { links } : {}),
     audio: { ...s.template.audio, music: normalized.music, music_volume: normalized.music_volume },
     /*
      * ⚠️ AND THE DECK'S SHAPE, for the same structural reason as the bed above: by the time it
@@ -445,6 +458,20 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
     // play them through any OTHER playlist (a banner zone, a hand-made loop), which this deck's own
     // republish does not reach.
     const changed = [];
+    /*
+     * Interactive slides: every slide's widget id is settled BEFORE any config is written, so a
+     * slide can link to one that comes after it, or to one published for the first time now. An
+     * existing slide widget of this workspace keeps its id; every other slide gets a fresh one here,
+     * used for its INSERT below.
+     */
+    const preIds = normalized.slides.map((s) => {
+      if (s.widget_id) {
+        const w = db.prepare("SELECT id, workspace_id FROM widgets WHERE id = ? AND widget_type = 'slide'").get(s.widget_id);
+        if (w && w.workspace_id === wsId) return w.id;
+      }
+      return uuidv4();
+    });
+    const widgetBySlide = new Map(normalized.slides.map((s, i) => [s.id, preIds[i]]));
     normalized.slides.forEach((s, i) => {
       /*
        * ⚠️ THE DECK'S BED IS STAMPED ONTO EVERY SLIDE, and that is what makes it continuous.
@@ -458,7 +485,7 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
        * Also written when it is null — clearing the deck's music has to clear it everywhere, and
        * leaving a stale id on one slide would restart the bed in the middle of the deck.
        */
-      const config = slideWidgetConfig(normalized, s);
+      const config = slideWidgetConfig(normalized, s, widgetBySlide);
       const name = `${deck.name} — ${s.name}`.slice(0, 200);
 
       let existing = s.widget_id
@@ -483,7 +510,7 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
         }
         s.widget_id = existing.id;
       } else {
-        const id = uuidv4();
+        const id = preIds[i];
         db.prepare(`INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config, created_at, updated_at)
                     VALUES (?,?,?,'slide',?,?,?,?)`).run(id, userId, wsId, name, config, ts, ts);
         s.widget_id = id;
