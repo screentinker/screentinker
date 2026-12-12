@@ -335,6 +335,10 @@ body {
   line-height: 1.4;
 }
 
+/* #1168: a link to the System page for platform admins (app.js updateVersionIndicator). */
+a.version-badge[href] { text-decoration: none; cursor: pointer; }
+a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brightness(1.1); text-decoration: underline; }
+
 .status-dot {
   width: 8px;
   height: 8px;

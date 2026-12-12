@@ -132,6 +132,20 @@
     <h3 id="group-policy">A policy for a group</h3>
     <p>A <a href="/guides/digital-signage-groups-video-walls.html">group</a> can carry an OS update policy and time too. Screens left on <strong>Follow the group</strong> use it, and a screen&rsquo;s own choice wins over the group&rsquo;s. The group policy is set through the REST API (<code>PUT /api/groups/{id}</code>). Turning on automatic installs through the API needs a workspace admin&rsquo;s token with the <strong>full</strong> scope.</p>
 
+    <h2 id="snooze-accept">Snooze a finding, or accept the risk</h2>
+    <p>Some security warnings cannot be fixed today: a vendor has not shipped a patch, or a screen cannot reboot until a closed day. ScreenTinker gives you two ways to defer them, and it never lets a finding disappear for good without a signed-off record. The security findings are: security updates waiting, a reboot needed to finish updates, a failed OS update and an old security patch.</p>
+    <p>The <strong>Security findings</strong> card on the <strong>OS updates</strong> page shows every finding on your screens in one of three states:</p>
+    <ul>
+      <li><strong>Accepted and current</strong>: covered by your organization&rsquo;s risk acceptance, with the date it expires.</li>
+      <li><strong>Pending or snoozed</strong>: flagged but not accepted. A finding that appears after the last acceptance lands here. A snoozed one shows when the snooze ends, who snoozed it and why.</li>
+      <li><strong>Overdue for renewal</strong>: the organization&rsquo;s renewal date has passed without a renewal.</li>
+    </ul>
+    <h3 id="snooze">Snooze</h3>
+    <p>Click <strong>Snooze</strong> next to a finding (on the OS updates page or on the screen&rsquo;s Health tab), pick <strong>7</strong> or <strong>30 days</strong>, and say why. No confirmation step. Workspace admins can snooze a screen&rsquo;s findings; organization admins can also snooze across the whole organization. Snoozes are 30 days at most unless an organization admin allows 90. A snooze always ends, and you can end one early.</p>
+    <h3 id="accept-risk">Formal risk acceptance</h3>
+    <p>An organization admin clicks <strong>Accept the risk</strong> and types <strong>I accept the risk</strong> to confirm. ScreenTinker records their name, the time, and the exact list of screens and findings open at that moment, across every workspace in the organization. The acceptance runs until the organization&rsquo;s <strong>annual renewal date</strong>: one fixed date for every screen, set by the first acceptance (or chosen under <strong>Renewal date and snooze length</strong>).</p>
+    <p>Renewal opens 30 days before the renewal date. Renewing takes a fresh snapshot, rolls every open snooze into the new record, and runs to the same date next year. Old records are kept and can be read under <strong>Acceptance records</strong>.</p>
+
     <h2 id="preload">Preload the next item</h2>
     <p>While one item plays, a player can prepare the next one, so the change is instant. <strong>Preload the next item</strong>, in the screen&rsquo;s settings on the <strong>Device Info</strong> tab, decides how much it prepares:</p>
     <ul>

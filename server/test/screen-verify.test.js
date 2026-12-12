@@ -235,6 +235,35 @@ test('unexpected content: the screen shows a different sign from the one it says
   assert.equal((await sv.analyse(d2, HOURS, settingsA(), at(0))).verdict, 'ok');
 });
 
+test('#1166: a black capture of the native video plane is no verdict, never a blank screen', async () => {
+  // A full-screen local video on an Android screen with the native video plane on: screenshots
+  // cannot see that layer, so the capture is black while the panel shows the video.
+  db.prepare("INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec) VALUES ('ct-vid', ?, ?, 'v.mp4', 'v.mp4', 'video/mp4', 1, 30)")
+    .run(ADMIN, WA);
+  const d = mkDevice('d-native', WA);
+  db.prepare("UPDATE devices SET native_video = 1, android_version = '12', client_type = 'apk' WHERE id = ?").run(d.id);
+  for (const sec of [0, 330, 660, 990]) {
+    nowPlaying.noteStart(d.id, { content_id: 'ct-vid' }, at(sec) - 5000);
+    const r = await sv.analyse(d, BLACK, settingsA(), at(sec));
+    assert.equal(r.verdict, 'unknown', `at ${sec}s`);
+  }
+  assert.notEqual((stateOf(d.id) || {}).state, 'blank');
+  assert.equal(incidentsOf(d.id).length, 0, 'not even a suspicion');
+  assert.equal(sv._mem(d.id).history.length, 0, 'and nothing for the freeze rules to read');
+
+  // The same screen with the plane off draws video in the UI layer: black there IS blank.
+  const d2 = mkDevice('d-native-off', WA);
+  db.prepare("UPDATE devices SET native_video = 0, android_version = '12', client_type = 'apk' WHERE id = ?").run(d2.id);
+  nowPlaying.noteStart(d2.id, { content_id: 'ct-vid' }, at(0) - 5000);
+  assert.equal((await sv.analyse(d2, BLACK, settingsA(), at(0))).verdict, 'blank');
+
+  // And so does a browser player, which has no native plane whatever the setting says.
+  const d3 = mkDevice('d-native-web', WA);
+  db.prepare("UPDATE devices SET native_video = 1, android_version = 'Web/Chrome' WHERE id = ?").run(d3.id);
+  nowPlaying.noteStart(d3.id, { content_id: 'ct-vid' }, at(0) - 5000);
+  assert.equal((await sv.analyse(d3, BLACK, settingsA(), at(0))).verdict, 'blank');
+});
+
 /* ------------------------------------------------------------------ panel */
 
 test('panel off from the player\'s own display event: confirmed after it persists; a reconnect forgets it', async () => {
