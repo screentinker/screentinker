@@ -48,7 +48,7 @@ function safeFilename(name) {
  * @returns {{width:number|null, height:number|null, durationSec:number|null, thumbnailPath:string|null, takenAt:string|null}}
  */
 async function deriveMediaMetadata(sourcePath, filepath, mime) {
-  let width = null, height = null, durationSec = null, thumbnailPath = null, takenAt = null;
+  let width = null, height = null, durationSec = null, thumbnailPath = null, takenAt = null, videoCodec = null;
   try {
     // SVG is deliberately NOT rasterised: it is already its own thumbnail. (It also used to be
     // the one format kept away from sharp, because rasterising went through librsvg — where the
@@ -105,6 +105,8 @@ async function deriveMediaMetadata(sourcePath, filepath, mime) {
           // #170: honor the rotation/Display-Matrix so a portrait video isn't stored landscape.
           // (ffmpeg auto-rotates the thumbnail below by default, so only the dims need fixing.)
           ({ width, height } = videoDisplayDims(videoStream));
+          // #1174: which codec, so a screen without an AV1/VP9/HEVC decoder can get an H.264 copy.
+          videoCodec = require('./video-variants').normalizeCodec(videoStream.codec_name);
         }
         // Same phantom-path discipline as the image branch above: name it only once the
         // file exists, so a failed encode cannot leave the row claiming a thumbnail.
@@ -123,7 +125,7 @@ async function deriveMediaMetadata(sourcePath, filepath, mime) {
   } catch (e) {
     console.warn('Thumbnail/metadata generation failed:', e.message);
   }
-  return { width, height, durationSec, thumbnailPath, takenAt };
+  return { width, height, durationSec, thumbnailPath, takenAt, videoCodec };
 }
 
 // Process a multer-uploaded file (thumbnail + dimensions + duration) and insert a content
@@ -159,7 +161,7 @@ async function ingestUploadedFile({ file, userId, workspaceId, folderId = null, 
     }
   }
 
-  const { width, height, durationSec, thumbnailPath, takenAt } = await deriveMediaMetadata(abs, filepath, mime);
+  const { width, height, durationSec, thumbnailPath, takenAt, videoCodec } = await deriveMediaMetadata(abs, filepath, mime);
 
   /*
    * ⚠️ byte_digest IS SET HERE TOO, AND THAT IS THE POINT OF THE COLUMN.
@@ -215,9 +217,9 @@ async function ingestUploadedFile({ file, userId, workspaceId, folderId = null, 
 
   db.transaction(() => {
     db.prepare(`
-      INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, thumbnail_path, width, height, folder_id, byte_digest, bundle_entry, is_active, taken_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, ownerUserId, workspaceId, safeFilename(file.originalname), filepath, mime, file.size, durationSec, thumbnailPath, width, height, folderId || null, digest, bundleEntry, active ? 1 : 0, takenAt || '');
+      INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, thumbnail_path, width, height, folder_id, byte_digest, bundle_entry, is_active, taken_at, video_codec, video_codec_file)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, ownerUserId, workspaceId, safeFilename(file.originalname), filepath, mime, file.size, durationSec, thumbnailPath, width, height, folderId || null, digest, bundleEntry, active ? 1 : 0, takenAt || '', videoCodec || null, videoCodec ? filepath : null);
     plan.commit(id);
   })();
   // Only now, with the row committed and its remote copy recorded, may the local copy go.

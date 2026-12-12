@@ -2497,6 +2497,9 @@ export default {
   'device.ignore_battery.toggle': "Zasilanie sieciowe (ignoruj baterię)",
   'device.native_video.toggle': "Natywne 4K (sprzętowa warstwa wideo)",
   'device.native_video.hint': "Używa sprzętowej warstwy wideo wyświetlacza do odtwarzania wideo na pełnym ekranie na obsługiwanych urządzeniach z Androidem. Lokalne obrazy większe niż 1080p są konwertowane do zapętlonego wariantu H.264. Dzięki temu klipy i obrazy 4K wyświetlają się w pełnej rozdzielczości na urządzeniach, których interfejs renderuje się w niższej rozdzielczości (Chromecast with Google TV, większość przystawek TV). Jeśli informacje o ekranie pokazują niższą rozdzielczość „UI” obok rozdzielczości ekranu (np. 3840x2160 (UI 1920x1080)), to ustawienie pozwala to obejść. Elementy wyświetlane w ten sposób pojawiają się i znikają bez przejścia, a na zrzutach ekranu są czarne. Obrócone ekrany, ściany wideo i układy ze strefami działają w zwykły sposób.",
+  'device.h264_copies.toggle': "Odtwarzaj filmy AV1/VP9/HEVC z kopii H.264",
+  'device.h264_copies.hint': "Dla odtwarzaczy, które nie potrafią dekodować tych formatów, np. niektórych przystawek Android TV, które pokazują pobrany z YouTube film 1080p (AV1) jako czarny ekran. Serwer tworzy dla tego ekranu kopię H.264 każdego takiego filmu i wysyła ją, gdy jest gotowa; do tego czasu wysyłany jest oryginał. Kopie zużywają procesor serwera i wliczają się do miesięcznego limitu kopii wideo.",
+  'device.h264_copies.reported': "Ten odtwarzacz zgłasza, że nie potrafi dekodować {codecs}, więc dostaje kopie H.264 tych filmów nawet przy wyłączonym przełączniku.",
   'device.ignore_battery.hint': "Dla telewizorów i paneli bez baterii, których płyta i tak zgłasza fałszywy poziom (np. stałe „42%, ładowanie”). Wymusza pusty odczyt baterii, dzięki czemu wszędzie, także w alertach, urządzenie jest traktowane jako zasilane z sieci. Zostaw wyłączone dla urządzeń z prawdziwą baterią.",
   // Shown instead of the line above on a player that cannot capture its own screen — pointing at
   // a "Screenshot" button that is correctly not rendered reads as a broken dashboard.
@@ -11632,6 +11635,12 @@ export default {
   'content.tvsafe.webm_failed': "Nie udało się jej utworzyć, więc natywne odtwarzacze na komputery bez H.264 nie mogą jeszcze odtworzyć tego wideo w slajdzie.",
   'content.tvsafe.webm_allowance': "Oczekiwanie: limit kopii wideo na ten miesiąc został wykorzystany. Kopia zostanie utworzona w przyszłym miesiącu, możesz też spróbować ponownie.",
   'content.tvsafe.webm_off': "Wyłączone na tym serwerze, więc natywne odtwarzacze na komputery bez H.264 nie mogą odtworzyć tego wideo w slajdzie. Zapytaj administratora.",
+  'content.tvsafe.h264_title': "Kopia H.264:",
+  'content.tvsafe.h264_preparing': "Przygotowywanie… Niektóre ekrany nie potrafią dekodować formatu tego filmu (AV1, VP9 lub HEVC), więc ScreenTinker tworzy dla nich kopię H.264. Zostanie odtworzona automatycznie, gdy będzie gotowa.",
+  'content.tvsafe.h264_ready': "Gotowa. Ekrany, które nie potrafią dekodować oryginału, odtwarzają tę kopię.",
+  'content.tvsafe.h264_failed': "Nie udało się jej utworzyć, więc ekrany, które nie potrafią dekodować formatu tego filmu, nie mogą go jeszcze odtworzyć.",
+  'content.tvsafe.h264_allowance': "Oczekuje: limit kopii wideo na ten miesiąc został wykorzystany. Zostanie utworzona w przyszłym miesiącu, albo spróbuj ponownie.",
+  'content.tvsafe.h264_off': "Wyłączone na tym serwerze, więc ekrany, które nie potrafią dekodować formatu tego filmu, nie mogą go odtworzyć. Zapytaj administratora.",
   'slides.media_missing': "Plik niedostępny",
   'slides.deck_music': "Muzyka",
   'slides.deck_music_level': "Poziom",

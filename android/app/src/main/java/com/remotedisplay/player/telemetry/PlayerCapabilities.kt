@@ -183,6 +183,14 @@ object PlayerCapabilities {
                 if (com.remotedisplay.player.player.LiveInputPlayer.deviceHasInput(context)) caps += "playback.hdmi_in"
             } catch (_: Throwable) {}
 
+            // #1174: a video codec this box has no decoder for (an Amlogic S905L3 on Android 9 has no
+            // AV1, so a 1080p YouTube download plays as nothing). The list itself rides beside the
+            // capabilities (WebSocketService.putIdentity, missing_video_codecs); the server then sends
+            // such videos as H.264 copies. Nothing missing, or a probe that failed: not declared.
+            try {
+                if (missingVideoCodecs().isNotEmpty()) caps += "playback.missing_video_codecs"
+            } catch (_: Throwable) {}
+
             // Audience counting: a camera this player could count with. A statement of ability only;
             // whether it counts is the organization's switch, sent in the payload.
             try {
@@ -265,6 +273,49 @@ object PlayerCapabilities {
         }
         return JSONArray(caps)
     }
+
+    /*
+     * #1174: the source codecs the server can make an H.264 copy of, by the name the server uses
+     * (server/lib/video-variants.js H264_SOURCE_CODECS), and the MIME type MediaCodecList lists a
+     * decoder under. String literals on purpose: MediaFormat.MIMETYPE_VIDEO_AV1 is API 29, minSdk 23.
+     */
+    private val PROBED_VIDEO_CODECS = linkedMapOf(
+        "av1" to "video/av01",
+        "vp9" to "video/x-vnd.on2.vp9",
+        "hevc" to "video/hevc",
+    )
+
+    @Volatile private var missingCodecsCache: List<String>? = null
+
+    /**
+     * Which of av1 / vp9 / hevc this device has NO decoder for (hardware or software), probed once
+     * from MediaCodecList: the decoders a box has do not change while the app runs. Empty when every
+     * one is there, and also when the probe itself fails: under-claim, so the server keeps sending
+     * the originals exactly as before.
+     */
+    fun missingVideoCodecs(): List<String> {
+        missingCodecsCache?.let { return it }
+        val missing = mutableListOf<String>()
+        try {
+            val infos = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+            for ((name, mime) in PROBED_VIDEO_CODECS) {
+                val hasDecoder = infos.any { info ->
+                    !info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+                }
+                if (!hasDecoder) missing += name
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Video decoder probe failed: ${e.message}")
+            return emptyList()
+        }
+        Log.i(TAG, "Video decoders missing: ${if (missing.isEmpty()) "none" else missing.joinToString(",")}")
+        missingCodecsCache = missing
+        return missing
+    }
+
+    /** The list for the register payload (`missing_video_codecs`). Never throws. */
+    fun missingVideoCodecsJson(): JSONArray =
+        try { JSONArray(missingVideoCodecs()) } catch (_: Throwable) { JSONArray() }
 
     private const val TAG = "PlayerCapabilities"
 }

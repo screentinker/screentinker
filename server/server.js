@@ -2071,6 +2071,22 @@ app.get('/api/content/:id/file', (req, res) => {
   if (!content.filepath) return res.status(404).json({ error: 'No file (remote URL content)' });
   const safePath = path.resolve(config.contentDir, path.basename(content.filepath));
   if (!safePath.startsWith(path.resolve(config.contentDir))) return res.status(403).json({ error: 'Invalid path' });
+  /*
+   * #1174 (lib/video-variants.js stampH264): a screen that cannot decode this video's codec was sent
+   * its H.264 copy's revision as content_rev, and a player that fetches by id asks for exactly that.
+   * Same gate as the original (contentServable above): the copy is the original's pixels. Any other
+   * rev, or none, gets the original exactly as before.
+   */
+  if (req.query.rev !== undefined) {
+    const copy = require('./lib/video-variants').h264FileForRev(content, req.query.rev);
+    const copyPath = copy && path.resolve(config.contentDir, path.basename(copy));
+    if (copyPath && copyPath.startsWith(path.resolve(config.contentDir)) && fs.existsSync(copyPath)) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      hardenUploadResponse(res, copy);
+      return res.sendFile(copyPath);
+    }
+  }
   // Storage backends (lib/storage): no local file, but stored copies — stream from whichever answers.
   if (!fs.existsSync(safePath) && require('./lib/storage/serve').storedElsewhere(content)) {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -2288,7 +2304,8 @@ app.get('/api/content/:id/thumbnail', (req, res) => {
 /*
  * 3.0 TV-safe video copies (lib/video-variants.js): a tall video re-encoded for a Tizen TV — turned
  * for a portrait-mounted screen (rot_cw / rot_ccw) or fitted inside 1920x1080 (fit), or a slide's
- * clip as WebM for a slide engine without H.264 (webm, the native Windows player). The SAME gate
+ * clip as WebM for a slide engine without H.264 (webm, the native Windows player), or an
+ * AV1/VP9/HEVC video as H.264 for a screen without that decoder (h264, #1174). The SAME gate
  * as /file: a copy is the original's pixels, so it is readable exactly when the original is. Local
  * files only (a cache this server made); a missing copy is a 404 and the player falls back.
  */

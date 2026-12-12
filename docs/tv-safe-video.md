@@ -64,6 +64,34 @@ they are made for videos of every shape, not only portrait ones. One Windows scr
 slide videos can therefore use up the allowance before a portrait copy for a Samsung TV is made.
 Uploading slide videos as WebM, or raising `VIDEO_VARIANTS_ORG_MONTHLY_MINUTES`, avoids that.
 
+## AV1, VP9 and HEVC videos on screens without that decoder (H.264 copies)
+
+Some players have no decoder for a newer video format. An Android TV box built on the Amlogic
+S905L3 (Android 9), for example, has no AV1 decoder, and YouTube serves 1080p as AV1, so a video
+downloaded from YouTube plays as nothing at all on it. For such a screen the server makes an
+**H.264 copy** (kind `h264`): the video re-encoded to H.264 + AAC, upright, scaled to fit inside
+1920x1080 only when it is larger, with the same encoder settings, hardware encoders, CPU gates, time
+window and monthly allowance as the TV copies above.
+
+A copy is only made for a video whose own codec is **AV1, VP9 or HEVC (H.265)**, and only for a
+screen that needs it. A screen needs it when either:
+
+- its **Play AV1/VP9/HEVC videos from an H.264 copy** setting is on (the display's Info tab,
+  settings; any workspace editor can change it, and the change is in the activity log). With the
+  setting on, the screen is treated as missing all three decoders; or
+- its player declares the `playback.missing_video_codecs` capability and reports which of `av1`,
+  `vp9` and `hevc` it lacks. The Android player probes its decoders (`MediaCodecList`) at start and
+  does this on its own once updated; the display's settings then show what it reported.
+
+For such a screen, a video in one of the codecs it lacks is sent as the copy once the copy is ready,
+and as the original until then (the content details show **H.264 copy: Preparing…**, then
+**Ready**). Nothing about the player changes: the payload simply names the copy's file and revision,
+so a player that loads `/uploads/content/<file>` and one that loads `/api/content/:id/file?rev=…` both
+receive the copy. Every other screen, and every other video, gets exactly what it got before.
+
+The codec is read with `ffprobe` at upload. Videos uploaded before this version are read once, in
+the background, the first time a screen that needs to know is sent them.
+
 ## "Already rotated for portrait screens"
 
 If you prefer to rotate the video yourself (for example, export it from your editor as a landscape
@@ -167,6 +195,16 @@ version's sweep once it runs again.
   turned copy in the unrotated `#flatVideo` layer.
 - A player opts in by declaring `playback.video_variants` and building
   `/api/content/:id/variant/:kind?rev=…` from `video_variants`.
+- H.264 copies (kind `h264`): `devices.h264_copies` (the setting) and `devices.missing_video_codecs`
+  (a JSON list from `av1`/`vp9`/`hevc`, sent by the player as `missing_video_codecs` beside its
+  `capabilities` in the register message; anything else in the list is dropped, and an absent or
+  malformed value leaves the stored one alone). `content.video_codec` is ffprobe's codec name and
+  `content.video_codec_file` the file it was read from: a codec only counts while the row names that
+  file. `stampH264` (lib/video-variants.js) rewrites the item's `filepath`, `content_rev` (the copy's
+  revision), `file_size` and `mime_type` (`video/mp4`) and drops `file_url`; `GET
+  /api/content/:id/file?rev=<copy revision>` serves the copy under the original's gate, and
+  `/api/content/:id/variant/h264` serves it too. A tall video on a screen that plays the TV-safe
+  copies is left to those (they are H.264 already).
 - WebM copies of slide videos (kind `webm`): a player declares `playback.slide_video_webm` (the
   native player does after `native/screentinker_native/ui/codec_probe.py` found no H.264 in its
   QtWebEngine). `stampSlideMedia` (lib/video-variants.js) queues the copy and, once it is ready,

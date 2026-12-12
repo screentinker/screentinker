@@ -861,6 +861,9 @@ class WebSocketService : Service() {
             // WRITE_SETTINGS can be revoked — a value captured once would be wrong on the same
             // hardware from one boot to the next.
             put("capabilities", com.remotedisplay.player.telemetry.PlayerCapabilities.declare(this@WebSocketService))
+            // #1174: the video codecs this box cannot decode (from av1/vp9/hevc), read by the server
+            // only beside the playback.missing_video_codecs capability. An old server ignores it.
+            put("missing_video_codecs", com.remotedisplay.player.telemetry.PlayerCapabilities.missingVideoCodecsJson())
         } catch (e: Throwable) { Log.w("WebSocketService", "identity: ${e.message}") }
     }
 

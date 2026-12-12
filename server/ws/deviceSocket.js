@@ -453,6 +453,14 @@ function applyCapabilities(deviceId, data) {
   // parseDeclared drops names this server does not understand, so a newer player cannot grow the
   // column unboundedly, and returns null for both "absent" and "malformed" — neither of which is
   // a statement about the device, so both leave the baseline in charge.
+  // #1174: which video codecs the player's decoder lacks, reported beside the capabilities (same two
+  // places). Same rule: absent or malformed leaves the column alone; a list (even []) is a statement.
+  try {
+    const rawCodecs = data && (data.missing_video_codecs ?? (data.device_info && data.device_info.missing_video_codecs));
+    const codecs = require('../lib/video-variants').parseMissingCodecs(rawCodecs);
+    if (codecs !== null) db.prepare('UPDATE devices SET missing_video_codecs = ? WHERE id = ?').run(JSON.stringify(codecs), deviceId);
+  } catch (_) { /* a codec report must never cost the player its registration */ }
+
   const declared = capsLib.parseDeclared(raw);
   if (declared === null) return;
 
@@ -950,6 +958,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
       d.local_api_enabled, d.local_api_secret,
       d.default_content_id, d.workspace_id, d.latitude, d.longitude,
       d.capabilities, d.platform, d.android_version, d.client_type,
+      d.h264_copies, d.missing_video_codecs, -- #1174: an H.264 copy for a screen without AV1/VP9/HEVC
       d.screen_width, d.screen_height, -- 3.0: which orientation version of a layout this screen gets
       d.render_width, d.render_height, -- image-as-video: no copy when the UI already renders the image's size (#904)
       d.id -- an experiment's per-screen variant condition (lib/local-conditions 'screens') needs it
@@ -1479,6 +1488,12 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   // A slide's clips as WebM copies for a screen whose slide engine cannot play H.264 (the native
   // Windows player): same queue, same lazy-vs-forecast rule; every other screen is untouched.
   try { require('../lib/video-variants').stampSlideMedia(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the originals */ }
+  // #1174: an AV1/VP9/HEVC video as its H.264 copy for a screen that cannot decode the original (its
+  // setting, or what its player reported). Same lazy-vs-forecast rule; every other screen untouched.
+  try { require('../lib/video-variants').stampH264(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the originals */ }
+  if (default_content) {
+    try { require('../lib/video-variants').stampH264([default_content], device, { lazy: !opts.forecast }); } catch (_) { /* keep idle content playable */ }
+  }
   // Large stills use the same lazy-vs-forecast rule; without a ready variant, Android keeps the original.
   try { require('../lib/image-as-video-variants').stampItems(assignments, device, { lazy: !opts.forecast }); } catch (_) { /* keep the original image playable */ }
   try { require('../lib/sssp3-fit-rendition').stampItems(assignments, layout, device, { lazy: !opts.forecast }); } catch (_) { /* keep the payload playable */ }
@@ -3135,7 +3150,7 @@ module.exports = function setupDeviceSocket(io) {
     /** The top-level register fields the identity/capability helpers read, forwarded as-is. */
     function pickIdentityFields(data) {
       const out = {};
-      for (const k of ['client_type', 'client_version', 'contract_version', 'platform', 'capabilities',
+      for (const k of ['client_type', 'client_version', 'contract_version', 'platform', 'capabilities', 'missing_video_codecs',
                        'bs_model', 'bs_serial', 'bs_os_version', 'bs_screen', 'bs_edid']) {
         if (data && data[k] !== undefined) out[k] = data[k];
       }
@@ -4447,6 +4462,7 @@ module.exports.attachDataSourceBag = attachDataSourceBag;   // the dashboard pre
 module.exports.validateDeviceToken = validateDeviceToken;
 module.exports.__applyHardwareIdentity = applyHardwareIdentity;
 module.exports.__applyDeviceInfo = applyDeviceInfo;
+module.exports.__applyCapabilities = applyCapabilities;   // tests: the capability + missing-codec report
 module.exports.__hasPendingOffline = (deviceId) => pendingOfflines.has(deviceId);
 module.exports.__asInteractiveSlides = asInteractiveSlides;   // tests: with an origin of their choosing
 module.exports.__refreshWidgetRevs = refreshWidgetRevs;

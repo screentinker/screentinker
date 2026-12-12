@@ -119,6 +119,9 @@ const NEVER_COPY = Object.freeze({
   capabilities: 'hardware', tier: 'hardware', foreign_device_owner: 'hardware', can_write_settings: 'hardware',
   accessibility_enabled: 'hardware', overlay_granted: 'hardware', capture_mode: 'hardware', wifi_mode: 'hardware', power_source: 'hardware',
   preload_effective: 'hardware',   // what the player reports it does, not a setting
+  // #1174: which video codecs this panel's decoder lacks, as reported (hardware), and the operator's
+  // switch for it, which is about this panel's decoder rather than where it hangs (panel).
+  missing_video_codecs: 'hardware', h264_copies: 'panel',
   media_volume: 'hardware', system_brightness: 'hardware', window_brightness: 'hardware', screen_off_timeout_ms: 'hardware',
   mirror_of: 'hardware', mirror_fingerprint: 'hardware', mirror_location: 'hardware', attached_node_id: 'state',
   offline_reason: 'state', offline_reason_at: 'state', offline_detail: 'state', offline_alert_heartbeat: 'state',
