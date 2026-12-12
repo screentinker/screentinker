@@ -106,6 +106,23 @@ function fallbackOf(db, items) {
   return out;
 }
 
+/**
+ * Playlist per zone on a player that cannot run campaigns. A campaign that is ONE layout step and
+ * nothing else (no full-screen items, no second layout, no schedule of its own) is exactly what a
+ * plain layout playlist always was: one layout, each zone with its own items. Such a player then
+ * gets that, a layout and a zone list it has played for years, instead of THE FALLBACK's main zone
+ * full screen. Returns { layout_id, zones } or null when the campaign needs the real thing.
+ */
+function singleLayoutStep(campaign) {
+  if (!campaign || !Array.isArray(campaign.steps)) return null;
+  const steps = campaign.steps.filter(Boolean);
+  if (steps.length !== 1 || steps[0].type !== 'layout') return null;
+  const s = steps[0];
+  if (s.play_from || s.play_until || s.play_when || (Array.isArray(s.schedules) && s.schedules.length)) return null;
+  if (!s.layout_id || !s.zones || typeof s.zones !== 'object') return null;
+  return { layout_id: s.layout_id, zones: s.zones };
+}
+
 /** The stored structure, or null when the list has no layout item. */
 function campaignOf(items) {
   if (!hasMarkers(items)) return null;
@@ -245,6 +262,6 @@ function campaignsUsing(db, playlistId) {
 }
 
 module.exports = {
-  MARK, isMarker, hasMarkers, fallbackOf, campaignOf, payloadCampaign, campaignItems,
+  MARK, isMarker, hasMarkers, fallbackOf, campaignOf, payloadCampaign, campaignItems, singleLayoutStep,
   zoneSourceRefusal, sourcesFor, writeSources, campaignsUsing, zonesOf,
 };

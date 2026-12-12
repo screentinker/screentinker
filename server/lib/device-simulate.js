@@ -430,9 +430,16 @@ function campaignInfo(ctx, entry, LI) {
   }
   const pid = entry.resolved && entry.resolved.playlist_id;
   if (!pid) return null;
-  let has = false;
-  try { has = !!(ctx.db.prepare('SELECT published_campaign FROM playlists WHERE id = ?').get(pid) || {}).published_campaign; } catch (_) { has = false; }
-  return has ? { fallback: true, steps: [] } : null;
+  let raw = null;
+  try { raw = (ctx.db.prepare('SELECT published_campaign FROM playlists WHERE id = ?').get(pid) || {}).published_campaign || null; } catch (_) { raw = null; }
+  if (!raw) return null;
+  // One layout and nothing else: an older player plays it as a plain layout with every zone
+  // (lib/campaign.js singleLayoutStep, ws/deviceSocket.js), not the simplified version.
+  let one = null;
+  try { one = require('./campaign').singleLayoutStep(JSON.parse(raw)); } catch (_) { one = null; }
+  const layout = entry.payload && entry.payload.layout;
+  if (one && layout && layout.id === one.layout_id) return { fallback: false, zone_list: true, steps: [] };
+  return { fallback: true, steps: [] };
 }
 
 function liveNow(deviceId) {

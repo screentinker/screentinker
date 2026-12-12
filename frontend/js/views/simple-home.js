@@ -683,6 +683,17 @@ async function renderTeam(container) {
  * A shared or hand-made list is never edited by Replace: another screen or a schedule may use it.
  */
 export async function showOnScreen(device, contentIds, how, ctx = {}) {
+  /*
+   * A screen that plays a LAYOUT (a playlist with zones, or a campaign that is one layout): the
+   * pictures go into the layout's MAIN zone only, through this screen's own zone playlist and a zone
+   * override (server lib/zone-overrides.js mainZoneForDevice). The other zones, the shared playlist
+   * and every other screen on it stay exactly as they are. Anything else: the plain path below.
+   */
+  if (how === 'replace' || how === 'add') {
+    let mz = null;
+    try { mz = await api.getDeviceMainZone(device.id); } catch { mz = null; }
+    if (mz && mz.zone && mz.zone.id) return showInMainZone(device, contentIds, how, mz, ctx);
+  }
   const devices = ctx.devices || [];
   const playlists = ctx.playlists || [];
   const usedByOthers = (pid) => devices.some((d) => d.id !== device.id && d.playlist_id === pid);
@@ -732,6 +743,29 @@ export async function showOnScreen(device, contentIds, how, ctx = {}) {
   device.playlist_id = playlistId;
   const state = await publishOrSubmit(playlistId, { note: ctx.note || `From the Simple view: ${device.name}` });
   return { ok: true, review: state === 'review' };
+}
+
+/*
+ * The main zone of a layout screen (see showOnScreen). Its own zone playlist ("<Screen> · <Zone>") is
+ * reused when the server says it is this screen's and nothing else's (mz.override.own); otherwise
+ * one is made. 'add' starts a new one from what the zone plays now, so adding never drops anything.
+ * Published through the normal endpoint, so a workspace that reviews changes keeps it for review:
+ * the zone shows what it showed until then (an unpublished override changes nothing).
+ */
+async function showInMainZone(device, contentIds, how, mz, ctx = {}) {
+  let pid = mz.override && mz.override.own ? mz.override.playlist_id : null;
+  if (!pid) {
+    const pl = await api.createPlaylist(mz.own_name, t('simple.zone.playlist_desc', { screen: device.name || '', zone: mz.zone.name || '' }));
+    pid = pl.id;
+    if (how === 'add') for (const it of mz.current || []) await api.addPlaylistItem(pid, it);
+  } else if (how === 'replace') {
+    const items = await api.getPlaylistItems(pid);
+    for (const it of items || []) await api.deletePlaylistItem(pid, it.id);
+  }
+  for (const id of contentIds) await api.addPlaylistItem(pid, typeof id === 'object' ? id : { content_id: id });
+  const state = await publishOrSubmit(pid, { note: ctx.note || `From the Simple view: ${device.name} (${mz.zone.name || 'main zone'})` });
+  if (!(mz.override && mz.override.playlist_id === pid)) await api.setDeviceZoneOverride(device.id, mz.zone.id, pid);
+  return { ok: true, review: state === 'review', zone: mz.zone.name || null };
 }
 
 async function useSameAs(device, playlist) {

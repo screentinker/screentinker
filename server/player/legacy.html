@@ -5649,7 +5649,8 @@ function declaredCapabilities() {
     const shell = typeof ON_BRIGHTSIGN !== "undefined" && ON_BRIGHTSIGN || typeof HOST !== "undefined" && !!HOST && !ios;
     if (rtc && !shell) caps.push("remote.screen_share");
     if (rtc && !shell && SS.tiles === true) caps.push("remote.screen_share_tiles");
-    if (!shell || campaignOnWebos()) caps.push("layout.campaign");
+    const campaignOk = !(typeof ON_BRIGHTSIGN !== "undefined" && ON_BRIGHTSIGN) && (!(typeof HOST !== "undefined" && !!HOST) || campaignOnWebos());
+    if (campaignOk) caps.push("layout.campaign");
   } catch (e) {
   }
   if (typeof triggerStats === "object" && triggerStats.listeners && triggerStats.listeners.http) {

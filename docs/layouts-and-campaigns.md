@@ -270,6 +270,15 @@ see anything they cannot play:
   items and republishes the campaigns that used it; content that was placed in the deleted layout's
   zones plays full screen as ordinary items).
 
+**One layout and nothing else: every zone, on every player with zones.** When the playlist is a
+single layout item with no schedule, play window or data condition of its own (each zone playing its
+own items or its own playlist), a player that cannot switch layouts does not get the simplified
+version: it gets that layout with every zone's items, exactly a plain layout playlist, which every
+player with zones has always played (`singleLayoutStep` in `server/lib/campaign.js`). Nothing new runs
+on the player. This does not apply when the screen has a layout of its own, on a video wall, in a
+synced group, or to a player without zones; those keep the simplified version. The playlist editor's
+banner and "What will this screen show?" say which one a screen plays.
+
 Video walls and synced groups always play the simplified version (they run one shared clock),
 and so do head office mandates, emergency alerts, CAP feeds and automation overrides, which never
 contain layout items anyway.

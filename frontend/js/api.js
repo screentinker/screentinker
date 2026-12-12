@@ -829,6 +829,8 @@ export const api = {
   acceptOsRisk: (confirm) => request('/os-updates/risk/acceptances', { method: 'POST', body: JSON.stringify({ confirm }) }),
   setOsRiskSettings: (body) => request('/os-updates/risk/settings', { method: 'PUT', body: JSON.stringify(body) }),
   // #1094 zone overrides: a screen or group plays its own playlist in one zone of the layout.
+  // The main zone of the layout a screen plays, for the Simple view's Replace (lib/zone-overrides.js).
+  getDeviceMainZone: (deviceId) => request(`/devices/${encodeURIComponent(deviceId)}/main-zone`),
   getDeviceZoneOverrides: (deviceId) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides`),
   setDeviceZoneOverride: (deviceId, zoneId, playlist_id) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'PUT', body: JSON.stringify({ playlist_id }) }),
   clearDeviceZoneOverride: (deviceId, zoneId) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'DELETE' }),
