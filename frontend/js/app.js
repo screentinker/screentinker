@@ -1436,7 +1436,19 @@ export function updateVersionIndicator({ version, latest_version, update_availab
   const label = document.getElementById('versionLabel');
   const badge = document.getElementById('versionBadge');
   if (label) label.textContent = version ? 'v' + version : '-';
-  if (badge) badge.hidden = !update_available;
+  if (badge) {
+    badge.hidden = !update_available;
+    // #1168: for a platform admin the badge opens the System page, where the update details and
+    // the Update button are. Anyone else cannot open that page, so for them it stays a label
+    // (an <a> without href is not a link).
+    if (update_available && isPlatformAdmin(getCurrentUser())) {
+      badge.setAttribute('href', '#/platform/system');
+      badge.title = t('nav.update_badge_title', { version: latest_version || '' });
+    } else {
+      badge.removeAttribute('href');
+      badge.removeAttribute('title');
+    }
+  }
 }
 
 // Show loading state while first poll resolves

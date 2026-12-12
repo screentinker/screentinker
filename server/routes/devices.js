@@ -683,7 +683,10 @@ router.get('/:id', (req, res) => {
   const os_health = dh.parseStored(device.os_health);
   const health_warnings = dh.healthWarnings(os_health, device.os_health_at, telemetry[0] || null);
   const os_update_effective = dh.effectiveOsUpdate(db, device);
-  res.json({ ...stripDeviceSecrets(device), tags: parseTags(device.tags), group_ids: groupIdsByDevice([device.id])[device.id] || [], local_weather: require('../lib/local-conditions').readingFor(device), capabilities, edid, telemetry, os_health, health_warnings, os_update_effective, platform_family: playerCapabilities.platformFamily(device), ota_failure_current: require('../lib/apk-ota-failure').currentFailure(device), diagnostic_logs_latest, screenshot, assignments, active_layout_zones, resolved_layout, playlist_status, playlist_has_published, uptimeData, statusLog, deviceEvents, ...mirrorFields(device) });
+  // Each security finding's deferral state (lib/os-risk.js): accepted, snoozed, overdue or pending.
+  let os_risk = null;
+  try { os_risk = require('../lib/os-risk').deviceRisk(db, device, health_warnings, req); } catch (_) { os_risk = null; }
+  res.json({ ...stripDeviceSecrets(device), tags: parseTags(device.tags), group_ids: groupIdsByDevice([device.id])[device.id] || [], local_weather: require('../lib/local-conditions').readingFor(device), capabilities, edid, telemetry, os_health, health_warnings, os_update_effective, os_risk, platform_family: playerCapabilities.platformFamily(device), ota_failure_current: require('../lib/apk-ota-failure').currentFailure(device), diagnostic_logs_latest, screenshot, assignments, active_layout_zones, resolved_layout, playlist_status, playlist_has_published, uptimeData, statusLog, deviceEvents, ...mirrorFields(device) });
 });
 
 /*

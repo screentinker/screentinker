@@ -23,6 +23,7 @@ import { setupViewAccess } from '../components/view-access-card.js';
 import { mountDeviceSection as mountScreenVerify } from '../components/screen-verify.js';
 import { mountPreviewAtTime, renderGroupAt } from '../components/preview-at-time.js';
 import { HEALTH_COLOR, healthWarningText, healthIcon, worstLevel } from '../components/device-health.js';
+import { openSnoozeModal, riskTag } from '../components/os-risk-modals.js';
 
 // The player distinguishes three cases for the Wi-Fi name, because "--" was hiding a real
 // answer: Android 8.1+ refuses to reveal the SSID to an app without location permission, and a
@@ -733,6 +734,18 @@ function osUpdateEffectiveText(device) {
     time: e.time,
   }));
 }
+/* Snooze or end the snooze of one security finding (lib/os-risk.js), for a workspace admin. */
+function riskAction(device, w) {
+  const r = w.risk;
+  if (!r || !device.os_risk || !device.os_risk.can_snooze) return '';
+  if (r.state === 'pending' || r.state === 'overdue') {
+    return `<button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px" data-dev-risk-snooze="${esc(w.code)}">${esc(t('os_risk.snooze.button'))}</button>`;
+  }
+  if (r.state === 'snoozed' && r.snooze_id) {
+    return `<button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px" data-dev-risk-end="${esc(r.snooze_id)}">${esc(t('os_risk.snooze.end'))}</button>`;
+  }
+  return '';
+}
 function renderHealthCard(device, can) {
   const warnings = Array.isArray(device.health_warnings) ? device.health_warnings : [];
   const h = device.os_health;
@@ -743,7 +756,8 @@ function renderHealthCard(device, can) {
   const rows = warnings.map((w) => `
       <div style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0">
         ${healthIcon(w.level, 14) || `<span style="color:var(--${HEALTH_COLOR[w.level] || 'text-muted'})">●</span>`}
-        <span>${esc(healthWarningText(w))}</span>
+        <span>${esc(healthWarningText(w))}${w.risk ? ` ${riskTag(w.risk)}` : ''}</span>
+        ${riskAction(device, w)}
       </div>`).join('');
   let osLine = '';
   if (h) {
@@ -796,6 +810,23 @@ function renderHealthCard(device, can) {
 }
 
 function wireHealthCard(device) {
+  document.querySelectorAll('#deviceHealthCard [data-dev-risk-snooze]').forEach((b) => b.addEventListener('click', () => {
+    openSnoozeModal({
+      scope: 'device', deviceId: device.id, deviceName: device.name || device.id, code: b.getAttribute('data-dev-risk-snooze'),
+      days: device.os_risk && device.os_risk.snooze_days, onDone: () => refreshHealthCard(device.id),
+    });
+  }));
+  document.querySelectorAll('#deviceHealthCard [data-dev-risk-end]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      await api.endOsSnooze(b.getAttribute('data-dev-risk-end'));
+      showToast(t('os_risk.toast.ended'), 'success');
+      refreshHealthCard(device.id);
+    } catch (err) {
+      showToast((err && err.message) || t('os_updates.toast.save_failed'), 'error');
+      b.disabled = false;
+    }
+  }));
   document.getElementById('osHealthCheckBtn')?.addEventListener('click', () => {
     sendCommand(device.id, 'os_health_check', {}, (ack) => {
       if (!reportCommandRefusal('os_health_check', ack)) showToast(t('device.health.toast.checking'), 'success');

@@ -6081,6 +6081,56 @@ migrationStep('Immich album sync', () => {
   try { db.prepare('ALTER TABLE cloud_folders ADD COLUMN api_key_enc TEXT').run(); } catch (_) { /* present */ }
 });
 
+migrationStep('OS update snooze and risk acceptance', () => {
+  /*
+   * lib/os-risk.js (docs/os-update-risk-acceptance.md). The organization's fixed annual renewal date
+   * ("MM-DD", UTC; NULL = set by its first acceptance) and its longest snooze (7, 30 or 90 days;
+   * NULL = 30). Snoozes and acceptances are local to this server: not replicated by the mesh.
+   * ⚠️ Acceptance rows are a record: the code never updates or deletes one.
+   */
+  try { db.prepare('ALTER TABLE organizations ADD COLUMN os_risk_renewal_md TEXT').run(); console.log('[migrate] organizations.os_risk_renewal_md added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE organizations ADD COLUMN os_snooze_max_days INTEGER').run(); } catch (_) { /* present */ }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS os_risk_snoozes (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      workspace_id TEXT,
+      device_id TEXT,
+      code TEXT,
+      days INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      created_by TEXT,
+      created_by_name TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      ended_reason TEXT,
+      ended_by TEXT,
+      acceptance_id TEXT,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_os_risk_snoozes_org ON os_risk_snoozes(organization_id, ended_at, expires_at);
+    CREATE TABLE IF NOT EXISTS os_risk_acceptances (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      accepted_by TEXT,
+      accepted_by_name TEXT NOT NULL,
+      accepted_by_email TEXT,
+      accepted_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      renewal_md TEXT NOT NULL,
+      statement TEXT NOT NULL,
+      snapshot TEXT NOT NULL,
+      device_count INTEGER NOT NULL DEFAULT 0,
+      finding_count INTEGER NOT NULL DEFAULT 0,
+      rolled_snoozes INTEGER NOT NULL DEFAULT 0,
+      previous_id TEXT,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_os_risk_acceptances_org ON os_risk_acceptances(organization_id, accepted_at);
+  `);
+});
+
 /*
  * #792: a content request can carry a WEBSITE instead of a file. It becomes a webpage widget (the
  * thing every player already renders for a URL), so the request points at a widget instead of a
