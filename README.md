@@ -827,8 +827,9 @@ sudo chown -R screentinker:screentinker /opt/screentinker
 # your own shell, not by sudo, and fails with "Permission denied".
 sudo tee /etc/systemd/system/screentinker.service > /dev/null << 'EOF'
 [Unit]
-Description=ScreenTinker
-After=network.target
+Description=ScreenTinker Digital Signage Server
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
@@ -836,16 +837,19 @@ User=screentinker
 WorkingDirectory=/opt/screentinker/server
 ExecStart=/usr/bin/node server.js
 Restart=always
-# 78 = the server refused to start because Node is older than 22.14 - restarting will not help.
+RestartSec=5
+# 78 = the server refused to start because Node is below engines.node (lib/node-guard.js).
+# Restarting cannot fix that, so stop instead of looping.
 RestartPreventExitStatus=78
+# No start limit on purpose: unattended, the server should keep coming back on its own.
 # A process the kernel kills for memory is usually the image converter, which offers itself first;
 # systemd's default (stop) would take the whole server down with it.
 OOMPolicy=continue
-Environment=PORT=3001
 Environment=NODE_ENV=production
+Environment=PORT=3001
 Environment=SELF_HOSTED=true
 # Lock down an internal / provisioned-only instance (all accounts created by your
-# team). DISABLE_REGISTRATION closes self-service signup — first-user setup on an
+# team). DISABLE_REGISTRATION closes self-service signup; first-user setup on an
 # empty DB is still allowed, and the login page hides its "Create account" button
 # to match. DISABLE_HOMEPAGE sends `/` straight to the app instead of the
 # marketing landing page.
@@ -860,6 +864,9 @@ Environment=SELF_HOSTED=true
 # Environment=GRAPH_CLIENT_SECRET=...
 # Environment=GRAPH_SENDER_EMAIL=support@yourcompany.com
 # Environment=GRAPH_SENDER_NAME=Your Brand
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=screentinker
 
 [Install]
 WantedBy=multi-user.target

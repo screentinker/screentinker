@@ -68,9 +68,10 @@ describe('Slides editor: Condition tab', { skip: SKIP }, () => {
     assert.equal(await page.evaluate(() => document.querySelector('#stage [data-ei="1"]').dataset.visHidden), '0');
     assert.equal(await page.evaluate(() => document.querySelectorAll('#layers [title]').length), 1, 'one layer is marked');
 
-    // The tab, in German.
+    // The tab, in German (from de.js, so a translation change is a test change too). #1183 renamed it
+    // "Condition and tap" in English when the tab gained tap actions.
     const tabLabel = await page.evaluate(() => document.querySelector('.tabBtn[data-tab="when"]').textContent.trim());
-    assert.equal(tabLabel, 'Bedingung');
+    assert.equal(tabLabel, 'Bedingung und Tippen');
     await page.click('.tabBtn[data-tab="when"]');
     assert.ok(await waitFor(() => page.evaluate(() => /ausgeblendet/.test((document.querySelector('#wStatus') || {}).textContent || '')), 5000, 100),
       'the preview says the element is hidden right now');

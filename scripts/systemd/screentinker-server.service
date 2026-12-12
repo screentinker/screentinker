@@ -1,11 +1,15 @@
+# The ScreenTinker server's systemd unit: the ONE copy (#1170). scripts/install-service.sh and the
+# Debian 13 / Raspberry Pi setup scripts render it with scripts/systemd/render-unit.sh; the README and
+# the self-hosting guide show it, and test/systemd-units.test.js fails when any of them drifts.
+#   @USER@ @WORKDIR@ @NODE@ @NAME@  filled in by the installer
+#   @ENV@                           extra Environment= lines (the setup scripts: PORT, SELF_HOSTED, HOST)
 [Unit]
 Description=ScreenTinker Digital Signage Server
-After=network.target
+After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-# install-service.sh fills these in from the checkout and the Node on PATH (which must be 22.14+).
 User=@USER@
 WorkingDirectory=@WORKDIR@
 ExecStart=@NODE@ server.js
@@ -14,10 +18,12 @@ RestartSec=5
 # 78 = the server refused to start because Node is below engines.node (lib/node-guard.js).
 # Restarting cannot fix that, so stop instead of looping.
 RestartPreventExitStatus=78
+# No start limit on purpose: unattended, the server should keep coming back on its own.
 # A process the kernel kills for memory is usually the image converter, which offers itself first;
 # systemd's default (stop) would take the whole server down with it.
 OOMPolicy=continue
 Environment=NODE_ENV=production
+@ENV@
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=@NAME@

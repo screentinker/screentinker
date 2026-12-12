@@ -84,6 +84,8 @@
   --border: #2c3138;
   --border-light: #3b424b;
   --radius: 6px;
+  /* #1179: how faded a disabled control is, everywhere (main.css .btn:disabled). */
+  --disabled-opacity: .45;
   --radius-lg: 10px;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);

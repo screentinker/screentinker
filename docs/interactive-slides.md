@@ -21,7 +21,8 @@ Publish the deck for taps to reach screens.
 The taps run inside the slide page itself (`TAP_SCRIPT`, ES5 for old TV engines):
 
 - **Open a web page** shows the page over the slide in a sandboxed frame (scripts and forms, no
-  access to the slide) with a Back bar on top.
+  access to the slide) with a Back bar on top, labelled in the screen's language (its Screen language
+  setting; English when it has none).
 - **Show another slide** loads that slide's page in place; it remembers where the visitor started.
 - **Back** returns to the slide the visitor started on.
 

@@ -1943,7 +1943,9 @@ function renderSlideHtml(rawConfig, opts = {}) {
   bgVideoUrl || slide.elements.some((e) => e.motion || e.exit || e.kind === 'video') ? HOLD_SCRIPT : ''}</head>
 <body${hasTap && slide.interactive
     // security-ok(server-html-interp): a whole number of seconds from slide-tap.normalizeInteractive
-    ? ` data-st-idle="${Number(slide.interactive.idle_sec) || 0}"` : ''}><div class="stage"${hasVis
+    ? ` data-st-idle="${Number(slide.interactive.idle_sec) || 0}"` : ''}${hasTap && opts.language
+    // security-ok(server-html-interp): one of slide-tap.BACK_LABELS' fixed words, escapeHtml'd
+    ? ` data-st-back="${escapeHtml(slideTap.backLabel(opts.language))}"` : ''}><div class="stage"${hasVis
     // security-ok(server-html-interp): a zone matched by TZ_RE and a JSON object of data values, both escapeHtml'd into attributes; the page only compares them
     ? ` data-st-tz="${escapeHtml(visTz)}" data-st-vv="${escapeHtml(JSON.stringify(visValues))}"` : ''}${liveTz
     // security-ok(server-html-interp): a zone matched by TZ_RE, escapeHtml'd into an attribute; the live script only formats with it

@@ -80,10 +80,10 @@ test('the getting-started checklist has all of its strings', () => {
 // gap — it is a non-English user being handed an English paragraph at the exact moment they
 // are confused. English is the deliberate fallback, but it should be a CHOICE, not a surprise.
 //
-// hi.js is intentionally empty (see the note at the top of that file: a real user in India,
-// and a decision not to ship machine-quality Hindi), so it is excluded by name rather than by
-// accident — if another locale is ever stubbed the same way it has to be added here on purpose.
-const INTENTIONALLY_EMPTY = new Set(['hi']);
+// A locale stubbed on purpose (only a few keys, the rest English) is excluded by name rather than
+// by accident; it has to be added here deliberately. hi.js used to be one (see its header); since the
+// 2026-12-12 machine-assisted pass it is a full locale awaiting native review, so it is checked too.
+const INTENTIONALLY_EMPTY = new Set([]);
 
 test('every help tip is translated in every active locale', () => {
   const dir = path.join(FRONTEND, 'i18n');

@@ -76,9 +76,9 @@
 :root:not([data-theme="classic"]) .btn-primary {
   background: var(--accent); color: var(--on-accent); box-shadow: none;
 }
-:root:not([data-theme="classic"]) .btn-primary:hover { background: var(--accent-hover); filter: none; }
+:root:not([data-theme="classic"]) .btn-primary:hover:not(:disabled) { background: var(--accent-hover); filter: none; }
 :root:not([data-theme="classic"]) .btn-secondary { background: var(--bg-card); border-color: var(--border-light); }
-:root:not([data-theme="classic"]) .btn-secondary:hover { background: var(--bg-card-hover); border-color: var(--text-muted); }
+:root:not([data-theme="classic"]) .btn-secondary:hover:not(:disabled) { background: var(--bg-card-hover); border-color: var(--text-muted); }
 :root:not([data-theme="classic"]) .btn:focus-visible,
 :root:not([data-theme="classic"]) .nav-link:focus-visible,
 :root:not([data-theme="classic"]) .tab:focus-visible {
@@ -313,7 +313,7 @@
 :root[data-theme="control-room"] .nav-link { font-size: 12.5px; padding: 9px 12px; margin-bottom: 4px; }
 :root[data-theme="control-room"] .btn { font-size: 12px; }
 :root[data-theme="control-room"] .nav-link:hover,
-:root[data-theme="control-room"] .btn:hover { background: linear-gradient(180deg, #33383d, #202428); color: var(--text-primary); filter: none; }
+:root[data-theme="control-room"] .btn:hover:not(:disabled) { background: linear-gradient(180deg, #33383d, #202428); color: var(--text-primary); filter: none; }
 :root[data-theme="control-room"] .btn:active,
 :root[data-theme="control-room"] .nav-link:active { box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.7); transform: translateY(1px); }
 /* A lit key */
@@ -327,12 +327,12 @@
 }
 :root[data-theme="control-room"] .nav-link.active::before { content: none; }
 :root[data-theme="control-room"] .nav-link.active svg { color: var(--on-accent); }
-:root[data-theme="control-room"] .btn-primary:hover { background: linear-gradient(180deg, #ffd676, #ffb21f); color: var(--on-accent); }
+:root[data-theme="control-room"] .btn-primary:hover:not(:disabled) { background: linear-gradient(180deg, #ffd676, #ffb21f); color: var(--on-accent); }
 /* The one red key on a desk is the one that takes things off air. */
 :root[data-theme="control-room"] .btn-danger {
   background: linear-gradient(180deg, #5a1712, #33100d); color: #ffb3ad; border-color: #000;
 }
-:root[data-theme="control-room"] .btn-danger:hover { background: linear-gradient(180deg, #ff4a3d, #c92318); color: #fff; box-shadow: 0 0 16px rgba(255, 42, 31, 0.5); }
+:root[data-theme="control-room"] .btn-danger:hover:not(:disabled) { background: linear-gradient(180deg, #ff4a3d, #c92318); color: #fff; box-shadow: 0 0 16px rgba(255, 42, 31, 0.5); }
 :root[data-theme="control-room"] .btn-icon { background: none; border: 0; box-shadow: none; text-transform: none; }
 
 /* Page titles are source names on a router panel */
@@ -719,7 +719,7 @@
 .mx-spad { position: relative; overflow: hidden; display: grid; gap: 2px; min-height: 64px; padding: 8px 10px; text-align: left; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-light); border-radius: var(--radius); cursor: pointer; font: inherit; }
 .mx-spad:hover:not(:disabled) { border-color: var(--accent); }
 .mx-spad:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mx-spad:disabled { opacity: .55; cursor: not-allowed; }
+.mx-spad:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .mx-spad.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--bg-card)); }
 .mx-spad-n { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
 .mx-spad-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
