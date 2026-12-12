@@ -414,12 +414,25 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
 /* .btn's display beats the UA [hidden] rule; a hidden button must stay hidden (read-only views). */
 .btn[hidden] { display: none; }
 
+/*
+ * #1179: ONE look for every disabled button in the dashboard: faded by --disabled-opacity, a
+ * not-allowed cursor, no shadow, and no hover effect (every hover rule below is :not(:disabled)).
+ * !important on purpose: the state has to win over a button's own inline style (several views set
+ * cursor:pointer inline). Do not add per-view disabled rules; style the state here.
+ */
+.btn:disabled, .btn[aria-disabled="true"], .btn-icon:disabled, .btn-icon[aria-disabled="true"] {
+  opacity: var(--disabled-opacity) !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+  filter: grayscale(.3);
+}
+
 .btn-primary {
   background: var(--accent);
   color: white;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
 
@@ -429,7 +442,7 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
   color: var(--text-primary);
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: var(--bg-card-hover);
 }
 
@@ -438,7 +451,7 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
   color: var(--danger-text);
 }
 
-.btn-danger:hover {
+.btn-danger:hover:not(:disabled) {
   background: var(--danger);
   color: white;
 }
@@ -520,7 +533,7 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
   transition: all var(--transition);
 }
 
-.btn-icon:hover {
+.btn-icon:hover:not(:disabled) {
   background: var(--bg-card);
   color: var(--text-primary);
 }
@@ -2339,7 +2352,6 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
 .billing-sale-tag { background: #8b5cf6; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; }
 .billing-sale-end { margin-left: auto; color: var(--text-secondary); font-size: 12.5px; }
 .billing-was { color: var(--text-muted); font-weight: 500; font-size: .7em; margin-right: 4px; }
-.promo-form .btn:disabled { opacity: .5; cursor: not-allowed; }
 /* ─── Platform area (views/admin.js, #/platform/<section>) ──────────────────────────────────────
    The platform group is instance-wide administration; a violet accent keeps it visually apart
    from the org- and workspace-scoped groups above it. */
@@ -2467,7 +2479,6 @@ tr[hidden] { display: none; }
 .cleanup-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .cleanup-override { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); margin-left: auto; }
 .cleanup-warn { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius); font-size: 13px; color: #fcd34d; background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.3); }
-.cleanup-actions .btn:disabled { opacity: .45; cursor: not-allowed; }
 /* Overview → Needs your attention: expandable items */
 .platform-attention { display: flex; flex-direction: column; gap: 8px; }
 .att { border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; }
@@ -2497,8 +2508,7 @@ tr[hidden] { display: none; }
 
 /* Primary actions and the active nav link */
 .btn-primary { background: var(--grad-accent); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-2) 22%, transparent); }
-.btn-primary:hover { background: var(--grad-accent); filter: brightness(1.1); }
-.btn-primary:disabled { filter: none; box-shadow: none; }
+.btn-primary:hover:not(:disabled) { background: var(--grad-accent); filter: brightness(1.1); }
 .nav-link.active { background: var(--grad-accent); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-2) 25%, transparent); }
 .nav-group-toggle:hover { color: var(--text-primary); }
 
@@ -2676,7 +2686,7 @@ tr[hidden] { display: none; }
 .power-times { display: contents; }
 .power-times[hidden] { display: none; }
 .power-allday-label { display: inline-flex; align-items: center; gap: 6px; }
-.power-schedule-editor input:disabled, .power-schedule-editor .btn:disabled { opacity: .5; cursor: not-allowed; }
+.power-schedule-editor input:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 
 /* Set by /js/nav-prime.js before the first paint, removed by route() where it shows the sidebar:
    the login/reset/onboarding screens never paint a sidebar the router is about to hide. */
@@ -3588,4 +3598,3 @@ a.stock-credit:hover { text-decoration: underline; color: var(--text-secondary);
 html:not(.has-broadcast) [data-broadcast-only] { display: none !important; }
 
 /* OS updates page (views/os-updates.js): a disabled action must look disabled (offline screen, or nothing to install). */
-.os-updates-body .btn:disabled { opacity: .45; cursor: not-allowed; }
