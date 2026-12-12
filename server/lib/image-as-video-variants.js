@@ -57,7 +57,7 @@ const MAX_SOURCE_PIXELS = MAX_DECODE_PIXELS;
 const MAX_JPEG_SOURCE_PIXELS = Math.floor((512 * 1024 * 1024) / 15);
 const IMAGE_CLIP_DURATION_SEC = 1;
 // Bump when the encoder's output changes.
-const ENCODER_REVISION = 6;
+const ENCODER_REVISION = 7;
 const jobs = new Set();
 const running = new Map();
 let timer = null;
