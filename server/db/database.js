@@ -1785,6 +1785,14 @@ const migrations = [
    * This column is written only by publish, so it is the server's own record of what it created,
    * and diffing against it is both correct and unforgeable. */
   'ALTER TABLE slide_decks ADD COLUMN published_widget_ids TEXT NOT NULL DEFAULT \'[]\'',
+  /* #1093: the shape variants the last publish made, { aspect: { base widget id: variant widget id } }.
+   * Server-written only, like published_widget_ids, and diffed against the same way on republish
+   * and delete (lib/slide-deck.js publishVariants). '{}' for every deck without extra shapes. */
+  'ALTER TABLE slide_decks ADD COLUMN published_variants TEXT NOT NULL DEFAULT \'{}\'',
+  /* #1093: the main shape (doc.aspect) as of the last publish. The playback swap (lib/slide-shapes.js)
+   * reads this, not the saved document, so an unpublished edit cannot change what screens play.
+   * NULL until the next publish, read as 16:9. */
+  'ALTER TABLE slide_decks ADD COLUMN published_aspect TEXT',
   // Content approval + version history (lib/release-policy.js, lib/revisions.js). Off by default
   // for every workspace, existing and new; a draft column is NULL until a draft exists.
   'ALTER TABLE widgets ADD COLUMN draft_config TEXT',

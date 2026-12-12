@@ -1137,6 +1137,8 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
       if (device.workspace_id) {
         try { assignments = require('../lib/sign-translate').applyScreenLanguage(db, deviceId, device.workspace_id, assignments); }
         catch (e) { console.warn(`[translate] screen language skipped for ${deviceId}: ${e && e.message}`); }
+        // #1093: a deck's layout for this screen's shape (lib/slide-shapes.js). Total: as published on any error.
+        assignments = require('../lib/slide-shapes').applyScreenShape(db, device, assignments);
       }
       refreshWidgetRevs(assignments, deviceId);
       refreshContentRevs(assignments);   // re-stamps a.mime_type, so strip live AFTER it
@@ -1378,6 +1380,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
         }
         if (device.workspace_id) {
           try { items = require('../lib/sign-translate').applyScreenLanguage(db, deviceId, device.workspace_id, items); } catch (_) { /* as published */ }
+          items = require('../lib/slide-shapes').applyScreenShape(db, device, items);   // #1093
         }
         refreshWidgetRevs(items, deviceId);
         refreshContentRevs(items);   // re-stamps a.mime_type, so strip live AFTER it
