@@ -913,6 +913,15 @@ function renderLegacyLinkedWidget(linked, opts) {
   return renderWidgetHtml(widget.widget_type, config, common);
 }
 
+/* The first language a screen is set to show (lib/sign-translate.js), or null. Never fatal. */
+function screenLang(deviceId, workspaceId) {
+  if (!deviceId || !workspaceId) return null;
+  try {
+    const pref = require('../lib/sign-translate').screenLanguage(db, String(deviceId), workspaceId);
+    return pref && pref.langs && pref.langs[0] ? pref.langs[0] : null;
+  } catch (_) { return null; }
+}
+
 function renderWidgetHtml(type, config, opts = {}) {
   const iframeSandbox = opts.iframeSandbox || 'allow-scripts';
   config = config || {};
@@ -961,6 +970,7 @@ function renderWidgetHtml(type, config, opts = {}) {
       fieldMarkers: opts.fieldMarkers,   // #790
       timezone: opts.timezone,
       clockTimezone: opts.clockTimezone,
+      language: opts.language,   // interactive slides: the Back bar in the screen's language
     });
     default: {
       const plugin = pluginRegistry.getWidget(type);
@@ -1330,6 +1340,8 @@ router.get('/:id/render', (req, res) => {
     // ...and for a slide clock or date with no zone of its own, only when the zone is known
     // (lib/widget-location.js screenPlace().timezoneKnown), so a default-UTC screen keeps its own clock.
     clockTimezone: place && place.timezone && place.timezoneKnown ? place.timezone : null,
+    // Interactive slides: the screen's language (Screen language setting), first of its languages.
+    language: widget.widget_type === 'slide' ? screenLang(req.query.device, widget.workspace_id) : null,
   }));
 });
 

@@ -189,3 +189,16 @@ test('payload: a waiting slide becomes an interactive webpage at its own address
   assert.equal(parsed.wipeSiteData, false);
   assert.ok(parsed.allowedDomains.includes('signs.example.com'));
 });
+
+test('the Back bar over a web page speaks the screen\'s language', () => {
+  assert.equal(tap.backLabel('de'), 'Zurück');
+  assert.equal(tap.backLabel('pt-BR'), 'Voltar');
+  assert.equal(tap.backLabel('zh-Hans'), '返回');
+  assert.equal(tap.backLabel('xx'), 'Back');
+  assert.equal(tap.backLabel(null), 'Back');
+  const cfg = { template: { background: '#000', elements: [{ slot: 'a', kind: 'head', box: { x: 0, y: 0, w: 50 }, tap: { action: 'url', url: 'https://example.org/' } }] }, fields: { a: 'Menu' } };
+  assert.match(render.renderSlideHtml(cfg, { language: 'fr' }), /<body data-st-back="Retour">/);
+  assert.match(render.renderSlideHtml(cfg), /<body>/, 'no language: the script falls back to Back');
+  assert.ok(tap.TAP_SCRIPT.includes("getAttribute('data-st-back')||'Back'"));
+  for (const [lang, label] of Object.entries(tap.BACK_LABELS)) assert.ok(label && !/[<>"&]/.test(label), lang);
+});
