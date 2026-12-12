@@ -9,8 +9,18 @@
  * ACTIVE workspace and never takes a workspace id from the request. An integrator with an API token
  * still sets a group's or a screen's policy through /api/groups and /api/devices.
  *
- *   GET /             { workspace, groups, screens, summary } (any member; read-only)
+ *   GET /             { workspace, groups, screens, summary, risk } (any member; read-only)
  *   PUT /workspace    { os_update_policy, os_update_time }, workspace admins only
+ *
+ * Snooze and formal risk acceptance of security findings (lib/os-risk.js,
+ * docs/os-update-risk-acceptance.md). The organization is always the active workspace's.
+ *
+ *   POST   /risk/snoozes       { scope: 'device'|'organization', device_id?, code?, days, reason }
+ *                              a screen: workspace admins; the whole organization: org admins
+ *   DELETE /risk/snoozes/:id   end a snooze early (who may create it may end it)
+ *   GET    /risk/acceptances   every acceptance record of the organization, snapshots included (org admins)
+ *   POST   /risk/acceptances   { confirm: 'I accept the risk' } accept or renew (org admins)
+ *   PUT    /risk/settings      { renewal_md?: 'MM-DD', snooze_max_days?: 7|30|90 } (org admins)
  */
 
 const express = require('express');
@@ -20,7 +30,8 @@ router.use(require('../lib/backstop-limiter'));
 const { db } = require('../db/database');
 const dh = require('../lib/device-health');
 const playerCapabilities = require('../lib/player-capabilities');
-const { canRead, canAdminWorkspace } = require('../lib/permissions');
+const { canRead, canAdmin, canAdminWorkspace, isOrgAdmin } = require('../lib/permissions');
+const risk = require('../lib/os-risk');
 const { latestTelemetryIdSql } = require('../lib/latest-row');
 const { logActivity, getClientIp } = require('../services/activity');
 
@@ -58,6 +69,8 @@ router.get('/', (req, res) => {
     ORDER BY d.sort_order ASC, d.created_at ASC
   `).all(ws.id);
   const summary = { screens: 0, capable: 0, reporting: 0, with_updates: 0, with_security: 0, reboot_needed: 0, failed: 0 };
+  const rk = ws.organization_id ? risk.classifier(db, ws.organization_id, nowS) : null;
+  const riskCounts = { accepted: 0, snoozed: 0, overdue: 0, pending: 0 };
   const capableIds = new Set();
   const screens = devices.map((d) => {
     const capable = playerCapabilities.supports(d, CAP);
@@ -75,10 +88,16 @@ router.get('/', (req, res) => {
       if (health.reboot_required) summary.reboot_needed++;
       if (health.last_upgrade && health.last_upgrade.state === 'failed') summary.failed++;
     }
+    const findings = rk ? risk.findingsOf(d, nowS).map((f) => {
+      const c = rk.classify(d.id, f.code);
+      riskCounts[c.state]++;
+      return { ...f, state: c.state, until: c.until, snooze: c.snooze || null };
+    }) : [];
     return {
       id: d.id,
       name: d.name,
       status: d.status,
+      findings,
       platform_family: playerCapabilities.platformFamily(d),
       capable,
       health,
@@ -113,7 +132,174 @@ router.get('/', (req, res) => {
     })),
     screens,
     summary,
+    risk: rk ? riskView(req, ws, rk, riskCounts) : null,
   });
+});
+
+/* The organization's cycle as one workspace sees it. Someone who is not an org admin sees the
+ * acceptance's snapshot only for this workspace's screens, and its counts for those. */
+function riskView(req, ws, rk, counts) {
+  const orgAdmin = isOrgAdmin(req);
+  const cyc = rk.cycle;
+  const acc = risk.acceptanceView(cyc.acceptance, { onlyWorkspace: orgAdmin ? null : ws.id });
+  if (acc && !orgAdmin) {
+    acc.device_count = acc.devices.length;
+    acc.finding_count = acc.devices.reduce((n, d) => n + d.findings.length, 0);
+    acc.rolled_snoozes = undefined;
+  }
+  return {
+    status: cyc.status,
+    renewal_md: cyc.renewal_md,
+    next_renewal_at: cyc.next_renewal_at,
+    window_opens_at: cyc.window_opens_at,
+    can_renew: cyc.can_renew,
+    acceptance: acc,
+    counts,
+    snooze_max_days: cyc.snooze_max_days,
+    snooze_days: risk.SNOOZE_DAYS.filter((n) => n <= cyc.snooze_max_days),
+    org_snoozes: rk.snoozes.filter((z) => !z.device_id).map((z) => ({
+      id: z.id, code: z.code, days: z.days, reason: z.reason, by: z.created_by_name, at: z.created_at, until: z.expires_at,
+    })),
+    phrase: risk.CONFIRM_PHRASE,
+    // What an acceptance made now would cover, across the organization: org admins only.
+    open_findings: orgAdmin ? risk.orgFindings(db, ws.organization_id).map((d) => ({
+      id: d.id, name: d.name, workspace_name: d.workspace_name, findings: d.findings.map((f) => ({ code: f.code })),
+    })) : undefined,
+    can_snooze: !!canAdmin(req),
+    can_org: !!orgAdmin,
+  };
+}
+
+function riskContext(req, res) {
+  const ws = loadWorkspace(req, res);
+  if (!ws) return null;
+  if (!ws.organization_id) { res.status(409).json({ error: 'This workspace belongs to no organization.' }); return null; }
+  return ws;
+}
+
+router.post('/risk/snoozes', (req, res) => {
+  const ws = riskContext(req, res);
+  if (!ws) return;
+  const body = req.body || {};
+  const scope = body.scope === 'organization' ? 'organization' : body.scope === 'device' ? 'device' : null;
+  if (!scope) return res.status(400).json({ error: "scope must be 'device' or 'organization'" });
+  const code = body.code == null || body.code === '' ? null : body.code;
+  if (code !== null && !risk.FINDING_CODES.includes(code)) {
+    return res.status(400).json({ error: `code must be one of ${risk.FINDING_CODES.join(', ')}, or null for every finding` });
+  }
+  const days = Number(body.days);
+  if (!risk.SNOOZE_DAYS.includes(days)) return res.status(400).json({ error: 'days must be 7, 30 or 90' });
+  const reason = risk.cleanReason(body.reason);
+  if (!reason) return res.status(400).json({ error: 'Say why (a reason of at least 3 characters).' });
+  const nowS = Math.floor(Date.now() / 1000);
+  const max = risk.cycle(db, ws.organization_id, nowS).snooze_max_days;
+  if (days > max) return res.status(400).json({ error: `Your organization allows snoozes of at most ${max} days.` });
+
+  let device = null;
+  if (scope === 'device') {
+    if (!canAdmin(req)) return res.status(403).json({ error: 'Only a workspace admin can snooze a finding.' });
+    device = typeof body.device_id === 'string'
+      ? db.prepare('SELECT id, name, workspace_id, os_health, os_health_at FROM devices WHERE id = ?').get(body.device_id)
+      : null;
+    // Another workspace's screen answers exactly like one that does not exist.
+    if (!device || device.workspace_id !== ws.id) return res.status(404).json({ error: 'Device not found' });
+    const rk = risk.classifier(db, ws.organization_id, nowS);
+    const open = risk.findingsOf(device, nowS)
+      .filter((f) => (code === null || f.code === code) && rk.classify(device.id, f.code).state !== 'accepted');
+    if (!open.length) return res.status(409).json({ error: 'This screen has no open, unaccepted finding to snooze.' });
+  } else if (!isOrgAdmin(req)) {
+    return res.status(403).json({ error: 'Only an organization admin can snooze findings across the organization.' });
+  }
+  const row = risk.createSnooze(db, {
+    orgId: ws.organization_id, workspaceId: device ? ws.id : null, deviceId: device ? device.id : null,
+    code, days, reason, userId: req.user.id, nowS,
+  });
+  try {
+    logActivity(req.user.id, 'os_finding_snoozed',
+      `Snoozed ${code || 'every OS security finding'} ${device ? `on ${device.name || device.id}` : 'across the organization'} for ${days} days. Reason: ${reason}`,
+      device ? device.id : null, getClientIp(req), ws.id);
+  } catch (_) { /* never fail the snooze over its log line */ }
+  res.status(201).json({
+    id: row.id, scope, device_id: row.device_id, code: row.code, days: row.days, reason: row.reason,
+    by: row.created_by_name, at: row.created_at, until: row.expires_at,
+  });
+});
+
+router.delete('/risk/snoozes/:id', (req, res) => {
+  const ws = riskContext(req, res);
+  if (!ws) return;
+  const z = db.prepare('SELECT * FROM os_risk_snoozes WHERE id = ? AND organization_id = ?').get(req.params.id, ws.organization_id);
+  // A screen snooze in another workspace is invisible here, like one that does not exist.
+  if (!z || (z.device_id && z.workspace_id !== ws.id && !isOrgAdmin(req))) return res.status(404).json({ error: 'Snooze not found' });
+  if (z.device_id ? !canAdmin(req) : !isOrgAdmin(req)) {
+    return res.status(403).json({ error: z.device_id ? 'Only a workspace admin can end a snooze.' : 'Only an organization admin can end an organization snooze.' });
+  }
+  const nowS = Math.floor(Date.now() / 1000);
+  if (z.ended_at || z.expires_at <= nowS) return res.status(409).json({ error: 'This snooze has already ended.' });
+  db.prepare("UPDATE os_risk_snoozes SET ended_at = ?, ended_reason = 'cancelled', ended_by = ? WHERE id = ?").run(nowS, req.user.id, z.id);
+  try {
+    logActivity(req.user.id, 'os_snooze_ended', `Ended the snooze of ${z.code || 'every OS security finding'} early`,
+      z.device_id && z.workspace_id === ws.id ? z.device_id : null, getClientIp(req), ws.id);
+  } catch (_) { /* never fail over the log line */ }
+  res.json({ ok: true });
+});
+
+router.get('/risk/acceptances', (req, res) => {
+  const ws = riskContext(req, res);
+  if (!ws) return;
+  if (!isOrgAdmin(req)) return res.status(403).json({ error: 'Organization admin required' });
+  const rows = db.prepare('SELECT * FROM os_risk_acceptances WHERE organization_id = ? ORDER BY accepted_at DESC, rowid DESC').all(ws.organization_id);
+  res.json({ acceptances: rows.map((r) => risk.acceptanceView(r)) });
+});
+
+router.post('/risk/acceptances', (req, res) => {
+  const ws = riskContext(req, res);
+  if (!ws) return;
+  if (!isOrgAdmin(req)) return res.status(403).json({ error: 'Only an organization admin can accept the risk.' });
+  const typed = typeof (req.body || {}).confirm === 'string' ? req.body.confirm.trim() : '';
+  if (typed !== risk.CONFIRM_PHRASE) {
+    return res.status(400).json({ error: `Type "${risk.CONFIRM_PHRASE}" exactly to confirm.` });
+  }
+  const nowS = Math.floor(Date.now() / 1000);
+  const cyc = risk.cycle(db, ws.organization_id, nowS);
+  if (!cyc.can_renew) {
+    return res.status(409).json({
+      error: 'The current risk acceptance is in force. Renewal opens 30 days before it expires; snooze new findings until then.',
+      window_opens_at: cyc.window_opens_at,
+    });
+  }
+  const row = risk.accept(db, { orgId: ws.organization_id, userId: req.user.id, statement: risk.CONFIRM_PHRASE, nowS });
+  // The record is organization-wide, so every workspace's activity log carries it.
+  const detail = `${cyc.status === 'none' ? 'Accepted' : 'Renewed'} the OS security risk: ${row.finding_count} findings on ${row.device_count} screens, `
+    + `${row.rolled_snoozes} snoozes rolled in, expires ${new Date(row.expires_at * 1000).toISOString().slice(0, 10)}`;
+  for (const w of db.prepare('SELECT id FROM workspaces WHERE organization_id = ?').all(ws.organization_id)) {
+    try { logActivity(req.user.id, 'os_risk_accepted', detail, null, getClientIp(req), w.id); } catch (_) { /* never fail over the log line */ }
+  }
+  res.status(201).json(risk.acceptanceView(row));
+});
+
+router.put('/risk/settings', (req, res) => {
+  const ws = riskContext(req, res);
+  if (!ws) return;
+  if (!isOrgAdmin(req)) return res.status(403).json({ error: 'Only an organization admin can change these settings.' });
+  const body = req.body || {};
+  const sets = [], values = [];
+  if (body.renewal_md !== undefined) {
+    if (!risk.validRenewalMd(body.renewal_md)) return res.status(400).json({ error: 'renewal_md must be "MM-DD" (not 02-29)' });
+    sets.push('os_risk_renewal_md = ?'); values.push(body.renewal_md);
+  }
+  if (body.snooze_max_days !== undefined) {
+    if (!risk.SNOOZE_DAYS.includes(Number(body.snooze_max_days))) return res.status(400).json({ error: 'snooze_max_days must be 7, 30 or 90' });
+    sets.push('os_snooze_max_days = ?'); values.push(Number(body.snooze_max_days));
+  }
+  if (!sets.length) return res.status(400).json({ error: 'Send renewal_md and/or snooze_max_days' });
+  db.prepare(`UPDATE organizations SET ${sets.join(', ')} WHERE id = ?`).run(...values, ws.organization_id);
+  const cyc = risk.cycle(db, ws.organization_id);
+  try {
+    logActivity(req.user.id, 'os_risk_settings',
+      `OS risk settings: renewal date ${cyc.renewal_md || 'unset'}, longest snooze ${cyc.snooze_max_days} days`, null, getClientIp(req), ws.id);
+  } catch (_) { /* never fail over the log line */ }
+  res.json({ renewal_md: cyc.renewal_md, snooze_max_days: cyc.snooze_max_days });
 });
 
 router.put('/workspace', (req, res) => {

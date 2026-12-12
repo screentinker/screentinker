@@ -822,6 +822,12 @@ export const api = {
   // OS updates across the workspace (routes/os-updates.js): the overview and the workspace default.
   getOsUpdates: () => request('/os-updates'),
   setWorkspaceOsUpdate: (body) => request('/os-updates/workspace', { method: 'PUT', body: JSON.stringify(body) }),
+  // Snooze and formal risk acceptance of OS security findings (lib/os-risk.js).
+  snoozeOsFinding: (body) => request('/os-updates/risk/snoozes', { method: 'POST', body: JSON.stringify(body) }),
+  endOsSnooze: (id) => request('/os-updates/risk/snoozes/' + encodeURIComponent(id), { method: 'DELETE' }),
+  getOsRiskAcceptances: () => request('/os-updates/risk/acceptances'),
+  acceptOsRisk: (confirm) => request('/os-updates/risk/acceptances', { method: 'POST', body: JSON.stringify({ confirm }) }),
+  setOsRiskSettings: (body) => request('/os-updates/risk/settings', { method: 'PUT', body: JSON.stringify(body) }),
   // #1094 zone overrides: a screen or group plays its own playlist in one zone of the layout.
   getDeviceZoneOverrides: (deviceId) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides`),
   setDeviceZoneOverride: (deviceId, zoneId, playlist_id) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'PUT', body: JSON.stringify({ playlist_id }) }),

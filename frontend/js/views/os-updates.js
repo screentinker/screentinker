@@ -19,6 +19,7 @@ import { esc } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { sendCommand, reportCommandRefusal, on, off } from '../socket.js';
 import { openGroupOsUpdateModal } from '../components/group-os-update-modal.js';
+import { openSnoozeModal, openAcceptModal, riskTag, riskDate } from '../components/os-risk-modals.js';
 
 const POLICIES = ['notify', 'security', 'all'];
 let data = null;
@@ -108,6 +109,147 @@ function screenRow(s, canAdmin) {
     </tr>`;
 }
 
+/*
+ * Security findings (server lib/os-risk.js): the organization's acceptance cycle, the three states
+ * (accepted and current, pending or snoozed, overdue for renewal), and every finding on this
+ * workspace's screens with its state and what can be done about it.
+ */
+function riskStatusLine(r) {
+  const a = r.acceptance;
+  if (r.status === 'none' || !a) return t('os_risk.status.none');
+  const vars = { name: a.accepted_by_name || '', date: riskDate(a.accepted_at), expires: riskDate(a.expires_at), renewal: r.renewal_md || '' };
+  return t('os_risk.status.' + (['current', 'renewal_due', 'overdue'].includes(r.status) ? r.status : 'current'), vars);
+}
+
+function riskSection() {
+  const r = data.risk;
+  if (!r) return '';
+  const c = r.counts || {};
+  const rows = [];
+  for (const s of data.screens || []) {
+    for (const f of s.findings || []) rows.push({ s, f });
+  }
+  const rank = { overdue: 0, pending: 1, snoozed: 2, accepted: 3 };
+  rows.sort((a, b) => rank[a.f.state] - rank[b.f.state]);
+  const action = ({ s, f }) => {
+    if (!r.can_snooze) return '';
+    if (f.state === 'pending' || f.state === 'overdue') {
+      return `<button type="button" class="btn btn-secondary btn-sm" data-risk-snooze="${esc(s.id)}" data-code="${esc(f.code)}">${esc(t('os_risk.snooze.button'))}</button>`;
+    }
+    if (f.state === 'snoozed' && f.snooze && f.snooze.scope === 'device') {
+      return `<button type="button" class="btn btn-secondary btn-sm" data-risk-end="${esc(f.snooze.id)}">${esc(t('os_risk.snooze.end'))}</button>`;
+    }
+    return '';
+  };
+  const who = (f) => (f.snooze ? `<div style="font-size:11px;color:var(--text-muted)">${esc(t('os_risk.snooze.by', { name: f.snooze.by || '', reason: f.snooze.reason || '' }))}</div>` : '');
+  const tone = r.status === 'overdue' ? 'var(--danger)' : r.status === 'renewal_due' ? 'var(--warning)' : 'var(--text-secondary)';
+  return `
+    <div class="info-card" style="margin:16px 0" id="osRiskCard">
+      <div class="info-card-label">${esc(t('os_risk.title'))}</div>
+      <div style="font-size:13px;color:${tone};margin-bottom:10px">${esc(riskStatusLine(r))}</div>
+      <div class="fresh-tiles">
+        ${tile(c.accepted, t('os_risk.tile.accepted'), '')}
+        ${tile((Number(c.pending) || 0) + (Number(c.snoozed) || 0), t('os_risk.tile.pending', { snoozed: Number(c.snoozed) || 0 }), c.pending ? 'warn' : '')}
+        ${tile(c.overdue, t('os_risk.tile.overdue'), c.overdue ? 'bad' : '')}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        ${r.can_org ? `<button type="button" class="btn btn-danger" id="osRiskAccept" ${r.can_renew ? '' : 'disabled'} title="${esc(r.can_renew ? '' : t('os_risk.accept.not_yet', { date: riskDate(r.window_opens_at) }))}">${esc(t(r.status === 'none' ? 'os_risk.accept.button' : 'os_risk.accept.button_renew'))}</button>
+          <button type="button" class="btn btn-secondary" id="osRiskSnoozeOrg">${esc(t('os_risk.snooze.org_button'))}</button>
+          <button type="button" class="btn btn-secondary" id="osRiskHistory">${esc(t('os_risk.history.button'))}</button>` : ''}
+      </div>
+      ${!r.can_org ? `<div style="font-size:12px;color:var(--text-muted);margin-top:6px">${esc(t('os_risk.org_admin_only'))}</div>` : ''}
+      ${(r.org_snoozes || []).length ? `<div style="margin-top:10px;font-size:13px">
+        <strong>${esc(t('os_risk.org_snoozes'))}</strong>
+        ${r.org_snoozes.map((z) => `<div style="margin:4px 0">${esc(t('os_risk.org_snooze_line', { what: t(z.code ? 'os_risk.code.' + z.code : 'os_risk.code.all'), date: riskDate(z.until), name: z.by || '', reason: z.reason || '' }))}
+          ${r.can_org ? `<button type="button" class="btn btn-secondary btn-sm" data-risk-end="${esc(z.id)}">${esc(t('os_risk.snooze.end'))}</button>` : ''}</div>`).join('')}
+      </div>` : ''}
+      ${rows.length ? `
+      <div class="table-wrap" style="margin-top:12px"><table class="corp-table"><thead><tr>
+        <th>${esc(t('os_updates.col.screen'))}</th><th>${esc(t('os_risk.col.finding'))}</th><th>${esc(t('os_risk.col.state'))}</th><th></th>
+      </tr></thead><tbody>
+        ${rows.map(({ s, f }) => `<tr data-risk-row="${esc(s.id)}|${esc(f.code)}">
+          <td><a href="#/device/${esc(encodeURIComponent(s.id))}">${esc(s.name || s.id)}</a></td>
+          <td>${esc(t('os_risk.code.' + f.code))}${f.count != null ? ` (${esc(String(Number(f.count) || 0))})` : ''}</td>
+          <td>${riskTag(f)}${who(f)}</td>
+          <td style="white-space:nowrap">${action({ s, f })}</td>
+        </tr>`).join('')}
+      </tbody></table></div>` : `<p style="color:var(--text-muted);margin:10px 0 0">${esc(t('os_risk.none_open'))}</p>`}
+      ${r.can_org ? `
+      <details style="margin-top:12px">
+        <summary style="cursor:pointer;font-size:13px">${esc(t('os_risk.settings.title'))}</summary>
+        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:8px">
+          <label style="font-size:12px">${esc(t('os_risk.settings.renewal'))}<br>
+            <input id="osRiskRenewal" class="input" style="background:var(--bg-input);max-width:120px" placeholder="MM-DD" value="${esc(r.renewal_md || '')}"></label>
+          <label style="font-size:12px">${esc(t('os_risk.settings.max'))}<br>
+            <select id="osRiskMax" class="input" style="background:var(--bg-input)">
+              ${[7, 30, 90].map((n) => `<option value="${n}" ${Number(r.snooze_max_days) === n ? 'selected' : ''}>${esc(tn('os_risk.days', n))}</option>`).join('')}
+            </select></label>
+          <button type="button" class="btn btn-secondary" id="osRiskSettingsSave">${esc(t('common.save'))}</button>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:6px">${esc(t('os_risk.settings.hint'))}</div>
+      </details>
+      <div id="osRiskHistoryBody"></div>` : ''}
+    </div>`;
+}
+
+function wireRisk() {
+  const r = data && data.risk;
+  if (!r) return;
+  document.querySelectorAll('[data-risk-snooze]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-risk-snooze');
+    const s = (data.screens || []).find((x) => x.id === id);
+    openSnoozeModal({ scope: 'device', deviceId: id, deviceName: (s && s.name) || id, code: b.getAttribute('data-code'), days: r.snooze_days, onDone: () => load() });
+  }));
+  document.querySelectorAll('[data-risk-end]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      await api.endOsSnooze(b.getAttribute('data-risk-end'));
+      showToast(t('os_risk.toast.ended'), 'success');
+      await load();
+    } catch (err) {
+      showToast((err && err.message) || t('os_updates.toast.save_failed'), 'error');
+      b.disabled = false;
+    }
+  }));
+  document.getElementById('osRiskSnoozeOrg')?.addEventListener('click', () => {
+    openSnoozeModal({ scope: 'organization', code: null, days: r.snooze_days, onDone: () => load() });
+  });
+  document.getElementById('osRiskAccept')?.addEventListener('click', () => {
+    openAcceptModal({ phrase: r.phrase, status: r.status, preview: r.open_findings, onDone: () => load() });
+  });
+  document.getElementById('osRiskSettingsSave')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const body = { snooze_max_days: Number(document.getElementById('osRiskMax').value) };
+    const md = document.getElementById('osRiskRenewal').value.trim();
+    if (md) body.renewal_md = md;
+    btn.disabled = true;
+    try {
+      await api.setOsRiskSettings(body);
+      showToast(t('os_risk.toast.settings_saved'), 'success');
+      await load();
+    } catch (err) {
+      showToast((err && err.message) || t('os_updates.toast.save_failed'), 'error');
+      btn.disabled = false;
+    }
+  });
+  document.getElementById('osRiskHistory')?.addEventListener('click', async () => {
+    const host = document.getElementById('osRiskHistoryBody');
+    if (!host) return;
+    try {
+      const { acceptances } = await api.getOsRiskAcceptances();
+      // security-ok(dom-html-sink): every record value goes through esc() and every count through Number()
+      host.innerHTML = (acceptances || []).length ? acceptances.map((a) => `
+        <details style="margin-top:8px;font-size:13px">
+          <summary style="cursor:pointer">${esc(t('os_risk.history.line', { name: a.accepted_by_name || '', date: riskDate(a.accepted_at), expires: riskDate(a.expires_at), findings: Number(a.finding_count) || 0, screens: Number(a.device_count) || 0 }))}</summary>
+          <div style="font-size:12px;color:var(--text-muted);margin:4px 0">${esc(t('os_risk.history.statement', { statement: a.statement || '', rolled: Number(a.rolled_snoozes) || 0 }))}</div>
+          ${(a.devices || []).map((d) => `<div style="font-size:12px">${esc(d.name || d.id)}${d.workspace_name ? ` <span style="color:var(--text-muted)">(${esc(d.workspace_name)})</span>` : ''}: ${(d.findings || []).map((f) => esc(t('os_risk.code.' + f.code))).join(', ')}</div>`).join('')}
+        </details>`).join('') : `<p style="color:var(--text-muted)">${esc(t('os_risk.history.none'))}</p>`;
+    } catch (err) {
+      showToast((err && err.message) || t('os_updates.toast.load_failed'), 'error');
+    }
+  });
+}
+
 function renderBody() {
   const host = document.getElementById('osuBody');
   if (!host || !data) return;
@@ -130,6 +272,8 @@ function renderBody() {
       ${tile(sm.reboot_needed, t('os_updates.tile.reboot_needed'), sm.reboot_needed ? 'warn' : '')}
       ${tile(sm.failed, t('os_updates.tile.failed'), sm.failed ? 'bad' : '')}
     </div>
+
+    ${riskSection()}
 
     <div class="info-card" style="margin:16px 0">
       <div class="info-card-label">${esc(t('os_updates.ws.title'))}</div>
@@ -183,6 +327,7 @@ function renderBody() {
     </tbody></table></div>` : `<p style="color:var(--text-muted)">${esc(t('os_updates.groups.none'))}</p>`}
   `;
   wire(onlineCapable, secTargets);
+  wireRisk();
 }
 
 function wire(onlineCapable, secTargets) {
