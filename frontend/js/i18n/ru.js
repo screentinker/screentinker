@@ -10127,7 +10127,7 @@ export default {
   'library.heic.hint': "Это фото в формате HEIC (стандарт iPhone). Оно воспроизводится только на плеерах с Android 9 и новее; остальные экраны его пропускают. Экспортируйте его в JPEG и загрузите этот файл (на iPhone: Настройки > Камера > Форматы > Наиболее совместимый, или поделитесь фото как JPEG) либо добавьте его в альбом Immich, синхронизируемый здесь: он будет импортирован как JPEG.",
   'library.heic.playlist_added': "Некоторые добавленные фото в формате HEIC (стандарт iPhone) и воспроизводятся только на плеерах с Android 9 и новее. Для всех остальных экранов экспортируйте их в JPEG.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Условие",
+  'slides.tab_when': "Условие и касание",
   'slides.when.legend': "Показывать этот элемент",
   'slides.when.kind': "Показывать",
   'slides.when.kind_always': "Всегда",
@@ -11751,4 +11751,19 @@ export default {
   'slides.video_poster_note': "Пока видео не начнёт воспроизводиться, показывается его первый кадр.",
   'slides.video_poster_photo_note': "Без фото вместо него используется первый кадр видео.",
   'nav.update_badge_title': "Доступна версия {version}. Откройте страницу «Система», чтобы обновить.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Интерактив",
+  'slides.interactive.wait': "Ждать, пока кто-то пользуется этим слайдом",
+  'slides.interactive.idle': "Вернуться через (секунд без касания)",
+  'slides.interactive.note': "На сенсорном экране, который это поддерживает, слайд остаётся на экране, пока его касаются, а затем возвращается к началу. Что делает каждый элемент, задаётся на вкладке «Условие и касание».",
+  'slides.tap.title': "При касании",
+  'slides.tap.action': "Действие",
+  'slides.tap.none': "Ничего",
+  'slides.tap.url': "Открыть веб-страницу",
+  'slides.tap.slide': "Показать другой слайд",
+  'slides.tap.back': "Вернуться к началу",
+  'slides.tap.address': "Веб-адрес",
+  'slides.tap.which': "Слайд",
+  'slides.tap.note': "Веб-страница открывается поверх слайда с панелью «Назад». Опубликуйте презентацию, чтобы касания работали на экранах.",
+  'slides.tap.note_not_waiting': "Касания работают на сенсорных экранах, но плейлист может перейти дальше, пока кто-то касается экрана. Отметьте «Интерактив» на вкладке «Слайд», чтобы слайд ждал.",
 };

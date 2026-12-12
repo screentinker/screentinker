@@ -5521,7 +5521,7 @@ export default {
   'library.heic.hint': "Dies ist ein HEIC-Foto (der iPhone-Standard). Es wird nur auf Playern mit Android 9 oder neuer abgespielt; andere Bildschirme überspringen es. Exportieren Sie es als JPEG und laden Sie stattdessen dieses hoch (auf dem iPhone: Einstellungen > Kamera > Formate > Maximale Kompatibilität, oder das Foto als JPEG teilen), oder fügen Sie es einem hier synchronisierten Immich-Album hinzu, das es als JPEG übernimmt.",
   'library.heic.playlist_added': "Einige der hinzugefügten Fotos sind HEIC (der iPhone-Standard) und werden nur auf Playern mit Android 9 oder neuer abgespielt. Exportieren Sie sie für alle anderen Bildschirme als JPEG.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Bedingung",
+  'slides.tab_when': "Bedingung und Tippen",
   'slides.when.legend': "Element anzeigen",
   'slides.when.kind': "Anzeigen",
   'slides.when.kind_always': "Immer",
@@ -11376,4 +11376,19 @@ export default {
   'slides.video_poster_note': "Bis das Video abgespielt wird, ist sein erstes Bild zu sehen.",
   'slides.video_poster_photo_note': "Ohne Foto wird stattdessen das erste Bild des Videos verwendet.",
   'nav.update_badge_title': "Version {version} ist verfügbar. Öffnen Sie die Seite System, um zu aktualisieren.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Interaktiv",
+  'slides.interactive.wait': "Warten, solange jemand diese Folie benutzt",
+  'slides.interactive.idle': "Zurück nach (Sekunden ohne Berührung)",
+  'slides.interactive.note': "Auf einem Touchscreen, der das unterstützt, bleibt die Folie stehen, solange jemand sie antippt, und kehrt danach zum Anfang zurück. Was jedes Element tut, legen Sie unter Bedingung und Tippen fest.",
+  'slides.tap.title': "Beim Antippen",
+  'slides.tap.action': "Aktion",
+  'slides.tap.none': "Nichts",
+  'slides.tap.url': "Webseite öffnen",
+  'slides.tap.slide': "Andere Folie zeigen",
+  'slides.tap.back': "Zurück zum Anfang",
+  'slides.tap.address': "Webadresse",
+  'slides.tap.which': "Folie",
+  'slides.tap.note': "Die Webseite öffnet sich über der Folie, mit einer Zurück-Leiste. Veröffentlichen Sie den Foliensatz, damit das Antippen auf den Bildschirmen funktioniert.",
+  'slides.tap.note_not_waiting': "Antippen funktioniert auf Touchscreens, aber die Playlist kann weiterlaufen, während jemand tippt. Setzen Sie im Tab Folie das Häkchen bei Interaktiv, damit die Folie wartet.",
 };

@@ -7069,7 +7069,7 @@ export default {
   'library.heic.hint': "Dit is een HEIC-foto (de standaard van de iPhone). Deze wordt alleen afgespeeld op spelers met Android 9 of nieuwer; andere schermen slaan hem over. Exporteer hem als JPEG en upload die in plaats daarvan (op iPhone: Instellingen > Camera > Formaten > Meest compatibel, of deel de foto als JPEG), of voeg hem toe aan een Immich-album dat hier wordt gesynchroniseerd, zodat hij als JPEG binnenkomt.",
   'library.heic.playlist_added': "Sommige toegevoegde foto's zijn HEIC (de standaard van de iPhone) en worden alleen afgespeeld op spelers met Android 9 of nieuwer. Exporteer ze als JPEG voor alle andere schermen.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Voorwaarde",
+  'slides.tab_when': "Voorwaarde en tikken",
   'slides.when.legend': "Dit element tonen",
   'slides.when.kind': "Tonen",
   'slides.when.kind_always': "Altijd",
@@ -11738,4 +11738,19 @@ export default {
   'curbside.text.widget_seen': "Status: bevestigd",
   'curbside.text.widget_empty': "Als er geen auto's wachten",
   'curbside.text.other': "Tekst",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Interactief",
+  'slides.interactive.wait': "Wachten terwijl iemand deze dia gebruikt",
+  'slides.interactive.idle': "Teruggaan na (seconden zonder aanraking)",
+  'slides.interactive.note': "Op een touchscreen dat dit ondersteunt, blijft de dia staan terwijl iemand erop tikt en gaat daarna terug naar het begin. Stel onder Voorwaarde en tikken in wat elk element doet.",
+  'slides.tap.title': "Bij tikken",
+  'slides.tap.action': "Actie",
+  'slides.tap.none': "Niets",
+  'slides.tap.url': "Een webpagina openen",
+  'slides.tap.slide': "Een andere dia tonen",
+  'slides.tap.back': "Terug naar het begin",
+  'slides.tap.address': "Webadres",
+  'slides.tap.which': "Dia",
+  'slides.tap.note': "De webpagina opent over de dia, met een Terug-balk. Publiceer de presentatie zodat tikken op de schermen werkt.",
+  'slides.tap.note_not_waiting': "Tikken werkt op touchscreens, maar de afspeellijst kan doorgaan terwijl iemand tikt. Vink Interactief aan op het tabblad Dia zodat de dia wacht.",
 };

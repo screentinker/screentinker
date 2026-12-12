@@ -10023,7 +10023,7 @@ export default {
   'library.heic.hint': "To jest zdjęcie HEIC (domyślny format iPhone'a). Jest odtwarzane tylko na odtwarzaczach z Androidem 9 lub nowszym; inne ekrany je pomijają. Wyeksportuj je jako JPEG i prześlij ten plik (na iPhonie: Ustawienia > Aparat > Formaty > Najbardziej zgodne, lub udostępnij zdjęcie jako JPEG) albo dodaj je do albumu Immich synchronizowanego tutaj, który pobierze je jako JPEG.",
   'library.heic.playlist_added': "Część dodanych zdjęć to HEIC (domyślny format iPhone'a) i są odtwarzane tylko na odtwarzaczach z Androidem 9 lub nowszym. Wyeksportuj je jako JPEG dla wszystkich pozostałych ekranów.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Warunek",
+  'slides.tab_when': "Warunek i dotyk",
   'slides.when.legend': "Pokaż ten element",
   'slides.when.kind': "Pokaż",
   'slides.when.kind_always': "Zawsze",
@@ -11623,4 +11623,19 @@ export default {
   'slides.video_poster_note': "Dopóki wideo nie zacznie się odtwarzać, widoczna jest jego pierwsza klatka.",
   'slides.video_poster_photo_note': "Bez zdjęcia używana jest pierwsza klatka wideo.",
   'nav.update_badge_title': "Dostępna jest wersja {version}. Otwórz stronę System, aby zaktualizować.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Interaktywny",
+  'slides.interactive.wait': "Czekaj, gdy ktoś korzysta z tego slajdu",
+  'slides.interactive.idle': "Wróć po (sekundach bez dotyku)",
+  'slides.interactive.note': "Na ekranie dotykowym, który to obsługuje, slajd zostaje, dopóki ktoś go dotyka, a potem wraca na początek. Co robi każdy element, ustawisz w zakładce Warunek i dotyk.",
+  'slides.tap.title': "Po dotknięciu",
+  'slides.tap.action': "Akcja",
+  'slides.tap.none': "Nic",
+  'slides.tap.url': "Otwórz stronę internetową",
+  'slides.tap.slide': "Pokaż inny slajd",
+  'slides.tap.back': "Wróć na początek",
+  'slides.tap.address': "Adres strony",
+  'slides.tap.which': "Slajd",
+  'slides.tap.note': "Strona internetowa otwiera się nad slajdem z paskiem Wstecz. Opublikuj prezentację, aby dotyk działał na ekranach.",
+  'slides.tap.note_not_waiting': "Dotyk działa na ekranach dotykowych, ale playlista może przejść dalej, gdy ktoś dotyka. Zaznacz Interaktywny w zakładce Slajd, aby slajd czekał.",
 };

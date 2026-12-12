@@ -9035,7 +9035,7 @@ export default {
   'library.heic.hint': "Dette er et HEIC-foto (iPhones standard). Det afspilles kun på Android 9 og nyere afspillere; andre skærme springer det over. Eksporter det som JPEG og upload det i stedet (på iPhone: Indstillinger > Kamera > Formater > Mest kompatibel, eller del fotoet som JPEG), eller føj det til et Immich-album, der synkroniseres her, så det hentes ind som JPEG.",
   'library.heic.playlist_added': "Nogle af de tilføjede fotos er HEIC (iPhones standard) og afspilles kun på Android 9 og nyere afspillere. Eksporter dem som JPEG til alle andre skærme.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Betingelse",
+  'slides.tab_when': "Betingelse og tryk",
   'slides.when.legend': "Vis dette element",
   'slides.when.kind': "Vis",
   'slides.when.kind_always': "Altid",
@@ -11300,4 +11300,19 @@ export default {
   'slides.video_poster_note': "Indtil videoen afspilles, vises dens første billede.",
   'slides.video_poster_photo_note': "Uden et foto bruges videoens første billede i stedet.",
   'nav.update_badge_title': "Version {version} er tilgængelig. Åbn siden System for at opdatere.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Interaktiv",
+  'slides.interactive.wait': "Vent, mens nogen bruger dette slide",
+  'slides.interactive.idle': "Gå tilbage efter (sekunder uden berøring)",
+  'slides.interactive.note': "På en berøringsskærm, der understøtter det, bliver slidet stående, mens nogen trykker på det, og går derefter tilbage til start. Angiv, hvad hvert element gør, under Betingelse og tryk.",
+  'slides.tap.title': "Ved tryk",
+  'slides.tap.action': "Handling",
+  'slides.tap.none': "Intet",
+  'slides.tap.url': "Åbn en webside",
+  'slides.tap.slide': "Vis et andet slide",
+  'slides.tap.back': "Tilbage til start",
+  'slides.tap.address': "Webadresse",
+  'slides.tap.which': "Slide",
+  'slides.tap.note': "Websiden åbnes over slidet med en Tilbage-bjælke. Udgiv præsentationen, så tryk virker på skærmene.",
+  'slides.tap.note_not_waiting': "Tryk virker på berøringsskærme, men playlisten kan gå videre, mens nogen trykker. Sæt flueben ved Interaktiv under fanen Slide, så slidet venter.",
 };

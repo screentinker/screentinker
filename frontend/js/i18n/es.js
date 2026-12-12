@@ -9228,7 +9228,7 @@ export default {
   'library.heic.hint': "Esta es una foto HEIC (el formato predeterminado del iPhone). Solo se reproduce en reproductores con Android 9 o posterior; las demás pantallas la omiten. Expórtala como JPEG y sube esa en su lugar (en el iPhone: Ajustes > Cámara > Formatos > Más compatible, o comparte la foto como JPEG), o añádela a un álbum de Immich sincronizado aquí, que la importa como JPEG.",
   'library.heic.playlist_added': "Algunas de las fotos añadidas son HEIC (el formato predeterminado del iPhone) y solo se reproducen en reproductores con Android 9 o posterior. Expórtalas como JPEG para el resto de pantallas.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Condición",
+  'slides.tab_when': "Condición y toque",
   'slides.when.legend': "Mostrar este elemento",
   'slides.when.kind': "Mostrar",
   'slides.when.kind_always': "Siempre",
@@ -11491,4 +11491,19 @@ export default {
   'slides.video_poster_note': "Hasta que el video se reproduce, se muestra su primer fotograma.",
   'slides.video_poster_photo_note': "Sin una foto, se usa en su lugar el primer fotograma del video.",
   'nav.update_badge_title': "La versión {version} está disponible. Abre la página Sistema para actualizar.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Interactiva",
+  'slides.interactive.wait': "Esperar mientras alguien usa esta diapositiva",
+  'slides.interactive.idle': "Volver después de (segundos sin tocar)",
+  'slides.interactive.note': "En una pantalla táctil compatible, la diapositiva se queda mientras alguien la toca y luego vuelve al inicio. Define qué hace cada elemento en Condición y toque.",
+  'slides.tap.title': "Al tocar",
+  'slides.tap.action': "Acción",
+  'slides.tap.none': "Nada",
+  'slides.tap.url': "Abrir una página web",
+  'slides.tap.slide': "Mostrar otra diapositiva",
+  'slides.tap.back': "Volver al inicio",
+  'slides.tap.address': "Dirección web",
+  'slides.tap.which': "Diapositiva",
+  'slides.tap.note': "La página web se abre sobre la diapositiva con una barra Atrás. Publica la presentación para que los toques lleguen a las pantallas.",
+  'slides.tap.note_not_waiting': "Los toques funcionan en pantallas táctiles, pero la lista de reproducción puede avanzar mientras alguien toca. Marca Interactiva en la pestaña Diapositiva para que la diapositiva espere.",
 };

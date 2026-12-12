@@ -4163,7 +4163,7 @@ export default {
   'library.heic.hint': "यह एक HEIC फ़ोटो है (iPhone का डिफ़ॉल्ट)। यह केवल Android 9 और नए प्लेयर पर चलती है; अन्य स्क्रीन इसे छोड़ देती हैं। इसे JPEG के रूप में एक्सपोर्ट करके वही अपलोड करें (iPhone पर: Settings > Camera > Formats > Most Compatible, या फ़ोटो को JPEG के रूप में शेयर करें), या इसे यहाँ सिंक किए गए Immich एल्बम में जोड़ें, जो इसे JPEG के रूप में लाता है।",
   'library.heic.playlist_added': "जोड़ी गई कुछ फ़ोटो HEIC (iPhone का डिफ़ॉल्ट) हैं और केवल Android 9 और नए प्लेयर पर चलती हैं। बाकी सभी स्क्रीन के लिए उन्हें JPEG के रूप में एक्सपोर्ट करें।",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "शर्त",
+  'slides.tab_when': "शर्त और टैप",
   'slides.when.legend': "यह तत्व दिखाएँ",
   'slides.when.kind': "दिखाएँ",
   'slides.when.kind_always': "हमेशा",
@@ -11347,4 +11347,19 @@ export default {
   'curbside.text.widget_seen': "स्थिति: देख लिया गया",
   'curbside.text.widget_empty': "जब कोई कार प्रतीक्षा में न हो",
   'curbside.text.other': "टेक्स्ट",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "इंटरैक्टिव",
+  'slides.interactive.wait': "जब तक कोई इस स्लाइड का उपयोग कर रहा हो, प्रतीक्षा करें",
+  'slides.interactive.idle': "इतने सेकंड बिना छुए रहने पर वापस जाएँ",
+  'slides.interactive.note': "समर्थित टचस्क्रीन पर, जब तक कोई स्लाइड को टैप कर रहा हो, वह दिखती रहती है और फिर शुरुआत पर लौट आती है। हर एलिमेंट क्या करे, यह \"शर्त और टैप\" में सेट करें।",
+  'slides.tap.title': "टैप करने पर",
+  'slides.tap.action': "कार्रवाई",
+  'slides.tap.none': "कुछ नहीं",
+  'slides.tap.url': "वेब पेज खोलें",
+  'slides.tap.slide': "दूसरी स्लाइड दिखाएँ",
+  'slides.tap.back': "शुरुआत पर वापस जाएँ",
+  'slides.tap.address': "वेब पता",
+  'slides.tap.which': "स्लाइड",
+  'slides.tap.note': "वेब पेज स्लाइड के ऊपर \"वापस\" बार के साथ खुलता है। टैप स्क्रीन तक पहुँचें, इसके लिए डेक प्रकाशित करें।",
+  'slides.tap.note_not_waiting': "टचस्क्रीन पर टैप काम करते हैं, लेकिन किसी के टैप करते समय Playlist आगे बढ़ सकती है। स्लाइड को रोकने के लिए \"स्लाइड\" टैब में \"इंटरैक्टिव\" चुनें।",
 };

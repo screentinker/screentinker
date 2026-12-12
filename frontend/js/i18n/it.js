@@ -5344,7 +5344,7 @@ export default {
   'library.heic.hint': "Questa è una foto HEIC (il formato predefinito dell'iPhone). Viene riprodotta solo sui player con Android 9 o successivo; gli altri schermi la saltano. Esportala in JPEG e carica quella (su iPhone: Impostazioni > Fotocamera > Formati > Più compatibile, oppure condividi la foto come JPEG), oppure aggiungila a un album Immich sincronizzato qui, che la importa in JPEG.",
   'library.heic.playlist_added': "Alcune delle foto aggiunte sono HEIC (il formato predefinito dell'iPhone) e vengono riprodotte solo sui player con Android 9 o successivo. Esportale in JPEG per tutti gli altri schermi.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Condizione",
+  'slides.tab_when': "Condizione e tocco",
   'slides.when.legend': "Mostra questo elemento",
   'slides.when.kind': "Mostra",
   'slides.when.kind_always': "Sempre",
@@ -11407,4 +11407,19 @@ export default {
   'curbside.text.widget_seen': "Stato: confermato",
   'curbside.text.widget_empty': "Quando nessuna auto è in attesa",
   'curbside.text.other': "Testo",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Interattiva",
+  'slides.interactive.wait': "Attendi mentre qualcuno usa questa diapositiva",
+  'slides.interactive.idle': "Torna indietro dopo (secondi senza tocco)",
+  'slides.interactive.note': "Su uno schermo touch compatibile, la diapositiva resta visibile mentre qualcuno la tocca, poi torna all'inizio. Imposta cosa fa ogni elemento in Condizione e tocco.",
+  'slides.tap.title': "Al tocco",
+  'slides.tap.action': "Azione",
+  'slides.tap.none': "Niente",
+  'slides.tap.url': "Apri una pagina web",
+  'slides.tap.slide': "Mostra un'altra diapositiva",
+  'slides.tap.back': "Torna all'inizio",
+  'slides.tap.address': "Indirizzo web",
+  'slides.tap.which': "Diapositiva",
+  'slides.tap.note': "La pagina web si apre sopra la diapositiva con una barra Indietro. Pubblica la presentazione perché i tocchi arrivino agli schermi.",
+  'slides.tap.note_not_waiting': "I tocchi funzionano sugli schermi touch, ma la playlist può andare avanti mentre qualcuno tocca. Spunta Interattiva nella scheda Diapositiva per far attendere la diapositiva.",
 };

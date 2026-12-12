@@ -6102,7 +6102,7 @@ export default {
   'library.heic.hint': "これは HEIC 写真（iPhone の標準形式）です。Android 9 以降のプレーヤーでのみ再生され、その他の画面ではスキップされます。JPEG で書き出してそちらをアップロードするか（iPhone の場合：設定 > カメラ > フォーマット > 互換性優先、または写真を JPEG として共有）、ここで同期している Immich アルバムに追加してください（JPEG として取り込まれます）。",
   'library.heic.playlist_added': "追加した写真の一部は HEIC（iPhone の標準形式）で、Android 9 以降のプレーヤーでのみ再生されます。その他の画面向けには JPEG で書き出してください。",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "条件",
+  'slides.tab_when': "条件とタップ",
   'slides.when.legend': "この要素を表示",
   'slides.when.kind': "表示",
   'slides.when.kind_always': "常に",
@@ -11325,4 +11325,19 @@ export default {
   'curbside.text.widget_seen': "ステータス: 確認済み",
   'curbside.text.widget_empty': "待っている車がないとき",
   'curbside.text.other': "テキスト",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "インタラクティブ",
+  'slides.interactive.wait': "誰かが操作している間はこのスライドで待機する",
+  'slides.interactive.idle': "戻るまでの時間（操作がない秒数）",
+  'slides.interactive.note': "対応するタッチスクリーンでは、誰かがタップしている間はスライドを表示し続け、その後最初に戻ります。各要素の動作は「条件とタップ」で設定します。",
+  'slides.tap.title': "タップしたとき",
+  'slides.tap.action': "動作",
+  'slides.tap.none': "なし",
+  'slides.tap.url': "Webページを開く",
+  'slides.tap.slide': "別のスライドを表示",
+  'slides.tap.back': "最初に戻る",
+  'slides.tap.address': "Webアドレス",
+  'slides.tap.which': "スライド",
+  'slides.tap.note': "Webページは「戻る」バー付きでスライドの上に開きます。タップを画面に反映するには、デッキを公開してください。",
+  'slides.tap.note_not_waiting': "タップはタッチスクリーンで動作しますが、タップ中にプレイリストが次へ進むことがあります。スライドを待機させるには、「スライド」タブで「インタラクティブ」をオンにしてください。",
 };

@@ -6102,7 +6102,7 @@ export default {
   'library.heic.hint': "Il s'agit d'une photo HEIC (le format par défaut de l'iPhone). Elle ne s'affiche que sur les lecteurs Android 9 ou plus récents ; les autres écrans l'ignorent. Exportez-la en JPEG et importez plutôt ce fichier (sur iPhone : Réglages > Appareil photo > Formats > Le plus compatible, ou partagez la photo en JPEG), ou ajoutez-la à un album Immich synchronisé ici, qui l'importe en JPEG.",
   'library.heic.playlist_added': "Certaines des photos ajoutées sont au format HEIC (le format par défaut de l'iPhone) et ne s'affichent que sur les lecteurs Android 9 ou plus récents. Exportez-les en JPEG pour tous les autres écrans.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Condition",
+  'slides.tab_when': "Condition et toucher",
   'slides.when.legend': "Afficher cet élément",
   'slides.when.kind': "Afficher",
   'slides.when.kind_always': "Toujours",
@@ -11325,4 +11325,19 @@ export default {
   'curbside.text.widget_seen': "Statut : pris en charge",
   'curbside.text.widget_empty': "Quand aucune voiture n’attend",
   'curbside.text.other': "Texte",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Interactive",
+  'slides.interactive.wait': "Attendre pendant que quelqu’un utilise cette diapositive",
+  'slides.interactive.idle': "Revenir après (secondes sans toucher)",
+  'slides.interactive.note': "Sur un écran tactile compatible, la diapositive reste affichée tant que quelqu’un la touche, puis revient au départ. Définissez l’action de chaque élément dans Condition et toucher.",
+  'slides.tap.title': "Au toucher",
+  'slides.tap.action': "Action",
+  'slides.tap.none': "Rien",
+  'slides.tap.url': "Ouvrir une page web",
+  'slides.tap.slide': "Afficher une autre diapositive",
+  'slides.tap.back': "Revenir au début",
+  'slides.tap.address': "Adresse web",
+  'slides.tap.which': "Diapositive",
+  'slides.tap.note': "La page web s’ouvre par-dessus la diapositive, avec une barre Retour. Publiez la présentation pour que les touchers fonctionnent sur les écrans.",
+  'slides.tap.note_not_waiting': "Les touchers fonctionnent sur les écrans tactiles, mais la liste de lecture peut passer à la suite pendant que quelqu’un touche. Cochez Interactive dans l’onglet Diapositive pour que la diapositive attende.",
 };

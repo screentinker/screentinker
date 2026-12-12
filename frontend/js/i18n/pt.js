@@ -9311,7 +9311,7 @@ export default {
   'library.heic.hint': "Esta é uma foto HEIC (o padrão do iPhone). Ela só é reproduzida em players com Android 9 ou mais recente; as outras telas a ignoram. Exporte-a como JPEG e envie essa versão (no iPhone: Ajustes > Câmera > Formatos > Mais Compatível, ou compartilhe a foto como JPEG), ou adicione-a a um álbum do Immich sincronizado aqui, que a importa como JPEG.",
   'library.heic.playlist_added': "Algumas das fotos adicionadas são HEIC (o padrão do iPhone) e só são reproduzidas em players com Android 9 ou mais recente. Exporte-as como JPEG para todas as outras telas.",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "Condição",
+  'slides.tab_when': "Condição e toque",
   'slides.when.legend': "Mostrar este elemento",
   'slides.when.kind': "Mostrar",
   'slides.when.kind_always': "Sempre",
@@ -11574,4 +11574,19 @@ export default {
   'slides.video_poster_note': "Até o vídeo começar, o primeiro quadro dele é exibido.",
   'slides.video_poster_photo_note': "Sem uma foto, o primeiro quadro do vídeo é usado no lugar.",
   'nav.update_badge_title': "A versão {version} está disponível. Abra a página Sistema para atualizar.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "Interativo",
+  'slides.interactive.wait': "Aguardar enquanto alguém usa este slide",
+  'slides.interactive.idle': "Voltar após (segundos sem toque)",
+  'slides.interactive.note': "Em uma tela touch compatível, o slide fica parado enquanto alguém toca nele e depois volta ao início. Defina o que cada elemento faz em Condição e toque.",
+  'slides.tap.title': "Ao tocar",
+  'slides.tap.action': "Ação",
+  'slides.tap.none': "Nada",
+  'slides.tap.url': "Abrir uma página da web",
+  'slides.tap.slide': "Mostrar outro slide",
+  'slides.tap.back': "Voltar ao início",
+  'slides.tap.address': "Endereço da web",
+  'slides.tap.which': "Slide",
+  'slides.tap.note': "A página da web abre sobre o slide, com uma barra Voltar. Publique a apresentação para que os toques cheguem às telas.",
+  'slides.tap.note_not_waiting': "Os toques funcionam em telas touch, mas a playlist pode avançar enquanto alguém toca. Marque Interativo na aba Slide para o slide aguardar.",
 };

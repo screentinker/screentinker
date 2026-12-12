@@ -8542,7 +8542,7 @@ export default {
   'library.heic.hint': "这是一张 HEIC 照片（iPhone 的默认格式）。它只能在 Android 9 及更高版本的播放器上播放，其他屏幕会跳过它。请将其导出为 JPEG 后上传（在 iPhone 上：设置 > 相机 > 格式 > 兼容性最佳，或以 JPEG 格式共享照片），或将其添加到在此同步的 Immich 相册中，它会以 JPEG 格式导入。",
   'library.heic.playlist_added': "部分添加的照片为 HEIC 格式（iPhone 的默认格式），只能在 Android 9 及更高版本的播放器上播放。请为其他所有屏幕将它们导出为 JPEG。",
   // Slide editor, Condition tab: show an element when ... (components/slide-visibility-panel.js)
-  'slides.tab_when': "条件",
+  'slides.tab_when': "条件和点击",
   'slides.when.legend': "显示此元素",
   'slides.when.kind': "显示",
   'slides.when.kind_always': "始终",
@@ -9926,4 +9926,19 @@ export default {
   'trust.int.directory_sign_in.sends': '服务账户对登录者的搜索请求以及登录者的密码，通过 LDAPS 或 StartTLS 发送到你的目录服务器。',
   'trust.feature.directory_sign_in': '目录登录（LDAP）',
   'slides.tool.lettering_needs_ai': '艺术字需要使用你自己的图像端点进行 AI 图像生成。请在“设置”>“AI”中进行配置。',
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'slides.interactive.title': "交互",
+  'slides.interactive.wait': "有人使用时停留在此幻灯片",
+  'slides.interactive.idle': "多久后返回（无操作秒数）",
+  'slides.interactive.note': "在支持的触摸屏上，有人点击时幻灯片会一直显示，之后回到起始处。在“条件和点击”中设置每个元素的作用。",
+  'slides.tap.title': "点击时",
+  'slides.tap.action': "操作",
+  'slides.tap.none': "无",
+  'slides.tap.url': "打开网页",
+  'slides.tap.slide': "显示另一张幻灯片",
+  'slides.tap.back': "返回起始处",
+  'slides.tap.address': "网址",
+  'slides.tap.which': "幻灯片",
+  'slides.tap.note': "网页会在幻灯片上方打开，并带有“返回”栏。发布演示文稿后，点击才会在屏幕上生效。",
+  'slides.tap.note_not_waiting': "点击可在触摸屏上使用，但有人点击时播放列表可能会继续切换。在“幻灯片”选项卡中勾选“交互”，让幻灯片停留。",
 };
