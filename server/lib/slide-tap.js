@@ -29,6 +29,18 @@ const ACTIONS = Object.freeze(['url', 'slide', 'back']);
 const IDLE_DEFAULT = 30;
 const IDLE_MIN = 15;
 const IDLE_MAX = 3600;
+/*
+ * The Back bar over a web page opened from a slide, in the screen's language (its Screen language
+ * setting, lib/sign-translate.js), so a visitor is not handed an English button. English otherwise.
+ */
+const BACK_LABELS = Object.freeze({
+  en: 'Back', da: 'Tilbage', de: 'Zurück', es: 'Atrás', fr: 'Retour', hi: 'वापस', it: 'Indietro',
+  ja: '戻る', nl: 'Terug', pl: 'Wstecz', pt: 'Voltar', ru: 'Назад', zh: '返回',
+});
+function backLabel(lang) {
+  const base = typeof lang === 'string' ? lang.toLowerCase().split('-')[0] : '';
+  return BACK_LABELS[base] || BACK_LABELS.en;
+}
 
 function webUrl(v) {
   if (typeof v !== 'string') return null;
@@ -106,7 +118,7 @@ const TAP_SCRIPT = `<script>
     closeOverlay();
     overlay=document.createElement('div');
     overlay.setAttribute('style','position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:#000;display:flex;flex-direction:column');
-    var bar=document.createElement('button'); bar.type='button'; bar.textContent='\\u2190 Back';
+    var bar=document.createElement('button'); bar.type='button'; bar.textContent='\\u2190 '+(b.getAttribute('data-st-back')||'Back');
     bar.setAttribute('style','flex:0 0 auto;font:600 22px sans-serif;padding:14px 22px;border:0;background:#222;color:#fff;text-align:left');
     bar.addEventListener('click', function(ev){ ev.stopPropagation(); closeOverlay(); });
     var f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms'); f.setAttribute('referrerpolicy','no-referrer'); f.src=u;
@@ -131,5 +143,5 @@ const TAP_SCRIPT = `<script>
 
 module.exports = {
   ACTIONS, IDLE_DEFAULT, IDLE_MIN, IDLE_MAX, SLIDE_ID,
-  webUrl, normalizeTap, normalizeInteractive, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
+  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
 };
