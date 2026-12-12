@@ -31,8 +31,11 @@
  * VIEW ONLY (#1153 step 3): a group can also make a core page view only (readonly_pages). The member
  * still sees the page, but every write to the mounts its area owns (CORE_PAGES[id].write,
  * WRITE_BY_SEGMENT) answers 403 { code: 'area_read_only', area }, and the dashboard socket refuses
- * the screen-changing events for the 'dashboard' area (ws/dashboardSocket.js). Hidden wins over view
- * only; an admin keeps full access to LOCKED_FOR_ADMINS; tokens and platform staff are never affected.
+ * the screen-changing events for the 'dashboard' area (ws/dashboardSocket.js). A HIDDEN core page
+ * refuses writes the same way (403 area_read_only on the mounts its area owns): most areas have no
+ * api of their own to 404, so without this hiding a page would leave its writes open. In the UI
+ * hidden wins (the page redirects, no banner). Some POSTs only read (READ_POSTS) and stay allowed.
+ * An admin keeps full access to LOCKED_FOR_ADMINS; tokens and platform staff are never affected.
  * Plugin pages can only be shown or hidden.
  *
  * NO LOCKOUT: a workspace admin always keeps LOCKED_FOR_ADMINS (Members and Settings), so the person
@@ -95,14 +98,33 @@ const CORE_PAGES = Object.freeze({
 });
 
 /*
- * Mounts whose writes are split between areas by the first path segment (/:type/...). A segment not
- * listed is not gated here (the route itself answers 400 or 404 for it).
+ * Mounts whose writes are split between areas by the first path segment (/:type/...). The segment is
+ * percent-decoded and lower-cased before the lookup. A segment that is not listed is NOT gated: on
+ * /api/revisions and /api/library-folders the route itself answers 400 or 404 for it, and on
+ * /api/ai/private the unlisted segments (settings, test, allow-host, policy: admin only; starter:
+ * returns proposals and saves nothing) are deliberately left open.
  */
 const WRITE_BY_SEGMENT = Object.freeze({
   // Version history: restore, publish draft and discard draft for each resource type.
   '/api/revisions': Object.freeze({ content: 'content', playlist: 'playlists', layout: 'layouts', slide_deck: 'slides', widget: 'widgets' }),
   // #796 library folders: one folder tree per library.
   '/api/library-folders': Object.freeze({ widget: 'widgets', playlist: 'playlists', schedule: 'schedule', slide_deck: 'slides' }),
+  // Private AI: translations of signs belong to Slides (approve and delete push to screens), a
+  // screen's language belongs to the Screens home.
+  '/api/ai/private': Object.freeze({ translate: 'slides', translations: 'slides', screens: 'dashboard' }),
+});
+
+/*
+ * POSTs on gated mounts that only read (live view, previews, checks). They stay allowed for a
+ * view-only member, exactly as for a plain viewer. Tested against the path below the mount; every
+ * pattern is anchored at both ends.
+ */
+const READ_POSTS = Object.freeze({
+  '/api/devices': Object.freeze([/^\/[^/]+\/live\/webrtc\/?$/]),
+  '/api/content': Object.freeze([/^\/[^/]+\/bundle-preview\/?$/]),
+  '/api/widgets': Object.freeze([/^\/(preview|preview-session|cloud-doc\/check)\/?$/]),
+  '/api/playlists': Object.freeze([/^\/smart-preview\/?$/]),
+  '/api/accessibility': Object.freeze([/^\/check\/sign\/?$/]),
 });
 
 /* Tenant mounts no area owns the writes of, and why. View only never blocks these. */
@@ -110,7 +132,6 @@ const WRITE_UNGATED = Object.freeze({
   '/api/member-groups': 'the groups themselves: workspace admins only, and an admin always keeps Members',
   '/api/teams': 'disabled: every method answers 503',
   '/api/ai/hosted': 'an AI tool used from several editors; what it makes is saved through the owning area',
-  '/api/ai/private': 'an AI tool used from several editors; its settings are admin-only inside the router',
   '/api/ai': 'an AI tool used from several editors; what it makes is saved through the owning area',
   '/api/news-feeds': 'its POSTs are previews (find feeds, preview items) that change nothing',
   '/api/plugin-submissions': 'plugins: plugin pages are not covered by view only yet',
@@ -249,13 +270,37 @@ const AREA_BY_WRITE = (() => {
 })();
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-/* The area a write to subPath (the path below the mount) belongs to, or null. */
+/*
+ * The area a write to subPath (the path below the mount) belongs to, or null. On a WRITE_BY_SEGMENT
+ * mount the first segment is percent-decoded and lower-cased first (Express decodes req.params, so
+ * /%63ontent must count as /content). A segment that cannot be decoded answers ANY_AREA, which
+ * writeGate treats as blocked when any area of the mount is (fail closed).
+ */
+const ANY_AREA = '*';
 function writeAreaFor(mountPath, subPath) {
   if (AREA_BY_WRITE.has(mountPath)) return AREA_BY_WRITE.get(mountPath);
   const seg = WRITE_BY_SEGMENT[mountPath];
   if (!seg) return null;
-  const first = String(subPath || '').split('/').filter(Boolean)[0] || '';
+  const raw = String(subPath || '').split('/').filter(Boolean)[0] || '';
+  let first;
+  try { first = decodeURIComponent(raw).toLowerCase(); } catch { first = null; }
+  if (first === null) return ANY_AREA;
   return Object.prototype.hasOwnProperty.call(seg, first) ? seg[first] : null;
+}
+
+/*
+ * Whether writes to `area` are refused for this access: view only, or hidden (a hidden page must not
+ * stay writable through its API; most areas have no api of their own to answer 404).
+ */
+function writeBlocked(access, area) {
+  return !!access && (access.readonly.has(area) || access.core.has(area));
+}
+
+/* Whether a POST to subPath on this mount is one of the read-only POSTs (READ_POSTS). */
+function isReadPost(mountPath, method, subPath) {
+  if (method !== 'POST') return false;
+  const list = READ_POSTS[mountPath];
+  return !!list && list.some((re) => re.test(String(subPath || '')));
 }
 
 const READ_ONLY_ERROR = 'This area is view-only for you.';
@@ -272,6 +317,7 @@ function writeGate(mountPath, { db: dbOverride } = {}) {
   if (!AREA_BY_WRITE.has(mountPath) && !WRITE_BY_SEGMENT[mountPath]) return null;
   return (req, res, next) => {
     if (SAFE_METHODS.has(req.method)) return next();
+    if (isReadPost(mountPath, req.method, req.path)) return next();
     if (!req.user || req.viaToken || !req.workspaceId || req.isPlatformStaff) return next();
     const area = writeAreaFor(mountPath, req.path);
     if (!area) return next();
@@ -281,7 +327,12 @@ function writeGate(mountPath, { db: dbOverride } = {}) {
       if (!canWrite(req)) return next();
       access = accessForReq(dbOverride || require('../db/database').db, req);
     } catch { return next(); }
-    if (access.readonly.has(area)) return res.status(403).json(readOnlyBody(area));
+    if (area === ANY_AREA) {
+      const blocked = Object.values(WRITE_BY_SEGMENT[mountPath] || {}).find((a) => writeBlocked(access, a));
+      if (blocked) return res.status(403).json(readOnlyBody(blocked));
+      return next();
+    }
+    if (writeBlocked(access, area)) return res.status(403).json(readOnlyBody(area));
     next();
   };
 }
@@ -297,7 +348,7 @@ function areaReadOnlyFor(db, { userId, role, workspaceId, ctx, area }) {
   if (isPlatformStaff(role)) return false;
   if (!ctx.actingAs && ctx.workspaceRole !== 'workspace_editor' && ctx.workspaceRole !== 'workspace_admin') return false;
   const isAdmin = !!ctx.actingAs || ctx.workspaceRole === 'workspace_admin';
-  try { return accessFor(db, { workspaceId, userId, isAdmin }).readonly.has(area); } catch { return false; }
+  try { return writeBlocked(accessFor(db, { workspaceId, userId, isAdmin }), area); } catch { return false; }
 }
 
 function groupView(row, members) {
@@ -317,7 +368,7 @@ function groupView(row, members) {
 }
 
 module.exports = {
-  CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_ONLY_ERROR,
+  CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_POSTS, READ_ONLY_ERROR,
   isCorePage, isPluginPageId, validPageId, pluginKey, cleanPages, groupsFor, accessFor, accessForReq,
-  mountGate, writeGate, writeAreaFor, readOnlyBody, areaReadOnlyFor, groupView, parseList, parseCoreList,
+  mountGate, writeGate, writeAreaFor, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, groupView, parseList, parseCoreList,
 };

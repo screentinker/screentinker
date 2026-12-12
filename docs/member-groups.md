@@ -62,26 +62,43 @@ the group can look but not change anything. The server is the boundary, not the 
 
 - Every write (any method but `GET`, `HEAD`, `OPTIONS`) to an API mount that belongs to the page's
   area answers **403** `{ "error": "This area is view-only for you.", "code": "area_read_only", "area": "<page id>" }`.
-  Reading is never blocked. Which mounts belong to which area is `CORE_PAGES[id].write` in
+  Reading is never blocked, and neither are the few POSTs that only read (`READ_POSTS` in
+  `lib/page-access.js`): live view of a screen (`/api/devices/:id/live/webrtc`), the bundle preview
+  (`/api/content/:id/bundle-preview`), widget previews and the cloud document check
+  (`/api/widgets/preview`, `/preview-session`, `/cloud-doc/check`), the smart playlist preview
+  (`/api/playlists/smart-preview`) and the accessibility check of a sign
+  (`/api/accessibility/check/sign`). Which mounts belong to which area is `CORE_PAGES[id].write` in
   `lib/page-access.js`; for example Content owns `/api/content`, `/api/folders`, Canva, Microsoft 365,
   stock media, ONVIF cameras and the import from another CMS, and Screens (`dashboard`) owns
   `/api/devices`, `/api/groups`, assignments, picture in picture, power schedules, Wi-Fi, LED settings,
   pairing, screen verification and screen share.
-- Two mounts are split by their first path segment (`WRITE_BY_SEGMENT`): version history
-  (`/api/revisions/<type>/...`, so restoring a playlist is Playlists and restoring content is Content)
-  and library folders (`/api/library-folders/<kind>/...`).
+- Three mounts are split by their first path segment (`WRITE_BY_SEGMENT`; the segment is decoded and
+  lower-cased first, so `%63ontent` and `Content` count as `content`): version history
+  (`/api/revisions/<type>/...`, so restoring a playlist is Playlists and restoring content is Content),
+  library folders (`/api/library-folders/<kind>/...`) and the private AI (`/api/ai/private`: translating
+  signs and approving, editing or deleting translations is Slides, a screen's language under `screens/`
+  is Screens). A segment that is not listed is not gated; on the private AI those are its admin-only
+  settings, test, allowed hosts and policy, and `starter`, which only returns proposals.
+- The workspace import (`POST /api/status/import`) is mounted at app level, outside the tenant
+  routers, so the write gate never sees it. It checks for itself: when any area it writes (Screens,
+  Content, Kiosk, Widgets, Layouts, Playlists, Schedule, Walls, Alerts, Settings) is view only or
+  hidden for the member, it answers the same 403 `area_read_only` with that area.
 - The dashboard socket refuses what changes a screen when Screens is view only: device commands
   (reboot, volume and so on), remote control (start, keys, taps), talk and group talk, and the
   terminal. The refusal's ack is `{ delivered: false, reason: 'area_read_only', area: 'dashboard' }`.
   Stopping a remote or talk session is always allowed, so a session started before the change can be
   closed. Watching a screen and asking for screenshots are reads and stay allowed.
-- A page in both lists is simply hidden (hidden wins). `GET /api/auth/me` `readonly_pages` carries the
-  view-only core pages for the active workspace, never one that is hidden.
+- A **hidden** core page refuses writes too: the mounts its area owns answer the same 403
+  `area_read_only`. Most areas have no API of their own to answer 404, so without this a hidden page
+  would stay writable through its API. In the dashboard a page in both lists is simply hidden (hidden
+  wins: it redirects, no banner), and `GET /api/auth/me` `readonly_pages` carries the view-only core
+  pages for the active workspace, never one that is hidden.
 
 Who is not affected:
 
 - **API tokens** and **platform staff**, as with hiding.
-- **Workspace admins keep Members and Settings**, even in an everyone-group that makes them view only.
+- **Workspace admins keep Members and Settings**, even in an everyone-group that makes them view only
+  or hides them.
   Every other area can be view only for an admin too.
 - **Viewers** are refused by their role exactly as before (the role's own 403, not `area_read_only`).
 
@@ -91,7 +108,7 @@ Mounts no area owns the writes of (`WRITE_UNGATED`, each with its reason in the 
 | --- | --- |
 | `/api/member-groups` | the groups themselves: workspace admins only, and an admin always keeps Members |
 | `/api/teams` | disabled, every method answers 503 |
-| `/api/ai`, `/api/ai/hosted`, `/api/ai/private` | AI tools used from several editors; what they make is saved through the owning area |
+| `/api/ai`, `/api/ai/hosted` | AI tools used from several editors; what they make is saved through the owning area |
 | `/api/news-feeds` | its POSTs are previews that change nothing |
 | `/api/plugin-submissions`, `/api/plugin-pages` | plugins (see below); the pages list is read only |
 | `/api/zapier` | an integration surface for API tokens, which view only never affects |

@@ -144,3 +144,76 @@ test('areaReadOnlyFor (the dashboard socket): same rules from an accessContext a
   assert.equal(q({ ctx: null }), false);
   assert.equal(q({ area: 'content', ctx: { workspaceRole: 'workspace_editor', actingAs: false } }), false);
 });
+
+test('a hidden core page refuses writes too (hidden implies blocked), and admins keep LOCKED_FOR_ADMINS', async () => {
+  const db = fixture();
+  group(db, 'sched', 'w1', { members: ['ann'], hidden: ['schedule'] });
+  group(db, 'viewish', 'w1', { members: ['bob'], readonly: Object.keys(pa.CORE_PAGES), hidden: ['layouts'] });
+  group(db, 'nosettings', 'w1', { members: ['adm'], hidden: ['settings'] });
+  assert.deepEqual(await run(pa.writeGate('/api/schedules', { db }), editor({ path: '/s1' })),
+    { status: 403, body: { error: 'This area is view-only for you.', code: 'area_read_only', area: 'schedule' } });
+  assert.deepEqual((await run(pa.writeGate('/api/layouts', { db }), editor({ user: { id: 'bob' } }))).body,
+    { error: 'This area is view-only for you.', code: 'area_read_only', area: 'layouts' }, 'view only everywhere plus one page hidden');
+  assert.deepEqual(await run(pa.writeGate('/api/white-label', { db }), editor({ user: { id: 'adm' }, workspaceRole: 'workspace_admin' })),
+    { next: true }, 'an admin keeps Settings even when a group hides it');
+  assert.equal((await run(pa.writeGate('/api/white-label', { db }), editor({ user: { id: 'adm' } }))).status, 403, 'a non-admin does not');
+  // The UI view keeps hidden and view only apart.
+  assert.deepEqual([...pa.accessFor(db, { workspaceId: 'w1', userId: 'bob' }).readonly].includes('layouts'), false);
+  // The socket path follows the same rule.
+  group(db, 'nodash', 'w1', { members: ['cat'], hidden: ['dashboard'] });
+  assert.equal(pa.areaReadOnlyFor(db, { userId: 'cat', role: 'user', workspaceId: 'w1', area: 'dashboard',
+    ctx: { workspaceRole: 'workspace_editor', actingAs: false } }), true);
+  assert.equal(pa.writeBlocked({ readonly: new Set(), core: new Set() }, 'content'), false);
+});
+
+test('split mounts decode the segment: encoded or upper-case segments are gated, undecodable ones fail closed', async () => {
+  const db = fixture();
+  group(db, 'desk', 'w1', { members: ['ann'], readonly: ['content', 'widgets'] });
+  const rev = pa.writeGate('/api/revisions', { db });
+  const lib = pa.writeGate('/api/library-folders', { db });
+  assert.equal((await run(rev, editor({ path: '/%63ontent/x/y/restore' }))).body.area, 'content');
+  assert.equal((await run(lib, editor({ path: '/%77idget/folders' }))).body.area, 'widgets');
+  assert.equal((await run(rev, editor({ path: '/Content/x/y/restore' }))).body.area, 'content');
+  assert.equal(pa.writeAreaFor('/api/revisions', '/%E0%A4%A/x'), '*');
+  assert.equal((await run(rev, editor({ path: '/%E0%A4%A/x' }))).status, 403, 'undecodable: blocked when any area of the mount is');
+  assert.deepEqual(await run(rev, editor({ user: { id: 'bob' }, path: '/%E0%A4%A/x' })), { next: true }, 'nothing blocked for bob');
+});
+
+test('/api/ai/private: translations belong to Slides, a screen language to the Screens home, the rest is open', async () => {
+  const db = fixture();
+  group(db, 'desk', 'w1', { members: ['ann'], readonly: ['slides', 'dashboard'] });
+  assert.equal(pa.WRITE_UNGATED['/api/ai/private'], undefined);
+  const ai = pa.writeGate('/api/ai/private', { db });
+  assert.equal((await run(ai, editor({ path: '/translations/x/approve' }))).body.area, 'slides');
+  assert.equal((await run(ai, editor({ method: 'DELETE', path: '/translations/x' }))).body.area, 'slides');
+  assert.equal((await run(ai, editor({ path: '/translate' }))).body.area, 'slides');
+  assert.equal((await run(ai, editor({ method: 'PUT', path: '/screens/d1' }))).body.area, 'dashboard');
+  assert.deepEqual(await run(ai, editor({ path: '/starter' })), { next: true });
+  assert.deepEqual(await run(ai, editor({ method: 'PUT', path: '/settings' })), { next: true });
+});
+
+test('read-only POSTs (live view, previews, checks) pass the gate; real writes nearby do not', async () => {
+  const db = fixture();
+  group(db, 'desk', 'w1', { members: ['ann'], readonly: ['dashboard', 'content', 'widgets', 'playlists', 'accessibility'] });
+  const cases = [
+    ['/api/devices', '/d1/live/webrtc', '/d1/reboot'],
+    ['/api/content', '/c1/bundle-preview', '/c1/rename'],
+    ['/api/widgets', '/preview', '/'],
+    ['/api/widgets', '/preview-session/', '/w1'],
+    ['/api/widgets', '/cloud-doc/check', '/cloud-doc'],
+    ['/api/playlists', '/smart-preview', '/p1/items'],
+    ['/api/accessibility', '/check/sign', '/check'],
+  ];
+  for (const [mount, read, write] of cases) {
+    const gate = pa.writeGate(mount, { db });
+    assert.deepEqual(await run(gate, editor({ path: read })), { next: true }, `${mount}${read}`);
+    assert.equal((await run(gate, editor({ path: write }))).status, 403, `${mount}${write}`);
+    assert.equal((await run(gate, editor({ method: 'PUT', path: read }))).status, 403, `PUT ${mount}${read} is a write`);
+  }
+  // Anchored: nothing before or after the read path matches.
+  for (const p of ['/preview/../x', '/foo/preview', '/preview/x', '/xpreview']) {
+    assert.equal(pa.isReadPost('/api/widgets', 'POST', p), false, p);
+  }
+  assert.equal(pa.isReadPost('/api/devices', 'POST', '/a/b/live/webrtc'), false);
+  assert.equal(pa.isReadPost('/api/playlists', 'POST', '/smart-preview/x'), false);
+});

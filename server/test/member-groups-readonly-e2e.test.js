@@ -223,3 +223,24 @@ test('the dashboard socket: commands and remote control are refused with area_re
     ed.close(); own.close(); staff.close();
   }
 });
+
+test('the workspace import (app-level, outside writeGate) is refused when an area it writes is view only', async () => {
+  const importAs = async (jwt, ip) => {
+    const form = new FormData();
+    form.append('file', new Blob([Buffer.from('not a zip')]), 'export.zip');
+    const r = await fetch(BASE + '/api/status/import', { method: 'POST', headers: { Authorization: 'Bearer ' + jwt, 'X-Forwarded-For': ip }, body: form });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  const g = await api('PUT', '/api/member-groups/' + U.group, { readonly_pages: ['playlists'], hidden_pages: [] }, U.owner.jwt);
+  assert.equal(g.status, 200, JSON.stringify(g.body));
+  const blocked = await importAs(U.editor.jwt, '198.51.100.71');
+  assert.deepEqual(blocked, { status: 403, body: { error: 'This area is view-only for you.', code: 'area_read_only', area: 'playlists' } });
+  // An editor in no group gets past the auth step (the garbage archive is then refused on its own).
+  const free = await register('ro-free', '203.0.113.86');
+  await joinA(free, 'workspace_editor');
+  const passed = await importAs(free.jwt, '198.51.100.72');
+  assert.ok(passed.status !== 401 && passed.status !== 403, JSON.stringify(passed));
+  // Platform staff in the group are not affected either.
+  const staff = await importAs(U.staff.jwt, '198.51.100.73');
+  assert.ok(!(staff.body && staff.body.code === 'area_read_only'), JSON.stringify(staff));
+});
