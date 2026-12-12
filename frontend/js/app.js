@@ -68,7 +68,7 @@ import { t, tn } from './i18n.js';
 import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
-import { hiddenPageForHash, syncHiddenNav, mixerAvailable, homeHashFor } from './lib/hidden-pages.js';
+import { hiddenPageForHash, hiddenPageForAddress, syncHiddenNav, mixerAvailable, homeHashFor } from './lib/hidden-pages.js';
 import * as simpleHome from './views/simple-home.js';
 import { installPlanNudges, updateTrialBanner } from './components/plan-nudges.js';
 import { maybeShowFeedbackPrompt, openFeedback } from './components/feedback-prompt.js';
@@ -416,8 +416,8 @@ async function refreshCurrentUser() {
     // Member groups: the page that was already starting may still be loading its data, and a late
     // render of it would land on top of the redirect. Start clean on the person's home instead; the
     // account is cached now, so the first route() after the reload already knows the page is hidden.
-    else if (hiddenPageForHash(fresh, hash)) {
-      history.replaceState(null, '', window.location.pathname + homeHashFor(fresh));
+    else if (hiddenPageForAddress(fresh, hash, { simple: isSimpleMode() })) {
+      history.replaceState(null, '', window.location.pathname + homeHashFor(fresh, { simple: isSimpleMode() }));
       window.location.reload();
     }
     else if (currentView === mixer && !mixerAvailable(fresh)) route();
@@ -730,6 +730,12 @@ function route() {
    * routes; every other page — a bookmark, a link from Help — opens with the full shell as before.
    */
   if (isSimpleMode() && simpleHome.isSimpleRoute(hash)) {
+    // Member groups: a Simple task counts as the page that owns its work (lib/hidden-pages.js
+    // simpleTaskPage). A hidden one opens the Simple home; the home itself is never hidden.
+    if (hiddenPageForAddress(getCurrentUser(), hash, { simple: true })) {
+      history.replaceState(null, '', window.location.pathname + '#/');
+      hash = '#/';
+    }
     document.documentElement.classList.remove('nav-pending');
     sidebar.style.display = 'none';
     if (mainWrapper) mainWrapper.style.marginLeft = '0';
@@ -765,8 +771,11 @@ function route() {
   // #/billing below, so the back button does not loop into the guard.
   if (hiddenPageForHash(getCurrentUser(), hash)) {
     // A member group can hide the Screens home itself: then home is the first page they can see.
-    const home = homeHashFor(getCurrentUser());
+    // In Simple view home is always the Simple home, which draws itself without the hidden parts.
+    const simple = isSimpleMode();
+    const home = homeHashFor(getCurrentUser(), { simple });
     history.replaceState(null, '', window.location.pathname + home);
+    if (simple) return route();
     hash = home;
   }
 

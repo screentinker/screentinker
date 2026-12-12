@@ -30,6 +30,7 @@
     <string name="uploading">%1$d फ़ाइल अपलोड हो रही हैं…</string>
     <string name="share_sign_in_first">पहले साइन इन करें, फिर अपनी फ़ोटो दोबारा शेयर करें।</string>
     <string name="share_failed">अपलोड विफल रहा: %1$s</string>
+    <string name="share_uploads_hidden">इस वर्कस्पेस में आपके लिए अपलोड बंद है। किसी वर्कस्पेस एडमिन से पूछें।</string>
     <string name="offline">आपके सर्वर तक नहीं पहुँचा जा सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।</string>
     <string name="retry">फिर से कोशिश करें</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

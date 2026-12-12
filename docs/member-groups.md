@@ -53,6 +53,28 @@ Per-area edit rights are the roles part of #1153.
 
 API tokens are not people and are never affected. Screens never are either.
 
+## Simple view and the Manager app
+
+The Simple view (and so the ScreenTinker Manager app, which is the Simple view in an app) follows the
+same groups. Each Simple task counts as the page that owns its work (`SIMPLE_TASKS` in
+`frontend/js/lib/hidden-pages.js`):
+
+| Simple task | Page |
+| --- | --- |
+| Change what's on a screen | `playlists` |
+| Upload photos, Import | `content` |
+| Make a sign, Set up with AI, Brand | `slides` |
+| Show news headlines | `widgets` |
+| Requests | `requests` |
+| Team | `members` |
+| Share my screen, Add a screen | `dashboard` |
+| Help, Passkey | never hidden |
+
+A hidden task's tile and menu entries are not shown, and its address opens the Simple home. The Simple
+home itself is never hidden: with Screens hidden it simply has no screen list. In the Manager app,
+sharing photos from the Gallery checks `hidden_pages` first, and with Content hidden it says uploading
+is turned off instead of uploading.
+
 ## API
 
 `/api/member-groups`, JWT only, active workspace, workspace admins:

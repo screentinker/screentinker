@@ -30,6 +30,7 @@
     <string name="uploading">Téléversement de %1$d fichier(s)…</string>
     <string name="share_sign_in_first">Connectez-vous d\'abord, puis partagez à nouveau vos photos.</string>
     <string name="share_failed">Échec du téléversement : %1$s</string>
+    <string name="share_uploads_hidden">L\'envoi est désactivé pour vous dans cet espace de travail. Demandez à un administrateur de l\'espace de travail.</string>
     <string name="offline">Impossible de joindre votre serveur. Vérifiez votre connexion et réessayez.</string>
     <string name="retry">Réessayer</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

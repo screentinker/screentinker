@@ -30,6 +30,7 @@
     <string name="uploading">%1$d Datei(en) werden hochgeladen…</string>
     <string name="share_sign_in_first">Melden Sie sich zuerst an und teilen Sie Ihre Fotos dann erneut.</string>
     <string name="share_failed">Hochladen fehlgeschlagen: %1$s</string>
+    <string name="share_uploads_hidden">Hochladen ist für Sie in diesem Arbeitsbereich ausgeschaltet. Fragen Sie einen Administrator des Arbeitsbereichs.</string>
     <string name="offline">Ihr Server ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.</string>
     <string name="retry">Erneut versuchen</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

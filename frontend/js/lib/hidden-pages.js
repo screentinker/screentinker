@@ -55,9 +55,63 @@ const FALLBACK_HOMES = [
   ['layouts', '#/layouts'], ['templates', '#/templates'], ['widgets', '#/widgets'], ['reports', '#/reports'],
 ];
 
+/*
+ * The Simple view (views/simple-home.js, and the whole Manager app) has its own task routes. Each
+ * counts as the page that owns that work, so a member group hides it in Simple view too. Help and
+ * Passkey are personal and never hidden. In Simple view #/ is the Simple home and is never hidden:
+ * hiding Screens takes the screen list and Share off it instead (simple-home.js).
+ */
+const SIMPLE_TASKS = [
+  ['#/simple/change', 'playlists'],
+  ['#/simple/upload', 'content'],
+  ['#/simple/import', 'content'],
+  ['#/simple/sign', 'slides'],
+  ['#/simple/ai-setup', 'slides'],
+  ['#/simple/brand', 'slides'],
+  ['#/simple/news', 'widgets'],
+  ['#/simple/requests', 'requests'],
+  ['#/simple/team', 'members'],
+  ['#/simple/share', 'dashboard'],
+];
+
+/** The page a Simple view task route belongs to, or null (home, help, passkey, not a task). */
+export function simpleTaskPage(hash) {
+  const h = String(hash || '');
+  for (const [base, page] of SIMPLE_TASKS) {
+    if (h === base || h.startsWith(base + '/') || h.startsWith(base + '?')) return page;
+  }
+  return null;
+}
+
+/**
+ * The hidden page an address opens, in either view: a Simple task by its owner page, otherwise the
+ * page from ROUTES. With `simple`, the home (#/) is never hidden.
+ */
+export function hiddenPageForAddress(user, hash, { simple = false } = {}) {
+  const task = simpleTaskPage(hash);
+  if (task) return isPageHidden(user, task) ? task : null;
+  const h = String(hash || '');
+  if (simple && (h === '' || h === '#' || h === '#/')) return null;
+  return hiddenPageForHash(user, h);
+}
+
+/*
+ * Take links to hidden pages out of a Simple view page (tiles, menu entries, buttons). A screen card
+ * stays, without its link; an "import" offer goes with its sentence. Safe to call again after more
+ * links were added.
+ */
+export function pruneHiddenLinks(root, user) {
+  if (!root || !user || !Array.isArray(user.hidden_pages) || !user.hidden_pages.length) return;
+  root.querySelectorAll('a[href^="#/"]').forEach((a) => {
+    if (!hiddenPageForAddress(user, a.getAttribute('href'), { simple: true })) return;
+    if (a.classList.contains('simple-screen')) { a.removeAttribute('href'); a.removeAttribute('title'); return; }
+    (a.closest('.simple-import-offer') || a).remove();
+  });
+}
+
 /** The address to send someone to instead of a hidden page: home, or the first page they can see. */
-export function homeHashFor(user) {
-  if (!isPageHidden(user, 'dashboard')) return '#/';
+export function homeHashFor(user, { simple = false } = {}) {
+  if (simple || !isPageHidden(user, 'dashboard')) return '#/';
   for (const [page, hash] of FALLBACK_HOMES) if (!isPageHidden(user, page)) return hash;
   return '#/help';
 }
