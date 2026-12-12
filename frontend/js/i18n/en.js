@@ -9847,6 +9847,8 @@ export default {
   'campaign.step_secs': '{n} s',
   'campaign.forecast_steps': 'Layouts and items, in order',
   'campaign.forecast_fallback_items': 'Simplified version (older players)',
+  'simple.zone.playlist_desc': 'What {screen} shows in its {zone} zone. Made by the Simple view; the other zones keep the shared playlist.',
+  'campaign.forecast_zone_list': 'This screen\'s player cannot switch layouts, but this playlist is a single layout, so it plays that layout with every zone, as a normal layout playlist.',
   'campaign.forecast_fallback': 'This screen\'s player cannot switch layouts, so it plays the simplified version of this playlist: the full-screen items and each layout\'s main zone, full screen.',
   // 3.0: screen share on display-link mirrors
   'device.mirror.now_playing': 'Mirroring {source}: playing {playlist}',

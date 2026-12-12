@@ -170,7 +170,84 @@ function usersOfPlaylist(db, playlistId) {
   } catch (_) { return []; }
 }
 
+/** The name of the playlist a screen gets for its own main zone (the Simple view's Replace). */
+function ownZonePlaylistName(deviceName, zoneName) {
+  return `${deviceName || 'Screen'} \u00b7 ${zoneName || 'Main'}`;
+}
+
+/**
+ * Is `playlistId` this screen's OWN zone playlist, made by the Simple view for `zone` and used by
+ * nothing else? Only then may Replace empty it and refill it. A playlist someone chose for the zone
+ * in the dashboard, or one another screen, a group or a schedule uses, is never edited.
+ */
+function isOwnZonePlaylist(db, playlistId, device, zone) {
+  const p = db.prepare('SELECT id, name, workspace_id, layout_id FROM playlists WHERE id = ?').get(playlistId);
+  if (!p || p.workspace_id !== device.workspace_id || p.layout_id) return false;
+  if (p.name !== ownZonePlaylistName(device.name, zone.name)) return false;
+  const users = usersOfPlaylist(db, playlistId);
+  if (users.some((u) => !(u.target_type === 'device' && u.target_id === device.id))) return false;
+  // Any other use makes it shared. A table missing from a bare fixture counts as no use.
+  const used = (stmt) => { try { return !!stmt().get(playlistId); } catch (_) { return false; } };
+  if (used(() => db.prepare('SELECT 1 FROM devices WHERE playlist_id = ?'))) return false;
+  if (used(() => db.prepare('SELECT 1 FROM device_groups WHERE playlist_id = ?'))) return false;
+  if (used(() => db.prepare('SELECT 1 FROM schedules WHERE playlist_id = ?'))) return false;
+  if (used(() => db.prepare('SELECT 1 FROM playlist_items WHERE child_playlist_id = ?'))) return false;
+  if (used(() => db.prepare('SELECT 1 FROM playlist_item_zone_sources WHERE playlist_id = ?'))) return false;
+  return true;
+}
+
+/**
+ * The main zone of the layout this screen plays right now, for the Simple view and the Manager app:
+ * "replace the pictures" changes that zone only, through this screen's own zone override, and the
+ * other zones (and every other screen on the same playlist) stay as they are.
+ *
+ * Reads the screen's real payload, so it is the layout the screen actually shows: its playlist's,
+ * its own, a schedule's, or a campaign that is one layout. { reason } when there is no such zone:
+ * 'wall', 'head_office', 'synced' (a synced group plays group rows only), 'no_layout', 'one_zone'
+ * (a single zone is the whole screen: the ordinary Replace is right there).
+ */
+function mainZoneForDevice(db, deviceId) {
+  const device = db.prepare('SELECT id, name, workspace_id, wall_id FROM devices WHERE id = ?').get(deviceId);
+  if (!device) return null;
+  if (device.wall_id) return { reason: 'wall' };
+  try { if (require('./corporate/guard').activeMandateFor(db, device.id)) return { reason: 'head_office' }; } catch (_) { /* no corporate tables */ }
+  const p = require('../ws/deviceSocket').buildPlaylistPayloadUnchecked(deviceId, { forecast: true });
+  if (!p) return { reason: 'no_layout' };
+  if (p.group_sync) return { reason: 'synced' };
+  let layoutId = p.layout && p.layout.id;
+  let current = null;
+  const steps = p.campaign && Array.isArray(p.campaign.steps) ? p.campaign.steps : null;
+  if (!layoutId && steps) {
+    const one = require('./campaign').singleLayoutStep(p.campaign);
+    if (one) layoutId = one.layout_id;
+  }
+  if (!layoutId) return { reason: 'no_layout' };
+  const layout = require('./playlist-layout').loadLayout(db, layoutId);
+  if (!layout || layout.zones.length < 2) return { reason: 'one_zone' };
+  const main = require('./playlist-layout').mainZone(layout.zones);
+  if (steps && !(p.layout && p.layout.id === layoutId)) {
+    const step = steps.find((s) => s && s.type === 'layout' && s.layout_id === layoutId);
+    current = step && step.zones ? step.zones[main.id] || [] : [];
+  } else {
+    current = (p.assignments || []).filter((a) => a && a.zone_id === main.id);
+  }
+  const row = listFor(db, 'device', device.id).find((r) => r.zone_id === main.id) || null;
+  return {
+    layout_id: layout.id,
+    layout_name: layout.name,
+    zone: { id: main.id, name: main.name },
+    own_name: ownZonePlaylistName(device.name, main.name),
+    override: row ? { playlist_id: row.playlist_id, playlist_name: row.playlist_name, own: isOwnZonePlaylist(db, row.playlist_id, device, main) } : null,
+    // What the zone plays now, so "add" can start from it: content and widgets only.
+    current: current.filter((a) => a && (a.content_id || a.widget_id)).map((a) => ({
+      ...(a.content_id ? { content_id: a.content_id } : { widget_id: a.widget_id }),
+      ...(a.duration_sec ? { duration_sec: a.duration_sec } : {}),
+    })),
+  };
+}
+
 module.exports = {
+  ownZonePlaylistName, isOwnZonePlaylist, mainZoneForDevice,
   TARGETS, forDevice, zoneItems, itemsForDevice, applyToAssignments, refusal, listFor, set, clear,
   devicesForTarget, devicesUsingPlaylist, usersOfPlaylist,
 };

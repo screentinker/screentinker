@@ -6434,7 +6434,13 @@
          * BrightSign, Vega and iOS shells two overlapping stages with video during the fade are still
          * unverified, so those players play the documented fallback instead.
          */
-        if (!shell || campaignOnWebos()) caps.push('layout.campaign');
+        // ⚠️ The SAME rule as campaignSupported(), which decides whether this page RUNS a campaign:
+        // a plain browser, or the webOS shell from webOS 5. `shell` above is the screen-share rule, which
+        // counts the iOS app as a plain browser, so iOS declared campaigns it then refused to run and
+        // the dashboard said it played the whole campaign. Inline, because tests run this on its own.
+        const campaignOk = !(typeof ON_BRIGHTSIGN !== 'undefined' && ON_BRIGHTSIGN)
+          && (!(typeof HOST !== 'undefined' && !!HOST) || campaignOnWebos());
+        if (campaignOk) caps.push('layout.campaign');
       } catch (e) { /* not declared */ }
       if (typeof triggerStats === 'object' && triggerStats.listeners && triggerStats.listeners.http) {
         caps.push('trigger.http');

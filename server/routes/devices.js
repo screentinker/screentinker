@@ -964,6 +964,20 @@ router.get('/:id/zone-overrides', (req, res) => {
   res.json({ overrides: own, from_groups: inherited });
 });
 
+/*
+ * The main zone of the layout this screen plays, for the Simple view's "replace the pictures"
+ * (lib/zone-overrides.js mainZoneForDevice): that zone changes through this screen's own zone
+ * playlist, and the rest of the layout stays. { reason } when there is no such zone.
+ */
+router.get('/:id/main-zone', (req, res) => {
+  const r = reachableDevice(req, res, 'ids');
+  if (!r) return;
+  let out = null;
+  try { out = require('../lib/zone-overrides').mainZoneForDevice(db, req.params.id); } catch (e) { out = { reason: 'error' }; }
+  if (!out) return res.status(404).json({ error: 'Device not found' });
+  res.json(out);
+});
+
 router.put('/:id/zone-overrides/:zoneId', (req, res) => {
   const device = checkDeviceOwnership(req, res);
   if (!device) return;

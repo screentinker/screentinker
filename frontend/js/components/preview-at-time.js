@@ -217,6 +217,7 @@ export function mountPreviewAtTime(host, device) {
       return `<li class="${s.plays ? 'pat-on' : 'pat-off'}"><span class="pat-mark" aria-hidden="true">${s.plays ? '&#10003;' : '&#10005;'}</span><span class="pat-item-name">${esc(what)}</span> <span class="pat-muted">${esc(reason)}${s.duration_sec ? ' · ' + esc(t('campaign.step_secs', { n: s.duration_sec })) : ''}</span></li>`;
     }).join('') : '';
     if (sim.campaign && sim.campaign.fallback) notes.push(t('campaign.forecast_fallback'));
+    if (sim.campaign && sim.campaign.zone_list) notes.push(t('campaign.forecast_zone_list'));
     const triggers = (sim.triggers || []).map((tr) => `<li>${esc(tr.name || t('forecast.unnamed'))}${tr.kind === 'emergency' ? ` <span class="pat-badge">${esc(t('forecast.trigger_emergency'))}</span>` : ''}</li>`).join('');
 
     $('#patExplain').innerHTML = `
