@@ -273,6 +273,47 @@ esac`);
     git('checkout', '--', 'VERSION');
     assert.equal(head(), 'v1.1.0');
   });
+
+  /*
+   * #1171: once the new release is up, the updater runs the release's own
+   * scripts/lib/player-packages.sh (build, then fetch <tag>), as the app user, the same step
+   * scripts/upgrade.sh runs. A failure there is reported and never fails or rolls back the upgrade.
+   */
+  test('a release that carries player-packages.sh gets its player packages, after it is up', () => {
+    const g = (...a) => execFileSync('git', ['-C', app, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a]);
+    const log = path.join(state, 'players.log');
+    const lib = (exit) => `#!/bin/sh\necho "$(id -un) $* running=$(cat '${state}/running')" >> '${log}'\nexit ${exit}\n`;
+    for (const [v, exit] of [['1.3.0', 0], ['1.4.0', 1]]) {
+      fs.writeFileSync(path.join(app, 'VERSION'), `${v}\n`);
+      fs.mkdirSync(path.join(app, 'scripts', 'lib'), { recursive: true });
+      fs.writeFileSync(path.join(app, 'scripts', 'lib', 'player-packages.sh'), lib(exit));
+      g('add', '-A'); g('commit', '-qm', v); g('tag', `v${v}`);
+    }
+    g('checkout', '-q', 'v1.1.0');
+
+    request(env.UPDATER_REQUEST_DIR, '1.3.0');
+    let r = run(env);
+    assert.equal(r.status_json.state, 'done', r.status_json.message);
+    assert.match(r.status_json.message, /Player packages updated/);
+    const me = os.userInfo().username;
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'),
+      [`${me} build running=1.3.0`, `${me} fetch v1.3.0 running=1.3.0`], 'build then fetch, as the app user, once v1.3.0 answers');
+
+    fs.rmSync(log);
+    request(env.UPDATER_REQUEST_DIR, '1.4.0');
+    r = run(env);
+    assert.equal(r.status_json.state, 'done', 'a player package failure never fails the upgrade: ' + r.status_json.message);
+    assert.match(r.status_json.message, /not all updated/);
+    assert.equal(head(), 'v1.4.0', 'and never rolls it back');
+
+    fs.rmSync(log);
+    g('checkout', '-q', 'v1.3.0'); fs.writeFileSync(path.join(state, 'running'), '1.3.0');
+    request(env.UPDATER_REQUEST_DIR, '1.4.0');
+    r = run({ ...env, UPGRADE_SKIP_PLAYERS: '1' });
+    assert.equal(r.status_json.state, 'done', r.status_json.message);
+    assert.match(r.status_json.message, /left as they are/);
+    assert.ok(!fs.existsSync(log), 'UPGRADE_SKIP_PLAYERS=1 runs nothing');
+  });
 });
 
 /* ------------------------------------------------------------------ 3. docker sidecar */

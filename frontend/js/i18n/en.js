@@ -493,6 +493,7 @@ export default {
   'admin.update_state_install': 'Installing...',
   'admin.update_state_restart': 'Restarting the server...',
   'admin.update_state_verify': 'Checking the new version...',
+  'admin.update_state_players': 'Updating the player packages...',
   'admin.update_state_rollback': 'Rolling back...',
   'wall.no_playlist': 'No playlist',
   'wall.playlist': 'Playlist',

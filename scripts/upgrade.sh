@@ -412,93 +412,22 @@ if [ "$NATIVE_DRIVER" = 1 ]; then
   echo "==> Database driver loads"
 fi
 
-# #634: build the native Raspberry Pi player for the release just checked out, so /download/pi
-# serves it. The .deb is not in git (native/dist/ is ignored), so a git install never had one and
-# `raspberry-pi-setup.sh --native` got a 404. Best effort: the server runs fine without it.
-STEP="building the Raspberry Pi player package"
-if command -v dpkg-deb >/dev/null 2>&1 && command -v rsync >/dev/null 2>&1; then
-  if PI_DEB="$(native/packaging/linux/build-deb.sh 2>&1 | tail -1)" && [ -s "$PI_DEB" ]; then
-    echo "==> Raspberry Pi player package: ${PI_DEB#"$PWD"/}"
-  else
-    echo "WARNING: could not build the Raspberry Pi player package; /download/pi will not offer it." >&2
-  fi
+# #634: the player packages /download/* offers: the Raspberry Pi .deb built from this checkout, and
+# the packages attached to the GitHub release (APK, webOS, Tizen, installers), checksum-verified.
+# scripts/lib/player-packages.sh does both; the admin "Update Now" updater runs the same script
+# (#1171). Best effort: the server runs fine without them, so nothing here fails the upgrade.
+# UPGRADE_SKIP_PLAYERS=1 leaves every downloaded package as it is (e.g. to stage the APK by hand).
+if [ ! -f scripts/lib/player-packages.sh ]; then
+  echo "NOTE: $TARGET predates scripts/lib/player-packages.sh; player packages left as they are." >&2
 else
-  echo "NOTE: dpkg-deb or rsync is missing, so the Raspberry Pi player package was not built (/download/pi)." >&2
-fi
-
-# #634: the player packages the release carries (the signed Android APK and its version sidecar, the
-# webOS .ipk, the Tizen .wgt, and the Windows/macOS/Pi installers when attached), into the places the
-# server serves them from: the checkout root, as in the release tarball, and native/dist/. Before,
-# only a tarball install had them, and everyone else copied them in by hand.
-#   - Each file is checked against the SHA-256 the release publishes, then moved into place; a file
-#     it replaces is kept beside it as <name>.bak-pre-<tag>.
-#   - The APK and its .version move together: a sidecar newer than the APK puts screens in a
-#     reinstall loop, so the sidecar is only written when the APK is.
-#   - A copy an operator keeps in DATA_DIR still wins (it is searched first), so a pinned APK stays.
-#   - UPGRADE_SKIP_PLAYERS=1 leaves every package as it is (e.g. to stage the APK by hand).
-#   - Best effort: no network, no release, or a bad file warns and never fails the upgrade.
-fetch_players() {
-  local repo json list name dest digest url tmp apk_state=none
-  repo="${UPGRADE_RELEASE_REPO:-$(git remote get-url origin 2>/dev/null \
-    | sed -nE 's#^(https://github\.com/|git@github\.com:)##p' | sed -E 's#/$##; s#\.git$##' \
-    | grep -E '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || true)}"
-  repo="${repo:-screentinker/screentinker}"
-  json="$(curl -fsSL --retry 2 -H 'Accept: application/vnd.github+json' \
-    "https://api.github.com/repos/$repo/releases/tags/$TARGET")" || { echo "WARNING: could not read release $TARGET from $repo" >&2; return 0; }
-  # name<TAB>destination<TAB>sha256:digest<TAB>url, the APK first so its sidecar can follow it.
-  list="$(printf '%s' "$json" | node -e '
-    let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-      const root = new Set(["ScreenTinker.apk", "ScreenTinker.apk.version", "ScreenTinker.ipk", "com.lg.app.signage.ipk", "ScreenTinker.wgt"]);
-      const dist = /^(screentinker-pi_[^/]+_all\.deb|ScreenTinker-Setup-[^/]+\.exe|ScreenTinker-[^/]+\.dmg)$/;
-      const rank = (n) => (n === "ScreenTinker.apk" ? 0 : n === "ScreenTinker.apk.version" ? 1 : 2);
-      const out = (JSON.parse(s).assets || [])
-        .filter((a) => /^sha256:[0-9a-f]{64}$/.test(a.digest || "") && (root.has(a.name) || dist.test(a.name)))
-        .sort((a, b) => rank(a.name) - rank(b.name))
-        .map((a) => [a.name, root.has(a.name) ? a.name : "native/dist/" + a.name, a.digest, a.browser_download_url].join("\t"));
-      process.stdout.write(out.join("\n"));
-    });')" || { echo "WARNING: could not read the asset list of $TARGET" >&2; return 0; }
-  if [ -z "$list" ]; then echo "==> Player packages: none attached to $TARGET yet"; return 0; fi
-  echo "==> Player packages from $repo $TARGET"
-  while IFS=$'\t' read -r name dest digest url; do
-    if [ "$name" = ScreenTinker.apk.version ] && [ "$apk_state" = failed ]; then
-      echo "    $name: kept, because the APK was not replaced" >&2; continue
-    fi
-    # The Pi package built above is the same release; keep it rather than swap it for a download.
-    case "$name" in *.deb) [ -s "$dest" ] && { echo "    $name: built above"; continue; } ;; esac
-    if ! mkdir -p "$(dirname "$dest")"; then
-      echo "WARNING: cannot write $(dirname "$dest"); $name not updated" >&2
-      [ "$name" = ScreenTinker.apk ] && apk_state=failed; continue
-    fi
-    tmp="$dest.new"
-    if ! curl -fsSL --retry 3 -o "$tmp" "$url"; then
-      rm -f "$tmp"; echo "WARNING: could not download $name; kept the current one" >&2
-      [ "$name" = ScreenTinker.apk ] && apk_state=failed; continue
-    fi
-    if [ "sha256:$(sha256sum "$tmp" | cut -d' ' -f1)" != "$digest" ]; then
-      rm -f "$tmp"; echo "WARNING: $name does not match the release checksum; kept the current one" >&2
-      [ "$name" = ScreenTinker.apk ] && apk_state=failed; continue
-    fi
-    if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
-      rm -f "$tmp"; echo "    $name: already current"; continue
-    fi
-    if [ -f "$dest" ] && ! cp -p "$dest" "$dest.bak-pre-$TARGET"; then
-      rm -f "$tmp"; echo "WARNING: could not back up $dest; $name not updated" >&2
-      [ "$name" = ScreenTinker.apk ] && apk_state=failed; continue
-    fi
-    if ! mv -f "$tmp" "$dest"; then
-      rm -f "$tmp"; echo "WARNING: could not put $name in place; kept the current one" >&2
-      [ "$name" = ScreenTinker.apk ] && apk_state=failed; continue
-    fi
-    echo "    $name -> $dest"
-  done <<< "$list"
-}
+STEP="building the Raspberry Pi player package"
+sh scripts/lib/player-packages.sh build || true
 STEP="downloading the player packages for $TARGET"
 if [ "${UPGRADE_SKIP_PLAYERS:-0}" = 1 ]; then
   echo "==> Player packages: left as they are (UPGRADE_SKIP_PLAYERS=1)"
-elif ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
-  echo "NOTE: curl or sha256sum is missing, so the player packages for $TARGET were not downloaded." >&2
 else
-  fetch_players
+  sh scripts/lib/player-packages.sh fetch "$TARGET" || true
+fi
 fi
 
 # ⚠️ A PACKAGE IN DATA_DIR PINS ITS FAMILY (lib/package-cache.js: the first directory holding ANY

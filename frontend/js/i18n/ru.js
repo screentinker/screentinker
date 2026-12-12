@@ -538,6 +538,7 @@ export default {
   'admin.update_state_install': "Установка...",
   'admin.update_state_restart': "Перезапуск сервера...",
   'admin.update_state_verify': "Проверка новой версии...",
+  'admin.update_state_players': "Обновление пакетов плеера...",
   'admin.update_state_rollback': "Откат...",
   'wall.no_playlist': "Нет плейлиста",
   'wall.playlist': "Плейлист",
