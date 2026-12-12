@@ -159,7 +159,7 @@
 .lib-page-btn { min-width: 40px; height: 40px; padding: 0 8px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-primary); font: inherit; cursor: pointer; }
 .lib-page-btn:hover:not(:disabled) { border-color: var(--border-light); }
 .lib-page-btn.is-current { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.lib-page-btn:disabled { opacity: .4; cursor: default; }
+.lib-page-btn:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .lib-page-gap { padding: 0 4px; }
 .lib-state { padding: 48px 24px; text-align: center; color: var(--text-secondary); border: 1px dashed var(--border); border-radius: var(--radius-lg); }
 .lib-state h2 { margin: 0 0 8px; font-size: 18px; color: var(--text-primary); }
@@ -328,7 +328,6 @@
   .lib *, .lib-dialog *, .lib-tray * { transition: none !important; animation: none !important; }
 }
 .lib-gs:not(:empty) { margin-bottom: 24px; }
-.lib-insp-save .btn:disabled, .lib-dialog-actions .btn:disabled { opacity: .45; cursor: default; filter: grayscale(.4); }
 @container libmain (max-width: 640px) { .lib-col-type { display: none; } }
 .lib-col-name { min-width: 200px; }
 .lib-nav-folders-btn { display: none; }
