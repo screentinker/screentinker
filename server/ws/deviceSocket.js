@@ -1356,6 +1356,44 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   const group_sync = wall_config || overrideNow || hookNow ? null : resolveGroupSync(device, deviceId);
 
   /*
+   * PLAYLIST PER ZONE ON AN OLDER PLAYER (lib/campaign.js singleLayoutStep). A player that does not
+   * declare layout.campaign gets THE FALLBACK in `assignments`: each layout's main zone, full screen.
+   * When the campaign is just one layout whose zones each play their own items, that is exactly a
+   * plain layout playlist, which every player with zones has played for years: so it gets the layout
+   * and every zone's items, tagged with their zone, instead. Nothing new on the player. Not when the
+   * screen already has a layout of its own, on a wall or in a synced group (one shared item clock),
+   * or under head office, an emergency or an automation hook. The zone overrides below apply to it.
+   */
+  if (!layout && !wall_config && !group_sync && !overrideNow && !hookNow && !corporateSource
+      && device?.playlist_id && !capsLib.supports(device, 'layout.campaign') && capsLib.supports(device, 'playback.zones')) {
+    try {
+      const raw = (db.prepare('SELECT published_campaign FROM playlists WHERE id = ?').get(device.playlist_id) || {}).published_campaign;
+      const one = raw ? require('../lib/campaign').singleLayoutStep(JSON.parse(raw)) : null;
+      const l = one ? require('../lib/playlist-layout').layoutForPayload(db, one.layout_id, require('../lib/layout-variants').canvasVariant(device)) : null;
+      if (l && l.zones.length) {
+        let items = [];
+        for (const z of l.zones) {
+          const list = Array.isArray(one.zones[z.id]) ? one.zones[z.id] : [];
+          for (const it of list) if (it && typeof it === 'object') items.push({ ...it, zone_id: z.id });
+        }
+        if (device.workspace_id) {
+          try { items = require('../lib/sign-translate').applyScreenLanguage(db, deviceId, device.workspace_id, items); } catch (_) { /* as published */ }
+        }
+        refreshWidgetRevs(items, deviceId);
+        refreshContentRevs(items);   // re-stamps a.mime_type, so strip live AFTER it
+        items = dropLiveIfUnsupported(items, baseSink);
+        if (items.length) {
+          items.forEach((x, i) => { x.sort_order = i; });
+          layout = l;
+          assignments = items;
+        }
+      }
+    } catch (e) {
+      console.warn(`[campaign] zone list for an older player skipped for ${deviceId}: ${e && e.message}`);
+    }
+  }
+
+  /*
    * #1094 ZONE OVERRIDES (lib/zone-overrides.js): this screen's or its groups' own playlist in one
    * zone of the layout. Never under head office, an emergency, a CAP alert, an automation hook or a
    * wall, which decide the whole screen. In a synced group only group rows apply, so every member

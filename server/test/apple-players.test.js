@@ -164,6 +164,43 @@ test('on iOS the player withdraws audio.volume from its own declaration', () => 
   assert.ok(run(true).includes('audio.mute'), 'mute works on iOS');
 });
 
+test('a player declares layout.campaign exactly when it would run one (the iOS app does not)', () => {
+  // The declaration and campaignSupported() (which decides whether the page RUNS a campaign) must
+  // agree: iOS used to declare it through the screen-share rule, then play the fallback anyway,
+  // while the dashboard said it played the whole campaign.
+  const src = bodyOf(PLAYER, 'declaredCapabilities');
+  const extra = `${bodyOf(PLAYER, 'campaignOnWebos')}\n${bodyOf(PLAYER, 'campaignSupported')}`;
+  const run = ({ ios = false, host = null, brightsign = false, ua = '' }) => {
+    const sandbox = {
+      console: { log() {}, warn() {} },
+      navigator: { userAgent: ua },
+      document: { createElement: () => ({ getContext: () => ({}), toDataURL: () => 'data:,' }) },
+      BS: null,
+      swRegistrationFailed: false,
+    };
+    sandbox.window = sandbox;
+    if (ios) sandbox.onIOS = () => true;
+    if (host) sandbox.HOST = host;
+    if (brightsign) sandbox.ON_BRIGHTSIGN = true;
+    vm.createContext(sandbox);
+    vm.runInContext(`function transitionRuntimeReady() { return false; }\n${extra}\n${src}\nvar __out = declaredCapabilities(); var __runs = campaignSupported();`, sandbox);
+    return { declares: sandbox.__out.includes('layout.campaign'), runs: sandbox.__runs };
+  };
+  const cases = {
+    browser: [{}, true],
+    ios_app: [{ ios: true, host: { platform: 'ios' } }, false],
+    webos5: [{ host: { platform: 'webos' }, ua: 'Mozilla/5.0 Chrome/68.0' }, true],
+    webos4: [{ host: { platform: 'webos' }, ua: 'Mozilla/5.0 Chrome/53.0' }, false],
+    vega: [{ host: { platform: 'vega' } }, false],
+    brightsign: [{ brightsign: true }, false],
+  };
+  for (const [name, [env, want]] of Object.entries(cases)) {
+    const r = run(env);
+    assert.equal(r.declares, want, `${name}: declares`);
+    assert.equal(r.runs, want, `${name}: runs`);
+  }
+});
+
 test('the iOS app speaks the host protocol, keeps the sign awake and autoplays', () => {
   const read = (p) => fs.readFileSync(path.join(ROOT, 'ios', p), 'utf8');
   const proto = read('ScreenTinker/Core/HostProtocol.swift');

@@ -1652,10 +1652,15 @@ function editorPlaylistPayload(playlist) {
   let campaignScreens = null;
   if (items.some((it) => it.layout_ref_id)) {
     const caps = require('../lib/player-capabilities');
+    let oneLayout = false;
+    try { oneLayout = !!require('../lib/campaign').singleLayoutStep(JSON.parse(playlist.published_campaign || 'null')); } catch (_) { oneLayout = false; }
     campaignScreens = db.prepare(`SELECT d.* FROM device_resolved_playlist r JOIN devices d ON d.id = r.device_id
                                    WHERE r.playlist_id = ? AND IFNULL(r.source, '') != 'corporate' ORDER BY d.name COLLATE NOCASE LIMIT 500`)
       .all(playlistId)
-      .map((d) => ({ id: d.id, name: d.name, full: !d.wall_id && caps.supports(d, 'layout.campaign') }));
+      .map((d) => ({ id: d.id, name: d.name, full: !d.wall_id && (caps.supports(d, 'layout.campaign')
+        // One layout and nothing else: an older player gets it as a plain layout with every zone
+        // (lib/campaign.js singleLayoutStep), unless the screen has a layout of its own.
+        || (oneLayout && !d.layout_id && caps.supports(d, 'playback.zones'))) }));
   }
   return { ...playlist, ...(campaignScreens ? { campaign_screens: campaignScreens } : {}), items: decorateEditorItems(items), item_count: items.length, display_count: displayCount, paused_count: pausedCount, layout, smart, ...(corporateSlot ? { corporate_slot: corporateSlot } : {}) };
 }
@@ -3247,3 +3252,4 @@ module.exports.publishPlaylist = publishPlaylist; // #73: shared with the agency
 module.exports.buildSnapshotItems = buildSnapshotItems;
 module.exports.emptyChildRefusal = emptyChildRefusal;
 module.exports.previewPayload = previewPayload;
+module.exports.editorPlaylistPayload = editorPlaylistPayload; // tests: which screens play the whole campaign
