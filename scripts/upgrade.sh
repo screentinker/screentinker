@@ -48,13 +48,16 @@ else
   cd "$(dirname "$0")/.."
 fi
 APP_DIR="$(pwd)"
-# The unit's name: the README's install makes screentinker.service, while scripts/install-service.sh
-# made remotedisplay.service before this change. Unset, use whichever of the two exists (screentinker first).
+# The unit's name: the README and scripts/install-service.sh make screentinker.service, the Debian 13
+# and Raspberry Pi setup scripts make screentinker-server.service, and install-service.sh made
+# remotedisplay.service before 3.x. Unset, use the first of those that exists (#1170: the setup
+# scripts' name was missing here, so an upgrade on such a machine did not find its server).
 if [ -z "${SERVICE_NAME:-}" ]; then
   SERVICE_NAME=screentinker
-  if command -v systemctl >/dev/null 2>&1 && ! systemctl cat screentinker >/dev/null 2>&1 \
-      && systemctl cat remotedisplay >/dev/null 2>&1; then
-    SERVICE_NAME=remotedisplay
+  if command -v systemctl >/dev/null 2>&1; then
+    for _unit in screentinker screentinker-server remotedisplay; do
+      if systemctl cat "$_unit" >/dev/null 2>&1; then SERVICE_NAME="$_unit"; break; fi
+    done
   fi
 fi
 # ⚠️ THE DATABASE IS NOT ALWAYS IN THE CHECKOUT. An install with DATA_DIR elsewhere (studiolab:

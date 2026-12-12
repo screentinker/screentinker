@@ -1,17 +1,20 @@
 #!/bin/bash
 # Install ScreenTinker as a systemd service
-set -e
+set -eo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SERVICE_FILE="$SCRIPT_DIR/remotedisplay.service"
+SERVICE_FILE="$SCRIPT_DIR/systemd/screentinker-server.service"
 WORKDIR="$(cd "$SCRIPT_DIR/../server" && pwd)"
 RUN_USER="${SUDO_USER:-$(id -un)}"
 # screentinker.service, the name the README, scripts/upgrade.sh and the instance updater expect.
-# This script used to create remotedisplay.service: a machine that already has that unit keeps it
-# (re-running updates it in place rather than starting a second server on the same port).
+# A machine that already has the server under another name keeps it: screentinker-server (the Debian
+# 13 / Raspberry Pi setup scripts) or remotedisplay (this script before 3.x). Re-running updates that
+# unit in place rather than starting a second server on the same port.
 if [ -z "${SERVICE_NAME:-}" ]; then
   SERVICE_NAME=screentinker
-  if ! systemctl cat screentinker >/dev/null 2>&1 && systemctl cat remotedisplay >/dev/null 2>&1; then
-    SERVICE_NAME=remotedisplay
+  if command -v systemctl >/dev/null 2>&1; then
+    for _unit in screentinker screentinker-server remotedisplay; do
+      if systemctl cat "$_unit" >/dev/null 2>&1; then SERVICE_NAME="$_unit"; break; fi
+    done
   fi
 fi
 
@@ -30,7 +33,9 @@ if [ -n "$FLOOR" ] && [ "$(printf '%s\n%s\n' "$FLOOR" "$HAVE" | sort -V | head -
 fi
 
 echo "Installing ScreenTinker service (user $RUN_USER, $WORKDIR, Node $HAVE at $NODE_BIN)..."
-sed -e "s|@USER@|$RUN_USER|" -e "s|@WORKDIR@|$WORKDIR|" -e "s|@NODE@|$NODE_BIN|" -e "s|@NAME@|$SERVICE_NAME|" "$SERVICE_FILE" \
+# The ONE copy of the unit (scripts/systemd/README.md); no extra Environment= lines here.
+UNIT_ENV="" bash "$SCRIPT_DIR/systemd/render-unit.sh" "$SERVICE_FILE" \
+  USER="$RUN_USER" WORKDIR="$WORKDIR" NODE="$NODE_BIN" NAME="$SERVICE_NAME" \
   | sudo tee "/etc/systemd/system/$SERVICE_NAME.service" >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable "$SERVICE_NAME"

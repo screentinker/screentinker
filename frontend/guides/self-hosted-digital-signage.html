@@ -108,17 +108,33 @@ node server.js</code></pre>
 
     <h2>Running as a service</h2>
     <p>Use systemd to keep the process alive across reboots. A unit file at <code>/etc/systemd/system/screentinker.service</code>:</p>
-    <pre><code>[Unit]
+    <pre><code data-unit="screentinker-server">[Unit]
 Description=ScreenTinker Digital Signage Server
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
+Type=simple
+User=screentinker
 WorkingDirectory=/opt/screentinker/server
 ExecStart=/usr/bin/node server.js
-EnvironmentFile=/opt/screentinker/.env
 Restart=always
-User=screentinker
+RestartSec=5
+# 78 = the server refused to start because Node is below engines.node (lib/node-guard.js).
+# Restarting cannot fix that, so stop instead of looping.
+RestartPreventExitStatus=78
+# No start limit on purpose: unattended, the server should keep coming back on its own.
+# A process the kernel kills for memory is usually the image converter, which offers itself first;
+# systemd's default (stop) would take the whole server down with it.
 OOMPolicy=continue
+Environment=NODE_ENV=production
+Environment=PORT=3001
+Environment=SELF_HOSTED=true
+# Optional: more settings, one KEY=value per line (see the README)
+EnvironmentFile=-/opt/screentinker/.env
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=screentinker
 
 [Install]
 WantedBy=multi-user.target</code></pre>

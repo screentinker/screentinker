@@ -428,39 +428,14 @@ fi
 # ============================================================
 if [ "$PLAYER_ONLY" = false ]; then
     log "Creating screentinker-server service..."
-    cat > /etc/systemd/system/screentinker-server.service << EOF
-[Unit]
-Description=ScreenTinker Digital Signage Server
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=${PI_USER}
-WorkingDirectory=${SCREENTINKER_DIR}/server
-ExecStart=/usr/bin/node server.js
-Restart=always
-RestartSec=5
-# 78 = refused to start: Node below engines.node (server/lib/node-guard.js). Do not loop on it.
-RestartPreventExitStatus=78
-StartLimitBurst=5
-StartLimitIntervalSec=60
-# A process the kernel kills for memory is usually the image converter, which offers itself first;
-# systemd's default (stop) would take the whole server down with it.
-OOMPolicy=continue
-
-Environment=NODE_ENV=production
-Environment=PORT=${SCREENTINKER_PORT}
-Environment=SELF_HOSTED=true
-Environment=HOST=0.0.0.0
-
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=screentinker-server
-
-[Install]
-WantedBy=multi-user.target
-EOF
+    # #1170: rendered from the checkout's scripts/systemd/screentinker-server.service, the one copy
+    # of the server unit (install-service.sh and the README use it too).
+    UNIT_ENV="PORT=${SCREENTINKER_PORT}
+SELF_HOSTED=true
+HOST=0.0.0.0" bash "$SCREENTINKER_DIR/scripts/systemd/render-unit.sh" \
+        "$SCREENTINKER_DIR/scripts/systemd/screentinker-server.service" \
+        USER="${PI_USER}" WORKDIR="${SCREENTINKER_DIR}/server" NODE=/usr/bin/node NAME=screentinker-server \
+        > /etc/systemd/system/screentinker-server.service
 
     systemctl daemon-reload
     systemctl enable screentinker-server.service
