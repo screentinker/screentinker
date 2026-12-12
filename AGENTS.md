@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for AI coding agents (Claude Code, Codex, Cursor, Copilot and the like) working in
+Instructions for AI coding agents (Claude Code, Grok Build, Codex, Cursor, Copilot and the like) working in
 this repository. People should start with [CONTRIBUTING.md](CONTRIBUTING.md). Ready-made prompts
 for building plugins, templates, slides and data sources are in [docs/PROMPTS.md](docs/PROMPTS.md).
 
@@ -109,6 +109,31 @@ code, also run the end-to-end tests that start a server (`*-e2e.test.js`) for th
   other page uses; hiding a page must never break a page someone can still see.
 - Plugins are trusted server code, not a sandbox. Do not describe them as sandboxed, and never let
   uploaded code run without the platform admin approval step ([docs/plugins.md](docs/plugins.md)).
+
+## OS update findings: snooze and risk acceptance
+
+Every agent implements deferral of OS update health warnings the same way. The design, with the
+reasons, is [docs/os-update-risk-acceptance.md](docs/os-update-risk-acceptance.md); the rules live in
+`server/lib/os-risk.js` and nowhere else. Use its functions; do not re-derive states in a route or view.
+
+- **Findings** are the security codes in `FINDING_CODES` (`os_security_updates`, `reboot_required`,
+  `os_upgrade_failed`, `old_security_patch`) from a fresh report. A new security warning code that
+  should be deferrable is added there, with a test.
+- **Four states, three on the dashboard.** `classifier()` decides, in this order: accepted (current,
+  unexpired acceptance covers the screen and code), snoozed, overdue (the acceptance expired),
+  pending. The dashboard always shows accepted and current, pending or snoozed, and overdue for renewal.
+- **Snooze (tier one):** per screen (workspace admin) or per organization (org admin); 7, 30 or 90
+  days, capped by the organization's maximum (default 30). One click plus a required reason, no
+  typed confirmation. Always record who, when and why on the row and with `logActivity`.
+- **Risk acceptance (tier two):** org admins only, organization-wide, confirmed by typing
+  `CONFIRM_PHRASE` ("I accept the risk") exactly; the server checks it. The record keeps the
+  admin's name, the time and a snapshot of every screen and finding open at that moment.
+- **One fixed annual renewal date per organization**, never per screen. Renewal opens 30 days before
+  expiry; a renewal refreshes the snapshot and rolls every active snooze into the new record.
+  Findings found mid-cycle stay pending (snoozable) until then; no second acceptance mid-cycle.
+- **Nothing is dismissed permanently without an acceptance on record.** No dismiss, hide or mute
+  path for a finding; snoozes always expire; acceptance rows are never updated or deleted.
+- Cross-tenant ids answer 404, and a non-org-admin sees the snapshot only for their own workspace.
 
 ## Commits and pull requests
 

@@ -252,6 +252,29 @@ function contentRow(db, contentId, workspaceId) {
   } catch { return null; }
 }
 
+/*
+ * #1166: is the current item drawn on Android's native video plane (a SurfaceView)? Screenshots
+ * and remote view cannot see that layer: the capture is black where the video is. That covers a
+ * full-screen video on a screen with the native video plane on, and a high-resolution still played
+ * as a clip (playback.image_as_video). Such a frame says nothing about the screen, so it is judged
+ * 'unknown' (no verdict) instead of 'blank', and is not used as evidence of a freeze.
+ * The player falls back to the ordinary view for walls, rotations and zones, so those stay judged.
+ */
+function onNativePlane(db, deviceId, current) {
+  if (!current || !current.fullScreen || current.wall) return false;
+  if (current.kind !== 'video' && current.kind !== 'image') return false;
+  let d = null;
+  try { d = db.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId); } catch { return false; }
+  if (!d || Number(d.native_video) !== 1) return false;
+  const pc = require('../player-capabilities');
+  if (pc.platformFamily(d) !== 'android') return false;
+  if (current.kind === 'video') return !(d.orientation && d.orientation !== 'landscape');
+  try {
+    const c = db.prepare('SELECT * FROM content WHERE id = ?').get(current.content && current.content.id);
+    return !!c && require('../image-as-video-variants').playsAsVideo(d, c);
+  } catch { return false; }
+}
+
 /* The expected item for a frame, from the player's own play_start reports. */
 function expectedContext(db, device, m, nowMs) {
   if (m.ctx && nowMs - m.ctxAt < CONTEXT_TTL_MS) return m.ctx;
@@ -274,6 +297,7 @@ function expectedContext(db, device, m, nowMs) {
       fullScreen: zones.length === 1 && zoneIsFullScreen(db, latest.zone_id),
       wall, inPlaylist: !!(pl && key && pl.keys.has(key)),
     };
+    current.nativePlane = onNativePlane(db, device.id, current);
   }
   // The item before this one, so a frame that is a beat behind is not "unexpected".
   let previous = null;
@@ -347,7 +371,10 @@ async function analyse(device, buf, settings, nowMs) {
   const reference = current && current.content ? await referenceFor(current.content) : null;
   const previousReference = ctx.previous ? await referenceFor(ctx.previous) : null;
 
-  const v = cl.judgeFrame(metrics, { level: settings.sensitivity, current, reference, previousReference, nowMs });
+  // #1166: nothing on the native video plane can be seen in a capture (onNativePlane above).
+  const v = current && current.nativePlane
+    ? { verdict: 'unknown', detail: { reason: 'native_video_plane' } }
+    : cl.judgeFrame(metrics, { level: settings.sensitivity, current, reference, previousReference, nowMs });
   /*
    * Spaced history. While a dashboard is open a frame arrives every 30s, and twelve of those would
    * span six minutes — too short to ever see a freeze that has to outlast the persistence window.
@@ -364,7 +391,10 @@ async function analyse(device, buf, settings, nowMs) {
   const spacingMs = Math.max(60 * 1000, (settings.persist_minutes * 60 * 1000) / 4);
   const h0 = m.history;
   const newest = h0[h0.length - 1];
-  if (h0.length >= 2 && nowMs - h0[h0.length - 2].at < spacingMs && newest.itemKey === entry.itemKey
+  // A black capture of the native plane is not what the screen showed: keep it out of the history
+  // the freeze rules read (#1166).
+  if (current && current.nativePlane) { /* not evidence */ }
+  else if (h0.length >= 2 && nowMs - h0[h0.length - 2].at < spacingMs && newest.itemKey === entry.itemKey
     && cl.sameFrame(newest.metrics, entry.metrics, settings.sensitivity)) h0[h0.length - 1] = entry;
   else h0.push(entry);
   if (h0.length > HISTORY) h0.splice(0, h0.length - HISTORY);

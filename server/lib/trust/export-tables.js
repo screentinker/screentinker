@@ -213,6 +213,9 @@ const EXPORTED = {
   activity_log: { category: 'audit', scope: { audit: true } },
   // what the server contacted on the organization's behalf (host level, lib/outbound-ledger.js)
   outbound_ledger: { category: 'outbound', scope: org() },
+  // OS update snoozes and formal risk acceptances (lib/os-risk.js): the organization's own record
+  os_risk_snoozes: { category: 'audit', scope: org() },
+  os_risk_acceptances: { category: 'audit', scope: org() },
 };
 
 // Not the organization's data (instance configuration, shared caches, other people's), or not data

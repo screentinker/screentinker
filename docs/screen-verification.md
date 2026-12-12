@@ -98,6 +98,11 @@ Every check leans towards silence. A false page teaches people to mute pages.
 - the item's own picture is just as flat, for example a black slide on purpose;
 - the frame is the 160x90 privacy frame, or the web player's "could not capture this" card, which it
   draws when the video is on a hardware layer the page cannot read.
+- the item is on an Android screen's **native video plane** (#1166): a full-screen video with the
+  screen's native video plane on, or a high-resolution still that plays as a clip there
+  (`playback.image_as_video`). Screenshots and the dashboard preview cannot see that layer, so they
+  show the video area black. Such a frame is no verdict at all (not blank, not frozen evidence); the
+  screen's other items are still checked. The preview staying black for these items is expected.
 
 **Frozen** is not reported for:
 - a playlist with a single still item (an image or a widget is meant not to move);

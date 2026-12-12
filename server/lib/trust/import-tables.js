@@ -194,6 +194,8 @@ const NOT_RESTORED = {
   conversion_events: 'The hosting service\'s own product analytics, not your organization\'s data.',
   feedback: 'Feedback sent to the hosting service about its product, not your organization\'s data.',
   outbound_ledger: 'The old server\'s record of the hosts it contacted; this server keeps its own.',
+  os_risk_snoozes: 'Snoozes name screens by ids that change in a move; snooze again on the new server. The archive keeps the old ones as a record.',
+  os_risk_acceptances: 'A risk acceptance covers the screens and findings that existed on the old server. Accept again on the new server (OS updates, Risk acceptance); the archive keeps the old records.',
 };
 
 /*
