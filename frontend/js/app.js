@@ -68,7 +68,7 @@ import { t, tn } from './i18n.js';
 import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
-import { hiddenPageForHash, syncHiddenNav, mixerAvailable } from './lib/hidden-pages.js';
+import { hiddenPageForHash, syncHiddenNav, mixerAvailable, homeHashFor } from './lib/hidden-pages.js';
 import * as simpleHome from './views/simple-home.js';
 import { installPlanNudges, updateTrialBanner } from './components/plan-nudges.js';
 import { maybeShowFeedbackPrompt, openFeedback } from './components/feedback-prompt.js';
@@ -413,7 +413,14 @@ async function refreshCurrentUser() {
     // #1069: and a hidden page opened from a cached account that did not know it was hidden yet.
     // That includes the Broadcast home: #/ IS the mixer desk there, and hiddenPageForHash('#/') is
     // null, so a desk still showing once /me says the mixer is gone is sent to the normal home.
-    else if (hiddenPageForHash(fresh, hash) || (currentView === mixer && !mixerAvailable(fresh))) route();
+    // Member groups: the page that was already starting may still be loading its data, and a late
+    // render of it would land on top of the redirect. Start clean on the person's home instead; the
+    // account is cached now, so the first route() after the reload already knows the page is hidden.
+    else if (hiddenPageForHash(fresh, hash)) {
+      history.replaceState(null, '', window.location.pathname + homeHashFor(fresh));
+      window.location.reload();
+    }
+    else if (currentView === mixer && !mixerAvailable(fresh)) route();
   } catch {}
 }
 
@@ -757,8 +764,10 @@ function route() {
   // too: it opens the home page, like #/mixer off a self-hosted instance. replaceState, as for
   // #/billing below, so the back button does not loop into the guard.
   if (hiddenPageForHash(getCurrentUser(), hash)) {
-    history.replaceState(null, '', window.location.pathname + '#/');
-    hash = '#/';
+    // A member group can hide the Screens home itself: then home is the first page they can see.
+    const home = homeHashFor(getCurrentUser());
+    history.replaceState(null, '', window.location.pathname + home);
+    hash = home;
   }
 
   const navLinks = document.querySelectorAll('.nav-link');

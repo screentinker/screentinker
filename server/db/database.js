@@ -6063,6 +6063,41 @@ migrationStep('AI background jobs', () => {
   `);
 });
 
+migrationStep('member groups that hide pages', () => {
+  /*
+   * lib/page-access.js (docs/member-groups.md): a workspace's member groups and the dashboard pages each
+   * hides. hidden_pages and plugin_pages_shown are JSON lists of page ids (core nav ids, or
+   * "plugin:<id>/<page>" / "plugin:<id>/*"); everyone = 1 applies the group to every member.
+   */
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS member_groups (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      everyone INTEGER NOT NULL DEFAULT 0,
+      hidden_pages TEXT NOT NULL DEFAULT '[]',
+      plugin_pages_default TEXT NOT NULL DEFAULT 'show',
+      plugin_pages_shown TEXT NOT NULL DEFAULT '[]',
+      created_by TEXT,
+      created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_member_groups_ws ON member_groups(workspace_id);
+    CREATE TABLE IF NOT EXISTS member_group_members (
+      group_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      added_by TEXT,
+      added_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      PRIMARY KEY (group_id, user_id),
+      FOREIGN KEY (group_id) REFERENCES member_groups(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_member_group_members_user ON member_group_members(user_id);
+  `);
+});
+
 migrationStep('Immich album sync', () => {
   /*
    * lib/immich.js: an Immich album synced like a folder (cloud_folders provider 'immich'). Its API key

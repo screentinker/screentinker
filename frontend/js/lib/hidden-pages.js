@@ -6,15 +6,61 @@
  * nav-prime.js repeats the mixer check in ES5 before first paint. Keep the two in step.
  */
 
-// nav id -> does this hash belong to that page?
+// nav id -> does this hash belong to that page? The ids are the ones server/lib/page-access.js
+// CORE_PAGES lets a member group hide (a superset of the ST_HIDE_* pages); test/page-access.test.js
+// keeps the two lists equal. Personal pages (password, privacy, delete account) are never here.
+const under = (base) => (h) => h === base || h.startsWith(base + '/') || h.startsWith(base + '?');
 const ROUTES = {
+  dashboard: (h) => h === '' || h === '#' || h === '#/' || under('#/screens')(h) || h.startsWith('#/device/') || h === '#/add-screen',
   mixer: (h) => h === '#/mixer' || h.startsWith('#/mixer/'),
   walls: (h) => h === '#/walls' || h.startsWith('#/wall/'),
+  'site-caches': under('#/site-caches'),
+  content: under('#/content'),
+  playlists: under('#/playlists'),
+  corporate: under('#/corporate'),
+  layouts: (h) => under('#/layouts')(h) || h.startsWith('#/layout/'),
+  schedule: under('#/schedule'),
+  reviews: under('#/reviews'),
+  requests: under('#/requests'),
+  templates: under('#/templates'),
+  slides: (h) => under('#/slides')(h) || under('#/signs')(h),
+  'qr-codes': (h) => h === '#/qr-codes',
   queue: (h) => h === '#/queue',
   curbside: (h) => h === '#/curbside',
+  social: under('#/social'),
+  widgets: under('#/widgets'),
   kiosk: (h) => h === '#/kiosk' || h.startsWith('#/kiosk/'),
-  'qr-codes': (h) => h === '#/qr-codes',
+  designer: under('#/designer'),
+  triggers: under('#/triggers'),
+  alerts: under('#/alerts'),
+  'emergency-feeds': under('#/emergency-feeds'),
+  automation: under('#/automation'),
+  'data-sources': under('#/data-sources'),
+  reports: under('#/reports'),
+  audience: under('#/audience'),
+  experiments: under('#/experiments'),
+  freshness: under('#/freshness'),
+  energy: under('#/energy'),
+  'os-updates': under('#/os-updates'),
+  accessibility: under('#/accessibility'),
+  activity: under('#/activity'),
+  members: (h) => under('#/members')(h) || (h.startsWith('#/workspace/') && h.includes('/members')),
+  settings: under('#/settings'),
 };
+export const HIDEABLE_PAGES = Object.keys(ROUTES);
+
+// Where a person lands when their home (the Screens page) is hidden: the first of these they can see.
+const FALLBACK_HOMES = [
+  ['content', '#/content'], ['playlists', '#/playlists'], ['slides', '#/slides'], ['schedule', '#/schedule'],
+  ['layouts', '#/layouts'], ['templates', '#/templates'], ['widgets', '#/widgets'], ['reports', '#/reports'],
+];
+
+/** The address to send someone to instead of a hidden page: home, or the first page they can see. */
+export function homeHashFor(user) {
+  if (!isPageHidden(user, 'dashboard')) return '#/';
+  for (const [page, hash] of FALLBACK_HOMES) if (!isPageHidden(user, page)) return hash;
+  return '#/help';
+}
 
 export function isPageHidden(user, page) {
   return !!user && Array.isArray(user.hidden_pages) && user.hidden_pages.includes(page);

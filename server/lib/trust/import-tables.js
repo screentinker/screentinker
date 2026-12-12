@@ -152,6 +152,8 @@ const RESTORED = {
  */
 const ORG_IMPORT_SKIPS = {
   workspace_reviewers: 'Reviewers are people: once your members accept their invites, choose the reviewers again (Settings → Approvals).',
+  member_groups: 'Member groups are about people: once your members accept their invites, set the groups up again (Members, Member groups).',
+  member_group_members: 'Follows the member groups above.',
   scim_users: 'People provisioned by SCIM are provisioned again by your identity provider once you give it this server\'s SCIM address and a new token.',
   scim_group_members: 'Follows the SCIM people above: your identity provider sends the group members again.',
   scim_workspace_grants: 'Follows the SCIM people above.',

@@ -103,6 +103,10 @@ code, also run the end-to-end tests that start a server (`*-e2e.test.js`) for th
   switched it on.
 - **No new dependencies or frameworks** without discussion, and no build step for the dashboard.
 - **Docs.** A user-facing change updates the matching page in `docs/` or `frontend/guides/`.
+- **New dashboard pages.** A new workspace page in the sidebar goes into `CORE_PAGES` in
+  `server/lib/page-access.js` and `ROUTES` in `frontend/js/lib/hidden-pages.js`, so member groups can
+  hide it ([docs/member-groups.md](docs/member-groups.md)). Give it an `api` entry only for an API no
+  other page uses; hiding a page must never break a page someone can still see.
 - Plugins are trusted server code, not a sandbox. Do not describe them as sandboxed, and never let
   uploaded code run without the platform admin approval step ([docs/plugins.md](docs/plugins.md)).
 

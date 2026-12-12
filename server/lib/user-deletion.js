@@ -252,6 +252,11 @@ function releaseWorkspaceMember(db, { userId, workspaceIds }) {
       out.devices_moved += m.devices; out.content_moved += m.content;
       if (m.owner && (m.devices || m.content) && !out.owners.includes(m.owner)) out.owners.push(m.owner);
     }
+    // Member groups (lib/page-access.js): a person who left is no longer in this workspace's groups,
+    // so coming back later starts from the groups an admin puts them in then.
+    if (have.has('member_group_members')) {
+      db.prepare('DELETE FROM member_group_members WHERE user_id = ? AND group_id IN (SELECT id FROM member_groups WHERE workspace_id = ?)').run(userId, wsId);
+    }
     if (have.has('canva_links')) out.canva_links += db.prepare('DELETE FROM canva_links WHERE workspace_id = ? AND user_id = ?').run(wsId, userId).changes;
     if (have.has('cloud_folders')) {
       out.cloud_folders_paused += db.prepare(`UPDATE cloud_folders SET enabled = 0, last_status = 'error',

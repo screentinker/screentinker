@@ -29,10 +29,13 @@ router.get('/', (req, res) => {
     canAdmin: canAdmin(req),
     isPlatformAdmin: !!req.isPlatformAdmin,
   };
+  const groups = require('../lib/page-access').accessForReq(require('../db/database').db, req);
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     role: effectiveRole(access),
-    pages: visiblePages(registry.listPlugins(), access),
+    // Member groups (lib/page-access.js) can hide a plugin page, a whole plugin, or every plugin
+    // page they do not name, including pages of plugins installed later.
+    pages: visiblePages(registry.listPlugins(), access).filter((p) => !groups.pluginHidden(p.plugin_id, p.id)),
   });
 });
 

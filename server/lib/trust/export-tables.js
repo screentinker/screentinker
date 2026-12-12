@@ -46,6 +46,9 @@ const EXPORTED = {
   workspace_members: { category: 'members', scope: ws() },
   workspace_invites: { category: 'members', scope: ws() },
   workspace_reviewers: { category: 'members', scope: ws() },
+  // member groups that hide dashboard pages (lib/page-access.js)
+  member_groups: { category: 'members', scope: ws() },
+  member_group_members: { category: 'members', scope: via('group_id', 'member_groups') },
   org_sso_providers: { category: 'members', scope: org() },
   org_sso_domains: { category: 'members', scope: org() },
   org_sso_only_requests: { category: 'members', scope: org() },
