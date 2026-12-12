@@ -30,6 +30,7 @@
     <string name="uploading">Caricamento di %1$d file…</string>
     <string name="share_sign_in_first">Prima accedi, poi condividi di nuovo le tue foto.</string>
     <string name="share_failed">Caricamento non riuscito: %1$s</string>
+    <string name="share_uploads_hidden">Il caricamento è disattivato per te in questo spazio di lavoro. Chiedi a un amministratore dello spazio di lavoro.</string>
     <string name="offline">Impossibile raggiungere il tuo server. Controlla la connessione e riprova.</string>
     <string name="retry">Riprova</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

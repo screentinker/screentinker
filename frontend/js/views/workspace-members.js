@@ -17,6 +17,7 @@ import { openAddUserModal, addUserSuccessMessage } from '../components/workspace
 import { renderApprovalSettings } from '../components/approval-settings.js';
 import { renderLiveVideoSettings } from '../components/live-video-settings.js';
 import { renderScreenShareSettings } from '../components/screen-share.js';   // 3.0 screen share
+import { renderMemberGroups } from '../components/member-groups.js';   // member groups that hide pages
 
 export async function render(container, workspaceId) {
   container.innerHTML = `
@@ -34,7 +35,7 @@ export async function render(container, workspaceId) {
   // Fetch members, invites, and /me (for can_admin) in parallel. /me is the
   // source of truth for can_admin in THIS workspace - the same field the
   // switcher uses to gate the members icon.
-  let members, meWorkspace;
+  let members, meWorkspace, activeWorkspaceId = null;
   try {
     const [m, me] = await Promise.all([
       api.getWorkspaceMembers(workspaceId),
@@ -42,6 +43,7 @@ export async function render(container, workspaceId) {
     ]);
     members = m;
     meWorkspace = (me?.accessible_workspaces || []).find(w => w.id === workspaceId) || null;
+    activeWorkspaceId = me?.current_workspace_id || null;
   } catch (err) {
     const msg = err.message || '';
     if (/Workspace access required|Workspace not found/.test(msg)) {
@@ -124,12 +126,15 @@ export async function render(container, workspaceId) {
       emptyKey: 'members.empty.invites',
       rows: invites.map(inv => renderInviteRow(inv, { canAdmin })).join(''),
     }) : ''}
+    <div id="memberGroupsCard"></div>
     <div id="approvalSettingsCard"></div>
     <div id="liveVideoSettingsCard"></div>
     <div id="screenShareSettingsCard"></div>
   `;
 
   if (canAdmin) attachMutationHandlers(container, workspaceId);
+  // Member groups act on the ACTIVE workspace (routes/member-groups.js), so the card is shown only on it.
+  if (canAdmin && workspaceId === activeWorkspaceId) renderMemberGroups(content.querySelector('#memberGroupsCard'));
   if (canAdmin) renderApprovalSettings(content.querySelector('#approvalSettingsCard'));
   if (canAdmin) renderLiveVideoSettings(content.querySelector('#liveVideoSettingsCard'), { workspaceId, workspace: meWorkspace });
   if (canAdmin) renderScreenShareSettings(content.querySelector('#screenShareSettingsCard'), { workspaceId });

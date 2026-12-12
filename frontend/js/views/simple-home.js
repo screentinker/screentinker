@@ -43,6 +43,8 @@ import { upcomingChanges } from '../components/preview-at-time.js';
 import { mountMigrate, cleanup as cleanupMigrate } from './migrate.js';
 import { renderNews } from './simple-news.js';
 import { on, off } from '../socket.js';
+// Member groups: tiles and links for pages this person has hidden are not shown.
+import { pruneHiddenLinks, isPageHidden } from '../lib/hidden-pages.js';
 
 const SAMPLE_URL = '/assets/samples/welcome-screen.jpg';
 const ACCEPT = 'image/*,video/*,audio/*';
@@ -93,6 +95,8 @@ export function shell(container, inner) {
       </div>
     </div>
     <div class="simple-page">${inner}</div>`;
+  // Member groups (lib/hidden-pages.js): no tile or menu entry for a page this person has hidden.
+  pruneHiddenLinks(container, u);
   container.querySelector('[data-simple-mode="advanced"]').addEventListener('click', () => setUiMode('advanced'));
   container.querySelectorAll('[data-outside]').forEach((b) => b.addEventListener('click', () => openOutsideApp(b.dataset.outside)));
   container.querySelector('[data-change-server]')?.addEventListener('click', () => window.STManager.changeServer());
@@ -153,6 +157,8 @@ export function guideFrame({ step, total, icon, title, body, back = true, next =
 
 async function renderHome(container) {
   const canChange = simpleCanChange();
+  // Member groups: with the Screens page hidden, the home has no screen list (or Share under it).
+  const screensHidden = isPageHidden(cachedUser(), 'dashboard');
   const multiWs = switchableWorkspaces(cachedUser()).length > 0;
   shell(container, `
     <div id="simpleAdminNotices"></div>
@@ -171,14 +177,15 @@ async function renderHome(container) {
       ${canManageTeam() ? `<a class="simple-task" href="#/simple/team"><span class="simple-task-icon">&#128101;</span><span><strong>${esc(t('simple.task.team'))}</strong><small>${esc(t('simple.task.team_desc'))}</small></span></a>` : ''}
       <a class="simple-task" href="#/simple/help"><span class="simple-task-icon">&#10067;</span><span><strong>${esc(t('simple.task.help'))}</strong><small>${esc(t('simple.task.help_desc'))}</small></span></a>
     </div>
-    <h2 class="simple-h2">${esc(t('simple.home.your_screens'))}</h2>
-    <div id="simpleScreens" class="simple-screens"><p class="simple-muted">${esc(t('common.loading'))}</p></div>`);
+    ${screensHidden ? '' : `<h2 class="simple-h2">${esc(t('simple.home.your_screens'))}</h2>
+    <div id="simpleScreens" class="simple-screens"><p class="simple-muted">${esc(t('common.loading'))}</p></div>`}`);
 
   adminNotices(document.getElementById('simpleAdminNotices'));
   if (canChange) freshnessLine(document.getElementById('simpleFreshness'));
   if (canChange) energyLine(document.getElementById('simpleEnergy'));
   if (canChange) aiSetupTask(container);
   const host = document.getElementById('simpleScreens');
+  if (!host) return;
   let devices = [];
   try { devices = await api.getDevices(); } catch { devices = []; }
   if (!document.contains(host)) return;
@@ -231,6 +238,7 @@ async function renderHome(container) {
   }).join('');
   // GHSA-rvxj (D): the stored screenshots are data-auth-src — a Bearer fetch, no token in the URL.
   hydrateAuthImages(host);
+  pruneHiddenLinks(host, cachedUser());
   // 3.0.1: a screenshot that arrives while the page is open replaces the card's picture — the server
   // asks for one after pairing and after new content (server/lib/preview-refresh.js), so a card no
   // longer shows the pairing code under "Playing" until somebody presses Screenshot.
@@ -244,6 +252,7 @@ async function renderHome(container) {
     const tasks = container.querySelector('.simple-tasks');
     const help = tasks && tasks.querySelector('a[href="#/simple/help"]');
     if (help) help.insertAdjacentHTML('beforebegin', `<a class="simple-task" href="#/simple/share"><span class="simple-task-icon">&#128421;&#65039;</span><span><strong>${esc(t('screen_share.start'))}</strong><small>${esc(t('screen_share.simple.task_desc'))}</small></span></a>`);
+    pruneHiddenLinks(tasks, cachedUser());
   }
   // Screen verification, in plain words: a screen that is online but showing a blank or frozen
   // picture says so here instead of "Playing". Silent when there is nothing to say.
@@ -290,6 +299,7 @@ async function aiSetupTask(container) {
   const sign = tasks.querySelector('a[href="#/simple/sign"]');
   const html = `<a class="simple-task" href="#/simple/ai-setup"><span class="simple-task-icon">&#10024;</span><span><strong>${esc(t('ai_setup.task'))}</strong><small>${esc(t(st.private ? 'ai_setup.task_desc_private' : 'ai_setup.task_desc'))}</small></span></a>`;
   if (sign) sign.insertAdjacentHTML('afterend', html);
+  pruneHiddenLinks(tasks, cachedUser());
 }
 
 // ---------------------------------------------------------------------------------------------

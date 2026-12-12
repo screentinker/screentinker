@@ -30,6 +30,7 @@
     <string name="uploading">Subiendo %1$d archivo(s)…</string>
     <string name="share_sign_in_first">Primero inicia sesión y luego vuelve a compartir tus fotos.</string>
     <string name="share_failed">Falló la subida: %1$s</string>
+    <string name="share_uploads_hidden">La subida está desactivada para ti en este espacio de trabajo. Pide ayuda a un administrador del espacio de trabajo.</string>
     <string name="offline">No se puede conectar con tu servidor. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="retry">Reintentar</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

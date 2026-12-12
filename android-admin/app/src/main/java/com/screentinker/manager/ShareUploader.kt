@@ -62,6 +62,27 @@ object ShareUploader {
         return ids
     }
 
+    /**
+     * Member groups (server lib/page-access.js): has this person's workspace hidden the Content page
+     * from them? Then a Gallery share is not offered as an upload. Read from GET /api/auth/me
+     * hidden_pages, the list the dashboard itself follows. Any failure answers false: the server
+     * still decides, and a share that cannot check is no worse than before.
+     */
+    fun uploadsHidden(origin: String, token: String): Boolean = try {
+        val conn = URL("$origin/api/auth/me").openConnection() as HttpURLConnection
+        conn.connectTimeout = 10000
+        conn.readTimeout = 15000
+        conn.setRequestProperty("Authorization", "Bearer $token")
+        if (conn.responseCode !in 200..299) false
+        else hiddenFrom(conn.inputStream.bufferedReader().use { it.readText() }).contains("content")
+    } catch (e: Exception) { false }
+
+    /** The hidden page ids in a /me body. */
+    fun hiddenFrom(body: String): Set<String> = try {
+        val arr = JSONObject(body).optJSONArray("hidden_pages") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }.toSet()
+    } catch (e: Exception) { emptySet() }
+
     private fun displayName(resolver: ContentResolver, uri: Uri): String {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0)?.let { if (it.isNotBlank()) return it }

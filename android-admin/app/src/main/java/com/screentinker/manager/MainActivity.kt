@@ -313,6 +313,13 @@ class MainActivity : ComponentActivity() {
             overlay.text = getString(R.string.uploading, uris.size)
             overlay.visibility = View.VISIBLE
             thread {
+                if (ShareUploader.uploadsHidden(origin, token)) {
+                    runOnUiThread {
+                        overlay.visibility = View.GONE
+                        Toast.makeText(this, R.string.share_uploads_hidden, Toast.LENGTH_LONG).show()
+                    }
+                    return@thread
+                }
                 val result = try {
                     Result.success(ShareUploader.upload(contentResolver, origin, token, uris))
                 } catch (e: Exception) {

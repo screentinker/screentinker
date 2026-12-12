@@ -30,6 +30,7 @@
     <string name="uploading">%1$d 件のファイルをアップロードしています…</string>
     <string name="share_sign_in_first">先にサインインしてから、もう一度写真を共有してください。</string>
     <string name="share_failed">アップロードに失敗しました: %1$s</string>
+    <string name="share_uploads_hidden">このワークスペースでは、あなたのアップロードはオフになっています。ワークスペースの管理者にお問い合わせください。</string>
     <string name="offline">サーバーに接続できません。接続を確認して、もう一度お試しください。</string>
     <string name="retry">再試行</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

@@ -30,6 +30,7 @@
     <string name="uploading">%1$d bestand(en) uploaden…</string>
     <string name="share_sign_in_first">Meld je eerst aan en deel je foto\'s daarna opnieuw.</string>
     <string name="share_failed">Uploaden mislukt: %1$s</string>
+    <string name="share_uploads_hidden">Uploaden staat voor jou uit in deze werkruimte. Vraag het een beheerder van de werkruimte.</string>
     <string name="offline">Je server is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.</string>
     <string name="retry">Opnieuw proberen</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

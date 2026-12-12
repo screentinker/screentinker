@@ -2618,12 +2618,16 @@ app.use('/api/news-feeds/preview', rateLimit(60000, 60));
 // never forwards a hidden feature's write to its primary (lib/hidden-pages.js mountGate).
 const { mountGate } = require('./lib/hidden-pages');
 const withHiddenGate = (r, ...handlers) => { const g = mountGate(r); return g ? [g, ...handlers] : handlers; };
+// Member groups (lib/page-access.js): a page a person's groups hide answers 404 on the API that
+// belongs to that page alone. After resolveTenancy, which says whose workspace it is.
+const pageGate = (r) => require('./lib/page-access').mountGate(r.path);
+const withPageGate = (r, mw) => { const g = pageGate(r); return g ? [mw, g] : [mw]; };
 for (const r of PUBLIC_ROUTERS) {
   // renderBypass routers let the public /:id/render through (req._skipAuth) before bearerAuth.
   const front = r.renderBypass
     ? (req, res, next) => { if (req._skipAuth) return next(); bearerAuth(req, res, next); }
     : bearerAuth;
-  app.use(r.path, ...withHiddenGate(r, front, resolveTenancy, tokenScopeGate, require(r.mod)));
+  app.use(r.path, ...withHiddenGate(r, front, ...withPageGate(r, resolveTenancy), tokenScopeGate, require(r.mod)));
 }
 for (const r of JWT_ONLY_ROUTERS) {
   // tenancy routers act on the caller's active workspace; the rest (workspaces, admin)
@@ -2633,7 +2637,7 @@ for (const r of JWT_ONLY_ROUTERS) {
   const gate = r.path === '/api/provision'
     ? (mw) => (req, res, next) => (isTokenPairRequest(req) ? next() : mw(req, res, next))
     : (mw) => mw;
-  if (r.tenancy) app.use(r.path, ...withHiddenGate(r, gate(requireAuth), gate(resolveTenancy), gate(require(r.mod))));
+  if (r.tenancy) app.use(r.path, ...withHiddenGate(r, gate(requireAuth), ...withPageGate(r, gate(resolveTenancy)), gate(require(r.mod))));
   else app.use(r.path, ...withHiddenGate(r, gate(requireAuth), gate(require(r.mod))));
 }
 for (const r of AGENCY_ROUTERS) {

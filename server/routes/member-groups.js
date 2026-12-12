@@ -1,0 +1,178 @@
+'use strict';
+
+/*
+ * Member groups that hide dashboard pages (lib/page-access.js, docs/member-groups.md).
+ *
+ * Mounted JWT-only with resolveTenancy (config/api-surface.js): every handler acts on the caller's
+ * ACTIVE workspace and never takes a workspace id from the request. Workspace admins only: a group's
+ * membership says who is limited, which is not for every member to read.
+ *
+ *   GET    /       { groups, members, core_pages, plugin_pages, locked_for_admins }
+ *   POST   /       { name, description?, everyone?, hidden_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids? }
+ *   PUT    /:id    the same fields, each optional
+ *   DELETE /:id
+ *
+ * A group of another workspace answers 404, like one that does not exist. member_ids must be
+ * members of this workspace (a user id from elsewhere is a 400 that does not say whether it exists).
+ */
+
+const crypto = require('crypto');
+const express = require('express');
+const router = express.Router();
+// Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
+router.use(require('../lib/backstop-limiter'));
+const { db } = require('../db/database');
+const pa = require('../lib/page-access');
+const { canAdmin } = require('../lib/permissions');
+const { logActivity, getClientIp } = require('../services/activity');
+
+const MAX_GROUPS = 100;
+
+function gate(req, res) {
+  if (!req.workspaceId) { res.status(403).json({ error: 'No workspace context' }); return false; }
+  if (!canAdmin(req)) { res.status(403).json({ error: 'Workspace admin required' }); return false; }
+  return true;
+}
+
+function workspaceMembers(workspaceId) {
+  return db.prepare(`
+    SELECT u.id, u.name, u.email, wm.role FROM workspace_members wm JOIN users u ON u.id = wm.user_id
+    WHERE wm.workspace_id = ? ORDER BY COALESCE(NULLIF(u.name, ''), u.email)`).all(workspaceId);
+}
+
+function membersOf(groupId) {
+  return db.prepare('SELECT user_id FROM member_group_members WHERE group_id = ? ORDER BY added_at, user_id')
+    .all(groupId).map((r) => r.user_id);
+}
+
+/* Every plugin page the registry knows now, loaded or not, so an admin can choose among them. */
+function knownPluginPages() {
+  let plugins = [];
+  try { plugins = require('../lib/plugins/registry').listPlugins() || []; } catch { plugins = []; }
+  const out = [];
+  for (const p of plugins) {
+    for (const page of p.dashboardPages || []) {
+      out.push({
+        id: pa.pluginKey(p.id, page.id), plugin_id: p.id, plugin_name: p.name || p.id, page_id: page.id, title: page.title,
+        active: !!(p.enabled && p.loaded && !p.error),
+      });
+    }
+  }
+  return out;
+}
+
+function loadGroup(req, res) {
+  const g = db.prepare('SELECT * FROM member_groups WHERE id = ?').get(req.params.id);
+  if (!g || g.workspace_id !== req.workspaceId) { res.status(404).json({ error: 'Group not found' }); return null; }
+  return g;
+}
+
+/* Validates the body; returns { fields, memberIds } or sends a 400 and returns null. */
+function readBody(req, res, { creating }) {
+  const b = req.body || {};
+  const fields = {};
+  if (b.name !== undefined || creating) {
+    const name = typeof b.name === 'string' ? b.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim() : '';
+    if (!name || name.length > pa.NAME_MAX) { res.status(400).json({ error: `name is required (at most ${pa.NAME_MAX} characters)` }); return null; }
+    fields.name = name;
+  }
+  if (b.description !== undefined) {
+    if (b.description !== null && typeof b.description !== 'string') { res.status(400).json({ error: 'description must be text' }); return null; }
+    fields.description = (b.description || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, pa.DESC_MAX) || null;
+  }
+  if (b.everyone !== undefined) {
+    if (typeof b.everyone !== 'boolean') { res.status(400).json({ error: 'everyone must be true or false' }); return null; }
+    fields.everyone = b.everyone ? 1 : 0;
+  }
+  const pages = pa.cleanPages(b);
+  if (pages.error) { res.status(400).json({ error: pages.error }); return null; }
+  if (pages.value.hidden_pages) fields.hidden_pages = JSON.stringify(pages.value.hidden_pages);
+  if (pages.value.plugin_pages_shown) fields.plugin_pages_shown = JSON.stringify(pages.value.plugin_pages_shown);
+  if (pages.value.plugin_pages_default) fields.plugin_pages_default = pages.value.plugin_pages_default;
+
+  let memberIds;
+  if (b.member_ids !== undefined) {
+    if (!Array.isArray(b.member_ids) || b.member_ids.some((x) => typeof x !== 'string')) {
+      res.status(400).json({ error: 'member_ids must be a list of user ids' }); return null;
+    }
+    memberIds = [...new Set(b.member_ids)];
+    const inWs = new Set(workspaceMembers(req.workspaceId).map((m) => m.id));
+    if (memberIds.some((id) => !inWs.has(id))) { res.status(400).json({ error: 'member_ids must be members of this workspace' }); return null; }
+  }
+  return { fields, memberIds };
+}
+
+function setMembers(groupId, memberIds, byUser) {
+  db.prepare('DELETE FROM member_group_members WHERE group_id = ?').run(groupId);
+  const ins = db.prepare('INSERT INTO member_group_members (group_id, user_id, added_by) VALUES (?, ?, ?)');
+  for (const id of memberIds) ins.run(groupId, id, byUser);
+}
+
+function summary(g) {
+  const hidden = pa.parseList(g.hidden_pages);
+  return `${g.name}: ${g.everyone ? 'everyone' : `${membersOf(g.id).length} members`}, hides ${hidden.length ? hidden.join(', ') : 'nothing'}`
+    + `${g.plugin_pages_default === 'hide' ? ', and plugin pages not listed' : ''}`;
+}
+
+router.get('/', (req, res) => {
+  if (!gate(req, res)) return;
+  const rows = db.prepare('SELECT * FROM member_groups WHERE workspace_id = ? ORDER BY created_at, id').all(req.workspaceId);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    groups: rows.map((g) => pa.groupView(g, membersOf(g.id))),
+    members: workspaceMembers(req.workspaceId),
+    core_pages: Object.keys(pa.CORE_PAGES).map((id) => ({ id, api_gated: pa.CORE_PAGES[id].api.length > 0 })),
+    plugin_pages: knownPluginPages(),
+    locked_for_admins: pa.LOCKED_FOR_ADMINS,
+  });
+});
+
+router.post('/', (req, res) => {
+  if (!gate(req, res)) return;
+  const n = db.prepare('SELECT COUNT(*) AS n FROM member_groups WHERE workspace_id = ?').get(req.workspaceId).n;
+  if (n >= MAX_GROUPS) return res.status(409).json({ error: `A workspace can have at most ${MAX_GROUPS} member groups.` });
+  const body = readBody(req, res, { creating: true });
+  if (!body) return;
+  const id = crypto.randomUUID();
+  const f = body.fields;
+  db.transaction(() => {
+    db.prepare(`INSERT INTO member_groups (id, workspace_id, name, description, everyone, hidden_pages, plugin_pages_default, plugin_pages_shown, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, req.workspaceId, f.name, f.description || null, f.everyone || 0,
+      f.hidden_pages || '[]', f.plugin_pages_default || 'show', f.plugin_pages_shown || '[]', req.user.id);
+    if (body.memberIds) setMembers(id, body.memberIds, req.user.id);
+  })();
+  const g = db.prepare('SELECT * FROM member_groups WHERE id = ?').get(id);
+  try { logActivity(req.user.id, 'member_group_created', summary(g), null, getClientIp(req), req.workspaceId); } catch (_) { /* never fail over the log line */ }
+  res.status(201).json(pa.groupView(g, membersOf(id)));
+});
+
+router.put('/:id', (req, res) => {
+  if (!gate(req, res)) return;
+  const g = loadGroup(req, res);
+  if (!g) return;
+  const body = readBody(req, res, { creating: false });
+  if (!body) return;
+  const keys = Object.keys(body.fields);
+  db.transaction(() => {
+    if (keys.length) {
+      // security-ok(sql-dynamic): column names come from readBody's fixed set, values are bound
+      db.prepare(`UPDATE member_groups SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = strftime('%s','now') WHERE id = ?`)
+        .run(...keys.map((k) => body.fields[k]), g.id);
+    }
+    if (body.memberIds) setMembers(g.id, body.memberIds, req.user.id);
+  })();
+  const fresh = db.prepare('SELECT * FROM member_groups WHERE id = ?').get(g.id);
+  try { logActivity(req.user.id, 'member_group_updated', summary(fresh), null, getClientIp(req), req.workspaceId); } catch (_) { /* never fail over the log line */ }
+  res.json(pa.groupView(fresh, membersOf(g.id)));
+});
+
+router.delete('/:id', (req, res) => {
+  if (!gate(req, res)) return;
+  const g = loadGroup(req, res);
+  if (!g) return;
+  db.prepare('DELETE FROM member_groups WHERE id = ?').run(g.id);
+  try { logActivity(req.user.id, 'member_group_deleted', `Deleted member group ${g.name}`, null, getClientIp(req), req.workspaceId); } catch (_) { /* never fail over the log line */ }
+  res.json({ ok: true });
+});
+
+module.exports = router;
