@@ -1450,6 +1450,37 @@ function interpolateDataSources(text, resolveData) {
   });
 }
 
+/*
+ * #1093: one deck, a layout per screen shape. A shape is { aspect, elements: { <slot>: { x, y, w,
+ * h, hidden } } }, the box overrides lib/slide-deck.js keeps per extra shape. This applies them to a
+ * STORED slide config (template.elements[].box) and stamps the shape's aspect, so normalizeSlide
+ * then clamps the numbers like any other box. Content, style, motion and taps are untouched: only
+ * the boxes move, and a `hidden` element is left out of this shape. An element with no override
+ * keeps its main layout box. Elements are matched by slot, the identifier the stored document
+ * already has (the editor keeps slots unique within a slide).
+ *
+ * Pure and total: anything unusable returns the config as given.
+ */
+function applyShapeLayout(rawConfig, shape) {
+  const cfg = (rawConfig && typeof rawConfig === 'object') ? rawConfig : {};
+  if (!shape || typeof shape !== 'object' || !ASPECT_RE.test(String(shape.aspect || ''))) return cfg;
+  const tpl = (cfg.template && typeof cfg.template === 'object') ? cfg.template : {};
+  const over = (shape.elements && typeof shape.elements === 'object' && !Array.isArray(shape.elements)) ? shape.elements : {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(over, k);
+  const els = Array.isArray(tpl.elements) ? tpl.elements : [];
+  const out = [];
+  for (const e of els) {
+    const slot = e && typeof e === 'object' && typeof e.slot === 'string' ? e.slot : null;
+    const o = slot && has(slot) && over[slot] && typeof over[slot] === 'object' ? over[slot] : null;
+    if (!o) { out.push(e); continue; }
+    if (o.hidden === true) continue;
+    const box = { ...((e.box && typeof e.box === 'object') ? e.box : {}) };
+    for (const k of ['x', 'y', 'w', 'h']) if (typeof o[k] === 'number' && Number.isFinite(o[k])) box[k] = o[k];
+    out.push({ ...e, box });
+  }
+  return { ...cfg, template: { ...tpl, aspect: String(shape.aspect), elements: out } };
+}
+
 /**
  * Join the template to the record and emit a standalone document.
  *
@@ -1457,7 +1488,8 @@ function interpolateDataSources(text, resolveData) {
  * stays a pure function of its inputs and can be tested without a database.
  */
 function renderSlideHtml(rawConfig, opts = {}) {
-  const slide = normalizeSlide(rawConfig);
+  // #1093: `opts.shape` renders one of the deck's extra layouts. Absent, the config is untouched.
+  const slide = normalizeSlide(opts.shape ? applyShapeLayout(rawConfig, opts.shape) : rawConfig);
   const resolveImage = typeof opts.resolveImage === 'function' ? opts.resolveImage : () => null;
   /*
    * `resolvePoster(contentId)`: the URL of a video's first-frame still (lib/video-poster.js), or null.
@@ -1964,7 +1996,7 @@ module.exports = {
   ANIMATIONS, EASINGS, KINDS, TZ_RE,
   CLOCK_FORMATS, DATE_FORMATS, QR_EC, IMAGE_FITS,
   MAX_ELEMENTS, MAX_FIELD_CHARS, MAX_FIELDS, MAX_SLIDE_VIDEOS,
-  normalizeSlide, settleTime, exitFitTime, renderSlideHtml, interpolateDataSources,
+  normalizeSlide, settleTime, exitFitTime, renderSlideHtml, interpolateDataSources, applyShapeLayout, ASPECT_RE,
   EXIT_ANIMATIONS, EXIT_SCRIPT, HOLD_SCRIPT,
   GRADIENT_TYPES, fillCss, gradientPaint,
   // Exported for tests: the QR matrix and the constant script are the two pieces whose properties

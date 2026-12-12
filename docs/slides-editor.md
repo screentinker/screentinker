@@ -250,6 +250,30 @@ field says so) is not here: set it on the slide's item in the deck's playlist (t
 condition, **If data…**). Note the opposite default there: a missing data-source value plays. A
 slide duplicated in the editor does not take that playlist condition with it.
 
+## One deck, a layout per screen shape (#1093)
+
+A deck is laid out in one main shape (the **Shape** menu, 16:9 by default). When the same deck
+plays on screens of another shape, a portrait lobby panel next to landscape TVs for example, you
+can give it an extra layout for that shape instead of copying the deck.
+
+- **Layout for:** above the canvas shows the main shape and each extra one. **+ Add shape** adds
+  one (up to 4); it starts as the main layout drawn in the new shape.
+- In an extra shape, moving or resizing an element (on the canvas, with the arrow keys, the
+  align tools or the X/Y/width/height numbers) changes only that shape. Everything else is shared:
+  the words, pictures, fields, taps, conditions, motion and timing. Edit them in any layout and
+  every layout has the change.
+- **Reset this element to the main layout** (Style tab, in an extra shape) puts an element back
+  where the main layout has it. Elements you never move follow the main layout.
+- **Remove** drops an extra shape. Changing the main shape to one of the extra shapes drops that
+  extra shape too.
+
+**Publish** builds one extra slide widget per slide per extra shape. Each screen then plays the
+layout closest to its own shape, worked out from the resolution it reports and its orientation
+setting (a portrait setting on a landscape panel counts as portrait). A screen gets an extra
+layout only when it is within about 20% of that shape; otherwise it plays the main layout, as it
+always did. The choice is made on the server, so every player, old ones included, gets it with no
+update. A screen set to a language plays the translated slides in the main layout.
+
 ## Not included
 
 - **Rotation.** The renderer's entrance animations move elements with CSS transforms, so a
@@ -271,6 +295,13 @@ An element with a condition stores it as `visible_when` (normalized on save; any
 dropped). The rendered page then carries the condition, the field values it reads and the
 screen's zone, and a small ES5 script; its render is keyed by the screen's zone like a clock
 widget's. Elements without `visible_when` add nothing to the page.
+A deck with extra shapes stores them as `shapes: { "<aspect>": { slides: { "<slide id>": { elements:
+{ "<slot>": { x, y, w, h, hidden } } } } } }`, box overrides only (normalized on save: shapes the
+editor does not offer, unknown slides or slots and anything past 4 shapes are dropped, numbers are
+clamped like any box). A deck without `shapes` stores, publishes and renders exactly as before.
+The variant widgets a publish made are recorded in `slide_decks.published_variants`
+(`{ aspect: { slide widget id: variant widget id } }`) and are removed on republish and on
+a delete that also removes what the deck published, under the same rule as slide widgets (never while a playlist plays one).
 When a deck is opened, any two elements on one slide that share a field name ("slot") are
 given separate ones, with the words copied, so each shows exactly what it showed before.
 This becomes part of the deck the next time it is saved.

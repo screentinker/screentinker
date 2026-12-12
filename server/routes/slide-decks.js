@@ -274,9 +274,10 @@ function publishDeckNow(deck, req) {
   const out = deckLib.publishDeck(db, {
     deck, doc: parseDoc(deck), userId: req.user.id, playlistId: deck.playlist_id,
     publishedWidgetIds: priorIds,
+    publishedVariants: deck.published_variants,
   });
-  db.prepare('UPDATE slide_decks SET doc = ?, playlist_id = ?, published_widget_ids = ?, updated_at = ? WHERE id = ?')
-    .run(JSON.stringify(out.doc), out.playlistId, JSON.stringify(out.publishedWidgetIds), nowSec(), deck.id);
+  db.prepare('UPDATE slide_decks SET doc = ?, playlist_id = ?, published_widget_ids = ?, published_variants = ?, updated_at = ? WHERE id = ?')
+    .run(JSON.stringify(out.doc), out.playlistId, JSON.stringify(out.publishedWidgetIds), JSON.stringify(out.publishedVariants || {}), nowSec(), deck.id);
   // `release`: reached only through releaseSlideDeck, past the gate.
   require('./playlists').publishPlaylist(out.playlistId, req, undefined, { release: true });
   /*
@@ -371,6 +372,10 @@ router.delete('/:id', (req, res) => {
             .run(widgetId, deck.workspace_id);
           removedWidgets += r.changes;
         }
+      }
+      // #1093: the deck's shape variants go with it, under the same rule (only if nothing plays one).
+      for (const vId of deckLib.variantIds(deck.published_variants)) {
+        removedWidgets += deckLib.dropVariantWidget(db, vId, deck.workspace_id);
       }
     });
     tx();

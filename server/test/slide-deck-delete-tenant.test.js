@@ -171,3 +171,35 @@ test('even a bad server record cannot reach outside the deck\'s workspace', asyn
   assert.ok(widgetExists('w-dd-orgb-3'));
   assert.deepEqual(del.body, { success: true, removed_widgets: deck.own.length, playlist_kept: true });
 });
+
+test('#1093: shape variants are recorded on publish, kept on republish and deleted with the deck', async () => {
+  const doc = {
+    aspect: '16:9',
+    slides: [
+      { id: 'sv1', name: 'One', dwell_sec: 8, template: { elements: [{ slot: 'head', kind: 'head', box: { x: 5, y: 5, w: 50 } }] }, fields: { head: 'Hi' } },
+      { id: 'sv2', name: 'Two', dwell_sec: 8, template: { elements: [] }, fields: {} },
+    ],
+    shapes: { '9:16': { slides: { sv1: { elements: { head: { x: 10, y: 60, w: 80 } } } } } },
+  };
+  const made = await call('POST', '/', { name: 'Shapes', doc });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.ok(made.body.doc.shapes['9:16'], 'the shapes survive the save');
+  const pub = await call('POST', `/${made.body.id}/publish`);
+  assert.equal(pub.status, 200, JSON.stringify(pub.body));
+  const row = db.prepare('SELECT * FROM slide_decks WHERE id = ?').get(made.body.id);
+  const variants = JSON.parse(row.published_variants);
+  const own = JSON.parse(row.published_widget_ids);
+  assert.deepEqual(Object.keys(variants), ['9:16']);
+  assert.deepEqual(Object.keys(variants['9:16']).sort(), [...own].sort());
+  const vIds = Object.values(variants['9:16']);
+  for (const id of vIds) assert.ok(widgetExists(id));
+
+  const again = await call('POST', `/${made.body.id}/publish`);
+  assert.equal(again.status, 200);
+  assert.deepEqual(JSON.parse(db.prepare('SELECT published_variants FROM slide_decks WHERE id = ?').get(made.body.id).published_variants), variants);
+
+  const del = await call('DELETE', `/${made.body.id}?with_published=1`);
+  assert.equal(del.status, 200);
+  assert.equal(del.body.removed_widgets, own.length + vIds.length);
+  for (const id of [...own, ...vIds]) assert.ok(!widgetExists(id), `widget ${id} removed`);
+});

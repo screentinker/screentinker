@@ -22,7 +22,7 @@
  */
 
 const { v4: uuidv4 } = require('uuid');
-const { normalizeSlide, settleTime, exitFitTime } = require('./slide-render');
+const { normalizeSlide, settleTime, exitFitTime, applyShapeLayout } = require('./slide-render');
 
 const MAX_SLIDES = 100;
 const MAX_NAME = 120;
@@ -73,6 +73,58 @@ function normalizeLedGrid(g) {
   if (!Number.isInteger(cols) || !Number.isInteger(rows)) return null;
   if (cols < 1 || rows < 1 || cols > LED_GRID_MAX_SIDE || rows > LED_GRID_MAX_SIDE || cols * rows > LED_GRID_MAX_LEDS) return null;
   return { cols, rows };
+}
+
+/*
+ * #1093: extra screen shapes. A deck keeps ONE set of content (words, pictures, fields, taps,
+ * conditions, timing) and, per extra shape, only where each element sits:
+ *
+ *   shapes: { "<aspect>": { slides: { "<slide id>": { elements: { "<slot>": { x, y, w, h, hidden } } } } } }
+ *
+ * Keyed by the slide id and the element slot, the two identifiers the document already has and
+ * keeps stable. Whitelisted like everything else here: an aspect must be one the editor offers (a
+ * preset or a canonical custom shape) and not the main one, at most MAX_EXTRA_SHAPES of them, only
+ * slides and slots the deck really has, and each number clamped to the range normalizeSlide allows
+ * for a box. A shape with no overrides is kept (it plays the main layout in its own shape).
+ */
+const MAX_EXTRA_SHAPES = 4;
+const BOX_RANGE = { x: [-50, 150], y: [-50, 150], w: [0.5, 200], h: [0.1, 200] };
+function normalizeShapes(raw, mainAspect, slides) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const slotsBySlide = new Map(slides.map((s) => [s.id, new Set(s.template.elements.map((e) => e.slot))]));
+  const out = {};
+  for (const [aspect, v] of Object.entries(raw)) {
+    if (Object.keys(out).length >= MAX_EXTRA_SHAPES) break;
+    if (normalizeAspect(aspect) !== aspect || aspect === mainAspect) continue;
+    const slidesIn = (v && typeof v === 'object' && v.slides && typeof v.slides === 'object' && !Array.isArray(v.slides)) ? v.slides : {};
+    const outSlides = {};
+    for (const [sid, sv] of Object.entries(slidesIn)) {
+      const slots = slotsBySlide.get(sid);
+      if (!slots) continue;
+      const elsIn = (sv && typeof sv === 'object' && sv.elements && typeof sv.elements === 'object' && !Array.isArray(sv.elements)) ? sv.elements : {};
+      const outEls = {};
+      for (const [slot, b] of Object.entries(elsIn)) {
+        if (!slots.has(slot) || !b || typeof b !== 'object') continue;
+        const box = {};
+        for (const [k, [lo, hi]] of Object.entries(BOX_RANGE)) {
+          const n = b[k];
+          if (typeof n === 'number' && Number.isFinite(n)) box[k] = Math.min(hi, Math.max(lo, n));
+        }
+        if (b.hidden === true) box.hidden = true;
+        if (Object.keys(box).length) outEls[slot] = box;
+      }
+      if (Object.keys(outEls).length) outSlides[sid] = { elements: outEls };
+    }
+    out[aspect] = { slides: outSlides };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** One extra shape of one slide, in the form applyShapeLayout takes. */
+function shapeFor(normalized, aspect, slideId) {
+  const sh = normalized.shapes && normalized.shapes[aspect];
+  const sl = sh && sh.slides[slideId];
+  return { aspect, elements: (sl && sl.elements) || {} };
 }
 
 function normalizeDeck(raw) {
@@ -139,7 +191,13 @@ function normalizeDeck(raw) {
   const mv = Number(doc.music_volume);
   const music_volume = Number.isFinite(mv) ? Math.min(1, Math.max(0, mv)) : 0.4;
 
-  return { slides, aspect, led_grid, music, music_volume };
+  /*
+   * #1093: the extra shapes, after slides (it checks slide ids and slots against them). Only when
+   * there are any, so a deck without them keeps its exact stored shape.
+   */
+  const shapes = normalizeShapes(doc.shapes, aspect, slides);
+
+  return { slides, aspect, led_grid, music, music_volume, ...(shapes ? { shapes } : {}) };
 }
 
 /*
@@ -391,7 +449,7 @@ function deckWarnings(deck, durations = {}) {
  * screen — and must write it in exactly the shape a later publish of the same deck would, or that
  * publish would see a "change" and bump every screen's render URL for nothing.
  */
-function slideWidgetConfig(normalized, s, widgetBySlide = null) {
+function slideWidgetConfig(normalized, s, widgetBySlide = null, shapeAspect = null) {
   /*
    * Interactive slides: where this slide's "show another slide" taps go, as widget ids, because a
    * slide plays as its own widget and cannot ask the deck. Only the slides it taps to, and only
@@ -419,6 +477,15 @@ function slideWidgetConfig(normalized, s, widgetBySlide = null) {
      */
     aspect: normalized.aspect,
   };
+  /*
+   * #1093: a variant for an extra shape is the same slide with that shape's boxes and aspect baked
+   * in, so it renders like any other slide widget and an old player needs nothing new. Its taps go
+   * to the other slides' variants of the same shape (widgetBySlide is that shape's map).
+   */
+  if (shapeAspect) {
+    const shaped = applyShapeLayout({ template, fields: s.fields }, shapeFor(normalized, shapeAspect, s.id));
+    return JSON.stringify({ template: shaped.template, fields: s.fields });
+  }
   return JSON.stringify({ template, fields: s.fields });
 }
 
@@ -429,7 +496,7 @@ function slideWidgetConfig(normalized, s, widgetBySlide = null) {
  * one they were given, so the caller must persist what comes back or the next publish will make
  * duplicates.
  */
-function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) {
+function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds, publishedVariants }) {
   const normalized = normalizeDeck(doc);
   const wsId = deck.workspace_id;
   const ts = nowSec();
@@ -486,7 +553,7 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
        * leaving a stale id on one slide would restart the bed in the middle of the deck.
        */
       const config = slideWidgetConfig(normalized, s, widgetBySlide);
-      const name = `${deck.name} — ${s.name}`.slice(0, 200);
+      const name = slideWidgetName(deck, s);
 
       let existing = s.widget_id
         ? db.prepare("SELECT * FROM widgets WHERE id = ? AND widget_type = 'slide'").get(s.widget_id)
@@ -571,8 +638,18 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
       }
     }
 
+    // ---------------------------------------------------------------- extra shapes (#1093)
+    const variantOut = publishVariants(db, {
+      normalized, wsId, userId, ts, prior: publishedVariants, changed,
+      names: new Map(normalized.slides.map((s) => [s.widget_id, slideWidgetName(deck, s).slice(0, 188)])),
+    });
+
     db.prepare('UPDATE playlists SET updated_at = ? WHERE id = ?').run(ts, plId);
     return {
+      // The caller MUST persist this too: { aspect: { base widget id: variant widget id } }, the
+      // record the next publish (and a delete) diffs against, as with publishedWidgetIds.
+      publishedVariants: variantOut.variants,
+      removedVariants: variantOut.removed,
       playlistId: plId,
       slideCount: normalized.slides.length,
       removed: dropped.length,
@@ -587,8 +664,106 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds }) 
   return { ...result, doc: normalized, warnings: deckWarnings(normalized) };
 }
 
+/** The library name of a slide's widget (a shape variant adds its aspect). */
+function slideWidgetName(deck, s) {
+  return `${deck.name} — ${s.name}`.slice(0, 200);
+}
+
+/** A stored { aspect: { base: variant } } record, read defensively. */
+function parseVariants(v) {
+  let obj = v;
+  if (typeof v === 'string') { try { obj = JSON.parse(v); } catch (_) { obj = null; } }
+  const out = {};
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+  for (const [aspect, map] of Object.entries(obj)) {
+    if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
+    const m = {};
+    for (const [b, vId] of Object.entries(map)) if (typeof vId === 'string' && vId) m[b] = vId;
+    out[aspect] = m;
+  }
+  return out;
+}
+
+/** Every variant widget id in a record. */
+function variantIds(rec) {
+  const ids = [];
+  for (const m of Object.values(parseVariants(rec))) ids.push(...Object.values(m));
+  return [...new Set(ids)];
+}
+
+/*
+ * Delete a variant widget this deck made, if nothing plays it directly. A variant is never in a
+ * playlist (the screen gets it by a server-side swap, lib/slide-shapes.js), but an operator could
+ * have added one by hand, and the same rule as base widgets applies: never blank a screen. Pinned
+ * to the deck's workspace, like every delete here.
+ */
+function dropVariantWidget(db, widgetId, wsId) {
+  const stillUsed = db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE widget_id = ?').get(widgetId).n;
+  if (stillUsed) return 0;
+  return db.prepare("DELETE FROM widgets WHERE id = ? AND widget_type = 'slide' AND workspace_id IS ?").run(widgetId, wsId).changes;
+}
+
+/*
+ * #1093: one widget per slide per extra shape. Runs inside publishDeck's transaction, after the
+ * base widgets are settled (each slide's widget_id is final). The prior record is the server's
+ * own, as with published_widget_ids: a variant is reused only if it is still a slide widget of
+ * this workspace, and anything in the old record that this publish did not keep is removed.
+ *
+ * `changed` gets the BASE widget id of every slide whose variant was created, changed or removed,
+ * so the caller pushes the screens playing that slide (the swap happens in their payload).
+ */
+function publishVariants(db, { normalized, wsId, userId, ts, prior, changed, names }) {
+  const priorRec = parseVariants(prior);
+  const variants = {};
+  const keep = new Set();
+  const check = db.prepare("SELECT * FROM widgets WHERE id = ? AND widget_type = 'slide'");
+  for (const aspect of Object.keys(normalized.shapes || {})) {
+    const old = priorRec[aspect] || {};
+    // Settle every variant id first, so a tap can point at a slide published later in the deck.
+    const byBase = new Map();
+    for (const s of normalized.slides) {
+      const was = old[s.widget_id] ? check.get(old[s.widget_id]) : null;
+      byBase.set(s.widget_id, (was && was.workspace_id === wsId) ? was : null);
+    }
+    const ids = new Map(normalized.slides.map((s) => [s.widget_id, byBase.get(s.widget_id) ? byBase.get(s.widget_id).id : uuidv4()]));
+    const linkMap = new Map(normalized.slides.map((s) => [s.id, ids.get(s.widget_id)]));
+    variants[aspect] = {};
+    for (const s of normalized.slides) {
+      const config = slideWidgetConfig(normalized, s, linkMap, aspect);
+      const name = `${names.get(s.widget_id) || s.name} (${aspect})`;
+      const existing = byBase.get(s.widget_id);
+      if (existing) {
+        if (existing.config !== config || existing.name !== name) {
+          db.prepare('UPDATE widgets SET name = ?, config = ?, updated_at = ? WHERE id = ?').run(name, config, ts, existing.id);
+          if (existing.config !== config) changed.push(s.widget_id);
+        }
+      } else {
+        db.prepare(`INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config, created_at, updated_at)
+                    VALUES (?,?,?,'slide',?,?,?,?)`).run(ids.get(s.widget_id), userId, wsId, name, config, ts, ts);
+        changed.push(s.widget_id);
+      }
+      variants[aspect][s.widget_id] = ids.get(s.widget_id);
+      keep.add(ids.get(s.widget_id));
+    }
+  }
+  let removed = 0;
+  for (const [aspect, map] of Object.entries(priorRec)) {
+    for (const [base, vId] of Object.entries(map)) {
+      if (keep.has(vId)) continue;
+      removed += dropVariantWidget(db, vId, wsId);
+      if (!(variants[aspect] && variants[aspect][base])) changed.push(base);
+    }
+  }
+  // De-duplicated in place: the caller pushes each screen once.
+  const uniq = [...new Set(changed)];
+  changed.length = 0;
+  changed.push(...uniq);
+  return { variants, removed };
+}
+
 module.exports = {
-  MAX_SLIDES, MIN_DWELL, MAX_DWELL,
+  MAX_SLIDES, MIN_DWELL, MAX_DWELL, MAX_EXTRA_SHAPES,
+  normalizeShapes, parseVariants, variantIds, dropVariantWidget,
   normalizeDeck, deckWarnings, publishDeck, slideWidgetConfig,
   ASPECTS,
   normalizeAspect,
