@@ -807,6 +807,55 @@ const contentRowForUrl = db.prepare('SELECT * FROM content WHERE id = ?');
 // Read only when an item actually has stored copies — not added to the payload's device SELECT,
 // which stays exactly the column list #336 pins.
 const deviceFetchFlags = db.prepare('SELECT workspace_id, storage_direct_fetch FROM devices WHERE id = ?');
+/* The address this screen reaches the server on, from its live connection, or null. */
+function deviceOrigin(deviceId) {
+  try {
+    const conn = heartbeat.getConnection(deviceId);
+    const sock = conn && _deviceNsRef && _deviceNsRef.sockets.get(conn.socketId);
+    if (!sock) return null;
+    const o = require('../lib/identify').originFromHandshake(sock.handshake);
+    return /^https?:\/\/[^/]+$/.test(o || '') ? o : null;
+  } catch (_) { return null; }
+}
+
+/*
+ * Interactive slides as interactive webpages (see the call site). Each full-screen slide item whose
+ * CURRENT widget config says interactive becomes widget_type 'webpage' with the interactive config
+ * KioskLogic.parse reads on every player: the slide's render address, its idle time, and the hosts
+ * its taps open. The page itself is unchanged: it is the same slide, run by the same TAP_SCRIPT.
+ */
+function asInteractiveSlides(items, deviceId, layout, originFor = deviceOrigin) {
+  if (!Array.isArray(items) || !items.length) return;
+  if (layout && Array.isArray(layout.zones) && layout.zones.length > 1) return;   // zones: never interactive
+  const tap = require('../lib/slide-tap');
+  let origin;
+  const cfgOf = db.prepare("SELECT config, updated_at FROM widgets WHERE id = ? AND widget_type = 'slide'");
+  for (const it of items) {
+    if (!it || it.widget_type !== 'slide' || !it.widget_id || it.zone_id) continue;
+    const row = cfgOf.get(it.widget_id);
+    if (!row) continue;
+    let cfg = null;
+    try { cfg = JSON.parse(row.config || '{}'); } catch (_) { cfg = null; }
+    const tpl = cfg && cfg.template;
+    const inter = tpl && tap.normalizeInteractive(tpl.interactive);
+    if (!inter) continue;
+    if (origin === undefined) origin = originFor(deviceId);
+    if (!origin) return;   // no reliable address: every slide plays as before
+    const elements = Array.isArray(tpl.elements) ? tpl.elements.map((e) => ({ tap: tap.normalizeTap(e && e.tap) })) : [];
+    const rev = it.widget_rev != null ? it.widget_rev : row.updated_at;
+    it.widget_type = 'webpage';
+    it.widget_config = JSON.stringify({
+      interactive: true,
+      url: `${origin}/api/widgets/${encodeURIComponent(it.widget_id)}/render?device=${encodeURIComponent(deviceId)}&rev=${encodeURIComponent(String(rev || 0))}`,
+      idle_timeout_sec: inter.idle_sec,
+      allowed_domains: tap.tapHosts(elements),
+      // ⚠️ Never wipe: the address is this server's own, which the player's other pages share.
+      wipe_site_data: false,
+    });
+    it.interactive_slide = true;
+  }
+}
+
 function stampFileUrls(items, deviceId) {
   if (!Array.isArray(items) || !items.length) return;
   let device;
@@ -1402,6 +1451,18 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
   // Weather and area conditions are decided here, for this screen (lib/local-conditions.js).
   if (trace) trace.before_local = assignments;
   assignments = require('../lib/local-conditions').filterItems(assignments, device, opts.weather || undefined);
+  /*
+   * INTERACTIVE SLIDES (lib/slide-tap.js, docs/interactive-slides.md). A slide set to "wait while
+   * someone is using it" goes to a player that has the interactive webpage mode (#473) AS an
+   * interactive webpage at the slide's own address: the player then holds it while it is touched
+   * and comes back after the idle time, with no new player code. Full screen only (the mode is), not
+   * on a wall or in a synced group, and only when this screen's own connection says what address it
+   * reaches the server on. Anything else plays the slide as before: its taps still work in the page.
+   */
+  if (!wall_config && !group_sync && device
+      && (capsLib.supports(device, 'playback.web_interactive') || capsLib.supports(device, 'playback.web_interactive_framed'))) {
+    try { asInteractiveSlides(assignments, deviceId, layout); } catch (e) { console.warn(`[slides] interactive slides skipped for ${deviceId}: ${e && e.message}`); }
+  }
   // #660: a playlist's published colour wins over the device's while that playlist plays.
   let playlistBg = null;
   if (bgPlaylistId && require('../lib/corporate/schema-probe').hasColumn(db, 'playlists', 'published_background_color')) {
@@ -4349,6 +4410,7 @@ module.exports.validateDeviceToken = validateDeviceToken;
 module.exports.__applyHardwareIdentity = applyHardwareIdentity;
 module.exports.__applyDeviceInfo = applyDeviceInfo;
 module.exports.__hasPendingOffline = (deviceId) => pendingOfflines.has(deviceId);
+module.exports.__asInteractiveSlides = asInteractiveSlides;   // tests: with an origin of their choosing
 module.exports.__refreshWidgetRevs = refreshWidgetRevs;
 module.exports.__pendingOfflineCount = () => pendingOfflines.size;
 module.exports.__evictedSize = () => evictedSockets.size;

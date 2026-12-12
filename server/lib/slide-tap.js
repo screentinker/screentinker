@@ -1,0 +1,135 @@
+'use strict';
+/*
+ * Interactive slides (docs/interactive-slides.md): what happens when someone taps an element, and a
+ * slide that waits while someone is using it.
+ *
+ * STORED (lib/slide-deck.js, in a slide's template; validated here, used by lib/slide-render.js):
+ *   element.tap          { action: 'url', url }      open a web page over the slide, with a Back bar
+ *                        { action: 'slide', slide }  show another slide of the same deck (its slide id)
+ *                        { action: 'back' }          back to the slide the visitor started on
+ *   template.interactive { idle_sec }                the slide waits while someone is using it, and
+ *                                                    goes back to the start after idle_sec untouched
+ *   template.links       { slideId: widgetId }       written by publish only: where 'slide' goes
+ *
+ * HOW IT PLAYS. The taps run inside the slide page (TAP_SCRIPT), so they work on every player that
+ * lets a touch reach the slide. The WAIT is the interactive webpage mode (#473): a player that
+ * declares playback.web_interactive(_framed) gets an interactive slide as an interactive webpage at
+ * the slide's own address (ws/deviceSocket.js asInteractive), and holds it while it is touched, then
+ * returns after the idle time, with no new player code. Other players show the slide as before; its
+ * taps still work, it just does not hold the playlist.
+ *
+ * Every value is checked: a web address is http(s) only, at most 2000 characters, never javascript:
+ * or data:. A slide id is the deck's own id shape. Nothing here is ever written into the page except
+ * through escapeHtml in slide-render.js.
+ */
+
+const SLIDE_ID = /^[a-z0-9_-]{1,64}$/i;
+const WIDGET_ID = /^[A-Za-z0-9-]{1,64}$/;
+const ACTIONS = Object.freeze(['url', 'slide', 'back']);
+const IDLE_DEFAULT = 30;
+const IDLE_MIN = 15;
+const IDLE_MAX = 3600;
+
+function webUrl(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  if (!s || s.length > 2000) return null;
+  let u;
+  try { u = new URL(s); } catch (_) { return null; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  if (u.username || u.password) return null;
+  return u.toString();
+}
+
+/** A stored tap action, or null. */
+function normalizeTap(src) {
+  if (!src || typeof src !== 'object' || !ACTIONS.includes(src.action)) return null;
+  if (src.action === 'url') { const url = webUrl(src.url); return url ? { action: 'url', url } : null; }
+  if (src.action === 'slide') return typeof src.slide === 'string' && SLIDE_ID.test(src.slide) ? { action: 'slide', slide: src.slide } : null;
+  return { action: 'back' };
+}
+
+/** The slide-level "wait while someone is using it", or null when off. */
+function normalizeInteractive(src) {
+  if (!src || typeof src !== 'object') return null;
+  const n = Math.round(Number(src.idle_sec));
+  return { idle_sec: Number.isFinite(n) ? Math.min(IDLE_MAX, Math.max(IDLE_MIN, n)) : IDLE_DEFAULT };
+}
+
+/** Publish's slide id -> widget id map, kept to valid pairs. */
+function normalizeLinks(src) {
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+  const out = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(src)) {
+    if (n >= 200) break;
+    if (SLIDE_ID.test(k) && typeof v === 'string' && WIDGET_ID.test(v)) { out[k] = v; n++; }
+  }
+  return n ? out : null;
+}
+
+/** The slide ids a slide's elements tap to (publish writes links only for these). */
+function slideTargets(elements) {
+  const out = new Set();
+  for (const e of elements || []) if (e && e.tap && e.tap.action === 'slide') out.add(e.tap.slide);
+  return [...out];
+}
+
+/** The hosts a slide's taps open, for the interactive webpage allowlist. */
+function tapHosts(elements) {
+  const out = new Set();
+  for (const e of elements || []) {
+    if (e && e.tap && e.tap.action === 'url') { try { out.add(new URL(e.tap.url).hostname.toLowerCase()); } catch (_) { /* checked on save */ } }
+  }
+  return [...out];
+}
+
+/*
+ * The page side. ES5 on purpose: old Tizen and webOS engines render slides. One listener on the
+ * document; an element carries data-st-tap ('url' | 'slide' | 'back') and data-st-to (the address,
+ * or the other slide's widget id). Moving between slides keeps the page's query (device, rev) and
+ * carries st_home, the slide the visitor started on, so Back and the idle return know where home is.
+ * The idle return here is for players that do not hold the slide; one that does (the interactive
+ * webpage mode) also returns on its own, to the same address.
+ */
+const TAP_SCRIPT = `<script>
+(function(){
+  var b=document.body, idle=Number(b.getAttribute('data-st-idle'))||0, timer=null, overlay=null;
+  function q(){ var s=location.search.replace(/^\\?/,''), o={}; if(!s) return o; s.split('&').forEach(function(p){ var i=p.indexOf('='); if(i>0) o[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1)); }); return o; }
+  var params=q(), self=(location.pathname.match(/\\/api\\/widgets\\/([^\\/]+)\\/render/)||[])[1]||'', home=params.st_home||self;
+  function slideUrl(id){ var p=q(); delete p.rev; if(id===home) delete p.st_home; else p.st_home=home; var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
+  function goHome(){ if(home&&home!==self) location.replace(slideUrl(home)); else closeOverlay(); } // security-ok(url-sink): slideUrl is the fixed path /api/widgets/ plus encodeURIComponent of an id
+  function arm(){ if(timer) clearTimeout(timer); if(idle>0&&(home!==self||overlay)) timer=setTimeout(goHome, idle*1000); }
+  function closeOverlay(){ if(overlay&&overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay=null; arm(); }
+  function openUrl(u){
+    if(!/^https?:\\/\\//i.test(u)) return;
+    closeOverlay();
+    overlay=document.createElement('div');
+    overlay.setAttribute('style','position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:#000;display:flex;flex-direction:column');
+    var bar=document.createElement('button'); bar.type='button'; bar.textContent='\\u2190 Back';
+    bar.setAttribute('style','flex:0 0 auto;font:600 22px sans-serif;padding:14px 22px;border:0;background:#222;color:#fff;text-align:left');
+    bar.addEventListener('click', function(ev){ ev.stopPropagation(); closeOverlay(); });
+    var f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms'); f.setAttribute('referrerpolicy','no-referrer'); f.src=u;
+    f.setAttribute('style','flex:1 1 auto;border:0;width:100%;background:#fff');
+    overlay.appendChild(bar); overlay.appendChild(f); b.appendChild(overlay); arm();
+  }
+  function onTap(ev){
+    arm();
+    var el=ev.target; while(el&&el!==b&&!(el.getAttribute&&el.getAttribute('data-st-tap'))) el=el.parentNode;
+    if(!el||el===b) return;
+    var a=el.getAttribute('data-st-tap'), to=el.getAttribute('data-st-to')||'';
+    if(ev.preventDefault) ev.preventDefault();
+    if(a==='url') openUrl(to);
+    else if(a==='slide'&&/^[A-Za-z0-9-]{1,64}$/.test(to)) location.href=slideUrl(to); // security-ok(url-sink): a fixed path plus an id held to [A-Za-z0-9-]{1,64}
+    else if(a==='back') goHome();
+  }
+  document.addEventListener('click', onTap, true);
+  document.addEventListener('touchstart', arm, true);
+  arm();
+})();
+</script>`;
+
+module.exports = {
+  ACTIONS, IDLE_DEFAULT, IDLE_MIN, IDLE_MAX, SLIDE_ID,
+  webUrl, normalizeTap, normalizeInteractive, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
+};
