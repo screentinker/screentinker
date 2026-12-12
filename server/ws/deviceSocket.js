@@ -1184,6 +1184,8 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
           items = dropLiveIfUnsupported(items);   // a trigger playlist can carry a live item too
           // A slide's clips as WebM for a slide engine without H.264, like the playlist's below.
           try { require('../lib/video-variants').stampSlideMedia(items, device, { lazy: !opts.forecast }); } catch (_) { /* keep the originals */ }
+          // #1174: the H.264 copy for a screen that lacks the codec, as in the playlist below.
+          try { require('../lib/video-variants').stampH264(items, device, { lazy: !opts.forecast }); } catch (_) { /* keep the originals */ }
         }
       }
       triggers.push(projectTrigger(t, items));
@@ -1527,7 +1529,10 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
     { refreshWidgetRevs, refreshContentRevs, dropLiveIfUnsupported, stampFileUrls }, attract_workspaces);
   try {
     const vv = require('../lib/video-variants');
-    for (const list of Object.values(attract_playlists || {})) vv.stampSlideMedia(list, device, { lazy: !opts.forecast });
+    for (const list of Object.values(attract_playlists || {})) {
+      vv.stampSlideMedia(list, device, { lazy: !opts.forecast });
+      vv.stampH264(list, device, { lazy: !opts.forecast });
+    }
   } catch (_) { /* keep the originals */ }
   const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video), preload_mode: require('../lib/preload-mode').parsePreloadMode(device && device.preload_mode) || null, attract_playlists, attract_workspaces });
   /*

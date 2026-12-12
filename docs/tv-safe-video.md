@@ -90,7 +90,15 @@ so a player that loads `/uploads/content/<file>` and one that loads `/api/conten
 receive the copy. Every other screen, and every other video, gets exactly what it got before.
 
 The codec is read with `ffprobe` at upload. Videos uploaded before this version are read once, in
-the background, the first time a screen that needs to know is sent them.
+the background, the first time a screen that needs to know is sent them. Those reads run one at a
+time, and only while copies may be made (the same on/off switch and time window), because reading a
+video kept in cloud storage downloads it first. A read that fails for a reason that may pass (the
+file could not be fetched, ffprobe timed out) is tried again about ten minutes later; only a file
+ffprobe reads and finds no video stream in is marked as unknown.
+
+This covers trigger playlists and the attract loop of an interactive kiosk item as well as the
+screen's own playlist. A screen on a site cache fetches the H.264 copy from this server, not from
+the LAN box: the box holds the original, which is the file the screen cannot play.
 
 ## "Already rotated for portrait screens"
 
@@ -204,7 +212,12 @@ version's sweep once it runs again.
   revision), `file_size` and `mime_type` (`video/mp4`) and drops `file_url`; `GET
   /api/content/:id/file?rev=<copy revision>` serves the copy under the original's gate, and
   `/api/content/:id/variant/h264` serves it too. A tall video on a screen that plays the TV-safe
-  copies is left to those (they are H.264 already).
+  copies is left to those (they are H.264 already). `stampH264` also runs on trigger items and on
+  each kiosk attract list. An item swapped to its copy (`filepath` matching `stv_<id>_h264_<hex>.mp4`,
+  `isH264CopyFile`) is left out of `site_cache.files` and of the site cache manifest
+  (`lib/site-cache/origin.js contentIdsInPayload`), since the digest there is the original's.
+  Older rows' codecs are read by `learnCodec` through a one-at-a-time queue gated by `enabled` and
+  the window; a transient failure leaves `video_codec` NULL and is retried after 10 minutes.
 - WebM copies of slide videos (kind `webm`): a player declares `playback.slide_video_webm` (the
   native player does after `native/screentinker_native/ui/codec_probe.py` found no H.264 in its
   QtWebEngine). `stampSlideMedia` (lib/video-variants.js) queues the copy and, once it is ready,

@@ -820,38 +820,86 @@ function readyCopy(content, kind) {
 
 /*
  * The codec of an older row (uploaded before the column existed, or whose bytes changed by a path
- * that does not read it): ffprobe in the background, once per file at a time, only when a screen
- * that needs to know is sent the video. The answer is stored with the file name it describes; a
- * file ffprobe cannot read is stored as 'unknown' so it is not probed on every payload. When the
- * codec turns out to need a copy, the screens playing it get a fresh payload, which queues it.
+ * that does not read it): ffprobe in the background, only when a screen that needs to know is sent
+ * the video. The answer is stored with the file name it describes. When the codec turns out to need
+ * a copy, the screens playing it get a fresh payload, which queues it.
+ *
+ * Probes go through a small queue (PROBE_CONCURRENCY at a time), and only while copies may be made
+ * at all (the settings' enabled switch and time window), because a probe of a storage-backed row
+ * downloads the whole original first: a playlist of 80 older videos must not start 80 downloads and
+ * 80 ffprobes in one payload build. A row is stored as 'unknown' ONLY when ffprobe ran and found no
+ * video stream it could name; a failure that may pass (no source yet, a download error, a timeout,
+ * ffprobe failing) leaves the column NULL and the row is tried again after PROBE_RETRY_MS.
  */
-const probing = new Set();   // content ids
-let probeCodec = null;       // test seam: async (absPath) -> codec_name | null
+const PROBE_CONCURRENCY = 1;
+const PROBE_RETRY_MS = 10 * 60 * 1000;
+const probing = new Set();       // content ids queued or running
+const probeQueue = [];           // content rows waiting
+const probeFailedAt = new Map(); // content id -> ms of the last transient failure
+let probesRunning = 0;
+let probeCodec = null;           // test seam: async (absPath) -> codec_name | null; a throw = transient
 
+/** codec_name of the first video stream; null when there is none; REJECTS when ffprobe could not tell. */
 function ffprobeCodec(file) {
-  return new Promise((resolve) => execFile('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-select_streams', 'v:0', file], { timeout: 15000, maxBuffer: 1024 * 1024 }, (e, out) => {
-    if (e) return resolve(null);
-    try { const st = (JSON.parse(out).streams || [])[0] || {}; resolve(st.codec_name || null); } catch (_) { resolve(null); }
+  return new Promise((resolve, reject) => execFile('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-select_streams', 'v:0', file], { timeout: 15000, maxBuffer: 1024 * 1024 }, (e, out) => {
+    if (e) return reject(e);
+    let st;
+    try { st = (JSON.parse(out).streams || [])[0] || {}; } catch (err) { return reject(err); }
+    resolve(st.codec_name || null);
   }));
 }
 
 function learnCodec(content) {
   if (!content || !content.id || probing.has(content.id) || !isLocalVideo(content)) return null;
+  const failed = probeFailedAt.get(content.id);
+  if (failed && Date.now() - failed < PROBE_RETRY_MS) return null;
   probing.add(content.id);
+  probeQueue.push({ id: content.id, filepath: content.filepath, mime_type: content.mime_type, remote_url: content.remote_url });
+  pumpProbes();
+  return true;
+}
+
+function pumpProbes() {
+  while (probesRunning < PROBE_CONCURRENCY && probeQueue.length) {
+    const s = getSettings();
+    if (!s.enabled || !inWindow(parseWindow(s.window) || null, clock())) {
+      // Not now: forget the queue; the next payload that needs to know asks again.
+      for (const c of probeQueue.splice(0)) probing.delete(c.id);
+      return;
+    }
+    const content = probeQueue.shift();
+    probesRunning++;
+    const p = probeOne(content).catch(() => {}).finally(() => {
+      probesRunning--;
+      probing.delete(content.id);
+      jobs.delete(p);
+      pumpProbes();
+    });
+    jobs.add(p);
+  }
+}
+
+async function probeOne(content) {
   const file = path.basename(String(content.filepath));
-  const p = (async () => {
-    let codec = null;
-    try {
-      const src = await sourcePath(content);
-      if (src) codec = normalizeCodec(await (probeCodec || ffprobeCodec)(src));
-    } catch (_) { codec = null; }
-    // Only if the row still names the file that was read.
-    const r = db.prepare('UPDATE content SET video_codec = ?, video_codec_file = ? WHERE id = ? AND filepath = ?')
-      .run(codec || 'unknown', file, content.id, content.filepath);
-    if (r.changes && H264_SOURCE_CODECS.includes(codec)) pushFor(content);
-  })().catch(() => {}).finally(() => { probing.delete(content.id); jobs.delete(p); });
-  jobs.add(p);
-  return p;
+  let codec;
+  try {
+    const src = await sourcePath(content);
+    if (!src) throw new Error('the original file is not on this server');
+    codec = normalizeCodec(await (probeCodec || ffprobeCodec)(src));
+  } catch (_) {
+    probeFailedAt.set(content.id, Date.now());   // transient: leave the row as it is
+    return;
+  }
+  probeFailedAt.delete(content.id);
+  // Only if the row still names the file that was read.
+  const r = db.prepare('UPDATE content SET video_codec = ?, video_codec_file = ? WHERE id = ? AND filepath = ?')
+    .run(codec || 'unknown', file, content.id, content.filepath);
+  if (r.changes && H264_SOURCE_CODECS.includes(codec)) pushFor(content);
+}
+
+/** True for the file name of an H.264 copy (stv_<id>_h264_<hex>.mp4). */
+function isH264CopyFile(name) {
+  return typeof name === 'string' && FILE_RE.test(name) && /_h264_[a-f0-9]{8}\.mp4$/.test(name);
 }
 
 /*
@@ -977,6 +1025,9 @@ function _resetForTest({ clockFn, cpuFn, encodeFn, ffmpeg = true } = {}) {
   runEncode = encodeFn || null;
   probeCodec = null;
   probing.clear();
+  probeQueue.length = 0;
+  probeFailedAt.clear();
+  probesRunning = 0;
   started = false;
 }
 
@@ -986,11 +1037,11 @@ module.exports = {
   ensure, onContentIngested, retry, removeFor, sweepOrphans, variantsForPayload, describe, stampItems,
   stampSlideMedia, slideVideoUrlFor, readyCopy,
   normalizeCodec, codecOf, isH264Candidate, parseMissingCodecs, missingCodecsFor, workspaceLacksCodec,
-  stampH264, h264FileForRev, learnCodec,
+  stampH264, h264FileForRev, learnCodec, isH264CopyFile,
   getSettings, saveSettings, parseWindow, inWindow, monthKey, withinAllowance, chargeUsage, cpuGate,
   ffmpegArgs, scaleFilter, encodeWithFfmpeg,
   sourcePath,
   start, stats, tick,
-  _resetForTest, _running: () => running, _drain: () => Promise.all([...jobs]), _setPush: (fn) => { pushFn = fn; },
+  _resetForTest, _running: () => running, _drain: async () => { while (jobs.size) await Promise.all([...jobs]); }, _setPush: (fn) => { pushFn = fn; },
   _setProbeCodec: (fn) => { probeCodec = fn; },
 };

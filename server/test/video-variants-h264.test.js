@@ -272,6 +272,88 @@ test('the declared list decides per codec: an av1-only screen gets the AV1 copy,
   assert.equal(it[VP9].mime_type, 'video/webm');
 });
 
+test('a trigger playlist and a kiosk attract list get the H.264 copy too', () => {
+  db.prepare('INSERT INTO playlists (id, user_id, workspace_id, name, published_snapshot) VALUES (?,?,?,?,?)')
+    .run('pl-trig', 'u-h', WS, 'trig', JSON.stringify([{ content_id: AV1, filename: 'yt', mime_type: 'video/mp4', filepath: 'av1.mp4', duration_sec: 10 }]));
+  db.prepare("INSERT INTO triggers (id, workspace_id, name, match_token, target_kind, target_ref) VALUES ('t-h264', ?, 'Door', 'door', 'playlist', 'pl-trig')").run(WS);
+  db.prepare("INSERT INTO trigger_assignments (trigger_id, target_type, target_id) VALUES ('t-h264', 'device', 'declared-av1')").run();
+  try {
+    const t = (payload('declared-av1').triggers || []).find((x) => x.id === 't-h264');
+    assert.ok(t, 'the trigger is in the payload');
+    assert.equal(t.items[0].content_rev, 6666, 'the trigger item names the copy');
+    assert.ok(vv.isH264CopyFile(t.items[0].filepath));
+    // The attract half is the same call on each list (ws/deviceSocket.js): pinned directly.
+    const list = [{ content_id: AV1, mime_type: 'video/mp4', filepath: 'av1.mp4' }];
+    vv.stampH264(list, db.prepare("SELECT * FROM devices WHERE id = 'declared-av1'").get(), { lazy: false });
+    assert.equal(list[0].content_rev, 6666);
+  } finally {
+    db.prepare("DELETE FROM trigger_assignments WHERE trigger_id = 't-h264'").run();
+    db.prepare("DELETE FROM triggers WHERE id = 't-h264'").run();
+  }
+});
+
+test('site cache: an item swapped to its H.264 copy gets no LAN digest, so the player fetches the copy here', () => {
+  const origin = require('../lib/site-cache/origin');
+  const sha = (id) => crypto.createHash('sha256').update(id).digest('hex');
+  for (const id of ALL) db.prepare('UPDATE content SET byte_digest = ? WHERE id = ?').run(sha(id), id);
+  db.prepare("UPDATE devices SET capabilities = ? WHERE id = 'declared-av1'")
+    .run(JSON.stringify(['playback.video', 'playback.missing_video_codecs', 'net.site_cache']));
+  const cache = origin.createCache(db, { workspaceId: WS, name: 'LAN', lanUrl: 'http://10.0.0.5:8088', userId: 'u-h' }).row;
+  try {
+    assert.equal(origin.setAssignments(db, cache, { device_ids: ['declared-av1'] }).error, undefined);
+    const p = payload('declared-av1');
+    assert.ok(p.site_cache, 'the screen is on the cache');
+    assert.equal(p.site_cache.files[AV1], undefined, 'the swapped AV1 item: no entry naming the original bytes');
+    assert.deepEqual(p.site_cache.files[VP9], { sha256: sha(VP9), size: 100 }, 'an item left as the original keeps its entry');
+    const m = origin.manifestFor(db, cache, { fresh: true });
+    assert.ok(!m.manifest.devices['declared-av1'].includes(sha(AV1)), 'nor in the LAN box manifest');
+    assert.equal(origin.contentIdsInPayload({ assignments: [{ content_id: 'x', filepath: 'stv_x_h264_0123abcd.mp4' }] }).size, 0);
+    assert.equal(origin.contentIdsInPayload({ assignments: [{ content_id: 'x', filepath: 'stv_x_fit_0123abcd.mp4' }] }).size, 1);
+  } finally {
+    db.prepare('DELETE FROM site_cache_assignments WHERE site_cache_id = ?').run(cache.id);
+    db.prepare('DELETE FROM site_caches WHERE id = ?').run(cache.id);
+    origin.forget(cache.id);
+    db.prepare("UPDATE devices SET capabilities = ? WHERE id = 'declared-av1'").run(MISSING_CAPS);
+    db.prepare('UPDATE content SET byte_digest = NULL').run();
+  }
+});
+
+test('codec probes: queued one at a time, and a failure that may pass is not stored as unknown', async () => {
+  const add = db.prepare(`INSERT INTO content (id, workspace_id, filename, mime_type, file_size, filepath, width, height, created_at, updated_at)
+                          VALUES (?,?,?,?,?,?,?,?,?,?)`);
+  const ids = ['p1', 'p2', 'p3', 'p4'];
+  for (const id of ids) {
+    add.run(id, WS, id, 'video/mp4', 1, id + '.mp4', 1920, 1080, 1000, 1000);
+    fs.writeFileSync(path.join(config.contentDir, id + '.mp4'), 'x');
+  }
+  let live = 0, peak = 0, fail = true;
+  const fake = async (file) => {
+    live++; peak = Math.max(peak, live);
+    await new Promise((r) => setTimeout(r, 5));
+    live--;
+    if (fail && /p1\.mp4$/.test(file)) throw new Error('timeout');
+    if (/p2\.mp4$/.test(file)) return null;   // ffprobe ran: no video stream
+    return 'av1';
+  };
+  vv._setProbeCodec(fake);
+  const row = (id) => db.prepare('SELECT video_codec, video_codec_file FROM content WHERE id = ?').get(id);
+  for (const id of ids) vv.learnCodec(db.prepare('SELECT * FROM content WHERE id = ?').get(id));
+  await vv._drain();
+  assert.equal(peak, 1, 'never more than one probe at a time');
+  assert.equal(row('p1').video_codec, null, 'a transient failure leaves the row unread');
+  assert.equal(row('p2').video_codec, 'unknown', 'no video stream: unknown, for this file');
+  assert.equal(row('p3').video_codec, 'av1');
+  assert.equal(vv.learnCodec(db.prepare("SELECT * FROM content WHERE id = 'p1'").get()), null, 'not retried at once');
+  vv._resetForTest({});
+  vv._setProbeCodec(fake);
+  fail = false;
+  vv.learnCodec(db.prepare("SELECT * FROM content WHERE id = 'p1'").get());
+  await vv._drain();
+  assert.equal(row('p1').video_codec, 'av1', 'read on a later try');
+  for (const id of ids) db.prepare('DELETE FROM content WHERE id = ?').run(id);
+  vv._setProbeCodec(async () => 'vp9');
+});
+
 test('a tall video on a screen that plays TV-safe copies is left to those (they are H.264 already)', () => {
   addDevice('tv-on', { caps: TV_CAPS, platform: 'tizen', h264: 1 });
   makeReady(TALL, 7777);
