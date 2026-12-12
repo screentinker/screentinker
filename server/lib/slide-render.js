@@ -93,6 +93,7 @@ const EASINGS = Object.freeze({
 const slideFonts = require('./slide-fonts');
 const { FIX_HOUR_CYCLE_JS } = require('./hour-cycle');
 const slideVis = require('./slide-visibility');
+const slideTap = require('./slide-tap');
 
 /*
  * ⚠️ FOUR FLAGS, AND `text` AND `glyphs` ARE NOT THE SAME QUESTION.
@@ -494,6 +495,11 @@ function normalizeSlide(raw) {
        * without groups normalizes to exactly the object it always did.
        */
       ...(typeof src.group === 'string' && GROUP_RE.test(src.group) ? { group: src.group } : {}),
+      /*
+       * Interactive slides (lib/slide-tap.js): what a tap on this element does. Present only when
+       * set, so a slide without one normalizes to exactly the object it always did.
+       */
+      ...(slideTap.normalizeTap(src.tap) ? { tap: slideTap.normalizeTap(src.tap) } : {}),
       style: {
         color: color(style.color, '#FFFFFF'),
         /*
@@ -580,6 +586,12 @@ function normalizeSlide(raw) {
      * stored key to tell players the item is see-through.
      */
     ...(tplIn.transparent_bg === true ? { transparent: true } : {}),
+    /*
+     * Interactive slides (lib/slide-tap.js): the slide waits while someone uses it, and the slide ids
+     * its taps go to, mapped to their widgets by publish. Present only when set.
+     */
+    ...(slideTap.normalizeInteractive(tplIn.interactive) ? { interactive: slideTap.normalizeInteractive(tplIn.interactive) } : {}),
+    ...(slideTap.normalizeLinks(tplIn.links) ? { links: slideTap.normalizeLinks(tplIn.links) } : {}),
     /*
      * ⚠️ A PHOTO BEHIND THE WORDS, AND A SCRIM IN FRONT OF IT.
      *
@@ -1524,6 +1536,8 @@ function renderSlideHtml(rawConfig, opts = {}) {
    */
   const visConds = slide.elements.map((e) => e.visibleWhen || null);
   const hasVis = visConds.some(Boolean);
+  // Interactive slides: the tap script only on a slide with a tap action or that waits for people.
+  const hasTap = !!slide.interactive || slide.elements.some((e) => e.tap);
   const screenTz = typeof opts.timezone === 'string' && opts.timezone.length <= 64 && TZ_RE.test(opts.timezone)
     ? opts.timezone : '';
   const visTz = hasVis ? screenTz : '';
@@ -1735,6 +1749,18 @@ function renderSlideHtml(rawConfig, opts = {}) {
      * (see EXIT_SCRIPT). Every element's markup starts with `<div class="e`, so the attribute goes
      * in front of the class without touching what each kind built.
      */
+    /*
+     * A tap action rides as data, like a condition: TAP_SCRIPT acts on it. A 'slide' tap names the
+     * other slide's WIDGET (publish's links); one whose slide is gone or never published does nothing.
+     */
+    const tap = slide.elements[i].tap;
+    if (tap) {
+      const to = tap.action === 'url' ? tap.url : tap.action === 'slide' ? ((slide.links || {})[tap.slide] || '') : '';
+      if (tap.action !== 'slide' || to) {
+        // security-ok(server-html-interp): the action is one of three words and the target an http(s) URL checked by slide-tap.webUrl or a widget id matched by a strict regex, both escapeHtml'd
+        html = html.replace(/^<div /, `<div data-st-tap="${escapeHtml(tap.action)}"${to ? ` data-st-to="${escapeHtml(to)}"` : ''} `);
+      }
+    }
     const x = slide.elements[i].exit;
     if (!x) return html;
     const m = slide.elements[i].motion;
@@ -1861,7 +1887,8 @@ function renderSlideHtml(rawConfig, opts = {}) {
      overflow:hidden clips to the stage rather than to the page, so nothing spills into the bars. */
   .stage { position:relative; width:100%; height:100%; overflow:hidden;
            background:${slide.transparent ? 'transparent' : slide.background}; container-type:size; }
-  .e { position:absolute; }${hasVis ? `
+  .e { position:absolute; }${hasTap ? `
+  [data-st-tap] { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }` : ''}${hasVis ? `
   /* An element whose "show when" does not hold right now (lib/slide-visibility.js). Each one
      with a condition sits on its own layer: Android 7's WebView (Chrome 53) left a black band
      where an element on the stage's layer was taken away, because it did not repaint what was
@@ -1914,7 +1941,9 @@ function renderSlideHtml(rawConfig, opts = {}) {
   // Only a slide with something to hold: an entrance, an exit or a clip, and still in the head, so
   // it sees every clip the parser adds. Every other slide renders byte for byte as before.
   bgVideoUrl || slide.elements.some((e) => e.motion || e.exit || e.kind === 'video') ? HOLD_SCRIPT : ''}</head>
-<body><div class="stage"${hasVis
+<body${hasTap && slide.interactive
+    // security-ok(server-html-interp): a whole number of seconds from slide-tap.normalizeInteractive
+    ? ` data-st-idle="${Number(slide.interactive.idle_sec) || 0}"` : ''}><div class="stage"${hasVis
     // security-ok(server-html-interp): a zone matched by TZ_RE and a JSON object of data values, both escapeHtml'd into attributes; the page only compares them
     ? ` data-st-tz="${escapeHtml(visTz)}" data-st-vv="${escapeHtml(JSON.stringify(visValues))}"` : ''}${liveTz
     // security-ok(server-html-interp): a zone matched by TZ_RE, escapeHtml'd into an attribute; the live script only formats with it
@@ -1926,7 +1955,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
   slide.elements.some((e) => e.exit) ? EXIT_SCRIPT : ''}${
   faces || customFaces ? FONT_SCRIPT : ''}${
   fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}${
-  hasVis ? VIS_SCRIPT : ''}</body></html>`;
+  hasVis ? VIS_SCRIPT : ''}${hasTap ? slideTap.TAP_SCRIPT : ''}</body></html>`;
 }
 
 module.exports = {
