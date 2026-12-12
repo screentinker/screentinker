@@ -138,6 +138,26 @@ test("precedence: the screen's own row beats its group's, and of two groups the 
   assert.deepEqual(zoneContent(payload(d), W.L.zones.Offers), [W.offerSouth], 'cleared: back to the group');
 });
 
+test("a synced group: only the group's row applies, so every member plays the same zone", () => {
+  const d1 = device('sync-1', { playlist: W.P });
+  const d2 = device('sync-2', { playlist: W.P });
+  const g = group('Synced wall', 0, [d1, d2]);
+  db.prepare('UPDATE device_groups SET sync_enabled = 1, playlist_id = ? WHERE id = ?').run(W.P, g);
+  setO('group', g, W.L.zones.Offers, W.North);
+  setO('device', d1, W.L.zones.Offers, W.Store);   // one member's own row
+  const p1 = payload(d1), p2 = payload(d2);
+  assert.ok(p1.group_sync && p2.group_sync, 'both members are group-synced (the rule below is not vacuous)');
+  assert.equal(p1.group_sync.group_id, g);
+  assert.deepEqual(zoneContent(p1, W.L.zones.Offers), [W.offerNorth], "the member's own row is ignored while synced");
+  assert.deepEqual(zoneContent(p2, W.L.zones.Offers), [W.offerNorth]);
+  assert.deepEqual(zoneContent(p1, W.L.zones.Video), zoneContent(p2, W.L.zones.Video), 'the members stay alike');
+  // Sync off: the screen's own row wins again, as everywhere else.
+  db.prepare('UPDATE device_groups SET sync_enabled = 0 WHERE id = ?').run(g);
+  const p3 = payload(d1);
+  assert.equal(p3.group_sync, null);
+  assert.deepEqual(zoneContent(p3, W.L.zones.Offers), [W.offerStore]);
+});
+
 test('a never-published override leaves the zone as it was; a published empty one empties it', () => {
   const d = device('edge', { playlist: W.P });
   const draft = playlist('Never published'); item(draft, { content: W.offerNorth });

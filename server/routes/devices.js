@@ -93,6 +93,8 @@ router.get('/', (req, res) => {
     // reboot needed, power, disk and temperature. The full report is on GET /:id.
     health_warnings: deviceHealth.healthWarnings(deviceHealth.parseStored(d.os_health), d.os_health_at, d),
     os_health: undefined,
+    // #1167: an APK update that cannot install (signed by another key), for the card's version line.
+    ota_failure_current: require('../lib/apk-ota-failure').currentFailure(d),
   })));
 });
 
@@ -684,7 +686,7 @@ router.get('/:id', (req, res) => {
   // Each security finding's deferral state (lib/os-risk.js): accepted, snoozed, overdue or pending.
   let os_risk = null;
   try { os_risk = require('../lib/os-risk').deviceRisk(db, device, health_warnings, req); } catch (_) { os_risk = null; }
-  res.json({ ...stripDeviceSecrets(device), tags: parseTags(device.tags), group_ids: groupIdsByDevice([device.id])[device.id] || [], local_weather: require('../lib/local-conditions').readingFor(device), capabilities, edid, telemetry, os_health, health_warnings, os_update_effective, os_risk, diagnostic_logs_latest, screenshot, assignments, active_layout_zones, resolved_layout, playlist_status, playlist_has_published, uptimeData, statusLog, deviceEvents, ...mirrorFields(device) });
+  res.json({ ...stripDeviceSecrets(device), tags: parseTags(device.tags), group_ids: groupIdsByDevice([device.id])[device.id] || [], local_weather: require('../lib/local-conditions').readingFor(device), capabilities, edid, telemetry, os_health, health_warnings, os_update_effective, os_risk, platform_family: playerCapabilities.platformFamily(device), ota_failure_current: require('../lib/apk-ota-failure').currentFailure(device), diagnostic_logs_latest, screenshot, assignments, active_layout_zones, resolved_layout, playlist_status, playlist_has_published, uptimeData, statusLog, deviceEvents, ...mirrorFields(device) });
 });
 
 /*

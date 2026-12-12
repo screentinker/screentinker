@@ -130,6 +130,7 @@ export function connectSocket() {
   dashboardSocket.on('dashboard:verification-state', (data) => emit('verification-state', data));
   // Device health (lib/device-health.js): a screen sent a fresh OS report.
   dashboardSocket.on('dashboard:device-health', (data) => emit('device-health', data));
+  dashboardSocket.on('dashboard:device-ota', (data) => emit('device-ota', data));   // #1167
   dashboardSocket.on('dashboard:screenshot-ready', (data) => {
     emit('screenshot-ready', data);
   });

@@ -232,6 +232,7 @@ function applyPreviewPolling(device) {
 let currentDevice = null;
 let statusHandler = null;
 let healthHandler = null;
+let otaHandler = null;
 let screenshotHandler = null;
 let playbackHandler = null;
 let logHandler = null;
@@ -701,6 +702,30 @@ function isRokuDevice(device) {
  * OS report and telemetry, and, for a player that manages its OS, the OS line, the last upgrade
  * and the Check / Install buttons. Every value from the report goes through esc() or a number.
  */
+/*
+ * #1165 / #1167: on an Android screen, whether its app is behind the APK this server serves (the
+ * same rule as the Screens page, views/dashboard.js isBehindServedApk), and whether the last APK
+ * update could not install because the APK is signed by another key (server lib/apk-ota-failure.js).
+ */
+function apkFailureLine(device) {
+  const f = device.ota_failure_current;
+  if (!f || f.code !== 'signature_mismatch') return '';
+  return `<div class="apk-failure" style="font-size:11px;color:var(--danger);margin-top:4px">${esc(t('device.apk.signature_mismatch', { version: f.version || '?' }))}</div>`;
+}
+async function fillApkBehind(device) {
+  if (device.platform_family !== 'android' || !device.app_version) return;
+  let served = null;
+  try { served = (await (await fetch('/api/version')).json()).apk_version || null; } catch (_) { served = null; }
+  const c = served ? compareVersions(device.app_version, served) : null;
+  const host = document.getElementById('apkStatusLine');
+  if (!host || c === null || c >= 0 || (currentDevice && currentDevice.id !== device.id)) return;
+  const line = document.createElement('div');
+  line.className = 'apk-behind';
+  line.style.cssText = 'font-size:11px;color:var(--warning);margin-top:4px';
+  line.textContent = t('device.apk.behind', { version: served });
+  host.prepend(line);
+}
+
 function osUpdateEffectiveText(device) {
   const e = device.os_update_effective;
   if (!e) return '';
@@ -1061,6 +1086,22 @@ export function render(container, deviceId) {
   on('device-status', statusHandler);
   healthHandler = (data) => { if (data && data.device_id === deviceId) refreshHealthCard(deviceId); };
   on('device-health', healthHandler);
+  // #1167: the player could not install an APK update (or a later one cleared that).
+  otaHandler = async (data) => {
+    if (!data || data.device_id !== deviceId) return;
+    if (data.ota_failure === 'signature_mismatch') {
+      showToast(t('device.apk.signature_mismatch_toast', { version: data.ota_failure_version || '?' }), 'error');
+    }
+    try {
+      const fresh = await api.getDevice(deviceId);
+      const host = document.getElementById('apkStatusLine');
+      if (!fresh || !host) return;
+      host.querySelectorAll('.apk-failure').forEach((n) => n.remove());
+      // security-ok(dom-html-sink): apkFailureLine esc()s the only server value (the version)
+      host.insertAdjacentHTML('beforeend', apkFailureLine(fresh));
+    } catch (_) { /* the next load shows it */ }
+  };
+  on('device-ota', otaHandler);
   on('screenshot-ready', screenshotHandler);
   on('playback-state', playbackHandler);
   on('device-log', logHandler);
@@ -1643,6 +1684,7 @@ async function loadDevice(deviceId, activeTab = null) {
             <div class="info-card-value small">${esc(device.app_version || '--')}</div>
             ${device.client_version && device.client_version !== device.app_version ? `
             <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(device.client_version)}</div>` : ''}
+            <div id="apkStatusLine">${apkFailureLine(device)}</div>
           </div>
           <!-- The Linux player sends android_version '' (it is not Android), so it never reaches the
                Android arm; its OS and model are on the hardware_os_version / hardware_model cards
@@ -3971,6 +4013,7 @@ function setupActions(device) {
   // Drops every staged APK on the panel so the next check downloads afresh. The escape hatch for a
   // player holding a bad download — a cached file that cannot install but is reused every attempt.
   wireHealthCard(device);
+  fillApkBehind(device);   // #1165
 
   document.getElementById('clearUpdateCacheBtn')?.addEventListener('click', () => {
     sendWithFeedback('clear_update_cache', t('device.ctl.clear_update_cache'), 'device.toast.update_cache_cleared');
@@ -4894,6 +4937,7 @@ export function cleanup() {
   if (diagPollTimer) { clearInterval(diagPollTimer); diagPollTimer = null; }
   if (statusHandler) off('device-status', statusHandler);
   if (healthHandler) { off('device-health', healthHandler); healthHandler = null; }
+  if (otaHandler) { off('device-ota', otaHandler); otaHandler = null; }
   if (screenshotHandler) off('screenshot-ready', screenshotHandler);
   if (playbackHandler) off('playback-state', playbackHandler);
   if (logHandler) off('device-log', logHandler);
