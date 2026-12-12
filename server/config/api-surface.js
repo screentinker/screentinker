@@ -139,6 +139,11 @@ const JWT_ONLY_ROUTERS = [
    * group's policy on /api/devices and /api/groups, with the 'full' scope.
    */
   { path: '/api/os-updates', mod: './routes/os-updates', tenancy: true },
+  /*
+   * Member groups that hide dashboard pages (routes/member-groups.js, lib/page-access.js): who in this
+   * workspace is limited to what. JWT-only: it is about people, and workspace admins manage it.
+   */
+  { path: '/api/member-groups', mod: './routes/member-groups', tenancy: true },
   { path: '/api/workspaces',  mod: './routes/workspaces' },
   // Player rollouts (lib/ota-rollout.js). Before /api/admin: Express walks mounts in order.
   { path: '/api/admin/ota-rollouts', mod: './routes/ota-rollouts' },

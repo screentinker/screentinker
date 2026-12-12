@@ -30,6 +30,7 @@
     <string name="uploading">Enviando %1$d arquivo(s)…</string>
     <string name="share_sign_in_first">Entre primeiro e depois compartilhe suas fotos de novo.</string>
     <string name="share_failed">Falha no envio: %1$s</string>
+    <string name="share_uploads_hidden">O envio está desativado para você neste espaço de trabalho. Fale com um administrador do espaço de trabalho.</string>
     <string name="offline">Não foi possível acessar seu servidor. Verifique sua conexão e tente de novo.</string>
     <string name="retry">Tentar de novo</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

@@ -30,6 +30,7 @@
     <string name="uploading">正在上传 %1$d 个文件…</string>
     <string name="share_sign_in_first">请先登录，然后重新分享你的照片。</string>
     <string name="share_failed">上传失败：%1$s</string>
+    <string name="share_uploads_hidden">在此工作区中，您的上传功能已关闭。请联系工作区管理员。</string>
     <string name="offline">无法连接到你的服务器。请检查网络连接后重试。</string>
     <string name="retry">重试</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

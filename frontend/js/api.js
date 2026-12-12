@@ -820,6 +820,11 @@ export const api = {
   createGroup: (name, color) => request('/groups', { method: 'POST', body: JSON.stringify({ name, color }) }),
   updateGroup: (id, data) => request(`/groups/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   // OS updates across the workspace (routes/os-updates.js): the overview and the workspace default.
+  // Member groups that hide dashboard pages (routes/member-groups.js), active workspace.
+  getMemberGroups: () => request('/member-groups'),
+  createMemberGroup: (body) => request('/member-groups', { method: 'POST', body: JSON.stringify(body) }),
+  updateMemberGroup: (id, body) => request('/member-groups/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(body) }),
+  deleteMemberGroup: (id) => request('/member-groups/' + encodeURIComponent(id), { method: 'DELETE' }),
   getOsUpdates: () => request('/os-updates'),
   setWorkspaceOsUpdate: (body) => request('/os-updates/workspace', { method: 'PUT', body: JSON.stringify(body) }),
   // Snooze and formal risk acceptance of OS security findings (lib/os-risk.js).

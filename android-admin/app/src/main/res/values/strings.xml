@@ -30,6 +30,7 @@
     <string name="uploading">Uploading %1$d file(s)…</string>
     <string name="share_sign_in_first">Sign in first, then share your photos again.</string>
     <string name="share_failed">Upload failed: %1$s</string>
+    <string name="share_uploads_hidden">Uploading is turned off for you in this workspace. Ask a workspace admin.</string>
     <string name="offline">Can\'t reach your server. Check your connection and try again.</string>
     <string name="retry">Try again</string>
     <!-- 3.0: share my screen (no account): share/GuestShareActivity, ShareService -->

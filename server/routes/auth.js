@@ -1077,7 +1077,9 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
     hide_billing: config.hideBilling, // #116: client hides the Subscription nav + guards #/billing
     // #1069: the pages this instance hides (ST_HIDE_*), by nav id. The client hides their nav entries
     // and sends their addresses home; the server 404s the APIs that belong to them (lib/hidden-pages.js).
-    hidden_pages: hiddenPages(),
+    // Plus the core pages this person's member groups hide in the active workspace (lib/page-access.js).
+    // Hidden plugin pages are left out of GET /api/plugin-pages instead.
+    hidden_pages: [...new Set([...hiddenPages(), ...require('../lib/page-access').accessForReq(db, req).core])],
     // 3.0: everything the app shell needs to pick a menu, a first-run route and a trial banner,
     // without a second request. See accountSummary().
     ...accountSummary(req.user.id, req.workspaceId),
