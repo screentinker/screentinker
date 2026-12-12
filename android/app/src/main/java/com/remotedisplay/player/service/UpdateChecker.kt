@@ -64,6 +64,13 @@ class UpdateChecker(private val context: Context) {
      */
     private var lastFailure: String? = null
 
+    // #1167: a machine-readable reason for the dashboard, alongside lastFailure's sentence. Only
+    // "signature_mismatch" today: the one failure a retry can never fix. Reported once per version
+    // per process, automatic or forced, through otaFailureReporter (WebSocketService.sendOtaFailure).
+    private var lastFailureCode: String? = null
+    private var reportedFailureFor: String? = null
+    var otaFailureReporter: ((code: String, version: String) -> Unit)? = null
+
     private fun report(level: String, message: String) {
         when (level) { "error" -> Log.e(TAG, message); "warn" -> Log.w(TAG, message); else -> Log.i(TAG, message) }
         try { otaLogReporter?.invoke(level, message) } catch (_: Throwable) {}
@@ -309,6 +316,11 @@ class UpdateChecker(private val context: Context) {
             // somebody is waiting on an answer, and "the APK would not download or did not match
             // our signing key" is the single most useful thing we can tell them.
             if (forced) report("error", "Force update: $latestVersion not installed — ${lastFailure ?: "reason unavailable"}")
+            val code = lastFailureCode
+            if (code != null && (forced || reportedFailureFor != "$code@$latestVersion")) {
+                reportedFailureFor = "$code@$latestVersion"
+                try { otaFailureReporter?.invoke(code, latestVersion) } catch (_: Throwable) {}
+            }
             return
         }
 
@@ -466,6 +478,7 @@ class UpdateChecker(private val context: Context) {
     }
 
     private fun downloadAndInstall(url: String, version: String): Boolean {
+        lastFailureCode = null
         try {
             // Find somewhere that will actually take the file, before asking the network for it.
             val (dir, whereOrWhy) = apkStagingDir(9L * 1024 * 1024)
@@ -782,6 +795,7 @@ class UpdateChecker(private val context: Context) {
             val match = downloadedSigs.any { it in installedSigs }
             if (!match) {
                 lastFailure = "APK is signed by a different key than the installed app"
+                lastFailureCode = "signature_mismatch"
                 Log.e(TAG, "APK signing certificate does not match installed app")
             }
             match

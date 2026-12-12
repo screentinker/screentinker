@@ -1677,6 +1677,24 @@ class WebSocketService : Service() {
         } catch (e: Throwable) { Log.w("WebSocketService", "sendOtaStatus: ${e.message}") }
     }
 
+    // #1167: the APK update could not install for a reason a retry will not fix (today only
+    // "signature_mismatch"). Same event as sendOtaStatus plus the reason, so the dashboard can say
+    // so on the device page; a server that predates it ignores the extra keys.
+    fun sendOtaFailure(code: String, version: String) {
+        if (socket?.connected() != true) return
+        try {
+            val s = OtaThrottle.State(config.otaTargetVersion, config.otaAttempts, config.otaLastAttemptAt, config.otaBackoffReported)
+            socket?.emit("device:ota-status", JSONObject().apply {
+                put("device_id", config.deviceId)
+                put("ota_status", OtaThrottle.statusFor(s, System.currentTimeMillis()))
+                put("ota_target_version", config.otaTargetVersion)
+                put("ota_attempts", config.otaAttempts)
+                put("ota_failure", code)
+                put("ota_failure_version", version)
+            })
+        } catch (e: Throwable) { Log.w("WebSocketService", "sendOtaFailure: ${e.message}") }
+    }
+
     fun sendPlaybackState(contentId: String, positionSec: Float) {
         if (socket?.connected() != true) return
         try {

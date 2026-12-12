@@ -39,7 +39,7 @@ const PLAYER_OWNED = new Set([
   'can_write_settings', 'accessibility_enabled', 'overlay_granted', 'media_volume', 'system_brightness', 'window_brightness',
   'screen_off_timeout_ms', 'reported_timezone', 'reported_utc', 'reported_at', 'offline_reason', 'offline_reason_at',
   'offline_detail', 'heartbeat_expected_by', 'created_at', 'render_width', 'render_height', 'ota_status', 'ota_target_version',
-  'ota_attempts', 'ota_updated_at', 'ota_channel_served', 'attached_node_id', 'power_source', 'trigger_status',
+  'ota_attempts', 'ota_updated_at', 'ota_failure', 'ota_failure_version', 'ota_failure_at', 'ota_channel_served', 'attached_node_id', 'power_source', 'trigger_status',
   'trigger_status_at', 'claim_secret', 'view_token_hash', 'view_token_enc', 'screen_profile', 'reported_orientation', 'reported_board',
   'offline_cache', 'offline_cache_at',
 ]);

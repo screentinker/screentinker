@@ -313,6 +313,20 @@ const { getUserPlan } = require('../middleware/subscription');
 // dashboardNs.emit can be scoped instead of broadcast platform-wide.
 const { deviceRoom, emitToWorkspace } = require('../lib/socket-rooms');
 
+/*
+ * #1167: store an APK update failure (or its clearing) and tell the screen's workspace, so the
+ * device page can say so right after Force Update instead of only in the screen log.
+ */
+function noteOtaFailure(deviceId, failure) {
+  try {
+    const lib = require('../lib/apk-ota-failure');
+    if (!lib.record(db, deviceId, failure)) return;
+    emitToDeviceWorkspace(_dashboardNsRef, deviceId, 'dashboard:device-ota', {
+      device_id: deviceId, ota_failure: failure ? failure.code : null, ota_failure_version: failure ? failure.version : null,
+    });
+  } catch (e) { console.warn(`[ota] failure report from ${deviceId}: ${e.message}`); }
+}
+
 function emitToDeviceWorkspace(dashboardNs, deviceId, event, payload) {
   if (!dashboardNs) return;   // an applier called before the namespaces exist (a unit test, a mesh write at boot)
   emitToWorkspace(dashboardNs, deviceRoom(deviceId), event, payload);
@@ -2355,6 +2369,10 @@ const EVENT_APPLIERS = Object.freeze({
   'log'(deviceId, data, ctx) {
     const message = typeof data?.message === 'string' ? data.message.slice(0, 2000) : '';
     if (!message) return;
+    // #1167: "Force update: X not installed ... signed by a different key" from any 3.x player.
+    const tag = typeof data?.tag === 'string' ? data.tag.slice(0, 64) : '';
+    const failure = require('../lib/apk-ota-failure').failureFromLog(tag, message);
+    if (failure) noteOtaFailure(deviceId, failure);
     emitToShellUsers(_dashboardNsRef, deviceId, 'dashboard:device-log', {
       device_id: deviceId,
       tag: typeof data?.tag === 'string' ? data.tag.slice(0, 64) : '',
@@ -2386,6 +2404,9 @@ const EVENT_APPLIERS = Object.freeze({
     if (!device_id || device_id !== deviceId) return;
     db.prepare("UPDATE devices SET ota_status = ?, ota_target_version = ?, ota_attempts = ?, ota_updated_at = strftime('%s','now') WHERE id = ?")
       .run(ota_status ?? 'none', ota_target_version ?? null, ota_attempts ?? 0, device_id);
+    // #1167: a player that reports install failures says so here (absent = an older player: keep).
+    const failure = require('../lib/apk-ota-failure').failureFromStatus(data);
+    if (failure !== undefined) noteOtaFailure(deviceId, failure);
   },
 
   /*
