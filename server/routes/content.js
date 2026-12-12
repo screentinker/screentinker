@@ -1151,6 +1151,15 @@ router.get('/:id/image-as-video-status', (req, res) => {
   res.json(require('../lib/image-as-video-variants').describe(content));
 });
 
+// Try a failed image-as-video conversion again. Write access: it spends server CPU.
+router.post('/:id/image-as-video/retry', (req, res) => {
+  const content = checkContentWrite(req, res);
+  if (!content) return;
+  const iav = require('../lib/image-as-video-variants');
+  const requeued = iav.retry(content.id);
+  res.json({ requeued, ...iav.describe(content) });
+});
+
 // Try the failed (or allowance-refused) copies again. Write access: it spends server CPU.
 router.post('/:id/tv-copies/retry', (req, res) => {
   const content = checkContentWrite(req, res);

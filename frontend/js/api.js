@@ -619,6 +619,7 @@ export const api = {
   retryContentTvCopies: (id) => request(`/content/${id}/tv-copies/retry`, { method: 'POST' }),
   // Optional high-resolution image-as-video variant status.
   getContentImageAsVideoStatus: (id) => request(`/content/${id}/image-as-video-status`),
+  retryContentImageAsVideo: (id) => request(`/content/${id}/image-as-video/retry`, { method: 'POST' }),
   setContentPrerotated: (id, on) => request(`/content/${id}`, { method: 'PUT', body: JSON.stringify({ video_prerotated: on ? 1 : 0 }) }),
   batchTagContent: (ids, add, remove) => request('/content/batch/tags', {
     method: 'POST',
@@ -1166,6 +1167,8 @@ export const api = {
   adminSetStatusDebug: (enabled) => request('/admin/status-debug', { method: 'PUT', body: JSON.stringify({ enabled }) }),
   adminGetVideoVariants: () => request('/admin/video-variants'),
   adminSetVideoVariants: (settings) => request('/admin/video-variants', { method: 'PUT', body: JSON.stringify(settings) }),
+  adminGetImageAsVideo: () => request('/admin/image-as-video'),
+  adminRetryImageAsVideo: () => request('/admin/image-as-video/retry', { method: 'POST' }),
   adminGetScreenShare: () => request('/admin/screen-share'),
   adminSetScreenShare: (maxPresenters) => request('/admin/screen-share', { method: 'PUT', body: JSON.stringify({ max_presenters: maxPresenters }) }),
   // Opt-in install statistics. GET returns { state, payload, last_report } — payload is the exact

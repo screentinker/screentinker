@@ -838,6 +838,9 @@ ExecStart=/usr/bin/node server.js
 Restart=always
 # 78 = the server refused to start because Node is older than 22.14 - restarting will not help.
 RestartPreventExitStatus=78
+# A process the kernel kills for memory is usually the image converter, which offers itself first;
+# systemd's default (stop) would take the whole server down with it.
+OOMPolicy=continue
 Environment=PORT=3001
 Environment=NODE_ENV=production
 Environment=SELF_HOSTED=true

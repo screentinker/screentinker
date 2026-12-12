@@ -16,6 +16,12 @@
 
 const fs = require('node:fs');
 
+// Offer this process to the kernel's OOM killer before anything else on the host. The decoded image
+// and the encoder's planes are Buffers, outside the parent's --max-old-space-size cap, so on a small
+// host a large conversion is what runs memory out; without this the killer could pick the server.
+// Raising one's own score needs no privileges. Linux only: elsewhere the file does not exist.
+try { fs.writeFileSync('/proc/self/oom_score_adj', '1000'); } catch (_) { /* not Linux, or /proc not mounted */ }
+
 async function run(job) {
   const { readImage } = require('../image-ops-core');
   const { stillToMp4 } = require('./convert');

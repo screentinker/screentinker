@@ -13,7 +13,8 @@
  * reaches the server process. One conversion runs at a time.
  *
  * ONLY MAKE A COPY WHEN IT CAN HELP:
- *   - the source is a local image larger than FHD on either axis and no larger than 8192px per axis;
+ *   - the source is a local image larger than FHD on either axis, no larger than 8192px per axis,
+ *     and small enough for the conversion's image decoder (see MAX_SOURCE_PIXELS);
  *   - the device declares playback.image_as_video, has a native video plane and a display
  *     larger than FHD; its UI render surface is smaller than the source or its size is unreported;
  *     the item is full-screen, landscape and outside a wall or transition;
@@ -36,12 +37,27 @@ const crypto = require('node:crypto');
 const { db } = require('../db/database');
 const config = require('../config');
 const videoVariants = require('./video-variants');
+const { MAX_DECODE_PIXELS } = require('./image-ops-core');
 
 const CAPABILITY = 'playback.image_as_video';
 const FILE_RE = /^saiv_[a-f0-9]{20}_[a-f0-9]{12}\.mp4$/;
 const MAX_SOURCE_DIMENSION = 8192;
+/*
+ * The conversion decodes the source with readImage (lib/image-ops-core), so an image it cannot decode
+ * would only queue, fail and show "Unavailable" for good. Two limits apply:
+ *   - every format: readImage refuses more than MAX_DECODE_PIXELS (~52 MP) before decoding;
+ *   - JPEG: jpeg-js refuses once its own allocation count passes 512 MB (its default; Jimp does not
+ *     change it). Measured with jpeg-js 0.4, that count is about 10 bytes per pixel for greyscale,
+ *     14.5 for 4:2:0 (what cameras and phones write), 22 for 4:4:4 and 28 for CMYK, plus the file
+ *     itself. 15 per pixel admits 4:2:0 photos up to ~35.8 MP (e.g. 7300x4900); a 4:4:4 or CMYK JPEG
+ *     between ~19 and ~36 MP still fails, but uploads measure dimensions with the same decoder, so
+ *     such a file usually has no width or height and is never eligible in the first place.
+ */
+const MAX_SOURCE_PIXELS = MAX_DECODE_PIXELS;
+const MAX_JPEG_SOURCE_PIXELS = Math.floor((512 * 1024 * 1024) / 15);
 const IMAGE_CLIP_DURATION_SEC = 1;
-const ENCODER_REVISION = 6; // 6: own still encoder, fitted to 3840x2160 (5 and earlier: ffmpeg x264 at source size)
+// Bump when the encoder's output changes.
+const ENCODER_REVISION = 7;
 const jobs = new Set();
 const running = new Map();
 let timer = null;
@@ -52,14 +68,17 @@ let encodeFn = null;
 
 // ---------------------------------------------------------------- eligibility and revision
 
-/** Only local, decodable stills that exceed FHD and remain within the encoder's dimension limit. */
+/** Only local, decodable stills that exceed FHD and remain within the encoder's and decoder's limits. */
 function isEligibleImage(content) {
   const width = Number(content && content.width);
   const height = Number(content && content.height);
-  return !!content && /^image\//i.test(String(content.mime_type || '')) &&
+  const mime = String((content && content.mime_type) || '');
+  const maxPixels = /^image\/(jpeg|jpg|pjpeg)$/i.test(mime) ? MAX_JPEG_SOURCE_PIXELS : MAX_SOURCE_PIXELS;
+  return !!content && /^image\//i.test(mime) &&
     !!content.filepath && !content.remote_url &&
     (width > 1920 || height > 1080) &&
-    width <= MAX_SOURCE_DIMENSION && height <= MAX_SOURCE_DIMENSION;
+    width <= MAX_SOURCE_DIMENSION && height <= MAX_SOURCE_DIMENSION &&
+    width * height <= maxPixels;
 }
 
 function sourceRevision(content) {
@@ -79,13 +98,16 @@ function rowFor(contentId) {
 }
 
 /** Status for the content editor; inspecting an image never queues a new encode. */
+/** Whether a cache row was made from this content's current file by the current encoder. */
+function isCurrent(row, content) {
+  return !!row && row.source_file === path.basename(content.filepath) &&
+    Number(row.source_revision) === sourceRevision(content);
+}
+
 function describe(content) {
   if (!isEligibleImage(content)) return { eligible: false, status: 'ineligible' };
   const row = rowFor(content.id);
-  if (!row || row.source_file !== path.basename(content.filepath) ||
-      Number(row.source_revision) !== sourceRevision(content)) {
-    return { eligible: true, status: 'not_generated' };
-  }
+  if (!isCurrent(row, content)) return { eligible: true, status: 'not_generated' };
   if (row.status === 'ready') {
     return servePath(content)
       ? { eligible: true, status: 'ready', file_size: row.file_size, updated_at: row.updated_at }
@@ -106,17 +128,17 @@ function ensure(content, { now = new Date() } = {}) {
   const sourceFile = path.basename(content.filepath);
   const revision = sourceRevision(content);
   const current = rowFor(content.id);
-  if (current && current.source_file === sourceFile && Number(current.source_revision) === revision) {
+  if (isCurrent(current, content)) {
     if (current.error === 'monthly allowance reached' &&
         videoVariants.monthKey(new Date(Number(current.updated_at) * 1000)) !== videoVariants.monthKey(now)) {
-      db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, updated_at = ? WHERE content_id = ? AND status = 'failed'")
+      db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, attempts = 0, updated_at = ? WHERE content_id = ? AND status = 'failed'")
         .run(Math.floor(now.getTime() / 1000), content.id);
       schedule(0);
       return 'queued';
     }
     if (current.status === 'ready' &&
         (!current.filepath || !fs.existsSync(path.join(config.contentDir, path.basename(current.filepath))))) {
-      db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', filepath = NULL, updated_at = strftime('%s','now') WHERE content_id = ?")
+      db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', filepath = NULL, attempts = 0, updated_at = strftime('%s','now') WHERE content_id = ?")
         .run(content.id);
       schedule(0);
       return 'queued';
@@ -368,11 +390,62 @@ function sweepOrphans() {
   return removed;
 }
 
+/*
+ * A row still 'running' at startup was interrupted: the server stopped mid-conversion. Usually that
+ * is a restart or an update, so the conversion runs again. But if the conversion itself took the
+ * server down (the host ran out of memory and the service was stopped with it), running it again
+ * at every start would restart the server forever. `attempts` counts the runs of the current job, so
+ * a job interrupted a second time is marked failed instead, and the display keeps the original image.
+ */
+const MAX_INTERRUPTED_RUNS = 2;
+const INTERRUPTED_ERROR = 'the conversion was interrupted twice; the server may be running out of memory converting this image';
+
+/*
+ * TRY AGAIN. A failed conversion stays failed (its row keeps the reason), so an image that made the
+ * server run out of memory is not converted at every start. Once the cause is fixed (more memory,
+ * the allowance renewed), the content inspector re-queues one image and Platform > System all of
+ * them. attempts goes back to 0 so the interrupted-twice rule counts afresh. A job that is no
+ * longer eligible, or whose image changed, is dropped by tick() as for any queued row.
+ *
+ * Only failures the inspector shows count: a failed row for an image that has since changed, or
+ * from an older ENCODER_REVISION, is replaced by ensure() the next time a player asks for it.
+ */
+function currentFailedIds() {
+  return db.prepare(`SELECT c.*, v.source_file AS v_source_file, v.source_revision AS v_source_revision
+      FROM content_image_as_video_variants v JOIN content c ON c.id = v.content_id
+      WHERE v.status = 'failed'`).all()
+    .filter((c) => isEligibleImage(c) &&
+      isCurrent({ source_file: c.v_source_file, source_revision: c.v_source_revision }, c))
+    .map((c) => c.id);
+}
+
+function retry(contentId) {
+  const r = db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, attempts = 0, updated_at = strftime('%s','now') WHERE content_id = ? AND status = 'failed'")
+    .run(contentId);
+  if (r.changes) schedule(0);
+  return r.changes;
+}
+
+function retryFailed() {
+  const ids = currentFailedIds();
+  const requeue = db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, attempts = 0, updated_at = strftime('%s','now') WHERE content_id = ? AND status = 'failed'");
+  const changes = db.transaction(() => ids.reduce((n, id) => n + requeue.run(id).changes, 0))();
+  if (changes) schedule(0);
+  return changes;
+}
+
+/** Failed conversions on this server, for Platform > System. */
+function failedCount() {
+  return currentFailedIds().length;
+}
+
 /** Resume interrupted work and periodically remove files whose cache rows no longer exist. */
 function start({ push = null } = {}) {
   if (started) return;
   started = true;
   pushFn = push;
+  db.prepare(`UPDATE content_image_as_video_variants SET status = 'failed', error = ?, updated_at = strftime('%s','now')
+    WHERE status = 'running' AND attempts >= ?`).run(INTERRUPTED_ERROR, MAX_INTERRUPTED_RUNS);
   db.prepare("UPDATE content_image_as_video_variants SET status = 'queued' WHERE status = 'running'").run();
   sweepOrphans();
   schedule(0);
@@ -395,7 +468,7 @@ function resetForTest({ encode = null } = {}) {
 
 module.exports = {
   CAPABILITY, FILE_RE, MAX_OUTPUT, CLIP_SECONDS, isEligibleImage, describe, ensure, stampItems, playsAsVideo,
-  servePath, removeFor, sweepOrphans, start,
+  servePath, removeFor, sweepOrphans, start, retry, retryFailed, failedCount,
   _resetForTest: resetForTest,
   _tick: tick,
   _drain: () => Promise.all([...jobs]),

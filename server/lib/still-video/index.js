@@ -19,6 +19,11 @@ const { spawn } = require('node:child_process');
 
 const WORKER = path.join(__dirname, 'worker.js');
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
+// Caps the JS heap only. The decoded image and the encoder's planes are Buffers, which this does not
+// cover, so the process grows past it: measured peak RSS is ~510 MB for a 24 MP JPEG, ~690 MB for a
+// 4:2:0 JPEG at the eligibility cap (~36 MP) and ~810 MB for a ~52 MP PNG (the decoder's limit).
+// The worker offers itself to the OOM killer first (worker.js), so on a small host it, not the
+// server, is what dies.
 const HEAP_MB = 768;
 
 /**

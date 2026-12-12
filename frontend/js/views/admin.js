@@ -201,10 +201,11 @@ ${section(t('admin.orgs.title'), `${t('admin.orgs.desc')} ${esc(t('orgov.what_is
     </div>
       ${section(esc(t('platform.system.status_endpoint')), '', `<div id="statusDebugForm">${loading()}</div>`)}
       ${section(esc(t('platform.tvsafe.title')), esc(t('platform.tvsafe.desc')), `<div id="tvSafeForm">${loading()}</div>`)}
+      ${section(esc(t('platform.image_as_video.title')), esc(t('platform.image_as_video.desc')), `<div id="imageAsVideoForm">${loading()}</div>`)}
       <div id="sharePresentersSection">${section(esc(t('screen_share.admin.title')), esc(t('screen_share.admin.desc')), `<div id="sharePresentersForm">${loading()}</div>`)}</div>
       <div id="stockKeysSection">${section(esc(t('stock.admin.title')), esc(t('stock.admin.desc')), `<div id="stockKeysForm">${loading()}</div>`)}</div>
       ${section(esc(t('platform.system.player_debug')), esc(t('platform.system.player_debug_desc')), `<a class="btn btn-secondary" href="#/admin/player-debug">${esc(t('platform.system.player_debug_open'))} &rarr;</a>`)}`,
-    load: () => { loadSystem(); mountInstanceStorage(document.getElementById('instanceStorage')); loadDiagnostics(); wireDiagnostics(); loadStatusDebug(); loadTvSafe(); loadSharePresenters(); loadStockKeys(); },
+    load: () => { loadSystem(); mountInstanceStorage(document.getElementById('instanceStorage')); loadDiagnostics(); wireDiagnostics(); loadStatusDebug(); loadTvSafe(); loadImageAsVideo(); loadSharePresenters(); loadStockKeys(); },
   },
   // 3.0 "Your data, provably" (components/trust-report.js, docs/trust.md): the instance's data
   // handling report, every external host contacted, and the optional public /trust page.
@@ -1076,7 +1077,7 @@ async function loadTvSafe() {
     </label>
     ${row(t('platform.tvsafe.window'), `<input class="input" id="tvSafeWindow" style="max-width:140px" placeholder="22-6" value="${esc(s.window || '')}">`, t('platform.tvsafe.window_hint'))}
     ${row(t('platform.tvsafe.concurrency'), `<select class="input" id="tvSafeConc" style="width:auto">${[1, 2, 3, 4].map((n) => `<option value="${n}" ${Number(s.concurrency) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
-    ${row(t('platform.tvsafe.max_cpu'), `<input class="input" type="number" min="10" max="100" id="tvSafeCpu" style="max-width:100px" value="${esc(String(s.max_cpu ?? 70))}">`)}
+    ${row(t('platform.tvsafe.max_cpu'), `<input class="input" type="number" min="10" max="100" id="tvSafeCpu" style="max-width:100px" value="${esc(String(s.max_cpu ?? 70))}">`, t('platform.tvsafe.max_cpu_hint'))}
     ${row(t('platform.tvsafe.minutes'), `<input class="input" type="number" min="0" id="tvSafeMinutes" style="max-width:120px" value="${esc(String(s.org_monthly_minutes ?? 0))}">`)}
     <p style="color:var(--text-muted);font-size:12px;margin:0 0 10px">${esc(t('platform.tvsafe.env_hint'))}</p>
     <button class="btn btn-primary btn-sm" id="tvSafeSave">${esc(t('platform.tvsafe.save'))}</button>`;
@@ -1095,6 +1096,36 @@ async function loadTvSafe() {
     } catch (err) { showToast(err.message, 'error'); }
     finally { btn.disabled = false; }
   };
+}
+
+/*
+ * Image as video (server/lib/image-as-video-variants.js, docs/tv-safe-video.md): failed conversions
+ * of large stills for Android's video plane. They stay failed so an image that exhausts memory is
+ * not converted again at every start; once the cause is fixed, queue them all again here.
+ */
+async function loadImageAsVideo() {
+  const el = document.getElementById('imageAsVideoForm');
+  if (!el) return;
+  // The button stays visible (disabled while nothing has failed) so admins know where it is.
+  const render = (failed) => {
+    const any = failed > 0;
+    el.innerHTML = `
+      <p style="font-size:13px;margin:0 0 4px">${esc(any ? tn('platform.image_as_video.failed', failed) : t('platform.image_as_video.none_failed'))}</p>
+      <p style="color:var(--text-muted);font-size:12px;margin:0 0 8px">${esc(t('platform.image_as_video.failed_hint'))}</p>
+      <button class="btn btn-secondary btn-sm" id="imageAsVideoRetry" ${any ? '' : 'disabled'}>${esc(t('platform.image_as_video.retry'))}</button>`;
+    if (!any) return;
+    document.getElementById('imageAsVideoRetry').onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const out = await api.adminRetryImageAsVideo();
+        showToast(tn('platform.image_as_video.requeued', out.requeued || 0), 'success');
+        render(out.failed);
+      } catch (err) { showToast(err.message, 'error'); btn.disabled = false; }
+    };
+  };
+  try { render((await api.adminGetImageAsVideo()).failed); }
+  catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_failed'))}</p>`; }
 }
 
 /*
