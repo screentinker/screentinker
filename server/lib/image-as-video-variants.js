@@ -98,13 +98,16 @@ function rowFor(contentId) {
 }
 
 /** Status for the content editor; inspecting an image never queues a new encode. */
+/** Whether a cache row was made from this content's current file by the current encoder. */
+function isCurrent(row, content) {
+  return !!row && row.source_file === path.basename(content.filepath) &&
+    Number(row.source_revision) === sourceRevision(content);
+}
+
 function describe(content) {
   if (!isEligibleImage(content)) return { eligible: false, status: 'ineligible' };
   const row = rowFor(content.id);
-  if (!row || row.source_file !== path.basename(content.filepath) ||
-      Number(row.source_revision) !== sourceRevision(content)) {
-    return { eligible: true, status: 'not_generated' };
-  }
+  if (!isCurrent(row, content)) return { eligible: true, status: 'not_generated' };
   if (row.status === 'ready') {
     return servePath(content)
       ? { eligible: true, status: 'ready', file_size: row.file_size, updated_at: row.updated_at }
@@ -125,7 +128,7 @@ function ensure(content, { now = new Date() } = {}) {
   const sourceFile = path.basename(content.filepath);
   const revision = sourceRevision(content);
   const current = rowFor(content.id);
-  if (current && current.source_file === sourceFile && Number(current.source_revision) === revision) {
+  if (isCurrent(current, content)) {
     if (current.error === 'monthly allowance reached' &&
         videoVariants.monthKey(new Date(Number(current.updated_at) * 1000)) !== videoVariants.monthKey(now)) {
       db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, attempts = 0, updated_at = ? WHERE content_id = ? AND status = 'failed'")
@@ -397,6 +400,45 @@ function sweepOrphans() {
 const MAX_INTERRUPTED_RUNS = 2;
 const INTERRUPTED_ERROR = 'the conversion was interrupted twice; the server may be running out of memory converting this image';
 
+/*
+ * TRY AGAIN. A failed conversion stays failed (its row keeps the reason), so an image that made the
+ * server run out of memory is not converted at every start. Once the cause is fixed (more memory,
+ * the allowance renewed), the content inspector re-queues one image and Platform > System all of
+ * them. attempts goes back to 0 so the interrupted-twice rule counts afresh. A job that is no
+ * longer eligible, or whose image changed, is dropped by tick() as for any queued row.
+ *
+ * Only failures the inspector shows count: a failed row for an image that has since changed, or
+ * from an older ENCODER_REVISION, is replaced by ensure() the next time a player asks for it.
+ */
+function currentFailedIds() {
+  return db.prepare(`SELECT c.*, v.source_file AS v_source_file, v.source_revision AS v_source_revision
+      FROM content_image_as_video_variants v JOIN content c ON c.id = v.content_id
+      WHERE v.status = 'failed'`).all()
+    .filter((c) => isEligibleImage(c) &&
+      isCurrent({ source_file: c.v_source_file, source_revision: c.v_source_revision }, c))
+    .map((c) => c.id);
+}
+
+function retry(contentId) {
+  const r = db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, attempts = 0, updated_at = strftime('%s','now') WHERE content_id = ? AND status = 'failed'")
+    .run(contentId);
+  if (r.changes) schedule(0);
+  return r.changes;
+}
+
+function retryFailed() {
+  const ids = currentFailedIds();
+  const requeue = db.prepare("UPDATE content_image_as_video_variants SET status = 'queued', error = NULL, attempts = 0, updated_at = strftime('%s','now') WHERE content_id = ? AND status = 'failed'");
+  const changes = db.transaction(() => ids.reduce((n, id) => n + requeue.run(id).changes, 0))();
+  if (changes) schedule(0);
+  return changes;
+}
+
+/** Failed conversions on this server, for Platform > System. */
+function failedCount() {
+  return currentFailedIds().length;
+}
+
 /** Resume interrupted work and periodically remove files whose cache rows no longer exist. */
 function start({ push = null } = {}) {
   if (started) return;
@@ -426,7 +468,7 @@ function resetForTest({ encode = null } = {}) {
 
 module.exports = {
   CAPABILITY, FILE_RE, MAX_OUTPUT, CLIP_SECONDS, isEligibleImage, describe, ensure, stampItems, playsAsVideo,
-  servePath, removeFor, sweepOrphans, start,
+  servePath, removeFor, sweepOrphans, start, retry, retryFailed, failedCount,
   _resetForTest: resetForTest,
   _tick: tick,
   _drain: () => Promise.all([...jobs]),

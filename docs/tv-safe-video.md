@@ -110,6 +110,11 @@ Re-encoding video is the expensive part, so the server is careful about it:
 
 - **Content library → edit a tall video**: "TV-friendly copy: Preparing… / Ready / Couldn't be made",
   with *Try again* after a failure.
+- **Content library → an image shown as video on Android**: "Image as video: Generated / Preparing /
+  Unavailable". A failed conversion shows why, with *Try again*. Failed conversions are not retried on
+  their own (one that ran the server out of memory would otherwise run at every start); once the cause
+  is fixed, **Platform → System → Image as video** shows how many failed and *Retry all*
+  queues them again.
 - **Platform → Overview**: a "TV copies" card next to the CPU card shows the queue length, the job
   running now, why the queue is waiting (server busy, outside the time window, ffmpeg missing) and
   the encoder in use.

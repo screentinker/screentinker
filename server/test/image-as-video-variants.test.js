@@ -296,3 +296,45 @@ test('a conversion interrupted twice by a restart is failed, not run again at ev
     imageAsVideoVariants.removeFor(CONTENT_ID);
   }
 });
+
+test('Try again and Retry all queue failed conversions afresh, and only failed ones', () => {
+  const row = () => db.prepare('SELECT status, attempts, error FROM content_image_as_video_variants WHERE content_id = ?').get(CONTENT_ID);
+  const fail = () => db.prepare("UPDATE content_image_as_video_variants SET status = 'failed', attempts = 2, error = 'interrupted twice' WHERE content_id = ?").run(CONTENT_ID);
+  imageAsVideoVariants._resetForTest();
+  try {
+    imageAsVideoVariants.ensure(content());
+    assert.equal(imageAsVideoVariants.retry(CONTENT_ID), 0, 'a queued job is left alone');
+    assert.equal(imageAsVideoVariants.retryFailed(), 0);
+
+    fail();
+    assert.equal(imageAsVideoVariants.failedCount(), 1);
+    assert.equal(imageAsVideoVariants.describe(content()).error, 'interrupted twice');
+    assert.equal(imageAsVideoVariants.retry(CONTENT_ID), 1);
+    assert.deepEqual({ ...row() }, { status: 'queued', attempts: 0, error: null });
+    assert.equal(imageAsVideoVariants.describe(content()).status, 'preparing');
+    assert.equal(imageAsVideoVariants.failedCount(), 0);
+
+    fail();
+    assert.equal(imageAsVideoVariants.retryFailed(), 1);
+    assert.deepEqual({ ...row() }, { status: 'queued', attempts: 0, error: null });
+
+    // A failure from an older encoder revision is not shown or counted: the next request replaces it.
+    fail();
+    db.prepare('UPDATE content_image_as_video_variants SET source_revision = source_revision - 1 WHERE content_id = ?').run(CONTENT_ID);
+    assert.equal(imageAsVideoVariants.describe(content()).status, 'not_generated');
+    assert.equal(imageAsVideoVariants.failedCount(), 0);
+    assert.equal(imageAsVideoVariants.retryFailed(), 0);
+    assert.equal(row().status, 'failed');
+  } finally {
+    imageAsVideoVariants.removeFor(CONTENT_ID);
+  }
+});
+
+test('the retry routes check write access and platform admin', () => {
+  const content = fs.readFileSync(path.join(__dirname, '..', 'routes', 'content.js'), 'utf8');
+  const one = content.slice(content.indexOf("router.post('/:id/image-as-video/retry'"));
+  assert.match(one.slice(0, one.indexOf('\n});')), /checkContentWrite\(req, res\)/);
+  const admin = fs.readFileSync(path.join(__dirname, '..', 'routes', 'admin.js'), 'utf8');
+  assert.match(admin, /router\.get\('\/image-as-video', requirePlatformAdmin,/);
+  assert.match(admin, /router\.post\('\/image-as-video\/retry', requirePlatformAdmin,/);
+});

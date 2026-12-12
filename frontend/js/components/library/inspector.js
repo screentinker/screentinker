@@ -205,8 +205,11 @@ export function createInspector(host, opts) {
 
   async function loadImageAsVideoStatus(c, requestId) {
     const box = () => host.querySelector('[data-image-as-video-status]');
-    const show = (status) => {
-      if (requestId !== imageStatusReq || !box() || !item || item.id !== c.id) return;
+    // st: the server's describe() ({ status, error }), or null when the status could not be read.
+    const show = (st) => {
+      const el = box();
+      if (requestId !== imageStatusReq || !el || !item || item.id !== c.id) return;
+      const status = st?.status;
       const message = {
         ready: t('content.image_as_video.ready'),
         preparing: t('content.image_as_video.preparing'),
@@ -214,13 +217,34 @@ export function createInspector(host, opts) {
         ineligible: t('content.image_as_video.ineligible'),
         unavailable: t('content.image_as_video.unavailable'),
       }[status] || t('content.image_as_video.unavailable');
-      box().textContent = message;
+      el.textContent = message;
+      // A failed conversion: say why, and offer to queue it again once the cause is fixed (more
+      // memory on the server, a renewed allowance). textContent only: the reason is server text.
+      if (status !== 'unavailable') return;
+      if (st.error) {
+        const why = document.createElement('div');
+        why.style.cssText = 'color:var(--text-muted);font-size:12px;margin-top:2px';
+        why.textContent = st.error;
+        el.appendChild(why);
+      }
+      if (!opts.canWrite()) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-secondary btn-sm';
+      btn.style.marginTop = '4px';
+      btn.textContent = t('content.image_as_video.retry');
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try { show(await api.retryContentImageAsVideo(c.id)); }
+        catch (err) { showToast(err.message, 'error'); btn.disabled = false; }
+      });
+      el.appendChild(document.createElement('br'));
+      el.appendChild(btn);
     };
     try {
-      const status = await api.getContentImageAsVideoStatus(c.id);
-      show(status?.status);
+      show(await api.getContentImageAsVideoStatus(c.id));
     } catch (_) {
-      show('unavailable');
+      show(null);
     }
   }
 

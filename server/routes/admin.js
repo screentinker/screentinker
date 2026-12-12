@@ -1030,6 +1030,19 @@ router.put('/video-variants', requirePlatformAdmin, (req, res) => {
   res.json({ settings: out.settings, stats: vv.stats(), self_hosted: !!config.selfHosted });
 });
 
+// ===================== Image as video (lib/image-as-video-variants.js) =====================
+// Platform-admin only: conversions of large stills for Android's video plane that failed. They are
+// not retried on their own; "Retry all" queues them again (e.g. after the server got more memory).
+router.get('/image-as-video', requirePlatformAdmin, (req, res) => {
+  res.json({ failed: require('../lib/image-as-video-variants').failedCount() });
+});
+router.post('/image-as-video/retry', requirePlatformAdmin, (req, res) => {
+  const iav = require('../lib/image-as-video-variants');
+  const requeued = iav.retryFailed();
+  logActivity(req.user.id, 'admin_retry_image_as_video', JSON.stringify({ requeued }), null, getClientIp(req), null);
+  res.json({ requeued, failed: iav.failedCount() });
+});
+
 router.get('/overview', requirePlatformAdmin, (req, res) => {
   const n = (sql, ...args) => { try { return db.prepare(sql).get(...args).n || 0; } catch (_) { return 0; } };
   const now = Math.floor(Date.now() / 1000);
