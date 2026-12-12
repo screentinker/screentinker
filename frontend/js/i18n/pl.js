@@ -11638,4 +11638,7 @@ export default {
   'slides.tap.which': "Slajd",
   'slides.tap.note': "Strona internetowa otwiera się nad slajdem z paskiem Wstecz. Opublikuj prezentację, aby dotyk działał na ekranach.",
   'slides.tap.note_not_waiting': "Dotyk działa na ekranach dotykowych, ale playlista może przejść dalej, gdy ktoś dotyka. Zaznacz Interaktywny w zakładce Slajd, aby slajd czekał.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "To, co {screen} pokazuje w strefie {zone}. Utworzona przez widok uproszczony; pozostałe strefy zachowują wspólną playlistę.",
+  'campaign.forecast_zone_list': "Odtwarzacz tego ekranu nie potrafi przełączać układów, ale ta playlista to jeden układ, więc odtwarza go ze wszystkimi strefami jak zwykłą playlistę z układem.",
 };

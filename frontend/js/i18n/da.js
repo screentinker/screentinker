@@ -11315,4 +11315,7 @@ export default {
   'slides.tap.which': "Slide",
   'slides.tap.note': "Websiden åbnes over slidet med en Tilbage-bjælke. Udgiv præsentationen, så tryk virker på skærmene.",
   'slides.tap.note_not_waiting': "Tryk virker på berøringsskærme, men playlisten kan gå videre, mens nogen trykker. Sæt flueben ved Interaktiv under fanen Slide, så slidet venter.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "Det, som {screen} viser i sin {zone}-zone. Lavet af den enkle visning; de andre zoner beholder den delte playliste.",
+  'campaign.forecast_zone_list': "Denne skærms afspiller kan ikke skifte layout, men denne playliste er ét enkelt layout, så den afspiller layoutet med alle zoner som en almindelig layout-playliste.",
 };

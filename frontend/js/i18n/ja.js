@@ -11340,4 +11340,7 @@ export default {
   'slides.tap.which': "スライド",
   'slides.tap.note': "Webページは「戻る」バー付きでスライドの上に開きます。タップを画面に反映するには、デッキを公開してください。",
   'slides.tap.note_not_waiting': "タップはタッチスクリーンで動作しますが、タップ中にプレイリストが次へ進むことがあります。スライドを待機させるには、「スライド」タブで「インタラクティブ」をオンにしてください。",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "{screen} の {zone} ゾーンに表示する内容です。シンプル表示で作成され、ほかのゾーンは共有プレイリストのままです。",
+  'campaign.forecast_zone_list': "この画面のプレーヤーはレイアウトを切り替えられませんが、このプレイリストは 1 つのレイアウトだけなので、通常のレイアウトプレイリストと同じく、すべてのゾーンを含めてそのレイアウトを再生します。",
 };

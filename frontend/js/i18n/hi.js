@@ -11362,4 +11362,7 @@ export default {
   'slides.tap.which': "स्लाइड",
   'slides.tap.note': "वेब पेज स्लाइड के ऊपर \"वापस\" बार के साथ खुलता है। टैप स्क्रीन तक पहुँचें, इसके लिए डेक प्रकाशित करें।",
   'slides.tap.note_not_waiting': "टचस्क्रीन पर टैप काम करते हैं, लेकिन किसी के टैप करते समय Playlist आगे बढ़ सकती है। स्लाइड को रोकने के लिए \"स्लाइड\" टैब में \"इंटरैक्टिव\" चुनें।",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "{screen} अपने {zone} ज़ोन में जो दिखाता है। Simple view ने बनाया; बाकी ज़ोन साझा Playlist ही चलाते हैं।",
+  'campaign.forecast_zone_list': "इस स्क्रीन का प्लेयर लेआउट नहीं बदल सकता, लेकिन यह Playlist एक ही लेआउट है, इसलिए यह उस लेआउट को सभी ज़ोन के साथ सामान्य लेआउट Playlist की तरह चलाता है।",
 };

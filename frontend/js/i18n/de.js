@@ -11391,4 +11391,7 @@ export default {
   'slides.tap.which': "Folie",
   'slides.tap.note': "Die Webseite öffnet sich über der Folie, mit einer Zurück-Leiste. Veröffentlichen Sie den Foliensatz, damit das Antippen auf den Bildschirmen funktioniert.",
   'slides.tap.note_not_waiting': "Antippen funktioniert auf Touchscreens, aber die Playlist kann weiterlaufen, während jemand tippt. Setzen Sie im Tab Folie das Häkchen bei Interaktiv, damit die Folie wartet.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "Was {screen} in seiner Zone {zone} zeigt. Von der einfachen Ansicht angelegt; die anderen Zonen behalten die gemeinsame Playlist.",
+  'campaign.forecast_zone_list': "Der Player dieses Bildschirms kann keine Layouts wechseln, aber diese Playlist besteht aus einem einzigen Layout. Er spielt dieses Layout daher mit allen Zonen ab, wie eine normale Layout-Playlist.",
 };

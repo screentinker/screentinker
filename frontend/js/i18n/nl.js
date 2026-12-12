@@ -11753,4 +11753,7 @@ export default {
   'slides.tap.which': "Dia",
   'slides.tap.note': "De webpagina opent over de dia, met een Terug-balk. Publiceer de presentatie zodat tikken op de schermen werkt.",
   'slides.tap.note_not_waiting': "Tikken werkt op touchscreens, maar de afspeellijst kan doorgaan terwijl iemand tikt. Vink Interactief aan op het tabblad Dia zodat de dia wacht.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "Wat {screen} in zijn zone {zone} toont. Gemaakt door de eenvoudige weergave; de andere zones houden de gedeelde afspeellijst.",
+  'campaign.forecast_zone_list': "De speler van dit scherm kan niet van lay-out wisselen, maar deze afspeellijst is één lay-out. Hij speelt die lay-out dus met alle zones af, als een gewone lay-outafspeellijst.",
 };

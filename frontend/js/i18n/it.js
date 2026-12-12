@@ -11422,4 +11422,7 @@ export default {
   'slides.tap.which': "Diapositiva",
   'slides.tap.note': "La pagina web si apre sopra la diapositiva con una barra Indietro. Pubblica la presentazione perché i tocchi arrivino agli schermi.",
   'slides.tap.note_not_waiting': "I tocchi funzionano sugli schermi touch, ma la playlist può andare avanti mentre qualcuno tocca. Spunta Interattiva nella scheda Diapositiva per far attendere la diapositiva.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "Ciò che {screen} mostra nella sua zona {zone}. Creata dalla vista semplice; le altre zone mantengono la playlist condivisa.",
+  'campaign.forecast_zone_list': "Il player di questo schermo non può cambiare layout, ma questa playlist è un unico layout: lo riproduce quindi con tutte le zone, come una normale playlist con layout.",
 };

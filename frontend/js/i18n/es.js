@@ -11506,4 +11506,7 @@ export default {
   'slides.tap.which': "Diapositiva",
   'slides.tap.note': "La página web se abre sobre la diapositiva con una barra Atrás. Publica la presentación para que los toques lleguen a las pantallas.",
   'slides.tap.note_not_waiting': "Los toques funcionan en pantallas táctiles, pero la lista de reproducción puede avanzar mientras alguien toca. Marca Interactiva en la pestaña Diapositiva para que la diapositiva espere.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "Lo que {screen} muestra en su zona {zone}. Creada por la vista simple; las demás zonas mantienen la lista de reproducción compartida.",
+  'campaign.forecast_zone_list': "El reproductor de esta pantalla no puede cambiar de diseño, pero esta lista de reproducción es un solo diseño, así que reproduce ese diseño con todas sus zonas, como una lista de diseño normal.",
 };

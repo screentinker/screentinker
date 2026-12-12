@@ -11340,4 +11340,7 @@ export default {
   'slides.tap.which': "Diapositive",
   'slides.tap.note': "La page web s’ouvre par-dessus la diapositive, avec une barre Retour. Publiez la présentation pour que les touchers fonctionnent sur les écrans.",
   'slides.tap.note_not_waiting': "Les touchers fonctionnent sur les écrans tactiles, mais la liste de lecture peut passer à la suite pendant que quelqu’un touche. Cochez Interactive dans l’onglet Diapositive pour que la diapositive attende.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "Ce que {screen} affiche dans sa zone {zone}. Créée par la vue simple ; les autres zones gardent la liste de lecture partagée.",
+  'campaign.forecast_zone_list': "Le lecteur de cet écran ne peut pas changer de mise en page, mais cette liste de lecture ne contient qu’une seule mise en page : il la diffuse donc avec toutes ses zones, comme une liste de lecture de mise en page classique.",
 };

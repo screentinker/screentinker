@@ -11589,4 +11589,7 @@ export default {
   'slides.tap.which': "Slide",
   'slides.tap.note': "A página da web abre sobre o slide, com uma barra Voltar. Publique a apresentação para que os toques cheguem às telas.",
   'slides.tap.note_not_waiting': "Os toques funcionam em telas touch, mas a playlist pode avançar enquanto alguém toca. Marque Interativo na aba Slide para o slide aguardar.",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "O que {screen} mostra na zona {zone}. Criada pela visão simples; as outras zonas continuam com a playlist compartilhada.",
+  'campaign.forecast_zone_list': "O player desta tela não consegue trocar de layout, mas esta playlist é um único layout, então ele reproduz esse layout com todas as zonas, como uma playlist de layout comum.",
 };

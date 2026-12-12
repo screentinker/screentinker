@@ -10243,4 +10243,7 @@ export default {
   'slides.video_poster_note': "视频播放前会显示其第一帧。",
   'slides.video_poster_photo_note': "如果没有照片，将改用视频的第一帧。",
   'nav.update_badge_title': "版本 {version} 已可用。打开“系统”页面进行更新。",
+  // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
+  'simple.zone.playlist_desc': "{screen} 在其 {zone} 区域中显示的内容。由简洁视图创建；其他区域保留共享播放列表。",
+  'campaign.forecast_zone_list': "此屏幕的播放器无法切换布局，但此播放列表只有一个布局，因此会像普通布局播放列表一样，播放该布局的所有区域。",
 };
