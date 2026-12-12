@@ -385,7 +385,10 @@ class ZoneManager(
         val contentId = if (a.isNull("content_id")) null else a.optString("content_id", null)
         val filepath = a.optString("filepath", "")
         val isMuted = a.optInt("muted", 0) == 1
-        val durationMs = a.optInt("duration_sec", 10).coerceAtLeast(3) * 1000L
+        // The web player's rule (Math.max(1, duration || 10)), shared with wall zones: a 1-2 s item in a
+        // zone used to play for 3 s here and keep its 1-2 s everywhere else. Live items dwell on their own
+        // (armLiveDwell), so 0 is never "stay" on this path.
+        val durationMs = WallZones.slotMs(a.optInt("duration_sec", 10))
 
         // Per-zone content switch log (fires on initial render AND each rotation), so
         // the live debug panel shows each zone advancing on its own interval.

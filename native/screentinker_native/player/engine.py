@@ -35,6 +35,7 @@ from ..logic import rtsp_tls
 from ..logic import schedule_eval
 from ..logic import wall_zones as wz
 from ..logic import preload as PRE
+from ..logic import zone_health as ZH
 from . import slide_cache as SC
 from . import video_poster as VP
 from . import transitions
@@ -48,7 +49,7 @@ EMBED_BASE = "https://screentinker.com"
 YT_BASE = "https://www.youtube.com"
 PRELOAD_LEAD_SEC = 6.0
 SEEK_COOLDOWN_MS = 1200
-ZONE_MIN_SEC = 3
+ZONE_HEALTH_TICK_MS = 2000       # how often a zone's video is checked for a stall (logic/zone_health.py)
 LIVE_RECHECK_MS = 3000
 WALL_ZONE_TICK_MS = 250
 
@@ -151,8 +152,10 @@ class BundleCache:
 
 class ZoneRunner:
     """One zone's rotation (Android ZoneManager.showZoneItem): its own index, a duration timer for
-    images/widgets (min 3s), video advancing on end, a lone clip looping, and a scheduled zone that
-    keeps cycling even with one active item so its windows re-evaluate."""
+    images/widgets (max(1, duration || 10) s, the web player's rule), video advancing on end, a lone
+    clip looping, and a scheduled zone that keeps cycling even with one active item so its windows
+    re-evaluate. A zone's video is kept alive by logic/zone_health.py: a failed or frozen clip moves a
+    rotating zone on, and a lone one is reconnected in place with a backoff."""
 
     def __init__(self, engine, zone, items):
         self.e = engine
@@ -177,9 +180,40 @@ class ZoneRunner:
         self.on_show = None
         self.lone_clip_loops = True
         self.on_end = None
+        self.health = ZH.ZoneHealth()
+        self.health_timer = QTimer()
+        self.health_timer.setInterval(ZONE_HEALTH_TICK_MS)
+        self.health_timer.timeout.connect(self._health_tick)
 
     def stop(self):
         self.timer.stop()
+        self.health_timer.stop()
+        self.health.reset()
+
+    def _health_tick(self):
+        """Every couple of seconds while a clip is on: has the position stopped moving?"""
+        v = getattr(self.e, "video_pos", {}).get(self.sid)
+        pos = v[0] if v and v[3] == self.token else None
+        wait = self.health.observe(time.monotonic() * 1000, pos)
+        if wait is not None:
+            self._recover(wait, "stalled")
+
+    def _recover(self, wait_ms, why):
+        """A failed or frozen clip: a rotating zone moves on now; a lone item is reconnected after the backoff."""
+        it = self.items[self.index] if 0 <= self.index < len(self.items) else None
+        self.e.app.log_remote("warn", "Zone", "'%s': %s %s%s" % (
+            self.zone.get("name") or self.zone.get("id"), it.filename if it else "item", why,
+            "" if self.multi else ", reconnecting in %d s" % (wait_ms // 1000)))
+        if self.multi:
+            self.advance()
+            return
+        token = self.token
+        def again():
+            if self.token != token or self.index < 0:
+                return                     # replaced in the meantime
+            self.health.reconnected()
+            self.show(self.index)
+        QTimer.singleShot(int(wait_ms), again)
 
     @staticmethod
     def sig_of(items):
@@ -198,6 +232,8 @@ class ZoneRunner:
 
     def show(self, frm=0):
         self.timer.stop()
+        self.health_timer.stop()
+        self.health.reset()                # a new item (or the same one again): watch it from scratch
         if not self._skip_advancing and self.index >= 0:
             self.skip_guard.ended(time.monotonic() * 1000 - self.started_ms)
         self._skip_advancing = False
@@ -240,6 +276,9 @@ class ZoneRunner:
                 self.timer.start(1000)
             return
         self.token = rendered
+        # Watch a clip for a stall (a widget or an image has no position to watch).
+        if it.is_clip and not it.is_widget:
+            self.health_timer.start()
         if not self.multi:
             return
         # ⚠️ A widget arrives with no mime_type and Item defaults it to video/mp4, so is_clip asks
@@ -253,9 +292,9 @@ class ZoneRunner:
                     self.timer.start(LIVE_RECHECK_MS)
             # non-live video advances on "ended"; no timer
         elif self.to_end:
-            self.timer.start(PL.play_to_end_wait_ms(max(ZONE_MIN_SEC, it.duration_sec or 10) * 1000))
+            self.timer.start(PL.play_to_end_wait_ms(slot_ms(it)))
         else:
-            self.timer.start(max(ZONE_MIN_SEC, it.duration_sec or 10) * 1000)
+            self.timer.start(int(slot_ms(it)))
 
     def advance(self):
         if self.index >= 0 and self.items:
@@ -298,10 +337,17 @@ class ZoneRunner:
             return
         if event == "ended" and self.to_end and not PL.play_to_end_ended_counts(elapsed):
             return                         # an ENDED in the first seconds is spurious (#215)
+        if event == "ended":
+            self.health_timer.stop()       # a clip that ended on purpose is not a frozen one
         if event in ("ended", "failed") and self.multi:
             self.advance()
         elif event in ("ended", "failed") and self.on_end is not None:
             self.on_end(event)
+        elif event == "failed":
+            # A lone item that failed used to sit there until the player restarted: reconnect it.
+            wait = self.health.error(time.monotonic() * 1000)
+            if wait is not None:
+                self._recover(wait, "failed")
 
 
 class WallZone:
