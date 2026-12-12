@@ -14,6 +14,9 @@
  * when the dashboard says portrait and the panel reports a landscape size (the player rotates its
  * output); no reported size means 16:9 and the orientation setting alone decides.
  *
+ * Zoned items use the zone's own shape, and video-wall members are skipped (they play the wall
+ * canvas). The main shape is the one last published (slide_decks.published_aspect).
+ *
  * ⚠️ TOTAL. Any error returns the items unchanged: the deck as published (its main layout) is
  * always a correct thing to play, so this can only ever make a screen look better.
  */
@@ -61,37 +64,68 @@ function pickShape(r, mainAspect, extraAspects) {
 
 /**
  * Swap each slide item whose deck has a better-fitting shape for that shape's variant widget.
- * `device` is the devices row (screen_width, screen_height, orientation, workspace_id).
+ * `device` is the devices row (screen_width, screen_height, orientation, workspace_id, wall_id).
+ *
+ * The shape is worked out PER ITEM: an item with no zone fills the screen and uses the screen's
+ * ratio; an item in a layout zone uses that zone's own shape (screen ratio times the zone's width
+ * over height percent), so a landscape banner zone on a portrait screen keeps the landscape layout.
+ * A zone that cannot be found, or has no size, leaves its item as published.
+ *
+ * Video-wall members are skipped entirely: they play the wall canvas, not their own panel, and
+ * every member must stay on the same widget.
+ *
+ * The main shape is the one the deck was PUBLISHED with (slide_decks.published_aspect), never the
+ * saved document, so an unpublished edit (or one waiting for approval) cannot change what plays.
  */
 function applyScreenShape(db, device, items) {
   try {
     if (!Array.isArray(items) || !items.length || !device || !device.workspace_id) return items;
+    if (device.wall_id) return items;
     const r = screenRatio(device);
     let rows;
     try {
-      rows = db.prepare("SELECT doc, published_variants FROM slide_decks WHERE workspace_id = ? AND published_variants IS NOT NULL AND published_variants != '{}'")
+      rows = db.prepare("SELECT published_aspect, published_variants FROM slide_decks WHERE workspace_id = ? AND published_variants IS NOT NULL AND published_variants != '{}'")
         .all(device.workspace_id);
     } catch (_) { return items; }   // pre-migration schema
     if (!rows.length) return items;
 
-    // base widget id -> variant widget id, for the shape this screen should play.
-    const swapTo = new Map();
+    // base widget id -> { main, rec } of the deck that published it.
+    const deckOf = new Map();
     const { parseVariants } = require('./slide-deck');
     for (const row of rows) {
       const rec = parseVariants(row.published_variants);
-      const extras = Object.keys(rec);
-      if (!extras.length) continue;
-      let main = '16:9';
-      try { main = (JSON.parse(row.doc || '{}') || {}).aspect || '16:9'; } catch (_) { /* default */ }
-      const pick = pickShape(r, main, extras);
-      if (!pick) continue;
-      for (const [base, v] of Object.entries(rec[pick])) swapTo.set(base, v);
+      if (!Object.keys(rec).length) continue;
+      const d = { main: row.published_aspect || '16:9', rec, picks: new Map() };
+      for (const a of Object.keys(rec)) for (const base of Object.keys(rec[a])) deckOf.set(base, d);
     }
-    if (!swapTo.size) return items;
+    if (!deckOf.size) return items;
+
+    // A zone's ratio, looked up once per zone id. null: leave the item alone.
+    let zoneStmt = null;
+    const zoneRatio = new Map();
+    const ratioFor = (zoneId) => {
+      if (zoneId === undefined || zoneId === null || zoneId === '') return r;
+      if (zoneRatio.has(zoneId)) return zoneRatio.get(zoneId);
+      let q = null;
+      try {
+        if (!zoneStmt) zoneStmt = db.prepare('SELECT width_percent, height_percent FROM layout_zones WHERE id = ?');
+        const z = zoneStmt.get(zoneId);
+        const zw = z && Number(z.width_percent); const zh = z && Number(z.height_percent);
+        if (zw > 0 && zh > 0 && r > 0) q = r * (zw / zh);
+      } catch (_) { q = null; }
+      zoneRatio.set(zoneId, q);
+      return q;
+    };
 
     const widgetRow = db.prepare("SELECT id, name, config, updated_at FROM widgets WHERE id = ? AND workspace_id = ? AND widget_type = 'slide'");
     return items.map((it) => {
-      const v = it && it.widget_id ? swapTo.get(it.widget_id) : null;
+      const d = it && it.widget_id ? deckOf.get(it.widget_id) : null;
+      if (!d) return it;
+      const q = ratioFor(it.zone_id);
+      if (!(q > 0)) return it;
+      let pick = d.picks.get(q);
+      if (pick === undefined) { pick = pickShape(q, d.main, Object.keys(d.rec)); d.picks.set(q, pick); }
+      const v = pick && d.rec[pick] ? d.rec[pick][it.widget_id] : null;
       if (!v) return it;
       const w = widgetRow.get(v, device.workspace_id);
       if (!w) return it;

@@ -31,7 +31,10 @@ function freshDb() {
       updated_at INTEGER NOT NULL, workspace_id TEXT);
     CREATE TABLE slide_decks (id TEXT PRIMARY KEY, workspace_id TEXT, user_id TEXT, name TEXT NOT NULL,
       doc TEXT NOT NULL DEFAULT '{"slides":[]}', playlist_id TEXT, created_at INTEGER, updated_at INTEGER,
-      published_widget_ids TEXT NOT NULL DEFAULT '[]', published_variants TEXT NOT NULL DEFAULT '{}');
+      published_widget_ids TEXT NOT NULL DEFAULT '[]', published_variants TEXT NOT NULL DEFAULT '{}',
+      published_aspect TEXT);
+    CREATE TABLE layout_zones (id TEXT PRIMARY KEY, layout_id TEXT, width_percent REAL NOT NULL DEFAULT 100,
+      height_percent REAL NOT NULL DEFAULT 100);
   `);
   return db;
 }
@@ -283,6 +286,47 @@ test('applyScreenShape: swaps slide items on a portrait screen, leaves others an
   assert.deepEqual(shapes.applyScreenShape(db, landscape, items), items);
   // Another workspace's screen never sees this deck's variants.
   assert.deepEqual(shapes.applyScreenShape(db, { ...portrait, workspace_id: 'ws-b' }, items), items);
+});
+
+test('applyScreenShape: a zoned item uses the zone\'s own shape; walls and unknown zones are left alone', () => {
+  const db = freshDb();
+  const out = pub(db, { aspect: '16:9', slides: [slide('s1')], shapes: { '9:16': {} } });
+  db.prepare('INSERT INTO slide_decks (id, workspace_id, name, doc, published_variants, published_aspect) VALUES (?,?,?,?,?,?)')
+    .run('d1', 'ws-a', 'Board', JSON.stringify(out.doc), JSON.stringify(out.publishedVariants), '16:9');
+  db.prepare("INSERT INTO layout_zones (id, layout_id, width_percent, height_percent) VALUES ('banner', 'l', 100, 30), ('full', 'l', 100, 100), ('flat', 'l', 100, 0)").run();
+  const [w1] = out.publishedWidgetIds;
+  const v1 = out.publishedVariants['9:16'][w1];
+  const portrait = { workspace_id: 'ws-a', screen_width: 1080, screen_height: 1920, orientation: 'portrait' };
+
+  // 1080x1920 with a 100% x 30% zone is 1080:576, landscape: the main layout stays.
+  const banner = [{ widget_id: w1, zone_id: 'banner' }];
+  assert.deepEqual(shapes.applyScreenShape(db, portrait, banner), banner);
+  // The same deck filling the screen in a zone gets the 9:16 variant.
+  assert.equal(shapes.applyScreenShape(db, portrait, [{ widget_id: w1, zone_id: 'full' }])[0].widget_id, v1);
+  // No zone (null or empty) is the whole screen.
+  assert.equal(shapes.applyScreenShape(db, portrait, [{ widget_id: w1, zone_id: null }])[0].widget_id, v1);
+  assert.equal(shapes.applyScreenShape(db, portrait, [{ widget_id: w1, zone_id: '' }])[0].widget_id, v1);
+  // Both in one payload: each item gets its own answer.
+  const mixed = shapes.applyScreenShape(db, portrait, [{ widget_id: w1, zone_id: 'banner' }, { widget_id: w1, zone_id: 'full' }]);
+  assert.deepEqual(mixed.map((x) => x.widget_id), [w1, v1]);
+  // An unknown zone, or one without a size, is left as published.
+  const ghost = [{ widget_id: w1, zone_id: 'ghost' }, { widget_id: w1, zone_id: 'flat' }];
+  assert.deepEqual(shapes.applyScreenShape(db, portrait, ghost), ghost);
+  // A video-wall member plays the wall canvas: never swapped.
+  const items = [{ widget_id: w1 }];
+  assert.equal(shapes.applyScreenShape(db, { ...portrait, wall_id: 'wall1' }, items), items);
+});
+
+test('applyScreenShape: the main shape is the PUBLISHED one, not the saved document', () => {
+  const db = freshDb();
+  const out = pub(db, { aspect: '16:9', slides: [slide('s1')], shapes: { '9:16': {} } });
+  // The saved doc now says main 9:16 (an unpublished edit); what was published still says 16:9.
+  db.prepare('INSERT INTO slide_decks (id, workspace_id, name, doc, published_variants, published_aspect) VALUES (?,?,?,?,?,?)')
+    .run('d1', 'ws-a', 'Board', JSON.stringify({ aspect: '9:16', slides: [] }), JSON.stringify(out.publishedVariants), out.publishedAspect);
+  assert.equal(out.publishedAspect, '16:9');
+  const [w1] = out.publishedWidgetIds;
+  const got = shapes.applyScreenShape(db, { workspace_id: 'ws-a', screen_width: 1080, screen_height: 1920 }, [{ widget_id: w1 }]);
+  assert.equal(got[0].widget_id, out.publishedVariants['9:16'][w1]);
 });
 
 test('applyScreenShape: total, any failure returns the items as published', () => {

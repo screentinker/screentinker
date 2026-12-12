@@ -276,8 +276,8 @@ function publishDeckNow(deck, req) {
     publishedWidgetIds: priorIds,
     publishedVariants: deck.published_variants,
   });
-  db.prepare('UPDATE slide_decks SET doc = ?, playlist_id = ?, published_widget_ids = ?, published_variants = ?, updated_at = ? WHERE id = ?')
-    .run(JSON.stringify(out.doc), out.playlistId, JSON.stringify(out.publishedWidgetIds), JSON.stringify(out.publishedVariants || {}), nowSec(), deck.id);
+  db.prepare('UPDATE slide_decks SET doc = ?, playlist_id = ?, published_widget_ids = ?, published_variants = ?, published_aspect = ?, updated_at = ? WHERE id = ?')
+    .run(JSON.stringify(out.doc), out.playlistId, JSON.stringify(out.publishedWidgetIds), JSON.stringify(out.publishedVariants || {}), out.publishedAspect || '16:9', nowSec(), deck.id);
   // `release`: reached only through releaseSlideDeck, past the gate.
   require('./playlists').publishPlaylist(out.playlistId, req, undefined, { release: true });
   /*
@@ -353,13 +353,14 @@ router.delete('/:id', (req, res) => {
 
   const alsoPublished = req.query.with_published === '1' || req.query.with_published === 'true';
   let removedWidgets = 0;
+  let ownIds = [];
+  try { ownIds = JSON.parse(deck.published_widget_ids || '[]'); } catch (e) { ownIds = []; }
+  if (!Array.isArray(ownIds)) ownIds = [];
+  ownIds = [...new Set(ownIds.filter((v) => typeof v === 'string' && v))];
+  const variantIds = deckLib.variantIds(deck.published_variants);
 
-  if (alsoPublished && deck.playlist_id) {
-    let ownIds = [];
-    try { ownIds = JSON.parse(deck.published_widget_ids || '[]'); } catch (e) { ownIds = []; }
-    if (!Array.isArray(ownIds)) ownIds = [];
-    ownIds = [...new Set(ownIds.filter((v) => typeof v === 'string' && v))];
-    const tx = db.transaction(() => {
+  const tx = db.transaction(() => {
+    if (alsoPublished && deck.playlist_id) {
       for (const widgetId of ownIds) {
         // Only this deck's own playlist, and only while it is in the deck's workspace.
         db.prepare(`DELETE FROM playlist_items WHERE playlist_id = ? AND widget_id = ?
@@ -373,15 +374,38 @@ router.delete('/:id', (req, res) => {
           removedWidgets += r.changes;
         }
       }
-      // #1093: the deck's shape variants go with it, under the same rule (only if nothing plays one).
-      for (const vId of deckLib.variantIds(deck.published_variants)) {
-        removedWidgets += deckLib.dropVariantWidget(db, vId, deck.workspace_id);
+    }
+    /*
+     * #1093: the deck's shape variants go on EVERY delete, with or without with_published. The
+     * record of them (published_variants) goes with the deck row, so a variant left behind here
+     * would be orphaned for good. dropVariantWidget keeps one that something plays by hand.
+     */
+    for (const vId of variantIds) {
+      removedWidgets += deckLib.dropVariantWidget(db, vId, deck.workspace_id);
+    }
+    db.prepare('DELETE FROM slide_decks WHERE id = ?').run(deck.id);
+  });
+  tx();
+
+  /*
+   * #1093: screens that played an extra shape were swapped to a variant at payload time. With the
+   * deck gone they play the main layout; push them now (same best-effort push as publishDeckNow)
+   * rather than leave them on a removed widget until their next refresh.
+   */
+  if (variantIds.length) {
+    try {
+      const io = req && req.app && req.app.get('io');
+      if (io) {
+        const { buildPlaylistPayload } = require('../ws/deviceSocket');
+        const commandQueue = require('../lib/command-queue');
+        const { devicesPlayingWidget } = require('../lib/devices-playing');
+        const ids = new Set();
+        for (const w of ownIds) for (const d of devicesPlayingWidget(w)) ids.add(d);
+        for (const d of ids) commandQueue.queueOrEmitPlaylistUpdate(io.of('/device'), d, buildPlaylistPayload);
       }
-    });
-    tx();
+    } catch (_) { /* best effort; the heartbeat refresh picks it up */ }
   }
 
-  db.prepare('DELETE FROM slide_decks WHERE id = ?').run(deck.id);
   require('../lib/library-folders').forget(db, 'slide_deck', deck.id);   // where it was filed
   res.json({
     success: true,

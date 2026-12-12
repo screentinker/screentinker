@@ -661,7 +661,8 @@ function publishDeck(db, { deck, doc, userId, playlistId, publishedWidgetIds, pu
   });
 
   const result = run();
-  return { ...result, doc: normalized, warnings: deckWarnings(normalized) };
+  // publishedAspect: the main shape as published; the caller persists it (slide_decks.published_aspect).
+  return { ...result, publishedAspect: normalized.aspect, doc: normalized, warnings: deckWarnings(normalized) };
 }
 
 /** The library name of a slide's widget (a shape variant adds its aspect). */

@@ -273,6 +273,13 @@ setting (a portrait setting on a landscape panel counts as portrait). A screen g
 layout only when it is within about 20% of that shape; otherwise it plays the main layout, as it
 always did. The choice is made on the server, so every player, old ones included, gets it with no
 update. A screen set to a language plays the translated slides in the main layout.
+A slide in a layout zone is matched to the zone's own shape, not the whole screen's, so a
+landscape banner zone on a portrait screen keeps the main layout. Screens in a video wall play the
+main layout (they show the wall's canvas). The main shape that counts is the one last published,
+so changing **Shape** and saving changes nothing on screens until you publish.
+
+Deleting a deck but keeping its playlist keeps the main layout playing everywhere; screens that
+played an extra shape switch to the main layout.
 
 ## Not included
 

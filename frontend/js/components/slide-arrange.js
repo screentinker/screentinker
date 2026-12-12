@@ -207,13 +207,24 @@ export function pasteElements(slide, clip, offset = 2, max = Infinity) {
  * what undo uses to put widget ids back, and what translation keys strings by). Element ids are
  * renewed too; slots are kept, because they only need to be unique within one slide and the copy's
  * `fields` are keyed by them. Everything else (layout, words, style, motion, background, dwell,
- * audio) is a deep copy, so editing one slide never changes the other.
+ * audio) is a deep copy, so editing one slide never changes the other. `shapes` (optional, the
+ * deck's doc.shapes) gets the copy's extra-shape layouts too (#1093).
  */
-export function duplicateSlide(slides, index, name) {
+export function duplicateSlide(slides, index, name, shapes) {
   const src = slides && slides[index];
   if (!src) return -1;
   const copy = JSON.parse(JSON.stringify(src));
   copy.id = freshSlot(new Set(slides.map((s) => s && s.id)), 's');
+  // #1093: the copy keeps the original's layout in every extra shape. Overrides are keyed by slot,
+  // which the copy keeps, so a deep copy under the new slide id is exactly right.
+  if (shapes && typeof shapes === 'object') {
+    for (const aspect of Object.keys(shapes)) {
+      const rec = shapes[aspect] && shapes[aspect].slides;
+      if (rec && typeof rec === 'object' && rec[src.id] && typeof rec[src.id] === 'object') {
+        rec[copy.id] = JSON.parse(JSON.stringify(rec[src.id]));
+      }
+    }
+  }
   copy.widget_id = null;
   if (typeof name === 'string' && name) copy.name = name;
   const els = (copy.template && Array.isArray(copy.template.elements)) ? copy.template.elements : [];

@@ -2678,7 +2678,7 @@ function duplicateSlideAt(container, idx) {
   const slides = state.deck.doc.slides;
   if (!slides[idx]) return;
   if (slides.length >= MAX_DECK_SLIDES) { showToast(t('slides.slide.too_many', { max: MAX_DECK_SLIDES }), 'error'); return; }
-  const at = duplicateSlide(slides, idx, t('slides.slide.copy_name', { name: slides[idx].name }));
+  const at = duplicateSlide(slides, idx, t('slides.slide.copy_name', { name: slides[idx].name }), state.deck.doc.shapes);
   // The copy lands selected and settled, like a newly added slide.
   state.si = at; state.ei = 0; state.sel = []; touch(container);
 }

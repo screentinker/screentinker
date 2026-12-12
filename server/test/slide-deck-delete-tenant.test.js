@@ -203,3 +203,61 @@ test('#1093: shape variants are recorded on publish, kept on republish and delet
   assert.equal(del.body.removed_widgets, own.length + vIds.length);
   for (const id of [...own, ...vIds]) assert.ok(!widgetExists(id), `widget ${id} removed`);
 });
+
+test('#1093: a plain delete (no with_published) still removes the shape variants, keeps the rest', async () => {
+  const doc = {
+    aspect: '16:9',
+    slides: [
+      { id: 'sp1', name: 'One', dwell_sec: 8, template: { elements: [{ slot: 'head', kind: 'head', box: { x: 5, y: 5, w: 50 } }] }, fields: { head: 'Hi' } },
+      { id: 'sp2', name: 'Two', dwell_sec: 8, template: { elements: [] }, fields: {} },
+    ],
+    shapes: { '9:16': { slides: { sp1: { elements: { head: { x: 10, y: 60, w: 80 } } } } } },
+  };
+  const made = await call('POST', '/', { name: 'Plain delete', doc });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal((await call('POST', `/${made.body.id}/publish`)).status, 200);
+  const row = db.prepare('SELECT * FROM slide_decks WHERE id = ?').get(made.body.id);
+  const own = JSON.parse(row.published_widget_ids);
+  const vIds = Object.values(JSON.parse(row.published_variants)['9:16']);
+  assert.equal(vIds.length, 2);
+
+  // An operator put one variant in a playlist by hand: that one survives.
+  const handPl = 'pl-dd-hand-shape';
+  db.prepare("INSERT INTO playlists (id, user_id, workspace_id, name) VALUES (?,?,?,'Hand')").run(handPl, OWNER_A, WS);
+  db.prepare('INSERT INTO playlist_items (playlist_id, widget_id, sort_order) VALUES (?,?,0)').run(handPl, vIds[0]);
+
+  const del = await call('DELETE', `/${made.body.id}`);
+  assert.equal(del.status, 200, JSON.stringify(del.body));
+  assert.equal(del.body.removed_widgets, 1, 'only the unused variant is removed');
+  assert.ok(widgetExists(vIds[0]), 'a hand-placed variant is kept');
+  assert.ok(!widgetExists(vIds[1]), 'the unused variant is gone');
+  for (const id of own) assert.ok(widgetExists(id), `base widget ${id} kept`);
+  const left = db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE playlist_id = ?').get(row.playlist_id).n;
+  assert.equal(left, own.length, 'the deck\'s playlist keeps its items');
+  assert.ok(!db.prepare('SELECT 1 FROM slide_decks WHERE id = ?').get(made.body.id), 'deck removed');
+});
+
+test('#1093: saving a new main shape without publishing does not change what a portrait screen plays', async () => {
+  const doc = {
+    aspect: '16:9',
+    slides: [{ id: 'sa1', name: 'One', dwell_sec: 8, template: { elements: [{ slot: 'head', kind: 'head', box: { x: 5, y: 5, w: 50 } }] }, fields: { head: 'Hi' } }],
+    shapes: { '9:16': { slides: {} } },
+  };
+  const made = await call('POST', '/', { name: 'Aspect saved', doc });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal((await call('POST', `/${made.body.id}/publish`)).status, 200);
+  let row = db.prepare('SELECT * FROM slide_decks WHERE id = ?').get(made.body.id);
+  assert.equal(row.published_aspect, '16:9');
+  const [base] = JSON.parse(row.published_widget_ids);
+  const variant = JSON.parse(row.published_variants)['9:16'][base];
+  assert.ok(variant);
+
+  const saved = await call('PUT', `/${made.body.id}`, { doc: { ...JSON.parse(row.doc), aspect: '9:16', shapes: undefined } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  row = db.prepare('SELECT * FROM slide_decks WHERE id = ?').get(made.body.id);
+  assert.equal(JSON.parse(row.doc).aspect, '9:16', 'the save went through');
+
+  const device = { workspace_id: WS, screen_width: 1080, screen_height: 1920, orientation: 'landscape' };
+  const got = require('../lib/slide-shapes').applyScreenShape(db, device, [{ widget_id: base }]);
+  assert.equal(got[0].widget_id, variant, 'the published main shape still decides');
+});

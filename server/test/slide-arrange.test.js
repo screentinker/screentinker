@@ -167,6 +167,31 @@ test('a duplicated slide is a new, unpublished copy placed right after its origi
   assert.equal(slides.length, 4);
 });
 
+test('#1093: a duplicated slide keeps its extra-shape layouts, as its own copy', async () => {
+  const { duplicateSlide } = await load();
+  const mk = () => [{ id: 's1', name: 'One', template: { elements: [{ slot: 'a', kind: 'body', box: { x: 1, y: 2, w: 3 } }] }, fields: {} }];
+  const slides = mk();
+  const shapes = { '9:16': { slides: { s1: { elements: { a: { x: 1, y: 2, w: 3, h: 4 } } } } }, '1:1': { slides: {} } };
+  const before = JSON.stringify(shapes['9:16'].slides.s1);
+  const at = duplicateSlide(slides, 0, 'One (copy)', shapes);
+  assert.equal(at, 1);
+  const copyId = slides[1].id;
+  assert.notEqual(copyId, 's1');
+  const rec = shapes['9:16'].slides;
+  assert.deepEqual(rec[copyId], rec.s1);
+  assert.notEqual(rec[copyId], rec.s1, 'the copy shares its override record with the original');
+  assert.notEqual(rec[copyId].elements.a, rec.s1.elements.a);
+  rec[copyId].elements.a.x = 50;
+  assert.equal(JSON.stringify(rec.s1), before, 'the original override changed');
+  assert.deepEqual(shapes['1:1'].slides, {}, 'a shape without an override for the slide gets none');
+
+  // Without shapes it works exactly as before.
+  const plain = mk();
+  assert.equal(duplicateSlide(plain, 0, 'Copy'), 1);
+  assert.equal(plain.length, 2);
+  assert.equal(plain[1].name, 'Copy');
+});
+
 test('element groups: expand, group, ungroup, prune, and a pasted group is a new group', async () => {
   const A = await load();
   const el = (slot, group) => ({ slot, kind: 'body', box: { x: 10, y: 10, w: 10 }, ...(group ? { group } : {}) });
