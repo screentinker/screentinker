@@ -497,6 +497,7 @@ export default {
   'admin.update_state_install': "Instalowanie...",
   'admin.update_state_restart': "Ponowne uruchamianie serwera...",
   'admin.update_state_verify': "Sprawdzanie nowej wersji...",
+  'admin.update_state_players': "Aktualizowanie pakietów odtwarzaczy...",
   'admin.update_state_rollback': "Wycofywanie zmian...",
   'wall.no_playlist': "Brak playlisty",
   'wall.playlist': "Playlista",

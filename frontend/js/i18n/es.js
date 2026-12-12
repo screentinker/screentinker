@@ -5248,6 +5248,7 @@ export default {
   'admin.update_state_install': 'Instalando...',
   'admin.update_state_restart': 'Reiniciando el servidor...',
   'admin.update_state_verify': 'Comprobando la nueva versión...',
+  'admin.update_state_players': 'Actualizando los paquetes de reproductor...',
   'admin.update_state_rollback': 'Restaurando la versión anterior...',
   'admin.promo.title': 'Ofertas y descuentos',
   'admin.promo.desc': 'Aplica un descuento porcentual a tus planes durante un tiempo limitado. Se muestra en las páginas de precios y facturación y se aplica al pago mediante un cupón de Stripe.',

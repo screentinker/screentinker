@@ -22,7 +22,7 @@ const config = require('../config');
 const STATUS_CANDIDATES = ['/updater', '/var/lib/screentinker-updater'];
 const DOCKER_HEARTBEAT_MAX_SEC = 120;   // the sidecar heartbeats every few seconds
 const STALE_JOB_SEC = 45 * 60;          // a "running" status this old is a dead job, not a live one
-const RUNNING = new Set(['starting', 'backup', 'fetch', 'pull', 'install', 'restart', 'verify', 'rollback']);
+const RUNNING = new Set(['starting', 'backup', 'fetch', 'pull', 'install', 'restart', 'verify', 'players', 'rollback']);
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
 
 class UpdaterError extends Error {

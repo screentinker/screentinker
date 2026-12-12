@@ -7038,6 +7038,7 @@ export default {
   'admin.update_state_install': "Wird installiert...",
   'admin.update_state_restart': "Server wird neu gestartet...",
   'admin.update_state_verify': "Neue Version wird geprüft...",
+  'admin.update_state_players': "Player-Pakete werden aktualisiert...",
   'admin.update_state_rollback': "Wird zurückgerollt...",
   'wall.no_playlist': "Keine Playlist",
   'wall.playlist': "Playlist",

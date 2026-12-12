@@ -8567,6 +8567,7 @@ export default {
   'admin.update_state_install': "Installeren...",
   'admin.update_state_restart': "Server herstarten...",
   'admin.update_state_verify': "Nieuwe versie controleren...",
+  'admin.update_state_players': "De spelerpakketten worden bijgewerkt...",
   'admin.update_state_rollback': "Terugdraaien...",
   'wall.live_empty': "Nog geen panelen op deze wand. Voeg er hieronder in de lay-out schermen aan toe, dan verschijnen ze hier.",
   'billing.sale_tag': "{pct}% korting",

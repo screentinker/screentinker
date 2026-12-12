@@ -1470,7 +1470,7 @@ function copyText(text) {
 const UPDATE_STATE_KEYS = {
   starting: 'admin.update_state_starting', backup: 'admin.update_state_backup', fetch: 'admin.update_state_fetch',
   pull: 'admin.update_state_fetch', install: 'admin.update_state_install', restart: 'admin.update_state_restart',
-  verify: 'admin.update_state_verify', rollback: 'admin.update_state_rollback', done: 'admin.update_success',
+  verify: 'admin.update_state_verify', players: 'admin.update_state_players', rollback: 'admin.update_state_rollback', done: 'admin.update_success',
   failed: 'admin.update_failed', rolled_back: 'admin.update_rolled_back',
 };
 

@@ -4800,6 +4800,7 @@ export default {
   'admin.update_state_install': "正在安装...",
   'admin.update_state_restart': "正在重启服务器...",
   'admin.update_state_verify': "正在检查新版本...",
+  'admin.update_state_players': "正在更新播放器安装包...",
   'admin.update_state_rollback': "正在回滚...",
   'wall.zones': "区域",
   'wall.cmd_placeholder': "发送到所有面板…",

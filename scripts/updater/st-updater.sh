@@ -296,7 +296,27 @@ do_git() {
   run_logged "$SYSTEMCTL" restart "$SERVICE_NAME" || { git_rollback "The service would not restart."; return 0; }
   set_status verify "Waiting for v$JOB_TARGET to answer"
   wait_for_version "$JOB_TARGET" || { git_rollback "v$JOB_TARGET did not come up within ${VERIFY_TIMEOUT}s."; return 0; }
-  set_status done "Now running v$JOB_TARGET. Backup: $JOB_BACKUP"
+  git_players "v$JOB_TARGET"
+  set_status done "Now running v$JOB_TARGET.$PLAYERS_NOTE Backup: $JOB_BACKUP"
+}
+
+# #1171: the player packages /download/* offers (Pi .deb, APK, webOS, Tizen, installers), the same
+# step scripts/upgrade.sh runs, from the same script. Only once the new release is up, so a rollback
+# never leaves the old server offering the new release's players; the server picks the files up on
+# its next package scan, without a restart. Best effort: a failure here never fails the update.
+# ⚠️ RUN AS THE APP'S USER, NEVER AS ROOT, AND NEVER SOURCED: scripts/lib/player-packages.sh is in
+# the checkout, which the app's user can write (see the trust notes at the top).
+PLAYERS_NOTE=""
+git_players() { # tag
+  _pp="$APP_DIR/scripts/lib/player-packages.sh"
+  [ -f "$_pp" ] || return 0
+  if [ "${UPGRADE_SKIP_PLAYERS:-0}" = 1 ]; then PLAYERS_NOTE=" Player packages left as they are (UPGRADE_SKIP_PLAYERS=1)."; return 0; fi
+  set_status players "Updating the player packages for $1"
+  if ( cd "$APP_DIR" && as_owner sh "$_pp" build && as_owner sh "$_pp" fetch "$1" ) >> "$LOG" 2>&1; then
+    PLAYERS_NOTE=" Player packages updated (details in the log)."
+  else
+    PLAYERS_NOTE=" Player packages were not all updated (details in the log)."
+  fi
 }
 
 # ---------- docker mode ----------

@@ -33,7 +33,14 @@ So the work is split:
      database aside as `<db>.failed-v<version>-<time>` (with its WAL) and restores the pre-upgrade
      backup before starting the previous version. Anything written between the backup and the
      rollback (a few minutes of play logs and heartbeats) is in the `.failed` copy, not the live
-     database.
+     database;
+   - **git:** once the new release is up, updates the player packages `/download/*` offers (the
+     Raspberry Pi `.deb` built from the checkout, and the APK, webOS, Tizen and installer files
+     attached to the GitHub release, each checked against the release's SHA-256). It runs
+     `scripts/lib/player-packages.sh`, the same step `scripts/upgrade.sh` runs, **as `APP_USER`,
+     never as root**: that file is in the app-writable checkout. Best effort: a failure here is
+     noted in the log and never fails or rolls back the upgrade. (Docker images carry their
+     packages.)
 3. **The dashboard** polls `GET /api/admin/update-status`, which reads a status directory the
    updater writes and the app can only read. The progress view survives the restart, and the page
    reloads into the new version when the upgrade is done.
@@ -121,6 +128,8 @@ The updater is configured through the environment (the `.env` file or the compos
 | `STATUS_URL` | both | `http://localhost:3001/api/status` (git), `http://screentinker:3001/api/status` (docker) |
 | `VERIFY_TIMEOUT` | both | `240` seconds before rolling back |
 | `APP_DIR`, `APP_USER`, `SERVICE_NAME`, `DB`, `BACKUP_DIR`, `NODE_BIN_DIR` | git | from the installer |
+| `UPGRADE_SKIP_PLAYERS` | git | unset; `1` leaves the player packages as they are (as in `scripts/upgrade.sh`) |
+| `UPGRADE_RELEASE_REPO` | git | the checkout's `origin` on GitHub, else `screentinker/screentinker` |
 | `COMPOSE_FILE`, `APP_SERVICE`, `IMAGE_REPO`, `DB_IN_CONTAINER` | docker | `COMPOSE_FILE` required; `screentinker`, `ghcr.io/screentinker/screentinker`, `/data/db/remote_display.db` |
 
 The app reads `UPDATER_STATUS_DIR` and `UPDATER_REQUEST_DIR` too. You only need to set them to move

@@ -483,6 +483,7 @@ export default {
   'admin.update_state_install': "Installerer...",
   'admin.update_state_restart': "Genstarter serveren...",
   'admin.update_state_verify': "Tjekker den nye version...",
+  'admin.update_state_players': "Opdaterer afspillerpakkerne...",
   'admin.update_state_rollback': "Ruller tilbage...",
   'wall.no_playlist': "Ingen playliste",
   'wall.playlist': "Playliste",

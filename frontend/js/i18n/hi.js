@@ -5711,6 +5711,7 @@ export default {
   'admin.update_state_install': "इंस्टॉल हो रहा है...",
   'admin.update_state_restart': "सर्वर रीस्टार्ट हो रहा है...",
   'admin.update_state_verify': "नए संस्करण की जाँच की जा रही है...",
+  'admin.update_state_players': "प्लेयर पैकेज अपडेट हो रहे हैं...",
   'admin.update_state_rollback': "रोल बैक हो रहा है...",
   'wall.no_playlist': "कोई प्लेलिस्ट नहीं",
   'wall.playlist': "प्लेलिस्ट",
