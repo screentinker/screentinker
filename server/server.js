@@ -3758,6 +3758,11 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   }
   const { pairing_code, name } = req.body;
   if (!pairing_code) return res.status(400).json({ error: 'pairing_code required' });
+  // Six digits or nothing (lib/numeric-code isPairingCode): no lookup, no lockout count for a
+  // value that can never be a code.
+  if (!require('./lib/numeric-code').isPairingCode(typeof pairing_code === 'number' ? String(pairing_code) : pairing_code)) {
+    return res.status(400).json({ error: 'pairing_code must be six digits' });
+  }
   // Phase 2.2a: pair into the caller's current workspace. Refusing on no
   // context prevents the regression window where a newly-paired device
   // would have workspace_id NULL and be invisible to workspace-filtered lists.
