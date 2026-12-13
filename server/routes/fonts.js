@@ -128,8 +128,14 @@ router.delete('/:id', (req, res) => {
   if (!row) return res.status(404).json({ error: 'Font not found' });
   const ws = row.workspace_id ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(row.workspace_id) : null;
   // Another tenant's font (or one in no workspace) answers like an unknown id (#1034, #1040).
-  if (!ws || !resourceAccess(req, ws)) {
+  const ctx = ws && resourceAccess(req, ws);
+  if (!ctx) {
     return res.status(404).json({ error: 'Font not found' });
+  }
+  // A read-only member cannot delete a font, as they cannot upload one. Checked on the font's own
+  // workspace, not the request's current one.
+  if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
+    return res.status(403).json({ error: 'Read-only access' });
   }
 
   db.prepare('DELETE FROM custom_fonts WHERE id = ?').run(row.id);

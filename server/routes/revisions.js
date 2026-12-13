@@ -65,7 +65,7 @@ router.get('/:type/:id/:rev/diff', requireWorkspaceRead, (req, res) => {
   if (req.query.against === 'current') { const cap = revisions.captureState(db, req.params.type, req.params.id); aState = cap && cap.state; aLabel = 'current'; }
   else if (req.query.against) {
     const a = revisions.get(db, String(req.query.against));
-    if (!a || a.resource_id !== req.params.id) return res.status(404).json({ error: 'Comparison revision not found' });
+    if (!a || a.resource_type !== req.params.type || a.resource_id !== req.params.id) return res.status(404).json({ error: 'Comparison revision not found' });
     aState = revisions.parseJson(a.state, null); aLabel = `#${a.rev_no}`;
   } else { aState = revisions.captureLiveState(db, req.params.type, req.params.id); }
   // Against live: the live capture records fewer fields, so compare only those (diffFromLive).

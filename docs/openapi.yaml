@@ -6388,7 +6388,8 @@ paths:
         for a new language; mp3, m4a, m4b, aac, ogg, oga, opus, wav or flac by file name; at most 50 MB),
         optional `caption` (.vtt), `label` (up to 80 characters), `is_default` ("1" or "true"), `sort_order`
         (integer). Sending an existing lang updates that track; omitted files are kept. The first track of a
-        video becomes the default. Rate limited per client IP and path: RATE_LIMIT_CONTENT write operations a
+        video becomes the default. Who may change the item is checked before the files are read. Rate limited
+        per client IP and path: RATE_LIMIT_CONTENT write operations a
         minute (default 30, 0 turns it off); over the limit answers 429 with Retry-After.
       x-required-scope: write
       parameters:
@@ -6441,7 +6442,9 @@ paths:
                     items:
                       $ref: '#/components/schemas/AudioTrack'
         '400':
-          description: No lang, no audio file for a new language, a file over 50 MB, or an unexpected file field.
+          description: >-
+            No lang, no audio file for a new language, an audio or caption file of the wrong type, a file over
+            50 MB, or an unexpected file field.
           content:
             application/json:
               schema:
@@ -6467,12 +6470,6 @@ paths:
           description: >-
             Too many write requests (RATE_LIMIT_CONTENT, default 30 a minute per IP and path). Retry-After
             says when to try again.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: A file of the wrong type (audio or caption) is currently answered with a generic 500.
           content:
             application/json:
               schema:
@@ -6986,7 +6983,8 @@ paths:
         Requires scope: write. multipart/form-data with the .vtt file in `subtitle` (file name must end in
         .vtt; Content-Type text/vtt, text/plain or application/octet-stream; at most 2 MB) and an optional
         `subtitle_lang` (up to 10 characters; keeps the current language when omitted). Replaces any existing
-        subtitle. The file is then served at /uploads/content/<subtitle_url>. Rate limited per client IP and
+        subtitle. The file is then served at /uploads/content/<subtitle_url>. Who may change the item is
+        checked before the file is read, so a refused caller never uploads it. Rate limited per client IP and
         path: RATE_LIMIT_CONTENT write operations a minute (default 30, 0 turns it off); over the limit
         answers 429 with Retry-After.
       x-required-scope: write
@@ -7020,7 +7018,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Content'
         '400':
-          description: No subtitle file, a file over 2 MB, or an unexpected file field.
+          description: >-
+            No subtitle file, a file that is not a .vtt (by name and Content-Type), a file over 2 MB, or an
+            unexpected file field.
           content:
             application/json:
               schema:
@@ -7046,12 +7046,6 @@ paths:
           description: >-
             Too many write requests (RATE_LIMIT_CONTENT, default 30 a minute per IP and path). Retry-After
             says when to try again.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: A file that is not a .vtt (or has another Content-Type) is currently answered with a generic 500.
           content:
             application/json:
               schema:
@@ -8315,8 +8309,7 @@ paths:
         Fetches the source now and stores the result before answering. A failed fetch is not an
         HTTP error: the answer is 200 with `last_status: error`, `last_error`, and the previous
         data. Images the data points at download in the background (`images_pending`). Manual
-        refreshes are limited to 30 a minute per workspace; past that the request fails with a
-        generic 500.
+        refreshes are limited to 30 a minute per workspace; past that the request answers 429.
       x-required-scope: write
       parameters:
         - name: id
@@ -8376,8 +8369,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '500':
-          description: Includes the per-workspace manual refresh limit being exceeded.
+        '429':
+          description: More than 30 manual refreshes in a minute in this workspace. Wait a minute and try again.
           content:
             application/json:
               schema:
@@ -9840,8 +9833,9 @@ paths:
       description: >-
         The 6-digit PIN that opens the player's hidden settings menu. Send `{ rotate: true }` for a random one
         or `{ pin }` to set it. The new PIN is pushed to a connected panel at once; an offline one gets it on
-        its next pairing or reconnect. The response carries the PIN, also to an API token. 403 for a read-only
-        workspace member (workspace_viewer) gets "Read-only access". Requires scope: write.
+        its next pairing or reconnect. A dashboard session gets the PIN back; an API token gets `secret_set:
+        true` and a `note` instead, never the PIN. 403 for a read-only workspace member (workspace_viewer)
+        gets "Read-only access". Requires scope: write.
       x-required-scope: write
       parameters:
         - name: id
@@ -9868,7 +9862,9 @@ paths:
                     the like) are refused.
       responses:
         '200':
-          description: Saved.
+          description: >-
+            Saved. A dashboard session gets `settings_pin`; an API token gets `secret_set: true` and a `note`
+            instead, never the PIN.
           content:
             application/json:
               schema:
@@ -9878,6 +9874,13 @@ paths:
                     type: boolean
                   settings_pin:
                     type: string
+                    description: Dashboard sessions only.
+                  secret_set:
+                    type: boolean
+                    description: API tokens only.
+                  note:
+                    type: string
+                    description: API tokens only.
                   delivered:
                     type: boolean
                     description: Whether the panel was connected and got it now.
@@ -11911,6 +11914,12 @@ paths:
                 properties:
                   success:
                     type: boolean
+        '403':
+          description: Read-only access (a workspace viewer of the font's workspace).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Font not found (including a font of another workspace).
           content:
@@ -16088,7 +16097,8 @@ paths:
       description: |
         What changed between another state and this revision. By default compares against the live
         (last published) state; `against=current` compares against the resource as it is now
-        (draft included); any other value is taken as a revision id to compare against.
+        (draft included); any other value is taken as the id of another revision of the same resource
+        (same type and id) to compare against.
       x-required-scope: read
       parameters:
         - $ref: '#/components/parameters/RevisionResourceType'
@@ -18053,7 +18063,8 @@ paths:
       description: |
         Creates a widget in the token's workspace. `widget_type` must be a built-in type, `slide`,
         `transition`, or a type an enabled plugin registers (see GET /widgets/plugin-types).
-        `template` widgets are refused here (use the Templates library). The config is checked as a
+        `template` widgets are refused here (use the Templates library), and so are `cap_alert` cards
+        (an emergency feed creates its own, POST /cap-feeds). The config is checked as a
         whole before saving: a clock `timezone` must be a real IANA zone, an rss `feed_url` may not
         carry a user name or password, a room-display, queue or curbside widget must name a room,
         queue or curbside location of this workspace, an interactive kiosk's attract playlist must be
@@ -18086,8 +18097,8 @@ paths:
                 $ref: '#/components/schemas/Widget'
         '400':
           description: |
-            widget_type or name missing, unknown widget_type, a template widget, or a config that
-            failed validation (the message says which; an attract playlist problem has code
+            widget_type or name missing, unknown widget_type, a template or cap_alert widget, or a
+            config that failed validation (the message says which; an attract playlist problem has code
             ATTRACT_INVALID).
           content:
             application/json:
