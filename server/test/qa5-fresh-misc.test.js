@@ -63,3 +63,11 @@ test('pairing limit: the dashboard error names the wait, in the viewer language'
   setErrorTranslator(null);
   assert.equal(requestError(429, { error: 'Too many requests, try again later' }).message, 'Too many requests, try again later', 'other 429s unchanged');
 });
+
+test('org-wide drill: the raise dialog offers every workspace to an organization admin, and the banner ends everywhere', () => {
+  const src = read('components/emergency-now.js');
+  assert.ok(src.includes('st.can_raise_org') && src.includes("id=\"emNowOrg\""), 'the organization choice, only when the server offers it');
+  assert.ok(src.includes('organization: true'), 'raise and end send organization: true');
+  assert.ok(src.includes('data-em-end-org') || src.includes('emEndOrg'), 'an End in all workspaces button');
+  assert.ok(!/on(click|change)=/.test(src), 'no inline handlers (CSP)');
+});
