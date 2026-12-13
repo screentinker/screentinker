@@ -503,8 +503,12 @@ function checkStorageLimit(req, res, next) {
   // -1 means unlimited
   if (plan.max_storage_mb === -1) return next();
 
-  const usedMB = Math.ceil(subjectStorageBytes(subject) / (1024 * 1024));
-  if (usedMB >= plan.max_storage_mb) {
+  // Bytes against bytes (QA verify-g2). Comparing the usage rounded UP to whole MB counted anything
+  // over (limit - 1) MB as full, refusing a 168-byte file with most of a megabyte still free, while
+  // batchStorageRefusal (exact bytes) would have let it in. The MB figure is for display only.
+  const usedBytes = subjectStorageBytes(subject);
+  const usedMB = Math.ceil(usedBytes / (1024 * 1024));
+  if (usedBytes >= plan.max_storage_mb * 1024 * 1024) {
     noteLimitHit(req, 'STORAGE_LIMIT', { limit_mb: plan.max_storage_mb, plan: plan.plan_name });
     return res.status(403).json({
       error: storageLimitMessage(plan),

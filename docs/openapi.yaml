@@ -6094,8 +6094,8 @@ paths:
         (MP4, WebM/MKV, Ogg, AVI, MOV), audio (MP3, M4A, Ogg, WAV, FLAC) and HTML bundles (a .zip or .wgt
         containing an index.html). The type is decided from the file's bytes, not its name or Content-Type;
         anything the server does not recognise is refused. Maximum size per file is MAX_FILE_SIZE (default 500
-        MB). The whole batch is checked before any of it is added: one unsupported file refuses the request
-        and nothing is created. One file answers the created item; more than one answers an array. For large
+        MB). The whole batch is checked before any of it is added: one unsupported file or refused HTML
+        bundle refuses the request and nothing is created. One file answers the created item; more than one answers an array. For large
         files prefer the resumable upload (POST /content/uploads). Rate limited per client IP and path:
         RATE_LIMIT_CONTENT write operations a minute (default 30, 0 turns it off); over the limit answers 429
         with Retry-After.
@@ -6136,7 +6136,8 @@ paths:
           description: >-
             No file, more than 60 files, a file over the size limit, an unsupported type (nothing in the
             upload was added), an HTML bundle the validator refuses (the error names why: compression ratio,
-            unsafe path, size, no entry point), or a folder_id outside this workspace.
+            unsafe path, size, no entry point, and which file; nothing in the upload was added), or a
+            folder_id outside this workspace.
           content:
             application/json:
               schema:
@@ -7014,8 +7015,10 @@ paths:
         '403':
           description: >-
             Read-only access (workspace viewer), a shared platform template (needs a platform admin, which a
-            token never is), or a head office refusal (code CORPORATE_TOKEN: media a corporate playlist plays
-            cannot be changed with an API token).
+            token never is), a head office refusal (code CORPORATE_TOKEN: media a corporate playlist plays
+            cannot be changed with an API token), or a new file whose size difference does not fit the
+            storage allowance (code STORAGE_LIMIT, with needed_bytes and available_bytes; the item is
+            unchanged). A file no larger than the old one is always accepted.
           content:
             application/json:
               schema:

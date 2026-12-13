@@ -348,6 +348,29 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
       }
     }
 
+    /*
+     * A zip is only a bundle if its central directory says so, and that used to be found out inside
+     * ingest: a refused bundle answered 400 while the files before it in the batch were already
+     * rows (QA verify-g3). Validated here from the staged file, so the batch is refused as a unit.
+     * Ingest validates again; it reads only the directory, never extracts.
+     */
+    for (const file of files) {
+      let mime = null;
+      try { mime = sniffMime(readUploadHead(file.path)); } catch (_) { mime = null; }
+      if (mime !== 'application/zip') continue;
+      const staged = resolveWithin(config.contentDir, file.path);
+      try {
+        if (!staged) throw Object.assign(new Error('Bundle file is unreadable'), { name: 'BundleError' });
+        await htmlBundle.validateBundle(staged);
+      } catch (err) {
+        discardUploads(req);
+        if (err && err.name === 'BundleError') {
+          return res.status(400).json({ error: `${err.message} (${file.originalname || 'upload'}). Nothing in this upload was added.` });
+        }
+        throw err;
+      }
+    }
+
     // gaps-6: the batch as a whole must fit the allowance (checkStorageLimit only saw usage before it).
     const over = subscriptionLimits.batchStorageRefusal(req.user.id, req.workspaceId, files);
     if (over) { discardUploads(req); return res.status(403).json(over); }
@@ -1403,6 +1426,25 @@ router.put('/:id/replace', replacePreflight, upload.single('file'), async (req, 
   const content = checkContentWrite(req, res);
   if (!content) { discardUploads(req); return; }
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
+
+  /*
+   * The allowance is charged the size DIFFERENCE (QA verify-g1). A replace stored any size, so an
+   * account could go past its limit one replace at a time while a fresh upload of the same file
+   * was refused. Charged to whoever's total the row counts in (the item's owner, or its
+   * organization when limits are per organization). No check before multer: an account already
+   * over its limit may still replace a file with a smaller one, which frees space.
+   */
+  const growth = (Number(req.file.size) || 0) - (Number(content.file_size) || 0);
+  if (growth > 0) {
+    const over = subscriptionLimits.batchStorageRefusal(content.user_id || req.user.id, content.workspace_id, [{ size: growth }]);
+    if (over) {
+      discardUploads(req);
+      return res.status(403).json({
+        ...over,
+        error: over.error.replace('Nothing in this upload was added.', 'The file was not replaced.'),
+      });
+    }
+  }
 
   const { replaceContentBytes } = require('../lib/content-replace');
   const out = await replaceContentBytes({ content, file: req.file, actor: require('../lib/releases').actorOf(req), writer: req, reqOrIo: req });
