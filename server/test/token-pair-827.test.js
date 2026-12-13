@@ -8,7 +8,7 @@
 //  - write, read and agency tokens are refused;
 //  - token requests do not spend the per-IP pairing budget a site's NAT address shares;
 //  - failed codes lock out the token's OWNER (every token they hold), not the token or the IP;
-//  - each token still gets its own 5/min budget.
+//  - each token still gets its own 20/min budget.
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -195,11 +195,11 @@ test('failed codes lock out the OWNER across tokens; another owner and the per-I
   assert.equal((await pair(stranger.jwt, seedDevice().code)).status, 200, 'the IP itself is not locked by token failures');
 });
 
-test('each token has its own 5/min budget, apart from the per-IP one', async () => {
+test('each token has its own 20/min budget, apart from the per-IP one', async () => {
   const owner = U.A;
   const tok = mint(owner);
-  for (let i = 0; i < 5; i++) assert.equal((await pair(tok, seedDevice().code)).status, 200, `pair ${i + 1}`);
-  const sixth = await pair(tok, seedDevice().code);
+  for (let i = 0; i < 20; i++) assert.equal((await pair(tok, seedDevice().code)).status, 200, `pair ${i + 1}`);
+  const sixth = await pair(tok, seedDevice().code);   // the 21st
   assert.equal(sixth.status, 429);
   assert.match(sixth.body.error, /too many pairing attempts\. wait \d+ seconds/i);
   assert.equal(sixth.body.code, 'PAIR_RATE_LIMITED');

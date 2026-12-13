@@ -8763,6 +8763,7 @@ export default {
   'translate.screen_original': 'Original',
   'translate.screen_rotate_one': 'Rotate: original and 1 translation',
   'translate.screen_rotate_other': 'Rotate: original and {n} translations',
+  'translate.screen_head_office': "This screen plays head office's playlist now, which plays as published: the language applies only to this workspace's own playlists.",
   'translate.screen_saved': '{name} updated.',
   // 3.0: Experiments
   'nav.experiments': 'Experiments',
@@ -11995,6 +11996,8 @@ export default {
   'emergency_now.raised_other': "Emergency alert shown on {n} screens",
   'emergency_now.live_one': "Emergency alert live on 1 screen",
   'emergency_now.live_other': "Emergency alert live on {n} screens",
+  'emergency_now.live_org_one': "Emergency alert live on 1 screen in {workspaces} workspaces",
+  'emergency_now.live_org_other': "Emergency alert live on {n} screens in {workspaces} workspaces",
   'emergency_now.end': "End now",
   'emergency_now.confirm_end': "End every emergency alert that is on the screens now? They go back to what they were playing.",
   'emergency_now.ended': "Emergency alert ended. The screens are back to normal.",

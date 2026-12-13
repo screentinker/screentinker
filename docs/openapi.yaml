@@ -8737,7 +8737,10 @@ paths:
       description: |
         Fetches the source now and stores the result before answering. A failed fetch is not an
         HTTP error: the answer is 200 with `last_status: error`, `last_error`, and the previous
-        data. Images the data points at download in the background (`images_pending`). Manual
+        data. A table source (CSV, Google Sheets, a REST table, a table, a POS catalogue) whose
+        configured `key_column` is not among the fetched columns is such a failure: `last_error`
+        names the column and the columns found, and the previous data stays on screen. Images the
+        data points at download in the background (`images_pending`). Manual
         refreshes are limited to 30 a minute per workspace; past that the request answers 429.
       x-required-scope: write
       parameters:
@@ -15881,8 +15884,8 @@ paths:
       summary: Pair a screen by its pairing code
       description: >-
         Claims the screen showing `pairing_code` into the token's workspace and names it. The only
-        token-reachable route under /provision. Limits: 5 requests per minute per token (429), and after 5
-        failed (unknown) codes in 15 minutes the token's owner is locked out of pairing for 15 minutes (429),
+        token-reachable route under /provision. Limits: 20 requests per minute per token (429; per client
+        network for a dashboard session), and after 5 failed (unknown) codes in 15 minutes the token's owner is locked out of pairing for 15 minutes (429),
         across all their tokens. A code expires once its screen has not been seen for 15 minutes (410, which
         does not count as a failure). Counts against the plan's device limit. On hosted ScreenTinker (not
         self-hosted), a screen already used by another account's unpaid free trial is refused (403
@@ -15978,7 +15981,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '429':
           description: >-
-            Too many requests (5 per minute per token, or per client network for a dashboard session):
+            Too many requests (20 per minute per token, or per client network for a dashboard session):
             code PAIR_RATE_LIMITED, with the wait in seconds in `retry_after` and the Retry-After header,
             and the message says how long to wait. Or too many failed pairing attempts (lockout).
           headers:
