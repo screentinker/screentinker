@@ -1005,10 +1005,19 @@ function renderWidgetHtml(type, config, opts = {}) {
           console.warn('[plugins] render failed for type "%s":', type, e.message);
         }
       }
-      return '<html><body style="color:white;background:black;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><h1>Unknown widget</h1></body></html>';
+      /*
+       * ⚠️ A QUIET BLANK, NOT A PAGE (QA gaps-10). This is what a screen shows when the widget's
+       * type is gone, which in practice means its plugin was disabled or removed. It used to be a
+       * full-screen "Unknown widget" in English on a public wall. The marker is for tests and
+       * support (view source), never shown.
+       */
+      return UNKNOWN_WIDGET_HTML;
     }
   }
 }
+
+const UNKNOWN_WIDGET_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="st-widget" content="unknown"></head>'
+  + '<body style="margin:0;background:transparent"></body></html>';
 
 // The widget editor's Preview is framed by the DASHBOARD, from the dashboard's own
 // origin, and the dashboard keeps its session JWT in localStorage. So preview HTML is

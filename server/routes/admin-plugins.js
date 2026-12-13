@@ -157,6 +157,42 @@ router.post('/submissions', (req, res, next) => {
   }
 });
 
+/*
+ * ⚠️ WHAT TURNING A PLUGIN OFF TAKES OFF SCREENS (QA gaps-10). Disabling or removing a plugin
+ * whose widget is in a playlist used to answer ok with no word about it, and after the restart
+ * those screens showed the fallback page. The widget types are the ones the plugin registered
+ * (registry) plus the one its manifest declares, so a plugin that failed to load is still counted.
+ * Returns { widgets, screens, types }.
+ */
+function pluginUsage(id) {
+  const types = new Set();
+  try { for (const w of registry.listWidgetTypes()) if (w.plugin_id === id) types.add(w.type); } catch (_) { /* */ }
+  const p = registry.getPlugin(id);
+  if (p && p.widget && typeof p.widget.type === 'string') types.add(p.widget.type);
+  if (!types.size) return { widgets: 0, screens: 0, types: [] };
+  const list = [...types];
+  const rows = db.prepare(`SELECT id FROM widgets WHERE widget_type IN (${list.map(() => '?').join(',')})`).all(...list);
+  const screens = new Set();
+  const { devicesPlayingWidget } = require('../lib/devices-playing');
+  for (const r of rows) { try { for (const d of devicesPlayingWidget(r.id)) screens.add(d); } catch (_) { /* */ } }
+  return { widgets: rows.length, screens: screens.size, types: list };
+}
+
+/*
+ * The refusal that asks for a confirmation. Sent only when something uses the plugin and the
+ * caller did not say `confirm: true`; the dashboard shows the counts and sends it again.
+ */
+function inUseRefusal(res, id, usage, verb) {
+  return res.status(409).json({
+    error: `${usage.widgets} widget(s) on ${usage.screens} screen(s) use this plugin. After the restart they show nothing until it is ${verb === 'remove' ? 'installed' : 'enabled'} again. Send confirm: true to go ahead.`,
+    code: 'PLUGIN_IN_USE',
+    plugin_id: id,
+    widgets: usage.widgets,
+    screens: usage.screens,
+  });
+}
+const confirmed = (req) => !!(req.body && (req.body.confirm === true || req.body.confirm === 1 || req.body.confirm === '1'));
+
 router.post('/submissions/:id/approve', async (req, res) => {
   if (!config.pluginsEnabled) return pluginsOff(res);
   try {
@@ -170,7 +206,14 @@ router.post('/submissions/:id/approve', async (req, res) => {
     try { logActivity(req.user && req.user.id, 'plugin_approve', row.plugin_id, null, getClientIp(req), null); }
     catch (_) { /* */ }
     try { rescan(); } catch (e) { console.warn('[plugins] rescan after approve failed:', e.message); }
-    res.json({ ok: true, submission: row, restart_required: false, next: 'enable' });
+    /*
+     * A replacement for a plugin that is LOADED does not take effect until the server restarts:
+     * the old code stays in the registry (rescan skips loaded plugins). Saying restart_required:
+     * false here left the operator watching the old version render (QA gaps-10).
+     */
+    const live = registry.getPlugin(row.plugin_id);
+    const loaded = !!(live && live.loaded);
+    res.json({ ok: true, submission: row, restart_required: loaded, next: loaded ? 'restart' : 'enable' });
   } catch (e) {
     return sendErr(res, e);
   }
@@ -223,6 +266,9 @@ router.post('/:id/pin', (req, res) => {
 router.post('/:id/unpin', (req, res) => {
   if (!config.pluginsEnabled) return pluginsOff(res);
   const id = String(req.params.id || '');
+  if (!allowlist.get(db, id)) return res.status(404).json({ error: 'Not on the allowlist' });
+  const usage = pluginUsage(id);
+  if (usage.widgets > 0 && !confirmed(req)) return inUseRefusal(res, id, usage, 'remove');
   const row = allowlist.unpin(db, id);
   if (!row) return res.status(404).json({ error: 'Not on the allowlist' });
   if (row.source === 'upload' && registry.getPlugin(id) && registry.getPlugin(id).dir) {
@@ -239,7 +285,7 @@ router.post('/:id/unpin', (req, res) => {
   try { logActivity(req.user && req.user.id, 'plugin_unpin', id, null, getClientIp(req), null); }
   catch (_) { /* */ }
   try { rescan(); } catch (e) { console.warn('[plugins] rescan after unpin failed:', e.message); }
-  res.json({ ok: true, restart_required: true });
+  res.json({ ok: true, restart_required: true, widgets: usage.widgets, screens: usage.screens });
 });
 
 router.post('/:id/enable', (req, res) => {
@@ -272,6 +318,8 @@ router.post('/:id/disable', (req, res) => {
   const id = String(req.params.id || '');
   const plugin = registry.getPlugin(id);
   if (!plugin) return res.status(404).json({ error: 'Plugin not found' });
+  const usage = pluginUsage(id);
+  if (usage.widgets > 0 && !confirmed(req)) return inUseRefusal(res, id, usage, 'disable');
   try {
     db.prepare(`
       INSERT INTO plugin_state (id, enabled, error, updated_at)
@@ -284,7 +332,7 @@ router.post('/:id/disable', (req, res) => {
   plugin.enabled = false;
   try { logActivity(req.user && req.user.id, 'plugin_disable', id, null, getClientIp(req), null); }
   catch (_) { /* audit is best-effort */ }
-  res.json({ ok: true, restart_required: true });
+  res.json({ ok: true, restart_required: true, widgets: usage.widgets, screens: usage.screens });
 });
 
 router.put('/:id/settings', (req, res) => {
