@@ -176,7 +176,30 @@ function agencyGate(req, res, next) {
   if (!req.actingAs && req.workspaceRole === 'workspace_viewer') {
     return res.status(403).json({ error: "agency token's owner is now read-only in this workspace" });
   }
+  // Member groups (#1153): a token follows the person who minted it, at request time, the same way
+  // lib/page-access.js writeGate judges their other tokens. An upload writes the Content area, an
+  // item the Playlists area; when the owner's groups make that area view only (or hide it), refuse.
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    const area = agencyWriteArea(req.path);
+    if (area) {
+      const pa = require('../lib/page-access');
+      let access = null;
+      try { access = pa.accessForReq(db, req); } catch { access = null; }
+      if (pa.writeBlocked(access, area)) return res.status(403).json(pa.readOnlyBody(area));
+    }
+  }
   next();
+}
+
+// The member-group area an agency write belongs to (routes/agency.js): uploads are Content, items
+// added to a designated playlist are Playlists. Anything else is a read.
+function agencyWriteArea(subPath) {
+  const first = String(subPath || '').split('/').filter(Boolean)[0] || '';
+  let seg;
+  try { seg = decodeURIComponent(first).toLowerCase(); } catch { return 'content'; }
+  if (seg === 'content') return 'content';
+  if (seg === 'playlists') return 'playlists';
+  return null;
 }
 
 // #146 BILLING: dual-path gate for GET /api/billing/usage. Authorize if EITHER path holds,

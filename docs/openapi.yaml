@@ -12673,8 +12673,9 @@ paths:
                           type: integer
                         items:
                           type: array
+                          description: The names of the items that play at that instant (at most 6).
                           items:
-                            type: object
+                            type: string
                         default_content: {}
                         error:
                           type: boolean
@@ -16528,7 +16529,9 @@ paths:
                   type: string
                   description: >-
                     IANA zone. Omitted: the target screen's (or group/wall leader's, else the oldest member's,
-                    else the workspace's) zone, else UTC.
+                    else the workspace's) zone. When none of them has one, times are kept as wall-clock times,
+                    and a start_time or end_time sent with Z or an offset is a 400 (there is no zone to convert
+                    it into): send the local time, or set timezone.
                 recurrence:
                   type:
                     - string
