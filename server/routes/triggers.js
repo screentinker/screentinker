@@ -112,24 +112,34 @@ function headOffice(req) {
 }
 
 /** Replace a trigger's assignments, validating every target is in this workspace. */
-function setAssignments(req, triggerId, assignments) {
-  if (!Array.isArray(assignments)) return null;
+/*
+ * ⚠️ CHECKED BEFORE ANYTHING IS WRITTEN. checkAssignments() only reads; writeAssignments() only
+ * writes. An edit used to UPDATE the trigger and then find a bad assignment, answer 400 and leave
+ * the new name and fire code saved but never pushed: the dashboard and the screen disagreed about
+ * the code. Returns { error } or { rows } (rows null = leave the assignments alone).
+ */
+function checkAssignments(req, assignments) {
+  if (!Array.isArray(assignments)) return { rows: null };
   const rows = [];
   for (const a of assignments) {
     const type = a && a.target_type;
     const tid = a && String(a.target_id || '');
-    if (type !== 'device' && type !== 'group') return `invalid target_type: ${type}`;
+    if (type !== 'device' && type !== 'group') return { error: `invalid target_type: ${type}` };
     const found = type === 'device'
       ? db.prepare('SELECT id FROM devices WHERE id = ? AND workspace_id = ?').get(tid, req.workspaceId)
       : db.prepare('SELECT id FROM device_groups WHERE id = ? AND workspace_id = ?').get(tid, req.workspaceId);
-    if (!found) return `${type} ${tid} not found in this workspace`;
+    if (!found) return { error: `${type} ${tid} not found in this workspace` };
     rows.push({ type, tid });
   }
+  return { rows };
+}
+
+function writeAssignments(triggerId, rows) {
+  if (!rows) return;
   db.prepare('DELETE FROM trigger_assignments WHERE trigger_id = ?').run(triggerId);
   const ins = db.prepare(
     'INSERT OR IGNORE INTO trigger_assignments (trigger_id, target_type, target_id) VALUES (?, ?, ?)');
   for (const r of rows) ins.run(triggerId, r.type, r.tid);
-  return null;
 }
 
 router.get('/', (req, res) => {
@@ -187,19 +197,22 @@ router.post('/', requireScope('full'), requireFleetWrite, (req, res) => {
   const bad = validate(req, b);
   if (bad) return res.status(400).json({ error: bad });
 
+  const assigned = checkAssignments(req, b.assignments);
+  if (assigned.error) return res.status(400).json({ error: assigned.error });
+
   const id = uuidv4();
   const c = columnsFrom(b);
-  db.prepare(`INSERT INTO triggers
-      (id, workspace_id, name, match_token, clear_token, source_http, source_udp,
-       target_kind, target_ref, position, width, height, opacity, border_radius,
-       mode, max_duration_sec, lease_sec, priority, enabled)
-      VALUES (@id, @workspace_id, @name, @match_token, @clear_token, @source_http, @source_udp,
-              @target_kind, @target_ref, @position, @width, @height, @opacity, @border_radius,
-              @mode, @max_duration_sec, @lease_sec, @priority, @enabled)`)
-    .run({ id, workspace_id: req.workspaceId, ...c });
-
-  const aErr = setAssignments(req, id, b.assignments);
-  if (aErr) { db.prepare('DELETE FROM triggers WHERE id = ?').run(id); return res.status(400).json({ error: aErr }); }
+  db.transaction(() => {
+    db.prepare(`INSERT INTO triggers
+        (id, workspace_id, name, match_token, clear_token, source_http, source_udp,
+         target_kind, target_ref, position, width, height, opacity, border_radius,
+         mode, max_duration_sec, lease_sec, priority, enabled)
+        VALUES (@id, @workspace_id, @name, @match_token, @clear_token, @source_http, @source_udp,
+                @target_kind, @target_ref, @position, @width, @height, @opacity, @border_radius,
+                @mode, @max_duration_sec, @lease_sec, @priority, @enabled)`)
+      .run({ id, workspace_id: req.workspaceId, ...c });
+    writeAssignments(id, assigned.rows);
+  })();
 
   // Never the token itself: it fires the trigger, and logs are kept and shipped far more widely than the DB.
   console.log(`[trigger] created ${id} "${c.name}" mode=${c.mode}`);
@@ -217,6 +230,8 @@ router.put('/:id', requireScope('full'), requireFleetWrite, (req, res) => {
   if (b.kind === 'emergency') return emergencyRefusal(res);
   const bad = validate(req, b, { id: existing.id });
   if (bad) return res.status(400).json({ error: bad });
+  const assigned = checkAssignments(req, b.assignments);
+  if (assigned.error) return res.status(400).json({ error: assigned.error });
 
   // Captured before the assignment rewrite, so a device REMOVED from the list is still told —
   // otherwise it holds a definition that no longer appears anywhere in the dashboard.
@@ -224,19 +239,17 @@ router.put('/:id', requireScope('full'), requireFleetWrite, (req, res) => {
   const before = devicesForTrigger(db, existing.id);
 
   const c = columnsFrom(b);
-  db.prepare(`UPDATE triggers SET
-      name=@name, match_token=@match_token, clear_token=@clear_token,
-      source_http=@source_http, source_udp=@source_udp,
-      target_kind=@target_kind, target_ref=@target_ref, position=@position,
-      width=@width, height=@height, opacity=@opacity, border_radius=@border_radius,
-      mode=@mode, max_duration_sec=@max_duration_sec, lease_sec=@lease_sec,
-      priority=@priority, enabled=@enabled, updated_at=strftime('%s','now')
-      WHERE id=@id`).run({ id: existing.id, ...c });
-
-  if (b.assignments !== undefined) {
-    const aErr = setAssignments(req, existing.id, b.assignments);
-    if (aErr) return res.status(400).json({ error: aErr });
-  }
+  db.transaction(() => {
+    db.prepare(`UPDATE triggers SET
+        name=@name, match_token=@match_token, clear_token=@clear_token,
+        source_http=@source_http, source_udp=@source_udp,
+        target_kind=@target_kind, target_ref=@target_ref, position=@position,
+        width=@width, height=@height, opacity=@opacity, border_radius=@border_radius,
+        mode=@mode, max_duration_sec=@max_duration_sec, lease_sec=@lease_sec,
+        priority=@priority, enabled=@enabled, updated_at=strftime('%s','now')
+        WHERE id=@id`).run({ id: existing.id, ...c });
+    if (b.assignments !== undefined) writeAssignments(existing.id, assigned.rows);
+  })();
 
   console.log(`[trigger] updated ${existing.id} "${c.name}"`);
   pushTrigger(req, existing.id, before);

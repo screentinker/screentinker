@@ -93,21 +93,38 @@ router.get('/events', requireScope('read'), (req, res) => {
   res.json(list.length || req.query.sample === '0' ? list : [events.sample(type, req.workspaceId)]);
 });
 
-function checkTarget(raw) {
+/*
+ * ⚠️ THE SSRF GUARD DECIDES, AT SUBSCRIBE TIME. Every delivery goes through lib/ssrf-guard.js, which
+ * refuses loopback, private and metadata addresses; checking only the scheme here accepted
+ * https://169.254.169.254/ and then retried every delivery five times as "could not be reached".
+ * The guard's own verdict (literal address, then what the name resolves to) is asked here instead,
+ * and its reason given back. A name that does not resolve right now is accepted: it may tomorrow,
+ * and each delivery is vetted again anyway.
+ */
+async function checkTarget(raw) {
   let u;
   try { u = new URL(String(raw || '').trim()); } catch { return 'target_url must be a URL'; }
   if (u.protocol !== 'https:') return 'target_url must start with https://';
   if (u.username || u.password) return 'target_url must not contain a username or password';
   if (String(raw).length > 2000) return 'target_url is too long';
+  const guard = require('../lib/ssrf-guard');
+  try {
+    await guard.assertSafeUrl(String(raw).trim());
+  } catch (e) {
+    if (!e || e.code !== 'ssrf') throw e;
+    if (e.reason === 'dns-fail' || e.reason === 'no-address') return null;
+    const hint = require('../config').selfHosted ? ` ${guard.privateAddressHint()}` : '';
+    return `target_url is not allowed (${e.reason}): it must be on a public address.${hint}`;
+  }
   return null;
 }
 
-router.post('/subscriptions', requireScope('write'), (req, res) => {
+router.post('/subscriptions', requireScope('write'), asyncRoute(async (req, res) => {
   if (!access(req, res, SUBSCRIPTION_ADMIN)) return;
   const b = req.body || {};
   const event = String(b.event || '');
   if (!events.EVENTS.includes(event)) return res.status(400).json({ error: `event must be one of: ${events.EVENTS.join(', ')}` });
-  const e = checkTarget(b.target_url || b.hookUrl);
+  const e = await checkTarget(b.target_url || b.hookUrl);
   if (e) return res.status(400).json({ error: e });
   const n = db.prepare('SELECT COUNT(*) AS n FROM automation_subscriptions WHERE workspace_id = ?').get(req.workspaceId).n;
   if (n >= 200) return res.status(409).json({ error: 'A workspace can have up to 200 subscriptions.' });
@@ -120,7 +137,7 @@ router.post('/subscriptions', requireScope('write'), (req, res) => {
   logActivity(req.user ? req.user.id : null, 'automation:subscribed', `${event} via ${req.apiToken ? `token ${req.apiToken.prefix}` : 'session'}`, null, getClientIp(req), req.workspaceId);
   // The signing secret is returned once, so a receiver that wants to verify deliveries can.
   res.status(201).json({ id, event, signing_secret: secret });
-});
+}));
 
 router.delete('/subscriptions/:id', requireScope('write'), (req, res) => {
   if (!access(req, res, SUBSCRIPTION_ADMIN)) return;
