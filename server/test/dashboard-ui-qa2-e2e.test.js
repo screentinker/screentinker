@@ -126,6 +126,7 @@ const DIALOGS = [
   ['#/playlists', '+ New Playlist'],
   ['#/emergency-feeds', 'Add emergency feed'],
   ['#/members', 'New group'],
+  ['#/schedule', 'New schedule'],
   ['#/screens', 'Add screen'],
 ];
 // The topmost full-screen overlay with a button in it, or null.

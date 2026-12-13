@@ -4,6 +4,7 @@ import { t, tn, getLanguage } from '../i18n.js';
 import { workspaceCoverage } from '../components/corporate-ui.js';
 import { canWrite, esc } from '../utils.js';
 import { confirmDialog } from '../components/library/dialog.js';
+import { dismissable } from '../components/transient-overlay.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { enhanceFolderSelect } from '../components/folder-select.js';
 import {
@@ -216,6 +217,15 @@ const MONTH_PILLS = 3;
 const readStored = (k, fallback) => { try { return localStorage.getItem(k) ?? fallback; } catch (_) { return fallback; } };
 const LIST_MODE_KEY = 'st_schedule_list';   // #796: the schedule library is showing instead of the calendar
 const writeStored = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* private mode */ } };
+
+// The schedule dialog is one of the older static modals: register it so Escape closes it and a
+// route change does not leave it over the next page (components/transient-overlay.js).
+function showScheduleModal() {
+  const modal = document.getElementById('scheduleModal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  dismissable(modal, () => { modal.style.display = 'none'; });
+}
 
 export async function render(container) {
   /*
@@ -1444,7 +1454,7 @@ export async function render(container) {
     updateTargetVisibility();
     updateTzNote();
     document.getElementById('deleteScheduleBtn').style.display = '';
-    document.getElementById('scheduleModal').style.display = 'flex';
+    showScheduleModal();
   }
 
   document.getElementById('addScheduleBtn').onclick = () => {
@@ -1472,7 +1482,7 @@ export async function render(container) {
     document.getElementById('deleteScheduleBtn').style.display = 'none';
     syncRepeatUI();
     closePopovers();
-    document.getElementById('scheduleModal').style.display = 'flex';
+    showScheduleModal();
   };
 
   document.getElementById('deleteScheduleBtn').onclick = async () => {
