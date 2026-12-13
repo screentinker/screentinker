@@ -14,7 +14,8 @@ const http = require('node:http');
 const { startServer } = require('./helpers/web-player-e2e');
 
 let srv, port;
-before(async () => { srv = await startServer('seo', { APP_URL: 'https://screentinker.com' }); port = new URL(srv.base).port; });
+// The hosted cloud: a self-hosted server sends its homepage to the app (server.js selfHostedHome).
+before(async () => { srv = await startServer('seo', { APP_URL: 'https://screentinker.com', SELF_HOSTED: 'false' }); port = new URL(srv.base).port; });
 after(() => { if (srv) srv.stop(); });
 
 function get(path, { host = '127.0.0.1', method = 'GET' } = {}) {
