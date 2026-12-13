@@ -47,7 +47,9 @@ test('readPrefs: an unknown stored value reads as not chosen', () => {
 test('dashboard wiring: applied from /me, saved from the language select and theme picker', () => {
   const app = fs.readFileSync(path.join(FRONT, 'app.js'), 'utf8');
   assert.match(app, /localStorage\.setItem\('user', JSON\.stringify\(fresh\)\);\s*\/\/[^\n]*\n\s*applyAccountPrefs\(fresh\);/);
-  assert.match(fs.readFileSync(path.join(FRONT, 'views', 'settings.js'), 'utf8'), /setLanguage\(e\.target\.value\);\s*saveAccountPref\('language', getLanguage\(\)\);/);
+  // QA pass 4 (ui4-5): Settings and the language button share one picker (components/language-menu.js).
+  assert.match(fs.readFileSync(path.join(FRONT, 'views', 'settings.js'), 'utf8'), /bindLanguagePicker\(langSelect, \(lang\) => \{[^}]*applyLanguage\(lang\);/);
+  assert.match(fs.readFileSync(path.join(FRONT, 'components', 'language-menu.js'), 'utf8'), /setLanguage\(lang\);\s*saveAccountPref\('language', getLanguage\(\)\);/);
   assert.match(fs.readFileSync(path.join(FRONT, 'components', 'theme-picker.js'), 'utf8'), /saveAccountPref\('theme', setTheme\(b\.dataset\.themeId\)\)/);
   const lib = fs.readFileSync(path.join(FRONT, 'lib', 'account-prefs.js'), 'utf8');
   assert.match(lib, /if \(!token\) return;/, 'signed out, nothing is sent');

@@ -186,29 +186,68 @@ function notCompleted(item) {
   return Number.isFinite(code) && code >= 400;
 }
 
-// Action verbs are user-visible; translate them through t() so they switch
-// languages with the rest of the UI. The mapping below preserves the original
-// verb-then-noun structure of the English version.
+// Action verbs are user-visible; translate them through t() so they switch languages with the rest
+// of the UI, verb then noun as in English.
+//
+// The server logs a request as `${method} ${baseUrl}${route.path}`: 'POST /api/schedules/',
+// 'PUT /api/walls/:id/devices'. QA pass 4 (ui4-3): the old string replacements ate 'POST /api/'
+// with its slash, so no noun ('/schedules', '/walls', ...) ever matched and the page showed the
+// route template. Now the path is split into segments, parameters (':id') dropped, and the first
+// segment (or a known sub-route of it) names the thing. An unknown resource reads as its own word
+// ('data sources'), never as a route template.
+const ACTIVITY_NOUNS = {
+  content: 'activity.noun_content',
+  devices: 'activity.noun_device',
+  assignments: 'activity.noun_assignment',
+  layouts: 'activity.noun_layout',
+  widgets: 'activity.noun_widget',
+  schedules: 'activity.noun_schedule',
+  walls: 'activity.noun_video_wall',
+  playlists: 'activity.noun_playlist',
+  groups: 'activity.noun_group',
+  'member-groups': 'activity.noun_member_group',
+  'data-sources': 'activity.noun_data_source',
+  'slide-decks': 'activity.noun_slide_deck',
+  kiosk: 'activity.noun_kiosk',
+  workspaces: 'activity.noun_workspace',
+  automation: 'activity.noun_automation',
+  provision: 'activity.noun_device_pairing',
+};
+const ACTIVITY_SUB_NOUNS = {
+  'assignments/device': 'activity.noun_playlist_assignment',
+  'playlists/assign': 'activity.noun_playlist_assignment',
+  'playlists/items': 'activity.noun_playlist_item',
+  'workspaces/invites': 'activity.noun_invite',
+  'automation/emergency': 'activity.noun_emergency_alert',
+};
+// Requests that are a sentence of their own when they succeeded.
+const ACTIVITY_PHRASES = {
+  'POST provision/pair': 'activity.action_paired_device',
+  'POST content/remote': 'activity.action_added_remote_content',
+  'POST playlists/publish': 'activity.action_published_playlist',
+  'POST automation/emergency/raise': 'activity.action_raised_emergency',
+  'POST automation/emergency/end': 'activity.action_ended_emergency',
+};
+const ACTIVITY_VERBS = {
+  POST: ['activity.verb_created', 'activity.verb_create_failed'],
+  PUT: ['activity.verb_updated', 'activity.verb_update_failed'],
+  PATCH: ['activity.verb_updated', 'activity.verb_update_failed'],
+  DELETE: ['activity.verb_deleted', 'activity.verb_delete_failed'],
+};
 function formatAction(action, failed) {
-  // Verbs
-  let s = action
-    .replace('POST /api/', t(failed ? 'activity.verb_create_failed' : 'activity.verb_created') + ' ')
-    .replace('PUT /api/', t(failed ? 'activity.verb_update_failed' : 'activity.verb_updated') + ' ')
-    .replace('DELETE /api/', t(failed ? 'activity.verb_delete_failed' : 'activity.verb_deleted') + ' ');
-  // Specific endpoints
-  s = s
-    .replace('/provision/pair', failed ? '/provision/pair' : t('activity.action_paired_device'))
-    .replace('/content/remote', t('activity.action_added_remote_content'))
-    .replace('/content', t('activity.noun_content'))
-    .replace('/devices/:id', t('activity.noun_device'))
-    .replace('/assignments/device/:deviceId', t('activity.noun_playlist_assignment'))
-    .replace('/assignments/:id', t('activity.noun_assignment'))
-    .replace('/layouts', t('activity.noun_layout'))
-    .replace('/widgets', t('activity.noun_widget'))
-    .replace('/schedules', t('activity.noun_schedule'))
-    .replace('/walls', t('activity.noun_video_wall'))
-    .replace('alert:device_offline', t('activity.alert_device_offline'));
-  return s;
+  const a = String(action || '');
+  if (a === 'alert:device_offline') return t('activity.alert_device_offline');
+  const sp = a.indexOf(' ');
+  const method = a.slice(0, sp);
+  const route = a.slice(sp + 1);
+  if (sp < 0 || !ACTIVITY_VERBS[method] || !(route === '/api' || route.startsWith('/api/')) || /\s/.test(route)) return a;
+  const segs = route.slice(4).split('/').filter((p) => p && !p.startsWith(':'));
+  const phrase = !failed && ACTIVITY_PHRASES[`${method} ${segs.join('/')}`];
+  if (phrase) return t(phrase);
+  const verb = t(ACTIVITY_VERBS[method][failed ? 1 : 0]);
+  const key = (segs.length > 1 && ACTIVITY_SUB_NOUNS[`${segs[0]}/${segs[1]}`]) || ACTIVITY_NOUNS[segs[0]];
+  const noun = key ? t(key) : (segs[0] || '').replace(/[-_]+/g, ' ');
+  return noun ? `${verb} ${noun}` : verb;
 }
 // </outcome>
 
