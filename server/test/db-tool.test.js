@@ -154,6 +154,7 @@ test('the backup, upgrade and updater scripts prefer db-tool over the host sqlit
   assert.match(upgrade, /node "\$DB_TOOL" check "\$BK" integrity/);
   assert.match(upgrade, /\[ "\$USE_DB_TOOL" != 1 \] && ! command -v sqlite3/, 'the sqlite3 tool is only demanded when db-tool cannot run');
   const updater = read('scripts/updater/st-updater.sh');
-  assert.match(updater, /run_logged node "\$_dbtool" snapshot "\$DB" "\$JOB_BACKUP"/);
-  assert.match(updater, /node "\$_dbtool" check "\$JOB_BACKUP" integrity/);
+  // As the app's user: db-tool.js is in the app-writable checkout (instance-updater.test.js).
+  assert.match(updater, /run_logged as_owner node "\$_dbtool" snapshot "\$DB" "\$JOB_BACKUP"/);
+  assert.match(updater, /as_owner node "\$_dbtool" check "\$JOB_BACKUP" integrity/);
 });

@@ -104,6 +104,11 @@ install -m 755 "$SRC_DIR/st-updater.sh" "$LIB/st-updater.sh"
 install -d -m 755 -o root -g root "$DATA_DIR/updater"
 install -d -m 770 -o "$SVC_USER" "$REQ_DIR"
 REQ_DIR="$(cd "$REQ_DIR" && pwd -P)"   # st-updater.sh refuses a spool path with a symlink in it
+# The updater writes backups as the checkout's owner, never as root, so a backups directory of
+# its own must belong to that user.
+if [ "$BACKUP_DIR" = /var/backups/screentinker ] && [ "$APP_USER" != root ]; then
+  install -d -m 750 -o "$APP_USER" -g "$(id -gn "$APP_USER")" "$BACKUP_DIR"
+fi
 if [ "$APP_USER" = root ]; then
   echo "WARNING: $APP_DIR is owned by root, so git and npm ci (with its install scripts) run as root." >&2
   echo "         chown the checkout to an unprivileged user to keep them out of root." >&2
