@@ -141,11 +141,15 @@
             android:screenOrientation="nosensor"
             android:theme="@style/Theme.RemoteDisplay.Fullscreen" />
 
-        <!-- Provisioning/setup activity -->
+        <!-- Provisioning/setup activity. stateHidden (QA pass 4 devices-3): Android 7 opened the
+             soft keyboard for the URL field as the window gained focus, which can come after the
+             pairing code has already hidden that field, leaving the keyboard over the code. The
+             keyboard still opens when someone taps or selects the field. -->
         <activity
             android:name=".ProvisioningActivity"
             android:exported="false"
             android:screenOrientation="nosensor"
+            android:windowSoftInputMode="stateHidden"
             android:theme="@style/Theme.RemoteDisplay.Fullscreen" />
 
         <!-- WebSocket foreground service. #5: declares ONLY mediaPlayback - the
