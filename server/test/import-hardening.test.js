@@ -179,3 +179,89 @@ test('zip slip: a traversing entry name is refused', async () => {
   assert.ok(!fs.existsSync(path.join(TMPDIR, '..', 'escape.png')));
   assert.deepEqual(leftovers(), { uploads: [], extracts: [] });
 });
+
+test('an entry with an extreme compression ratio is refused before it is written', async () => {
+  const zip = buildZip([
+    { name: 'export.json', data: JSON.stringify({ format: 'screentinker-export-v2', content: [{ id: 'z1', filename: 'z.mp4', mime_type: 'video/mp4', file_size: 0, original_filepath: 'z.mp4' }] }) },
+    { name: 'files/z1/z.mp4', data: Buffer.alloc(4 * 1024 * 1024) },   // 4 MB of zeros packs to a few KB
+  ]);
+  const before = fs.readdirSync(CONTENT_DIR).length;
+  const r = await importZip(zip, token, '198.51.100.4');
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.match(r.body.error, /compression ratio/);
+  assert.equal(fs.readdirSync(CONTENT_DIR).length, before, 'nothing reached the content dir');
+  assert.deepEqual(leftovers(), { uploads: [], extracts: [] });
+});
+
+test('⚠️ the storage allowance applies, on the real size of the files, and file_size is the real size', async () => {
+  const userId = sqlite.prepare("SELECT id FROM users WHERE email LIKE 'imp-%'").get().id;
+  const plan = sqlite.prepare('SELECT p.id, p.max_storage_mb FROM users u JOIN plans p ON p.id = u.plan_id WHERE u.id = ?').get(userId);
+  assert.ok(plan, 'the importer has a plan');
+  sqlite.prepare('UPDATE plans SET max_storage_mb = 1 WHERE id = ?').run(plan.id);
+  try {
+    // 2 MB of incompressible bytes, claimed as 0 bytes in the export: does not fit in 1 MB.
+    const big = crypto.randomBytes(2 * 1024 * 1024);
+    const exp = (id) => ({ format: 'screentinker-export-v2', content: [{ id, filename: `${id}.mp4`, mime_type: 'video/mp4', file_size: 0, original_filepath: `${id}.mp4` }] });
+    const before = fs.readdirSync(CONTENT_DIR).length;
+    const r = await importZip(buildZip([{ name: 'export.json', data: JSON.stringify(exp('q1')) }, { name: 'files/q1/q1.mp4', data: big }]), token, '198.51.100.5');
+    assert.equal(r.status, 403, JSON.stringify(r.body));
+    assert.equal(r.body.code, 'STORAGE_LIMIT');
+    assert.equal(fs.readdirSync(CONTENT_DIR).length, before, 'nothing was copied');
+    assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM content WHERE filename = 'q1.mp4'").get().n, 0);
+    assert.deepEqual(leftovers(), { uploads: [], extracts: [] });
+
+    // A file that fits is restored, and counted at its real size whatever the export claims.
+    const small = crypto.randomBytes(300 * 1024);
+    const ok = await importZip(buildZip([{ name: 'export.json', data: JSON.stringify({ ...exp('q2'), content: [{ ...exp('q2').content[0], file_size: -999999999 }] }) },
+      { name: 'files/q2/q2.mp4', data: small }]), token, '198.51.100.6');
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(sqlite.prepare("SELECT file_size FROM content WHERE filename = 'q2.mp4'").get().file_size, small.length);
+
+    // At the limit, an import is refused before the upload is accepted.
+    sqlite.prepare("UPDATE content SET file_size = ? WHERE filename = 'q2.mp4'").run(2 * 1024 * 1024);
+    const full = await importZip(buildZip([{ name: 'export.json', data: JSON.stringify({ format: 'screentinker-export-v2' }) }]), token, '198.51.100.7');
+    assert.equal(full.status, 403, JSON.stringify(full.body));
+    assert.equal(full.body.code, 'STORAGE_LIMIT');
+    assert.deepEqual(leftovers(), { uploads: [], extracts: [] });
+  } finally {
+    sqlite.prepare('UPDATE plans SET max_storage_mb = ? WHERE id = ?').run(plan.max_storage_mb, plan.id);
+    sqlite.prepare("DELETE FROM content WHERE filename = 'q2.mp4'").run();
+  }
+});
+
+test('⚠️ the white_label section applies only for someone who may change branding (a workspace admin)', async () => {
+  const owner = sqlite.prepare("SELECT id FROM users WHERE email LIKE 'imp-%'").get().id;
+  const wsId = sqlite.prepare("SELECT workspace_id FROM workspace_members WHERE user_id = ? AND role = 'workspace_admin'").get(owner).workspace_id;
+  const reg = await fetch(BASE + '/api/auth/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.8' },
+    body: JSON.stringify({ email: `ed-${crypto.randomBytes(4).toString('hex')}@x.local`, password: 'Passw0rd123' }),
+  }).then((r) => r.json());
+  sqlite.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_editor')").run(wsId, reg.user.id);
+  const sw = await fetch(BASE + '/api/auth/switch-workspace', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + reg.token },
+    body: JSON.stringify({ workspace_id: wsId }),
+  }).then((r) => r.json());
+  const editorToken = sw.token || reg.token;
+
+  // The editor is refused by the branding route itself...
+  const direct = await fetch(BASE + '/api/white-label', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + editorToken, 'X-Workspace-Id': wsId },
+    body: JSON.stringify({ brand_name: 'Editor brand' }),
+  });
+  assert.equal(direct.status, 403);
+  // ...and the import skips the section, says so, and still imports the rest.
+  const wl = { brand_name: 'Editor brand', logo_url: 'https://example.com/logo.png', hide_branding: 1 };
+  const exp = { format: 'screentinker-export-v2', white_label: wl, widgets: [] , devices: [{ id: 'd-wl', name: 'WL screen' }] };
+  const r = await importZip(buildZip([{ name: 'export.json', data: JSON.stringify(exp) }]), editorToken, '198.51.100.9');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.white_label_skipped, true);
+  assert.equal(r.body.stats.devices, 1, 'the rest of the import still lands');
+  const row = sqlite.prepare('SELECT brand_name FROM white_labels WHERE workspace_id = ?').get(wsId);
+  assert.ok(!row || row.brand_name !== 'Editor brand', 'branding is unchanged');
+
+  // The workspace admin's import applies it.
+  const a = await importZip(buildZip([{ name: 'export.json', data: JSON.stringify({ ...exp, white_label: { ...wl, brand_name: 'Admin brand' } }) }]), token, '198.51.100.10');
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.equal(a.body.white_label_skipped, undefined);
+  assert.equal(sqlite.prepare('SELECT brand_name FROM white_labels WHERE workspace_id = ?').get(wsId).brand_name, 'Admin brand');
+});

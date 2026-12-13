@@ -530,6 +530,9 @@ const IMPORT_MAX_ENTRIES = 50000;
 const IMPORT_MAX_TOTAL_BYTES = 8 * 1024 * 1024 * 1024;   // an export is mostly already-compressed media
 const IMPORT_MAX_RATIO = 50;                             // real bytes out per archive byte, whole archive
 const IMPORT_MIN_BUDGET = 256 * 1024 * 1024;             // so a small, JSON-heavy export is never refused
+// One entry's claimed ratio, as lib/html-bundle.js and lib/plugins/inbox.js check it. Real bytes are
+// capped at the claim (inflateToFileCapped), so a claim that passes here bounds what is written.
+const IMPORT_MAX_RATIO_ENTRY = 200;
 async function extractImportZip(zipPath, extractDir) {
   const unzipper = require('unzipper');
   const { normalizeEntryPath } = require('../lib/html-bundle');
@@ -548,6 +551,10 @@ async function extractImportZip(zipPath, extractDir) {
     const parts = name.split('/');
     if (!(name === 'export.json' || (parts.length === 3 && parts[0] === 'files'))) continue;
     const claimed = Number(e.uncompressedSize) || 0;
+    const packed = Number(e.compressedSize) || 0;
+    if (claimed > 0 && (packed <= 0 || claimed / packed > IMPORT_MAX_RATIO_ENTRY)) {
+      throw new Error(`archive entry claims a ${packed > 0 ? Math.round(claimed / packed) : 'infinite'}:1 compression ratio`);
+    }
     if (claimed > budget.remaining) throw tooBig('too-large');
     const dest = resolveWithin(extractDir, name);
     if (!dest) throw new Error('archive entry has an unsafe path');
@@ -563,6 +570,9 @@ async function extractImportZip(zipPath, extractDir) {
  * bodies, before a byte of the upload is accepted, and hands the result to the handler.
  */
 const IMPORT_AREAS = Object.freeze(['dashboard', 'content', 'kiosk', 'widgets', 'layouts', 'playlists', 'schedule', 'walls', 'alerts', 'settings']);
+function importStorageRefusal() {
+  return { error: 'Storage limit reached: the files in this export do not fit in what is left of your storage. Free some space or upgrade, then import again.', code: 'STORAGE_LIMIT' };
+}
 function authenticateImport(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) return res.status(401).json({ error: 'Token required' });
@@ -570,6 +580,7 @@ function authenticateImport(req, res, next) {
   let userId;
   let workspaceId;
   let sessionRole = null;
+  let canBrand = false;
   try {
     const session = resolveSessionUser(authHeader.split(' ')[1]);
     // A break-glass identity has no users row: the lookup this replaced returned nothing
@@ -606,6 +617,16 @@ function authenticateImport(req, res, next) {
      * pages, widgets, layouts, playlists, schedules, walls, alerts and branding, so a member whose
      * groups make any of those areas view only (or hide it) may not run one. Staff are exempt.
      */
+    /*
+     * Branding is a workspace admin power (routes/white-label.js requireWorkspaceAdmin, i.e.
+     * lib/permissions canAdmin): the same test decides whether the import may apply white_label.
+     */
+    const orgM = require('../lib/tenancy').orgMembershipOf(userId, ws.organization_id);
+    canBrand = !!require('../lib/permissions').canAdmin({
+      isPlatformAdmin: PLATFORM_ROLES.includes(sessionRole),
+      orgRole: orgM ? orgM.role : null,
+      workspaceRole: ctx.workspaceRole,
+    });
     if (!require('../middleware/auth').isPlatformStaff(sessionRole)) {
       const pa = require('../lib/page-access');
       const access = pa.accessFor(db, { workspaceId, userId, isAdmin: !!ctx.actingAs || ctx.workspaceRole === 'workspace_admin' });
@@ -615,7 +636,15 @@ function authenticateImport(req, res, next) {
   } catch (err) {
     return res.status(403).json({ error: 'Access denied' });
   }
-  req.importAuth = { userId, workspaceId, sessionRole };
+  /*
+   * ⚠️ THE STORAGE ALLOWANCE, BEFORE A BYTE IS ACCEPTED. The restored files land in the shared
+   * content dir like any upload, so an account already at its limit may not import any. The
+   * handler then checks the real size of what it is about to copy against what is left.
+   */
+  let storageRoom = null;
+  try { storageRoom = require('../middleware/subscription').storageRoomBytes(userId, workspaceId); } catch (_) { storageRoom = null; }
+  if (storageRoom !== null && storageRoom <= 0) return res.status(403).json(importStorageRefusal());
+  req.importAuth = { userId, workspaceId, sessionRole, canBrand, storageRoom };
   next();
 }
 
@@ -720,7 +749,7 @@ router.post('/import', proxyImportIfCopied, authenticateImport, importUpload.sin
 });
 
 async function handleImport(req, res) {
-  const { userId, workspaceId, sessionRole } = req.importAuth;
+  const { userId, workspaceId, sessionRole, canBrand, storageRoom } = req.importAuth;
   const importerIsPlatformAdmin = PLATFORM_ROLES.includes(sessionRole);
 
   let data;
@@ -803,6 +832,25 @@ async function handleImport(req, res) {
   } catch (_) { corpImport = false; }
   const exportedSlots = new Map((Array.isArray(data.corporate_slots) ? data.corporate_slots : []).map((x) => [x.id, x]));
 
+  /*
+   * ⚠️ THE FILES MUST FIT, CHECKED ON THEIR REAL SIZE BEFORE ANY IS COPIED. Every file the content
+   * loop below could restore (a row that passes the gates, an allowed extension) is counted by its
+   * bytes on disk, never by the export's file_size, which the archive's author writes. Refusing here,
+   * before the transaction, leaves nothing behind in the shared content dir.
+   */
+  if (storageRoom !== null) {
+    let need = 0;
+    for (const c of (data.content || [])) {
+      if (!c || importedContentRefusal(c)) continue;
+      for (const f of (extractedFiles[c.id] || [])) {
+        if (!INLINE_SAFE_EXTS.has(path.extname(f.name).toLowerCase())) continue;
+        try { need += fs.statSync(f.path).size; } catch (_) { /* not there: not copied */ }
+      }
+    }
+    if (need > storageRoom) return res.status(403).json(importStorageRefusal());
+  }
+
+  const whiteLabelSkipped = !!(data.white_label && workspaceId && !canBrand);
   const importDb = db.transaction(() => {
     // Import devices (as offline, unlinked - they'll need re-pairing)
     for (const d of (data.devices || [])) {
@@ -886,12 +934,16 @@ async function handleImport(req, res) {
        * where the row would have been anyway, so it must never lose the restore.
        */
       let restoredDigest = null;
+      // file_size is what the storage allowance sums, so it is the restored file's real size, never
+      // the export's claim (0, or negative, would hide the bytes from the allowance). No file, no bytes.
+      let restoredSize = 0;
       if (newFilepath) {
         // Synchronous because this runs inside the restore's transaction — see digestFileSync.
         restoredDigest = digestFileSync(path.join(config.contentDir, newFilepath));
+        try { restoredSize = fs.statSync(path.join(config.contentDir, newFilepath)).size; } catch (_) { restoredSize = 0; }
       }
 
-      db.prepare(`INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, remote_url, thumbnail_path, width, height, created_at, byte_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId, c.filename, newFilepath, c.mime_type, c.file_size || 0, c.duration_sec || null, c.remote_url || null, newThumbnail, c.width || null, c.height || null, c.created_at || Math.floor(Date.now() / 1000), restoredDigest);
+      db.prepare(`INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, remote_url, thumbnail_path, width, height, created_at, byte_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId, c.filename, newFilepath, c.mime_type, restoredSize, c.duration_sec || null, c.remote_url || null, newThumbnail, c.width || null, c.height || null, c.created_at || Math.floor(Date.now() / 1000), restoredDigest);
       stats.content++;
       // The restored file is local; if the workspace writes to a bucket it moves there once this
       // transaction has committed (a rolled-back import leaves no row, and the settle is a no-op).
@@ -1137,8 +1189,9 @@ async function handleImport(req, res) {
       db.prepare(`INSERT INTO alert_configs (id, user_id, alert_type, enabled, config, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(newId, userId, a.alert_type, a.enabled !== undefined ? a.enabled : 1, config, a.created_at || Math.floor(Date.now() / 1000));
     }
 
-    // Import white label - UPSERT into the importer's current workspace.
-    if (data.white_label && workspaceId) {
+    // Import white label - UPSERT into the importer's current workspace. Branding is a workspace
+    // admin power (POST /api/white-label): for anyone else the section is skipped, and said so.
+    if (data.white_label && workspaceId && canBrand) {
       const wl = data.white_label;
       // custom_domain and custom_css stay platform-admin only, exactly as routes/white-label.js
       // enforces: the domain drives the pre-auth branding resolver, the CSS lands on the login page.
@@ -1231,11 +1284,13 @@ async function handleImport(req, res) {
       success: true,
       message: 'Import complete',
       stats,
+      ...(whiteLabelSkipped ? { white_label_skipped: true } : {}),
       device_pairings: devicePairings,
       notes: [
         'Devices need to be re-paired. Use the pairing codes below or re-pair from the Displays page.',
         stats.files_restored ? `${stats.files_restored} content files restored from export.` : 'File-based content needs to be re-uploaded. Remote URL content works immediately.',
         'All IDs have been regenerated to avoid conflicts.',
+        ...(whiteLabelSkipped ? ['Branding was not imported: only a workspace admin can change it.'] : []),
       ]
     });
   } catch (err) {

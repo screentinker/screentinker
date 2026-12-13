@@ -16,7 +16,8 @@
  *     on one wall is not throttled as one caller; saving the blocklist re-checks stored posts
  *   - post text never reaches the page as markup; images come only from this server, only those a
  *     wall's visible posts use, and only if the bytes are an image from an allowed address
- *   - a connection or feed from another organization/workspace cannot be used
+ *   - a connection or feed from another organization/workspace cannot be used, and platform staff
+ *     without owner power (operators, support sessions) cannot manage an org's connections
  *   - no token appears in any API answer, page or log
  */
 
@@ -227,6 +228,34 @@ test('another organization cannot use these connections', async () => {
   assert.equal(r.status, 400);
   assert.match(r.body.error, /connections/);
   assert.equal((await api(`/api/social/connections/${CONN.yt}/test`, J('other', {}))).status, 404);
+});
+
+test('platform staff acting-as without owner power (an operator, a support session) cannot manage connections', async () => {
+  const was = q1('SELECT role FROM users WHERE id = ?', U.other.id).role;
+  run("UPDATE users SET role = 'platform_operator' WHERE id = ?", U.other.id);
+  try {
+    const as = (body, method) => {
+      const o = J('other', body, method);
+      o.headers['X-Workspace-Id'] = U.admin.ws;
+      return o;
+    };
+    const list = await api('/api/social/connections', as(undefined, 'GET'));
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.equal(list.body.can_manage, false);
+    for (const [url, body, method] of [
+      ['/api/social/connections', { kind: 'youtube', name: 'Operator key', secret: 'OPKEY' }, 'POST'],
+      [`/api/social/connections/${CONN.yt}`, { name: 'Repointed', secret: 'OPKEY' }, 'PUT'],
+      [`/api/social/connections/${CONN.yt}/test`, {}, 'POST'],
+      [`/api/social/connections/${CONN.yt}`, undefined, 'DELETE'],
+    ]) {
+      const r = await api(url, as(body, method));
+      assert.equal(r.status, 403, `${method} ${url}: ${JSON.stringify(r.body)}`);
+      assert.equal(r.body.code, 'SOCIAL_ADMIN_REQUIRED');
+    }
+    assert.equal(q1('SELECT name FROM social_connections WHERE id = ?', CONN.yt).name, 'YT key', 'the connection is unchanged');
+  } finally {
+    run('UPDATE users SET role = ? WHERE id = ?', was, U.other.id);
+  }
 });
 
 test('a feed with every network maps each answer to one post shape', async () => {
