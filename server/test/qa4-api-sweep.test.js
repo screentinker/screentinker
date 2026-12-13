@@ -263,11 +263,20 @@ test('the error handler classifies both drivers\' refusals', () => {
     db.exec('PRAGMA foreign_keys = ON; CREATE TABLE p (id TEXT PRIMARY KEY); CREATE TABLE t (id TEXT, name TEXT NOT NULL, p TEXT REFERENCES p(id))');
     const thrown = (fn) => { try { fn(); } catch (e) { return e; } assert.fail(`${name}: expected a throw`); return null; };
     const ins = db.prepare('INSERT INTO t (id, name) VALUES (?, ?)');
-    for (const v of [{ a: 1 }, {}, true]) {
+    for (const v of [{ a: 1 }, {}]) {
       const e = thrown(() => ins.run('a', v));
       assert.ok(isParameterShapeError(e), `${name} ${JSON.stringify(v)}: ${e.message}`);
     }
-    assert.ok(isParameterShapeError(thrown(() => db.prepare('SELECT * FROM t WHERE id = ?').get({ a: 1 }))), `${name}: object as the only value`);
+    // A boolean: some drivers bind it (node:sqlite on Node 24 stores 1), others refuse it. Either is
+    // fine for the API (stored, or a 400); what must never happen is a refusal the handler misreads.
+    let boolErr = null;
+    try { ins.run('b', true); } catch (e) { boolErr = e; }
+    if (boolErr) assert.ok(isParameterShapeError(boolErr), `${name} true: ${boolErr.message}`);
+    // An object as the ONLY value: better-sqlite3 refuses it; node:sqlite reads a lone object as named
+    // parameters, binds nothing and finds no row (a 404 for the route, not a 500). Either is safe.
+    let onlyErr = null;
+    try { db.prepare('SELECT * FROM t WHERE id = ?').get({ a: 1 }); } catch (e) { onlyErr = e; }
+    if (onlyErr) assert.ok(isParameterShapeError(onlyErr), `${name}: object as the only value: ${onlyErr.message}`);
     const nn = constraintError(thrown(() => ins.run('a', null)));
     assert.ok(nn, `${name}: NOT NULL`);
     assert.equal(nn.field, 'name');
