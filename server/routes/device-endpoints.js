@@ -172,10 +172,19 @@ router.put('/:id', requireScope('full'), requireFleetWrite, (req, res) => {
    * round-trips this object sends back empty strings — saving those verbatim would erase the API
    * key every time anyone edited the URL. That is the classic "the form saved what it could see".
    */
-  const storedPlain = endpoints.decryptHeaders(endpoints.parseHeaders(row.headers));
-  const nextHeaders = b.headers !== undefined
-    ? endpoints.encryptHeaders(endpoints.mergeHeaders(b.headers, storedPlain))
-    : endpoints.parseHeaders(row.headers);
+  /*
+   * ⚠️ ...BUT ONLY WHILE THE DESTINATION STAYS THE SAME. A url on another origin drops the stored
+   * values (the same rule as data sources and AI settings): otherwise an editor, who cannot read
+   * the key, repoints the url at their own host, sends no headers or blank ones, and the panel's
+   * next run delivers the key there. Values sent non-blank in this request are kept; the rest are
+   * re-entered. A path change on the same origin keeps merging.
+   */
+  const originOf = (u) => { try { return new URL(String(u || '').trim()).origin.toLowerCase(); } catch (_) { return null; } };
+  const sameDestination = b.url === undefined || (originOf(b.url) !== null && originOf(b.url) === originOf(row.url));
+  const storedPlain = sameDestination ? endpoints.decryptHeaders(endpoints.parseHeaders(row.headers)) : {};
+  let nextHeaders;
+  if (b.headers !== undefined) nextHeaders = endpoints.encryptHeaders(endpoints.mergeHeaders(b.headers, storedPlain));
+  else nextHeaders = sameDestination ? endpoints.parseHeaders(row.headers) : {};
 
   db.prepare(
     `UPDATE device_endpoints

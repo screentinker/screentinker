@@ -618,3 +618,73 @@ test('⚠️ a malformed offer CLEARS the previous one rather than leaving it st
   });
   assert.equal(db.prepare('SELECT peer_write_offer AS o FROM mesh_edges WHERE id = ?').get(edge.id).o, null);
 });
+
+
+// ===== a relaying child cannot take over another edge's node =====
+
+function withPaths(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS mesh_node_paths (node_id TEXT PRIMARY KEY, via_edge_id TEXT NOT NULL,
+             path TEXT NOT NULL, hops INTEGER NOT NULL, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL)`);
+  const ins = db.prepare(`INSERT INTO mesh_edges (id, peer_node_id, direction, transport_direction) VALUES (?, ?, 'down', 'they-dial')`);
+  ins.run('e-a', 'node-a');          // client X's server, paired directly
+  ins.run('e-c', 'relay-c');         // client X's relay
+  ins.run('e-b', 'node-b');          // client Y's server: the forger
+  return db;
+}
+
+test('⚠️ FORGED ORIGIN: a child cannot store for a node paired directly with this hub', () => {
+  const db = withPaths(freshDb());
+  try {
+    ms.storeEnvelope(db, { id: 'e-a', peer_node_id: 'node-a' },
+      env('device-summary', { id: 'screen-1', name: 'Lobby', workspace_id: 'ws-x' }), NOW);
+    const forger = { id: 'e-b', peer_node_id: 'node-b' };
+    const r1 = ms.storeEnvelope(db, forger, env('device-summary', { id: 'screen-1', name: 'pwned', workspace_id: 'ws-y' },
+      { ancestry: ['node-a', 'node-b'] }), NOW + 1);
+    const r2 = ms.storeEnvelope(db, forger, env('tombstone', { object_id: 'screen-1' }, { ancestry: ['node-a', 'node-b'] }), NOW + 2);
+    assert.equal(r1, null); assert.equal(r2, null);
+    const row = ms.readDevice(db, 'node-a', 'screen-1');
+    assert.equal(row.name, 'Lobby'); assert.equal(row.edge_id, 'e-a'); assert.equal(row.deleted_at, null);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mesh_node_paths').get().n, 0, 'and no path through the forger');
+  } finally { cleanup(db); }
+});
+
+test('⚠️ FORGED ORIGIN: a recorded path through another live edge is never re-pointed', () => {
+  const db = withPaths(freshDb());
+  try {
+    const relayed = (over) => env('node-health', { version: '2.0.0' }, { origin_node_id: 'leaf-x', ...over });
+    ms.storeEnvelope(db, { id: 'e-c', peer_node_id: 'relay-c' }, relayed({ ancestry: ['leaf-x', 'relay-c'] }), NOW);
+    assert.equal(ms.storeEnvelope(db, { id: 'e-b', peer_node_id: 'node-b' }, relayed({ ancestry: ['leaf-x', 'node-b'] }), NOW + 5), null);
+    const p = db.prepare("SELECT via_edge_id FROM mesh_node_paths WHERE node_id = 'leaf-x'").get();
+    assert.equal(p.via_edge_id, 'e-c');
+    assert.equal(db.prepare("SELECT via_edge_id FROM mesh_mirror_nodes WHERE origin_node_id = 'leaf-x'").get().via_edge_id, 'e-c');
+    // A node that really moved: once the old relay's edge is revoked, the new route is learned.
+    db.prepare("UPDATE mesh_edges SET revoked_at = ? WHERE id = 'e-c'").run(NOW + 6);
+    ms.storeEnvelope(db, { id: 'e-b', peer_node_id: 'node-b' }, relayed({ ancestry: ['leaf-x', 'node-b'] }), NOW + 7);
+    assert.equal(db.prepare("SELECT via_edge_id FROM mesh_node_paths WHERE node_id = 'leaf-x'").get().via_edge_id, 'e-b');
+  } finally { cleanup(db); }
+});
+
+test('⚠️ a direct report drops a path another child recorded for that node', () => {
+  const db = withPaths(freshDb());
+  try {
+    // node-b claimed node-a before node-a paired here.
+    db.prepare("INSERT INTO mesh_node_paths VALUES ('node-a', 'e-b', '[]', 2, ?, ?)").run(NOW - 10, NOW - 10);
+    ms.storeEnvelope(db, { id: 'e-a', peer_node_id: 'node-a' }, env('node-health', { version: '2.0.0' }), NOW);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM mesh_node_paths WHERE node_id = 'node-a'").get().n, 0);
+  } finally { cleanup(db); }
+});
+
+test('⚠️ an alert can only be changed by the node that raised it', () => {
+  const db = freshDb();
+  try {
+    ms.storeEnvelope(db, { id: 'e-a', peer_node_id: 'node-a' },
+      env('alert-event', { id: 'al-1', type: 'offline', severity: 'high', opened_at: NOW }), NOW);
+    // node-b speaking for ITSELF, but naming node-a's alert id.
+    ms.storeEnvelope(db, { id: 'e-b', peer_node_id: 'node-b' },
+      env('alert-event', { id: 'al-1', type: 'offline', severity: 'low', closed_at: NOW + 1 }, { origin_node_id: 'node-b' }), NOW + 1);
+    const a = db.prepare("SELECT * FROM mesh_mirror_alerts WHERE id = 'al-1'").get();
+    assert.equal(a.origin_node_id, 'node-a');
+    assert.equal(a.severity, 'high');
+    assert.equal(a.closed_at, null);
+  } finally { cleanup(db); }
+});
