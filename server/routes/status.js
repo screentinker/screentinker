@@ -8,7 +8,6 @@ const fs = require('fs');
 const { resolveWithin } = require('../lib/safe-path');
 const config = require('../config');
 const replicaProxy = require('../lib/replica-proxy');
-const { sixDigitCode } = require('../lib/numeric-code');
 const VERSION = require('../version');
 const { PLATFORM_ROLES, resolveSessionUser } = require('../middleware/auth');
 const { accessContext, firstAccessibleWorkspace } = require('../lib/tenancy');
@@ -919,13 +918,17 @@ async function handleImport(req, res) {
   const scheduleSkips = [];   // schedule rows refused by importedScheduleFields, with the reason
   let schedulesUnpinned = 0;
   const importDb = db.transaction(() => {
-    // Import devices (as offline, unlinked - they'll need re-pairing)
+    /*
+     * Import devices as screens WAITING FOR A PLAYER (lib/import-adopt.js). A new player is paired
+     * with its own code and pointed at one of these (Add screen, "Takes the place of"), which moves
+     * this row's configuration onto it. No pairing code (QA verify-2): no player can be told one,
+     * and a player that generated the same code was refused on the UNIQUE index for ever.
+     */
     for (const d of (data.devices || [])) {
       const newId = uuid.v4();
       idMap.devices[d.id] = newId;
-      const pairingCode = sixDigitCode(); // CSPRNG (lib/numeric-code): this code claims a device
       const tags = require('../lib/content-tags').normalizeTags(d.tags == null ? undefined : require('../lib/content-tags').parseTags(d.tags));
-      db.prepare(`INSERT INTO devices (id, user_id, workspace_id, name, pairing_code, status, screen_width, screen_height, tags, created_at) VALUES (?, ?, ?, ?, ?, 'provisioning', ?, ?, ?, ?)`).run(newId, userId, workspaceId, d.name, pairingCode, d.screen_width || null, d.screen_height || null, tags && tags.length ? JSON.stringify(tags) : null, d.created_at || Math.floor(Date.now() / 1000));
+      db.prepare(`INSERT INTO devices (id, user_id, workspace_id, name, pairing_code, status, screen_width, screen_height, tags, created_at) VALUES (?, ?, ?, ?, NULL, 'provisioning', ?, ?, ?, ?)`).run(newId, userId, workspaceId, d.name, d.screen_width || null, d.screen_height || null, tags && tags.length ? JSON.stringify(tags) : null, d.created_at || Math.floor(Date.now() / 1000));
       stats.devices++;
     }
 
@@ -1377,11 +1380,11 @@ async function handleImport(req, res) {
       }
     }
 
-    // Collect pairing codes for imported devices
+    // The imported screens, each waiting for a player to take its place (lib/import-adopt.js).
     const devicePairings = (data.devices || []).map(d => {
       const newId = idMap.devices[d.id];
-      const dev = db.prepare('SELECT name, pairing_code FROM devices WHERE id = ?').get(newId);
-      return dev ? { name: dev.name, pairing_code: dev.pairing_code } : null;
+      const dev = db.prepare('SELECT id, name FROM devices WHERE id = ?').get(newId);
+      return dev ? { device_id: dev.id, name: dev.name, waiting_for_player: true } : null;
     }).filter(Boolean);
 
     res.json({
@@ -1391,7 +1394,7 @@ async function handleImport(req, res) {
       ...(whiteLabelSkipped ? { white_label_skipped: true } : {}),
       device_pairings: devicePairings,
       notes: [
-        'Devices need to be re-paired. Use the pairing codes below or re-pair from the Displays page.',
+        ...(devicePairings.length ? ['Each imported screen is waiting for a player. Start a player, then in Screens choose Add screen, enter the code it shows and pick the imported screen under "Takes the place of" (or use Pair a player on the waiting screen\'s card). Its playlist, wall position, groups and schedules move onto the new player.'] : []),
         stats.files_restored ? `${stats.files_restored} content files restored from export.` : 'File-based content needs to be re-uploaded. Remote URL content works immediately.',
         'All IDs have been regenerated to avoid conflicts.',
         ...(whiteLabelSkipped ? ['Branding was not imported: only a workspace admin can change it.'] : []),

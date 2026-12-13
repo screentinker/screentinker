@@ -95,6 +95,9 @@ router.get('/', (req, res) => {
     os_health: undefined,
     // #1167: an APK update that cannot install (signed by another key), for the card's version line.
     ota_failure_current: require('../lib/apk-ota-failure').currentFailure(d),
+    // QA verify-2: a screen a workspace import created, waiting for a player to take its place
+    // (POST /api/provision/pair with replaces_device_id; lib/import-adopt.js).
+    waiting_for_player: require('../lib/import-adopt').isWaitingForPlayer(d),
   })));
 });
 

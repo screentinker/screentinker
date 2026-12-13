@@ -3822,9 +3822,21 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   // would have workspace_id NULL and be invisible to workspace-filtered lists.
   if (!req.workspaceId) return res.status(403).json({ error: 'No workspace context. Switch to a workspace before pairing.' });
 
+  // QA verify-2: the new player can take the place of a screen a workspace import created
+  // (lib/import-adopt.js). Checked before the code, so a wrong id costs no guess.
+  const importAdopt = require('./lib/import-adopt');
+  let waiting = null;
+  if (req.body.replaces_device_id !== undefined && req.body.replaces_device_id !== null && req.body.replaces_device_id !== '') {
+    waiting = db.prepare('SELECT * FROM devices WHERE id = ?').get(String(req.body.replaces_device_id));
+    if (!waiting || waiting.workspace_id !== req.workspaceId) return res.status(404).json({ error: 'No screen waiting for a player with that id in this workspace.', code: 'NOT_WAITING' });
+    if (!importAdopt.isWaitingForPlayer(waiting)) return res.status(409).json({ error: `"${waiting.name}" already has a player.`, code: 'NOT_WAITING' });
+  }
+
   const device = db.prepare('SELECT * FROM devices WHERE pairing_code = ?').get(pairing_code);
-  // #87: an UNKNOWN code is a brute-force guess - count it toward the per-IP lockout.
-  if (!device) {
+  // #87: an UNKNOWN code is a brute-force guess - count it toward the per-IP lockout. A screen that
+  // is waiting for a player (an import placeholder from before verify-2 still held a code) is no
+  // player to claim: answered the same as an unknown code.
+  if (!device || importAdopt.isWaitingForPlayer(device)) {
     pairLockout.recordFailureAll(lockKeys);
     return res.status(404).json({ error: 'No device found with that pairing code' });
   }
@@ -3901,10 +3913,33 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   // content. Cleared whenever the row's workspace differs from the claiming one (a provisioning
   // row's is always NULL); the same-workspace restore below puts back what genuinely belongs here.
   const crossWorkspace = device.workspace_id !== req.workspaceId;
-  db.prepare(`UPDATE devices SET pairing_code = NULL, name = ?, user_id = ?, workspace_id = ?, status = 'online', settings_pin = ?,
+  const claimRow = () => db.prepare(`UPDATE devices SET pairing_code = NULL, name = ?, user_id = ?, workspace_id = ?, status = 'online', settings_pin = ?,
                 ${crossWorkspace ? 'playlist_id = NULL, layout_id = NULL, default_content_id = NULL, team_id = NULL,' : ''}
                 updated_at = strftime('%s','now') WHERE id = ?`)
     .run(deviceName, req.user.id, req.workspaceId, settingsPin, device.id);
+  /*
+   * QA verify-2: taking the place of an imported screen is the claim and the move of its whole
+   * configuration in ONE transaction, so a refusal (head office, a wall and a group at once) leaves
+   * the player unclaimed and the placeholder as it was, and the answer says why.
+   */
+  let adopted = null;
+  if (waiting) {
+    const corpGuard = require('./lib/corporate/guard');
+    try {
+      adopted = corpGuard.guarded(req, res, () => db.transaction(() => {
+        claimRow();
+        const out = importAdopt.adopt(db, req, waiting.id, device.id);
+        if (name) db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name, device.id);
+        return out;
+      })());
+    } catch (e) {
+      if (e && e.name === 'ConfigCopyRefusal') return res.status(e.status).json({ error: e.message, code: e.code });
+      throw e;
+    }
+    if (!adopted) return;   // a corporate refusal, already answered
+  } else {
+    claimRow();
+  }
 
   // Link fingerprint to user
   db.prepare("UPDATE device_fingerprints SET user_id = ?, device_id = ? WHERE device_id = ?")
@@ -3920,8 +3955,10 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   // applies the snapshot only if it was taken in THIS workspace; a second-hand panel claimed
   // elsewhere gets nothing of its previous owner's. An operator-typed name beats the restored one;
   // the restored name beats the auto-generated "Display N".
-  let pairedName = deviceName;
-  try {
+  let pairedName = adopted ? db.prepare('SELECT name FROM devices WHERE id = ?').get(device.id).name : deviceName;
+  // Adopting, the imported screen's configuration is what this player was paired to take on, so
+  // the panel's old saved settings are not restored over it.
+  if (!adopted) try {
     const restored = require('./lib/device-settings').restoreOnClaim(device.id);
     if (restored) {
       if (name) db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name, device.id);
@@ -3968,11 +4005,18 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   // Phase 2.3: scope to the workspace the device was just claimed into.
   const { workspaceRoom, emitToWorkspace } = require('./lib/socket-rooms');
   emitToWorkspace(dashboardNs, workspaceRoom(updated.workspace_id), 'dashboard:device-added', updatedForBroadcast);
+  if (adopted) {
+    emitToWorkspace(dashboardNs, workspaceRoom(updated.workspace_id), 'dashboard:device-removed', { device_id: adopted.replaced.id });
+    // The wall and sync-group peers' payloads name their members: push them, as a swap does.
+    try { require('./lib/device-config-copy').notify(io, db, adopted.audience, [device.id]); } catch (e) { console.warn(`[pair] adopt push failed: ${e && e.message}`); }
+    try { require('./lib/audit').auditFromReq(req, 'device.import_adopted', { workspace_id: updated.workspace_id, device_id: device.id, replaced_device_id: adopted.replaced.id, replaced_name: adopted.replaced.name }); } catch (_) { /* never block a pairing */ }
+  }
   // 3.0 funnel (hosted only, once per account; lib/conversion-events.js).
   require('./lib/conversion-events').record(db, { userId: req.user.id, workspaceId: updated.workspace_id || null, event: 'first_pair', meta: { via: 'code' } });
 
   // The Device schema's shape, as GET /api/devices/:id: tags a list, the resolved capability set.
-  res.json({ ...updated, tags: require('./lib/content-tags').parseTags(updated.tags), capabilities: require('./lib/player-capabilities').capabilitiesFor(updated) });
+  res.json({ ...updated, tags: require('./lib/content-tags').parseTags(updated.tags), capabilities: require('./lib/player-capabilities').capabilitiesFor(updated),
+    ...(adopted ? { replaced_device_id: adopted.replaced.id } : {}) });
 });
 
 // #146 Item C/E: OTA update-check log — COALESCED (one summarized line per reason per
