@@ -398,6 +398,39 @@ decline these explicitly and in writing in their own capability modules.
 
 ---
 
+## Proof of play: the rules every player follows
+
+What a screen played reaches Reports as `play_logs` rows, from `device:play-event` messages
+(`play_start`, `play_end`). The web player, Android and Tizen follow the same rules (QA pass 6,
+devices-p6-1 to p6-5):
+
+- **One row per showing, always closed.** The open play ends before the next one starts, even when
+  the next item is the same one coming round again (a one-item playlist on Android used to open a
+  new row each loop and close none).
+- **A multi-zone layout records per zone.** Each zone sends its own `play_start` / `play_end` with
+  `zone_id` (and `layout_id` in a campaign layout step); there is no whole-screen row for a zoned
+  screen. Every open zone play ends when the stage is torn down. Zone plays are sent live only (the
+  offline queue pairs one full-screen start with one end). Wall followers record nothing (the leader
+  does).
+- **An item that loops in place still logs each loop.** A zone holding one item, and on Tizen a
+  one-item full-screen playlist, ends its play and starts a new one once per slot
+  (`max(1, duration_sec || 10)` seconds). Without it the one row stayed open and the server's
+  stale-play sweep closed it at the item's length + 60 s with `completed = 0`.
+- **The name** (`content_name`) is the filename, else `widget_name`, `name` or `title`; an emergency
+  alert card reads "Emergency alert: <name>"; else the widget type or MIME type, else "content";
+  never a stream address. The native Pi player's `display_name` rule, on Android in `PlayName.kt`
+  and on Tizen in `stPlayName`.
+
+On the server (`ws/deviceSocket.js`, `lib/play-throttle.js`, `lib/play-backfill.js`):
+
+- **The throttle is per item and zone.** The same item in the same zone of one screen opens at most
+  one row per 2 s, and a zone opens at most 4 rows per 2 s whatever the items, which bounds a runaway
+  0-second playlist. A different item is not dropped: an emergency alert that cuts in a second after
+  an item started gets its row (the throttle used to be per device and dropped it).
+- **The stale-play sweep is for lost ends only.** It closes a row still open past the item's length +
+  60 s (1 hour for an item with no stored length) with `completed = 0`. A player that follows the
+  rules above never leaves a row open that long while the item is on screen.
+
 ## Emergency alerts cut in
 
 Every player holds an ordinary playlist change until the item on screen finishes (#157, with a

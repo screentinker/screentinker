@@ -1,0 +1,66 @@
+package com.remotedisplay.player.player
+
+import org.json.JSONObject
+
+/**
+ * Proof of play for a multi-zone layout, per zone (QA devices-p6-1), the web player's zoneLogShow /
+ * endZonePlay (server/player/index.html) on Android.
+ *
+ * ZoneManager rotated zone items with no play event at all, so a screen that played a layout all day
+ * showed 0 plays in Reports. Each zone now records its own rows, keyed by zone_id:
+ *
+ *  - [shown]: the zone shows an item. Its previous item's play ends, then this one starts.
+ *  - [loop]: a zone that holds ONE item never shows another, so its row would stay open until the
+ *    server's stale-play sweep cut it at the item's length + 60 s (QA devices-p6-3). Once per slot
+ *    the play is ended and a new one started, as the full-screen player does for a one-item playlist.
+ *  - [ended] / [endAll]: the zone, or the whole stage, is torn down.
+ *
+ * Pure (no Android types), so the rules are unit tested. A wall follower never reaches ZoneManager's
+ * classic layout path (walls render through WallZoneRenderer), and [enabled] is read on every event,
+ * so a suspended screen or a campaign full-screen step (CampaignPlayer logs that one) logs nothing.
+ */
+class ZonePlayLog(
+    private val emit: (event: String, play: Play, completed: Boolean) -> Unit,
+) {
+    /** What a zone play is recorded as. [id] is the widget id for a widget, else the content id. */
+    data class Play(val zoneId: String, val id: String, val name: String, val durationSec: Int, val layoutId: String?)
+
+    /** Whether a new play may start now (not suspended, logging on for this stage). */
+    var enabled: () -> Boolean = { true }
+    /** The layout the zones belong to, sent as layout_id (a campaign layout step). */
+    var layoutId: String? = null
+
+    private val open = HashMap<String, Play>()
+
+    fun isOpen(zoneId: String): Boolean = open.containsKey(zoneId)
+
+    fun shown(zoneId: String, item: JSONObject?) {
+        ended(zoneId)
+        if (item == null || item.optInt("log_play", 1) == 0) return
+        if (Hold.isHold(item.optString("mime_type", ""))) return   // a hold shows nothing new
+        if (!enabled()) return
+        val wid = PlayName.str(item, "widget_id", "")
+        val cid = PlayName.str(item, "content_id", "")
+        val p = Play(zoneId, wid.ifEmpty { cid }, PlayName.of(item), item.optInt("duration_sec", 0), layoutId)
+        open[zoneId] = p
+        emit("play_start", p, false)
+    }
+
+    fun loop(zoneId: String) {
+        val p = open[zoneId] ?: return
+        open.remove(zoneId)
+        emit("play_end", p, true)
+        if (!enabled()) return
+        open[zoneId] = p
+        emit("play_start", p, false)
+    }
+
+    fun ended(zoneId: String) {
+        val p = open.remove(zoneId) ?: return
+        emit("play_end", p, true)
+    }
+
+    fun endAll() {
+        for (id in open.keys.toList()) ended(id)
+    }
+}

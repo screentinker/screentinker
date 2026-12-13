@@ -1122,6 +1122,11 @@
   // (player.suspend pauses every clip on the shared stage) never counts as a stall.
   zoneRenderer.isOffline = function () { return !(socket && socket.connected); };
   zoneRenderer.isHeld = function () { return !!player._suspended; };
+  // QA devices-p6-1: an ordinary layout's zones record proof of play per zone, live only like the web
+  // player's (the offline queue pairs one full-screen start with one end, and is not keyed by zone).
+  zoneRenderer.onPlayEvent = function (payload) {
+    if (socket && socket.connected && deviceId && authenticated) socket.emit('device:play-event', payload);
+  };
   // #162: player and zoneRenderer SHARE the single #stage node. Track who currently owns it so we
   // only blank the OTHER renderer when actually switching modes — never on a same-mode unchanged
   // update, which (combined with each renderer's unchanged-sig short-circuit) used to leave the

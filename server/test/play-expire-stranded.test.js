@@ -168,3 +168,28 @@ test('the UPDATE ... FROM form the sweep uses is supported on this driver', () =
   open(db, { content: 'clip20', started: NOW - 99999 });
   assert.doesNotThrow(() => expireStrandedPlays(db, { now: NOW }), `UPDATE ... FROM failed on ${driverName}`);
 });
+
+test('QA devices-p6-3: a looping one-item zone (a closed row per loop) is never cut by the sweep', () => {
+  /*
+   * The rule the players rely on: the sweep closes an open row only once it is older than the item's
+   * length + INFER_GRACE_SEC. A one-item zone used to log one row and keep playing, so the sweep cut
+   * it at 20 + 60 s here. The players now end that row and open a new one each loop, so the only open
+   * row is the current loop, always younger than its own length, and the sweep leaves every row alone.
+   */
+  const db = makeDb();
+  const close = db.prepare('UPDATE play_logs SET ended_at = ?, duration_sec = ?, completed = 1 WHERE id = ?');
+  const ids = [];
+  for (let t = NOW - 600; t < NOW; t += 20) {
+    if (ids.length) close.run(t, 20, ids[ids.length - 1]);
+    ids.push(open(db, { content: 'clip20', started: t }));
+  }
+  assert.equal(expireStrandedPlays(db, { now: NOW }), 0, 'nothing to expire');
+  const rows = ids.map((id) => row(db, id));
+  assert.ok(rows.slice(0, -1).every((r) => r.completed === 1 && r.duration_sec === 20), 'each loop kept its own closed row');
+  assert.equal(rows[rows.length - 1].ended_at, null, 'and the current loop is still open');
+
+  // The old shape: one row for the whole time. Swept at length + 60 s, completed=0.
+  const lone = open(db, { device: 'd2', content: 'clip20', started: NOW - 600 });
+  assert.equal(expireStrandedPlays(db, { now: NOW }), 1);
+  assert.equal(row(db, lone).duration_sec, 80);
+});
