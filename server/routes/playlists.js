@@ -422,7 +422,7 @@ function buildSnapshotItemsOuter(playlistId, _depth, _ancestors, opts) {
     // A build of the released state (opts.released, approval on) uses the released layout.
     const releasedLayout = opts.released && schemaProbe.hasColumn(db, 'playlists', 'published_layout_id');
     const row = db.prepare(`SELECT workspace_id, layout_id${releasedLayout ? ', published_layout_id' : ''} FROM playlists WHERE id = ?`).get(playlistId);
-    const layoutId = row && (releasedLayout && require('../lib/release-policy').approvalRequired(db, row.workspace_id) ? row.published_layout_id : row.layout_id);
+    const layoutId = row && (releasedLayout && (opts.released === 'forced' || require('../lib/release-policy').approvalRequired(db, row.workspace_id)) ? row.published_layout_id : row.layout_id);
     if (layoutId) playlistLayout.fillMainZone(items, playlistLayout.loadLayout(db, layoutId));
   }
   return items;
@@ -460,8 +460,10 @@ const RELEASED_ROWS_SQL = `(SELECT NULL AS id, ${['content_id', 'widget_id', 'ch
  * A finished list is re-filtered by the live rule below, so content deleted, deactivated or expired
  * since the release is not resurrected from the copy.
  */
-function releasedSource(own, depth) {
-  if (!require('../lib/release-policy').approvalRequired(db, own.workspace_id)) return null;
+function releasedSource(own, depth, forced = false) {
+  // forced: publishPlaylist({ fromPublishedStructure }), the playlist's own released rows whatever
+  // the approval setting (an experiment that ended while a draft was open, lib/experiments/resolve.js).
+  if (!forced && !require('../lib/release-policy').approvalRequired(db, own.workspace_id)) return null;
   const cols = ['status', 'published_snapshot IS NULL AS never', "(published_snapshot IS NOT NULL AND published_snapshot != '[]') AS has_items"];
   for (const c of ['published_structure', 'published_playback_order']) if (schemaProbe.hasColumn(db, 'playlists', c)) cols.push(c);
   const r = db.prepare(`SELECT ${cols.join(', ')} FROM playlists WHERE id = ?`).get(own.id);
@@ -665,7 +667,7 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   const own = db.prepare('SELECT id, workspace_id, smart_rules, playback_order FROM playlists WHERE id = ?').get(playlistId);
   // ⚠️ Nested (or asked for by emptyChildReference): in an approval workspace, the child's release.
   const released = opts.structureOverride ? { structure: opts.structureOverride, playbackOrder: null }
-    : own && !opts.current && (_depth > 0 || opts.released) ? releasedSource(own, _depth) : null;
+    : own && !opts.current && (_depth > 0 || opts.released) ? releasedSource(own, _depth, opts.released === 'forced' && _depth === 0) : null;
   if (released && released.items) return released.items;
   if (released && released.unreleased) {
     // Never released: only what is already live above it and came from nested playlists, item by
@@ -1075,7 +1077,13 @@ function systemRepublishMode(playlistId) {
   return row.never ? 'skip' : 'released';
 }
 
-function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { release = false } = {}) {
+/*
+ * fromPublishedStructure: republish from published_structure (the rows as last published), not from
+ * the playlist's rows, writing only the flattened output: the same thing a system republish does in
+ * an approval workspace. A draft stays a draft and stays off the screens. Used when the published
+ * rows themselves were corrected (lib/experiments/resolve.js finish, a test that ended during a draft).
+ */
+function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { release = false, fromPublishedStructure = false } = {}) {
   /*
    * ⚠️ CORPORATE: the publish permission lives HERE, not only at the route (critique H6). Approvals
    * publish, agency auto-publish, schedules and slide decks all reach this without passing
@@ -1083,7 +1091,7 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { re
    * system republishes (ancestors below, smart refresh, content expiry) run as system.
    */
   corpGuard.assertCanPublish(playlistId);
-  const system = release ? null : systemRepublishMode(playlistId);
+  const system = release ? null : fromPublishedStructure ? 'released' : systemRepublishMode(playlistId);
   if (system === 'skip') return { changed: false, items: 0 };
   const fromRelease = system === 'released';
   /*
@@ -1093,7 +1101,8 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { re
    * exactly what it always was.
    */
   const camp = require('../lib/campaign');
-  const rawItems = buildSnapshotItems(playlistId, 0, null, { keepLayouts: true, released: fromRelease });
+  const releasedOpt = fromRelease ? (fromPublishedStructure ? 'forced' : true) : false;
+  const rawItems = buildSnapshotItems(playlistId, 0, null, { keepLayouts: true, released: releasedOpt });
   const campaignObj = camp.campaignOf(rawItems);
   const nextCampaign = campaignObj ? JSON.stringify(campaignObj) : null;
   const snapshotItems = campaignObj ? camp.fallbackOf(db, rawItems) : rawItems;
@@ -1107,7 +1116,7 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { re
    */
   const isCorporate = schemaProbe.hasColumn(db, 'playlists', 'corporate')
     && !!(db.prepare('SELECT corporate FROM playlists WHERE id = ?').get(playlistId) || {}).corporate;
-  const composable = isCorporate ? JSON.stringify(buildSnapshotItems(playlistId, 0, null, { keepSlots: true, noWeave: true, released: fromRelease })) : null;
+  const composable = isCorporate ? JSON.stringify(buildSnapshotItems(playlistId, 0, null, { keepSlots: true, noWeave: true, released: releasedOpt })) : null;
   const corpFanout = require('../lib/corporate/fanout');
   // What the affected mandated screens compose to NOW, before this publish changes it (null when
   // nothing corporate is involved), so only screens whose loop really changes are pushed afterwards.
@@ -2061,6 +2070,18 @@ router.post('/:id/discard', requirePlaylistWrite, (req, res) => {
   } catch (e) {
     return res.status(500).json({ error: 'Corrupt published snapshot' });
   }
+  /*
+   * ⚠️ A test that is no longer running must not come back as ordinary items. Its rows in a
+   * structure published during it are replaced by its original slot row (lib/experiments/resolve.js
+   * restoreEndedInStructure). An end with a draft open now corrects the structure itself; this is for
+   * one stored before that. When it changed anything, what screens have is the test, so the restored
+   * rows are published below.
+   */
+  let endedTestRows = false;
+  try {
+    const fixed = require('../lib/experiments/resolve').restoreEndedInStructure(publishedItems);
+    if (fixed.changed) { publishedItems = fixed.rows; endedTestRows = true; }
+  } catch (e) { console.warn(`[playlist] discard: ended-test check failed: ${e && e.message}`); }
 
   const transaction = db.transaction(() => {
     // Clear current draft items
@@ -2128,6 +2149,11 @@ router.post('/:id/discard', requirePlaylistWrite, (req, res) => {
     }
   });
   transaction();
+  if (endedTestRows) {
+    // The rows are now the published ones minus the ended test, which is what its end would have
+    // published (resolve.js finish, ungated the same way).
+    try { publishPlaylist(req.params.id, req, undefined, { release: true }); } catch (e) { console.warn(`[playlist] discard: republish after an ended test failed: ${e && e.message}`); }
+  }
   require('../lib/revisions').recordCurrent(db, 'playlist', req.params.id, { actor: require('../lib/releases').actorOf(req), summary: 'Draft discarded' });
 
   // Same shape as GET /:id: the editor redraws from it (see editorPlaylistPayload).

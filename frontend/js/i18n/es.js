@@ -3336,7 +3336,7 @@ export default {
   'exp.stopped': 'Detenido. El elemento original volvió a las pantallas.',
   'exp.rolled_out': 'Listo. La versión ganadora ya está en todas las pantallas.',
   'exp.rolled_out_note': 'Se eligió {v} y ahora se reproduce en todas las pantallas.',
-  'exp.notice.restored_unpublished': 'La prueba terminó mientras la lista de reproducción tenía cambios sin publicar. El elemento original volvió a la lista; publícala para ponerlo en las pantallas.',
+  'exp.notice.restored_unpublished': "La prueba terminó mientras la lista de reproducción tenía cambios sin publicar. Las pantallas vuelven a mostrar el elemento original, que también volvió a la lista; tus cambios siguen sin publicar.",
   'exp.never': 'nunca',
   'exp.data_title': 'Datos de resultados',
   'exp.sales_synced': 'Ventas importadas por última vez {when}.',

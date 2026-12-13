@@ -14467,7 +14467,9 @@ paths:
       summary: Discard draft changes
       description: >-
         Puts the items, playback order, smart rules, background colour and layout back to the published
-        version. Requires scope: write.
+        version. The rows of an A/B test that is no longer running never come back: its original item
+        does (and when the published version still held the test, the result is published to the
+        screens). Requires scope: write.
       x-required-scope: write
       parameters:
         - name: id
