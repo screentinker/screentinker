@@ -237,12 +237,21 @@ sources, slide decks and their translations, alerts and branding. On import:
   workspace. Otherwise it gets a new one, and the imported slides and widgets follow it.
 - Passwords, tokens and keys of data sources are never in the file (the same rule as below). A
   source that needs them is imported with the status "enter the credentials again".
+- A screen group keeps its default playlist (mapped to the imported copy), its priority, its sync
+  and reboot settings and its OS update policy (automatic installs only when a workspace admin
+  imports; otherwise "notify"). A sync leader is kept when it is one of the group's imported screens.
+  A layout keeps its main zone, and a playlist its background colour and default zone. Audience
+  counting is never switched on by an import: it is an organization admin's choice on each server.
+- What head office puts on a screen (a corporate playlist placed on it, or its local slot content)
+  names head office's workspace and is not in a workspace export. The import notes name each screen
+  that played head office's playlist and what it shows here instead (its own, its group's or its
+  wall's playlist, or nothing until you assign one).
 
 A workspace restored with **Settings → Import data** brings its screens back as screens **waiting for a
 player**: their name, tags, playlist, video wall position, groups and schedules are there, but no player
 is attached (tokens never leave a server). Start a player, then in **Screens** choose **Add screen**,
 type the code the player shows and pick the screen under **Takes the place of** (or use **Pair a
-player** on the waiting screen's card). Everything the waiting screen held moves onto the new player,
+player** on the waiting screen's card; a video wall's waiting panels have it on the wall's card). Everything the waiting screen held moves onto the new player,
 which keeps its own identity. The API is `POST /api/provision/pair` with `replaces_device_id`.
 
 Categories: organization, members, content, playlists, schedules, layouts, signs, widgets, data

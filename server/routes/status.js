@@ -331,7 +331,7 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
    */
   const probe = require('../lib/corporate/schema-probe');
   const hasPl = (c) => probe.hasColumn(db, 'playlists', c);
-  const playlists = db.prepare(`SELECT id, name, description, is_auto_generated, smart_rules, created_at, updated_at, corporate, status, playback_order${hasPl('layout_id') ? ', layout_id' : ''}${hasPl('published_layout_id') ? ', published_layout_id' : ''}${hasPl('published_structure') ? ', published_structure, published_snapshot, published_playback_order' : ''} FROM playlists WHERE ${col} = ?`).all(key)
+  const playlists = db.prepare(`SELECT id, name, description, is_auto_generated, smart_rules, created_at, updated_at, corporate, status, playback_order${hasPl('layout_id') ? ', layout_id' : ''}${hasPl('published_layout_id') ? ', published_layout_id' : ''}${hasPl('published_structure') ? ', published_structure, published_snapshot, published_playback_order' : ''}${hasPl('published_background_color') ? ', background_color, published_background_color' : ''}${hasPl('default_zone_id') ? ', default_zone_id' : ''} FROM playlists WHERE ${col} = ?`).all(key)
     .map(({ corporate, ...p }) => (corporate ? { ...p, corporate: 1 } : p));
   const playlistIds = playlists.map(p => p.id);
   const playlistPlaceholders = playlistIds.map(() => '?').join(',') || "'__none__'";
@@ -373,7 +373,15 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
   const wallDevices = wallIds.length ? db.prepare(`SELECT * FROM video_wall_devices WHERE wall_id IN (${wallPlaceholders})`).all(...wallIds) : [];
 
   const kioskPages = db.prepare(`SELECT id, name, config, created_at FROM kiosk_pages WHERE ${col} = ?`).all(key);
-  const deviceGroups = db.prepare(`SELECT id, name, color, rules, created_at FROM device_groups WHERE ${col} = ?`).all(key);
+  /*
+   * QA pass 6 fresh6-1: the group's own settings travel with it. Without playlist_id a classroom
+   * screen that played its group's default loop had nothing to play after an import outside its
+   * scheduled lessons. audience_enabled is not exported: counting viewers is an organization admin's
+   * consent on this server (routes/audience.js), never something a file turns on.
+   */
+  const GROUP_EXPORT_COLS = ['id', 'name', 'color', 'rules', 'created_at', 'playlist_id', 'priority', 'sync_enabled', 'leader_device_id', 'sync_backend', 'reboot_schedule', 'os_update_policy', 'os_update_time'];
+  const deviceGroups = db.prepare(`SELECT * FROM device_groups WHERE ${col} = ?`).all(key)
+    .map((g) => Object.fromEntries(GROUP_EXPORT_COLS.filter((c) => c in g).map((c) => [c, g[c]])));
   const groupIds = deviceGroups.map(g => g.id);
   const groupPlaceholders = groupIds.map(() => '?').join(',') || "'__none__'";
   const groupMembers = groupIds.length ? db.prepare(`SELECT * FROM device_group_members WHERE group_id IN (${groupPlaceholders})`).all(...groupIds) : [];
@@ -390,7 +398,11 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
       // deliberate override from a playlist the device merely inherited, which is the exact
       // distinction the whole inheritance model exists to record.
       const dev = db.prepare('SELECT playlist_id, playlist_source FROM devices WHERE id = ?').get(d.id);
-      return { ...d, playlist_id: dev?.playlist_id || null, playlist_source: dev?.playlist_source || null };
+      // QA pass 6: a screen head office's playlist plays on says so. The mandate names head office's
+      // workspace and does not travel, so the import tells the operator what the screen shows now.
+      const m = require('../lib/corporate/resolve').mandateFor(db, d.id);
+      const headOffice = m ? { head_office_playlist: m.dark ? null : (m.playlist_name || null), ...(m.dark ? { head_office_dark: 1 } : {}) } : {};
+      return { ...d, playlist_id: dev?.playlist_id || null, playlist_source: dev?.playlist_source || null, ...headOffice };
     }),
     content,
     widgets: widgets.map(w => ({ ...w, config: JSON.parse(w.config || '{}') })),
@@ -1024,6 +1036,26 @@ function importSlideDecks(data, { userId, workspaceId, idMap, stats, followSlugs
 }
 
 /*
+ * QA pass 6 fresh6-1: a group's own settings from an export, each checked the way PUT
+ * /api/groups/:id and POST /:id/assign-playlist check it. The default playlist only through the
+ * import's playlist map (never a raw id from the file, which could name another tenant's). An older
+ * export without these fields imports as before. Automatic OS installs need a workspace admin, as
+ * on the route; anyone else's import keeps only 'notify'.
+ */
+function importGroupSettings(g, groupId, { idMap, canAdmin }) {
+  const dh = require('../lib/device-health');
+  const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  const playlistId = g.playlist_id && idMap.playlists[g.playlist_id] ? idMap.playlists[g.playlist_id] : null;
+  const priority = Number.isInteger(g.priority) && Math.abs(g.priority) <= 1000000 ? g.priority : 0;
+  const backend = typeof g.sync_backend === 'string' && require('../lib/sync-backend').BACKENDS.includes(g.sync_backend) ? g.sync_backend : 'auto';
+  const reboot = typeof g.reboot_schedule === 'string' && hhmm.test(g.reboot_schedule) ? g.reboot_schedule : null;
+  const osPolicy = g.os_update_policy && dh.validPolicy(g.os_update_policy) && (canAdmin || g.os_update_policy === 'notify') ? g.os_update_policy : null;
+  const osTime = g.os_update_time && dh.validTime(g.os_update_time) ? g.os_update_time : null;
+  db.prepare(`UPDATE device_groups SET playlist_id = ?, priority = ?, sync_enabled = ?, sync_backend = ?, reboot_schedule = ?, os_update_policy = ?, os_update_time = ?
+              WHERE id = ?`).run(playlistId, priority, g.sync_enabled ? 1 : 0, backend, reboot, osPolicy, osTime, groupId);
+}
+
+/*
  * Publish again, after the import's transaction has committed, every playlist that was published in
  * the export. With a structure in the file the RELEASED version is rebuilt (the rows as last
  * published, which may differ from the draft that came with it), through the same path an approval
@@ -1045,6 +1077,8 @@ function republishImported(list, req) {
         const sets = [p.pendingDraft ? "status = 'draft'" : "status = 'published'", "published_snapshot = '[]'", 'published_structure = ?', 'published_playback_order = ?', 'published_smart_rules = smart_rules'];
         const args = [JSON.stringify(p.structure), order(p.order)];
         if (p.layout !== undefined) { sets.push('published_layout_id = ?'); args.push(p.layout); } else sets.push('published_layout_id = layout_id');
+        // The released background colour (QA pass 6), like the released layout.
+        if (p.bg !== undefined) { sets.push('published_background_color = ?'); args.push(p.bg); }
         db.prepare(`UPDATE playlists SET ${sets.join(', ')} WHERE id = ?`).run(...args, p.id);
         playlists.publishPlaylist(p.id, io, undefined, { fromPublishedStructure: true });
       } else {
@@ -1393,6 +1427,8 @@ async function handleImport(req, res) {
       const newId = uuid.v4();
       idMap.zones[z.id] = newId;
       db.prepare(`INSERT INTO layout_zones (id, layout_id, name, x_percent, y_percent, width_percent, height_percent, z_index, zone_type, fit_mode, background_color, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, newLayoutId, z.name, z.x_percent, z.y_percent, z.width_percent, z.height_percent, z.z_index || 0, z.zone_type || 'content', z.fit_mode || 'cover', z.background_color || '#000000', z.sort_order || 0);
+      // QA pass 6 fresh6-1: which zone is the layout's MAIN one (Replace and new items aim at it).
+      if (z.is_main) db.prepare('UPDATE layout_zones SET is_main = 1 WHERE id = ?').run(newId);
     }
 
     // Import playlists (v2) or convert assignments to playlists (v1)
@@ -1414,6 +1450,12 @@ async function handleImport(req, res) {
           || ((db.prepare('SELECT is_template FROM layouts WHERE id = ?').get(String(p.layout_id)) || {}).is_template ? String(p.layout_id) : null)) : null;
         if (importedLayout) db.prepare('UPDATE playlists SET layout_id = ? WHERE id = ?').run(importedLayout, newId);
         if (p.playback_order && ['shuffle', 'weighted'].includes(p.playback_order)) db.prepare('UPDATE playlists SET playback_order = ? WHERE id = ?').run(p.playback_order, newId);
+        // QA pass 6 fresh6-1: the playlist's own background colour (published again with it below)
+        // and the zone new items go to, through the zone map.
+        const plBg = p.background_color ? require('../lib/backgrounds').normalizePlaylistBg(p.background_color) : null;
+        if (plBg) db.prepare('UPDATE playlists SET background_color = ? WHERE id = ?').run(plBg, newId);
+        const defZone = importedLayout && p.default_zone_id ? importedZoneId(p.default_zone_id, idMap) : null;
+        if (defZone) db.prepare('UPDATE playlists SET default_zone_id = ? WHERE id = ?').run(defZone, newId);
         stats.playlists++;
       }
       /*
@@ -1498,7 +1540,9 @@ async function handleImport(req, res) {
         // there were unpublished edits on top of it, which arrive as the draft), or status 'published'.
         if (!idMap.playlists[p.id] || !(p.published_structure || p.status === 'published')) continue;
         const layout = p.published_layout_id ? importedLayoutId(p.published_layout_id, idMap) : undefined;
-        toRepublish.push({ id: idMap.playlists[p.id], smart: !!p.smart_rules, structure: importedStructure(p.published_structure, idMap), order: p.published_playback_order || null, layout, pendingDraft: p.status === 'draft' });
+        const relBg = p.published_background_color !== undefined ? p.published_background_color : p.background_color;
+        const bg = relBg === undefined ? undefined : (relBg ? require('../lib/backgrounds').normalizePlaylistBg(relBg) : null);
+        toRepublish.push({ id: idMap.playlists[p.id], smart: !!p.smart_rules, structure: importedStructure(p.published_structure, idMap), order: p.published_playback_order || null, layout, bg, pendingDraft: p.status === 'draft' });
       }
       // Set device playlist_id references
       for (const d of (data.devices || [])) {
@@ -1565,6 +1609,7 @@ async function handleImport(req, res) {
       idMap.groups[g.id] = newId;
       const rules = require('../lib/device-group-rules').parseRules(g.rules);   // invalid -> a hand-built group
       db.prepare(`INSERT INTO device_groups (id, user_id, workspace_id, name, color, rules, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId, g.name, g.color || '#3B82F6', rules ? JSON.stringify(rules) : null, g.created_at || Math.floor(Date.now() / 1000));
+      importGroupSettings(g, newId, { idMap, canAdmin: canBrand });
       stats.device_groups++;
     }
     for (const gm of (data.device_group_members || [])) {
@@ -1572,6 +1617,15 @@ async function handleImport(req, res) {
       const devId = idMap.devices[gm.device_id];
       if (!groupId || !devId) continue;
       db.prepare(`INSERT OR IGNORE INTO device_group_members (group_id, device_id) VALUES (?, ?)`).run(groupId, devId);
+    }
+    // A sync group's leader, only when it is one of the group's own imported members (as PUT does).
+    for (const g of (data.device_groups || [])) {
+      const groupId = idMap.groups[g && g.id];
+      const leader = g && g.leader_device_id ? idMap.devices[g.leader_device_id] : null;
+      if (!groupId || !leader) continue;
+      if (db.prepare('SELECT 1 FROM device_group_members WHERE group_id = ? AND device_id = ?').get(groupId, leader)) {
+        db.prepare('UPDATE device_groups SET leader_device_id = ? WHERE id = ?').run(leader, groupId);
+      }
     }
 
     /*
@@ -1712,6 +1766,21 @@ async function handleImport(req, res) {
       return dev ? { device_id: dev.id, name: dev.name, waiting_for_player: true } : null;
     }).filter(Boolean);
 
+    /*
+     * QA pass 6: screens that played head office's playlist on the old server. What head office puts
+     * on a screen is not in a workspace export (it names head office's workspace), so each one is
+     * named with what it will show here instead: its own, group's or wall's playlist, or nothing.
+     */
+    const headOfficeNotes = [];
+    for (const d of (data.devices || [])) {
+      if (!d || !(d.head_office_playlist || d.head_office_dark) || !idMap.devices[d.id]) continue;
+      const nowId = require('../lib/resolve-device-playlist').resolveDevicePlaylistId(idMap.devices[d.id]);
+      const now = nowId ? db.prepare('SELECT name FROM playlists WHERE id = ?').get(nowId) : null;
+      const was = d.head_office_playlist ? `head office's playlist "${String(d.head_office_playlist).slice(0, 80)}"` : "head office's blank screen";
+      headOfficeNotes.push(`"${String(d.name || '').slice(0, 80)}" played ${was}, which is not part of a workspace export; here it will show ${now ? `"${String(now.name).slice(0, 80)}"` : 'nothing until you assign it a playlist (or head office places its playlist on it again)'}.`);
+    }
+    if (headOfficeNotes.length) stats.head_office_screens = headOfficeNotes.length;
+
     res.json({
       success: true,
       message: 'Import complete',
@@ -1729,6 +1798,8 @@ async function handleImport(req, res) {
         ...(Object.keys(slugMap).length ? [`${Object.keys(slugMap).length} data source(s) got a new short name because this workspace already used theirs; the imported slides and widgets follow it.`] : []),
         ...(whiteLabelSkipped ? ['Branding was not imported: only a workspace admin can change it.'] : []),
         ...(scheduleSkips.length ? [`${scheduleSkips.length} schedule(s) were not imported because the file's values would never run: ${scheduleSkips.slice(0, 5).join('; ')}${scheduleSkips.length > 5 ? '; ...' : ''}`] : []),
+        ...headOfficeNotes.slice(0, 20),
+        ...(headOfficeNotes.length > 20 ? [`${headOfficeNotes.length - 20} more screen(s) played head office's content too.`] : []),
         ...(schedulesUnpinned ? [`${schedulesUnpinned} schedule(s) named a timezone this server does not know, so they follow each screen's own clock.`] : []),
       ],
       ...(scheduleSkips.length ? { schedules_skipped: scheduleSkips.length } : {}),
