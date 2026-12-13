@@ -65,6 +65,7 @@ import * as pluginPage from './views/plugin-page.js';   // #945 a plugin's dashb
 import { syncPluginNav, pluginPagesEnabled } from './components/plugin-nav.js';
 import { applyBranding } from './branding.js';
 import { t, tn } from './i18n.js';
+import { openLanguageDialog } from './components/language-menu.js';
 import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
@@ -1216,6 +1217,11 @@ function updateSidebarUser() {
       <div style="font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(user.name || user.email || '')}</div>
       <div style="font-size:10px;color:var(--text-muted)">${esc(sidebarRoleLabel(user))}</div>
     </div>
+    <button id="langMenuBtn" type="button" class="btn-icon" title="${esc(t('settings.language'))}" aria-label="${esc(t('settings.language'))}" style="flex-shrink:0">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20z"/>
+      </svg>
+    </button>
     <button id="logoutBtn" class="btn-icon" title="${t('auth.sign_out')}" style="flex-shrink:0">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
@@ -1225,6 +1231,7 @@ function updateSidebarUser() {
     </button>
   `;
 
+  document.getElementById('langMenuBtn')?.addEventListener('click', () => openLanguageDialog());
   document.getElementById('logoutBtn')?.addEventListener('click', () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');

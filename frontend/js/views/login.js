@@ -111,6 +111,8 @@ export async function render(container) {
         </div>
 
         <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);padding:24px">
+          <!-- QA pass 3 (journey-f1): opened from an invite link, say who invited them to what. -->
+          <div id="inviteWelcome" hidden style="background:var(--bg-secondary);border:1px solid var(--accent);border-radius:var(--radius);padding:12px;margin-bottom:16px;font-size:13px"></div>
           <!-- Local Auth Form -->
           <div id="localAuthForm">
             <div class="form-group">
@@ -386,6 +388,8 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     });
     document.getElementById('registerBtn')?.addEventListener('click', () => doRegister(false));
   }
+
+  if (!isSetup) showInviteWelcome();
 
   // Enter key on password field
   document.getElementById('loginPassword')?.addEventListener('keydown', async (e) => {
@@ -709,7 +713,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, name, ...(isFirstUser ? setupCodeField() : {}), ...signupSource() })
+        body: JSON.stringify({ email, password, name, ...(isFirstUser ? setupCodeField() : {}), ...signupSource(), ...pendingInviteField() })
       });
       const data = await res.json();
       if (!res.ok) { showError(data.error); return; }
@@ -1184,3 +1188,50 @@ function onAuthSuccess(data) {
 }
 
 export function cleanup() {}
+
+/*
+ * QA pass 3 (journey-f1): an invite link opened while signed out is stashed by app.js
+ * (pending_invite) and lands here. Say who invited them to which workspace and as what, fill in the
+ * address the invite is for, and open Create account (most invitees are new; "Back to sign in" is
+ * right under it). The server never says whether an account exists for the address.
+ */
+function pendingInviteId() {
+  try { return (JSON.parse(localStorage.getItem('pending_invite') || 'null') || {}).inviteId || null; } catch { return null; }
+}
+// Sent with a sign-up so an invited person can register on a server with public sign-up off.
+function pendingInviteField() {
+  const id = pendingInviteId();
+  return typeof id === 'string' && id ? { invite_id: id } : {};
+}
+
+async function showInviteWelcome() {
+  const inviteId = pendingInviteId();
+  if (!inviteId) return;
+  let inv = null;
+  try {
+    const r = await fetch(`/api/auth/invite-preview/${encodeURIComponent(inviteId)}`);
+    if (r.ok) inv = await r.json();
+  } catch { inv = null; }
+  const box = document.getElementById('inviteWelcome');
+  if (!inv || !box) return;
+  const role = t(`members.role.${['workspace_admin', 'workspace_editor', 'workspace_viewer'].includes(inv.role) ? inv.role : 'workspace_editor'}`);
+  const strong = document.createElement('strong');
+  strong.textContent = inv.invited_by
+    ? t('auth.invite.welcome', { who: inv.invited_by, workspace: inv.workspace_name || '', role })
+    : t('auth.invite.welcome_anon', { workspace: inv.workspace_name || '', role });
+  const line = document.createElement('div');
+  line.style.cssText = 'margin-top:4px;color:var(--text-secondary)';
+  line.textContent = t('auth.invite.next_register', { email: inv.email || '' });
+  box.replaceChildren(strong, line);
+  box.hidden = false;
+  for (const id of ['loginEmail', 'regEmail']) {
+    const el = document.getElementById(id);
+    if (el && !el.value && inv.email) el.value = inv.email;
+  }
+  // Public sign-up off: the invite still lets this address register (routes/auth.js /register).
+  if (document.getElementById('registerForm')) {
+    document.getElementById('localAuthForm').style.display = 'none';
+    document.getElementById('registerForm').style.display = 'block';
+    document.getElementById('regName')?.focus();
+  }
+}

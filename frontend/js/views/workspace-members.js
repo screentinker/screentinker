@@ -77,10 +77,17 @@ export async function render(container, workspaceId) {
   // link); Add User (#10) provisions an account directly with an admin-set
   // password (for instances with no outbound email). They coexist.
   if (canAdmin) {
+    // QA pass 3 (journey-f15): one line each, so the two buttons side by side are not a guess.
     headerActions.innerHTML = `
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-secondary" id="addUserBtn">${t('members.button.add_user')}</button>
-        <button class="btn btn-primary" id="inviteMemberBtn">${t('members.button.invite')}</button>
+      <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+        <div style="display:flex;flex-direction:column;gap:4px;max-width:220px">
+          <button class="btn btn-secondary" id="addUserBtn" aria-describedby="addUserHint" title="${esc(t('members.hint.add_user'))}">${t('members.button.add_user')}</button>
+          <span id="addUserHint" style="font-size:11px;color:var(--text-muted);line-height:1.3">${esc(t('members.hint.add_user'))}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px;max-width:220px">
+          <button class="btn btn-primary" id="inviteMemberBtn" aria-describedby="inviteMemberHint" title="${esc(t('members.hint.invite'))}">${t('members.button.invite')}</button>
+          <span id="inviteMemberHint" style="font-size:11px;color:var(--text-muted);line-height:1.3">${esc(t('members.hint.invite'))}</span>
+        </div>
       </div>
     `;
     headerActions.querySelector('#inviteMemberBtn')?.addEventListener('click', () => {

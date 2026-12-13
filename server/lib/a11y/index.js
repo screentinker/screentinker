@@ -180,7 +180,11 @@ function checkContent(db, c, view) {
       if (r.flash && r.flash.red.fails) issues.push({ code: 'red_flashing', severity: 'error', values: { per_sec: r.flash.red.flashes_per_sec, at_sec: r.flash.red.at_sec } });
       if (r.truncated) issues.push({ code: 'flash_partial', severity: 'note', values: { analysed_sec: r.analysed_sec } });
       if (/^video\//i.test(mime) && r.has_audio && !c.subtitle_url && !r.embedded_subtitles) {
-        issues.push({ code: 'no_captions', severity: 'error', values: {}, fix: { kind: 'captions' } });
+        // QA pass 3 (journey-f5): most signage plays muted, and a first-timer read "Error" on every
+        // uploaded video as "my video is broken". A WARNING with the reason, unless the workspace
+        // asked for strict accessibility (block publishing on errors), where it stays an error.
+        const required = !!(c.workspace_id && getSettings(db, c.workspace_id).block_on_errors);
+        issues.push({ code: 'no_captions', severity: required ? 'error' : 'warning', values: { required }, fix: { kind: 'captions' } });
       }
     }
     return issues;
