@@ -244,7 +244,7 @@ async function renderWallEditor(container, wallId) {
         <span id="wallTitleText">${esc(wall.name)}</span>
         <button class="btn btn-sm" id="renameWallBtn" ${canWrite() ? '' : 'hidden'} title="${t('wall.rename')}" style="padding:2px 8px;font-size:12px">✎</button>
       </h1>
-      <div style="display:flex;gap:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
         <!-- A command to every panel, like a screen's own controls (POST /walls/:id/command). -->
         <select class="input" id="wallCommand" ${canWrite() ? '' : 'hidden'} style="width:170px;padding:4px 8px;font-size:12px;background:var(--bg-input)">
           <option value="">${t('wall.cmd_placeholder')}</option>
@@ -270,7 +270,7 @@ async function renderWallEditor(container, wallId) {
       <div id="wallLive" style="max-width:1200px"></div>
     </div>
 
-    <div style="display:flex;gap:16px;align-items:flex-start">
+    <div class="editor-split" style="display:flex;gap:16px;align-items:flex-start">
       <div style="flex:1;min-width:0">
         <div id="canvasViewport" class="wall-viewport" style="border:1px solid var(--border);border-radius:var(--radius-lg);height:75vh;min-height:560px">
           <div id="wallCanvas" class="wall-canvas"></div>
@@ -285,7 +285,7 @@ async function renderWallEditor(container, wallId) {
         </div>
         <div style="margin-top:16px">
           <h3 style="font-size:14px;margin:0 0 8px">${t('wall.playlist')}</h3>
-          <select id="wallPlaylist" class="input" style="width:300px;background:var(--bg-input)">
+          <select id="wallPlaylist" class="input" style="width:300px;max-width:100%;background:var(--bg-input)">
             <option value="">${t('wall.no_playlist')}</option>
             ${(playlists || []).map(p => `<option value="${esc(p.id)}" ${p.id === wall.playlist_id ? 'selected' : ''}>${esc(p.name)}${p.status === 'draft' ? ' (draft)' : ''}</option>`).join('')}
           </select>
@@ -324,7 +324,7 @@ async function renderWallEditor(container, wallId) {
         </div>
       </div>
 
-      <div style="width:260px;flex-shrink:0">
+      <div class="editor-side" style="width:260px;flex-shrink:0">
         <div id="selectionPanel" class="wall-selection-panel" style="margin-bottom:14px"></div>
         <h3 style="font-size:14px;margin-bottom:6px">${t('wall.available_displays')}</h3>
         <p style="color:var(--text-muted);font-size:11px;margin:0 0 8px">${t('wall.available_help')}</p>

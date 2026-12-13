@@ -1888,7 +1888,10 @@ export async function render(container) {
   function renderWidgetCards(box, list, h) {
     const widgets = loadedWidgets;
     box.innerHTML = '<div class="content-grid" id="widgetGrid"></div>';
-    const grid = document.getElementById('widgetGrid');
+    // Scoped to `box`, as in playlists.js: a late render after the user left the page found no
+    // #widgetGrid in the document (seen in CI as "Cannot set properties of null").
+    const grid = box.querySelector('#widgetGrid');
+    if (!grid) return;
     grid.innerHTML = list.map(w => {
       const plugin = pluginTypeById().get(w.widget_type);
       const icon = WIDGET_ICONS[w.widget_type] || (plugin ? esc(plugin.icon || '🔌') : '?');

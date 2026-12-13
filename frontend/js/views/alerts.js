@@ -4,6 +4,7 @@ import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { mountSettings as mountVerification } from '../components/screen-verify.js';
 import { confirmDialog } from '../components/library/dialog.js';
+import { dismissable } from '../components/transient-overlay.js';
 
 /*
  * Alerts — where a workspace hears that a screen went offline and came back (server:
@@ -114,6 +115,7 @@ function openForm(app, ch) {
   document.body.appendChild(overlay);
   const $ = (id) => overlay.querySelector('#' + id);
   const close = () => overlay.remove();
+  dismissable(overlay, close);
 
   function paintKind() {
     const k = $('alKind').value;

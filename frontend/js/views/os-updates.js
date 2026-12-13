@@ -370,9 +370,10 @@ function wire(onlineCapable, secTargets) {
     renderBody();
   });
   document.getElementById('osuInstallSecAll')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;   // null after the await below
     if (!secTargets.length) return;
     if (!(await confirmDialog({ message: tn('os_updates.bulk.confirm_security', secTargets.length) }))) return;
-    e.currentTarget.disabled = true;
+    btn.disabled = true;
     const { done, failed } = await runBulk(secTargets.map((s) => s.id), (id) => command(id, 'os_update', { mode: 'security', reboot: true }));
     reportBulk(done, failed, 'os_updates.toast.installing_n');
     renderBody();

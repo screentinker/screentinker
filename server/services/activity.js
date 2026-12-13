@@ -159,6 +159,33 @@ function pruneActivityLog(days = 90) {
 const AUDITED_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 /*
+ * POST routes that change nothing: they only compute or fetch an answer for the page (a live sign
+ * preview after every keystroke, the update check each time Platform > System opens). Auditing them
+ * filled the activity log with "created signs/preview" rows that were not changes at all.
+ *
+ * ⚠️ AN EXPLICIT LIST, NOT A GUESS FROM THE PATH. A route whose name says "preview" or "test" can
+ * still have an effect (an alert channel test sends a real message, a data source test fetches a
+ * URL the user typed), and those stay audited. Each key is the matched route, method + mount +
+ * route path exactly as Express reports it; test/activity-non-mutating.test.js checks that every
+ * entry still names a real POST route. A 5xx on one of these is still audited (above).
+ */
+const NON_MUTATING_POSTS = new Set([
+  'POST /api/signs/preview',
+  'POST /api/admin/check-update',
+  'POST /api/news-feeds/preview',
+  'POST /api/playlists/smart-preview',
+  'POST /api/groups/rules-preview',
+  'POST /api/accessibility/check/sign',
+  'POST /api/widgets/preview',
+  'POST /api/widgets/preview-session',
+  'POST /api/widgets/cloud-doc/check',
+]);
+function routeKey(req) {
+  if (!req.route || typeof req.route.path !== 'string') return null;
+  return `${req.method} ${req.baseUrl || ''}${req.route.path}`;
+}
+
+/*
  * Should this finished request become an audit row?
  *
  * Successes: yes, unchanged — that is the audit trail.
@@ -184,6 +211,7 @@ function shouldAudit(req, res) {
   if (!AUDITED_METHODS.includes(req.method)) return false;
   // A 5xx is OUR fault. Keep it whoever triggered it — that is the row worth having.
   if (res.statusCode >= 500) return true;
+  if (NON_MUTATING_POSTS.has(routeKey(req))) return false;
   // Everything else must belong to someone. An anonymous caller cannot write here.
   if (req.user?.id) return true;
   return !!knownDeviceId(req);
@@ -285,4 +313,4 @@ function summarizeAction(req) {
   return parts.join(', ') || null;
 }
 
-module.exports = { logActivity, getActivity, pruneActivityLog, activityLogger, getClientIp, auditDropCount };
+module.exports = { logActivity, getActivity, pruneActivityLog, activityLogger, getClientIp, auditDropCount, NON_MUTATING_POSTS };

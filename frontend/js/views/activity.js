@@ -2,6 +2,7 @@ import { meshCapability } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
+import { isEventAction, formatEvent, formatDetails } from '../components/activity-format.js';
 
 // A refused request must reject, not resolve.
 //
@@ -125,10 +126,10 @@ export async function render(container) {
             <div style="flex:1;min-width:0">
               <div style="font-size:13px">
                 <strong>${esc(item.user_name || item.user_email || t('activity.system'))}</strong>
-                <span style="color:var(--text-secondary)"> ${esc(formatAction(item.action, failed))}</span>
+                <span style="color:var(--text-secondary)"> ${esc(eventLabel(item.action) || formatAction(item.action, failed))}</span>
               </div>
               ${failed ? `<div style="font-size:12px;color:var(--warning,#d97706);margin-top:2px">${esc(t('activity.not_completed', { code: item.status_code }))}</div>` : ''}
-              ${item.details && !failed ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(item.details)}</div>` : ''}
+              ${item.details && !failed ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px;overflow-wrap:anywhere">${esc(formatDetails(item.details))}</div>` : ''}
             </div>
             <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;flex-shrink:0">${timeStr}</div>
           </div>
@@ -165,6 +166,12 @@ function getActionIcon(action) {
   if (action.includes('PUT')) return '&#9998;';
   if (action.includes('POST')) return '&#10133;';
   return '&#128196;';
+}
+
+// A named audit event ('data_source.create', 'release:playlist') is not a request: it has its own
+// wording (components/activity-format.js). Requests and the offline alert get null: formatAction.
+function eventLabel(action) {
+  return action !== 'alert:device_offline' && isEventAction(action) ? formatEvent(action, t) : null;
 }
 
 // <outcome>

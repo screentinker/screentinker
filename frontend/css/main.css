@@ -3609,3 +3609,13 @@ a.stock-credit:hover { text-decoration: underline; color: var(--text-secondary);
 html:not(.has-broadcast) [data-broadcast-only] { display: none !important; }
 
 /* OS updates page (views/os-updates.js): a disabled action must look disabled (offline screen, or nothing to install). */
+
+/* Editors with a canvas beside a side panel (layout editor, video wall, slide deck). On a phone the
+   side panel goes under the canvas, so the canvas keeps the screen's width instead of shrinking to a
+   thumbnail, and the slide inspector gets a row of its own instead of covering the stage. */
+@media (max-width: 700px) {
+  .editor-split { flex-direction: column; }
+  .editor-split > * { width: 100% !important; min-width: 0; }
+  .sd-editor-grid { grid-template-columns: 42px minmax(0, 1fr) !important; }
+  .sd-editor-grid > :nth-child(3) { grid-column: 1 / -1; }
+}
