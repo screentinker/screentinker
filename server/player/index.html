@@ -7867,6 +7867,11 @@
         const survivor = playlist.findIndex(x => identityOf(x) === oldAnchorId);
         currentIndex = survivor !== -1 ? survivor : 0;
         isPlaying = true;
+        // The idle card can be up here: a layout set before the screen had a playlist arrives as an
+        // empty push (showStatus 'Waiting for content...'), and the playlist then lands in this
+        // branch. playCurrentItem takes the card down on the fullscreen path; renderZones does not,
+        // so without this the zones played unseen under it (QA pass 3, players-2).
+        hideStatus();
         renderContent(playlist[currentIndex]);
         return;
       }

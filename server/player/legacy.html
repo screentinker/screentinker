@@ -6737,6 +6737,7 @@ function handlePlaylistUpdate(data) {
     const survivor = playlist.findIndex((x) => identityOf(x) === oldAnchorId);
     currentIndex = survivor !== -1 ? survivor : 0;
     isPlaying = true;
+    hideStatus();
     renderContent(playlist[currentIndex]);
     return;
   }

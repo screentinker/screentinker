@@ -37,9 +37,10 @@
             android:layout_marginBottom="20dp" />
 
         <!-- Server URL Section (hidden once paired so the code has room) -->
-        <LinearLayout
+        <com.remotedisplay.player.ui.MaxWidthLinearLayout
             android:id="@+id/serverSection"
-            android:layout_width="400dp"
+            android:layout_width="match_parent"
+            android:maxWidth="400dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:layout_marginBottom="24dp">
@@ -65,18 +66,26 @@
                 android:inputType="textUri"
                 android:singleLine="true"
                 android:importantForAutofill="no" />
-        </LinearLayout>
+        </com.remotedisplay.player.ui.MaxWidthLinearLayout>
 
-        <Button
-            android:id="@+id/connectBtn"
-            android:layout_width="400dp"
-            android:layout_height="48dp"
-            android:text="Connect"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:background="@drawable/button_primary"
-            android:layout_marginBottom="32dp" />
+        <com.remotedisplay.player.ui.MaxWidthLinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxWidth="400dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <Button
+                android:id="@+id/connectBtn"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="Connect"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:background="@drawable/button_primary"
+                android:layout_marginBottom="32dp" />
+        </com.remotedisplay.player.ui.MaxWidthLinearLayout>
 
         <ProgressBar
             android:id="@+id/progressBar"
