@@ -3791,11 +3791,16 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   if (pairLockout.isLockedAny(lockKeys)) {
     return res.status(429).json({ error: 'Too many failed pairing attempts. Try again in a few minutes.' });
   }
-  const { pairing_code, name } = req.body;
+  const { name } = req.body;
+  // A JSON number is normalised to its string once, here, so the check and the lookup see the
+  // same value (the socket door does the same). Binding the raw number made SQLite compare the
+  // TEXT column against '700000.0': never a match, and each try counted as a failed guess.
+  const pairing_code = typeof req.body.pairing_code === 'number' && Number.isInteger(req.body.pairing_code)
+    ? String(req.body.pairing_code) : req.body.pairing_code;
   if (!pairing_code) return res.status(400).json({ error: 'pairing_code required' });
   // Six digits or nothing (lib/numeric-code isPairingCode): no lookup, no lockout count for a
   // value that can never be a code.
-  if (!require('./lib/numeric-code').isPairingCode(typeof pairing_code === 'number' ? String(pairing_code) : pairing_code)) {
+  if (!require('./lib/numeric-code').isPairingCode(pairing_code)) {
     return res.status(400).json({ error: 'pairing_code must be six digits' });
   }
   // Phase 2.2a: pair into the caller's current workspace. Refusing on no

@@ -15485,7 +15485,9 @@ paths:
               properties:
                 pairing_code:
                   type: string
-                  description: The code the screen shows.
+                  description: >-
+                    The six digits the screen shows. A JSON integer is taken as its digits. Anything that is
+                    not six digits is refused with 400 and does not count as a failed guess.
                 name:
                   type: string
                   description: 'Display name. Default: the restored name, else "Display N".'
@@ -15504,7 +15506,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Device'
         '400':
-          description: pairing_code missing.
+          description: pairing_code missing or not six digits.
           content:
             application/json:
               schema:
