@@ -123,3 +123,12 @@ test('a self-reported platform string is not consulted at all', () => {
   const src = require('fs').readFileSync(require.resolve('../lib/brightsign-capture.js'), 'utf8');
   assert.ok(!/platform/i.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'capture must not branch on a platform string');
 });
+
+// ops-10 (d): every non-BrightSign server logged "@brightsign/screenshot NOT available" on its first
+// /api/status. The negative line is now only for a capture this box was asked to make.
+test('the "NOT available" line is printed only for a capture request, never for a status check', () => {
+  const { spawnSync } = require('node:child_process');
+  const run = (code) => spawnSync(process.execPath, ['-e', code], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8' }).stdout;
+  assert.doesNotMatch(run("const c = require('./lib/brightsign-capture'); c.available(); c.available();"), /bs-capture/);
+  assert.match(run("const c = require('./lib/brightsign-capture'); c.available(); c.available({ forCapture: true });"), /NOT available in this process/);
+});

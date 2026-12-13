@@ -319,7 +319,7 @@ module.exports = function setupDashboardSocket(io) {
          * snapshot code, so the host cannot either. Best-effort and additive — if another path does
          * answer, the newest frame simply wins.
          */
-        if (bsCapture.isLoopback(row && row.ip_address) && bsCapture.available()) {
+        if (bsCapture.isLoopback(row && row.ip_address) && bsCapture.available({ forCapture: true })) {
           bsCapture.capture({ width: 960, height: 540 })
             .then((b64) => { if (b64) bsDeviceSocketRef.ingestScreenshot(device_id, b64); })
             .catch(() => { /* a capture that fails is a missing picture, never an error path */ });

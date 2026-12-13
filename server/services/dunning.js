@@ -65,7 +65,7 @@ const SWEEP_HOUR_UTC = 15;          // an hour after the trial sweep, so the two
 const BILLING_URL = 'https://screentinker.com/app#/billing';
 
 function isEnabled() { return !config.selfHosted; }
-function isHosted() { return process.env.HOSTED_INSTANCE === 'true'; }
+function isHosted() { return require('../lib/env-flag').envFlag(process.env.HOSTED_INSTANCE); }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ------------------------------ the two emails ------------------------------ */

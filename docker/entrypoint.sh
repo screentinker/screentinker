@@ -19,12 +19,36 @@
 # ⚠️ SYMLINKS AND HARD LINKS ARE NEVER FOLLOWED. The app user can write in these trees, and this runs
 # as root: a link planted at /data/x -> /etc/shadow, re-owned by a chown that followed it, would hand
 # the app user root on the next restart. So: chown -h (the link itself), find without -L, top-level
-# paths that are symlinks are skipped, and a regular file with more than one link is left alone.
+# paths that are symlinks are skipped, and a regular file with more than one link is left alone AT
+# EVERY DEPTH (it may be a hard link to a file outside the tree). That is why no `chown -R` is used:
+# it re-owns every file below it whatever its link count. Each tree is walked by find, entry by
+# entry, and each multiply-linked file it leaves is named in the log.
+#
+# Entries that are not writable (a read-only bind mount inside /data, such as the documented
+# `ScreenTinker.apk:ro`) are skipped rather than reported: nothing could change them, and the server
+# only reads them.
 #
 #   ST_UID / ST_GID   the uid and gid to run as (default 1001, the image's `screentinker` user).
 #                     ST_UID=0 keeps the server running as root, as images before this one did, and
 #                     skips the repair (an -av image that wants the browser in its own st-render user).
+#                     Ownership is left alone then, but every other user loses access to the data
+#                     folders (chmod o-rwx), so that browser cannot read the database, keys or uploads.
 set -eu
+
+# Internal: `entrypoint.sh --st-walk U G TREE...`, how repair() below walks a tree (find cannot call
+# a shell function, so it runs this script again). Re-owns each entry that is not already U:G, one
+# entry at a time (chown -h, never through a link). Skipped: what is not writable (pruned, with
+# everything below it), and a regular file with more than one link (named in the log). Exit status:
+# find's, so non-zero only when a writable entry could not be re-owned. Never starts the server.
+if [ "${1:-}" = --st-walk ]; then
+  U="$2"; G="$3"; shift 3
+  case "$U$G" in *[!0-9]*|'') exit 64 ;; esac
+  find "$@" \
+    \( ! -writable -prune \) \
+    -o \( -type f ! -links 1 -exec sh -c 'for f; do printf "[entrypoint] left alone (more than one hard link): %s\n" "$f" >&2; done' sh {} + \) \
+    -o \( ! \( -uid "$U" -gid "$G" \) -exec chown -h "$U:$G" {} + \)
+  exit $?
+fi
 
 ST_UID="${ST_UID:-1001}"
 ST_GID="${ST_GID:-$ST_UID}"
@@ -40,12 +64,29 @@ if [ "$(id -u)" != 0 ]; then
   exec "$@"
 fi
 
+DATA="${DATA_DIR:-/data}"
+DB_DIR=""
+if [ -n "${DB_PATH:-}" ]; then DB_DIR="$(dirname "$DB_PATH")"; fi
+
 if [ "$ST_UID" = 0 ]; then
   log "ST_UID=0: running as root, as earlier images did. Ownership is not changed."
+  # The browser of an -av image runs as st-render, a different user (lib/stream-out.js). It is
+  # served what it shows over HTTP and never needs these folders, so other users get no access to
+  # them: not the database, the keys, the uploads or anything else under /data. Directory modes
+  # are enough (a file cannot be opened without passing through its folder) and the server, as
+  # root, is not affected. A folder that refuses chmod (read-only, some network shares) is named.
+  for d in "$DATA" "${UPLOADS_DIR:-}" "${CERTS_DIR:-}" "$DB_DIR"; do
+    case "$d" in /?*) ;; *) continue ;; esac
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    chmod o-rwx "$d" 2>/dev/null || log "could not remove other users' access to $d; the stream renderer may be able to read it"
+  done
   exec "$@"
 fi
 
 U="$ST_UID"; G="$ST_GID"
+
+# Walk the trees given as arguments by the --st-walk rules at the top of this file.
+walk() { sh "$0" --st-walk "$U" "$G" "$@"; }
 
 # Re-own one tree (see the header for the rules). Never fails the start: a read-only mount, an NFS
 # share with root_squash or an SMB mount that refuses chown is reported, and the server then says
@@ -63,25 +104,28 @@ repair() {
       return 0
     fi
     log "re-owning $d to $U:$G (first start as an unprivileged user, or a new mount)"
-    chown -R -h "$U:$G" "$d" || log "could not re-own all of $d; the server may not be able to write it"
+    walk "$d" || log "could not re-own all of $d; the server may not be able to write it"
     return 0
   fi
+  # The top is right: look at the first two levels only. A wrong directory there is walked in full
+  # (its whole subtree came from the same root `docker exec` or copy), by the same rules.
   find "$d" -mindepth 1 -maxdepth 2 \
     \( -type l -o \( -uid "$U" -gid "$G" \) \) \
     -o \( ! -writable -prune \) \
-    -o \( -type d -prune -exec chown -R -h "$U:$G" {} + \) \
-    -o \( -type f -links 1 -exec chown -h "$U:$G" {} + \) \
+    -o \( -type d -prune \) \
+    -o \( -type f ! -links 1 -exec sh -c 'for f; do printf "[entrypoint] left alone (more than one hard link): %s\n" "$f" >&2; done' sh {} + \) \
+    -o \( -type f -exec chown -h "$U:$G" {} + \) \
+    || log "could not re-own everything under $d; the server may not be able to write it"
+  find "$d" -mindepth 1 -maxdepth 2 -type d ! \( -uid "$U" -gid "$G" \) -writable -prune \
+    -exec sh "$0" --st-walk "$U" "$G" {} + \
     || log "could not re-own everything under $d; the server may not be able to write it"
 }
 
-DATA="${DATA_DIR:-/data}"
 case "$DATA" in /?*) [ -e "$DATA" ] || mkdir -p "$DATA" ;; esac
 
 # Every directory the server writes outside the system temp dir: the volume, the per-path overrides
 # config.js and the caches honour (only when set; unset they are under DATA_DIR or the image), and the
 # render caches that live in the image at /app/server/data.
-DB_DIR=""
-if [ -n "${DB_PATH:-}" ]; then DB_DIR="$(dirname "$DB_PATH")"; fi
 for d in "$DATA" "${UPLOADS_DIR:-}" "${CERTS_DIR:-}" "$DB_DIR" \
     "${PLUGINS_DIR:-}" "${PLUGIN_INBOX_DIR:-}" "${PLUGIN_DATA_DIR:-}" "${AI_JOBS_DIR:-}" \
     "${SITE_CACHE_DIR:-}" "${EMBEDDED_CACHE_DIR:-}" "${PLAYER_RASTER_CACHE_DIR:-}" \

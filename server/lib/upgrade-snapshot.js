@@ -24,7 +24,7 @@ const KEEP = 3;
 const PREFIX = 'remote_display.pre-upgrade-';
 const SIDECAR = '.last-boot-version';
 
-function truthy(v) { return ['1', 'true', 'yes'].includes(String(v || '').toLowerCase()); }
+const { envFlag: truthy } = require('./env-flag');
 
 function readLastVersion(dbDir) {
   try { return fs.readFileSync(path.join(dbDir, SIDECAR), 'utf8').trim() || null; } catch { return null; }

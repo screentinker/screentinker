@@ -27,9 +27,13 @@ After upgrading (which prunes the old rows), reclaim the disk with a **one-time
 manual `VACUUM` in a maintenance window**:
 
 ```sh
-# stop the server (or do this during a low-traffic window — VACUUM takes a global
-# write lock and rewrites the whole DB file; the app cannot write during it)
+# STOP THE SERVER FIRST. VACUUM takes a global write lock and rewrites the whole file, and the
+# host's sqlite3 tool must never join the live database: before 3.51.3 it can corrupt a WAL
+# database the server is writing (scripts/db-tool.js explains). Back up, then VACUUM, then start.
+sudo systemctl stop screentinker
+node /opt/screentinker/scripts/db-tool.js snapshot /opt/screentinker/server/db/remote_display.db /root/pre-vacuum.db
 sqlite3 /opt/screentinker/server/db/remote_display.db 'VACUUM;'
+sudo systemctl start screentinker
 ```
 
 In the reference incident this took the DB from **119 MB → 39 MB**.

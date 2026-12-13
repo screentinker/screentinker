@@ -123,8 +123,10 @@ before(async () => {
     gdb.prepare('INSERT INTO recovery_grants (jti, expires_at, minted_by, note) VALUES (?,?,?,?)')
       .run(jti, Math.floor(Date.now() / 1000) + 3600, 'test', 'session-token-resolution');
     gdb.close();
+    // A recovery SESSION token (session_of), the reusable kind POST /api/auth/recovery/session
+    // hands out: the single-use token itself would be spent by the first of these surfaces.
     S.recoveryToken = jwt.sign(
-      { id: 'recovery-' + jti, email: 'admin@localhost', role: 'admin', recovery: true, jti },
+      { id: 'recovery-' + jti, email: 'admin@localhost', role: 'admin', recovery: true, jti, session_of: 'test-parent' },
       SECRET, { expiresIn: '1h' }
     );
   }

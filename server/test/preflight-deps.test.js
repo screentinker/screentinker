@@ -241,3 +241,19 @@ test('npm is started as plain `npm` off Windows, and without npm.cmd-by-name on 
     { file: exe, args: [cli, ...args], shell: false }, 'the npm next to node.exe, run by that node');
   assert.deepEqual(preflight.npmCommand(args, 'win32', exe, () => false), { file: 'npm.cmd', args, shell: true });
 });
+
+// ops-10 (c): the probe for node:sqlite printed "ExperimentalWarning: SQLite is an experimental
+// feature" on every Docker start, though the server runs on better-sqlite3. Only that warning is
+// held back; others still print.
+test('probing node:sqlite prints no SQLite ExperimentalWarning, and other warnings still print', () => {
+  const { spawnSync } = require('node:child_process');
+  const r = spawnSync(process.execPath, ['-e', `
+    const p = require('./lib/preflight-deps');
+    const m = p.probeNodeSqlite();
+    process.emitWarning('still here', 'ExperimentalWarning');
+    console.log(m ? 'has-node-sqlite' : 'no-node-sqlite');
+  `], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /SQLite is an experimental feature/);
+  assert.match(r.stderr, /still here/, 'only the SQLite warning is held back');
+});

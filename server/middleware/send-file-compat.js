@@ -19,7 +19,12 @@ function sendFileCompat(req, res, next) {
   res.sendFile = function compatSendFile(file, options, callback) {
     if (typeof options === 'function') { callback = options; options = undefined; }
     if (typeof file === 'string' && path.isAbsolute(file) && !(options && options.root)) {
-      return sendFile.call(this, path.basename(file), { ...(options || {}), root: path.dirname(file) }, callback);
+      // for...in, not a spread: res.download passes Object.create(options), so the caller's own
+      // options (dotfiles, maxAge, ...) are INHERITED properties a spread would drop.
+      const merged = {};
+      for (const k in (options || {})) merged[k] = options[k];
+      merged.root = path.dirname(file);
+      return sendFile.call(this, path.basename(file), merged, callback);
     }
     return sendFile.call(this, file, options, callback);
   };

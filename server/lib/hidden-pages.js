@@ -36,10 +36,8 @@ const ENV = {
   hideQrCodes: 'ST_HIDE_QR_CODES',
 };
 
-/** The same truthy spellings ST_HIDE_SPONSOR accepts. */
-function envFlag(value) {
-  return ['1', 'true', 'yes'].includes(String(value || '').toLowerCase());
-}
+/** The server's one on/off reading (lib/env-flag.js), re-exported for the callers of this module. */
+const { envFlag } = require('./env-flag');
 
 /** { hideMixer: bool, ... } from an environment, for config.js. */
 function fromEnv(env) {

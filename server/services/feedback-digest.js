@@ -151,7 +151,7 @@ ${base ? `<p><a href="${esc(base)}/app#/platform/overview">Everything, with a CS
  * One run. db/email/now/appUrl/fetch injected so tests drive it directly. Returns what it did.
  */
 async function run({ db = require('../db/database').db, email = require('./email'), now = Math.floor(Date.now() / 1000),
-  appUrl = process.env.APP_URL, hosted = process.env.HOSTED_INSTANCE === 'true', cfg = config,
+  appUrl = process.env.APP_URL, hosted = require('../lib/env-flag').envFlag(process.env.HOSTED_INSTANCE), cfg = config,
   discordUrl = process.env.FEEDBACK_DISCORD_WEBHOOK, fetchImpl = (typeof fetch === 'function' ? fetch : null) } = {}) {
   const out = { followups: 0, digests: 0, discord: false, skipped: null };
   if (cfg.selfHosted) { out.skipped = 'self_hosted'; return out; }
