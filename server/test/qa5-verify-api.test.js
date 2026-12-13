@@ -217,23 +217,36 @@ test('verify5-3: the generic wrong-type 400 names the field when one body member
 
 const rowsSince = (since) => sqlite.prepare('SELECT action, status_code FROM activity_log WHERE id > ? ORDER BY id').all(since).map((r) => r.action);
 const lastId = () => sqlite.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM activity_log').get().n;
+// A request's row is written on the response's 'finish', a moment after the client has the response,
+// so the row of the request BEFORE a step can land after a bare lastId() and read as part of the
+// step (seen on CI's node:sqlite runners, at more than one step). Take the starting point only once
+// the log has stopped moving.
+async function settledId() {
+  let id = lastId(), still = 0;
+  for (let i = 0; i < 150 && still < 150; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    const n = lastId();
+    if (n === id) still += 20; else { id = n; still = 0; }
+  }
+  return id;
+}
 // The request logger writes on 'finish', a moment after the reply.
 const settle = () => new Promise((r) => setTimeout(r, 300));
 
 test('verify5-4: one Activity row each for an emergency raise and end, a data source create, a playlist publish', async () => {
-  let since = lastId();
+  let since = await settledId();
   let r = await api('POST', '/automation/emergency/raise', { headline: 'Fire drill', message: 'Use the stairs' });
   assert.equal(r.status, 200, r.text);
   await settle();
   assert.deepEqual(rowsSince(since), ['automation:emergency_raised']);
 
-  since = lastId();
+  since = await settledId();
   r = await api('POST', '/automation/emergency/end', {});
   assert.equal(r.status, 200, r.text);
   await settle();
   assert.deepEqual(rowsSince(since), ['automation:emergency_ended']);
 
-  since = lastId();
+  since = await settledId();
   r = await api('POST', '/data-sources', { name: 'Prices', type: 'table', config: { columns: ['a'], rows: [] } });
   assert.equal(r.status, 201, r.text);
   await settle();
@@ -245,14 +258,14 @@ test('verify5-4: one Activity row each for an emergency raise and end, a data so
   // response: wait for it, or it lands after `since` and reads as part of the publish (seen on the
   // node:sqlite driver, where the write is slightly slower).
   for (let i = 0; i < 50 && rowsSince(beforeCreate).length === 0; i++) await new Promise((r) => setTimeout(r, 20));
-  since = lastId();
+  since = await settledId();
   r = await api('POST', `/playlists/${pl.id}/publish`, {});
   assert.equal(r.status, 200, r.text);
   await settle();
   assert.deepEqual(rowsSince(since), ['release:playlist']);
 
   // A refusal still leaves its request row (with the status): every write is audited.
-  since = lastId();
+  since = await settledId();
   r = await api('POST', '/data-sources', { name: 'x', type: 'nope', config: {} });
   assert.equal(r.status, 400);
   await settle();
