@@ -123,6 +123,9 @@ drops to that user and starts the server.
   `runAsUser` in Kubernetes) and make `/data` writable by it. Started that way, the entrypoint
   changes nothing. Or keep the start as root and set `ST_UID` / `ST_GID`: the entrypoint re-owns
   `/data` to them and runs the server as them.
+- **A `/data` the server cannot write** stops it at once with exit code 73 and one line such as
+  `[boot] FATAL: cannot write /data/db (EACCES). The server runs as 1234:1234; /data is owned by
+  1001:1001, mode 755. Fix: ...`, naming the folder to fix.
 - **A filesystem that refuses `chown`** (an NFS export with root squash, a CIFS mount) is left as it
   is and logged; give it to uid 1001 with its mount options, or run as its owner with `user:`.
 - `ST_UID=0` runs the server as root, as earlier images did. Only for the [-av image](broadcast-docker.md)

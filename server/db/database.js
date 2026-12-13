@@ -8,7 +8,9 @@ const config = require('../config');
 const { chunkedDelete, yieldTick, currentBand } = require('../lib/chunked-prune'); // #146 non-blocking sweeps
 
 const dbDir = path.dirname(config.dbPath);
-if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
+// One clear line and exit 73 when a state folder cannot be written (lib/data-dir-check.js), not an
+// EACCES stack trace from this mkdir.
+require('../lib/data-dir-check').ensureWritable([dbDir, config.uploadsDir, config.certsDir]);
 
 const dbExistedBefore = fs.existsSync(config.dbPath) && fs.statSync(config.dbPath).size > 0;
 const db = new Database(config.dbPath);
