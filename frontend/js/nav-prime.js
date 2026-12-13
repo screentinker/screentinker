@@ -21,7 +21,7 @@
       !token
       || hash === '#/login' || hash.indexOf('#/login?') === 0
       || hash.indexOf('#/reset-password') === 0
-      || hash === '#/onboarding' || hash === '#/add-screen'
+      || hash === '#/onboarding' || hash === '#/add-screen' || hash.indexOf('#/add-screen?') === 0
       || hash === '#/change-password' || (user && user.must_change_password)
       || hash === '#/no-workspace'
       || hash.indexOf('#/accept-invite/') === 0;

@@ -74,12 +74,16 @@ function exportableColumns(db, table) {
   return { keep, removed };
 }
 
-/** Scrub every JSON-object string column of encrypted values and secret-named keys. */
-function redactRow(row) {
-  const { scrubJson } = replication();
+/**
+ * Scrub every JSON-object string column of encrypted values and secret-named keys, and for the
+ * tables replication scrubs URLs in (data sources), secrets carried in URLs (QA pass 7 verify7-6).
+ */
+function redactRow(row, table) {
+  const { scrubJson, URL_SCRUB_TABLES } = replication();
+  const urls = typeof table === 'string' && URL_SCRUB_TABLES.has(table);
   for (const k of Object.keys(row)) {
     const v = row[k];
-    if (typeof v === 'string' && v[0] === '{') row[k] = scrubJson(v);
+    if (typeof v === 'string' && v[0] === '{') row[k] = scrubJson(v, { urls });
     else if (typeof v === 'string' && /^enc:v1:/.test(v)) row[k] = null;
     else if (Buffer.isBuffer(v)) row[k] = v.toString('base64');
   }
@@ -183,7 +187,7 @@ async function appendTable(archive, db, table, where, name, { columns = null } =
     let chunk = '';
     for (const r of page) {
       if (byRowid) { last = r.__rid; delete r.__rid; }
-      chunk += JSON.stringify(redactRow(r)) + '\n';
+      chunk += JSON.stringify(redactRow(r, table)) + '\n';
     }
     rows += page.length; offset += page.length;
     const buf = Buffer.from(chunk, 'utf8');
@@ -337,7 +341,7 @@ function selectOwn(db, table, sql, args, columns = null) {
   const { keep } = exportableColumns(db, table);
   const cols = columns ? keep.filter((c) => columns.includes(c)) : keep;
   if (!cols.length) return [];
-  return db.prepare(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${table} WHERE ${sql}`).all(...args).map(redactRow);
+  return db.prepare(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${table} WHERE ${sql}`).all(...args).map((r) => redactRow(r, table));
 }
 
 async function writeUserExport(archive, db, job) {

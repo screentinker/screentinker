@@ -10895,6 +10895,9 @@
       // The single-item engine stands down: its timers and its stage go.
       if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
       teardownCurrentMedia();
+      // The campaign replaces whatever played fullscreen (an emergency alert that just cleared): its
+      // play ends here, as in renderZones, since this path never reaches nextItem (QA pass 7 verify7-3).
+      if (typeof endLiveFullPlay === 'function') endLiveFullPlay();
       campaign = { steps: c.steps, sig: campaignSig(c) };
       isPlaying = true;
       document.getElementById('setupScreen').style.display = 'none';

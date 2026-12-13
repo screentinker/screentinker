@@ -225,9 +225,15 @@ for a procurement pack.
 Tick **Include media files** for a zip with the media. **Import Data** adds the file to the
 workspace you are in.
 
-The file carries screens, content, widgets, layouts and zones, playlists (with the zone of every
-item and the version that was last published), schedules, video walls, groups, kiosk pages, data
+The file carries screens, content (with its expiry, whether it is active, and its tags and meta),
+widgets, layouts and zones, playlists (with the zone of every item and the version that was last
+published), schedules, video walls, groups, zone overrides of groups and screens, kiosk pages, data
 sources, slide decks and their translations, alerts and branding. On import:
+
+- Content that had expired stays inactive and off the screens, and so does content whose expiry
+  passed between the export and the import. A future expiry is kept, so the item stops on time.
+- A group's or screen's zone override (one zone playing another playlist) points at the imported
+  group or screen, zone and playlist. A row naming anything the file does not import is dropped.
 
 - A playlist that was published is published again as it was, so a player paired into an imported
   screen plays at once. Edits that were not published yet arrive as the playlist's draft, and a
@@ -236,9 +242,14 @@ sources, slide decks and their translations, alerts and branding. On import:
   notes say to publish them.
 - A data source keeps its short name (the `{{ds:name.field}}` the slides use) when it is free in the
   workspace. Otherwise it gets a new one, and the imported slides and widgets follow it.
-- Passwords, tokens and keys of data sources are never in the file (the same rule as below). A
-  source that had them is imported with the status "enter the credentials again"; one that never
-  had any (a public REST address, authentication "none") is imported ready to sync.
+- Passwords, tokens and keys of data sources are never in the file (the same rule as below),
+  including those typed into the source's address: a query or fragment parameter with a secret-like
+  name (`api_key`, `apikey`, `key`, `token`, `access_token`, `secret`, `password`, `sig`,
+  `signature`, `auth` and other credential-looking names, in any letter case) is kept with an empty
+  value (`?api_key=`), and a `user:password@` before the host is removed. Other parameters
+  (`?city=London`) stay. A source that had any of them is imported with the status "enter the
+  credentials again"; one that never had any (a public REST address, authentication "none") is
+  imported ready to sync.
 - A screen group keeps its default playlist (mapped to the imported copy), its priority, its sync
   and reboot settings and its OS update policy (automatic installs only when a workspace admin
   imports; otherwise "notify"). A sync leader is kept when it is one of the group's imported screens.
@@ -250,10 +261,12 @@ sources, slide decks and their translations, alerts and branding. On import:
   wall's playlist, or nothing until you assign one).
 
 A workspace restored with **Settings → Import data** brings its screens back as screens **waiting for a
-player**: their name, tags, playlist, video wall position, groups and schedules are there, but no player
+player**: their name, tags, playlist, zone overrides, video wall position, groups and schedules are there, but no player
 is attached (tokens never leave a server). Start a player, then in **Screens** choose **Add screen**,
 type the code the player shows and pick the screen under **Takes the place of** (or use **Pair a
-player** on the waiting screen's card; a video wall's waiting panels have it on the wall's card). Everything the waiting screen held moves onto the new player,
+player** on the waiting screen's card; a video wall's waiting panels have it on the wall's card). In
+Simple view the screen reads **Waiting for a player** with the same **Pair a player** button, and
+**Add a screen** offers **Takes the place of** on its pairing step. Everything the waiting screen held moves onto the new player,
 which keeps its own identity. The API is `POST /api/provision/pair` with `replaces_device_id`.
 
 Categories: organization, members, content, playlists, schedules, layouts, signs, widgets, data
@@ -270,7 +283,11 @@ table therefore cannot be left out of the export by accident.
 - Columns whose names look like credentials are dropped. This uses the same rule mesh replication
   and MCP use (`lib/secret-names.js`).
 - The mesh replication blocklist also applies.
-- In JSON settings, encrypted values and keys with secret-looking names are removed.
+- In JSON settings, encrypted values and keys with secret-looking names are removed. In a data
+  source's settings, secrets inside addresses are removed too (secret-named query and fragment
+  parameters are emptied, `user:password@` is dropped), and the restore asks for them again. Mesh
+  replication applies the same rule to data sources; a widget's or kiosk page's address is copied
+  to a replica as it is, because the screens it serves open that address themselves.
 
 **Checkable on its own (3.0).** `manifest.json` lists the SHA-256 and size of every other file in the
 zip (`integrity.entries`), and the download sends the whole archive's SHA-256 (`X-Export-SHA256`) and

@@ -711,14 +711,17 @@ function route() {
 
   // Onboarding for new users
   // 3.0: #/add-screen is the same guide, for every later screen (Simple view's Add screen).
-  if ((hash === '#/onboarding' || hash === '#/add-screen') && isAuthenticated()) {
+  // QA pass 7 verify7-4: #/add-screen?replaces=<id> is "Pair a player" on a waiting imported screen.
+  const guideHash = hash.split('?')[0];
+  if ((hash === '#/onboarding' || guideHash === '#/add-screen') && isAuthenticated()) {
     // A view-only member cannot add a screen; Simple view does not offer it, so a stray link goes home.
-    if (hash === '#/add-screen' && !simpleHome.simpleCanChange(getCurrentUser())) { window.location.hash = '#/'; return; }
+    if (guideHash === '#/add-screen' && !simpleHome.simpleCanChange(getCurrentUser())) { window.location.hash = '#/'; return; }
     simpleHome.removeBackBar();
     sidebar.style.display = 'none';
     if (mainWrapper) mainWrapper.style.marginLeft = '0';
     currentView = onboarding;
-    onboarding.render(app, { mode: hash === '#/add-screen' ? 'add' : 'first' });
+    const replaces = guideHash === '#/add-screen' ? (new URLSearchParams(hash.split('?')[1] || '').get('replaces') || null) : null;
+    onboarding.render(app, { mode: guideHash === '#/add-screen' ? 'add' : 'first', replaces });
     return;
   }
 

@@ -111,4 +111,53 @@ describe('web player: proof of play on a multi-zone layout (QA fresh-4)', { skip
       assert.deepEqual(page.errors, [], 'the player never threw');
     } finally { await ctx.close(); }
   });
+
+  // QA pass 7 verify7-3: when the alert clears back into a CAMPAIGN, startCampaign takes the stage
+  // without reaching playCurrentItem or renderZones, so the alert's row stayed open until the next
+  // fullscreen row (or the 1 h stranded sweep). The layout step is long here, so only the player's
+  // own play_end can close the row within the wait below.
+  test('an alert that cuts into a campaign closes its row with the time it was up', async () => {
+    const L = await srv.api('POST', '/layouts', { name: 'Parents evening', zones: [
+      { name: 'Main', x_percent: 0, y_percent: 0, width_percent: 70, height_percent: 100 },
+      { name: 'Side', x_percent: 70, y_percent: 0, width_percent: 30, height_percent: 100 },
+    ] });
+    const zid = (n) => L.zones.find((z) => z.name === n).id;
+    const [main, side, welcome] = await Promise.all([pic('blue', [0, 0, 200]), pic('grey', [50, 50, 50]), pic('olive', [90, 90, 0])]);
+    const d = await srv.webPlayerDisplay('Room 101');
+    const camp = await srv.api('POST', '/playlists', { name: 'Campaign' });
+    const add = (body) => srv.api('POST', `/playlists/${camp.id}/items`, body);
+    await add({ layout_ref_id: L.id, duration_sec: 60 });
+    await add({ content_id: main.id, zone_id: zid('Main'), duration_sec: 60 });
+    await add({ content_id: side.id, zone_id: zid('Side'), duration_sec: 60 });
+    await add({ content_id: welcome.id, duration_sec: 4 });
+    await srv.api('POST', `/playlists/${camp.id}/publish`);
+    await srv.api('POST', `/playlists/${camp.id}/assign`, { device_id: d.id });
+
+    const plays = async () => {
+      const r = await srv.api('GET', `/reports/plays?device_id=${d.id}&limit=500`);
+      return Array.isArray(r) ? r : (r.plays || r.rows || []);
+    };
+    const ctx = await browser.createBrowserContext();
+    try {
+      const page = await playerPage(ctx);
+      await page.goto(`${srv.base}/player?k=${encodeURIComponent(d.key)}`, { waitUntil: 'domcontentloaded' });
+      const playing = await waitFor(async () => (await plays()).some((p) => p.zone_id === zid('Main')), 30000, 500);
+      assert.ok(playing, 'the campaign layout step plays: ' + JSON.stringify((await plays()).map((p) => [p.zone_id, p.content_name])));
+
+      await srv.api('POST', '/automation/emergency/raise', { headline: 'Drill', message: 'Leave now' });
+      const alertRow = await waitFor(async () => (await plays()).find((p) => !p.zone_id && /emergency/i.test(p.content_name || '')), 20000, 500);
+      assert.ok(alertRow, 'the alert was recorded');
+      await new Promise((r) => setTimeout(r, 3000));
+      await srv.api('POST', '/automation/emergency/end', {});
+      const ended = Math.floor(Date.now() / 1000);
+      const closed = await waitFor(async () => {
+        const r = (await plays()).find((p) => p.id === alertRow.id);
+        return r && r.ended_at ? r : null;
+      }, 8000, 250);
+      assert.ok(closed, 'the alert row is closed as soon as the campaign takes the stage again: ' + JSON.stringify((await plays()).slice(0, 8).map((p) => [p.zone_id, p.content_name, p.started_at, p.ended_at])));
+      assert.ok(closed.ended_at <= ended + 6, `closed by the player, not by a later row (${closed.ended_at - ended} s after the end)`);
+      assert.ok(closed.duration_sec >= 2 && closed.duration_sec <= 9, `credited with the time it was up (${closed.duration_sec} s)`);
+      assert.deepEqual(page.errors, [], 'the player never threw');
+    } finally { await ctx.close(); }
+  });
 });
