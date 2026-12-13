@@ -67,7 +67,7 @@ function harness() {
   const run = (env = {}, args = ['node', 'server.js']) => {
     const r = spawnSync('sh', [ENTRYPOINT, ...args], {
       encoding: 'utf8',
-      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: '/root', DATA_DIR: data, ...env },
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: '/root', DATA_DIR: data, ...(T === 1001 ? {} : { ST_UID: String(T), ST_GID: String(T) }), ...env },
     });
     const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
     fs.rmSync(log, { force: true });
@@ -77,15 +77,21 @@ function harness() {
 }
 
 const me = linux ? { uid: process.getuid(), gid: process.getgid() } : null;
+// The uid the "as root" tests expect the server to run as. The temporary volume is owned by whoever
+// runs the test, and GitHub's runner user IS uid 1001, the image's default, so there the volume would
+// already look right. Then target another uid (ST_UID/ST_GID, passed by the harness) to keep it
+// "owned by someone else".
+const T = me && me.uid === 1001 ? 4242 : 1001;
 
 test('as root, a volume owned by someone else is re-owned recursively, then the server runs as 1001', { skip: !linux }, (t) => {
   const h = harness(); t.after(h.cleanup);
+  const id = T;
   const r = h.run();
   assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.calls.includes(`chown -h 1001:1001 ${h.data}`), r.calls.join('\n'));
-  assert.ok(r.calls.includes(`chown -R -h 1001:1001 ${h.data}`), 'the whole tree, once, with -h (links are not followed)');
+  assert.ok(r.calls.includes(`chown -h ${id}:${id} ${h.data}`), r.calls.join('\n'));
+  assert.ok(r.calls.includes(`chown -R -h ${id}:${id} ${h.data}`), 'the whole tree, once, with -h (links are not followed)');
   const sp = r.calls.find((c) => c.startsWith('setpriv '));
-  assert.equal(sp, 'setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs -- node server.js HOME=' + (fs.existsSync('/home/screentinker') ? '/home/screentinker' : '/tmp'));
+  assert.equal(sp, `setpriv --reuid=${id} --regid=${id} --clear-groups --no-new-privs -- node server.js HOME=` + (fs.existsSync('/home/screentinker') ? '/home/screentinker' : '/tmp'));
   assert.match(r.stderr, /re-owning/);
 });
 
@@ -127,7 +133,7 @@ test('a directory override that is a symlink is skipped, and the recursive chown
   const r = h.run({ UPLOADS_DIR: path.join(h.dir, 'uploads-link') });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!r.calls.some((c) => c.includes('uploads-link') || c.includes(elsewhere)), r.calls.join('\n'));
-  assert.ok(r.calls.includes(`chown -R -h 1001:1001 ${h.data}`));
+  assert.ok(r.calls.includes(`chown -R -h ${T}:${T} ${h.data}`));
 });
 
 test('a filesystem that refuses chown at the top is not walked', { skip: !linux }, (t) => {
@@ -135,7 +141,7 @@ test('a filesystem that refuses chown at the top is not walked', { skip: !linux 
   fs.writeFileSync(path.join(h.dir, 'bin', 'chown'), `#!/bin/sh\nprintf 'chown %s\\n' "$*" >> "${path.join(h.dir, 'calls.log')}"\nexit 1\n`, { mode: 0o755 });
   const r = h.run();
   assert.equal(r.status, 0, 'never fails the start');
-  assert.deepEqual(r.calls.filter((c) => c.startsWith('chown')), [`chown -h 1001:1001 ${h.data}`]);
+  assert.deepEqual(r.calls.filter((c) => c.startsWith('chown')), [`chown -h ${T}:${T} ${h.data}`]);
   assert.match(r.stderr, /refuses chown/);
   assert.ok(r.calls.some((c) => c.startsWith('setpriv ')));
 });
