@@ -46,7 +46,21 @@ function utcCandidatesForLocal(clock, y, mo, day, min) {
   return [...candidates];
 }
 
+/*
+ * A schedule pinned to its own zone (lib/device-timezone pinnedScheduleTz) changes state on that
+ * zone's wall clock, not the screen's: its edges are found on its own clock as well. Every edge
+ * minute is tried on every clock; an extra candidate only costs one evaluation.
+ */
 function transitionCandidates(schedules, clock, start, end) {
+  const { pinnedScheduleTz } = require('./device-timezone');
+  const { makeClock } = require('./local-clock');
+  const zones = new Set((schedules || []).map(pinnedScheduleTz).filter(Boolean));
+  const out = new Set(clockCandidates(schedules, clock, start, end));
+  for (const z of zones) for (const c of clockCandidates(schedules, makeClock(z), start, end)) out.add(c);
+  return [...out].sort((a, b) => a - b);
+}
+
+function clockCandidates(schedules, clock, start, end) {
   const first = clock(start);
   if (!first) return [];
   const edges = new Set([0]);
@@ -96,7 +110,7 @@ function build({ schedules, timezone, now = Date.now(), horizonMs = DEFAULT_HORI
   }
   const candidates = schedules || [];
   const select = useLocalParts
-    ? (ms) => pickAt(candidates, clock(ms), timezone)
+    ? (ms) => pickAt(candidates, clock(ms), timezone, ms)
     : (ms) => pick(candidates, new Date(ms), timezone);
   const start = Number(now);
   const end = start + Math.max(MINUTE_MS, Math.min(Number(horizonMs) || DEFAULT_HORIZON_MS, DEFAULT_HORIZON_MS));

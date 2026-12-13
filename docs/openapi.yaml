@@ -2440,12 +2440,24 @@ components:
           type: string
         start_time:
           type: string
-          description: Wall clock in the schedule's timezone, "YYYY-MM-DDTHH:MM".
+          description: >-
+            Wall clock, "YYYY-MM-DDTHH:MM": the screen's local time, or the schedule's own timezone when
+            timezone_explicit is 1.
         end_time:
           type: string
           description: Same format as start_time.
         timezone:
           type: string
+          description: >-
+            With timezone_explicit 1: the IANA zone start_time and end_time are wall clock in. Otherwise a
+            label only (the target's zone when the schedule was created, else "UTC"): the times follow each
+            screen's own timezone, or the server's clock for a screen with none.
+        timezone_explicit:
+          type: integer
+          enum:
+            - 0
+            - 1
+          description: 1 when a caller sent a timezone other than "UTC", pinning the times to it.
         recurrence:
           type:
             - string
@@ -2727,12 +2739,12 @@ components:
           type:
             - string
             - 'null'
-          description: YYYY-MM-DD, or null for no lower bound.
+          description: A real date, YYYY-MM-DD, or null for no lower bound.
         end_date:
           type:
             - string
             - 'null'
-          description: YYYY-MM-DD, or null for no upper bound.
+          description: A real date, YYYY-MM-DD, on or after start_date, or null for no upper bound.
     SmartRules:
       type: object
       description: 'A smart playlist''s rule set: the playlist plays the workspace content that matches.'
@@ -14368,7 +14380,8 @@ paths:
           description: >-
             In use, not deleted: inside another playlist or a layout zone of another playlist (`used_by` lists
             their names), a kiosk's attract playlist (ATTRACT_PLAYLIST_IN_USE), a zone override on screens or
-            groups (ZONE_OVERRIDE_IN_USE, `used_by` names them), or a head office playlist assigned somewhere
+            groups (ZONE_OVERRIDE_IN_USE, `used_by` names them), a schedule's playlist (SCHEDULE_IN_USE,
+            `used_by` lists the schedules and their targets), or a head office playlist assigned somewhere
             (CORPORATE_MANDATED).
           content:
             application/json:
@@ -14567,9 +14580,10 @@ paths:
                 duration_sec:
                   type: integer
                   minimum: 0
+                  maximum: 86400
                   description: >-
                     Omitted: video content uses its own length (rounded up), anything else 10s. 0 is kept only
-                    for live streams.
+                    for live streams. Over 86400 is a 400.
                 play_to_end:
                   type: boolean
                   description: 'YouTube items only; ignored otherwise. Omitted: on for YouTube.'
@@ -14640,7 +14654,8 @@ paths:
                   type: integer
                 duration_sec:
                   type: integer
-                  description: At least 1; 0 is allowed for live streams.
+                  maximum: 86400
+                  description: Whole seconds, 1 to 86400; 0 is allowed for live streams. Anything else is a 400.
                 zone_id:
                   type:
                     - string
@@ -15006,8 +15021,10 @@ paths:
         - playlists
       summary: Reorder playlist items
       description: >-
-        sort_order is set to each id's index in `order`. Ids not in this playlist are ignored. Requires scope:
-        write.
+        sort_order is set to each id's index in `order`, which must list every item of the playlist exactly
+        once. Item ids change when a draft is discarded, so ids that are not this playlist's now are a 409
+        (reload the playlist). An order identical to the current one changes nothing and leaves the
+        playlist's status alone. Requires scope: write.
       x-required-scope: write
       parameters:
         - name: id
@@ -15038,7 +15055,9 @@ paths:
                 items:
                   $ref: '#/components/schemas/PlaylistItem'
         '400':
-          description: order is not an array.
+          description: >-
+            order is not an array of integer ids, lists an id twice, or leaves out some of the playlist's
+            items (`missing_ids`).
           content:
             application/json:
               schema:
@@ -15058,6 +15077,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            STALE_ITEM_IDS: some ids are not items of this playlist now (`unknown_ids`; `current_ids` lists
+            the ones that are), for example after a Discard. Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /playlists/{id}/items/selection:
     post:
       tags:
@@ -15065,7 +15092,7 @@ paths:
       summary: Apply one action to many items
       description: >-
         One transaction over up to 500 items already in the playlist (`ids`), or, for `paste`, up to 500 new
-        items (`items`). Per action: duration (duration_sec, nested rows skipped), play_window (play_from /
+        items (`items`). Per action: duration (duration_sec, whole seconds 1 to 86400, nested rows skipped), play_window (play_from /
         play_until), enabled / log_play / mute (enabled / log_play / muted), fit_mode, schedules (blocks,
         replaces each item's blocks), play_when, weight, play_to_end and transparent_bg (only the items they
         apply to change; the rest are counted in `skipped`), transition (widget_id of a transition widget,
@@ -16541,9 +16568,10 @@ paths:
                   type: string
                   example: 2026-07-28T09:00
                   description: >-
-                    Wall clock in the schedule's timezone, "YYYY-MM-DDTHH:MM". A time sent with Z or an offset
-                    is converted to wall clock in the schedule's timezone; with no zone to convert to it is
-                    refused with 400.
+                    Wall clock, "YYYY-MM-DDTHH:MM": the screen's local time (what the dashboard shows and
+                    sends), or the time in `timezone` when one is sent. A time sent with Z or an offset is
+                    converted to wall clock in `timezone`, else the target's zone; with no zone to convert to
+                    it is refused with 400.
                 end_time:
                   type: string
                   example: 2026-07-28T17:00
@@ -16554,10 +16582,13 @@ paths:
                 timezone:
                   type: string
                   description: >-
-                    IANA zone. Omitted: the target screen's (or group/wall leader's, else the oldest member's,
-                    else the workspace's) zone. When none of them has one, times are kept as wall-clock times,
-                    and a start_time or end_time sent with Z or an offset is a 400 (there is no zone to convert
-                    it into): send the local time, or set timezone.
+                    IANA zone the times are wall clock in, for every screen of the target whatever its own
+                    zone (stored with timezone_explicit 1). Omitted, empty or "UTC": the times are each
+                    screen's local time (the server's clock for a screen that reports no zone), and the
+                    target screen's (or group/wall leader's, else the oldest member's, else the workspace's)
+                    zone, else "UTC", is stored as a label. An unknown zone is a 400. When no zone is known
+                    at all, a start_time or end_time sent with Z or an offset is a 400 (there is no zone to
+                    convert it into): send the local time, or set timezone.
                 recurrence:
                   type:
                     - string
@@ -16572,7 +16603,7 @@ paths:
                 priority:
                   type: integer
                   default: 0
-                  description: Higher wins when schedules overlap.
+                  description: Higher wins when schedules overlap. An integer (or a string of digits); anything else is a 400.
                 color:
                   type: string
                   default: '#3B82F6'
@@ -16596,8 +16627,8 @@ paths:
                         type: integer
         '400':
           description: >-
-            Missing times, no target or more than one, an end before the start, or a time with Z/an offset and
-            no timezone to convert it to.
+            Missing times, no target or more than one, an end before the start, a time with Z/an offset and
+            no timezone to convert it to, an unknown timezone, or a priority that is not an integer.
           content:
             application/json:
               schema:
@@ -16684,9 +16715,10 @@ paths:
                   type: string
                   example: 2026-07-28T09:00
                   description: >-
-                    Wall clock in the schedule's timezone, "YYYY-MM-DDTHH:MM". A time sent with Z or an offset
-                    is converted to wall clock in the schedule's timezone; with no zone to convert to it is
-                    refused with 400.
+                    Wall clock, "YYYY-MM-DDTHH:MM": the screen's local time (what the dashboard shows and
+                    sends), or the time in `timezone` when one is sent. A time sent with Z or an offset is
+                    converted to wall clock in `timezone`, else the target's zone; with no zone to convert to
+                    it is refused with 400.
                 end_time:
                   type: string
                   example: 2026-07-28T17:00
@@ -16708,19 +16740,26 @@ paths:
                 priority:
                   type: integer
                   default: 0
-                  description: Higher wins when schedules overlap.
+                  description: Higher wins when schedules overlap. An integer (or a string of digits); anything else is a 400.
                 color:
                   type: string
                   default: '#3B82F6'
                   description: Calendar colour.
                 enabled:
-                  type: integer
-                  enum:
-                    - 0
-                    - 1
+                  description: 1 or true runs the schedule, 0 or false pauses it. Anything else is a 400.
+                  oneOf:
+                    - type: integer
+                      enum:
+                        - 0
+                        - 1
+                    - type: boolean
                 timezone:
-                  type: string
-                  description: IANA zone.
+                  type:
+                    - string
+                    - 'null'
+                  description: >-
+                    An IANA zone pins the times to it, as on create. null, empty or "UTC" unpins them: they
+                    are the screen's local time again. Not sent: unchanged. An unknown zone is a 400.
       responses:
         '200':
           description: 'Updated schedule; `approval_pending: true` when its generated playlist waits for review.'
@@ -16734,7 +16773,7 @@ paths:
                       approval_pending:
                         type: boolean
         '400':
-          description: No target or more than one, an end before the start, or a time that cannot be converted.
+          description: No target or more than one, an end before the start, a time that cannot be converted, an unknown timezone, or an enabled or priority of the wrong type.
           content:
             application/json:
               schema:

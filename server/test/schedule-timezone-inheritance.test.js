@@ -181,3 +181,36 @@ test('a time with an offset is refused when no zone can be determined', async ()
   assert.match(put.body.error, /YYYY-MM-DDTHH:MM/);
   assert.equal(db.prepare('SELECT end_time FROM schedules WHERE id = ?').pluck().get(ok.body.id), '2026-07-28T17:00:00');
 });
+
+// QA qa-content-2: only a zone the caller SENT pins the times to it (services/scheduler.js reads
+// timezone_explicit); the inherited one is a label and the screen's clock still runs the schedule.
+test('a sent zone pins the schedule; an inherited one or "UTC" does not; an unknown one is a 400', async () => {
+  const tokyo = mkDevice('Pin test', null, 'Asia/Tokyo');
+  const inherited = await createSchedule({ device_id: tokyo });
+  assert.equal(inherited.body.timezone, 'Asia/Tokyo');
+  assert.equal(inherited.body.timezone_explicit, 0, 'a label, not a pin');
+
+  const utc = await createSchedule({ device_id: tokyo, timezone: 'UTC' });
+  assert.equal(utc.status, 201, JSON.stringify(utc.body));
+  assert.equal(utc.body.timezone_explicit, 0, "'UTC' means unset, the screen's clock");
+
+  const paris = await createSchedule({ device_id: tokyo, timezone: 'Europe/Paris' });
+  assert.equal(paris.body.timezone, 'Europe/Paris');
+  assert.equal(paris.body.timezone_explicit, 1);
+
+  const bad = await createSchedule({ device_id: tokyo, timezone: 'Mars/Olympus' });
+  assert.equal(bad.status, 400, JSON.stringify(bad.body));
+  assert.match(bad.body.error, /timezone/);
+
+  // PUT: an edit that does not send a zone keeps the pin; null unpins; a zone pins.
+  const keep = await jfetch(`/api/schedules/${paris.body.id}`, { method: 'PUT', headers: auth(), body: JSON.stringify({ title: 'x' }) });
+  assert.equal(keep.body.timezone_explicit, 1);
+  const unpin = await jfetch(`/api/schedules/${paris.body.id}`, { method: 'PUT', headers: auth(), body: JSON.stringify({ timezone: null }) });
+  assert.equal(unpin.status, 200, JSON.stringify(unpin.body));
+  assert.equal(unpin.body.timezone_explicit, 0);
+  const pin = await jfetch(`/api/schedules/${inherited.body.id}`, { method: 'PUT', headers: auth(), body: JSON.stringify({ timezone: 'America/Chicago' }) });
+  assert.equal(pin.body.timezone, 'America/Chicago');
+  assert.equal(pin.body.timezone_explicit, 1);
+  const badPut = await jfetch(`/api/schedules/${inherited.body.id}`, { method: 'PUT', headers: auth(), body: JSON.stringify({ timezone: 42 }) });
+  assert.equal(badPut.status, 400);
+});
