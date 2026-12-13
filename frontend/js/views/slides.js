@@ -5,7 +5,7 @@ import { showToast } from '../components/toast.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { enhanceFolderSelect } from '../components/folder-select.js';
 import { t, tn } from '../i18n.js';
-import { confirmDialog, promptDialog } from '../components/library/dialog.js';
+import { confirmDialog, promptDialog, openDialog } from '../components/library/dialog.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
 import { mountHostedPicker } from '../components/ai-hosted-picker.js';
 import { confirmAccessibility } from '../components/accessibility.js';
@@ -3626,13 +3626,56 @@ function renderStatus(container) {
       </ul></div>` : '';
 }
 
+/*
+ * QA pass 5 fresh-5: someone else saved this deck since it was opened here (the server answered
+ * 409 DECK_CHANGED). Resolves 'reload' (load their version, dropping the edits made here),
+ * 'overwrite' (save this version over theirs) or null (do nothing yet).
+ */
+function askDeckConflict() {
+  return new Promise((resolve) => {
+    let answer = null;
+    const d = openDialog({
+      title: t('slides.editor.conflict_title'),
+      size: 'sm',
+      html: `<div class="lib-confirm-text"><p class="lib-dialog-message">${esc(t('slides.editor.conflict_body'))}</p></div>
+        <div class="lib-dialog-actions">
+          <button type="button" class="btn btn-secondary" data-cancel>${esc(t('common.cancel'))}</button>
+          <button type="button" class="btn btn-secondary" data-overwrite>${esc(t('slides.editor.conflict_overwrite'))}</button>
+          <button type="button" class="btn btn-primary" data-reload>${esc(t('slides.editor.conflict_reload'))}</button>
+        </div>`,
+      initialFocus: '[data-reload]',
+      onRequestClose: () => { resolve(answer); return true; },
+    });
+    d.root.querySelector('[data-cancel]').addEventListener('click', () => d.requestClose('cancel'));
+    d.root.querySelector('[data-overwrite]').addEventListener('click', () => { answer = 'overwrite'; d.requestClose('confirm'); });
+    d.root.querySelector('[data-reload]').addEventListener('click', () => { answer = 'reload'; d.requestClose('confirm'); });
+  });
+}
+
 async function save(container) {
   if (state.saving) return;
   state.saving = true;
   try {
     const d = state.deck;
     const sent = snapshot();
-    const fresh = await api.put(`/slide-decks/${d.id}`, { name: d.name, doc: d.doc });
+    let fresh;
+    try {
+      // base_revision: the version this editor loaded. A newer one on the server is a 409.
+      fresh = await api.put(`/slide-decks/${d.id}`, { name: d.name, doc: d.doc, base_revision: d.revision || 0 });
+    } catch (e) {
+      if (!(e && e.status === 409 && e.code === 'DECK_CHANGED')) throw e;
+      const choice = await askDeckConflict();
+      if (choice === 'reload') {
+        state.deck = await api.get(`/slide-decks/${d.id}`);
+        state.dirty = false;
+        undoHistory.reset(snapshot());
+        paintAll(container);
+        showToast(t('slides.editor.conflict_reloaded'), 'info');
+        return;
+      }
+      if (choice !== 'overwrite') return;
+      fresh = await api.put(`/slide-decks/${d.id}`, { name: d.name, doc: d.doc, base_revision: e.body && Number.isInteger(e.body.revision) ? e.body.revision : 0 });
+    }
     /*
      * ⚠️ EDITED WHILE THE SAVE WAS IN FLIGHT — or mid-drag when it landed: keep the editor's own
      * document. Swapping in the server's copy here would throw the newer edit away, and a drag in
@@ -3642,7 +3685,7 @@ async function save(container) {
       state.deck = { ...fresh, name: d.name, doc: d.doc };
       renderStatus(container);
       showToast(t('slides.editor.saved'), 'success');
-      return;
+      return true;
     }
     state.deck = fresh; state.dirty = false;
     // What the server stored is now the current state, not an edit to undo.
@@ -3650,13 +3693,15 @@ async function save(container) {
     paintAll(container);
     showToast(t('slides.editor.saved'), 'success');
     pollDsImages(container);
+    return true;
   } catch (e) {
     showToast(e.message || t('slides.editor.save_failed'), 'error');
   } finally { state.saving = false; }
 }
 
 async function publish(container) {
-  if (state.dirty) await save(container);
+  // A save that did not go through (failed, or a conflict left unanswered) does not publish.
+  if (state.dirty && !(await save(container))) return;
   // 3.0 accessibility: list errors/warnings first, with "Publish anyway".
   if (!(await confirmAccessibility('slide_deck', state.deck.id))) return;
   try {

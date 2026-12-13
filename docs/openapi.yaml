@@ -3041,6 +3041,9 @@ components:
         updated_at:
           type: integer
           description: Unix seconds.
+        revision:
+          type: integer
+          description: Moves on at every save and publish. Send it back as `base_revision` when saving.
         doc:
           $ref: '#/components/schemas/DeckDocument'
         warnings:
@@ -17412,7 +17415,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SlideDeck'
         '400':
-          description: A deck needs a name.
+          description: A deck needs a name, or `base_revision` is not a whole number.
           content:
             application/json:
               schema:
@@ -17459,6 +17462,11 @@ paths:
         Warnings come back on every save so an editor can show a problem while somebody works,
         rather than refusing the change. Renaming a deck also renames its playlist, but only while
         that playlist still has the deck's old name.
+
+        Send `base_revision` (the `revision` you loaded) so a save never overwrites a newer version
+        silently: when someone else saved or published the deck since, the answer is 409
+        `DECK_CHANGED` with the current `revision`. To overwrite on purpose, save again with that
+        revision. Without `base_revision` the save is not checked.
       x-required-scope: write
       parameters:
         - name: id
@@ -17479,6 +17487,10 @@ paths:
                   description: Trimmed and cut to 120 characters; may not be empty.
                 doc:
                   $ref: '#/components/schemas/DeckDocument'
+                base_revision:
+                  type: integer
+                  minimum: 0
+                  description: The deck's `revision` when the editor loaded it.
       responses:
         '200':
           description: The saved deck.
@@ -17504,6 +17516,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: The deck changed since `base_revision` (code `DECK_CHANGED`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - DECK_CHANGED
+                  revision:
+                    type: integer
+                  updated_at:
+                    type: integer
     delete:
       tags:
         - slides
