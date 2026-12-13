@@ -164,8 +164,17 @@ const TAP_SCRIPT = `<script>
      keys (Back, its menus). */
   function taps(){ var l=document.querySelectorAll('[data-st-tap]'), o=[]; for(var i=0;i<l.length;i++){ var r=l[i].getBoundingClientRect(); if(r.width>0&&r.height>0) o.push(l[i]); } return o; }
   function centre(el){ var r=el.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2 }; }
-  function focusEl(el){ if(b.className.indexOf('st-keys')<0) b.className=(b.className?b.className+' ':'')+'st-keys'; try{ el.focus(); }catch(e){} }
-  function current(){ var a=document.activeElement; return a&&a.getAttribute&&a.getAttribute('data-st-tap')?a:null; }
+  /* The keyboard target is kept here as well as by real focus: newer Chrome ignores el.focus() inside a
+     cross-origin sandboxed frame the user has not interacted with, so activeElement stayed on the body
+     and the arrows lit the ring but never moved, and OK had nothing to open. st-kf marks the target
+     and draws the ring whether or not real focus followed. */
+  var kf=null;
+  function focusEl(el){ if(b.className.indexOf('st-keys')<0) b.className=(b.className?b.className+' ':'')+'st-keys';
+    if(kf&&kf!==el) kf.className=(' '+kf.className+' ').replace(' st-kf ',' ').replace(/^\s+|\s+$/g,'');
+    kf=el; if((' '+el.className+' ').indexOf(' st-kf ')<0) el.className=(el.className?el.className+' ':'')+'st-kf';
+    try{ el.focus(); }catch(e){} }
+  function current(){ var a=document.activeElement; if(a&&a.getAttribute&&a.getAttribute('data-st-tap')) return a;
+    return kf&&document.documentElement.contains(kf)?kf:null; }
   function nearest(from, dir, list){
     var c=centre(from), best=null, bestD=Infinity;
     for(var i=0;i<list.length;i++){

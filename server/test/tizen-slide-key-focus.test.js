@@ -85,7 +85,7 @@ ${BLOCK}
     assert.ok(await waitFor(() => at('w-home-a'), 5000), 'OK on page two went back');
     // Wait for each step instead of fixed pauses: on a CI runner the reloaded home slide could still
     // be loading, so keys sent on a timer were lost before its tap script was listening.
-    const focusedIn = (id) => { const fr = frameOf(id); return fr ? fr.evaluate(() => { const a = document.activeElement; return a && a.getAttribute('data-st-tap') ? a.textContent.trim() : null; }).catch(() => null) : null; };
+    const focusedIn = (id) => { const fr = frameOf(id); return fr ? fr.evaluate(() => { const a = document.activeElement; const t = a && a.getAttribute('data-st-tap') ? a : document.querySelector('[data-st-tap].st-kf'); return t ? t.textContent.trim() : null; }).catch(() => null) : null; };
     assert.ok(await waitFor(() => frameOf('w-home-a') && frameOf('w-home-a').evaluate(() => document.readyState === 'complete' && !!document.querySelector('[data-st-tap]')).catch(() => false), 5000), 'home A loaded again');
     await pause(300);   // its st:tap-ready reaches the player
     let last = null;

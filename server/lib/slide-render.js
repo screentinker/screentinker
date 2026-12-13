@@ -1943,7 +1943,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
   .e { position:absolute; }${hasTap ? `
   [data-st-tap] { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; outline:none; }
   /* Remote control (QA tv2-6): a ring on the focused element, only once the arrows are in use. */
-  body.st-keys [data-st-tap]:focus { outline:0.6vmin solid #3b82f6; outline-offset:0.4vmin; }` : ''}${hasVis ? `
+  body.st-keys [data-st-tap]:focus, body.st-keys [data-st-tap].st-kf { outline:0.6vmin solid #3b82f6; outline-offset:0.4vmin; }` : ''}${hasVis ? `
   /* An element whose "show when" does not hold right now (lib/slide-visibility.js). Each one
      with a condition sits on its own layer: Android 7's WebView (Chrome 53) left a black band
      where an element on the stage's layer was taken away, because it did not repaint what was

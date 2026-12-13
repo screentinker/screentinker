@@ -79,7 +79,7 @@ describe('remote keys and two interactive slides in two zones', { skip: SKIP }, 
       }, 40000);
       assert.ok(ready, `both zones show their home slide: ${JSON.stringify(await zones())}`);
       await new Promise((r) => setTimeout(r, 800));   // the frames' load, and their st:tap-ready
-      const focusedIn = (id) => { const fr = frameOf(id); return fr ? fr.evaluate(() => { const a = document.activeElement; return a && a.getAttribute('data-st-tap') ? a.textContent.trim() : null; }).catch(() => null) : null; };
+      const focusedIn = (id) => { const fr = frameOf(id); return fr ? fr.evaluate(() => { const a = document.activeElement; const t = a && a.getAttribute('data-st-tap') ? a : document.querySelector('[data-st-tap].st-kf'); return t ? t.textContent.trim() : null; }).catch(() => null) : null; };
 
       // One OK with nothing focused: ONE zone (the main one, here the larger Left) opens its first target.
       await page.keyboard.press('Enter');
