@@ -24,6 +24,7 @@ router.use(require('../lib/backstop-limiter'));
 const { db } = require('../db/database');
 const pa = require('../lib/page-access');
 const { canAdmin } = require('../lib/permissions');
+const { asText, errorBody } = require('../lib/api-errors');
 const { logActivity, getClientIp } = require('../services/activity');
 
 const MAX_GROUPS = 100;
@@ -72,8 +73,11 @@ function readBody(req, res, { creating }) {
   const b = req.body || {};
   const fields = {};
   if (b.name !== undefined || creating) {
-    const name = typeof b.name === 'string' ? b.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim() : '';
-    if (!name || name.length > pa.NAME_MAX) { res.status(400).json({ error: `name is required (at most ${pa.NAME_MAX} characters)` }); return null; }
+    // QA pass 7 verify7-5: an object or list is "name must be text", not "name is required", and
+    // both answers name the field (asText: a string, or a number taken as its digits).
+    if (b.name !== undefined && b.name !== null && asText(b.name) === null) { res.status(400).json(errorBody('name must be text', 'name')); return null; }
+    const name = b.name == null ? '' : asText(b.name).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+    if (!name || name.length > pa.NAME_MAX) { res.status(400).json(errorBody(`name is required (at most ${pa.NAME_MAX} characters)`, 'name')); return null; }
     fields.name = name;
   }
   if (b.description !== undefined) {

@@ -112,6 +112,28 @@ test('validation: typos, malformed plugin ids and outsiders are refused', async 
   assert.equal(db.prepare('SELECT COUNT(*) n FROM member_groups').get().n, 0);
 });
 
+test('verify7-5: a name that is not text is refused as such, with field, on create and update', async () => {
+  const post = (b) => api('POST', '/api/member-groups', b, ownerJwt, wsA);
+  for (const name of [{ a: 1 }, ['x', 'y'], true]) {
+    const r = await post({ name });
+    assert.equal(r.status, 400, JSON.stringify(name));
+    assert.deepEqual(r.body, { error: 'name must be text', field: 'name' });
+  }
+  const missing = await post({ name: '   ' });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.field, 'name');
+  assert.match(missing.body.error, /^name is required/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM member_groups').get().n, 0, 'nothing is stored');
+  const g = await post({ name: 'Front desk' });
+  assert.equal(g.status, 201, JSON.stringify(g.body));
+  const id = g.body.id || (g.body.group && g.body.group.id);
+  const put = await api('PUT', `/api/member-groups/${id}`, { name: { a: 1 } }, ownerJwt, wsA);
+  assert.equal(put.status, 400);
+  assert.deepEqual(put.body, { error: 'name must be text', field: 'name' });
+  assert.equal(db.prepare('SELECT name FROM member_groups WHERE id = ?').get(id).name, 'Front desk');
+  assert.equal((await api('DELETE', `/api/member-groups/${id}`, null, ownerJwt, wsA)).status < 300, true);
+});
+
 test('a group hides pages: /me lists them, the page API answers 404, and only for its members', async () => {
   const made = await api('POST', '/api/member-groups', {
     name: 'Info desk', description: 'content only', member_ids: [editorId],
