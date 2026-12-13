@@ -251,6 +251,14 @@ came back with its headline, photo and a 24 MB background clip playing and loopi
 panel, and not on 4.0 (no storage API there, by design). Not yet: skipping a slide offline while something
 is missing (Android's `OfflineGate`), and clips over 32 MB stay on the network.
 
+**A clip that cannot load offline, Tizen (QA devices-p5-3).** A 4.0 panel holds no media (above), and
+an unreachable `src` raises no media error there, so a playlist video during an outage stayed black
+for its length plus the 5 s net. While the socket is down, a full-screen `<video>` that shows no
+progress for 5 s (no movement of `currentTime`, no new `readyState` high, no more buffered) is now
+skipped like any item that cannot play (`PlaylistPlayer._armVideoStallGuard`, the web player's
+`armVideoStallWatchdog` idea with an offline-only limit). Online, and for a held clip that plays,
+nothing changes. vm test `tizen-video-offline-stall.test.js`; not run on a TV emulator.
+
 **Slide fonts on the web player (#972).** The page survives in the browser's HTTP cache and the media
 comes over `postMessage` (#948), but a framed slide's fonts never did: Chrome keys the HTTP cache by the
 requesting frame's origin too, and the slide's opaque origin is new on every load, so its `/fonts`

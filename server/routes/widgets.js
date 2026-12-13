@@ -997,6 +997,7 @@ function renderWidgetHtml(type, config, opts = {}) {
       clockTimezone: opts.clockTimezone,
       language: opts.language,   // interactive slides: the Back bar in the screen's language
       homeIdle: opts.homeIdle,   // QA devices-2: a linked page keeps its home slide's idle time
+      keysOpened: opts.keysOpened,   // QA devices-p5-2: opened from the remote
     });
     default: {
       const plugin = pluginRegistry.getWidget(type);
@@ -1379,6 +1380,8 @@ router.get('/:id/render', (req, res) => {
     language: widget.widget_type === 'slide' ? screenLang(req.query.device, widget.workspace_id) : null,
     // ...and a page opened from one keeps the home slide's idle time (QA devices-2, lib/slide-tap.js homeIdle).
     homeIdle: widget.widget_type === 'slide' ? require('../lib/slide-tap').homeIdle(req.query) : null,
+    // ...and one opened by OK on the remote rings its first target (QA devices-p5-2, keysOpened).
+    keysOpened: widget.widget_type === 'slide' && require('../lib/slide-tap').keysOpened(req.query),
   }));
 });
 

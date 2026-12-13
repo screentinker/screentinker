@@ -1212,6 +1212,45 @@ PlaylistPlayer.prototype.renderHold = function (item, single) {
   if (!single) this.schedule(Math.max(1, Number(item.duration_sec) || 10) * 1000);
 };
 
+/*
+ * QA devices-p5-3: a clip that cannot load while the server is unreachable is skipped within a few
+ * seconds. Tizen 4.0 has no offline media cache (js/media-cache.js), and an unreachable src raises no
+ * media error there, so the screen stayed black for the clip's length plus the 5 s net. Like the web
+ * player's armVideoStallWatchdog (#1210) this watches for PROGRESS, not a deadline: a moving
+ * currentTime, a new high in readyState or more buffered resets it. It only acts while the app says
+ * it is offline (isOffline, set by app.js from the socket), so a slow first load online keeps its net
+ * and a held copy that plays is never cut. Not on a wall follower (the leader moves it), and not while
+ * the app is suspended or hidden.
+ */
+PlaylistPlayer.prototype.VIDEO_OFFLINE_STALL_MS = 5000;
+PlaylistPlayer.prototype.VIDEO_STALL_POLL_MS = 1000;
+PlaylistPlayer.prototype.isOffline = function () { return false; };
+PlaylistPlayer.prototype._armVideoStallGuard = function (v, item) {
+  var self = this;
+  if (this._videoStallTimer) { clearInterval(this._videoStallTimer); this._videoStallTimer = null; }
+  if (this.wallFollower) return;
+  var lastT = Number(v.currentTime) || 0, maxRs = Number(v.readyState) || 0, maxBuf = -1, quietSince = Date.now();
+  var bufferedEnd = function () {
+    try { var b = v.buffered; return (b && b.length) ? b.end(b.length - 1) : 0; } catch (e) { return 0; }
+  };
+  var timer = setInterval(function () {
+    if (v.ended || self.currentVideoEl !== v || !v.parentNode || !(v.src || (v.getAttribute && v.getAttribute('src')))) {
+      clearInterval(timer); if (self._videoStallTimer === timer) self._videoStallTimer = null; return;
+    }
+    var now = Date.now(), t = Number(v.currentTime) || 0, rs = Number(v.readyState) || 0, buf = bufferedEnd();
+    var held = self._suspended || self.held || (typeof document !== 'undefined' && document.hidden);
+    if (t !== lastT || rs > maxRs || buf > maxBuf || held || !self.isOffline()) quietSince = now;
+    lastT = t; if (rs > maxRs) maxRs = rs; if (buf > maxBuf) maxBuf = buf;
+    if (now - quietSince < self.VIDEO_OFFLINE_STALL_MS) return;
+    clearInterval(timer); if (self._videoStallTimer === timer) self._videoStallTimer = null;
+    try { console.error('[media] video stalled offline (no progress for ' + Math.round((now - quietSince) / 1000)
+      + 's; readyState=' + rs + ' networkState=' + v.networkState + ') ' + (item && (item.content_id || item.remote_url) || '')); } catch (e) {}
+    try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+    self.skipSoon();
+  }, this.VIDEO_STALL_POLL_MS);
+  this._videoStallTimer = timer;
+};
+
 // Give a broken item ~2s then move on so the loop never wedges.
 PlaylistPlayer.prototype.skipSoon = function () {
   // A campaign step that cannot play ends after the same beat, so the campaign moves on.
@@ -1472,6 +1511,7 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
     v.onended = function () { if (!single || self._soloReleased) self.advance(); };
     v.onerror = function () { self.skipSoon(); };
     var p = v.play(); if (p && p.catch) p.catch(function () {});
+    self._armVideoStallGuard(v, item);                       // QA devices-p5-3: an unreachable clip offline
     if (!single || self._soloReleased) {
       if ((item.mime_type || '') === 'video/hls') {
         // Live HLS never ends: duration_sec is its dwell, 0 stays on the channel (renderVideo's rule).
@@ -1824,6 +1864,7 @@ PlaylistPlayer.prototype.renderVideo = function (item, single) {
   v.style.cssText = ''; // clear the offscreen-hide style if reused
   this.stage.appendChild(v);
   var p = v.play(); if (p && p.catch) p.catch(function () {});
+  this._armVideoStallGuard(v, item);   // QA devices-p5-3: skip a clip that cannot load while offline
   // Audio parity (#129): honor per-item mute. Warm-play stays muted so autoplay can't be blocked,
   // then apply the real state once playing (Tizen is a privileged app, so unmuted playback is fine).
   // Wall followers stay muted — only the audio leader is unmuted by the dashboard/remote.
