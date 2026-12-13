@@ -872,17 +872,23 @@
 
   // #125: log the panel's control surface at startup so the dashboard shows whether
   // fleet control is actually wired (backend "none" on web / consumer TV / unsigned).
+  // QA tv3-3: device:registered also answers the ~60 s re-register (FIX C), so post the lines
+  // only when they are new for this device: once per app start, again if a value changes.
+  var lastCapsReport = null;
   function reportCapabilities() {
     try {
       var caps = (window.STDeviceControl && STDeviceControl.capabilities)
         ? STDeviceControl.capabilities() : { backend: 'none', reboot: false, panel: false };
-      reportCmd('info', 'capabilities',
-        'fleet control backend=' + caps.backend + ' reboot=' + caps.reboot + ' panel=' + caps.panel);
+      var capsMsg = 'fleet control backend=' + caps.backend + ' reboot=' + caps.reboot + ' panel=' + caps.panel;
       // A3 observability: the keep-awake fix only actually holds the screen if these APIs resolve on the
       // TV's firmware/signing path. Surface their presence to the dashboard log so Bold can VERIFY on real
       // hardware whether keep-awake is real (vs a silent no-op) — the load-bearing check for the flap fix.
       var ka = 'keep-awake: setScreenSaver=' + !!(window.webapis && webapis.appcommon)
              + ' tizen.power=' + !!(window.tizen && tizen.power);
+      var key = deviceId + '\n' + capsMsg + '\n' + ka;
+      if (key === lastCapsReport) return;
+      lastCapsReport = key;
+      reportCmd('info', 'capabilities', capsMsg);
       reportCmd('info', 'keepawake', ka);
     } catch (e) {}
   }
@@ -893,6 +899,15 @@
   // back to a status card — the same shape as the web player's fallback — while images
   // (same-origin / CORS-ok) capture for real. This gives the dashboard a truthful frame
   // instead of a dead button.
+  // The name on the preview card, same rules as the web player's previewItemName (QA tv2-7,
+  // tv3-2): a widget or an alert card has no filename, and a stream address is never printed.
+  function previewItemName(item) {
+    if (!item) return '';
+    if (item.filename) return item.filename;
+    if (item.widget_name) return item.widget_name;
+    if (item.widget_type === 'cap_alert') return 'Emergency alert';
+    return item.widget_type || item.mime_type || 'content';
+  }
   function captureAndSend() {
     if (!socket || !socket.connected || !deviceId || !authenticated) return;
     var canvas = document.createElement('canvas');
@@ -927,10 +942,17 @@
       if (!captured) {
         ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, 960, 540);
         ctx.fillStyle = '#3b82f6'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('ScreenTinker (Tizen)', 480, 235);
+        ctx.fillText('ScreenTinker (Tizen)', 480, 225);
         ctx.fillStyle = '#94a3b8'; ctx.font = '16px sans-serif';
-        ctx.fillText('Live preview unavailable for video / YouTube on Tizen', 480, 280);
-        ctx.fillText(new Date().toLocaleTimeString(), 480, 312);
+        // QA tv3-2: name what is on screen (an alert card is not a video), as the web player does.
+        var cur = null;
+        try { cur = player.getCurrentItem(); } catch (e) {}
+        ctx.fillText(cur ? 'Playing: ' + previewItemName(cur) : 'No content', 480, 265);
+        ctx.fillText('Live preview unavailable for this item on Tizen', 480, 293);
+        // The screen's language, not the engine default (Korean on some engines; QA tv3-1).
+        var lang = (navigator.language || (navigator.languages && navigator.languages[0]) || 'en');
+        var stamp; try { stamp = new Date().toLocaleTimeString(lang); } catch (e) { stamp = new Date().toLocaleTimeString('en'); }
+        ctx.fillText(stamp, 480, 321);
       }
     } catch (e) {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 960, 540);

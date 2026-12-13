@@ -125,11 +125,14 @@ const TAP_SCRIPT = `<script>
     f.setAttribute('style','flex:1 1 auto;border:0;width:100%;background:#fff');
     overlay.appendChild(bar); overlay.appendChild(f); b.appendChild(overlay); arm();
   }
-  function activate(el){
+  /* QA tv3-4: a page opened from the remote focuses its first target, so the next OK works
+     without an arrow first. A short-lived mark in sessionStorage says the keys opened it. */
+  function keyNav(){ try{ sessionStorage.setItem('st_keys', String(Date.now())); }catch(e){} }
+  function activate(el, byKey){
     var a=el.getAttribute('data-st-tap'), to=el.getAttribute('data-st-to')||'';
     if(a==='url') openUrl(to);
-    else if(a==='slide'&&/^[A-Za-z0-9-]{1,64}$/.test(to)) location.href=slideUrl(to); // security-ok(url-sink): a fixed path plus an id held to [A-Za-z0-9-]{1,64}
-    else if(a==='back') goHome();
+    else if(a==='slide'&&/^[A-Za-z0-9-]{1,64}$/.test(to)){ if(byKey) keyNav(); location.href=slideUrl(to); } // security-ok(url-sink): a fixed path plus an id held to [A-Za-z0-9-]{1,64}
+    else if(a==='back'){ if(byKey&&home&&home!==self) keyNav(); goHome(); }
   }
   function onTap(ev){
     arm();
@@ -163,14 +166,21 @@ const TAP_SCRIPT = `<script>
     var list=taps(); if(!list.length) return false;
     var cur=current();
     if(kc>=37&&kc<=40){ arm(); var n=cur?nearest(cur, kc, list):list[0]; if(n) focusEl(n); else if(cur) focusEl(cur); return true; }
-    if(kc===13&&cur){ arm(); activate(cur); return true; }
+    /* OK with nothing focused yet (a fresh slide) opens the first target (QA tv3-4). */
+    if(kc===13){ arm(); var t=cur||list[0]; if(!cur) focusEl(t); activate(t, true); return true; }
     return false;
+  }
+  function restoreKeys(){
+    var at=0; try{ at=Number(sessionStorage.getItem('st_keys'))||0; if(at) sessionStorage.removeItem('st_keys'); }catch(e){}
+    if(!at||Date.now()-at>15000||current()) return;
+    var list=taps(); if(list.length) focusEl(list[0]);
   }
   document.addEventListener('click', onTap, true);
   document.addEventListener('touchstart', arm, true);
   document.addEventListener('keydown', function(ev){ if(onKey(ev.keyCode)&&ev.preventDefault) ev.preventDefault(); }, true);
   window.addEventListener('message', function(ev){ var d=ev.data; if(ev.source===window.parent&&d&&d.type==='st:key'&&typeof d.keyCode==='number') onKey(d.keyCode); });
   arm();
+  if(document.readyState==='complete') restoreKeys(); else window.addEventListener('load', restoreKeys);
 })();
 </script>`;
 
