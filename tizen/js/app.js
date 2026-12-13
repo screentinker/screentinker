@@ -250,6 +250,9 @@
   var heartbeatTimer = null;
   var beatCount = 0;
   var authenticated = false; // #118: true only between device:registered and disconnect/auth-error
+  // QA tv2-1: true while the server says this screen is not claimed yet. The pairing card stays up
+  // (a playlist-update must not swap it for the empty stage) until device:paired.
+  var awaitingClaim = false;
   var streamTimer = null;    // #120: dashboard preview streaming interval
   // feat/offline-cause-log: connectivity-report state. Track in-session disconnects so a reconnect can
   // tell the server WHY it was gone (local link lost vs server/upstream unreachable). A browser can't
@@ -386,7 +389,11 @@
       startHeartbeat();
       reportCapabilities(); // #125: surface the fleet-control backend to the dashboard
       pairLink = (data && data.pair_link) || null;   // #962
-      if (data.status === 'provisioning') showPairing();
+      // Unclaimed: 'provisioning' (first register, and since QA tv2-1 every reconnect of an unclaimed
+      // row), or a pair_link, which the server sends only while the row has no owner (an older server
+      // answered such a reconnect 'online', and a relaunched TV showed no code to claim).
+      awaitingClaim = data.status === 'provisioning' || !!pairLink;
+      if (awaitingClaim) showPairing();
       else drawPairQr();
     });
 
@@ -397,6 +404,7 @@
     socket.on('device:heartbeat-ack', function (d) { livenessConfirmed = true; if (d) ingestClockSample(d.server_ms, d.client_ms); });
 
     socket.on('device:paired', function () {
+      awaitingClaim = false;
       del(LS.code); clearToast(); show(elStage);
     });
 
@@ -1356,7 +1364,10 @@
       }
     } catch (e) { /* caching must never break the payload path */ }
     // If we have content + we're paired, make sure we're on the stage.
-    if (elPairing.classList.contains('hidden') === false) show(elStage);
+    // Not while the screen is unclaimed (QA tv2-1): the server sends a reconnecting unclaimed
+    // screen its (empty) playlist too, and that used to hide the code it needs to be paired.
+    if (awaitingClaim) { /* the pairing card stays up until device:paired */ }
+    else if (elPairing.classList.contains('hidden') === false) show(elStage);
     else if (elStage.classList.contains('hidden')) show(elStage);
 
     // default/standby content: the server resolves the device's fallback image and sends it top-level

@@ -99,12 +99,15 @@ test('an unpaired screen is sent the QR deep link for its code, on first registe
 
   const again = await register({ device_id: first.device_id, device_token: first.device_token, device_info: { app_version: 'test' } });
   assert.equal(again && again.pair_link && again.pair_link.url, `${APP_URL}/app#/pair?code=${code}`, 'reconnect while unpaired keeps the link');
+  // QA tv2-1: an unclaimed screen that reconnects is still provisioning (Tizen shows its code only then).
+  assert.equal(again.status, 'provisioning', 'reconnect while unclaimed answers provisioning');
 
   const paired = await srv.api('POST', '/provision/pair', { pairing_code: code, name: 'QR screen' });
   assert.equal(paired && paired.id, first.device_id, 'paired: ' + JSON.stringify(paired).slice(0, 200));
   const after = await register({ device_id: first.device_id, device_token: first.device_token, device_info: { app_version: 'test' } });
   assert.ok(after && after.device_id, 'reconnected after pairing');
   assert.equal(after.pair_link, undefined, 'a paired screen gets no pairing link');
+  assert.equal(after.status, 'online', 'a claimed screen reconnects online');
 });
 
 test('GET /api/pair-qr.png draws any well-formed code without looking it up, and refuses anything else', async () => {
@@ -137,6 +140,7 @@ test('server with ST_HIDE_PAIRING_QR=true omits pair_link, answers 404 on /api/p
     const again = await register({ device_id: first.device_id, device_token: first.device_token, device_info: { app_version: 'test' } }, hiddenSrv.base);
     assert.ok(again && again.device_id, 'reconnected');
     assert.equal(again.pair_link, undefined, 'no pair_link on reconnect while unpaired');
+    assert.equal(again.status, 'provisioning', 'unclaimed reconnect is provisioning without a QR link too');
 
     const png = await fetch(`${hiddenSrv.base}/api/pair-qr.png?code=${code}`);
     assert.equal(png.status, 404, '/api/pair-qr.png answers 404');
