@@ -1137,11 +1137,12 @@ async function handleImport(req, res) {
     // the state that was just written (items and zones included, since this runs after them).
     try { require('../lib/revisions').recordMissingIn(db, workspaceId, { userId, kind: 'import', label: 'workspace import' }, 'Imported'); } catch (e) { console.warn('[import] revisions:', e.message); }
 
-    // Import video walls
+    // Import video walls, into the importer's workspace like every other row here (without it the
+    // wall, and the schedules aimed at it, were invisible after an import).
     for (const w of (data.video_walls || [])) {
       const newId = uuid.v4();
       idMap.walls[w.id] = newId;
-      db.prepare(`INSERT INTO video_walls (id, user_id, name, grid_cols, grid_rows, bezel_h_mm, bezel_v_mm, screen_w_mm, screen_h_mm, sync_mode, content_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, w.name, w.grid_cols, w.grid_rows, w.bezel_h_mm || 0, w.bezel_v_mm || 0, w.screen_w_mm || 400, w.screen_h_mm || 225, w.sync_mode || 'leader', w.content_id ? (idMap.content[w.content_id] || null) : null, w.created_at || Math.floor(Date.now() / 1000));
+      db.prepare(`INSERT INTO video_walls (id, user_id, workspace_id, name, grid_cols, grid_rows, bezel_h_mm, bezel_v_mm, screen_w_mm, screen_h_mm, sync_mode, content_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId || null, w.name, w.grid_cols, w.grid_rows, w.bezel_h_mm || 0, w.bezel_v_mm || 0, w.screen_w_mm || 400, w.screen_h_mm || 225, w.sync_mode || 'leader', w.content_id ? (idMap.content[w.content_id] || null) : null, w.created_at || Math.floor(Date.now() / 1000));
       stats.video_walls++;
     }
     for (const wd of (data.video_wall_devices || [])) {
