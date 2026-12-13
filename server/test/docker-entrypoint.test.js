@@ -89,7 +89,11 @@ test('as root, a volume owned by someone else is re-owned recursively, then the 
   const r = h.run();
   assert.equal(r.status, 0, r.stderr);
   assert.ok(r.calls.includes(`chown -h ${id}:${id} ${h.data}`), r.calls.join('\n'));
-  assert.ok(r.calls.includes(`chown -R -h ${id}:${id} ${h.data}`), 'the whole tree, once, with -h (links are not followed)');
+  const chowns = r.calls.filter((c) => c.startsWith('chown'));
+  assert.ok(!chowns.some((c) => / -R /.test(c)), 'no chown -R: it would re-own hard links at any depth');
+  for (const p of ['db', 'db/remote_display.db', 'uploads/content', 'uploads/content/deep.mp4']) {
+    assert.ok(chowns.some((c) => c.startsWith(`chown -h ${id}:${id} `) && c.split(' ').includes(path.join(h.data, p))), `${p} re-owned, entry by entry:\n${chowns.join('\n')}`);
+  }
   const sp = r.calls.find((c) => c.startsWith('setpriv '));
   assert.equal(sp, `setpriv --reuid=${id} --regid=${id} --clear-groups --no-new-privs -- node server.js HOME=` + (fs.existsSync('/home/screentinker') ? '/home/screentinker' : '/tmp'));
   assert.match(r.stderr, /re-owning/);
@@ -117,9 +121,11 @@ test('below a correct top, a wrong file or directory in the first two levels is 
   assert.equal(r.status, 0, r.stderr);
   const chowns = r.calls.filter((c) => c.startsWith('chown'));
   const want = `${me.uid}:${other}`;
-  // depth 1 directories: recursively, and then not descended into again
-  assert.ok(chowns.some((c) => c.startsWith(`chown -R -h ${want} `) && c.includes(path.join(h.data, 'db'))), chowns.join('\n'));
-  assert.ok(chowns.some((c) => c.startsWith(`chown -R -h ${want} `) && c.includes(path.join(h.data, 'uploads'))), chowns.join('\n'));
+  // depth 1 directories: walked in full, entry by entry (never chown -R)
+  assert.ok(!chowns.some((c) => / -R /.test(c)), chowns.join('\n'));
+  for (const p of ['db', 'db/remote_display.db', 'uploads', 'uploads/content/deep.mp4']) {
+    assert.ok(chowns.some((c) => c.startsWith(`chown -h ${want} `) && c.split(' ').includes(path.join(h.data, p))), `${p}:\n${chowns.join('\n')}`);
+  }
   assert.ok(chowns.some((c) => c === `chown -h ${want} ${path.join(h.data, 'loose.db')}`), chowns.join('\n'));
   assert.ok(!chowns.some((c) => c.split(' ').includes(h.data)), 'the top itself is right, so it is not walked');
   assert.ok(!chowns.some((c) => c.includes('evil') || c.includes(outside)), 'a symlink is never handed to chown');
@@ -133,7 +139,75 @@ test('a directory override that is a symlink is skipped, and the recursive chown
   const r = h.run({ UPLOADS_DIR: path.join(h.dir, 'uploads-link') });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!r.calls.some((c) => c.includes('uploads-link') || c.includes(elsewhere)), r.calls.join('\n'));
-  assert.ok(r.calls.includes(`chown -R -h ${T}:${T} ${h.data}`));
+  assert.ok(r.calls.includes(`chown -h ${T}:${T} ${h.data}`));
+  assert.ok(!r.calls.some((c) => / -R /.test(c)));
+});
+
+/* ops-6: chown -R re-owned every file in a wrong-owned tree whatever its link count, so a hard link
+ * planted in /data to a root file outside it was handed to the app user. */
+test('a hard-linked file is never re-owned, at any depth, and is named in the log', { skip: !linux }, (t) => {
+  const h = harness(); t.after(h.cleanup);
+  const out1 = path.join(h.dir, 'outside1'), out2 = path.join(h.dir, 'outside2');
+  fs.writeFileSync(out1, 'x'); fs.writeFileSync(out2, 'y');
+  fs.mkdirSync(path.join(h.data, 'uploads', 'sub', 'deeper'), { recursive: true });
+  fs.linkSync(out1, path.join(h.data, 'uploads', 'sub', 'deeper', 'hl'));
+  fs.linkSync(out2, path.join(h.data, 'hardlink_top'));
+  const r = h.run();
+  assert.equal(r.status, 0, r.stderr);
+  const chowns = r.calls.filter((c) => c.startsWith('chown'));
+  assert.ok(!chowns.some((c) => c.includes('hardlink_top') || c.includes(`${path.sep}hl`) || c.includes(out1) || c.includes(out2)), chowns.join('\n'));
+  assert.ok(chowns.some((c) => c.split(' ').includes(path.join(h.data, 'uploads', 'sub', 'deeper'))), 'the folders around them still are');
+  assert.match(r.stderr, /left alone \(more than one hard link\): .*hardlink_top/);
+  assert.match(r.stderr, /left alone \(more than one hard link\): .*deeper\/hl/);
+});
+
+test('below a correct top, a hard link inside a wrong-owned folder is still left alone', { skip: !linux }, (t) => {
+  const h = harness(); t.after(h.cleanup);
+  const other = (spawnSync('id', ['-G'], { encoding: 'utf8' }).stdout || '').trim().split(/\s+/).map(Number).find((g) => g !== me.gid);
+  if (other === undefined || spawnSync('chgrp', [String(other), h.data]).status !== 0) { t.skip('no second group to chgrp to'); return; }
+  const out1 = path.join(h.dir, 'outside1');
+  fs.writeFileSync(out1, 'x');
+  fs.mkdirSync(path.join(h.data, 'uploads', 'sub'), { recursive: true });
+  fs.linkSync(out1, path.join(h.data, 'uploads', 'sub', 'hl'));
+  fs.linkSync(out1, path.join(h.data, 'top_hl'));
+  const r = h.run({ ST_UID: String(me.uid), ST_GID: String(other) });
+  assert.equal(r.status, 0, r.stderr);
+  const chowns = r.calls.filter((c) => c.startsWith('chown'));
+  assert.ok(chowns.some((c) => c.split(' ').includes(path.join(h.data, 'uploads', 'sub'))), chowns.join('\n'));
+  assert.ok(!chowns.some((c) => c.includes('hl')), chowns.join('\n'));
+});
+
+/* ops-7: a read-only file in /data (the documented ScreenTinker.apk:ro mount) made the first start
+ * after an upgrade warn that the server might not be able to write /data. Not writable here is
+ * simulated with the file's mode (the test does not run as root). */
+test('a read-only entry is skipped without a warning', { skip: !linux || process.getuid() === 0 }, (t) => {
+  const h = harness(); t.after(() => { try { fs.chmodSync(path.join(h.data, 'ScreenTinker.apk'), 0o644); } catch { /* */ } h.cleanup(); });
+  const apk = path.join(h.data, 'ScreenTinker.apk');
+  fs.writeFileSync(apk, 'apk');
+  fs.chmodSync(apk, 0o444);
+  // The fake chown fails for that file, the way chown on a read-only mount does (EROFS), and so
+  // does a recursive one, which would reach it.
+  fs.writeFileSync(path.join(h.dir, 'bin', 'chown'), `#!/bin/sh\nprintf 'chown %s\\n' "$*" >> "${path.join(h.dir, 'calls.log')}"\ncase "$*" in *ScreenTinker.apk*|-R*) exit 1 ;; esac\n`, { mode: 0o755 });
+  const r = h.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.calls.some((c) => c.includes('ScreenTinker.apk')), r.calls.join('\n'));
+  assert.doesNotMatch(r.stderr, /could not re-own/);
+  assert.match(r.stderr, /re-owning/);
+});
+
+/* ops-4: with ST_UID=0 the -av image runs its browser as st-render, which could read the database
+ * and uploads (0755 folders). Other users now get no access to the data folders. */
+test('ST_UID=0 removes other users\' access to the data folders, and changes no owner', { skip: !linux }, (t) => {
+  const h = harness(); t.after(h.cleanup);
+  const up = path.join(h.dir, 'uploads-elsewhere');
+  fs.mkdirSync(up, { mode: 0o755 });
+  fs.chmodSync(h.data, 0o755); fs.chmodSync(up, 0o755);
+  const r = h.run({ ST_UID: '0', UPLOADS_DIR: up }, ['sh', '-c', 'echo ran']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.calls, [], 'no chown, no setpriv');
+  assert.equal(fs.statSync(h.data).mode & 0o007, 0, 'the data folder');
+  assert.equal(fs.statSync(up).mode & 0o007, 0, 'an UPLOADS_DIR outside it');
+  assert.equal(fs.statSync(h.data).mode & 0o770, 0o750 & 0o770, 'owner and group keep theirs');
 });
 
 test('a filesystem that refuses chown at the top is not walked', { skip: !linux }, (t) => {

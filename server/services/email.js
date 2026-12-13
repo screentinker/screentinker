@@ -67,6 +67,8 @@ function emailConfigStatus() {
     transport: TRANSPORT,
     invalidTransport: !!config.emailTransport && !VALID_TRANSPORTS.includes(RAW_TRANSPORT),
     rawTransport: config.emailTransport || '',
+    // Was a transport chosen at all (EMAIL_TRANSPORT set)? config.emailTransport defaults to graph.
+    transportChosen: !!String(process.env.EMAIL_TRANSPORT || '').trim(),
     configured: missing.length === 0,
     partiallyConfigured: anySet && missing.length > 0,
     missing,
