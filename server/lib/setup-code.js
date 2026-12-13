@@ -94,7 +94,12 @@ function banner(code, log) {
 function prepare({ log = console.log } = {}) {
   if (!config.selfHosted) return null;
   if (userCount() > 0) { if (stored()) clear(); return null; }
-  if (!enforced()) return null;
+  if (!enforced()) {
+    // The test seam (NODE_ENV=test) must never pass unnoticed on a real server: say so, loudly.
+    console.error('[setup] WARNING: NODE_ENV=test, so the FIRST ACCOUNT NEEDS NO SETUP CODE and whoever registers first becomes the administrator. '
+      + 'On a real server set NODE_ENV=production (or ST_SETUP_CODE) and restart.');
+    return null;
+  }
   const preset = presetCode();
   if (preset && normalise(preset).length >= MIN_PRESET_LEN) {
     store(hashOf(preset));
