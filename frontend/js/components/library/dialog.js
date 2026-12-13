@@ -8,9 +8,15 @@
 // `onRequestClose(reason)` may return false (or a Promise of false) to refuse — the Add content
 // modal uses it to warn before throwing away typed input. A nested dialog (a confirm on top of a
 // modal) inerts the first one too, and gives it back when it closes.
+//
+// QA pass 4 (ui4-1): a dialog belongs to the page that opened it. After Back or a hash link the
+// router closes it (transient-overlay.js), as a cancel: a confirm resolves false and a prompt null,
+// so the caller does nothing to a page the user has left. onRequestClose gets reason 'route' and
+// cannot refuse it (it must not open another dialog on the next page either).
 
 import { esc } from '../../utils.js';
 import { t } from '../../i18n.js';
+import { dismissable } from '../transient-overlay.js';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), audio[controls], video[controls], summary';
 // Left alone by `inert`: toasts must still be announced, and the upload queue keeps reporting.
@@ -55,6 +61,9 @@ export function openDialog({ title, html = '', className = '', size = 'md', onRe
   }
   if (topZ >= 1100) backdrop.style.zIndex = String(topZ + 1);
   document.body.appendChild(backdrop);
+  // The page this dialog was opened for. route() also runs for a redraw of the same page (a language
+  // change), and a dialog opened just after `location.hash = ...` already belongs to the new page.
+  const openedAt = location.hash;
 
   let closed = false;
   function close() {
@@ -73,6 +82,14 @@ export function openDialog({ title, html = '', className = '', size = 'md', onRe
     }
     close();
   }
+  function closeForRoute() {
+    if (closed) return true;
+    if (location.hash === openedAt) return false;
+    if (onRequestClose) { try { onRequestClose('route'); } catch (_) { /* closing anyway */ } }
+    close();
+    return true;
+  }
+  dismissable(backdrop, closeForRoute);
   function onKey(e) {
     // Only the topmost dialog answers.
     const top = [...document.querySelectorAll('.lib-dialog-backdrop')].pop();

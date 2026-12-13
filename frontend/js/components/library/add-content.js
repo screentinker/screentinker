@@ -138,7 +138,8 @@ export function openAddContent(opts) {
     title: t('library.add.title'),
     size: 'lg',
     className: 'lib-add',
-    onRequestClose: async () => {
+    onRequestClose: async (reason) => {
+      if (reason === 'route') return true;
       if (state.submitting) return false;
       if (!isDirty()) return true;
       return confirmDialog({
