@@ -24,7 +24,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'st-cal-'));
 process.env.DATA_DIR = tmp;
 process.env.JWT_SECRET = 'test-secret-calendar';
 
-const { expandSchedule, parseCalendarDate } = require('../routes/schedules');
+const { expandSchedule, parseCalendarDate, localDateTime } = require('../routes/schedules');
 
 // A Monday-to-Sunday window well clear of the schedules' start dates.
 const WEEK_START = new Date('2026-08-03T00:00:00');   // Monday
@@ -33,7 +33,9 @@ const WEEK_END = new Date('2026-08-09T23:59:59');     // Sunday
 const mk = (recurrence, startISO, recurrenceEnd = null) => ({
   id: 's', recurrence, recurrence_end: recurrenceEnd,
   start_time: startISO,
-  end_time: new Date(new Date(startISO).getTime() + 60 * 60 * 1000).toISOString(),
+  // Wall clock, as stored (an instant with Z is converted on save, and the engine reads only the
+  // first 16 characters): one hour after the start.
+  end_time: localDateTime(new Date(new Date(startISO).getTime() + 60 * 60 * 1000)),
 });
 const weekdaysOf = (events) => events.map(e => new Date(e.instance_start).getDay()).sort();
 

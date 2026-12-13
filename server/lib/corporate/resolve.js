@@ -267,10 +267,42 @@ function groupFills(db, group, playlistId) {
  * the fills the group's members play. null = cannot sync. A dark mandate has nothing to play, so
  * nothing to sync.
  */
+/*
+ * What a group's members play when no mandate covers it: the group's playlist, or, while one of the
+ * GROUP's own schedules runs, that schedule's playlist (QA time-1). A group schedule outranks the
+ * group playlist in the resolver, so matching on group.playlist_id alone dropped every member out
+ * of sync for exactly as long as the schedule ran. Read from the members' own columns (what the
+ * scheduler last wrote and the resolver actually serves), so it can never disagree with what they
+ * play. Members that report different zones can switch at different minutes: the playlist most
+ * members are on wins, and a member still on the other one is out of sync until it switches too.
+ */
+function groupPlaylistNow(db, group) {
+  const base = group.playlist_id || null;
+  if (!group.id) return base;
+  let row;
+  try {
+    row = db.prepare(`SELECT d.scheduled_playlist_id AS pid, COUNT(*) AS n
+        FROM device_group_members m JOIN devices d ON d.id = m.device_id
+        JOIN device_resolved_playlist r ON r.device_id = d.id AND r.playlist_id = d.scheduled_playlist_id
+       WHERE m.group_id = ? AND d.scheduled_playlist_id IS NOT NULL
+         AND EXISTS (SELECT 1 FROM schedules s WHERE s.group_id = m.group_id AND s.enabled = 1
+                        AND s.playlist_id = d.scheduled_playlist_id)
+       GROUP BY d.scheduled_playlist_id ORDER BY n DESC, pid ASC LIMIT 1`).get(group.id);
+  } catch (_) { return base; }
+  if (!row) return base;
+  if (base) {
+    const onBase = db.prepare(`SELECT COUNT(*) AS n FROM device_group_members m
+        JOIN device_resolved_playlist r ON r.device_id = m.device_id
+       WHERE m.group_id = ? AND r.playlist_id = ?`).get(group.id, base).n;
+    if (onBase > row.n) return base;
+  }
+  return row.pid;
+}
+
 function syncKeyForGroup(db, group) {
   if (!group) return null;
   db = db || dbOf();
-  if (!runtime.active(db)) return group.playlist_id || null;
+  if (!runtime.active(db)) return groupPlaylistNow(db, group);
   const g = group.id ? { id: group.id, workspace_id: group.workspace_id || wsOfGroup(db, group.id) } : group;
   const m = groupCoverage(db, g);
   if (m) {
@@ -279,7 +311,7 @@ function syncKeyForGroup(db, group) {
     try { sig = signatureFor(groupFills(db, g, m.playlist_id)); } catch (_) { sig = ''; }
     return keyOf(m.playlist_id, sig);
   }
-  return group.playlist_id || null;
+  return groupPlaylistNow(db, group);
 }
 
 function wsOfGroup(db, groupId) {
@@ -310,7 +342,7 @@ const baseOf = (key) => String(key).split('|')[0];
 /**
  * Sync-eligible members of a group, with the given device columns. THE ONE definition used by
  * groupSyncMembers, syncDecisionFor and groupSenderEligible (critique R2: a fourth reader was
- * missed once). Inactive -> the exact pre-feature SQL.
+ * missed once). Inactive -> the pre-feature SQL, keyed on groupPlaylistNow.
  */
 function syncMembers(db, group, columns) {
   db = db || dbOf();
@@ -344,18 +376,19 @@ function isSyncMember(db, group, deviceId) {
 
 /**
  * The device's sync group: a sync-enabled group it belongs to whose key matches the device's.
- * Inactive -> the exact pre-feature query (groups whose playlist_id IS the device's playlist).
+ * Inactive -> the pre-feature match (groups whose CURRENT playlist, groupPlaylistNow, is the device's).
  */
 function deviceSyncGroup(db, deviceId, devicePlaylistId) {
   db = db || dbOf();
   if (!devicePlaylistId) return null;
   if (!runtime.active(db)) {
+    // Matched on what the group plays NOW (groupPlaylistNow: its playlist, or its running schedule's).
     return db.prepare(`
       SELECT g.id, g.sync_enabled, g.playlist_id, g.leader_device_id, g.sync_backend
       FROM device_groups g JOIN device_group_members dgm ON dgm.group_id = g.id
-      WHERE dgm.device_id = ? AND g.sync_enabled = 1 AND g.playlist_id = ?
-      ORDER BY g.name ASC, g.id ASC LIMIT 1
-    `).get(deviceId, devicePlaylistId) || null;
+      WHERE dgm.device_id = ? AND g.sync_enabled = 1
+      ORDER BY g.name ASC, g.id ASC
+    `).all(deviceId).find((g) => groupPlaylistNow(db, g) === devicePlaylistId) || null;
   }
   const candidates = db.prepare(`
     SELECT g.id, g.workspace_id, g.sync_enabled, g.playlist_id, g.leader_device_id, g.sync_backend

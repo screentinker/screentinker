@@ -15967,7 +15967,10 @@ paths:
       description: |
         Play totals for the token's workspace over a period (default: the last 30 days). Reads raw
         plays and the hourly rollup together, so it covers periods older than raw-log retention.
-        Days and hours are bucketed in each device's own reported time zone. A date-only `end`
+        Days and hours are bucketed in each device's time zone: the one set on the device, else the one
+        it reports, else UTC (the zone its schedules run in). Raw plays are bucketed exactly; plays
+        older than raw-log retention survive only as UTC hours, and in a zone with a :30 or :45 offset
+        each such hour counts in the local hour holding its midpoint. A date-only `end`
         includes the whole of that day (UTC). `by_content` is the top 50 items by plays.
       x-required-scope: read
       parameters:
@@ -16597,10 +16600,12 @@ paths:
                   type: string
                   example: 2026-07-28T09:00
                   description: >-
-                    Wall clock, "YYYY-MM-DDTHH:MM": the screen's local time (what the dashboard shows and
-                    sends), or the time in `timezone` when one is sent. A time sent with Z or an offset is
-                    converted to wall clock in `timezone`, else the target's zone; with no zone to convert to
-                    it is refused with 400.
+                    Wall clock, "YYYY-MM-DDTHH:MM" (":SS" may follow and is ignored): the screen's local time
+                    (what the dashboard shows and sends), or the time in `timezone` when one is sent. A space
+                    or a lowercase t in place of the T is accepted and stored with the T. Anything else (an
+                    unpadded or impossible date or time, an hour of 24, a word) is a 400 with `field` naming
+                    it. A time sent with Z or an offset is converted to wall clock in `timezone`, else the
+                    target's zone; with no zone to convert to it is refused with 400.
                 end_time:
                   type: string
                   example: 2026-07-28T17:00
@@ -16744,10 +16749,12 @@ paths:
                   type: string
                   example: 2026-07-28T09:00
                   description: >-
-                    Wall clock, "YYYY-MM-DDTHH:MM": the screen's local time (what the dashboard shows and
-                    sends), or the time in `timezone` when one is sent. A time sent with Z or an offset is
-                    converted to wall clock in `timezone`, else the target's zone; with no zone to convert to
-                    it is refused with 400.
+                    Wall clock, "YYYY-MM-DDTHH:MM" (":SS" may follow and is ignored): the screen's local time
+                    (what the dashboard shows and sends), or the time in `timezone` when one is sent. A space
+                    or a lowercase t in place of the T is accepted and stored with the T. Anything else (an
+                    unpadded or impossible date or time, an hour of 24, a word) is a 400 with `field` naming
+                    it. A time sent with Z or an offset is converted to wall clock in `timezone`, else the
+                    target's zone; with no zone to convert to it is refused with 400.
                 end_time:
                   type: string
                   example: 2026-07-28T17:00
@@ -16937,7 +16944,11 @@ paths:
         '200':
           description: >-
             Instances: the schedule's fields plus instance_start / instance_end (wall clock,
-            "YYYY-MM-DDTHH:MM:SS" for recurring ones).
+            "YYYY-MM-DDTHH:MM:SS" for recurring ones). A recurring instance ends at the schedule's end time
+            of day, on the same date or, when that is at or before the start time, the next one: wall
+            clock, never the start plus a duration, so DST days are drawn as the screen plays them. An
+            instance that started before the window and runs into it (an overnight one from the evening
+            before) is included.
           content:
             application/json:
               schema:

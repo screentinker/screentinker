@@ -42,6 +42,12 @@ function evaluateSchedules(ioOverride, nowOverride, { skipReboots = false, devic
   }
 
   const opts = { skipReboots, noPush, refreshOfflinePlan };
+  /*
+   * Pushes go out AFTER every screen's columns are written (QA time-1). A synced group's payload
+   * (group_sync, its leader) is derived from what ALL its members are on, so pushing a member while
+   * the next one still had its old column told the first a membership that was about to change.
+   */
+  const toPush = [];
   for (const device of onlineDevices) {
     /*
      * ⚠️ ONE SCREEN PER TRY. A recurrence string and a time zone are stored as they arrive, and both
@@ -50,8 +56,12 @@ function evaluateSchedules(ioOverride, nowOverride, { skipReboots = false, devic
      * tick: its scheduled columns are left as they were, so it keeps playing what it had (R9), and
      * the walk goes on to the next screen.
      */
-    try { evaluateDevice(device, now, deviceNs, opts); }
+    try { if (evaluateDevice(device, now, deviceNs, opts)) toPush.push(device.id); }
     catch (e) { warnOnce(device.id, e); }
+  }
+  for (const id of toPush) {
+    try { pushPlaylistToDevice(id, deviceNs); }
+    catch (e) { warnOnce(id, e); }
   }
 }
 
@@ -124,9 +134,8 @@ function evaluateDevice(device, now, deviceNs, { skipReboots, noPush, refreshOff
         .run(wantPlaylist, wantLayout, device.id);
     }
 
-    if ((changed || (refreshOfflinePlan && playerCapabilities.supports(device, 'offline.schedule_plan'))) && !noPush) {
-      pushPlaylistToDevice(device.id, deviceNs);
-    }
+    // true = push this screen's payload once every screen's columns are written (evaluateSchedules).
+    return !!((changed || (refreshOfflinePlan && playerCapabilities.supports(device, 'offline.schedule_plan'))) && !noPush);
   }
 }
 

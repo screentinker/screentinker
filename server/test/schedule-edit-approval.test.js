@@ -60,10 +60,12 @@ const addContent = (name) => {
 const approval = (on) => db.prepare('UPDATE workspaces SET require_approval = ? WHERE id = ?').run(on ? 1 : 0, WS);
 const snap = (pl) => db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(pl).published_snapshot || '';
 const now = Math.floor(Date.now() / 1000);
+const stampAt = (sec) => new Date(sec * 1000).toISOString().slice(0, 16);
 
 async function newSchedule(contentId) {
   const r = await call('POST', '/api/schedules', 'alice', {
-    device_id: DEV, content_id: contentId, title: 't', start_time: now + 3600, end_time: now + 7200,
+    // Wall-clock stamps: an epoch number was stored as typed and never ran, and is a 400 now.
+    device_id: DEV, content_id: contentId, title: 't', start_time: stampAt(now + 3600), end_time: stampAt(now + 7200),
   });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   return r.json;
