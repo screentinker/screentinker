@@ -97,6 +97,42 @@ function pushToWallMembers(req, wallId) {
   for (const m of members) pushWallPayloadToDevice(req, m.device_id);
 }
 
+/*
+ * Wall geometry from a scripted caller is checked at the door: a grid of 0 or "abc" used to be stored
+ * and handed to legacy players by /device-config. Returns an error string, or null when every given
+ * field is acceptable. sync_mode has one meaning today (the leader drives followers).
+ */
+const WALL_SYNC_MODES = ['leader'];
+const WALL_GRID_MAX = 64;
+function wallFieldError(body) {
+  for (const f of ['grid_cols', 'grid_rows']) {
+    if (body[f] === undefined) continue;
+    if (!Number.isInteger(body[f]) || body[f] < 1 || body[f] > WALL_GRID_MAX) return `${f} must be a whole number from 1 to ${WALL_GRID_MAX}`;
+  }
+  for (const f of ['bezel_h_mm', 'bezel_v_mm']) {
+    if (body[f] === undefined || body[f] === null) continue;
+    if (typeof body[f] !== 'number' || !Number.isFinite(body[f]) || body[f] < 0) return `${f} must be a number of 0 or more`;
+  }
+  for (const f of ['screen_w_mm', 'screen_h_mm']) {
+    if (body[f] === undefined) continue;
+    if (typeof body[f] !== 'number' || !Number.isFinite(body[f]) || body[f] <= 0) return `${f} must be a positive number`;
+  }
+  for (const f of ['player_x', 'player_y', 'player_width', 'player_height']) {
+    if (body[f] === undefined || body[f] === null) continue;
+    if (typeof body[f] !== 'number' || !Number.isFinite(body[f])) return `${f} must be a number or null`;
+  }
+  if (body.sync_mode !== undefined && !WALL_SYNC_MODES.includes(body.sync_mode)) return `sync_mode must be one of: ${WALL_SYNC_MODES.join(', ')}`;
+  return null;
+}
+
+// The panel nearest the canvas top-left leads (smallest canvas_x + canvas_y), then grid 0,0, then first.
+function pickLeader(devices) {
+  if (!devices.length) return null;
+  return [...devices].sort((a, b) => ((a.canvas_x ?? 0) + (a.canvas_y ?? 0)) - ((b.canvas_x ?? 0) + (b.canvas_y ?? 0)))[0]
+    || devices.find(d => d.grid_col === 0 && d.grid_row === 0)
+    || devices[0];
+}
+
 // Get wall with devices
 router.get('/:id', requireWallRead, (req, res) => {
   res.json(loadWallWithDevices(req.wall.id));
@@ -116,6 +152,8 @@ router.post('/', (req, res) => {
 
   const { name, grid_cols, grid_rows, bezel_h_mm, bezel_v_mm, playlist_id } = req.body;
   if (!name) return res.status(400).json({ error: 'name required' });
+  const badField = wallFieldError(req.body);
+  if (badField) return res.status(400).json({ error: badField });
 
   if (playlist_id) {
     const pl = db.prepare('SELECT workspace_id FROM playlists WHERE id = ?').get(playlist_id);
@@ -166,6 +204,8 @@ const WALL_GEOMETRY = ['grid_cols', 'grid_rows', 'bezel_h_mm', 'bezel_v_mm', 'sc
 // were accepted without any cross-tenant check.
 router.put('/:id', requireWallWrite, (req, res) => {
   const wall = req.wall;
+  const badField = wallFieldError(req.body || {});
+  if (badField) return res.status(400).json({ error: badField });
 
   if (req.body.playlist_id) {
     const pl = db.prepare('SELECT workspace_id FROM playlists WHERE id = ?').get(req.body.playlist_id);
@@ -303,6 +343,35 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
   if (!Array.isArray(devices)) return res.status(400).json({ error: 'devices array required' });
 
   const wall = req.wall;
+  /*
+   * Checked before the transaction: a repeated device, two panels on one grid cell or a panel with no
+   * grid position used to reach the UNIQUE / NOT NULL constraints and come back as a 500. grid_col /
+   * grid_row default to the panel's index on row 0 (what the canvas editor sends), so a free-form
+   * panel given only its canvas rect is accepted.
+   */
+  const seenDevices = new Set();
+  const seenCells = new Set();
+  for (let i = 0; i < devices.length; i++) {
+    const d = devices[i];
+    if (!d || typeof d !== 'object' || typeof d.device_id !== 'string' || !d.device_id) {
+      return res.status(400).json({ error: 'each panel needs a device_id' });
+    }
+    if (seenDevices.has(d.device_id)) return res.status(400).json({ error: `Device ${d.device_id} is listed more than once` });
+    seenDevices.add(d.device_id);
+    if (d.grid_col === undefined || d.grid_col === null) d.grid_col = i;
+    if (d.grid_row === undefined || d.grid_row === null) d.grid_row = 0;
+    if (!Number.isInteger(d.grid_col) || !Number.isInteger(d.grid_row) || d.grid_col < 0 || d.grid_row < 0) {
+      return res.status(400).json({ error: `grid_col and grid_row must be whole numbers of 0 or more (device ${d.device_id})` });
+    }
+    const cell = d.grid_col + ',' + d.grid_row;
+    if (seenCells.has(cell)) return res.status(400).json({ error: `Two panels share grid cell ${d.grid_col},${d.grid_row}` });
+    seenCells.add(cell);
+    for (const f of ['canvas_x', 'canvas_y', 'canvas_width', 'canvas_height']) {
+      if (d[f] !== undefined && d[f] !== null && (typeof d[f] !== 'number' || !Number.isFinite(d[f]))) {
+        return res.status(400).json({ error: `${f} must be a number or null (device ${d.device_id})` });
+      }
+    }
+  }
   for (const d of devices) {
     const dev = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(d.device_id);
     if (!dev) return res.status(404).json({ error: `Device ${d.device_id} not found` });
@@ -316,6 +385,21 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
   // CORPORATE: membership and geometry of a head office wall are the organization's admins'.
   if (wallLockedFor(req, req.params.id)) return refuseWall(req, res, wall);
 
+  /*
+   * A panel belongs to one wall. Placing it here takes it off any other wall it was on; that used to
+   * leave a ghost row there, so the old wall still counted it in its canvas and sent it its commands.
+   * The other wall's membership changes too, so its head office lock applies as well.
+   */
+  const otherWallIds = [...new Set(devices.length ? db.prepare(
+    `SELECT wall_id FROM video_wall_devices WHERE wall_id != ? AND device_id IN (${devices.map(() => '?').join(',')})`,
+  ).all(req.params.id, ...devices.map((d) => d.device_id)).map((r) => r.wall_id) : [])];
+  for (const otherId of otherWallIds) {
+    if (wallLockedFor(req, otherId)) {
+      const other = db.prepare('SELECT * FROM video_walls WHERE id = ?').get(otherId);
+      return refuseWall(req, res, other || { id: otherId, name: otherId });
+    }
+  }
+
   const previous = db.prepare('SELECT device_id FROM video_wall_devices WHERE wall_id = ?').all(req.params.id);
   const previousIds = new Set(previous.map(p => p.device_id));
   const incomingIds = new Set(devices.map(d => d.device_id));
@@ -324,6 +408,18 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM video_wall_devices WHERE wall_id = ?').run(req.params.id);
     db.prepare("UPDATE devices SET wall_id = NULL WHERE wall_id = ?").run(req.params.id);
+
+    // Off any other wall (see otherWallIds), and that wall's leader re-picked if it was this panel.
+    const dropElsewhere = db.prepare('DELETE FROM video_wall_devices WHERE wall_id = ? AND device_id = ?');
+    for (const otherId of otherWallIds) {
+      for (const d of devices) dropElsewhere.run(otherId, d.device_id);
+      const rest = db.prepare('SELECT * FROM video_wall_devices WHERE wall_id = ?').all(otherId);
+      const otherLeader = db.prepare('SELECT leader_device_id FROM video_walls WHERE id = ?').get(otherId);
+      if (otherLeader && !rest.some((r) => r.device_id === otherLeader.leader_device_id)) {
+        const l = pickLeader(rest);
+        db.prepare('UPDATE video_walls SET leader_device_id = ? WHERE id = ?').run(l ? l.device_id : null, otherId);
+      }
+    }
 
     // Removed devices return to ungrouped. Only the inherited copy goes; a panel that had been
     // given its own playlist keeps it, which the old unconditional NULL destroyed.
@@ -353,10 +449,7 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
     if (devices.length > 0) {
       // Prefer the device whose canvas rect is closest to the wall's top-left
       // (smallest canvas_x + canvas_y), falling back to grid 0,0, then first.
-      const leader =
-        [...devices].sort((a, b) => ((a.canvas_x ?? 0) + (a.canvas_y ?? 0)) - ((b.canvas_x ?? 0) + (b.canvas_y ?? 0)))[0]
-        || devices.find(d => d.grid_col === 0 && d.grid_row === 0)
-        || devices[0];
+      const leader = pickLeader(devices);
       db.prepare('UPDATE video_walls SET leader_device_id = ? WHERE id = ?').run(leader.device_id, req.params.id);
     } else {
       db.prepare('UPDATE video_walls SET leader_device_id = NULL WHERE id = ?').run(req.params.id);
@@ -373,6 +466,8 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
   // ex-members so they exit wall mode.
   for (const id of removedIds) pushWallPayloadToDevice(req, id);
   pushToWallMembers(req, req.params.id);
+  // The walls a panel was taken from have a new canvas; their remaining panels re-render to it.
+  for (const otherId of otherWallIds) pushToWallMembers(req, otherId);
   notifyDashboards(req, req.wall.workspace_id);
   // A screen that left the wall is eligible for dynamic groups again (lib/device-group-rules.js).
   for (const id of removedIds) require('../lib/device-group-rules').reconcileDeviceAsSystem(db, req.app.get('io'), id);
