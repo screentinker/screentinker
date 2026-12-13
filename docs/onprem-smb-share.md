@@ -238,7 +238,8 @@ Create the mount point and add one line to `/etc/fstab` (one line, shown wrapped
 
 - `uid=` / `gid=`: the account the ScreenTinker server runs as. For a source install that is the
   `User=` in its systemd unit (`systemctl cat screentinker`); `scripts/install-service.sh` uses
-  the account that ran it. In Docker the server runs as root, so any value works.
+  the account that ran it. In Docker the server runs as uid and gid 1001 (`uid=1001,gid=1001`;
+  see [docker.md](docker.md#the-user-the-server-runs-as)).
 - `vers=3.1.1,seal`: SMB 3.1.1 with encryption on the wire. Lower `vers` only if the file server
   cannot do 3.1.1.
 - `ro`: pattern A never writes to the share. Leave it out only for pattern B.
@@ -328,11 +329,14 @@ volumes:
     driver_opts:
       type: cifs
       device: "//fileserver.example.org/Signage"
-      o: "username=svc-signage-read,password=the-password,domain=EXAMPLE,vers=3.1.1,seal,ro,uid=0,gid=0,file_mode=0440,dir_mode=0550,nosuid,nodev,noexec"
+      o: "username=svc-signage-read,password=the-password,domain=EXAMPLE,vers=3.1.1,seal,ro,uid=1001,gid=1001,file_mode=0440,dir_mode=0550,nosuid,nodev,noexec"
 ```
 
 - `uid=` and `gid=` must be **numbers** here: Docker passes the options to the kernel directly,
   without the `mount.cifs` helper that turns names into numbers, and a name fails with `EINVAL`.
+  1001 is the user the server runs as in the image. ⚠️ A share set up with `uid=0,gid=0` for an
+  earlier image (which ran as root) is unreadable with `file_mode=0440,dir_mode=0550` now: change
+  them to 1001 (`docker compose down`, `docker volume rm <project>_signage`, `docker compose up -d`).
 - ⚠️ The password is stored in the volume's options and is shown by `docker volume inspect`
   to anyone who can run Docker commands on the host. Use a read-only account that can read nothing
   but the signage share.

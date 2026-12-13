@@ -107,9 +107,12 @@ To roll back, restore the compose backup and the database copy, then `docker com
 - **Licences.** ScreenTinker itself bundles no GPL code. Chromium, PulseAudio, Xvfb and ffmpeg are
   system packages you install into your own image, under their own licences; the Broadcast page
   shows the notice for the ffmpeg build it finds.
-- **The renderer's user.** When the server runs as root (as it does in the image) and the
-  `st-render` user exists, the browser runs as `st-render`, so a compromised page cannot read the
-  database, keys or uploads. `STREAM_RENDER_USER=""` turns this off; leave it on.
+- **The renderer's user.** The image runs the server as the unprivileged `screentinker` user (see
+  [docker.md](docker.md#the-user-the-server-runs-as)), and the browser then runs as that user too.
+  Switching the browser to the separate `st-render` user takes root, so it happens only when the
+  server runs as root, which you choose with `ST_UID: "0"`: then a compromised page cannot read the
+  database, keys or uploads, but the server and ffmpeg run as root. `STREAM_RENDER_USER=""` turns
+  the `st-render` switch off.
 - **Capture mode.** With Xvfb and an ffmpeg that has `x11grab`, each stream gets its own virtual
   display. Set `STREAM_OUT_CAPTURE=screencast` to force the browser's screencast capture instead
   (no Xvfb needed).
