@@ -34,12 +34,14 @@
 const express = require('express');
 const router  = express.Router();
 const crypto  = require('crypto');
+const net     = require('net');
 const fs      = require('fs');
 
 const { db, pruneTelemetry }  = require('../db/database');
 const { deviceTokenAuth }   = require('../middleware/deviceTokenAuth');
 const { bearerAuth }        = require('../middleware/apiToken');
 const { resolveTenancy }    = require('../lib/tenancy');
+const { getClientIp }       = require('../services/activity');
 const { resolveDevicePlaylist, resolvedLayoutId, resolveDeviceContext } = require('../lib/resolve-device-playlist');
 const { parseProfile, listPresets, getPreset, frameDimensions, frameOrientation } = require('../lib/embedded-profiles');
 const { cacheKey, toETag, isNotModified, get: cacheGet, set: cacheSet } = require('../lib/embedded-cache');
@@ -305,7 +307,12 @@ function secondsUntilOffEdge(power, nowMs = Date.now()) {
 
 function touchDeviceHeartbeat(device, req) {
   if (req[HEARTBEAT_DONE] !== undefined) return req[HEARTBEAT_DONE];
-  const clientIp = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || '').replace(/^::ffff:/, '');
+  // The client address as the rest of the server sees it (getClientIp: Cloudflare-aware, honours
+  // 'trust proxy'), never the raw X-Forwarded-For, which the client writes: it was stored verbatim
+  // and shown on the device page, and a loopback ip_address is what lets the dashboard capture the
+  // host's framebuffer (see ws/deviceSocket.js getClientIp). Only a syntactically valid IP is kept.
+  const rawIp = String(getClientIp(req) || req.socket?.remoteAddress || '').trim().replace(/^::ffff:/, '');
+  const clientIp = net.isIP(rawIp) ? rawIp : '';
   req[HEARTBEAT_DONE] = clientIp;
   noteNextCallOnFinish(device, req);
 
@@ -402,6 +409,10 @@ function touchDeviceHeartbeat(device, req) {
     device.reported_board = persistBoard;
   }
 
+  // The address is the panel's own only when the panel authenticated (device token). An API token
+  // reading a render is a dashboard or an integration looking, and its address is not the screen's.
+  const storeIp = req.device ? clientIp : '';
+
   try {
     db.prepare(`
       UPDATE devices
@@ -414,7 +425,7 @@ function touchDeviceHeartbeat(device, req) {
           reported_board = COALESCE(?, reported_board),
           updated_at = strftime('%s','now')
       WHERE id = ?
-    `).run(clientIp, clientIp, appVersion, powerSource, persistOrient, persistBoard, device.id);
+    `).run(storeIp, storeIp, appVersion, powerSource, persistOrient, persistBoard, device.id);
 
     // If telemetry headers were provided, record a row in device_telemetry.
     // ⚠️ local_ip stays NULL: it means the screen's LAN address (the dashboard prints it as "Local

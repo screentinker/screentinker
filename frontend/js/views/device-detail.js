@@ -1540,7 +1540,7 @@ async function loadDevice(deviceId, activeTab = null) {
           </div>
           <div class="info-card">
             <div class="info-card-label">${t('device.info.ip_address')}</div>
-            <div class="info-card-value small">${device.ip_address || '--'}</div>
+            <div class="info-card-value small">${esc(device.ip_address || '--')}</div>
           </div>
           <div class="info-card">
             <!-- Two different addresses, and conflating them confused a customer into reading their

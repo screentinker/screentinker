@@ -202,7 +202,7 @@ function readOwnMessages(box) {
 }
 
 function escAttr(s) {
-  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;');
 }
 
 // --- Directory-board bulk import: tolerant parser for JSON, CSV/TSV/pipe/semicolon
