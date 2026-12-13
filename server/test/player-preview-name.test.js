@@ -27,3 +27,27 @@ for (const f of ['index.html', 'legacy.html']) {
     assert.doesNotMatch(src, /Playing: \$\{item\.filename\}/);
   });
 }
+
+/*
+ * QA tv3-1: the same card printed its time with a bare toLocaleTimeString(), the engine default,
+ * which is Korean on LG webOS 4 even with navigator.language en-US. It now uses the screen language.
+ */
+for (const f of ['index.html', 'legacy.html']) {
+  test(`${f}: the preview card's time is in the screen language, not the engine default`, () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'player', f), 'utf8');
+    const at = src.indexOf('function previewLocale() {');
+    assert.ok(at > 0, 'previewLocale found');
+    let i = src.indexOf('{', at), depth = 0;
+    for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) break; }
+    const fn = src.slice(at, i + 1);
+    const run = (nav) => new Function('navigator', `${fn}; return previewLocale();`)(nav);
+    assert.equal(run({ language: 'en-US' }), 'en-US');
+    assert.equal(run({ language: 'de-DE', languages: ['de-DE'] }), 'de-DE');
+    assert.equal(run({}), 'en', 'no screen language: English, never the engine default');
+    assert.equal(run({ language: 'zz-invalid-%%' }), 'en');
+    assert.equal(run({ language: 'xx-unknown', languages: ['fr-FR'] }), 'fr-FR');
+    // The card line itself.
+    assert.match(src, /Web Player[^\n]*toLocaleTimeString\(previewLocale\(\)\)/);
+    assert.doesNotMatch(src, /Web Player[^\n]*toLocaleTimeString\(\)/);
+  });
+}
