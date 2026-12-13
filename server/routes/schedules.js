@@ -448,7 +448,7 @@ function badScheduleTimezone(tz) {
  */
 const RRULE_FREQS = new Set(['DAILY', 'WEEKLY', 'MONTHLY']);
 const RRULE_DAYS = new Set(['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']);
-const BAD_RECURRENCE_ERROR = 'recurrence must be FREQ=DAILY, FREQ=WEEKLY or FREQ=MONTHLY (with optional INTERVAL and BYDAY, e.g. "FREQ=WEEKLY;BYDAY=MO,WE"), or null for a one-off';
+const BAD_RECURRENCE_ERROR = 'recurrence must be FREQ=DAILY, FREQ=WEEKLY or FREQ=MONTHLY (with optional INTERVAL and BYDAY, e.g. "FREQ=WEEKLY;BYDAY=MO,WE"), or null for a one-off. COUNT, UNTIL and WKST are not supported: end a series with recurrence_end';
 function badRecurrence(v) {
   if (v === undefined || v === null || v === '') return null;
   if (typeof v !== 'string' || v.length > 200) return BAD_RECURRENCE_ERROR;
@@ -461,7 +461,9 @@ function badRecurrence(v) {
     if (key === 'FREQ') { if (freq || !RRULE_FREQS.has(val)) return BAD_RECURRENCE_ERROR; freq = val; }
     else if (key === 'INTERVAL') { if (!/^[1-9]\d{0,2}$/.test(val)) return BAD_RECURRENCE_ERROR; }
     else if (key === 'BYDAY') { if (!val || !val.split(',').every((d) => RRULE_DAYS.has(d))) return BAD_RECURRENCE_ERROR; }
-    else if (key === 'COUNT' || key === 'UNTIL' || key === 'WKST') { /* read by the calendar, harmless */ }
+    // COUNT, UNTIL and WKST are refused like any other key (QA verify-3). They were waved through
+    // as harmless, but neither the engine, the calendar nor the offline plan honours them, so
+    // "FREQ=DAILY;COUNT=2" ran every day forever. The supported end of a series is recurrence_end.
     else return BAD_RECURRENCE_ERROR;
   }
   return freq ? null : BAD_RECURRENCE_ERROR;
@@ -484,7 +486,7 @@ function importedScheduleFields(s) {
   if (!start) return { skip: 'start_time is not "YYYY-MM-DDTHH:MM"' };
   const endWall = normalizeWallClock(s.end_time);
   if (!endWall) return { skip: 'end_time is not "YYYY-MM-DDTHH:MM"' };
-  if (badRecurrence(s.recurrence)) return { skip: 'recurrence is not FREQ=DAILY, WEEKLY or MONTHLY' };
+  if (badRecurrence(s.recurrence)) return { skip: 'recurrence is not FREQ=DAILY, WEEKLY or MONTHLY with INTERVAL and BYDAY' };
   const recurrence = s.recurrence || null;
   const win = oneOffWindow(start, endWall, recurrence);
   if (win.error) return { skip: 'end_time is before start_time' };

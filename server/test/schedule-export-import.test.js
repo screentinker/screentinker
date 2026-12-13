@@ -188,15 +188,17 @@ test('imported schedules are checked like POST: space stamps normalised, bad row
     { ...row, id: 'r3', title: 'MARS', timezone: 'Mars/Olympus', timezone_explicit: 1 },
     { ...row, id: 'r4', title: 'BOGUS', recurrence: 'FREQ=BOGUS' },
     { ...row, id: 'r5', title: 'BACKWARDS', start_time: '2027-04-06T09:00', end_time: '2027-04-05T17:00', recurrence: null },
+    { ...row, id: 'r6', title: 'COUNTED', recurrence: 'FREQ=DAILY;COUNT=2' },
   ] };
   const b = await register();
   const im = await call(b.token, 'POST', '/api/status/import', file, { 'X-Forwarded-For': '198.51.100.80' });
   assert.equal(im.status, 200, JSON.stringify(im.body));
-  assert.equal(im.body.schedules_skipped, 3, JSON.stringify(im.body));
+  assert.equal(im.body.schedules_skipped, 4, JSON.stringify(im.body));
   const note = im.body.notes.find((n) => /schedule\(s\) were not imported/.test(n));
   assert.ok(note, JSON.stringify(im.body.notes));
   assert.match(note, /"LATER": end_time is not/);
   assert.match(note, /"BOGUS": recurrence is not/);
+  assert.match(note, /"COUNTED": recurrence is not/);
   assert.match(note, /"BACKWARDS": end_time is before start_time/);
   assert.ok(im.body.notes.some((n) => /1 schedule\(s\) named a timezone this server does not know/.test(n)));
   const rows = Object.fromEntries(db.prepare('SELECT * FROM schedules WHERE workspace_id = ?').all(b.wsId).map((r) => [r.title, r]));
@@ -213,7 +215,11 @@ test('POST and PUT refuse a recurrence outside FREQ=DAILY|WEEKLY|MONTHLY', async
   db.prepare(`INSERT INTO devices (id, name, status, workspace_id, user_id, device_token, client_type, created_at)
               VALUES (?, 'S3', 'offline', ?, ?, ?, 'apk', strftime('%s','now'))`).run(dev, a.wsId, a.userId, crypto.randomBytes(32).toString('hex'));
   const body = { device_id: dev, start_time: '2027-04-05T09:00', end_time: '2027-04-05T17:00' };
-  for (const recurrence of ['FREQ=BOGUS', 'weekly', 'FREQ=WEEKLY;BYDAY=XX', 'FREQ=DAILY;INTERVAL=0']) {
+  // verify-3: COUNT, UNTIL and WKST are honoured nowhere (engine, calendar, offline plan), so they
+  // are refused like any other key instead of running a "COUNT=2" series every day forever.
+  for (const recurrence of ['FREQ=BOGUS', 'weekly', 'FREQ=WEEKLY;BYDAY=XX', 'FREQ=DAILY;INTERVAL=0',
+    'FREQ=DAILY;COUNT=2', 'FREQ=DAILY;COUNT=abc', 'FREQ=DAILY;UNTIL=20270406T235959Z',
+    'FREQ=DAILY;UNTIL=garbage', 'FREQ=WEEKLY;WKST=MO', 'FREQ=WEEKLY;WKST=XX']) {
     const r = await call(a.token, 'POST', '/api/schedules', { ...body, recurrence });
     assert.equal(r.status, 400, recurrence + ' ' + JSON.stringify(r.body));
     assert.equal(r.body.field, 'recurrence');
