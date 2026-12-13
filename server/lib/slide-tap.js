@@ -178,13 +178,27 @@ const TAP_SCRIPT = `<script>
     }
     return best;
   }
+  /* QA devices-1: with slides in several zones the player gives the keys to ONE of them. An arrow
+     with nothing more that way tells the player (st:key-edge), which moves key focus to the slide
+     in that direction and tells this one (st:key-blur): its ring goes, and the first arrow when
+     key focus comes back only shows it again. Unconsumed, so on Android the WebView's own focus
+     moves to the next zone the same way. */
+  var away=false;
+  function edge(kc){ if(window.parent&&window.parent!==window){ try{ window.parent.postMessage({type:'st:key-edge', keyCode:kc}, '*'); }catch(e){} } return false; }
+  function keyBlur(){ away=true; b.className=(' '+b.className+' ').replace(' st-keys ',' ').replace(/^\s+|\s+$/g,''); }
   function onKey(kc){
     if(overlay){ if(kc===13){ closeOverlay(); return true; } return false; }
-    var list=taps(); if(!list.length) return false;
-    var cur=current();
-    if(kc>=37&&kc<=40){ arm(); var n=cur?nearest(cur, kc, list):list[0]; if(n) focusEl(n); else if(cur) focusEl(cur); return true; }
+    var list=taps(), cur=current();
+    if(kc>=37&&kc<=40){
+      if(!list.length) return edge(kc);
+      arm();
+      if(away||!cur){ away=false; focusEl(cur||list[0]); return true; }
+      var n=nearest(cur, kc, list); if(n){ focusEl(n); return true; }
+      return edge(kc);
+    }
+    if(!list.length) return false;
     /* OK with nothing focused yet (a fresh slide) opens the first target (QA tv3-4). */
-    if(kc===13){ arm(); var t=cur||list[0]; if(!cur) focusEl(t); activate(t, true); return true; }
+    if(kc===13){ away=false; arm(); var t=cur||list[0]; if(!cur) focusEl(t); activate(t, true); return true; }
     return false;
   }
   function restoreKeys(){
@@ -195,9 +209,11 @@ const TAP_SCRIPT = `<script>
   document.addEventListener('click', onTap, true);
   document.addEventListener('touchstart', arm, true);
   document.addEventListener('keydown', function(ev){ if(onKey(ev.keyCode)&&ev.preventDefault) ev.preventDefault(); }, true);
-  window.addEventListener('message', function(ev){ var d=ev.data; if(ev.source===window.parent&&d&&d.type==='st:key'&&typeof d.keyCode==='number') onKey(d.keyCode); });
+  window.addEventListener('message', function(ev){ var d=ev.data; if(ev.source!==window.parent||!d) return; if(d.type==='st:key'&&typeof d.keyCode==='number') onKey(d.keyCode); else if(d.type==='st:key-blur') keyBlur(); });
+  /* Tell a framing player how many targets this slide has, so key focus starts on one that has some. */
+  function ready(){ restoreKeys(); if(window.parent&&window.parent!==window){ try{ window.parent.postMessage({type:'st:tap-ready', targets:taps().length}, '*'); }catch(e){} } }
   arm();
-  if(document.readyState==='complete') restoreKeys(); else window.addEventListener('load', restoreKeys);
+  if(document.readyState==='complete') ready(); else window.addEventListener('load', ready);
 })();
 </script>`;
 

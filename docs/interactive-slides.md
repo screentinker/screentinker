@@ -45,6 +45,11 @@ The elements that react to a tap can also be reached with a remote (or a keyboar
   a web page opened from the slide, OK goes back.
 - The Samsung Tizen app and the web player (LG webOS, BrightSign, browsers) keep the keys for
   themselves (Back, menus) and pass the arrows and OK on to the slide on screen.
+- With interactive slides in more than one layout zone, the keys go to **one** slide at a time:
+  the one in the main zone (the zone marked main, else the largest) to start with, preferring a
+  slide that has something to tap. When an arrow finds nothing more in that direction, the
+  selection moves to the slide in the next zone that way, and OK acts on that slide only. Android
+  does the same with its own focus, which moves between the zones.
 
 What a remote does **not** do: start the **wait**. A player notices that someone is using a slide
 from touches on it, so on a screen without a touch panel the playlist keeps moving on its dwell

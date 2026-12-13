@@ -8731,6 +8731,7 @@ function renderZones(container, defaultItem, prev) {
       div = document.createElement("div");
       div.className = "zone";
       div.style.cssText = "left:".concat(zone.x_percent, "%;top:").concat(zone.y_percent, "%;width:").concat(zone.width_percent, "%;height:").concat(zone.height_percent, "%;z-index:").concat(zone.z_index || 0);
+      if (zone.is_main === true || Number(zone.is_main) === 1) div.setAttribute("data-st-main", "1");
       container.appendChild(div);
     }
     next.zones[zone.id] = { sig, baseSig, div, items };
@@ -9317,6 +9318,7 @@ function runCampaignStep(from) {
       div.className = "zone";
       div.dataset.zone = zone.id;
       div.style.cssText = "position:absolute;left:".concat(zone.x_percent, "%;top:").concat(zone.y_percent, "%;width:").concat(zone.width_percent, "%;height:").concat(zone.height_percent, "%;z-index:").concat(zone.z_index || 0, ";overflow:hidden");
+      if (zone.is_main === true || Number(zone.is_main) === 1) div.setAttribute("data-st-main", "1");
       div.__stOnShow = (a) => campaignLogPlay(a, zone.id, layoutId);
       stage.appendChild(div);
       showZoneItem(zone, div, items, 0, timers);
@@ -10632,20 +10634,123 @@ function previewLocale() {
   }
   return "en";
 }
+const stKeyTargets = /* @__PURE__ */ new WeakMap();
+let stKeyWin = null;
+function stIsSlideFrame(f) {
+  const src = f.getAttribute("src") || "";
+  return (/\/api\/widgets\/[^\/?#]+\/render/.test(src) || f.hasAttribute("srcdoc")) && !!f.contentWindow;
+}
+function stShown(el) {
+  for (let n = el; n && n.nodeType === 1; n = n.parentNode) {
+    const cs = getComputedStyle(n);
+    if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return false;
+  }
+  return true;
+}
+function stInMain(el) {
+  for (let n = el; n && n.nodeType === 1; n = n.parentNode) if (n.getAttribute("data-st-main") === "1") return true;
+  return false;
+}
+function stSlideFrames() {
+  const out = [];
+  document.querySelectorAll("iframe").forEach((f) => {
+    if (!stIsSlideFrame(f)) return;
+    const r = f.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || !stShown(f)) return;
+    out.push({ f, w: f.contentWindow, r, main: stInMain(f) });
+  });
+  return out;
+}
+function stKeyPool(frames) {
+  const withTaps = frames.filter((c) => (stKeyTargets.get(c.w) || 0) > 0);
+  return withTaps.length ? withTaps : frames;
+}
+function stKeyFocusFrame(frames) {
+  if (!frames.length) return null;
+  const kept = frames.find((c) => c.w === stKeyWin);
+  if (kept) return kept;
+  const pool = stKeyPool(frames);
+  const area = (c) => c.r.width * c.r.height;
+  const pick = pool.find((c) => c.main) || pool.reduce((a, b) => area(b) > area(a) ? b : a, pool[0]);
+  stKeyWin = pick.w;
+  return pick;
+}
+function stNearestFrame(from, dir, frames) {
+  const cx = from.r.left + from.r.width / 2, cy = from.r.top + from.r.height / 2;
+  let best = null, bestD = Infinity;
+  for (const c of frames) {
+    if (c === from) continue;
+    const dx = c.r.left + c.r.width / 2 - cx, dy = c.r.top + c.r.height / 2 - cy;
+    let main, side;
+    if (dir === 37) {
+      main = -dx;
+      side = dy;
+    } else if (dir === 39) {
+      main = dx;
+      side = dy;
+    } else if (dir === 38) {
+      main = -dy;
+      side = dx;
+    } else {
+      main = dy;
+      side = dx;
+    }
+    if (main <= 1) continue;
+    const d = main + 2 * Math.abs(side);
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
+}
+function stKeyEdge(fromWin, keyCode) {
+  const frames = stSlideFrames();
+  const from = frames.find((c) => c.w === fromWin);
+  if (!from) return;
+  const to = stNearestFrame(from, keyCode, stKeyPool(frames.filter((c) => c !== from)));
+  if (!to) return;
+  try {
+    from.w.postMessage({ type: "st:key-blur" }, "*");
+  } catch (e) {
+  }
+  stKeyWin = to.w;
+  if (document.activeElement && document.activeElement.tagName === "IFRAME") {
+    try {
+      to.f.focus();
+    } catch (e) {
+    }
+  }
+  try {
+    to.w.postMessage({ type: "st:key", keyCode }, "*");
+  } catch (e) {
+  }
+}
+window.addEventListener("message", (ev) => {
+  const d = ev.data;
+  if (!d || typeof d !== "object" || !ev.source || d.type !== "st:tap-ready" && d.type !== "st:key-edge") return;
+  try {
+    let ours = false;
+    document.querySelectorAll("iframe").forEach((f) => {
+      if (f.contentWindow === ev.source && stIsSlideFrame(f)) ours = true;
+    });
+    if (!ours) return;
+    if (d.type === "st:tap-ready") stKeyTargets.set(ev.source, Math.max(0, Number(d.targets) || 0));
+    else if (typeof d.keyCode === "number") stKeyEdge(ev.source, d.keyCode);
+  } catch (err) {
+  }
+});
 function stForwardKeyToSlides(keyCode) {
   if (pinPromptOpen) return false;
   if (!(keyCode === 13 || keyCode >= 37 && keyCode <= 40)) return false;
-  let sent = false;
   try {
-    document.querySelectorAll("iframe").forEach((f) => {
-      const src = f.getAttribute("src") || "";
-      if (!(/\/api\/widgets\/[^\/?#]+\/render/.test(src) || f.hasAttribute("srcdoc")) || !f.contentWindow) return;
-      f.contentWindow.postMessage({ type: "st:key", keyCode }, "*");
-      sent = true;
-    });
+    const c = stKeyFocusFrame(stSlideFrames());
+    if (!c) return false;
+    c.w.postMessage({ type: "st:key", keyCode }, "*");
+    return true;
   } catch (err) {
+    return false;
   }
-  return sent;
 }
 document.addEventListener("keydown", (e) => {
   if (stForwardKeyToSlides(e.keyCode)) e.preventDefault();

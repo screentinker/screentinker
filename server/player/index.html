@@ -10225,6 +10225,7 @@
           div = document.createElement('div');
           div.className = 'zone';
           div.style.cssText = `left:${zone.x_percent}%;top:${zone.y_percent}%;width:${zone.width_percent}%;height:${zone.height_percent}%;z-index:${zone.z_index || 0}`;
+          if (zone.is_main === true || Number(zone.is_main) === 1) div.setAttribute('data-st-main', '1');   // remote key focus starts here (QA devices-1)
           container.appendChild(div);
         }
         next.zones[zone.id] = { sig, baseSig, div, items };
@@ -10740,6 +10741,7 @@
           div.className = 'zone';
           div.dataset.zone = zone.id;
           div.style.cssText = `position:absolute;left:${zone.x_percent}%;top:${zone.y_percent}%;width:${zone.width_percent}%;height:${zone.height_percent}%;z-index:${zone.z_index || 0};overflow:hidden`;
+          if (zone.is_main === true || Number(zone.is_main) === 1) div.setAttribute('data-st-main', '1');   // remote key focus starts here (QA devices-1)
           div.__stOnShow = (a) => campaignLogPlay(a, zone.id, layoutId);
           stage.appendChild(div);
           showZoneItem(zone, div, items, 0, timers);
@@ -12218,19 +12220,104 @@
     // moves focus between its tappable elements and opens the focused one. The player keeps focus,
     // so its own keys (Back, Esc for the PIN) still work. Only while no prompt of ours is up.
     // Also called for host:key, the keys the webOS shell receives on its own document.
+    //
+    // QA devices-1: the keys go to ONE slide, the one with KEY FOCUS, not to every slide on screen
+    // (two interactive slides in two zones both opened a page on one OK). Key focus starts on the
+    // main zone's slide (a zone marked main, else the largest), preferring a slide that has tap
+    // targets (each one says how many with st:tap-ready). An arrow that finds nothing more that way
+    // in the slide comes back as st:key-edge, and key focus moves to the nearest slide in that
+    // direction, as Android's own focus moves between zone WebViews. Same rule in tizen/js/app.js.
+    const stKeyTargets = new WeakMap();   // a slide frame's window -> tap targets it announced
+    let stKeyWin = null;                  // the window of the slide with key focus
+    function stIsSlideFrame(f) {
+      const src = f.getAttribute('src') || '';
+      return (/\/api\/widgets\/[^\/?#]+\/render/.test(src) || f.hasAttribute('srcdoc')) && !!f.contentWindow;
+    }
+    function stShown(el) {
+      for (let n = el; n && n.nodeType === 1; n = n.parentNode) {
+        const cs = getComputedStyle(n);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+      }
+      return true;
+    }
+    function stInMain(el) {
+      for (let n = el; n && n.nodeType === 1; n = n.parentNode) if (n.getAttribute('data-st-main') === '1') return true;
+      return false;
+    }
+    // The slide frames on screen, in page order: { f: iframe, w: its window, r: rect, main }.
+    function stSlideFrames() {
+      const out = [];
+      document.querySelectorAll('iframe').forEach((f) => {
+        if (!stIsSlideFrame(f)) return;
+        const r = f.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0 || !stShown(f)) return;
+        out.push({ f, w: f.contentWindow, r, main: stInMain(f) });
+      });
+      return out;
+    }
+    // Frames with tap targets when any slide said it has some; every frame otherwise (a slide
+    // cached before st:tap-ready existed still gets the keys).
+    function stKeyPool(frames) {
+      const withTaps = frames.filter((c) => (stKeyTargets.get(c.w) || 0) > 0);
+      return withTaps.length ? withTaps : frames;
+    }
+    function stKeyFocusFrame(frames) {
+      if (!frames.length) return null;
+      const kept = frames.find((c) => c.w === stKeyWin);
+      if (kept) return kept;
+      const pool = stKeyPool(frames);
+      const area = (c) => c.r.width * c.r.height;
+      const pick = pool.find((c) => c.main) || pool.reduce((a, b) => (area(b) > area(a) ? b : a), pool[0]);
+      stKeyWin = pick.w;
+      return pick;
+    }
+    // The nearest frame from `from` in an arrow's direction, by the same measure as lib/slide-tap.js.
+    function stNearestFrame(from, dir, frames) {
+      const cx = from.r.left + from.r.width / 2, cy = from.r.top + from.r.height / 2;
+      let best = null, bestD = Infinity;
+      for (const c of frames) {
+        if (c === from) continue;
+        const dx = c.r.left + c.r.width / 2 - cx, dy = c.r.top + c.r.height / 2 - cy;
+        let main, side;
+        if (dir === 37) { main = -dx; side = dy; } else if (dir === 39) { main = dx; side = dy; } else if (dir === 38) { main = -dy; side = dx; } else { main = dy; side = dx; }
+        if (main <= 1) continue;
+        const d = main + 2 * Math.abs(side);
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      return best;
+    }
+    function stKeyEdge(fromWin, keyCode) {
+      const frames = stSlideFrames();
+      const from = frames.find((c) => c.w === fromWin);
+      if (!from) return;
+      const to = stNearestFrame(from, keyCode, stKeyPool(frames.filter((c) => c !== from)));
+      if (!to) return;   // nothing that way: key focus stays where it is
+      try { from.w.postMessage({ type: 'st:key-blur' }, '*'); } catch (e) {}
+      stKeyWin = to.w;
+      // A slide that took real focus gets the keys straight from the engine: hand focus over too.
+      if (document.activeElement && document.activeElement.tagName === 'IFRAME') { try { to.f.focus(); } catch (e) {} }
+      try { to.w.postMessage({ type: 'st:key', keyCode: keyCode }, '*'); } catch (e) {}
+    }
+    window.addEventListener('message', (ev) => {
+      const d = ev.data;
+      if (!d || typeof d !== 'object' || !ev.source || (d.type !== 'st:tap-ready' && d.type !== 'st:key-edge')) return;
+      try {
+        let ours = false;
+        document.querySelectorAll('iframe').forEach((f) => { if (f.contentWindow === ev.source && stIsSlideFrame(f)) ours = true; });
+        if (!ours) return;
+        if (d.type === 'st:tap-ready') stKeyTargets.set(ev.source, Math.max(0, Number(d.targets) || 0));
+        else if (typeof d.keyCode === 'number') stKeyEdge(ev.source, d.keyCode);
+      } catch (err) { /* a key must never break the player */ }
+    });
     function stForwardKeyToSlides(keyCode) {
       if (pinPromptOpen) return false;
       if (!(keyCode === 13 || (keyCode >= 37 && keyCode <= 40))) return false;
-      let sent = false;
       try {
-        document.querySelectorAll('iframe').forEach((f) => {
-          const src = f.getAttribute('src') || '';
-          if (!(/\/api\/widgets\/[^\/?#]+\/render/.test(src) || f.hasAttribute('srcdoc')) || !f.contentWindow) return;
-          f.contentWindow.postMessage({ type: 'st:key', keyCode: keyCode }, '*');
-          sent = true;
-        });
-      } catch (err) { /* a key must never break the player */ }
-      return sent;
+        const c = stKeyFocusFrame(stSlideFrames());
+        if (!c) return false;
+        c.w.postMessage({ type: 'st:key', keyCode: keyCode }, '*');
+        return true;
+      } catch (err) { return false; /* a key must never break the player */ }
     }
     document.addEventListener('keydown', (e) => { if (stForwardKeyToSlides(e.keyCode)) e.preventDefault(); });
     // webOS: when keyboard focus sits inside this frame the shell never sees the remote's Back key,
