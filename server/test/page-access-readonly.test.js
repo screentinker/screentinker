@@ -6,7 +6,8 @@
  *   - how groups combine: union, hidden wins, an admin keeps LOCKED_FOR_ADMINS, staff are exempt
  *   - EVERY tenant API mount is classified: owned by exactly one area, split by path segment, or
  *     listed in WRITE_UNGATED with a reason (a new mount without a decision fails here)
- *   - the write gate as middleware: GET passes, writes are 403 area_read_only, tokens, staff and
+ *   - the write gate as middleware: GET passes, writes are 403 area_read_only (an API token's too,
+ *     judged for the person who minted it), staff and
  *     people who cannot write are not affected
  *   - the socket helper (areaReadOnlyFor) follows the same rules
  */
@@ -105,7 +106,7 @@ function run(gate, req) {
 }
 const editor = (o = {}) => ({ method: 'POST', path: '/', user: { id: 'ann' }, workspaceId: 'w1', workspaceRole: 'workspace_editor', ...o });
 
-test('the write gate: GET passes, a write is 403 area_read_only; tokens, staff and non-writers pass', async () => {
+test('the write gate: GET passes, a write is 403 area_read_only (tokens too, for their minter); staff and non-writers pass', async () => {
   const db = fixture();
   group(db, 'desk', 'w1', { members: ['ann', 'vic', 'adm'], readonly: ['content', 'playlists', 'settings'] });
   const content = pa.writeGate('/api/content', { db });
@@ -115,7 +116,8 @@ test('the write gate: GET passes, a write is 403 area_read_only; tokens, staff a
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
     assert.deepEqual(await run(content, editor({ method })), { status: 403, body: { error: 'This area is view-only for you.', code: 'area_read_only', area: 'content' } }, method);
   }
-  assert.deepEqual(await run(content, editor({ viaToken: true })), { next: true }, 'an API token is not a member');
+  assert.equal((await run(content, editor({ viaToken: true }))).status, 403, 'an API token follows the person who minted it');
+  assert.deepEqual(await run(content, editor({ viaToken: true, user: { id: 'bob' } })), { next: true }, 'a token of someone no group restricts');
   assert.deepEqual(await run(content, editor({ isPlatformStaff: true })), { next: true }, 'platform staff');
   assert.deepEqual(await run(content, editor({ user: { id: 'vic' }, workspaceRole: 'workspace_viewer' })), { next: true },
     'a viewer gets the route\'s own refusal, unchanged');
