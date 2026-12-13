@@ -123,6 +123,13 @@ const evictedSockets = new Set();
 // event is still forwarded every time, so the UI is unaffected. In-memory only.
 const lastPlayLogAt = new Map();
 const PLAY_LOG_MIN_GAP_MS = 2000;
+/*
+ * The throttle's key. A multi-zone screen starts one item per zone at the same moment, so a key of
+ * the device alone kept only the first zone's row and dropped the others (QA fresh-4). Per zone, a
+ * runaway zone is still capped at one row per PLAY_LOG_MIN_GAP_MS, and the zones of one layout are
+ * a handful at most.
+ */
+const playThrottleKey = (deviceId, zoneId) => (zoneId ? `${deviceId}|${zoneId}` : deviceId);
 
 /*
  * Close the device's most recent OPEN play. Hoisted out of the message handler (#307): it was
@@ -138,10 +145,11 @@ const PLAY_LOG_MIN_GAP_MS = 2000;
  * query, never correctness.
  */
 const openPlayRow = new Map();
-const playKey = (contentId, widgetId) => `${contentId || ''}|${widgetId || ''}`;
+// The zone is part of the key: two zones of one screen can show the same item at once.
+const playKey = (contentId, widgetId, zoneId) => `${contentId || ''}|${widgetId || ''}|${zoneId || ''}`;
 
-function rememberOpenPlay(deviceId, contentId, widgetId, rowid) {
-  openPlayRow.set(deviceId, { rowid, key: playKey(contentId, widgetId) });
+function rememberOpenPlay(deviceId, contentId, widgetId, rowid, zoneId) {
+  openPlayRow.set(deviceId, { rowid, key: playKey(contentId, widgetId, zoneId) });
 }
 
 /*
@@ -151,11 +159,11 @@ function rememberOpenPlay(deviceId, contentId, widgetId, rowid) {
  * plausible duration. When the keys disagree we fall back to the search, which is what the
  * database can still answer correctly.
  */
-function takeOpenPlay(deviceId, contentId, widgetId) {
+function takeOpenPlay(deviceId, contentId, widgetId, zoneId) {
   const e = openPlayRow.get(deviceId);
   if (!e) return null;
   openPlayRow.delete(deviceId);
-  return e.key === playKey(contentId, widgetId) ? e.rowid : null;
+  return e.key === playKey(contentId, widgetId, zoneId) ? e.rowid : null;
 }
 
 /*
@@ -211,7 +219,8 @@ function retractSkippedPlay(deviceId, data, endSec) {
    * to make room for one that never happened.
    */
   if (removed && known != null) {
-    if (before) lastPlayLogAt.set(deviceId, before); else lastPlayLogAt.delete(deviceId);
+    const tk = playThrottleKey(deviceId, data.zone_id || null);
+    if (before) lastPlayLogAt.set(tk, before); else lastPlayLogAt.delete(tk);
   }
   return removed;
 }
@@ -281,6 +290,7 @@ const _closePlay = db.prepare(`
     SELECT id FROM play_logs
     WHERE device_id = ? AND ended_at IS NULL
       AND (content_id = ? OR widget_id = ?)
+      AND (? IS NULL OR zone_id = ?)
     ORDER BY started_at DESC, id DESC LIMIT 1
   )
 `);
@@ -2740,9 +2750,10 @@ const EVENT_APPLIERS = Object.freeze({
         // waited in an outbox), this node's clock for a local socket. The throttle compares
         // event times, so a drained backlog is a sequence of real plays, not one runaway second.
         const nowMs = eventTimeMs(data, ctx);
-        const lastMs = lastPlayLogAt.get(device_id) || 0;
+        const throttleKey = playThrottleKey(device_id, zone_id || null);
+        const lastMs = lastPlayLogAt.get(throttleKey) || 0;
         if (nowMs - lastMs >= PLAY_LOG_MIN_GAP_MS) {
-          lastPlayLogAt.set(device_id, nowMs);
+          lastPlayLogAt.set(throttleKey, nowMs);
           // Resolve the reported id against what actually exists rather than handing it
           // straight to a foreign key. content_id references content(id) and widget_id
           // references widgets(id); a stale id from a cached playlist made the INSERT
@@ -2779,7 +2790,7 @@ const EVENT_APPLIERS = Object.freeze({
            * An index makes that search cheap. Not searching at all makes it free, and stays free
            * however much history accumulates — which matters because history only grows.
            */
-          rememberOpenPlay(device_id, cid, wid, info.lastInsertRowid);
+          rememberOpenPlay(device_id, cid, wid, info.lastInsertRowid, zone_id || null);
           playLogAtBeforeOpen.set(device_id, lastMs);
         }
         /*
@@ -2929,10 +2940,11 @@ const EVENT_APPLIERS = Object.freeze({
          * completed=0, which is why the player also sends completed:false.
          */
         if (data.skipped === true) { retractSkippedPlay(device_id, data, Math.floor(eventTimeMs(data, ctx) / 1000)); return; }
-        const known = takeOpenPlay(device_id, content_id || null, widget_id || content_id || null);
+        // A zone's end (QA fresh-4) closes that zone's row only; an end with no zone matches any, as before.
+        const known = takeOpenPlay(device_id, content_id || null, widget_id || content_id || null, zone_id || null);
         const endSec = Math.floor(eventTimeMs(data, ctx) / 1000);
         if (known != null) _closePlayById.run(endSec, endSec, completed ? 1 : 0, known);
-        else _closePlay.run(endSec, endSec, completed ? 1 : 0, device_id, content_id || null, widget_id || content_id || null);
+        else _closePlay.run(endSec, endSec, completed ? 1 : 0, device_id, content_id || null, widget_id || content_id || null, zone_id || null, zone_id || null);
       }
     } catch (err) {
       // Include the identifiers. Without them this is undiagnosable in production: it

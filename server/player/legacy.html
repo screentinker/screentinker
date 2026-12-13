@@ -3226,6 +3226,7 @@ function generateBrowserFingerprint() {
   return salt ? hw + "-" + salt.slice(0, 16) : hw;
 }
 let offlinePlayOpen = null;
+let liveFullPlay = null;
 let offlinePlayFlushing = false;
 const OFFLINE_PLAY_KEY = "st_offline_plays" + LINK_SUFFIX;
 const offlineQueueAvailable = typeof OfflinePlayQueue === "function";
@@ -6815,6 +6816,63 @@ function soloFit(item) {
 function shouldLogPlay(item) {
   return !item || item.log_play !== 0;
 }
+const zonePlayDivs = /* @__PURE__ */ new Set();
+function endZonePlay(div) {
+  const open = div && div.__stZonePlay;
+  if (!open) return;
+  div.__stZonePlay = null;
+  zonePlayDivs.delete(div);
+  if (!(socket == null ? void 0 : socket.connected)) return;
+  try {
+    socket.emit("device:play-event", {
+      device_id: config.deviceId,
+      event: "play_end",
+      content_id: open.content_id,
+      widget_id: open.widget_id,
+      zone_id: open.zone_id,
+      completed: true
+    });
+  } catch (e) {
+  }
+}
+function endZonePlays() {
+  for (const div of [...zonePlayDivs]) endZonePlay(div);
+}
+function zoneLogShow(div, a, zoneId, layoutId) {
+  endZonePlay(div);
+  if (PREVIEW_MODE || !a || !shouldLogPlay(a) || !(socket == null ? void 0 : socket.connected)) return;
+  try {
+    socket.emit("device:play-event", {
+      device_id: config.deviceId,
+      event: "play_start",
+      content_id: a.content_id || null,
+      widget_id: a.widget_id || null,
+      content_name: a.filename || a.widget_name || a.title || null,
+      duration_sec: a.duration_sec || null,
+      zone_id: zoneId || null,
+      layout_id: layoutId || null
+    });
+    div.__stZonePlay = { content_id: a.content_id || null, widget_id: a.widget_id || null, zone_id: zoneId || null };
+    zonePlayDivs.add(div);
+  } catch (e) {
+  }
+}
+function endLiveFullPlay() {
+  const open = liveFullPlay;
+  liveFullPlay = null;
+  if (!open || !(socket == null ? void 0 : socket.connected)) return;
+  try {
+    socket.emit("device:play-event", {
+      device_id: config.deviceId,
+      event: "play_end",
+      content_id: open.content_id,
+      widget_id: open.widget_id,
+      content_name: open.content_name,
+      completed: false
+    });
+  } catch (e) {
+  }
+}
 function nextActiveIndex(from) {
   try {
     if (window.PlayOrder && !(wallConfig && wallConfig.is_leader === false) && !groupSync) {
@@ -6963,6 +7021,7 @@ function playCurrentItem() {
   }
   if (typeof campaignActive === "function" && campaignActive()) return;
   if (!playlist.length || !Number.isFinite(currentIndex)) {
+    if (typeof endLiveFullPlay === "function") endLiveFullPlay();
     teardownCurrentMedia();
     if (typeof updateAudioGuideQR === "function") updateAudioGuideQR(null);
     stopSlideVo();
@@ -6990,7 +7049,9 @@ function playCurrentItem() {
       started_at: Math.floor(Date.now() / 1e3)
     };
   }
-  if ((socket == null ? void 0 : socket.connected) && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
+  if (typeof endLiveFullPlay === "function") endLiveFullPlay();
+  const zonedStage = typeof layout !== "undefined" && !!(layout && layout.zones && layout.zones.length > 1 && !wallConfig);
+  if ((socket == null ? void 0 : socket.connected) && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
       event: "play_start",
@@ -6999,6 +7060,7 @@ function playCurrentItem() {
       content_name: item.filename || item.widget_name || item.title || null,
       duration_sec: item.duration_sec || null
     });
+    if (typeof liveFullPlay !== "undefined") liveFullPlay = { content_id: item.content_id || null, widget_id: item.widget_id || null, content_name: item.filename || item.widget_name || item.title || null };
   }
   renderContent(item);
   if (PREVIEW_MODE) postPreviewState();
@@ -7051,6 +7113,7 @@ function nextItem() {
       completed: true
     });
   }
+  if (typeof liveFullPlay !== "undefined") liveFullPlay = null;
   const idx = commitNextIndex(currentIndex);
   clearLookahead();
   if (idx === -1) {
@@ -7355,6 +7418,7 @@ function teardownCurrentMedia(keep) {
     pendingWidgetSwap = null;
   }
   clearZoneTimers();
+  if (typeof endZonePlays === "function") endZonePlays();
   zoneState = null;
   stopWallZones();
   const container = document.getElementById("playerContainer");
@@ -8672,6 +8736,7 @@ function refreshZoneWidget(div, a) {
 }
 function renderZones(container, defaultItem, prev) {
   if (!prev) clearZoneTimers();
+  if (typeof endLiveFullPlay === "function") endLiveFullPlay();
   const validZoneIds = new Set(layout.zones.map((z) => z.id));
   const fallbackZone = layout.zones.reduce(
     (a, b) => (b.width_percent || 0) * (b.height_percent || 0) > (a.width_percent || 0) * (a.height_percent || 0) ? b : a,
@@ -8735,6 +8800,10 @@ function renderZones(container, defaultItem, prev) {
       container.appendChild(div);
     }
     next.zones[zone.id] = { sig, baseSig, div, items };
+    if (typeof zoneLogShow === "function") {
+      const layoutId = layout && layout.id;
+      div.__stOnShow = (a) => zoneLogShow(div, a, zone.id, layoutId);
+    }
     showZoneItem(zone, div, items, 0);
   });
   if (prev) {
@@ -8745,6 +8814,7 @@ function renderZones(container, defaultItem, prev) {
         delete zoneTimers[id];
       }
       const div = prev.zones[id].div;
+      if (typeof endZonePlay === "function") endZonePlay(div);
       div.__stYtToken = (div.__stYtToken || 0) + 1;
       if (div.__stYtSafety) {
         clearTimeout(div.__stYtSafety);
