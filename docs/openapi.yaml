@@ -48,9 +48,7 @@ tags:
   - name: activity
     description: Activity log.
   - name: approvals
-    description: Content approval. Workspace review settings
-    the review queue: null
-    submissions and decisions.: null
+    description: Content approval. Workspace review settings, the review queue, submissions and decisions.
   - name: assignments
     description: Device playlist items (per-device assignment helpers).
   - name: content
@@ -88,13 +86,9 @@ tags:
   - name: reports
     description: Proof-of-play and uptime reporting.
   - name: revisions
-    description: Version history of content
-    playlists: null
-    layouts: null
-    slide decks and widgets. Inspect: null
-    compare: null
-    restore into the draft: null
-    publish or discard drafts.: null
+    description: >-
+      Version history of content, playlists, layouts, slide decks and widgets. Inspect, compare, restore into
+      the draft, publish or discard drafts.
   - name: schedules
     description: Time-based content scheduling.
   - name: slides
@@ -3674,8 +3668,7 @@ components:
               type:
                 - object
                 - 'null'
-              description: The content request this submission reviews
-              if any.: null
+              description: The content request this submission reviews, if any.
     ReviewDecisionInput:
       type: object
       properties:
@@ -3791,8 +3784,7 @@ components:
             - 'null'
           description: The last fetched data as JSON text (the same as `data`).
         data:
-          description: The last fetched data
-          parsed.: null
+          description: The last fetched data, parsed.
         last_fetched_at:
           type: integer
         last_status:
@@ -3857,8 +3849,7 @@ components:
           type: string
         config:
           type: object
-          description: The saved config
-          redacted as on read.: null
+          description: The saved config, redacted as on read.
         data:
           description: Null on create; the previously fetched data on update.
     MixerScene:
@@ -8188,8 +8179,7 @@ paths:
                       description: The config as a JSON string.
                 rewrite_tags:
                   type: boolean
-                  description: With a new slug
-                  rewrite the widgets that use the old one.: null
+                  description: With a new slug, rewrite the widgets that use the old one.
       responses:
         '200':
           description: Updated.
@@ -8474,8 +8464,7 @@ paths:
                       Built-in types (rest, sheets, csv, rss, table, square, shopify, homeassistant) only:
                       tabular view, or null.
                   raw:
-                    description: Built-in types only. The raw response
-                    or null.: null
+                    description: Built-in types only. The raw response, or null.
                   meta:
                     description: >-
                       Built-in types only: what a form can offer next (for example Square locations, Shopify
@@ -16070,8 +16059,7 @@ paths:
                         type:
                           - object
                           - 'null'
-                        description: The stored state
-                        secrets redacted.: null
+                        description: The stored state, secrets redacted.
         '400':
           description: Unknown resource type.
           content:
