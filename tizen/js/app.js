@@ -1518,6 +1518,11 @@
   function backToServerPrompt() {
     if (socket) { try { socket.disconnect(); } catch (x) {} }
     teardownSession(); // H4: same clean teardown when BACK returns to setup
+    // qa-tv-3: socket.disconnect() fires 'disconnect' synchronously, whose handler puts up a STICKY
+    // "Reconnecting…". Nothing is reconnecting now (the operator left on purpose), and nothing else
+    // would clear it until the next connect, so it sat on the setup form. Clear it after the
+    // disconnect, not before.
+    clearToast();
     elUrl.value = serverUrl || '';
     elSetupStatus.textContent = ''; elSetupStatus.className = 'status';
     show(elSetup); elUrl.focus();
