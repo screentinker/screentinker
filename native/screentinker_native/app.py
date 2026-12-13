@@ -158,7 +158,7 @@ class App:
             camera_override=self.config.system_value("audience_camera"))
         c = self.engine.controller
         self.kiosk = KioskSession(self.stage, self.config.state_dir, hold=c.hold, release=self._kiosk_released,
-                                  skip=c.next, error=self.send_kiosk_error, session_end=self._kiosk_session_end)
+                                  skip=self.engine.kiosk_failed, error=self.send_kiosk_error, session_end=self._kiosk_session_end)
         self.kiosk.recover()
         # #1006: the idle attract loop over the kiosk item (ui/attract.py).
         self.attract = AttractLoop(self)

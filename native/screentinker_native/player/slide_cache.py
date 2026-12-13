@@ -67,7 +67,10 @@ def holds_page(raw):
     whose page needs nothing but itself); one that fetches from the internet itself would load and
     then sit half empty. A server that predates the flag sends none: slides only, as before."""
     raw = raw if isinstance(raw, dict) else {}
-    return is_slide(raw) or (bool(raw.get("widget_id")) and raw.get("widget_offline") is True)
+    # An interactive slide arrives as an interactive webpage (server asInteractiveSlides) but is
+    # still a slide's render page, held like one so it plays offline.
+    return is_slide(raw) or (bool(raw.get("widget_id")) and (raw.get("widget_offline") is True
+                                                              or raw.get("interactive_slide") is True))
 
 
 # A CODE template's page (server/lib/templates/render.js buildHtmlDocument) runs its author's script,

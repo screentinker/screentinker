@@ -486,6 +486,25 @@ class PlaybackEngine:
         if k is not None:
             k.hide()
 
+    def _held_interactive_slide(self, it):
+        """An interactive slide (server ws/deviceSocket.js asInteractiveSlides: a slide sent as an
+        interactive webpage) whose page and fonts are on disk (#969)."""
+        pages = getattr(self.app, "slide_pages", None)
+        raw = it.raw if isinstance(it.raw, dict) else {}
+        return bool(it.is_widget and raw.get("interactive_slide") is True and pages is not None
+                    and SC.safe_id(it.widget_id) and SC.holds_page(raw) and pages.is_ready(self.slide_key(it)))
+
+    def kiosk_failed(self):
+        """The kiosk's page could not be shown and nobody was using it (ui/kiosk.py skip). An
+        interactive slide held on disk plays from there for the rest of its turn; anything else
+        advances, as before."""
+        it = self.main_item
+        if it is not None and self.main_token is None and self._held_interactive_slide(it) \
+                and self.kiosk_config(it) is not None:
+            self._on_item_changed(it)
+            return
+        self.controller.next()
+
     def kiosk_config(self, it):
         """#473: the interactive config for this item when it may play interactively HERE, else None.
         Fullscreen only: in zones, on a video wall, in a synced group or as a follower one screen
@@ -1030,10 +1049,18 @@ class PlaybackEngine:
         # #473: an interactive webpage item plays in its own fresh view (ui/kiosk.py), loading the
         # site TOP-LEVEL so its forms, cookies and navigation work and the allowlist can see them.
         cfg = self.kiosk_config(it)
+        key = "%s|%d" % (it.key, it.widget_rev)
+        if cfg is not None and self._held_interactive_slide(it):
+            k = self._kiosk()
+            if getattr(k, "failed_recently", None) and k.failed_recently(key):
+                # The live page failed (the server is unreachable): the slide plays from its held
+                # copy, passively, as any slide does offline, until the kiosk's back-off lets it
+                # try the live page again. Before, it was skipped every loop (QA pass 3, players-4).
+                log.info("interactive slide %s: live page unavailable, playing its held copy", it.widget_id)
+                cfg = None
         if cfg is not None:
             self.stage.clearSurface.emit("main")      # nothing keeps playing underneath it
             self.main_token, self.main_item = None, it
-            key = "%s|%d" % (it.key, it.widget_rev)
             self._kiosk().show(key, cfg, it.widget_id)
             att = getattr(self.app, "attract", None)
             if att is not None:
