@@ -7,7 +7,8 @@
  *     for a workspace admin
  *   - a write is 403 area_read_only on each kind of mount: a token-door (PUBLIC) mount, a JWT-only
  *     mount, a mount split by path segment; GET still works; other areas are untouched
- *   - API tokens and platform staff are not affected; an admin keeps Settings
+ *   - an API token follows the person who minted it (view only and hidden), at request time;
+ *     platform staff are not affected; an admin keeps Settings
  *   - the dashboard socket refuses device commands and remote control with 'area_read_only', and
  *     a stop is still allowed
  */
@@ -170,9 +171,28 @@ test('a write is 403 area_read_only on each kind of mount; GET still works; othe
   assert.equal((await api('POST', '/api/folders', { name: 'Owner' }, U.owner.jwt)).status, 201);
 });
 
-test('not affected: API tokens, platform staff, viewers (their own refusal), and an admin keeps Settings', async () => {
+test('an API token follows the person who minted it, at request time', async () => {
+  // Minted before the group existed: the group applies to it now.
   const viaToken = await api('POST', '/api/folders', { name: 'By token' }, U.editorToken);
-  assert.equal(viaToken.status, 201, 'an integration is not a member of a group: ' + JSON.stringify(viaToken.body));
+  assert.ok(isReadOnly(viaToken), 'the minter has Content view only: ' + JSON.stringify(viaToken));
+  assert.equal(viaToken.body.area, 'content');
+  assert.equal((await api('GET', '/api/folders', undefined, U.editorToken)).status, 200, 'reading is still allowed');
+  assert.equal((await api('POST', '/api/playlists', { name: 'Token playlist' }, U.editorToken)).status, 201, 'another area keeps working');
+  // A token of someone no group restricts is not affected.
+  const ot = await api('POST', '/api/tokens', { name: 'owner-full', scope: 'full' }, U.owner.jwt);
+  assert.equal(ot.status, 201, JSON.stringify(ot.body));
+  assert.equal((await api('POST', '/api/folders', { name: 'Owner token' }, ot.body.token)).status, 201);
+  // Hiding a page with an API of its own answers 404 to the minter's token, and lifting it applies at once.
+  assert.equal((await api('GET', '/api/cap-feeds', undefined, U.editorToken)).status, 200);
+  const h = await api('POST', '/api/member-groups', { name: 'No feeds', member_ids: [U.editor.id], hidden_pages: ['emergency-feeds'] }, U.owner.jwt);
+  assert.equal(h.status, 201, JSON.stringify(h.body));
+  assert.equal((await api('GET', '/api/cap-feeds', undefined, U.editorToken)).status, 404, 'hidden for the minter');
+  assert.equal((await api('GET', '/api/cap-feeds', undefined, ot.body.token)).status, 200, 'not for anyone else');
+  assert.equal((await api('DELETE', '/api/member-groups/' + h.body.id, undefined, U.owner.jwt)).status, 200);
+  assert.equal((await api('GET', '/api/cap-feeds', undefined, U.editorToken)).status, 200, 'the change applies to the token at once');
+});
+
+test('not affected: platform staff, viewers (their own refusal), and an admin keeps Settings', async () => {
   const staff = await api('POST', '/api/folders', { name: 'By staff' }, U.staff.jwt);
   assert.equal(staff.status, 201, JSON.stringify(staff.body));
   const viewer = await api('POST', '/api/folders', { name: 'By viewer' }, U.viewer.jwt);

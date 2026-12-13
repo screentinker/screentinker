@@ -104,6 +104,29 @@ The `st-data` named volume holds everything that must survive an upgrade:
 Recreating or upgrading the container never touches the volume. `docker compose down -v` **deletes
 it**; never use `-v` on a real install.
 
+### The user the server runs as
+
+The server runs as the unprivileged user `screentinker` (uid and gid **1001**), not as root, so a
+bug in ffmpeg or a dependency reached through an uploaded file is not root in the container. The
+container still starts as root for a moment: its entrypoint makes sure `/data` belongs to 1001, then
+drops to that user and starts the server.
+
+- **Upgrading from an image that ran as root needs nothing from you.** The first start sees a volume
+  owned by root and re-owns it (`chown -R`, once; on a large library that first start takes a little
+  longer and logs `re-owning /data`). Later starts only look at the top two levels of `/data`.
+- **Bind mounts** (`./data:/data`) are re-owned the same way, so the host directory becomes owned by
+  uid 1001.
+- **Your own uid instead:** run the container as that user (`user: "1234:1234"` in compose, or
+  `runAsUser` in Kubernetes) and make `/data` writable by it. Started that way, the entrypoint
+  changes nothing. Or keep the start as root and set `ST_UID` / `ST_GID`: the entrypoint re-owns
+  `/data` to them and runs the server as them.
+- **A filesystem that refuses `chown`** (an NFS export with root squash, a CIFS mount) is left as it
+  is and logged; give it to uid 1001 with its mount options, or run as its owner with `user:`.
+- `ST_UID=0` runs the server as root, as earlier images did. Only for the [-av image](broadcast-docker.md)
+  if you want its browser in the separate `st-render` user.
+- `docker compose exec` runs as root by default. Anything such a command creates under `/data` (a
+  `VACUUM INTO` backup, say) is re-owned at the next start; add `--user screentinker` to avoid it.
+
 ## 4. HTTPS and a reverse proxy
 
 The container serves plain HTTP on 3001. In production put a TLS-terminating proxy in front of it.

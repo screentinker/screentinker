@@ -201,8 +201,17 @@ function readOwnMessages(box) {
   return out;
 }
 
+// What an <img> does when it fails to load, without an inline onerror (script-src-attr is 'none'):
+// data-img-error="hide" hides it, a number dims it to that opacity. Run right after the innerHTML.
+function wireImgErrors(root) {
+  root.querySelectorAll('img[data-img-error]').forEach((img) => img.addEventListener('error', () => {
+    const how = img.dataset.imgError;
+    if (how === 'hide') img.style.display = 'none'; else img.style.opacity = how;
+  }));
+}
+
 function escAttr(s) {
-  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;');
 }
 
 // --- Directory-board bulk import: tolerant parser for JSON, CSV/TSV/pipe/semicolon
@@ -463,12 +472,13 @@ export function openContentPicker({ multiple = false, title, returnItem = false 
           const thumb = c.remote_url || `/api/content/${c.id}/thumbnail`;
           return `
             <div data-pick-id="${escAttr(c.id)}" style="position:relative;cursor:pointer;border-radius:6px;overflow:hidden;border:2px solid ${isSel ? 'var(--primary, #4a7cff)' : 'transparent'};aspect-ratio:4/3;background:var(--bg-input)">
-              <img ${isRemote ? `src="${escAttr(thumb)}"` : `data-auth-src="${escAttr(thumb)}"`} style="width:100%;height:100%;object-fit:cover" loading="lazy" onerror="this.style.opacity='0.2'">
+              <img ${isRemote ? `src="${escAttr(thumb)}"` : `data-auth-src="${escAttr(thumb)}"`} style="width:100%;height:100%;object-fit:cover" loading="lazy" data-img-error="0.2">
               <div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.75);color:#fff;padding:4px 6px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escAttr(c.filename)}</div>
               <div data-check style="display:${isSel ? 'flex' : 'none'};position:absolute;top:6px;right:6px;width:22px;height:22px;background:var(--primary, #4a7cff);color:#fff;border-radius:50%;align-items:center;justify-content:center;font-size:14px;line-height:1">&#10003;</div>
             </div>`;
         }).join('')
       }</div>`;
+      wireImgErrors(list);
       hydrateAuthImages(list, { eager: true });
       list.querySelectorAll('[data-pick-id]').forEach(el => el.onclick = () => {
         const id = el.dataset.pickId;
@@ -657,19 +667,22 @@ export async function render(container) {
     <div class="modal-overlay" id="widgetModal" style="display:none">
       <div class="modal" style="width:560px">
         <div class="modal-header"><h3 id="widgetModalTitle">${t('widget.configure')}</h3>
-          <button class="btn-icon" onclick="document.getElementById('widgetModal').style.display='none'">
+          <button class="btn-icon" data-close-modal="widgetModal">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
         <div class="modal-body" id="widgetConfigForm"></div>
         <div class="modal-footer">
-          <button class="btn btn-secondary" onclick="document.getElementById('widgetModal').style.display='none'">${t('common.cancel')}</button>
+          <button class="btn btn-secondary" data-close-modal="widgetModal">${t('common.cancel')}</button>
           <button class="btn btn-secondary" id="previewWidgetBtn">${t('widget.preview')}</button>
           <button class="btn btn-primary" id="saveWidgetBtn" ${canWrite() ? '' : 'hidden'}>${t('common.save')}</button>
         </div>
       </div>
     </div>
   `;
+  container.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => {
+    document.getElementById(b.dataset.closeModal).style.display = 'none';
+  }));
 
   let editingWidget = null;
   // The config the open form was filled from. Saving starts from it, so a key the form has no field
@@ -1576,7 +1589,7 @@ export async function render(container) {
     if (dirState.logo_url) {
       box.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-input)">
-          <img ${dirState.logo_url && dirState.logo_url.startsWith('/api/') ? `data-auth-src="${escAttr(dirState.logo_url)}"` : `src="${escAttr(dirState.logo_url)}"`} style="max-height:50px;max-width:120px;object-fit:contain;background:#0003;border-radius:3px" onerror="this.style.opacity='0.3'">
+          <img ${dirState.logo_url && dirState.logo_url.startsWith('/api/') ? `data-auth-src="${escAttr(dirState.logo_url)}"` : `src="${escAttr(dirState.logo_url)}"`} style="max-height:50px;max-width:120px;object-fit:contain;background:#0003;border-radius:3px" data-img-error="0.3">
           <div style="flex:1;min-width:0;font-size:11px;color:var(--text-muted);word-break:break-all;overflow:hidden;text-overflow:ellipsis">${escAttr(dirState.logo_url)}</div>
           <button type="button" class="btn btn-secondary btn-sm" id="wLogoChange">${t('widget.dir.change')}</button>
           <button type="button" class="btn-icon" id="wLogoClear" title="${t('widget.dir.remove_logo')}" style="color:#ff6b6b;padding:4px 8px">&#215;</button>
@@ -1587,6 +1600,7 @@ export async function render(container) {
       box.innerHTML = `<button type="button" class="btn btn-secondary btn-sm" id="wLogoChoose">${t('widget.dir.choose_logo')}</button>`;
       document.getElementById('wLogoChoose').onclick = pickLogo;
     }
+    wireImgErrors(box);
     hydrateAuthImages(box);
   }
 
@@ -1605,11 +1619,12 @@ export async function render(container) {
     list.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap">${
       dirState.background_images.map((u, i) => `
         <div style="position:relative;width:90px;height:68px;border-radius:4px;overflow:hidden;background:var(--bg-input);border:1px solid var(--border)">
-          <img ${u && u.startsWith('/api/') ? `data-auth-src="${escAttr(u)}"` : `src="${escAttr(u)}"`} style="width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'">
+          <img ${u && u.startsWith('/api/') ? `data-auth-src="${escAttr(u)}"` : `src="${escAttr(u)}"`} style="width:100%;height:100%;object-fit:cover" data-img-error="hide">
           <button type="button" data-bg-remove="${i}" title="${t('widget.dir.remove_bg')}" style="position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,0.75);color:#fff;cursor:pointer;font-size:14px;line-height:1;padding:0">&#215;</button>
         </div>
       `).join('')
     }</div>`;
+    wireImgErrors(list);
     hydrateAuthImages(list);
     list.querySelectorAll('[data-bg-remove]').forEach(b => b.onclick = () => {
       dirState.background_images.splice(+b.dataset.bgRemove, 1);

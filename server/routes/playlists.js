@@ -204,13 +204,18 @@ function loadPlaylistAccess(req, res, requireWrite, opts = {}) {
  * PLAYLIST_ADMIN_LOCKED and returns true when the playlist is locked and the caller is not an admin
  * of its workspace.
  */
-function adminLockRefused(req, res, playlistId) {
+const ADMIN_LOCK_ERROR = 'This playlist is admin-only. Ask a workspace admin to make this change.';
+/* Whether the playlist is admin-locked (#714) and this request is not from an admin of its workspace. */
+function adminLockedFor(req, playlistId) {
   if (!playlistId) return false;
   const pl = db.prepare('SELECT workspace_id, admin_locked FROM playlists WHERE id = ?').get(playlistId);
   if (!pl || !pl.admin_locked) return false;
   const ws = pl.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(pl.workspace_id);
-  if (ws && isPlaylistAdmin(resourceAccess(req, ws))) return false;
-  res.status(403).json({ error: 'This playlist is admin-only. Ask a workspace admin to make this change.', code: 'PLAYLIST_ADMIN_LOCKED' });
+  return !(ws && isPlaylistAdmin(resourceAccess(req, ws)));
+}
+function adminLockRefused(req, res, playlistId) {
+  if (!adminLockedFor(req, playlistId)) return false;
+  res.status(403).json({ error: ADMIN_LOCK_ERROR, code: 'PLAYLIST_ADMIN_LOCKED' });
   return true;
 }
 
@@ -3248,6 +3253,8 @@ module.exports = router;
  * or the first no-op republish.
  */
 module.exports.adminLockRefused = adminLockRefused;
+module.exports.adminLockedFor = adminLockedFor;
+module.exports.ADMIN_LOCK_ERROR = ADMIN_LOCK_ERROR;
 module.exports.publishPlaylist = publishPlaylist; // #73: shared with the agency auto-publish path
 module.exports.buildSnapshotItems = buildSnapshotItems;
 module.exports.emptyChildRefusal = emptyChildRefusal;

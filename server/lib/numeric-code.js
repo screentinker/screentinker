@@ -23,4 +23,15 @@ function sixDigitCode() {
   return String(crypto.randomInt(100000, 1000000));
 }
 
-module.exports = { sixDigitCode };
+/*
+ * A pairing code is EXACTLY six ASCII digits. Every player generates one in 100000..999999 and every
+ * server path mints one with sixDigitCode(); anything else is refused at the door (device register,
+ * a replica's forwarded provisioning, the pair and claim routes) and by a database trigger. The code
+ * is shown on the dashboard, so a code that could carry markup was a stored-XSS vector.
+ */
+const SIX_DIGITS = /^[0-9]{6}$/;
+function isPairingCode(v) {
+  return typeof v === 'string' && SIX_DIGITS.test(v);
+}
+
+module.exports = { sixDigitCode, isPairingCode };

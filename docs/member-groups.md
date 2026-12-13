@@ -52,7 +52,10 @@ So hiding is a way to declutter the dashboard and keep people on the pages they 
 permission boundary for shared data: what someone may change is decided by their role, and per area
 by view only (below).
 
-API tokens are not people and are never affected. Screens never are either.
+An API token follows the person who minted it: on every request the server works out that person's
+groups in the token's bound workspace, so a page hidden for them answers 404 to their tokens too, and
+a group change applies at once to tokens minted before it. Tokens minted by someone no group restricts
+are not affected. Screens never are.
 
 ## View only
 
@@ -96,7 +99,11 @@ the group can look but not change anything. The server is the boundary, not the 
 
 Who is not affected:
 
-- **API tokens** and **platform staff**, as with hiding.
+- **Platform staff**, as with hiding (and their tokens).
+
+An **API token**'s writes are refused with the same 403 `area_read_only` in the areas that are view
+only (or hidden) for the person who minted it, in the token's bound workspace, worked out at request
+time.
 - **Workspace admins keep Members and Settings**, even in an everyone-group that makes them view only
   or hides them.
   Every other area can be view only for an admin too.
@@ -111,7 +118,7 @@ Mounts no area owns the writes of (`WRITE_UNGATED`, each with its reason in the 
 | `/api/ai`, `/api/ai/hosted` | AI tools used from several editors; what they make is saved through the owning area |
 | `/api/news-feeds` | its POSTs are previews that change nothing |
 | `/api/plugin-submissions`, `/api/plugin-pages` | plugins (see below); the pages list is read only |
-| `/api/zapier` | an integration surface for API tokens, which view only never affects |
+| `/api/zapier` | an integration surface for API tokens; its actions are admin-only or write data sources |
 
 Mounts outside the tenant lists (`/api/workspaces`, `/api/admin`, `/api/auth` and the personal pages)
 are not areas: they target a workspace by id and are gated by role inside. A new tenant mount must be

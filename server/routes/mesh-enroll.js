@@ -102,6 +102,7 @@ function normalizeParentUrl(raw) {
 
 // postJson lives in lib/post-json.js: the replica's dial-out join (lib/mesh/dial-out.js) needs it too.
 const { postJson } = require('../lib/post-json');
+const ssrfGuard = require('../lib/ssrf-guard');
 
 module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkChanged }) {
   const router = express.Router();
@@ -713,6 +714,29 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
       if (!scope.ok) return res.status(scope.status).json({ error: scope.error });
       const sharedWorkspaces = scope.sharedWorkspaces;
 
+      /*
+       * ⚠️ A WORKSPACE ADMIN'S ADDRESS GOES THROUGH THE SSRF GUARD; THE INSTANCE OWNER'S DOES NOT.
+       * The instance owner runs this server and could open any address with OUTBOUND_ALLOW_* anyway,
+       * and their own hub is often on the LAN, so a block there would break the main use case. A
+       * workspace admin is a lower-trust role (see requireCanShareSomething): their dial is limited
+       * to public addresses plus whatever the operator opened with OUTBOUND_ALLOW_HOSTS /
+       * OUTBOUND_ALLOW_PRIVATE, and the socket is pinned to the vetted address.
+       */
+      let lookup;
+      if (!req.user || req.user.role !== 'platform_admin') {
+        try {
+          const vetted = await ssrfGuard.assertSafeUrl(parsed.url);
+          lookup = ssrfGuard.pinnedLookup(vetted.addresses);
+        } catch (e) {
+          const blocked = e && /^blocked-ip/.test(String(e.reason || ''));
+          return res.status(400).json({
+            error: blocked
+              ? `${parsed.url} cannot be used. ${ssrfGuard.privateAddressHint()}`
+              : `Could not reach ${parsed.url}: the address did not resolve.`,
+          });
+        }
+      }
+
       let answer;
       try {
         const r = await postJson(`${parsed.url}/api/mesh/pair/redeem`, {
@@ -722,7 +746,7 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
           // So the parent can deep-link back to objects here. Optional: a node behind NAT simply
           // has no useful address to give, and the hub renders a dash rather than a broken link.
           peerUrl: req.body.selfUrl || null,
-        }, { tlsVerify });
+        }, { tlsVerify, lookup });
         answer = r.json || {};
         if (!r.ok) return res.status(400).json({ error: answer.error || `The other server refused (${r.status}).` });
       } catch (e) {

@@ -36,6 +36,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends chromium fonts-liberation pulseaudio pulseaudio-utils xvfb \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
 ENV CHROME_PATH=/usr/bin/chromium
+# Keep the browser in its own st-render user: switching to it takes root, so this image runs the
+# server as root (the release image's default is an unprivileged user). See "The renderer's user".
+ENV ST_UID=0
 ```
 
 Build and tag it with the release version and an `-av` suffix, so it never gets confused with the
@@ -107,9 +110,14 @@ To roll back, restore the compose backup and the database copy, then `docker com
 - **Licences.** ScreenTinker itself bundles no GPL code. Chromium, PulseAudio, Xvfb and ffmpeg are
   system packages you install into your own image, under their own licences; the Broadcast page
   shows the notice for the ffmpeg build it finds.
-- **The renderer's user.** When the server runs as root (as it does in the image) and the
-  `st-render` user exists, the browser runs as `st-render`, so a compromised page cannot read the
-  database, keys or uploads. `STREAM_RENDER_USER=""` turns this off; leave it on.
+- **The renderer's user.** The image runs the server as the unprivileged `screentinker` user (see
+  [docker.md](docker.md#the-user-the-server-runs-as)), and the browser then runs as that user too.
+  Switching the browser to the separate `st-render` user takes root, so the -av image above sets
+  `ST_UID=0`: the server runs as root in that container, and the browser, which renders whatever pages
+  your streams show, runs as `st-render` and cannot read the database, keys or uploads. That keeps the
+  most exposed process the most isolated. Remove the `ST_UID` line to run everything as `screentinker`
+  instead (the browser can then read what the server can). `STREAM_RENDER_USER=""` turns the
+  `st-render` switch off.
 - **Capture mode.** With Xvfb and an ffmpeg that has `x11grab`, each stream gets its own virtual
   display. Set `STREAM_OUT_CAPTURE=screencast` to force the browser's screencast capture instead
   (no Xvfb needed).

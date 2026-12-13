@@ -342,14 +342,21 @@ test('⚠️ group:sync RELAYS between members of a group head office\'s playlis
     sock.on('device:registered', () => { clearTimeout(t); resolve(sock); });
     sock.on('device:auth-error', (e) => { clearTimeout(t); reject(new Error('auth ' + JSON.stringify(e))); });
   });
+  run('UPDATE device_groups SET leader_device_id = ? WHERE id = ?', a, g.id);
   const sa = await connect(a, tokA); const sb = await connect(b, tokB);
   try {
     const got = new Promise((resolve) => { sb.on('group:sync', resolve); setTimeout(() => resolve(null), 3000); });
-    sa.emit('group:sync', { group_id: g.id, index: 2, position_ms: 1234 });
+    sa.emit('group:sync', { group_id: g.id, current_index: 2, content_id: 'c1', position_sec: 1.5, sent_at: 1000, extra: 'x' });
     const msg = await got;
     assert.ok(msg, 'the follower must receive the leader\'s broadcast — before the sync key, a group with no playlist relayed nothing');
     assert.equal(msg.device_id, a);
-    assert.equal(msg.index, 2);
+    assert.equal(msg.current_index, 2);
+    assert.equal(msg.position_sec, 1.5);
+    assert.equal(msg.extra, undefined, 'only the known sync fields are relayed');
+    // A member that is NOT the elected leader cannot set the group's position.
+    const forged = new Promise((resolve) => { sa.on('group:sync', resolve); setTimeout(() => resolve(null), 1500); });
+    sb.emit('group:sync', { group_id: g.id, current_index: 7, position_sec: 99 });
+    assert.equal(await forged, null, 'a follower\'s group:sync must not be relayed');
   } finally { sa.close(); sb.close(); }
 });
 

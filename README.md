@@ -190,7 +190,7 @@ a kiosk and it has not been certified on hardware; see [docs/vega-player.md](doc
 
 ### Quick Start
 
-**Docker** is the simplest way to run it: see [Running ScreenTinker with Docker](docs/docker.md) for compose, HTTPS, the Android APK, backups and upgrades. From source:
+**Docker** is the simplest way to run it: see [Running ScreenTinker with Docker](docs/docker.md) for compose, HTTPS, the Android APK, backups and upgrades. The image runs the server as the unprivileged user `screentinker` (uid 1001), and re-owns an existing `/data` volume on its first start, so upgrading from an older image needs no manual step ([details](docs/docker.md#the-user-the-server-runs-as)). From source:
 
 ```bash
 git clone https://github.com/screentinker/screentinker.git

@@ -161,6 +161,9 @@ function upsertAlert(db, { originNodeId, body, originTs, receivedAt }) {
       -- An alert closing is the update that matters most; everything else about it is immutable.
       closed_at     = excluded.closed_at,
       received_at   = excluded.received_at
+      -- ⚠️ Only the node that raised an alert may change it. The id is the only key, so without
+      -- this any node could close or rewrite another node's alert by sending its id.
+      WHERE mesh_mirror_alerts.origin_node_id = excluded.origin_node_id
   `).run(body.id, originNodeId, body.type, body.severity ?? null, body.subject_count ?? null,
          body.subjects ? JSON.stringify(body.subjects) : null,
          body.opened_at ?? null, body.closed_at ?? null, originTs ?? null, receivedAt);
@@ -226,10 +229,52 @@ function recordWriteOffer(db, edge, ctx) {
  * Recorded per node rather than per payload — the question is "how far away is this server", and
  * the answer changes only when the topology does.
  */
+/*
+ * ⚠️ WHO MAY SPEAK FOR A NODE THAT IS NOT THE SENDER. The ancestry a child attaches is written by
+ * that child, so "the sender appears in it" proves only what the sender CLAIMS about its route. A child
+ * that learns another client's node id could otherwise claim it, overwrite that node's mirrored
+ * screens and alerts, and (through mesh_node_paths) make the hub show that node to the forger's
+ * client. So a relayed origin is refused when this hub already reaches it another way:
+ *   - a live edge of its own (it is paired here directly), or
+ *   - a recorded path through a DIFFERENT live edge, seen within PATH_HOLD_SEC.
+ * A node that genuinely moves to another relay is picked up when its old edge is revoked, or once
+ * the old path has been silent for PATH_HOLD_SEC. A node's own direct reports are always accepted.
+ */
+const PATH_HOLD_SEC = 24 * 3600;
+
+function mayReportFor(db, edge, originId, nowSec) {
+  if (!edge || !originId) return false;
+  if (originId === edge.peer_node_id) return true;   // speaking for itself
+  const now = nowSec || Math.floor(Date.now() / 1000);
+  try {
+    const direct = db.prepare(
+      'SELECT 1 FROM mesh_edges WHERE peer_node_id = ? AND id != ? AND revoked_at IS NULL LIMIT 1',
+    ).get(originId, edge.id);
+    if (direct) return false;
+  } catch (e) { /* no edges table: nothing else claims it */ }
+  try {
+    const path = db.prepare(`SELECT p.via_edge_id FROM mesh_node_paths p
+                               JOIN mesh_edges e ON e.id = p.via_edge_id AND e.revoked_at IS NULL
+                              WHERE p.node_id = ? AND p.via_edge_id != ? AND p.last_seen_at >= ?`)
+      .get(originId, edge.id, now - PATH_HOLD_SEC);
+    if (path) return false;
+  } catch (e) { /* no paths table: no shape learned, nothing to protect */ }
+  return true;
+}
+
 function recordNodePath(db, edge, env, receivedAt) {
   const chain = Array.isArray(env && env.ancestry) ? env.ancestry.filter((x) => typeof x === 'string') : [];
   const origin = env && env.origin_node_id;
-  if (!origin || origin === edge.peer_node_id) return;      // direct: the edge already says it
+  if (origin && origin === edge.peer_node_id) {
+    /*
+     * Direct: the edge already says it. A path row for a node that is paired HERE describes a relay
+     * route the hub no longer needs, and one written by a child that claimed this node before it
+     * paired would keep showing it to that child's client. Dropped.
+     */
+    try { db.prepare('DELETE FROM mesh_node_paths WHERE node_id = ?').run(origin); } catch (e) { /* no paths table */ }
+    return;
+  }
+  if (!origin) return;
   if (!chain.includes(edge.peer_node_id)) return;           // unattested: not ours to record
 
   /*
@@ -251,6 +296,9 @@ function recordNodePath(db, edge, env, receivedAt) {
 
 function storeEnvelope(db, edge, env, now) {
   const receivedAt = now || Math.floor(Date.now() / 1000);
+  // The transport refuses these already (ws/meshSocket.js); checked again at the one place that
+  // writes, so no other caller can store for a node another edge owns.
+  if (env && env.type !== 'write-offer' && !mayReportFor(db, edge, env.origin_node_id, receivedAt)) return null;
   recordNodePath(db, edge, env, receivedAt);
   const ctx = { edgeId: edge.id, originNodeId: env.origin_node_id, body: env.body || {},
                 originTs: env.origin_ts ? Math.floor(env.origin_ts / 1000) : null, receivedAt };
@@ -368,6 +416,6 @@ function readDevice(db, originNodeId, deviceId) {
 
 module.exports = {
   recordNodePath,
-  upsertNodeHealth, upsertDevice, upsertAlert, insertPlayLog, storeEnvelope,
+  upsertNodeHealth, upsertDevice, upsertAlert, insertPlayLog, storeEnvelope, mayReportFor,
   markDeleted, markNodeStale, pruneEdge, purgeNode, freshnessOf, readDevice, safeParseArray,
 };

@@ -40,6 +40,8 @@ module.exports = function setupWebSockets(io) {
           // Re-read per envelope so revocation and token expiry take effect on a socket that is
           // already open — see the note in meshSocket.js.
           reloadEdge: (edgeId) => store.reloadEdge(db, edgeId),
+          // A relayed origin this hub already reaches through another edge is refused (forged ancestry).
+          mayReportFor: (edge, originId) => mirrorStore.mayReportFor(db, edge, originId),
           /*
            * ⚠️ WRAPPED, AND THE EDGE IS TOUCHED FIRST. A storage failure — a disk full, a constraint
            * we did not anticipate from a newer child — must not make the node look unreachable as

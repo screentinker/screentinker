@@ -22,8 +22,13 @@ function ctx(req, res) {
   if (!req.workspaceId || !req.organizationId) { res.status(403).json({ error: 'No workspace context' }); return false; }
   return true;
 }
-const isOrgAdmin = (req) => !!(req.isPlatformAdmin || req.actingAs || req.orgRole === 'org_owner' || req.orgRole === 'org_admin');
-const isEditor = (req) => isOrgAdmin(req) || (req.workspaceRole && req.workspaceRole !== 'workspace_viewer');
+// lib/permissions: a platform admin, or the org's owner/admin. NOT req.actingAs: that is also true
+// for a platform_operator (and a support session), who may look at any org but holds no owner power
+// (lib/tenancy #13), and a connection is credentials into the customer's social accounts. Same rule
+// as routes/bi-connections.js.
+const { isOrgAdmin } = require('../lib/permissions');
+// Feeds are workspace content: platform staff acting-as keep the write access they have everywhere.
+const isEditor = (req) => !!(isOrgAdmin(req) || req.actingAs || (req.workspaceRole && req.workspaceRole !== 'workspace_viewer'));
 function requireOrgAdmin(req, res) {
   if (!ctx(req, res)) return false;
   if (!isOrgAdmin(req)) { res.status(403).json({ error: 'Only an organization admin can manage social connections.', code: 'SOCIAL_ADMIN_REQUIRED' }); return false; }

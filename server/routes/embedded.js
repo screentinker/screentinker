@@ -38,8 +38,10 @@ const fs      = require('fs');
 
 const { db, pruneTelemetry }  = require('../db/database');
 const { deviceTokenAuth }   = require('../middleware/deviceTokenAuth');
+const { getClientIp }       = require('../services/activity');
 const { bearerAuth }        = require('../middleware/apiToken');
 const { resolveTenancy }    = require('../lib/tenancy');
+const { getClientIp }       = require('../services/activity');
 const { resolveDevicePlaylist, resolvedLayoutId, resolveDeviceContext } = require('../lib/resolve-device-playlist');
 const { parseProfile, listPresets, getPreset, frameDimensions, frameOrientation } = require('../lib/embedded-profiles');
 const { cacheKey, toETag, isNotModified, get: cacheGet, set: cacheSet } = require('../lib/embedded-cache');
@@ -305,7 +307,12 @@ function secondsUntilOffEdge(power, nowMs = Date.now()) {
 
 function touchDeviceHeartbeat(device, req) {
   if (req[HEARTBEAT_DONE] !== undefined) return req[HEARTBEAT_DONE];
-  const clientIp = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || '').replace(/^::ffff:/, '');
+  // The client address as the rest of the server sees it (getClientIp: Cloudflare-aware, honours
+  // 'trust proxy'), never the raw X-Forwarded-For, which the client writes: it was stored verbatim
+  // and shown on the device page, and a loopback ip_address is what lets the dashboard capture the
+  // host's framebuffer (see ws/deviceSocket.js getClientIp). Only a syntactically valid IP is kept.
+  const rawIp = String(getClientIp(req) || req.socket?.remoteAddress || '').trim().replace(/^::ffff:/, '');
+  const clientIp = require('../lib/forwarded-client-ip').isIp(rawIp) ? rawIp : '';
   req[HEARTBEAT_DONE] = clientIp;
   noteNextCallOnFinish(device, req);
 
@@ -402,6 +409,10 @@ function touchDeviceHeartbeat(device, req) {
     device.reported_board = persistBoard;
   }
 
+  // The address is the panel's own only when the panel authenticated (device token). An API token
+  // reading a render is a dashboard or an integration looking, and its address is not the screen's.
+  const storeIp = req.device ? clientIp : '';
+
   try {
     db.prepare(`
       UPDATE devices
@@ -414,7 +425,7 @@ function touchDeviceHeartbeat(device, req) {
           reported_board = COALESCE(?, reported_board),
           updated_at = strftime('%s','now')
       WHERE id = ?
-    `).run(clientIp, clientIp, appVersion, powerSource, persistOrient, persistBoard, device.id);
+    `).run(storeIp, storeIp, appVersion, powerSource, persistOrient, persistBoard, device.id);
 
     // If telemetry headers were provided, record a row in device_telemetry.
     // ⚠️ local_ip stays NULL: it means the screen's LAN address (the dashboard prints it as "Local
@@ -916,11 +927,31 @@ function resolveLayoutItems(deviceId, forceIndex, { advance = true } = {}) {
 // ─── POST /api/embedded/pair/register ───────────────────────────────────────────
 // An embedded device requests a server-generated 6-digit pairing code to show on screen.
 // Returns the CSPRNG pairing_code and a cryptographic claim_secret.
+/*
+ * ⚠️ ONE ADDRESS HOLDS AT MOST UNCLAIMED_PER_IP PENDING CODES. Each registration takes a pairing
+ * code for 24h, so without a bound one address could fill the code space and stop pairing on the
+ * whole instance. Past the bound the address's OLDEST unclaimed registration is dropped rather than
+ * the new one refused: a site that sets up many panels behind one NAT (or a panel that re-registers
+ * on every boot) never gets an error, it just cannot hold more than this many codes at once.
+ */
+const UNCLAIMED_PER_IP = 100;
+function boundUnclaimedForIp(sourceIp) {
+  // rowid order is insertion order, i.e. oldest first.
+  const held = db.prepare(`SELECT id FROM devices
+    WHERE status = 'provisioning' AND user_id IS NULL AND workspace_id IS NULL AND ip_address = ?
+    ORDER BY rowid ASC`).all(sourceIp);
+  const drop = db.prepare(`DELETE FROM devices
+    WHERE id = ? AND status = 'provisioning' AND user_id IS NULL AND workspace_id IS NULL`);
+  for (let i = 0; i <= held.length - UNCLAIMED_PER_IP; i++) drop.run(held[i].id);
+}
+
 router.post('/pair/register', (req, res) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   if (pairLockout.isLocked(ip)) {
     return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
   }
+  const sourceIp = String(getClientIp(req) || ip).slice(0, 64);
+  try { boundUnclaimedForIp(sourceIp); } catch (e) { /* bounding is best-effort; registration still works */ }
 
   const { screen_profile, screen_width, screen_height } = req.body || {};
   const id = crypto.randomUUID();
@@ -962,9 +993,9 @@ router.post('/pair/register', (req, res) => {
     code = sixDigitCode(); // CSPRNG (lib/numeric-code): server generates code, caller cannot choose
     try {
       db.prepare(`
-        INSERT INTO devices (id, pairing_code, device_token, claim_secret, status, client_type, screen_profile, screen_width, screen_height, render_width, render_height, reported_board, last_heartbeat)
-        VALUES (?, ?, ?, ?, 'provisioning', 'embedded', ?, ?, ?, ?, ?, ?, strftime('%s','now'))
-      `).run(id, code, newToken, claimSecret, profile, width, height, width, height, reportedBoard);
+        INSERT INTO devices (id, pairing_code, device_token, claim_secret, status, client_type, screen_profile, screen_width, screen_height, render_width, render_height, reported_board, ip_address, last_heartbeat)
+        VALUES (?, ?, ?, ?, 'provisioning', 'embedded', ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))
+      `).run(id, code, newToken, claimSecret, profile, width, height, width, height, reportedBoard, sourceIp);
       inserted = true;
       break;
     } catch (e) {

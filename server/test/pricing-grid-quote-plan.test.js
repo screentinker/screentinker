@@ -148,7 +148,7 @@ test('the contact route is still on the card', () => {
   // The button is the point of the card. A refactor that loses it loses every enterprise lead the
   // page would have produced, silently.
   const card = PAGE.slice(PAGE.indexOf('<div class="price-card quote-card">'), PAGE.indexOf('<div class="selfhost-card">'));
-  assert.match(card, /onclick="openContactModal\(\)"[^>]*>Talk to us about enterprise</);
+  assert.match(card, /data-contact="open"[^>]*>Talk to us about enterprise</);
   assert.match(PAGE, /id="contactModal"/);
   assert.match(PAGE, /Enterprise Inquiry/);
   // The handler the button calls is defined by the page's script, which pricing.html loads.

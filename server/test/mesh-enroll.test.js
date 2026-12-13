@@ -251,6 +251,42 @@ test('the parent URL is validated before it becomes an outbound dial target', as
   } finally { await close(); cleanup(db); }
 });
 
+test('⚠️ a workspace admin\'s parent URL goes through the SSRF guard; the instance owner\'s does not', async () => {
+  // A listener on loopback that records whether anything reached it.
+  const http = require('node:http');
+  let hits = 0;
+  const hub = http.createServer((req, res) => { hits++; res.writeHead(400, { 'Content-Type': 'application/json' }); res.end('{"error":"internal says hi"}'); });
+  await new Promise((r) => hub.listen(0, '127.0.0.1', r));
+  const hubUrl = `http://127.0.0.1:${hub.address().port}`;
+  const db = freshDb();
+  seedWorkspaces(db);
+  const saved = { p: process.env.OUTBOUND_ALLOW_PRIVATE, h: process.env.OUTBOUND_ALLOW_HOSTS };
+  delete process.env.OUTBOUND_ALLOW_PRIVATE; delete process.env.OUTBOUND_ALLOW_HOSTS;
+  try {
+    let s = await serve(db, tech);
+    try {
+      for (const u of [hubUrl, 'http://169.254.169.254', 'http://10.0.0.5:8080']) {
+        const r = await post(s.base, '/api/mesh/uplink', { parentUrl: u, code: 'AAAAA-BBBBB', workspaceIds: ['w1'] });
+        assert.equal(r.status, 400, u);
+        const body = await r.json();
+        assert.match(body.error, /OUTBOUND_ALLOW_HOSTS/, u);
+        assert.doesNotMatch(body.error, /internal says hi/);
+      }
+      assert.equal(hits, 0, 'nothing on a private address was dialled for a workspace admin');
+    } finally { await s.close(); }
+    s = await serve(db, owner);
+    try {
+      const r = await post(s.base, '/api/mesh/uplink', { parentUrl: hubUrl, code: 'AAAAA-BBBBB', workspaceIds: ['w1'] });
+      assert.equal(r.status, 400);
+      assert.equal(hits, 1, 'the instance owner can still pair with a hub on the LAN');
+    } finally { await s.close(); }
+  } finally {
+    if (saved.p !== undefined) process.env.OUTBOUND_ALLOW_PRIVATE = saved.p;
+    if (saved.h !== undefined) process.env.OUTBOUND_ALLOW_HOSTS = saved.h;
+    await new Promise((r) => hub.close(r)); cleanup(db);
+  }
+});
+
 test('⚠️ CONSENT FROM BELOW is readable even with both flags off', async () => {
   /*
    * A node that HAS a parent must always be able to show its operator that it does and sever it. The

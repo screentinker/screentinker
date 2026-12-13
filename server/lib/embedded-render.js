@@ -18,6 +18,7 @@ const path = require('path');
 const { Jimp, cssColorToHex } = require('jimp');
 const config = require('../config');
 const { assertSafeUrl, guardedRequest, SsrfError } = require('./ssrf-guard');
+const { createRenderEgressProxy } = require('./render-egress-proxy');
 
 // Jimp 2's PNG encoder picks the colour type itself (palette / greyscale / RGB) from the pixels,
 // where Jimp 1 always wrote 8-bit RGBA. PNGs from here go to devices and are compared
@@ -92,6 +93,7 @@ function looksLikeImage(urlOrPath, contentType) {
 
 let browserInstance = null;
 let browserPromise = null;
+let browserProxy = null;   // the egress proxy of browserInstance (lib/render-egress-proxy.js)
 
 function getPuppeteer() {
   try { return require('puppeteer-core'); } catch (_) {}
@@ -138,6 +140,18 @@ async function getBrowser() {
       err.code = 'BROWSER_UNAVAILABLE';
       throw err;
     }
+    /*
+     * ⚠️ EVERY CONNECTION THE BROWSER MAKES GOES THROUGH THE EGRESS PROXY. Request interception
+     * vets URLs, but Chromium then resolves the name again itself (DNS rebinding to
+     * 169.254.169.254 or a LAN address), and WebSocket handshakes never reach interception at all.
+     * The proxy resolves through the SSRF guard and connects to the address it vetted, ws/wss
+     * included. `<-loopback>` REMOVES Chromium's built-in loopback bypass, so 127.0.0.1 and
+     * localhost go through the proxy too (this server's own origin is the one thing it lets
+     * through, read-only). WebRTC is held to proxied TCP, so a page cannot send UDP around it.
+     * One proxy per browser, closed with it.
+     */
+    const proxy = createRenderEgressProxy({ localOrigins: () => localBaseUrl() });
+    await proxy.listen();
     const launchArgs = [
       '--no-sandbox',
       '--disable-setuid-sandbox',
@@ -145,16 +159,31 @@ async function getBrowser() {
       '--disable-gpu',
       '--disable-software-rasterizer',
       '--mute-audio',
+      `--proxy-server=http://127.0.0.1:${proxy.port}`,
+      '--proxy-bypass-list=<-loopback>',
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     ];
     // isBrowserAvailable() guarantees a path; puppeteer-core 25 refuses to launch without one.
-    browserInstance = await puppeteer.launch({
-      executablePath: chromePath(),
-      headless: 'new',
-      args: launchArgs,
-    });
+    let launched;
+    try {
+      launched = await puppeteer.launch({
+        executablePath: chromePath(),
+        headless: 'new',
+        args: launchArgs,
+      });
+    } catch (e) {
+      await proxy.close();
+      throw e;
+    }
+    browserInstance = launched;
+    browserProxy = proxy;
     browserInstance.on('disconnected', () => {
-      browserInstance = null;
-      browserPromise = null;
+      proxy.close();
+      if (browserInstance === launched) {
+        browserInstance = null;
+        browserPromise = null;
+        browserProxy = null;
+      }
     });
     return browserInstance;
   })();
@@ -171,6 +200,11 @@ async function closeBrowser() {
     try { await browserInstance.close(); } catch (_) {}
     browserInstance = null;
     browserPromise = null;
+  }
+  if (browserProxy) {
+    const p = browserProxy;
+    browserProxy = null;
+    await p.close();
   }
 }
 
@@ -523,9 +557,10 @@ async function renderRemotePage(url, profile, options = {}) {
       // the one-shot assertSafeUrl above does not bind it. Vet EVERY request the page makes (the
       // navigation, each redirect hop, and every subresource) and abort any that resolves to a
       // private/reserved address. This closes the reliable variants (a public URL that 302s to an
-      // internal host, and a page that pulls a LAN/loopback image or iframe). A residual DNS-rebinding
-      // TOCTOU between our resolve and Chromium's remains; fully closing it needs host-resolver-rules
-      // pinning at browser launch. Non-http(s) requests (data:/blob:/about:) are not network fetches
+      // internal host, and a page that pulls a LAN/loopback image or iframe) early. DNS rebinding
+      // between this check and the connect, and WebSockets (which never reach interception), are
+      // closed by the egress proxy the browser is launched with (getBrowser): Chromium never
+      // resolves a name itself. Non-http(s) requests (data:/blob:/about:) are not network fetches
       // to an IP and pass through.
       await page.setRequestInterception(true);
       page.on('request', async (r) => {

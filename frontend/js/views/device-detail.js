@@ -1540,7 +1540,7 @@ async function loadDevice(deviceId, activeTab = null) {
           </div>
           <div class="info-card">
             <div class="info-card-label">${t('device.info.ip_address')}</div>
-            <div class="info-card-value small">${device.ip_address || '--'}</div>
+            <div class="info-card-value small">${esc(device.ip_address || '--')}</div>
           </div>
           <div class="info-card">
             <!-- Two different addresses, and conflating them confused a customer into reading their
@@ -1570,12 +1570,12 @@ async function loadDevice(deviceId, activeTab = null) {
                   ? (latestTelemetry.battery_level != null ? t('device.info.battery_charging_pct', { level: latestTelemetry.battery_level }) : t('device.info.battery_charging'))
                   : (device.power_source === 'usb' || latestTelemetry.power_source === 'usb')
                     ? (latestTelemetry.battery_level != null ? t('device.info.battery_mains_pct', { level: latestTelemetry.battery_level }) : t('device.info.battery_mains'))
-                    : (latestTelemetry.battery_level != null ? `${latestTelemetry.battery_level}%` : '--')
+                    : (latestTelemetry.battery_level != null ? `${esc(latestTelemetry.battery_level)}%` : '--')
             }</div>
             ${latestTelemetry.battery_level != null ? `
             <div class="progress-bar">
               <div class="progress-bar-fill ${latestTelemetry.battery_level > 50 ? 'success' : latestTelemetry.battery_level > 20 ? 'warning' : 'danger'}"
-                   style="width:${latestTelemetry.battery_level}%"></div>
+                   style="width:${esc(latestTelemetry.battery_level)}%"></div>
             </div>` : ''}
           </div>` : ''}
           ${device.android_version && !device.android_version.startsWith('Web/') ? `
@@ -1636,7 +1636,7 @@ async function loadDevice(deviceId, activeTab = null) {
           ${latestTelemetry.temperature_c != null ? `
           <div class="info-card">
             <div class="info-card-label">${t('device.info.temperature')}</div>
-            <div class="info-card-value small" id="telTemp">${latestTelemetry.temperature_c}&deg;C</div>
+            <div class="info-card-value small" id="telTemp">${esc(latestTelemetry.temperature_c)}&deg;C</div>
           </div>` : ''}
           ${latestTelemetry.humidity != null ? `
           <div class="info-card">
@@ -2134,8 +2134,8 @@ async function loadDevice(deviceId, activeTab = null) {
             <hr style="border-color:var(--border);margin:8px 0">` : ''}
             ${can('remote.input') ? `
             <!-- Key pad -->
-            <button class="btn btn-secondary btn-sm" onclick="window._sendKey('KEYCODE_VOLUME_UP')">${t('device.remote.vol_up')}</button>
-            <button class="btn btn-secondary btn-sm" onclick="window._sendKey('KEYCODE_VOLUME_DOWN')">${t('device.remote.vol_down')}</button>
+            <button class="btn btn-secondary btn-sm" data-remote-key="KEYCODE_VOLUME_UP">${t('device.remote.vol_up')}</button>
+            <button class="btn btn-secondary btn-sm" data-remote-key="KEYCODE_VOLUME_DOWN">${t('device.remote.vol_down')}</button>
             <hr style="border-color:var(--border);margin:8px 0">
             <!-- System View controls — auto-unlocked on a device owner (#161: full-screen via the
                  accessibility path, no MediaProjection consent); locked until enabled otherwise.
@@ -2156,39 +2156,39 @@ async function loadDevice(deviceId, activeTab = null) {
                  NOTE: no backticks anywhere in this comment - it lives inside a template literal
                  and one would terminate the string. -->
             <div id="systemViewControls" style="opacity:${isAndroidDevice(device) && device.tier !== 2 ? '0.4' : '1'};pointer-events:${isAndroidDevice(device) && device.tier !== 2 ? 'none' : 'auto'}">
-              <button class="btn btn-secondary btn-sm" onclick="window._sendKey('KEYCODE_HOME')">${t('device.remote.home')}</button>
-              <button class="btn btn-secondary btn-sm" onclick="window._sendKey('KEYCODE_BACK')">${t('device.remote.back')}</button>
+              <button class="btn btn-secondary btn-sm" data-remote-key="KEYCODE_HOME">${t('device.remote.home')}</button>
+              <button class="btn btn-secondary btn-sm" data-remote-key="KEYCODE_BACK">${t('device.remote.back')}</button>
               ${isAndroidDevice(device) ? `
               <!-- KEYCODE_APP_SWITCH is handled only by the APK (WebSocketService.kt). The web
                    player and Tizen have no case for it, so off Android it is a dead button. -->
-              <button class="btn btn-secondary btn-sm" onclick="window._sendKey('KEYCODE_APP_SWITCH')">${t('device.remote.recents')}</button>` : ''}
-              <button class="btn btn-danger btn-sm" onclick="window._sendKey('KEYCODE_POWER')">${t('device.remote.power')}</button>
+              <button class="btn btn-secondary btn-sm" data-remote-key="KEYCODE_APP_SWITCH">${t('device.remote.recents')}</button>` : ''}
+              <button class="btn btn-danger btn-sm" data-remote-key="KEYCODE_POWER">${t('device.remote.power')}</button>
               <hr style="border-color:var(--border);margin:8px 0">
-              <button class="btn btn-secondary btn-sm" onclick="window._sendKey('KEYCODE_DPAD_UP')">&#9650;</button>
+              <button class="btn btn-secondary btn-sm" data-remote-key="KEYCODE_DPAD_UP">&#9650;</button>
               <div style="display:flex;gap:4px">
-                <button class="btn btn-secondary btn-sm" style="flex:1" onclick="window._sendKey('KEYCODE_DPAD_LEFT')">&#9664;</button>
-                <button class="btn btn-secondary btn-sm" style="flex:1" onclick="window._sendKey('KEYCODE_DPAD_RIGHT')">&#9654;</button>
+                <button class="btn btn-secondary btn-sm" style="flex:1" data-remote-key="KEYCODE_DPAD_LEFT">&#9664;</button>
+                <button class="btn btn-secondary btn-sm" style="flex:1" data-remote-key="KEYCODE_DPAD_RIGHT">&#9654;</button>
               </div>
-              <button class="btn btn-secondary btn-sm" onclick="window._sendKey('KEYCODE_DPAD_DOWN')">&#9660;</button>
-              <button class="btn btn-primary btn-sm" onclick="window._sendKey('KEYCODE_DPAD_CENTER')">${t('device.remote.ok')}</button>
+              <button class="btn btn-secondary btn-sm" data-remote-key="KEYCODE_DPAD_DOWN">&#9660;</button>
+              <button class="btn btn-primary btn-sm" data-remote-key="KEYCODE_DPAD_CENTER">${t('device.remote.ok')}</button>
               ${isAndroidDevice(device) ? `
               <hr style="border-color:var(--border);margin:8px 0">
               <!-- 'settings' opens the Android settings activity. It is not in COMMAND_CAPABILITY,
                    so the server forwards it to any player and a non-Android one silently drops it
                    (tizen/js/app.js falls through to "unknown command"). -->
-              <button class="btn btn-secondary btn-sm" onclick="window._sendCmd('settings')">${t('device.remote.settings')}</button>` : ''}
+              <button class="btn btn-secondary btn-sm" data-remote-cmd="settings">${t('device.remote.settings')}</button>` : ''}
               ${can('display.power') ? `
               <hr style="border-color:var(--border);margin:8px 0">
               <div style="display:flex;gap:4px">
-                <button class="btn btn-secondary btn-sm" id="remoteScreenOffBtn" style="flex:1" onclick="window._sendCmd('screen_off')">${t('device.remote.scrn_off')}</button>
-                <button class="btn btn-secondary btn-sm" style="flex:1" onclick="window._sendCmd('screen_on')">${t('device.remote.scrn_on')}</button>
+                <button class="btn btn-secondary btn-sm" id="remoteScreenOffBtn" style="flex:1" data-remote-cmd="screen_off">${t('device.remote.scrn_off')}</button>
+                <button class="btn btn-secondary btn-sm" style="flex:1" data-remote-cmd="screen_on">${t('device.remote.scrn_on')}</button>
               </div>` : ''}
             </div>` : ''}
             ${device.tier === 2 ? `
             <span style="font-size:10px;color:var(--success);line-height:1.2;display:block;margin-top:8px">${t('device.remote.system_view_owner')}</span>
             ` : `
             ${isAndroidDevice(device) ? `
-            <button class="btn btn-primary btn-sm" id="enableSystemCaptureBtn" onclick="window._enableSystemView()" title="${t('device.remote.system_view_tooltip')}" style="margin-top:8px">
+            <button class="btn btn-primary btn-sm" id="enableSystemCaptureBtn" title="${t('device.remote.system_view_tooltip')}" style="margin-top:8px">
               ${t('device.remote.enable_system_view')}
             </button>
             <span id="systemViewHint" style="font-size:10px;color:var(--text-muted);line-height:1.2;display:block;margin-top:4px">${t('device.remote.system_view_hint')}</span>` : ''}
@@ -2335,6 +2335,17 @@ async function loadDevice(deviceId, activeTab = null) {
         if (hint) hint.textContent = t('device.remote.unlocked_hint');
       }, 5000);
     };
+    // The remote pad's buttons (data-remote-key / data-remote-cmd), bound here rather than inline
+    // onclick: the dashboard's CSP has script-src-attr 'none'. They call the window._ helpers above.
+    contentEl.querySelectorAll('[data-remote-key]').forEach((b) => b.addEventListener('click', () => {
+      if (window._sendKey) window._sendKey(b.dataset.remoteKey);
+    }));
+    contentEl.querySelectorAll('[data-remote-cmd]').forEach((b) => b.addEventListener('click', () => {
+      if (window._sendCmd) window._sendCmd(b.dataset.remoteCmd);
+    }));
+    contentEl.querySelector('#enableSystemCaptureBtn')?.addEventListener('click', () => {
+      if (window._enableSystemView) window._enableSystemView();
+    });
 
     // Terminal tab: #161 device-owner shell on Android (tier 2), or the Linux player's one-shot shell
     // (system.shell), plus push-a-package; and the Interactive PTY where system.pty is declared.
