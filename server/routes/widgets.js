@@ -128,17 +128,34 @@ function clockDatePosition(position) {
  * ⚠️ EMPTY MEANS "THE PLAYER'S OWN LOCALE", NOT ENGLISH (#323). The clock and date were formatted
  * with a hardcoded 'en-US', so a Spanish operator got "Wednesday, September 3" on a screen whose
  * dashboard, timezone and audience were all Spanish, with no setting anywhere to change it. An
- * empty locale now yields `undefined`, which is how toLocaleTimeString is told to use the runtime's
- * own locale — the right default for a screen standing in a particular country.
+ * empty locale now yields `__stLocale`, the screen's own language, worked out in the widget itself.
+ *
+ * qa-tv-2: that used to be the literal `undefined`, i.e. the JS engine's ICU default. On LG webOS 4
+ * (Chrome 53) that default is 'ko' even when the TV's UI language, navigator.language, is en-US, so
+ * the clock came out in Korean. CLOCK_LOCALE_JS picks navigator.language (then languages[0]) when
+ * the engine can format it, and 'en' otherwise; never the engine default.
  */
 const LOCALE_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 // fixHourCycle (lib/hour-cycle.js): a 12-hour clock never shows 00:38 pm.
 const { FIX_HOUR_CYCLE_JS } = require('../lib/hour-cycle');
 
 function safeLocale(l) {
-  if (!l || typeof l !== 'string') return 'undefined';      // literal `undefined` in the emitted JS
-  return LOCALE_RE.test(l) ? `'${l}'` : 'undefined';
+  if (!l || typeof l !== 'string') return '__stLocale';     // the screen's language (CLOCK_LOCALE_JS)
+  return LOCALE_RE.test(l) ? `'${l}'` : '__stLocale';
 }
+// ES5: it runs on every engine the clock does, Chrome 53 and SSSP included.
+const CLOCK_LOCALE_JS = `var __stLocale = (function () {
+  var c = [];
+  try { if (navigator.language) c.push(navigator.language); if (navigator.languages && navigator.languages[0]) c.push(navigator.languages[0]); } catch (e) {}
+  for (var i = 0; i < c.length; i++) {
+    try {
+      if (typeof Intl !== 'undefined' && Intl.DateTimeFormat && Intl.DateTimeFormat.supportedLocalesOf && !Intl.DateTimeFormat.supportedLocalesOf([c[i]]).length) continue;
+      new Date(0).toLocaleDateString(c[i]);
+      return c[i];
+    } catch (e) {}
+  }
+  return 'en';
+})();`;
 
 /*
  * Save-time gate. Returns an error string, or null when the value is fine. A widget config is
@@ -1688,6 +1705,7 @@ ${dateFirst ? dateHtml : ''}
 ${dateFirst ? '' : dateHtml}
 <script>
 ${FIX_HOUR_CYCLE_JS}
+${CLOCK_LOCALE_JS}
 function legacyDate(d, locale, format) {
   var enMonths = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   var enDays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];

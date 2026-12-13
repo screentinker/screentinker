@@ -176,14 +176,55 @@ test('#323: the clock is no longer hardcoded to en-US', async () => {
 
 test('#323: a blank locale means the screen decides, not English', async () => {
   const html = await renderOf({ timezone: 'Europe/Madrid', format: '24h' });
-  assert.match(html, /toLocaleTimeString\(undefined/, 'undefined = the runtime locale');
+  assert.match(html, /toLocaleTimeString\(__stLocale/, 'the screen\'s own language');
   assert.doesNotMatch(html, /'en-US'/);
+});
+
+/*
+ * qa-tv-2: "the screen decides" used to be `undefined`, the engine's ICU default. On LG webOS 4
+ * (Chrome 53) that is 'ko' while navigator.language is en-US, so the clock rendered in Korean. Run
+ * the emitted script and record which locale it actually formats with.
+ */
+async function localeUsed(navigatorValue, compat = false, opts = {}) {
+  const html = await renderOf({ timezone: 'UTC', format: '24h' }, compat);
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const seen = [];
+  class RecDate extends Date {
+    toLocaleTimeString(l, o) { seen.push(l); return super.toLocaleTimeString('en-US', o); }
+    toLocaleDateString(l, o) { if (opts.rejects && opts.rejects.includes(l)) throw new RangeError('Incorrect locale information provided'); seen.push(l); return super.toLocaleDateString('en-US', o); }
+  }
+  const box = () => ({ left: 0, right: 100, top: 0, bottom: 50 });
+  const elements = { time: { textContent: '', style: {}, getBoundingClientRect: box }, date: { textContent: '', style: {}, getBoundingClientRect: box } };
+  const ctx = { Date: RecDate, Intl, document: { documentElement: { clientWidth: 1920, clientHeight: 1080 }, getElementById: id => elements[id] }, window: { innerWidth: 1920, innerHeight: 1080, addEventListener() {} }, setInterval() {} };
+  if (navigatorValue !== undefined) ctx.navigator = navigatorValue;
+  const sandbox = vm.createContext(ctx);
+  vm.runInContext(script, sandbox);
+  return { seen, chosen: vm.runInContext('__stLocale', sandbox), elements };
+}
+
+test('qa-tv-2: a blank locale follows navigator.language, not the engine default', async () => {
+  const r = await localeUsed({ language: 'en-US', languages: ['en-US'] });
+  assert.equal(r.chosen, 'en-US');
+  assert.ok(r.seen.length > 0 && r.seen.every((l) => l === 'en-US'), `formatted with ${JSON.stringify(r.seen)}`);
+  assert.ok(!r.seen.includes(undefined), 'never the engine default (ko on webOS 4)');
+});
+
+test('qa-tv-2: no usable navigator language falls back to English', async () => {
+  assert.equal((await localeUsed(undefined)).chosen, 'en', 'no navigator at all');
+  assert.equal((await localeUsed({ language: '', languages: [] })).chosen, 'en', 'empty language');
+  assert.equal((await localeUsed({ language: 'not a tag!' }, false, { rejects: ['not a tag!'] })).chosen, 'en', 'a tag the engine refuses');
+  assert.equal((await localeUsed({ language: 'de-DE' })).chosen, 'de-DE', 'a real language is used as is');
+});
+
+test('qa-tv-2: the SSSP compatibility clock picks the same locale', async () => {
+  const r = await localeUsed({ language: 'en-US' }, true);
+  assert.equal(r.chosen, 'en-US');
 });
 
 test('#323: a junk locale cannot be injected into the emitted script', async () => {
   const html = await renderOf({ timezone: 'UTC', format: '24h', locale: "es'); alert(1);//" });
   assert.doesNotMatch(html, /alert\(1\)/, 'not interpolated');
-  assert.match(html, /toLocaleTimeString\(undefined/, 'falls back to the runtime locale');
+  assert.match(html, /toLocaleTimeString\(__stLocale/, 'falls back to the screen\'s own language');
 });
 
 test('clock dates can be hidden, formatted, and placed around the time', async () => {
