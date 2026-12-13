@@ -187,8 +187,17 @@ function createRenderEgressProxy(opts = {}) {
       };
       try { up = http.request(opts); } catch (_) { return refuseResponse(res, 502, 'bad gateway'); }
       stats.forwards++;
-      up.setTimeout(Math.min(cfg.connectTimeoutMs, cfg.idleTimeoutMs), () => up.destroy(new Error('timeout')));
-      up.on('socket', (sock) => sock.once('connect', () => up.setTimeout(cfg.idleTimeoutMs)));
+      // ⚠️ A CONNECT TIMER OF ITS OWN. ClientRequest.setTimeout only arms once the socket has
+      // connected, so a target that silently drops packets (an attacker's address does exactly that)
+      // held the request open for the OS's TCP timeout, minutes, and enough of them would fill the
+      // connection cap. Destroy the request if it has not connected within connectTimeoutMs.
+      const connectTimer = setTimeout(() => up.destroy(new Error('connect timeout')), cfg.connectTimeoutMs);
+      connectTimer.unref();
+      up.on('socket', (sock) => {
+        const armIdle = () => { clearTimeout(connectTimer); up.setTimeout(cfg.idleTimeoutMs, () => up.destroy(new Error('timeout'))); };
+        if (sock.connecting === false && !sock.pending) armIdle(); else sock.once('connect', armIdle);
+      });
+      up.on('close', () => clearTimeout(connectTimer));
       up.on('error', () => refuseResponse(res, 502, 'bad gateway'));
       up.on('response', (ur) => {
         ur.on('error', () => { try { res.destroy(); } catch (_) {} });
