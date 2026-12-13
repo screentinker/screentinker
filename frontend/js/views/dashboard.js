@@ -131,6 +131,24 @@ function renderProgressFor(deviceId) {
 //
 // Re-run after any render that replaces card markup; the orientation rides on the card so the
 // socket handler can re-frame a single card without re-reading the device list.
+/*
+ * A card opens its screen (or wall) on click; the drag handle, the select box and the links inside
+ * a card keep the click to themselves. Listeners, not inline onclick: the dashboard's CSP has
+ * script-src-attr 'none'. Runs from frameCardScreenshots, which every card render goes through;
+ * the flag keeps a second pass over the same markup from binding twice.
+ */
+function wireCardClicks(root) {
+  const scope = root || document;
+  scope.querySelectorAll('[data-card-href]:not([data-click-wired])').forEach((el) => {
+    el.dataset.clickWired = '1';
+    el.addEventListener('click', () => { window.location.hash = el.dataset.cardHref; });
+  });
+  scope.querySelectorAll('[data-stop-click]:not([data-click-wired])').forEach((el) => {
+    el.dataset.clickWired = '1';
+    el.addEventListener('click', (e) => e.stopPropagation());
+  });
+}
+
 function frameCard(stage) {
   const img = stage && stage.querySelector('img');
   if (img) frameDeviceOutput(stage, img, stage.dataset.orientation);
@@ -138,6 +156,7 @@ function frameCard(stage) {
 
 function frameCardScreenshots(root) {
   (root || document).querySelectorAll('.device-card-preview[data-orientation]').forEach(frameCard);
+  wireCardClicks(root);
   // GHSA-rvxj (D): card screenshots are data-auth-src (Bearer fetch), never a token in the URL.
   // Every render that replaces card markup already comes through here.
   hydrateAuthImages(root || document);
@@ -260,9 +279,9 @@ function renderDeviceCard(device) {
   const realBattery = device.battery_level !== null && device.battery_level !== undefined
     && !(Number(device.battery_level) === 0 && !device.battery_charging);
   return `
-    <div class="device-card${checked ? ' selected' : ''}" draggable="true" data-device-id="${device.id}" data-device-name="${esc(device.name)}" data-can-screenshot="${canShot ? '1' : '0'}" data-app-version="${esc(device.app_version || '')}" data-behind="${behind ? '1' : '0'}" data-tags="${esc((Array.isArray(device.tags) ? device.tags : []).join(' '))}" onclick="window.location.hash='/device/${device.id}'">
-      <span class="device-card-drag" title="${esc(t('dashboard.drag_to_reorder'))}" onclick="event.stopPropagation()">⠿</span>
-      <label class="device-card-select" title="${t('dashboard.select_for_wall')}" onclick="event.stopPropagation()">
+    <div class="device-card${checked ? ' selected' : ''}" draggable="true" data-device-id="${device.id}" data-device-name="${esc(device.name)}" data-can-screenshot="${canShot ? '1' : '0'}" data-app-version="${esc(device.app_version || '')}" data-behind="${behind ? '1' : '0'}" data-tags="${esc((Array.isArray(device.tags) ? device.tags : []).join(' '))}" data-card-href="/device/${esc(device.id)}">
+      <span class="device-card-drag" title="${esc(t('dashboard.drag_to_reorder'))}" data-stop-click>⠿</span>
+      <label class="device-card-select" title="${t('dashboard.select_for_wall')}" data-stop-click>
         <input type="checkbox" class="device-select-cb" data-device-id="${device.id}"${checked ? ' checked' : ''}>
       </label>
       <div class="device-card-preview" id="preview-${device.id}" data-orientation="${esc(device.orientation || 'landscape')}">
@@ -286,7 +305,7 @@ function renderDeviceCard(device) {
         </div>
         ${device.status === 'provisioning' && device.pairing_code ? `
         <div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.85);color:#f59e0b;padding:4px 12px;border-radius:6px;font-size:13px;font-weight:600;letter-spacing:2px;font-family:monospace">
-          ${device.pairing_code}
+          ${esc(device.pairing_code)}
         </div>` : ''}
         <div class="device-card-progress" id="progress-${device.id}" style="display:none">
           <div class="device-card-progress-label"><span class="dcp-name"></span><span class="dcp-time"></span></div>
@@ -304,7 +323,7 @@ function renderDeviceCard(device) {
         <div class="device-card-verify" data-sv-device="${esc(device.id)}"></div>${Array.isArray(device.tags) && device.tags.length ? `
         <div class="device-card-tags" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px">${device.tags.slice(0, 4).map((tg) => `<span style="font-size:10px;color:var(--text-secondary);background:var(--bg-primary);padding:1px 6px;border-radius:8px">#${esc(tg)}</span>`).join('')}${device.tags.length > 4 ? `<span style="font-size:10px;color:var(--text-muted)">+${device.tags.length - 4}</span>` : ''}</div>` : ''}
         ${device.plan_paused ? (plansVisible()
-          ? `<a class="device-plan-paused" href="#/billing?from=paused_screen" onclick="event.stopPropagation()">⏸ ${esc(t(device.plan_paused.reason === 'trial_expired' ? 'dashboard.plan_paused.trial_expired' : 'dashboard.plan_paused.device_limit'))}</a>`
+          ? `<a class="device-plan-paused" href="#/billing?from=paused_screen" data-stop-click>⏸ ${esc(t(device.plan_paused.reason === 'trial_expired' ? 'dashboard.plan_paused.trial_expired' : 'dashboard.plan_paused.device_limit'))}</a>`
           : `<span class="device-plan-paused">⏸ ${esc(t('dashboard.plan_paused.device_limit'))}</span>`) : ''}
         ${device.owner_name || device.owner_email ? `<div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px">
@@ -336,7 +355,7 @@ function renderDeviceCard(device) {
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/>
             </svg>
-            ${device.battery_level}%
+            ${esc(device.battery_level)}%
           </div>` : ''}
           ${device.wifi_rssi ? `
           <div class="meta-item" data-card-field="wifi">
@@ -344,7 +363,7 @@ function renderDeviceCard(device) {
               <path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/>
               <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>
             </svg>
-            ${device.wifi_rssi} dBm
+            ${esc(device.wifi_rssi)} dBm
           </div>` : ''}
           ${device.storage_free_mb ? `
           <div class="meta-item" data-card-field="storage">
@@ -357,7 +376,7 @@ function renderDeviceCard(device) {
           ${(isEmbeddedCard(device) && (device.temperature_c != null || device.humidity != null)) ? `
           <div class="meta-item" data-card-field="sensors" title="${device.temperature_c != null ? device.temperature_c + '°C' : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? esc(t('device.info.humidity_value', { n: device.humidity })) : ''}">
             <span style="font-size:11px;margin-right:2px">🌡️</span>
-            ${device.temperature_c != null ? `${device.temperature_c}°C` : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? `${device.humidity}%` : ''}
+            ${device.temperature_c != null ? `${esc(device.temperature_c)}°C` : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? `${esc(device.humidity)}%` : ''}
           </div>` : ''}
         </div>
       </div>
@@ -391,7 +410,7 @@ function renderWallCard(wall) {
   const onlineCount = members.filter(d => d.device_status === 'online').length;
   const allUp = onlineCount === members.length && members.length > 0;
   return `
-    <div class="device-card wall-card" data-wall-id="${wall.id}" onclick="window.location.hash='#/wall/${wall.id}'">
+    <div class="device-card wall-card" data-wall-id="${wall.id}" data-card-href="#/wall/${esc(wall.id)}">
       <div class="device-card-preview wall-card-preview">
         ${(wall.devices || []).length
           ? `<div class="wall-card-live" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:6px"></div>`
@@ -412,7 +431,7 @@ function renderWallCard(wall) {
              device page — being in a wall must not cost device-level visibility. -->
         <div class="wall-card-members" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">
           ${members.map(d => `
-            <a class="wall-card-member" href="#/device/${esc(d.device_id)}" data-member-device-id="${esc(d.device_id)}" onclick="event.stopPropagation()"
+            <a class="wall-card-member" href="#/device/${esc(d.device_id)}" data-member-device-id="${esc(d.device_id)}" data-stop-click
                title="${esc(t('dashboard.wall.member_title', { name: d.device_name, status: d.device_status || 'unknown' }))}"
                style="display:inline-flex;align-items:center;gap:4px;max-width:120px;padding:1px 6px;border:1px solid var(--border);border-radius:10px;font-size:10px;color:var(--text-secondary);text-decoration:none">
               <span class="status-dot ${esc(d.device_status || 'offline')}" style="display:inline-block;flex-shrink:0"></span>

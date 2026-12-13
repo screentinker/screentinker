@@ -87,24 +87,27 @@ async function renderList(container) {
       return;
     }
 
+    // The mini grid below is built by Array.from(...).map(...), which the scanner cannot follow.
+    // security-ok(dom-html-sink): every interpolation is esc()'d, a Number, a fixed string or t()
     grid.innerHTML = walls.map(w => `
-      <div class="content-item" style="cursor:pointer" onclick="window.location.hash='#/wall/${w.id}'">
+      <div class="content-item" style="cursor:pointer" data-href="#/wall/${esc(w.id)}">
         <div class="content-item-preview" style="display:flex;align-items:center;justify-content:center;background:var(--bg-primary)">
-          <div style="display:grid;grid-template-columns:repeat(${w.grid_cols},1fr);gap:3px;width:60%;aspect-ratio:${w.grid_cols}/${w.grid_rows}">
+          <div style="display:grid;grid-template-columns:repeat(${Number(w.grid_cols)},1fr);gap:3px;width:60%;aspect-ratio:${Number(w.grid_cols)}/${Number(w.grid_rows)}">
             ${Array.from({ length: w.grid_cols * w.grid_rows }, (_, i) => {
               const row = Math.floor(i / w.grid_cols);
               const col = i % w.grid_cols;
               const dev = w.devices?.find(d => d.grid_col === col && d.grid_row === row);
-              return `<div style="background:${dev ? 'rgba(59,130,246,0.3)' : 'var(--bg-card)'};border:1px solid ${dev ? 'var(--accent)' : 'var(--border)'};border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--text-muted);aspect-ratio:16/9">${dev?.device_name?.slice(0, 6) || ''}</div>`;
+              return `<div style="background:${dev ? 'rgba(59,130,246,0.3)' : 'var(--bg-card)'};border:1px solid ${dev ? 'var(--accent)' : 'var(--border)'};border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--text-muted);aspect-ratio:16/9">${esc(dev?.device_name?.slice(0, 6) || '')}</div>`;
             }).join('')}
           </div>
         </div>
         <div class="content-item-body">
           <div class="content-item-name">${esc(w.name)}</div>
-          <div class="content-item-size">${t('wall.grid_summary', { cols: w.grid_cols, rows: w.grid_rows, n: w.devices?.length || 0 })}</div>
+          <div class="content-item-size">${t('wall.grid_summary', { cols: Number(w.grid_cols), rows: Number(w.grid_rows), n: w.devices?.length || 0 })}</div>
         </div>
       </div>
     `).join('');
+    grid.querySelectorAll('[data-href]').forEach((el) => el.addEventListener('click', () => { window.location.hash = el.dataset.href; }));
   } catch (err) { showToast(err.message, 'error'); }
 }
 

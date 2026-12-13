@@ -386,7 +386,7 @@ export async function render(container) {
         </div>
         <div id="supportTokenResult" style="display:none">
           <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px">${t('support.issue_result')}</p>
-          <textarea id="supportTokenOutput" class="input" readonly rows="3" style="width:100%;font-family:monospace;font-size:11px" onclick="this.select()"></textarea>
+          <textarea id="supportTokenOutput" class="input" readonly rows="3" style="width:100%;font-family:monospace;font-size:11px"></textarea>
         </div>
       </div>
     </div>
@@ -642,6 +642,7 @@ export async function render(container) {
   });
 
   // Issuer side (only rendered when the server holds the signing key).
+  document.getElementById('supportTokenOutput')?.addEventListener('click', (e) => e.currentTarget.select());
   document.getElementById('generateSupportBtn')?.addEventListener('click', async () => {
     const request_code = document.getElementById('supportRequestCode').value.trim();
     const org = document.getElementById('supportOrg').value.trim() || 'Customer';
@@ -744,7 +745,7 @@ export async function render(container) {
             let html = t('settings.import.complete', { imported });
             if (result.device_pairings?.length) {
               html += `<br><br><strong>${t('settings.import.pairing_codes_title')}</strong><br><table style="margin-top:8px;font-size:12px;border-collapse:collapse">` +
-                result.device_pairings.map(d => `<tr><td style="padding:4px 12px 4px 0">${esc(d.name)}</td><td style="font-family:monospace;font-weight:700;font-size:14px;letter-spacing:2px">${d.pairing_code}</td></tr>`).join('') +
+                result.device_pairings.map(d => `<tr><td style="padding:4px 12px 4px 0">${esc(d.name)}</td><td style="font-family:monospace;font-weight:700;font-size:14px;letter-spacing:2px">${esc(d.pairing_code)}</td></tr>`).join('') +
                 `</table><br>${t('settings.import.pairing_codes_hint')}`;
             }
             html += `<br><br>${(result.notes || []).map(n => '&bull; ' + n).join('<br>')}`;
@@ -2040,19 +2041,20 @@ export async function render(container) {
           <h4 style="font-size:14px;margin-bottom:8px">${t('apitoken.secret_title')}</h4>
           <p style="color:var(--danger);font-size:12px;margin-bottom:12px"><strong>${t('apitoken.secret_warning')}</strong></p>
           <div style="display:flex;gap:8px;align-items:center">
-            <input type="text" class="input" readonly value="${esc(r.token)}" style="font-family:monospace;flex:1" onclick="this.select()">
+            <input type="text" class="input" readonly value="${esc(r.token)}" style="font-family:monospace;flex:1" data-select-on-click>
             <button class="btn btn-secondary btn-sm" id="copyTokenBtn">${t('apitoken.copy')}</button>
           </div>
           ${scope === 'agency' ? `
           <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px">
             <label style="font-size:12px;color:var(--text-muted)">${t('apitoken.portal_url_label')}</label>
-            <input type="text" class="input" readonly value="${esc(portalUrl)}" style="width:100%;margin-top:4px" onclick="this.select()">
+            <input type="text" class="input" readonly value="${esc(portalUrl)}" style="width:100%;margin-top:4px" data-select-on-click>
             <label style="font-size:12px;color:var(--text-muted);display:block;margin-top:10px">${t('apitoken.invite_label')}</label>
-            <textarea class="input" readonly rows="2" style="width:100%;margin-top:4px;font-size:13px;font-family:inherit" onclick="this.select()">${esc(inviteText)}</textarea>
+            <textarea class="input" readonly rows="2" style="width:100%;margin-top:4px;font-size:13px;font-family:inherit" data-select-on-click>${esc(inviteText)}</textarea>
             <button class="btn btn-secondary btn-sm" id="copyInviteBtn" style="margin-top:8px">${t('apitoken.copy_invite')}</button>
           </div>` : ''}
         </div>
       `;
+      box.querySelectorAll('[data-select-on-click]').forEach((el) => el.addEventListener('click', () => el.select()));
       document.getElementById('copyTokenBtn')?.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(r.token);

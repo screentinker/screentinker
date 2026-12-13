@@ -1535,7 +1535,8 @@ if (isAuthenticated()) {
         if (toast && !toast.querySelector('.session-warn')) {
           const warn = document.createElement('div');
           warn.className = 'toast info session-warn';
-          warn.innerHTML = `<span>${esc(tn('app.session_expires', minutesLeft))} <a href="#/login" style="color:var(--accent);text-decoration:underline" onclick="localStorage.removeItem('token');localStorage.removeItem('user')">${esc(t('app.relogin'))}</a></span>`;
+          warn.innerHTML = `<span>${esc(tn('app.session_expires', minutesLeft))} <a href="#/login" style="color:var(--accent);text-decoration:underline">${esc(t('app.relogin'))}</a></span>`;
+          warn.querySelector('a').addEventListener('click', () => { localStorage.removeItem('token'); localStorage.removeItem('user'); });
           toast.appendChild(warn);
           setTimeout(() => warn.remove(), 10000);
         }

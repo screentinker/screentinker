@@ -182,7 +182,7 @@ test('prices in the cards carry thousands separators', () => {
 test('the tail band holds the quote card and the self-host answer, with both routes out', () => {
   const tail = PAGE.slice(PAGE.indexOf('id="pricingTail"'), PAGE.indexOf('</section>', PAGE.indexOf('id="pricingTail"')));
   assert.match(tail, /class="price-card quote-card"/);
-  assert.match(tail, /onclick="openContactModal\(\)"/, 'the enterprise contact route');
+  assert.match(tail, /data-contact="open"/, 'the enterprise contact route');
   assert.match(tail, /run it yourself, free/i);
   assert.match(tail, /href="\/guides\/self-hosted-digital-signage\.html"/);
   assert.ok(fs.existsSync(path.join(FRONTEND, 'guides', 'self-hosted-digital-signage.html')));

@@ -129,14 +129,14 @@ test('⚠️ editing the URL does not ERASE the key', async () => {
 
   // Exactly what a form round-trip sends: the redacted object straight back, with a new URL.
   const put = await fetch(api('/' + id), J(jwt, {
-    url: 'http://192.168.1.61/t', headers: { Authorization: '' },
+    url: 'http://192.168.1.60/t2', headers: { Authorization: '' },
   }, 'PUT'));
   assert.equal(put.status, 200);
 
   const eff = await (await fetch(api('/effective/' + deviceId), H())).json();
   const sensor = eff.endpoints.find((e) => e.name === 'Sensor');
   assert.ok(sensor, 'still there');
-  assert.equal(sensor.url, 'http://192.168.1.61/t', 'the URL changed');
+  assert.equal(sensor.url, 'http://192.168.1.60/t2', 'the URL changed (same origin)');
 
   /*
    * ⚠️ Asserted WITHOUT decrypting, deliberately. secretbox derives its key from the instance's
@@ -153,6 +153,27 @@ test('⚠️ editing the URL does not ERASE the key', async () => {
   assert.ok(saved.Authorization, 'the credential must survive an edit that could not see it');
   assert.ok(saved.Authorization.length > 20, 'and still be a real stored value, not a blank');
   assert.ok(!saved.Authorization.includes('sk-live-do-not-leak-me'), 'still encrypted');
+});
+
+test('⚠️ moving the URL to ANOTHER ORIGIN drops the stored key (blank or omitted headers)', async () => {
+  const storedHeaders = (id) => {
+    const db = new (require('better-sqlite3'))(dbFile, { readonly: true });
+    const row = db.prepare('SELECT headers FROM device_endpoints WHERE id = ?').get(id);
+    db.close();
+    return JSON.parse(row.headers);
+  };
+  for (const body of [{ url: 'http://attacker.example/x' }, { url: 'http://attacker.example/x', headers: { Authorization: '' } }]) {
+    const c = await create({ device_id: deviceId, name: 'Repoint ' + Object.keys(body).length, url: 'http://192.168.1.70/t', headers: { Authorization: SECRET } });
+    const id = c.body.endpoint.id;
+    const put = await fetch(api('/' + id), J(jwt, body, 'PUT'));
+    assert.equal(put.status, 200);
+    assert.equal(storedHeaders(id).Authorization, undefined, 'the key must not follow the URL to a new host: ' + JSON.stringify(body));
+  }
+  // Re-entering the value on the new origin keeps it.
+  const c = await create({ device_id: deviceId, name: 'Repoint reenter', url: 'http://192.168.1.71/t', headers: { Authorization: SECRET } });
+  const put = await fetch(api('/' + c.body.endpoint.id), J(jwt, { url: 'http://192.168.1.72/t', headers: { Authorization: 'Bearer new' } }, 'PUT'));
+  assert.equal(put.status, 200);
+  assert.ok(storedHeaders(c.body.endpoint.id).Authorization, 'a value sent in the same request is stored');
 });
 
 /* ------------------------------------------------------------- the union rule */

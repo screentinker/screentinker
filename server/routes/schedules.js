@@ -386,7 +386,16 @@ router.get('/week', (req, res) => {
 // target (device or group). Single workspace lookup also enforces caller's
 // write access. Closes 4 pre-existing leaks: content / widget / layout /
 // playlist were accepted with NO ownership check at all.
+// A schedule's colour is rendered into the calendar's style attributes, so only a hex colour
+// (#rgb or #rrggbb, what the colour picker sends) is stored. Absent / null keeps the default.
+const SCHEDULE_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+function badScheduleColor(color) {
+  return color !== undefined && color !== null && color !== '' && !(typeof color === 'string' && SCHEDULE_COLOR_RE.test(color));
+}
+const BAD_COLOR_ERROR = 'invalid color, use a hex colour like #3B82F6';
+
 router.post('/', (req, res) => {
+  if (badScheduleColor(req.body.color)) return res.status(400).json({ error: BAD_COLOR_ERROR });
   const { device_id, group_id, wall_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time,
           timezone, recurrence, recurrence_end, priority, color } = req.body;
 
@@ -534,6 +543,7 @@ router.post('/', (req, res) => {
 // verifyOwnership keyed only on user_id (workspace-blind).
 router.put('/:id', requireScheduleWrite, (req, res) => {
   const schedule = req.schedule;
+  if (badScheduleColor(req.body.color)) return res.status(400).json({ error: BAD_COLOR_ERROR });
 
   // Retargeting to one kind of target clears the other two, so a body naming only the new target
   // is enough (the dialog sends just that).

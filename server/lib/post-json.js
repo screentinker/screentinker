@@ -15,7 +15,7 @@ const https = require('https');
  * ⚠️ tlsVerify defaults to TRUE and the caller must ask to turn it off. Nothing here infers it from
  * the failure — retrying insecurely after a certificate error is how an opt-out becomes the default.
  */
-function postJson(urlStr, body, { tlsVerify = true, timeoutMs = 15_000 } = {}) {
+function postJson(urlStr, body, { tlsVerify = true, timeoutMs = 15_000, lookup = undefined } = {}) {
   return new Promise((resolve, reject) => {
     let u;
     try { u = new URL(urlStr); } catch (e) { return reject(new Error('bad url')); }
@@ -26,6 +26,9 @@ function postJson(urlStr, body, { tlsVerify = true, timeoutMs = 15_000 } = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length },
       rejectUnauthorized: tlsVerify,
+      // A caller that vetted the address (lib/ssrf-guard assertSafeUrl) pins the socket to it, so a
+      // second DNS answer cannot move the request somewhere the vetting never saw.
+      ...(lookup ? { lookup, servername: u.hostname } : {}),
     }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));

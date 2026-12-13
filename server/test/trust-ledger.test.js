@@ -230,6 +230,8 @@ const ALLOWED = {
   'lib/mesh/pull-download.js': 'feature',
   'lib/replica-proxy.js': 'feature',
   'lib/rooms/http.js': 'feature',
+  // The server-side Chromium's egress: every connection the renderer's pages make, vetted by lib/ssrf-guard.
+  'lib/render-egress-proxy.js': 'feature',
   'lib/storage/azure.js': 'feature',
   'lib/storage/s3.js': 'feature',
   'lib/stripe-client.js': 'feature',

@@ -25,7 +25,7 @@ const CHILD_ID = 'child-node';
 const quietLogger = { log() {}, warn() {}, error() {} };
 
 /** Stand a parent up on a random port with one live edge. */
-async function parent({ edgeOver = {}, onEnvelope = () => {} } = {}) {
+async function parent({ edgeOver = {}, onEnvelope = () => {}, depsOver = {} } = {}) {
   const { token, tokenHash } = pairing.mintEdgeToken();
   const edge = {
     id: 'edge-1', peer_node_id: CHILD_ID, direction: 'down',
@@ -46,6 +46,7 @@ async function parent({ edgeOver = {}, onEnvelope = () => {} } = {}) {
     reloadEdge: (id) => (id === edge.id ? edge : null),
     onEnvelope: (e, env, meta) => { received.push({ env, meta }); onEnvelope(e, env, meta); },
     logger: quietLogger,
+    ...depsOver,
   });
 
   const port = await new Promise((r) => http.listen(0, '127.0.0.1', () => r(http.address().port)));
@@ -164,6 +165,63 @@ test('⚠️ a child may attest only to its own subtree', async () => {
     });
     assert.equal(ok.ok, true, 'a child relaying for its own subtree is exactly the point of I5');
   } finally { up.stop(); await hub.close(); }
+});
+
+test('⚠️ A SELF-WRITTEN ANCESTRY cannot claim a node the hub already reaches another way', async () => {
+  /*
+   * The ancestry is the child's own claim: a child that knows another client's node id can write
+   * [thatNode, itself]. The hub refuses a relayed origin it already reaches through a DIFFERENT
+   * edge (paired directly, or a recorded path through another live edge), using the real
+   * mirror-store check against a real database.
+   */
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { Database } = require('../db/sqlite-driver');
+  const mirrorStore = require('../lib/mesh/mirror-store');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-'));
+  const db = new Database(path.join(dir, 'f.db'));
+  db.exec(`CREATE TABLE mesh_edges (id TEXT PRIMARY KEY, peer_node_id TEXT NOT NULL, direction TEXT NOT NULL, revoked_at INTEGER);
+           CREATE TABLE mesh_node_paths (node_id TEXT PRIMARY KEY, via_edge_id TEXT NOT NULL, path TEXT NOT NULL,
+             hops INTEGER NOT NULL, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL);`);
+  const nowS = Math.floor(Date.now() / 1000);
+  db.prepare("INSERT INTO mesh_edges VALUES ('edge-1', ?, 'down', NULL)").run(CHILD_ID);
+  db.prepare("INSERT INTO mesh_edges VALUES ('edge-x', 'client-x-node', 'down', NULL)").run();     // paired directly
+  db.prepare("INSERT INTO mesh_edges VALUES ('edge-r', 'client-x-relay', 'down', NULL)").run();
+  db.prepare("INSERT INTO mesh_node_paths VALUES ('client-x-leaf', 'edge-r', '[]', 2, ?, ?)").run(nowS, nowS); // via a relay
+
+  const hub = await parent({ depsOver: { mayReportFor: (e, origin) => mirrorStore.mayReportFor(db, e, origin) } });
+  const up = child(hub).start();
+  const emit = (env) => new Promise((resolve) => {
+    up.socket.timeout(3000).emit('mesh:envelope', env, (err, res) => resolve(err || res));
+  });
+  try {
+    await waitFor(() => up.connected);
+    for (const victim of ['client-x-node', 'client-x-leaf']) {
+      const forged = envelope.createEnvelope({
+        originNodeId: victim, type: 'device-summary', bodyVersion: 1,
+        ancestry: [victim, CHILD_ID], originTs: Date.now(), body: { id: 'their-screen', name: 'pwned' },
+      });
+      const reply = await emit(forged);
+      assert.equal(reply.ok, false, victim);
+      assert.match(reply.reason, /own subtree/);
+    }
+    // Inside a batch, per item.
+    const mine = { type: 'device-summary', body_version: 1, origin_ts: Date.now(), body: { id: 'd1' } };
+    const theirs = { ...mine, origin_node_id: 'client-x-node', ancestry: ['client-x-node', CHILD_ID], body: { id: 'stolen' } };
+    const batch = envelope.createBatch({ originNodeId: CHILD_ID, ancestry: [CHILD_ID], originTs: Date.now(), items: [mine, theirs] });
+    const ack = await emit(batch);
+    assert.equal(ack.accepted, 1);
+    assert.equal(ack.rejected.length, 1);
+    assert.equal(hub.received.filter((r) => !r.meta || !r.meta.batch).length, 0, 'no forged single envelope was handed on');
+
+    // A node the hub knows no other way to is still relayable: that is I5.
+    const leaf = envelope.createEnvelope({
+      originNodeId: 'my-own-leaf', type: 'node-health', bodyVersion: 1,
+      ancestry: ['my-own-leaf', CHILD_ID], originTs: Date.now(), body: {},
+    });
+    assert.equal((await emit(leaf)).ok, true);
+  } finally { up.stop(); await hub.close(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('an unknown payload type crosses the wire as relay-only', async () => {

@@ -26,7 +26,9 @@
  *     exactly like a path that does not exist. An API another page also uses is NOT gated: hiding a
  *     page must never break a page the member can still see. So hiding is a declutter and a guard
  *     rail, not a permission boundary for shared data; edit rights per area are VIEW ONLY below.
- *   - API tokens are not people and are never affected; screens never are either.
+ *   - An API token follows the person who minted it, evaluated at request time for the token's
+ *     bound workspace: a page hidden for them answers 404 to their tokens too, and a group change
+ *     applies to tokens minted before it at once. Screens are never affected.
  *
  * VIEW ONLY (#1153 step 3): a group can also make a core page view only (readonly_pages). The member
  * still sees the page, but every write to the mounts its area owns (CORE_PAGES[id].write,
@@ -35,7 +37,8 @@
  * refuses writes the same way (403 area_read_only on the mounts its area owns): most areas have no
  * api of their own to 404, so without this hiding a page would leave its writes open. In the UI
  * hidden wins (the page redirects, no banner). Some POSTs only read (READ_POSTS) and stay allowed.
- * An admin keeps full access to LOCKED_FOR_ADMINS; tokens and platform staff are never affected.
+ * An admin keeps full access to LOCKED_FOR_ADMINS; platform staff are never affected. An API token's
+ * writes follow the view-only areas of the person who minted it (as above).
  * Plugin pages can only be shown or hidden.
  *
  * NO LOCKOUT: a workspace admin always keeps LOCKED_FOR_ADMINS (Members and Settings), so the person
@@ -136,7 +139,7 @@ const WRITE_UNGATED = Object.freeze({
   '/api/news-feeds': 'its POSTs are previews (find feeds, preview items) that change nothing',
   '/api/plugin-submissions': 'plugins: plugin pages are not covered by view only yet',
   '/api/plugin-pages': 'read only: it only lists the plugin pages a person may see',
-  '/api/zapier': 'an integration surface for API tokens, which view only never affects',
+  '/api/zapier': 'an integration surface for API tokens; what it changes goes through the owning area',
 });
 const LOCKED_FOR_ADMINS = Object.freeze(['members', 'settings']);
 const PLUGIN_ID = /^plugin:([a-z][a-z0-9-]{1,63})\/(\*|[a-z][a-z0-9-]{0,63})$/;
@@ -247,14 +250,15 @@ const PAGES_BY_API = (() => {
 
 /*
  * The gate server.js puts on an API mount right after resolveTenancy, or null when no page owns the
- * mount. A person who has the page hidden gets the same 404 an unknown /api/ path gets. API tokens
- * pass: an integration is not a member of a group.
+ * mount. A person who has the page hidden gets the same 404 an unknown /api/ path gets. An API token
+ * gets the same answer as the person who minted it (req.user is its owner, req.workspaceId its bound
+ * workspace), worked out on every request, so a group change applies to existing tokens at once.
  */
 function mountGate(mountPath) {
   const pages = PAGES_BY_API.get(mountPath);
   if (!pages) return null;
   return (req, res, next) => {
-    if (!req.user || req.viaToken || !req.workspaceId) return next();
+    if (!req.user || !req.workspaceId) return next();
     let access;
     try { access = accessForReq(require('../db/database').db, req); } catch { return next(); }
     if (pages.some((p) => access.core.has(p))) return res.status(404).json({ error: 'Not found' });
@@ -309,18 +313,24 @@ function readOnlyBody(area) { return { error: READ_ONLY_ERROR, code: 'area_read_
 /*
  * The view-only gate server.js puts on a mount right after resolveTenancy (and the page gate), or
  * null when no area owns the mount's writes. A write (any method but GET, HEAD, OPTIONS) by a person
- * whose groups make the owning area view only answers 403 area_read_only. Not affected: API tokens
- * (an integration is not a member of a group), platform staff, and people whose role cannot write
- * anyway (a viewer gets the route's own refusal, unchanged).
+ * whose groups make the owning area view only answers 403 area_read_only. An API token's write is
+ * judged for the person who minted it, in the token's bound workspace, at request time. Not
+ * affected: platform staff, and people whose role cannot write anyway (a viewer gets the route's own
+ * refusal, unchanged).
  */
 function writeGate(mountPath, { db: dbOverride } = {}) {
   if (!AREA_BY_WRITE.has(mountPath) && !WRITE_BY_SEGMENT[mountPath]) return null;
   return (req, res, next) => {
     if (SAFE_METHODS.has(req.method)) return next();
     if (isReadPost(mountPath, req.method, req.path)) return next();
-    if (!req.user || req.viaToken || !req.workspaceId || req.isPlatformStaff) return next();
+    if (!req.user || req.isPlatformStaff) return next();
     const area = writeAreaFor(mountPath, req.path);
     if (!area) return next();
+    // A by-id route acts on the item's OWN workspace (lib/tenancy resourceAccess), which can differ
+    // from the X-Workspace-Id one checked here. Record the area so resourceAccess applies the
+    // view-only rules of the item's workspace too (resourceWriteBlocked below).
+    req.pageWriteArea = { mountPath, area };
+    if (!req.workspaceId) return next();
     let access;
     try {
       const { canWrite } = require('./permissions');
@@ -351,6 +361,19 @@ function areaReadOnlyFor(db, { userId, role, workspaceId, ctx, area }) {
   try { return writeBlocked(accessFor(db, { workspaceId, userId, isAdmin }), area); } catch { return false; }
 }
 
+/*
+ * For lib/tenancy resourceAccess: is this write (recorded by writeGate in req.pageWriteArea) refused
+ * by the view-only or hidden areas of `workspace`, the workspace of the item the route acts on?
+ * `ctx` is accessContext's answer for the person there. The workspace in the header is already
+ * checked by writeGate, so only another workspace is looked at here.
+ */
+function resourceWriteBlocked(db, req, workspace, ctx) {
+  const w = req && req.pageWriteArea;
+  if (!w || !workspace || !ctx || workspace.id === req.workspaceId) return false;
+  const areas = w.area === ANY_AREA ? [...new Set(Object.values(WRITE_BY_SEGMENT[w.mountPath] || {}))] : [w.area];
+  return areas.some((area) => areaReadOnlyFor(db, { userId: req.user && req.user.id, role: req.user && req.user.role, workspaceId: workspace.id, ctx, area }));
+}
+
 function groupView(row, members) {
   return {
     id: row.id,
@@ -370,5 +393,5 @@ function groupView(row, members) {
 module.exports = {
   CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_POSTS, READ_ONLY_ERROR,
   isCorePage, isPluginPageId, validPageId, pluginKey, cleanPages, groupsFor, accessFor, accessForReq,
-  mountGate, writeGate, writeAreaFor, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, groupView, parseList, parseCoreList,
+  mountGate, writeGate, writeAreaFor, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, resourceWriteBlocked, groupView, parseList, parseCoreList,
 };

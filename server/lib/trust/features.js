@@ -65,6 +65,7 @@ const FILES = {
   'lib/stock-media.js': 'stock_media', 'routes/stock-media.js': 'stock_media',
   'routes/content.js': 'remote_media', 'routes/media.js': 'remote_media', 'server.js': 'remote_media',
   'lib/item-duration.js': 'remote_media', 'lib/freshness.js': 'remote_media', 'lib/embedded-render.js': 'remote_media',
+  'lib/render-egress-proxy.js': 'remote_media',   // the server-side Chromium's egress (embedded-render)
   'lib/content-ingest.js': 'remote_media',
   'lib/data-sources/square-resolver.js': 'pos_menus', 'lib/data-sources/shopify-resolver.js': 'pos_menus',
   'lib/data-sources/pos-common.js': 'pos_menus', 'lib/menu-board.js': 'pos_menus',

@@ -31,7 +31,9 @@ info:
       their own, tighter limits, which their descriptions give.
     - Features an instance has switched off (`ST_HIDE_*`, for example the kiosk or the mixer) answer
       `404`, as if the route did not exist.
-    - Member groups (pages hidden or made view only for people) do not apply to API tokens.
+    - Member groups apply to a token as to the person who minted it, checked on every request: an
+      area made view only for them answers `403` (`code: area_read_only`) to writes, and a hidden
+      area's own API answers `404`. Tokens minted by people without restrictions are unaffected.
 
     All resources are scoped to the token's workspace; cross-workspace access is not
     available to tokens.

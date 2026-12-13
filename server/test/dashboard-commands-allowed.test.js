@@ -35,6 +35,8 @@ function sentCommands() {
     /\bsendCommand\(\s*[^,()]+(?:\([^()]*\))?[^,()]*,\s*'([a-z_]+)'/g,
     /\b(?:_sendCmd|t2|sendWithFeedback)\(\s*\\?'([a-z_]+)\\?'/g,
     /\bbindLevel\(\s*'[^']*',\s*'([a-z_]+)'/g,
+    // The remote pad's buttons (device-detail.js): data-remote-cmd="x" runs window._sendCmd('x').
+    /\bdata-remote-cmd="([a-z_]+)"/g,
   ];
   for (const file of jsFiles(FRONTEND)) {
     const src = fs.readFileSync(file, 'utf8');

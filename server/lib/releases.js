@@ -67,6 +67,15 @@ function releasePlaylist(db, playlistId, reqOrIo, { actor, source = 'dashboard' 
 function releaseSlideDeck(db, deckId, req, { actor } = {}) {
   const deck = db.prepare('SELECT * FROM slide_decks WHERE id = ?').get(deckId);
   if (!deck) { const e = new Error('Deck not found'); e.status = 404; throw e; }
+  /*
+   * #714: publishing a deck rewrites its playlist's items. When an admin has locked that playlist,
+   * only an admin of its workspace may do it, as in the playlist editor. Covers the deck's own
+   * publish and the approvals queue, which both come through here.
+   */
+  if (req && req.user && deck.playlist_id) {
+    const pls = require('../routes/playlists');
+    if (pls.adminLockedFor(req, deck.playlist_id)) throw new policy.ReleaseError(pls.ADMIN_LOCK_ERROR, 'PLAYLIST_ADMIN_LOCKED', 403);
+  }
   const gate = policy.assertReleasable(db, { workspaceId: deck.workspace_id, type: 'slide_deck', id: deckId });
   const { publishDeckNow } = require('../routes/slide-decks');
   const out = publishDeckNow(deck, req, { gateForPlaylist: gate });

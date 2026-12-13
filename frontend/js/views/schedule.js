@@ -2,7 +2,7 @@ import { api, assertLocalCallAllowed } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { t, tn, getLanguage } from '../i18n.js';
 import { workspaceCoverage } from '../components/corporate-ui.js';
-import { canWrite } from '../utils.js';
+import { canWrite, esc } from '../utils.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { enhanceFolderSelect } from '../components/folder-select.js';
 import {
@@ -212,8 +212,6 @@ const NARROW_PX = 700;
 const isNarrow = () => window.innerWidth < NARROW_PX;
 const MONTH_PILLS = 3;
 
-function esc(str) { const d = document.createElement('div'); d.textContent = str == null ? '' : String(str); return d.innerHTML; }
-
 const readStored = (k, fallback) => { try { return localStorage.getItem(k) ?? fallback; } catch (_) { return fallback; } };
 const LIST_MODE_KEY = 'st_schedule_list';   // #796: the schedule library is showing instead of the calendar
 const writeStored = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* private mode */ } };
@@ -310,7 +308,7 @@ export async function render(container) {
     <div class="modal-overlay" id="scheduleModal" style="display:none">
       <div class="modal" style="width:480px">
         <div class="modal-header"><h3 id="schedModalTitle">${t('schedule.add_schedule')}</h3>
-          <button class="btn-icon" onclick="document.getElementById('scheduleModal').style.display='none'" aria-label="${t('common.close')}">
+          <button class="btn-icon" data-close-modal="scheduleModal" aria-label="${t('common.close')}">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
@@ -405,7 +403,7 @@ export async function render(container) {
         <div class="modal-footer" style="display:flex;justify-content:space-between;gap:8px">
           <button class="btn btn-danger" id="deleteScheduleBtn" ${canWrite() ? '' : 'hidden'} style="display:none">${t('common.delete')}</button>
           <div style="display:flex;gap:8px;margin-left:auto">
-            <button class="btn btn-secondary" onclick="document.getElementById('scheduleModal').style.display='none'">${t('common.cancel')}</button>
+            <button class="btn btn-secondary" data-close-modal="scheduleModal">${t('common.cancel')}</button>
             <button class="btn btn-primary" id="saveScheduleBtn" ${canWrite() ? '' : 'hidden'}>${t('common.save')}</button>
           </div>
         </div>
@@ -426,6 +424,9 @@ export async function render(container) {
       </div>
     </div>
   `;
+  container.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => {
+    document.getElementById(b.dataset.closeModal).style.display = 'none';
+  }));
 
   // ---------------------------------------------------------------- state
   let view = VIEWS.includes(readStored(VIEW_STORAGE_KEY, DEFAULT_VIEW)) ? readStored(VIEW_STORAGE_KEY, DEFAULT_VIEW) : DEFAULT_VIEW;
@@ -590,7 +591,10 @@ export async function render(container) {
   // A schedule's own Color wins when someone picked one; the untouched default (#3B82F6, which
   // every schedule is saved with) keeps the screen/group calendar colour, so blocks stay told apart.
   const ownColorOf = (ev) => (ev.color && String(ev.color).toUpperCase() !== DEFAULT_SCHEDULE_COLOR ? ev.color : null);
-  const colorOf = (ev) => ownColorOf(ev) || targetColorOf(ev);
+  // Every colour here is interpolated into a style="" attribute, so only a hex colour gets through;
+  // anything else (an imported row, an older server) falls back to the default.
+  const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : DEFAULT_SCHEDULE_COLOR);
+  const colorOf = (ev) => safeColor(ownColorOf(ev) || targetColorOf(ev));
   const labelOf = (ev) => ev.title || ev.playlist_name || ev.content_name || ev.widget_name || t('schedule.scheduled_label');
   const evStart = (ev) => new Date(ev.instance_start || ev.start_time);
   const evEnd = (ev) => new Date(ev.instance_end || ev.end_time);
@@ -823,7 +827,7 @@ export async function render(container) {
         block.style.width = `calc(${width}% - ${gap * 2}px)`;
         block.style.background = colorOf(ev);
         // The edge carries the screen/group colour when the fill is the schedule's own.
-        block.style.borderLeftColor = ownColorOf(ev) ? targetColorOf(ev) : 'rgba(0,0,0,.25)';
+        block.style.borderLeftColor = ownColorOf(ev) ? safeColor(targetColorOf(ev)) : 'rgba(0,0,0,.25)';
         const target = targetOf(ev);
         if (durationPx >= 34) {
           const extras = itemsOf(ev).filter((it) => it.play_from || it.play_until || (it.schedules && it.schedules.length)).slice(0, 3);

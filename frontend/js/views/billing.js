@@ -261,12 +261,12 @@ export async function render(container) {
               ${saleFor(p, 'monthly') || saleFor(p, 'yearly') ? `<div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t(`billing.sale_dur_${promo.duration}`, { n: promo.duration_in_months })}</div>` : ''}
               ${offersCheckout(p, subData, { paying, mayManage }) ? `
                 <div style="margin-top:12px;display:flex;gap:6px">
-                  <button class="btn btn-primary btn-sm" style="flex:1" onclick="window._checkout('${p.id}','monthly')">${t('billing.monthly')}</button>
-                  ${p.price_yearly > 0 ? `<button class="btn btn-secondary btn-sm" style="flex:1" onclick="window._checkout('${p.id}','yearly')">${t('billing.yearly')}</button>` : ''}
+                  <button class="btn btn-primary btn-sm" style="flex:1" data-checkout-plan="${esc(p.id)}" data-checkout-interval="monthly">${t('billing.monthly')}</button>
+                  ${p.price_yearly > 0 ? `<button class="btn btn-secondary btn-sm" style="flex:1" data-checkout-plan="${esc(p.id)}" data-checkout-interval="yearly">${t('billing.yearly')}</button>` : ''}
                 </div>
               ` : ''}
               ${!subData.self_hosted && p.id === subData.plan.id && subData.subscription?.stripe_subscription_id ? `
-                ${mayManage ? `<button class="btn btn-secondary btn-sm" style="width:100%;margin-top:12px" onclick="window._manageSubscription()">${t('billing.manage_subscription')}</button>` : ''}
+                ${mayManage ? `<button class="btn btn-secondary btn-sm" style="width:100%;margin-top:12px" data-manage-subscription>${t('billing.manage_subscription')}</button>` : ''}
               ` : ''}
             </div>
           `).join('')}
@@ -320,6 +320,8 @@ export async function render(container) {
         showToast(t('billing.toast.portal_failed', { error: err.message }), 'error');
       }
     };
+    content.querySelectorAll('[data-checkout-plan]').forEach((b) => b.addEventListener('click', () => window._checkout(b.dataset.checkoutPlan, b.dataset.checkoutInterval)));
+    content.querySelectorAll('[data-manage-subscription]').forEach((b) => b.addEventListener('click', () => window._manageSubscription()));
 
     if (window.location.hash.includes('payment=success')) {
       showToast(t('billing.toast.payment_success'), 'success');

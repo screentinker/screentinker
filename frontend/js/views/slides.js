@@ -941,7 +941,7 @@ function renderEditor(container) {
       <div>
         <div style="display:flex;align-items:center;gap:6px">
           <input type="text" id="deckNameHeaderInput" class="input" style="font-size:22px;font-weight:700;padding:2px 8px;border:1px solid transparent;background:transparent;color:var(--text-primary);border-radius:6px;max-width:380px" value="${esc(d.name)}" title="${esc(t('slides.deck_name_label'))}">
-          <span style="font-size:14px;color:var(--text-muted);cursor:pointer" onclick="const i=document.getElementById('deckNameHeaderInput');i.focus();i.select()">✏️</span>
+          <span id="deckNameEditIcon" style="font-size:14px;color:var(--text-muted);cursor:pointer">✏️</span>
         </div>
         <div class="subtitle" id="deckStatus"></div>
       </div>
@@ -1066,6 +1066,9 @@ function renderEditor(container) {
       </div>
     </div>`;
 
+  container.querySelector('#deckNameEditIcon').addEventListener('click', () => {
+    const i = document.getElementById('deckNameHeaderInput'); i.focus(); i.select();
+  });
   container.querySelector('#deckNameHeaderInput').addEventListener('input', (e) => {
     state.deck.name = e.target.value.trim() || t('slides.editor.untitled_deck');
     state.dirty = true;

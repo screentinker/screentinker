@@ -146,8 +146,10 @@ const helmet = require('helmet');
 // skip the CSP layer below via path-based opt-out.
 //
 // scriptSrc 'self' blocks <script> injection (the primary XSS vector) and external
-// JS. scriptSrcAttr 'unsafe-inline' allows existing onclick/onchange handlers on
-// dashboard buttons — TODO: refactor these to addEventListener and tighten further.
+// JS. scriptSrcAttr 'none' refuses every inline event handler attribute (onclick=,
+// onerror=, ...), so markup injected through a name or a device field cannot run script.
+// The pages under this policy bind their handlers with addEventListener; a test
+// (inline-handlers-under-dashboard-csp.test.js) fails if an inline handler comes back.
 // styleSrcAttr 'unsafe-inline' is required because the views use inline style="..."
 // attributes extensively for layout.
 const DASHBOARD_CSP = {
@@ -162,7 +164,7 @@ const DASHBOARD_CSP = {
     // not 'unsafe-eval' and does not admit eval()/new Function(). The worker and the .wasm files
     // are same-origin under /vendor/pdfjs/, so 'self' already covers loading them.
     scriptSrc: ["'self'", "'wasm-unsafe-eval'", 'https://static.cloudflareinsights.com'],
-    scriptSrcAttr: ["'unsafe-inline'"],
+    scriptSrcAttr: ["'none'"],
     styleSrc: ["'self'", "'unsafe-inline'"],
     styleSrcAttr: ["'unsafe-inline'"],
     imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
@@ -2853,6 +2855,11 @@ app.use('/api/billing', bearerAuth, require('./routes/billing'));
 // Embedded renderer — pre-renders playlist content as device-native images (1-bit e-paper,
 // RGB565, etc.) for MCUs that call HTTP instead of running a browser. Handles its own dual
 // auth (device token OR API token) so it cannot use the PUBLIC_ROUTERS bearerAuth loop.
+// Pairing registration is anonymous and each call takes one of the 900,000 pairing codes for 24h,
+// so it gets a per-IP limit of its own (the global backstop alone let one address fill the code
+// space in hours). 30 a minute still lets a site power up a shelf of panels behind one NAT at once;
+// routes/embedded.js also bounds the unclaimed rows one address can hold.
+app.use('/api/embedded/pair/register', rateLimit(60000, 30));
 app.use('/api/embedded', require('./routes/embedded'));
 // Player raster — the same Chromium pipeline, as full-colour frames for a player that cannot run
 // HTML (the Roku: GET /api/player/raster). Device-token auth like the embedded routes, and for the
@@ -3758,6 +3765,11 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   }
   const { pairing_code, name } = req.body;
   if (!pairing_code) return res.status(400).json({ error: 'pairing_code required' });
+  // Six digits or nothing (lib/numeric-code isPairingCode): no lookup, no lockout count for a
+  // value that can never be a code.
+  if (!require('./lib/numeric-code').isPairingCode(typeof pairing_code === 'number' ? String(pairing_code) : pairing_code)) {
+    return res.status(400).json({ error: 'pairing_code must be six digits' });
+  }
   // Phase 2.2a: pair into the caller's current workspace. Refusing on no
   // context prevents the regression window where a newly-paired device
   // would have workspace_id NULL and be invisible to workspace-filtered lists.
@@ -4142,7 +4154,8 @@ app.get('/webos/com.lg.app.signage.ipk', (req, res) => sendIpk(res, ipkCache.get
 app.get(['/webos', '/webos/'], (req, res) => {
   const ipk = ipkCache.get();
   const local = ipkCache.getLocal();
-  const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+  // Escaped: with APP_URL unset the address comes from the Host header, which this page prints.
+  const base = escapeHtmlText(process.env.APP_URL || `${req.protocol}://${req.get('host')}`);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send('<!DOCTYPE html><html><head><meta charset="utf-8"><title>ScreenTinker on LG webOS Signage</title>'
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -4183,7 +4196,8 @@ app.get(['/webos', '/webos/'], (req, res) => {
 // Human-facing landing (a panel appends /sssp_config.xml itself, so it never lands here).
 app.get(['/tizen', '/tizen/'], (req, res) => {
   const wgt = wgtCache.get();
-  const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+  // Escaped: with APP_URL unset the address comes from the Host header, which this page prints.
+  const base = escapeHtmlText(process.env.APP_URL || `${req.protocol}://${req.get('host')}`);
   const ready = wgt.exists;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send('<!DOCTYPE html><html><head><meta charset="utf-8"><title>ScreenTinker on Samsung (Tizen)</title>'

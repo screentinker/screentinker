@@ -238,7 +238,8 @@ router.put('/:id', (req, res) => {
    */
   if (name !== deck.name && deck.playlist_id) {
     const pl = db.prepare('SELECT id, name, workspace_id FROM playlists WHERE id = ?').get(deck.playlist_id);
-    if (pl && pl.workspace_id === deck.workspace_id && pl.name === deck.name) {
+    // #714: an admin-locked playlist keeps its name unless an admin renames the deck.
+    if (pl && pl.workspace_id === deck.workspace_id && pl.name === deck.name && !require('./playlists').adminLockedFor(req, pl.id)) {
       db.prepare("UPDATE playlists SET name = ?, updated_at = strftime('%s','now') WHERE id = ?").run(name, pl.id);
       require('../lib/revisions').recordCurrent(db, 'playlist', pl.id, { actor: require('../lib/releases').actorOf(req), summary: 'Renamed' });
     }
@@ -358,6 +359,9 @@ router.delete('/:id', (req, res) => {
   if (!Array.isArray(ownIds)) ownIds = [];
   ownIds = [...new Set(ownIds.filter((v) => typeof v === 'string' && v))];
   const variantIds = deckLib.variantIds(deck.published_variants);
+  // #714: removing the published slides (or the shape variants screens are swapped to) changes what
+  // an admin-locked playlist plays, so only an admin of its workspace may do it.
+  if ((alsoPublished || variantIds.length) && require('./playlists').adminLockRefused(req, res, deck.playlist_id)) return;
 
   const tx = db.transaction(() => {
     if (alsoPublished && deck.playlist_id) {
