@@ -670,8 +670,9 @@ router.get('/:id/organization-members', (req, res) => {
   for (const m of members) {
     const owner = m.org_role === 'org_owner' || m.user_id === ownerId;
     m.scim_managed = scimManaged.has(m.user_id);
-    // A role only for someone with an organization membership (the role endpoint never creates one).
-    m.role_editable = canManage && !owner && !!m.org_role && !m.scim_managed;
+    // Anyone listed here but the owner: a workspace member with no org role yet gets one created
+    // by the role endpoint (routes/org-ownership.js).
+    m.role_editable = canManage && !owner && !m.scim_managed;
     m.removable = canManage && !owner && m.user_id !== req.user.id && !m.scim_managed;
   }
   res.json({ organization: org, workspaces, members, can_manage_roles: canManage, viewer_user_id: req.user.id });
