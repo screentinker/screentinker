@@ -403,7 +403,7 @@ const jsonBody = express.json({ limit: '12mb' });
 // bearer token is checked, and a parse failure answered in SCIM's error envelope.
 // #1010 plugin kiosk doors (lib/plugins/kiosk.js) parse their own body, 16 KiB, AFTER their rate limit.
 // Case-insensitive like Express routing: /API/Plugin-Kiosk/... reaches the same door.
-app.use((req, res, next) => (/^\/api\/embedded\/logs\/?$/i.test(req.path) || req.path === '/api/templates/import' || req.path.startsWith('/api/hooks/in/') || /^\/api\/plugin-kiosk\//i.test(req.path) || req.path.startsWith('/scim/') || isMcpPath(req.path) ? next() : jsonBody(req, res, next)));
+app.use((req, res, next) => (/^\/api\/embedded\/logs\/?$/i.test(req.path) || req.path === '/api/templates/import' || /^\/api\/hooks\/in\//i.test(req.path) || /^\/api\/plugin-kiosk\//i.test(req.path) || req.path.startsWith('/scim/') || isMcpPath(req.path) ? next() : jsonBody(req, res, next)));
 // Express 5 / body-parser 2 leave req.body undefined when no body was parsed (v4 gave {}).
 app.use((req, res, next) => { if (req.body === undefined) req.body = {}; next(); });
 const { sanitizeBody } = require('./middleware/sanitize');

@@ -84,18 +84,32 @@ function selectPath(value, path) {
   return cur;
 }
 
-/* An object → flat keys (a_b_c), arrays as _count and _1.._n (1-based, like table rows). */
-function flattenObject(value, prefix, out, depth) {
-  if (Object.keys(out).length >= tab.MAX_KEYS || depth > 8) return out;
+/*
+ * An object → flat keys (a_b_c), arrays as _count and _1.._n (1-based, like table rows).
+ *
+ * ⚠️ LINEAR, AND IT STOPS AT THE CAP. The cap used to be checked with Object.keys(out).length on
+ * every call, and an object's entries were all walked after the cap was hit: a 600 KB response with
+ * 40,000 keys took seconds of the event loop on every sync, for every tenant. The key count is
+ * carried in `state` and every loop breaks as soon as it reaches MAX_KEYS.
+ */
+function flattenObject(value, prefix, out, depth, state) {
+  const st = state || { n: Object.keys(out).length };
+  if (st.n >= tab.MAX_KEYS || depth > 8) return out;
+  const put = (k, v) => { if (!Object.prototype.hasOwnProperty.call(out, k)) st.n += 1; out[k] = v; };
   const key = (k) => (prefix ? `${prefix}_${k}` : String(k));
-  if (value === null || value === undefined) { if (prefix) out[prefix] = ''; return out; }
-  if (typeof value !== 'object') { out[prefix || 'value'] = typeof value === 'string' ? value.slice(0, tab.MAX_CELL) : value; return out; }
+  if (value === null || value === undefined) { if (prefix) put(prefix, ''); return out; }
+  if (typeof value !== 'object') { put(prefix || 'value', typeof value === 'string' ? value.slice(0, tab.MAX_CELL) : value); return out; }
   if (Array.isArray(value)) {
-    out[key('count')] = value.length;
-    value.slice(0, 50).forEach((v, i) => flattenObject(v, key(i + 1), out, depth + 1));
+    put(key('count'), value.length);
+    const n = Math.min(value.length, 50);
+    for (let i = 0; i < n && st.n < tab.MAX_KEYS; i++) flattenObject(value[i], key(i + 1), out, depth + 1, st);
     return out;
   }
-  for (const [k, v] of Object.entries(value)) flattenObject(v, key(tab.slugKey(k, 'field')), out, depth + 1);
+  for (const k in value) {
+    if (st.n >= tab.MAX_KEYS) break;
+    if (!Object.prototype.hasOwnProperty.call(value, k)) continue;
+    flattenObject(value[k], key(tab.slugKey(k, 'field')), out, depth + 1, st);
+  }
   return out;
 }
 
@@ -131,6 +145,19 @@ async function resolveRest(config, ctx = {}) {
 
   const looksJson = /json/i.test(contentType) || /^\s*[[{]/.test(text);
   const format = c.response_format && c.response_format !== 'auto' ? c.response_format : (looksJson ? 'json' : 'csv');
+  /*
+   * ⚠️ A WEB PAGE IS A FAILED SYNC, never a one-column table. A proxy's "502 Bad Gateway" page, a
+   * login page or a maintenance page answered 200 used to be read as CSV in auto mode and saved as
+   * a "successful" sync, replacing the last good data. Thrown, it is an error and the stale data
+   * stays (lib/data-sources/service.js keeps the cache on a failed sync).
+   */
+  const looksHtml = /^\s*<(?:!doctype\s+html|html|head|body)[\s>]/i.test(text);
+  const auto = !c.response_format || c.response_format === 'auto';
+  if (format === 'csv' && (looksHtml || (auto && (/text\/html/i.test(contentType || '') || /^\s*</.test(text))))) {
+    throw new UserFacingError(looksHtml || /text\/html/i.test(contentType || '')
+      ? 'The address returned a web page, not JSON or CSV.'
+      : 'The address returned XML, not JSON or CSV.', 'parse');
+  }
 
   if (format === 'csv') {
     const { rows, delimiter } = tab.parseCsv(text);

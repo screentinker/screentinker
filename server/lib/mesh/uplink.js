@@ -98,6 +98,8 @@ class Uplink extends EventEmitter {
 
     this.socket = null;
     this.connected = false;
+    // Set by stop(), for good: a stopped link never redials (see stop()).
+    this.stopped = false;
     this.attempt = 0;
     this.buffer = [];
     this.dropped = 0;
@@ -117,6 +119,7 @@ class Uplink extends EventEmitter {
   }
 
   start() {
+    this.stopped = false;
     if (this.inbound) {
       // Nothing to dial. Says what it is waiting for, so the connection view is never blank.
       this.lastError = 'waiting for the other server to connect';
@@ -158,6 +161,7 @@ class Uplink extends EventEmitter {
     });
 
     this.socket.on('connect_error', (err) => {
+      if (this.stopped) return;
       // ⚠️ The message is KEPT, not just counted. "connection refused" and "no longer authorised" need
       // completely different actions from an operator, and a bare failure count tells them neither.
       this.lastError = (err && err.message) || 'connection failed';
@@ -297,17 +301,19 @@ class Uplink extends EventEmitter {
       this.lastError = reason || 'disconnected';
       this.emit('disconnected', reason);
       // Inbound: redialling is the parent's job; this side waits to be handed the next socket.
-      if (!this.inbound) this._scheduleRetry();
+      if (!this.inbound && !this.stopped) this._scheduleRetry();
     });
   }
 
   _scheduleRetry() {
     this.connected = false;
+    if (this.stopped) return;
     this.attempt += 1;
     const delay = backoffFor(this.attempt, this.rand);
     this.emit('retry-scheduled', { attempt: this.attempt, delayMs: delay, reason: this.lastError });
     if (this._timer) clearTimeout(this._timer);
     this._timer = setTimeout(() => {
+      if (this.stopped) return;
       try { this.socket.connect(); } catch (e) { this.lastError = e && e.message; this._scheduleRetry(); }
     }, delay);
     // Never hold the process open for an observer.
@@ -506,7 +512,15 @@ class Uplink extends EventEmitter {
     };
   }
 
+  /*
+   * ⚠️ STOPPED MEANS STOPPED. Closing the socket fires its 'disconnect' handler, which used to
+   * schedule a retry: one second after "stopped reporting upward" the link redialled with the edge
+   * token still in memory, the parent showed it connected again and kept routing reads and writes
+   * to it, and nothing held a reference that could stop it (services/mesh-uplink.js had already
+   * dropped it). The flag is set FIRST, so every retry path sees it.
+   */
   stop() {
+    this.stopped = true;
     if (this._timer) clearTimeout(this._timer);
     this._timer = null;
     try {

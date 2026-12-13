@@ -62,9 +62,22 @@ router.get('/', (req, res) => {
   res.json(rows);
 });
 
+/*
+ * Playlist ids from a request body: strings only (an object or array bound into SQL is a 500), each
+ * id once (a repeated id broke the (token_id, playlist_id) key with a 500). Returns { ids } or
+ * { error }.
+ */
+function playlistIdsFrom(raw) {
+  if (!Array.isArray(raw)) return { ids: [] };
+  if (!raw.every((p) => typeof p === 'string' && p.length && p.length <= 200)) return { error: 'target_playlist_ids must be a list of playlist ids (strings)' };
+  return { ids: [...new Set(raw)] };
+}
+
 // Create a token bound to the active workspace. The full secret is returned ONCE.
 router.post('/', (req, res) => {
   if (!req.workspaceId || !req.workspace) return res.status(403).json({ error: 'No active workspace' });
+  if (req.body.name != null && typeof req.body.name !== 'string') return res.status(400).json({ error: 'name must be text' });
+  if (req.body.upload_folder_id != null && typeof req.body.upload_folder_id !== 'string') return res.status(400).json({ error: 'upload_folder_id must be a folder id (a string) or null' });
   const name = (req.body.name || '').trim();
   const scope = req.body.scope || 'read';
   if (!name) return res.status(400).json({ error: 'name is required' });
@@ -99,7 +112,9 @@ router.post('/', (req, res) => {
   // approval. Anything but agency-scope + literal true -> 0 (draft, the fail-safe default).
   const autoPublish = (scope === 'agency' && req.body.auto_publish === true) ? 1 : 0;
   if (scope === 'agency') {
-    targetIds = Array.isArray(req.body.target_playlist_ids) ? req.body.target_playlist_ids : [];
+    const t = playlistIdsFrom(req.body.target_playlist_ids);
+    if (t.error) return res.status(400).json({ error: t.error });
+    targetIds = t.ids;
     if (!targetIds.length) return res.status(400).json({ error: 'an agency token requires target_playlist_ids' });
     const inWs = db.prepare('SELECT id FROM playlists WHERE id = ? AND workspace_id = ?');
     for (const pid of targetIds) {
@@ -171,7 +186,9 @@ router.put('/:id/targets', (req, res) => {
   if (!tok) return res.status(404).json({ error: 'Token not found' });
   if (tok.scope !== 'agency') return res.status(400).json({ error: 'only agency tokens have targets' });
   if (denyReadOnlyTokenOwner(req, res, tok)) return;
-  const ids = Array.isArray(req.body.target_playlist_ids) ? req.body.target_playlist_ids : [];
+  const t = playlistIdsFrom(req.body.target_playlist_ids);
+  if (t.error) return res.status(400).json({ error: t.error });
+  const ids = t.ids;
   if (!ids.length) return res.status(400).json({ error: 'target_playlist_ids must be a non-empty array' });
   const inWs = db.prepare('SELECT id FROM playlists WHERE id = ? AND workspace_id = ?');
   for (const pid of ids) {
@@ -198,6 +215,7 @@ router.put('/:id/upload-folder', (req, res) => {
   if (tok.scope !== 'agency') return res.status(400).json({ error: 'only agency tokens have an upload folder' });
   if (denyReadOnlyTokenOwner(req, res, tok)) return;
   const folderId = req.body.upload_folder_id || null;
+  if (folderId != null && typeof folderId !== 'string') return res.status(400).json({ error: 'upload_folder_id must be a folder id (a string) or null' });
   if (folderId) {
     const f = db.prepare('SELECT id, workspace_id FROM content_folders WHERE id = ?').get(folderId);
     if (!f || f.workspace_id !== tok.workspace_id) return res.status(400).json({ error: 'upload_folder_id is not a folder in this token\'s workspace' });

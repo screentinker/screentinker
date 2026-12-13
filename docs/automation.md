@@ -41,7 +41,12 @@ list and the activity log.
 prefetch all open any address they see with `GET`, so a hook address pasted into a chat or an email
 would call the hook. For a sender that can't `POST`, switch on **Also accept GET requests** on the
 hook; it then takes the query parameters as its body. A `GET` to a hook without it answers the same
-`404` as a wrong address.
+`404` as a wrong address. A `HEAD` never runs a hook, whether or not `GET` is on: it always answers
+that `404`, and is not recorded in the hook's calls.
+
+**A body that isn't valid JSON is refused.** A request sent as JSON (or that starts with `{` or `[`)
+that doesn't parse, for example one cut off mid-send, answers `400` with
+`"The body is not valid JSON."`, for every kind of hook, and nothing runs.
 
 ### Security
 
@@ -151,6 +156,8 @@ would. The screen still decides whether the trigger applies.
   without one is counted as "have triggers switched off".
 - **Allowed sources.** The trigger must accept HTTP as a source.
 - **Head office alerts.** Head office emergency alerts can't be fired from a hook.
+- **Switched off.** A trigger that is switched off is not on any screen, so the hook answers `409`
+  with `"That trigger is switched off."` and nothing is sent.
 
 ### Update a table
 
@@ -163,6 +170,10 @@ list of lists is matched by position. **Rows** says where they are in the reques
 - **Add rows**
 
 A table keeps at most 200 rows.
+
+**A call with no rows changes nothing.** An empty body, `{}`, an object that names none of the
+table's columns, or a list whose rows have a value for none of them answers `400` and leaves the
+table as it was, in every mode. A single object is taken as one row only when it names a column.
 
 **Test** on a table hook changes nothing: it checks the hook against an empty list of rows and says
 what it would do. Send real rows to the hook's address to try it for real.
@@ -242,13 +253,18 @@ endpoints are in the [API reference](openapi.yaml):
 
 **Deliveries to a subscribed webhook:**
 
-- **Body.** A `POST` of the event as JSON.
+- **Body.** A `POST` of the event as JSON. `event` is always the event type, such as
+  `emergency_raised`. For emergencies, the alert's own event name (such as "Fire alarm") is in
+  `alert_event`.
 - **Headers:**
   - `X-ScreenTinker-Event: <event>`
   - `X-ScreenTinker-Delivery: <id>`
   - `X-ScreenTinker-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`, using the subscription's
     `signing_secret`
 - **Address rules.** The target must be `https` on a public address. Redirects are not followed.
+  A target on a loopback, private or cloud metadata address is refused when you subscribe (`400`,
+  with the reason). If an address that was public later resolves to one of those, its deliveries
+  fail at once with "The address is not allowed" and are not retried.
 - **410 Gone.** The subscription is removed, which is Zapier's convention.
 - **Other failures.** Retried after 1, 5, 30 and 120 minutes, then kept as failed. The Automation
   page shows each subscriber's deliveries.

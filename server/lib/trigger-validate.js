@@ -214,6 +214,19 @@ function validateTriggerBody(db, workspaceId, b, { id = null, kind = 'normal' } 
         + 'to whichever trigger the database returned first';
     }
   }
+  /*
+   * ⚠️ AND NOT A SCREEN'S CLEAR-ALL CODE. evaluate() tests the clear-all code before any trigger, so
+   * a trigger whose fire or clear code equals it could never fire (or clear) on that screen. The
+   * device side (routes/devices.js trigger-config) refuses the same clash the other way round.
+   */
+  const clearAllOf = db.prepare('SELECT name FROM devices WHERE workspace_id = ? AND trigger_clear_all_token = ? LIMIT 1');
+  for (const tok of tokens) {
+    const screen = clearAllOf.get(workspaceId, tok);
+    if (screen) {
+      return `"${tok}" is already the clear-all code of the screen "${screen.name}". The clear-all code is `
+        + 'resolved before per-trigger codes, so it would silently shadow this trigger';
+    }
+  }
 
   return null;
 }
