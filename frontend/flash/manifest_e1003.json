@@ -1,6 +1,6 @@
 {
   "name": "ScreenTinker Seeed Studio reTerminal E1003 (10.3\" Gray16)",
-  "version": "1.4.3",
+  "version": "1.6.1",
   "home_assistant_domain": "screentinker",
   "new_install_prompt_erase": false,
   "builds": [
