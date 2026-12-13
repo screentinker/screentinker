@@ -11452,7 +11452,7 @@
           ctx.fillStyle = '#94a3b8';
           ctx.font = '16px sans-serif';
           const item = playlist[currentIndex];
-          ctx.fillText(item ? `Playing: ${item.filename}` : 'No content', W / 2, H / 2);
+          ctx.fillText(item ? `Playing: ${previewItemName(item)}` : 'No content', W / 2, H / 2);
           ctx.fillText(`${config.deviceName || 'Web Player'} | ${new Date().toLocaleTimeString()}`, W / 2, H / 2 + 40);
           if (videoUncapturable) {
             // A limitation of the CAPTURE must never read as a fault on the SCREEN.
@@ -12177,6 +12177,18 @@
         if (next) { try { location.replace(next); return; } catch (e) { /* fall through to a plain restart */ } }
         restartPlayer('operator unpaired at the panel');
       }, 1200);
+    }
+
+    /*
+     * The name on the screenshot fallback card (QA tv2-7). A widget, a synthesized emergency or CAP
+     * alert card and a stream have no filename: the card read "Playing: null" during an alert.
+     */
+    function previewItemName(item) {
+      if (!item) return '';
+      if (item.filename) return item.filename;
+      if (item.widget_name) return item.widget_name;
+      if (item.widget_type === 'cap_alert') return 'Emergency alert';
+      return item.widget_type || item.mime_type || 'content';
     }
 
     // ==================== Keyboard shortcuts ====================
