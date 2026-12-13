@@ -4023,7 +4023,6 @@ export default {
   'onboarding.toast.error_with_error': 'Erro: {error}',
   // 3.0 first-run
   'onboarding.step.player.try_browser_title': 'Sem TV por perto? Teste neste navegador',
-  'onboarding.step.player.try_browser_desc': 'Abra o player web em uma nova aba. Ele mostra um código de pareamento na hora — volte aqui e digite-o.',
   'onboarding.step.player.try_browser_btn': 'Abrir o player web',
   'onboarding.step.upload.use_sample': 'Usar uma imagem de exemplo',
   'onboarding.step.upload.or': 'ou',
@@ -11641,4 +11640,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "O que {screen} mostra na zona {zone}. Criada pela visão simples; as outras zonas continuam com a playlist compartilhada.",
   'campaign.forecast_zone_list': "O player desta tela não consegue trocar de layout, mas esta playlist é um único layout, então ele reproduz esse layout com todas as zonas, como uma playlist de layout comum.",
+  'library.playlist.label_screens_one': "{name} (1 tela)",
+  'library.playlist.label_screens_other': "{name} ({n} telas)",
+  'library.playlist.shared_note_one': "Esta playlist toca em 1 tela. Ela mostra o que você adicionar quando publicar a playlist.",
+  'library.playlist.shared_note_other': "Esta playlist toca em {n} telas. Todas mostram o que você adicionar quando publicar a playlist.",
+  'onboarding.step.player.try_browser_desc_auto': "Abra o player web em uma nova aba. Ele se conecta sozinho à sua conta, então não há código para digitar.",
+  'onboarding.toast.browser_paired': "O player web deste navegador está conectado.",
+  'onboarding.step.pair.browser_paired': "O player web que você abriu neste navegador já está conectado. Não há nada para digitar aqui.",
 };

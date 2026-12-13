@@ -599,7 +599,6 @@ export default {
   'dashboard.plan_paused.trial_expired': 'रुकी हुई — ट्रायल खत्म। फिर से शुरू करने के लिए प्लान चुनें',
   'dashboard.plan_paused.device_limit': 'रुकी हुई — आपके प्लान की स्क्रीन सीमा से ज़्यादा',
   'onboarding.step.player.try_browser_title': 'पास में टीवी नहीं है? इसे इसी ब्राउज़र में आज़माएँ',
-  'onboarding.step.player.try_browser_desc': 'वेब प्लेयर नए टैब में खोलें। यह तुरंत एक पेयरिंग कोड दिखाता है — यहाँ वापस आकर उसे टाइप करें।',
   'onboarding.step.player.try_browser_btn': 'वेब प्लेयर खोलें',
   'onboarding.step.upload.use_sample': 'सैंपल इमेज उपयोग करें',
   'onboarding.step.upload.or': 'या',
@@ -11414,4 +11413,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "{screen} अपने {zone} ज़ोन में जो दिखाता है। Simple view ने बनाया; बाकी ज़ोन साझा Playlist ही चलाते हैं।",
   'campaign.forecast_zone_list': "इस स्क्रीन का प्लेयर लेआउट नहीं बदल सकता, लेकिन यह Playlist एक ही लेआउट है, इसलिए यह उस लेआउट को सभी ज़ोन के साथ सामान्य लेआउट Playlist की तरह चलाता है।",
+  'library.playlist.label_screens_one': "{name} (1 स्क्रीन)",
+  'library.playlist.label_screens_other': "{name} ({n} स्क्रीन)",
+  'library.playlist.shared_note_one': "यह प्लेलिस्ट 1 स्क्रीन पर चलती है। प्लेलिस्ट प्रकाशित करने पर वह आपका जोड़ा हुआ दिखाएगी।",
+  'library.playlist.shared_note_other': "यह प्लेलिस्ट {n} स्क्रीन पर चलती है। प्लेलिस्ट प्रकाशित करने पर सभी आपका जोड़ा हुआ दिखाएंगी।",
+  'onboarding.step.player.try_browser_desc_auto': "वेब प्लेयर नए टैब में खोलें। यह अपने आप आपके खाते से जुड़ जाता है, कोई कोड टाइप नहीं करना है।",
+  'onboarding.toast.browser_paired': "इस ब्राउज़र का वेब प्लेयर जुड़ गया है।",
+  'onboarding.step.pair.browser_paired': "इस ब्राउज़र में खोला गया वेब प्लेयर पहले से जुड़ा है। यहाँ कुछ टाइप नहीं करना है।",
 };

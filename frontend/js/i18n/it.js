@@ -1976,7 +1976,6 @@ export default {
   'dashboard.plan_paused.trial_expired': 'In pausa — prova terminata. Scegli un piano per riprendere',
   'dashboard.plan_paused.device_limit': 'In pausa — oltre il limite di schermi del tuo piano',
   'onboarding.step.player.try_browser_title': 'Nessuna TV a portata di mano? Provalo in questo browser',
-  'onboarding.step.player.try_browser_desc': 'Apri il web player in una nuova scheda. Mostra subito un codice di associazione — torna qui e inseriscilo.',
   'onboarding.step.player.try_browser_btn': 'Apri il web player',
   'onboarding.step.upload.use_sample': 'Usa un\'immagine di esempio',
   'onboarding.step.upload.or': 'oppure',
@@ -11474,4 +11473,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "Ciò che {screen} mostra nella sua zona {zone}. Creata dalla vista semplice; le altre zone mantengono la playlist condivisa.",
   'campaign.forecast_zone_list': "Il player di questo schermo non può cambiare layout, ma questa playlist è un unico layout: lo riproduce quindi con tutte le zone, come una normale playlist con layout.",
+  'library.playlist.label_screens_one': "{name} (1 schermo)",
+  'library.playlist.label_screens_other': "{name} ({n} schermi)",
+  'library.playlist.shared_note_one': "Questa playlist è in riproduzione su 1 schermo. Mostrerà ciò che aggiungi quando pubblichi la playlist.",
+  'library.playlist.shared_note_other': "Questa playlist è in riproduzione su {n} schermi. Tutti mostreranno ciò che aggiungi quando pubblichi la playlist.",
+  'onboarding.step.player.try_browser_desc_auto': "Apri il web player in una nuova scheda. Si collega da solo al tuo account, quindi non c'è nessun codice da digitare.",
+  'onboarding.toast.browser_paired': "Il web player di questo browser è collegato.",
+  'onboarding.step.pair.browser_paired': "Il web player aperto in questo browser è già collegato. Qui non c'è niente da digitare.",
 };

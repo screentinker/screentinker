@@ -2763,7 +2763,6 @@ export default {
   'dashboard.plan_paused.trial_expired': 'En pause — essai terminé. Choisissez un plan pour reprendre',
   'dashboard.plan_paused.device_limit': 'En pause — limite d’écrans de votre plan dépassée',
   'onboarding.step.player.try_browser_title': 'Pas de TV sous la main ? Essayez dans ce navigateur',
-  'onboarding.step.player.try_browser_desc': 'Ouvrez le lecteur web dans un nouvel onglet. Il affiche tout de suite un code d’association — revenez ici et saisissez-le.',
   'onboarding.step.player.try_browser_btn': 'Ouvrir le lecteur web',
   'onboarding.step.upload.use_sample': 'Utiliser une image d’exemple',
   'onboarding.step.upload.or': 'ou',
@@ -11392,4 +11391,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "Ce que {screen} affiche dans sa zone {zone}. Créée par la vue simple ; les autres zones gardent la liste de lecture partagée.",
   'campaign.forecast_zone_list': "Le lecteur de cet écran ne peut pas changer de mise en page, mais cette liste de lecture ne contient qu’une seule mise en page : il la diffuse donc avec toutes ses zones, comme une liste de lecture de mise en page classique.",
+  'library.playlist.label_screens_one': "{name} (1 écran)",
+  'library.playlist.label_screens_other': "{name} ({n} écrans)",
+  'library.playlist.shared_note_one': "Cette liste de lecture est diffusée sur 1 écran. Il affichera ce que vous ajoutez une fois la liste publiée.",
+  'library.playlist.shared_note_other': "Cette liste de lecture est diffusée sur {n} écrans. Tous afficheront ce que vous ajoutez une fois la liste publiée.",
+  'onboarding.step.player.try_browser_desc_auto': "Ouvrez le lecteur web dans un nouvel onglet. Il se connecte tout seul à votre compte, aucun code à saisir.",
+  'onboarding.toast.browser_paired': "Le lecteur web de ce navigateur est connecté.",
+  'onboarding.step.pair.browser_paired': "Le lecteur web ouvert dans ce navigateur est déjà connecté. Il n’y a rien à saisir ici.",
 };

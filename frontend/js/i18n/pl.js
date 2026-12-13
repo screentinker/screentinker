@@ -4456,7 +4456,6 @@ export default {
   'onboarding.toast.error_with_error': "Błąd: {error}",
   // 3.0 first-run
   'onboarding.step.player.try_browser_title': "Nie masz pod ręką telewizora? Wypróbuj w tej przeglądarce",
-  'onboarding.step.player.try_browser_desc': "Otwórz odtwarzacz WWW w nowej karcie. Od razu wyświetli kod parowania — wróć tutaj i go wpisz.",
   'onboarding.step.player.try_browser_btn': "Otwórz odtwarzacz WWW",
   'onboarding.step.upload.use_sample': "Użyj przykładowego obrazu",
   'onboarding.step.upload.or': "lub",
@@ -11694,4 +11693,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "To, co {screen} pokazuje w strefie {zone}. Utworzona przez widok uproszczony; pozostałe strefy zachowują wspólną playlistę.",
   'campaign.forecast_zone_list': "Odtwarzacz tego ekranu nie potrafi przełączać układów, ale ta playlista to jeden układ, więc odtwarza go ze wszystkimi strefami jak zwykłą playlistę z układem.",
+  'library.playlist.label_screens_one': "{name} (1 ekran)",
+  'library.playlist.label_screens_other': "{name} (ekrany: {n})",
+  'library.playlist.shared_note_one': "Ta playlista jest odtwarzana na 1 ekranie. Pokaże to, co dodasz, po opublikowaniu playlisty.",
+  'library.playlist.shared_note_other': "Ta playlista jest odtwarzana na ekranach: {n}. Wszystkie pokażą to, co dodasz, po opublikowaniu playlisty.",
+  'onboarding.step.player.try_browser_desc_auto': "Otwórz odtwarzacz internetowy w nowej karcie. Sam połączy się z Twoim kontem, nie trzeba wpisywać kodu.",
+  'onboarding.toast.browser_paired': "Odtwarzacz internetowy w tej przeglądarce jest połączony.",
+  'onboarding.step.pair.browser_paired': "Odtwarzacz internetowy otwarty w tej przeglądarce jest już połączony. Nie trzeba tu niczego wpisywać.",
 };

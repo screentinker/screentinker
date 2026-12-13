@@ -27,7 +27,8 @@ const plain = (v) => JSON.parse(JSON.stringify(v));   // objects made in the vm 
 const tStub = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
 
 const add = load('components/library/add-content.js', ['youtubeId', 'liveKind', 'detectMediaType', 'treeOrder', 'UPLOAD_ACCEPT'], { t: tStub, esc: String });
-const meta = load('components/library/content-meta.js', ['typeOf', 'statusOf', 'usageText', 'thumbOf', 'durationOf', 'dimensionsOf', 'formatDuration', 'formatSize', 'sourceOf', 'isStoredFile', 'isHeic'], { t: tStub });
+const tnStub = (k, n, v) => `${k}#${n}:${JSON.stringify(v || {})}`;
+const meta = load('components/library/content-meta.js', ['typeOf', 'statusOf', 'usageText', 'thumbOf', 'durationOf', 'dimensionsOf', 'formatDuration', 'formatSize', 'sourceOf', 'isStoredFile', 'isHeic', 'playlistChoices'], { t: tStub, tn: tnStub });
 const inspectorDetails = load('components/library/inspector.js', ['detailsFor'], {
   t: tStub, ...meta, creditLine: () => '',
 });
@@ -321,4 +322,32 @@ test('hold stays: the playlist editor adds it as a step, reusing one hold row pe
   assert.match(pl, /id="addHoldBtn"/);
   assert.match(pl, /rows\.find\(\(c\) => c\.remote_url === `hold:\/\/\$\{mode\}`\)/);
   assert.match(pl, /api\.addPlaylistItem\(playlistId, \{ content_id: hold\.id, duration_sec: secs \}\)/);
+});
+
+/*
+ * hands-2: after onboarding, "Add to playlist" said there was no playlist, though the screens were
+ * playing one: the auto-generated "<Screen> playlist" was filtered out.
+ */
+test('Add to playlist offers the playlists screens play, auto-generated ones included, labelled with their screens', () => {
+  const list = plain(meta.playlistChoices([
+    { id: 'p-zebra', name: 'Zebra', display_count: 0 },
+    { id: 'p-auto', name: 'Lobby browser playlist', is_auto_generated: 1, display_count: 2 },
+    { id: 'p-sched', name: 'Scheduled: promo', is_auto_generated: 1, display_count: 0 },
+    { id: 'p-smart', name: 'Smart', smart_rules: '{"tags":["x"]}', display_count: 3 },
+    { id: 'p-alpha', name: 'alpha', display_count: 1 },
+  ]));
+  assert.deepEqual(list.map((p) => p.id), ['p-alpha', 'p-auto', 'p-zebra'], 'on-screen playlists first, then by name; smart and unplayed generated ones left out');
+  assert.equal(list.find((p) => p.id === 'p-auto').label, 'library.playlist.label_screens#2:{"name":"Lobby browser playlist"}');
+  assert.equal(list.find((p) => p.id === 'p-zebra').label, 'Zebra', 'a playlist no screen plays is just its name');
+  assert.deepEqual(plain(meta.playlistChoices(null)), []);
+
+  const src = read('views/content-library.js');
+  const fn = src.slice(src.indexOf('async function playlistDialog'), src.indexOf('/* ================================ folders'));
+  assert.ok(fn.includes('playlistChoices(playlists)'), 'the dialog uses the shared helper');
+  assert.ok(!/is_auto_generated/.test(fn), 'and no longer filters generated playlists itself');
+  assert.match(fn, /\$\{esc\(p\.label\)\}/, 'the label is escaped');
+  assert.match(fn, /tn\('library\.playlist\.shared_note', pl\.screens\)/, 'choosing a playlist says how many screens it changes');
+  for (const k of ['label_screens_one', 'label_screens_other', 'shared_note_one', 'shared_note_other']) {
+    assert.ok(read('i18n/en.js').includes(`'library.playlist.${k}'`), k);
+  }
 });

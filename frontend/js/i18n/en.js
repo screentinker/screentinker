@@ -4968,7 +4968,6 @@ export default {
   'onboarding.toast.error_with_error': 'Error: {error}',
   // 3.0 first-run
   'onboarding.step.player.try_browser_title': 'No TV handy? Try it in this browser',
-  'onboarding.step.player.try_browser_desc': 'Open the web player in a new tab. It shows a pairing code straight away — come back here and type it in.',
   'onboarding.step.player.try_browser_btn': 'Open the web player',
   'onboarding.step.upload.use_sample': 'Use a sample image',
   'onboarding.step.upload.or': 'or',
@@ -11653,4 +11652,11 @@ export default {
   'ai_hosted.rate_stale': 'Rate card last verified {date}. Re-check provider prices.',
   'ai_hosted.choose_model': 'Choose a model first.',
   'ai_hosted.generate_confirm': 'Generate with {row}?\n\nThis spends {credits} credits ({price}). You have {balance}. Nothing is charged if generation fails.',
+  'library.playlist.label_screens_one': "{name} (1 screen)",
+  'library.playlist.label_screens_other': "{name} ({n} screens)",
+  'library.playlist.shared_note_one': "This playlist plays on 1 screen. It shows what you add once you publish the playlist.",
+  'library.playlist.shared_note_other': "This playlist plays on {n} screens. All of them show what you add once you publish the playlist.",
+  'onboarding.step.player.try_browser_desc_auto': "Open the web player in a new tab. It connects to your account by itself, so there is no code to type.",
+  'onboarding.toast.browser_paired': "The web player in this browser is connected.",
+  'onboarding.step.pair.browser_paired': "The web player you opened in this browser is already connected. There is nothing to type here.",
 };
