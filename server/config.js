@@ -423,7 +423,9 @@ module.exports = {
   // that does NOT distribute the player and you want ScreenTinker's OTA to own updates instead.
   // Advertised to players in /api/update/check as `allow_managed`; a player that doesn't
   // understand the field simply keeps its own behaviour.
-  otaAllowManagedDevices: envFlag(process.env.OTA_ALLOW_MANAGED_DEVICES),
+  // Deliberately STRICT (true/1 only, test/ota-allow-managed-config.test.js), not lib/env-flag: it
+  // turns on an unsafe behaviour, so a loose spelling must stay off.
+  otaAllowManagedDevices: ['true', '1'].includes(String(process.env.OTA_ALLOW_MANAGED_DEVICES || '').toLowerCase()),
   // Redirect / -> /app instead of serving the marketing landing page.
   // For self-hosted internal deployments that don't want the public homepage.
   disableHomepage: envFlag(process.env.DISABLE_HOMEPAGE),
@@ -807,7 +809,7 @@ module.exports = {
    * lib/device-wifi.js refuses unless the device socket is TLS (natively, or through a trusted proxy
    * that says https). Only for an install that runs on a LAN it trusts end to end; logged at boot.
    */
-  wifiAllowInsecure: envFlag(process.env.WIFI_ALLOW_INSECURE),
+  wifiAllowInsecure: process.env.WIFI_ALLOW_INSECURE === '1' || process.env.WIFI_ALLOW_INSECURE === 'true',   // strict on purpose: opts in to an unsafe behaviour
   /*
    * 3.0: screen share to a screen (lib/screen-share.js, docs/screen-share.md). ON by default: it
    * needs no sidecar (peer-to-peer WebRTC, this server only relays signalling), only an editor can
