@@ -450,7 +450,10 @@ function orgRoleCell(m, roleLabel, canManage) {
       + (canManage ? `<div class="org-owner-note"><a href="#/settings">${esc(t('members.org.owner_hint'))}</a></div>` : '');
   }
   if (m.role_editable) {
+    // No org role yet (a workspace member invited the ordinary way): an empty first choice says so;
+    // picking a role creates their organization membership.
     return `<select class="member-role-select" data-org-role="${esc(m.user_id)}" aria-label="${esc(t('members.org.role_for', { name: m.name || m.email }))}">
+      ${m.org_role ? '' : `<option value="" selected disabled>${esc(t('members.org.no_org_role'))}</option>`}
       ${ORG_ROLES.map((r) => `<option value="${esc(r)}"${r === m.org_role ? ' selected' : ''}>${esc(t('members.role.' + r))}</option>`).join('')}
     </select>`;
   }

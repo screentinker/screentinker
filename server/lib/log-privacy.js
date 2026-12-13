@@ -348,6 +348,7 @@ const REVEAL_ACTIONS = Object.freeze(new Set([
   'admin_add_user_workspace', 'admin_set_user_workspace_role', 'admin_remove_user_workspace',
   'password_reset_for_user', 'delete_user', 'cleanup_stale_accounts', 'cleanup_stale_accounts_warned',
   'org:member_role_changed', 'org:ownership_transferred', 'org:member_removed',
+  'workspace:member_role_changed', 'workspace:member_removed', 'workspace:member_left',
   'auth:login_failed', 'auth:login_locked',
 ]));
 // The org SCIM events list (routes/org-scim.js): the acting admin, in these events' detail.

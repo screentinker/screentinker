@@ -474,28 +474,37 @@ router.put('/:orgId/members/:userId/role', requireAuth, loadOrg, (req, res) => {
   const role = req.body && typeof req.body.role === 'string' ? req.body.role : '';
   if (!ORG_ROLES.includes(role)) return res.status(400).json({ error: 'Role must be org_member or org_admin' });
   const target = memberOf(org, req.params.userId);
-  // Only someone with an organization membership has a role to change: this never creates one.
-  if (!target || !target.org_role) return res.status(404).json(NOT_A_MEMBER);
+  // Someone in the organization (peopleIn: an organization membership, or a member of one of its
+  // workspaces). A workspace member invited the ordinary way has no organization membership yet:
+  // giving them an org role creates it, so "ask an org admin to make you an org admin"
+  // (routes/workspaces.js ORG_ADMIN_NEEDED_TO_CREATE) can be done.
+  if (!target) return res.status(404).json(NOT_A_MEMBER);
   if (isOwner(org, target)) {
     return res.status(403).json({ error: 'The owner\'s role cannot be changed. Hand the organization to someone else first (Settings).', code: 'ORG_OWNER' });
   }
+  const creating = !target.org_role;
   if (target.org_role === role) return res.json({ user_id: target.id, role, changed: false });
   if (scimManaged(org.id, target.id)) return res.status(409).json(SCIM_MANAGED(target, 'Change their access'));
-  if (role === 'org_member') {
+  if (role === 'org_member' && !creating) {
     const leaders = db.prepare("SELECT COUNT(*) AS c FROM organization_members WHERE organization_id = ? AND role IN ('org_owner','org_admin') AND user_id != ?").get(org.id, target.id).c;
     if (leaders === 0) return res.status(409).json({ error: 'This organization would have no owner or admin left. Make someone else an org admin first.', code: 'LAST_ORG_ADMIN' });
   }
 
   let released = emptyRelease();
   db.transaction(() => {
-    db.prepare('UPDATE organization_members SET role = ? WHERE organization_id = ? AND user_id = ?').run(role, org.id, target.id);
-    if (role === 'org_member') released = releaseLost(org.id, target.id);
+    if (creating) {
+      db.prepare('INSERT INTO organization_members (organization_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)').run(org.id, target.id, role, req.user.id);
+    } else {
+      db.prepare('UPDATE organization_members SET role = ? WHERE organization_id = ? AND user_id = ?').run(role, org.id, target.id);
+      // Only a demotion loses anything; someone given their first org role had no reach to lose.
+      if (role === 'org_member') released = releaseLost(org.id, target.id);
+    }
   })();
   if (released.devices_moved) planToScreens(req, [...released.owners, target.id]);
   // An org admin reaches every workspace; one who is not any more leaves the rooms of those they no longer reach.
-  if (role === 'org_member') leaveRooms(org.id, target.id);
+  if (role === 'org_member' && !creating) leaveRooms(org.id, target.id);
   try { require('../ws/dashboardSocket').tellAccessChanged(target.id); } catch (_) { /* best effort */ }
-  logActivity(req.user.id, 'org:member_role_changed', `${org.name}: ${require('../lib/log-privacy').personRef(target.id, target.email)} from ${target.org_role} to ${role}${describeRelease(released)}`, null, getClientIp(req));
+  logActivity(req.user.id, 'org:member_role_changed', `${org.name}: ${require('../lib/log-privacy').personRef(target.id, target.email)} from ${target.org_role || 'no org role'} to ${role}${describeRelease(released)}`, null, getClientIp(req));
   res.json({ user_id: target.id, role, changed: true, released: releaseCounts(released) });
 });
 

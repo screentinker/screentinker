@@ -1335,6 +1335,8 @@ router.put('/:id', (req, res) => {
   }
 
   const updated = db.prepare('SELECT * FROM devices WHERE id = ?').get(req.params.id);
+  // The Device schema's shape, as GET /:id gives it: tags a list, the resolved capability set.
+  updated.capabilities = playerCapabilities.capabilitiesFor(updated);
   updated.tags = parseTags(updated.tags);
   if (dynOps.length) updated.groups_changed = dynOps.map((o) => ({ group_id: o.group.id, name: o.group.name, op: o.op }));
   // ⚠️ stripDeviceSecrets only removes device_token. GET /:id additionally calls
