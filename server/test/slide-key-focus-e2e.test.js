@@ -95,13 +95,18 @@ describe('remote keys and two interactive slides in two zones', { skip: SKIP }, 
 
       // Arrows: Right focuses in the left slide, then moves within it, then runs off its edge into
       // the right zone; OK then opens the right zone's target and leaves the left zone alone.
+      // Wait for each move instead of a fixed pause: CI runners are slower than a laptop, and a
+      // read taken before the frame handled the key saw no focus at all.
       await page.keyboard.press('ArrowRight');
-      await new Promise((r) => setTimeout(r, 300));
-      if ((await focusedIn(homeA)) === 'Two') { await page.keyboard.press('ArrowRight'); await new Promise((r) => setTimeout(r, 300)); }
+      assert.ok(await waitFor(async () => ['Two', 'Three'].includes(await focusedIn(homeA)), 5000), 'Right focuses a target in the left slide');
+      if ((await focusedIn(homeA)) === 'Two') {
+        await page.keyboard.press('ArrowRight');
+        assert.ok(await waitFor(async () => (await focusedIn(homeA)) === 'Three', 5000), 'Right moves to the next target');
+      }
       assert.equal(await focusedIn(homeA), 'Three');
       await page.keyboard.press('ArrowRight');
       assert.ok(await waitFor(async () => (await focusedIn(homeB)) === 'Go', 5000), 'key focus moved to the right zone');
-      assert.equal(await frameOf(homeA).evaluate(() => document.body.className.indexOf('st-keys') >= 0), false, 'the left zone dropped its ring');
+      assert.ok(await waitFor(async () => (await frameOf(homeA).evaluate(() => document.body.className.indexOf('st-keys') >= 0)) === false, 3000), 'the left zone dropped its ring');   // st:key-blur arrives after the move
       await page.keyboard.press('Enter');
       assert.ok(await waitFor(() => at(t2), 10000), 'the right zone opened its page');
       await new Promise((r) => setTimeout(r, 1000));
@@ -109,7 +114,7 @@ describe('remote keys and two interactive slides in two zones', { skip: SKIP }, 
 
       // Left from the right zone's page (one target, nothing to its left) comes back to the left zone.
       await page.keyboard.press('ArrowLeft');
-      await new Promise((r) => setTimeout(r, 300));
+      assert.ok(await waitFor(async () => (await focusedIn(t2)) !== null, 5000), 'Left focuses the target on the right zone\'s page');
       await page.keyboard.press('ArrowLeft');
       assert.ok(await waitFor(() => frameOf(homeA).evaluate(() => document.body.className.indexOf('st-keys') >= 0), 5000), 'key focus back in the left zone, its ring showing');
       assert.deepEqual(page.errors, [], 'the player never threw');

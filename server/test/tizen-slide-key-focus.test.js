@@ -83,12 +83,18 @@ ${BLOCK}
 
     await page.keyboard.press('Enter');
     assert.ok(await waitFor(() => at('w-home-a'), 5000), 'OK on page two went back');
-    await pause(500);
-    await page.keyboard.press('ArrowRight'); await pause(200);
-    await page.keyboard.press('ArrowRight'); await pause(200);
-    await page.keyboard.press('ArrowRight');
-    assert.ok(await waitFor(() => ring('w-home-b'), 3000), 'Right off the left slide\'s edge moved key focus to the right zone');
-    assert.equal(await ring('w-home-a'), false, 'and the left slide dropped its ring');
+    // Wait for each step instead of fixed pauses: on a CI runner the reloaded home slide could still
+    // be loading, so keys sent on a timer were lost before its tap script was listening.
+    const focusedIn = (id) => { const fr = frameOf(id); return fr ? fr.evaluate(() => { const a = document.activeElement; return a && a.getAttribute('data-st-tap') ? a.textContent.trim() : null; }).catch(() => null) : null; };
+    assert.ok(await waitFor(() => frameOf('w-home-a') && frameOf('w-home-a').evaluate(() => document.readyState === 'complete' && !!document.querySelector('[data-st-tap]')).catch(() => false), 5000), 'home A loaded again');
+    await pause(300);   // its st:tap-ready reaches the player
+    let last = null;
+    for (let i = 0; i < 4 && !(await ring('w-home-b').catch(() => false)); i++) {
+      await page.keyboard.press('ArrowRight');
+      await waitFor(async () => { const f = await focusedIn('w-home-a'); const moved = f !== last || await ring('w-home-b').catch(() => false); if (moved) last = f; return moved; }, 3000);
+    }
+    assert.ok(await waitFor(() => ring('w-home-b'), 5000), 'Right off the left slide\'s edge moved key focus to the right zone');
+    assert.ok(await waitFor(async () => (await ring('w-home-a')) === false, 3000), 'and the left slide dropped its ring');   // st:key-blur is delivered after the move
     await page.keyboard.press('Enter');
     assert.ok(await waitFor(() => at('w-b-two'), 5000), 'the right zone opened its page');
     await pause(800);
