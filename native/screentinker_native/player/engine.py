@@ -34,6 +34,7 @@ from ..logic import rtsp_relay
 from ..logic import rtsp_tls
 from ..logic import schedule_eval
 from ..logic import wall_zones as wz
+from ..logic import display_name
 from ..logic import preload as PRE
 from ..logic import zone_health as ZH
 from . import slide_cache as SC
@@ -403,6 +404,7 @@ class PlaybackEngine:
         self.chime_gate = QC.Gate()
         self.timezone = None
         self.mode = "single"
+        self.zones_label = None            # what a multi-zone layout is called (announce_zones)
         self.zones = []
         self.zone_runners = {}
         self.main_token = None
@@ -602,6 +604,7 @@ class PlaybackEngine:
             if on_canvas:
                 # The WALL's layout: every zone on the shared clock, drawn on the wall canvas.
                 self._enter_wall_zones(wall, zones, assignments)
+                self.announce_zones(layout)
                 return
             self._enter_single()
         else:
@@ -609,6 +612,7 @@ class PlaybackEngine:
             if len(zones) > 1:
                 self._enter_zones(zones, assignments)
                 self._exit_group()
+                self.announce_zones(layout)
                 return
             self._enter_single()
         if self.controller.held and self.controller.interrupts_changed(assignments):
@@ -756,6 +760,16 @@ class PlaybackEngine:
             self.stage.set("zones", [])
         self.mode = "single"
         self.stage.set("layoutMode", "single")
+
+    def announce_zones(self, layout):
+        """A multi-zone layout is on screen: name it to the dashboard (QA hands4-1). No single item is
+        "what is playing", so the card and the status screen read the layout's name, else
+        "Multi-zone layout", instead of whatever played full screen last ("unknown")."""
+        self.zones_label = display_name.layout_name(layout)
+        self.app.emit("device:playback-state", {"device_id": self.config.device_id,
+                                                 "current_content_id": "",
+                                                 "content_name": self.zones_label,
+                                                 "position_sec": 0})
 
     def _enter_zones(self, zones, assignments):
         spec = [{"id": str(z.get("id")), "name": z.get("name") or "",
@@ -1067,6 +1081,7 @@ class PlaybackEngine:
                 att.on_kiosk_shown(key, it)     # #1006: arm (or keep) the idle attract clock
             self.app.emit("device:playback-state", {"device_id": self.config.device_id,
                                                      "current_content_id": it.widget_id or "",
+                                                     "content_name": display_name.item_name(it),
                                                      "position_sec": 0})
             return
         self._hide_kiosk()
@@ -1078,6 +1093,7 @@ class PlaybackEngine:
             self.main_token, self.main_item = None, it
             self.app.emit("device:playback-state", {"device_id": self.config.device_id,
                                                      "current_content_id": it.content_id or "",
+                                                     "content_name": display_name.item_name(it),
                                                      "position_sec": 0})
             return
         # Group/wall followers loop video (and audio) so they never freeze between leader updates.
@@ -1094,6 +1110,7 @@ class PlaybackEngine:
         self.align_pending = True
         self.app.emit("device:playback-state", {"device_id": self.config.device_id,
                                                  "current_content_id": it.content_id or it.widget_id or "",
+                                                 "content_name": display_name.item_name(it),
                                                  "position_sec": 0})
         self.preload_timer.start()
 
@@ -1686,6 +1703,7 @@ class PlaybackEngine:
         first item (web, Android); a step that keeps the stage never comes here."""
         self._zone_spec_sig = None
         self._enter_zones(step.zones, step.assignments())
+        self.zones_label = display_name.layout_name({"name": getattr(step, "layout_name", None)})
         for zid, r in self.zone_runners.items():
             r.on_show = (lambda it, z=zid, lid=step.layout_id: self.campaign_log_play(it, z, lid))
 
@@ -1694,6 +1712,7 @@ class PlaybackEngine:
         that plays once to its end and calls on_end(event), False when its duration times it."""
         it = Item.parse(step.item)
         self._zone_spec_sig = None
+        self.zones_label = display_name.item_name(it)      # one item, full screen: its own name
         self._enter_zones([campaign_logic.full_screen_zone(it.fit_mode)],
                           [campaign_logic.full_screen_assignment(step.item)])
         r = self.zone_runners.get(campaign_logic.FULL_ZONE_ID)

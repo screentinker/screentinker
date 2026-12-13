@@ -58,6 +58,7 @@ let statusHandler = null;
 let screenshotHandler = null;
 let refreshInterval = null;
 let playbackHandler = null;
+let playbackStateHandler = null;
 let progressTickInterval = null;
 let wallChangedHandler = null;
 let connectedHandler = null;
@@ -1109,6 +1110,19 @@ export function render(container) {
     renderProgressFor(data.device_id);
   };
 
+  /*
+   * QA hands4-1: a player that names what it shows in device:playback-state (the native player in a
+   * multi-zone layout, where no single item's play_start names the screen) labels the card too.
+   * A state without a content_name changes nothing, so the play_start's label stays.
+   */
+  playbackStateHandler = (data) => {
+    if (!data?.device_id || typeof data.content_name !== 'string' || !data.content_name) return;
+    const prev = playbackByDevice.get(data.device_id);
+    if (prev && prev.content_name === data.content_name) return;
+    playbackByDevice.set(data.device_id, { content_name: data.content_name, duration_sec: null, started_at: Date.now() });
+    renderProgressFor(data.device_id);
+  };
+
   wallChangedHandler = () => loadDashboard();
 
   // Re-sync the whole dashboard when our OWN socket (re)connects. Online status is pushed to the
@@ -1128,6 +1142,7 @@ export function render(container) {
   on('device-added', deviceAddedHandler);
   on('device-removed', deviceRemovedHandler);
   on('playback-progress', playbackHandler);
+  on('playback-state', playbackStateHandler);
   on('wall-changed', wallChangedHandler);
   on('connected', connectedHandler);
 
@@ -2016,6 +2031,7 @@ export function cleanup() {
   if (screenshotHandler) off('screenshot-ready', screenshotHandler);
   off('verification-state', screenVerify.applyLiveState);
   if (playbackHandler) off('playback-progress', playbackHandler);
+  if (playbackStateHandler) off('playback-state', playbackStateHandler);
   if (wallChangedHandler) off('wall-changed', wallChangedHandler);
   if (connectedHandler) off('connected', connectedHandler);
   off('device-added', () => {});
@@ -2027,6 +2043,7 @@ export function cleanup() {
   statusHandler = null;
   screenshotHandler = null;
   playbackHandler = null;
+  playbackStateHandler = null;
   wallChangedHandler = null;
   connectedHandler = null;
   refreshInterval = null;
