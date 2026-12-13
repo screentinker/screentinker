@@ -14,7 +14,7 @@ import {
   VIEWS, DEFAULT_VIEW, VIEW_STORAGE_KEY, RAIL_STORAGE_KEY, WORK_DAYS, WORK_START_MIN, WORK_END_MIN,
   periodRange, stepAnchor, monthGrid, isAllDay, packColumns, presetFor, describeRecurrence,
   WEEKDAYS_RULE, WEEKENDS_RULE, RRULE_DAYS, startOfDay, addDays, sameDay, ymd, planOccurrenceEdit,
-  scheduleTimeStatus,
+  scheduleTimeStatus, stampDay, stampMinutes, stampDate, pinnedZoneFields,
 } from '../lib/schedule-calendar.js';
 
 /*
@@ -603,9 +603,12 @@ export async function render(container) {
   // next to its times (services/scheduler.js, lib/device-timezone pinnedScheduleTz).
   const pinnedZoneOf = (ev) => (ev.timezone_explicit && ev.timezone && ev.timezone !== 'UTC' ? ` (${ev.timezone})` : '');
   const labelOf = (ev) => ev.title || ev.playlist_name || ev.content_name || ev.widget_name || t('schedule.scheduled_label');
-  const evStart = (ev) => new Date(ev.instance_start || ev.start_time);
-  const evEnd = (ev) => new Date(ev.instance_end || ev.end_time);
-  const minsOf = (d) => d.getHours() * 60 + d.getMinutes();
+  // Stamps are wall clock in the SCREEN's zone: read as fields (lib/schedule-calendar stampParts),
+  // so the browser's own DST never moves a block or a time in the dialog (QA time-4).
+  const evStart = (ev) => stampDate(ev.instance_start || ev.start_time);
+  const evEnd = (ev) => stampDate(ev.instance_end || ev.end_time);
+  const evStartMin = (ev) => stampMinutes(ev.instance_start || ev.start_time);
+  const evEndMin = (ev) => stampMinutes(ev.instance_end || ev.end_time);
 
   // ---------------------------------------------------------------- view + navigation
   // On a phone the seven-column views become one day; the choice is remembered as made so a
@@ -801,13 +804,15 @@ export async function render(container) {
     // Flatten to segments per column. An overnight window is two pieces on consecutive columns.
     const perCol = days.map(() => []);
     for (const ev of events) {
-      const s = evStart(ev), e = evEnd(ev);
-      const col = days.findIndex((d) => sameDay(d, s));
-      if (col === -1) continue;
-      const sMin = minsOf(s), eMin = minsOf(e);
-      if (isAllDay(sMin, eMin)) { allDayCells[col].push(ev); continue; }
+      const s = stampDay(ev.instance_start || ev.start_time);
+      let col = days.findIndex((d) => sameDay(d, s));
+      // An overnight occurrence that began the day before the first visible day still runs into
+      // it (QA time-3): its after-midnight part is drawn on column 0.
+      if (col === -1 && !(days.length && sameDay(addDays(days[0], -1), s))) continue;
+      const sMin = evStartMin(ev), eMin = evEndMin(ev);
+      if (isAllDay(sMin, eMin)) { if (col >= 0) allDayCells[col].push(ev); continue; }
       for (const seg of splitAcrossMidnight(col, sMin, eMin)) {
-        if (seg.dayIdx < days.length) perCol[seg.dayIdx].push({ ev, ...seg });
+        if (seg.dayIdx >= 0 && seg.dayIdx < days.length) perCol[seg.dayIdx].push({ ev, ...seg });
       }
     }
     allDayHost.innerHTML = `<div class="sched-allday-label">${t('schedule.all_day')}</div>` + allDayCells.map((list, i) => `<div class="sched-allday-cell" data-allday="${i}">${list.map((ev) => `<button type="button" class="sched-chip${ev.group_id ? ' group' : ''}${corpShadowed.has(ev.id) ? ' corp-shadowed' : ''}" data-sched-id="${esc(ev.id)}" style="background:${colorOf(ev)}" title="${esc(labelOf(ev))}">${esc(targetOf(ev).name)} · ${esc(labelOf(ev))}</button>`).join('')}</div>`).join('');
@@ -845,7 +850,7 @@ export async function render(container) {
         } else {
           block.textContent = `${target.name} · ${labelOf(ev)}`;
         }
-        block.title = `${target.isWall ? t('schedule.target_wall') : target.isGroup ? t('schedule.target_group') : t('schedule.target_device')}: ${target.name}\n${labelOf(ev)}\n${formatRange(minsOf(evStart(ev)), minsOf(evEnd(ev)))}${pinnedZoneOf(ev)}`
+        block.title = `${target.isWall ? t('schedule.target_wall') : target.isGroup ? t('schedule.target_group') : t('schedule.target_device')}: ${target.name}\n${labelOf(ev)}\n${formatRange(evStartMin(ev), evEndMin(ev))}${pinnedZoneOf(ev)}`
           + ((continues || continued) ? `\n${t('schedule.overnight_note')}` : '')
           + `\n${t('schedule.tooltip_priority', { n: ev.priority })}`
           + (corpShadowed.has(ev.id) ? `\n${t('corp.sched.paused')}` : '');
@@ -880,7 +885,7 @@ export async function render(container) {
     const layout = `${effectiveView()}:${days.length}`;
     if (scroller && scroller.dataset.layout !== layout) {
       scroller.dataset.layout = layout;
-      const earliest = events.reduce((min, ev) => Math.min(min, evStart(ev).getHours()), 24);
+      const earliest = events.reduce((min, ev) => Math.min(min, Math.floor(evStartMin(ev) / 60)), 24);
       scroller.scrollTop = Math.max(0, (earliest === 24 ? DEFAULT_SCROLL_HOUR : earliest) - 1) * HOUR_PX;
     }
   }
@@ -914,7 +919,7 @@ export async function render(container) {
     for (const list of byDay.values()) list.sort((a, b) => evStart(a) - evStart(b));
     const narrow = isNarrow();
     const pill = (ev) => `<button type="button" class="sched-pill${ev.group_id ? ' group' : ''}${corpShadowed.has(ev.id) ? ' corp-shadowed' : ''}" data-sched-id="${esc(ev.id)}" style="background:${colorOf(ev)}" title="${esc(targetOf(ev).name)} · ${esc(labelOf(ev))}">`
-      + `<span class="tm">${fmt12(minsOf(evStart(ev))).replace(':00', '')}</span><span class="lbl">${esc(labelOf(ev))}</span></button>`;
+      + `<span class="tm">${fmt12(evStartMin(ev)).replace(':00', '')}</span><span class="lbl">${esc(labelOf(ev))}</span></button>`;
     host.innerHTML = DAYS.map((d) => `<div class="sched-month-dow">${d}</div>`).join('')
       + g.weeks.flat().map(({ date, inMonth }) => {
         const list = byDay.get(ymd(date)) || [];
@@ -991,12 +996,11 @@ export async function render(container) {
       if (!canMoveAcrossDays(st.ev)) { showToast(t('schedule.recurring_no_day_move'), 'info'); return; }
       const [y, m, d] = st.over.split('-').map(Number);
       const target = new Date(y, m - 1, d);
-      const s = evStart(st.ev), en = evEnd(st.ev);
-      const dayDelta = Math.round((startOfDay(target) - startOfDay(s)) / 86400000);
-      const ns = new Date(s.getTime()); ns.setDate(ns.getDate() + dayDelta);
-      const ne = new Date(en.getTime()); ne.setDate(ne.getDate() + dayDelta);
+      const s = stampDay(st.ev.instance_start || st.ev.start_time), en = stampDay(st.ev.instance_end || st.ev.end_time);
+      const dayDelta = Math.round((startOfDay(target) - s) / 86400000);
+      const ns = addDays(s, dayDelta), ne = addDays(en, dayDelta);
       try {
-        await API(`/schedules/${st.ev.id}`, { method: 'PUT', body: JSON.stringify({ start_time: toLocalStamp(ns, minsOf(ns)), end_time: toLocalStamp(ne, minsOf(ne)) }) });
+        await API(`/schedules/${st.ev.id}`, { method: 'PUT', body: JSON.stringify({ start_time: toLocalStamp(ns, evStartMin(st.ev)), end_time: toLocalStamp(ne, evEndMin(st.ev)) }) });
         showToast(t('schedule.toast.saved'), 'success');
       } catch (err) { showToast(err.message, 'error'); }
       loadCalendar();
@@ -1050,10 +1054,10 @@ export async function render(container) {
     const pop = openPopover(`
       <h3><span class="sw" style="background:${colorOf(ev)}"></span>${esc(labelOf(ev))}</h3>
       <div class="meta">
-        ${esc(fmtDate(s, { weekday: 'short', month: 'short', day: 'numeric' }))} · ${esc(formatRange(minsOf(s), minsOf(e)) + pinnedZoneOf(ev))}<br>
+        ${esc(fmtDate(s, { weekday: 'short', month: 'short', day: 'numeric' }))} · ${esc(formatRange(evStartMin(ev), evEndMin(ev)) + pinnedZoneOf(ev))}<br>
         ${esc(target.isWall ? t('schedule.target_wall') : target.isGroup ? t('schedule.target_group') : t('schedule.target_device'))}: ${esc(target.name)}<br>
         ${what.map((w) => esc(w) + '<br>').join('')}
-        ${esc(recurrenceSentence(ev.recurrence, { startMin: minsOf(new Date(ev.start_time)), endMin: minsOf(new Date(ev.end_time)), until, startDate: new Date(ev.start_time) }))}
+        ${esc(recurrenceSentence(ev.recurrence, { startMin: stampMinutes(ev.start_time), endMin: stampMinutes(ev.end_time), until, startDate: stampDay(ev.start_time) }))}
       </div>
       ${itemRows}
       <div class="sched-pop-actions">
@@ -1142,7 +1146,7 @@ export async function render(container) {
     const pop = openPopover(`
       <h3>${esc(t('schedule.day_flyout_title', { date: fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' }) }))}</h3>
       <div style="display:flex;flex-direction:column;gap:3px;max-height:50vh;overflow:auto">
-        ${list.length ? list.map((ev) => `<button type="button" class="sched-pill${ev.group_id ? ' group' : ''}" data-sched-id="${esc(ev.id)}" style="background:${colorOf(ev)}"><span class="tm">${fmt12(minsOf(evStart(ev)))}</span><span class="lbl">${esc(targetOf(ev).name)} · ${esc(labelOf(ev))}</span></button>`).join('') : `<div class="meta">${t('schedule.day_flyout_empty')}</div>`}
+        ${list.length ? list.map((ev) => `<button type="button" class="sched-pill${ev.group_id ? ' group' : ''}" data-sched-id="${esc(ev.id)}" style="background:${colorOf(ev)}"><span class="tm">${fmt12(evStartMin(ev))}</span><span class="lbl">${esc(targetOf(ev).name)} · ${esc(labelOf(ev))}</span></button>`).join('') : `<div class="meta">${t('schedule.day_flyout_empty')}</div>`}
       </div>
       <div class="sched-pop-actions">
         <button type="button" class="btn btn-secondary btn-sm" data-act="close">${t('schedule.peek_close')}</button>
@@ -1200,7 +1204,7 @@ export async function render(container) {
         // A series keeps its own start DATE and changes only its hours; re-anchoring it to the
         // dragged instance's day would silently drop every earlier occurrence. A one-off's day is
         // its date, so the dragged day is the new date.
-        const base = editsWholeSeries(ev) ? new Date(ev.start_time) : dayDate;
+        const base = editsWholeSeries(ev) ? stampDay(ev.start_time) : dayDate;
         await API(`/schedules/${ev.id}`, { method: 'PUT', body: JSON.stringify({ start_time: toLocalStamp(base, range.startMin), end_time: toLocalStamp(base, range.endMin) }) });
         showToast(t('schedule.toast.saved'), 'success');
       }
@@ -1250,7 +1254,7 @@ export async function render(container) {
       if (block && block._ev) {
         const ev = block._ev;
         if (block.dataset.overnight) { dragState = null; showToast(t('schedule.overnight_no_drag'), 'info'); return; }
-        const evS = minsOf(evStart(ev)), evE = minsOf(evEnd(ev));
+        const evS = evStartMin(ev), evE = evEndMin(ev);
         dragState = { kind: e.target.classList.contains('sched-resize-grip') ? 'resize' : 'move', ev, block, refCell: cell, moved: false, origin, grabOffset: startMin - evS, evStart: evS, evEnd: evE, dayIdx: dayColumnOf(cell) };
       } else {
         dragState = { kind: 'create', anchorMin: startMin, refCell: cell, moved: false, origin, dayIdx: dayColumnOf(cell) };
@@ -1380,6 +1384,7 @@ export async function render(container) {
         content_id: ev.content_id || null, playlist_id: ev.playlist_id || null, layout_id: ev.layout_id || null,
         title: ev.title ? `${ev.title} (copy)` : null, start_time: ev.start_time, end_time: ev.end_time,
         recurrence: ev.recurrence || null, recurrence_end: ev.recurrence_end || null, priority: ev.priority || 0, color: ev.color || DEFAULT_SCHEDULE_COLOR,
+        ...pinnedZoneFields(ev),
       }) });
       showToast(t('schedule.toast.saved'), 'success');
     } catch (err) { showToast(err.message, 'error'); }
@@ -1416,16 +1421,17 @@ export async function render(container) {
     // ⚠️ THE DATE OF THE SCHEDULE BEING EDITED. Save rebuilds start_time from this date plus the
     // HH:MM in the form; without it every edit moved the schedule to today. ev.start_time is the
     // SCHEDULE's own anchor, not the clicked occurrence, so editing a rule keeps its start date.
-    pendingCreateDate = new Date(ev.start_time);
-    recurrenceStartDate = new Date(ev.start_time);
+    pendingCreateDate = stampDay(ev.start_time);
+    recurrenceStartDate = stampDay(ev.start_time);
     document.getElementById('schedModalTitle').textContent = t('schedule.edit_schedule');
     document.getElementById('schedPlaylist').value = ev.playlist_id || '';
     document.getElementById('schedLayout').value = ev.layout_id || '';
     document.getElementById('schedContent').value = ev.content_id || '';
     document.getElementById('schedTitle').value = ev.title || '';
-    const start = new Date(ev.start_time), end = new Date(ev.end_time);
-    document.getElementById('schedStart').value = `${p2(start.getHours())}:${p2(start.getMinutes())}`;
-    document.getElementById('schedEnd').value = `${p2(end.getHours())}:${p2(end.getMinutes())}`;
+    // The times as written, not through the browser's DST: 02:30 on a spring-forward day stays 02:30.
+    const startM = stampMinutes(ev.start_time), endM = stampMinutes(ev.end_time);
+    document.getElementById('schedStart').value = `${p2(Math.floor(startM / 60))}:${p2(startM % 60)}`;
+    document.getElementById('schedEnd').value = `${p2(Math.floor(endM / 60))}:${p2(endM % 60)}`;
     const endEl = document.getElementById('schedRepeatEnd');
     if (endEl) endEl.value = (ev.recurrence_end || '').slice(0, 10);
     applyRecurrence(ev.recurrence);
@@ -1540,10 +1546,9 @@ export async function render(container) {
   const timeMs = (v) => { const n = new Date(v).getTime(); return Number.isNaN(n) ? 0 : n; };
   const fmtWhen = (v) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
   function whenText(s) {
-    const start = new Date(s.start_time), end = new Date(s.end_time);
     if (s.recurrence) {
       const until = s.recurrence_end ? new Date(String(s.recurrence_end).slice(0, 10) + 'T00:00:00') : null;
-      return recurrenceSentence(s.recurrence, { startMin: minsOf(start), endMin: minsOf(end), until, startDate: start });
+      return recurrenceSentence(s.recurrence, { startMin: stampMinutes(s.start_time), endMin: stampMinutes(s.end_time), until, startDate: stampDay(s.start_time) });
     }
     return `${fmtWhen(s.start_time)} - ${fmtWhen(s.end_time)}`;
   }

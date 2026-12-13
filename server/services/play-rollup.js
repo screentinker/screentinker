@@ -18,9 +18,11 @@
  * different bucket than the one already written — duplicating some and orphaning others. DST would
  * also make some local days 23 or 25 hours, quietly distorting per-day duration sums.
  *
- * HOURLY rather than daily because an hour can still be re-bucketed into any timezone at query
- * time and a day cannot. Once raw is pruned, a daily bucket has permanently chosen a timezone for
- * data nobody can recompute.
+ * HOURLY rather than daily because an hour can still be re-bucketed into a timezone at query time
+ * and a day cannot. Once raw is pruned, a daily bucket has permanently chosen a timezone for data
+ * nobody can recompute. Exact in whole-hour zones only: in a :30 or :45 zone (India, Nepal,
+ * Chatham, Lord Howe) a UTC hour spans two local hours, and lib/play-report.js attributes it to the
+ * one holding its midpoint. Raw rows, while they exist, are bucketed exactly (by quarter hour).
  *
  * ── THE INVARIANT ──────────────────────────────────────────────────────────────────────────────
  *

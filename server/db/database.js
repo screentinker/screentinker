@@ -4319,6 +4319,22 @@ try { db.prepare('ALTER TABLE schedules ADD COLUMN timezone_explicit INTEGER NOT
 }
 
 /*
+ * One-time (QA time-2): schedules saved before start_time / end_time were validated, with a space
+ * (or a lowercase t) where the engine compares a T. The engine never matched a one-off in that
+ * form while the calendar drew it at the typed time; the T is put in so both agree
+ * (lib/schedule-stamp normalizeStoredScheduleStamps). Any other bad value is left as it was.
+ * Must run exactly once -> schema_migrations, not the array.
+ */
+try {
+  const ID = 'normalize_schedule_space_stamps_v1';
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) {
+    const n = require('../lib/schedule-stamp').normalizeStoredScheduleStamps(db);
+    db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(ID);
+    if (n > 0) console.log(`[migrate] schedules: wrote the T into ${n} start/end time(s) saved with a space`);
+  }
+} catch (e) { console.warn(`[migrate] schedule time normalisation deferred: ${e && e.message}`); }
+
+/*
  * Audience buckets: `segment` and `observed_ms` (docs/audience-counting.md, lib/audience.js).
  * A player restarting its counter inside a minute sends a second, partial bucket for that minute
  * under a new segment number, so the uniqueness key gains `segment` — and SQLite cannot alter a

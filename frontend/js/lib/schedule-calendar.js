@@ -42,6 +42,35 @@ export function ymd(d) {
 }
 
 /*
+ * A stored or expanded schedule time, "YYYY-MM-DDTHH:MM[:SS]", read as its FIELDS (QA time-4).
+ * It is wall clock in the screen's zone; new Date(stamp) reads it in the BROWSER's zone, where a
+ * time in that zone's spring-forward gap does not exist and is moved an hour on. The calendar draws
+ * and the dialog edits the minutes as written. Anything else falls back to new Date().
+ */
+const STAMP_FIELDS_RE = /^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})/;
+export function stampParts(v) {
+  const m = STAMP_FIELDS_RE.exec(String(v || ''));
+  return m ? { y: +m[1], mo: +m[2], d: +m[3], min: +m[4] * 60 + +m[5] } : null;
+}
+/** Local midnight of the stamp's date (a Date, for day maths and placing it in a column). */
+export function stampDay(v) {
+  const p = stampParts(v);
+  return p ? new Date(p.y, p.mo - 1, p.d) : startOfDay(new Date(v));
+}
+/** Minutes after midnight, as written. */
+export function stampMinutes(v) {
+  const p = stampParts(v);
+  if (p) return p.min;
+  const d = new Date(v);
+  return d.getHours() * 60 + d.getMinutes();
+}
+/** A Date for sorting and comparing; never read its hours for drawing (stampMinutes does that). */
+export function stampDate(v) {
+  const p = stampParts(v);
+  return p ? new Date(p.y, p.mo - 1, p.d, Math.floor(p.min / 60), p.min % 60) : new Date(v);
+}
+
+/*
  * What a view shows and what it must fetch. `days` is the list of visible dates in order;
  * `fetchStart`/`fetchDays` is the single /week request that covers them. Day and work-week are
  * carved out of the containing week so navigating between the three views costs no extra fetch.
@@ -218,17 +247,28 @@ export function describeRecurrence(str, { startDate = null } = {}) {
  * Returns a plan {update, create, delete}; the view performs it. `edited` is the occurrence's new
  * {date, startMin, endMin}. Pure, so the splitting rule is pinned in Node.
  */
+/*
+ * A schedule an API caller pinned to its own zone (timezone_explicit) runs on THAT clock. A copy
+ * made from it (Duplicate, "this occurrence only") must be pinned to the same zone, or the server
+ * stores it unpinned and its wall times are read on each screen's clock instead (QA regression-6).
+ */
+export function pinnedZoneFields(ev) {
+  return ev && ev.timezone_explicit && ev.timezone && ev.timezone !== 'UTC' ? { timezone: ev.timezone } : {};
+}
+
 export function planOccurrenceEdit(ev, occurrenceDate, edited) {
   const p = (n) => String(n).padStart(2, '0');
   const stamp = (date, min) => `${ymd(date)}T${p(Math.floor(min / 60) % 24)}:${p(min % 60)}:00`;
-  const hm = (d) => d.getHours() * 60 + d.getMinutes();
-  const seriesStart = startOfDay(new Date(ev.start_time));
+  // Wall clock as written (stampMinutes), never through the browser's DST.
+  const hm = (v) => stampMinutes(v);
+  const seriesStart = stampDay(ev.start_time);
   const occ = startOfDay(occurrenceDate);
-  const s = new Date(ev.start_time), e = new Date(ev.end_time);
+  const s = ev.start_time, e = ev.end_time;
   const base = {
     device_id: ev.device_id || null, group_id: ev.group_id || null, zone_id: ev.zone_id || null,
     content_id: ev.content_id || null, playlist_id: ev.playlist_id || null, layout_id: ev.layout_id || null,
     widget_id: ev.widget_id || null, title: ev.title || '', priority: ev.priority || 0, color: ev.color || '#3B82F6',
+    ...(ev.wall_id ? { wall_id: ev.wall_id } : {}), ...pinnedZoneFields(ev),
   };
   const editedDate = edited.date ? startOfDay(edited.date) : occ;
   const single = { ...base, start_time: stamp(editedDate, edited.startMin), end_time: stamp(editedDate, edited.endMin), recurrence: null, recurrence_end: null };
