@@ -1627,6 +1627,7 @@ PlaylistPlayer.prototype.avFallback = function (item) {
 };
 
 PlaylistPlayer.prototype.avStop = function () {
+  this._restoreWallMute();   // QA tv2-4: the wall crop path's TV mute
   if (!this.avActive) return;
   try { webapis.avplay.stop(); } catch (e) {}
   try { webapis.avplay.close(); } catch (e) {}
@@ -1634,6 +1635,95 @@ PlaylistPlayer.prototype.avStop = function () {
   if (obj) obj.style.display = 'none';
   this.avActive = false;
 };
+
+/*
+ * QA tv2-4: this wall panel's slice of a landscape video through AVPlay: setDisplayRect where the
+ * slice is visible, setVideoRoi for the part of the frame that belongs there (js/wall-video-crop.js
+ * says why and when). A hard cut, like the other AVPlay path. currentVideoEl is a small adapter over
+ * AVPlay, so the wall relay still reads (leader) and corrects (follower) the position: a seek when
+ * it drifts more than 0.3 s; AVPlay has no fine rate nudge. Any failure turns the path off for this
+ * session and plays the item on the normal <video> path. ⚠️ Needs a check on a real panel.
+ */
+PlaylistPlayer.prototype.renderVideoWallCrop = function (item, single) {
+  var self = this;
+  var url = this.contentUrl(item);
+  if (!url) { this.skipSoon(); return; }
+  var C = window.StWallVideoCrop, c = this.wallCrop;
+  var r = C.displayRect(c.dest), roi = c.roi;
+  this.clearStage();   // playCurrent may have kept the outgoing frame for a wipe this path does not do
+  var av = webapis.avplay;
+  var seq = this._playSeq;
+  var failed = false;
+  var fail = function (why) {
+    if (failed || seq !== self._playSeq) return;
+    failed = true;
+    try { console.warn('[wall] AVPlay crop failed (' + why + '), using <video> from now on'); } catch (e) {}
+    self._wallCropOff = true;
+    self.avStop();
+    self._restoreWallMute();
+    self.renderVideo(item, single);
+  };
+  var adapter = {
+    loop: !!single, onended: null, paused: false, volume: 1, _muted: true, playbackRate: 1,
+    play: function () { try { av.play(); adapter.paused = false; } catch (e) {} },
+    pause: function () { try { av.pause(); adapter.paused = true; } catch (e) {} }
+  };
+  try {
+    Object.defineProperty(adapter, 'currentTime', {
+      get: function () { try { return (Number(av.getCurrentTime()) || 0) / 1000; } catch (e) { return 0; } },
+      set: function (sec) { try { av.seekTo(Math.max(0, Math.round(Number(sec) * 1000))); } catch (e) {} }
+    });
+    Object.defineProperty(adapter, 'duration', {
+      get: function () { try { var d = Number(av.getDuration()) / 1000; return d > 0 ? d : NaN; } catch (e) { return NaN; } }
+    });
+    // Muting is the TV's own audio (AVPlay has none of its own). A follower is always silent.
+    Object.defineProperty(adapter, 'muted', {
+      get: function () { return adapter._muted; },
+      set: function (m) { adapter._muted = self.wallFollower ? true : !!m; self._setWallMute(adapter._muted); }
+    });
+  } catch (e) { fail('adapter'); return; }
+  try { av.close(); } catch (e) {}
+  try {
+    av.open(url);
+    var obj = document.getElementById('avPlayer');
+    if (obj) obj.style.display = 'block';
+    av.setDisplayRect(r.x, r.y, r.w, r.h);
+    try { av.setDisplayMethod('PLAYER_DISPLAY_MODE_FULL_SCREEN'); } catch (e) {}   // fill, as object-fit: fill in wall mode
+    av.setListener({
+      onstreamcompleted: function () {
+        if (seq !== self._playSeq) return;
+        if (adapter.loop) { try { av.seekTo(0); av.play(); } catch (e) { fail('loop'); } }
+        else if (typeof adapter.onended === 'function') adapter.onended();
+        else self.advance();
+      },
+      onerror: function () { fail('error'); }
+    });
+    this.avActive = true;
+    this.currentVideoEl = adapter;
+    av.prepareAsync(function () {
+      if (seq !== self._playSeq) return;
+      // setVideoRoi is allowed from READY: after prepare, before play.
+      try { av.setVideoRoi(roi.x, roi.y, roi.w, roi.h); } catch (e) { fail('roi'); return; }
+      try { av.play(); } catch (e) { fail('play'); return; }
+      adapter.muted = !!item.muted;   // the follower rule is in the setter
+    }, function () { fail('prepare'); });
+  } catch (e) { fail('open'); return; }
+  if (!single) {
+    adapter.onended = function () { self.advance(); };
+    var secs = Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION;
+    this.schedule((secs + 5) * 1000);                        // safety net if 'ended' never fires
+  }
+};
+// The TV's own mute for the crop path; put back on leaving it, only if this path changed it.
+PlaylistPlayer.prototype._setWallMute = function (m) {
+  try {
+    var ac = window.tizen && tizen.tvaudiocontrol;
+    if (!ac || typeof ac.setMute !== 'function') return;
+    if (m && !this._wallMuted) { ac.setMute(true); this._wallMuted = true; }
+    else if (!m && this._wallMuted) { ac.setMute(false); this._wallMuted = false; }
+  } catch (e) {}
+};
+PlaylistPlayer.prototype._restoreWallMute = function () { if (this._wallMuted) this._setWallMute(false); };
 
 // 3.0 TV-safe video: an already-turned video in the unrotated layer (see _flatLayer). A hard cut —
 // like the AVPlay path, nothing here composites into a transition — and the same end/advance rules
@@ -1704,6 +1794,12 @@ PlaylistPlayer.prototype.renderVideo = function (item, single) {
   // on #stage can't do (black screen). Route it through AVPlay; landscape stays on <video>.
   if ((this.orientation === 'portrait' || this.orientation === 'portrait-flipped') && this.avAvailable()) {
     return this.renderVideoAv(item, single);
+  }
+  // QA tv2-4: a wall panel on Tizen 7+ crops its video slice at the source (js/wall-video-crop.js);
+  // the hardware plane would otherwise show the whole frame in the panel. Not live HLS (its dwell
+  // rules live in the <video> path below), and never again this session once it has failed.
+  if (this.wallCrop && !this._wallCropOff && (item.mime_type || '') !== 'video/hls' && this.avAvailable()) {
+    return this.renderVideoWallCrop(item, single);
   }
   // Landscape: if this video has a transition and there's a texturable outgoing frame, wipe INTO it
   // (image→video / video→video). playCurrent skipped the pre-dispatch clearStage for exactly this case,
@@ -2460,7 +2556,18 @@ WallController.prototype.styleStage = function (config) {
 
 // #group-sync: the sync id is wall_id (WALL) or group_id (GROUP mode).
 WallController.prototype.syncId = function (c) { return c && (c.mode === 'group' ? c.group_id : c.wall_id); };
+// QA tv2-4: tell the player whether this panel crops its video through AVPlay (js/wall-video-crop.js).
+WallController.prototype.updateVideoCrop = function (config) {
+  var C = typeof window !== 'undefined' ? window.StWallVideoCrop : null;
+  var crop = null;
+  try {
+    var ver = ''; try { ver = tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version'); } catch (e) { ver = ''; }
+    if (C && C.applies(config, { platformVersion: ver, avplay: window.webapis && webapis.avplay, zones: this.zonesActive, orientation: this.player.orientation })) crop = C.crop(config);
+  } catch (e) { crop = null; }
+  this.player.wallCrop = crop;
+};
 WallController.prototype.clearStageStyle = function () {
+  this.player.wallCrop = null;
   this.stage.classList.remove('wall-mode');
   var st = this.stage.style;
   st.position = ''; st.left = ''; st.top = ''; st.width = ''; st.height = '';
@@ -2478,7 +2585,7 @@ WallController.prototype.apply = function (config, opts) {
 
   // WALL: map this screen's slice (transform). GROUP: full-screen — clear any wall styling; the
   // normal render path honors per-item mute (no forced follower mute).
-  if (isGroup) this.clearStageStyle(); else this.styleStage(config);
+  if (isGroup) this.clearStageStyle(); else { this.styleStage(config); this.updateVideoCrop(config); }
   this.player.setWallFollower(!config.is_leader);
   // Entering sync mode or flipping role: force a fresh render so leader/follower
   // semantics take effect (otherwise an unchanged signature de-dupes the load).

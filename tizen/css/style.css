@@ -33,6 +33,13 @@ html, body {
     overflow: hidden;
     cursor: none;
 }
+/* QA tv2-5: a video wall panel's #stage is the whole wall (200vw on a 2x1 wall, js/player.js
+   styleStage). overflow:hidden on html/body did not stop Chromium 56 (Tizen 4) painting viewport
+   scrollbars over the content for it. A fixed body is the stage's containing block and clips it, so
+   nothing overflows the viewport; #pip and #avPlayer stay fixed to the viewport (no transform here).
+   Scrollbars are hidden too, as a second line. */
+body { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
+::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 .screen {
     position: absolute; top: 0; left: 0;
