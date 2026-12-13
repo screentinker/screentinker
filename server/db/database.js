@@ -4037,6 +4037,20 @@ try {
   }
 } catch (e) { console.warn(`[migrate] device time zone cleanup deferred: ${e && e.message}`); }
 
+// One-time: widget configs stored encoded twice. POST/PUT /api/widgets stored JSON.stringify of
+// whatever arrived, and GET returns config as a JSON string, so a GET-modify-PUT round trip saved
+// a JSON string of the config and the screen lost the widget's content. Only a value that is a
+// JSON string OF AN OBJECT is decoded (lib/widget-config-input.js); every other row is left as it
+// is. The routes now refuse or decode such input, so once is enough -> schema_migrations.
+try {
+  const ID = 'widget_config_double_encoding_v1';
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) {
+    const n = require('../lib/widget-config-input').repairOverEncodedConfigs(db);
+    db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(ID);
+    if (n > 0) console.log(`[migrate] decoded ${n} widget config(s) stored as a JSON string`);
+  }
+} catch (e) { console.warn(`[migrate] widget config repair deferred: ${e && e.message}`); }
+
 /*
  * mesh_content_provenance: key on the workspace too (QA gaps-1). The table was keyed on (origin node,
  * origin content id) alone, so a hub pushing one file to two workspaces here was told the second

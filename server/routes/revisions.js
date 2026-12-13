@@ -5,6 +5,7 @@
 // publish (POST .../publish-draft here, or the resource's own publish for playlists and decks).
 
 const express = require('express');
+const { codeField } = require('../lib/api-errors');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
@@ -153,7 +154,10 @@ router.post('/:type/:id/:rev/restore', requireWorkspaceWrite, async (req, res) =
     });
   } catch (e) {
     if (sendCorporate(res, e, req)) return;
-    res.status(e.status || 500).json({ error: e.message, code: e.code || null });
+    // A refusal (e.status) is answered; anything else is a fault for the global handler, which
+    // never sends the raw exception text.
+    if (!e || !e.status) throw e;
+    res.status(e.status).json({ error: e.message, ...codeField(e.code) });
   } finally {
     for (const f of Object.values(materialized || {})) { if (f) { try { require('fs').unlinkSync(f); } catch (_) { /* already gone */ } } }
   }
@@ -168,7 +172,10 @@ router.post('/:type/:id/publish-draft', requireWorkspaceWrite, (req, res) => {
     res.json({ released: true, mode: out.gate.mode });
   } catch (e) {
     if (sendCorporate(res, e, req)) return;
-    res.status(e.status || 500).json({ error: e.message, code: e.code || null });
+    // A refusal (e.status) is answered; anything else is a fault for the global handler, which
+    // never sends the raw exception text.
+    if (!e || !e.status) throw e;
+    res.status(e.status).json({ error: e.message, ...codeField(e.code) });
   }
 });
 
@@ -180,7 +187,10 @@ router.post('/:type/:id/discard-draft', requireWorkspaceWrite, (req, res) => {
     res.json({ discarded: true });
   } catch (e) {
     if (sendCorporate(res, e, req)) return;
-    res.status(e.status || 500).json({ error: e.message, code: e.code || null });
+    // A refusal (e.status) is answered; anything else is a fault for the global handler, which
+    // never sends the raw exception text.
+    if (!e || !e.status) throw e;
+    res.status(e.status).json({ error: e.message, ...codeField(e.code) });
   }
 });
 

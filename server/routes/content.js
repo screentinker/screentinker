@@ -64,7 +64,12 @@ const { LIVE_MIME, RTSP_MIME, HDMI_IN_MIME, LIVE_MIMES, validateRemoteUrl, valid
 // site (POST /, POST /remote, POST /embed, PUT /:id rename) flows through
 // safeFilename, so normalizing here covers all paths.
 function safeFilename(name) {
-  return cleanUserText((name || '').normalize('NFC'));
+  if (name === undefined || name === null || name === '') return cleanUserText('');
+  // A number is taken as its digits; anything else (an object, an array, a boolean) is the
+  // request's fault, answered as a 400 by lib/api-errors.js rather than a 500 from .normalize().
+  const text = require('../lib/api-errors').asText(name);
+  if (text === null) throw require('../lib/api-errors').badRequest('filename must be text');
+  return cleanUserText(text.normalize('NFC'));
 }
 
 // validateRemoteUrl / validatePlayerOpenedUrl now live in ../lib/remote-url (imported
@@ -96,7 +101,9 @@ router.get('/', (req, res) => {
   // #214: a text search (?q=) spans the whole workspace, not just the open folder —
   // "searching for a logo on page 1 shouldn't miss logos in another folder". When q is
   // absent we keep the folder-scoped browse behaviour (a folder shows its DIRECT items only).
-  const q = (req.query.q || '').trim();
+  // ?q=a&q=b arrives as an array: search for the first one.
+  const qRaw = Array.isArray(req.query.q) ? req.query.q[0] : req.query.q;
+  const q = (typeof qRaw === 'string' ? qRaw : '').trim();
   if (!q && folderId !== undefined) {
     if (folderId === 'root' || folderId === '') {
       sql += ' AND c.folder_id IS NULL';

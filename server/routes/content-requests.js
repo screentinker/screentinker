@@ -11,6 +11,7 @@
  */
 
 const express = require('express');
+const { codeField } = require('../lib/api-errors');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
@@ -23,7 +24,7 @@ const cr = require('../lib/content-requests');
 function fail(res, e) {
   if (require('../lib/corporate/guard').send(res, e)) return undefined;
   if (e && (e.name === 'RequestError' || e.name === 'ApprovalError' || e.name === 'ReleaseError')) {
-    return res.status(e.status || 400).json({ error: e.message, code: e.code || null, ...(e.extra || {}) });
+    return res.status(e.status || 400).json({ error: e.message, ...codeField(e.code), ...(e.extra || {}) });
   }
   console.error('[requests]', e && e.message);
   return res.status(500).json({ error: 'Something went wrong' });

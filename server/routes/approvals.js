@@ -4,6 +4,7 @@
 // Enforced here and in lib/release-policy.js; the dashboard only reflects what these say.
 
 const express = require('express');
+const { codeField } = require('../lib/api-errors');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
@@ -18,7 +19,7 @@ function fail(res, e) {
   // A head office refusal (the guard, or the backstop's RAISE) keeps its code and corporate block.
   if (require('../lib/corporate/guard').send(res, e)) return undefined;
   if (e && (e.name === 'ApprovalError' || e.name === 'ReleaseError' || e.status)) {
-    return res.status(e.status || 409).json({ error: e.message, code: e.code || null });
+    return res.status(e.status || 409).json({ error: e.message, ...codeField(e.code) });
   }
   console.error('[approvals]', e && e.message);
   return res.status(500).json({ error: 'Something went wrong' });

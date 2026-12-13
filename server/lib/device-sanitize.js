@@ -127,7 +127,21 @@ function stripSecretsForReadOnly(d, readOnly) {
  *  narrower behaviour. Both names do the same, complete thing. */
 const stripTriggerSecretForTokens = stripSecretsForTokens;
 
+/*
+ * A devices row as a write route echoes it: the Device schema's shape, as GET /devices/:id gives
+ * it (tags a list, the resolved capability set rather than the raw column), with the device token
+ * removed and, for an API token, the secrets stripSecretsForTokens withholds. POST /devices/web-player
+ * and POST /devices/config-copy sent the raw row, so tags and capabilities came back null.
+ */
+function deviceForResponse(row, viaToken) {
+  if (!row) return row;
+  const d = { ...row };
+  d.capabilities = require('./player-capabilities').capabilitiesFor(row);
+  d.tags = require('./content-tags').parseTags(row.tags);
+  return stripSecretsForTokens(stripDeviceSecrets(d), viaToken);
+}
+
 module.exports = {
   stripDeviceSecrets, stripDeviceSecretsForList, stripSecretsForTokens, stripTriggerSecretForTokens,
-  stripSecretsForReadOnly,
+  stripSecretsForReadOnly, deviceForResponse,
 };

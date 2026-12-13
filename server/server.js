@@ -3772,7 +3772,8 @@ app.post('/api/devices/web-player', bearerAuth, resolveTenancy, requireTokenScop
    * display is created. The detail page fetches the device when it needs those.
    */
   const createdForBroadcast = require('./lib/device-sanitize').stripDeviceSecretsForList({ ...created });
-  require('./lib/device-sanitize').stripDeviceSecrets(created);
+  // The caller's copy in the Device schema's shape (tags and capabilities as GET /devices/:id gives them).
+  const createdForCaller = require('./lib/device-sanitize').deviceForResponse(created, req.viaToken);
   try {
     // Required here rather than at module scope, the same way the pairing route below does it.
     const { workspaceRoom: wsRoom, emitToWorkspace: emitWs } = require('./lib/socket-rooms');
@@ -3783,7 +3784,7 @@ app.post('/api/devices/web-player', bearerAuth, resolveTenancy, requireTokenScop
 
   res.status(201).json({
     success: true,
-    device: created,
+    device: createdForCaller,
     enrol_key: key,
     player_url: enrolKey.playerUrl(`${req.protocol}://${req.get('host')}`, key),
     // GHSA-rvxj 2.2: said, not refused — LAN installs over HTTP are supported.

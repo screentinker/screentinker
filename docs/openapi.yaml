@@ -26,6 +26,17 @@ info:
     whose scope is too low gets `403` with an error naming the scope it needs. CI checks every
     documented scope against the running server.
 
+    ## Off-ladder scopes
+    Two more scopes sit outside the ladder and reach nothing on it (a ladder operation answers
+    them `403`):
+    - `agency`: for an outside agency that supplies content. It is minted with
+      `target_playlist_ids` (the playlists it may post to) and an optional upload folder, and it
+      reaches only the `/agency/*` operations (tag `agency`, `x-required-scope: agency`), and
+      only those playlists and that folder, in the workspace it was minted in. Any other token,
+      or a dashboard session, gets `403` there.
+    - `billing:read`: a staff tool minted by a platform administrator for instance-wide billing
+      reads. It is not part of this API.
+
     ## Limits and gates
     - Requests are rate limited; a `429` means slow down and retry later. Some operations have
       their own, tighter limits, which their descriptions give.
@@ -51,6 +62,10 @@ tags:
     description: Activity log.
   - name: approvals
     description: Content approval. Workspace review settings, the review queue, submissions and decisions.
+  - name: agency
+    description: >-
+      The agency surface: what an `agency` token may do (list its playlists, their layout geometry and its
+      upload folders, upload content, add a dated item to one of its playlists).
   - name: assignments
     description: Device playlist items (per-device assignment helpers).
   - name: content
@@ -183,6 +198,11 @@ components:
                 type: string
               name:
                 type: string
+        field:
+          type: string
+          description: >-
+            On a 400 for a value the database refused (a required field sent as null), the field
+            that was refused, when it can be known.
     FillRef:
       type: object
       description: >-
@@ -2066,7 +2086,8 @@ components:
           type: string
           description: |
             The widget's live settings as a JSON-encoded string (parse it to read them), for example
-            `"{\"format\":\"24h\"}"`. Send an object when creating or updating; it comes back encoded.
+            `"{\"format\":\"24h\"}"`. Send an object when creating or updating (this string is accepted
+            too, and stored as the object it encodes); it comes back encoded.
             Secret fields come back as empty strings.
         draft_config:
           type:
@@ -4687,6 +4708,293 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ActivityEntry'
+  /agency/playlists:
+    get:
+      tags:
+        - agency
+      summary: List the playlists this agency token may post to
+      description: >-
+        Requires an `agency` token. The playlists named when the token was minted, in its workspace,
+        sorted by name.
+      x-required-scope: agency
+      responses:
+        '200':
+          description: Designated playlists.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                    status:
+                      type: string
+        '403':
+          description: Not an agency token, or its owner is now read-only in the workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /agency/playlists/{playlistId}/layout:
+    get:
+      tags:
+        - agency
+      summary: Layout geometry for one designated playlist
+      description: >-
+        Requires an `agency` token whose list includes the playlist. The canvas size and zone positions of
+        the layouts the playlist is placed in, and which zones it feeds, so the agency can size its content.
+        An empty list when the playlist has no layout (it plays full screen).
+      x-required-scope: agency
+      parameters:
+        - name: playlistId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Layouts with their zones.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                    width:
+                      type: integer
+                    height:
+                      type: integer
+                    zones:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                          name:
+                            type: string
+                          x_percent:
+                            type: number
+                          y_percent:
+                            type: number
+                          width_percent:
+                            type: number
+                          height_percent:
+                            type: number
+                          z_index:
+                            type: integer
+                          zone_type:
+                            type: string
+                          fit_mode:
+                            type:
+                              - string
+                              - 'null'
+                          background_color:
+                            type:
+                              - string
+                              - 'null'
+                          sort_order:
+                            type: integer
+                    feeds_zone_ids:
+                      type: array
+                      items:
+                        type: string
+        '403':
+          description: Not an agency token, or the playlist is not in its list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /agency/folders:
+    get:
+      tags:
+        - agency
+      summary: List the folders this agency token may upload into
+      description: >-
+        Requires an `agency` token. Its upload folder and every folder below it; an empty list when the
+        token has no upload folder (uploads then land at the top level).
+      x-required-scope: agency
+      responses:
+        '200':
+          description: Folders.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                    parent_id:
+                      type:
+                        - string
+                        - 'null'
+        '403':
+          description: Not an agency token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /agency/content:
+    post:
+      tags:
+        - agency
+      summary: Upload a file as an agency
+      description: >-
+        Requires an `agency` token. Ingested like a dashboard upload (thumbnail, dimensions, duration) into
+        the token's upload folder, or into `folder_id` when that is a folder below it. The workspace's
+        storage allowance applies.
+      x-required-scope: agency
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                folder_id:
+                  type: string
+                  description: A folder in the token's upload area (GET /agency/folders).
+      responses:
+        '201':
+          description: The created content item.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Content'
+        '400':
+          description: No file, or a file that is not supported media.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not an agency token, a folder outside its upload area, or over the storage allowance.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /agency/playlists/{playlistId}/items:
+    post:
+      tags:
+        - agency
+      summary: Add a dated item to a designated playlist
+      description: >-
+        Requires an `agency` token whose list includes the playlist. Adds content of this workspace with a
+        schedule block (days, times, dates). The playlist becomes a draft for an administrator to publish,
+        unless the token was minted with auto-publish, in which case it goes through the workspace's release
+        rules (review when approval is on). A playlist placed in a zone on a screen refuses uploads (409).
+      x-required-scope: agency
+      parameters:
+        - name: playlistId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content_id
+              properties:
+                content_id:
+                  type: string
+                duration_sec:
+                  type: integer
+                  minimum: 1
+                days:
+                  type: array
+                  description: Days of the week, 0 (Sunday) to 6. Default every day.
+                  items:
+                    type: integer
+                    minimum: 0
+                    maximum: 6
+                start:
+                  type: string
+                  description: HH:MM, default 00:00.
+                end:
+                  type: string
+                  description: HH:MM or 24:00, default 24:00.
+                start_date:
+                  type:
+                    - string
+                    - 'null'
+                  description: YYYY-MM-DD.
+                end_date:
+                  type:
+                    - string
+                    - 'null'
+                  description: YYYY-MM-DD.
+      responses:
+        '201':
+          description: The added item.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  playlist_id:
+                    type: string
+                  content_id:
+                    type: string
+                  duration_sec:
+                    type: integer
+                  start_date:
+                    type:
+                      - string
+                      - 'null'
+                  end_date:
+                    type:
+                      - string
+                      - 'null'
+                  published:
+                    type: boolean
+        '400':
+          description: A missing content_id or a malformed schedule field.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not an agency token, or the playlist is not in its list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown content, or content of another workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The playlist is placed in a zone on a screen, so it cannot take full-screen uploads.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /approvals/{id}:
     get:
       tags:
@@ -18278,8 +18586,12 @@ paths:
                 name:
                   type: string
                 config:
-                  type: object
-                  description: Type-specific settings. Stored JSON-encoded.
+                  description: >-
+                    Type-specific settings: an object. The JSON string GET returns is accepted too and stored as
+                    the object it encodes (never encoded twice); any other value is refused with 400.
+                  oneOf:
+                    - type: object
+                    - type: string
       responses:
         '201':
           description: Created widget.
@@ -18359,7 +18671,12 @@ paths:
                 name:
                   type: string
                 config:
-                  type: object
+                  description: >-
+                    An object. The JSON string GET returns is accepted too and stored as the object it encodes
+                    (so a GET, change, PUT round trip works); any other value is refused with 400.
+                  oneOf:
+                    - type: object
+                    - type: string
       responses:
         '200':
           description: Updated widget (with draft and pending_review when saved as a draft).
