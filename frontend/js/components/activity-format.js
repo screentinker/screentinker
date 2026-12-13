@@ -2,7 +2,7 @@
 // ('data_source.create', 'release:playlist', 'auth:login_success', 'member_group_created'), and for
 // their details, which are often a JSON object. The Activity page printed both verbatim.
 //
-// No imports: views/activity.js passes its t(), so server/test can load this module on its own.
+// No imports: views/activity.js passes its translate function, so server/test can load this module on its own.
 
 // Event word -> the verb it reads as. Only the LAST word ('curbside_staff_link_rotated',
 // 'request:approved') or the FIRST ('release:playlist', 'admin_create_user') counts as the verb: a
@@ -64,7 +64,7 @@ for (const a of ['data_source', 'playlist', 'slide_deck', 'alert_channel', 'cap_
 const NAMESPACES = new Set(['auth', 'workspace', 'org', 'automation']);
 
 const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
-function has(t, key) { const s = t(key); return typeof s === 'string' && s !== key ? s : null; }
+function has(tr, key) { const s = tr(key); return typeof s === 'string' && s !== key ? s : null; }
 
 /** True for an action written by a named audit event, not by the HTTP request logger. */
 export function isEventAction(action) {
@@ -72,10 +72,10 @@ export function isEventAction(action) {
 }
 
 /** 'data_source.create' -> "created data source", in the UI language. */
-export function formatEvent(action, t) {
+export function formatEvent(action, tr) {
   const raw = String(action || '');
   const norm = raw.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  const whole = has(t, `activity.ev.${norm}`);
+  const whole = has(tr, `activity.ev.${norm}`);
   if (whole) return whole;
   let words = norm.split('_').filter(Boolean);
   const colon = raw.indexOf(':');
@@ -89,9 +89,9 @@ export function formatEvent(action, t) {
   // 'org:renamed': the namespace was the only thing left to name.
   if (!nounWords.length && dropped) nounWords = [dropped];
   const nounId = nounWords.join('_');
-  const noun = (own(AREA_KEYS, nounId) && has(t, AREA_KEYS[nounId])) || nounWords.join(' ');
+  const noun = (own(AREA_KEYS, nounId) && has(tr, AREA_KEYS[nounId])) || nounWords.join(' ');
   if (verbAt < 0) return noun;
-  const verb = has(t, own(VERB_KEYS, words[verbAt])) || words[verbAt];
+  const verb = has(tr, own(VERB_KEYS, words[verbAt])) || words[verbAt];
   return noun ? `${verb} ${noun}` : verb;
 }
 

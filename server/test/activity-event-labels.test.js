@@ -87,5 +87,6 @@ test('the Activity page escapes the formatted details and uses the event wording
   const src = fs.readFileSync(path.join(FRONTEND, 'views', 'activity.js'), 'utf8');
   assert.match(src, /\$\{esc\(formatDetails\(item\.details\)\)\}/);
   assert.doesNotMatch(src, /\$\{esc\(item\.details\)\}/, 'raw details are no longer printed');
-  assert.match(src, /if \(isEventAction\(action\)\) return formatEvent\(action, t\);/);
+  assert.match(src, /isEventAction\(action\) \? formatEvent\(action, t\) : null;/);
+  assert.match(src, /\$\{esc\(eventLabel\(item\.action\) \|\| formatAction\(item\.action, failed\)\)\}/);
 });

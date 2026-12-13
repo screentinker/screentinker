@@ -126,7 +126,7 @@ export async function render(container) {
             <div style="flex:1;min-width:0">
               <div style="font-size:13px">
                 <strong>${esc(item.user_name || item.user_email || t('activity.system'))}</strong>
-                <span style="color:var(--text-secondary)"> ${esc(formatAction(item.action, failed))}</span>
+                <span style="color:var(--text-secondary)"> ${esc(eventLabel(item.action) || formatAction(item.action, failed))}</span>
               </div>
               ${failed ? `<div style="font-size:12px;color:var(--warning,#d97706);margin-top:2px">${esc(t('activity.not_completed', { code: item.status_code }))}</div>` : ''}
               ${item.details && !failed ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px;overflow-wrap:anywhere">${esc(formatDetails(item.details))}</div>` : ''}
@@ -168,6 +168,12 @@ function getActionIcon(action) {
   return '&#128196;';
 }
 
+// A named audit event ('data_source.create', 'release:playlist') is not a request: it has its own
+// wording (components/activity-format.js). Requests and the offline alert get null: formatAction.
+function eventLabel(action) {
+  return action !== 'alert:device_offline' && isEventAction(action) ? formatEvent(action, t) : null;
+}
+
 // <outcome>
 /*
  * Every row carries the status its request finished with (activity_log.status_code). 400 and up
@@ -184,9 +190,6 @@ function notCompleted(item) {
 // languages with the rest of the UI. The mapping below preserves the original
 // verb-then-noun structure of the English version.
 function formatAction(action, failed) {
-  // A named audit event ('data_source.create', 'release:playlist'), not a request: its own wording.
-  if (action === 'alert:device_offline') return t('activity.alert_device_offline');
-  if (isEventAction(action)) return formatEvent(action, t);
   // Verbs
   let s = action
     .replace('POST /api/', t(failed ? 'activity.verb_create_failed' : 'activity.verb_created') + ' ')
@@ -203,7 +206,8 @@ function formatAction(action, failed) {
     .replace('/layouts', t('activity.noun_layout'))
     .replace('/widgets', t('activity.noun_widget'))
     .replace('/schedules', t('activity.noun_schedule'))
-    .replace('/walls', t('activity.noun_video_wall'));
+    .replace('/walls', t('activity.noun_video_wall'))
+    .replace('alert:device_offline', t('activity.alert_device_offline'));
   return s;
 }
 // </outcome>
