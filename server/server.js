@@ -3400,6 +3400,7 @@ require('./lib/sssp3-fit-rendition').start({
   },
 });
 require('./lib/automation/overrides').setIo(io);   // automation: timed playlist overrides
+require('./lib/mesh/content-sync').setIo(io);   // mesh: a re-pushed (replaced) file reaches the screens playing it
 require('./lib/automation/events').start();          // automation: REST-hook deliveries, screen up/down events
 require('./lib/social/feeds').start(io);   // social walls: fetch feeds, cache images
 require('./lib/rooms/service').start();   // meeting rooms: release meetings nobody checked in to (off unless an org turns it on)
