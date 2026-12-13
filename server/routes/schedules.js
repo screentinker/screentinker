@@ -395,6 +395,24 @@ function badScheduleColor(color) {
 const BAD_COLOR_ERROR = 'invalid color, use a hex colour like #3B82F6';
 
 /*
+ * enabled and priority were bound into the UPDATE as sent: a JSON boolean (what most clients send
+ * for a flag) failed with SQLite's generic "wrong type" bind error, and any other value (5, 'no') was
+ * stored and silently disabled the schedule, since the scheduler matches enabled = 1 only.
+ * Returns the value to store, or undefined when it is not acceptable.
+ */
+function scheduleEnabledValue(v) {
+  if (v === true || v === 1 || v === '1') return 1;
+  if (v === false || v === 0 || v === '0') return 0;
+  return undefined;
+}
+function schedulePriorityValue(v) {
+  const n = typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v) : v;
+  return Number.isInteger(n) && Math.abs(n) <= 1000000 ? n : undefined;
+}
+const BAD_ENABLED_ERROR = 'enabled must be true or false (or 1 or 0)';
+const BAD_PRIORITY_ERROR = 'priority must be an integer (higher wins when schedules overlap)';
+
+/*
  * schedules.timezone from a caller. Absent, empty, null or 'UTC': unset, the times are the screen's
  * local wall clock (the stored value is then only a label of the target's zone). Any other value
  * must be an IANA zone and pins the times to it (timezone_explicit = 1).
@@ -412,6 +430,9 @@ function badScheduleTimezone(tz) {
 
 router.post('/', (req, res) => {
   if (badScheduleColor(req.body.color)) return res.status(400).json({ error: BAD_COLOR_ERROR });
+  if (req.body.priority !== undefined && req.body.priority !== null && schedulePriorityValue(req.body.priority) === undefined) {
+    return res.status(400).json({ error: BAD_PRIORITY_ERROR, field: 'priority' });
+  }
   const { device_id, group_id, wall_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time,
           recurrence, recurrence_end, priority, color } = req.body;
   // A zone the caller SENT pins the times to it (lib/device-timezone pinnedScheduleTz); 'UTC' is the
@@ -552,7 +573,7 @@ router.post('/', (req, res) => {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${wall_id ? ', ?' : ''})
   `).run(id, req.user.id, targetWorkspaceId, device_id || null, group_id || null, zone_id || null, content_id || null, widget_id || null,
     layout_id || null, effectivePlaylistId, title || '', startTime, endTime, timezone || targetTz || 'UTC',
-    recurrence || null, recurrence_end || null, priority || 0, color || '#3B82F6', ...(wall_id ? [wall_id] : []));
+    recurrence || null, recurrence_end || null, schedulePriorityValue(priority) || 0, color || '#3B82F6', ...(wall_id ? [wall_id] : []));
   if (timezone) db.prepare('UPDATE schedules SET timezone_explicit = 1 WHERE id = ?').run(id);
 
   const schedule = db.prepare('SELECT * FROM schedules WHERE id = ?').get(id);
@@ -566,6 +587,16 @@ router.post('/', (req, res) => {
 router.put('/:id', requireScheduleWrite, (req, res) => {
   const schedule = req.schedule;
   if (badScheduleColor(req.body.color)) return res.status(400).json({ error: BAD_COLOR_ERROR });
+  if (req.body.enabled !== undefined) {
+    const v = scheduleEnabledValue(req.body.enabled);
+    if (v === undefined) return res.status(400).json({ error: BAD_ENABLED_ERROR, field: 'enabled' });
+    req.body.enabled = v;
+  }
+  if (req.body.priority !== undefined) {
+    const v = schedulePriorityValue(req.body.priority);
+    if (v === undefined) return res.status(400).json({ error: BAD_PRIORITY_ERROR, field: 'priority' });
+    req.body.priority = v;
+  }
 
   // Retargeting to one kind of target clears the other two, so a body naming only the new target
   // is enough (the dialog sends just that).

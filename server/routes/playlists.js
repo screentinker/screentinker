@@ -1155,7 +1155,7 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { re
   // the nesting audit's exact shape. Only present when set, so every other structure is unchanged.
   const hasSlots = schemaProbe.hasColumn(db, 'playlist_items', 'slot_id');
   const structureRows = db.prepare(`
-    SELECT id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec, muted, play_from, play_until, enabled, log_play, fit_mode, play_when, weight, repeat_every_sec, play_to_end${hasSlots ? ', slot_id' : ''}${schemaProbe.hasColumn(db, 'playlist_items', 'layout_ref_id') ? ', layout_ref_id' : ''}${schemaProbe.hasColumn(db, 'playlist_items', 'transparent_bg') ? ', transparent_bg' : ''}
+    SELECT id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec, muted, play_from, play_until, enabled, log_play, fit_mode, play_when, weight, repeat_every_sec, play_to_end${hasSlots ? ', slot_id' : ''}${schemaProbe.hasColumn(db, 'playlist_items', 'layout_ref_id') ? ', layout_ref_id' : ''}${schemaProbe.hasColumn(db, 'playlist_items', 'transparent_bg') ? ', transparent_bg' : ''}${schemaProbe.hasColumn(db, 'playlist_items', 'experiment_id') ? ', experiment_id' : ''}
       FROM playlist_items WHERE playlist_id = ? ORDER BY sort_order ASC
   `).all(playlistId);
   const structSources = camp.sourcesFor(db, structureRows.filter((r) => r.layout_ref_id).map((r) => r.id));
@@ -1164,8 +1164,12 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { re
   // fetch the blocks and is dropped from the stored structure.
   const structure = JSON.stringify(structureRows.map((row) => {
     const blocks = schedulesForItem(row.id);
-    const { id, slot_id, play_to_end, transparent_bg, layout_ref_id, ...rest } = row;
+    const { id, slot_id, play_to_end, transparent_bg, layout_ref_id, experiment_id, ...rest } = row;
     const out = blocks.length ? { ...rest, schedules: blocks } : rest;
+    // A running experiment's rows (lib/experiments/resolve.js), only when set like slot_id: a discard
+    // during the test must give them back their marker, or a time-mode test's rows (no other trace)
+    // stay in the playlist after it ends.
+    if (experiment_id) out.experiment_id = experiment_id;
     // play_to_end (#624) only when set, like slot_id, so every existing structure stays byte-identical.
     if (play_to_end) out.play_to_end = 1;
     if (transparent_bg) out.transparent_bg = 1;   // #660, same rule
@@ -1986,6 +1990,48 @@ router.post('/:id/publish', requirePlaylistWrite, (req, res) => {
 });
 
 // Discard draft — revert playlist_items to match published_snapshot
+/*
+ * A running experiment owns rows in its playlist (playlist_items.experiment_id, ids in
+ * experiments.original: item.id is the slot, row_ids every variant in order). Discard rebuilds every
+ * row from the published structure, which has no ids: the experiment's rows come back with their
+ * marker AND their old ids, so the test still finds its slot when it ends. Keyed by experiment and
+ * the variant's content (two variants of one test never share it). Returns Map(key -> id).
+ */
+function experimentRowIds(playlistId) {
+  const out = new Map();
+  if (!schemaProbe.hasColumn(db, 'playlist_items', 'experiment_id')) return out;
+  let rows = [];
+  try { rows = db.prepare("SELECT id, variants, original FROM experiments WHERE playlist_id = ? AND status = 'running'").all(playlistId); } catch (_) { return out; }
+  for (const e of rows) {
+    let variants = [], original = null;
+    try { variants = JSON.parse(e.variants || '[]'); original = JSON.parse(e.original || 'null'); } catch (_) { continue; }
+    const ids = (original && Array.isArray(original.row_ids)) ? original.row_ids : [];
+    variants.forEach((v, k) => {
+      const ref = (v && v.ref) || {};
+      if (ids[k] != null) out.set(experimentRowKey(e.id, ref), Number(ids[k]));
+    });
+  }
+  return out;
+}
+function experimentRowKey(expId, ref) {
+  return [expId, ref.content_id || '', ref.widget_id || '', ref.child_playlist_id || ''].join('|');
+}
+// Mark the just-inserted row as the experiment's again, under its old id when that id is free.
+function restoreExperimentRow(experimentIds, item, rowId) {
+  const key = experimentRowKey(item.experiment_id, item);
+  const want = experimentIds.get(key);
+  experimentIds.delete(key);
+  if (want != null && want !== Number(rowId) && !db.prepare('SELECT 1 FROM playlist_items WHERE id = ?').get(want)) {
+    db.prepare('UPDATE playlist_items SET id = ? WHERE id = ?').run(want, rowId);
+    rowId = want;
+  }
+  // The experiment may have ended since this structure was published: only a live one keeps rows.
+  if (db.prepare("SELECT 1 FROM experiments WHERE id = ? AND status = 'running'").get(item.experiment_id)) {
+    db.prepare('UPDATE playlist_items SET experiment_id = ? WHERE id = ?').run(item.experiment_id, rowId);
+  }
+  return rowId;
+}
+
 router.post('/:id/discard', requirePlaylistWrite, (req, res) => {
   const playlist = req.playlist;
   if (!playlist.published_snapshot) {
@@ -2029,6 +2075,7 @@ router.post('/:id/discard', requirePlaylistWrite, (req, res) => {
     const insert = db.prepare(`INSERT INTO playlist_items (playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec, muted, play_from, play_until, enabled, log_play, fit_mode, play_when, weight, repeat_every_sec, play_to_end${hasSlots ? ', slot_id' : ''}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${hasSlots ? ', ?' : ''})`);
     const insSched = db.prepare('INSERT INTO playlist_item_schedules (id, playlist_item_id, active_days, start_time, end_time, start_date, end_date, sort_order) VALUES (?,?,?,?,?,?,?,?)');
     const restoredSlots = [];
+    const experimentIds = experimentRowIds(req.params.id);
     for (const item of publishedItems) {
       try {
         const r = insert.run(req.params.id, item.content_id || null, item.widget_id || null,
@@ -2036,25 +2083,27 @@ router.post('/:id/discard', requirePlaylistWrite, (req, res) => {
                    item.muted ? 1 : 0, item.play_from || null, item.play_until || null,
                    item.enabled === 0 ? 0 : 1, item.log_play === 0 ? 0 : 1, item.fit_mode || null, item.play_when ? (typeof item.play_when === 'string' ? item.play_when : JSON.stringify(item.play_when)) : null, item.weight || 1,
                    item.repeat_every_sec || null, playToEnd.normalizePlayToEnd(item.play_to_end), ...(hasSlots ? [item.slot_id || null] : []));
+        let rowId = r.lastInsertRowid;
+        if (item.experiment_id) rowId = restoreExperimentRow(experimentIds, item, rowId);
         if (item.slot_id) restoredSlots.push(item.slot_id);
         // #660: a see-through item comes back see-through.
-        if (item.transparent_bg && hasTransparentBg) db.prepare('UPDATE playlist_items SET transparent_bg = 1 WHERE id = ?').run(r.lastInsertRowid);
+        if (item.transparent_bg && hasTransparentBg) db.prepare('UPDATE playlist_items SET transparent_bg = 1 WHERE id = ?').run(rowId);
         // 3.0 campaigns: a layout item comes back with its zone sources. A layout or source playlist
         // deleted since is simply not restored (the FK/the check below), like deleted content.
         if (item.layout_ref_id && db.prepare('SELECT 1 FROM layouts WHERE id = ?').get(item.layout_ref_id)) {
-          db.prepare('UPDATE playlist_items SET layout_ref_id = ? WHERE id = ?').run(item.layout_ref_id, r.lastInsertRowid);
+          db.prepare('UPDATE playlist_items SET layout_ref_id = ? WHERE id = ?').run(item.layout_ref_id, rowId);
           for (const [zid, pid] of Object.entries(item.zone_sources || {})) {
-            try { db.prepare('INSERT INTO playlist_item_zone_sources (item_id, zone_id, playlist_id) VALUES (?, ?, ?)').run(r.lastInsertRowid, zid, pid); } catch (_) { /* zone or playlist gone */ }
+            try { db.prepare('INSERT INTO playlist_item_zone_sources (item_id, zone_id, playlist_id) VALUES (?, ?, ?)').run(rowId, zid, pid); } catch (_) { /* zone or playlist gone */ }
           }
         } else if (item.layout_ref_id) {
-          db.prepare('DELETE FROM playlist_items WHERE id = ?').run(r.lastInsertRowid);
+          db.prepare('DELETE FROM playlist_items WHERE id = ?').run(rowId);
         }
         // Restore per-item schedule blocks (DELETE above cascaded them away). Both the structure and
         // the snapshot carry them in the same {days,start,end,...} shape.
         const blocks = Array.isArray(item.schedules) ? item.schedules : [];
         blocks.forEach((b, i) => {
           if (!b || !Array.isArray(b.days) || !b.days.length || !b.start || !b.end) return;
-          insSched.run(uuidv4(), r.lastInsertRowid, b.days.join(','), b.start, b.end, b.start_date || null, b.end_date || null, i);
+          insSched.run(uuidv4(), rowId, b.days.join(','), b.start, b.end, b.start_date || null, b.end_date || null, i);
         });
       } catch (e) {
         if (e.message.includes('FOREIGN KEY')) {
@@ -2084,6 +2133,16 @@ router.post('/:id/discard', requirePlaylistWrite, (req, res) => {
   // Same shape as GET /:id: the editor redraws from it (see editorPlaylistPayload).
   res.json(editorPlaylistPayload(db.prepare('SELECT * FROM playlists WHERE id = ?').get(req.params.id)));
 });
+
+// schedules.wall_id exists only once the wall-schedules migration ran (routes/schedules.js
+// wallSchedulesAvailable); read it only then.
+let _scheduleWallCol = null;
+function scheduleWallCol() {
+  if (_scheduleWallCol === null) {
+    _scheduleWallCol = db.prepare('PRAGMA table_info(schedules)').all().some((c) => c.name === 'wall_id') ? 's.wall_id' : 'NULL';
+  }
+  return _scheduleWallCol;
+}
 
 // Delete playlist
 router.delete('/:id', requirePlaylistWrite, (req, res) => {
@@ -2163,6 +2222,34 @@ router.delete('/:id', requirePlaylistWrite, (req, res) => {
       used_by: zoneUsers.map((u) => ({ target_type: u.target_type, target_id: u.target_id, name: u.name })),
     });
   }
+  /*
+   * And refuse a playlist a schedule plays, naming the schedules. schedules.playlist_id is ON DELETE
+   * SET NULL, so the delete used to succeed and leave a schedule on the calendar that does nothing.
+   */
+  const scheduleUsers = db.prepare(`
+    SELECT s.id, s.title, s.device_id, s.group_id, ${scheduleWallCol()} AS wall_id,
+           COALESCE(d.name, g.name, ${scheduleWallCol() === 's.wall_id' ? 'vw.name' : 'NULL'}) AS target_name
+      FROM schedules s
+      LEFT JOIN devices d ON d.id = s.device_id
+      LEFT JOIN device_groups g ON g.id = s.group_id
+      ${scheduleWallCol() === 's.wall_id' ? 'LEFT JOIN video_walls vw ON vw.id = s.wall_id' : ''}
+     WHERE s.playlist_id = ?
+     ORDER BY s.created_at`).all(req.params.id);
+  if (scheduleUsers.length) {
+    const label = (u) => u.title || u.target_name || 'untitled';
+    const shown = scheduleUsers.slice(0, 3).map((u) => `"${label(u)}"`).join(', ');
+    const more = scheduleUsers.length > 3 ? ` and ${scheduleUsers.length - 3} more` : '';
+    return res.status(409).json({
+      error: `This playlist is played by schedule${scheduleUsers.length > 1 ? 's' : ''} ${shown}${more}. `
+        + 'Delete those schedules, or point them at another playlist, first.',
+      code: 'SCHEDULE_IN_USE',
+      used_by: scheduleUsers.map((u) => ({
+        schedule_id: u.id, title: u.title || '',
+        target_type: u.wall_id ? 'wall' : u.group_id ? 'group' : 'device',
+        target_id: u.wall_id || u.group_id || u.device_id, name: u.target_name || null,
+      })),
+    });
+  }
   if (usedBy.length) {
     const shown = usedBy.slice(0, 3).map((n) => `"${n}"`).join(', ');
     const more = usedBy.length > 3 ? ` and ${usedBy.length - 3} more` : '';
@@ -2229,6 +2316,8 @@ router.get('/:id/items', requirePlaylistRead, (req, res) => {
 // evaluator: { days:[0-6], start:"HH:MM", end:"HH:MM"|"24:00", start_date, end_date }.
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// An item's dwell: whole seconds, at most a day (the cap repeat_every_sec has too).
+const MAX_ITEM_DURATION_SEC = 86400;
 function validateBlocks(blocks) {
   if (!Array.isArray(blocks)) return 'blocks must be an array';
   for (const b of blocks) {
@@ -2240,9 +2329,17 @@ function validateBlocks(blocks) {
     // rather than showing in the intended window. Reject it. (start > end is a valid OVERNIGHT window
     // and is allowed; use end=24:00 for "until midnight".)
     if (b.start === b.end) return 'start and end must differ (a zero-length window never plays; for an overnight window make end earlier than start)';
-    for (const k of ['start_date', 'end_date']) if (b[k] != null && !DATE_RE.test(b[k])) return `${k} must be YYYY-MM-DD or null`;
+    for (const k of ['start_date', 'end_date']) if (b[k] != null && (!DATE_RE.test(b[k]) || !isCalendarDate(b[k]))) return `${k} must be a real date, YYYY-MM-DD, or null`;
+    // Like the zero-length window: a block that ends before it starts can never match, so the item
+    // would silently never play.
+    if (b.start_date != null && b.end_date != null && b.end_date < b.start_date) return 'end_date must be on or after start_date';
   }
   return null;
+}
+function isCalendarDate(s) {
+  const [y, m, d] = String(s).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 function itemInPlaylist(itemId, playlistId) {
   return db.prepare('SELECT id FROM playlist_items WHERE id = ? AND playlist_id = ?').get(itemId, playlistId);
@@ -2329,8 +2426,8 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
     // 0 is allowed through here (it is the live "stay until skipped" dwell); resolveItemDuration
     // below coerces a 0 on any NON-live item back to a safe default, so a 0ms advance can never
     // reach finite media. A negative or non-number is still rejected.
-    if (duration_sec !== undefined && duration_sec !== null && (typeof duration_sec !== 'number' || duration_sec < 0)) {
-      return res.status(400).json({ error: 'duration_sec must be a non-negative integer' });
+    if (duration_sec !== undefined && duration_sec !== null && (typeof duration_sec !== 'number' || !Number.isFinite(duration_sec) || duration_sec < 0 || duration_sec > MAX_ITEM_DURATION_SEC)) {
+      return res.status(400).json({ error: `duration_sec must be a non-negative number of seconds, at most ${MAX_ITEM_DURATION_SEC}` });
     }
 
     let content = null;
@@ -2518,8 +2615,10 @@ router.put('/:id/items/:itemId', requirePlaylistWrite, (req, res) => {
     const liveMime = item.content_id && db.prepare('SELECT mime_type FROM content WHERE id = ?').get(item.content_id);
     const liveItem = !!(liveMime && require('../lib/remote-url').LIVE_MIMES.includes(liveMime.mime_type));
     const minDur = liveItem ? 0 : 1;
-    if (typeof duration_sec !== 'number' || duration_sec < minDur) {
-      return res.status(400).json({ error: liveItem ? 'duration_sec must be 0 or a positive integer' : 'duration_sec must be a positive integer' });
+    // Whole seconds, at most a day: 2.5 was stored as is, and 1e9 kept the item up for ever.
+    if (!Number.isInteger(duration_sec) || duration_sec < minDur || duration_sec > MAX_ITEM_DURATION_SEC) {
+      return res.status(400).json({ error: (liveItem ? 'duration_sec must be 0 or a whole number of seconds' : 'duration_sec must be a whole number of seconds from 1')
+        + ` to ${MAX_ITEM_DURATION_SEC}` });
     }
     updates.push('duration_sec = ?');
     values.push(duration_sec);
@@ -2904,7 +3003,7 @@ router.post('/:id/items/selection', requirePlaylistWrite, (req, res) => {
 
     if (action === 'duration') {
       const d = req.body.duration_sec;
-      if (typeof d !== 'number' || d < 1) return res.status(400).json({ error: 'duration_sec must be a positive integer' });
+      if (!Number.isInteger(d) || d < 1 || d > MAX_ITEM_DURATION_SEC) return res.status(400).json({ error: `duration_sec must be a whole number of seconds from 1 to ${MAX_ITEM_DURATION_SEC}` });
       const up = db.prepare("UPDATE playlist_items SET duration_sec = ?, updated_at = strftime('%s','now') WHERE id = ?");
       db.transaction(() => { for (const r of rows) { if (!r.child_playlist_id) up.run(d, r.id); } })();
       markDraft(req.params.id, req, `Set duration on ${rows.length} item(s)`);
@@ -3178,15 +3277,38 @@ router.post('/:id/items/reorder', requirePlaylistWrite, (req, res) => {
   const { order } = req.body;
   if (!Array.isArray(order)) return res.status(400).json({ error: 'order must be an array of item IDs' });
 
-  const updateStmt = db.prepare('UPDATE playlist_items SET sort_order = ? WHERE id = ? AND playlist_id = ?');
-  const transaction = db.transaction(() => {
-    order.forEach((itemId, index) => {
-      updateStmt.run(index, itemId, req.params.id);
+  /*
+   * The list must be exactly this playlist's items, each once. An unknown or partial list used to
+   * answer 200: the listed rows were renumbered from 0 and collided with the others' old sort_order
+   * (the order then fell to SQLite's row order), and the playlist went to draft for nothing.
+   * Item ids are not stable across a Discard (it rebuilds the rows from the published structure,
+   * which carries no ids), so ids that are not this playlist's NOW are a 409 telling the client to
+   * reload, rather than a silent no-op.
+   */
+  const current = db.prepare('SELECT id, sort_order FROM playlist_items WHERE playlist_id = ? ORDER BY sort_order ASC, id ASC').all(req.params.id);
+  const ids = order.map((v) => (typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v)) ? Number(v) : NaN));
+  if (ids.some((n) => !Number.isSafeInteger(n))) return res.status(400).json({ error: 'order must be an array of item IDs (integers)' });
+  if (new Set(ids).size !== ids.length) return res.status(400).json({ error: 'order lists an item more than once' });
+  const currentIds = new Set(current.map((r) => r.id));
+  const unknown = ids.filter((n) => !currentIds.has(n));
+  if (unknown.length) {
+    return res.status(409).json({
+      error: 'Some of these items are no longer in this playlist (it was edited or its draft discarded since it was loaded). Reload it and try again.',
+      code: 'STALE_ITEM_IDS', unknown_ids: unknown, current_ids: current.map((r) => r.id),
     });
-  });
-  transaction();
+  }
+  if (ids.length !== current.length) {
+    const listed = new Set(ids);
+    return res.status(400).json({ error: 'order must list every item of the playlist exactly once', missing_ids: current.filter((r) => !listed.has(r.id)).map((r) => r.id) });
+  }
 
-  markDraft(req.params.id, req, 'Reordered items');
+  // Nothing moved (same order, and no two items share a sort_order): no write, and no draft.
+  const unchanged = current.every((r, i) => r.id === ids[i] && (i === 0 || r.sort_order > current[i - 1].sort_order));
+  if (!unchanged) {
+    const updateStmt = db.prepare('UPDATE playlist_items SET sort_order = ? WHERE id = ? AND playlist_id = ?');
+    db.transaction(() => { ids.forEach((itemId, index) => updateStmt.run(index, itemId, req.params.id)); })();
+    markDraft(req.params.id, req, 'Reordered items');
+  }
 
   const items = db.prepare(`
     SELECT pi.*,

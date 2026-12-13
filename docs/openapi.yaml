@@ -2739,12 +2739,12 @@ components:
           type:
             - string
             - 'null'
-          description: YYYY-MM-DD, or null for no lower bound.
+          description: A real date, YYYY-MM-DD, or null for no lower bound.
         end_date:
           type:
             - string
             - 'null'
-          description: YYYY-MM-DD, or null for no upper bound.
+          description: A real date, YYYY-MM-DD, on or after start_date, or null for no upper bound.
     SmartRules:
       type: object
       description: 'A smart playlist''s rule set: the playlist plays the workspace content that matches.'
@@ -14361,7 +14361,8 @@ paths:
           description: >-
             In use, not deleted: inside another playlist or a layout zone of another playlist (`used_by` lists
             their names), a kiosk's attract playlist (ATTRACT_PLAYLIST_IN_USE), a zone override on screens or
-            groups (ZONE_OVERRIDE_IN_USE, `used_by` names them), or a head office playlist assigned somewhere
+            groups (ZONE_OVERRIDE_IN_USE, `used_by` names them), a schedule's playlist (SCHEDULE_IN_USE,
+            `used_by` lists the schedules and their targets), or a head office playlist assigned somewhere
             (CORPORATE_MANDATED).
           content:
             application/json:
@@ -14552,9 +14553,10 @@ paths:
                 duration_sec:
                   type: integer
                   minimum: 0
+                  maximum: 86400
                   description: >-
                     Omitted: video content uses its own length (rounded up), anything else 10s. 0 is kept only
-                    for live streams.
+                    for live streams. Over 86400 is a 400.
                 play_to_end:
                   type: boolean
                   description: 'YouTube items only; ignored otherwise. Omitted: on for YouTube.'
@@ -14625,7 +14627,8 @@ paths:
                   type: integer
                 duration_sec:
                   type: integer
-                  description: At least 1; 0 is allowed for live streams.
+                  maximum: 86400
+                  description: Whole seconds, 1 to 86400; 0 is allowed for live streams. Anything else is a 400.
                 zone_id:
                   type:
                     - string
@@ -14991,8 +14994,10 @@ paths:
         - playlists
       summary: Reorder playlist items
       description: >-
-        sort_order is set to each id's index in `order`. Ids not in this playlist are ignored. Requires scope:
-        write.
+        sort_order is set to each id's index in `order`, which must list every item of the playlist exactly
+        once. Item ids change when a draft is discarded, so ids that are not this playlist's now are a 409
+        (reload the playlist). An order identical to the current one changes nothing and leaves the
+        playlist's status alone. Requires scope: write.
       x-required-scope: write
       parameters:
         - name: id
@@ -15023,7 +15028,9 @@ paths:
                 items:
                   $ref: '#/components/schemas/PlaylistItem'
         '400':
-          description: order is not an array.
+          description: >-
+            order is not an array of integer ids, lists an id twice, or leaves out some of the playlist's
+            items (`missing_ids`).
           content:
             application/json:
               schema:
@@ -15043,6 +15050,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            STALE_ITEM_IDS: some ids are not items of this playlist now (`unknown_ids`; `current_ids` lists
+            the ones that are), for example after a Discard. Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /playlists/{id}/items/selection:
     post:
       tags:
@@ -15050,7 +15065,7 @@ paths:
       summary: Apply one action to many items
       description: >-
         One transaction over up to 500 items already in the playlist (`ids`), or, for `paste`, up to 500 new
-        items (`items`). Per action: duration (duration_sec, nested rows skipped), play_window (play_from /
+        items (`items`). Per action: duration (duration_sec, whole seconds 1 to 86400, nested rows skipped), play_window (play_from /
         play_until), enabled / log_play / mute (enabled / log_play / muted), fit_mode, schedules (blocks,
         replaces each item's blocks), play_when, weight, play_to_end and transparent_bg (only the items they
         apply to change; the rest are counted in `skipped`), transition (widget_id of a transition widget,
@@ -16559,7 +16574,7 @@ paths:
                 priority:
                   type: integer
                   default: 0
-                  description: Higher wins when schedules overlap.
+                  description: Higher wins when schedules overlap. An integer (or a string of digits); anything else is a 400.
                 color:
                   type: string
                   default: '#3B82F6'
@@ -16583,8 +16598,8 @@ paths:
                         type: integer
         '400':
           description: >-
-            Missing times, no target or more than one, an end before the start, or a time with Z/an offset and
-            no timezone to convert it to.
+            Missing times, no target or more than one, an end before the start, a time with Z/an offset and
+            no timezone to convert it to, an unknown timezone, or a priority that is not an integer.
           content:
             application/json:
               schema:
@@ -16696,16 +16711,19 @@ paths:
                 priority:
                   type: integer
                   default: 0
-                  description: Higher wins when schedules overlap.
+                  description: Higher wins when schedules overlap. An integer (or a string of digits); anything else is a 400.
                 color:
                   type: string
                   default: '#3B82F6'
                   description: Calendar colour.
                 enabled:
-                  type: integer
-                  enum:
-                    - 0
-                    - 1
+                  description: 1 or true runs the schedule, 0 or false pauses it. Anything else is a 400.
+                  oneOf:
+                    - type: integer
+                      enum:
+                        - 0
+                        - 1
+                    - type: boolean
                 timezone:
                   type:
                     - string
@@ -16726,7 +16744,7 @@ paths:
                       approval_pending:
                         type: boolean
         '400':
-          description: No target or more than one, an end before the start, or a time that cannot be converted.
+          description: No target or more than one, an end before the start, a time that cannot be converted, an unknown timezone, or an enabled or priority of the wrong type.
           content:
             application/json:
               schema:
