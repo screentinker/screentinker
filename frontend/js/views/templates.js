@@ -9,6 +9,7 @@ import {
 } from '../lib/template-library-filter.js';
 import { esc, isPlatformAdmin, hydrateAuthImages, canWrite, readOnlyNote } from '../utils.js';
 import { openContentPicker } from './widgets.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * The Templates library (#/templates): templates installed on this server, and the community
@@ -778,7 +779,7 @@ async function openSettingsModal(refresh) {
     }));
     bodyEl.querySelectorAll('[data-cat-remove]').forEach((b) => b.addEventListener('click', async () => {
       const id = b.dataset.catRemove;
-      if (!window.confirm(t('templates.remove_catalog_confirm', { id }))) return;
+      if (!(await confirmDialog({ message: t('templates.remove_catalog_confirm', { id }), danger: true }))) return;
       try { await TAPI(`/templates/catalogs/${encodeURIComponent(id)}`, { method: 'DELETE' }); showToast(t('templates.toast_catalog_removed'), 'success'); draw(); }
       catch (e) { showToast(e.message, 'error'); }
     }));

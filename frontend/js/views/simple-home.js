@@ -45,6 +45,7 @@ import { renderNews } from './simple-news.js';
 import { on, off } from '../socket.js';
 // Member groups: tiles and links for pages this person has hidden are not shown.
 import { pruneHiddenLinks, isPageHidden } from '../lib/hidden-pages.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 const SAMPLE_URL = '/assets/samples/welcome-screen.jpg';
 const ACCEPT = 'image/*,video/*,audio/*';
@@ -635,7 +636,7 @@ async function renderTeam(container) {
       try { await api.cancelWorkspaceInvite(ws.id, b.dataset.cancel); loadPeople(); } catch (err) { showToast(err.message, 'error'); }
     }));
     people.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
-      if (!window.confirm(t('simple.team.remove_confirm', { name: b.dataset.name }))) return;
+      if (!(await confirmDialog({ message: t('simple.team.remove_confirm', { name: b.dataset.name }), danger: true }))) return;
       try { await api.removeWorkspaceMember(ws.id, b.dataset.remove); loadPeople(); } catch (err) { showToast(err.message, 'error'); }
     }));
   }

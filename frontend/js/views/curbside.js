@@ -5,6 +5,7 @@ import { t } from '../i18n.js';
 import { isPrivateHost } from '../components/private-host.js';
 import { openModal } from '../components/corporate-ui.js';
 import { h, renderArrivals } from '../lib/curbside-dom.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 
 /*
  * Curbside pickup (server: routes/curbside.js, lib/curbside/service.js, docs/curbside-pickup.md).
@@ -61,7 +62,7 @@ function ensureStyle() {
 
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); showToast(t('curbside.dash.copied'), 'success'); }
-  catch { window.prompt(t('curbside.dash.copy'), text); }
+  catch { await promptDialog({ label: t('curbside.dash.copy'), value: text, readOnly: true }); }
 }
 
 async function qrSheet(loc) {
@@ -192,8 +193,8 @@ function staffBox(loc, run) {
       h('code', { style: 'font-size:12px;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block', text: `${abs('/curbside-staff')}#…` }),
       h('button', { className: 'btn btn-secondary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.copy'), on: { click: () => copy(abs(loc.staff_path)) } }),
       h('button', { className: 'btn btn-secondary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.open'), on: { click: () => openStaff(loc) } }),
-      h('button', { className: 'btn btn-secondary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.rotate'), on: { click: () => { if (confirm(t('curbside.dash.rotate_confirm'))) run(() => api.post(`/curbside/${loc.id}/staff-link`)); } } }),
-      h('button', { className: 'btn btn-danger btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.revoke'), on: { click: () => { if (confirm(t('curbside.dash.revoke_confirm'))) run(() => api.delete(`/curbside/${loc.id}/staff-link`)); } } }));
+      h('button', { className: 'btn btn-secondary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.rotate'), on: { click: async () => { if (await confirmDialog({ message: t('curbside.dash.rotate_confirm') })) run(() => api.post(`/curbside/${loc.id}/staff-link`)); } } }),
+      h('button', { className: 'btn btn-danger btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.revoke'), on: { click: async () => { if (await confirmDialog({ message: t('curbside.dash.revoke_confirm'), danger: true })) run(() => api.delete(`/curbside/${loc.id}/staff-link`)); } } }));
   } else {
     box.append(
       h('span', { style: 'font-size:13px;color:var(--text-muted)', text: t('curbside.dash.staff_off') }),
@@ -230,9 +231,9 @@ function settingsBox(loc, run, app) {
         } } })),
       h('div', { className: 'cs-row' },
         h('button', { className: 'btn btn-primary btn-sm', attrs: { type: 'button' }, text: t('common.save'), on: { click: save } }),
-        h('button', { className: 'btn btn-secondary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.rotate_customer'), on: { click: () => { if (confirm(t('curbside.dash.rotate_customer_confirm'))) run(() => api.post(`/curbside/${loc.id}/customer-link`)); } } }),
+        h('button', { className: 'btn btn-secondary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.rotate_customer'), on: { click: async () => { if (await confirmDialog({ message: t('curbside.dash.rotate_customer_confirm') })) run(() => api.post(`/curbside/${loc.id}/customer-link`)); } } }),
         h('button', { className: 'btn btn-danger btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.delete'), on: { click: async () => {
-          if (!confirm(t('curbside.dash.delete_confirm', { name: loc.name }))) return;
+          if (!(await confirmDialog({ message: t('curbside.dash.delete_confirm', { name: loc.name }), danger: true }))) return;
           try { await api.delete(`/curbside/${loc.id}`); render(app); } catch (e) { showToast(e.message, 'error'); }
         } } }))));
 }
@@ -264,8 +265,8 @@ function textsBox(loc, run) {
     h('div', { className: 'cs-grid' }, keys.filter((k) => k.startsWith('widget_')).map(row)),
     h('div', { className: 'cs-row' },
       h('button', { className: 'btn btn-primary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.texts_save'), on: { click: save } }),
-      h('button', { className: 'btn btn-secondary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.texts_reset'), on: { click: () => {
-        if (!confirm(t('curbside.dash.texts_reset_confirm'))) return;
+      h('button', { className: 'btn btn-secondary btn-sm', attrs: { type: 'button' }, text: t('curbside.dash.texts_reset'), on: { click: async () => {
+        if (!(await confirmDialog({ message: t('curbside.dash.texts_reset_confirm'), danger: true }))) return;
         for (const k of keys) inputs[k].value = '';
         save();
       } } })));
@@ -350,9 +351,9 @@ async function refresh() {
 }
 
 async function createLocation(app) {
-  const name = prompt(t('curbside.dash.new_name'), t('curbside.dash.new_default'));
+  const name = await promptDialog({ label: t('curbside.dash.new_name'), value: t('curbside.dash.new_default') });
   if (name === null) return;
-  const spots = prompt(t('curbside.dash.new_spots'), '10');
+  const spots = await promptDialog({ label: t('curbside.dash.new_spots'), value: '10' });
   if (spots === null) return;
   const s = spots.trim();
   const body = { name: name.trim() || t('curbside.dash.new_default'), timezone: browserTimezone() };

@@ -2,6 +2,7 @@ import { t, tn } from '../i18n.js';
 import { api } from '../api.js';
 import { showToast } from './toast.js';
 import { esc } from '../utils.js';
+import { confirmDialog } from './library/dialog.js';
 
 /*
  * Member groups that hide dashboard pages (server lib/page-access.js, routes/member-groups.js,
@@ -89,7 +90,7 @@ export async function renderMemberGroups(el) {
   }));
   el.querySelectorAll('[data-mg-del]').forEach((b) => b.addEventListener('click', async () => {
     const g = data.groups.find((x) => x.id === b.getAttribute('data-mg-del'));
-    if (!g || !confirm(t('member_groups.confirm_delete', { name: g.name }))) return;
+    if (!g || !(await confirmDialog({ message: t('member_groups.confirm_delete', { name: g.name }), danger: true }))) return;
     try {
       await api.deleteMemberGroup(g.id);
       showToast(t('member_groups.toast.deleted'), 'success');

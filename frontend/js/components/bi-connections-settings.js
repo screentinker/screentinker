@@ -11,6 +11,7 @@ import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 const BASE = '/bi-connections';
 
@@ -117,10 +118,10 @@ export async function mountBiConnections(host) {
       } else box.style.display = 'none';
     }));
     list.querySelectorAll('[data-bi-del]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm(t('bi.confirm_delete'))) return;
+      if (!(await confirmDialog({ message: t('bi.confirm_delete'), danger: true }))) return;
       try { await api.delete(`${BASE}/${b.dataset.biDel}`); }
       catch (err) {
-        if (err.status !== 409 || !confirm(`${err.message}\n\n${t('bi.confirm_delete_in_use')}`)) { if (err.status !== 409) showToast(err.message, 'error'); return; }
+        if (err.status !== 409 || !(await confirmDialog({ message: `${err.message}\n\n${t('bi.confirm_delete_in_use')}`, danger: true }))) { if (err.status !== 409) showToast(err.message, 'error'); return; }
         try { await api.delete(`${BASE}/${b.dataset.biDel}?force=1`); } catch (e2) { showToast(e2.message, 'error'); return; }
       }
       showToast(t('bi.removed'), 'success');

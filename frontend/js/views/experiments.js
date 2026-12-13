@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc } from '../utils.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Experiments (server: lib/experiments, docs/experiments.md): A/B tests of what one playlist slot
@@ -389,23 +390,23 @@ async function renderDetail(app, id) {
 
   const act = (sel, fn) => { const el = box.querySelector(sel); if (el) el.addEventListener('click', async () => { el.disabled = true; try { await fn(); } catch (e) { showToast(e.message, 'error'); } finally { el.disabled = false; } }); };
   act('#expStart', async () => {
-    if (!confirm(t('exp.confirm_start'))) return;
+    if (!(await confirmDialog({ message: t('exp.confirm_start') }))) return;
     await api.post(`/experiments/${encodeURIComponent(exp.id)}/start`, {});
     showToast(t('exp.started'), 'success'); renderDetail(app, exp.id);
   });
   act('#expStop', async () => {
-    if (!confirm(t('exp.confirm_stop'))) return;
+    if (!(await confirmDialog({ message: t('exp.confirm_stop') }))) return;
     await api.post(`/experiments/${encodeURIComponent(exp.id)}/stop`, {});
     showToast(t('exp.stopped'), 'success'); renderDetail(app, exp.id);
   });
   act('#expRollout', async () => {
     const k = Number(box.querySelector('#expWinner').value);
-    if (!confirm(t('exp.confirm_rollout', { v: `${exp.variants[k].label} · ${exp.variants[k].name}` }))) return;
+    if (!(await confirmDialog({ message: t('exp.confirm_rollout', { v: `${exp.variants[k].label} · ${exp.variants[k].name}` }) }))) return;
     await api.post(`/experiments/${encodeURIComponent(exp.id)}/rollout`, { variant: k });
     showToast(t('exp.rolled_out'), 'success'); renderDetail(app, exp.id);
   });
   act('#expDelete', async () => {
-    if (!confirm(t('exp.confirm_delete', { name: exp.name }))) return;
+    if (!(await confirmDialog({ message: t('exp.confirm_delete', { name: exp.name }), danger: true }))) return;
     await api.delete(`/experiments/${encodeURIComponent(exp.id)}`);
     location.hash = '#/experiments';
   });

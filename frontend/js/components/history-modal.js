@@ -6,6 +6,7 @@ import { api, fetchRevisionRender, fetchRevisionFileUrl } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from '../components/toast.js';
 import { setPreviewSrcdoc } from './frame-asset-bridge.js';
+import { confirmDialog } from './library/dialog.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const when = (sec) => sec ? new Date(sec * 1000).toLocaleString() : '';
@@ -128,7 +129,7 @@ export async function openHistoryModal(type, id, { name = '', onChanged } = {}) 
     }
     const r = e.target.closest('[data-restore]');
     if (r) {
-      if (!confirm(t('history.restore_confirm', { n: r.dataset.revno }))) return;
+      if (!(await confirmDialog({ message: t('history.restore_confirm', { n: r.dataset.revno }) }))) return;
       try {
         const out = await api.restoreRevision(type, id, r.dataset.restore);
         showToast(t('history.restored_toast', { n: r.dataset.revno }), 'success');

@@ -10,6 +10,7 @@ import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 export async function mountRoomSettings(host) {
   if (!host) return;
@@ -139,7 +140,7 @@ export async function mountRoomSettings(host) {
           return;
         }
         if (act === 'delete') {
-          if (!confirm(t('rooms.confirm_delete'))) return;
+          if (!(await confirmDialog({ message: t('rooms.confirm_delete'), danger: true }))) return;
           try { await api.delete(`/rooms/connections/${id}`); showToast(t('rooms.removed'), 'success'); await reload(); }
           catch (err) { showToast(err.message, 'error'); }
           return;

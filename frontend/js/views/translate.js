@@ -16,6 +16,7 @@ import { t, tn } from '../i18n.js';
 import { esc } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { getPrivateAiStatus, privateBadge, notConfiguredHtml, wireOpenSettings } from '../components/private-ai.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 const COMMON_LANGS = ['en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'pl', 'uk', 'ro', 'tr', 'ar', 'ur', 'hi', 'bn', 'pa', 'zh', 'ja', 'ko', 'vi', 'cy', 'ga', 'so', 'ti'];
 const NOTE_KEYS = { kept_original: 'translate.note.kept_original', numbers_changed: 'translate.note.numbers_changed', lines_changed: 'translate.note.lines_changed' };
@@ -178,7 +179,7 @@ export async function render(container, hash = window.location.hash || '') {
         } catch (err) { status.textContent = (err && err.message) || t('translate.failed'); }
       });
       sec.querySelector('[data-delete]')?.addEventListener('click', async () => {
-        if (!confirm(t('translate.delete_confirm', { lang: langLabel(x.lang) }))) return;   // eslint-disable-line no-alert
+        if (!(await confirmDialog({ message: t('translate.delete_confirm', { lang: langLabel(x.lang) }), danger: true }))) return;
         try { await api.aiTranslationDelete(x.id); drawReview(id); refresh(); }
         catch (err) { status.textContent = (err && err.message) || t('translate.failed'); }
       });

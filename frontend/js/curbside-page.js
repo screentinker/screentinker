@@ -15,6 +15,7 @@
  */
 import { t } from './i18n.js';
 import { h, fillText } from './lib/curbside-dom.js';
+import { confirmDialog } from './components/library/dialog.js';
 
 const API = '/api/public/curbside/c/';
 const POLL_MS = 4000;
@@ -151,7 +152,7 @@ async function checkIn(ev) {
 }
 
 async function cancel() {
-  if (busy || !confirm(t('curbside.pub.cancel_confirm'))) return;
+  if (busy || !(await confirmDialog({ message: t('curbside.pub.cancel_confirm') }))) return;
   busy = true; paint();
   try {
     const r = await call('POST', '/cancel', {});

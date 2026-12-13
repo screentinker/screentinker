@@ -16,6 +16,7 @@ import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 // Literal keys (the i18n-keys-exist test reads them).
 const ROLE_LABEL = {
@@ -177,7 +178,7 @@ export async function mountScimSettings(host, orgId) {
       reload();
     });
     host.querySelectorAll('[data-scim-revoke]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm(t('scim.confirm_revoke'))) return;
+      if (!(await confirmDialog({ message: t('scim.confirm_revoke'), danger: true }))) return;
       try { await api.delete(`${base}/tokens/${encodeURIComponent(b.dataset.scimRevoke)}`); } catch (err) { showToast(err.message, 'error'); return; }
       freshToken = null;
       reload();
@@ -197,7 +198,7 @@ export async function mountScimSettings(host, orgId) {
       try { await reload(await api.post(`${base}/mappings`, { group_id: gid, workspace_id: ws, role })); } catch (err) { showToast(err.message, 'error'); }
     }));
     host.querySelectorAll('[data-scim-unmap]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm(t('scim.confirm_unmap'))) return;
+      if (!(await confirmDialog({ message: t('scim.confirm_unmap'), danger: true }))) return;
       try { await reload(await api.delete(`${base}/mappings/${encodeURIComponent(b.dataset.scimUnmap)}`)); } catch (err) { showToast(err.message, 'error'); }
     }));
     q('[data-scim="users-box"]').addEventListener('toggle', async (e) => {

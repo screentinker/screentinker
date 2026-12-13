@@ -34,6 +34,23 @@
   .order b { color:var(--text); font-size:22px; }
   .note { margin-top:18px; font-size:13px; color:var(--muted); text-align:center; }
   [hidden] { display:none !important; }
+  /* The app's dialog (js/components/library/dialog.js), styled for this page: it has no library.css. */
+  .lib-dialog-backdrop { position:fixed; inset:0; z-index:1100; display:grid; place-items:center; padding:16px; background:rgba(2,6,23,.66); }
+  .lib-dialog { display:flex; flex-direction:column; width:100%; max-width:460px; max-height:calc(100vh - 32px); background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:16px; box-shadow:0 10px 40px rgba(0,0,0,.35); outline:none; font-size:16px; }
+  .lib-dialog-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px 12px 4px 22px; }
+  .lib-dialog-title { margin:0; font-size:18px; font-weight:700; }
+  .lib-dialog .lib-icon-btn { width:40px; min-height:40px; height:40px; margin:0; padding:0; display:grid; place-items:center; background:transparent; color:var(--muted); border:0; border-radius:10px; }
+  .lib-dialog-body { display:flex; flex-direction:column; gap:14px; padding:8px 22px 22px; overflow:auto; }
+  .lib-dialog-message { margin:0; white-space:pre-line; overflow-wrap:anywhere; line-height:1.5; }
+  .lib-field { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .lib-field-err { font-size:14px; color:var(--danger); }
+  .lib-field-err:empty { display:none; }
+  .lib-dialog .input { width:100%; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); }
+  .lib-dialog-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-top:4px; }
+  .lib-dialog .btn { width:auto; min-height:44px; margin:0; padding:10px 18px; font:inherit; font-size:16px; font-weight:700; border-radius:10px; border:1px solid transparent; cursor:pointer; }
+  .lib-dialog .btn-primary { background:var(--accent); color:#fff; }
+  .lib-dialog .btn-secondary { background:transparent; color:var(--text); border-color:var(--border); }
+  .lib-dialog .btn-danger { background:var(--danger); color:#fff; }
 </style>
 </head>
 <body>

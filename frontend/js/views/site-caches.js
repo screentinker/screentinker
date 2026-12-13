@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * 3.0 Site caches (server: lib/site-cache, docs/site-cache.md). A box on a site's LAN downloads the
@@ -103,12 +104,12 @@ export async function render(app) {
     el.querySelector('[data-act="edit"]').addEventListener('click', () => openForm(app, c));
     el.querySelector('[data-act="assign"]').addEventListener('click', () => openAssign(app, c));
     el.querySelector('[data-act="rotate"]').addEventListener('click', async () => {
-      if (!confirm(t('sitecache.confirm_rotate', { name: c.name }))) return;
+      if (!(await confirmDialog({ message: t('sitecache.confirm_rotate', { name: c.name }) }))) return;
       try { const r = await api.post(`/site-caches/${c.id}/rotate-token`, {}); showSetup(app, r); }
       catch (e) { showToast((e && e.message) || t('common.error'), 'error'); }
     });
     el.querySelector('[data-act="del"]').addEventListener('click', async () => {
-      if (!confirm(t('sitecache.confirm_delete', { name: c.name }))) return;
+      if (!(await confirmDialog({ message: t('sitecache.confirm_delete', { name: c.name }), danger: true }))) return;
       try { await api.delete(`/site-caches/${c.id}`); showToast(t('sitecache.deleted'), 'success'); render(app); }
       catch (e) { showToast((e && e.message) || t('common.error'), 'error'); }
     });
