@@ -65,11 +65,14 @@ const pad = (n) => String(n).padStart(2, '0');
 // The wire format the API stores: a LOCAL 'YYYY-MM-DDTHH:MM:00'. Deliberately not toISOString(),
 // which converts to UTC and would shift every schedule by the browser's offset — the same class of
 // bug as storing a schedule in the wrong zone.
+//
+// Pure date arithmetic (QA time-4): the stamp is wall clock in the SCREEN's zone, so the browser's
+// DST must not touch it. setMinutes() on the browser's spring-forward day turned 02:30 into 03:30,
+// and an edit resaved the schedule an hour late. Minutes past 24:00 roll onto the next date.
 export function toLocalStamp(date, minutes) {
-  const d = new Date(date.getTime());
-  d.setHours(0, 0, 0, 0);
-  d.setMinutes(minutes);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
+  const days = Math.floor(minutes / DAY_MIN), rem = minutes - days * DAY_MIN;
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate() + days));
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(Math.floor(rem / 60))}:${pad(rem % 60)}:00`;
 }
 
 export function formatRange(startMin, endMin) {

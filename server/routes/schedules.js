@@ -194,6 +194,18 @@ function workspaceTz(workspaceId) {
  */
 const OFFSET_STAMP_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}:?\d{2})$/i;
 const WALL_CLOCK_FORMAT = '"YYYY-MM-DDTHH:MM" (the screen\'s local time, no Z or offset)';
+const { normalizeWallClock } = require('../lib/schedule-stamp');
+/*
+ * QA time-2: a start_time / end_time the engine cannot compare is a 400 naming the field, not a 201
+ * that never runs. Accepted: wall clock (lib/schedule-stamp normalizeWallClock, stored as
+ * "YYYY-MM-DDTHH:MM") or a time with Z or an offset (converted by wallClockTimes). Returns the
+ * error body or null.
+ */
+function badStampField(body, f) {
+  const v = body[f];
+  if (typeof v === 'string' && (OFFSET_STAMP_RE.test(v.trim()) || normalizeWallClock(v))) return null;
+  return { error: `${f} must be ${WALL_CLOCK_FORMAT}, a real date and a time below 24:00.`, field: f };
+}
 function wallClockTimes(body, tz) {
   const values = {};
   for (const f of ['start_time', 'end_time']) {
@@ -444,6 +456,10 @@ router.post('/', (req, res) => {
   if (!start_time || !end_time) {
     return res.status(400).json({ error: 'start_time and end_time required' });
   }
+  for (const f of ['start_time', 'end_time']) {
+    const bad = badStampField(req.body, f);
+    if (bad) return res.status(400).json(bad);
+  }
   const targets = [device_id, group_id, wall_id].filter(Boolean).length;
   if (targets > 1) {
     return res.status(400).json({ error: 'A schedule applies to one screen, one group OR one video wall — set only one of device_id, group_id, wall_id.' });
@@ -497,10 +513,11 @@ router.post('/', (req, res) => {
   const scheduleTz = timezone || targetTz || workspaceTz(targetWorkspaceId);
   const wc = wallClockTimes(req.body, scheduleTz);
   if (wc.error) return res.status(400).json({ error: wc.error });
-  const startTime = wc.values.start_time || start_time;
-  const win = oneOffWindow(startTime, wc.values.end_time || end_time, recurrence);
+  const startTime = wc.values.start_time || normalizeWallClock(start_time);
+  const endWall = wc.values.end_time || normalizeWallClock(end_time);
+  const win = oneOffWindow(startTime, endWall, recurrence);
   if (win.error) return res.status(400).json({ error: win.error });
-  const endTime = win.end || wc.values.end_time || end_time;
+  const endTime = win.end || endWall;
 
   /*
    * ⚠️ CORPORATE: a screen head office's playlist plays on would never show this schedule — the
@@ -666,6 +683,11 @@ router.put('/:id', requireScheduleWrite, (req, res) => {
   if (tzErr) return res.status(400).json({ error: tzErr });
   // A zone sent pins the schedule to it; null / '' / 'UTC' sent unpins it (the screen's clock again).
   // Not sent: as it was.
+  for (const f of ['start_time', 'end_time']) {
+    if (req.body[f] === undefined) continue;
+    const bad = badStampField(req.body, f);
+    if (bad) return res.status(400).json(bad);
+  }
   const tzSent = req.body.timezone !== undefined;
   const pinnedTz = tzSent ? explicitScheduleTimezone(req.body.timezone)
     : (schedule.timezone_explicit && explicitScheduleTimezone(schedule.timezone)) || null;
@@ -682,6 +704,10 @@ router.put('/:id', requireScheduleWrite, (req, res) => {
     const wc = wallClockTimes(req.body, tz);
     if (wc.error) return res.status(400).json({ error: wc.error });
     Object.assign(req.body, wc.values);
+  }
+  // Wall clock is stored in the one form the engine compares (a converted value already is).
+  for (const f of ['start_time', 'end_time']) {
+    if (req.body[f] !== undefined) req.body[f] = normalizeWallClock(req.body[f]) || req.body[f];
   }
 
   // Only when this edit changes the times or the repeat: an unrelated edit (a colour, a title) must
@@ -768,14 +794,36 @@ router.delete('/:id', requireScheduleWrite, (req, res) => {
 });
 
 // Helper: expand a schedule with recurrence into individual events for a date range
+/*
+ * ⚠️ WALL CLOCK, NOT INSTANTS (QA time-3, time-4). start_time / end_time are wall clock in the
+ * schedule's effective zone (the screen's, or its pinned one), and the engine compares them as
+ * "YYYY-MM-DDTHH:MM" strings (services/scheduler.js, lib/schedule-recurrence.js). This used to
+ * build Dates in the SERVER's zone and add the schedule's length in milliseconds, so on a DST day an
+ * overnight occurrence was drawn an hour long or short, and a start in the spring-forward gap was
+ * pushed an hour late by Date, while the screen did what the wall clock said. Occurrences are now
+ * date strings plus the stored times of day: the end is the end time on the same date, or on the
+ * next one when it is at or before the start (the engine's occurrenceAnchor rule), never start plus
+ * a duration. The range is read as wall clock too.
+ *
+ * The walk also starts one day BEFORE the window: an overnight occurrence that began the evening
+ * before the first visible day still runs into it, and was never drawn (the 00:00-06:00 part of a
+ * 22:00-06:00 schedule on the first day of every week, day and month view).
+ */
+const CAL_STAMP_RE = /^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2})/;
+const calDay = (date, n) => {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + n));
+  return { date: t.toISOString().slice(0, 10), y: t.getUTCFullYear(), mo: t.getUTCMonth() + 1, day: t.getUTCDate(), dow: t.getUTCDay() };
+};
 function expandSchedule(schedule, rangeStart, rangeEnd) {
   const events = [];
-  const start = new Date(schedule.start_time);
-  const end = new Date(schedule.end_time);
-  const durationMs = end - start;
+  const s = CAL_STAMP_RE.exec(String(schedule.start_time || '').trim());
+  const e = CAL_STAMP_RE.exec(String(schedule.end_time || '').trim());
+  const rangeFrom = localDateTime(rangeStart).slice(0, 16), rangeTo = localDateTime(rangeEnd).slice(0, 16);
 
   if (!schedule.recurrence) {
-    if (end >= rangeStart && start <= rangeEnd) {
+    // Compared as the engine compares them; a value it cannot read is never active, so not drawn.
+    if (s && e && `${e[1]}T${e[2]}` >= rangeFrom && `${s[1]}T${s[2]}` <= rangeTo) {
       events.push({ ...schedule, instance_start: schedule.start_time, instance_end: schedule.end_time });
     }
     return events;
@@ -786,65 +834,44 @@ function expandSchedule(schedule, rangeStart, rangeEnd) {
     events.push({ ...schedule, instance_start: schedule.start_time, instance_end: schedule.end_time });
     return events;
   }
-
-  // recurrence_end is a calendar DATE ('2026-09-05' from the date picker) and the engine treats it
-  // as INCLUSIVE, string-compared on the first ten characters. new Date('2026-09-05') is UTC
-  // midnight, which on any server west of Greenwich is the evening of the 4th, so the last day of
-  // every series vanished from the calendar while the panel still played it. Parse it as a local
-  // date and run it to the end of that day, so the drawing matches the engine.
-  let recEnd = rangeEnd;
-  if (schedule.recurrence_end) {
-    const d = parseCalendarDate(String(schedule.recurrence_end).slice(0, 10));
-    if (!Number.isNaN(d.getTime())) { d.setHours(23, 59, 59, 999); recEnd = d; }
-  }
+  if (!s || !e) return events;
 
   // Walk DAY BY DAY across the visible range and draw every day the rule actually fires.
   //
   // The old loop stepped by the recurrence unit from the schedule's original start, which got both
   // of the common presets wrong:
   //   - WEEKLY advanced a whole week at a time, so dayOfWeek never changed and a
-  //     FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR rule matched only its start day — one event a week, or
+  //     FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR rule matched only its start day: one event a week, or
   //     none at all if it had been created on a weekend.
   //   - Starting from the original start with a 366-iteration cap meant a schedule begun more than
   //     a year ago never reached the current week, so it drew nothing whatsoever.
-  // The engine meanwhile evaluates day-of-week directly, so it ran Mon-Fri regardless. The calendar
-  // is the operator's only view of what is scheduled, and it disagreed with reality in both
-  // directions. Iterating the range instead means the drawing follows the same rule the engine
-  // applies, and the cost is bounded by the window being displayed rather than by history.
-  const dayMs = 24 * 60 * 60 * 1000;
-  const startTimeOfDay = { h: start.getHours(), m: start.getMinutes(), s: start.getSeconds() };
+  // Iterating the range instead means the drawing follows the same rule the engine applies, and
+  // the cost is bounded by the window being displayed rather than by history.
+  const startDate = s[1], startHM = s[2], endHM = e[2];
+  const startStamp = `${s[1]}T${s[2]}`, endStamp = `${e[1]}T${e[2]}`;
+  // The engine's rule (lib/schedule-recurrence.js occurrenceAnchor): an end at or before the start
+  // time of day ends on the next day; equal times are a full day only when the stored end is later.
+  const endDays = endHM < startHM || (endHM === startHM && endStamp > startStamp) ? 1 : 0;
 
-  // First candidate day: the later of the schedule's start and the window's start.
-  let cursor = new Date(Math.max(start.getTime(), rangeStart.getTime()));
-  cursor.setHours(startTimeOfDay.h, startTimeOfDay.m, startTimeOfDay.s, 0);
-  if (cursor.getTime() + durationMs < rangeStart.getTime()) cursor = new Date(cursor.getTime() + dayMs);
+  // recurrence_end is a calendar DATE and INCLUSIVE, string-compared on its first ten characters,
+  // as the engine does.
+  let lastDate = rangeTo.slice(0, 10);
+  const recEnd = /^\d{4}-\d{2}-\d{2}/.exec(String(schedule.recurrence_end || ''));
+  if (recEnd && recEnd[0] < lastDate) lastDate = recEnd[0];
 
-  const lastDay = new Date(Math.min(rangeEnd.getTime(), recEnd.getTime()));
   const { fires: recurrenceFires, startDate: recurrenceStartDate } = require('../lib/schedule-recurrence');
-  const firstParts = recurrenceStartDate(String(schedule.start_time || '').slice(0, 10));
+  const firstParts = recurrenceStartDate(startDate);
+  const known = ['DAILY', 'WEEKLY', 'MONTHLY'].includes(rule.freq);
 
-  while (cursor <= lastDay) {
-    const instanceEnd = new Date(cursor.getTime() + durationMs);
-    let fires = false;
-    if (['DAILY', 'WEEKLY', 'MONTHLY'].includes(rule.freq) && firstParts) {
-      // The engine's own rule (lib/schedule-recurrence.js), on the cursor's calendar date. This
-      // drew every Monday for FREQ=WEEKLY;BYDAY=MO;INTERVAL=2 (and every month for a monthly
-      // INTERVAL) while the panel played every other one.
-      fires = recurrenceFires(rule, {
-        y: cursor.getFullYear(), mo: cursor.getMonth() + 1, day: cursor.getDate(), dow: cursor.getDay(), min: 0,
-      }, firstParts);
-    } else {
-      fires = !['DAILY', 'WEEKLY', 'MONTHLY'].includes(rule.freq);
-    }
-    if (fires && (cursor >= rangeStart || instanceEnd >= rangeStart)) {
-      events.push({
-        ...schedule,
-        instance_start: localDateTime(cursor),
-        instance_end: localDateTime(instanceEnd),
-      });
-    }
-    cursor = new Date(cursor.getTime() + dayMs);
-    cursor.setHours(startTimeOfDay.h, startTimeOfDay.m, startTimeOfDay.s, 0);   // DST-safe re-anchor
+  let cur = calDay(startDate > rangeFrom.slice(0, 10) ? startDate : rangeFrom.slice(0, 10), -1);
+  for (let guard = 0; cur.date <= lastDate && guard < 400; guard++, cur = calDay(cur.date, 1)) {
+    if (cur.date < startDate) continue;
+    const fires = known ? !!firstParts && recurrenceFires(rule, { y: cur.y, mo: cur.mo, day: cur.day, dow: cur.dow, min: 0 }, firstParts) : true;
+    if (!fires) continue;
+    const instStart = `${cur.date}T${startHM}`;
+    const instEnd = `${endDays ? calDay(cur.date, endDays).date : cur.date}T${endHM}`;
+    if (instEnd < rangeFrom || instStart > rangeTo) continue;
+    events.push({ ...schedule, instance_start: `${instStart}:00`, instance_end: `${instEnd}:00` });
   }
 
   return events;

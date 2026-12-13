@@ -38,7 +38,11 @@ function utcCandidatesForLocal(clock, y, mo, day, min) {
   if (!clock || typeof clock.offsetAt !== 'function') return [];
   const naive = Date.UTC(y, mo - 1, day, Math.floor(min / 60), min % 60);
   const candidates = new Set();
-  for (const delta of [-12, -3, 0, 3, 12]) {
+  // The probes must reach both sides of any transition near the real instant, which is naive minus
+  // an offset anywhere from -12 h to +14 h (+13:45 Chatham). At [-12..12] a zone east of UTC+12
+  // had every probe after its fall-back, so the occurrence before it had no edge (QA time-5).
+  // Only one probe on each side is needed: no zone has two transitions within 30 hours.
+  for (const delta of [-15, -12, -3, 0, 3, 12, 15]) {
     const probe = naive + delta * 60 * MINUTE_MS;
     const candidate = naive - clock.offsetAt(probe);
     if (sameLocal(clock(candidate), y, mo, day, min)) candidates.add(candidate);
