@@ -70,4 +70,7 @@ function verify(req, now = Date.now()) {
   return ip;
 }
 
-module.exports = { HEADER, MAX_AGE_MS, sign, verify, isLoopback };
+/** True for a syntactically valid IPv4/IPv6 address (no lookups; used to vet stored addresses). */
+function isIp(v) { return typeof v === 'string' && net.isIP(v) !== 0; }
+
+module.exports = { HEADER, MAX_AGE_MS, sign, verify, isLoopback, isIp };

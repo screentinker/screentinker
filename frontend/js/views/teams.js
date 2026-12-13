@@ -71,7 +71,7 @@ async function renderList(container) {
 
     list.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px">
       ${teams.map(team => `
-        <div class="content-item" style="cursor:pointer" onclick="window.location.hash='#/team/${team.id}'">
+        <div class="content-item" style="cursor:pointer" data-href="#/team/${esc(team.id)}">
           <div style="padding:20px">
             <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
               <div style="width:40px;height:40px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;color:white">${esc(team.name[0].toUpperCase())}</div>
@@ -84,6 +84,7 @@ async function renderList(container) {
         </div>
       `).join('')}
     </div>`;
+    list.querySelectorAll('[data-href]').forEach((el) => el.addEventListener('click', () => { window.location.hash = el.dataset.href; }));
   } catch (err) { showToast(err.message, 'error'); }
 }
 

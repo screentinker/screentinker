@@ -1299,6 +1299,7 @@ describe('Embedded Device Liveness & Telemetry Ingestion', () => {
     const req = {
       headers: {},
       socket: { remoteAddress: '192.168.1.50' },
+      device: { id: devId },
     };
     const clientIp = touchDeviceHeartbeat({ id: devId }, req);
     assert.equal(clientIp, '192.168.1.50');
@@ -1307,6 +1308,32 @@ describe('Embedded Device Liveness & Telemetry Ingestion', () => {
     assert.equal(dev.status, 'online');
     assert.ok(dev.last_heartbeat > 0);
     assert.equal(dev.ip_address, '192.168.1.50');
+  });
+
+  test('touchDeviceHeartbeat stores the trusted client IP, never a raw X-Forwarded-For', () => {
+    db.prepare("UPDATE devices SET ip_address = '192.168.1.50' WHERE id = ?").run(devId);
+    // Express has already applied 'trust proxy' to req.ip; the header is what the client wrote.
+    const ip = touchDeviceHeartbeat({ id: devId }, {
+      headers: { 'x-forwarded-for': '<img src=x onerror=alert(1)>, 203.0.113.5' },
+      ip: '198.51.100.7', socket: { remoteAddress: '198.51.100.7' }, device: { id: devId },
+    });
+    assert.equal(ip, '198.51.100.7');
+    assert.equal(db.prepare('SELECT ip_address FROM devices WHERE id = ?').get(devId).ip_address, '198.51.100.7');
+  });
+
+  test('touchDeviceHeartbeat keeps only a syntactically valid IP', () => {
+    db.prepare("UPDATE devices SET ip_address = '192.168.1.50' WHERE id = ?").run(devId);
+    const ip = touchDeviceHeartbeat({ id: devId }, {
+      headers: {}, ip: '<b>x</b>', socket: { remoteAddress: '<b>x</b>' }, device: { id: devId },
+    });
+    assert.equal(ip, '');
+    assert.equal(db.prepare('SELECT ip_address FROM devices WHERE id = ?').get(devId).ip_address, '192.168.1.50');
+  });
+
+  test('touchDeviceHeartbeat leaves ip_address alone on the API-token path (no req.device)', () => {
+    db.prepare("UPDATE devices SET ip_address = '192.168.1.50' WHERE id = ?").run(devId);
+    touchDeviceHeartbeat({ id: devId }, { headers: {}, ip: '127.0.0.1', socket: { remoteAddress: '127.0.0.1' } });
+    assert.equal(db.prepare('SELECT ip_address FROM devices WHERE id = ?').get(devId).ip_address, '192.168.1.50');
   });
 
   test('touchDeviceHeartbeat records battery, RSSI, and app_version', () => {

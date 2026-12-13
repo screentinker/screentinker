@@ -146,8 +146,10 @@ const helmet = require('helmet');
 // skip the CSP layer below via path-based opt-out.
 //
 // scriptSrc 'self' blocks <script> injection (the primary XSS vector) and external
-// JS. scriptSrcAttr 'unsafe-inline' allows existing onclick/onchange handlers on
-// dashboard buttons — TODO: refactor these to addEventListener and tighten further.
+// JS. scriptSrcAttr 'none' refuses every inline event handler attribute (onclick=,
+// onerror=, ...), so markup injected through a name or a device field cannot run script.
+// The pages under this policy bind their handlers with addEventListener; a test
+// (inline-handlers-under-dashboard-csp.test.js) fails if an inline handler comes back.
 // styleSrcAttr 'unsafe-inline' is required because the views use inline style="..."
 // attributes extensively for layout.
 const DASHBOARD_CSP = {
@@ -162,7 +164,7 @@ const DASHBOARD_CSP = {
     // not 'unsafe-eval' and does not admit eval()/new Function(). The worker and the .wasm files
     // are same-origin under /vendor/pdfjs/, so 'self' already covers loading them.
     scriptSrc: ["'self'", "'wasm-unsafe-eval'", 'https://static.cloudflareinsights.com'],
-    scriptSrcAttr: ["'unsafe-inline'"],
+    scriptSrcAttr: ["'none'"],
     styleSrc: ["'self'", "'unsafe-inline'"],
     styleSrcAttr: ["'unsafe-inline'"],
     imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
@@ -4152,7 +4154,8 @@ app.get('/webos/com.lg.app.signage.ipk', (req, res) => sendIpk(res, ipkCache.get
 app.get(['/webos', '/webos/'], (req, res) => {
   const ipk = ipkCache.get();
   const local = ipkCache.getLocal();
-  const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+  // Escaped: with APP_URL unset the address comes from the Host header, which this page prints.
+  const base = escapeHtmlText(process.env.APP_URL || `${req.protocol}://${req.get('host')}`);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send('<!DOCTYPE html><html><head><meta charset="utf-8"><title>ScreenTinker on LG webOS Signage</title>'
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -4193,7 +4196,8 @@ app.get(['/webos', '/webos/'], (req, res) => {
 // Human-facing landing (a panel appends /sssp_config.xml itself, so it never lands here).
 app.get(['/tizen', '/tizen/'], (req, res) => {
   const wgt = wgtCache.get();
-  const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+  // Escaped: with APP_URL unset the address comes from the Host header, which this page prints.
+  const base = escapeHtmlText(process.env.APP_URL || `${req.protocol}://${req.get('host')}`);
   const ready = wgt.exists;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send('<!DOCTYPE html><html><head><meta charset="utf-8"><title>ScreenTinker on Samsung (Tizen)</title>'

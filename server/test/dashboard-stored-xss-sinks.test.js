@@ -5,8 +5,9 @@
  * refused must not be reported as a success.
  *
  * ⚠️ EVERY SINK HERE WAS STORED XSS INTO THE DASHBOARD ORIGIN, where the session JWT sits in
- * localStorage. The CSP does not save us: server.js sets scriptSrcAttr 'unsafe-inline', so an
- * `<img src=x onerror=…>` or an attribute break-out `x" onmouseover=…` runs. Each value came from
+ * localStorage. When these were found the CSP did not save us: server.js set scriptSrcAttr
+ * 'unsafe-inline', so an `<img src=x onerror=…>` or an attribute break-out `x" onmouseover=…` ran.
+ * It is 'none' now, and escaping is still the fix: the CSP is the second line, not the first. Each value came from
  * somebody with LESS privilege than the person who ends up looking at it:
  *
  *   - Reports (audit F08): content_name is whatever a PLAYER sends in play-event; device_name is

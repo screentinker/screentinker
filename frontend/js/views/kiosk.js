@@ -66,7 +66,7 @@ async function renderList(container) {
       return;
     }
     grid.innerHTML = pages.map(p => `
-      <div class="content-item" style="cursor:pointer" onclick="window.location.hash='#/kiosk/${p.id}'">
+      <div class="content-item" style="cursor:pointer" data-href="#/kiosk/${esc(p.id)}">
         <div class="content-item-preview" style="display:flex;align-items:center;justify-content:center;background:var(--bg-primary)">
           <span style="font-size:48px">&#128433;</span>
         </div>
@@ -75,11 +75,13 @@ async function renderList(container) {
           <div class="content-item-size">${t('kiosk.label')}</div>
         </div>
         <div class="content-item-actions">
-          <a href="/api/kiosk/${p.id}/render" target="_blank" class="btn btn-secondary btn-sm" style="text-decoration:none" onclick="event.stopPropagation()">${t('kiosk.preview')}</a>
-          <button class="btn btn-danger btn-sm" ${canWrite() ? '' : 'hidden'} data-delete-kiosk="${esc(p.id)}" data-kiosk-name="${esc(p.name)}" onclick="event.stopPropagation()">${t('common.delete')}</button>
+          <a href="/api/kiosk/${esc(p.id)}/render" target="_blank" class="btn btn-secondary btn-sm" style="text-decoration:none" data-stop-click>${t('kiosk.preview')}</a>
+          <button class="btn btn-danger btn-sm" ${canWrite() ? '' : 'hidden'} data-delete-kiosk="${esc(p.id)}" data-kiosk-name="${esc(p.name)}">${t('common.delete')}</button>
         </div>
       </div>
     `).join('');
+    grid.querySelectorAll('[data-href]').forEach((el) => el.addEventListener('click', () => { window.location.hash = el.dataset.href; }));
+    grid.querySelectorAll('[data-stop-click]').forEach((el) => el.addEventListener('click', (e) => e.stopPropagation()));
 
     grid.querySelectorAll('[data-delete-kiosk]').forEach(btn => {
       btn.onclick = async (e) => {
