@@ -4448,8 +4448,11 @@ server.listen(listenPort, '0.0.0.0', () => {
       console.error(`[EMAIL] ${es.transport.toUpperCase()} transport selected but MISCONFIGURED — missing: ${es.missing.join(', ')}. Email delivery is DISABLED until these are set.`);
     } else if (es.configured) {
       console.log(`[EMAIL] transport: ${es.transport} (configured)`);
+    } else if (!es.transportChosen) {
+      // Nothing chosen and nothing set: say that, not the name of a default nobody picked.
+      console.log('[EMAIL] email: none configured (emails are logged to stdout)');
     } else {
-      console.log(`[EMAIL] transport: ${es.transport} (not configured — emails log to stdout only)`);
+      console.log(`[EMAIL] transport: ${es.transport} (not configured, emails are logged to stdout)`);
     }
   } catch (e) {
     console.error(`[EMAIL] config check failed: ${e.message}`);

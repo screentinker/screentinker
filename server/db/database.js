@@ -69,25 +69,32 @@ function ensureMultitenancyMigration() {
   } catch { /* schema_migrations may not exist yet; treat as not applied */ }
   if (applied) return;
 
-  console.warn('[boot] Multi-tenancy schema not present - applying migration...');
-  const ts = new Date().toISOString().replace(/[:.]/g, '-');
-  const snapshotPath = path.join(dbDir, `remote_display.pre-migration-${ts}.db`);
-  try {
-    db.pragma('wal_checkpoint(TRUNCATE)');
-    copyFileBytes(config.dbPath, snapshotPath);
-    console.warn(`[boot] Pre-migration snapshot: ${snapshotPath}`);
-  } catch (e) {
-    console.error(`[boot] Snapshot failed: ${e.message}`);
-    process.exit(1);
+  // A database this boot created has nothing to back up or to warn about: no snapshot of an empty
+  // file (it used to be kept in db/ for ever), and an ordinary log line.
+  let snapshotPath = null;
+  if (!dbExistedBefore) {
+    console.log('[boot] New database: creating the multi-tenancy schema');
+  } else {
+    console.warn('[boot] Multi-tenancy schema not present - applying migration...');
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    snapshotPath = path.join(dbDir, `remote_display.pre-migration-${ts}.db`);
+    try {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      copyFileBytes(config.dbPath, snapshotPath);
+      console.warn(`[boot] Pre-migration snapshot: ${snapshotPath}`);
+    } catch (e) {
+      console.error(`[boot] Snapshot failed: ${e.message}`);
+      process.exit(1);
+    }
   }
 
   try {
     const { runMigration } = require('../../scripts/migrate-multitenancy');
     runMigration({ db });
-    console.warn('[boot] Migration complete, continuing startup');
+    if (snapshotPath) console.warn('[boot] Migration complete, continuing startup');
   } catch (e) {
     console.error(`[boot] Migration FAILED: ${e.message}`);
-    console.error(`[boot] Restore with: cp ${snapshotPath} ${config.dbPath}`);
+    if (snapshotPath) console.error(`[boot] Restore with: cp ${snapshotPath} ${config.dbPath}`);
     process.exit(1);
   }
 }
@@ -3964,14 +3971,6 @@ try {
   }
 } catch { /* schema_migrations or column not ready yet; next boot retries */ }
 
-// #970 removals by address (lib/org-removed.js): every removal whose account still exists gets its
-// org_removed_emails row. Fills the table on an upgrade, and re-derives the keyed hashes after a
-// JWT_SECRET change. Every boot on purpose (not schema_migrations): idempotent, and the table is a
-// handful of rows.
-try {
-  const n = require('../lib/org-removed').refreshEmailKeys(db);
-  if (n > 0) console.log(`[migrate] org_removed_emails: recorded ${n} removal(s) by address`);
-} catch (e) { console.warn(`[migrate] org_removed_emails backfill deferred: ${e && e.message}`); }
 
 // One-time: seed the one-trial-per-screen ledger from the screens already on trialing or
 // lapsed-unpaid accounts (lib/trial-screens.js). Hosted only: a self-hosted server has no trials
@@ -4270,6 +4269,16 @@ migrateGroupSchedules();
 // exist on resource tables - the Phase 1 backfill loop reads team_id and
 // updates workspace_id.
 ensureMultitenancyMigration();
+
+// #970 removals by address (lib/org-removed.js): every removal whose account still exists gets its
+// org_removed_emails row. Fills the table on an upgrade, and re-derives the keyed hashes after a
+// JWT_SECRET change. Every boot on purpose (not schema_migrations): idempotent, and the table is a
+// handful of rows. AFTER the multi-tenancy step, which is what creates organizations: before it, a
+// fresh install logged "backfill deferred: no such table: main.organizations" on its first boot.
+try {
+  const n = require('../lib/org-removed').refreshEmailKeys(db);
+  if (n > 0) console.log(`[migrate] org_removed_emails: recorded ${n} removal(s) by address`);
+} catch (e) { console.warn(`[migrate] org_removed_emails backfill deferred: ${e && e.message}`); }
 
 /*
  * Wall schedules: schedules.wall_id, and the CHECK widened from "a device XOR a group" to "exactly
@@ -4607,15 +4616,19 @@ function backfillPlaylistItemsZoneId() {
   const already = db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(PHASE2_ZONE_ID_BACKFILL_ID);
   if (already) return;
 
-  const ts = new Date().toISOString().replace(/[:.]/g, '-');
-  const snapshotPath = path.join(dbDir, `remote_display.pre-zone-id-backfill-${ts}.db`);
-  try {
-    db.pragma('wal_checkpoint(TRUNCATE)');
-    copyFileBytes(config.dbPath, snapshotPath);
-    console.warn(`[zone-id backfill] Pre-migration snapshot: ${snapshotPath}`);
-  } catch (e) {
-    console.error(`[zone-id backfill] Snapshot failed: ${e.message}`);
-    process.exit(1);
+  // No snapshot of a database this boot created (nothing in it to restore).
+  let snapshotPath = null;
+  if (dbExistedBefore) {
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    snapshotPath = path.join(dbDir, `remote_display.pre-zone-id-backfill-${ts}.db`);
+    try {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      copyFileBytes(config.dbPath, snapshotPath);
+      console.warn(`[zone-id backfill] Pre-migration snapshot: ${snapshotPath}`);
+    } catch (e) {
+      console.error(`[zone-id backfill] Snapshot failed: ${e.message}`);
+      process.exit(1);
+    }
   }
 
   try {
@@ -4684,7 +4697,7 @@ function backfillPlaylistItemsZoneId() {
     console.log(`[zone-id backfill] ${backfilled} playlist_items recovered zone_id, ${republished} published_snapshots regenerated`);
   } catch (e) {
     console.error(`[zone-id backfill] Migration FAILED: ${e.message}`);
-    console.error(`[zone-id backfill] Restore with: cp ${snapshotPath} ${config.dbPath}`);
+    if (snapshotPath) console.error(`[zone-id backfill] Restore with: cp ${snapshotPath} ${config.dbPath}`);
     process.exit(1);
   }
 }
@@ -4702,21 +4715,24 @@ const { applyTenantDeleteCascade } = require('../lib/tenant-cascade-migration');
     if (db.prepare("SELECT 1 FROM schema_migrations WHERE id = 'phase2_3_tenant_delete_cascade'").get()) return;
   } catch { /* schema_migrations may not exist yet */ }
 
+  // No snapshot of a database this boot created (nothing in it to restore), and no warning.
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
-  const snapshotPath = path.join(dbDir, `remote_display.pre-tenant-cascade-${ts}.db`);
+  const snapshotPath = dbExistedBefore ? path.join(dbDir, `remote_display.pre-tenant-cascade-${ts}.db`) : null;
   let snapped = false;
-  try {
-    db.pragma('wal_checkpoint(TRUNCATE)');
-    copyFileBytes(config.dbPath, snapshotPath);
-    snapped = true;
-  } catch (e) {
-    console.error(`[tenant-cascade] Snapshot failed: ${e.message}`);
-    process.exit(1);
+  if (snapshotPath) {
+    try {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      copyFileBytes(config.dbPath, snapshotPath);
+      snapped = true;
+    } catch (e) {
+      console.error(`[tenant-cascade] Snapshot failed: ${e.message}`);
+      process.exit(1);
+    }
   }
 
   try {
     const result = applyTenantDeleteCascade(db);
-    if (result.status === 'applied') {
+    if (result.status === 'applied' && snapped) {
       console.warn(`[tenant-cascade] workspace/org deletion now cascades (${result.tables.length} tables rebuilt). Snapshot: ${snapshotPath}`);
     } else if (snapped) {
       // Nothing to do (already applied / no tenancy tables) - drop the snapshot.
@@ -4724,7 +4740,7 @@ const { applyTenantDeleteCascade } = require('../lib/tenant-cascade-migration');
     }
   } catch (e) {
     console.error(`[tenant-cascade] Migration FAILED: ${e.message}`);
-    console.error(`[tenant-cascade] Restore with: cp ${snapshotPath} ${config.dbPath}`);
+    if (snapshotPath) console.error(`[tenant-cascade] Restore with: cp ${snapshotPath} ${config.dbPath}`);
     process.exit(1);
   }
 })();
