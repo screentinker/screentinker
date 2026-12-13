@@ -19,16 +19,17 @@ process.env.DATA_DIR = process.env.DATA_DIR || fs.mkdtempSync(path.join(os.tmpdi
 const ROOT = path.join(__dirname, '..', '..');
 const spec = yaml.load(fs.readFileSync(path.join(ROOT, 'docs', 'openapi.yaml'), 'utf8'));
 const internal = yaml.load(fs.readFileSync(path.join(ROOT, 'docs', 'openapi-internal.yaml'), 'utf8')) || [];
-const { PUBLIC_ROUTERS } = require('../config/api-surface');
+const { PUBLIC_ROUTERS, AGENCY_ROUTERS } = require('../config/api-surface');
 
 // Express path -> spec path: ":id" -> "{id}", no trailing slash.
 const toSpec = (p) => (p.replace(/\/+$/, '').replace(/:([A-Za-z_][A-Za-z0-9_]*)\??/g, '{$1}') || '/');
 // Compare by shape only, so {id} and {deviceId} are the same path.
 const shape = (p) => p.replace(/\{[^}]+\}/g, '{}');
 
-function routesOf(stack, prefix, out) {
+function routesOf(stack, prefix, out, keep) {
   for (const layer of stack || []) {
     if (layer.route) {
+      if (keep && !keep(layer.route)) continue;
       const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
       for (const p of paths) {
         if (typeof p !== 'string') continue;
@@ -36,7 +37,7 @@ function routesOf(stack, prefix, out) {
       }
     } else if (layer.handle && layer.handle.stack) {
       // A nested router mounted with router.use('/x', sub): its routes are under the mount.
-      routesOf(layer.handle.stack, prefix + (typeof layer.path === 'string' ? layer.path : ''), out);
+      routesOf(layer.handle.stack, prefix + (typeof layer.path === 'string' ? layer.path : ''), out, keep);
     }
   }
   return out;
@@ -59,13 +60,26 @@ function appLevelTokenRoutes() {
   return out;
 }
 
+/*
+ * Token doors outside PUBLIC_ROUTERS (QA pass 4, api-8): these took tokens and were in neither spec
+ * file, because this test walked PUBLIC_ROUTERS only.
+ *   - AGENCY_ROUTERS: bearerAuth + agencyGate, the 'agency' scope's whole surface.
+ *   - /api/billing: mounted with bearerAuth in server.js; a billing:read token reaches it.
+ *   - /api/embedded: takes device tokens, and an st_ token on every route that runs resolveAuth.
+ */
+const routerOf = (mod) => { const m = require(path.join('..', mod)); return m && m.stack ? m : (m && m.router) || m; };
+const OTHER_TOKEN_DOORS = [
+  ...AGENCY_ROUTERS.map((r) => ({ prefix: r.path, mod: r.mod })),
+  { prefix: '/api/billing', mod: './routes/billing', mounted: /^app\.use\('\/api\/billing', bearerAuth,/m },
+  { prefix: '/api/embedded', mod: './routes/embedded', keep: (route) => (route.stack || []).some((l) => l.handle && l.handle.name === 'resolveAuth') },
+];
+
 function tokenRoutes() {
   const all = [];
   for (const r of PUBLIC_ROUTERS) {
-    const mod = require(path.join('..', r.mod));
-    const router = mod && mod.stack ? mod : (mod && mod.router) || mod;
-    routesOf(router.stack, r.path.replace(/^\/api/, ''), all);
+    routesOf(routerOf(r.mod).stack, r.path.replace(/^\/api/, ''), all);
   }
+  for (const d of OTHER_TOKEN_DOORS) routesOf(routerOf(d.mod).stack, d.prefix.replace(/^\/api/, ''), all, d.keep);
   all.push(...appLevelTokenRoutes());
   // HEAD is answered by the GET route; documenting it separately is optional.
   return [...new Set(all)];
@@ -96,6 +110,16 @@ test('every internal entry names a real route and says why', () => {
   for (const e of internal) {
     assert.ok(e.reason && String(e.reason).length > 10, `${e.method} ${e.path}: give a reason`);
     assert.ok(real.has(`${String(e.method).toUpperCase()} ${shape(e.path)}`), `${e.method} ${e.path} is listed as internal but no such token-reachable route exists`);
+  }
+});
+
+test('the other token doors are still mounted the way this test assumes', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  for (const d of OTHER_TOKEN_DOORS) if (d.mounted) assert.match(src, d.mounted, `${d.prefix} is no longer mounted behind bearerAuth: update OTHER_TOKEN_DOORS`);
+  const seen = [];
+  for (const d of OTHER_TOKEN_DOORS) routesOf(routerOf(d.mod).stack, d.prefix.replace(/^\/api/, ''), seen, d.keep);
+  for (const want of ['GET /agency/playlists', 'POST /agency/content', 'GET /billing/usage', 'GET /embedded/render']) {
+    assert.ok(seen.includes(want), `${want} should be among the token-reachable routes outside PUBLIC_ROUTERS`);
   }
 });
 

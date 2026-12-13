@@ -19,7 +19,7 @@ const { resourceAccess, workspaceReachable } = require('../lib/tenancy');
 // already rejects workspace_viewer — the same check requireFleetWrite performs in routes/triggers.js.
 const { requireScope } = require('../middleware/apiToken');
 const { ALLOWED_COMMANDS, LOCAL_API_COMMANDS, deliverCommand, validateCommand, requireCommandScope } = require('../lib/device-command');
-const { stripDeviceSecrets, stripDeviceSecretsForList, stripSecretsForTokens, stripSecretsForReadOnly } = require('../lib/device-sanitize');
+const { stripDeviceSecrets, stripDeviceSecretsForList, stripSecretsForTokens, stripSecretsForReadOnly, deviceForResponse } = require('../lib/device-sanitize');
 const { layoutZones, orphanCountsByDevice } = require('../lib/zone-validate');
 const deviceSettings = require('../lib/device-settings'); // #150 delete+re-pair settings preservation
 const devicePreview = require('../lib/device-preview');
@@ -420,7 +420,7 @@ router.post('/config-copy', requireScope('full'), (req, res) => {
   for (const id of ids) applyAccessSwitches(io, prev[id]);
   const fresh = (id) => {
     const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
-    return d ? { ...stripSecretsForTokens(stripDeviceSecrets(d), req.viaToken), tags: parseTags(d.tags) } : null;
+    return d ? deviceForResponse(d, req.viaToken) : null;
   };
   res.json({ success: true, mode: v.mode, classes: result.classes, from: fresh(v.from.id), to: fresh(v.to.id), pushed: pushed.length });
 });

@@ -19,6 +19,7 @@
  */
 
 const express = require('express');
+const { codeField } = require('../lib/api-errors');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
@@ -234,7 +235,7 @@ router.post('/starter', async (req, res) => {
     description, brand,
     ask: (system, user) => privateAi.chatJson({ workspaceId: req.workspaceId, system, user, temperature: 0.4 }),
   });
-  if (out.error) return res.status(out.status || 400).json({ error: out.error, code: out.code || null });
+  if (out.error) return res.status(out.status || 400).json({ error: out.error, ...codeField(out.code) });
   auditFromReq(req, 'ai:starter_set', { workspace_id: req.workspaceId, count: out.proposals.length, retried: !!out.retried, templates: out.proposals.map((p) => p.template) });
   res.json({ proposals: out.proposals, retried: !!out.retried, private: privateAi.status(req.workspaceId).private });
 });
@@ -283,7 +284,7 @@ router.post('/translate', async (req, res) => {
   for (const lang of langs) {
     const r = await tr.translateStrings({ sources, lang, ask });
     if (r.error) {
-      if (!results.length) return res.status(r.status || 400).json({ error: r.error, code: r.code || null });
+      if (!results.length) return res.status(r.status || 400).json({ error: r.error, ...codeField(r.code) });
       results.push({ lang, error: r.error });
       continue;
     }

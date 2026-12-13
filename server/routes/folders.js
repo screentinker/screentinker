@@ -16,6 +16,7 @@ const { db } = require('../db/database');
 const { PLATFORM_ROLES } = require('../middleware/auth');
 // Phase 2.2c: workspace-aware access. Mirrors devices.js / content.js.
 const { resourceAccess, denyReadOnly } = require('../lib/tenancy');
+const { asText } = require('../lib/api-errors');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -67,7 +68,9 @@ router.post('/', (req, res) => {
   // resource-scoped write check, but a create has no resource to load, so nothing stopped a viewer
   // adding rows here — and burning the per-workspace folder cap that then 429s editors.
   if (denyReadOnly(req, res)) return;
-  const name = (req.body.name || '').trim();
+  const nameIn = req.body.name === undefined || req.body.name === null ? '' : asText(req.body.name);
+  if (nameIn === null) return res.status(400).json({ error: 'name must be text' });
+  const name = nameIn.trim();
   if (!name) return res.status(400).json({ error: 'name is required' });
   if (name.length > 100) return res.status(400).json({ error: 'name too long' });
 
@@ -109,7 +112,9 @@ router.put('/:id', (req, res) => {
   const values = [];
 
   if (req.body.name !== undefined) {
-    const name = String(req.body.name).trim();
+    const nameIn = asText(req.body.name);
+    if (nameIn === null && req.body.name !== null) return res.status(400).json({ error: 'name must be text' });
+    const name = (nameIn || '').trim();
     if (!name) return res.status(400).json({ error: 'name cannot be empty' });
     if (name.length > 100) return res.status(400).json({ error: 'name too long' });
     updates.push('name = ?');

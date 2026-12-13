@@ -137,3 +137,32 @@
   path: /devices/{id}/live/publish
   reason: 'player-facing: server.js app.post /api/devices/:id/live/publish takes the screen''s own device token
     (validateDeviceToken) and an SDP offer for the go2rtc live view; API tokens are refused with 401'
+- method: GET
+  path: /billing/usage
+  reason: 'staff tool, not public API: server.js mounts /api/billing behind bearerAuth with requireBillingRead
+    (middleware/apiToken.js), which admits only a billing:read token minted by a platform administrator (or a platform-admin
+    session); workspace tokens get 403. See docs/billing.md'
+- method: GET
+  path: /embedded/info
+  reason: 'device-facing: the embedded renderer (docs/embedded-renderer.md) for MCU and e-paper panels, called with the
+    panel''s device token; an st_ read-ladder token is accepted for the dashboard preview (routes/embedded.js resolveAuth)'
+- method: GET
+  path: /embedded/presets
+  reason: 'device-facing: the embedded renderer''s panel presets (docs/embedded-renderer.md), read by the panel and by
+    the dashboard preview with a read-ladder token (routes/embedded.js resolveAuth)'
+- method: GET
+  path: /embedded/render
+  reason: 'device-facing: the embedded renderer''s pre-dithered binary frame for a panel (docs/embedded-renderer.md);
+    an st_ read-ladder token is accepted for the dashboard preview, with ?device_id (routes/embedded.js resolveAuth)'
+- method: GET
+  path: /embedded/render-layout
+  reason: 'device-facing: the embedded renderer''s multi-zone frame for a panel (docs/embedded-renderer.md); an st_
+    read-ladder token is accepted for the dashboard preview, with ?device_id (routes/embedded.js resolveAuth)'
+- method: GET
+  path: /embedded/logs
+  reason: 'device-facing diagnostics: the panel''s uploaded logs for the dashboard device page (docs/embedded-renderer.md);
+    routes/embedded.js resolveAuth admits a read-ladder token for that view'
+- method: POST
+  path: /embedded/logs
+  reason: 'rejects tokens: routes/embedded.js requireDevice answers 403 unless the caller is the panel itself (device
+    token), "Only the device itself can upload its diagnostic logs"'

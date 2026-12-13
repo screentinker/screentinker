@@ -18,6 +18,7 @@
  */
 
 const express = require('express');
+const { codeField } = require('../lib/api-errors');
 const router = express.Router();
 const { db } = require('../db/database');
 const svc = require('../lib/rooms/service');
@@ -164,7 +165,7 @@ router.post('/:widgetId/action', forwardIfCopy, express.text({ type: '*/*', limi
     try { state = await svc.panelState(room); } catch { state = null; }
     res.status(status).json({
       error: status === 500 ? 'That did not work.' : (e instanceof RoomSourceError ? 'The calendar refused that. Try again, or book from your calendar.' : e.message),
-      code: e.code || null,
+      ...codeField(e.code),
       state,
     });
   }

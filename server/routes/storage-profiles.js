@@ -23,6 +23,7 @@
  */
 
 const express = require('express');
+const { codeField } = require('../lib/api-errors');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
@@ -81,7 +82,7 @@ function mayEdit(req, p, a = accessOf(req)) {
 function sendErr(res, e) {
   const status = e.status || (e.name === 'StorageRefusedError' ? 400 : e.name === 'StorageError' ? 502 : 500);
   if (status >= 500 && e.name !== 'StorageError') console.error('[storage-profiles]', e && e.message);
-  res.status(status).json({ error: e.name && /Storage/.test(e.name) ? e.message : (status >= 500 ? 'Storage request failed' : e.message), code: e.code || null });
+  res.status(status).json({ error: e.name && /Storage/.test(e.name) ? e.message : (status >= 500 ? 'Storage request failed' : e.message), ...codeField(e.code) });
 }
 
 const audit = (req, action, details) => logActivity(req.user.id, action, details, null, getClientIp(req), req.workspaceId || null);

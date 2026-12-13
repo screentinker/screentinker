@@ -22,6 +22,7 @@
  */
 
 const express = require('express');
+const { codeField } = require('../lib/api-errors');
 const crypto = require('crypto');
 const router = express.Router();
 router.use(require('../lib/backstop-limiter'));
@@ -214,7 +215,7 @@ router.post('/:id/start', gate, requireFleetWrite, async (req, res) => {
     // Stopped while it was starting: the Stop has forgotten it, and this must not bring it back.
     if (status.state !== 'off') remember(r.id, 'standby');
     res.json({ status });
-  } catch (e) { res.status(e.code === 'limit' ? 409 : 500).json({ error: e.message, code: e.code || null }); }
+  } catch (e) { res.status(e.code === 'limit' ? 409 : 500).json({ error: e.message, ...codeField(e.code) }); }
 });
 
 router.post('/:id/stop', requireFleetWrite, async (req, res) => {

@@ -117,15 +117,19 @@ test('a body field the database cannot take is a 400', async () => {
 });
 
 test('whatever a route throws on, the reply is still JSON', async () => {
+  // A number is taken as text now (a store number is a plausible name), and a repeated ?q= searches
+  // for the first value (QA pass 4, api-3); a value that is not text at all is still refused.
   for (const [method, p, body] of [
-    ['POST', '/api/playlists', { name: 123 }],
-    ['POST', '/api/folders', { name: 123 }],
-    ['GET', '/api/content?q=a&q=b', undefined],
+    ['POST', '/api/playlists', { name: [1, 2] }],
+    ['POST', '/api/folders', { name: true }],
   ]) {
     const r = await send(method, p, { body });
     assert.ok(r.status >= 400, `${p}: refused (${r.status})`);
     assertJsonError(r, p);
   }
+  const q = await send('GET', '/api/content?q=a&q=b', {});
+  assert.equal(q.status, 200, q.text.slice(0, 200));
+  assert.ok(Array.isArray(JSON.parse(q.text)), 'a list');
 });
 
 function multipart(field, filename, type, content) {
