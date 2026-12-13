@@ -1766,7 +1766,14 @@ def _main(argv=None):
     qInstallMessageHandler(_qt_msg)
 
     # WebEngine must be initialised before the application object exists.
-    from PySide6.QtWebEngineQuick import QtWebEngineQuick
+    try:
+        from PySide6.QtWebEngineQuick import QtWebEngineQuick
+    except ImportError as e:
+        # PySide6 6.10+ ships QtWebEngine as a separate wheel, so a pip install of Essentials and
+        # Addons alone has none (QA pass 3, players-7). Say what to install instead of a traceback.
+        raise SystemExit(
+            "ScreenTinker needs Qt WebEngine for Python (%s). Install it with "
+            "'pip install PySide6-WebEngine' (Debian: python3-pyside6.qtwebenginequick)." % e)
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--autoplay-policy=no-user-gesture-required")
     from .ui import slide_scheme
     slide_scheme.register()             # #969: before initialize(), Qt reads the scheme list once
