@@ -9701,6 +9701,7 @@ export default {
   'member_groups.readonly_plugin_note': "La lecture seule ne couvre pas encore les pages de plugins : affichez-les ou masquez-les.",
   'member_groups.readonly_banner': "Lecture seule : votre groupe peut consulter cette page mais pas la modifier.",
   'api.err.area_read_only': "Cette zone est en lecture seule pour vous.",
+  'api.err.pair_rate_limited': "Trop de tentatives d’association. Attendez {seconds} secondes, puis réessayez.",
   'os_risk.title': "Constats de sécurité",
   'os_risk.status.none': "Aucune acceptation du risque enregistrée. Les constats ouverts restent en attente jusqu’à ce qu’un administrateur de l’organisation accepte le risque ou que quelqu’un les reporte.",
   'os_risk.status.current': "Risque accepté par {name} le {date}. Expire le {expires} (date de renouvellement {renewal}, chaque année).",

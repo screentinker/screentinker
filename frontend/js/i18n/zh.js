@@ -10225,6 +10225,7 @@ export default {
   'member_groups.readonly_plugin_note': "“仅查看”暂不适用于插件页面：请显示或隐藏它们。",
   'member_groups.readonly_banner': "仅查看：你的群组可以查看此页面，但不能更改。",
   'api.err.area_read_only': "此区域对你仅可查看。",
+  'api.err.pair_rate_limited': "配对尝试过多。请等待 {seconds} 秒后再试。",
   'os_risk.title': "安全问题",
   'os_risk.status.none': "没有风险接受记录。未解决的问题会保持待处理，直到组织管理员接受风险或有人将其暂缓。",
   'os_risk.status.current': "{name} 于 {date} 接受了风险。{expires} 到期（续期日期 {renewal}，每年一次）。",

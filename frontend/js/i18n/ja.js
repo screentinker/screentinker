@@ -9701,6 +9701,7 @@ export default {
   'member_groups.readonly_plugin_note': "閲覧のみはまだプラグインのページには適用されません。表示か非表示を選んでください。",
   'member_groups.readonly_banner': "閲覧のみ: あなたのグループはこのページを見ることはできますが、変更はできません。",
   'api.err.area_read_only': "この領域はあなたには閲覧のみです。",
+  'api.err.pair_rate_limited': "ペアリングの試行が多すぎます。{seconds} 秒待ってから、もう一度お試しください。",
   'os_risk.title': "セキュリティ上の指摘事項",
   'os_risk.status.none': "リスク受容の記録はありません。未解決の指摘事項は、組織の管理者がリスクを受容するか誰かがスヌーズするまで保留のままです。",
   'os_risk.status.current': "{date} に {name} がリスクを受容しました。有効期限は {expires} です（更新日 {renewal}、毎年）。",

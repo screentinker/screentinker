@@ -11386,6 +11386,7 @@ export default {
   'member_groups.readonly_plugin_note': "Nur ansehen gilt noch nicht für Plugin-Seiten: Zeigen oder blenden Sie sie aus.",
   'member_groups.readonly_banner': "Nur ansehen: Ihre Gruppe kann diese Seite ansehen, aber nicht ändern.",
   'api.err.area_read_only': "Dieser Bereich ist für Sie schreibgeschützt.",
+  'api.err.pair_rate_limited': "Zu viele Kopplungsversuche. Warte {seconds} Sekunden und versuche es dann erneut.",
   'os_risk.title': "Sicherheitsbefunde",
   'os_risk.status.none': "Keine Risikoakzeptanz erfasst. Offene Befunde bleiben ausstehend, bis ein Organisationsadministrator das Risiko akzeptiert oder jemand sie zurückstellt.",
   'os_risk.status.current': "Risiko akzeptiert von {name} am {date}. Läuft ab am {expires} (Verlängerungsdatum {renewal}, jährlich).",

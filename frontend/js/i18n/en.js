@@ -3756,6 +3756,7 @@ export default {
   'member_groups.readonly_plugin_note': 'View only does not cover plugin pages yet: show or hide them.',
   'member_groups.readonly_banner': 'View only: your group can look at this page but not change it.',
   'api.err.area_read_only': 'This area is view-only for you.',
+  'api.err.pair_rate_limited': "Too many pairing attempts. Wait {seconds} seconds, then try again.",
   // Snooze and formal risk acceptance of OS security findings (components/os-risk-modals.js, server lib/os-risk.js).
   'os_risk.title': 'Security findings',
   'os_risk.status.none': 'No risk acceptance on record. Open findings stay pending until an organization admin accepts the risk or someone snoozes them.',

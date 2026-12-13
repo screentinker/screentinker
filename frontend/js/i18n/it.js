@@ -9270,6 +9270,7 @@ export default {
   'member_groups.readonly_plugin_note': "La sola visualizzazione non copre ancora le pagine dei plugin: mostrale o nascondile.",
   'member_groups.readonly_banner': "Solo visualizzazione: il tuo gruppo può vedere questa pagina ma non modificarla.",
   'api.err.area_read_only': "Quest’area è in sola visualizzazione per te.",
+  'api.err.pair_rate_limited': "Troppi tentativi di abbinamento. Attendi {seconds} secondi, poi riprova.",
   'os_risk.title': "Rilevamenti di sicurezza",
   'os_risk.status.none': "Nessuna accettazione del rischio registrata. I rilevamenti aperti restano in sospeso finché un amministratore dell'organizzazione non accetta il rischio o qualcuno li posticipa.",
   'os_risk.status.current': "Rischio accettato da {name} il {date}. Scade il {expires} (data di rinnovo {renewal}, ogni anno).",

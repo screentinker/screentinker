@@ -201,6 +201,7 @@ test('each token has its own 5/min budget, apart from the per-IP one', async () 
   for (let i = 0; i < 5; i++) assert.equal((await pair(tok, seedDevice().code)).status, 200, `pair ${i + 1}`);
   const sixth = await pair(tok, seedDevice().code);
   assert.equal(sixth.status, 429);
-  assert.match(sixth.body.error, /too many requests/i);
+  assert.match(sixth.body.error, /too many pairing attempts\. wait \d+ seconds/i);
+  assert.equal(sixth.body.code, 'PAIR_RATE_LIMITED');
   assert.equal((await pair(mint(owner), seedDevice().code)).status, 200, 'a second token rolls out in parallel');
 });

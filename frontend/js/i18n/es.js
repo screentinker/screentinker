@@ -11474,6 +11474,7 @@ export default {
   'member_groups.readonly_plugin_note': "Solo ver aún no se aplica a las páginas de plugins: muéstrelas u ocúltelas.",
   'member_groups.readonly_banner': "Solo ver: su grupo puede consultar esta página, pero no cambiarla.",
   'api.err.area_read_only': "Esta área es de solo lectura para usted.",
+  'api.err.pair_rate_limited': "Demasiados intentos de vinculación. Espera {seconds} segundos y vuelve a intentarlo.",
   'os_risk.title': "Hallazgos de seguridad",
   'os_risk.status.none': "No hay ninguna aceptación de riesgo registrada. Los hallazgos abiertos quedan pendientes hasta que un administrador de la organización acepte el riesgo o alguien los posponga.",
   'os_risk.status.current': "Riesgo aceptado por {name} el {date}. Vence el {expires} (fecha de renovación {renewal}, cada año).",

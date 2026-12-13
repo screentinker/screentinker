@@ -11283,6 +11283,7 @@ export default {
   'member_groups.readonly_plugin_note': "Kun visning gælder endnu ikke plugin-sider: vis eller skjul dem.",
   'member_groups.readonly_banner': "Kun visning: din gruppe kan se denne side, men ikke ændre den.",
   'api.err.area_read_only': "Dette område er kun til visning for dig.",
+  'api.err.pair_rate_limited': "For mange parringsforsøg. Vent {seconds} sekunder, og prøv igen.",
   'os_risk.title': "Sikkerhedsfund",
   'os_risk.status.none': "Ingen risikoaccept registreret. Åbne fund forbliver ventende, indtil en organisationsadministrator accepterer risikoen, eller nogen udsætter dem.",
   'os_risk.status.current': "Risiko accepteret af {name} den {date}. Udløber {expires} (fornyelsesdato {renewal}, hvert år).",

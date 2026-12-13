@@ -10468,6 +10468,7 @@ export default {
   'member_groups.readonly_plugin_note': "Alleen bekijken geldt nog niet voor pluginpagina’s: toon of verberg ze.",
   'member_groups.readonly_banner': "Alleen bekijken: je groep kan deze pagina zien, maar niet wijzigen.",
   'api.err.area_read_only': "Dit onderdeel is voor jou alleen-lezen.",
+  'api.err.pair_rate_limited': "Te veel koppelpogingen. Wacht {seconds} seconden en probeer het opnieuw.",
   'os_risk.title': "Beveiligingsbevindingen",
   'os_risk.status.none': "Geen risicoacceptatie vastgelegd. Open bevindingen blijven openstaan tot een organisatiebeheerder het risico accepteert of iemand ze uitstelt.",
   'os_risk.status.current': "Risico geaccepteerd door {name} op {date}. Verloopt {expires} (vernieuwingsdatum {renewal}, elk jaar).",

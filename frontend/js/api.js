@@ -54,6 +54,10 @@ export function requestError(status, body) {
   // server's English; readonly-banner.js listens for the event and shows it once.
   const readOnly = status === 403 && code === 'area_read_only';
   if (readOnly) msg = uiText('api.err.area_read_only', 'This area is view-only for you.');
+  // QA pass 5: the pairing limit says how long to wait (server.js provisionLimiter, retry_after seconds).
+  if (status === 429 && code === 'PAIR_RATE_LIMITED' && Number.isFinite(Number(b.retry_after))) {
+    msg = uiText('api.err.pair_rate_limited', 'Too many pairing attempts. Wait {seconds} seconds, then try again.', { seconds: Math.max(1, Math.ceil(Number(b.retry_after))) });
+  }
   const err = Object.assign(new Error(msg), { status, code, body: b });
   if (readOnly && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
     window.dispatchEvent(new CustomEvent('st:area-read-only', { detail: { area: b.area || null } }));

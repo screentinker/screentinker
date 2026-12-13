@@ -11614,6 +11614,7 @@ export default {
   'member_groups.readonly_plugin_note': "Tylko podgląd nie obejmuje jeszcze stron wtyczek: pokaż je lub ukryj.",
   'member_groups.readonly_banner': "Tylko podgląd: Twoja grupa może oglądać tę stronę, ale nie może jej zmieniać.",
   'api.err.area_read_only': "Ten obszar jest dla Ciebie tylko do odczytu.",
+  'api.err.pair_rate_limited': "Zbyt wiele prób parowania. Odczekaj {seconds} s i spróbuj ponownie.",
   'os_risk.title': "Ustalenia bezpieczeństwa",
   'os_risk.status.none': "Brak zarejestrowanej akceptacji ryzyka. Otwarte ustalenia pozostają oczekujące, dopóki administrator organizacji nie zaakceptuje ryzyka lub ktoś ich nie odłoży.",
   'os_risk.status.current': "Ryzyko zaakceptowane przez {name} dnia {date}. Wygasa {expires} (data odnowienia {renewal}, co roku).",

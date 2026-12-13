@@ -11557,6 +11557,7 @@ export default {
   'member_groups.readonly_plugin_note': "Somente visualizar ainda não se aplica às páginas de plugins: mostre ou oculte-as.",
   'member_groups.readonly_banner': "Somente visualizar: seu grupo pode ver esta página, mas não alterá-la.",
   'api.err.area_read_only': "Esta área é somente para visualização para você.",
+  'api.err.pair_rate_limited': "Muitas tentativas de emparelhamento. Aguarde {seconds} segundos e tente de novo.",
   'os_risk.title': "Achados de segurança",
   'os_risk.status.none': "Nenhuma aceitação de risco registrada. Os achados abertos ficam pendentes até que um administrador da organização aceite o risco ou alguém os adie.",
   'os_risk.status.current': "Risco aceito por {name} em {date}. Expira em {expires} (data de renovação {renewal}, todo ano).",

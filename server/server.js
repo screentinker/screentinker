@@ -1911,12 +1911,21 @@ function isTokenPairRequest(req) {
   return req.method === 'POST' && auth.startsWith('Bearer st_')
     && (req.path || '').toLowerCase().replace(/\/+$/, '') === '/pair';
 }
+function pairLimitRefusal(req, res, retryAfter) {
+  return res.status(429).json({
+    error: `Too many pairing attempts. Wait ${retryAfter} seconds, then try again.`,
+    code: 'PAIR_RATE_LIMITED', retry_after: retryAfter,
+  });
+}
 function provisionLimiter() {
   // Per client NETWORK, not per exact address: IPv6 folded to its /64, or one host rotating through
   // its own prefix gets 5/min per address. Only dashboard users call /api/provision (players never
   // do), so a site's screens sharing a /64 cannot be squeezed by this.
   const { netKey } = require('./lib/pair-lockout'); // ⚠️ required here: the module-level const sits further down (TDZ)
-  const perIp = rateLimit(60000, 5, null, (req) => netKey(getClientIp(req)) || 'net:unknown');
+  // QA pass 5: an installer pairing a batch hit the limit with no hint of how long to wait. The
+  // answer carries Retry-After (set by rateLimit) and says the wait in words, with a code the
+  // dashboard shows in the viewer's language.
+  const perIp = rateLimit(60000, 5, pairLimitRefusal, (req) => netKey(getClientIp(req)) || 'net:unknown');
   const tokenFront = rateLimit(60000, 120, null, (req) => 'st-front:' + getClientIp(req));
   return (req, res, next) => (isTokenPairRequest(req) ? tokenFront(req, res, next) : perIp(req, res, next));
 }
@@ -3719,7 +3728,7 @@ const pairLockout = require('./lib/pair-lockout');
  */
 const { requireScope: requireTokenScope } = require('./middleware/apiToken');
 const pairTokenLimit = (() => {
-  const limit = rateLimit(60000, 5, null, (req) => 'st-token:' + req.apiToken.id);
+  const limit = rateLimit(60000, 5, pairLimitRefusal, (req) => 'st-token:' + req.apiToken.id);
   return (req, res, next) => (req.viaToken ? limit(req, res, next) : next());
 })();
 function auditTokenCreate(req, action, deviceId, deviceName) {

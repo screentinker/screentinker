@@ -52,3 +52,14 @@ test('fresh-7: a refused reorder re-reads the playlist on the arrow path as on t
   const drop = src.slice(src.indexOf("container.addEventListener('drop'"), src.indexOf('async function reorderFailed'));
   assert.ok(drop.includes('reorderFailed(err)'), 'the drop handler uses it');
 });
+
+test('pairing limit: the dashboard error names the wait, in the viewer language', async () => {
+  const { requestError, setErrorTranslator } = await load('api.js');
+  setErrorTranslator(null);
+  const e = requestError(429, { error: 'x', code: 'PAIR_RATE_LIMITED', retry_after: 42 });
+  assert.equal(e.message, 'Too many pairing attempts. Wait 42 seconds, then try again.');
+  setErrorTranslator((k, v) => (k === 'api.err.pair_rate_limited' ? `wait ${v.seconds}` : k));
+  assert.equal(requestError(429, { code: 'PAIR_RATE_LIMITED', retry_after: 7 }).message, 'wait 7');
+  setErrorTranslator(null);
+  assert.equal(requestError(429, { error: 'Too many requests, try again later' }).message, 'Too many requests, try again later', 'other 429s unchanged');
+});

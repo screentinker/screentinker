@@ -15921,7 +15921,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Too many requests (5 per minute per token), or too many failed pairing attempts (lockout).
+          description: >-
+            Too many requests (5 per minute per token, or per client network for a dashboard session):
+            code PAIR_RATE_LIMITED, with the wait in seconds in `retry_after` and the Retry-After header,
+            and the message says how long to wait. Or too many failed pairing attempts (lockout).
+          headers:
+            Retry-After:
+              description: Seconds until another pairing request fits (the per-minute limit only).
+              schema:
+                type: integer
           content:
             application/json:
               schema:
