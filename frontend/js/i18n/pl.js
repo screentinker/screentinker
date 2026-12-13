@@ -11898,6 +11898,7 @@ export default {
   'report.wall_leader_few': "Odtworzenia ściany wideo „{wall}” ({n} panele), liczone tu raz",
   'report.wall_leader_many': "Odtworzenia ściany wideo „{wall}” ({n} paneli), liczone tu raz",
   'report.wall_leader_other': "Odtworzenia ściany wideo „{wall}” ({n} panelu), liczone tu raz",
+  'report.wall_follower': "Część ściany wideo \"{wall}\": jej odtworzenia są liczone raz, na ekranie głównym {leader}",
   'device.layout.zones_count_one': "{name} (1 strefa)",
   'device.layout.zones_count_few': "{name} ({n} strefy)",
   'device.layout.zones_count_many': "{name} ({n} stref)",

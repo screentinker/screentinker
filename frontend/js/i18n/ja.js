@@ -11582,6 +11582,7 @@ export default {
   'layout.no_screens': "まだ画面がありません。先に画面ページで追加してください。",
   'report.wall_leader_one': "ビデオウォール「{wall}」（1 パネル）の再生回数。ここでは 1 回として数えます",
   'report.wall_leader_other': "ビデオウォール「{wall}」（{n} パネル）の再生回数。ここでは 1 回として数えます",
+  'report.wall_follower': "ビデオウォール「{wall}」の一部です。再生はリーダー画面 {leader} で1回だけ数えられます",
   'device.layout.zones_count_one': "{name} (1 ゾーン)",
   'device.layout.zones_count_other': "{name} ({n} ゾーン)",
   'device.layout.template_zones_count_one': "[テンプレート] {name} (1 ゾーン)",

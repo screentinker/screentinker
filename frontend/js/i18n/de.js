@@ -11633,6 +11633,7 @@ export default {
   'layout.no_screens': "Es gibt noch keine Bildschirme. Fügen Sie zuerst einen auf der Seite Bildschirme hinzu.",
   'report.wall_leader_one': "Wiedergaben der Videowand „{wall}“ (1 Panel), hier einmal gezählt",
   'report.wall_leader_other': "Wiedergaben der Videowand „{wall}“ ({n} Panels), hier einmal gezählt",
+  'report.wall_follower': "Teil der Videowand „{wall}“: ihre Wiedergaben werden einmal gezählt, beim Leiter {leader}",
   'device.layout.zones_count_one': "{name} (1 Zone)",
   'device.layout.zones_count_other': "{name} ({n} Zonen)",
   'device.layout.template_zones_count_one': "[Vorlage] {name} (1 Zone)",

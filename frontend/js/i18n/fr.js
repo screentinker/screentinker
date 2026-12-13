@@ -11582,6 +11582,7 @@ export default {
   'layout.no_screens': "Il n’y a pas encore d’écran. Ajoutez-en d’abord un sur la page Écrans.",
   'report.wall_leader_one': "Diffusions du mur vidéo « {wall} » (1 panneau), comptées une seule fois ici",
   'report.wall_leader_other': "Diffusions du mur vidéo « {wall} » ({n} panneaux), comptées une seule fois ici",
+  'report.wall_follower': "Fait partie du mur vidéo « {wall} » : ses diffusions sont comptées une seule fois, sur l'écran principal {leader}",
   'device.layout.zones_count_one': "{name} (1 zone)",
   'device.layout.zones_count_other': "{name} ({n} zones)",
   'device.layout.template_zones_count_one': "[Modèle] {name} (1 zone)",

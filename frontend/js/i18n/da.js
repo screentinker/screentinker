@@ -11557,6 +11557,7 @@ export default {
   'layout.no_screens': "Der er ingen skærme endnu. Tilføj først en på siden Skærme.",
   'report.wall_leader_one': "Afspilninger af videovæggen \"{wall}\" (1 panel), talt én gang her",
   'report.wall_leader_other': "Afspilninger af videovæggen \"{wall}\" ({n} paneler), talt én gang her",
+  'report.wall_follower': "Del af videovæggen \"{wall}\": dens afspilninger tælles én gang, på hovedskærmen {leader}",
   'device.layout.zones_count_one': "{name} (1 zone)",
   'device.layout.zones_count_other': "{name} ({n} zoner)",
   'device.layout.template_zones_count_one': "[Skabelon] {name} (1 zone)",

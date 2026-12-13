@@ -11993,6 +11993,7 @@ export default {
   'layout.no_screens': "Er zijn nog geen schermen. Voeg er eerst een toe op de pagina Schermen.",
   'report.wall_leader_one': "Weergaven van de videowand \"{wall}\" (1 paneel), hier één keer geteld",
   'report.wall_leader_other': "Weergaven van de videowand \"{wall}\" ({n} panelen), hier één keer geteld",
+  'report.wall_follower': "Onderdeel van de videowall \"{wall}\": de weergaven worden één keer geteld, op het hoofdscherm {leader}",
   'device.layout.zones_count_one': "{name} (1 zone)",
   'device.layout.zones_count_other': "{name} ({n} zones)",
   'device.layout.template_zones_count_one': "[Sjabloon] {name} (1 zone)",

@@ -10483,6 +10483,7 @@ export default {
   'layout.no_screens': "还没有屏幕。请先在屏幕页面添加一个。",
   'report.wall_leader_one': "视频墙“{wall}”（1 块面板）的播放次数，此处只计一次",
   'report.wall_leader_other': "视频墙“{wall}”（{n} 块面板）的播放次数，此处只计一次",
+  'report.wall_follower': "属于视频墙“{wall}”：其播放只在主屏 {leader} 上计数一次",
   'device.layout.zones_count_one': "{name}（1 个区域）",
   'device.layout.zones_count_other': "{name}（{n} 个区域）",
   'device.layout.template_zones_count_one': "[模板] {name}（1 个区域）",

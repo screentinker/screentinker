@@ -3330,6 +3330,34 @@ components:
                 type: integer
               total_seconds:
                 type: number
+        wall_followers:
+          type: array
+          description: |
+            The follower panels of this workspace's video walls (with `device_id`, only that screen
+            when it is one). A follower logs no plays of its own: the wall's plays are counted once,
+            on its leader, so the report names the leader instead of showing an empty screen.
+          items:
+            type: object
+            properties:
+              device_id:
+                type: string
+              device_name:
+                type:
+                  - string
+                  - 'null'
+              wall:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+              leader_device_id:
+                type: string
+              leader_name:
+                type:
+                  - string
+                  - 'null'
         by_hour:
           type: array
           description: 24 entries, hour of day in each device's time zone.

@@ -11748,6 +11748,7 @@ export default {
   'layout.no_screens': "Aún no hay pantallas. Añade una primero en la página Pantallas.",
   'report.wall_leader_one': "Reproducciones del videomuro \"{wall}\" (1 panel), contadas una vez aquí",
   'report.wall_leader_other': "Reproducciones del videomuro \"{wall}\" ({n} paneles), contadas una vez aquí",
+  'report.wall_follower': "Forma parte del videowall \"{wall}\": sus reproducciones se cuentan una vez, en la pantalla principal {leader}",
   'device.layout.zones_count_one': "{name} (1 zona)",
   'device.layout.zones_count_other': "{name} ({n} zonas)",
   'device.layout.template_zones_count_one': "[Plantilla] {name} (1 zona)",

@@ -11664,6 +11664,7 @@ export default {
   'layout.no_screens': "Non ci sono ancora schermi. Aggiungine prima uno nella pagina Schermi.",
   'report.wall_leader_one': "Riproduzioni del video wall \"{wall}\" (1 pannello), contate una sola volta qui",
   'report.wall_leader_other': "Riproduzioni del video wall \"{wall}\" ({n} pannelli), contate una sola volta qui",
+  'report.wall_follower': "Fa parte del videowall \"{wall}\": le sue riproduzioni sono contate una volta, sullo schermo principale {leader}",
   'device.layout.zones_count_one': "{name} (1 zona)",
   'device.layout.zones_count_other': "{name} ({n} zone)",
   'device.layout.template_zones_count_one': "[Modello] {name} (1 zona)",

@@ -11604,6 +11604,7 @@ export default {
   'layout.no_screens': "अभी कोई स्क्रीन नहीं है। पहले स्क्रीन पेज पर एक जोड़ें।",
   'report.wall_leader_one': "वीडियो वॉल \"{wall}\" (1 पैनल) के प्ले, यहाँ एक बार गिने गए",
   'report.wall_leader_other': "वीडियो वॉल \"{wall}\" ({n} पैनल) के प्ले, यहाँ एक बार गिने गए",
+  'report.wall_follower': "वीडियो वॉल \"{wall}\" का हिस्सा: इसके प्ले एक बार, लीडर स्क्रीन {leader} पर गिने जाते हैं",
   'device.layout.zones_count_one': "{name} (1 ज़ोन)",
   'device.layout.zones_count_other': "{name} ({n} ज़ोन)",
   'device.layout.template_zones_count_one': "[टेम्पलेट] {name} (1 ज़ोन)",

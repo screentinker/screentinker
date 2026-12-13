@@ -11852,4 +11852,5 @@ export default {
   'layout.no_screens': "There are no screens yet. Add one on the Screens page first.",
   'report.wall_leader_one': "Plays of the video wall \"{wall}\" (1 panel), counted once here",
   'report.wall_leader_other': "Plays of the video wall \"{wall}\" ({n} panels), counted once here",
+  'report.wall_follower': "Part of the video wall \"{wall}\": its plays are counted once, on the leader {leader}",
 };

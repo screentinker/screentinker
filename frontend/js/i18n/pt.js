@@ -11831,6 +11831,7 @@ export default {
   'layout.no_screens': "Ainda não há telas. Adicione uma primeiro na página Telas.",
   'report.wall_leader_one': "Reproduções da parede de vídeo \"{wall}\" (1 painel), contadas uma vez aqui",
   'report.wall_leader_other': "Reproduções da parede de vídeo \"{wall}\" ({n} painéis), contadas uma vez aqui",
+  'report.wall_follower': "Faz parte do videowall \"{wall}\": as suas reproduções são contadas uma vez, no ecrã principal {leader}",
   'device.layout.zones_count_one': "{name} (1 zona)",
   'device.layout.zones_count_other': "{name} ({n} zonas)",
   'device.layout.template_zones_count_one': "[Modelo] {name} (1 zona)",

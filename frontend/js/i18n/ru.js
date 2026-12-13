@@ -12030,6 +12030,7 @@ export default {
   'report.wall_leader_few': "Показы видеостены «{wall}» ({n} панели), здесь учтены один раз",
   'report.wall_leader_many': "Показы видеостены «{wall}» ({n} панелей), здесь учтены один раз",
   'report.wall_leader_other': "Показы видеостены «{wall}» ({n} панели), здесь учтены один раз",
+  'report.wall_follower': "Часть видеостены «{wall}»: её показы учитываются один раз, на ведущем экране {leader}",
   'device.layout.zones_count_one': "{name} ({n} зона)",
   'device.layout.zones_count_few': "{name} ({n} зоны)",
   'device.layout.zones_count_many': "{name} ({n} зон)",
