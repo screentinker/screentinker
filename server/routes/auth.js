@@ -33,6 +33,7 @@ const orgRemoved = require('../lib/org-removed');
 const { isPublicEmailDomain } = require('../lib/public-email-domains');
 const GOOGLE_ISSUER = 'https://accounts.google.com';
 const passkeys = require('../lib/passkeys');
+const setupCode = require('../lib/setup-code');
 
 // Phase 2.1: find or create the user's default org+workspace. Returns the
 // workspace_id to embed in the JWT. Idempotent: if the user already has
@@ -211,6 +212,11 @@ router.post('/register', (req, res) => {
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email.toLowerCase());
   if (existing) return res.status(409).json({ error: 'Email already registered' });
 
+  // A fresh self-hosted server: the first account (the platform admin) needs the setup code from
+  // the server log (lib/setup-code.js). Null everywhere else.
+  const setupRefusal = setupCode.check(req.body.setup_code);
+  if (setupRefusal) return res.status(setupRefusal.status).json(setupRefusal.body);
+
   const id = uuidv4();
   const passwordHash = bcrypt.hashSync(password, 10);
 
@@ -240,6 +246,7 @@ router.post('/register', (req, res) => {
     INSERT INTO users (id, email, name, password_hash, auth_provider, role, plan_id, trial_started, trial_plan, email_verified, email_proven)
     VALUES (?, ?, ?, ?, 'local', ?, ?, ?, ?, ?, 0)
   `).run(id, email.toLowerCase(), name || email.split('@')[0], passwordHash, role, plan, trialStarted, trialStarted ? 'pro' : null, emailVerified);
+  if (isFirstUser) setupCode.consume();
   require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'password', ...(signupSrc ? { src: signupSrc } : {}) } });
 
   const user = db.prepare('SELECT id, email, name, role, auth_provider, avatar_url, plan_id, stripe_customer_id, stripe_subscription_id, subscription_status, subscription_ends, email_verified FROM users WHERE id = ?').get(id);
@@ -1750,6 +1757,8 @@ router.get('/config', (req, res) => {
     // (some organization here has its own provider); never which, never for which domain.
     org_sso: oidcProviders.anyOrgSso(),
     needsSetup: userCount === 0,
+    // A fresh self-hosted server: the first account needs the code printed in the server log.
+    setup_code_required: userCount === 0 && setupCode.enforced(),
     registration_enabled: !config.disableRegistration || userCount === 0,
     // 3.0: whether new accounts here start on a trial (hosted only), so the login page does not
     // advertise one on a self-hosted server that gives every account the full plan.
@@ -1761,6 +1770,20 @@ router.get('/config', (req, res) => {
       return { enabled: rp.enabled, origin: rp.enabled ? rp.origin : null };
     })(),
   });
+});
+
+/*
+ * First-run setup with single sign-on: the setup code is checked here, before the trip to the
+ * identity provider, and a short-lived signed cookie carries the result to the account creation
+ * at the end of it (upsertFederatedUser). The password form sends the code with /register instead.
+ * Rate-limited in server.js; wrong codes count toward the same lockout.
+ */
+router.post('/setup/verify', (req, res) => {
+  if (!setupCode.required()) return res.json({ ok: true, required: false });
+  const refused = setupCode.check((req.body || {}).setup_code);
+  if (refused) return res.status(refused.status).json(refused.body);
+  setupCode.setProofCookie(req, res);
+  res.json({ ok: true, required: true });
 });
 
 // Accept a workspace invite. Mounted here (under /api/auth) rather than in
@@ -3103,6 +3126,9 @@ function upsertFederatedUser({ claims, email, provider, req }) {
     const id = uuidv4();
     const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count;
     const isFirst = userCount === 0;
+    // The first account on a fresh self-hosted server needs the setup code, given beforehand to
+    // POST /setup/verify, which left a signed cookie (lib/setup-code.js).
+    if (isFirst && req && setupCode.checkProof(readCookie(req, setupCode.PROOF_COOKIE))) return { error: 'setup_code_required' };
     const role = isFirst ? 'platform_admin' : 'user';
     const { plan, trialStarted } = signupPlan(isFirst);
     db.prepare(`
@@ -3110,6 +3136,7 @@ function upsertFederatedUser({ claims, email, provider, req }) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
     `).run(id, email, claims.name || '', provider.slug, String(claims.sub), claims.picture || '',
       role, plan, trialStarted, trialStarted ? 'pro' : null);
+    if (isFirst) setupCode.consume();
     require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'sso' } });
     return { user: db.prepare('SELECT * FROM users WHERE id = ?').get(id), isNew: true };
   }

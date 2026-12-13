@@ -38,6 +38,16 @@ curl -s localhost:3001/api/status
 Open `http://<server>:3001` and **register**. With `SELF_HOSTED=true` (set in the example) the
 first account is the platform admin and there is no billing.
 
+The first account needs the **one-time setup code** the server prints in its log while it has no
+accounts, so nobody who merely reaches the page first can take the server:
+
+```bash
+docker compose logs screentinker | grep -A1 "SETUP CODE"
+```
+
+A new code is printed on every start until the first account exists; use the latest one. For an
+automated install, preset it with `ST_SETUP_CODE` (at least 8 letters or digits; it is never logged).
+
 ## 2. Configuration
 
 The server reads its **process environment**. In Docker that means the service's `environment:`
@@ -59,6 +69,7 @@ set:
 | Variable | What it does |
 |---|---|
 | `SELF_HOSTED` | `true`: first user is admin, no billing, no hosted signup mail. |
+| `ST_SETUP_CODE` | Presets the one-time code the first account needs (otherwise a random one is printed in the log). Never logged; deleted once the first account exists. |
 | `APP_URL` | The public URL. Without it, emailed links (verification, reset, invites) use whatever host a request claims. |
 | `EMAIL_TRANSPORT=smtp` with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail (verification, password reset, invites, alerts). |
 | `DISABLE_HOMEPAGE` | `true`: `/` goes straight to the app instead of the landing page. |

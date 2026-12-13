@@ -1615,6 +1615,7 @@ app.use('/api/auth/login', rateLimit(60000, 10)); // 10 attempts per minute
 // failure lockouts that must trip before the customer's directory does are in lib/ldap-lockout.js.
 app.use('/api/auth/ldap/login', rateLimit(60000, 10));
 app.use('/api/auth/register', rateLimit(60000, 5)); // 5 registrations per minute
+app.use('/api/auth/setup/verify', rateLimit(60000, 5)); // first-run setup code, see lib/setup-code.js
 // Scale-out dial-out (lib/mesh/dial-out.js): the two unauthenticated invite routes. The invite is a
 // 50-bit single-use code, so this is hygiene rather than the defence; only mounted with MESH_ALLOW_UPLINK.
 if (config.meshAllowUplink) app.use('/api/mesh/invite', rateLimit(60000, 20));
@@ -4375,6 +4376,10 @@ server.listen(listenPort, '0.0.0.0', () => {
 ║  Listening on all interfaces (0.0.0.0)           ║
 ╚══════════════════════════════════════════════════╝
   `);
+
+  // A fresh self-hosted server: print the one-time setup code the first account needs
+  // (lib/setup-code.js). Nothing on a server that has users, or on a hosted one.
+  try { require('./lib/setup-code').prepare(); } catch (e) { console.error('[setup] could not prepare the setup code:', e && e.message); }
 
   // Build the BrightSign package now rather than on the first player that asks. It is cached
   // per stamped server URL, so this was never per-request work — but the FIRST request otherwise
