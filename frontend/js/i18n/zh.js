@@ -72,6 +72,7 @@ export default {
   'playlist.folders_empty_hidden': '已隐藏 {n} 个空文件夹',
   'playlist.folder_label': '按文件夹筛选',
   'playlist.folder_all': '所有文件夹',
+  'playlist.reorder_stale_reloaded': "此播放列表在你打开后已被更改，已重新加载。请再次移动。",
   'playlist.folder_root': '无文件夹',
   'playlist.more_matches': '还有 {n} 项匹配——请缩小搜索范围或选择文件夹',
   'playlist.library_truncated': '该媒体库非常大，此处未全部列出。请使用搜索或文件夹查找项目。',

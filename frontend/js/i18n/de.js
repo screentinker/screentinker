@@ -61,6 +61,7 @@ export default {
   'playlist.folders_empty_hidden': '{n} leere Ordner ausgeblendet',
   'playlist.folder_label': 'Nach Ordner filtern',
   'playlist.folder_all': 'Alle Ordner',
+  'playlist.reorder_stale_reloaded': "Diese Playlist wurde geändert, seit du sie geöffnet hast, und wurde neu geladen. Verschiebe das Element noch einmal.",
   'playlist.folder_root': 'Kein Ordner',
   'playlist.more_matches': '{n} weitere Treffer – Suche eingrenzen oder einen Ordner wählen',
   'playlist.library_truncated': 'Diese Bibliothek ist sehr groß und wird hier nicht vollständig aufgelistet. Nutzen Sie die Suche oder einen Ordner.',

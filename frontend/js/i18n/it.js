@@ -61,6 +61,7 @@ export default {
   'playlist.folders_empty_hidden': '{n} cartelle vuote nascoste',
   'playlist.folder_label': 'Filtra per cartella',
   'playlist.folder_all': 'Tutte le cartelle',
+  'playlist.reorder_stale_reloaded': "Questa playlist è stata modificata dopo che l'hai aperta, quindi è stata ricaricata. Ripeti lo spostamento.",
   'playlist.folder_root': 'Nessuna cartella',
   'playlist.more_matches': 'Altri {n} risultati — affina la ricerca o scegli una cartella',
   'playlist.library_truncated': 'Questa libreria è molto grande e non viene elencata per intero. Usa la ricerca o una cartella per trovare un elemento.',

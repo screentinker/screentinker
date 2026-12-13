@@ -83,6 +83,7 @@ export default {
   'playlist.folders_empty_hidden': '{n} खाली फ़ोल्डर छिपाए गए',
   'playlist.folder_label': 'फ़ोल्डर से छानें',
   'playlist.folder_all': 'सभी फ़ोल्डर',
+  'playlist.reorder_stale_reloaded': "आपके खोलने के बाद यह प्लेलिस्ट बदल गई थी, इसलिए इसे फिर से लोड किया गया है। आइटम को फिर से खिसकाएँ।",
   'playlist.folder_root': 'कोई फ़ोल्डर नहीं',
   'playlist.more_matches': '{n} और परिणाम — खोज सीमित करें या फ़ोल्डर चुनें',
   'playlist.library_truncated': 'यह लाइब्रेरी बहुत बड़ी है, इसलिए यहाँ पूरी सूची नहीं है। खोज या फ़ोल्डर का उपयोग करें।',

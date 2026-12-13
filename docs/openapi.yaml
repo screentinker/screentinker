@@ -15386,8 +15386,9 @@ paths:
       summary: Reorder playlist items
       description: >-
         sort_order is set to each id's index in `order`, which must list every item of the playlist exactly
-        once. Item ids change when a draft is discarded, so ids that are not this playlist's now are a 409
-        (reload the playlist). An order identical to the current one changes nothing and leaves the
+        once. Item ids change when a draft is discarded, and items are added elsewhere while a page is open,
+        so a list that names ids that are not this playlist's now, or leaves some out, is a 409 (reload the
+        playlist). An order identical to the current one changes nothing and leaves the
         playlist's status alone. Requires scope: write.
       x-required-scope: write
       parameters:
@@ -15420,8 +15421,7 @@ paths:
                   $ref: '#/components/schemas/PlaylistItem'
         '400':
           description: >-
-            order is not an array of integer ids, lists an id twice, or leaves out some of the playlist's
-            items (`missing_ids`).
+            order is not an array of integer ids, or lists an id twice.
           content:
             application/json:
               schema:
@@ -15443,8 +15443,10 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: >-
-            STALE_ITEM_IDS: some ids are not items of this playlist now (`unknown_ids`; `current_ids` lists
-            the ones that are), for example after a Discard. Nothing was changed.
+            STALE_ITEM_IDS: the list does not match the playlist's items now. Either some ids are not its
+            items (`unknown_ids`, for example after a Discard) or some of its items are left out
+            (`missing_ids`, for example an item added in another tab). `current_ids` lists the items it has.
+            The message says to reload the playlist and try again. Nothing was changed.
           content:
             application/json:
               schema:

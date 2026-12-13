@@ -273,6 +273,7 @@ export default {
   'playlist.folders_empty_hidden': "Ukryte puste foldery: {n}",
   'playlist.folder_label': "Filtruj według folderu",
   'playlist.folder_all': "Wszystkie foldery",
+  'playlist.reorder_stale_reloaded': "Ta playlista zmieniła się od czasu jej otwarcia, więc została wczytana ponownie. Przenieś element jeszcze raz.",
   'playlist.folder_root': "Bez folderu",
   'playlist.more_matches': "Więcej pasujących: {n} — zawęź wyszukiwanie lub wybierz folder",
   'playlist.library_truncated': "Ta biblioteka jest bardzo duża, więc nie wszystko jest tu wyświetlone. Użyj wyszukiwania lub folderu, aby znaleźć element.",

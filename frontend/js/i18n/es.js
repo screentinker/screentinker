@@ -20,6 +20,7 @@ export default {
   'playlist.folders_empty_hidden': '{n} carpetas vacías ocultas',
   'playlist.folder_label': 'Filtrar por carpeta',
   'playlist.folder_all': 'Todas las carpetas',
+  'playlist.reorder_stale_reloaded': "Esta lista se modificó después de que la abrieras, así que se ha vuelto a cargar. Repite el movimiento.",
   'playlist.folder_root': 'Sin carpeta',
   'playlist.more_matches': '{n} coincidencias más: afina la búsqueda o elige una carpeta',
   'playlist.library_truncated': 'Esta biblioteca es muy grande, así que no se muestra entera. Usa la búsqueda o una carpeta para encontrar un elemento.',

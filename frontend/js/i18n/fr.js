@@ -61,6 +61,7 @@ export default {
   'playlist.folders_empty_hidden': '{n} dossiers vides masqués',
   'playlist.folder_label': 'Filtrer par dossier',
   'playlist.folder_all': 'Tous les dossiers',
+  'playlist.reorder_stale_reloaded': "Cette liste de lecture a été modifiée depuis son ouverture, elle a donc été rechargée. Refaites le déplacement.",
   'playlist.folder_root': 'Aucun dossier',
   'playlist.more_matches': '{n} autres résultats — affinez la recherche ou choisissez un dossier',
   'playlist.library_truncated': 'Cette bibliothèque est très grande, elle n’est donc pas affichée en entier. Utilisez la recherche ou un dossier pour trouver un élément.',

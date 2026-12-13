@@ -68,6 +68,7 @@ export default {
   'playlist.folders_empty_hidden': '空のフォルダー {n} 件を非表示',
   'playlist.folder_label': 'フォルダーで絞り込む',
   'playlist.folder_all': 'すべてのフォルダー',
+  'playlist.reorder_stale_reloaded': "このプレイリストは開いた後に変更されたため、再読み込みしました。もう一度移動してください。",
   'playlist.folder_root': 'フォルダーなし',
   'playlist.more_matches': '他に {n} 件一致します。検索を絞るかフォルダーを選んでください。',
   'playlist.library_truncated': 'このライブラリは非常に大きいため、すべては表示されていません。検索かフォルダーを使ってください。',

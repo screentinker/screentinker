@@ -272,6 +272,7 @@ export default {
   'playlist.folders_empty_hidden': '{n} pastas vazias ocultas',
   'playlist.folder_label': 'Filtrar por pasta',
   'playlist.folder_all': 'Todas as pastas',
+  'playlist.reorder_stale_reloaded': "Esta playlist foi alterada depois que você a abriu, por isso foi recarregada. Faça a mudança de novo.",
   'playlist.folder_root': 'Sem pasta',
   'playlist.more_matches': 'Mais {n} resultados — refine a busca ou escolha uma pasta',
   'playlist.library_truncated': 'Esta biblioteca é muito grande e não está listada por completo aqui. Use a busca ou uma pasta para encontrar um item.',

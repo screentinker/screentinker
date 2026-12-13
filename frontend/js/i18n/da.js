@@ -268,6 +268,7 @@ export default {
   'playlist.folders_empty_hidden': "{n} tomme mapper skjult",
   'playlist.folder_label': "Filtrér efter mappe",
   'playlist.folder_all': "Alle mapper",
+  'playlist.reorder_stale_reloaded': "Denne playliste er ændret, siden du åbnede den, så den er indlæst igen. Flyt elementet igen.",
   'playlist.folder_root': "Ingen mappe",
   'playlist.more_matches': "{n} flere resultater — indsnævr søgningen eller vælg en mappe",
   'playlist.library_truncated': "Dette bibliotek er meget stort, så ikke alt vises her. Brug søgningen eller en mappe for at finde et element.",

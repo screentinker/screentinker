@@ -324,6 +324,7 @@ export default {
   'playlist.folders_empty_hidden': "Скрыто пустых папок: {n}",
   'playlist.folder_label': "Фильтр по папке",
   'playlist.folder_all': "Все папки",
+  'playlist.reorder_stale_reloaded': "Этот плейлист изменился после того, как вы его открыли, поэтому он перезагружен. Повторите перемещение.",
   'playlist.folder_root': "Без папки",
   'playlist.more_matches': "Ещё совпадений: {n} — уточните поиск или выберите папку",
   'playlist.library_truncated': "Эта библиотека очень большая, поэтому здесь показана не вся. Используйте поиск или папку, чтобы найти нужный элемент.",

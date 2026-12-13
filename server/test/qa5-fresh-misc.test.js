@@ -41,3 +41,14 @@ test('fresh-9: the delete impact line is pluralised, and a single file reads "It
   assert.ok(src.includes("tn('library.delete.impact', used.length"), 'the dialog uses tn()');
   assert.ok(!src.includes("t('library.delete.impact',"), 'and no longer t() with a count');
 });
+
+test('fresh-7: a refused reorder re-reads the playlist on the arrow path as on the drag path', () => {
+  const src = read('views/playlists.js');
+  const fn = src.slice(src.indexOf('async function reorderFailed'), src.indexOf('async function reorderFailed') + 700);
+  assert.ok(fn.includes('api.getPlaylist(currentPlaylistId)') && fn.includes('renderItems('), 'reorderFailed reloads');
+  assert.ok(fn.includes("t('playlist.reorder_stale_reloaded')"), 'and says so for a stale list');
+  const arrows = src.slice(src.indexOf("querySelectorAll('.item-move')"), src.indexOf('setupDragReorder(itemsEl)'));
+  assert.ok(arrows.includes('reorderFailed(err)'), 'the arrow buttons use it');
+  const drop = src.slice(src.indexOf("container.addEventListener('drop'"), src.indexOf('async function reorderFailed'));
+  assert.ok(drop.includes('reorderFailed(err)'), 'the drop handler uses it');
+});

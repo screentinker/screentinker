@@ -68,6 +68,7 @@ export default {
   'playlist.folders_empty_hidden': '{n} lege mappen verborgen',
   'playlist.folder_label': 'Filteren op map',
   'playlist.folder_all': 'Alle mappen',
+  'playlist.reorder_stale_reloaded': "Deze afspeellijst is gewijzigd sinds je hem opende en is daarom opnieuw geladen. Verplaats het item opnieuw.",
   'playlist.folder_root': 'Geen map',
   'playlist.more_matches': 'Nog {n} resultaten — verfijn de zoekopdracht of kies een map',
   'playlist.library_truncated': 'Deze bibliotheek is erg groot en wordt hier niet volledig getoond. Gebruik de zoekfunctie of een map.',
