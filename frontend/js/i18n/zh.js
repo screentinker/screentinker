@@ -10301,4 +10301,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "在新标签页中打开网页播放器。它会自动连接到你的账户，无需输入代码。",
   'onboarding.toast.browser_paired': "此浏览器中的网页播放器已连接。",
   'onboarding.step.pair.browser_paired': "你在此浏览器中打开的网页播放器已连接。这里无需输入任何内容。",
+  'dialog.confirm_title': "请确认",
+  'dialog.notice_title': "提示",
+  'dialog.prompt_title': "请输入值",
+  'device.wall_panel.notice': "属于视频墙 {name}：播放该视频墙的内容。",
+  'device.wall_panel.open': "打开视频墙",
+  'device.wall_panel.locked': "此屏幕属于视频墙，因此播放该视频墙的内容。请在视频墙上设置播放列表和布局。",
 };

@@ -3,6 +3,7 @@ import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { chip } from '../components/corporate-ui.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Triggers — externally-fired interrupt content. docs/triggers-design.md.
@@ -374,7 +375,7 @@ export async function render(app) {
     const tr = cache.triggers.find(x => x.id === row.dataset.id);
     row.querySelector('[data-act="edit"]')?.addEventListener('click', () => openForm(app, tr));
     row.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
-      if (!confirm(t('trigger.confirm_delete'))) return;
+      if (!(await confirmDialog({ message: t('trigger.confirm_delete'), danger: true }))) return;
       try { await api.delete(`/triggers/${tr.id}`); showToast(t('trigger.deleted'), 'success'); render(app); }
       catch (e) { showToast((e && e.message) || t('common.error'), 'error'); }
     });

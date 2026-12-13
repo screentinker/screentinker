@@ -11420,4 +11420,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "वेब प्लेयर नए टैब में खोलें। यह अपने आप आपके खाते से जुड़ जाता है, कोई कोड टाइप नहीं करना है।",
   'onboarding.toast.browser_paired': "इस ब्राउज़र का वेब प्लेयर जुड़ गया है।",
   'onboarding.step.pair.browser_paired': "इस ब्राउज़र में खोला गया वेब प्लेयर पहले से जुड़ा है। यहाँ कुछ टाइप नहीं करना है।",
+  'dialog.confirm_title': "कृपया पुष्टि करें",
+  'dialog.notice_title': "सूचना",
+  'dialog.prompt_title': "मान दर्ज करें",
+  'device.wall_panel.notice': "वीडियो वॉल {name} का हिस्सा: यह वॉल की सामग्री चलाता है।",
+  'device.wall_panel.open': "वॉल खोलें",
+  'device.wall_panel.locked': "यह स्क्रीन एक वीडियो वॉल का हिस्सा है, इसलिए यह वॉल की सामग्री चलाती है। प्लेलिस्ट और लेआउट वॉल पर सेट करें।",
 };

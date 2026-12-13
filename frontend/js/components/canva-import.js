@@ -7,6 +7,7 @@
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -79,7 +80,7 @@ export async function mountCanvaCard(el, { onImported } = {}) {
     <button class="btn btn-secondary btn-sm" data-canva-disconnect>${esc(t('canva.disconnect'))}</button>`;
   el.querySelector('[data-canva-add]').addEventListener('click', () => openCanvaPicker({ onImported }));
   el.querySelector('[data-canva-disconnect]').addEventListener('click', async () => {
-    if (!confirm(t('canva.disconnect_confirm'))) return;
+    if (!(await confirmDialog({ message: t('canva.disconnect_confirm'), danger: true }))) return;
     try { await api.post('/canva/disconnect', {}); showToast(t('canva.disconnected'), 'success'); } catch (err) { showToast(err.message, 'error'); }
     mountCanvaCard(el, { onImported });
   });

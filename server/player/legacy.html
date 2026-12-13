@@ -462,7 +462,9 @@ const PLAYER_I18N = {
     share_guest: "guest",
     share_connecting: "Connecting to {name}\u2026",
     share_code_title: "Share your screen here",
-    share_code_hint: "Go to {url} and enter"
+    share_code_hint: "Go to {url} and enter",
+    // A wall panel plays the wall's content, so "assign something to this screen" would be wrong.
+    wall_nothing_assigned: "This screen is part of a video wall with nothing assigned yet."
   },
   es: {
     web_player: "Reproductor web",
@@ -499,7 +501,8 @@ const PLAYER_I18N = {
     share_guest: "invitado",
     share_connecting: "Conectando con {name}\u2026",
     share_code_title: "Comparta su pantalla aqu\xED",
-    share_code_hint: "Vaya a {url} e introduzca"
+    share_code_hint: "Vaya a {url} e introduzca",
+    wall_nothing_assigned: "Esta pantalla forma parte de un videowall que a\xFAn no tiene nada asignado."
   },
   fr: {
     web_player: "Lecteur web",
@@ -536,7 +539,8 @@ const PLAYER_I18N = {
     share_guest: "invit\xE9",
     share_connecting: "Connexion \xE0 {name}\u2026",
     share_code_title: "Partagez votre \xE9cran ici",
-    share_code_hint: "Allez sur {url} et saisissez"
+    share_code_hint: "Allez sur {url} et saisissez",
+    wall_nothing_assigned: "Cet \xE9cran fait partie d\u2019un mur vid\xE9o auquel rien n\u2019est encore attribu\xE9."
   },
   de: {
     web_player: "Web-Player",
@@ -573,7 +577,8 @@ const PLAYER_I18N = {
     share_guest: "Gast",
     share_connecting: "Verbindung mit {name} wird hergestellt\u2026",
     share_code_title: "Teilen Sie hier Ihren Bildschirm",
-    share_code_hint: "\xD6ffnen Sie {url} und geben Sie ein"
+    share_code_hint: "\xD6ffnen Sie {url} und geben Sie ein",
+    wall_nothing_assigned: "Dieser Bildschirm geh\xF6rt zu einer Videowand, der noch nichts zugewiesen ist."
   },
   pt: {
     web_player: "Player web",
@@ -610,7 +615,8 @@ const PLAYER_I18N = {
     share_guest: "convidado",
     share_connecting: "Conectando a {name}\u2026",
     share_code_title: "Compartilhe sua tela aqui",
-    share_code_hint: "Acesse {url} e digite"
+    share_code_hint: "Acesse {url} e digite",
+    wall_nothing_assigned: "Esta tela faz parte de um videowall que ainda n\xE3o tem nada atribu\xEDdo."
   }
 };
 const PLAYER_LANG = (() => {
@@ -6714,7 +6720,7 @@ function handlePlaylistUpdate(data) {
   if (playlist.length === 0) {
     if (!renderDefaultContent()) {
       teardownCurrentMedia();
-      showStatus("Waiting for content...");
+      showStatus(wallConfig ? _t("wall_nothing_assigned") : "Waiting for content...");
     }
     isPlaying = false;
     return;

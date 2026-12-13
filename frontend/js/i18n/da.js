@@ -11373,4 +11373,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "Åbn webafspilleren i en ny fane. Den forbinder sig selv til din konto, så der er ingen kode at skrive.",
   'onboarding.toast.browser_paired': "Webafspilleren i denne browser er forbundet.",
   'onboarding.step.pair.browser_paired': "Webafspilleren, du åbnede i denne browser, er allerede forbundet. Der er intet at skrive her.",
+  'dialog.confirm_title': "Bekræft",
+  'dialog.notice_title': "Meddelelse",
+  'dialog.prompt_title': "Indtast en værdi",
+  'device.wall_panel.notice': "Del af videovæggen {name}: den afspiller væggens indhold.",
+  'device.wall_panel.open': "Åbn væggen",
+  'device.wall_panel.locked': "Denne skærm er en del af en videovæg og afspiller derfor væggens indhold. Angiv playliste og layout på væggen.",
 };

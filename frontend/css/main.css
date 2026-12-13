@@ -834,23 +834,27 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
 
 /* Eight resize handles, used by both screens and the player */
 .wall-handle {
+  /* Counter-scaled by the canvas zoom (set by video-wall.js), capped at 1x so they never shrink
+     below 10 screen pixels when zoomed out and never grow when zoomed in. */
+  --wall-h: calc(10px * max(1, var(--wall-inv-zoom, 1)));
+  --wall-ho: calc(var(--wall-h) / -2);
   position: absolute;
-  width: 10px;
-  height: 10px;
+  width: var(--wall-h);
+  height: var(--wall-h);
   background: #fff;
-  border: 1px solid #1d4ed8;
+  border: calc(1px * max(1, var(--wall-inv-zoom, 1))) solid #1d4ed8;
   border-radius: 2px;
   z-index: 4;
 }
 .wall-player .wall-handle { border-color: #60a5fa; }
-.wall-handle-nw { top: -5px; left: -5px; cursor: nw-resize; }
-.wall-handle-n  { top: -5px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
-.wall-handle-ne { top: -5px; right: -5px; cursor: ne-resize; }
-.wall-handle-e  { top: 50%; right: -5px; transform: translateY(-50%); cursor: e-resize; }
-.wall-handle-se { bottom: -5px; right: -5px; cursor: se-resize; }
-.wall-handle-s  { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
-.wall-handle-sw { bottom: -5px; left: -5px; cursor: sw-resize; }
-.wall-handle-w  { top: 50%; left: -5px; transform: translateY(-50%); cursor: w-resize; }
+.wall-handle-nw { top: var(--wall-ho); left: var(--wall-ho); cursor: nw-resize; }
+.wall-handle-n  { top: var(--wall-ho); left: 50%; transform: translateX(-50%); cursor: n-resize; }
+.wall-handle-ne { top: var(--wall-ho); right: var(--wall-ho); cursor: ne-resize; }
+.wall-handle-e  { top: 50%; right: var(--wall-ho); transform: translateY(-50%); cursor: e-resize; }
+.wall-handle-se { bottom: var(--wall-ho); right: var(--wall-ho); cursor: se-resize; }
+.wall-handle-s  { bottom: var(--wall-ho); left: 50%; transform: translateX(-50%); cursor: s-resize; }
+.wall-handle-sw { bottom: var(--wall-ho); left: var(--wall-ho); cursor: sw-resize; }
+.wall-handle-w  { top: 50%; left: var(--wall-ho); transform: translateY(-50%); cursor: w-resize; }
 
 /* Wall editor — legacy cells (kept for migration; new editor uses wall-canvas) */
 .wall-cell {

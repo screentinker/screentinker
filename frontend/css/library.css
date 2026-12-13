@@ -423,3 +423,8 @@
 .fsel-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fsel-check { color: var(--primary, #3B82F6); flex: none; }
 .fsel-empty { color: var(--text-muted); font-size: 12px; padding: 10px; text-align: center; }
+
+/* promptDialog / alertDialog / confirmDialog({ message }) */
+.lib-dialog-message { margin: 0; white-space: pre-line; overflow-wrap: anywhere; color: var(--text-primary); line-height: 1.5; }
+.lib-dialog form[data-prompt] .input { width: 100%; }
+.lib-dialog form[data-prompt] textarea.input { height: auto; min-height: 96px; resize: vertical; font-family: inherit; }

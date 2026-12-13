@@ -383,7 +383,7 @@ class PlaybackEngine:
         self.shaders = transitions.ShaderLibrary(app.transitions_dir, os.path.join(app.config.state_dir, "shaders"))
         self.controller = PlaylistController(
             on_item_changed=self._on_item_changed,
-            on_playlist_empty=lambda: self._idle("No content assigned", "Assign a playlist to this display from the dashboard."),
+            on_playlist_empty=self._idle_no_content,
             on_request_refresh=app.request_refresh,
             on_nothing_scheduled=lambda: self._idle("Nothing scheduled right now", ""),
             on_waiting_for_content=lambda: self._idle("Waiting for content", "Downloading…"),
@@ -414,6 +414,7 @@ class PlaybackEngine:
         self.acked = set()
         self.orientation = None
         self.wall = None                   # {'id','leader','group':bool}
+        self._wall_panel = False           # the last payload had a wall_config
         self.group_id = None
         self.video_pos = {}                # surface -> (pos_ms, dur_ms, at)
         self.speed = 1.0
@@ -498,6 +499,14 @@ class PlaybackEngine:
             return None
         return cfg
 
+    def _idle_no_content(self):
+        # A wall panel plays the wall's content and the server refuses a playlist on the panel itself,
+        # so "assign a playlist to this display" would send the operator to a control that says no.
+        if self._wall_panel:
+            self._idle("No content assigned", "This screen is part of a video wall with nothing assigned yet.")
+        else:
+            self._idle("No content assigned", "Assign a playlist to this display from the dashboard.")
+
     def _idle(self, title, detail):
         self._hide_kiosk()
         aud = getattr(self.app, "audience", None)
@@ -540,6 +549,7 @@ class PlaybackEngine:
         self._apply_orientation(p.get("orientation"))
         assignments = [a for a in (p.get("assignments") or []) if isinstance(a, dict)]
         wall = p.get("wall_config") if isinstance(p.get("wall_config"), dict) else None
+        self._wall_panel = wall is not None   # read by _idle_no_content
         layout = p.get("layout") if isinstance(p.get("layout"), dict) else None
         zones = [z for z in (layout or {}).get("zones") or [] if isinstance(z, dict)]
         group = (p.get("group_sync") or {}).get("group_id") if isinstance(p.get("group_sync"), dict) else None

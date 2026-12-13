@@ -11,6 +11,7 @@
  */
 import { t } from './i18n.js';
 import { esc } from './utils.js';
+import { confirmDialog } from './components/library/dialog.js';
 
 const API = '/api/public/requests';
 const root = document.getElementById('root');
@@ -124,7 +125,7 @@ async function renderStatus(tok) {
   show(c);
   const b = c.querySelector('[data-cancel]');
   if (b) b.addEventListener('click', async () => {
-    if (!confirm(t('creq.pub.withdraw_confirm'))) return;
+    if (!(await confirmDialog({ message: t('creq.pub.withdraw_confirm') }))) return;
     b.disabled = true;
     try { await call('POST', '/status/cancel', { body: { token: tok } }); renderStatus(tok); }
     catch (e) { b.disabled = false; message(c, explain(e)); }

@@ -4,6 +4,7 @@
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -37,9 +38,9 @@ export async function renderApprovalSettings(host) {
     const want = host.querySelector('#approvalToggle').checked;
     const reviewers = [...host.querySelectorAll('[data-reviewer]:checked')].map((el) => el.dataset.reviewer);
     if (s.require_approval && !want) {
-      if (!confirm(t('approval.disable_confirm', { n: s.pending_submissions || 0 }))) return;
+      if (!(await confirmDialog({ message: t('approval.disable_confirm', { n: s.pending_submissions || 0 }) }))) return;
     }
-    if (!s.require_approval && want && !confirm(t('approval.enable_confirm'))) return;
+    if (!s.require_approval && want && !(await confirmDialog({ message: t('approval.enable_confirm') }))) return;
     try {
       await api.updateApprovalSettings({ require_approval: want, reviewers });
       showToast(t('approval.toast.saved'), 'success');

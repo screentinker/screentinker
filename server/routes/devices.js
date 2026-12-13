@@ -517,6 +517,11 @@ router.get('/:id', (req, res) => {
                      ORDER BY g.priority DESC, g.created_at ASC, g.id ASC LIMIT 1`)
           .get(req.params.id, resolved.playlist_id)?.name || null
       : null;
+  // A wall panel plays the wall's content, not its own playlist (the playlist and layout writes refuse
+  // it), so the page names the wall and links to it. Null when it is not a panel.
+  device.wall_name = device.wall_id
+    ? db.prepare('SELECT name FROM video_walls WHERE id = ?').get(device.wall_id)?.name || null
+    : null;
 
   /*
    * CORPORATE: head office's playlist plays here (or head office turned the screen off). The UI

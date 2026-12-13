@@ -3,6 +3,7 @@ import { showToast } from '../components/toast.js';
 import { t, tn, getLanguage } from '../i18n.js';
 import { workspaceCoverage } from '../components/corporate-ui.js';
 import { canWrite, esc } from '../utils.js';
+import { confirmDialog } from '../components/library/dialog.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { enhanceFolderSelect } from '../components/folder-select.js';
 import {
@@ -1387,7 +1388,7 @@ export async function render(container) {
   }
 
   async function deleteSchedule(ev) {
-    if (!confirm(t('schedule.confirm_delete'))) return;
+    if (!(await confirmDialog({ message: t('schedule.confirm_delete'), danger: true }))) return;
     try {
       await API(`/schedules/${ev.id}`, { method: 'DELETE' });
       showToast(t('schedule.toast.deleted'), 'success');
@@ -1470,7 +1471,7 @@ export async function render(container) {
 
   document.getElementById('deleteScheduleBtn').onclick = async () => {
     if (!editingId) return;
-    if (!confirm(t('schedule.confirm_delete'))) return;
+    if (!(await confirmDialog({ message: t('schedule.confirm_delete'), danger: true }))) return;
     try {
       await API(`/schedules/${editingId}`, { method: 'DELETE' });
       document.getElementById('scheduleModal').style.display = 'none';

@@ -4,6 +4,7 @@
 
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
+import { confirmDialog } from './library/dialog.js';
 
 // ⚠️ Images come from the widget IMAGE picker in views/widgets.js (resolves to a URL), NOT the
 // playlist "+ Add Content" picker in components/content-picker.js (returns {modal, close} at once
@@ -215,8 +216,8 @@ function wire(host) {
     secEl.querySelectorAll('[data-s]').forEach((el) => el.addEventListener('input', () => { sec[el.dataset.s] = el.value; }));
     secEl.querySelector('[data-act="sec-up"]').addEventListener('click', () => { move(state.sections, si, -1); paint(host); });
     secEl.querySelector('[data-act="sec-down"]').addEventListener('click', () => { move(state.sections, si, 1); paint(host); });
-    secEl.querySelector('[data-act="sec-del"]').addEventListener('click', () => {
-      if (sec.items.length && !confirm(t('menu.confirm_delete_section', { name: sec.name || '' }))) return;
+    secEl.querySelector('[data-act="sec-del"]').addEventListener('click', async () => {
+      if (sec.items.length && !(await confirmDialog({ message: t('menu.confirm_delete_section', { name: sec.name || '' }), danger: true }))) return;
       state.sections.splice(si, 1); paint(host);
     });
     secEl.querySelector('[data-act="add-item"]').addEventListener('click', () => { sec.items.push(item('', '')); sec.items[sec.items.length - 1].prices = []; paint(host); });
@@ -233,7 +234,7 @@ function wire(host) {
       itEl.querySelector('[data-act="it-down"]').addEventListener('click', () => { move(sec.items, ii, 1); paint(host); });
       itEl.querySelector('[data-act="it-del"]').addEventListener('click', () => { sec.items.splice(ii, 1); paint(host); });
       itEl.querySelector('[data-act="it-img"]').addEventListener('click', async () => {
-        if (it.image_url && confirm(t('menu.remove_photo'))) { it.image_url = ''; paint(host); return; }
+        if (it.image_url && (await confirmDialog({ message: t('menu.remove_photo'), danger: true }))) { it.image_url = ''; paint(host); return; }
         const url = await pickImage(t('menu.item_photo'));
         if (url) { it.image_url = url; paint(host); }
       });

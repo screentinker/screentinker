@@ -11811,4 +11811,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "Open de webspeler in een nieuw tabblad. Hij koppelt zichzelf aan uw account, u hoeft geen code te typen.",
   'onboarding.toast.browser_paired': "De webspeler in deze browser is gekoppeld.",
   'onboarding.step.pair.browser_paired': "De webspeler die u in deze browser opende is al gekoppeld. Hier hoeft u niets te typen.",
+  'dialog.confirm_title': "Bevestig",
+  'dialog.notice_title': "Melding",
+  'dialog.prompt_title': "Voer een waarde in",
+  'device.wall_panel.notice': "Onderdeel van videowall {name}: het speelt de inhoud van de wall af.",
+  'device.wall_panel.open': "Wall openen",
+  'device.wall_panel.locked': "Dit scherm is onderdeel van een videowall en speelt dus de inhoud van de wall af. Stel de afspeellijst en de indeling in op de wall.",
 };

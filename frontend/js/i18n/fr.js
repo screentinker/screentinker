@@ -11398,4 +11398,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "Ouvrez le lecteur web dans un nouvel onglet. Il se connecte tout seul à votre compte, aucun code à saisir.",
   'onboarding.toast.browser_paired': "Le lecteur web de ce navigateur est connecté.",
   'onboarding.step.pair.browser_paired': "Le lecteur web ouvert dans ce navigateur est déjà connecté. Il n’y a rien à saisir ici.",
+  'dialog.confirm_title': "Veuillez confirmer",
+  'dialog.notice_title': "Information",
+  'dialog.prompt_title': "Saisissez une valeur",
+  'device.wall_panel.notice': "Fait partie du mur vidéo {name} : il diffuse le contenu du mur.",
+  'device.wall_panel.open': "Ouvrir le mur",
+  'device.wall_panel.locked': "Cet écran fait partie d’un mur vidéo et diffuse donc le contenu du mur. Définissez la playlist et la disposition sur le mur.",
 };
