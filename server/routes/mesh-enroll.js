@@ -413,8 +413,9 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
   }
 
   /*
-   * A child ending its own link (verify-1). ⚠️ NO requireAuth: the edge token IS the credential,
-   * presented as a Bearer header, exactly as on the socket. Mounted whatever the flags say, so a
+   * A child ending its own link (verify-1; not a replication link, see tellParentWeLeft).
+   * ⚠️ NO requireAuth: the edge token IS the credential, presented as a Bearer header, exactly as
+   * on the socket. Mounted whatever the flags say, so a
    * hub that stopped accepting new children still hears an existing one leave. Before this the
    * child's DELETE /uplink changed only the child's row; the hub kept its side unrevoked, and the
    * next pairing from that child was refused as a clone.
@@ -1460,6 +1461,11 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
    */
   async function tellParentWeLeft(req, edge) {
     if (!edge.up_token || !edge.peer_url || edge.transport_direction !== 'we-dial') return false;
+    // A replication link is not ended from this side: the replica's operator ends it on the replica
+    // (DELETE /api/mesh/links/:id, which also drops its cached files), and until then it keeps
+    // serving the screens it holds (docs/scale-out.md). A re-link works without this anyway: a
+    // parent row with no live socket is re-linked in place by /pair/redeem.
+    if (store.safeParseArray(edge.grant_categories).includes('workspace-replication')) return false;
     const parsed = normalizeParentUrl(edge.peer_url);
     if (!parsed.ok) return false;
     try {
