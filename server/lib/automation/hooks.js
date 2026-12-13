@@ -715,8 +715,9 @@ function runPlaylist(db, hook, cfg, ctx) {
     if (Number.isFinite(v) && v >= 1) mins = Math.min(v, ov.MAX_MINUTES);
   }
   const r = ov.start(db, { workspaceId: hook.workspace_id, hookId: hook.id, playlistId: cfg.playlist_id, minutes: mins, scopes: cfg.scopes });
-  if (r.error) return { ok: false, status: 409, outcome: r.error };
-  return { ok: true, screens: r.devices, ends_at: r.ends_at, outcome: `switched ${r.devices} screen(s) for ${mins} minute(s)` };
+  if (r.error) return { ok: false, status: 409, outcome: r.error, code: r.code };
+  const skippedNote = r.skipped_wall_panels ? `; left out ${r.skipped_wall_panels} video wall panel(s) whose wall is not all in scope` : '';
+  return { ok: true, screens: r.devices, ends_at: r.ends_at, outcome: `switched ${r.devices} screen(s) for ${mins} minute(s)${skippedNote}` };
 }
 
 /* ============================== run ============================== */

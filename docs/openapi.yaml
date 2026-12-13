@@ -4607,6 +4607,9 @@ components:
         error:
           type: string
           description: Same as result, when ok is false.
+        code:
+          type: string
+          description: A machine-readable reason, when there is one (for example WALL_PANEL).
   parameters:
     Limit:
       name: limit
@@ -19230,7 +19233,11 @@ paths:
       description: >-
         Requires scope: full and a workspace admin. The playlist must be published. Never applies to a screen
         on a head office playlist; an emergency alert still outranks it. `stop` releases the screens in the
-        given scope. Screens: `scopes`, or group_id / device_id / tag, or the whole workspace.
+        given scope. Screens: `scopes`, or group_id / device_id / tag, or the whole workspace. A video wall
+        switches as one: a wall panel is switched only when every panel of its wall is in scope (the whole
+        workspace, or a group or tag holding the wall). Panels of a wall the scope reaches only in part are
+        left out (`result` says how many), and a scope that reaches nothing but such panels, such as one
+        panel's device_id, is 409 WALL_PANEL.
       x-required-scope: full
       requestBody:
         required: true
@@ -19293,7 +19300,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: The playlist could not be started (for example it is not published), or MESH_REPLICATED.
+          description: >-
+            The playlist could not be started (for example it is not published), WALL_PANEL (the scope
+            reaches only part of a video wall: switch the whole wall), or MESH_REPLICATED.
           content:
             application/json:
               schema:

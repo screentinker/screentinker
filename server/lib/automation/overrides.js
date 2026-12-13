@@ -45,12 +45,42 @@ function devicesFor(db, workspaceId, scopes) {
   return [...ids];
 }
 
+/*
+ * QA tv2-3: A VIDEO WALL SWITCHES AS ONE. The payload builder applies an override per screen, above
+ * the wall's playlist, and keeps the wall canvas, so an override on one panel played its slice of the
+ * other playlist while the rest played the wall: the picture tore across the seam. The same rule as
+ * assigning, scheduling or adding content to a panel (WALL_PANEL, lib/playlist-resolver-sql.js): a
+ * panel is switched only together with every other panel of its wall, as a workspace scope, a group
+ * or a tag holding the whole wall does. Panels of a wall the scope reaches only in part are left out.
+ */
+function wholeWalls(db, ids) {
+  const set = new Set(ids);
+  const keep = [], skipped = [];
+  const wallOf = db.prepare('SELECT wall_id FROM devices WHERE id = ?');
+  const panels = db.prepare('SELECT id FROM devices WHERE wall_id = ?');
+  const whole = new Map();
+  for (const id of ids) {
+    const w = (wallOf.get(id) || {}).wall_id;
+    if (!w) { keep.push(id); continue; }
+    if (!whole.has(w)) whole.set(w, panels.all(w).every((p) => set.has(p.id)));
+    if (whole.get(w)) keep.push(id); else skipped.push({ device_id: id, wall_id: w });
+  }
+  return { keep, skipped };
+}
+
 function push(deviceIds) {
   if (!io || !deviceIds.length) return;
   try {
     const { buildPlaylistPayload } = require('../../ws/deviceSocket');
     const commandQueue = require('../command-queue');
-    for (const id of new Set(deviceIds)) commandQueue.queueOrEmitPlaylistUpdate(io.of('/device'), id, buildPlaylistPayload);
+    // A wall panel's siblings too: whether one panel plays an override depends on all of them.
+    const ids = new Set(deviceIds);
+    const db = dbOf();
+    for (const id of [...ids]) {
+      const w = db.prepare('SELECT wall_id FROM devices WHERE id = ?').get(id);
+      if (w && w.wall_id) for (const p of db.prepare('SELECT id FROM devices WHERE wall_id = ?').all(w.wall_id)) ids.add(p.id);
+    }
+    for (const id of ids) commandQueue.queueOrEmitPlaylistUpdate(io.of('/device'), id, buildPlaylistPayload);
   } catch (_) { /* the next payload build reads the same rows */ }
 }
 
@@ -64,7 +94,10 @@ function start(db, { workspaceId, hookId = null, playlistId, minutes, scopes }) 
   if (!pl.published_snapshot) return { error: 'That playlist has not been published yet.' };
   const m = Math.max(1, Math.min(MAX_MINUTES, parseInt(minutes, 10) || 0));
   if (!parseInt(minutes, 10)) return { error: `minutes must be 1–${MAX_MINUTES}` };
-  const devices = devicesFor(db, workspaceId, scopes);
+  const { keep: devices, skipped } = wholeWalls(db, devicesFor(db, workspaceId, scopes));
+  if (!devices.length && skipped.length) {
+    return { error: 'This screen is part of a video wall, so it plays the wall\'s playlist. Switch every panel of the wall together (a group or tag holding the whole wall), so the picture does not tear.', code: 'WALL_PANEL', wall_id: skipped[0].wall_id };
+  }
   const now = clock();
   const id = crypto.randomUUID();
   const endsAt = now + m * 60;
@@ -77,7 +110,7 @@ function start(db, { workspaceId, hookId = null, playlistId, minutes, scopes }) 
     for (const d of devices) ins.run(`${id}:${d}`, workspaceId, hookId, d, playlistId, now, endsAt);
   })();
   push(devices);
-  return { id, devices: devices.length, ends_at: endsAt };
+  return { id, devices: devices.length, skipped_wall_panels: skipped.length, ends_at: endsAt };
 }
 
 /** Stop a hook's override (or every override in a workspace scope list). Returns screens released. */
@@ -101,6 +134,16 @@ function overrideFor(db, deviceId) {
   const row = db.prepare(`SELECT o.* FROM automation_overrides o JOIN devices d ON d.id = o.scope_id AND d.workspace_id = o.workspace_id
     WHERE o.scope_id = ? AND o.starts_at <= ? AND o.ends_at > ? ORDER BY o.starts_at DESC LIMIT 1`).get(deviceId, now, now);
   if (!row) return null;
+  // A wall panel plays an override only while every panel of its wall carries one to the same
+  // playlist (QA tv2-3): a row written before that rule, or a screen that joined a wall during its
+  // switch, would tear the picture.
+  const wall = db.prepare('SELECT wall_id FROM devices WHERE id = ?').get(deviceId);
+  if (wall && wall.wall_id) {
+    const torn = db.prepare(`SELECT 1 FROM devices p WHERE p.wall_id = ? AND NOT EXISTS (
+        SELECT 1 FROM automation_overrides x WHERE x.scope_id = p.id AND x.playlist_id = ? AND x.starts_at <= ? AND x.ends_at > ?) LIMIT 1`)
+      .get(wall.wall_id, row.playlist_id, now, now);
+    if (torn) return null;
+  }
   const pl = db.prepare('SELECT published_snapshot, published_playback_order FROM playlists WHERE id = ? AND workspace_id = ?').get(row.playlist_id, row.workspace_id);
   let items = [];
   try { items = pl && pl.published_snapshot ? JSON.parse(pl.published_snapshot) : []; } catch { items = []; }
@@ -121,4 +164,4 @@ function tick(db = dbOf()) {
 
 function _setClock(fn) { clock = fn || (() => Math.floor(Date.now() / 1000)); }
 
-module.exports = { start, stop, overrideFor, tick, devicesFor, setIo, MAX_MINUTES, _setClock };
+module.exports = { start, stop, overrideFor, tick, devicesFor, wholeWalls, setIo, MAX_MINUTES, _setClock };

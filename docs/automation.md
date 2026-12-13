@@ -189,6 +189,12 @@ taken from a field. Then the screens go back.
 - **What it never overrides.** It never applies to a screen on a **head office playlist**, and an
   emergency alert still comes first.
 - **Tags.** A tag scope is resolved to the screens with that tag when the switch starts.
+- **Video walls.** A wall switches as one, the same rule as assigning or scheduling a playlist on a
+  wall panel. A panel is switched only when every panel of its wall is in scope (the whole workspace,
+  or a group or tag that holds the whole wall); then the wall plays the playlist across all its
+  panels. Panels of a wall the scope reaches only in part keep the wall's playlist and the result
+  says how many were left out. A switch on one panel alone (a single screen that is a wall panel)
+  is refused with `WALL_PANEL`.
 
 ## Zapier
 
