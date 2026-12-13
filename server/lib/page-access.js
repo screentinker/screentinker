@@ -139,7 +139,7 @@ const WRITE_UNGATED = Object.freeze({
   '/api/news-feeds': 'its POSTs are previews (find feeds, preview items) that change nothing',
   '/api/plugin-submissions': 'plugins: plugin pages are not covered by view only yet',
   '/api/plugin-pages': 'read only: it only lists the plugin pages a person may see',
-  '/api/zapier': 'an integration surface for API tokens; what it changes goes through the owning area',
+  '/api/zapier': 'an integration surface whose actions change several areas: routes/zapier.js access() refuses each write for the area it changes (data: data-sources, emergency and playlist: dashboard, trigger: triggers, subscriptions: automation)',
 });
 const LOCKED_FOR_ADMINS = Object.freeze(['members', 'settings']);
 const PLUGIN_ID = /^plugin:([a-z][a-z0-9-]{1,63})\/(\*|[a-z][a-z0-9-]{0,63})$/;

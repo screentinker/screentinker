@@ -402,7 +402,11 @@ router.get('/:id/devices', requireGroupRead, (req, res) => {
    * existing hole. Same list treatment as GET /api/devices — see lib/device-sanitize.js, whose
    * docblock this route was quietly contradicting.
    */
-  res.json(devices.map(stripDeviceSecretsForList));
+  // The same shape GET /api/devices gives a screen (the Device schema): tags as a list and the
+  // RESOLVED capability set, not the raw JSON text of the columns.
+  const { parseTags } = require('../lib/content-tags');
+  const playerCapabilities = require('../lib/player-capabilities');
+  res.json(devices.map((d) => ({ ...stripDeviceSecretsForList(d), capabilities: playerCapabilities.capabilitiesFor(d), tags: parseTags(d.tags) })));
 });
 
 // Add device to group. If the group has a playlist set (via the assign-playlist

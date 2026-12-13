@@ -32,8 +32,9 @@ const { resourceAccess } = require('../lib/tenancy');
 const { logActivity, getClientIp } = require('../services/activity');
 const events = require('../lib/automation/events');
 const hooks = require('../lib/automation/hooks');
+const pa = require('../lib/page-access');
 
-function access(req, res, { admin = false, write = false, adminError = 'Only a workspace admin can take over screens.' } = {}) {
+function access(req, res, { admin = false, write = false, area = null, adminError = 'Only a workspace admin can take over screens.' } = {}) {
   if (!req.workspaceId) { res.status(403).json({ error: 'No workspace context' }); return null; }
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(req.workspaceId);
   const ctx = ws && resourceAccess(req, ws);
@@ -41,6 +42,12 @@ function access(req, res, { admin = false, write = false, adminError = 'Only a w
   if (!ctx.actingAs && (admin || write) && ctx.workspaceRole === 'workspace_viewer') { res.status(403).json({ error: 'Read-only access' }); return null; }
   if (admin && !ctx.actingAs && ctx.workspaceRole !== 'workspace_admin') {
     res.status(403).json({ error: adminError, code: 'AUTOMATION_ADMIN_REQUIRED' }); return null;
+  }
+  // Member groups (#1153): this mount is in WRITE_UNGATED, so each write names the area it changes
+  // and is refused here exactly as that area's own mount would refuse it (lib/page-access.js
+  // writeGate): view only or hidden for the person, or for the person who minted the token.
+  if (area && pa.areaReadOnlyFor(db, { userId: req.user && req.user.id, role: req.user && req.user.role, workspaceId: ws.id, ctx, area })) {
+    res.status(403).json(pa.readOnlyBody(area)); return null;
   }
   return { ws, ctx };
 }
@@ -66,7 +73,7 @@ function asyncRoute(handler) {
  * else's Zap: the same workspace-admin rule the Automation page applies to subscriptions
  * (routes/automation.js). A JWT session skips requireScope, so the role check is what stops a viewer.
  */
-const SUBSCRIPTION_ADMIN = { admin: true, adminError: 'Only a workspace admin can manage Zapier subscriptions.' };
+const SUBSCRIPTION_ADMIN = { admin: true, area: 'automation', adminError: 'Only a workspace admin can manage Zapier subscriptions.' };
 
 router.get('/me', requireScope('read'), (req, res) => {
   const a = access(req, res); if (!a) return;
@@ -199,7 +206,7 @@ function meshRefusal(req, res) {
 }
 
 router.post('/actions/emergency', requireScope('full'), asyncRoute(async (req, res) => {
-  if (!access(req, res, { admin: true }) || meshRefusal(req, res)) return;
+  if (!access(req, res, { admin: true, area: 'dashboard' }) || meshRefusal(req, res)) return;
   const b = req.body || {};
   const op = b.op === 'clear' ? 'clear' : 'raise';
   const z = zapierHook(req, 'emergency', {
@@ -214,7 +221,7 @@ router.post('/actions/emergency', requireScope('full'), asyncRoute(async (req, r
 }));
 
 router.post('/actions/playlist', requireScope('full'), asyncRoute(async (req, res) => {
-  if (!access(req, res, { admin: true }) || meshRefusal(req, res)) return;
+  if (!access(req, res, { admin: true, area: 'dashboard' }) || meshRefusal(req, res)) return;
   const b = req.body || {};
   const ov = require('../lib/automation/overrides');
   const sc = hooks.validateConfig(db, req.workspaceId, 'playlist', { op: b.op === 'stop' ? 'stop' : 'start', playlist_id: b.playlist_id, minutes: b.minutes, scopes: scopesFrom(b) });
@@ -230,7 +237,7 @@ router.post('/actions/playlist', requireScope('full'), asyncRoute(async (req, re
 }));
 
 router.post('/actions/trigger', requireScope('full'), asyncRoute(async (req, res) => {
-  if (!access(req, res, { admin: true }) || meshRefusal(req, res)) return;
+  if (!access(req, res, { admin: true, area: 'triggers' }) || meshRefusal(req, res)) return;
   const b = req.body || {};
   const v = hooks.validateConfig(db, req.workspaceId, 'trigger', { trigger_id: b.trigger_id, op: b.op === 'clear' ? 'clear' : 'fire' });
   if (v.error) return res.status(400).json({ error: v.error });
@@ -240,7 +247,7 @@ router.post('/actions/trigger', requireScope('full'), asyncRoute(async (req, res
 }));
 
 router.post('/actions/data', requireScope('write'), asyncRoute(async (req, res) => {
-  if (!access(req, res, { write: true }) || meshRefusal(req, res)) return;
+  if (!access(req, res, { write: true, area: 'data-sources' }) || meshRefusal(req, res)) return;
   const b = req.body || {};
   const v = hooks.validateConfig(db, req.workspaceId, 'data', { data_source_id: b.data_source_id, mode: b.mode, key_column: b.key_column, rows: '{{body.rows}}' });
   if (v.error) return res.status(400).json({ error: v.error });

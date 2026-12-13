@@ -207,6 +207,24 @@ function knownDeviceId(req) {
 }
 
 /*
+ * The screen a logged request is about, for the row's device_id. req.params.id is a SCREEN only on
+ * the screens mount: elsewhere it is a workspace, a playlist, a content id, and a workspace id in
+ * device_id made role changes look like something done to a screen. So :deviceId, the screens
+ * mount's :id (taken as is: after a DELETE the row is gone), or another id only when it names a
+ * screen that exists. Only ever a string: the column is TEXT and a caller can send anything.
+ */
+function rowDeviceId(req) {
+  const str = (v) => (typeof v === 'string' && v ? v.slice(0, 100) : null);
+  if (str(req.params?.deviceId)) return str(req.params.deviceId);
+  if (/^\/api\/devices(\/|$)/.test(req.baseUrl || '') && str(req.params?.id)) return str(req.params.id);
+  for (const v of [req.params?.id, req.body?.device_id]) {
+    const id = str(v);
+    if (id && knownDeviceId({ params: { id } })) return id;
+  }
+  return null;
+}
+
+/*
  * Express middleware to auto-log API mutations.
  *
  * ⚠️ HOOKS res.on('finish'), NOT res.json.
@@ -226,9 +244,7 @@ function activityLogger(req, res, next) {
       if (!shouldAudit(req, res)) return;
       const action = `${req.method} ${req.baseUrl || ''}${req.route?.path || req.path}`;
       const userId = req.user?.id;
-      // Only ever a string: the column is TEXT and a caller can send an object or an array here.
-      const rawDevice = req.params?.id || req.params?.deviceId || req.body?.device_id;
-      const deviceId = typeof rawDevice === 'string' ? rawDevice.slice(0, 100) : null;
+      const deviceId = rowDeviceId(req);
       // The summary is a convenience; the row is the record. A summary that cannot be built is left out.
       let details = null;
       try { details = summarizeAction(req); } catch { details = null; }
