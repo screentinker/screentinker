@@ -7895,6 +7895,7 @@ export default {
   'translate.screen_original': "Oryginał",
   'translate.screen_rotate_one': "Rotacja: oryginał i 1 tłumaczenie",
   'translate.screen_rotate_other': "Rotacja: oryginał i tłumaczenia ({n})",
+  'translate.screen_head_office': "Ten ekran odtwarza teraz playlistę centrali, która gra tak, jak ją opublikowano: język dotyczy tylko własnych playlist tego obszaru roboczego.",
   'translate.screen_saved': "Zaktualizowano: {name}.",
   // 3.0: Experiments
   'nav.experiments': "Eksperymenty",
@@ -12035,6 +12036,8 @@ export default {
   'emergency_now.live_few': "Alert alarmowy aktywny na {n} ekranach",
   'emergency_now.live_many': "Alert alarmowy aktywny na {n} ekranach",
   'emergency_now.live_other': "Alert alarmowy aktywny na {n} ekranach",
+  'emergency_now.live_org_one': "Alert alarmowy aktywny na 1 ekranie w obszarach roboczych: {workspaces}",
+  'emergency_now.live_org_other': "Alert alarmowy aktywny na ekranach ({n}) w obszarach roboczych: {workspaces}",
   'emergency_now.end': "Zakończ teraz",
   'emergency_now.confirm_end': "Zakończyć wszystkie alerty alarmowe, które są teraz na ekranach? Ekrany wrócą do tego, co odtwarzały.",
   'emergency_now.ended': "Alert alarmowy zakończony. Ekrany działają normalnie.",

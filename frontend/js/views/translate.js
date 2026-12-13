@@ -208,7 +208,8 @@ export async function render(container, hash = window.location.hash || '') {
         <option value="original">${esc(t('translate.screen_original'))}</option>
         ${langs.map((l) => `<option value="fixed:${esc(l)}">${esc(langLabel(l))}</option>`).join('')}
         <option value="rotate">${esc(tn('translate.screen_rotate', langs.length))}</option>
-      </select></div>`).join('');
+      </select>
+      ${s.head_office ? `<p class="simple-muted" data-head-office-hint style="font-size:12px;margin:4px 0 0">${esc(t('translate.screen_head_office'))}</p>` : ''}</div>`).join('');
     host.querySelectorAll('[data-screen]').forEach((sel) => {
       const s = r.screens.find((x) => x.id === sel.dataset.screen);
       sel.value = valueOf(s);

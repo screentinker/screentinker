@@ -82,6 +82,10 @@ instead of what the AI wrote. Any field the AI leaves out starts empty, not with
    - **Rotate**: each translated sign is followed by its translations, so the languages alternate
      item by item.
 
+   A screen that plays head office's playlist shows a hint under its choice: head office's playlist
+   (its local slots too) plays as head office published it, so the language applies only when the
+   screen plays this workspace's own playlists.
+
 These are never translated: `{{ds:…}}` data-source values, `{name}`-style placeholders, `%s`, links
 and email addresses. ScreenTinker hides them from the AI before it sends any text. A translation is
 accepted only if every one comes back exactly once. Prices and other text without letters are
@@ -239,7 +243,7 @@ and the model name: `ai:private_settings`, `ai:private_host_allow`, `ai:policy`,
 | `GET /api/ai/private/translations[?deck_id]` | list (with strings when `deck_id` is given) |
 | `PUT /api/ai/private/translations/:id` | `{strings: [{slide_id, slot, text}]}`. Refused if a placeholder is lost. Sets the translation back to draft |
 | `POST /api/ai/private/translations/:id/approve` · `DELETE …/:id` | approve (builds the language's slide widgets) or delete |
-| `GET /api/ai/private/screens` · `PUT /api/ai/private/screens/:deviceId` | `{mode: original\|fixed\|rotate, langs[]}` |
+| `GET /api/ai/private/screens` · `PUT /api/ai/private/screens/:deviceId` | `{mode: original\|fixed\|rotate, langs[]}`. Each screen carries `head_office: true` while head office's playlist plays on it (its language setting does not apply then) |
 
 Rate limits: `test` 20 per minute, `starter` 6 per minute, `translate` 4 per minute.
 

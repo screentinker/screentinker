@@ -16,6 +16,17 @@ import { showToast } from './toast.js';
  * What each live alert says, for the banner and the Alerts card: its headline, else its message
  * (an alert raised with a message only), trimmed. QA pass 4 (ui4-2).
  */
+/*
+ * QA pass 6: "live on N screens". An organization-wide drill raised from head office counts the
+ * screens in every workspace it is live in (head office itself often has none, and "live on 0
+ * screens" read as if the drill had failed). Only an organization admin's answer carries org_live.
+ */
+export function liveCountText(st) {
+  const org = st && st.org_live;
+  if (org && org.workspaces > 1) return tn('emergency_now.live_org', org.screens || 0, { workspaces: org.workspaces });
+  return tn('emergency_now.live', (st && st.screens) || 0);
+}
+
 export function liveSummary(live, max = 3) {
   const short = (s) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > 120 ? s.slice(0, 119).trimEnd() + '\u2026' : s; };
   return (Array.isArray(live) ? live : []).map((a) => short(a && a.headline) || short(a && a.message)).filter(Boolean).slice(0, max).join(' \u00b7 ');
@@ -111,7 +122,7 @@ export async function mountEmergencyBanner(host, { onChange } = {}) {
   const text = document.createElement('div');
   text.style.cssText = 'flex:1;min-width:220px';
   const strong = document.createElement('strong');
-  strong.textContent = tn('emergency_now.live', st.screens || 0);
+  strong.textContent = liveCountText(st);
   const what = document.createElement('div');
   what.style.cssText = 'font-size:13px;opacity:.92';
   what.textContent = liveSummary(st.live);

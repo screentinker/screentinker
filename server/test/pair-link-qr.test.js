@@ -156,8 +156,8 @@ test('server with ST_HIDE_PAIRING_QR=true omits pair_link, answers 404 on /api/p
 });
 
 test('the pair endpoint still locks out wrong codes (the deep link adds no way around it)', async () => {
-  // The /api/provision limiter (5/min per network) and the failed-guess lockout both answer 429. The
-  // test above already spent one of this minute's five on a real pairing.
+  // The /api/provision limiter (20/min per network) and the failed-guess lockout both answer 429. The
+  // test above already spent one of this minute's requests on a real pairing.
   const statuses = [];
   for (let i = 0; i < 7; i++) {
     const r = await fetch(`${srv.base}/api/provision/pair`, {

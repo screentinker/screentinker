@@ -344,7 +344,11 @@ left out. Players that do not declare the capability receive byte-for-byte what 
 (no `campaign` field at all), and a capable player gets no `campaign` field for an ordinary
 playlist. Play events: `play_start` may carry `layout_id` and `zone_id`; a new `layout_start`
 event (`layout_id`) records the layout itself — the server only attributes a play to a layout of the
-screen's own workspace (or a template).
+screen's own workspace (or a template). `layout_end` (`layout_id`) closes that layout's open row with
+its duration. The web player ends every play of a step (the layout row, each zone item, a full-screen
+item) when the step leaves the screen and when the campaign ends, so a campaign's rows have durations
+in Reports at once; a player that sends no `layout_end` leaves the layout row to the stranded-play
+sweep, as before.
 
 **API**
 
