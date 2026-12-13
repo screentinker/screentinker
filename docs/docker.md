@@ -112,8 +112,11 @@ container still starts as root for a moment: its entrypoint makes sure `/data` b
 drops to that user and starts the server.
 
 - **Upgrading from an image that ran as root needs nothing from you.** The first start sees a volume
-  owned by root and re-owns it (`chown -R`, once; on a large library that first start takes a little
-  longer and logs `re-owning /data`). Later starts only look at the top two levels of `/data`.
+  owned by root and re-owns it, entry by entry, once (on a large library that first start takes a
+  little longer and logs `re-owning /data`). Later starts only look at the top two levels of `/data`.
+  Links are never followed, and a file with more than one hard link is never re-owned (it may be a
+  link to a file outside `/data`); each one is named in the log as `left alone`. Read-only entries,
+  such as a `ScreenTinker.apk` mounted `:ro`, are skipped without a warning.
 - **Bind mounts** (`./data:/data`) are re-owned the same way, so the host directory becomes owned by
   uid 1001.
 - **Your own uid instead:** run the container as that user (`user: "1234:1234"` in compose, or
@@ -123,7 +126,9 @@ drops to that user and starts the server.
 - **A filesystem that refuses `chown`** (an NFS export with root squash, a CIFS mount) is left as it
   is and logged; give it to uid 1001 with its mount options, or run as its owner with `user:`.
 - `ST_UID=0` runs the server as root, as earlier images did. Only for the [-av image](broadcast-docker.md)
-  if you want its browser in the separate `st-render` user.
+  if you want its browser in the separate `st-render` user. Owners are not changed then, but the
+  entrypoint removes other users' access to `/data` (and to `UPLOADS_DIR`, `CERTS_DIR` and the
+  `DB_PATH` folder when they are set elsewhere) on every start, so that browser cannot read them.
 - `docker compose exec` runs as root by default. Anything such a command creates under `/data` (a
   `VACUUM INTO` backup, say) is re-owned at the next start; add `--user screentinker` to avoid it.
 

@@ -114,8 +114,12 @@ To roll back, restore the compose backup and the database copy, then `docker com
   [docker.md](docker.md#the-user-the-server-runs-as)), and the browser then runs as that user too.
   Switching the browser to the separate `st-render` user takes root, so the -av image above sets
   `ST_UID=0`: the server runs as root in that container, and the browser, which renders whatever pages
-  your streams show, runs as `st-render` and cannot read the database, keys or uploads. That keeps the
-  most exposed process the most isolated. Remove the `ST_UID` line to run everything as `screentinker`
+  your streams show, runs as `st-render`. What keeps it out of the data: on every start the
+  entrypoint removes other users' access to `/data` (`chmod o-rwx`, and the same for `UPLOADS_DIR`,
+  `CERTS_DIR` and the `DB_PATH` folder when they are set elsewhere), so `st-render` cannot open the
+  database, the keys, the uploads or anything else there. The browser is served what it shows over
+  HTTP and never needs those folders. A folder that refuses `chmod` (a read-only or network mount) is
+  named in the log. That keeps the most exposed process the most isolated. Remove the `ST_UID` line to run everything as `screentinker`
   instead (the browser can then read what the server can). `STREAM_RENDER_USER=""` turns the
   `st-render` switch off.
 - **Capture mode.** With Xvfb and an ffmpeg that has `x11grab`, each stream gets its own virtual
