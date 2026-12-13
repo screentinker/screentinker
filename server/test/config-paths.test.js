@@ -9,7 +9,7 @@ const path = require('node:path');
 // NODE_TEST_CONTEXT too: under the test runner, with nothing set, config.js gives a test process a
 // private temp database instead (see config.js testRunnerDbPath). Cleared here so this file checks
 // what a production process (never under the runner) resolves.
-const PATH_ENV = ['NODE_TEST_CONTEXT', 'DATA_DIR', 'DB_PATH', 'UPLOADS_DIR', 'CERTS_DIR', 'PLUGINS_ENABLED', 'PLUGINS_DIR', 'BUNDLED_PLUGINS_DIR', 'PLUGIN_INBOX_DIR', 'PLUGIN_DATA_DIR'];
+const PATH_ENV = ['NODE_TEST_CONTEXT', 'DATA_DIR', 'DB_PATH', 'UPLOADS_DIR', 'CERTS_DIR', 'AI_JOBS_DIR', 'SSL_CERT', 'SSL_KEY', 'PLUGINS_ENABLED', 'PLUGINS_DIR', 'BUNDLED_PLUGINS_DIR', 'PLUGIN_INBOX_DIR', 'PLUGIN_DATA_DIR'];
 const serverDir = path.join(__dirname, '..'); // config.js lives in server/
 
 function loadConfig(overrides) {
@@ -50,4 +50,16 @@ test('individual overrides win over DATA_DIR', () => {
   assert.strictEqual(c.dbPath, '/custom/app.db');
   assert.strictEqual(c.uploadsDir, '/media');
   assert.strictEqual(c.contentDir, path.join('/media', 'content'));
+});
+
+test('a location variable set to the string "undefined" or "null" is refused, never built into a path', () => {
+  // `process.env.DATA_DIR = prev` with prev undefined stores "undefined"; config used to put the db,
+  // uploads and a fresh JWT secret under ./undefined/ in the source tree.
+  for (const k of ['DATA_DIR', 'CERTS_DIR', 'DB_PATH', 'UPLOADS_DIR']) {
+    for (const v of ['undefined', 'null']) {
+      assert.throws(() => loadConfig({ [k]: v }), new RegExp(`${k} is the string "${v}"`));
+    }
+  }
+  PATH_ENV.forEach((k) => delete process.env[k]);
+  assert.ok(loadConfig().dataDir, 'a later load with the variable unset works again');
 });

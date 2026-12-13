@@ -257,7 +257,10 @@ for its length plus the 5 s net. While the socket is down, a full-screen `<video
 progress for 5 s (no movement of `currentTime`, no new `readyState` high, no more buffered) is now
 skipped like any item that cannot play (`PlaylistPlayer._armVideoStallGuard`, the web player's
 `armVideoStallWatchdog` idea with an offline-only limit). Online, and for a held clip that plays,
-nothing changes. vm test `tizen-video-offline-stall.test.js`; not run on a TV emulator.
+nothing changes. A clip in a rotating layout zone gets the same watcher (`stWatchVideoOffline`, shared
+by both, armed by `ZoneRenderer._armZoneVideoStallGuard`) and moves only its own zone on; a one-item
+zone has nothing to skip to and is left alone, and a suspended app never counts as a stall. vm test
+`tizen-video-offline-stall.test.js`; not run on a TV emulator.
 
 **Slide fonts on the web player (#972).** The page survives in the browser's HTTP cache and the media
 comes over `postMessage` (#948), but a framed slide's fonts never did: Chrome keys the HTTP cache by the
