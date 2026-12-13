@@ -74,7 +74,9 @@ async function open(token, hash, { width = 1440, height = 900 } = {}) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
   page.errors = [];
-  page.on('pageerror', (e) => page.errors.push(e.message));
+  // The stack, not just the message: a rare error seen once in CI ('Cannot set properties of null')
+  // could not be reproduced locally, so a recurrence must name its line.
+  page.on('pageerror', (e) => page.errors.push(String(e.stack || e.message).split('\n').slice(0, 6).join(' | ')));
   await page.setViewport({ width, height });
   await page.evaluateOnNewDocument((t) => {
     try { if (window.top !== window) return; localStorage.setItem('token', t); localStorage.setItem('rd_onboarded', '1'); } catch { /* */ }
