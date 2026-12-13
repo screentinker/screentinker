@@ -254,7 +254,10 @@ function sendDbSnapshot(req, res, dbPath) {
   } catch { /* unreadable folder: the snapshot below says so */ }
   const tmp = path.join(dir, `${SNAPSHOT_PREFIX}${process.pid}-${require('crypto').randomBytes(6).toString('hex')}.db`);
   let done = false;
-  const cleanup = () => { done = true; fs.rm(tmp, { force: true }, () => {}); };
+  // The copy and the files SQLite keeps beside it while writing it (a killed copy can leave a
+  // -journal behind, seen on node:sqlite).
+  const removeCopy = () => { for (const f of [tmp, `${tmp}-journal`, `${tmp}-wal`, `${tmp}-shm`]) fs.rm(f, { force: true }, () => {}); };
+  const cleanup = () => { done = true; removeCopy(); };
   const child = execFile(process.execPath, [DB_TOOL, 'snapshot', dbPath, tmp], { timeout: 30 * 60 * 1000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
     if (done) return cleanup();                               // the client left while we were copying
     if (err || String(stdout).trim() !== 'ok') {
@@ -269,8 +272,9 @@ function sendDbSnapshot(req, res, dbPath) {
     });
   });
   res.on('close', () => {
-    if (!done) { done = true; try { child.kill(); } catch { /* already gone */ } }
-    fs.rm(tmp, { force: true }, () => {});
+    // Still copying: stop it; the child's exit callback removes what it wrote (done is set).
+    if (!done) { done = true; try { child.kill(); } catch { /* already gone */ } return; }
+    removeCopy();
   });
 }
 
