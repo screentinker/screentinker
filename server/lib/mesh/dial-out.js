@@ -131,7 +131,8 @@ async function joinPrimary(db, { primaryUrl, code, roles = [], tlsVerify = true,
       flags: { acceptEnrollment: config.meshAcceptEnrollment, allowUplink: config.meshAllowUplink },
       mods: { identity, capabilities, grants },
       existingEdgeForPeer: (nodeId) => db.prepare(
-        "SELECT id FROM mesh_edges WHERE peer_node_id = ? AND direction = 'down' AND revoked_at IS NULL").get(nodeId),
+        // `id AS edge_id`: checkDuplicateNodeId reads edge_id, and a bare `id` named the edge "(undefined)".
+        "SELECT id AS edge_id FROM mesh_edges WHERE peer_node_id = ? AND direction = 'down' AND revoked_at IS NULL").get(nodeId),
       newEdgeId: '(new)',
     },
   });

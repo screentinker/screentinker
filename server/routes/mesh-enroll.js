@@ -29,6 +29,7 @@ const identity = require('../lib/mesh/node-identity');
 const store = require('../lib/mesh/store');
 const edgeStatus = require('../lib/mesh/edge-status');
 const dialOut = require('../lib/mesh/dial-out');
+const linkPresence = require('../lib/mesh/link-presence');
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 const uid = () => crypto.randomUUID();
@@ -246,6 +247,17 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
         ancestry: Array.isArray(body.ancestry) ? body.ancestry : [],
       };
 
+      /*
+       * A row this peer left behind (verify-1): revoked from either side, or never told. The new code
+       * re-links it in place (below); a LIVE one is refused as a clone by validateEnrollment. A child
+       * the hub removed without telling it still lists this hub above itself, and its re-link
+       * replaces exactly that relationship, so this hub is not a loop in its ancestry.
+       */
+      const prior = typeof peer.nodeId === 'string' && peer.nodeId
+        ? db.prepare("SELECT id FROM mesh_edges WHERE peer_node_id = ? AND direction = 'down'").get(peer.nodeId)
+        : null;
+      if (prior) peer.ancestry = peer.ancestry.filter((id) => id !== thisNode());
+
       const check = pairing.validateEnrollment({
         code,
         codeRecord: codeRecord
@@ -262,9 +274,19 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
           minNodeVersion: config.meshMinNodeVersion,
           flags: { acceptEnrollment: config.meshAcceptEnrollment, allowUplink: config.meshAllowUplink },
           mods: { identity, capabilities, grants },
-          existingEdgeForPeer: (nodeId) => db.prepare(
-            "SELECT id FROM mesh_edges WHERE peer_node_id = ? AND direction = 'down' AND revoked_at IS NULL")
-            .get(nodeId),
+          /*
+           * ⚠️ ONLY A LIVE LINK MAKES THIS A CLONE (verify-1). A child that unlinked, crashed or was
+           * cut off leaves its row unrevoked here with no socket behind it, and refusing it as "a
+           * cloned VM" meant the pair could never be linked again: no API resets a node identity.
+           * The same identity on a second link while the first one is OPEN on this node is still
+           * refused. `id AS edge_id` because checkDuplicateNodeId reads edge_id ("(undefined)").
+           */
+          existingEdgeForPeer: (nodeId) => {
+            const row = db.prepare(
+              "SELECT id AS edge_id FROM mesh_edges WHERE peer_node_id = ? AND direction = 'down' AND revoked_at IS NULL")
+              .get(nodeId);
+            return row && linkPresence.isOpen(row.edge_id) ? row : null;
+          },
           newEdgeId: '(new)',
         },
       });
@@ -276,7 +298,7 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
 
       const { token, tokenHash } = pairing.mintEdgeToken();
       const peerUrl = normalizeParentUrl(body.peerUrl || '');
-      const edgeId = uid();
+      let edgeId = uid();
 
       /*
        * ⚠️ THE CODE IS BURNED IN THE SAME TRANSACTION THAT CREATES THE EDGE. Separately, two nodes
@@ -289,16 +311,58 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
           .run(nowSec(), peer.nodeId, codeRecord.id);
         if (burn.changes !== 1) throw new Error('code-already-burned');
 
-        db.prepare(`INSERT INTO mesh_edges
+        /*
+         * ⚠️ RE-LINKING REUSES THE OLD ROW, AND NOTHING IT HELD BEFORE (verify-1). UNIQUE
+         * (peer_node_id, direction) made a second INSERT for a revoked child fail, reported as
+         * "already connected here". The row is revived with exactly what a fresh INSERT would hold:
+         * this code's grant, capabilities, client and retention, a new token, and every per-link
+         * choice (auto-forward, upward sharing, write offer, change-log position) back at its
+         * default, so a re-link can never inherit an old consent. write_bytes_used is a record of
+         * what is still stored, not a permission, and stays. The WHERE limits the reuse to the row
+         * found above: a live link is never overwritten.
+         */
+        const r = db.prepare(`INSERT INTO mesh_edges
             (id, peer_node_id, direction, role_capabilities, grant_categories, transport_direction,
              retention_days, tls_verify, peer_version, token_hash, token_expires_at, client_id,
              created_at, peer_url, peer_name)
-            VALUES (?,?,'down',?,?,'they-dial',?,1,?,?,?,?,?,?,?)`).run(
+            VALUES (?,?,'down',?,?,'they-dial',?,1,?,?,?,?,?,?,?)
+            ON CONFLICT(peer_node_id, direction) DO UPDATE SET
+              role_capabilities    = excluded.role_capabilities,
+              grant_categories     = excluded.grant_categories,
+              transport_direction  = 'they-dial',
+              retention_days       = excluded.retention_days,
+              tombstone_purge_days = NULL,
+              tls_verify           = 1,
+              peer_version         = excluded.peer_version,
+              peer_min_version     = NULL,
+              token_hash           = excluded.token_hash,
+              token_expires_at     = excluded.token_expires_at,
+              client_id            = excluded.client_id,
+              created_at           = excluded.created_at,
+              last_sync_at         = NULL,
+              revoked_at           = NULL,
+              peer_url             = excluded.peer_url,
+              peer_name            = excluded.peer_name,
+              up_token             = NULL,
+              dial_token           = NULL,
+              peer_write_offer     = NULL,
+              share_upward         = 0,
+              peer_shares_upward   = 0,
+              auto_forward         = 0,
+              shared_workspaces    = NULL,
+              write_grant          = NULL,
+              write_scope          = NULL,
+              write_bytes_budget   = NULL,
+              acked_rev            = NULL
+            WHERE mesh_edges.id = ?`).run(
           edgeId, peer.nodeId,
           JSON.stringify(check.capabilities), JSON.stringify(check.grant),
           codeRecord.retention_days || null, String(peer.version || ''),
           tokenHash, nowSec() + 365 * 86400, codeRecord.client_id || null,
-          nowSec(), peerUrl.ok ? peerUrl.url : null, peer.name);
+          nowSec(), peerUrl.ok ? peerUrl.url : null, peer.name,
+          prior ? prior.id : edgeId);
+        if (r.changes !== 1) throw new Error('UNIQUE: already connected');
+        if (prior) edgeId = prior.id;
       });
 
       try {
@@ -347,6 +411,27 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
       res.json(r);
     });
   }
+
+  /*
+   * A child ending its own link (verify-1). ⚠️ NO requireAuth: the edge token IS the credential,
+   * presented as a Bearer header, exactly as on the socket. Mounted whatever the flags say, so a
+   * hub that stopped accepting new children still hears an existing one leave. Before this the
+   * child's DELETE /uplink changed only the child's row; the hub kept its side unrevoked, and the
+   * next pairing from that child was refused as a clone.
+   */
+  router.post('/pair/leave', (req, res) => {
+    const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ''));
+    if (!m) return res.status(401).json({ error: 'Present the edge token.' });
+    const edge = store.findEdgeByTokenHash(db, pairing.hashEdgeToken(m[1]));
+    if (!edge) return res.status(404).json({ error: 'No such connection.' });
+    const now = nowSec();
+    const d = edgeStatus.disenroll(edge, { by: 'child', now });
+    if (!d.ok) return res.json({ ok: true, already: true });
+    db.prepare('UPDATE mesh_edges SET revoked_at = ?, token_hash = NULL, dial_token = NULL WHERE id = ?')
+      .run(now, edge.id);
+    try { if (global.__meshDropChild) global.__meshDropChild(edge.peer_node_id); } catch (e) { /* refused at the next envelope */ }
+    res.json({ ok: true, summary: d.summary });
+  });
 
   /* ======================= child side: report upward ======================= */
 
@@ -1329,9 +1414,13 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
     });
   });
 
-  router.delete('/uplink/:id', requireAuth, requireCanShareSomething(db), (req, res) => {
+  router.delete('/uplink/:id', requireAuth, requireCanShareSomething(db), async (req, res) => {
     const edge = db.prepare("SELECT * FROM mesh_edges WHERE id = ? AND direction = 'up'").get(req.params.id);
     if (!edge) return res.status(404).json({ error: 'No such connection.' });
+    // Tell the parent first, while this node still holds the token (verify-1); best effort, it
+    // never blocks severing. Otherwise the parent's side stays unrevoked and this node can never
+    // be paired with it again.
+    const parentNotified = edge.revoked_at ? false : await tellParentWeLeft(req, edge);
     /*
      * ⚠️ THE WRITE GRANT GOES WITH IT. Severing used to null only the token, leaving write_grant,
      * write_scope and write_bytes_budget on the row — and the enrolment upsert sets revoked_at =
@@ -1355,6 +1444,7 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
     if (typeof onUplinkChanged === 'function') onUplinkChanged();
     res.json({
       ok: true,
+      parentNotified,
       // ⚠️ Says plainly what severing does and does NOT do. The parent keeps what it already
       // received; pretending otherwise would be the more comfortable answer and the false one.
       note: 'This server has stopped reporting upward, and any write access it had is revoked. ' +
@@ -1362,6 +1452,31 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
             'purge if that matters.',
     });
   });
+
+  /**
+   * POST /api/mesh/pair/leave on the parent with this edge's own token. Only a link this node dials
+   * with a token it holds can be ended this way. A workspace admin's stored address goes through
+   * the SSRF guard again, as it did when the link was made. Never throws.
+   */
+  async function tellParentWeLeft(req, edge) {
+    if (!edge.up_token || !edge.peer_url || edge.transport_direction !== 'we-dial') return false;
+    const parsed = normalizeParentUrl(edge.peer_url);
+    if (!parsed.ok) return false;
+    try {
+      let lookup;
+      if (!req.user || req.user.role !== 'platform_admin') {
+        const vetted = await ssrfGuard.assertSafeUrl(parsed.url);
+        lookup = ssrfGuard.pinnedLookup(vetted.addresses);
+      }
+      const r = await postJson(`${parsed.url}/api/mesh/pair/leave`, {}, {
+        tlsVerify: edge.tls_verify !== 0, lookup, timeoutMs: 5000,
+        headers: { Authorization: `Bearer ${edge.up_token}` },
+      });
+      return !!r.ok;
+    } catch (e) {
+      return false;
+    }
+  }
 
   return router;
 };
