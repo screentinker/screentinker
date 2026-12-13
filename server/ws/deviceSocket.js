@@ -3032,6 +3032,7 @@ module.exports = function setupDeviceSocket(io) {
   const deviceNs = io.of('/device');
   _dashboardNsRef = io.of('/dashboard');   // so ingestScreenshot() can relay from an HTTP route too
   _deviceNsRef = deviceNs;
+  require('../lib/deleted-screens').setDeviceNamespace(deviceNs);   // tenant deletes tell their screens
   /*
    * Screen verification asks for its own occasional screenshot, through exactly the path the
    * dashboard's button uses (dashboardSocket 'dashboard:request-screenshot'): only to a screen
