@@ -29,6 +29,7 @@ const pairing = require('../lib/mesh/pairing');
  * @param {() => boolean} deps.acceptEnrollment   the MESH_ACCEPT_ENROLLMENT flag
  * @param {(tokenHash: string) => object|null} deps.findEdgeByTokenHash
  * @param {(edge, env) => void} deps.onEnvelope   persist an accepted payload
+ * @param {(edge, originId: string) => boolean} [deps.mayReportFor]  may this edge relay for that origin?
  * @param {(edge) => void}      [deps.onConnect]  optional; called once per accepted connection
  * @param {() => number} [deps.now]
  * @param {object} [deps.logger]
@@ -220,10 +221,17 @@ function setupMeshSocket(io, deps) {
          * is only credible if the payload's own chain shows this child on the path. So a payload
          * whose origin is not the child must carry an ancestry of its own that includes the child.
          */
+        /*
+         * ⚠️ AND THE CHAIN IS THE CHILD'S OWN CLAIM, so it is not enough on its own: a child that
+         * knows another node's id can write [thatNode, itself] and "relay" for it. deps.mayReportFor
+         * (lib/mesh/mirror-store.js) refuses an origin this hub already reaches through a different
+         * edge, directly or by a recorded path.
+         */
         const attests = (originId, ownAncestry) => {
           if (originId === childId) return true;
           const chain = Array.isArray(ownAncestry) ? ownAncestry : null;
-          return !!chain && chain.includes(childId);
+          if (!chain || !chain.includes(childId)) return false;
+          return deps.mayReportFor ? !!deps.mayReportFor(edge, originId) : true;
         };
 
         if (!attests(raw.origin_node_id, ancestry)) {
