@@ -124,7 +124,7 @@ const GLOBAL_MAX_FAILS = 200;
 const LOCKOUT_MS = 15 * 60 * 1000;
 const MAX_TRACKED = 5000;          // addresses remembered; the oldest is forgotten first
 const perIp = new Map();           // ip -> { count, lockedUntil }
-const all = { count: 0, since: 0, lockedUntil: 0, logged: 0 };
+const all = { count: 0, since: 0, lockedUntil: 0 };   // the whole server, a rolling 15 minutes
 
 const lockedBody = () => ({ status: 429, body: { error: 'Too many wrong setup codes. Wait 15 minutes, or restart the server for a new code.', code: 'setup_code_locked' } });
 
