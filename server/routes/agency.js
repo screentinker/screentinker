@@ -12,6 +12,8 @@ const router = express.Router();
 router.use(require('../lib/backstop-limiter'));
 const { v4: uuidv4 } = require('uuid');
 const fs = require('fs');
+const { resolveWithin } = require('../lib/safe-path');
+const config = require('../config');
 const { db } = require('../db/database');
 const upload = require('../middleware/upload');
 const { checkStorageLimit, batchStorageRefusal } = require('../middleware/subscription');
@@ -82,7 +84,12 @@ router.post('/content', checkStorageLimit, upload.single('file'), async (req, re
     }
     // gaps-6: the file must fit the allowance, not only the usage before it.
     const over = batchStorageRefusal(req.user.id, req.workspaceId, [req.file]);
-    if (over) { try { fs.unlinkSync(req.file.path); } catch (_) { /* already gone */ } return res.status(403).json(over); }
+    if (over) {
+      // middleware/upload writes into contentDir; never unlink anything outside it (as content.js does).
+      const staged = req.file.path ? resolveWithin(config.contentDir, req.file.path) : null;
+      if (staged) { try { fs.unlinkSync(staged); } catch (_) { /* already gone */ } }
+      return res.status(403).json(over);
+    }
     const content = await ingestUploadedFile({ file: req.file, userId: req.user.id, workspaceId: req.workspaceId, folderId });
     res.status(201).json(content);
   } catch (e) {
