@@ -592,7 +592,7 @@ function siteCacheOnce(entry) {
       const ra = parseInt(res.headers.get("Retry-After") || "15", 10);
       return { warming: true, retryMs: Math.min(30, Math.max(2, ra || 15)) * 1e3 };
     }
-    if (res.status === 404) return { missing: true };
+    if (res.status === 404) return { missing: true, useOrigin: res.headers.get("X-ST-Cache") === "origin" };
     if (res.status !== 200) return null;
     timer = setTimeout(() => ctrl.abort(), 1e4 + Math.ceil(entry.size / (512 * 1024)) * 1e3);
     let buf;
@@ -634,7 +634,7 @@ function siteCacheFetch(_0, _1) {
         const r = yield siteCacheOnce(entry);
         if (!r) return null;
         if (r.response) return r.response;
-        if (!wait) return null;
+        if (!wait || r.useOrigin) return null;
         let pause;
         if (r.warming) pause = r.retryMs;
         else if (r.missing && !askedAgain) {

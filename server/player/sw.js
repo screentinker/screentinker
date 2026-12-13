@@ -801,7 +801,9 @@ async function siteCacheOnce(entry) {
     const ra = parseInt(res.headers.get('Retry-After') || '15', 10);
     return { warming: true, retryMs: Math.min(30, Math.max(2, ra || 15)) * 1000 };
   }
-  if (res.status === 404) return { missing: true };
+  // X-ST-Cache: origin is the box saying it will not hold this file (full, or the download failed):
+  // go to the server now rather than waiting on it (QA gaps-5).
+  if (res.status === 404) return { missing: true, useOrigin: res.headers.get('X-ST-Cache') === 'origin' };
   if (res.status !== 200) return null;
   // A LAN moves a megabyte in well under this; the budget only exists so a stalled box cannot hold
   // the prefetch chain for ever.
@@ -839,7 +841,7 @@ async function siteCacheFetch(url, { wait }) {
       const r = await siteCacheOnce(entry);
       if (!r) return null;
       if (r.response) return r.response;
-      if (!wait) return null;
+      if (!wait || r.useOrigin) return null;
       let pause;
       if (r.warming) pause = r.retryMs;
       else if (r.missing && !askedAgain) { askedAgain = true; pause = 12000; }

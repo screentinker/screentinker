@@ -155,7 +155,8 @@ test('test_unknown_type_is_degraded_not_thrown (P3)', async () => {
   const res = await fetch(`http://127.0.0.1:${port}/api/widgets/w-missing/render`);
   const html = await res.text();
   assert.equal(res.status, 200, 'render path must not 500');
-  assert.match(html, /Unknown widget/);
+  assert.match(html, /name="st-widget" content="unknown"/, 'the quiet blank for a type nobody registers');
+  assert.doesNotMatch(html, /Unknown widget/, 'and no English page on a public screen');
   await new Promise((r) => server.close(r));
   if (prev) require.cache[dbModulePath] = prev;
   else delete require.cache[dbModulePath];

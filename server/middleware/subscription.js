@@ -431,7 +431,7 @@ function checkDeviceLimit(req, res, next) {
   if (deviceCount >= plan.max_devices) {
     noteLimitHit(req, 'DEVICE_LIMIT', { limit: plan.max_devices, plan: plan.plan_name });
     return res.status(403).json({
-      error: `Device limit reached (${plan.max_devices} on ${plan.plan_display_name} plan). Upgrade to add more.`,
+      error: `Device limit reached (${plan.max_devices} on ${plan.plan_display_name} plan).${require('../config').selfHosted ? ' An administrator can raise it under Admin, Plans.' : ' Upgrade to add more.'}`,
       code: 'DEVICE_LIMIT',
       current: deviceCount,
       limit: plan.max_devices,
@@ -440,6 +440,43 @@ function checkDeviceLimit(req, res, next) {
     });
   }
   next();
+}
+
+/*
+ * The refusal names a way out that exists. A self-hosted server has nothing to buy (suggestPlan is
+ * null there), so "Upgrade for more" sent the operator looking for a billing page that is not there.
+ */
+function storageLimitMessage(plan) {
+  const head = `Storage limit reached (${plan.max_storage_mb}MB on ${plan.plan_display_name} plan).`;
+  return require('../config').selfHosted
+    ? `${head} Delete files you no longer use, or an administrator can raise the limit under Admin, Plans.`
+    : `${head} Upgrade for more.`;
+}
+
+/*
+ * The multipart twin of the resumable path's declared-size check. checkStorageLimit runs before a
+ * byte is read and can only ask "are you already over"; once multer has staged the batch, its real
+ * size is known, so the whole batch is refused if it does not fit. Returns the 403 body, or null.
+ */
+function batchStorageRefusal(userId, workspaceId, files) {
+  const room = storageRoomBytes(userId, workspaceId);
+  if (room === null) return null;
+  const needed = (files || []).reduce((n, f) => n + (Number(f && f.size) || 0), 0);
+  if (needed <= room) return null;
+  const subject = limitSubject(userId, workspaceId);
+  const plan = subjectPlan(subject);
+  const usedMB = Math.ceil(subjectStorageBytes(subject) / (1024 * 1024));
+  return {
+    error: `This upload would exceed your storage allowance (${plan ? plan.max_storage_mb : '?'}MB). Nothing in this upload was added.`
+      + (require('../config').selfHosted ? '' : ' Upgrade for more.'),
+    code: 'STORAGE_LIMIT',
+    needed_bytes: needed,
+    available_bytes: Math.max(0, room),
+    current_mb: usedMB,
+    limit_mb: plan ? plan.max_storage_mb : null,
+    plan: plan ? plan.plan_name : null,
+    suggested_plan: plan ? suggestPlan(plan, { storage_mb: usedMB + Math.ceil(needed / (1024 * 1024)) }) : null,
+  };
 }
 
 // Check if user can upload more content
@@ -470,7 +507,7 @@ function checkStorageLimit(req, res, next) {
   if (usedMB >= plan.max_storage_mb) {
     noteLimitHit(req, 'STORAGE_LIMIT', { limit_mb: plan.max_storage_mb, plan: plan.plan_name });
     return res.status(403).json({
-      error: `Storage limit reached (${plan.max_storage_mb}MB on ${plan.plan_display_name} plan). Upgrade for more.`,
+      error: storageLimitMessage(plan),
       code: 'STORAGE_LIMIT',
       current_mb: usedMB,
       limit_mb: plan.max_storage_mb,
@@ -541,6 +578,7 @@ function checkActiveSubscription(req, res, next) {
 module.exports = {
   suggestPlan,
   storageRoomBytes,
+  batchStorageRefusal,
   TRIAL_DAYS,
   GRACE_DAYS,
   startGrace,

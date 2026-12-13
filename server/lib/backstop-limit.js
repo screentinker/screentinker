@@ -33,7 +33,7 @@
  *
  * ── THE NUMBERS (per minute, fixed 60 s window, in memory per process) ──────────────────────────
  * Identity: 6000/min (100 req/s sustained for one token). The heaviest real single identity is a
- * dashboard doing a chunked upload, which uploadSessionLimiter already caps at 1200/min, plus its
+ * dashboard doing a chunked upload, which uploadSessionLimiter already caps at 4800/min, plus its
  * own polling (tens/min). Embedded / Roku / BrightSign / Tizen / webOS players poll every few
  * seconds (well under 100/min each, one token each). Zapier polls per user token every few minutes; a
  * public-API script walking a large fleet sequentially sits around 1000–3000/min. 6000 clears all

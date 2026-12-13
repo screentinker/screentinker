@@ -139,7 +139,7 @@ test('⚠️ the slide type is actually reachable through the render endpoint', 
    */
   seedSlide('w-wired', 'ws-a', 'c-ours');
   const html = await render('w-wired');
-  assert.ok(!html.includes('Unknown widget'), 'slide is not wired into the render dispatch');
+  assert.ok(!html.includes('name="st-widget" content="unknown"'), 'slide is not wired into the render dispatch');
   assert.match(html, /container-type:\s*size/);
   assert.match(html, /@keyframes st-slide-u/);
 });

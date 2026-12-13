@@ -264,7 +264,7 @@ async function applyWriteInner(db, edge, req, deps = {}) {
     }
     return seen.ok
       ? { ok: true, outcome, replayed: true }
-      : { ok: false, reason: 'That write was already refused.', replayed: true };
+      : { ok: false, reason: recordedRefusal(outcome), replayed: true };
   };
 
   const already = readRecorded();
@@ -315,9 +315,12 @@ async function applyWriteInner(db, edge, req, deps = {}) {
     const wanted = req.body.content_id;
     const localRow = db.prepare('SELECT id FROM content WHERE id = ?').get(wanted);
     if (!localRow) {
-      const mapped = db.prepare(`SELECT local_content_id FROM mesh_content_provenance
-                                  WHERE origin_node_id = ? AND origin_content_id = ?`)
-        .get(edge.peer_node_id, wanted);
+      // ⚠️ The copy in THIS write's workspace (QA gaps-1): the same hub item may be held in several
+      // workspaces here, and a row from another one is refused by the playlist route as foreign.
+      const mapped = db.prepare(`SELECT p.local_content_id FROM mesh_content_provenance p
+                                   JOIN content c ON c.id = p.local_content_id AND c.workspace_id = ?
+                                  WHERE p.origin_node_id = ? AND p.origin_content_id = ? AND p.workspace_id = ?`)
+        .get(workspaceId || '', edge.peer_node_id, wanted, workspaceId || '');
       if (!mapped) {
         return {
           ok: false,
@@ -386,7 +389,10 @@ async function applyWriteInner(db, edge, req, deps = {}) {
     const deterministic = typeof status === 'number' && status >= 400 && status < 500;
     if (deterministic) {
       finish(0, { error: String((e && e.message) || e), status });
-      return { ok: false, reason: 'That change could not be applied.' };
+      // ⚠️ The local API's own sentence, as local-apply.js promises: "Content not found" and
+      // "That screen cannot do that" need different fixes, and the hub operator can only tell them
+      // apart if this node says which (QA gaps-4).
+      return { ok: false, reason: refusalReason(e), status };
     }
     db.prepare('DELETE FROM mesh_write_ops WHERE edge_id = ? AND op_id = ?').run(edge.id, opId);
     return {
@@ -421,6 +427,20 @@ async function applyWriteInner(db, edge, req, deps = {}) {
  * asserts it), like the downward socket verbs are.
  * ============================================================================================
  */
+/*
+ * The words a deterministic refusal goes back to the hub with. The local API's message is written
+ * for an operator (it is what a local operator would have seen); capped so a route that ever put
+ * something long in `error` cannot fill the hub's log. The generic sentence only when there is none.
+ */
+function refusalReason(e) {
+  const m = e && typeof e.message === 'string' ? e.message.trim() : '';
+  return m ? m.slice(0, 300) : 'That change could not be applied.';
+}
+function recordedRefusal(outcome) {
+  const m = outcome && typeof outcome.error === 'string' ? outcome.error.trim() : '';
+  return m ? `That write was already refused: ${m.slice(0, 300)}` : 'That write was already refused.';
+}
+
 const PLAYER_OP_TYPES = Object.freeze(['player-event', 'player-provision']);
 
 function applyPlayerOp(db, edge, req, { writeGrant, writeScope, now }) {
@@ -438,7 +458,7 @@ function applyPlayerOp(db, edge, req, { writeGrant, writeScope, now }) {
     let outcome = null;
     try { outcome = seen.outcome ? JSON.parse(seen.outcome) : null; } catch (e) { outcome = null; }
     if (seen.ok === IN_FLIGHT) return { ok: false, reason: 'That change is already being applied. Retry with the same operation id to learn how it finished.', indeterminate: true };
-    return seen.ok ? { ok: true, outcome, replayed: true } : { ok: false, reason: 'That write was already refused.', replayed: true };
+    return seen.ok ? { ok: true, outcome, replayed: true } : { ok: false, reason: recordedRefusal(outcome), replayed: true };
   }
 
   let targetKey, workspaceId = null, run;
@@ -512,7 +532,7 @@ function applyPlayerOp(db, edge, req, { writeGrant, writeScope, now }) {
     const status = e && e.status;
     if (typeof status === 'number' && status >= 400 && status < 500) {
       finish(0, { error: String((e && e.message) || e), status });
-      return { ok: false, reason: 'That change could not be applied.' };
+      return { ok: false, reason: refusalReason(e), status };
     }
     db.prepare('DELETE FROM mesh_write_ops WHERE edge_id = ? AND op_id = ?').run(edge.id, opId);
     return { ok: false, indeterminate: true, reason: 'This server could not complete that change just now. Retry with the same operation id.' };

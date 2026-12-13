@@ -11,9 +11,12 @@ const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
 const { v4: uuidv4 } = require('uuid');
+const fs = require('fs');
+const { resolveWithin } = require('../lib/safe-path');
+const config = require('../config');
 const { db } = require('../db/database');
 const upload = require('../middleware/upload');
-const { checkStorageLimit } = require('../middleware/subscription');
+const { checkStorageLimit, batchStorageRefusal } = require('../middleware/subscription');
 const { ingestUploadedFile } = require('../lib/content-ingest');
 const { listDesignatedPlaylists, isZonedPlaylist, folderSubtree } = require('../lib/agency-targets');
 const { listLayoutGeometry } = require('../lib/agency-layouts');
@@ -79,11 +82,19 @@ router.post('/content', checkStorageLimit, upload.single('file'), async (req, re
       if (!allowed.has(requested)) return res.status(403).json({ error: 'folder is not in this agency token\'s upload area' });
       folderId = requested;
     }
+    // gaps-6: the file must fit the allowance, not only the usage before it.
+    const over = batchStorageRefusal(req.user.id, req.workspaceId, [req.file]);
+    if (over) {
+      // middleware/upload writes into contentDir; never unlink anything outside it (as content.js does).
+      const staged = req.file.path ? resolveWithin(config.contentDir, req.file.path) : null;
+      if (staged) { try { fs.unlinkSync(staged); } catch (_) { /* already gone */ } }
+      return res.status(403).json(over);
+    }
     const content = await ingestUploadedFile({ file: req.file, userId: req.user.id, workspaceId: req.workspaceId, folderId });
     res.status(201).json(content);
   } catch (e) {
     // A non-media upload is the caller's error, not ours (lib/upload-sniff rejects it).
-    if (e && e.name === 'UnsupportedUploadError') return res.status(400).json({ error: e.message });
+    if (e && (e.name === 'UnsupportedUploadError' || e.name === 'BundleError')) return res.status(400).json({ error: e.message });
     if (e && e.name === 'StorageWriteError') { e.discard(); return res.status(502).json({ error: e.message }); }
     console.error('agency upload error:', e.message);
     res.status(500).json({ error: 'Upload failed' });

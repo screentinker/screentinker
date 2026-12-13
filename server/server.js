@@ -1958,7 +1958,7 @@ app.use('/api/trust/org-deletion', rateLimit(60000, 10));
 const contentLimiter = config.rateLimitContent > 0
   ? rateLimit(60000, config.rateLimitContent)
   : (req, res, next) => next();
-// RATE_LIMIT_UPLOAD_CHUNKS (default 1200) chunk requests per minute for an already-open session; 0 = off.
+// RATE_LIMIT_UPLOAD_CHUNKS (default 4800) chunk requests per minute for an already-open session; 0 = off.
 const uploadSessionLimiter = config.rateLimitUploadChunks > 0
   ? rateLimit(60000, config.rateLimitUploadChunks)
   : (req, res, next) => next();
@@ -3402,6 +3402,7 @@ require('./lib/sssp3-fit-rendition').start({
   },
 });
 require('./lib/automation/overrides').setIo(io);   // automation: timed playlist overrides
+require('./lib/mesh/content-sync').setIo(io);   // mesh: a re-pushed (replaced) file reaches the screens playing it
 require('./lib/automation/events').start();          // automation: REST-hook deliveries, screen up/down events
 require('./lib/social/feeds').start(io);   // social walls: fetch feeds, cache images
 require('./lib/rooms/service').start();   // meeting rooms: release meetings nobody checked in to (off unless an org turns it on)
@@ -4492,6 +4493,9 @@ server.listen(listenPort, '0.0.0.0', () => {
       get: (k) => appSettings.get(k, undefined),
       set: (k, v) => appSettings.set(k, v),
       certsDir: config.certsDir,
+      dbPath: config.dbPath,
+      // A known encrypted value: one two-factor secret, decrypted with the running key (QA gaps-9).
+      probe: () => cc.totpProbe(require('./db/database').db, require('./lib/secretbox').decrypt),
     });
     for (const m of sk.messages) console.error(m);
   } catch (e) {
