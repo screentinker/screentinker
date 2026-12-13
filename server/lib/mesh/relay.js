@@ -74,23 +74,22 @@ function applyPurge(db, edge, originContentIds, { isReferenced, removeLocal }) {
 
   const removed = []; const kept = []; const unknown = [];
   for (const oid of ids) {
-    const row = db.prepare(`SELECT * FROM mesh_content_provenance
-                             WHERE origin_node_id = ? AND origin_content_id = ?`)
-      .get(edge.peer_node_id, oid);
+    // One row per workspace the item was pushed into (provenance is keyed by workspace).
+    const rows = db.prepare(`SELECT * FROM mesh_content_provenance
+                              WHERE origin_node_id = ? AND origin_content_id = ?`)
+      .all(edge.peer_node_id, oid);
     // Same answer for "never sent" and "already gone": neither is something a peer needs to tell
     // apart, and the difference would map what this node holds.
-    if (!row) { unknown.push(oid); continue; }
+    if (!rows.length) { unknown.push(oid); continue; }
 
-    if (isReferenced(row.local_content_id)) {
-      kept.push({ oid, why: 'still used by a playlist here' });
-      continue;
+    let inUse = false; let failed = false;
+    for (const row of rows) {
+      if (isReferenced(row.local_content_id)) { inUse = true; continue; }
+      try { removeLocal(row); } catch (e) { failed = true; }
     }
-    try {
-      removeLocal(row);
-      removed.push(oid);
-    } catch (e) {
-      kept.push({ oid, why: 'could not be removed' });
-    }
+    if (inUse) kept.push({ oid, why: 'still used by a playlist here' });
+    else if (failed) kept.push({ oid, why: 'could not be removed' });
+    else removed.push(oid);
   }
   return { ok: true, removed, kept, unknown: unknown.length };
 }

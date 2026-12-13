@@ -169,10 +169,12 @@ module.exports = {
   rateLimitContent: backstop.parseLimit(process.env.RATE_LIMIT_CONTENT, 30),
   /*
    * Chunk requests (PATCH/GET/DELETE/finalize) on an upload session that is already open, per
-   * minute, per IP. Chunks are 1 MB and sent one after another, so 1200/min is ~20 MB/s per IP: a
-   * LAN upload outruns that. 0 turns this limiter off (the backstop still applies).
+   * minute, per IP. Chunks are 1 MB, or 2 / 4 MB for files from 64 / 512 MB (upload-session
+   * chunkSizeFor), sent one after another, so 4800/min covers a gigabit LAN upload of a big file and
+   * stays under the backstop's 6000/min per identity. The dashboard waits out a 429 (Retry-After)
+   * and resends the same chunk. 0 turns this limiter off (the backstop still applies).
    */
-  rateLimitUploadChunks: backstop.parseLimit(process.env.RATE_LIMIT_UPLOAD_CHUNKS, 1200),
+  rateLimitUploadChunks: backstop.parseLimit(process.env.RATE_LIMIT_UPLOAD_CHUNKS, 4800),
 
   port: process.env.PORT || 3001,
   accessLogEnabled: envFlag(process.env.ACCESS_LOG),

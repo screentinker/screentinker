@@ -1032,7 +1032,12 @@ const migrations = [
      -- nobody was ever asked for. Set from the manifest rl field, by the owner, per push.
      relayable         INTEGER NOT NULL DEFAULT 0,
      last_seen_at      INTEGER NOT NULL,
-     PRIMARY KEY (origin_node_id, origin_content_id)
+     -- ⚠️ The workspace the local row is in (QA gaps-1). One hub item may be pushed to several
+     -- workspaces on this node, and each needs its own row: a row in workspace A cannot be put in a
+     -- playlist of workspace B. '' only for a row migrated from before the column whose content row
+     -- was already gone. A rebuild below converts databases created with the two-column key.
+     workspace_id      TEXT    NOT NULL DEFAULT '',
+     PRIMARY KEY (origin_node_id, origin_content_id, workspace_id)
    )`,
   /* ⚠️ AFTER the CREATE above, not with the mesh_edges alters. Placed there first, it ran before
    * the table existed, failed as a benign "no such table", and the column silently never arrived —
@@ -4031,6 +4036,50 @@ try {
     if (overrides || reports) console.log(`[migrate] device time zones: ${overrides} override(s) and ${reports} reported zone(s) cleaned up`);
   }
 } catch (e) { console.warn(`[migrate] device time zone cleanup deferred: ${e && e.message}`); }
+
+/*
+ * mesh_content_provenance: key on the workspace too (QA gaps-1). The table was keyed on (origin node,
+ * origin content id) alone, so a hub pushing one file to two workspaces here was told the second
+ * time that it was "already held" (in the first workspace), and the second workspace never got a row
+ * it could play. SQLite cannot change a primary key in place, hence a rebuild, once, when the column
+ * is missing. Every existing row keeps its values; its workspace is its local content row's. Safe to
+ * re-run: it does nothing once the column exists, and it is one transaction.
+ */
+try {
+  const cols = db.prepare('PRAGMA table_info(mesh_content_provenance)').all();
+  if (cols.length && !cols.some((c) => c.name === 'workspace_id')) {
+    const n = db.prepare('SELECT COUNT(*) AS n FROM mesh_content_provenance').get().n;
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE mesh_content_provenance_new (
+          origin_node_id    TEXT    NOT NULL,
+          origin_content_id TEXT    NOT NULL,
+          local_content_id  TEXT    NOT NULL,
+          edge_id           TEXT,
+          bytes             INTEGER NOT NULL DEFAULT 0,
+          first_seen_at     INTEGER NOT NULL,
+          relayable         INTEGER NOT NULL DEFAULT 0,
+          last_seen_at      INTEGER NOT NULL,
+          workspace_id      TEXT    NOT NULL DEFAULT '',
+          PRIMARY KEY (origin_node_id, origin_content_id, workspace_id)
+        );
+        INSERT INTO mesh_content_provenance_new
+          (origin_node_id, origin_content_id, local_content_id, edge_id, bytes, first_seen_at, relayable, last_seen_at, workspace_id)
+          SELECT p.origin_node_id, p.origin_content_id, p.local_content_id, p.edge_id, p.bytes, p.first_seen_at,
+                 COALESCE(p.relayable, 0), p.last_seen_at,
+                 COALESCE((SELECT c.workspace_id FROM content c WHERE c.id = p.local_content_id), '')
+            FROM mesh_content_provenance p;
+        DROP TABLE mesh_content_provenance;
+        ALTER TABLE mesh_content_provenance_new RENAME TO mesh_content_provenance;
+        CREATE INDEX IF NOT EXISTS idx_mesh_prov_local ON mesh_content_provenance(local_content_id);
+        CREATE INDEX IF NOT EXISTS idx_mesh_prov_edge ON mesh_content_provenance(edge_id);
+      `);
+    })();
+    console.log(`[migrate] mesh_content_provenance keyed by workspace (${n} row(s) kept)`);
+  }
+} catch (e) {
+  console.error('[migrate] mesh_content_provenance rebuild error:', e.message);
+}
 
 // Fix assignments table: make content_id nullable (SQLite requires table rebuild)
 try {

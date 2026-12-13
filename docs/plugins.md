@@ -96,6 +96,14 @@ After approval, an edit on disk that changes the tree hash is a load error. **Un
 upload-sourced plugin disables it and removes the data-dir copy rather than treating it as a
 drop-folder. **Pin** on a drop-folder plugin locks its current hash the same way.
 
+Approving a replacement zip (`replace: true`) for a plugin that is already loaded answers
+`restart_required: true`: the old code keeps running until the server restarts.
+
+**Disable** and **Unpin** of a plugin whose widget is in use answer `409` with `code: PLUGIN_IN_USE`
+and the number of widgets and screens; the dashboard shows the counts and asks before sending the
+request again with `confirm: true`. After the restart, a screen whose widget type is gone shows a
+blank in that spot (no text), until the plugin is back.
+
 ---
 
 ## Layout
