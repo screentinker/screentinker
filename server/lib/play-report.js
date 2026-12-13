@@ -8,19 +8,33 @@
  * the raw floor has to read the aggregate, a recent one reads raw, and one spanning the boundary
  * reads both — without counting the overlap twice.
  *
- * ⚠️ THE SEAM IS THE OLDEST SURVIVING RAW ROW, NOT THE ROLLUP WATERMARK.
+ * ⚠️ THE SEAM IS THE HOUR OF THE OLDEST SURVIVING RAW ROW, NOT THE ROLLUP WATERMARK.
  *
  * Both sources describe the same hours: the rollup is written BEFORE raw is pruned, so for a
  * window either side of the watermark the plays exist in both tables at once. Splitting on the
  * watermark would count that overlap twice — every play in it reported at double. Splitting on
- * MIN(started_at) is exact by construction: an hour either still has its raw rows, or it does not
- * and the rollup is the only copy. It also self-corrects if retention is changed, or if a prune is
- * interrupted partway.
+ * the oldest raw row's HOUR is exact by construction: an hour either still has its raw rows, or it
+ * does not and the rollup is the only copy. It also self-corrects if retention is changed, or if a
+ * prune is interrupted partway.
+ *
+ * The hour, not MIN(started_at) itself (QA time-6): the first surviving play is almost never at
+ * HH:00:00, and splitting mid-hour read that hour from BOTH sides (its rollup row, whose hour_utc is
+ * below the split, and its raw rows above it), so every report reaching back past it counted the
+ * oldest raw hour twice. And never below raw_floor_hour (services/play-rollup.js): an old-style
+ * prune stopped mid-hour, so the hour of the oldest row may be partial in raw, and the rollup holds
+ * the whole of it.
  *
  * ⚠️ BOTH SOURCES ARE NORMALISED TO THE SAME HOURLY GRAIN, which is what makes them addable at
  * all. Raw is grouped to (workspace, device, content, widget, hour) in SQL — the rollup's own key — so a
  * caller cannot tell which side of the seam a row came from, and a range that crosses it produces
  * one uniform series instead of two that have to be reconciled.
+ *
+ * ⚠️ RAW ROWS CARRY A 15-MINUTE bucket_utc FOR LOCAL BUCKETING (QA time-7). Every UTC offset is a
+ * multiple of 15 minutes, so a quarter hour lies wholly inside one local hour in any zone; a UTC
+ * hour does not (03:00-04:00Z is 08:30-09:30 in Kolkata). Bucketing the UTC hour's START put every
+ * play in 08:30-09:30 at hour 8, and 23:30-00:30 on the previous day. A rollup row (pruned data)
+ * only has its UTC hour: it is attributed to the local hour containing the hour's MIDPOINT, which is
+ * exact in whole-hour zones and the hour holding most of it in a :30 or :45 zone.
  *
  * ⚠️ DAY AND HOUR-OF-DAY BUCKETING HAPPENS IN JAVASCRIPT, NOT SQL. The bucket must be the DEVICE'S
  * local day, and SQLite has no IANA timezone support — its 'localtime' modifier is the SERVER's
@@ -31,8 +45,10 @@
  */
 
 const { db } = require('../db/database');
+const { effectiveDeviceTz } = require('./device-timezone');
 
 const HOUR = 3600;
+const QUARTER = 900;
 
 /**
  * The oldest raw play still on disk. null when play_logs is empty, in which case every hour in
@@ -41,6 +57,19 @@ const HOUR = 3600;
 function rawFloor() {
   const row = db.prepare('SELECT MIN(started_at) AS t FROM play_logs').get();
   return row && row.t != null ? row.t : null;
+}
+
+/*
+ * The first hour whose raw rows are all still on disk (services/play-rollup rawFloor; 0 = never
+ * pruned), but only as far as the rollup has written (its watermark names the last hour written):
+ * an hour the rollup does not hold yet is better read from whatever raw is left than not at all.
+ */
+function rawCompleteFrom() {
+  try {
+    const r = db.prepare('SELECT raw_floor_hour, rolled_through_hour FROM play_log_rollup_state WHERE id = 1').get() || {};
+    const rolledUntil = r.rolled_through_hour > 0 ? r.rolled_through_hour + HOUR : 0;
+    return Math.min(r.raw_floor_hour || 0, rolledUntil);
+  } catch (_) { return 0; }
 }
 
 /**
@@ -72,7 +101,10 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
 
   // Where the two sources meet. Everything below `split` comes from the rollup, everything at or
   // above it from raw. floor === null => no raw at all => rollup covers the whole range.
-  const split = floor == null ? endEpoch + 1 : Math.max(startEpoch, floor);
+  // The seam is on an hour boundary (see the header): the oldest raw row's hour, or the first hour
+  // raw still holds whole if a legacy prune left that one partial.
+  const seam = floor == null ? null : Math.max(Math.floor(floor / HOUR) * HOUR, rawCompleteFrom());
+  const split = floor == null ? endEpoch + 1 : Math.max(startEpoch, seam);
 
   const out = [];
 
@@ -94,12 +126,13 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
   if (floor != null && endEpoch >= split) {
     out.push(...db.prepare(`
       SELECT workspace_id, device_id, content_id, widget_id, MAX(content_name) AS content_name,
-             (started_at / ${HOUR}) * ${HOUR} AS hour_utc,
+             (started_at / ${QUARTER}) * ${QUARTER} AS bucket_utc,
+             ((started_at / ${QUARTER}) * ${QUARTER} / ${HOUR}) * ${HOUR} AS hour_utc,
              COUNT(*) AS plays,
              COALESCE(SUM(duration_sec), 0) AS seconds
         FROM play_logs
        WHERE started_at >= ? AND started_at <= ?${scopeSql}
-       GROUP BY workspace_id, device_id, content_id, widget_id, hour_utc
+       GROUP BY workspace_id, device_id, content_id, widget_id, bucket_utc
     `).all(split, endEpoch, ...scopeParams));
   }
 
@@ -109,15 +142,17 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
 /**
  * Each device's IANA zone, for local-day bucketing.
  *
- * reported_timezone is what the panel itself says and is the truth when present; `timezone` is the
- * operator-set column, which on the production fleet is 'UTC' for every one of 804 rows and so
- * carries no information. Neither is guaranteed — 46% of devices report nothing — so UTC is the
- * documented fallback rather than an error.
+ * The same zone the scheduler, the payload and the preview use (lib/device-timezone
+ * effectiveDeviceTz): an operator-set override first, where 'UTC' is the unset default and carries
+ * no information, then what the panel itself reports. Reading the reported zone first (QA time-8)
+ * bucketed a Pi left on its image default Europe/London by London's clock while its schedules ran
+ * on the zone the operator chose. 46% of devices report nothing, so UTC is the documented fallback
+ * rather than an error.
  */
 function deviceZones() {
   const map = new Map();
   for (const r of db.prepare('SELECT id, reported_timezone, timezone FROM devices').all()) {
-    map.set(r.id, r.reported_timezone || r.timezone || 'UTC');
+    map.set(r.id, effectiveDeviceTz(r) || 'UTC');
   }
   return map;
 }
@@ -193,7 +228,9 @@ function summarise(rows, zones = new Map()) {
     d.plays += r.plays; d.total_seconds += r.seconds;
     byDevice.set(r.device_id, d);
 
-    const { day, hour } = localParts(zoneFormatter(fmtCache, zones.get(r.device_id) || 'UTC'), r.hour_utc);
+    // A raw row's quarter hour is wholly in one local hour; a rollup row's hour by its midpoint.
+    const at = r.bucket_utc != null ? r.bucket_utc : r.hour_utc + HOUR / 2;
+    const { day, hour } = localParts(zoneFormatter(fmtCache, zones.get(r.device_id) || 'UTC'), at);
     const dd = byDay.get(day) || { day, plays: 0, total_seconds: 0 };
     dd.plays += r.plays; dd.total_seconds += r.seconds;
     byDay.set(day, dd);
