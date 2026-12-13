@@ -198,6 +198,30 @@ test('mass notification: CAP 1.2 raises once and a Cancel clears it', async () =
     .map((r) => JSON.parse(r.data)).filter((a) => a.status === 'Actual' && !a.ended && a.identifier === 'IC-79').length, 0);
 });
 
+test('mass notification: a CAP alert sent hours ago with no <expires> still takes the screens', async () => {
+  // The default window runs from receipt, not from <sent>: a delayed or retransmitted alert, or a
+  // sender with a skewed clock, used to be over on arrival while the reply said "raised 1".
+  const h = await mkHook({ name: 'Late CAP', kind: 'mass_notification', config: { scopes: [{ scope_kind: 'workspace' }] } });
+  const cap = (id, sent, expires = '') => `<?xml version="1.0"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>${id}</identifier><sender>late@acme.test</sender><sent>${sent}</sent>
+<status>Actual</status><msgType>Alert</msgType><scope>Public</scope>
+<info><event>Lockdown</event><urgency>Immediate</urgency><severity>Extreme</severity><certainty>Observed</certainty>${expires ? `<expires>${expires}</expires>` : ''}
+<headline>Lockdown in effect</headline><description>Stay in your room.</description></info></alert>`;
+  const old = new Date(Date.now() - 3 * 3600e3).toISOString();
+  const r = await post(h.url, cap('LATE-1', old));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.match(r.body.result, /raised 1/);
+  const live = liveAlerts(h.id).map((x) => JSON.parse(x.data));
+  assert.equal(live.length, 1);
+  assert.ok(Date.parse(live[0].expires) > Date.now(), 'still live');
+  // An <expires> the sender put in the past is said so, and not counted as raised.
+  const past = new Date(Date.now() - 3600e3).toISOString();
+  const e = await post(h.url, cap('LATE-2', old, past));
+  assert.equal(e.status, 200);
+  assert.doesNotMatch(e.body.result, /raised/);
+  assert.match(e.body.result, /already expired/);
+});
+
 test('mass notification: Alertus and InformaCast JSON, keyed on the sender id', async () => {
   const h = await mkHook({ name: 'Alertus', kind: 'mass_notification', config: { scopes: [{ scope_kind: 'workspace' }] } });
   const r1 = await post(h.url, { alertId: 'AL-5', title: 'Severe weather', message: 'Move to shelter areas.', priority: 'High', status: 'Active' });
