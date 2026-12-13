@@ -2003,6 +2003,8 @@ router.post('/:id/publish', requirePlaylistWrite, (req, res) => {
   // demands an approval for exactly this state (lib/release-policy.js).
   try {
     require('../lib/releases').releasePlaylist(db, req.params.id, req, { actor: require('../lib/releases').actorOf(req) });
+    // release:playlist is this request's record; Activity lists the publish once (verify5-4).
+    require('../services/activity').namedEventCovers(req);
   } catch (e) {
     if (e && e.name === 'ReleaseError') return res.status(e.status || 409).json({ error: e.message, code: e.code });
     throw e;

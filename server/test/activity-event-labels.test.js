@@ -50,9 +50,14 @@ test('named events read as phrases, not ids, in English', async () => {
   assert.equal(formatEvent('workspace:invite_created', t), 'created invitation');
   assert.equal(formatEvent('curbside_staff_link_rotated', t), 'renewed curbside staff link');
   assert.equal(formatEvent('auth:login_success', t), 'signed in');
-  assert.equal(formatEvent('org:renamed', t), 'renamed org');
+  // These two have a whole label now (verify5-4); the fallback rules are checked on names without one.
+  assert.equal(formatEvent('org:renamed', t), 'renamed the organization');
+  assert.equal(formatEvent('workspace_os_update_policy', t), 'changed the OS update policy');
+  // 'org:renamed' before it had one: the namespace was the only thing left to name.
+  assert.equal(formatEvent('org:renamed', (k) => (k === 'activity.ev.org_renamed' ? k : t(k))), 'renamed org');
+  assert.equal(formatEvent('workspace:renamed', t), 'renamed workspace');
   // A verb-like word inside a name is not the verb.
-  assert.equal(formatEvent('workspace_os_update_policy', t), 'workspace os update policy');
+  assert.equal(formatEvent('workspace_os_update_frob', t), 'workspace os update frob');
   // Never raw punctuation, whatever the name.
   for (const a of ['trust.import_done', 'corporate.fill.create', 'a:b.c_d', 'constructor', '__proto__.x']) {
     assert.doesNotMatch(formatEvent(a, t), /[.:_]/, a);
