@@ -284,7 +284,12 @@ router.post('/jobs/:id/screens/:deviceId/pair', (req, res) => {
   // Charged to the account AND the client network (IPv6 /64), as POST /api/provision/pair does: the
   // bare req.ip let one host rotate through its own prefix for a fresh budget per address.
   const lockKeys = pairLockout.keysFor({ userId: req.user && req.user.id, ip: req.ip || '' });
-  if (pairLockout.isLockedAny(lockKeys)) return res.status(429).json({ error: 'Too many failed pairing attempts. Try again in a few minutes.' });
+  if (pairLockout.isLockedAny(lockKeys)) {
+    // The real wait, as POST /api/provision/pair answers it (QA verify6-2).
+    const wait = pairLockout.lockedForSec(lockKeys) || 1;
+    res.set('Retry-After', String(wait));
+    return res.status(429).json({ error: `Too many pairing attempts. Wait ${wait} seconds, then try again.`, code: 'PAIR_RATE_LIMITED', retry_after: wait });
+  }
   const r = screens.pairInto(db, { importedId: String(req.params.deviceId), code: (req.body || {}).pairing_code, orgId: job.organization_id });
   if (r.error) {
     if (r.guess) pairLockout.recordFailureAll(lockKeys);

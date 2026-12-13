@@ -230,13 +230,15 @@ item and the version that was last published), schedules, video walls, groups, k
 sources, slide decks and their translations, alerts and branding. On import:
 
 - A playlist that was published is published again as it was, so a player paired into an imported
-  screen plays at once. Edits that were not published yet arrive as the playlist's draft. An export
+  screen plays at once. Edits that were not published yet arrive as the playlist's draft, and a
+  playlist nested in another one plays its published version there too, never its draft. An export
   from an older version has no published version; its playlists arrive as drafts, and the import
   notes say to publish them.
 - A data source keeps its short name (the `{{ds:name.field}}` the slides use) when it is free in the
   workspace. Otherwise it gets a new one, and the imported slides and widgets follow it.
 - Passwords, tokens and keys of data sources are never in the file (the same rule as below). A
-  source that needs them is imported with the status "enter the credentials again".
+  source that had them is imported with the status "enter the credentials again"; one that never
+  had any (a public REST address, authentication "none") is imported ready to sync.
 - A screen group keeps its default playlist (mapped to the imported copy), its priority, its sync
   and reboot settings and its OS update policy (automatic installs only when a workspace admin
   imports; otherwise "notify"). A sync leader is kept when it is one of the group's imported screens.

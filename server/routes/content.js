@@ -1512,6 +1512,9 @@ router.post('/:id/audio-tracks', replacePreflight, upload.audioTrackUpload.field
 ]), (req, res) => {
   const content = checkContentWrite(req, res);
   if (!content) { discardUploads(req); return; }
+  // A repeated form field arrives as a list: refused like PUT does (QA verify6-3), not stored as "x,y".
+  const badText = require('../lib/api-errors').notTextField(req.body, ['lang', 'label']);
+  if (badText) { discardUploads(req); return res.status(400).json(require('../lib/api-errors').notTextBody(badText)); }
   const lang = req.body.lang ? String(req.body.lang).trim().slice(0, 35) : '';
   if (!lang) { discardUploads(req); return res.status(400).json({ error: 'A language is required' }); }
   const audioFile = req.files && req.files.audio && req.files.audio[0];

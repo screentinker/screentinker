@@ -15981,12 +15981,15 @@ paths:
                 $ref: '#/components/schemas/Error'
         '429':
           description: >-
-            Too many requests (20 per minute per token, or per client network for a dashboard session):
-            code PAIR_RATE_LIMITED, with the wait in seconds in `retry_after` and the Retry-After header,
-            and the message says how long to wait. Or too many failed pairing attempts (lockout).
+            Too many requests (20 per minute per token, or per client network for a dashboard session), or
+            too many failed pairing attempts: after 5 unknown codes in 15 minutes, pairing is locked for 15
+            minutes (for a token, its owner across all their tokens; for a dashboard session, the account and
+            the client network), and a valid code is refused too until the lockout ends. Both answer code
+            PAIR_RATE_LIMITED, with the wait in seconds in `retry_after` and the Retry-After header, and the
+            message says how long to wait. The wait is the longer of the two when both apply.
           headers:
             Retry-After:
-              description: Seconds until another pairing request fits (the per-minute limit only).
+              description: Seconds until another pairing request can succeed (per-minute limit or lockout).
               schema:
                 type: integer
           content:

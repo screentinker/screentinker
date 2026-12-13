@@ -113,7 +113,10 @@ test('e2e: a session rotating IPv4 addresses is locked out by the account bucket
   // A real code from yet another address: refused by the LOCKOUT (not the per-network per-minute limiter).
   const locked = await pair(u.jwt, seedDevice(), '198.51.100.99');
   assert.equal(locked.status, 429);
-  assert.match(locked.body.error, /failed pairing attempts/i);
+  // QA verify6-2: the lockout says how long it lasts (code, retry_after, Retry-After, words).
+  assert.equal(locked.body.code, 'PAIR_RATE_LIMITED');
+  assert.ok(locked.body.retry_after > 60 && locked.body.retry_after <= lk.LOCKOUT_MS / 1000, String(locked.body.retry_after));
+  assert.match(locked.body.error, new RegExp(`Wait ${locked.body.retry_after} seconds, then try again`));
 
   // A different account on a different address is not affected.
   const other = await register();

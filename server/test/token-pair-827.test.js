@@ -188,7 +188,10 @@ test('failed codes lock out the OWNER across tokens; another owner and the per-I
   for (let i = 0; i < 5; i++) assert.equal((await pair(a, '00000' + i)).status, 404);
   const locked = await pair(b, seedDevice().code);
   assert.equal(locked.status, 429, 'a second token of the same owner buys no more guesses');
-  assert.match(locked.body.error, /failed pairing attempts/i);
+  // QA verify6-2: the lockout answers like the per-minute limit, with the lockout's wait.
+  assert.equal(locked.body.code, 'PAIR_RATE_LIMITED');
+  assert.ok(locked.body.retry_after > 60, String(locked.body.retry_after));
+  assert.match(locked.body.error, new RegExp(`Wait ${locked.body.retry_after} seconds, then try again`));
 
   const stranger = U.D;
   assert.equal((await pair(mint(stranger), seedDevice().code)).status, 200, 'a different owner on the same IP pairs');

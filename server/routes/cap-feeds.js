@@ -103,8 +103,8 @@ router.get('/:id/alerts', (req, res) => {
  */
 router.post('/test', requireScope('full'), async (req, res) => {
   if (!access(req, res, { write: true })) return;
-  const { fields, error } = feeds.normaliseInput({ name: 'test', ...req.body });
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = feeds.normaliseInput({ name: 'test', ...req.body });
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   const probe = { id: 'test', name: 'test', min_severity: 'Severe', language: 'en', ...fields };
   try {
     const r = await feeds.fetchFeed(probe);
@@ -128,8 +128,8 @@ router.post('/', requireScope('full'), (req, res) => {
   if (!access(req, res, { write: true })) return;
   const refusal = meshRefusal(req);
   if (refusal) return res.status(409).json({ error: refusal, code: 'CAP_MESH_UNSUPPORTED' });
-  const { fields, error } = feeds.normaliseInput(req.body);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = feeds.normaliseInput(req.body);
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   const pe = playlistError(req, fields.playlist_id); if (pe) return res.status(400).json({ error: pe });
   const sc = feeds.validateScopes(db, req.workspaceId, req.body.scopes === undefined ? [{ scope_kind: 'workspace' }] : req.body.scopes);
   if (sc.error) return res.status(400).json({ error: sc.error });
@@ -154,8 +154,8 @@ router.post('/', requireScope('full'), (req, res) => {
 router.put('/:id', requireScope('full'), (req, res) => {
   if (!access(req, res, { write: true })) return;
   const f = loadFeed(req, res); if (!f) return;
-  const { fields, error } = feeds.normaliseInput(req.body, f);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = feeds.normaliseInput(req.body, f);
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   const pe = playlistError(req, fields.playlist_id); if (pe) return res.status(400).json({ error: pe });
   const sc = feeds.validateScopes(db, req.workspaceId, req.body.scopes);
   if (sc.error) return res.status(400).json({ error: sc.error });

@@ -142,6 +142,12 @@ This was caught by a test, not by review. It is the flatten-at-publish tax: the 
 player ignorant of nesting. Worth paying, but only if it is paid once, in the shared publish path.
 `publishPlaylist()` now republishes published ancestors; drafts stay drafts.
 
+A republish the system makes (an ancestor refreshed by a child's publish, the expiry sweep, a smart
+refresh, a workspace import) flattens each nested playlist that has unpublished edits from its
+published rows, not from its draft (QA verify6-1): publishing one child must not put a sibling's
+draft on the parent's screens. Publishing the parent itself still takes its children as they are
+now, as before; a child that was never published on its own is flattened from its rows.
+
 ### ⚠️ Also found while building: ON DELETE RESTRICT needs a reverse-dependency view
 
 Adding the constraint made deleting a nested child throw a raw `SqliteError`, which reached the

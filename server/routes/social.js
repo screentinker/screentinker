@@ -54,7 +54,7 @@ router.get('/connections', (req, res) => {
 router.post('/connections', (req, res) => {
   if (!requireOrgAdmin(req, res)) return;
   let input;
-  try { input = conns.normaliseInput(req.body); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  try { input = conns.normaliseInput(req.body); } catch (e) { return res.status(e.status || 400).json(require('../lib/api-errors').errorBody(e.message, e.field)); }
   const row = conns.create(db, req.organizationId, req.user.id, input);
   audit(req, 'social_connection.create', { connection_id: row.id, kind: row.kind, name: row.name });
   res.status(201).json(conns.present(row));
@@ -70,7 +70,7 @@ router.put('/connections/:id', (req, res) => {
   if (!requireOrgAdmin(req, res)) return;
   const row = loadConn(req, res); if (!row) return;
   let input;
-  try { input = conns.normaliseInput(req.body, row); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  try { input = conns.normaliseInput(req.body, row); } catch (e) { return res.status(e.status || 400).json(require('../lib/api-errors').errorBody(e.message, e.field)); }
   const next = conns.update(db, row, input);
   audit(req, 'social_connection.update', { connection_id: row.id, name: next.name, secret_changed: input.secretChanged });
   res.json(conns.present(next));
@@ -136,7 +136,7 @@ router.get('/feeds/:id', (req, res) => {
 router.post('/feeds', (req, res) => {
   if (!requireEditor(req, res)) return;
   let input;
-  try { input = feeds.normaliseInput(db, req.organizationId, req.body); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  try { input = feeds.normaliseInput(db, req.organizationId, req.body); } catch (e) { return res.status(e.status || 400).json(require('../lib/api-errors').errorBody(e.message, e.field)); }
   const n = db.prepare('SELECT COUNT(*) AS n FROM social_feeds WHERE workspace_id = ?').get(req.workspaceId).n;
   if (n >= 50) return res.status(400).json({ error: 'A workspace can have at most 50 social feeds.' });
   const row = feeds.create(db, req.workspaceId, req.user.id, input);
@@ -150,7 +150,7 @@ router.put('/feeds/:id', (req, res) => {
   if (!requireEditor(req, res)) return;
   const row = loadFeed(req, res); if (!row) return;
   let input;
-  try { input = feeds.normaliseInput(db, req.organizationId, req.body, row); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  try { input = feeds.normaliseInput(db, req.organizationId, req.body, row); } catch (e) { return res.status(e.status || 400).json(require('../lib/api-errors').errorBody(e.message, e.field)); }
   const next = feeds.update(db, row, input);
   audit(req, 'social_feed.update', { feed_id: row.id, name: next.name });
   res.json(feeds.present(next, db));

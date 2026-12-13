@@ -1918,6 +1918,17 @@ function isTokenPairRequest(req) {
     && (req.path || '').toLowerCase().replace(/\/+$/, '') === '/pair';
 }
 function pairLimitRefusal(req, res, retryAfter) {
+  /*
+   * QA verify6-2: a failed-guess lockout armed for the same caller outlasts this minute, so the wait
+   * promised is the longer of the two (lib/pair-lockout.js). The per-minute limiter runs before
+   * authentication, so a session is judged on its client network here and on its account as well
+   * once the lockout check in the route runs; a token request (pairTokenLimit) on its owner.
+   */
+  const lock = require('./lib/pair-lockout');
+  const keys = req.viaToken && req.user ? lock.keysFor({ userId: req.user.id })
+    : lock.keysFor({ userId: req.user && req.user.id, ip: getClientIp(req) });
+  retryAfter = Math.max(retryAfter, lock.lockedForSec(keys));
+  res.set('Retry-After', String(retryAfter));
   return res.status(429).json({
     error: `Too many pairing attempts. Wait ${retryAfter} seconds, then try again.`,
     code: 'PAIR_RATE_LIMITED', retry_after: retryAfter,
@@ -3819,7 +3830,9 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   // address. lib/pair-lockout.js keysFor() says why each bucket is there.
   const lockKeys = pairLockout.keysFor(req.viaToken ? { userId: req.user.id } : { userId: req.user.id, ip: getClientIp(req) });
   if (pairLockout.isLockedAny(lockKeys)) {
-    return res.status(429).json({ error: 'Too many failed pairing attempts. Try again in a few minutes.' });
+    // QA verify6-2: the same answer as the per-minute limit, with the real wait (seconds left on the
+    // lockout) in retry_after, Retry-After and the words, so the dashboard can show it.
+    return pairLimitRefusal(req, res, pairLockout.lockedForSec(lockKeys) || 1);
   }
   const { name } = req.body;
   // A JSON number is normalised to its string once, here, so the check and the lookup see the

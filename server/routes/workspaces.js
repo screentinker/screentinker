@@ -176,6 +176,10 @@ router.post('/', (req, res) => {
   // A new workspace inside a copied organization is the primary's to create (see router.param above).
   if (isCopiedOrganization(organizationId)) return replicaProxy.proxyToPrimary(req, res, appConfig);
 
+  // Same rule as PATCH (QA verify6-3): an object or array is refused, not stored as "[object Object]".
+  const { notTextField, notTextBody } = require('../lib/api-errors');
+  const badText = notTextField(req.body, ['name', 'slug']);
+  if (badText) return res.status(400).json(notTextBody(badText));
   const name = String((req.body && req.body.name) || '').trim();
   if (!name) return res.status(400).json({ error: 'Name is required' });
   if (name.length > NAME_MAX) return res.status(400).json({ error: `Name must be ${NAME_MAX} characters or fewer` });
@@ -248,6 +252,8 @@ router.patch('/:id', (req, res) => {
   }
 
   if (req.body.slug !== undefined) {
+    // A list (["a"] would pass as "a") or an object is refused like name is (QA verify6-3).
+    if (require('../lib/api-errors').notTextField(req.body, ['slug'])) return res.status(400).json({ error: 'slug must be text', field: 'slug' });
     // Empty string -> NULL (workspace has no slug). Otherwise normalize +
     // validate against the URL-safe segment pattern.
     const raw = String(req.body.slug || '').trim().toLowerCase();

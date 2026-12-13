@@ -195,7 +195,7 @@ router.post('/', requireScope('full'), requireFleetWrite, (req, res) => {
   if (b.kind === 'emergency') return emergencyRefusal(res);
   if (b.kind != null && b.kind !== '' && b.kind !== 'normal') return res.status(400).json({ error: 'invalid kind — use normal (emergency alerts are made under Corporate → Emergency)' });
   const bad = validate(req, b);
-  if (bad) return res.status(400).json({ error: bad });
+  if (bad) return res.status(400).json(require('../lib/api-errors').errorBody(bad));
 
   const assigned = checkAssignments(req, b.assignments);
   if (assigned.error) return res.status(400).json({ error: assigned.error });
@@ -229,7 +229,7 @@ router.put('/:id', requireScope('full'), requireFleetWrite, (req, res) => {
   const b = req.body || {};
   if (b.kind === 'emergency') return emergencyRefusal(res);
   const bad = validate(req, b, { id: existing.id });
-  if (bad) return res.status(400).json({ error: bad });
+  if (bad) return res.status(400).json(require('../lib/api-errors').errorBody(bad));
   const assigned = checkAssignments(req, b.assignments);
   if (assigned.error) return res.status(400).json({ error: assigned.error });
 

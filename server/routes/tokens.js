@@ -76,7 +76,7 @@ function playlistIdsFrom(raw) {
 // Create a token bound to the active workspace. The full secret is returned ONCE.
 router.post('/', (req, res) => {
   if (!req.workspaceId || !req.workspace) return res.status(403).json({ error: 'No active workspace' });
-  if (req.body.name != null && typeof req.body.name !== 'string') return res.status(400).json({ error: 'name must be text' });
+  if (req.body.name != null && typeof req.body.name !== 'string') return res.status(400).json({ error: 'name must be text', field: 'name' });
   if (req.body.upload_folder_id != null && typeof req.body.upload_folder_id !== 'string') return res.status(400).json({ error: 'upload_folder_id must be a folder id (a string) or null' });
   const name = (req.body.name || '').trim();
   const scope = req.body.scope || 'read';
