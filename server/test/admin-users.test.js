@@ -73,6 +73,10 @@ db.exec(`
     joined_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     UNIQUE(organization_id, user_id)
   );
+  -- PUT /users/:id/role revokes a demoted owner's billing:read tokens.
+  CREATE TABLE api_tokens (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'read', revoked_at INTEGER
+  );
   CREATE TABLE workspace_members (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id TEXT NOT NULL,

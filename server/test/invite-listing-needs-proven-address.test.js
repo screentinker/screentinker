@@ -3,6 +3,9 @@
 /*
  * AN INVITE IS LISTED ONLY TO SOMEONE WHO HAS PROVED THE ADDRESS IS THEIRS.
  *
+ * Self-registration does not prove it either: on a server with no email transport a signup is
+ * marked verified without any mail, and anyone can register any address first.
+ *
  * GET /api/auth/my-invites hands a signed-in account the ids of the pending invites addressed to
  * its email, and an id is all accept-invite needs. It listed them to any account marked
  * email_verified. But an account an ADMIN creates is marked verified too (so it does not carry a
@@ -68,13 +71,38 @@ before(async () => {
 });
 after(() => { try { db.close(); } catch { /* */ } try { proc.kill('SIGKILL'); } catch { /* */ } });
 
-test('someone who signed up themselves still sees and accepts their invites', async () => {
+test('signing up with an address proves nothing: this server sends no mail, and the invite list stays empty', async () => {
+  // A stranger registers the invited address first. With no email transport the account is
+  // marked verified (no banner), but typing an address is not owning it, so the invite id is not
+  // handed over and nobody joins the workspace through the list.
   const guestMail = mail('guest');
   const id = invite(company.ws, guestMail, company.id);
+  const squatter = await register(guestMail);
+  const list = await call('GET', '/api/auth/my-invites', squatter.jwt);
+  assert.deepEqual(list.body.invites, []);
+  assert.equal(list.body.proof_required, true);
+  const members = db.prepare('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(company.ws, squatter.id).n;
+  assert.equal(members, 0);
+  assert.ok(db.prepare('SELECT 1 FROM workspace_invites WHERE id = ?').get(id), 'the invite is still there');
+});
+
+test('the invite link still works for whoever was given it, and a used verification link lists invites', async () => {
+  const guestMail = mail('guest');
+  const linked = invite(company.ws, guestMail, company.id);
+  const listed = invite(other.ws, guestMail, other.id);
   const guest = await register(guestMail);
+  // The link (the id) is what the administrator hands over: accepted as before.
+  assert.equal((await call('POST', '/api/auth/accept-invite/' + linked, guest.jwt)).status, 200);
+
+  // The verification link proves the address (planted, hashed as lib/emailVerify.issue stores it).
+  const token = crypto.randomBytes(32).toString('hex');
+  db.prepare("UPDATE users SET email_verify_hash = ?, email_verify_expires = strftime('%s','now') + 3600 WHERE id = ?")
+    .run(crypto.createHash('sha256').update(token).digest('hex'), guest.id);
+  const res = await fetch(BASE + '/api/auth/verify-email', { method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'token=' + token });
+  assert.ok(res.status < 400, 'verify-email answered ' + res.status);
   const list = await call('GET', '/api/auth/my-invites', guest.jwt);
-  assert.deepEqual(list.body.invites.map((i) => i.id), [id]);
-  assert.equal((await call('POST', '/api/auth/accept-invite/' + id, guest.jwt)).status, 200);
+  assert.deepEqual(list.body.invites.map((i) => i.id), [listed]);
 });
 
 test('an account an admin created for an address is not shown that address\'s invites', async () => {

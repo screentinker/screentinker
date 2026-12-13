@@ -1629,6 +1629,10 @@ app.use('/api/auth/support', (req, res, next) => (req.path === '/' ? supportRede
 // 6-digit code. Cap attempts/min here; the per-user lockout (lib/totp-lockout) sits
 // on top in the handler.
 app.use('/api/auth/totp/verify', rateLimit(60000, 10));
+// The re-auth code on disable and regenerate is the only thing between a lifted session and the
+// account's second factor; capped like verify, with the per-user lockout in the handlers.
+app.use('/api/auth/totp/disable', rateLimit(60000, 10));
+app.use('/api/auth/totp/recovery-codes', rateLimit(60000, 10));
 // 3.0 passkeys (routes/passkeys.js). Options are minted on every login-page view (for autofill), so
 // that bucket is roomier; verification is the attempt itself and is capped like a password. The
 // second-factor pair sits atop the per-user TOTP lockout, which passkey failures also feed. The

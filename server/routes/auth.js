@@ -229,9 +229,16 @@ router.post('/register', (req, res) => {
   const requireVerify = !isFirstUser && emailSvc.isConfigured();
   const emailVerified = requireVerify ? 0 : 1;
 
+  /*
+   * email_proven = 0 always: typing an address into this form proves nothing about owning it, and
+   * with no email transport the account is marked verified (no banner) without any mail being
+   * sent. GET /my-invites hands out invite ids only to a proven address, so a stranger who
+   * registers bob@ first no longer collects Bob's invites. The verification link (or a password
+   * reset link) sets it to 1; the invite link itself still works for whoever was given it.
+   */
   db.prepare(`
-    INSERT INTO users (id, email, name, password_hash, auth_provider, role, plan_id, trial_started, trial_plan, email_verified)
-    VALUES (?, ?, ?, ?, 'local', ?, ?, ?, ?, ?)
+    INSERT INTO users (id, email, name, password_hash, auth_provider, role, plan_id, trial_started, trial_plan, email_verified, email_proven)
+    VALUES (?, ?, ?, ?, 'local', ?, ?, ?, ?, ?, 0)
   `).run(id, email.toLowerCase(), name || email.split('@')[0], passwordHash, role, plan, trialStarted, trialStarted ? 'pro' : null, emailVerified);
   require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'password', ...(signupSrc ? { src: signupSrc } : {}) } });
 
@@ -368,6 +375,18 @@ function isCopiedUser(userId) {
   } catch (e) { return false; }
 }
 
+/*
+ * A bcrypt compare against a hash nobody knows the password of, for the login paths that have no
+ * real hash to check (unknown address, account without a password). Without it those answered in
+ * about 1 ms against about 60 ms for a real account, which told anyone timing the reply whether
+ * the address exists. Cost 10, the same as every stored hash. Made on first use, not at boot.
+ */
+let dummyHash = null;
+function burnPasswordCompare(password) {
+  if (!dummyHash) dummyHash = bcrypt.hashSync(crypto.randomBytes(18).toString('base64'), 10);
+  try { bcrypt.compareSync(String(password || ''), dummyHash); } catch { /* timing only */ }
+}
+
 router.post('/login', (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
@@ -414,6 +433,8 @@ router.post('/login', (req, res) => {
 
   const user = db.prepare('SELECT * FROM users WHERE email = ? AND auth_provider = ?').get(email.toLowerCase(), 'local');
   if (!user) {
+    // One bcrypt on this path too, so the time taken does not say whether the address exists.
+    burnPasswordCompare(password);
     // An unknown address at an enforced domain answers exactly like a known one — see above.
     if (domainEnforced) return ssoRefusal();
     logFailedLogin(email, getClientIp(req), 'User not found', AUTH_METHOD.PASSWORD);
@@ -422,7 +443,7 @@ router.post('/login', (req, res) => {
   // The break-glass: the operator may still sign in with a password at an enforced domain, but a
   // WRONG password answers with the same refusal everyone else gets, so nothing is learned.
   const breakGlass = domainEnforced && user.role === 'platform_admin' && !domainEnforced.unavailable;
-  if (domainEnforced && !breakGlass) return ssoRefusal();
+  if (domainEnforced && !breakGlass) { burnPasswordCompare(password); return ssoRefusal(); }
 
   /*
    * SSO-ONLY. The organization that owns this VERIFIED domain requires its identity provider, so a
@@ -500,6 +521,7 @@ router.post('/login', (req, res) => {
   }
 
   if (!user.password_hash || !bcrypt.compareSync(password, user.password_hash)) {
+    if (!user.password_hash) burnPasswordCompare(password);
     if (breakGlass) {
       // Same answer as every other address at this domain: the operator's existence is not a fact
       // this endpoint gives away to someone who cannot type their password.
@@ -819,10 +841,13 @@ function isDirectoryAccount(authProvider) {
 const totpEligible = (u) => !!u && (u.auth_provider === 'local' || isDirectoryAccount(u.auth_provider));
 
 router.get('/totp/status', requireAuth, (req, res) => {
-  const u = db.prepare('SELECT totp_enabled, auth_provider FROM users WHERE id = ?').get(req.user.id);
+  const u = db.prepare('SELECT totp_enabled, auth_provider, password_hash FROM users WHERE id = ?').get(req.user.id);
+  const method = accountDeletion.reauthMethod(u);
   res.json({
     enabled: !!u.totp_enabled,
     eligible: totpEligible(u),
+    // What turning it on will ask for (POST /totp/setup, checkPresence).
+    reauth: { method, recent_sign_in: accountDeletion.recentSignIn(req.authTime), window_seconds: accountDeletion.REAUTH_WINDOW_S },
     recovery_codes_remaining: u.totp_enabled ? recoveryCodesRemaining(req.user.id) : 0,
   });
 });
@@ -830,10 +855,18 @@ router.get('/totp/status', requireAuth, (req, res) => {
 // Step 1: mint a pending secret + return the otpauth:// URI + a ready-to-render QR
 // data URL (drawn server-side with the already-bundled `qrcode` lib, same as the
 // device-owner provisioning QR). The raw secret is also returned for manual entry.
+//
+// Asks for proof of presence first (checkPresence: the password, or for a directory account a
+// sign-in in the last few minutes), like adding a passkey. Enabling TOTP ends every other session
+// and its codes are then needed to sign in, so a lifted session that could enrol its own
+// authenticator would lock the owner out. Only this step needs it: /totp/enable confirms the
+// pending secret minted here, which nobody without presence can have.
 router.post('/totp/setup', requireAuth, asyncRoute(async (req, res) => {
-  const u = db.prepare('SELECT auth_provider, totp_enabled, email FROM users WHERE id = ?').get(req.user.id);
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!totpEligible(u)) return res.status(400).json({ error: 'TOTP is only for password and directory accounts; your identity provider manages MFA.' });
   if (u.totp_enabled) return res.status(409).json({ error: 'TOTP already enabled. Disable it first to re-enroll.' });
+  const refused = checkPresence(req, u, req.body || {}, 'turn on two-factor authentication');
+  if (refused) return res.status(refused.status).json(refused.body);
   const secret = totp.generateSecret();
   db.prepare("UPDATE users SET totp_secret_enc = ?, totp_enabled = 0, updated_at = strftime('%s','now') WHERE id = ?")
     .run(totp.encryptSecret(secret), req.user.id);
@@ -870,9 +903,13 @@ router.post('/totp/enable', requireAuth, (req, res) => {
 router.post('/totp/disable', requireAuth, (req, res) => {
   const u = db.prepare('SELECT totp_secret_enc, totp_enabled, totp_last_step FROM users WHERE id = ?').get(req.user.id);
   if (!u.totp_enabled) return res.status(400).json({ error: 'TOTP is not enabled.' });
+  // The same per-account lockout as the sign-in code step: this code is all that stands between a
+  // lifted session and an account with its second factor stripped.
+  if (totpLockout.isLocked(req.user.id)) return res.status(429).json({ error: 'Too many invalid codes. Try again later.' });
   const ok = !!totp.verifyCode(req.body.code, totp.decryptSecret(u.totp_secret_enc), u.totp_last_step)
     || consumeRecoveryCode(req.user.id, req.body.code);
-  if (!ok) return res.status(400).json({ error: 'Invalid code' });
+  if (!ok) { totpLockout.recordFailure(req.user.id); return res.status(400).json({ error: 'Invalid code' }); }
+  totpLockout.reset(req.user.id);
   db.transaction(() => {
     db.prepare("UPDATE users SET totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = 0, updated_at = strftime('%s','now') WHERE id = ?").run(req.user.id);
     db.prepare('DELETE FROM totp_recovery_codes WHERE user_id = ?').run(req.user.id);
@@ -886,8 +923,10 @@ router.post('/totp/disable', requireAuth, (req, res) => {
 router.post('/totp/recovery-codes/regenerate', requireAuth, (req, res) => {
   const u = db.prepare('SELECT totp_secret_enc, totp_enabled, totp_last_step FROM users WHERE id = ?').get(req.user.id);
   if (!u.totp_enabled) return res.status(400).json({ error: 'TOTP is not enabled.' });
+  if (totpLockout.isLocked(req.user.id)) return res.status(429).json({ error: 'Too many invalid codes. Try again later.' });
   const step = totp.verifyCode(req.body.code, totp.decryptSecret(u.totp_secret_enc), u.totp_last_step);
-  if (!step) return res.status(400).json({ error: 'Invalid code' });
+  if (!step) { totpLockout.recordFailure(req.user.id); return res.status(400).json({ error: 'Invalid code' }); }
+  totpLockout.reset(req.user.id);
   db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(step, req.user.id);
   const freshCodes = resetRecoveryCodes(req.user.id);
   logActivity(req.user.id, 'auth:totp_recovery_codes_regenerated', null, null, getClientIp(req));
@@ -1622,7 +1661,19 @@ router.put('/users/:id/role', requireAuth, requireSuperAdmin, (req, res) => {
   // Self-demotion guard: a platform admin can't strip their own platform role
   // (would lock themselves out of platform admin actions).
   if (req.params.id === req.user.id && !isPlatformRole(role)) return res.status(400).json({ error: 'Cannot demote yourself' });
+  const target = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found' });
   db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, req.params.id);
+  // A billing:read token can only be minted by a platform admin (routes/tokens.js); one who is no
+  // longer one keeps none. requireBillingRead also re-checks the owner's role on every use.
+  if (!isPlatformRole(role)) {
+    db.prepare("UPDATE api_tokens SET revoked_at = strftime('%s','now') WHERE user_id = ? AND scope = 'billing:read' AND revoked_at IS NULL").run(target.id);
+  }
+  // This router is mounted before the generic mutation logger, so the most privileged change on
+  // the instance is written here.
+  if (target.role !== role) {
+    logActivity(req.user.id, 'platform_role_changed', `target: ${personRef(target.id, target.email)} from ${target.role} to ${role}`, null, getClientIp(req));
+  }
   // 3.0: a demoted platform admin's open dashboard sockets sit in platform-wide rooms; drop them.
   try { require('../ws/dashboardSocket').disconnectUserSockets(req.params.id); } catch (_) { /* socket layer not up */ }
   res.json({ success: true });
@@ -2519,9 +2570,13 @@ router.post('/ldap/login', asyncRoute(async (req, res) => {
  * in between leaves an account nobody can sign into at all. The new password is therefore required
  * up front and written in one transaction with the unlink.
  */
+//
+// It adds a password, a credential that outlives every session and the provider's own controls, so
+// it asks for presence (checkPresence: for these password-less accounts, a sign-in in the last few
+// minutes) and then ends the account's other sessions; this one gets a fresh token.
 router.post('/oidc/unlink', requireAuth, (req, res) => {
   const password = String((req.body || {}).password || '');
-  const user = db.prepare('SELECT id, email, auth_provider, password_hash FROM users WHERE id = ?').get(req.user.id);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!user) return res.status(404).json({ error: 'Account not found' });
   if (user.auth_provider === 'local') {
     return res.status(400).json({ error: 'This account already signs in with a password' });
@@ -2529,13 +2584,16 @@ router.post('/oidc/unlink', requireAuth, (req, res) => {
   if (password.length < passwordReset.MIN_PASSWORD_LENGTH) {
     return res.status(400).json({ error: `Password must be at least ${passwordReset.MIN_PASSWORD_LENGTH} characters` });
   }
+  const refused = checkPresence(req, user, {}, 'set a password');
+  if (refused) return res.status(refused.status).json(refused.body);
 
   const was = user.auth_provider;
   db.prepare("UPDATE users SET auth_provider = 'local', provider_id = NULL, password_hash = ? WHERE id = ?")
     .run(bcrypt.hashSync(password, 10), user.id);
+  bumpTokenVersion(user.id);
   logActivity(user.id, 'auth:sso_unlinked', `was ${was}`, null, getClientIp(req));
   console.log(`[oidc] ${was} unlinked from ${personRef(user.id, user.email)} (password set)`);
-  res.json({ ok: true, auth_provider: 'local' });
+  res.json({ ok: true, auth_provider: 'local', token: generateToken(req.user, req.jwtWorkspaceId || null, { authTime: req.authTime }) });
 });
 
 router.get('/oidc/:slug/link/start', requireAuth, asyncRoute(async (req, res) => {

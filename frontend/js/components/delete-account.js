@@ -147,10 +147,18 @@ async function mountHandOver(el, info) {
 function signInAgain(info) {
   const here = DELETE_ACCOUNT_ROUTES.includes(window.location.hash) ? window.location.hash : '#/delete-account';
   stashReturnRoute(here);
+  signOutToSignIn(info.reauth && info.reauth.sso_start);
+}
+
+/**
+ * Sign out here and start a fresh sign-in (through `ssoStart` when the account signs in with single
+ * sign-on), for the actions that need a recent sign-in (checkPresence on the server).
+ */
+export function signOutToSignIn(ssoStart) {
   // Signed out locally first: the login page only finishes a sign-in for a browser with no session.
   localStorage.removeItem('token');
   localStorage.removeItem('user');
-  const start = info.reauth && info.reauth.sso_start;
+  const start = ssoStart;
   const bridge = window.STManager;
   if (start && inManagerApp() && bridge && typeof bridge.startSso === 'function') { bridge.startSso(start); return; }
   if (start) { window.location.assign(start); return; }

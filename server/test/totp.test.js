@@ -55,7 +55,7 @@ async function newUser() {
   return { email, token: r.body.token };
 }
 async function enroll(token) {
-  const s = await jfetch('/api/auth/totp/setup', post(token, {}));
+  const s = await jfetch('/api/auth/totp/setup', post(token, { password: PW }));
   // #100: setup returns the otpauth URI, the raw secret, and a server-rendered QR data URL.
   assert.match(s.body.otpauth_uri, /^otpauth:\/\/totp\//);
   assert.match(s.body.qr_data_url, /^data:image\/png;base64,/);
@@ -132,7 +132,7 @@ test('deactivated (SCIM) between the password and the code: /totp/verify issues 
   try {
     const email = 'u' + crypto.randomBytes(5).toString('hex') + '@x.local';
     const reg = await jfetch('/api/auth/register', post(null, { email, password: PW }, ip));
-    const s = await jfetch('/api/auth/totp/setup', post(reg.body.token, {}, ip));
+    const s = await jfetch('/api/auth/totp/setup', post(reg.body.token, { password: PW }, ip));
     const e = await jfetch('/api/auth/totp/enable', post(reg.body.token, { code: authenticator.generate(s.body.secret) }, ip));
     const recovery = e.body.recovery_codes;
     const login = await jfetch('/api/auth/login', post(null, { email, password: PW }, ip));
