@@ -872,17 +872,23 @@
 
   // #125: log the panel's control surface at startup so the dashboard shows whether
   // fleet control is actually wired (backend "none" on web / consumer TV / unsigned).
+  // QA tv3-3: device:registered also answers the ~60 s re-register (FIX C), so post the lines
+  // only when they are new for this device: once per app start, again if a value changes.
+  var lastCapsReport = null;
   function reportCapabilities() {
     try {
       var caps = (window.STDeviceControl && STDeviceControl.capabilities)
         ? STDeviceControl.capabilities() : { backend: 'none', reboot: false, panel: false };
-      reportCmd('info', 'capabilities',
-        'fleet control backend=' + caps.backend + ' reboot=' + caps.reboot + ' panel=' + caps.panel);
+      var capsMsg = 'fleet control backend=' + caps.backend + ' reboot=' + caps.reboot + ' panel=' + caps.panel;
       // A3 observability: the keep-awake fix only actually holds the screen if these APIs resolve on the
       // TV's firmware/signing path. Surface their presence to the dashboard log so Bold can VERIFY on real
       // hardware whether keep-awake is real (vs a silent no-op) — the load-bearing check for the flap fix.
       var ka = 'keep-awake: setScreenSaver=' + !!(window.webapis && webapis.appcommon)
              + ' tizen.power=' + !!(window.tizen && tizen.power);
+      var key = deviceId + '\n' + capsMsg + '\n' + ka;
+      if (key === lastCapsReport) return;
+      lastCapsReport = key;
+      reportCmd('info', 'capabilities', capsMsg);
       reportCmd('info', 'keepawake', ka);
     } catch (e) {}
   }
