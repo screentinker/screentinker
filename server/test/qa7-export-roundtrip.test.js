@@ -223,3 +223,43 @@ test('verify7-2: an override naming ids the file does not import is dropped', as
   assert.equal(im.body.stats.zone_overrides_skipped, 2);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM zone_overrides WHERE workspace_id = ?').get(b.wsId).n, 0);
 });
+
+test('verify7-6: a key in a data source address is not in the workspace export, and the import asks for it', async () => {
+  const a = await register();
+  const H = { 'X-Workspace-Id': a.wsId };
+  const mk = async (slug, url) => ok(await call(a.token, 'POST', '/api/data-sources', { name: slug, slug, type: 'rest', config: { url, auth_type: 'none' } }, H), 'source ' + slug);
+  await mk('qs', 'https://example.com/o.json?api_key=SECRET_QS_000&city=London');
+  await mk('frag', 'https://example.com/o.json#access_token=SECRET_FRAG_111');
+  // The route refuses user:pass@ in an address; an older row (or another writer) can still hold one.
+  db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config, created_at, updated_at) VALUES (?, ?, 'userinfo', 'userinfo', 'rest', ?, strftime('%s','now'), strftime('%s','now'))")
+    .run('ds_' + crypto.randomUUID(), a.wsId, JSON.stringify({ url: 'https://feed:SECRET_PW_222@example.com/o.json', auth_type: 'none' }));
+  await mk('weather', 'https://example.com/weather.json?city=London');
+  const exw = await call(a.token, 'GET', '/api/status/export?scope=workspace', undefined, xff());
+  assert.equal(exw.status, 200);
+  assert.deepEqual(JSON.stringify(exw.body).match(/SECRET_[A-Z_0-9]+/g), null, 'no secret reaches the file');
+  const bySlug = Object.fromEntries(exw.body.data_sources.map((d) => [d.slug, d]));
+  for (const s of ['qs', 'frag', 'userinfo']) assert.equal(bySlug[s].credentials_removed, true, s);
+  assert.equal(JSON.parse(bySlug.qs.config).url, 'https://example.com/o.json?api_key=&city=London');
+  assert.equal(bySlug.weather.credentials_removed, undefined);
+  assert.equal(JSON.parse(bySlug.weather.config).url, 'https://example.com/weather.json?city=London');
+
+  const b = await register();
+  const im = await call(b.token, 'POST', '/api/status/import', exw.body, xff());
+  assert.equal(im.status, 200, JSON.stringify(im.body));
+  assert.equal(im.body.stats.data_sources_need_credentials, 3);
+  const rows = Object.fromEntries(db.prepare('SELECT slug, last_status, last_error FROM data_sources WHERE workspace_id = ?').all(b.wsId).map((r) => [r.slug, r]));
+  for (const s of ['qs', 'frag', 'userinfo']) {
+    assert.equal(rows[s].last_status, 'error', s);
+    assert.match(rows[s].last_error, /enter the credentials again/);
+  }
+  assert.equal(rows.weather.last_status, 'pending');
+
+  // A hand-made file that still carries a key in the address imports without it, asking for it.
+  const c = await register();
+  const hand = { format: 'screentinker-export-v3', data_sources: [{ slug: 'hand', name: 'hand', type: 'rest', config: { url: 'https://example.com/o.json?token=HANDMADE', auth_type: 'none' } }] };
+  const im2 = await call(c.token, 'POST', '/api/status/import', hand, xff());
+  assert.equal(im2.status, 200, JSON.stringify(im2.body));
+  const h = db.prepare("SELECT config, last_status FROM data_sources WHERE workspace_id = ? AND slug = 'hand'").get(c.wsId);
+  assert.equal(JSON.parse(h.config).url, 'https://example.com/o.json?token=');
+  assert.equal(h.last_status, 'error');
+});

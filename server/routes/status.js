@@ -466,8 +466,8 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
  * that those decks or the exported widgets name ({{ds:slug.field}}, a menu board's source slug).
  *
  * ⚠️ SECRETS FOLLOW THE COMPLETE EXPORT'S RULE (lib/trust/export.js redactRow): a data source's
- * config is scrubbed of encrypted values and secret-named keys (lib/mesh/replication.js scrubJson),
- * so a password or API key never reaches the file; the import marks such a source as needing its
+ * config is scrubbed of encrypted values, secret-named keys and secrets inside its addresses
+ * (lib/mesh/replication.js scrubJson with urls), so a password or API key never reaches the file; the import marks such a source as needing its
  * credentials entered again.
  */
 function collectSignsExport({ col, key, workspaceId, byWorkspace, widgets }) {
@@ -505,10 +505,11 @@ function collectSignsExport({ col, key, workspaceId, byWorkspace, widgets }) {
           }
         }
       }
-      // credentials_removed: the scrub took something out (a key, a token, or the auth settings that
-      // go with them), so the import knows to ask for them again.
+      // credentials_removed: the scrub took something out (a key, a token, the auth settings that
+      // go with them, or a key or password inside an address: verify7-6), so the import knows to ask
+      // for them again.
       out.dataSources = rows.map(({ workspace_id, ...r }) => {
-        const config = scrubJson(r.config);
+        const config = scrubJson(r.config, { urls: true });
         return { ...r, config, ...(config !== r.config ? { credentials_removed: true } : {}) };
       });
     }
@@ -1397,8 +1398,10 @@ async function handleImport(req, res) {
       let cfg = ds.config;
       if (typeof cfg === 'string') { try { cfg = JSON.parse(cfg); } catch (_) { cfg = null; } }
       if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) { stats.data_sources_skipped = (stats.data_sources_skipped || 0) + 1; continue; }
-      // A hand-edited file that carries an encrypted value anyway does not bring it in.
-      const configText = require('../lib/mesh/replication').scrubJson(JSON.stringify(cfg));
+      // A hand-edited file that carries an encrypted value, a secret-named key or a key inside an
+      // address anyway does not bring it in, and the source then asks for its credentials.
+      const cfgText = JSON.stringify(cfg);
+      const configText = require('../lib/mesh/replication').scrubJson(cfgText, { urls: true });
       // Capped before any regex, and the underscores trimmed without /^_+|_+$/ (slow on a long run of
       // underscores from a hand-made file).
       let base = String(ds.slug || ds.name || 'source').slice(0, 200).toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
@@ -1409,7 +1412,7 @@ async function handleImport(req, res) {
       let slug = base;
       for (let n = 1; db.prepare('SELECT 1 FROM data_sources WHERE workspace_id = ? AND slug = ?').get(workspaceId, slug); n++) slug = `${base}_${n}`;
       if (ds.slug && slug !== ds.slug) slugMap[ds.slug] = slug;
-      const need = ds.credentials_removed ? { needs: true } : require('../lib/trust/import-restore').dataSourceNeedsSecret({ type, config: configText });
+      const need = ds.credentials_removed || configText !== cfgText ? { needs: true } : require('../lib/trust/import-restore').dataSourceNeedsSecret({ type, config: configText });
       const cached = typeof ds.cached_data === 'string' ? ds.cached_data : (ds.cached_data != null ? JSON.stringify(ds.cached_data) : null);
       const ts = Math.floor(Date.now() / 1000);
       db.prepare(`INSERT INTO data_sources (id, workspace_id, slug, name, type, config, cached_data, last_fetched_at, last_status, last_error, created_at, updated_at)

@@ -242,9 +242,14 @@ sources, slide decks and their translations, alerts and branding. On import:
   notes say to publish them.
 - A data source keeps its short name (the `{{ds:name.field}}` the slides use) when it is free in the
   workspace. Otherwise it gets a new one, and the imported slides and widgets follow it.
-- Passwords, tokens and keys of data sources are never in the file (the same rule as below). A
-  source that had them is imported with the status "enter the credentials again"; one that never
-  had any (a public REST address, authentication "none") is imported ready to sync.
+- Passwords, tokens and keys of data sources are never in the file (the same rule as below),
+  including those typed into the source's address: a query or fragment parameter with a secret-like
+  name (`api_key`, `apikey`, `key`, `token`, `access_token`, `secret`, `password`, `sig`,
+  `signature`, `auth` and other credential-looking names, in any letter case) is kept with an empty
+  value (`?api_key=`), and a `user:password@` before the host is removed. Other parameters
+  (`?city=London`) stay. A source that had any of them is imported with the status "enter the
+  credentials again"; one that never had any (a public REST address, authentication "none") is
+  imported ready to sync.
 - A screen group keeps its default playlist (mapped to the imported copy), its priority, its sync
   and reboot settings and its OS update policy (automatic installs only when a workspace admin
   imports; otherwise "notify"). A sync leader is kept when it is one of the group's imported screens.
@@ -276,7 +281,11 @@ table therefore cannot be left out of the export by accident.
 - Columns whose names look like credentials are dropped. This uses the same rule mesh replication
   and MCP use (`lib/secret-names.js`).
 - The mesh replication blocklist also applies.
-- In JSON settings, encrypted values and keys with secret-looking names are removed.
+- In JSON settings, encrypted values and keys with secret-looking names are removed. In a data
+  source's settings, secrets inside addresses are removed too (secret-named query and fragment
+  parameters are emptied, `user:password@` is dropped), and the restore asks for them again. Mesh
+  replication applies the same rule to data sources; a widget's or kiosk page's address is copied
+  to a replica as it is, because the screens it serves open that address themselves.
 
 **Checkable on its own (3.0).** `manifest.json` lists the SHA-256 and size of every other file in the
 zip (`integrity.entries`), and the download sends the whole archive's SHA-256 (`X-Export-SHA256`) and
