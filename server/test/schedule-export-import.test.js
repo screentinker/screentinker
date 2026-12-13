@@ -90,3 +90,35 @@ test('export carries the pin; import lands in the importer\'s workspace, pinned,
   assert.notEqual(byTitle.GROUP.group_id, grp);
   assert.equal(byTitle.GROUP.timezone_explicit, 0);
 });
+
+// QA pass 2 follow-up: walls were imported with no workspace_id, so an imported wall (and the
+// schedules aimed at it) never showed in the importer's dashboard or GET /api/walls.
+test('an imported video wall lands in the importer\'s workspace with its panel', async () => {
+  const a = await register();
+  const dev = crypto.randomUUID();
+  db.prepare(`INSERT INTO devices (id, name, status, workspace_id, user_id, device_token, client_type, created_at)
+              VALUES (?, 'P', 'offline', ?, ?, ?, 'apk', strftime('%s','now'))`).run(dev, a.wsId, a.userId, crypto.randomBytes(32).toString('hex'));
+  const w = await call(a.token, 'POST', '/api/walls', { name: 'LOBBY WALL', grid_cols: 2, grid_rows: 1 });
+  assert.ok(w.status === 200 || w.status === 201, JSON.stringify(w.body));
+  const wallId = w.body.id;
+  const put = await call(a.token, 'PUT', `/api/walls/${wallId}/devices`, { devices: [{ device_id: dev, grid_col: 0, grid_row: 0 }] });
+  assert.ok(put.status < 300, JSON.stringify(put.body));
+
+  const ex = await call(a.token, 'GET', '/api/status/export');
+  assert.equal(ex.status, 200);
+  assert.ok((ex.body.video_walls || []).some((x) => x.name === 'LOBBY WALL'), 'the export carries the wall');
+
+  const b = await register();
+  const im = await call(b.token, 'POST', '/api/status/import', ex.body, { 'X-Forwarded-For': '198.51.100.78' });
+  assert.equal(im.status, 200, JSON.stringify(im.body));
+
+  const walls = await call(b.token, 'GET', '/api/walls');
+  assert.equal(walls.status, 200);
+  const imported = (walls.body.walls || walls.body).find((x) => x.name === 'LOBBY WALL');
+  assert.ok(imported, 'the imported wall is listed for the importer: ' + JSON.stringify(walls.body));
+  assert.notEqual(imported.id, wallId);
+  const row = db.prepare('SELECT workspace_id FROM video_walls WHERE id = ?').get(imported.id);
+  assert.equal(row.workspace_id, b.wsId);
+  const panels = db.prepare('SELECT COUNT(*) n FROM video_wall_devices WHERE wall_id = ?').get(imported.id).n;
+  assert.equal(panels, 1, 'with its panel');
+});
