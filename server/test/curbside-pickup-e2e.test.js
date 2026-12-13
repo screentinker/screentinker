@@ -139,8 +139,10 @@ describe('curbside pickup, end to end', { skip: SKIP }, () => {
       await cp.type('#order', 'A-77');
       await cp.click('#submit');
       assert.ok(await waitFor(async () => (await text(cp, '#status')) === 'Te esperamos en A2 (pedido A-77)', 10000));
-      cp.on('dialog', (d) => d.accept());
+      // The page asks with the app's own dialog (components/library/dialog.js), not window.confirm.
       await cp.click('#cancel');
+      await cp.waitForSelector('.lib-dialog [data-yes]', { visible: true, timeout: 5000 });
+      await cp.click('.lib-dialog [data-yes]');
       assert.ok(await waitFor(async () => /cancelled/.test(await text(cp, '#status') || ''), 10000), 'cancelled');
       const st = await staffCall(l, 'GET', 'state');
       assert.equal(st.arrivals.length, 0, 'the car left the staff list');

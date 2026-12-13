@@ -1,5 +1,6 @@
 import { api, assertLocalCallAllowed } from '../api.js';
 import { showToast } from '../components/toast.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 import { t, tn } from '../i18n.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
@@ -53,7 +54,7 @@ async function renderList(container) {
   `;
 
   document.getElementById('newLayoutBtn').onclick = async () => {
-    const name = prompt(t('layout.prompt_name'));
+    const name = await promptDialog({ label: t('layout.prompt_name') });
     if (!name) return;
     const layout = await API('/layouts', { method: 'POST', body: JSON.stringify({ name, zones: [{ name: t('layout.default_zone_name'), x_percent: 0, y_percent: 0, width_percent: 100, height_percent: 100 }] }) });
     window.location.hash = `#/layout/${layout.id}`;
@@ -83,7 +84,7 @@ async function renderList(container) {
       btn.onclick = async (e) => {
         e.stopPropagation();
         const name = btn.dataset.layoutName;
-        if (!confirm(t('layout.confirm_delete', { name }))) return;
+        if (!(await confirmDialog({ message: t('layout.confirm_delete', { name }), danger: true }))) return;
         try {
           await API(`/layouts/${btn.dataset.deleteLayout}`, { method: 'DELETE' });
           showToast(t('layout.toast.deleted'));
@@ -333,8 +334,8 @@ async function renderEditor(container, layoutId, wallId = null) {
       showToast(t('layoutvar.created'), 'info');
     } catch (err) { showToast(err.message, 'error'); }
   });
-  document.getElementById('variantRemoveBtn')?.addEventListener('click', () => {
-    if (!confirm(t('layoutvar.remove_confirm'))) return;
+  document.getElementById('variantRemoveBtn')?.addEventListener('click', async () => {
+    if (!(await confirmDialog({ message: t('layoutvar.remove_confirm'), danger: true }))) return;
     zones.forEach((z) => { if (z.variants) delete z.variants[variantMode]; });
     removedVariants.add(variantMode);
     loadMode(variantMode);

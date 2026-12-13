@@ -2,6 +2,7 @@ import { api, getAuthHeaders } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc } from '../utils.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Social feeds (server: routes/social.js, lib/social/*). A feed collects posts from up to 10
@@ -63,10 +64,10 @@ export async function render(app) {
       catch (e) { showToast(e.message, 'error'); ev.target.disabled = false; }
     });
     el.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
-      if (!confirm(t('social.confirm_delete_feed'))) return;
+      if (!(await confirmDialog({ message: t('social.confirm_delete_feed'), danger: true }))) return;
       try { await api.delete(`/social/feeds/${feed.id}`); }
       catch (e) {
-        if (e.status !== 409 || !confirm(e.message)) { if (e.status !== 409) showToast(e.message, 'error'); return; }
+        if (e.status !== 409 || !(await confirmDialog({ message: e.message }))) { if (e.status !== 409) showToast(e.message, 'error'); return; }
         try { await api.delete(`/social/feeds/${feed.id}?force=1`); } catch (e2) { showToast(e2.message, 'error'); return; }
       }
       render(app);

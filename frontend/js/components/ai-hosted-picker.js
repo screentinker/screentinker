@@ -13,6 +13,7 @@ import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 const keyOf = (r) => [r.provider, r.model, r.resolution, r.quality].join('|');
 
@@ -37,8 +38,7 @@ export async function offerCredits(status, needed) {
   if (!status.can_buy) { showToast(`${t('ai_hosted.not_enough')}${short} ${t('ai_hosted.ask_admin')}`, 'error'); return; }
   if (!status.checkout_available) { showToast(`${t('ai_hosted.not_enough')}${short} ${t('ai_hosted.no_checkout')}`, 'error'); return; }
   const pack = status.packs[0];
-  // eslint-disable-next-line no-alert
-  if (!confirm(`${t('ai_hosted.not_enough')}${short}\n\n${t('ai_hosted.buy_confirm', { credits: pack.credits.toLocaleString(), price: usd(pack.usd) })}`)) return;
+  if (!(await confirmDialog({ message: `${t('ai_hosted.not_enough')}${short}\n\n${t('ai_hosted.buy_confirm', { credits: pack.credits.toLocaleString(), price: usd(pack.usd) })}` }))) return;
   await buyPack(pack.id);
 }
 
@@ -101,8 +101,7 @@ export async function mountHostedPicker(el) {
       const sel = byKey.get(choice);
       if (!sel) throw new Error(t('ai_hosted.choose_model'));
       if (status.balance < sel.credits) { await offerCredits(status, sel.credits); return null; }
-      // eslint-disable-next-line no-alert
-      if (!confirm(t('ai_hosted.generate_confirm', { row: formatRow(sel), credits: sel.credits, price: usd(sel.charge_usd), balance: status.balance }))) return null;
+      if (!(await confirmDialog({ message: t('ai_hosted.generate_confirm', { row: formatRow(sel), credits: sel.credits, price: usd(sel.charge_usd), balance: status.balance }) }))) return null;
       const idempotency_key = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
       try {
         const out = await api.aiHostedGenerate({

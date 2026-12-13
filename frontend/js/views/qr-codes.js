@@ -3,6 +3,7 @@ import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { isPrivateHost } from '../components/private-host.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * QR codes — tracked short links (server: lib/qr-links.js). The short address is this dashboard's
@@ -55,7 +56,7 @@ export async function render(app) {
     });
     el.querySelector('[data-act="edit"]').addEventListener('click', () => openForm(app, l));
     el.querySelector('[data-act="del"]').addEventListener('click', async () => {
-      if (!confirm(t('qr.confirm_delete', { name: l.name }))) return;
+      if (!(await confirmDialog({ message: t('qr.confirm_delete', { name: l.name }), danger: true }))) return;
       try { await api.delete(`/qr-links/${l.id}`); render(app); } catch (e) { showToast(e.message, 'error'); }
     });
     el.querySelector('[data-act="svg"]').addEventListener('click', async () => {

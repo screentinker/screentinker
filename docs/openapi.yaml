@@ -839,6 +839,13 @@ components:
             - string
             - 'null'
           description: Video wall it is a seat of.
+        wall_name:
+          type:
+            - string
+            - 'null'
+          description: >-
+            Name of the video wall it is a panel of (single-device read only; null when it is not a panel).
+            A panel plays the wall's content, so its own playlist and layout cannot be set.
         mirror_of:
           type:
             - string

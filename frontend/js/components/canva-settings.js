@@ -3,6 +3,7 @@
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -49,7 +50,7 @@ export async function mountCanvaSettings(el) {
     } catch (err) { out.textContent = err.message; }
   });
   el.querySelector('#canvaRemove')?.addEventListener('click', async () => {
-    if (!confirm(t('canva.remove_confirm'))) return;
+    if (!(await confirmDialog({ message: t('canva.remove_confirm'), danger: true }))) return;
     try { await api.delete('/canva/integration'); showToast(t('canva.removed'), 'success'); mountCanvaSettings(el); }
     catch (err) { showToast(err.message, 'error'); }
   });

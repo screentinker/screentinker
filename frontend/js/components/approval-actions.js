@@ -6,6 +6,7 @@ import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
 import { openHistoryModal } from './history-modal.js';
+import { confirmDialog, promptDialog } from './library/dialog.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let settingsCache = null, settingsAt = 0;
@@ -52,11 +53,11 @@ export async function renderApprovalBar(host, o) {
     const b = e.target.closest('button'); if (!b) return;
     try {
       if (b.hasAttribute('data-history')) return openHistoryModal(o.type, o.id, { name: o.name, onChanged: refresh });
-      if (b.hasAttribute('data-submit')) { const note = prompt(t('review.submit_note_prompt')) ?? ''; await api.submitForReview(o.type, o.id, note); showToast(t('review.toast.submitted'), 'success'); }
+      if (b.hasAttribute('data-submit')) { const note = (await promptDialog({ label: t('review.submit_note_prompt') })) ?? ''; await api.submitForReview(o.type, o.id, note); showToast(t('review.toast.submitted'), 'success'); }
       if (b.hasAttribute('data-withdraw')) { await api.withdrawSubmission(open.id); showToast(t('review.toast.withdrawn')); }
       if (b.hasAttribute('data-publish-approved')) { await api.publishSubmission(open.id); showToast(t('review.toast.published'), 'success'); }
       if (b.hasAttribute('data-publish-draft')) { await api.publishDraft(o.type, o.id); showToast(t('review.toast.published'), 'success'); }
-      if (b.hasAttribute('data-discard')) { if (!confirm(t('review.discard_confirm'))) return; await api.discardDraft(o.type, o.id); showToast(t('review.toast.discarded')); }
+      if (b.hasAttribute('data-discard')) { if (!(await confirmDialog({ message: t('review.discard_confirm'), danger: true }))) return; await api.discardDraft(o.type, o.id); showToast(t('review.toast.discarded')); }
       await refresh();
     } catch (err) { showToast(err.message, 'error'); }
   };

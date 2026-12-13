@@ -15,6 +15,7 @@ import { t } from '../i18n.js';
 import { showToast } from './toast.js';
 import { on, off } from '../socket.js';
 import { canWrite } from '../utils.js';
+import { confirmDialog } from './library/dialog.js';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => (
@@ -143,7 +144,7 @@ export function mountWifiNetworks(host, device) {
     host.querySelectorAll('.wifi-edit').forEach((b) => b.addEventListener('click', () => { editing = b.getAttribute('data-id'); draw(); }));
     host.querySelectorAll('.wifi-remove').forEach((b) => b.addEventListener('click', async () => {
       const n = state.networks.find((x) => x.id === b.getAttribute('data-id'));
-      if (!n || !confirm(t('wifi.confirm_remove', { ssid: n.ssid }))) return;
+      if (!n || !(await confirmDialog({ message: t('wifi.confirm_remove', { ssid: n.ssid }), danger: true }))) return;
       try {
         const r = await api.deleteDeviceWifiNetwork(device.id, n.id);
         deliveryToast(r.delivery);

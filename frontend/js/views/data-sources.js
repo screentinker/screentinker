@@ -3,6 +3,7 @@ import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, getAvailableLanguages } from '../i18n.js';
 import { pluginFieldsHtml, readPluginFields } from '../lib/plugin-fields.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Data Sources: connect a calendar, the weather, a Google Sheet, any REST API, a CSV file, a
@@ -159,7 +160,7 @@ function renderDataSourcesList(container) {
   container.querySelectorAll('[data-act="del"]').forEach((btn) => {
     btn.onclick = async () => {
       const ds = dataSourcesList.find((x) => x.id === btn.dataset.id);
-      if (!ds || !confirm(t('data_sources.confirm_delete', { name: ds.name }))) return;
+      if (!ds || !(await confirmDialog({ message: t('data_sources.confirm_delete', { name: ds.name }), danger: true }))) return;
       try {
         await api.deleteDataSource(ds.id);
         showToast(t('data_sources.deleted_ok'), 'success');
@@ -1066,7 +1067,7 @@ function openEditModal(ds, presetType, opts = {}) {
           const n = refs && Array.isArray(refs.widgets) ? refs.widgets.length : 0;
           if (n) {
             const names = refs.widgets.slice(0, 5).map((w) => `• ${w.name || w.id}`).join('\n') + (n > 5 ? '\n…' : '');
-            if (!confirm(t('data_sources.slug_rewrite_confirm', { n, old: tagFor(ds.slug, '…'), new: tagFor(newSlug, '…') }) + '\n\n' + names)) {
+            if (!(await confirmDialog({ message: t('data_sources.slug_rewrite_confirm', { n, old: tagFor(ds.slug, '…'), new: tagFor(newSlug, '…') }) + '\n\n' + names }))) {
               saveBtn.disabled = false;
               saveBtn.textContent = t('common.save');
               return;

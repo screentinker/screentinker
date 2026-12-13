@@ -11564,4 +11564,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "Abra el reproductor web en una pestaña nueva. Se conecta solo a su cuenta, así que no hay que escribir ningún código.",
   'onboarding.toast.browser_paired': "El reproductor web de este navegador está conectado.",
   'onboarding.step.pair.browser_paired': "El reproductor web que abrió en este navegador ya está conectado. Aquí no hay nada que escribir.",
+  'dialog.confirm_title': "Confirme, por favor",
+  'dialog.notice_title': "Aviso",
+  'dialog.prompt_title': "Introduzca un valor",
+  'device.wall_panel.notice': "Forma parte del videowall {name}: reproduce el contenido del videowall.",
+  'device.wall_panel.open': "Abrir el videowall",
+  'device.wall_panel.locked': "Esta pantalla forma parte de un videowall, así que reproduce su contenido. Defina la lista de reproducción y el diseño en el videowall.",
 };

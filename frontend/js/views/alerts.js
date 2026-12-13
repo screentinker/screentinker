@@ -3,6 +3,7 @@ import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { mountSettings as mountVerification } from '../components/screen-verify.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Alerts — where a workspace hears that a screen went offline and came back (server:
@@ -69,7 +70,7 @@ export async function render(app) {
     const c = cache.channels.find((x) => x.id === el.dataset.id);
     el.querySelector('[data-act="edit"]').addEventListener('click', () => openForm(app, c));
     el.querySelector('[data-act="del"]').addEventListener('click', async () => {
-      if (!confirm(t('alerts.confirm_delete', { name: c.name }))) return;
+      if (!(await confirmDialog({ message: t('alerts.confirm_delete', { name: c.name }), danger: true }))) return;
       try { await api.delete(`/alert-channels/${c.id}`); showToast(t('alerts.deleted'), 'success'); render(app); }
       catch (e) { showToast((e && e.message) || t('common.error'), 'error'); }
     });

@@ -14,6 +14,7 @@ import { t } from '../i18n.js';
 import { esc, hydrateAuthImages } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { openModal } from '../components/corporate-ui.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 const when = (sec) => (sec ? new Date(sec * 1000).toLocaleString() : '');
 // A request's dates are calendar days (YYYY-MM-DD), shown in the viewer's own date format. Built
@@ -234,8 +235,8 @@ async function renderForms(body) {
         if (act === 'copy') { try { await navigator.clipboard.writeText(linkOf(f)); showToast(t('creq.form.copied'), 'success'); } catch { showToast(linkOf(f)); } return; }
         if (act === 'edit') return editForm(body, f, opts);
         if (act === 'status') { await api.put(`/content-requests/forms/${f.id}`, { status: b.dataset.to }); }
-        if (act === 'rotate') { if (!confirm(t('creq.form.rotate_confirm'))) return; await api.post(`/content-requests/forms/${f.id}/rotate`, {}); showToast(t('creq.form.rotated'), 'success'); }
-        if (act === 'delete') { if (!confirm(t('creq.form.delete_confirm', { title: f.title }))) return; await api.delete(`/content-requests/forms/${f.id}`); }
+        if (act === 'rotate') { if (!(await confirmDialog({ message: t('creq.form.rotate_confirm') }))) return; await api.post(`/content-requests/forms/${f.id}/rotate`, {}); showToast(t('creq.form.rotated'), 'success'); }
+        if (act === 'delete') { if (!(await confirmDialog({ message: t('creq.form.delete_confirm', { title: f.title }), danger: true }))) return; await api.delete(`/content-requests/forms/${f.id}`); }
         renderForms(body);
       } catch (err) { showToast(err.message, 'error'); }
     });
