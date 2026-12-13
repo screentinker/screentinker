@@ -46,10 +46,17 @@ function tryRequire(name) {
  */
 let announced = false;
 
-/** Is this process running somewhere the capture API actually exists? */
-function available() {
+/**
+ * Is this process running somewhere the capture API actually exists?
+ *
+ * `forCapture`: the caller is about to capture for a player on this box (ws/dashboardSocket.js, a
+ * loopback device). Only then is "NOT available" worth a line: that is the capture that silently
+ * never happens. Every other server (no BrightSign anywhere) used to print it on its first
+ * /api/status, which read like a failure. "available" is said once, wherever it is first seen.
+ */
+function available({ forCapture = false } = {}) {
   const ok = !!(tryRequire('@brightsign/screenshot') && tryRequire('fs'));
-  if (!announced) {
+  if (!announced && (ok || forCapture)) {
     announced = true;
     console.log('[bs-capture] @brightsign/screenshot ' + (ok ? 'available in this process' : 'NOT available in this process'));
   }

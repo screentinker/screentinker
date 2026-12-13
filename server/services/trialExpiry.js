@@ -62,7 +62,7 @@ const BILLING_URL = 'https://screentinker.com/app#/billing';
 const DISCORD_URL = 'https://discord.gg/utTdsrqq4Z';
 
 function isEnabled() { return !config.selfHosted; }
-function isHosted() { return process.env.HOSTED_INSTANCE === 'true'; }
+function isHosted() { return require('../lib/env-flag').envFlag(process.env.HOSTED_INSTANCE); }
 
 function htmlEscape(s) {
   return String(s).replace(/[&<>"']/g, c =>

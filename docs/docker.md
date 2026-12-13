@@ -68,7 +68,7 @@ set:
 
 | Variable | What it does |
 |---|---|
-| `SELF_HOSTED` | `true`: first user is admin, no billing, no hosted signup mail. |
+| `SELF_HOSTED` | `true` (or `1`, `yes`, `on`): first user is admin, no billing, no hosted signup mail. A value the server does not understand is warned about at boot and counts as off. |
 | `ST_SETUP_CODE` | Presets the one-time code the first account needs (otherwise a random one is printed in the log). Never logged; deleted once the first account exists. |
 | `APP_URL` | The public URL. Without it, emailed links (verification, reset, invites) use whatever host a request claims. |
 | `EMAIL_TRANSPORT=smtp` with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail (verification, password reset, invites, alerts). |
@@ -112,18 +112,26 @@ container still starts as root for a moment: its entrypoint makes sure `/data` b
 drops to that user and starts the server.
 
 - **Upgrading from an image that ran as root needs nothing from you.** The first start sees a volume
-  owned by root and re-owns it (`chown -R`, once; on a large library that first start takes a little
-  longer and logs `re-owning /data`). Later starts only look at the top two levels of `/data`.
+  owned by root and re-owns it, entry by entry, once (on a large library that first start takes a
+  little longer and logs `re-owning /data`). Later starts only look at the top two levels of `/data`.
+  Links are never followed, and a file with more than one hard link is never re-owned (it may be a
+  link to a file outside `/data`); each one is named in the log as `left alone`. Read-only entries,
+  such as a `ScreenTinker.apk` mounted `:ro`, are skipped without a warning.
 - **Bind mounts** (`./data:/data`) are re-owned the same way, so the host directory becomes owned by
   uid 1001.
 - **Your own uid instead:** run the container as that user (`user: "1234:1234"` in compose, or
   `runAsUser` in Kubernetes) and make `/data` writable by it. Started that way, the entrypoint
   changes nothing. Or keep the start as root and set `ST_UID` / `ST_GID`: the entrypoint re-owns
   `/data` to them and runs the server as them.
+- **A `/data` the server cannot write** stops it at once with exit code 73 and one line such as
+  `[boot] FATAL: cannot write /data/db (EACCES). The server runs as 1234:1234; /data is owned by
+  1001:1001, mode 755. Fix: ...`, naming the folder to fix.
 - **A filesystem that refuses `chown`** (an NFS export with root squash, a CIFS mount) is left as it
   is and logged; give it to uid 1001 with its mount options, or run as its owner with `user:`.
 - `ST_UID=0` runs the server as root, as earlier images did. Only for the [-av image](broadcast-docker.md)
-  if you want its browser in the separate `st-render` user.
+  if you want its browser in the separate `st-render` user. Owners are not changed then, but the
+  entrypoint removes other users' access to `/data` (and to `UPLOADS_DIR`, `CERTS_DIR` and the
+  `DB_PATH` folder when they are set elsewhere) on every start, so that browser cannot read them.
 - `docker compose exec` runs as root by default. Anything such a command creates under `/data` (a
   `VACUUM INTO` backup, say) is re-owned at the next start; add `--user screentinker` to avoid it.
 
@@ -237,10 +245,11 @@ The database is the one thing to back up carefully: copying the file while the s
 can give a broken copy. Let SQLite make a consistent one:
 
 ```bash
-docker compose exec screentinker node -e 'new (require("better-sqlite3"))("/data/db/remote_display.db",{readonly:true}).exec("VACUUM INTO \x27/data/db/backup-" + new Date().toISOString().slice(0,10) + ".db\x27")'
+docker compose exec screentinker node ../scripts/db-tool.js snapshot /data/db/remote_display.db /data/db/backup-$(date +%F).db
 ```
 
-That writes the copy into the volume. To take everything off the host (database copy, uploads,
+That is `VACUUM INTO` through the server's own SQLite, with its WAL checkpointer paused while it
+reads, and it prints `ok` once the copy passes `quick_check` (the same as `scripts/backup.sh`). It writes the copy into the volume. To take everything off the host (database copy, uploads,
 keys), archive the volume:
 
 ```bash
@@ -258,7 +267,7 @@ Read the release notes first, then:
 ```bash
 cd /opt/screentinker
 cp -a docker-compose.yml docker-compose.yml.bak-pre-3.2.2
-docker compose exec screentinker node -e 'new (require("better-sqlite3"))("/data/db/remote_display.db",{readonly:true}).exec("VACUUM INTO \x27/data/db/pre-3.2.2.db\x27")'
+docker compose exec screentinker node ../scripts/db-tool.js snapshot /data/db/remote_display.db /data/db/pre-3.2.2.db
 sed -i 's|screentinker/screentinker:3.2.1|screentinker/screentinker:3.2.2|' docker-compose.yml
 docker compose pull && docker compose up -d
 docker compose ps && curl -s localhost:3001/api/status
@@ -292,7 +301,7 @@ own. It holds `docker.sock`, which is root on the host; read
 
 ```bash
 docker compose logs -f screentinker              # logs (add ACCESS_LOG: "true" for HTTP access lines)
-docker compose exec screentinker node ../scripts/reset-admin.js   # locked out: a one-hour admin token
+docker compose exec screentinker node ../scripts/reset-admin.js   # locked out: a single-use admin token (it prints how to use it)
 docker compose restart screentinker
 ```
 
