@@ -27,6 +27,11 @@
 # ⚠️ OUTPUT GOES TO A DIRECTORY THE APP CANNOT WRITE ($UPDATER_STATUS_DIR). The request spool is
 # app-writable, so a root process appending a log there would follow any symlink the app planted.
 #
+# ⚠️ SO IS THE CHECKOUT, THE DATABASE DIRECTORY AND THE BACKUP DIRECTORY (git mode). Root never
+# runs code from them (db-tool.js, sqlite-driver.js, better-sqlite3, an app-owned node) and never
+# writes, copies or chowns inside them: every such step goes through as_owner, so a link the app
+# planted can only reach what the app could already write.
+#
 # POSIX sh on purpose: the docker sidecar is busybox (docker:cli), the systemd host is dash/bash.
 
 set -u
@@ -91,15 +96,23 @@ set_status() { # state, message
 
 # The same upgrade history scripts/upgrade.sh keeps (one JSON line per run, beside the database
 # backups), so a dashboard upgrade and a hand-run one read as one timeline of what came from what.
-# Kept owned like the backups directory: this runs as root, upgrade.sh as the service user.
+# In git mode the backups directory is the app's, so the line is appended AS THE APP'S USER (as
+# upgrade.sh does), never by root: a symlink planted there must not make root write or chown through
+# it. A history file that is a symlink is skipped outright. Docker mode writes to $OUT_DIR, root's own.
 record_history() { # result, message
   _hdir="${BACKUP_DIR:-$OUT_DIR}"
   [ -d "$_hdir" ] || return 0
   _hist="$_hdir/upgrade-history.jsonl"
-  printf '{"at":"%s","by":"dashboard updater (job %s)","result":"%s","from":"%s","to":"v%s","node":"%s","mode":"%s","backup":"%s","detail":"%s"}\n' \
+  [ -L "$_hist" ] && return 0
+  if [ "$MODE" = git ]; then _nv="$(as_owner node -v 2>/dev/null || echo none)"; else _nv="$(node -v 2>/dev/null || echo none)"; fi
+  _line="$(printf '{"at":"%s","by":"dashboard updater (job %s)","result":"%s","from":"%s","to":"v%s","node":"%s","mode":"%s","backup":"%s","detail":"%s"}' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(jstr "$JOB_ID")" "$1" "$(jstr "$JOB_FROM")" "$(jstr "$JOB_TARGET")" \
-    "$(node -v 2>/dev/null || echo none)" "$MODE" "$(jstr "$JOB_BACKUP")" "$(jstr "$2")" >> "$_hist" 2>/dev/null || return 0
-  chown --reference="$_hdir" "$_hist" 2>/dev/null || true
+    "$(jstr "$_nv")" "$MODE" "$(jstr "$JOB_BACKUP")" "$(jstr "$2")")"
+  if [ "$MODE" = git ]; then
+    printf '%s\n' "$_line" | as_owner sh -c '[ -L "$1" ] || cat >> "$1"' sh "$_hist" 2>/dev/null || true
+  else
+    printf '%s\n' "$_line" >> "$_hist" 2>/dev/null || true
+  fi
 }
 
 heartbeat() {
@@ -189,24 +202,26 @@ git_backup() {
   # Through the server's own SQLite when node can load it (scripts/db-tool.js says why: the host's
   # sqlite3 can predate SQLite's WAL-reset fix and corrupt a live WAL database). The sqlite3 tool is
   # the fallback for a checkout that predates db-tool.js or a host where the driver will not load.
+  # ⚠️ ALL OF IT AS THE APP'S USER: db-tool.js and the driver are in the checkout, and the backups
+  # directory is the app's (see the trust notes at the top). The database is the app's file anyway.
   _dbtool="$APP_DIR/scripts/db-tool.js"
   _use_tool=0
   if command -v node >/dev/null 2>&1 && [ -f "$_dbtool" ] \
-     && node -e 'new (require(process.argv[1]).Database)(":memory:").close()' "$APP_DIR/server/db/sqlite-driver.js" >/dev/null 2>&1; then
+     && as_owner node -e 'new (require(process.argv[1]).Database)(":memory:").close()' "$APP_DIR/server/db/sqlite-driver.js" >/dev/null 2>&1; then
     _use_tool=1
   fi
   [ "$_use_tool" = 1 ] || command -v sqlite3 >/dev/null 2>&1 || { set_status failed "sqlite3 is not installed on the host (needed for the backup)."; return 1; }
-  mkdir -p "$BACKUP_DIR" || { set_status failed "Cannot create $BACKUP_DIR"; return 1; }
+  as_owner mkdir -p "$BACKUP_DIR" || { set_status failed "Cannot create $BACKUP_DIR"; return 1; }
   JOB_BACKUP="$BACKUP_DIR/remote_display-pre-v$JOB_TARGET-$(date +%Y%m%d-%H%M%S).db"
   set_status backup "Backing up the database to $JOB_BACKUP"
-  rm -f "$JOB_BACKUP"
+  as_owner rm -f "$JOB_BACKUP"
   # VACUUM INTO, not .backup: it converges on a busy WAL database (see scripts/upgrade.sh).
   if [ "$_use_tool" = 1 ]; then
-    run_logged node "$_dbtool" snapshot "$DB" "$JOB_BACKUP" || { set_status failed "Database backup failed - nothing was changed."; return 1; }
-    _integ="$(node "$_dbtool" check "$JOB_BACKUP" integrity 2>/dev/null | head -1)"
+    run_logged as_owner node "$_dbtool" snapshot "$DB" "$JOB_BACKUP" || { set_status failed "Database backup failed - nothing was changed."; return 1; }
+    _integ="$(as_owner node "$_dbtool" check "$JOB_BACKUP" integrity 2>/dev/null | head -1)"
   else
-    run_logged sqlite3 "$DB" "VACUUM INTO '$JOB_BACKUP'" || { set_status failed "Database backup failed - nothing was changed."; return 1; }
-    _integ="$(sqlite3 "$JOB_BACKUP" 'PRAGMA integrity_check' 2>/dev/null | head -1)"
+    run_logged as_owner sqlite3 "$DB" "VACUUM INTO '$JOB_BACKUP'" || { set_status failed "Database backup failed - nothing was changed."; return 1; }
+    _integ="$(as_owner sqlite3 "$JOB_BACKUP" 'PRAGMA integrity_check' 2>/dev/null | head -1)"
   fi
   [ "$_integ" = ok ] || { set_status failed "Backup failed its integrity check (${_integ:-no answer}) - nothing was changed."; return 1; }
 }
@@ -216,7 +231,7 @@ git_backup() {
 git_preflight() { # ref
   _pkg="$(as_owner git -C "$APP_DIR" show "$1:server/package.json" 2>/dev/null || true)"
   _floor="$(printf '%s' "$_pkg" | sed -n 's/.*"node": *">= *v\{0,1\}\([0-9][0-9.]*\)".*/\1/p' | head -1)"
-  _have="$(node -p 'process.versions.node' 2>/dev/null || echo 0)"
+  _have="$(as_owner node -p 'process.versions.node' 2>/dev/null || echo 0)"
   if [ -n "$_floor" ] && [ "$(printf '%s\n%s\n' "$_floor" "$_have" | sort -V | head -1)" != "$_floor" ]; then
     set_status failed "$1 needs Node >= $_floor; $SERVICE_NAME runs Node $_have, and the new release would not start on it. Upgrade Node first: run scripts/upgrade.sh on the host once, which offers to (docs/operations.md, \"Upgrading Node.js\") - nothing was changed."
     return 1
@@ -248,15 +263,14 @@ git_install() { # ref
 # have migrated the schema, and the old code is not promised to read a newer one. The database the
 # new release left is kept beside it (with its WAL), so nothing written since the backup is lost
 # for good. The service is stopped first, so nothing holds the file open.
+# The moves and the copy run AS THE APP'S USER (the same RESTORE_SH docker mode runs): the database
+# and backup directories are the app's, and root copying there would follow a link the app planted.
 git_restore_db() {
-  _failed="$DB.failed-v$JOB_TARGET-$(date +%Y%m%d-%H%M%S)"
+  _tag="v$JOB_TARGET-$(date +%Y%m%d-%H%M%S)"
+  _failed="$DB.failed-$_tag"
   run_logged "$SYSTEMCTL" stop "$SERVICE_NAME" || return 1
-  for _s in "" -wal -shm; do
-    if [ -e "$DB$_s" ]; then mv -f "$DB$_s" "$_failed$_s" || return 1; fi
-  done
-  cp "$JOB_BACKUP" "$DB" || return 1
-  chown --reference="$_failed" "$DB" 2>/dev/null || true
-  chmod --reference="$_failed" "$DB" 2>/dev/null || true
+  run_logged as_owner env SRC="$JOB_BACKUP" DST="$DB" TAG="$_tag" sh -c "$RESTORE_SH
+chmod --reference=\"\$DST.failed-\$TAG\" \"\$DST\" 2>/dev/null || true" || return 1
   RESTORED_NOTE=" The database was restored from the backup; the one v$JOB_TARGET left is at $_failed."
 }
 

@@ -79,7 +79,9 @@ It reads the running unit to find the checkout, the service user, the node binar
 | `$DATA_DIR/updater/requests/` | the only directory the app writes. The updater works only inside its real path and never removes a file that is not a request. |
 
 Git and `npm ci` run as the checkout's owner, never as root, unless the checkout itself is owned
-by root (the installer warns). Only `systemctl` runs as root. The host needs `sqlite3` for the backup (`apt install sqlite3`).
+by root (the installer warns). So do the database backup, the upgrade history line and a rollback's
+database restore: the checkout, database and backups directories are the app's, so root never runs
+code from them or writes inside them. Only `systemctl` runs as root. The host needs `sqlite3` for the backup (`apt install sqlite3`).
 
 When `scripts/updater/st-updater.sh` changes in a release, re-run the installer to refresh the copy.
 

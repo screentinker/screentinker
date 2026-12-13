@@ -314,6 +314,74 @@ esac`);
     assert.match(r.status_json.message, /left as they are/);
     assert.ok(!fs.existsSync(log), 'UPGRADE_SKIP_PLAYERS=1 runs nothing');
   });
+
+  /*
+   * Root and the app's directories. Run "as root" here: `id -u` says 0 and a `runuser` stub marks
+   * whatever it starts, so every node, every write in the backups directory and the rollback's
+   * database copy can be seen going through as_owner. The checkout carries a db-tool.js and driver
+   * the app wrote (untracked, as a compromised app would leave them), and the history file is a
+   * symlink the app planted at a file it cannot write.
+   */
+  test('THE BUG: as root, nothing from the checkout runs and nothing in the app\'s directories is written by root', () => {
+    const g = (...a) => execFileSync('git', ['-C', app, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a]);
+    for (const [v, extra] of [['1.5.0', {}], ['1.6.0', { 'server/WONT_START': 'x' }]]) {
+      fs.writeFileSync(path.join(app, 'VERSION'), `${v}\n`);
+      for (const [f, c] of Object.entries(extra)) fs.writeFileSync(path.join(app, f), c);
+      g('add', '-A'); g('commit', '-qm', v); g('tag', `v${v}`);
+    }
+    g('checkout', '-q', 'v1.4.0');
+    if (fs.existsSync(path.join(app, 'server', 'WONT_START'))) fs.rmSync(path.join(app, 'server', 'WONT_START'));
+    fs.writeFileSync(path.join(state, 'running'), '1.4.0');
+
+    const fakeRoot = path.join(root, 'fakeroot');
+    const calls = path.join(state, 'root-calls');
+    fs.mkdirSync(fakeRoot);
+    const realId = execFileSync('sh', ['-c', 'command -v id'], { encoding: 'utf8' }).trim();
+    writeStub(fakeRoot, 'id', `if [ "$#" = 1 ] && [ "$1" = -u ]; then echo 0; else exec ${realId} "$@"; fi`);
+    writeStub(fakeRoot, 'runuser', `echo "runuser $*" >> '${calls}'\n[ "$1" = -u ] && shift 2\n[ "$1" = -- ] && shift\nexport AS_OWNER=1\nexec "$@"`);
+    writeStub(fakeRoot, 'node', `echo "node owner=\${AS_OWNER:-no} $1" >> '${calls}'\nexec '${process.execPath}' "$@"`);
+    const dbTool = path.join(app, 'scripts', 'db-tool.js');
+    const driver = path.join(app, 'server', 'db', 'sqlite-driver.js');
+    fs.mkdirSync(path.dirname(driver), { recursive: true });
+    fs.writeFileSync(driver, 'exports.Database = class { close() {} };\n');
+    fs.writeFileSync(dbTool, `const { execFileSync } = require('child_process');
+const [cmd, a, b] = process.argv.slice(2);
+if (cmd === 'snapshot') { execFileSync('sqlite3', [a, "VACUUM INTO '" + b + "'"]); console.log('ok'); }
+else process.stdout.write(execFileSync('sqlite3', [a, 'PRAGMA integrity_check'], { encoding: 'utf8' }));
+`);
+    const victim = path.join(root, 'victim-root-file');
+    fs.writeFileSync(victim, 'root:x:0:0\n');
+    const hist = path.join(env.BACKUP_DIR, 'upgrade-history.jsonl');
+    fs.mkdirSync(env.BACKUP_DIR, { recursive: true });
+    if (fs.existsSync(hist) || fs.lstatSync(hist, { throwIfNoEntry: false })) fs.rmSync(hist);
+    fs.symlinkSync(victim, hist);
+    const rootEnv = { ...env, PATH: `${fakeRoot}:${env.PATH}`, UPGRADE_SKIP_PLAYERS: '1', UPDATER_OWNER_HOME: path.join(root, 'ownerhome') };
+    try {
+      request(env.UPDATER_REQUEST_DIR, '1.5.0');
+      let r = run(rootEnv);
+      assert.equal(r.status_json.state, 'done', r.status_json.message);
+      assert.equal(fs.readFileSync(victim, 'utf8'), 'root:x:0:0\n', 'nothing written through the planted symlink');
+      assert.ok(fs.lstatSync(hist).isSymbolicLink());
+
+      // The rollback restores the database; the history file is a plain file again.
+      fs.unlinkSync(hist);
+      request(env.UPDATER_REQUEST_DIR, '1.6.0');
+      r = run(rootEnv);
+      assert.equal(r.status_json.state, 'rolled_back', r.status_json.message);
+      assert.match(r.status_json.message, /database was restored/);
+      assert.equal(execFileSync('sqlite3', [env.DB, 'SELECT COUNT(*) FROM t WHERE x = 99'], { encoding: 'utf8' }).trim(), '0');
+      assert.match(fs.readFileSync(hist, 'utf8'), /"result":"rolled_back"/);
+
+      const log = fs.readFileSync(calls, 'utf8');
+      const nodes = log.split('\n').filter((l) => l.startsWith('node '));
+      assert.ok(nodes.some((l) => l.includes(dbTool)), 'the backup used db-tool.js');
+      assert.deepEqual(nodes.filter((l) => !l.startsWith('node owner=1 ')), [], 'every node ran through runuser');
+      assert.match(log, /runuser -u \S+ -- env PATH=\S+ HOME=\S+ sh -c .*cat >> "\$1" sh \S+upgrade-history\.jsonl/, 'history appended as the app user');
+      assert.match(log, new RegExp(`runuser -u \\S+ -- env PATH=\\S+ HOME=\\S+ env SRC=\\S+pre-v1\\.6\\.0-\\S+ DST=${env.DB.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} TAG=v1\\.6\\.0-`), 'restore copied as the app user');
+    } finally {
+      fs.rmSync(dbTool, { force: true }); fs.rmSync(path.dirname(driver), { recursive: true, force: true });
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ 3. docker sidecar */

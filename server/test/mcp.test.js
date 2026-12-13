@@ -129,15 +129,18 @@ test('⚠️ every query parameter a tool sends EXISTS on that endpoint', () => 
    */
   const spec = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'openapi.yaml'), 'utf8');
 
-  // Parameter names declared per path in the spec, across all its methods.
+  // Query parameter names declared per path in the spec, across all its methods. Parsed as YAML
+  // (not matched line by line), so the spec's formatting style does not matter; $refs to
+  // components.parameters are followed.
+  const doc = require('js-yaml').load(spec);
+  const deref = (x) => (x && x.$ref ? x.$ref.replace(/^#\//, '').split('/').reduce((o, k) => (o ? o[k] : undefined), doc) : x);
   const paramsByPath = {};
-  let current = null;
-  for (const line of spec.split('\n')) {
-    const p = line.match(/^  (\/[^\s:]+):/);
-    if (p) { current = p[1]; paramsByPath[current] = paramsByPath[current] || new Set(); continue; }
-    if (!current) continue;
-    const q = line.match(/name:\s*([A-Za-z_][A-Za-z0-9_]*),\s*in:\s*query/);
-    if (q) paramsByPath[current].add(q[1]);
+  for (const [p, item] of Object.entries(doc.paths || {})) {
+    const names = new Set();
+    const lists = [item.parameters || []];
+    for (const m of ['get', 'post', 'put', 'patch', 'delete']) if (item[m]) lists.push(item[m].parameters || []);
+    for (const list of lists) for (const raw of list) { const prm = deref(raw); if (prm && prm.in === 'query') names.add(prm.name); }
+    paramsByPath[p] = names;
   }
 
   const specPathOf = (toolPath) => toolPath.replace(/^\/api/, '').replace(/\{(\w+)\}/g, (_m, k) => {
