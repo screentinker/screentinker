@@ -37,7 +37,7 @@ accessible; this checks the *content*.
 | Text over a photo | Slides whose background is a photo | **Error**, or **Warning** when the text colour sits inside the photo's own brightness range | Same thresholds, against the brightness of the photo *under the text* after the slide's *Dim photo* scrim |
 | Text size for the viewing distance | The same items | **Warning** below 16′, **Error** below 10′ | ISO 9241-303:2011 minimum character height (16 arcminutes); 10′ is the 20/40-vision limit (see below) |
 | Flashing | Uploaded videos and animated GIFs | **Error** | WCAG 2.2 SC 2.3.1: **no more than 3 general flashes and no more than 3 red flashes in any one second** |
-| Captions | Uploaded videos with an audio track | **Error** when there is no subtitle track | WCAG 2.2 SC 1.2.2 (A), Captions (Prerecorded) |
+| Captions | Uploaded videos with an audio track | **Warning** when there is no subtitle track (most signage plays muted); an **Error** in a workspace that blocks publishing on accessibility errors | WCAG 2.2 SC 1.2.2 (A), Captions (Prerecorded) |
 | YouTube captions | YouTube items | **Warning** when captions are switched off for the item | SC 1.2.2 |
 | Words in a picture | Images whose name suggests a poster, menu, flyer, timetable…; PDFs | **Note** (soft) | SC 1.4.5 asks for real text; the server does not read pictures (no OCR) |
 

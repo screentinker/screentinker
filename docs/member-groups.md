@@ -37,6 +37,10 @@ only applies within its own group: another group that hides the page still hides
 
 ## What hiding does
 
+- **Settings is the exception.** It is also where a person changes their own password, two-factor,
+  passkeys, signed-in devices and language. A group that hides Settings hides the workspace part
+  only: the page and its sidebar entry stay, with just the personal sections (Appearance, Language,
+  Account, Your data, Leave an organization, Delete account, About).
 - The sidebar entry goes, and the page's address opens the person's home instead. If the Screens home
   itself is hidden, home is the first of Content, Playlists, Slides, Schedule, Layouts, Templates,
   Widgets and Reports they can see.

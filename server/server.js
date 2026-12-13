@@ -1701,6 +1701,8 @@ app.use('/api/auth/oidc', rateLimit(60000, 120));
 // Self-service password reset. The request endpoint is the spray surface (it sends mail to
 // an address the caller supplies), so it gets the tighter cap; the redeem endpoint is a
 // 32-byte-token guess, capped mostly to keep the bcrypt work bounded.
+// QA pass 3 (journey-f1): who invited you to what, for the invite link's sign-in page.
+app.use('/api/auth/invite-preview', rateLimit(60000, 20));
 app.use('/api/auth/forgot-password', rateLimit(60000, 5));
 app.use('/api/auth/reset-password', rateLimit(60000, 10));
 app.use('/api/auth/sso/app-exchange', rateLimit(60000, 20)); // 3.0: the Manager app's sign-in hand-off
