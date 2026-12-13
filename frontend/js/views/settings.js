@@ -7,6 +7,7 @@ import { showToast } from '../components/toast.js';
 import { getLanguage, setLanguage, getAvailableLanguages, t } from '../i18n.js';
 import { confirmDialog, promptDialog, alertDialog } from '../components/library/dialog.js';
 import { esc, isPlatformAdmin, inManagerApp, showOrgOverview } from '../utils.js';
+import { settingsAccountOnly } from '../lib/hidden-pages.js';
 import { passkeysSupported, suggestedPasskeyName } from '../lib/passkeys.js';
 import { addPasskey, unavailableMessage } from '../components/passkey-setup.js';
 import { signOutToSignIn } from '../components/delete-account.js';
@@ -56,22 +57,34 @@ export async function render(container) {
   let appVersion = '';
   try { appVersion = ((await fetch('/api/version').then(r => r.json())).version) || ''; } catch { /* leave blank on failure */ }
 
-  container.innerHTML = `
+  // QA pass 3 (journey-2): a member group that hides Settings hides the workspace part only. The
+  // personal sections (data-personal) stay: password, two-factor, passkeys, sessions, language.
+  const accountOnly = settingsAccountOnly(user);
+  // On a wrapper, not on the shared #app container: a second route() can run cleanup() between two
+  // renders of this page, and the class must belong to the render that drew the sections.
+  container.innerHTML = `<div class="${accountOnly ? 'settings-account-only' : 'settings-page'}">
     <div class="page-header">
       <div>
         <h1>${t('settings.title')} <span class="help-tip" data-tip="${t('settings.help_tip')}">?</span></h1>
-        <div class="subtitle">${t('settings.subtitle')}</div>
+        <div class="subtitle">${accountOnly ? esc(t('settings.account_only_subtitle')) : t('settings.subtitle')}</div>
       </div>
     </div>
 
     <!-- How the dashboard looks (components/theme-picker.js). First, because it is the setting people
          look for on their first visit here. -->
-    <div class="settings-section" id="appearanceCard">
+    <div class="settings-section" id="appearanceCard" data-personal>
       <h3>${t('appearance.title')}</h3>
       <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">${t('appearance.intro')}</p>
       <div id="appearanceBody"></div>
     </div>
-    <div class="settings-section">
+    <!-- QA pass 3 (journey-f3): the language used to be the 45th section, ~13,000 px down. -->
+    <div class="settings-section" id="languageCard" data-personal>
+      <h3>${t('settings.language')}</h3>
+      <select id="langSelect" class="input" style="width:200px;background:var(--bg-input)" aria-label="${esc(t('settings.language'))}">
+        ${getAvailableLanguages().map(l => `<option value="${l.code}" ${l.code === getLanguage() ? 'selected' : ''}>${l.name}</option>`).join('')}
+      </select>
+    </div>
+    <div class="settings-section" id="accountCard" data-personal>
       <h3>${t('settings.account')}</h3>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
         <div class="form-group"><label>${t('auth.email')}</label><input type="email" class="input" value="${esc(user.email || '')}" disabled><div id="emailChangeBody"></div></div>
@@ -454,7 +467,7 @@ export async function render(container) {
       </div>
     </div>
 
-    <div class="settings-section">
+    <div class="settings-section" data-personal>
       <h3>${t('settings.your_data')}</h3>
       <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">${t('settings.your_data_desc')}</p>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -486,13 +499,13 @@ export async function render(container) {
     <!-- Self-service account deletion (components/delete-account.js). The public /delete-account page
          links here as #/settings?section=delete-account. -->
     <!-- Leaving an organization, or (its owner) handing it over and leaving (components/leave-organization.js). -->
-    <div class="settings-section" id="leaveOrganizationsCard">
+    <div class="settings-section" id="leaveOrganizationsCard" data-personal>
       <h3>${t('org_leave.title')}</h3>
       <p style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">${esc(t('orgov.what_is_org'))}</p>
       ${showOrgOverview(user) ? `<p style="font-size:13px;margin-bottom:12px"><a href="#/organizations">${esc(t('orgov.see_all'))}</a></p>` : ''}
       <div id="leaveOrganizationsBody"></div>
     </div>
-    <div class="settings-section" id="deleteAccountCard">
+    <div class="settings-section" id="deleteAccountCard" data-personal>
       <h3>${esc(t('account_delete.title'))}</h3>
       <div id="deleteAccountBody"></div>
     </div>
@@ -504,14 +517,7 @@ export async function render(container) {
       <div id="aiCreditsBody"><p style="color:var(--text-muted);font-size:13px">${esc(t('common.loading'))}</p></div>
     </div>
 
-    <div class="settings-section">
-      <h3>${t('settings.language')}</h3>
-      <select id="langSelect" class="input" style="width:200px;background:var(--bg-input)">
-        ${getAvailableLanguages().map(l => `<option value="${l.code}" ${l.code === getLanguage() ? 'selected' : ''}>${l.name}</option>`).join('')}
-      </select>
-    </div>
-
-    <div class="settings-section">
+    <div class="settings-section" data-personal>
       <h3>${t('settings.about')}</h3>
       <div style="color:var(--text-secondary);font-size:13px">
         <p><strong id="aboutBrandName">${esc(window.__ST_BRAND_NAME || 'ScreenTinker')}</strong>${appVersion ? ` v${esc(appVersion)}` : ''}</p>
@@ -529,7 +535,7 @@ export async function render(container) {
         </p>
       </div>
     </div>
-  `;
+  </div>`;
 
   // What's new, in the place someone goes looking for it. Every version, not just the current
   // one, so an install catching up across several upgrades can read the lot.

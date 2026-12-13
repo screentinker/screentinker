@@ -282,3 +282,43 @@ test('FORECAST vs LIVE with playlist layouts and a portrait screen: same resolut
     for (const id of deviceIds()) assert.equal(sim.simulate(id, Date.parse('2026-03-09T12:35:00Z')).resolver_check, 'ok', id);
   });
 });
+
+/*
+ * QA pass 3 (journey-1): a wall panel that had its own playlist before it joined the wall
+ * (playlist_source = 'device', the first screen after onboarding) plays the WALL. The view skips
+ * every device tier on a wall member; the mirror used to rank the panel's own playlist first, so
+ * "Preview at" said the screen played its own choice and reported a mismatch. Every combination of
+ * the panel's own choice, the wall's playlist and a schedule is compared, on every tier.
+ */
+test('MIRROR vs VIEW: a wall panel with its own playlist plays the wall, for every tier', () => {
+  const id = f.devices.wall_a;
+  const before = db.prepare('SELECT playlist_source, playlist_id FROM devices WHERE id = ?').get(id);
+  const wallBefore = db.prepare('SELECT playlist_id FROM video_walls WHERE id = ?').get(f.wallId).playlist_id;
+  const playlists = [null, ...Object.values(f.playlists)];
+  let n = 0, wallWon = 0;
+  try {
+    for (const src of [null, 'device', 'none', 'group']) for (const own of [null, f.playlists.Own])
+      for (const wallPl of [null, f.playlists.Wall]) for (const sp of playlists) {
+        db.prepare('UPDATE devices SET playlist_source = ?, playlist_id = ?, scheduled_playlist_id = ? WHERE id = ?').run(src, own, sp, id);
+        db.prepare('UPDATE video_walls SET playlist_id = ? WHERE id = ?').run(wallPl, f.wallId);
+        const mine = sim.resolveFromInputs(sim.resolverInputs(db, id), { playlist_id: sp, layout_id: null });
+        assert.deepEqual(mine, viewRow(id), `wall panel source=${src} own=${own} wall=${wallPl} scheduled=${sp}`);
+        if (src === 'device' && own && wallPl && !sp) {
+          assert.equal(mine.source, 'wall');
+          assert.equal(mine.playlist_id, f.playlists.Wall);
+          wallWon++;
+        }
+        n++;
+      }
+    // The live self-check agrees, and the explanation does not claim the wall was outranked.
+    db.prepare("UPDATE devices SET playlist_source = 'device', playlist_id = ?, scheduled_playlist_id = NULL WHERE id = ?").run(f.playlists.Own, id);
+    db.prepare('UPDATE video_walls SET playlist_id = ? WHERE id = ?').run(f.playlists.Wall, f.wallId);
+    const out = sim.simulate(id, Date.parse('2026-03-09T12:35:00Z'));
+    assert.equal(out.resolver_check, 'ok');
+  } finally {
+    db.prepare('UPDATE devices SET playlist_source = ?, playlist_id = ?, scheduled_playlist_id = NULL WHERE id = ?').run(before.playlist_source, before.playlist_id, id);
+    db.prepare('UPDATE video_walls SET playlist_id = ? WHERE id = ?').run(wallBefore, f.wallId);
+  }
+  assert.ok(n >= 4 * 2 * 2 * playlists.length);
+  assert.equal(wallWon, 1);
+});

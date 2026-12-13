@@ -177,7 +177,10 @@ test('videos: a 5 Hz flash and a talking video without captions are found once t
   assert.equal(f.values.per_sec, 5);
   assert.ok(!flash.issues.some((i) => i.code === 'no_captions'), 'no audio track: nothing to caption');
   const talk = findSource(r, 'content', F.talk);
-  assert.ok(talk.issues.some((i) => i.code === 'no_captions' && i.severity === 'error'));
+  // QA pass 3 (journey-f5): a warning, with the reason, unless the workspace blocks on errors.
+  const cap = talk.issues.find((i) => i.code === 'no_captions');
+  assert.equal(cap && cap.severity, 'warning');
+  assert.equal(cap.values.required, false);
   assert.ok(!talk.issues.some((i) => i.code === 'flashing'));
   // Cached per revision; a replaced file (new updated_at) is checked again.
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM a11y_media_checks WHERE content_id = ? AND kind = 'video'").get(F.flash).n, 1);
@@ -295,6 +298,11 @@ test('policy on: publishing a playlist or deck with errors is refused; a clean o
   assert.equal(d.json.code, 'accessibility_errors');
   const c = await call('GET', `/api/accessibility/check/playlist/${F.pl}`, 'editor');
   assert.equal(c.json.block.code, 'accessibility_errors');
+  // Strict accessibility: a video with sound and no captions is an error again.
+  const strict = await call('GET', '/api/accessibility', 'editor');
+  const talkCap = findSource(strict, 'content', F.talk).issues.find((i) => i.code === 'no_captions');
+  assert.equal(talkCap && talkCap.severity, 'error');
+  assert.equal(talkCap.values.required, true);
   assert.equal((await call('POST', `/api/playlists/${F.plClean}/publish`, 'editor')).status, 200);
   // Off again: the same publish goes through.
   await call('PUT', '/api/accessibility/settings', 'admin', { block_on_errors: false });

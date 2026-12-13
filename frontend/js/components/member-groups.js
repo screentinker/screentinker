@@ -120,7 +120,7 @@ function openEditor(data, group, onSaved) {
   const corePart = [...sections.entries()].map(([section, pages]) => `
     <div style="margin:8px 0 4px;font-weight:600;font-size:12px;color:var(--text-muted)">${esc(section)}</div>
     ${pages.map((p) => `<div style="display:flex;gap:8px;align-items:center;margin:2px 0">
-      <span style="flex:1">${esc(p.label)}${locked.has(p.id) ? ` <span style="font-size:11px;color:var(--text-muted)">${esc(t('member_groups.locked_full_hint'))}</span>` : ''}</span>
+      <span style="flex:1">${esc(p.label)}${locked.has(p.id) ? ` <span style="font-size:11px;color:var(--text-muted)">${esc(t('member_groups.locked_full_hint'))}</span>` : ''}${p.id === 'settings' ? `<span style="display:block;font-size:11px;color:var(--text-muted)">${esc(t('member_groups.settings_account_hint'))}</span>` : ''}</span>
       <select class="input" data-mg-core="${esc(p.id)}" aria-label="${esc(p.label)}" style="background:var(--bg-input);max-width:170px;padding:2px 6px">
         ${['edit', 'readonly', 'hidden'].map((s) => `<option value="${s}" ${coreState(g, p.id) === s ? 'selected' : ''}>${esc(t('member_groups.access.' + s))}</option>`).join('')}
       </select>

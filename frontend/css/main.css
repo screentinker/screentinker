@@ -413,6 +413,11 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
 
 /* .btn's display beats the UA [hidden] rule; a hidden button must stay hidden (read-only views). */
 .btn[hidden] { display: none; }
+/* QA pass 3 (journey-3): .nav-link sets display:flex, which beat the UA [hidden] rule, so the
+   "Send feedback" link showed on a server whose feedback loop is off. */
+.nav-link[hidden] { display: none; }
+/* QA pass 3 (journey-2): Settings for a member whose group hides it shows the personal part only. */
+.settings-account-only .settings-section:not([data-personal]) { display: none !important; }
 
 /*
  * #1179: ONE look for every disabled button in the dashboard: faded by --disabled-opacity, a

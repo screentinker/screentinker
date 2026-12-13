@@ -169,6 +169,13 @@ function recurrenceSentence(rule, { startMin, endMin, until, startDate }) {
   return parts.join(' ');
 }
 
+// The dialog's Date field, as local YYYY-MM-DD (never toISOString, which is UTC).
+function setScheduleDateField(d) {
+  const el = document.getElementById('schedDate');
+  if (!el || !(d instanceof Date) || Number.isNaN(d.getTime())) return;
+  el.value = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+}
+
 function syncRepeatUI() {
   wireRepeatOnce();
   const sel = document.getElementById('schedRepeat');
@@ -176,6 +183,8 @@ function syncRepeatUI() {
   const endRow = document.getElementById('schedRepeatEndRow');
   const summary = document.getElementById('schedRepeatSummary');
   if (!sel) return;
+  const dateLabel = document.getElementById('schedDateLabel');
+  if (dateLabel) dateLabel.textContent = sel.value ? t('schedule.date_starting') : t('schedule.date_on');
   const pick = sel.value === 'CUSTOM' || sel.value === 'WEEKLY';
   if (daysRow) daysRow.style.display = pick ? '' : 'none';
   if (endRow) endRow.style.display = sel.value ? '' : 'none';
@@ -251,6 +260,15 @@ export async function render(container) {
   const walls = Array.isArray(wallsRaw) ? wallsRaw : [];
   const wallMemberIds = new Set(walls.flatMap((w) => (w.devices || []).map((d) => d.device_id)));
   const devices = allDevices.filter((d) => !wallMemberIds.has(d.id));
+  /*
+   * QA pass 3 (journey-5): a schedule written on a screen that LATER joined a wall never runs (the
+   * scheduler follows the wall's schedules only), but it was drawn as if it would, and its Edit
+   * dialog could not show or keep its target. It is drawn paused with the reason, its dialog keeps
+   * the panel as the target, and both offer to move it to the wall.
+   */
+  const wallOfDevice = (id) => walls.find((w) => (w.devices || []).some((m) => m.device_id === id)) || null;
+  const panelWallOf = (ev) => (ev && !ev.wall_id && !ev.group_id && ev.device_id && wallMemberIds.has(ev.device_id) ? wallOfDevice(ev.device_id) : null);
+  const panelPausedText = (ev) => { const w = panelWallOf(ev); return w ? t('schedule.panel_paused', { wall: w.name }) : ''; };
   /*
    * Head office (spec §7.10): a schedule on a screen or group head office's playlist covers would
    * never show (the mandate ranks above every schedule), so the pickers mark those targets, the
@@ -346,6 +364,7 @@ export async function render(container) {
               ${walls.map((w) => `<option value="${esc(w.id)}">${esc(w.name)} (${tn('schedule.wall_panels_count', (w.devices || []).length)})</option>`).join('')}
             </select>
             <div id="schedCorpNote" class="corp-notice corp-notice-warn" style="display:none;margin-top:6px"></div>
+            <div id="schedPanelNote" class="corp-notice corp-notice-warn" style="display:none;margin-top:6px"></div>
             ${groups.length === 0 ? `<div id="schedNoGroups" style="display:none;color:var(--text-muted);font-size:12px;margin-top:4px">${t('schedule.no_groups_msg')}</div>` : ''}
             <div id="schedZoneNote" style="display:none;color:var(--text-muted);font-size:11px;margin-top:4px">${t('schedule.zone_note')}</div>
           </div>
@@ -368,6 +387,9 @@ export async function render(container) {
             </select>
           </div>
           <div class="form-group"><label>${t('schedule.title_label')}</label><input type="text" id="schedTitle" class="input" placeholder="${t('schedule.title_placeholder')}"></div>
+          <!-- QA pass 3 (journey-f7): the day it runs (or starts repeating) was the day selected in the
+               calendar behind the dialog, which the dialog never showed. -->
+          <div class="form-group"><label for="schedDate" id="schedDateLabel">${t('schedule.date_on')}</label><input type="date" id="schedDate" class="input"></div>
           <div style="display:flex;gap:12px">
             <div class="form-group" style="flex:1"><label>${t('schedule.start_time')}</label><input type="time" id="schedStart" class="input" value="09:00"></div>
             <div class="form-group" style="flex:1"><label>${t('schedule.end_time')}</label><input type="time" id="schedEnd" class="input" value="17:00"></div>
@@ -409,7 +431,14 @@ export async function render(container) {
           </div>
           <div id="schedRepeatSummary" style="font-size:12px;color:var(--text-secondary);margin:-6px 0 12px"></div>
           <div class="form-group"><label>${t('schedule.priority')}</label><input type="number" id="schedPriority" class="input" value="0" min="0" max="100"></div>
-          <div class="form-group"><label>${t('schedule.color')}</label><input type="color" id="schedColor" value="#3B82F6" style="width:60px;height:32px;border:none;cursor:pointer"></div>
+          <!-- QA pass 3 (journey-f7): the untouched default colour means "the screen's colour" on the
+               calendar, which the picker never said; now it is a choice of its own. -->
+          <div class="form-group"><label>${t('schedule.color')}</label>
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin:0"><input type="checkbox" id="schedColorAuto" checked> ${t('schedule.color_auto')}</label>
+              <input type="color" id="schedColor" value="#3B82F6" aria-label="${t('schedule.color')}" style="width:60px;height:32px;border:none;cursor:pointer">
+            </div>
+          </div>
         </div>
         <div class="modal-footer" style="display:flex;justify-content:space-between;gap:8px">
           <button class="btn btn-danger" id="deleteScheduleBtn" ${canWrite() ? '' : 'hidden'} style="display:none">${t('common.delete')}</button>
@@ -474,15 +503,16 @@ export async function render(container) {
    * below that reads or sets `.value` is unchanged.
    */
   const groupName = new Map(groups.map((g) => [g.id, g.name]));
+  const deviceItems = devices.map((d) => ({
+    id: d.id,
+    label: d.name + corpMark(corpDevice(d.id)),
+    sub: (d.group_ids || []).map((g) => groupName.get(g)).filter(Boolean).join(', '),
+    folderIds: d.group_ids || [],
+  }));
   const devicePick = enhanceFolderSelect(deviceSelect, {
     // Groups are flat and a screen can be in several: each group is a "folder" it appears in.
     folders: groups.map((g) => ({ id: g.id, parent_id: null, name: g.name })),
-    items: devices.map((d) => ({
-      id: d.id,
-      label: d.name + corpMark(corpDevice(d.id)),
-      sub: (d.group_ids || []).map((g) => groupName.get(g)).filter(Boolean).join(', '),
-      folderIds: d.group_ids || [],
-    })),
+    items: deviceItems,
     allLabel: t('schedule.pick_all_screens'),
     unfiledLabel: t('schedule.pick_ungrouped'),
     searchPlaceholder: t('schedule.pick_search_screens'),
@@ -826,7 +856,7 @@ export async function render(container) {
         if (seg.dayIdx >= 0 && seg.dayIdx < days.length) perCol[seg.dayIdx].push({ ev, ...seg });
       }
     }
-    allDayHost.innerHTML = `<div class="sched-allday-label">${t('schedule.all_day')}</div>` + allDayCells.map((list, i) => `<div class="sched-allday-cell" data-allday="${i}">${list.map((ev) => `<button type="button" class="sched-chip${ev.group_id ? ' group' : ''}${corpShadowed.has(ev.id) ? ' corp-shadowed' : ''}" data-sched-id="${esc(ev.id)}" style="background:${colorOf(ev)}" title="${esc(labelOf(ev))}">${esc(targetOf(ev).name)} · ${esc(labelOf(ev))}</button>`).join('')}</div>`).join('');
+    allDayHost.innerHTML = `<div class="sched-allday-label">${t('schedule.all_day')}</div>` + allDayCells.map((list, i) => `<div class="sched-allday-cell" data-allday="${i}">${list.map((ev) => `<button type="button" class="sched-chip${ev.group_id ? ' group' : ''}${corpShadowed.has(ev.id) || panelWallOf(ev) ? ' corp-shadowed' : ''}${panelWallOf(ev) ? ' sched-panel-paused' : ''}" data-sched-id="${esc(ev.id)}" style="background:${colorOf(ev)}" title="${esc(labelOf(ev) + (panelWallOf(ev) ? ' · ' + panelPausedText(ev) : ''))}">${esc(targetOf(ev).name)} · ${esc(labelOf(ev))}</button>`).join('')}</div>`).join('');
     allDayHost.querySelectorAll('.sched-chip').forEach((chip) => {
       const ev = events.find((x) => String(x.id) === chip.dataset.schedId);
       chip.onclick = () => openPeek(ev, chip);
@@ -857,15 +887,17 @@ export async function render(container) {
           const extraHtml = (extras.length && durationPx >= 56)
             ? extras.map((it) => `<div class="what" style="opacity:.85">${esc(it.filename || it.widget_name || 'item')} · ${esc(itemWindowLabel(it))}</div>`).join('')
             : '';
-          block.innerHTML = `<div class="who">${esc(target.name)}</div><div class="what lbl">${esc(labelOf(ev))}</div>${corpShadowed.has(ev.id) ? `<div class="what">${esc(t('corp.sched.paused'))}</div>` : ''}${extraHtml}`;
+          block.innerHTML = `<div class="who">${esc(target.name)}</div><div class="what lbl">${esc(labelOf(ev))}</div>${corpShadowed.has(ev.id) ? `<div class="what">${esc(t('corp.sched.paused'))}</div>` : ''}${panelWallOf(ev) ? `<div class="what">${esc(panelPausedText(ev))}</div>` : ''}${extraHtml}`;
         } else {
           block.textContent = `${target.name} · ${labelOf(ev)}`;
         }
         block.title = `${target.isWall ? t('schedule.target_wall') : target.isGroup ? t('schedule.target_group') : t('schedule.target_device')}: ${target.name}\n${labelOf(ev)}\n${formatRange(evStartMin(ev), evEndMin(ev))}${pinnedZoneOf(ev)}`
           + ((continues || continued) ? `\n${t('schedule.overnight_note')}` : '')
           + `\n${t('schedule.tooltip_priority', { n: ev.priority })}`
-          + (corpShadowed.has(ev.id) ? `\n${t('corp.sched.paused')}` : '');
+          + (corpShadowed.has(ev.id) ? `\n${t('corp.sched.paused')}` : '')
+          + (panelWallOf(ev) ? `\n${panelPausedText(ev)}` : '');
         if (corpShadowed.has(ev.id)) block.classList.add('corp-shadowed');
+        if (panelWallOf(ev)) block.classList.add('corp-shadowed', 'sched-panel-paused');
         block.dataset.schedId = ev.id;
         block.dataset.overnight = (continues || continued) ? '1' : '';
         block._ev = ev;
@@ -929,7 +961,7 @@ export async function render(container) {
     }
     for (const list of byDay.values()) list.sort((a, b) => evStart(a) - evStart(b));
     const narrow = isNarrow();
-    const pill = (ev) => `<button type="button" class="sched-pill${ev.group_id ? ' group' : ''}${corpShadowed.has(ev.id) ? ' corp-shadowed' : ''}" data-sched-id="${esc(ev.id)}" style="background:${colorOf(ev)}" title="${esc(targetOf(ev).name)} · ${esc(labelOf(ev))}">`
+    const pill = (ev) => `<button type="button" class="sched-pill${ev.group_id ? ' group' : ''}${corpShadowed.has(ev.id) || panelWallOf(ev) ? ' corp-shadowed' : ''}${panelWallOf(ev) ? ' sched-panel-paused' : ''}" data-sched-id="${esc(ev.id)}" style="background:${colorOf(ev)}" title="${esc(targetOf(ev).name)} · ${esc(labelOf(ev))}${panelWallOf(ev) ? ' · ' + esc(panelPausedText(ev)) : ''}">`
       + `<span class="tm">${fmt12(evStartMin(ev)).replace(':00', '')}</span><span class="lbl">${esc(labelOf(ev))}</span></button>`;
     host.innerHTML = DAYS.map((d) => `<div class="sched-month-dow">${d}</div>`).join('')
       + g.weeks.flat().map(({ date, inMonth }) => {
@@ -1070,9 +1102,11 @@ export async function render(container) {
         ${what.map((w) => esc(w) + '<br>').join('')}
         ${esc(recurrenceSentence(ev.recurrence, { startMin: stampMinutes(ev.start_time), endMin: stampMinutes(ev.end_time), until, startDate: stampDay(ev.start_time) }))}
       </div>
+      ${panelWallOf(ev) ? `<div class="corp-notice corp-notice-warn" style="margin-top:8px">${esc(panelPausedText(ev))}</div>` : ''}
       ${itemRows}
       <div class="sched-pop-actions">
         <button type="button" class="btn btn-danger btn-sm left" data-act="delete" ${canWrite() ? '' : 'hidden'}>${t('schedule.peek_delete')}</button>
+        ${panelWallOf(ev) && canWrite() ? `<button type="button" class="btn btn-secondary btn-sm" data-act="move-wall">${esc(t('schedule.move_to_wall'))}</button>` : ''}
         ${ev.playlist_id ? `<button type="button" class="btn btn-secondary btn-sm" data-act="playlist">${t('schedule.peek_open_playlist')}</button>` : ''}
         <button type="button" class="btn btn-secondary btn-sm" data-act="close">${t('schedule.peek_close')}</button>
         <button type="button" class="btn btn-primary btn-sm" data-act="edit">${t('schedule.peek_edit')}</button>
@@ -1082,6 +1116,7 @@ export async function render(container) {
       if (b.dataset.act === 'close') closePopovers();
       else if (b.dataset.act === 'edit') { closePopovers(); editSchedule(ev); }
       else if (b.dataset.act === 'delete') { closePopovers(); deleteSchedule(ev); }
+      else if (b.dataset.act === 'move-wall') { closePopovers(); moveScheduleToWall(ev); }
       else if (b.dataset.act === 'playlist') { closePopovers(); window.location.hash = `#/playlists/${ev.playlist_id}`; }
     };
   }
@@ -1423,11 +1458,40 @@ export async function render(container) {
     document.getElementById('schedEnd').value = hhmm(endMin);
     pendingCreateDate = dayDate;
     recurrenceStartDate = dayDate;
+    setScheduleDateField(dayDate);
     syncRepeatUI();
+  }
+
+  // Retarget a paused panel schedule onto the panel's wall (the server clears device_id).
+  async function moveScheduleToWall(ev) {
+    const w = panelWallOf(ev);
+    if (!w) return;
+    try {
+      await API(`/schedules/${ev.id}`, { method: 'PUT', body: JSON.stringify({ wall_id: w.id }) });
+      showToast(t('schedule.toast.moved_to_wall', { wall: w.name }), 'success');
+      loadCalendar();
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  // The panel a paused schedule targets is not in the screen picker (panels are scheduled as their
+  // wall): while that schedule is open it is offered, marked, so the dialog shows and keeps it.
+  function offerPanelInPicker(ev) {
+    deviceSelect.querySelectorAll('option[data-panel-temp]').forEach((o) => o.remove());
+    const w = panelWallOf(ev);
+    const panelNote = document.getElementById('schedPanelNote');
+    if (panelNote) { panelNote.style.display = w ? '' : 'none'; panelNote.textContent = w ? t('schedule.panel_paused_edit', { wall: w.name }) : ''; }
+    if (!w) { devicePick.setData({ items: deviceItems }); return; }
+    const name = (allDevices.find((d) => d.id === ev.device_id) || {}).name || ev.device_name || '';
+    const label = `${name} (${t('schedule.panel_of_wall', { wall: w.name })})`;
+    const opt = document.createElement('option');
+    opt.value = ev.device_id; opt.textContent = label; opt.dataset.panelTemp = '1';
+    deviceSelect.appendChild(opt);
+    devicePick.setData({ items: [...deviceItems, { id: ev.device_id, label, sub: '', folderIds: [] }] });
   }
 
   function editSchedule(ev) {
     editingId = ev.id;
+    offerPanelInPicker(ev);
     editingPinnedTz = pinnedZoneOf(ev) ? ev.timezone : null;
     // ⚠️ THE DATE OF THE SCHEDULE BEING EDITED. Save rebuilds start_time from this date plus the
     // HH:MM in the form; without it every edit moved the schedule to today. ev.start_time is the
@@ -1448,9 +1512,13 @@ export async function render(container) {
     applyRecurrence(ev.recurrence);
     document.getElementById('schedPriority').value = ev.priority || 0;
     document.getElementById('schedColor').value = ev.color || DEFAULT_SCHEDULE_COLOR;
+    document.getElementById('schedColorAuto').checked = !ownColorOf(ev);
+    setScheduleDateField(pendingCreateDate);
     if (ev.wall_id) { wallRadio.checked = true; wallSelect.value = ev.wall_id; }
     else if (ev.group_id) { groupRadio.checked = true; groupSelect.value = ev.group_id; }
     else { deviceRadio.checked = true; deviceSelect.value = ev.device_id || (devices[0] && devices[0].id) || ''; }
+    // A paused panel schedule: choosing "Video wall" moves it to the panel's own wall.
+    if (panelWallOf(ev)) wallSelect.value = panelWallOf(ev).id;
     updateTargetVisibility();
     updateTzNote();
     document.getElementById('deleteScheduleBtn').style.display = '';
@@ -1472,9 +1540,13 @@ export async function render(container) {
     document.getElementById('schedStart').value = '09:00';
     document.getElementById('schedEnd').value = '17:00';
     applyRecurrence('');
+    setScheduleDateField(anchor || new Date());
+    document.getElementById('schedColor').value = DEFAULT_SCHEDULE_COLOR;
+    document.getElementById('schedColorAuto').checked = true;
     document.querySelectorAll('.sched-day').forEach((el) => { el.checked = false; });
     const newEnd = document.getElementById('schedRepeatEnd');
     if (newEnd) newEnd.value = '';
+    offerPanelInPicker(null);
     deviceRadio.checked = true;
     deviceSelect.value = (devices[0] && devices[0].id) || '';
     updateTargetVisibility();
@@ -1496,6 +1568,20 @@ export async function render(container) {
     } catch (err) { showToast(err.message, 'error'); }
   };
 
+  // "The screen's colour" saves the default; a picked colour is the schedule's own. Picking exactly
+  // the default blue would read back as "the screen's colour" (ownColorOf), so it is stored one step
+  // off, which looks the same.
+  function scheduleColorToSave() {
+    if (document.getElementById('schedColorAuto')?.checked) return DEFAULT_SCHEDULE_COLOR;
+    const v = String(document.getElementById('schedColor').value || DEFAULT_SCHEDULE_COLOR).toUpperCase();
+    return v === DEFAULT_SCHEDULE_COLOR ? '#3B82F5' : v;
+  }
+  document.getElementById('schedColor').addEventListener('input', () => { document.getElementById('schedColorAuto').checked = false; });
+  document.getElementById('schedDate').addEventListener('change', (e) => {
+    const v = e.target.value;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { const [y, m, d] = v.split('-').map(Number); recurrenceStartDate = new Date(y, m - 1, d); syncRepeatUI(); }
+  });
+
   document.getElementById('saveScheduleBtn').onclick = async () => {
     const isGroup = groupRadio.checked;
     const isWall = wallRadio.checked;
@@ -1514,7 +1600,9 @@ export async function render(container) {
     // else today. Local parts, never toISOString(), which is UTC and puts anyone west of Greenwich
     // on the previous day for part of their evening.
     const dref = pendingCreateDate || anchor || new Date();
-    const today = `${dref.getFullYear()}-${String(dref.getMonth() + 1).padStart(2, '0')}-${String(dref.getDate()).padStart(2, '0')}`;
+    const typedDate = document.getElementById('schedDate')?.value || '';
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(typedDate) ? typedDate
+      : `${dref.getFullYear()}-${String(dref.getMonth() + 1).padStart(2, '0')}-${String(dref.getDate()).padStart(2, '0')}`;
     pendingCreateDate = null;
     const data = {
       content_id: contentId || null, playlist_id: playlistId || null, layout_id: layoutId || null,
@@ -1523,7 +1611,7 @@ export async function render(container) {
       recurrence: readRecurrence(),
       recurrence_end: (document.getElementById('schedRepeatEnd')?.value || null),
       priority: parseInt(document.getElementById('schedPriority').value) || 0,
-      color: document.getElementById('schedColor').value,
+      color: scheduleColorToSave(),
     };
     if (isWall) data.wall_id = targetId; else if (isGroup) data.group_id = targetId; else data.device_id = targetId;
     try {
