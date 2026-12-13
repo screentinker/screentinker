@@ -85,8 +85,11 @@ instead of what the AI wrote. Any field the AI leaves out starts empty, not with
 These are never translated: `{{ds:…}}` data-source values, `{name}`-style placeholders, `%s`, links
 and email addresses. ScreenTinker hides them from the AI before it sends any text. A translation is
 accepted only if every one comes back exactly once. Prices and other text without letters are
-never sent. QR codes, lettering artwork, colours and layout are copied as they are. Only the words
-change.
+never sent. QR codes, lettering artwork, colours and layout are copied as they are, including the
+deck's extra shapes (a portrait screen set to a language gets the translated slide in the portrait
+layout) and "Show another slide" taps (they go to the translated slide). Only the words change. A
+translation approved before shapes and taps were translated plays in the main layout until you
+approve it again.
 
 If you translate a deck before it's published, screens can't show it yet. Publish the deck (or put
 the sign on a screen), then approve the translation again.
