@@ -1956,7 +1956,7 @@ app.use('/api/trust/org-deletion', rateLimit(60000, 10));
 const contentLimiter = config.rateLimitContent > 0
   ? rateLimit(60000, config.rateLimitContent)
   : (req, res, next) => next();
-// RATE_LIMIT_UPLOAD_CHUNKS (default 1200) chunk requests per minute for an already-open session; 0 = off.
+// RATE_LIMIT_UPLOAD_CHUNKS (default 4800) chunk requests per minute for an already-open session; 0 = off.
 const uploadSessionLimiter = config.rateLimitUploadChunks > 0
   ? rateLimit(60000, config.rateLimitUploadChunks)
   : (req, res, next) => next();

@@ -453,7 +453,7 @@ router.post('/uploads', checkStorageLimit, (req, res) => {
   res.status(201).json({
     id: session.id,
     offset: 0,
-    chunk_size: uploadSession.CHUNK_SIZE,
+    chunk_size: uploadSession.chunkSizeFor(session.declared_size),
     declared_size: session.declared_size,
   });
 });
@@ -488,7 +488,7 @@ router.get('/uploads/:id', (req, res) => {
     filename: session.filename,
     offset: uploadSession.offsetOf(session),
     declared_size: session.declared_size,
-    chunk_size: uploadSession.CHUNK_SIZE,
+    chunk_size: uploadSession.chunkSizeFor(session.declared_size),
     folder_id: session.folder_id,
   });
 });
