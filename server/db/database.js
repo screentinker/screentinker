@@ -3976,7 +3976,7 @@ try {
 // to protect. Runs exactly once -> schema_migrations, not the array.
 try {
   const ID = 'trial_screen_ledger_backfill_v1';
-  if (process.env.SELF_HOSTED !== 'true' && !db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) {
+  if (!config.selfHosted && !db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'trial_screen_ledger'").get()) {
       throw new Error('trial_screen_ledger not created yet');   // retried next boot, never marked done
     }

@@ -4417,6 +4417,9 @@ server.listen(listenPort, '0.0.0.0', () => {
 
   // A fresh self-hosted server: print the one-time setup code the first account needs
   // (lib/setup-code.js). Nothing on a server that has users, or on a hosted one.
+  // A SELF_HOSTED / HOSTED_INSTANCE value this server does not understand runs the hosted mode, where
+  // the first account needs no setup code: said loudly, before anything else (lib/setup-code.js).
+  try { require('./lib/setup-code').warnModeFlags(); } catch (e) { console.error('[setup] could not check SELF_HOSTED:', e && e.message); }
   try { require('./lib/setup-code').prepare(); } catch (e) { console.error('[setup] could not prepare the setup code:', e && e.message); }
 
   // Build the BrightSign package now rather than on the first player that asks. It is cached

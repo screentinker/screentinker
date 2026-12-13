@@ -100,7 +100,7 @@ const ELIGIBLE_SQL = `
 `;
 
 function isHosted() {
-  return process.env.HOSTED_INSTANCE === 'true';
+  return require('../lib/env-flag').envFlag(process.env.HOSTED_INSTANCE);
 }
 
 // Run one sweep. Exported so the dev verify harness can drive it directly

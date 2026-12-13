@@ -16,6 +16,11 @@
  * - The first registration (password, or single sign-on through POST /api/auth/setup/verify, which
  *   leaves a short-lived signed cookie) must give it. Compared in constant time; wrong codes count
  *   toward a lockout. Once the first account exists the code is deleted.
+ * - The lockout is PER CLIENT ADDRESS (10 wrong codes, then 15 minutes), with a much higher ceiling
+ *   for the whole server (200 wrong codes in 15 minutes) that still stops a brute force from many
+ *   addresses. It used to be one counter for every source, so anyone who could reach the server
+ *   could lock the owner out of setup, and nothing in the log said so. Each wrong code and each
+ *   lock is logged now, with the address (never the code).
  * - Hosted servers (SELF_HOSTED unset) are unchanged, and so is any server that already has users.
  * - Test seam: with NODE_ENV=test and no ST_SETUP_CODE, no code is required, so the many route
  *   tests that register a first account keep working. A test sets ST_SETUP_CODE to exercise this.
@@ -25,10 +30,9 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { db } = require('../db/database');
 const config = require('../config');
-const lockout = require('./login-lockout');
+const { envFlag, recognised } = require('./env-flag');
 
 const KEY = 'setup_code_hash';
-const LOCK_KEY = '__setup_code__';           // one counter for the server: there is no account yet
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no I, L, O, 0, 1
 const PROOF_COOKIE = 'st_setup_proof';
 const PROOF_TTL_S = 15 * 60;
@@ -113,29 +117,90 @@ function prepare({ log = console.log } = {}) {
   return code;
 }
 
+// ---- the lockout: per client address, plus a ceiling for the whole server ---------------------
+
+const IP_MAX_FAILS = 10;
+const GLOBAL_MAX_FAILS = 200;
+const LOCKOUT_MS = 15 * 60 * 1000;
+const MAX_TRACKED = 5000;          // addresses remembered; the oldest is forgotten first
+const perIp = new Map();           // ip -> { count, lockedUntil }
+const all = { count: 0, since: 0, lockedUntil: 0, logged: 0 };
+
+const lockedBody = () => ({ status: 429, body: { error: 'Too many wrong setup codes. Wait 15 minutes, or restart the server for a new code.', code: 'setup_code_locked' } });
+
+function isLocked(ip, now) {
+  if (all.lockedUntil > now) return true;
+  const rec = perIp.get(ip);
+  return !!(rec && rec.lockedUntil > now);
+}
+
+function recordFailure(ip, now, log) {
+  let rec = perIp.get(ip);
+  if (!rec) {
+    if (perIp.size >= MAX_TRACKED) perIp.delete(perIp.keys().next().value);
+    rec = { count: 0, lockedUntil: 0 };
+    perIp.set(ip, rec);
+  }
+  rec.count += 1;
+  if (now - all.since > LOCKOUT_MS) { all.count = 0; all.since = now; }
+  all.count += 1;
+  log(`[setup] wrong setup code from ${ip} (${rec.count} of ${IP_MAX_FAILS} before that address is locked out for 15 minutes)`);
+  if (rec.count >= IP_MAX_FAILS) {
+    rec.count = 0; rec.lockedUntil = now + LOCKOUT_MS;
+    log(`[setup] LOCKED: ${IP_MAX_FAILS} wrong setup codes from ${ip}. That address is refused for 15 minutes; other addresses can still use the code. `
+      + 'If this was not you, someone else can reach this server before it is set up.');
+  }
+  if (all.count >= GLOBAL_MAX_FAILS && all.lockedUntil <= now) {
+    all.count = 0; all.lockedUntil = now + LOCKOUT_MS;
+    log(`[setup] LOCKED for every address: ${GLOBAL_MAX_FAILS} wrong setup codes in 15 minutes. Setup is refused until the lock ends; `
+      + 'restart the server for a new code, and keep it off the network until it is set up.');
+  }
+}
+
+function resetLockout() { perIp.clear(); all.count = 0; all.since = 0; all.lockedUntil = 0; }
+
 const sameHash = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length
   && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /**
  * Null when no code is needed or `code` is right; else { status, body } to send. Wrong and
- * missing codes count toward the lockout.
+ * missing codes count toward the lockout of `ip` (the client address, services/activity
+ * getClientIp) and of the whole server.
  */
-function check(code) {
+function check(code, { ip = 'unknown', now = Date.now(), log = console.warn } = {}) {
   if (!required()) return null;
-  if (lockout.isLocked(LOCK_KEY)) {
-    return { status: 429, body: { error: 'Too many wrong setup codes. Wait 15 minutes, or restart the server for a new code.', code: 'setup_code_locked' } };
-  }
+  const who = String(ip || 'unknown');
+  if (isLocked(who, now)) return lockedBody();
   let want = stored();
   if (!want) { prepare(); want = stored(); }
   if (!code || !sameHash(hashOf(code), want)) {
-    lockout.recordFailure(LOCK_KEY);
+    recordFailure(who, now, log);
     return { status: 403, body: {
       error: code ? 'That setup code is not right. Use the latest one in the server log.' : 'Enter the setup code from the server log to create the first account.',
       code: code ? 'setup_code_invalid' : 'setup_code_required',
     } };
   }
-  lockout.reset(LOCK_KEY);
+  perIp.delete(who);
   return null;
+}
+
+/**
+ * Boot: say loudly when SELF_HOSTED or HOSTED_INSTANCE holds a value lib/env-flag does not
+ * understand (it is then off, which is the HOSTED mode: no setup code, and the first account to
+ * register becomes the platform admin). Returns the lines it logged.
+ */
+function warnModeFlags({ env = process.env, log = console.error } = {}) {
+  const lines = [];
+  for (const name of ['SELF_HOSTED', 'HOSTED_INSTANCE']) {
+    if (recognised(env[name])) continue;
+    lines.push(`[setup] WARNING: ${name}=${JSON.stringify(String(env[name]))} is not understood, so it counts as OFF. Use true or false (1/0, yes/no and on/off work too).`);
+  }
+  if (lines.length && !envFlag(env.SELF_HOSTED)) {
+    lines.push('[setup] WARNING: this server is NOT in self-hosted mode: the first account needs no setup code and becomes the platform administrator. '
+      + 'Set SELF_HOSTED=true and restart.');
+  }
+  for (const l of lines) log(l);
+  return lines;
 }
 
 /** The first account now exists: the code has done its job. */
@@ -167,4 +232,4 @@ function checkProof(rawCookie) {
   } catch { return refused; }
 }
 
-module.exports = { prepare, required, enforced, check, consume, setProofCookie, checkProof, PROOF_COOKIE, generate, normalise, _hashOf: hashOf };
+module.exports = { prepare, required, enforced, check, consume, warnModeFlags, resetLockout, IP_MAX_FAILS, GLOBAL_MAX_FAILS, setProofCookie, checkProof, PROOF_COOKIE, generate, normalise, _hashOf: hashOf };

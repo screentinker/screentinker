@@ -68,7 +68,7 @@ set:
 
 | Variable | What it does |
 |---|---|
-| `SELF_HOSTED` | `true`: first user is admin, no billing, no hosted signup mail. |
+| `SELF_HOSTED` | `true` (or `1`, `yes`, `on`): first user is admin, no billing, no hosted signup mail. A value the server does not understand is warned about at boot and counts as off. |
 | `ST_SETUP_CODE` | Presets the one-time code the first account needs (otherwise a random one is printed in the log). Never logged; deleted once the first account exists. |
 | `APP_URL` | The public URL. Without it, emailed links (verification, reset, invites) use whatever host a request claims. |
 | `EMAIL_TRANSPORT=smtp` with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail (verification, password reset, invites, alerts). |

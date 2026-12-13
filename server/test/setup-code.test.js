@@ -25,8 +25,9 @@ async function boot(name, env) {
   const LOG = DATA_DIR + '.log';
   const base = { ...process.env };
   delete base.ST_SETUP_CODE; delete base.SELF_HOSTED;
+  const logFd = fs.openSync(LOG, 'w');   // one descriptor: two would write over each other
   const proc = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'),
-    env: { ...base, DATA_DIR, PORT: String(port), ST_SKIP_DEP_PREFLIGHT: '1', ...env }, stdio: ['ignore', fs.openSync(LOG, 'w'), fs.openSync(LOG, 'a')] });
+    env: { ...base, DATA_DIR, PORT: String(port), ST_SKIP_DEP_PREFLIGHT: '1', ...env }, stdio: ['ignore', logFd, logFd] });
   procs.push(proc);
   const BASE = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 80; i++) { try { if ((await fetch(BASE + '/api/status')).ok) break; } catch { /* */ } await sleep(250); }
@@ -113,12 +114,52 @@ test('without a preset, a random code is printed and only its hash is stored', a
   assert.equal(ok.body.user.role, 'platform_admin');
 });
 
-test('wrong codes lock setup out', async () => {
+test('wrong codes lock out the address that sent them, not the owner, and the log says so', async () => {
   const s = await boot('lock', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET });
+  const stranger = { 'X-Forwarded-For': '10.66.66.66' };
+  const wrong = (i) => (i % 2
+    ? s.call('POST', '/api/auth/setup/verify', { setup_code: 'WRONG-' + i }, stranger)
+    : s.call('POST', '/api/auth/register', { email: `w${i}@x.test`, password: PW, setup_code: 'WRONG-' + i }, stranger));
   let last;
-  for (let i = 0; i < 12 && (!last || last.status !== 429); i++) last = await reg(s, { setup_code: 'WRONG-' + i });
-  assert.equal(last.status, 429, JSON.stringify(last.body));
-  assert.equal((await reg(s, { setup_code: PRESET })).status, 429, 'even the right code waits out the lock');
+  for (let i = 0; i < 10; i++) last = await wrong(i);
+  assert.equal(last.status, 403, 'the tenth wrong code is still a plain refusal: ' + JSON.stringify(last.body));
+  // (The 429 that address now gets is pinned in setup-code-lockout.test.js: over HTTP the per-route
+  // rate limits answer 429 first.)
+  await sleep(100);
+  const log = s.log();
+  assert.match(log, /\[setup\] wrong setup code from 10\.66\.66\.66 \(1 of 10/, 'each wrong code is logged with its address');
+  assert.match(log, /\[setup\] LOCKED: 10 wrong setup codes from 10\.66\.66\.66/, 'and so is the lock');
+  assert.ok(!log.includes('WRONG-') && !log.includes(PRESET), 'never the code itself');
+  const owner = await reg(s, { setup_code: PRESET });
+  assert.equal(owner.status, 201, 'the owner, from another address, still sets up: ' + JSON.stringify(owner.body));
+});
+
+test('many addresses together still hit a ceiling for the whole server', async () => {
+  const s = await boot('ceiling', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET });
+  let last;
+  for (let i = 0; i < 200 && (!last || last.status !== 429); i++) last = await reg(s, { setup_code: 'WRONG-' + i });
+  assert.notEqual(last.status, 429, 'not before 200 wrong codes');
+  const after = await reg(s, { setup_code: PRESET });
+  assert.equal(after.status, 429, 'after 200 wrong codes in 15 minutes, every address waits: ' + JSON.stringify(after.body));
+  await sleep(100);
+  assert.match(s.log(), /LOCKED for every address/);
+});
+
+test('an unrecognised SELF_HOSTED is warned about at boot; 1 / True / yes / on mean self-hosted', async () => {
+  const { warnModeFlags } = require('../lib/setup-code');
+  const out = [];
+  assert.equal(warnModeFlags({ env: { SELF_HOSTED: 'ture' }, log: (l) => out.push(l) }).length, 2);
+  assert.match(out[0], /SELF_HOSTED="ture" is not understood/);
+  assert.match(out[1], /NOT in self-hosted mode/);
+  for (const v of ['1', 'True', 'YES', 'on', ' true ', 'false', '0', '']) {
+    assert.deepEqual(warnModeFlags({ env: { SELF_HOSTED: v }, log: () => {} }), [], v);
+  }
+  const s = await boot('flag-1', { SELF_HOSTED: '1', NODE_ENV: 'production' });
+  const cfg = await s.call('GET', '/api/auth/config');
+  assert.equal(cfg.body.setup_code_required, true, 'SELF_HOSTED=1 is self-hosted: the setup code is asked for');
+  assert.match(s.log(), /FIRST-RUN SETUP CODE/);
+  const bad = await boot('flag-bad', { SELF_HOSTED: 'ture', NODE_ENV: 'production' });
+  assert.match(bad.log(), /SELF_HOSTED="ture" is not understood/);
 });
 
 test('a hosted server is unchanged: no code, even with ST_SETUP_CODE set', async () => {
