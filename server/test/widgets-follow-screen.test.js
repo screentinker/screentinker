@@ -141,6 +141,37 @@ test('hands-4: a clock created with no time zone shows its screen\'s zone, not U
 });
 
 /*
+ * regression-4: hands-4 was half fixed. A freshly paired screen has only the column's 'UTC' default
+ * and no reported zone, and a zoneless clock on it still came out in UTC while a slide clock on the
+ * same screen showed the panel's own time. Now it keeps the panel's clock too (no timeZone at all).
+ */
+test("regression-4: a zoneless clock on a screen whose zone is not known keeps the panel's own clock", async () => {
+  assert.equal(wl.applyPlace('clock', { format: '24h' }, wl.screenPlace(db, BARE, WS)).timezone, undefined, 'the UTC default is not applied');
+  assert.equal(wl.applyPlace('clock', { format: '24h' }, wl.screenPlace(db, KENOSHA, WS)).timezone, 'America/Chicago', 'a known zone still is');
+  assert.equal(wl.applyPlace('clock', { timezone: 'Asia/Tokyo', timezone_source: 'screen' }, wl.screenPlace(db, BARE, WS)).timezone, 'Asia/Tokyo', 'its own zone as the fallback');
+  assert.equal(wl.revSalt('clock', {}, wl.screenPlace(db, BARE, WS)), 0, 'nothing to reload for');
+  const w = await post({ widget_type: 'clock', name: 'Bare clock 2', config: { format: '12h', show_date: true } });
+  for (const dev of [BARE, null]) {
+    const html = await (await page(w.id, dev)).text();
+    assert.doesNotMatch(html, /timeZone:/, `no zone forced for ${dev}: the panel's own clock`);
+  }
+  // The compatibility clock (no Intl time zones) follows the panel's own offset as well.
+  const legacy = await (await fetch(`${base}/api/widgets/${w.id}/render?rev=1&device=${BARE}&compat=sssp1228`)).text();
+  const script = legacy.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const instant = Date.UTC(2026, 11, 13, 7, 9, 0);
+  class FixedDate extends Date { constructor(...a) { super(...(a.length ? a : [instant])); } }
+  const box = () => ({ left: 0, right: 100, top: 0, bottom: 50 });
+  const elements = { time: { textContent: '', style: {}, getBoundingClientRect: box }, date: { textContent: '', style: {}, getBoundingClientRect: box } };
+  require('node:vm').runInNewContext(script, { Date: FixedDate, navigator: { language: 'en-US' }, document: { documentElement: { clientWidth: 1920, clientHeight: 1080 }, getElementById: (id) => elements[id] }, window: { innerWidth: 1920, innerHeight: 1080, addEventListener() {} }, setInterval() {} });
+  const local = new Date(instant);
+  const h = local.getHours() % 12 || 12;
+  assert.equal(elements.time.textContent, `${String(h).padStart(2, '0')}:${String(local.getMinutes()).padStart(2, '0')}:00 ${local.getHours() < 12 ? 'AM' : 'PM'}`);
+  // A clock that names UTC itself is still UTC.
+  const utc = await post({ widget_type: 'clock', name: 'UTC clock', config: { timezone: 'UTC' } });
+  assert.match(await (await page(utc.id, BARE)).text(), /timeZone: 'UTC'/);
+});
+
+/*
  * 3.3.0 emulator pass: a slide clock or date with no zone of its own showed the panel's OS clock
  * zone. The route only looked the screen up for slides with a "show when" condition, so a clock-only
  * slide never got the zone at all (review of #1089). A screen left on the 'UTC' default that never

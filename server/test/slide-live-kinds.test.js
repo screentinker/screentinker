@@ -920,3 +920,57 @@ test("a condition slide on a screen with no KNOWN zone keeps the panel's clock (
   assert.match(known, /data-st-tz="America\/Chicago"[^>]*data-st-ctz="America\/Chicago"/);
   assert.equal(liveText(known, AT), '09:30');
 });
+
+/*
+ * regression-5 (qa-tv-2 in slides): a live clock or date with no locale used the JS engine's ICU
+ * default (Intl.DateTimeFormat(undefined)), which is Korean on LG webOS 4 while navigator.language
+ * is en-US. It now uses the screen's language, as the clock widget does (lib/screen-locale.js).
+ */
+function liveTextIn(html, { now, language }) {
+  const vm = require('node:vm');
+  const attrs = {};
+  const tag = /<div class="e t live"([^>]*)>/.exec(html);
+  for (const m of tag[1].matchAll(/(data-[a-z]+)="([^"]*)"/g)) attrs[m[1]] = m[2];
+  const el = { textContent: '', getAttribute: (n) => (Object.prototype.hasOwnProperty.call(attrs, n) ? attrs[n] : null) };
+  const seen = [];
+  const RecIntl = { DateTimeFormat: Object.assign(function (l, o) { seen.push(l); return new Intl.DateTimeFormat(l, o); }, { supportedLocalesOf: (x) => Intl.DateTimeFormat.supportedLocalesOf(x) }) };
+  const body = R.LIVE_SCRIPT.replace(/^<script>/, '').replace(/<\/script>$/, '');
+  const FakeDate = class extends Date { static now() { return now; } };
+  vm.runInNewContext(body, {
+    document: { querySelectorAll: () => [el], querySelector: () => null },
+    navigator: { language }, setInterval: () => 0,
+    Date: FakeDate, Intl: RecIntl, Math, String, Object, parseInt, isFinite,
+  });
+  return { text: el.textContent, seen };
+}
+
+test('regression-5: a slide clock and date with no locale use the screen language, never the engine default', () => {
+  const date = render([{ kind: 'date', date_format: 'long', tz: 'UTC' }]);
+  const de = liveTextIn(date, { now: AT, language: 'de-DE' });
+  assert.equal(de.text, new Intl.DateTimeFormat('de-DE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(AT)));
+  assert.ok(!de.seen.includes(undefined), `formatted with ${JSON.stringify(de.seen)}`);
+  const clock = render([{ kind: 'clock', clock_format: '12', tz: 'UTC' }]);
+  const en = liveTextIn(clock, { now: AT, language: 'en-US' });
+  assert.ok(!en.seen.includes(undefined), `formatted with ${JSON.stringify(en.seen)}`);
+  assert.match(en.text, /03:30\s?PM/);
+  // A locale the element names still wins.
+  const fr = liveTextIn(render([{ kind: 'date', date_format: 'long', tz: 'UTC', locale: 'fr' }]), { now: AT, language: 'de-DE' });
+  assert.match(fr.text, /janvier/);
+});
+
+test('regression-5: the kiosk clock and the headlines widget use the screen language too', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const kiosk = fs.readFileSync(path.join(__dirname, '..', 'routes', 'kiosk.js'), 'utf8');
+  assert.match(kiosk, /SCREEN_LOCALE_JS/);
+  assert.doesNotMatch(kiosk, /toLocaleTimeString\(\)/, 'no bare engine-default clock');
+  const widgets = fs.readFileSync(path.join(__dirname, '..', 'routes', 'widgets.js'), 'utf8');
+  assert.doesNotMatch(widgets, /toLocale(?:Time|Date)?String\(undefined/, 'no engine-default formatting in widget pages');
+  // The helper itself (also what the clock widget inlines).
+  const vm = require('node:vm');
+  const { SCREEN_LOCALE_JS } = require('../lib/screen-locale');
+  const pick = (navigator) => vm.runInNewContext(`${SCREEN_LOCALE_JS}; screenLocale()`, { navigator, Intl, Date });
+  assert.equal(pick({ language: 'en-US' }), 'en-US');
+  assert.equal(pick({ language: '', languages: ['ja'] }), 'ja');
+  assert.equal(pick(undefined), 'en');
+});
