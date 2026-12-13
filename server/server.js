@@ -2853,6 +2853,11 @@ app.use('/api/billing', bearerAuth, require('./routes/billing'));
 // Embedded renderer — pre-renders playlist content as device-native images (1-bit e-paper,
 // RGB565, etc.) for MCUs that call HTTP instead of running a browser. Handles its own dual
 // auth (device token OR API token) so it cannot use the PUBLIC_ROUTERS bearerAuth loop.
+// Pairing registration is anonymous and each call takes one of the 900,000 pairing codes for 24h,
+// so it gets a per-IP limit of its own (the global backstop alone let one address fill the code
+// space in hours). 30 a minute still lets a site power up a shelf of panels behind one NAT at once;
+// routes/embedded.js also bounds the unclaimed rows one address can hold.
+app.use('/api/embedded/pair/register', rateLimit(60000, 30));
 app.use('/api/embedded', require('./routes/embedded'));
 // Player raster — the same Chromium pipeline, as full-colour frames for a player that cannot run
 // HTML (the Roku: GET /api/player/raster). Device-token auth like the embedded routes, and for the

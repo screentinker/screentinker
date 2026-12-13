@@ -38,6 +38,7 @@ const fs      = require('fs');
 
 const { db, pruneTelemetry }  = require('../db/database');
 const { deviceTokenAuth }   = require('../middleware/deviceTokenAuth');
+const { getClientIp }       = require('../services/activity');
 const { bearerAuth }        = require('../middleware/apiToken');
 const { resolveTenancy }    = require('../lib/tenancy');
 const { resolveDevicePlaylist, resolvedLayoutId, resolveDeviceContext } = require('../lib/resolve-device-playlist');
@@ -916,11 +917,31 @@ function resolveLayoutItems(deviceId, forceIndex, { advance = true } = {}) {
 // ─── POST /api/embedded/pair/register ───────────────────────────────────────────
 // An embedded device requests a server-generated 6-digit pairing code to show on screen.
 // Returns the CSPRNG pairing_code and a cryptographic claim_secret.
+/*
+ * ⚠️ ONE ADDRESS HOLDS AT MOST UNCLAIMED_PER_IP PENDING CODES. Each registration takes a pairing
+ * code for 24h, so without a bound one address could fill the code space and stop pairing on the
+ * whole instance. Past the bound the address's OLDEST unclaimed registration is dropped rather than
+ * the new one refused: a site that sets up many panels behind one NAT (or a panel that re-registers
+ * on every boot) never gets an error, it just cannot hold more than this many codes at once.
+ */
+const UNCLAIMED_PER_IP = 100;
+function boundUnclaimedForIp(sourceIp) {
+  // rowid order is insertion order, i.e. oldest first.
+  const held = db.prepare(`SELECT id FROM devices
+    WHERE status = 'provisioning' AND user_id IS NULL AND workspace_id IS NULL AND ip_address = ?
+    ORDER BY rowid ASC`).all(sourceIp);
+  const drop = db.prepare(`DELETE FROM devices
+    WHERE id = ? AND status = 'provisioning' AND user_id IS NULL AND workspace_id IS NULL`);
+  for (let i = 0; i <= held.length - UNCLAIMED_PER_IP; i++) drop.run(held[i].id);
+}
+
 router.post('/pair/register', (req, res) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   if (pairLockout.isLocked(ip)) {
     return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
   }
+  const sourceIp = String(getClientIp(req) || ip).slice(0, 64);
+  try { boundUnclaimedForIp(sourceIp); } catch (e) { /* bounding is best-effort; registration still works */ }
 
   const { screen_profile, screen_width, screen_height } = req.body || {};
   const id = crypto.randomUUID();
@@ -962,9 +983,9 @@ router.post('/pair/register', (req, res) => {
     code = sixDigitCode(); // CSPRNG (lib/numeric-code): server generates code, caller cannot choose
     try {
       db.prepare(`
-        INSERT INTO devices (id, pairing_code, device_token, claim_secret, status, client_type, screen_profile, screen_width, screen_height, render_width, render_height, reported_board, last_heartbeat)
-        VALUES (?, ?, ?, ?, 'provisioning', 'embedded', ?, ?, ?, ?, ?, ?, strftime('%s','now'))
-      `).run(id, code, newToken, claimSecret, profile, width, height, width, height, reportedBoard);
+        INSERT INTO devices (id, pairing_code, device_token, claim_secret, status, client_type, screen_profile, screen_width, screen_height, render_width, render_height, reported_board, ip_address, last_heartbeat)
+        VALUES (?, ?, ?, ?, 'provisioning', 'embedded', ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))
+      `).run(id, code, newToken, claimSecret, profile, width, height, width, height, reportedBoard, sourceIp);
       inserted = true;
       break;
     } catch (e) {
