@@ -153,7 +153,9 @@ async function syncDataSource(sourceOrId, force = false, opts = {}) {
 
 async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}) {
   if (force && row.workspace_id && !checkForcedSyncBudget(row.workspace_id)) {
-    throw Object.assign(new Error('Rate limit exceeded for manual syncs in this workspace'), { code: 'rate-limit' });
+    // status 429 is what lib/api-errors.js answers with, so "Sync now" says why instead of a bare 500.
+    throw Object.assign(new Error(`Too many manual syncs in this workspace (${FORCED_SYNC_MAX_PER_WINDOW} a minute). Wait a minute and try again.`),
+      { code: 'rate-limit', status: 429 });
   }
 
   let config = {};

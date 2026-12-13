@@ -24,7 +24,6 @@ const upload = require('../middleware/upload');
 const multer = require('multer');   // for MulterError only — the configured instance is `upload` above
 const config = require('../config');
 const { resolveWithin } = require('../lib/safe-path');
-const replicaProxy = require('../lib/replica-proxy');
 const { checkStorageLimit, checkRemoteUrl } = require('../middleware/subscription');
 const { cleanUserText } = require('../middleware/sanitize');
 const { PLATFORM_ROLES, ELEVATED_ROLES } = require('../middleware/auth');
@@ -35,7 +34,7 @@ const { ingestUploadedFile, deriveMediaMetadata } = require('../lib/content-inge
 const uploadSession = require('../lib/upload-session');
 const subscriptionLimits = require('../middleware/subscription');
 const htmlBundle = require('../lib/html-bundle');
-const { finalizeUpload, INLINE_SAFE_EXTS, sniffMime, readHead: readUploadHead, MIME_TO_EXT: UPLOAD_MIME_TO_EXT } = require('../lib/upload-sniff');
+const { finalizeUpload, sniffMime, readHead: readUploadHead, MIME_TO_EXT: UPLOAD_MIME_TO_EXT } = require('../lib/upload-sniff');
 const { digestFile } = require('../lib/content-digest');
 const { normalizeTags, normalizeMeta, parseTags, parseMeta } = require('../lib/content-tags');
 const { unlinkIfUnreferenced, releaseMeshProvenance } = require('../lib/content-files');
@@ -1387,6 +1386,7 @@ router.put('/:id', (req, res) => {
  * bytes on disk. This route used to authorise AFTER upload.single had written the whole file, then
  * return without removing it — an orphan `.part` per refused request that nothing ever sweeps.
  */
+// The subtitle and audio-track uploads use the same preflight, for the same reason.
 function replacePreflight(req, res, next) {
   if (!checkContentWrite(req, res)) return;
   next();
@@ -1405,7 +1405,7 @@ router.put('/:id/replace', replacePreflight, upload.single('file'), async (req, 
 // #216: upload a WebVTT subtitle track for an uploaded video. Stores the .vtt in the
 // content dir (served at /uploads/content/<file>) and records its filename + language on
 // the content row. Replaces any existing subtitle (old file removed).
-router.post('/:id/subtitle', upload.subtitleUpload.single('subtitle'), async (req, res) => {
+router.post('/:id/subtitle', replacePreflight, upload.subtitleUpload.single('subtitle'), async (req, res) => {
   const content = checkContentWrite(req, res);
   if (!content) {
     // checkContentWrite already sent the response; clean up the orphaned upload.
@@ -1450,7 +1450,7 @@ router.get('/:id/audio-tracks', (req, res) => {
 
 // Add or replace the track for one language. Multipart: `audio` (required to create), optional
 // `caption` (.vtt), plus `lang` (required), `label`, `is_default`.
-router.post('/:id/audio-tracks', upload.audioTrackUpload.fields([
+router.post('/:id/audio-tracks', replacePreflight, upload.audioTrackUpload.fields([
   { name: 'audio', maxCount: 1 }, { name: 'caption', maxCount: 1 },
 ]), (req, res) => {
   const content = checkContentWrite(req, res);
@@ -1498,55 +1498,6 @@ router.delete('/:id/audio-tracks/:lang', (req, res) => {
   res.json({ ok: removed });
 });
 
-// Uploads share the dashboard origin — see server.js hardenUploadResponse. Same rule
-// applied here so these routes are safe on their own merits, not because another mount
-// happens to be registered first.
-function hardenUploadResponse(res, filename) {
-  res.setHeader('Content-Security-Policy', 'sandbox');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (!INLINE_SAFE_EXTS.has(path.extname(String(filename || '')).toLowerCase())) {
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'attachment');
-  }
-}
-
-/*
- * Scale-out (docs/scale-out.md): the row was copied from the primary but the bytes were not. When
- * the local file is absent and the row's workspace is a copy, the request is forwarded to the
- * primary as-is (the caller's token travels with it) and the answer streamed back. No cache in C1.
- */
-function fetchThroughIfCopied(req, res, content, localPath) {
-  if (!config.primaryUrl || !content.workspace_id || fs.existsSync(localPath)) return false;
-  const ws = db.prepare('SELECT origin_node_id FROM workspaces WHERE id = ?').get(content.workspace_id);
-  if (!replicaProxy.isCopiedWorkspace(ws)) return false;
-  // C3: under a caches-content edge, store first and serve the local file; otherwise serve through.
-  const contentCache = require('../lib/mesh/content-cache');
-  if (!contentCache.edgeForContent(db, content)) { replicaProxy.proxyToPrimary(req, res, config); return true; }
-  contentCache.ensure(db, config, content).then((r) => {
-    if (!(r.ok && fs.existsSync(localPath))) return replicaProxy.proxyToPrimary(req, res, config);
-    hardenUploadResponse(res, path.basename(localPath));
-    res.setHeader('x-st-replica-cache', 'stored');
-    res.sendFile(localPath);
-  });
-  return true;
-}
-
-// Serve content file
-router.get('/:id/file', (req, res) => {
-  const content = checkContentRead(req, res);
-  if (!content) return;
-  if (!content.filepath) return res.status(404).json({ error: 'No file (remote URL content)' });
-  // Prevent path traversal
-  const safePath = path.resolve(config.contentDir, path.basename(content.filepath));
-  if (!safePath.startsWith(path.resolve(config.contentDir))) return res.status(403).json({ error: 'Invalid path' });
-  if (!fs.existsSync(safePath) && storageServe.storedElsewhere(content)) {
-    return storageServe.serveFromStorage(req, res, content, 'asset', { harden: hardenUploadResponse });
-  }
-  if (fetchThroughIfCopied(req, res, content, safePath)) return;
-  hardenUploadResponse(res, content.filepath);
-  res.sendFile(safePath);
-});
-
 /*
  * Every stored copy of this item, its state, and which one a read would use right now — the
  * "anything available" view (lib/storage/locations.describe). Org admin only: it names buckets and
@@ -1557,21 +1508,6 @@ router.get('/:id/locations', (req, res) => {
   if (!content) return;
   if (!require('../lib/permissions').isOrgAdmin(req)) return res.status(403).json({ error: 'Organization admin required' });
   res.json(storageLocations.describe(content));
-});
-
-// Serve thumbnail
-router.get('/:id/thumbnail', (req, res) => {
-  const content = checkContentRead(req, res);
-  if (!content) return;
-  if (!content.thumbnail_path) return res.status(404).json({ error: 'Thumbnail not found' });
-  const safePath = path.resolve(config.contentDir, path.basename(content.thumbnail_path));
-  if (!safePath.startsWith(path.resolve(config.contentDir))) return res.status(403).json({ error: 'Invalid path' });
-  if (!fs.existsSync(safePath) && storageServe.storedElsewhere(content)) {
-    return storageServe.serveFromStorage(req, res, content, 'thumb', { harden: hardenUploadResponse });
-  }
-  if (fetchThroughIfCopied(req, res, content, safePath)) return;
-  hardenUploadResponse(res, content.thumbnail_path);
-  res.sendFile(safePath);
 });
 
 // Delete content

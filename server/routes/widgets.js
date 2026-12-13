@@ -227,6 +227,11 @@ router.post('/', (req, res) => {
   if (widget_type === 'template') {
     return res.status(400).json({ error: 'Create template widgets from the Templates library' });
   }
+  // An emergency alert card exists only with its feed (lib/cap/feeds.js creates both together); a
+  // card made here would have no feed behind it and could never be edited or removed from the library.
+  if (widget_type === 'cap_alert') {
+    return res.status(400).json({ error: 'Create emergency alert cards from Emergency feeds' });
+  }
   const tzErr = validateTimezone(config);
   if (tzErr) return res.status(400).json({ error: tzErr });
   const feedErr = rssFeedCredentialsError(widget_type, config);

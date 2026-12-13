@@ -85,6 +85,10 @@ const upload = multer({
 // #216: dedicated uploader for WebVTT subtitle files. The main `fileFilter` only allows
 // video/image, so subtitles need their own instance. Written into the same content dir
 // (served at /uploads/content/<file>) with a .vtt name; capped small — subtitles are tiny.
+// A refused file type is the request's fault: status 400 is what lib/api-errors.js answers with
+// (a bare Error would come back as a 500), the same as the main filter above.
+const badType = (msg) => Object.assign(new Error(msg), { status: 400 });
+
 const subtitleStorage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, config.contentDir),
   filename: (req, file, cb) => cb(null, `${uuidv4()}.vtt`),
@@ -98,7 +102,7 @@ const subtitleUpload = multer({
     const okExt = /\.vtt$/i.test(file.originalname || '');
     const okMime = ['text/vtt', 'text/plain', 'application/octet-stream'].includes(file.mimetype);
     if (okExt && okMime) return cb(null, true);
-    cb(new Error('Only .vtt subtitle files are allowed'), false);
+    cb(badType('Only .vtt subtitle files are allowed'), false);
   },
 });
 upload.subtitleUpload = subtitleUpload;
@@ -122,12 +126,12 @@ const audioTrackUpload = multer({
     if (file.fieldname === 'caption') {
       const ok = /\.vtt$/i.test(file.originalname || '')
         && ['text/vtt', 'text/plain', 'application/octet-stream'].includes(file.mimetype);
-      return ok ? cb(null, true) : cb(new Error('Caption must be a .vtt file'), false);
+      return ok ? cb(null, true) : cb(badType('Caption must be a .vtt file'), false);
     }
     const okExt = AUDIO_TRACK_EXT.test(file.originalname || '');
     const okMime = String(file.mimetype || '').startsWith('audio/')
       || ['application/ogg', 'application/octet-stream', ''].includes(file.mimetype);
-    return (okExt && okMime) ? cb(null, true) : cb(new Error('Audio must be an mp3/m4a/aac/ogg/wav/flac file'), false);
+    return (okExt && okMime) ? cb(null, true) : cb(badType('Audio must be an mp3/m4a/aac/ogg/wav/flac file'), false);
   },
 });
 upload.audioTrackUpload = audioTrackUpload;

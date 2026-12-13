@@ -1752,6 +1752,13 @@ router.post('/:id/settings-pin', (req, res) => {
 
   // Deliberately NOT logging the PIN itself.
   console.log(`[settings-pin] device ${req.params.id} pin ${req.body && req.body.rotate ? 'rotated' : 'set'} by user ${req.user.id} (delivered=${delivered})`);
+  // Same rule as the trigger and local API secrets: the PIN goes back to a person at the dashboard,
+  // never to an API token. A write-scoped integration could otherwise rotate it and learn the code
+  // that opens every screen's settings menu.
+  if (req.viaToken) {
+    return res.json({ success: true, delivered, secret_set: true,
+      note: 'the PIN is not returned to API tokens; read it from the dashboard' });
+  }
   res.json({ success: true, settings_pin: pin, delivered });
 });
 
