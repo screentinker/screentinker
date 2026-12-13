@@ -54,7 +54,7 @@ test('#100 key rotation does NOT brick TOTP: recovery survives; TOTP fails clean
     await waitUp();
     const email = 'rot' + crypto.randomBytes(4).toString('hex') + '@x.local';
     const tok = (await jfetch('/api/auth/register', post({ email, password: 'Passw0rd123' }))).body.token;
-    const secret = (await jfetch('/api/auth/totp/setup', postAuth(tok, {}))).body.secret;
+    const secret = (await jfetch('/api/auth/totp/setup', postAuth(tok, { password: 'Passw0rd123' }))).body.secret;
     const recovery = (await jfetch('/api/auth/totp/enable', postAuth(tok, { code: authenticator.generate(secret) }))).body.recovery_codes;
     assert.equal(recovery.length, 10, 'enrolled under key A');
 

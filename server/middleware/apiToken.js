@@ -85,6 +85,9 @@ function apiTokenAuth(req, res, next) {
   req.jwtWorkspaceId = row.workspace_id;   // resolveTenancy scopes to the bound workspace
   req.viaToken = true;
   req.tokenScope = row.scope;
+  // The owner's real platform role, kept apart from req.user.role (forced to 'user' above) for the
+  // one gate that needs it: requireBillingRead.
+  req.tokenOwnerRole = user.role;
   // #73: auto_publish read from the TOKEN ROW (admin-set), so the agency endpoint can
   // never take it from the request body. `|| 0` keeps it fail-safe for any row predating it.
   // #158: upload_folder_id (admin-set) confines agency uploads to a folder subtree; read from
@@ -185,7 +188,9 @@ function agencyGate(req, res, next) {
 // rejects a billing token on every PUBLIC_ROUTER and JWT-only routers reject any st_ token
 // (jwt.verify → 401): the scope grants billing-read and NOTHING else.
 function requireBillingRead(req, res, next) {
-  const viaBillingToken = req.viaToken && req.tokenScope === 'billing:read';
+  // Minting needs a platform admin, and so does every use: an owner since demoted keeps no
+  // instance-wide billing access through a token made before.
+  const viaBillingToken = req.viaToken && req.tokenScope === 'billing:read' && isPlatformRole(req.tokenOwnerRole);
   const viaAdminSession = !req.viaToken && req.user && isPlatformRole(req.user.role);
   if (viaBillingToken || viaAdminSession) return next();
   return res.status(403).json({ error: 'billing read requires a billing:read token or a platform-admin session' });

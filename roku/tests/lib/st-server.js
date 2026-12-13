@@ -9,6 +9,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+// The first account on a fresh self-hosted server needs the setup code (lib/setup-code.js); preset
+// it as an installer would, and send it with the first registration.
+const SETUP_CODE = 'ROKU-TEST-' + require('crypto').randomBytes(4).toString('hex').toUpperCase();
 const { spawn, spawnSync } = require('child_process');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
@@ -72,7 +75,7 @@ async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'se
      * simHeartbeat: false keeps the server's production heartbeat, for run-protocol.js --e2e, which
      * runs the codec alone (no SceneGraph) and checks the real ping/pong.
      */
-    env: { ...process.env, PORT: String(port), DATA_DIR: path.join(work, 'data'), SELF_HOSTED: 'true', NODE_ENV: 'development', JWT_SECRET: crypto.randomBytes(16).toString('hex'), ...(simHeartbeat ? { PING_INTERVAL: '5000', PING_TIMEOUT: '180000' } : {}), ...env },
+    env: { ...process.env, PORT: String(port), DATA_DIR: path.join(work, 'data'), SELF_HOSTED: 'true', NODE_ENV: 'development', ST_SETUP_CODE: SETUP_CODE, JWT_SECRET: crypto.randomBytes(16).toString('hex'), ...(simHeartbeat ? { PING_INTERVAL: '5000', PING_TIMEOUT: '180000' } : {}), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -147,7 +150,7 @@ async function start({ serverDir = process.env.SERVER_DIR || path.join(REPO, 'se
       return body;
     },
     async admin() {
-      const reg = await s.api('/auth/register', { method: 'POST', body: JSON.stringify({ email: `admin-${crypto.randomBytes(3).toString('hex')}@roku.test`, password: crypto.randomBytes(12).toString('base64url') + 'aA1!', name: 'Roku test' }) }, null);
+      const reg = await s.api('/auth/register', { method: 'POST', body: JSON.stringify({ email: `admin-${crypto.randomBytes(3).toString('hex')}@roku.test`, password: crypto.randomBytes(12).toString('base64url') + 'aA1!', name: 'Roku test', setup_code: SETUP_CODE }) }, null);
       s.token = reg.token;
       return reg;
     },

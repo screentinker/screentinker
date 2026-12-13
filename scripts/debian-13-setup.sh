@@ -588,6 +588,13 @@ else
     echo "Server: $SERVER_URL"
 fi
 
+if [ "$NEED_SERVER" = true ]; then
+    echo ""
+    echo "First account: the setup page asks for a one-time setup code, printed in the"
+    echo "server log while the server has no accounts (a new one on every start):"
+    echo "  sudo journalctl -u screentinker-server | grep -A1 'SETUP CODE'"
+fi
+
 echo ""
 echo "Services:"
 if [ "$NEED_SERVER" = true ]; then

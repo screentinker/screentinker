@@ -957,11 +957,13 @@ export const api = {
   totpStatus: () => request('/auth/totp/status'),
   // Unlink an instance-wide SSO provider. The new password is required in the same call:
   // the account must never sit between credentials.
-  ssoUnlink: (password) => request('/auth/oidc/unlink', { method: 'POST', body: JSON.stringify({ password }) }),
+  // Ends the account's other sessions and hands this one a fresh token (keepSession).
+  ssoUnlink: (password) => request('/auth/oidc/unlink', { method: 'POST', body: JSON.stringify({ password }) }).then(keepSession),
   // Returns { url } to navigate to. Fetched rather than navigated to, because the session is
   // a bearer token and a top-level navigation cannot carry one.
   ssoLinkStart: (slug) => request(`/auth/oidc/${encodeURIComponent(slug)}/link/start`),
-  totpSetup: () => request('/auth/totp/setup', { method: 'POST' }),
+  // Asks for presence: the current password, or (no password) a recent sign-in.
+  totpSetup: (password) => request('/auth/totp/setup', { method: 'POST', body: JSON.stringify(password ? { password } : {}) }),
   // 3.0: these end every other session server-side and hand THIS one a fresh token (keepSession).
   totpEnable: (code) => request('/auth/totp/enable', { method: 'POST', body: JSON.stringify({ code }) }).then(keepSession),
   totpDisable: (code) => request('/auth/totp/disable', { method: 'POST', body: JSON.stringify({ code }) }).then(keepSession),

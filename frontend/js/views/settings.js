@@ -8,6 +8,7 @@ import { getLanguage, setLanguage, getAvailableLanguages, t } from '../i18n.js';
 import { esc, isPlatformAdmin, inManagerApp, showOrgOverview } from '../utils.js';
 import { passkeysSupported, suggestedPasskeyName } from '../lib/passkeys.js';
 import { addPasskey, unavailableMessage } from '../components/passkey-setup.js';
+import { signOutToSignIn } from '../components/delete-account.js';
 import { resetBranding, applyAccent } from '../branding.js';
 import { mountCorporateSettings } from '../components/corporate-settings.js';
 import { mountStorageSettings } from '../components/storage-settings.js';
@@ -1044,7 +1045,10 @@ export async function render(container) {
           await api.ssoUnlink(pw);
           showToast(t('settings.signin_unlinked_toast'), 'success');
           loadSsoLink();
-        } catch (e) { showToast(e.message, 'error'); }
+        } catch (e) {
+          if (e.code === 'reauth_recent_sign_in_required') return showSignInAgain(document.getElementById('unlinkForm'), e);
+          showToast(e.message, 'error');
+        }
       };
       return;
     }
@@ -1078,6 +1082,20 @@ export async function render(container) {
     });
   }
 
+  // A recent sign-in is needed (the server said so): its message, and a button that signs in again.
+  function showSignInAgain(where, err) {
+    if (!where) { showToast(err.message, 'error'); return; }
+    where.querySelector('[data-signin-again]')?.remove();
+    const box = document.createElement('div');
+    box.setAttribute('data-signin-again', '');
+    box.style.cssText = 'margin-top:10px';
+    const minutes = Math.round(((err.body && err.body.window_seconds) || 600) / 60);
+    box.innerHTML = `<p role="alert" style="font-size:12px;color:var(--text-secondary);margin-bottom:6px">${esc(t('settings.reauth_needed', { minutes }))}</p>
+      <button type="button" class="btn btn-secondary btn-sm">${esc(t('account_delete.reauth_button'))}</button>`;
+    box.querySelector('button').addEventListener('click', () => signOutToSignIn(err.body && err.body.sso_start));
+    where.appendChild(box);
+  }
+
   async function load2FA() {
     const block = document.getElementById('twoFactorBlock');
     if (!block) return;
@@ -1108,9 +1126,35 @@ export async function render(container) {
       document.getElementById('enable2faBtn').addEventListener('click', startEnroll);
     }
 
-    async function startEnroll() {
+    // Turning it on asks for presence first (server checkPresence), as adding a passkey does: the
+    // current password, or for an account with no password here, a recent sign-in.
+    function startEnroll() {
+      if (!(status.reauth && status.reauth.method === 'password')) return runSetup();
+      paint(`
+        <p style="${muted};margin-bottom:8px">${esc(t('settings.2fa_reauth_prompt'))}</p>
+        <div class="form-group" style="max-width:320px"><label>${esc(t('settings.current_password'))}</label><input type="password" id="enroll2faPassword" class="input" autocomplete="current-password"></div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-primary btn-sm" id="enroll2faContinue">${esc(t('settings.2fa_continue'))}</button>
+          <button class="btn btn-secondary btn-sm" id="enroll2faCancel">${t('settings.2fa_cancel')}</button>
+        </div>`);
+      const pwEl = document.getElementById('enroll2faPassword');
+      pwEl.focus();
+      const go = () => {
+        if (!pwEl.value) { showToast(t('passkey.password_required'), 'error'); return; }
+        runSetup(pwEl.value);
+      };
+      document.getElementById('enroll2faContinue').addEventListener('click', go);
+      pwEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+      document.getElementById('enroll2faCancel').addEventListener('click', load2FA);
+    }
+
+    async function runSetup(password) {
       let data;
-      try { data = await api.totpSetup(); } catch (e) { showToast(e.message, 'error'); return; }
+      try { data = await api.totpSetup(password); } catch (e) {
+        if (e.code === 'reauth_recent_sign_in_required') { showDisabled(); showSignInAgain(block, e); return; }
+        showToast(e.message, 'error');
+        return;
+      }
       const qr = data.qr_data_url
         ? `<img src="${data.qr_data_url}" alt="TOTP QR" width="200" height="200" style="border-radius:8px;background:#fff;padding:6px">`
         : `<p style="${muted}">${t('settings.2fa_setup_manual')}</p>`;

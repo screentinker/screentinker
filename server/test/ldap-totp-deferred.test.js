@@ -28,7 +28,7 @@ test('a local account with TOTP exists before the organization requires its dire
   const reg = await F.api('/api/auth/register', F.json({ email: 'pat@acme.test', password: 'Local-Passw0rd-1', name: 'Pat' }));
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   LOCAL = { id: reg.body.user.id, token: reg.body.token };
-  const setup = await F.api('/api/auth/totp/setup', F.json({}, LOCAL.token));
+  const setup = await F.api('/api/auth/totp/setup', F.json({ password: 'Local-Passw0rd-1' }, LOCAL.token));
   assert.equal(setup.status, 200, JSON.stringify(setup.body));
   const en = await F.api('/api/auth/totp/enable', F.json({ code: otplib.generateSync({ secret: setup.body.secret, guardrails: LIMITS }) }, LOCAL.token));
   assert.equal(en.status, 200, JSON.stringify(en.body));

@@ -153,7 +153,8 @@ test('the no-workspace screen: an invitee who missed the link sees the invite, a
   const unverified = await (await fetch(BASE + '/api/auth/my-invites', { headers: auth })).json();
   assert.equal(unverified.invites.length, 0);
   assert.equal(unverified.verify_required, true);
-  tdb.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(j.user.id);
+  // The verification link sets both (lib/emailVerify.consume): a signup alone proves nothing.
+  tdb.prepare('UPDATE users SET email_verified = 1, email_proven = 1 WHERE id = ?').run(j.user.id);
   const mine = await (await fetch(BASE + '/api/auth/my-invites', { headers: auth })).json();
   assert.equal(mine.invites.length, 1, 'their invite is listed');
   assert.equal(mine.can_create_own, true);
