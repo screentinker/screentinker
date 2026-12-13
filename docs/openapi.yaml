@@ -201,8 +201,12 @@ components:
         field:
           type: string
           description: >-
-            On a 400 for a value the database refused (a required field sent as null), the field
-            that was refused, when it can be known.
+            On a 400 for a value sent with the wrong type (an object or array where text or a number
+            goes, text where a whole number goes) or a value the database refused (a required field
+            sent as null), the field that was refused. Routes that check a field themselves always
+            name it ("name must be text"). The generic answer "A parameter has the wrong type or is
+            out of range." names it only when exactly one member of the JSON body (or of the query
+            string) is an object or array; with none or several, `field` is absent.
     FillRef:
       type: object
       description: >-
@@ -4684,6 +4688,12 @@ paths:
         the token's workspace: a workspace admin (or an organization owner/admin acting in it) gets
         every entry of that workspace plus their own entries; anyone else gets only the entries
         they made themselves. Tokens never get the instance-wide view.
+
+        A change is one entry. Most are the request itself (`action` like `POST /api/playlists`, with
+        `status_code`). Where the route records a named event for what it did (`release:playlist`,
+        `data_source.create`, `automation:emergency_raised`, the events written from a request with
+        their own details), that event is the entry and the request gets none, unless the request
+        ended in a 5xx. A refused request keeps its request entry.
       x-required-scope: read
       parameters:
         - name: device_id
@@ -8485,7 +8495,7 @@ paths:
         '400':
           description: >-
             Missing name, type or config, unsupported type, config not an object, or the config failed
-            validation (the message says why).
+            validation (the message says why); a name, type or slug that is not text is named in `field`.
           content:
             application/json:
               schema:
@@ -8578,7 +8588,7 @@ paths:
                         type: integer
                         description: How many widgets were rewritten to the new slug.
         '400':
-          description: Config not valid JSON or not an object, or it failed validation.
+          description: Config not valid JSON or not an object, or it failed validation, or name or slug not text (`field` names it).
           content:
             application/json:
               schema:
@@ -13306,7 +13316,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/KioskPage'
         '400':
-          description: name missing, or a bad button address (code KIOSK_BAD_ADDRESS).
+          description: name missing or not text, config not an object (`field` names it), or a bad button address (code KIOSK_BAD_ADDRESS).
           content:
             application/json:
               schema:
@@ -13383,7 +13393,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/KioskPage'
         '400':
-          description: A bad button address (code KIOSK_BAD_ADDRESS).
+          description: name not text or config not an object (`field` names it), or a bad button address (code KIOSK_BAD_ADDRESS).
           content:
             application/json:
               schema:
@@ -13524,10 +13534,16 @@ paths:
                   type: string
                 width:
                   type: integer
+                  minimum: 16
+                  maximum: 16384
                   default: 1920
+                  description: Pixels. A string of digits is taken as the number; anything else is a 400 with field `width`.
                 height:
                   type: integer
+                  minimum: 16
+                  maximum: 16384
                   default: 1080
+                  description: Pixels, as width (field `height`).
                 zones:
                   type: array
                   items:
@@ -13547,7 +13563,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Layout'
         '400':
-          description: Name is required, or no workspace.
+          description: >-
+            Name is required or not text (field `name`), width or height not a whole number from 16 to 16384
+            (field `width` / `height`), or no workspace.
           content:
             application/json:
               schema:
@@ -13614,8 +13632,12 @@ paths:
                   type: string
                 width:
                   type: integer
+                  minimum: 16
+                  maximum: 16384
                 height:
                   type: integer
+                  minimum: 16
+                  maximum: 16384
                 zones:
                   type: array
                   items:
@@ -13646,6 +13668,12 @@ paths:
                     properties:
                       pending_review:
                         type: boolean
+        '400':
+          description: name not text, or width or height not a whole number from 16 to 16384 (`field` names it).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: >-
             Read-only access, a template (platform admins only), or a layout head office uses (CORPORATE_TOKEN
@@ -14108,7 +14136,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/MixerScene'
         '400':
-          description: Validation failed or the workspace already has 100 scenes. The message says which.
+          description: Validation failed or the workspace already has 100 scenes. The message says which; a name or playlist_id that is not text is named in `field`.
           content:
             application/json:
               schema:
@@ -15977,7 +16005,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/QrLink'
         '400':
-          description: Missing name, or an invalid address.
+          description: Missing name, or an invalid address; a name or target_url that is not text is named in `field`.
           content:
             application/json:
               schema:
@@ -16087,7 +16115,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/QrLink'
         '400':
-          description: Empty name, or an invalid address.
+          description: Empty name, or an invalid address; a name or target_url that is not text is named in `field`.
           content:
             application/json:
               schema:

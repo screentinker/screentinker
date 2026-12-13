@@ -46,6 +46,17 @@ function decodeOverEncoded(text) {
 }
 
 /**
+ * A config value already parsed from storage (a revision state's config, a draft's config): a
+ * string that decodes, once or more, to an object is that object, by the same rule as
+ * decodeOverEncoded. Anything else is returned as it is.
+ */
+function configObject(v) {
+  if (typeof v !== 'string') return v;
+  const fixed = decodeOverEncoded(JSON.stringify(v));
+  return fixed === null ? v : JSON.parse(fixed);
+}
+
+/**
  * Repair widgets.config, and the config inside widgets.draft_config, where it was stored as a JSON
  * string of an object. Anything else is left untouched. Returns the number of rows changed.
  */
@@ -77,4 +88,38 @@ function repairOverEncodedConfigs(db) {
   return changed;
 }
 
-module.exports = { configFromBody, decodeOverEncoded, repairOverEncodedConfigs, isPlainObject };
+/**
+ * Repair the config inside widget revision states (revisions.state, resource_type 'widget') stored
+ * as a JSON string of an object, so restoring such a revision and publishing it cannot write the
+ * double-encoded config back. The state hash is recomputed, and a submission bound to that
+ * revision with its old hash is moved to the new one in the same transaction: the reviewed content
+ * is the same, only its encoding changed, so a pending review is neither lost nor transferred to
+ * anything else. Returns the number of revisions changed.
+ */
+function repairOverEncodedRevisionConfigs(db, hashState) {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'revisions'").get();
+  if (!has) return 0;
+  const hasSubs = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'submissions'").get();
+  const setRev = db.prepare('UPDATE revisions SET state = ?, state_hash = ? WHERE id = ?');
+  const setSub = hasSubs ? db.prepare('UPDATE submissions SET state_hash = ? WHERE revision_id = ? AND state_hash = ?') : null;
+  let changed = 0;
+  db.transaction(() => {
+    for (const r of db.prepare("SELECT id, state, state_hash FROM revisions WHERE resource_type = 'widget'").all()) {
+      let st;
+      try { st = JSON.parse(r.state); } catch { continue; }
+      if (!isPlainObject(st) || typeof st.config !== 'string') continue;
+      const cfg = configObject(st.config);
+      if (!isPlainObject(cfg)) continue;
+      st.config = cfg;
+      const hash = hashState(st);
+      setRev.run(JSON.stringify(st), hash, r.id);
+      if (setSub) setSub.run(hash, r.id, r.state_hash);
+      changed++;
+    }
+  })();
+  return changed;
+}
+
+module.exports = {
+  configFromBody, decodeOverEncoded, configObject, repairOverEncodedConfigs, repairOverEncodedRevisionConfigs, isPlainObject,
+};

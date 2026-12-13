@@ -94,6 +94,7 @@ function validate(body, { partial = false } = {}) {
   const b = body || {};
 
   if (!partial || b.name !== undefined) {
+    if (require('./api-errors').notTextField(b, ['name'])) return 'name must be text';
     const name = String(b.name || '').trim();
     if (!name) return 'name is required';
     if (name.length > 80) return 'name is too long';

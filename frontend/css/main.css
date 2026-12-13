@@ -3037,6 +3037,7 @@ a.stock-credit:hover { text-decoration: underline; color: var(--text-secondary);
   padding: 10px 24px; border-bottom: 1px solid var(--border); background: var(--bg-secondary);
 }
 .simple-backbar .simple-switch { min-width: 170px; }
+.simple-backbar-right { display: flex; align-items: center; gap: 12px; }
 .simple-backbar .simple-switch button:not([data-simple-mode]) { cursor: default; }
 
 /* #1153: a page the person's member group made view only (js/components/readonly-banner.js). */

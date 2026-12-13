@@ -86,6 +86,7 @@ function normaliseInput(body, existing = null) {
   const b = body || {};
   const out = {};
   if (!existing || b.name !== undefined) {
+    if (require('./api-errors').notTextField(b, ['name'])) return { error: 'name must be text', field: 'name' };
     const name = String(b.name || '').trim().slice(0, 120);
     if (!name && !existing) out.name = null;   // filled from the folder's own name
     else if (name) out.name = name;

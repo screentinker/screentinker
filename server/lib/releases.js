@@ -94,7 +94,7 @@ function releaseWidgetDraft(db, widgetId, req, { actor } = {}) {
   const gate = policy.assertReleasable(db, { workspaceId: w.workspace_id, type: 'widget', id: widgetId });
   db.transaction(() => {
     db.prepare("UPDATE widgets SET name = ?, config = ?, draft_config = NULL, updated_at = MAX(CAST(strftime('%s','now') AS INTEGER), updated_at + 1) WHERE id = ?")
-      .run(draft.name || w.name, JSON.stringify(draft.config || {}), widgetId);
+      .run(draft.name || w.name, JSON.stringify(require('./widget-config-input').configObject(draft.config) || {}), widgetId);
     policy.afterRelease(db, { type: 'widget', id: widgetId, gate, actor: actor || actorOf(req), summary: 'Published' });
   })();
   pushDevices(req, require('./devices-playing').devicesPlayingWidget(widgetId));

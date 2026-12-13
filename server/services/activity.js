@@ -270,10 +270,24 @@ function rowDeviceId(req) {
  * Everything it reads (req.user, req.params, req.body, req.route) is still populated at finish;
  * the response object is done, the request object is not.
  */
+/*
+ * verify5-4: a route that writes its OWN named event for what the request did (automation:
+ * emergency_raised, data_source.create, release:playlist) marks the request, and the generic row is
+ * then left out, so Activity lists the action once. The named row is the record: it carries the
+ * details the request row cannot (which alert, which data source). Only a success is covered: a
+ * 5xx still gets its request row with the status, and a route that did not write its event (a
+ * refusal) never marks.
+ */
+const COVERED = Symbol('activity.coveredByNamedEvent');
+function namedEventCovers(req) {
+  if (req && typeof req === 'object') req[COVERED] = true;
+}
+
 function activityLogger(req, res, next) {
   res.on('finish', () => {
     try {
       if (!shouldAudit(req, res)) return;
+      if (req[COVERED] && res.statusCode < 500) return;
       const action = `${req.method} ${req.baseUrl || ''}${req.route?.path || req.path}`;
       const userId = req.user?.id;
       const deviceId = rowDeviceId(req);
@@ -317,4 +331,4 @@ function summarizeAction(req) {
   return parts.join(', ') || null;
 }
 
-module.exports = { logActivity, getActivity, pruneActivityLog, activityLogger, getClientIp, auditDropCount, NON_MUTATING_POSTS };
+module.exports = { logActivity, getActivity, pruneActivityLog, activityLogger, getClientIp, auditDropCount, NON_MUTATING_POSTS, namedEventCovers };
