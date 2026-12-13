@@ -99,3 +99,42 @@ test('the pairing card fits a 1080p and a 720p screen with room to spare', () =>
     assert.ok(px < h * 0.92, `card ~${Math.round(px)}px on a ${h}px-tall screen`);
   }
 });
+
+/*
+ * QA tv2-5: a Tizen 4.0 wall panel showed horizontal and vertical scrollbars over the content: the
+ * wall-mode #stage is 200vw wide and Chromium 56 painted viewport scrollbars for it although html and
+ * body had overflow:hidden. The fixed body clips the stage, and scrollbars are hidden as well.
+ */
+test('qa tv2-5: a wall-sized stage does not overflow the viewport (fixed body, no scrollbars)', () => {
+  const body = /(^|})\s*body\s*\{([^}]*)\}/.exec(CSS);
+  assert.ok(body && /position\s*:\s*fixed/.test(body[2]), 'body is position: fixed');
+  for (const side of ['top', 'right', 'bottom', 'left']) assert.match(body[2], new RegExp(side + '\\s*:\\s*0'));
+  assert.match(CSS, /::-webkit-scrollbar\s*\{[^}]*display\s*:\s*none/);
+});
+
+const { SKIP, launch } = require('./helpers/web-player-e2e');
+test('qa tv2-5 browser: the wall stage at 200vw leaves no scroll range and no scrollbar gutter', { skip: SKIP, timeout: 60000 }, async () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'tizen', 'css', 'style.css'), 'utf8');
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 720 });
+    await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body>
+      <div id="stage" class="screen stage wall-mode" style="position:absolute;left:-100vw;top:0;width:200vw;height:100vh"><img class="cover" style="background:red"></div>
+      <div id="pip" style="position:fixed;left:0;top:0;width:10px;height:10px"></div></body></html>`);
+    const r = await page.evaluate(() => ({
+      cw: document.documentElement.clientWidth, ch: document.documentElement.clientHeight,
+      sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight,
+      iw: innerWidth, ih: innerHeight,
+      stageLeft: document.getElementById('stage').getBoundingClientRect().left,
+      pip: document.getElementById('pip').getBoundingClientRect().left,
+    }));
+    assert.equal(r.cw, r.iw, 'no vertical scrollbar gutter');
+    assert.equal(r.ch, r.ih, 'no horizontal scrollbar gutter');
+    assert.ok(r.sw <= r.cw && r.sh <= r.ch, `no scroll range: ${JSON.stringify(r)}`);
+    assert.equal(r.stageLeft, -1280, 'the stage keeps its wall offset');
+    assert.equal(r.pip, 0, 'fixed layers stay on the viewport');
+  } finally {
+    await browser.close();
+  }
+});
