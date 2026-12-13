@@ -1,4 +1,6 @@
 'use strict';
+// The first account on a fresh self-hosted server needs the setup code (lib/setup-code.js).
+const SETUP_CODE = 'SMOKE-' + require('crypto').randomBytes(4).toString('hex').toUpperCase();
 
 // Browser smoke test. NOT part of `npm test` — it needs a real Chrome, which CI does not have,
 // and it boots a server and drives it. Run it deliberately:
@@ -75,7 +77,7 @@ const check = (name, ok, detail) => {
     cwd: __dirname,
     // PUBLIC_HOSTS: the passkey check below runs on http://localhost:<port> (WebAuthn refuses an IP
     // as the relying party), and passkeys are only enabled on an address the operator declared.
-    env: { ...process.env, DATA_DIR, SELF_HOSTED: 'true', PORT: String(PORT), NODE_ENV: 'production',
+    env: { ...process.env, DATA_DIR, SELF_HOSTED: 'true', PORT: String(PORT), NODE_ENV: 'production', ST_SETUP_CODE: SETUP_CODE,
       APP_URL: '', PUBLIC_HOSTS: `localhost:${PORT}` },
     stdio: ['ignore', fs.openSync(logFile, 'w'), fs.openSync(logFile, 'a')],
   });
@@ -98,13 +100,13 @@ const check = (name, ok, detail) => {
   page.on('console', m => { if (m.type() === 'error' && !/favicon|404 \(Not Found\)/.test(m.text())) errors.push(m.text().slice(0, 140)); });
 
   await page.goto(BASE + '/app#/login', { waitUntil: 'networkidle2' });
-  const registered = await page.evaluate(async () => {
+  const registered = await page.evaluate(async (setupCode) => {
     const r = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'smoke' + Date.now() + '@x.test', password: 'Passw0rd123' }) });
+      body: JSON.stringify({ email: 'smoke' + Date.now() + '@x.test', password: 'Passw0rd123', setup_code: setupCode }) });
     const d = await r.json();
     if (d.token) localStorage.setItem('token', d.token);
     return !!d.token;
-  });
+  }, SETUP_CODE);
   check('an account can be created', registered);
 
   // ---- 3.0 first run: a new signup is GUIDED, and skipping is remembered by the account ----------
