@@ -2458,6 +2458,54 @@ function mediaFailureSkip(el, label, src, mayAdvance = true) {
   console.error("[media] ".concat(label, " failed (").concat(detail, ") src=").concat(src));
   if (mayAdvance) scheduleAdvance(nextItem, 3e3);
 }
+const VIDEO_STALL_POLL_MS = 5e3;
+const VIDEO_STALL_FLOOR_MS = 3e4;
+const VIDEO_STALL_CAP_MS = 12e4;
+const VIDEO_STARTUP_FLOOR_MS = 6e4;
+function videoStallLimitMs(video, item, started) {
+  const d = Number(video && video.duration);
+  let ms = isFinite(d) && d > 0 ? d * 1e3 : (Number(item && item.duration_sec) || 0) * 1e3;
+  ms = Math.min(VIDEO_STALL_CAP_MS, Math.max(VIDEO_STALL_FLOOR_MS, ms));
+  return started ? ms : Math.max(ms, VIDEO_STARTUP_FLOOR_MS);
+}
+function videoDeliberatelyHeld(video) {
+  return !!(typeof screenIsOff !== "undefined" && screenIsOff || typeof talkDucking !== "undefined" && talkDucking || typeof shareDucking !== "undefined" && shareDucking || video && video.paused && video.__stUserPaused || typeof document !== "undefined" && document.hidden);
+}
+function armVideoStallWatchdog(video, item, src, isCurrent) {
+  let lastT = Number(video.currentTime) || 0, maxRs = -1, maxBuf = -1, started = false, quietSince = Date.now();
+  const bufferedEnd = () => {
+    try {
+      const b = video.buffered;
+      return b && b.length ? b.end(b.length - 1) : 0;
+    } catch (e) {
+      return 0;
+    }
+  };
+  const timer = setInterval(() => {
+    if (video.__stFailed || video.ended || !isCurrent()) {
+      clearInterval(timer);
+      return;
+    }
+    const now = Date.now();
+    const t = Number(video.currentTime) || 0;
+    const rs = Number(video.readyState) || 0;
+    const buf = bufferedEnd();
+    const moved = t !== lastT;
+    if (moved) started = true;
+    if (moved || rs > maxRs || buf > maxBuf || videoDeliberatelyHeld(video)) quietSince = now;
+    lastT = t;
+    if (rs > maxRs) maxRs = rs;
+    if (buf > maxBuf) maxBuf = buf;
+    const limit = videoStallLimitMs(video, item, started);
+    if (now - quietSince < limit) return;
+    clearInterval(timer);
+    if (video.__stFailed) return;
+    video.__stFailed = true;
+    console.error("[media] video stalled (no progress for ".concat(Math.round((now - quietSince) / 1e3), "s, ") + "".concat(started ? "after it started" : "never started", "; readyState=").concat(rs, " networkState=").concat(video.networkState, " ") + "currentTime=".concat(t.toFixed(1), ") src=").concat(src));
+    scheduleAdvance(nextItem, 0);
+  }, VIDEO_STALL_POLL_MS);
+  return timer;
+}
 const UNKNOWN_ITEM_HOLD_MS = 15e3;
 function isRenderableItem(item) {
   return !!(item && (item.widget_id || item.mime_type === BUNDLE_MIME || item.mime_type === "video/youtube" || typeof item.mime_type === "string" && (item.mime_type.startsWith("video/") || item.mime_type.startsWith("image/") || item.mime_type.startsWith("audio/"))));
@@ -4480,7 +4528,13 @@ function connect(serverUrl) {
       case "KEYCODE_DPAD_CENTER":
       case "KEYCODE_ENTER":
         if (video) {
-          video.paused ? video.play() : video.pause();
+          if (video.paused) {
+            video.__stUserPaused = false;
+            video.play();
+          } else {
+            video.__stUserPaused = true;
+            video.pause();
+          }
         }
         break;
       case "KEYCODE_VOLUME_UP":
@@ -7856,6 +7910,10 @@ function wireSoloVideoPlayback(video, item, src, opts) {
       });
     }
   }, 2e3);
+  if (o.mayAdvance && typeof armVideoStallWatchdog === "function" && typeof renderSeq !== "undefined") {
+    const seq = renderSeq;
+    armVideoStallWatchdog(video, item, src, () => renderSeq === seq && !!video.getAttribute("src") && (typeof document === "undefined" || document.contains(video)));
+  }
 }
 function audioCard(item) {
   const card = document.createElement("div");

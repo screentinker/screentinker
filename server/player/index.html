@@ -2548,6 +2548,73 @@
       console.error(`[media] ${label} failed (${detail}) src=${src}`);
       if (mayAdvance) scheduleAdvance(nextItem, 3000);  // skip the broken item; hold the prior frame
     }
+    /*
+     * qa-tv-1: a full-screen video that never starts, or stops moving, must not freeze the screen.
+     *
+     * A solo video advanced only on 'ended' or 'error'. A decoder that wedges WITHOUT raising a
+     * MediaError (seen on webOS 4.0: readyState 0, networkState 1, currentTime 0, error null, for
+     * ever) raised neither, so the screen stayed black until a playlist change. Zones never had
+     * this (their timer advances), only the full-screen path.
+     *
+     * The guard watches for PROGRESS, not for a deadline, so a long clip that plays is never cut:
+     * any movement of currentTime, a new high in readyState or more bytes buffered resets it. Only
+     * a stretch with none of those, longer than the limit, counts as a stall:
+     *   - the clip's own length (video.duration, else duration_sec), floored at 30 s (a short clip
+     *     stuck for 30 s is stuck) and capped at 2 minutes (a 2-hour film rebuffering longer than
+     *     that is not coming back);
+     *   - before the first frame has ever moved, at least 60 s, so a slow first load over a weak
+     *     link is not cut off (and every readyState step or buffered byte still resets the clock).
+     * A deliberate hold is not a stall: screen off, talk/share ducking, a remote-key pause, a
+     * hidden page. A stall is reported like an error (console.error, which the live debug log
+     * carries) and skips the item once, through the same once-guard as mediaFailureSkip.
+     */
+    const VIDEO_STALL_POLL_MS = 5000;
+    const VIDEO_STALL_FLOOR_MS = 30000;
+    const VIDEO_STALL_CAP_MS = 120000;
+    const VIDEO_STARTUP_FLOOR_MS = 60000;
+    function videoStallLimitMs(video, item, started) {
+      const d = Number(video && video.duration);
+      let ms = (isFinite(d) && d > 0) ? d * 1000 : (Number(item && item.duration_sec) || 0) * 1000;
+      ms = Math.min(VIDEO_STALL_CAP_MS, Math.max(VIDEO_STALL_FLOOR_MS, ms));
+      return started ? ms : Math.max(ms, VIDEO_STARTUP_FLOOR_MS);
+    }
+    function videoDeliberatelyHeld(video) {
+      return !!((typeof screenIsOff !== 'undefined' && screenIsOff)
+        || (typeof talkDucking !== 'undefined' && talkDucking)
+        || (typeof shareDucking !== 'undefined' && shareDucking)
+        || (video && video.paused && video.__stUserPaused)
+        || (typeof document !== 'undefined' && document.hidden));
+    }
+    // isCurrent(): false once the element is no longer the item on screen (torn down, superseded).
+    function armVideoStallWatchdog(video, item, src, isCurrent) {
+      let lastT = Number(video.currentTime) || 0, maxRs = -1, maxBuf = -1, started = false, quietSince = Date.now();
+      const bufferedEnd = () => {
+        try { const b = video.buffered; return (b && b.length) ? b.end(b.length - 1) : 0; } catch (e) { return 0; }
+      };
+      const timer = setInterval(() => {
+        if (video.__stFailed || video.ended || !isCurrent()) { clearInterval(timer); return; }
+        const now = Date.now();
+        const t = Number(video.currentTime) || 0;
+        const rs = Number(video.readyState) || 0;
+        const buf = bufferedEnd();
+        const moved = t !== lastT;
+        if (moved) started = true;
+        if (moved || rs > maxRs || buf > maxBuf || videoDeliberatelyHeld(video)) quietSince = now;
+        lastT = t;
+        if (rs > maxRs) maxRs = rs;
+        if (buf > maxBuf) maxBuf = buf;
+        const limit = videoStallLimitMs(video, item, started);
+        if (now - quietSince < limit) return;
+        clearInterval(timer);
+        if (video.__stFailed) return;
+        video.__stFailed = true;
+        console.error(`[media] video stalled (no progress for ${Math.round((now - quietSince) / 1000)}s, `
+          + `${started ? 'after it started' : 'never started'}; readyState=${rs} networkState=${video.networkState} `
+          + `currentTime=${t.toFixed(1)}) src=${src}`);
+        scheduleAdvance(nextItem, 0);
+      }, VIDEO_STALL_POLL_MS);
+      return timer;
+    }
     // Buffered widget swap (#directory-board black-cycle): build the next widget iframe
     // behind the current content and reveal it only on 'load', so a widget reload never
     // blanks the screen. WIDGET_SWAP_TIMEOUT_MS reveals anyway if 'load' never fires (a
@@ -4964,7 +5031,7 @@
           case 'KEYCODE_DPAD_CENTER':
           case 'KEYCODE_ENTER':
             // Toggle play/pause
-            if (video) { video.paused ? video.play() : video.pause(); }
+            if (video) { if (video.paused) { video.__stUserPaused = false; video.play(); } else { video.__stUserPaused = true; video.pause(); } }   // a remote pause is not a stall (qa-tv-1)
             break;
           case 'KEYCODE_VOLUME_UP':
             // Wall followers ignore volume changes — they stay silent.
@@ -9207,6 +9274,14 @@
       });
       // Fallback: force play if not started after 2s
       setTimeout(() => { if (video.paused) { video.muted = true; video.play().catch(() => {}); } }, 2000);
+      // qa-tv-1: a clip that never starts or stops moving skips instead of freezing the screen. Only
+      // where this element drives the advance (a follower is moved on by its leader). typeof: the
+      // playback tests extract this function without the rest of the player.
+      if (o.mayAdvance && typeof armVideoStallWatchdog === 'function' && typeof renderSeq !== 'undefined') {
+        const seq = renderSeq;
+        armVideoStallWatchdog(video, item, src, () => renderSeq === seq && !!video.getAttribute('src')
+          && (typeof document === 'undefined' || document.contains(video)));
+      }
     }
 
     // ==================== IPTV / live HLS ====================
