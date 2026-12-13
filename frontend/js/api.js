@@ -499,9 +499,11 @@ export const api = {
   clearPip: (id, pipId) => request('/pip/clear', { method: 'POST', body: JSON.stringify({ device_id: id, pip_id: pipId || undefined }) }),
 
   // Provisioning
-  pairDevice: (pairing_code, name) => request('/provision/pair', {
+  // opts.replaces_device_id: take the place of an imported screen waiting for a player (QA verify-2).
+  pairDevice: (pairing_code, name, opts) => request('/provision/pair', {
     method: 'POST',
-    body: JSON.stringify({ pairing_code, name, browser_timezone: browserTimezone() })
+    body: JSON.stringify({ pairing_code, name, browser_timezone: browserTimezone(),
+      ...(opts && opts.replaces_device_id ? { replaces_device_id: opts.replaces_device_id } : {}) })
   }),
 
   // Content

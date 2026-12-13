@@ -38,6 +38,15 @@ function seenGone(edge) {
   return !(edge.last_sync_at && edge.last_sync_at > at);
 }
 
+/**
+ * True while at least one socket for the edge is open on this node (verify-1). Pairing asks this to
+ * tell a genuine clone (the same identity on a second, LIVE link) from a child re-linking after its
+ * old link went away.
+ */
+function isOpen(edgeId) {
+  return !!edgeId && (open.get(edgeId) || 0) > 0;
+}
+
 function _reset() { open.clear(); gone.clear(); }
 
-module.exports = { socketUp, socketDown, seenGone, _reset };
+module.exports = { socketUp, socketDown, seenGone, isOpen, _reset };

@@ -2260,6 +2260,21 @@ function eventTimeMs(data, ctx) {
   return Date.now();
 }
 
+/*
+ * device:playback-state as relayed to the dashboard, stamped with the authenticated id. content_name
+ * (QA hands4-1: the native player names what it shows, and the Screens card reads it) is the one
+ * text field a dashboard renders from it, so it is bounded to a short string here; any other type
+ * is dropped. The card writes it with textContent.
+ */
+function playbackStateFor(deviceId, data) {
+  const out = { ...(data && typeof data === 'object' ? data : {}), device_id: deviceId };
+  if ('content_name' in out) {
+    if (typeof out.content_name === 'string' && out.content_name.trim()) out.content_name = out.content_name.trim().slice(0, 200);
+    else delete out.content_name;
+  }
+  return out;
+}
+
 const EVENT_APPLIERS = Object.freeze({
   'info'(deviceId, data, ctx) {
     const di = data && data.device_info;
@@ -2498,8 +2513,7 @@ const EVENT_APPLIERS = Object.freeze({
     // verbatim, so a device could report progress attributed to a different screen in the same
     // workspace and the dashboard would believe it. Every other relay here stamps the
     // authenticated id; this one now matches.
-    emitToDeviceWorkspace(_dashboardNsRef, deviceId, 'dashboard:playback-state',
-      { ...(data || {}), device_id: deviceId });
+    emitToDeviceWorkspace(_dashboardNsRef, deviceId, 'dashboard:playback-state', playbackStateFor(deviceId, data));
   },
 
   'log'(deviceId, data, ctx) {
@@ -4157,7 +4171,7 @@ module.exports = function setupDeviceSocket(io) {
         }
         return;
       }
-      if (kind === 'playback-state') return emitToDeviceWorkspace(dashboardNs, deviceId, 'dashboard:playback-state', { ...(data || {}), device_id: deviceId });
+      if (kind === 'playback-state') return emitToDeviceWorkspace(dashboardNs, deviceId, 'dashboard:playback-state', playbackStateFor(deviceId, data));
       if (kind === 'content-ack') return emitToDeviceWorkspace(dashboardNs, deviceId, 'dashboard:content-ack', { device_id: deviceId, content_id: data && data.content_id, status: data && data.status });
       if (kind === 'shell-result') return emitToShellUsers(dashboardNs, deviceId, 'dashboard:shell-result', { device_id: deviceId, cmd: String((data && data.cmd) || '').slice(0, 500), output: String((data && data.output) || '').slice(0, 8000), exit: data && data.exit });
       if (kind === 'log') return emitToShellUsers(dashboardNs, deviceId, 'dashboard:device-log', { device_id: deviceId, tag: String((data && data.tag) || '').slice(0, 64), level: String((data && data.level) || 'd').slice(0, 8), message: String((data && data.message) || '').slice(0, 2000), ts: Date.now() });
@@ -4528,6 +4542,7 @@ module.exports.validateDeviceToken = validateDeviceToken;
 module.exports.__applyHardwareIdentity = applyHardwareIdentity;
 module.exports.__applyDeviceInfo = applyDeviceInfo;
 module.exports.__applyCapabilities = applyCapabilities;   // tests: the capability + missing-codec report
+module.exports.__playbackStateFor = playbackStateFor;   // tests: QA hands4-1
 module.exports.__hasPendingOffline = (deviceId) => pendingOfflines.has(deviceId);
 module.exports.__asInteractiveSlides = asInteractiveSlides;   // tests: with an origin of their choosing
 module.exports.__refreshWidgetRevs = refreshWidgetRevs;

@@ -751,12 +751,15 @@ export async function render(container) {
             const imported = Object.entries(result.stats).filter(([k,v]) => v > 0 && k !== 'files_restored').map(([k,v]) => `${v} ${k}`).join(', ');
             statusEl.style.color = 'var(--success)';
             let html = t('settings.import.complete', { imported });
+            // QA verify-2: imported screens wait for a player. There is no code to type on a player
+            // (every player makes its own); a new player takes one's place from Add screen.
             if (result.device_pairings?.length) {
-              html += `<br><br><strong>${t('settings.import.pairing_codes_title')}</strong><br><table style="margin-top:8px;font-size:12px;border-collapse:collapse">` +
-                result.device_pairings.map(d => `<tr><td style="padding:4px 12px 4px 0">${esc(d.name)}</td><td style="font-family:monospace;font-weight:700;font-size:14px;letter-spacing:2px">${esc(d.pairing_code)}</td></tr>`).join('') +
-                `</table><br>${t('settings.import.pairing_codes_hint')}`;
+              html += `<br><br><strong>${esc(t('settings.import.pairing_codes_title'))}</strong><ul style="margin:8px 0;font-size:12px">` +
+                result.device_pairings.map(d => `<li>${esc(d.name)}</li>`).join('') +
+                `</ul>${esc(t('settings.import.pairing_codes_hint'))}`;
             }
-            html += `<br><br>${(result.notes || []).map(n => '&bull; ' + n).join('<br>')}`;
+            // The notes quote the file (schedule titles), so they are text.
+            html += `<br><br>${(result.notes || []).map(n => '&bull; ' + esc(n)).join('<br>')}`;
             statusEl.innerHTML = html;
             showToast(t('settings.toast.import_success'), 'success');
           } else {

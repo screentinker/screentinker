@@ -4409,6 +4409,24 @@ try {
 } catch (e) { console.warn(`[migrate] schedule time normalisation deferred: ${e && e.message}`); }
 
 /*
+ * QA verify-2: a screen a workspace import created used to hold a pairing code that no player could
+ * be told, and a player that generated the same code was refused at register on the UNIQUE index,
+ * for ever. Those screens are now paired by taking their place (lib/import-adopt.js), so the code is
+ * released. Only rows no player ever registered on (no token, never seen) in a workspace; a
+ * player's own unclaimed row (no workspace) keeps its code. Runs once.
+ */
+try {
+  const ID = 'release_import_placeholder_codes_v1';
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) {
+    const n = db.prepare(`UPDATE devices SET pairing_code = NULL
+      WHERE status = 'provisioning' AND workspace_id IS NOT NULL AND device_token IS NULL
+        AND last_heartbeat IS NULL AND pairing_code IS NOT NULL`).run().changes;
+    db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(ID);
+    if (n > 0) console.log(`[migrate] devices: released the pairing code of ${n} imported screen(s) waiting for a player`);
+  }
+} catch (e) { console.warn(`[migrate] import placeholder codes deferred: ${e && e.message}`); }
+
+/*
  * Audience buckets: `segment` and `observed_ms` (docs/audience-counting.md, lib/audience.js).
  * A player restarting its counter inside a minute sends a second, partial bucket for that minute
  * under a new segment number, so the uniqueness key gains `segment` — and SQLite cannot alter a

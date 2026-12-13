@@ -235,7 +235,7 @@ def test_app_snapshot_states():
     assert snap(fake(connected=False, last=("disconnected", "x")))["state"] == "offline"
     assert snap(fake(connected=False, last=None))["state"] == "starting"
     assert snap(fake(last=("unpaired", "x")))["state"] == "unpaired"
-    assert snap(fake(mode="zones"))["playing"] == "multi-zone layout"
+    assert snap(fake(mode="zones"))["playing"] == "Multi-zone layout"
     assert snap(fake(on=False))["playing"] == ""
 
 
