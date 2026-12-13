@@ -78,6 +78,13 @@ function keysFor({ userId, ip } = {}) {
   return keys;
 }
 const isLockedAny = (keys, now = Date.now()) => keys.some((k) => isLocked(k, now));
+// Seconds left on the longest lockout armed for any of the keys, 0 when none is (QA verify6-2: a
+// refusal says how long the wait really is).
+function lockedForSec(keys, now = Date.now()) {
+  let until = 0;
+  for (const k of keys) { const rec = failures.get(k); if (rec && rec.lockedUntil > until) until = rec.lockedUntil; }
+  return until > now ? Math.ceil((until - now) / 1000) : 0;
+}
 const recordFailureAll = (keys, now = Date.now()) => keys.forEach((k) => recordFailure(k, now));
 const noteSuccessAll = (keys) => keys.forEach((k) => noteSuccess(k));
 
@@ -99,4 +106,4 @@ function isCodeExpired(lastSeenSec, now = Date.now()) {
 const CODE_EXPIRED_MESSAGE = 'Pairing code expired - this screen has not been online for over 15 minutes. '
   + 'Make sure it is on and connected to the internet, then type the code again';
 
-module.exports = { isLocked, recordFailure, reset, noteSuccess, keysFor, netKey, isLockedAny, recordFailureAll, noteSuccessAll, isCodeExpired, MAX_FAILS, LOCKOUT_MS, PAIRING_TTL_SEC, CODE_EXPIRED_MESSAGE };
+module.exports = { isLocked, recordFailure, reset, noteSuccess, keysFor, netKey, isLockedAny, lockedForSec, recordFailureAll, noteSuccessAll, isCodeExpired, MAX_FAILS, LOCKOUT_MS, PAIRING_TTL_SEC, CODE_EXPIRED_MESSAGE };
