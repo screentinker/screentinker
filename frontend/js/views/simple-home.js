@@ -23,7 +23,8 @@
  * Values from the server reach the page through esc() or textContent only.
  */
 import { api } from '../api.js';
-import { t, tn } from '../i18n.js';
+import { t, tn, getLanguage } from '../i18n.js';
+import { openLanguageDialog, languageButtonHtml, languageButtonEl } from '../components/language-menu.js';
 import { esc, screenshotUrl, hydrateAuthImages } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { setUiMode } from '../components/ui-mode.js';
@@ -74,6 +75,7 @@ export function shell(container, inner) {
           <button type="button" role="radio" aria-checked="true" data-simple-mode="simple">${esc(t('nav.view_simple'))}</button>
           <button type="button" role="radio" aria-checked="false" data-simple-mode="advanced">${esc(t('nav.view_advanced'))}</button>
         </div>
+        ${languageButtonHtml('simpleLangBtn')}
         <details class="simple-account">
           <summary>${esc(u.name || u.email || '')}</summary>
           <div class="simple-account-menu">
@@ -99,6 +101,7 @@ export function shell(container, inner) {
   // Member groups (lib/hidden-pages.js): no tile or menu entry for a page this person has hidden.
   pruneHiddenLinks(container, u);
   container.querySelector('[data-simple-mode="advanced"]').addEventListener('click', () => setUiMode('advanced'));
+  container.querySelector('#simpleLangBtn').addEventListener('click', () => openLanguageDialog({ returnFocusTo: 'simpleLangBtn' }));
   container.querySelectorAll('[data-outside]').forEach((b) => b.addEventListener('click', () => openOutsideApp(b.dataset.outside)));
   container.querySelector('[data-change-server]')?.addEventListener('click', () => window.STManager.changeServer());
   container.querySelectorAll('[data-switch-ws]').forEach((b) => b.addEventListener('click', async () => {
@@ -1374,19 +1377,27 @@ function renderHelp(container) {
  * top bar of their own).
  */
 export function mountBackBar() {
-  if (document.getElementById('simpleBackBar')) return;
+  // Drawn again after a language switch, so its words follow the new language.
+  const old = document.getElementById('simpleBackBar');
+  if (old && old.dataset.lang === getLanguage()) return;
+  old?.remove();
   const app = document.getElementById('app');
   if (!app || !app.parentNode) return;
   const bar = document.createElement('div');
   bar.id = 'simpleBackBar';
   bar.className = 'simple-backbar';
+  bar.dataset.lang = getLanguage();
   bar.innerHTML = `
     <a href="#/" class="btn btn-secondary btn-sm">&larr; ${esc(t('simple.done.home'))}</a>
-    <div class="ui-mode-switch simple-switch" role="radiogroup" aria-label="${esc(t('simple.view_label'))}">
-      <button type="button" role="radio" aria-checked="true">${esc(t('nav.view_simple'))}</button>
-      <button type="button" role="radio" aria-checked="false" data-simple-mode="advanced">${esc(t('nav.view_advanced'))}</button>
+    <div class="simple-backbar-right">
+      <div class="ui-mode-switch simple-switch" role="radiogroup" aria-label="${esc(t('simple.view_label'))}">
+        <button type="button" role="radio" aria-checked="true">${esc(t('nav.view_simple'))}</button>
+        <button type="button" role="radio" aria-checked="false" data-simple-mode="advanced">${esc(t('nav.view_advanced'))}</button>
+      </div>
     </div>`;
+  bar.querySelector('.simple-backbar-right').appendChild(languageButtonEl('simpleBackLangBtn'));
   bar.querySelector('[data-simple-mode="advanced"]').addEventListener('click', () => setUiMode('advanced'));
+  bar.querySelector('#simpleBackLangBtn').addEventListener('click', () => openLanguageDialog({ returnFocusTo: 'simpleBackLangBtn' }));
   app.parentNode.insertBefore(bar, app);
 }
 

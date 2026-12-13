@@ -69,7 +69,32 @@ export function bindLanguagePicker(select, apply, { applyOnBlur = false } = {}) 
   if (applyOnBlur) select.addEventListener('blur', () => { if (byKeyboard && select.isConnected) commit(); });
 }
 
-export function openLanguageDialog() {
+/*
+ * The globe button that opens the dialog. Simple view has no sidebar, so its top bar (and the bar
+ * on its other pages) carries the same button with its own id (QA pass 5, journey f3): a new
+ * account starts in Simple and must find the language without switching to Advanced first.
+ */
+const GLOBE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20z"/>
+      </svg>`;
+export function languageButtonHtml(id) {
+  return `<button id="${esc(id)}" type="button" class="btn-icon" title="${esc(t('settings.language'))}" aria-label="${esc(t('settings.language'))}" style="flex-shrink:0">${GLOBE_SVG}</button>`;
+}
+
+/** The same button as an element, for a bar built with the DOM. */
+export function languageButtonEl(id) {
+  const b = document.createElement('button');
+  b.id = id;
+  b.type = 'button';
+  b.className = 'btn-icon';
+  b.title = t('settings.language');
+  b.setAttribute('aria-label', t('settings.language'));
+  b.style.flexShrink = '0';
+  b.innerHTML = GLOBE_SVG;
+  return b;
+}
+
+export function openLanguageDialog({ returnFocusTo = 'langMenuBtn' } = {}) {
   const current = getLanguage();
   const dlg = openDialog({
     title: t('settings.language'),
@@ -87,7 +112,7 @@ export function openLanguageDialog() {
   const select = dlg.body.querySelector('#langMenuSelect');
   const apply = (lang) => {
     // setLanguage redraws the sidebar, so the button that opened the dialog is a new one.
-    refocusAfterRedraw('langMenuBtn');
+    refocusAfterRedraw(returnFocusTo);
     dlg.close();
     applyLanguage(lang);
   };
