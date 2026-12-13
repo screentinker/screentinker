@@ -4565,7 +4565,8 @@ components:
       type: object
       description: >-
         One event. Further fields depend on the event type (device_id, device_name, status; feed_name,
-        alert_id, headline, severity; resource_type, resource_id, name; playlist_id, playlist_name).
+        alert_id, alert_event, headline, severity; resource_type, resource_id, name; playlist_id,
+        playlist_name). The fixed fields (id, event, occurred_at, workspace_id) are never replaced by them.
       additionalProperties: true
       properties:
         id:
@@ -4573,6 +4574,21 @@ components:
           description: Stable; deduplicate on it. "0" for a sample.
         event:
           type: string
+          description: >-
+            The event type, the same as the subscription's or the `event` query parameter
+            (emergency_raised, emergency_cleared, ...).
+          enum:
+            - device_offline
+            - device_online
+            - emergency_raised
+            - emergency_cleared
+            - content_approved
+            - playlist_published
+        alert_event:
+          type: string
+          description: >-
+            Emergency events only: the alert's own event name ("Fire alarm", or "Emergency" when none was
+            given).
         occurred_at:
           type: string
           format: date-time
@@ -17475,9 +17491,10 @@ paths:
                 $ref: '#/components/schemas/Trigger'
         '400':
           description: >-
-            Validation failed: an unusable or duplicate token, an unpublished, empty or unpinnable target
-            playlist, a geometry field, an out-of-range number, or an assignment naming a device or group
-            outside this workspace. The message says which.
+            Validation failed: an unusable or duplicate token (or one equal to a screen's clear-all code
+            in this workspace), an unpublished, empty or unpinnable target playlist, a geometry field, an
+            out-of-range number, or an assignment naming a device or group outside this workspace. The
+            message says which, and nothing is saved.
           content:
             application/json:
               schema:
@@ -17544,7 +17561,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Trigger'
         '400':
-          description: Validation failed; the message says which rule.
+          description: >-
+            Validation failed; the message says which rule (the same rules as create). Everything is
+            checked before anything is written, so a 400 changes nothing: not the fields, not the
+            assignments.
           content:
             application/json:
               schema:
@@ -19060,8 +19080,9 @@ paths:
                 $ref: '#/components/schemas/ZapierActionResult'
         '400':
           description: >-
-            Not a Table data source in this workspace, invalid mode, upsert without key_column, or rows that
-            are not JSON.
+            Not a Table data source in this workspace, invalid mode, upsert without key_column, rows that
+            are not JSON, or no rows: rows missing or not a list, or no row with a value for any of the
+            table's columns. The table is not changed.
           content:
             application/json:
               schema:
@@ -19316,7 +19337,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: op is clear and the trigger has no clear code, or MESH_REPLICATED.
+          description: >-
+            op is clear and the trigger has no clear code, the trigger is switched off ("That trigger is
+            switched off."), or MESH_REPLICATED.
           content:
             application/json:
               schema:
@@ -19504,7 +19527,9 @@ paths:
                   type: string
                   format: uri
                   maxLength: 2000
-                  description: https only, no user name or password. `hookUrl` is accepted as an alias.
+                  description: >-
+                    https only, no user name or password, on a public address. `hookUrl` is accepted as an
+                    alias.
       responses:
         '201':
           description: Subscribed.
@@ -19521,7 +19546,10 @@ paths:
                     type: string
                     description: Returned only here.
         '400':
-          description: Invalid event or target URL.
+          description: >-
+            Invalid event or target URL. A target on a loopback, private or cloud metadata address (as
+            the URL says, or as its name resolves) is refused here with the SSRF guard's reason, e.g.
+            "target_url is not allowed (blocked-ip:169.254.169.254)".
           content:
             application/json:
               schema:
