@@ -404,6 +404,22 @@ function noteLimitHit(req, code, extra) {
 }
 
 // Check if user can add more devices
+/*
+ * QA verify-2: pairing a player INTO an imported screen waiting for one (POST /api/provision/pair
+ * with replaces_device_id) adds no screen: the waiting row, which is already counted, is deleted in
+ * the same transaction. Without this a plan exactly full of imported screens could pair none of them.
+ * Only a waiting row this subject's count includes is netted out.
+ */
+function replacesCountedWaitingScreen(req, subject) {
+  const id = req.body && req.body.replaces_device_id;
+  if (!id || typeof id !== 'string') return false;
+  const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
+  if (!d || d.workspace_id !== req.workspaceId || !require('../lib/import-adopt').isWaitingForPlayer(d)) return false;
+  if (subject.scope !== 'org') return d.user_id === subject.userId;
+  const w = db.prepare('SELECT organization_id FROM workspaces WHERE id = ?').get(d.workspace_id);
+  return !!w && w.organization_id === subject.orgId;
+}
+
 function checkDeviceLimit(req, res, next) {
   const subject = limitSubject(req.user.id, req.workspaceId);
   const plan = subjectPlan(subject);
@@ -428,7 +444,7 @@ function checkDeviceLimit(req, res, next) {
   if (plan.max_devices === -1) return next();
 
   const deviceCount = subjectDeviceCount(subject);
-  if (deviceCount >= plan.max_devices) {
+  if (deviceCount - (replacesCountedWaitingScreen(req, subject) ? 1 : 0) >= plan.max_devices) {
     noteLimitHit(req, 'DEVICE_LIMIT', { limit: plan.max_devices, plan: plan.plan_name });
     return res.status(403).json({
       error: `Device limit reached (${plan.max_devices} on ${plan.plan_display_name} plan).${require('../config').selfHosted ? ' An administrator can raise it under Admin, Plans.' : ' Upgrade to add more.'}`,

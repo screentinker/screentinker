@@ -206,3 +206,24 @@ test('verify-2: the boot migration releases imported codes and only those', () =
   const row = db.prepare("SELECT 1 FROM schema_migrations WHERE id = 'release_import_placeholder_codes_v1'").get();
   assert.ok(row, 'recorded, so it runs once');
 });
+
+test('verify-2: a plan exactly full of imported screens can still pair a player into each of them', async () => {
+  const b = await register();
+  db.prepare("INSERT OR IGNORE INTO plans (id, name, display_name, max_devices, max_storage_mb) VALUES ('one-qa4adopt', 'one', 'One', 1, -1)").run();
+  db.prepare("UPDATE users SET plan_id = 'one-qa4adopt' WHERE id = ?").run(b.userId);
+  const waiting = crypto.randomUUID();
+  db.prepare(`INSERT INTO devices (id, user_id, workspace_id, name, status, created_at)
+              VALUES (?, ?, ?, 'ONLY', 'provisioning', strftime('%s','now'))`).run(waiting, b.userId, b.wsId);
+  const xff = { 'X-Forwarded-For': '203.0.113.' + crypto.randomInt(1, 255) };
+  const code = String(crypto.randomInt(100000, 1000000));
+  const player = startPlayer(code);
+  try {
+    assert.ok(await until(() => player.got.registered));
+    const plain = await call(b.token, 'POST', '/api/provision/pair', { pairing_code: code }, xff);
+    assert.equal(plain.status, 403, 'a second screen does not fit');
+    assert.equal(plain.body.code, 'DEVICE_LIMIT');
+    const pr = await call(b.token, 'POST', '/api/provision/pair', { pairing_code: code, replaces_device_id: waiting }, xff);
+    assert.equal(pr.status, 200, JSON.stringify(pr.body));
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM devices WHERE user_id = ?').get(b.userId).n, 1, 'still one screen');
+  } finally { player.sock.close(); }
+});
