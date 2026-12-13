@@ -218,7 +218,7 @@
             <li>Broadcast view (live mixer)</li>
             <li>Contract and invoice billing</li>
           </ul>
-          <button type="button" class="btn btn-primary" onclick="openContactModal()">Talk to us about enterprise</button>
+          <button type="button" class="btn btn-primary" data-contact="open">Talk to us about enterprise</button>
         </div>
         <div class="selfhost-card">
           <h3>Or run it yourself, free</h3>
@@ -328,7 +328,7 @@
     <div class="modal" role="dialog" aria-labelledby="contactModalTitle" aria-modal="true">
       <div class="modal-header">
         <h3 id="contactModalTitle">Enterprise Inquiry</h3>
-        <button type="button" class="modal-close" onclick="closeContactModal()" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close" data-contact="close" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <p class="modal-description">Enterprise agreements cover our hosted cloud or your own servers on-prem, with support either way. Tell us about your deployment and we'll get back to you within one business day.</p>
@@ -365,8 +365,8 @@
         </form>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-outline" onclick="closeContactModal()">Cancel</button>
-        <button type="button" class="btn btn-primary" id="contactSubmitBtn" onclick="submitContactForm()">Send</button>
+        <button type="button" class="btn btn-outline" data-contact="close">Cancel</button>
+        <button type="button" class="btn btn-primary" id="contactSubmitBtn" data-contact="submit">Send</button>
       </div>
     </div>
   </div>

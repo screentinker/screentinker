@@ -63,7 +63,15 @@ test('calendar: a picked schedule Color fills the block; the default keeps the s
   assert.equal(ctx.ownColorOf({ color: '#3B82F6' }), null, 'the default Color is not a choice');
   assert.equal(ctx.ownColorOf({ color: '#3b82f6' }), null, 'case-insensitive');
   assert.equal(ctx.ownColorOf({}), null);
-  assert.match(src, /const colorOf = \(ev\) => ownColorOf\(ev\) \|\| targetColorOf\(ev\);/);
+  assert.match(src, /const colorOf = \(ev\) => safeColor\(ownColorOf\(ev\) \|\| targetColorOf\(ev\)\);/);
+  // Every colour lands in a style="" attribute: only a hex colour gets through.
+  const safe = src.match(/const safeColor = [^\n]+;/);
+  assert.ok(safe, 'safeColor is defined');
+  vm.runInNewContext(safe[0] + '\nthis.safeColor = safeColor;', ctx);
+  assert.equal(ctx.safeColor('#F59E0B'), '#F59E0B');
+  assert.equal(ctx.safeColor('#abc'), '#abc');
+  assert.equal(ctx.safeColor('red;position:fixed" onmouseover="x()'), def[1]);
+  assert.equal(ctx.safeColor(null), def[1]);
 });
 
 test('playlist editor: the item name column cannot be squeezed to nothing', () => {

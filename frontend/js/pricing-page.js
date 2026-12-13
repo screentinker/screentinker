@@ -214,9 +214,9 @@
       .catch(() => {});
 
 
-    // Contact modal: open/close, submit, validation. Functions are attached
-    // to window so the inline onclick handlers on the Contact Us button (in
-    // the dynamically-rendered pricing card) can find them.
+    // Contact modal: open/close, submit, validation. The buttons carry data-contact="open|close|submit"
+    // and one delegated listener below runs them (no inline handlers: script-src-attr is 'none').
+    // Still on window, for anything that calls them directly.
     window.openContactModal = function() {
       document.getElementById('contactModal').style.display = 'flex';
       setTimeout(() => document.querySelector('#contactForm input[name="name"]')?.focus(), 50);
@@ -276,6 +276,14 @@
         btn.disabled = false;
       }
     };
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-contact]');
+      if (!b) return;
+      const act = b.dataset.contact;
+      if (act === 'open') window.openContactModal();
+      else if (act === 'close') window.closeContactModal();
+      else if (act === 'submit') window.submitContactForm();
+    });
     // Close on background click + Escape
     document.getElementById('contactModal').addEventListener('click', e => {
       if (e.target.id === 'contactModal') window.closeContactModal();

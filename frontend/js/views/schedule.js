@@ -308,7 +308,7 @@ export async function render(container) {
     <div class="modal-overlay" id="scheduleModal" style="display:none">
       <div class="modal" style="width:480px">
         <div class="modal-header"><h3 id="schedModalTitle">${t('schedule.add_schedule')}</h3>
-          <button class="btn-icon" onclick="document.getElementById('scheduleModal').style.display='none'" aria-label="${t('common.close')}">
+          <button class="btn-icon" data-close-modal="scheduleModal" aria-label="${t('common.close')}">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
@@ -403,7 +403,7 @@ export async function render(container) {
         <div class="modal-footer" style="display:flex;justify-content:space-between;gap:8px">
           <button class="btn btn-danger" id="deleteScheduleBtn" ${canWrite() ? '' : 'hidden'} style="display:none">${t('common.delete')}</button>
           <div style="display:flex;gap:8px;margin-left:auto">
-            <button class="btn btn-secondary" onclick="document.getElementById('scheduleModal').style.display='none'">${t('common.cancel')}</button>
+            <button class="btn btn-secondary" data-close-modal="scheduleModal">${t('common.cancel')}</button>
             <button class="btn btn-primary" id="saveScheduleBtn" ${canWrite() ? '' : 'hidden'}>${t('common.save')}</button>
           </div>
         </div>
@@ -424,6 +424,9 @@ export async function render(container) {
       </div>
     </div>
   `;
+  container.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => {
+    document.getElementById(b.dataset.closeModal).style.display = 'none';
+  }));
 
   // ---------------------------------------------------------------- state
   let view = VIEWS.includes(readStored(VIEW_STORAGE_KEY, DEFAULT_VIEW)) ? readStored(VIEW_STORAGE_KEY, DEFAULT_VIEW) : DEFAULT_VIEW;

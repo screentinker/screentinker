@@ -6,7 +6,8 @@
 //  - a schedule's colour is a hex colour (#rgb / #rrggbb) on POST and PUT, anything else is a 400;
 //  - the embedded heartbeat stores the client address the server trusts (never a raw
 //    X-Forwarded-For), only when it is a valid IP, and only when the panel itself authenticated;
-//  - /webos and /tizen print the request's Host escaped.
+//  - /webos and /tizen print the request's Host escaped;
+//  - the dashboard CSP sent on the pages it covers has script-src-attr 'none'.
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -152,4 +153,14 @@ test('/webos and /tizen print the Host header escaped', async () => {
     assert.ok(!r.body.includes('<script>alert(1)'), p + ' reflected the Host header raw');
     assert.ok(r.body.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), p + ' still prints the address');
   }
+});
+
+test('pages under the dashboard CSP refuse inline event handlers; the landing page keeps its own', async () => {
+  for (const p of ['/pricing.html', '/guides/', '/app']) {
+    const r = await fetch(BASE + p);
+    const csp = r.headers.get('content-security-policy') || '';
+    assert.match(csp, /script-src-attr 'none'/, p + ': ' + csp);
+  }
+  const landing = await fetch(BASE + '/');
+  assert.equal(landing.headers.get('content-security-policy'), null, 'the landing page is exempt (inline script)');
 });

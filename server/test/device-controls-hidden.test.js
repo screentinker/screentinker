@@ -565,11 +565,11 @@ test('the two genuinely Android-only keys are not offered elsewhere', () => {
   for (const [name, dev] of [['brightsign', BRIGHTSIGN], ['tizen', TIZEN], ['web', WEB]]) {
     const html = render(dev);
     assert.ok(!html.includes('KEYCODE_APP_SWITCH'), `${name} must not offer Recents`);
-    assert.ok(!html.includes("_sendCmd('settings')"), `${name} must not offer Settings`);
+    assert.ok(!html.includes('data-remote-cmd="settings"'), `${name} must not offer Settings`);
   }
   const android = render({ ...ANDROID_FULL, tier: 2 });
   assert.ok(android.includes('KEYCODE_APP_SWITCH'), 'Android keeps Recents');
-  assert.ok(android.includes("_sendCmd('settings')"), 'Android keeps Settings');
+  assert.ok(android.includes('data-remote-cmd="settings"'), 'Android keeps Settings');
 });
 
 test('the keys that DO work off Android are still rendered everywhere', () => {
@@ -781,7 +781,7 @@ test('a Pi is never offered the Android-only bootstraps', () => {
   assert.equal(has(html, 'deviceOwnerBtn'), false, 'no device-owner QR');
   assert.equal(has(html, 'enableSystemCaptureBtn'), false, 'no MediaProjection');
   assert.equal(html.includes('KEYCODE_APP_SWITCH'), false, 'no Recents');
-  assert.equal(html.includes("_sendCmd('settings')"), false, 'no Android settings activity');
+  assert.equal(html.includes('data-remote-cmd="settings"'), false, 'no Android settings activity');
   // Even if a Pi build ever reported something in android_version.
   const odd = render({ ...PI, android_version: 'Linux 6.6.31' });
   assert.equal(has(odd, 'deviceOwnerBtn'), false);
@@ -872,7 +872,7 @@ test('a Windows player is never offered the Android-only bootstraps', () => {
     assert.equal(has(html, 'deviceOwnerBtn'), false, 'no device-owner QR');
     assert.equal(has(html, 'enableSystemCaptureBtn'), false, 'no MediaProjection');
     assert.equal(html.includes('KEYCODE_APP_SWITCH'), false, 'no Recents');
-    assert.equal(html.includes("_sendCmd('settings')"), false, 'no Android settings activity');
+    assert.equal(html.includes('data-remote-cmd="settings"'), false, 'no Android settings activity');
   }
   const style = padStyle(render(WIN));
   assert.ok(style && !style.includes('pointer-events:none'), 'the key pad is not locked behind a tier it cannot earn');

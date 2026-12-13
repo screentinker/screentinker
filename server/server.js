@@ -146,8 +146,10 @@ const helmet = require('helmet');
 // skip the CSP layer below via path-based opt-out.
 //
 // scriptSrc 'self' blocks <script> injection (the primary XSS vector) and external
-// JS. scriptSrcAttr 'unsafe-inline' allows existing onclick/onchange handlers on
-// dashboard buttons — TODO: refactor these to addEventListener and tighten further.
+// JS. scriptSrcAttr 'none' refuses every inline event handler attribute (onclick=,
+// onerror=, ...), so markup injected through a name or a device field cannot run script.
+// The pages under this policy bind their handlers with addEventListener; a test
+// (inline-handlers-under-dashboard-csp.test.js) fails if an inline handler comes back.
 // styleSrcAttr 'unsafe-inline' is required because the views use inline style="..."
 // attributes extensively for layout.
 const DASHBOARD_CSP = {
@@ -162,7 +164,7 @@ const DASHBOARD_CSP = {
     // not 'unsafe-eval' and does not admit eval()/new Function(). The worker and the .wasm files
     // are same-origin under /vendor/pdfjs/, so 'self' already covers loading them.
     scriptSrc: ["'self'", "'wasm-unsafe-eval'", 'https://static.cloudflareinsights.com'],
-    scriptSrcAttr: ["'unsafe-inline'"],
+    scriptSrcAttr: ["'none'"],
     styleSrc: ["'self'", "'unsafe-inline'"],
     styleSrcAttr: ["'unsafe-inline'"],
     imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
