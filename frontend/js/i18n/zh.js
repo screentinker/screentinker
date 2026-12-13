@@ -9959,6 +9959,7 @@ export default {
   'slides.interactive.wait': "有人使用时停留在此幻灯片",
   'slides.interactive.idle': "多久后返回（无操作秒数）",
   'slides.interactive.note': "在支持的触摸屏上，有人点击时幻灯片会一直显示，之后回到起始处。在“条件和点击”中设置每个元素的作用。",
+  'slides.interactive.remote_note': "使用电视遥控器时，方向键可在响应点击的元素之间移动，按 OK 打开其中一个。在有人使用时保持幻灯片显示，仍然需要触摸屏。",
   'slides.tap.title': "点击时",
   'slides.tap.action': "操作",
   'slides.tap.none': "无",

@@ -11544,6 +11544,7 @@ export default {
   'slides.interactive.wait': "Esperar mientras alguien usa esta diapositiva",
   'slides.interactive.idle': "Volver después de (segundos sin tocar)",
   'slides.interactive.note': "En una pantalla táctil compatible, la diapositiva se queda mientras alguien la toca y luego vuelve al inicio. Define qué hace cada elemento en Condición y toque.",
+  'slides.interactive.remote_note': "Con el mando de una TV, las flechas se mueven entre los elementos que responden a un toque y OK abre uno. Esperar mientras alguien usa la diapositiva sigue necesitando una pantalla táctil.",
   'slides.tap.title': "Al tocar",
   'slides.tap.action': "Acción",
   'slides.tap.none': "Nada",

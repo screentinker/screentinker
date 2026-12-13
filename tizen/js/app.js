@@ -1570,7 +1570,27 @@
       if (!elSetup.classList.contains('hidden')) exitApp('back_key');
       else openExitDialog();
     }
+    // QA tv2-6: arrows and OK reach an interactive slide on the stage (lib/slide-tap.js moves focus
+    // between its tappable elements and opens the focused one). The app keeps focus for Return.
+    if ((e.keyCode === 13 || (e.keyCode >= 37 && e.keyCode <= 40)) && !elStage.classList.contains('hidden')) {
+      if (forwardKeyToSlides(e.keyCode)) e.preventDefault();
+    }
   }, true);
+  function forwardKeyToSlides(keyCode) {
+    var sent = false;
+    try {
+      var frames = document.querySelectorAll('iframe');
+      for (var i = 0; i < frames.length; i++) {
+        // A slide from the server, or one replayed from the slide cache (srcdoc, js/player.js).
+        var src = frames[i].getAttribute('src') || '';
+        var slide = /\/api\/widgets\/[^\/?#]+\/render/.test(src) || frames[i].hasAttribute('srcdoc');
+        if (!slide || !frames[i].contentWindow) continue;
+        frames[i].contentWindow.postMessage({ type: 'st:key', keyCode: keyCode }, '*');
+        sent = true;
+      }
+    } catch (err) { /* a key must never break the player */ }
+    return sent;
+  }
 
   // ---- boot ----
   // Always reach the server prompt until the display is actually paired. Only a

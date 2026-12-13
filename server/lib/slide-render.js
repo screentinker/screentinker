@@ -1790,7 +1790,8 @@ function renderSlideHtml(rawConfig, opts = {}) {
       const to = tap.action === 'url' ? tap.url : tap.action === 'slide' ? ((slide.links || {})[tap.slide] || '') : '';
       if (tap.action !== 'slide' || to) {
         // security-ok(server-html-interp): the action is one of three words and the target an http(s) URL checked by slide-tap.webUrl or a widget id matched by a strict regex, both escapeHtml'd
-        html = html.replace(/^<div /, `<div data-st-tap="${escapeHtml(tap.action)}"${to ? ` data-st-to="${escapeHtml(to)}"` : ''} `);
+        // tabindex + role (QA tv2-6): a TV remote reaches it too; TAP_SCRIPT moves focus with the arrows.
+        html = html.replace(/^<div /, `<div data-st-tap="${escapeHtml(tap.action)}"${to ? ` data-st-to="${escapeHtml(to)}"` : ''} tabindex="0" role="button" `);
       }
     }
     const x = slide.elements[i].exit;
@@ -1920,7 +1921,9 @@ function renderSlideHtml(rawConfig, opts = {}) {
   .stage { position:relative; width:100%; height:100%; overflow:hidden;
            background:${slide.transparent ? 'transparent' : slide.background}; container-type:size; }
   .e { position:absolute; }${hasTap ? `
-  [data-st-tap] { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }` : ''}${hasVis ? `
+  [data-st-tap] { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; outline:none; }
+  /* Remote control (QA tv2-6): a ring on the focused element, only once the arrows are in use. */
+  body.st-keys [data-st-tap]:focus { outline:0.6vmin solid #3b82f6; outline-offset:0.4vmin; }` : ''}${hasVis ? `
   /* An element whose "show when" does not hold right now (lib/slide-visibility.js). Each one
      with a condition sits on its own layer: Android 7's WebView (Chrome 53) left a black band
      where an element on the stage's layer was taken away, because it did not repaint what was

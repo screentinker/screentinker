@@ -11378,6 +11378,7 @@ export default {
   'slides.interactive.wait': "誰かが操作している間はこのスライドで待機する",
   'slides.interactive.idle': "戻るまでの時間（操作がない秒数）",
   'slides.interactive.note': "対応するタッチスクリーンでは、誰かがタップしている間はスライドを表示し続け、その後最初に戻ります。各要素の動作は「条件とタップ」で設定します。",
+  'slides.interactive.remote_note': "テレビのリモコンでは、矢印キーでタップに反応する要素の間を移動し、OK で開きます。誰かが使っている間スライドを表示し続けるには、引き続きタッチスクリーンが必要です。",
   'slides.tap.title': "タップしたとき",
   'slides.tap.action': "動作",
   'slides.tap.none': "なし",

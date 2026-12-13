@@ -11429,6 +11429,7 @@ export default {
   'slides.interactive.wait': "Warten, solange jemand diese Folie benutzt",
   'slides.interactive.idle': "Zurück nach (Sekunden ohne Berührung)",
   'slides.interactive.note': "Auf einem Touchscreen, der das unterstützt, bleibt die Folie stehen, solange jemand sie antippt, und kehrt danach zum Anfang zurück. Was jedes Element tut, legen Sie unter Bedingung und Tippen fest.",
+  'slides.interactive.remote_note': "Mit einer TV-Fernbedienung wechseln die Pfeiltasten zwischen den Elementen, die auf Antippen reagieren, und OK öffnet eines. Das Warten, solange jemand die Folie benutzt, braucht weiterhin einen Touchscreen.",
   'slides.tap.title': "Beim Antippen",
   'slides.tap.action': "Aktion",
   'slides.tap.none': "Nichts",

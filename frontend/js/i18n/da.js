@@ -11353,6 +11353,7 @@ export default {
   'slides.interactive.wait': "Vent, mens nogen bruger dette slide",
   'slides.interactive.idle': "Gå tilbage efter (sekunder uden berøring)",
   'slides.interactive.note': "På en berøringsskærm, der understøtter det, bliver slidet stående, mens nogen trykker på det, og går derefter tilbage til start. Angiv, hvad hvert element gør, under Betingelse og tryk.",
+  'slides.interactive.remote_note': "Med en tv-fjernbetjening flytter pilene mellem de elementer, der reagerer på et tryk, og OK åbner et. At vente, mens nogen bruger slidet, kræver stadig en berøringsskærm.",
   'slides.tap.title': "Ved tryk",
   'slides.tap.action': "Handling",
   'slides.tap.none': "Intet",

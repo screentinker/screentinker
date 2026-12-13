@@ -11012,6 +11012,7 @@ export default {
   'slides.interactive.wait': 'Wait while someone is using this slide',
   'slides.interactive.idle': 'Go back after (seconds untouched)',
   'slides.interactive.note': 'On a touch screen that supports it, the slide stays up while someone taps it, then goes back to where it started. Set what each element does under Condition and tap.',
+  'slides.interactive.remote_note': 'On a TV remote, the arrows move between the elements that react to a tap and OK opens one. Waiting while someone uses the slide still needs a touch screen.',
   'slides.tap.title': 'When tapped',
   'slides.tap.action': 'Action',
   'slides.tap.none': 'Nothing',
