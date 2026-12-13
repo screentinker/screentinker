@@ -55,9 +55,10 @@ function getSteps(addMode = false) {
           <div style="font-size:28px">&#128187;</div>
           <div style="flex:1 1 200px;min-width:0">
             <div style="font-weight:600;font-size:14px">${t('onboarding.step.player.try_browser_title')}</div>
-            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${t('onboarding.step.player.try_browser_desc')}</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${t('onboarding.step.player.try_browser_desc_auto')}</div>
           </div>
-          <a href="/player" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="white-space:nowrap;margin-left:auto">${t('onboarding.step.player.try_browser_btn')}</a>
+          <!-- hands-3: data-browser-player opens a web player that pairs itself (openBrowserPlayer). -->
+          <a href="/player" target="_blank" rel="noopener" data-browser-player class="btn btn-primary btn-sm" style="white-space:nowrap;margin-left:auto">${t('onboarding.step.player.try_browser_btn')}</a>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
           <a href="/download/apk" style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:16px;text-align:center;text-decoration:none;color:var(--text-primary)">
@@ -65,7 +66,7 @@ function getSteps(addMode = false) {
             <div style="font-weight:600;font-size:14px">${t('onboarding.step.player.android_label')}</div>
             <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('onboarding.step.player.android_desc')}</div>
           </a>
-          <a href="/player" target="_blank" style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:16px;text-align:center;text-decoration:none;color:var(--text-primary)">
+          <a href="/player" target="_blank" rel="noopener" data-browser-player style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:16px;text-align:center;text-decoration:none;color:var(--text-primary)">
             <div style="font-size:32px;margin-bottom:8px">&#127760;</div>
             <div style="font-weight:600;font-size:14px">${t('onboarding.step.player.web_label')}</div>
             <div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t('onboarding.step.player.web_desc')}</div>
@@ -252,6 +253,7 @@ export function render(container, { mode = 'first' } = {}) {
   let pairedDeviceId = null;
   let assignedPlaylistId = null;   // whatever the upload step put on this device, if anything
   let createdPlayerUrl = null;     // #313: set once a no-storage display has been created here
+  let browserPlayerKey = null;     // hands-3: the enrolment key of the web player this guide opened here (paired already)
   let sentForReview = false;       // 3.0: the content went to the review queue, not to the screen
   // Playlists in this workspace that have NEVER been published, from the picker's own fetch.
   // Assigning one of these without publishing hands the screen an empty list (see publish()).
@@ -301,6 +303,44 @@ export function render(container, { mode = 'first' } = {}) {
     window.location.reload();
   }
 
+  /*
+   * hands-3: "Open the web player" opens it in THIS browser, so there is no reason to make the person
+   * read its six-digit code off one tab and type it into another. The display is created here (POST
+   * /devices/web-player, the #313 route) and the tab opens on its ?k= link, which pairs it by itself;
+   * the guide then skips the pairing step. The code path stays for real TVs.
+   *
+   * The tab is opened FIRST, inside the click, and pointed at the link once the server answers: a
+   * window.open after an await is a popup the browser blocks. If the display cannot be made (a plan
+   * limit, a viewer seat, an old server), the tab shows the ordinary pairing code instead, as before.
+   */
+  async function openBrowserPlayer(e) {
+    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // a middle-click etc. keeps the plain link
+    e.preventDefault();
+    const from = currentStep;
+    if (browserPlayerKey) { window.open('/player?k=' + encodeURIComponent(browserPlayerKey), '_blank', 'noopener'); return; }
+    const tab = window.open('', '_blank');
+    if (!tab) { window.open('/player', '_blank', 'noopener'); return; }
+    try { tab.opener = null; } catch { /* already detached */ }
+    try {
+      const r = await api.createWebPlayerDisplay();
+      if (!r || !r.enrol_key || !r.device) throw new Error('no player link');
+      // The same link as r.player_url, built here from a fixed path and the key rather than trusting
+      // a URL from the reply into a navigation (and on this page's origin, whatever Host the server saw).
+      browserPlayerKey = r.enrol_key;
+      pairedDeviceId = r.device.id;
+      tab.location.href = '/player?k=' + encodeURIComponent(r.enrol_key);
+      showToast(t('onboarding.toast.browser_paired'), 'success');
+      // Straight on to "what should it show": the pairing step has nothing left to ask.
+      if (currentStep === from) {
+        const steps = getSteps(addMode);
+        const upload = steps.findIndex((st) => st.action === 'upload');
+        if (upload > currentStep) { currentStep = upload; renderStep(); }
+      }
+    } catch (err) {
+      tab.location.href = '/player';
+    }
+  }
+
   function renderStep() {
     cleanupMigrate();
     const STEPS = getSteps(addMode);
@@ -340,6 +380,7 @@ export function render(container, { mode = 'first' } = {}) {
     document.getElementById('prevBtn')?.addEventListener('click', () => { currentStep--; renderStep(); });
     document.getElementById('skipBtn')?.addEventListener('click', () => finish('skip'));
     document.getElementById('nextBtn')?.addEventListener('click', handleNext);
+    container.querySelectorAll('[data-browser-player]').forEach((a) => a.addEventListener('click', openBrowserPlayer));
 
     if (step.action === 'import') {
       const advance = () => { if (currentStep === STEPS.indexOf(step)) { currentStep++; renderStep(); } };
@@ -373,6 +414,16 @@ export function render(container, { mode = 'first' } = {}) {
         if (status) status.textContent = '';
       });
 
+      // hands-3: the web player this guide opened is paired already (Back from the next step lands
+      // here): nothing to type, so the form is put away and Next just continues.
+      if (browserPlayerKey) {
+        if (codeWrap) codeWrap.style.display = 'none';
+        document.getElementById('onboardNoStorageWrap').style.display = 'none';
+        const nameEl = document.getElementById('onboardDeviceName');
+        if (nameEl && nameEl.parentElement) nameEl.parentElement.style.display = 'none';
+        if (intro) intro.textContent = t('onboarding.step.pair.browser_paired');
+        if (nextBtn) nextBtn.textContent = t('onboarding.next');
+      }
       // A display created earlier in this wizard: show its URL again rather than the form, so
       // stepping Back and forward does not lose the one thing the operator came away with.
       if (createdPlayerUrl && urlWrap) {
@@ -496,6 +547,7 @@ export function render(container, { mode = 'first' } = {}) {
     const step = STEPS[currentStep];
 
     if (step.action === 'pair') {
+      if (browserPlayerKey) { advanceFrom(from); return; } // hands-3: paired when it was opened
       const code = document.getElementById('onboardPairingCode')?.value.trim();
       const name = document.getElementById('onboardDeviceName')?.value.trim();
       const status = document.getElementById('onboardPairStatus');

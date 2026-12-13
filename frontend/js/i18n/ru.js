@@ -4551,7 +4551,6 @@ export default {
   'onboarding.toast.publish_failed': "Не удалось опубликовать плейлист, поэтому пока ничего не будет воспроизводиться",
   'onboarding.toast.error_with_error': "Ошибка: {error}",
   'onboarding.step.player.try_browser_title': "Нет телевизора под рукой? Попробуйте в этом браузере",
-  'onboarding.step.player.try_browser_desc': "Откройте веб-плеер в новой вкладке. Он сразу покажет код привязки — вернитесь сюда и введите его.",
   'onboarding.step.player.try_browser_btn': "Открыть веб-плеер",
   'onboarding.step.upload.use_sample': "Использовать пример изображения",
   'onboarding.step.upload.or': "или",
@@ -11822,4 +11821,15 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "Что {screen} показывает в зоне {zone}. Создан простым режимом; остальные зоны используют общий плейлист.",
   'campaign.forecast_zone_list': "Плеер этого экрана не умеет переключать макеты, но этот плейлист состоит из одного макета, поэтому он воспроизводит этот макет со всеми зонами, как обычный плейлист с макетом.",
+  'library.playlist.label_screens_one': "{name} ({n} экран)",
+  'library.playlist.label_screens_other': "{name} ({n} экрана)",
+  'library.playlist.shared_note_one': "Этот плейлист играет на {n} экране. Он покажет добавленное, когда вы опубликуете плейлист.",
+  'library.playlist.shared_note_other': "Этот плейлист играет на {n} экранах. Все они покажут добавленное, когда вы опубликуете плейлист.",
+  'onboarding.step.player.try_browser_desc_auto': "Откройте веб-плеер в новой вкладке. Он сам подключится к вашему аккаунту, вводить код не нужно.",
+  'onboarding.toast.browser_paired': "Веб-плеер в этом браузере подключён.",
+  'onboarding.step.pair.browser_paired': "Веб-плеер, открытый в этом браузере, уже подключён. Здесь ничего вводить не нужно.",
+  'library.playlist.label_screens_few': "{name} ({n} экрана)",
+  'library.playlist.label_screens_many': "{name} ({n} экранов)",
+  'library.playlist.shared_note_few': "Этот плейлист играет на {n} экранах. Все они покажут добавленное, когда вы опубликуете плейлист.",
+  'library.playlist.shared_note_many': "Этот плейлист играет на {n} экранах. Все они покажут добавленное, когда вы опубликуете плейлист.",
 };
