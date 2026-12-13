@@ -335,7 +335,9 @@ jobs:
       # that will cross-check the spec against the live mount list.)
       - name: Assert spec is public-only
         run: |
-          BAD=$(grep -oE '^  /(admin|auth|workspaces|ai|provision|white-label|status|subscription|stripe|teams|player-debug|contact|tokens)\b' docs/openapi.yaml || true)
+          # POST /provision/pair is the one token route under /provision (#827, server.js
+          # isTokenPairRequest), documented on purpose; nothing else under it may appear.
+          BAD=$(grep -E '^  /(admin|auth|workspaces|ai|provision|white-label|status|subscription|stripe|teams|player-debug|contact|tokens)\b' docs/openapi.yaml | grep -vxE '  /provision/pair:' | grep -oE '^  /[^:]+' || true)
           if [ -n "$BAD" ]; then echo "::error::JWT-only path(s) leaked into the public spec:"; echo "$BAD"; exit 1; fi
           if grep -qE 'unassigned|/prune' docs/openapi.yaml; then echo "::error::token-denied endpoint present in public spec"; exit 1; fi
           echo "OK: spec is public-only"
