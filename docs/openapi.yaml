@@ -3236,13 +3236,17 @@ components:
               type: number
             unique_content:
               type: integer
+              description: Distinct things played, content files and widgets (each slide of a deck is a widget).
             unique_devices:
               type: integer
             avg_duration_sec:
               type: integer
         by_content:
           type: array
-          description: Top 50 by plays.
+          description: >-
+            Top 50 by plays, one row per content file or per widget (a sign, each slide of a deck). Hours
+            rolled up before widgets joined the rollup key, whose raw plays were already pruned, keep their widgets as one row with
+            both ids null.
           items:
             type: object
             properties:
@@ -3250,6 +3254,11 @@ components:
                 type:
                   - string
                   - 'null'
+              widget_id:
+                type:
+                  - string
+                  - 'null'
+                description: The widget played, when the row is a widget rather than a content file.
               content_name:
                 type:
                   - string
@@ -5363,8 +5372,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: >-
-            CORPORATE_SLOT_REQUIRED (choose a slot; `slots` lists them), or the content is already in the
-            playlist.
+            CORPORATE_SLOT_REQUIRED (choose a slot; `slots` lists them), the content is already in the
+            playlist, or WALL_PANEL (the screen is a video wall panel: add it to the wall's playlist).
           content:
             application/json:
               schema:
@@ -5433,6 +5442,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: A device not found, or the source has no playlist or no items.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: WALL_PANEL, the target is a video wall panel (copy onto the wall's playlist instead).
           content:
             application/json:
               schema:
@@ -8187,7 +8202,9 @@ paths:
                       description: The config as a JSON string.
                 rewrite_tags:
                   type: boolean
-                  description: With a new slug, rewrite the widgets that use the old one.
+                  description: >-
+                    With a new slug, rewrite the widgets that use the old one, and the slide decks and deck
+                    translations whose documents name it (so the next publish or approval keeps the new name).
       responses:
         '200':
           description: Updated.
@@ -13794,7 +13811,7 @@ paths:
         Requires scope: full. Sets the playlist as each listed screen's own playlist (a device
         override) and tells online players to switch at once instead of at the end of the current
         item, with the optional transition. Stream outputs listed in `stream_ids` take the playlist
-        too. Screens outside the workspace, or controlled by a head office mandate, are skipped
+        too. Screens outside the workspace, video wall panels (a panel plays its wall), or screens controlled by a head office mandate, are skipped
         and listed in `skipped`. Self-hosted only; 404 when ST_HIDE_MIXER is set.
       x-required-scope: full
       requestBody:
@@ -13862,6 +13879,7 @@ paths:
                           enum:
                             - not_found
                             - corporate
+                            - wall_panel
         '400':
           description: No screens or streams, no playlist_id, or a bad transition.
           content:
@@ -14375,8 +14393,10 @@ paths:
         - playlists
       summary: Assign the playlist to a device
       description: >-
-        Sets it as the screen's own playlist (above its group and wall) and pushes it. Allowed on an
-        admin-only playlist for any member who can write. Requires scope: write.
+        Sets it as the screen's own playlist (above its group) and pushes it. Allowed on an admin-only
+        playlist for any member who can write. A video wall panel plays its wall's playlist, so assigning to
+        one is 409 WALL_PANEL (assign it to the wall). A panel that already had its own playlist when it
+        joined keeps it on record, unused, until it leaves the wall. Requires scope: write.
       x-required-scope: write
       parameters:
         - name: id
@@ -14421,6 +14441,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Playlist or device not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: WALL_PANEL, the device is a video wall panel (`wall_id` names the wall).
           content:
             application/json:
               schema:
@@ -17591,9 +17617,13 @@ paths:
                   type: string
                 grid_cols:
                   type: integer
+                  minimum: 1
+                  maximum: 64
                   default: 2
                 grid_rows:
                   type: integer
+                  minimum: 1
+                  maximum: 64
                   default: 1
                 bezel_h_mm:
                   type: number
@@ -17614,7 +17644,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/VideoWall'
         '400':
-          description: name missing, or no workspace context.
+          description: name missing, no workspace context, or a grid size or bezel out of range.
           content:
             application/json:
               schema:
@@ -17676,10 +17706,15 @@ paths:
                   type: string
                 grid_cols:
                   type: integer
+                  minimum: 1
+                  maximum: 64
                 grid_rows:
                   type: integer
+                  minimum: 1
+                  maximum: 64
                 bezel_h_mm:
                   type: number
+                  minimum: 0
                   description: Horizontal gap between panels for Auto-arrange, in canvas PIXELS despite the name.
                 bezel_v_mm:
                   type: number
@@ -17690,7 +17725,9 @@ paths:
                   type: number
                 sync_mode:
                   type: string
-                  description: Stored as given; the default is leader.
+                  enum:
+                    - leader
+                  description: The leader panel drives the others (the only mode).
                 leader_device_id:
                   type:
                     - string
@@ -17734,6 +17771,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VideoWall'
+        '400':
+          description: >-
+            A grid size that is not a whole number from 1 to 64, a negative bezel, a non-positive screen size,
+            a non-numeric player rectangle, or an unknown sync_mode. Nothing is stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: >-
             Read-only member, a referenced item in another workspace the caller can reach, or a head office
@@ -17985,8 +18030,9 @@ paths:
       summary: Set the wall's panels and their positions (replaces the whole set)
       description: >-
         Requires scope: write. Every device must be in the wall's workspace. A device placed on the wall
-        leaves all its groups; a device dropped from it is re-pushed and rejoins any rule-based groups it
-        matches. The leader is re-picked (the panel nearest the top-left of the canvas). Refused when a panel
+        leaves all its groups and any other wall it was on (that wall's remaining panels are re-pushed and
+        its leader re-picked when needed); a device dropped from it is re-pushed and rejoins any rule-based
+        groups it matches. The leader is re-picked (the panel nearest the top-left of the canvas). Refused when a panel
         plays head office's playlist and the caller is not one of its organization admins.
       x-required-scope: write
       parameters:
@@ -18011,16 +18057,20 @@ paths:
                     type: object
                     required:
                       - device_id
-                      - grid_col
-                      - grid_row
                     properties:
                       device_id:
                         type: string
+                        description: Each device at most once.
                       grid_col:
                         type: integer
-                        description: Unique per wall together with grid_row.
+                        minimum: 0
+                        description: >-
+                          Unique per wall together with grid_row. Omitted, it is the panel's index in the list
+                          (with grid_row 0), as the canvas editor sends for free-form panels.
                       grid_row:
                         type: integer
+                        minimum: 0
+                        default: 0
                       rotation:
                         type: integer
                         enum:
@@ -18061,7 +18111,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/VideoWall'
         '400':
-          description: devices is not an array.
+          description: >-
+            devices is not an array, a device is listed twice, two panels share a grid cell, or a grid or canvas
+            value is not a number.
           content:
             application/json:
               schema:

@@ -11,8 +11,8 @@
  *              tables, which are already aggregate.
  *
  * ⚠️ EXPOSURE IS COPIED OUT OF play_logs, BECAUSE play_logs DOES NOT KEEP IT. Raw plays are pruned
- * after PLAY_LOG_RETENTION_DAYS, and the hourly rollup that survives them keys on content_id only —
- * a widget's plays (every sign, every slide) roll up into one anonymous bucket. So each refresh
+ * after PLAY_LOG_RETENTION_DAYS, and the hourly rollup keeps no variant, only content and widget (and
+ * hours rolled up before widget_id joined its key hold every widget as one bucket). So each refresh
  * recomputes the hours raw still covers and keeps the hours it no longer does.
  *
  * ⚠️ TENANCY. Plays are matched on play_logs.workspace_id — the workspace the play happened in —

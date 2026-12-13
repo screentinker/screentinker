@@ -2247,6 +2247,8 @@ const migrations = [
    * would let the same (device, content, hour) insert unboundedly many duplicate rows instead of
    * upserting — defeating the idempotency this table exists to guarantee.
    */
+  // widget_id: see migratePlayLogHourlyWidgetKey (a widget play has no content_id; without it in the
+  // key every widget and slide in an hour rolled up into one row).
   `CREATE TABLE IF NOT EXISTS play_log_hourly (
     device_id      TEXT NOT NULL,
     content_id     TEXT NOT NULL DEFAULT '',
@@ -2257,7 +2259,8 @@ const migrations = [
     duration_sec   INTEGER NOT NULL DEFAULT 0,
     first_play     INTEGER,
     last_play      INTEGER,
-    PRIMARY KEY (workspace_id, device_id, content_id, hour_utc)
+    widget_id      TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (workspace_id, device_id, content_id, widget_id, hour_utc)
   )`,
   // Reports scan a time range and then group; the range is the selective part, exactly as
   // idx_play_logs_time is for raw.
@@ -2310,6 +2313,14 @@ const migrations = [
      BEGIN
        INSERT INTO play_log_rollup_dirty (hour_utc) SELECT CAST(OLD.started_at / 3600 AS INTEGER) * 3600 WHERE NOT EXISTS (SELECT 1 FROM play_log_rollup_dirty WHERE hour_utc = CAST(OLD.started_at / 3600 AS INTEGER) * 3600);
        INSERT INTO play_log_rollup_dirty (hour_utc) SELECT CAST(NEW.started_at / 3600 AS INTEGER) * 3600 WHERE NOT EXISTS (SELECT 1 FROM play_log_rollup_dirty WHERE hour_utc = CAST(NEW.started_at / 3600 AS INTEGER) * 3600);
+     END`,
+  // widget_id is part of the rollup key too (migratePlayLogHourlyWidgetKey): a widget delete SETs it
+  // NULL on raw, which changes the hour's groups. A separate trigger, as the one above already exists.
+  `CREATE TRIGGER IF NOT EXISTS trg_play_logs_rollup_dirty_upd_widget
+     AFTER UPDATE OF widget_id ON play_logs
+     WHEN OLD.started_at < (SELECT rolled_through_hour + 3600 FROM play_log_rollup_state WHERE id = 1)
+     BEGIN
+       INSERT INTO play_log_rollup_dirty (hour_utc) SELECT CAST(OLD.started_at / 3600 AS INTEGER) * 3600 WHERE NOT EXISTS (SELECT 1 FROM play_log_rollup_dirty WHERE hour_utc = CAST(OLD.started_at / 3600 AS INTEGER) * 3600);
      END`,
   `CREATE TRIGGER IF NOT EXISTS trg_play_logs_rollup_dirty_del AFTER DELETE ON play_logs
      WHEN OLD.started_at >= (SELECT raw_floor_hour FROM play_log_rollup_state WHERE id = 1)
@@ -5333,6 +5344,50 @@ migrationStep('audience counting', () => {
 
 migrationStep('video variant kinds', () => migrateVideoVariantKinds(db));
 
+/*
+ * play_log_hourly gains widget_id in its key. A widget play (every sign, every slide) has no
+ * content_id, so the rollup keyed on content alone folded every widget a screen showed in an hour
+ * into one row, and once raw was pruned per-widget proof of play was gone for good. SQLite cannot
+ * change a PRIMARY KEY, so an older table is rebuilt in one transaction, its rows kept with
+ * widget_id '' (what they were: merged) and its indexes put back. The hours whose raw is still on
+ * disk are then recomputed with the new key by services/play-rollup (its one-time repair
+ * play_rollup_widget_key_v1); older hours stay merged, as there is nothing left to split them from.
+ * A fresh install creates the new shape and is left alone. A parameter so a test can run it.
+ */
+function migratePlayLogHourlyWidgetKey(conn = db) {
+  const db = conn;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'play_log_hourly'").get();
+  if (!row) return;
+  const cols = db.prepare('PRAGMA table_info(play_log_hourly)').all();
+  const pk = cols.filter((c) => c.pk > 0).map((c) => c.name);
+  if (pk.includes('widget_id')) return;
+  const keep = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'play_log_hourly' AND type IN ('index', 'trigger') AND sql IS NOT NULL").all().map((r) => r.sql);
+  db.transaction(() => {
+    db.exec(`CREATE TABLE play_log_hourly_widget_new (
+      device_id      TEXT NOT NULL,
+      content_id     TEXT NOT NULL DEFAULT '',
+      hour_utc       INTEGER NOT NULL,
+      workspace_id   TEXT NOT NULL DEFAULT '',
+      content_name   TEXT,
+      play_count     INTEGER NOT NULL DEFAULT 0,
+      duration_sec   INTEGER NOT NULL DEFAULT 0,
+      first_play     INTEGER,
+      last_play      INTEGER,
+      widget_id      TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (workspace_id, device_id, content_id, widget_id, hour_utc)
+    )`);
+    db.exec(`INSERT INTO play_log_hourly_widget_new
+      (device_id, content_id, hour_utc, workspace_id, content_name, play_count, duration_sec, first_play, last_play)
+      SELECT device_id, content_id, hour_utc, workspace_id, content_name, play_count, duration_sec, first_play, last_play
+        FROM play_log_hourly`);
+    db.exec('DROP TABLE play_log_hourly');
+    db.exec('ALTER TABLE play_log_hourly_widget_new RENAME TO play_log_hourly');
+    for (const sql of keep) db.exec(sql);
+  })();
+  console.log('[migrate] play_log_hourly rebuilt, keyed on (workspace, device, content, widget, hour)');
+}
+migrationStep('play_log_hourly widget key', () => migratePlayLogHourlyWidgetKey(db));
+
 migrationStep('device tags and dynamic groups', () => {
   // Device tags (JSON array, lib/content-tags normalizer) and dynamic group rules
   // (lib/device-group-rules.js): NULL rules = a hand-built group, as before.
@@ -6503,4 +6558,5 @@ try {
 // that sets it runs at require time, well above this line, so the value is already final here.
 module.exports = { db, pruneTelemetry, pruneTelemetryRetention, pruneScreenshots, pruneStatusLog, getMaintenanceStats,
                    playsMigrationTouched: _playsMigrationTouched, _migrateWallSchedules: migrateWallSchedules,
-                   _migrateAudienceSegments: migrateAudienceSegments, _migrateVideoVariantKinds: migrateVideoVariantKinds };
+                   _migrateAudienceSegments: migrateAudienceSegments, _migrateVideoVariantKinds: migrateVideoVariantKinds,
+                   _migratePlayLogHourlyWidgetKey: migratePlayLogHourlyWidgetKey };

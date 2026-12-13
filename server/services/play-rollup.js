@@ -73,13 +73,19 @@ function setWatermark(hour, nowSec = Math.floor(Date.now() / 1000)) {
  * every single recompute instead of upserting, which is precisely the non-idempotency this module
  * promises not to have. The '' sentinel gives those rows a comparable identity.
  */
+/*
+ * ⚠️ widget_id IS IN THE KEY. A widget play (a sign, a slide of a deck) has content_id NULL and
+ * widget_id set; keyed on content alone, every widget a screen showed in an hour became one row
+ * under whichever name MAX() picked, and per-widget proof of play was lost once raw was pruned.
+ */
 const _rollupHour = db.prepare(`
   INSERT INTO play_log_hourly
-    (workspace_id, device_id, content_id, hour_utc, content_name, play_count, duration_sec, first_play, last_play)
+    (workspace_id, device_id, content_id, widget_id, hour_utc, content_name, play_count, duration_sec, first_play, last_play)
   SELECT
     COALESCE(workspace_id, ''),
     device_id,
     COALESCE(content_id, ''),
+    COALESCE(widget_id, ''),
     (started_at / ${HOUR}) * ${HOUR},
     MAX(content_name),
     COUNT(*),
@@ -88,8 +94,8 @@ const _rollupHour = db.prepare(`
     MAX(started_at)
   FROM play_logs
   WHERE started_at >= ? AND started_at < ?
-  GROUP BY 1, 2, 3, 4
-  ON CONFLICT(workspace_id, device_id, content_id, hour_utc) DO UPDATE SET
+  GROUP BY 1, 2, 3, 4, 5
+  ON CONFLICT(workspace_id, device_id, content_id, widget_id, hour_utc) DO UPDATE SET
     content_name = excluded.content_name,
     play_count   = excluded.play_count,
     duration_sec = excluded.duration_sec,
@@ -220,18 +226,31 @@ function rerollDirty({ budgetMs = 50, maxHours = 24 } = {}) {
  * changed after its hour was rolled up, so set the floor and queue every hour that can still be
  * recomputed. schema_migrations, not a boot flag, so it runs exactly once, on the first sweep.
  */
-const REPAIR_ID = 'play_rollup_late_writes_reroll_v1';
+/*
+ * play_rollup_widget_key_v1: the rollup gained widget_id in its key (db/database.js,
+ * migratePlayLogHourlyWidgetKey). Rows written before it hold every widget of an hour as one; each
+ * hour whose raw is still on disk is recomputed so it splits per widget. Same queue, same drain.
+ */
+// [id, why, legacyFloor]: only the first repair infers the raw floor from a pre-floor prune. By the
+// time a later one runs the floor is tracked exactly, and inferring it again would wrongly declare
+// the oldest surviving hour partial (and so never recomputable).
+const REPAIRS = [
+  ['play_rollup_late_writes_reroll_v1', 'late-write repair', true],
+  ['play_rollup_widget_key_v1', 'per-widget key', false],
+];
 let _repairChecked = false;
 function repairOnce() {
   if (_repairChecked) return;
   _repairChecked = true;
-  if (db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(REPAIR_ID)) return;
-  db.transaction(() => {
-    initRawFloorFromLegacyPrune();
-    const n = markAllForReroll();
-    db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(REPAIR_ID);
-    if (n) console.log(`[play-rollup] queued ${n} hour(s) to recompute from raw (late-write repair)`);
-  })();
+  for (const [id, why, legacyFloor] of REPAIRS) {
+    if (db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(id)) continue;
+    db.transaction(() => {
+      if (legacyFloor) initRawFloorFromLegacyPrune();
+      const n = markAllForReroll();
+      db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(id);
+      if (n) console.log(`[play-rollup] queued ${n} hour(s) to recompute from raw (${why})`);
+    })();
+  }
 }
 
 /**

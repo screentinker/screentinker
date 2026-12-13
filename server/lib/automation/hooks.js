@@ -541,13 +541,26 @@ function runMassNotification(db, hook, cfg, ctx, parsed) {
     for (const a of alerts) {
       // Exercise / Test / System messages never take a screen.
       if (!a.sent) a.sent = now.toISOString();
-      if (!a.expires) a.expires = new Date(Date.parse(a.sent) + expiresMin * 60000).toISOString();
+      // No <expires>: the window runs from when it reached us (or its sent time, if that is later). From
+      // <sent> alone, a delayed or retransmitted alert, or a sender whose clock is off, was already over
+      // on arrival and never shown while the reply said "raised".
+      if (!a.expires) {
+        const sentMs = Date.parse(a.sent);
+        const from = Number.isFinite(sentMs) ? Math.max(sentMs, now.getTime()) : now.getTime();
+        a.expires = new Date(from + expiresMin * 60000).toISOString();
+      }
       if (!a.identifier) a.identifier = bodyId(parsed);
       if (!a.sender) a.sender = `hook:${hook.id}`;
     }
     const out = applyEmergency(db, hook, cfg, { alerts });
     const skipped = alerts.filter((a) => a.status !== 'Actual').length;
     if (skipped) out.outcome += `; ${skipped} not Actual (test/exercise) and not shown`;
+    // An <expires> the sender set in the past: stored, never shown, and said so (not counted as raised).
+    const over = alerts.filter((a) => a.msgType !== 'Cancel' && Date.parse(a.expires) <= now.getTime());
+    if (over.length) {
+      const note = `${over.length} already expired (expires ${over[0].expires}) and not shown`;
+      out.outcome = (out.raised || out.cleared) ? `${out.outcome}; ${note}` : `${note}${skipped ? `; ${skipped} not Actual (test/exercise)` : ''}`;
+    }
     return out;
   }
   if (parsed.format === 'invalid') return { ok: false, status: 400, outcome: parsed.error };

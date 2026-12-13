@@ -3334,11 +3334,16 @@ router.post('/:id/assign', requirePlaylistAssign, (req, res) => {
   const { device_id } = req.body;
   if (!device_id) return res.status(400).json({ error: 'device_id required' });
 
-  const device = db.prepare('SELECT id, workspace_id FROM devices WHERE id = ?').get(device_id);
+  const device = db.prepare('SELECT id, workspace_id, wall_id FROM devices WHERE id = ?').get(device_id);
   if (!device) return res.status(404).json({ error: 'Device not found' });
   if (device.workspace_id !== req.playlist.workspace_id) {
     if (!workspaceReachable(req, device.workspace_id)) return res.status(404).json({ error: 'Device not found' });
     return res.status(403).json({ error: 'Device is not in this playlist\'s workspace' });
+  }
+  // A wall panel plays its wall's playlist (lib/playlist-resolver-sql.js): one of its own would be
+  // saved and never shown, or, as it used to, tear the picture. Same answer as schedules give.
+  if (device.wall_id) {
+    return res.status(409).json({ error: 'This screen is part of a video wall, so it plays the wall\'s playlist. Assign the playlist to the wall instead, so every panel plays together.', code: 'WALL_PANEL', wall_id: device.wall_id });
   }
   // CORPORATE: a device override on a mandated screen would never play (the mandate outranks it).
   try { corpGuard.assertNotMandated(req, device_id); } catch (e) {

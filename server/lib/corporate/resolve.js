@@ -393,8 +393,8 @@ function pausedCounts(db, workspaceId) {
   try {
     for (const r of db.prepare(`
       SELECT CASE WHEN d.playlist_source = 'none' AND d.scheduled_playlist_id IS NULL THEN NULL ELSE COALESCE(
-               d.scheduled_playlist_id, CASE WHEN d.playlist_source = 'device' THEN d.playlist_id END,
-               i.wall_playlist_id, i.group_playlist_id, d.playlist_id) END AS would_play
+               d.scheduled_playlist_id, CASE WHEN d.playlist_source = 'device' AND d.wall_id IS NULL THEN d.playlist_id END,
+               i.wall_playlist_id, i.group_playlist_id, CASE WHEN d.wall_id IS NULL THEN d.playlist_id END) END AS would_play
         FROM devices d
         JOIN device_inherited_playlist i ON i.device_id = d.id
         JOIN device_resolved_playlist r ON r.device_id = d.id

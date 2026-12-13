@@ -1144,10 +1144,13 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
        * never fatal: the loop as published is always the fallback.
        */
       if (device.workspace_id) {
+        // #1093: a deck's layout for this screen's shape (lib/slide-shapes.js). Total: as published on any error.
+        // ⚠️ SHAPE FIRST, THEN LANGUAGE. The shape swap looks a slide up by its base widget, so after a
+        // language swap it found nothing and a translated screen lost its shape; the language swap
+        // knows the translation of each shape variant (lib/sign-translate.js approve).
+        assignments = require('../lib/slide-shapes').applyScreenShape(db, device, assignments);
         try { assignments = require('../lib/sign-translate').applyScreenLanguage(db, deviceId, device.workspace_id, assignments); }
         catch (e) { console.warn(`[translate] screen language skipped for ${deviceId}: ${e && e.message}`); }
-        // #1093: a deck's layout for this screen's shape (lib/slide-shapes.js). Total: as published on any error.
-        assignments = require('../lib/slide-shapes').applyScreenShape(db, device, assignments);
       }
       refreshWidgetRevs(assignments, deviceId);
       refreshContentRevs(assignments);   // re-stamps a.mime_type, so strip live AFTER it
@@ -1390,8 +1393,8 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
           for (const it of list) if (it && typeof it === 'object') items.push({ ...it, zone_id: z.id });
         }
         if (device.workspace_id) {
+          items = require('../lib/slide-shapes').applyScreenShape(db, device, items);   // #1093; shape first, then language (above)
           try { items = require('../lib/sign-translate').applyScreenLanguage(db, deviceId, device.workspace_id, items); } catch (_) { /* as published */ }
-          items = require('../lib/slide-shapes').applyScreenShape(db, device, items);   // #1093
         }
         refreshWidgetRevs(items, deviceId);
         refreshContentRevs(items);   // re-stamps a.mime_type, so strip live AFTER it

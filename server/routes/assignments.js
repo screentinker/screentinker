@@ -80,6 +80,15 @@ function checkDeviceAccess(req, res, paramName = 'deviceId', requireWrite = true
 // Ensure device has a playlist; auto-create one if missing.
 // Phase 2.2j: stamps workspace_id on the auto-created playlist so it remains
 // visible once playlists.js migrates. Mirrors the 2.2i fix in device-groups.js.
+// A wall panel plays its wall's playlist (lib/playlist-resolver-sql.js): content added to the panel
+// alone would go into a playlist of its own that is never shown. Same answer as schedules give.
+function wallPanelRefusal(res, deviceId) {
+  const d = db.prepare('SELECT wall_id FROM devices WHERE id = ?').get(deviceId);
+  if (!d || !d.wall_id) return false;
+  res.status(409).json({ error: 'This screen is part of a video wall, so it plays the wall\'s playlist. Add it to the wall\'s playlist instead, so every panel plays together.', code: 'WALL_PANEL', wall_id: d.wall_id });
+  return true;
+}
+
 function ensureDevicePlaylist(deviceId, userId) {
   const device = db.prepare('SELECT playlist_id, workspace_id, name FROM devices WHERE id = ?').get(deviceId);
   /*
@@ -155,6 +164,7 @@ router.post('/device/:deviceId', (req, res) => {
     const mandate = corpGuard.activeMandateFor(db, req.params.deviceId);
     if (mandate) return redirectAdd(req, res, access, mandate);
   }
+  if (wallPanelRefusal(res, req.params.deviceId)) return;
   const { content_id, widget_id, child_playlist_id, zone_id, sort_order } = req.body;
 
   if (!content_id && !widget_id && !child_playlist_id) return res.status(400).json({ error: 'content_id, widget_id or child_playlist_id required' });
@@ -564,6 +574,7 @@ router.post('/device/:deviceId/copy-to/:targetDeviceId', (req, res) => {
   }
   // A mandated target plays head office's playlist; a copy onto it would never show.
   if (mandateRefusal(req, res, req.params.targetDeviceId)) return;
+  if (wallPanelRefusal(res, req.params.targetDeviceId)) return;
   // #714: copying onto a screen whose own playlist is admin-only replaces that playlist's contents.
   { const own = db.prepare('SELECT playlist_id FROM devices WHERE id = ?').get(req.params.targetDeviceId);
     if (own && require('./playlists').adminLockRefused(req, res, own.playlist_id)) return; }
