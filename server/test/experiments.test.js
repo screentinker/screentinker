@@ -81,6 +81,7 @@ before(async () => {
   const app = express();
   app.use(express.json({ limit: '5mb' }));
   app.use('/api/experiments', requireAuth, resolveTenancy, require('../routes/experiments'));
+  app.use('/api/playlists', requireAuth, resolveTenancy, require('../routes/playlists'));
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -258,6 +259,30 @@ test('a playlist "discard" during the test (rows rebuilt without markers, new id
   r = await api('POST', `/api/experiments/${id}/stop`);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get('pl-disc').published_snapshot, before);
+});
+
+// QA lead: Discard rebuilt every row under a NEW id and without experiment_id. A time-mode test's
+// rows carry no other marker, so stopping it left every variant row in the playlist for good.
+test('a real Discard during a time-mode test keeps the test\'s rows, and stopping restores the playlist', async () => {
+  const itemId = setupPlaylist('pl-tdisc', [{ id: 'd-td1', location: 'cafe' }]);
+  const before = db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get('pl-tdisc').published_snapshot;
+  let r = await api('POST', '/api/experiments', { name: 'TDisc', mode: 'time', playlist_id: 'pl-tdisc', slot_item_id: itemId,
+    variants: [{ kind: 'content', id: 'c-a' }, { kind: 'content', id: 'c-b' }], config: { outcome: { source: 'csv', metric: 'value' }, block_hours: 2 } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const id = r.body.id;
+  assert.equal((await api('POST', `/api/experiments/${id}/start`)).status, 200);
+  const rowsBefore = db.prepare('SELECT id, experiment_id FROM playlist_items WHERE playlist_id = ? ORDER BY id').all('pl-tdisc');
+  // Someone edits the playlist during the test, then discards the edit.
+  r = await api('PUT', `/api/playlists/pl-tdisc/items/${rowsBefore[0].id}`, { duration_sec: 99 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  r = await api('POST', '/api/playlists/pl-tdisc/discard');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const rowsAfter = db.prepare('SELECT id, experiment_id FROM playlist_items WHERE playlist_id = ? AND experiment_id IS NOT NULL ORDER BY id').all('pl-tdisc');
+  assert.deepEqual(rowsAfter, rowsBefore.filter((x) => x.experiment_id), 'the test\'s rows keep their ids and their marker');
+  r = await api('POST', `/api/experiments/${id}/stop`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get('pl-tdisc').published_snapshot, before, 'no variant row left behind');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM playlist_items WHERE playlist_id = ?').get('pl-tdisc').n, 2);
 });
 
 test('time mode: variants take turns on the same screen; schedules are ordinary item blocks', async () => {

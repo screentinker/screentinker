@@ -1005,7 +1005,8 @@ function purgeContentRow(content) {
   // ⚠️ Its own try: a filesystem error must never skip (or be mistaken for) the DB work above.
   try { revisionsLib.removeRetainedFiles(id); }
   catch (e) { console.warn(`[content] could not remove retained history for ${id}: ${e.message}`); }
-  return affected;
+  // A screen playing the content AND a scrubbed snapshot playlist was listed twice.
+  return [...new Set(affected)];
 }
 
 // #213: push a playlist refresh to a set of device ids (deduped). Silent on any failure.
