@@ -8212,6 +8212,8 @@ paths:
                   description: >-
                     With a new slug, rewrite the widgets that use the old one, and the slide decks and deck
                     translations whose documents name it (so the next publish or approval keeps the new name).
+                    A translation that was current before the rename stays current (it is not asked for review
+                    again just because the slug changed).
       responses:
         '200':
           description: Updated.
