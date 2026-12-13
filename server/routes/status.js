@@ -284,7 +284,7 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
     }
   } catch (_) { /* no corporate tables */ }
 
-  const schedules = db.prepare(`SELECT id, device_id, group_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time, timezone, recurrence, recurrence_end, priority, enabled, color, created_at FROM schedules WHERE ${col} = ?`).all(key);
+  const schedules = db.prepare(`SELECT * FROM schedules WHERE ${col} = ?`).all(key).map(({ id, device_id, group_id, wall_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time, timezone, timezone_explicit, recurrence, recurrence_end, priority, enabled, color, created_at }) => ({ id, device_id, group_id, wall_id: wall_id || null, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time, timezone, timezone_explicit: timezone_explicit ? 1 : 0, recurrence, recurrence_end, priority, enabled, color, created_at }));
   const videoWalls = db.prepare(`SELECT * FROM video_walls WHERE ${col} = ?`).all(key);
   const wallIds = videoWalls.map(w => w.id);
   const wallPlaceholders = wallIds.map(() => '?').join(',') || "'__none__'";
@@ -1133,22 +1133,6 @@ async function handleImport(req, res) {
       // Just stash the mapping for now; actual insertion happens below after importDb()
     }
 
-    // Import schedules
-    for (const s of (data.schedules || [])) {
-      const devId = s.device_id ? (idMap.devices[s.device_id] || null) : null;
-      const grpId = s.group_id ? (idMap.groups[s.group_id] || null) : null;
-      // Must have either a mapped device or group target
-      if (!devId && !grpId) continue;
-      const newId = uuid.v4();
-      const playlistId = s.playlist_id ? (idMap.playlists[s.playlist_id] || null) : null;
-      db.prepare(`INSERT INTO schedules (id, user_id, device_id, group_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time, timezone, recurrence, recurrence_end, priority, enabled, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, devId, grpId, s.zone_id ? (idMap.zones[s.zone_id] || null) : null, s.content_id ? (idMap.content[s.content_id] || null) : null, s.widget_id ? (idMap.widgets[s.widget_id] || null) : null, s.layout_id ? (idMap.layouts[s.layout_id] || null) : null, playlistId, s.title || '', s.start_time, s.end_time, s.timezone || 'UTC', s.recurrence || null, s.recurrence_end || null, s.priority || 0, s.enabled !== undefined ? s.enabled : 1, s.color || '#3B82F6', s.created_at || Math.floor(Date.now() / 1000));
-      stats.schedules++;
-    }
-    // A backup written before generated playlists carried the flag restores them as
-    // plain rows, and the boot backfill has already run — so re-derive the flag from
-    // the restored schedules here, or the throwaways stay visible forever.
-    backfillScheduledPlaylists(db);
-
     // Version history: the imported rows get their first revision, attributed to the import, from
     // the state that was just written (items and zones included, since this runs after them).
     try { require('../lib/revisions').recordMissingIn(db, workspaceId, { userId, kind: 'import', label: 'workspace import' }, 'Imported'); } catch (e) { console.warn('[import] revisions:', e.message); }
@@ -1181,6 +1165,31 @@ async function handleImport(req, res) {
       if (!groupId || !devId) continue;
       db.prepare(`INSERT OR IGNORE INTO device_group_members (group_id, device_id) VALUES (?, ?)`).run(groupId, devId);
     }
+
+    /*
+     * Import schedules, AFTER the groups and walls they can target (they were imported before
+     * either, so a group schedule never found its group and was dropped). Into the importer's
+     * workspace: a row with no workspace_id is invisible to the dashboard and the API (QA
+     * regression-7), and with its pin (timezone_explicit), or it runs on each screen's clock
+     * instead of its own zone's.
+     */
+    const schedWallCol = db.prepare('PRAGMA table_info(schedules)').all().some((c) => c.name === 'wall_id');
+    for (const s of (data.schedules || [])) {
+      const devId = s.device_id ? (idMap.devices[s.device_id] || null) : null;
+      const grpId = s.group_id ? (idMap.groups[s.group_id] || null) : null;
+      const wallId = schedWallCol && s.wall_id ? (idMap.walls[s.wall_id] || null) : null;
+      // Must have exactly one mapped target
+      if ([devId, grpId, wallId].filter(Boolean).length !== 1) continue;
+      const newId = uuid.v4();
+      const playlistId = s.playlist_id ? (idMap.playlists[s.playlist_id] || null) : null;
+      const pinned = s.timezone_explicit && s.timezone && s.timezone !== 'UTC' ? 1 : 0;
+      db.prepare(`INSERT INTO schedules (id, user_id, workspace_id, device_id, group_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time, timezone, timezone_explicit, recurrence, recurrence_end, priority, enabled, color, created_at${wallId ? ', wall_id' : ''}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${wallId ? ', ?' : ''})`).run(newId, userId, workspaceId || null, devId, grpId, s.zone_id ? (idMap.zones[s.zone_id] || null) : null, s.content_id ? (idMap.content[s.content_id] || null) : null, s.widget_id ? (idMap.widgets[s.widget_id] || null) : null, s.layout_id ? (idMap.layouts[s.layout_id] || null) : null, playlistId, s.title || '', s.start_time, s.end_time, s.timezone || 'UTC', pinned, s.recurrence || null, s.recurrence_end || null, s.priority || 0, s.enabled !== undefined ? s.enabled : 1, s.color || '#3B82F6', s.created_at || Math.floor(Date.now() / 1000), ...(wallId ? [wallId] : []));
+      stats.schedules++;
+    }
+    // A backup written before generated playlists carried the flag restores them as
+    // plain rows, and the boot backfill has already run, so re-derive the flag from
+    // the restored schedules here, or the throwaways stay visible forever.
+    backfillScheduledPlaylists(db);
 
     // Import alert configs
     for (const a of (data.alert_configs || [])) {
