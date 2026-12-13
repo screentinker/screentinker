@@ -9461,6 +9461,7 @@ function startCampaign(c) {
     advanceTimer = null;
   }
   teardownCurrentMedia();
+  if (typeof endLiveFullPlay === "function") endLiveFullPlay();
   campaign = { steps: c.steps, sig: campaignSig(c) };
   isPlaying = true;
   document.getElementById("setupScreen").style.display = "none";
