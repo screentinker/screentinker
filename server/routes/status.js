@@ -219,9 +219,64 @@ router.get('/backup', (req, res) => {
     return res.status(403).json({ error: 'Platform admin only' });
   }
 
-  const dbPath = require('../config').dbPath;
-  res.download(dbPath, `remotedisplay-backup-${new Date().toISOString().split('T')[0]}.db`);
+  sendDbSnapshot(req, res, require('../config').dbPath);
 });
+
+/*
+ * The backup download is a SNAPSHOT made through SQLite, never the database file itself.
+ *
+ * ⚠️ WHY. The database runs in WAL mode (db/wal-checkpointer.js): a commit lands in
+ * remote_display.db-wal and reaches remote_display.db only at the next checkpoint, which can be
+ * minutes or hours (up to 16 MB of WAL) away. Streaming the main file alone therefore handed out a
+ * backup that passed integrity_check and silently lacked every recent change, and a checkpoint
+ * during the download could tear it. scripts/db-tool.js snapshot is what the nightly backup uses:
+ * VACUUM INTO through the server's own SQLite (never the host's sqlite3 tool), with the WAL
+ * checkpointer paused while it reads, then quick_check on the copy. It runs as a child process so a
+ * large database does not stop this one serving screens.
+ *
+ * The copy is a dotfile in the database's own folder (same filesystem, and the prune globs for
+ * remote_display.* never match it), streamed, then deleted: when the download ends, when the client
+ * goes away, and on the next backup if this process died in between.
+ */
+const SNAPSHOT_PREFIX = '.backup-download-';
+const DB_TOOL = path.join(__dirname, '..', '..', 'scripts', 'db-tool.js');
+
+function sendDbSnapshot(req, res, dbPath) {
+  const { execFile } = require('child_process');
+  const dir = path.dirname(dbPath);
+  // Leftovers of a download this process (or an earlier one) never finished: older than an hour.
+  try {
+    for (const n of fs.readdirSync(dir)) {
+      if (!n.startsWith(SNAPSHOT_PREFIX)) continue;
+      const f = path.join(dir, n);
+      try { if (Date.now() - fs.statSync(f).mtimeMs > 60 * 60 * 1000) fs.unlinkSync(f); } catch { /* gone */ }
+    }
+  } catch { /* unreadable folder: the snapshot below says so */ }
+  const tmp = path.join(dir, `${SNAPSHOT_PREFIX}${process.pid}-${require('crypto').randomBytes(6).toString('hex')}.db`);
+  let done = false;
+  // The copy and the files SQLite keeps beside it while writing it (a killed copy can leave a
+  // -journal behind, seen on node:sqlite).
+  const removeCopy = () => { for (const f of [tmp, `${tmp}-journal`, `${tmp}-wal`, `${tmp}-shm`]) fs.rm(f, { force: true }, () => {}); };
+  const cleanup = () => { done = true; removeCopy(); };
+  const child = execFile(process.execPath, [DB_TOOL, 'snapshot', dbPath, tmp], { timeout: 30 * 60 * 1000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+    if (done) return cleanup();                               // the client left while we were copying
+    if (err || String(stdout).trim() !== 'ok') {
+      cleanup();
+      console.error(`[backup] database snapshot failed: ${String((err && err.message) || stdout).split('\n')[0]}`);
+      return res.status(500).json({ error: 'Could not make a consistent copy of the database. The server log has the reason.' });
+    }
+    // dotfiles: 'allow', because the temporary copy is a dotfile on purpose (see above).
+    res.download(tmp, `remotedisplay-backup-${new Date().toISOString().split('T')[0]}.db`, { dotfiles: 'allow' }, (e) => {
+      cleanup();
+      if (e && !res.headersSent) res.status(500).json({ error: 'Could not send the database copy.' });
+    });
+  });
+  res.on('close', () => {
+    // Still copying: stop it; the child's exit callback removes what it wrote (done is set).
+    if (!done) { done = true; try { child.kill(); } catch { /* already gone */ } return; }
+    removeCopy();
+  });
+}
 
 /*
  * The data of one export in the screentinker-export-v2 format: the person's own resources

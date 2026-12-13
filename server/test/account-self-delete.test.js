@@ -284,7 +284,8 @@ test('hosted: every live subscription is cancelled BEFORE the delete, and a Stri
 test('break-glass recovery and support sessions are refused', async () => {
   const grants = require('../lib/recovery-grant');
   const g = grants.mint({ ttlSec: 600 });
-  const recovery = jwt.sign({ id: 'recovery-' + g.jti, email: 'admin@localhost', role: 'platform_admin', recovery: true, jti: g.jti },
+  // A recovery session token (reusable): the single-use one would be spent by the first request.
+  const recovery = jwt.sign({ id: 'recovery-' + g.jti, email: 'admin@localhost', role: 'platform_admin', recovery: true, jti: g.jti, session_of: 'test-parent' },
     process.env.JWT_SECRET, { expiresIn: '1h' });
   for (const p of [['GET', '/api/auth/me/deletion'], ['DELETE', '/api/auth/me']]) {
     const r = await call(p[0], p[1], recovery, p[0] === 'DELETE' ? { confirm: 'admin@localhost', password: 'x' } : undefined);

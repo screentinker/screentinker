@@ -96,6 +96,25 @@ function nodeBelowFloor(pkg, version = process.versions.node) {
   return null;
 }
 
+/*
+ * Load node:sqlite only to see whether it is there, WITHOUT Node 22's
+ * "ExperimentalWarning: SQLite is an experimental feature" line, which every Docker start printed
+ * though the server runs on better-sqlite3. Only that one warning is held back, and only during
+ * this require: Node emits it synchronously from the module's first load (once per process), so a
+ * later real use of node:sqlite (db/sqlite-compat.js on a player) adds nothing either way.
+ * Returns the module, or null when this runtime has none.
+ */
+function probeNodeSqlite() {
+  const emit = process.emitWarning;
+  process.emitWarning = function quietSqlite(warning, ...rest) {
+    const type = typeof rest[0] === 'string' ? rest[0] : (rest[0] && rest[0].type) || (warning && warning.name);
+    const text = String((warning && warning.message) || warning);
+    if (type === 'ExperimentalWarning' && /SQLite/i.test(text)) return undefined;
+    return emit.call(process, warning, ...rest);
+  };
+  try { return require('node:sqlite'); } catch { return null; } finally { process.emitWarning = emit; }
+}
+
 /** Which declared dependencies are not on disk. */
 function missingDeps() {
   let pkg;
@@ -105,7 +124,7 @@ function missingDeps() {
     return [];   // no package.json is not our problem to diagnose
   }
   let builtinDriver = false;
-  try { require('node:sqlite'); builtinDriver = true; } catch { /* absent on this runtime */ }
+  builtinDriver = !!probeNodeSqlite();
   const declared = requiredDeps(pkg, builtinDriver);
   return declared.filter((name) => {
     // A scoped or nested name is still one directory below node_modules.
@@ -209,7 +228,7 @@ function nativeModuleBroken() {
  * player it has to serve runs 24.15.
  */
 function nodeSqliteAvailable() {
-  try { require('node:sqlite'); return true; } catch { return false; }
+  return !!probeNodeSqlite();
 }
 
 /*
@@ -451,4 +470,4 @@ function preflight() {
   }
 }
 
-module.exports = { preflight, upgradeInProgress, waitForUpgrade, missingDeps, nativeModuleBroken, requiredDeps, nodeBelowFloor, staleDeps, productionTree, npmEnv, reconcileArgs, npmCommand };
+module.exports = { probeNodeSqlite, preflight, upgradeInProgress, waitForUpgrade, missingDeps, nativeModuleBroken, requiredDeps, nodeBelowFloor, staleDeps, productionTree, npmEnv, reconcileArgs, npmCommand };

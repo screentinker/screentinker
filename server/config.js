@@ -100,6 +100,7 @@ function parseBillingRateTable(raw) {
 }
 
 const { parseSize } = require('./lib/parse-size');
+const { envFlag } = require('./lib/env-flag');
 
 /*
  * ⚠️ THE JWT SECRET SIGNS EVERY SESSION AND KEYS THE ENCRYPTION OF SAVED SECRETS.
@@ -148,7 +149,7 @@ module.exports = {
    * Needed wherever a player cannot bind a socket itself (BrightSign's server-on-a-player widget
    * has no Node), and useful where a control system can reach the server but not each screen.
    */
-  triggerIngress: process.env.TRIGGER_INGRESS === '1' || process.env.TRIGGER_INGRESS === 'true',
+  triggerIngress: envFlag(process.env.TRIGGER_INGRESS),
   /** UDP port for the server-side door. Only bound when triggerIngress is on. */
   triggerIngressUdpPort: Number(process.env.TRIGGER_INGRESS_UDP_PORT || 7847),
 
@@ -174,7 +175,7 @@ module.exports = {
   rateLimitUploadChunks: backstop.parseLimit(process.env.RATE_LIMIT_UPLOAD_CHUNKS, 1200),
 
   port: process.env.PORT || 3001,
-  accessLogEnabled: process.env.ACCESS_LOG === 'true',
+  accessLogEnabled: envFlag(process.env.ACCESS_LOG),
   // Platform Traffic page: the host's monthly transfer allowance in GB (outbound), 0 = none shown.
   // Many VPS plans include one (e.g. 20000 for 20 TB); the page shows month-to-date against it.
   trafficMonthlyQuotaGb: Math.max(0, Number(process.env.TRAFFIC_MONTHLY_QUOTA_GB) || 0),
@@ -384,12 +385,13 @@ module.exports = {
   // required. SMTP_FROM is the envelope/display From ("Name <addr>" or "addr").
   smtpHost: process.env.SMTP_HOST || '',
   smtpPort: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 0,
-  smtpSecure: process.env.SMTP_SECURE === 'true',
+  smtpSecure: envFlag(process.env.SMTP_SECURE),
   smtpUser: process.env.SMTP_USER || '',
   smtpPassword: process.env.SMTP_PASSWORD || '',
   smtpFrom: process.env.SMTP_FROM || '',
-  // Self-hosted mode: if true, first user gets enterprise plan and no billing
-  selfHosted: process.env.SELF_HOSTED === 'true',
+  // Self-hosted mode: if true, first user gets enterprise plan and no billing. Read with lib/env-flag
+  // (1/true/yes/on, any case); server.js warns at boot about a value it does not understand.
+  selfHosted: envFlag(process.env.SELF_HOSTED),
   // Self-hosted only: the operator's own terms / privacy pages. /legal/terms and /legal/privacy
   // redirect there; unset = a neutral page (lib/self-hosted-legal.js), never the hosted service's.
   termsUrl: require('./lib/self-hosted-legal').cleanUrl(process.env.TERMS_URL),
@@ -399,9 +401,9 @@ module.exports = {
   // behaviour (14-day Pro trial, then Free), for an operator who uses plans to ration accounts.
   // 3.0: self-hosted operators see an occasional, dismissible GitHub Sponsors ask (frontend
   // plan-nudges.js). ST_HIDE_SPONSOR=true turns it off for the whole instance.
-  hideSponsor: ['1', 'true', 'yes'].includes(String(process.env.ST_HIDE_SPONSOR || '').toLowerCase()),
+  hideSponsor: envFlag(process.env.ST_HIDE_SPONSOR),
   // Hide the pairing-screen QR code (lib/pair-link.js, GET /api/pair-qr.png); screens show the 6-digit code alone.
-  hidePairingQr: require('./lib/hidden-pages').envFlag(process.env.ST_HIDE_PAIRING_QR),
+  hidePairingQr: envFlag(process.env.ST_HIDE_PAIRING_QR),
   // #1069: hide dashboard pages on this instance, one switch each: ST_HIDE_MIXER, ST_HIDE_WALLS,
   // ST_HIDE_QUEUE, ST_HIDE_CURBSIDE, ST_HIDE_KIOSK, ST_HIDE_QR_CODES (true/1/yes). Sets hideMixer,
   // hideWalls, hideQueue, hideCurbside, hideKiosk and hideQrCodes. What each one does: lib/hidden-pages.js.
@@ -410,10 +412,10 @@ module.exports = {
   // #116: opt-in UI gate. When true, hides the Subscription nav item + billing view
   // and bounces #/billing to the dashboard. Default off, so existing deployments are
   // unchanged. UI-only — /api/subscription/* stays in place (internal usage reads).
-  hideBilling: process.env.HIDE_BILLING === 'true',
+  hideBilling: envFlag(process.env.HIDE_BILLING),
   // Disable public registration (OAuth auto-signup is also blocked when set).
   // First-user setup is still allowed so a fresh install can be initialized.
-  disableRegistration: ['true', '1'].includes(String(process.env.DISABLE_REGISTRATION || '').toLowerCase()),
+  disableRegistration: envFlag(process.env.DISABLE_REGISTRATION),
   // #166 escape hatch: let players self-update EVEN WHEN an MDM/DPC owns the device.
   // Off by default, because the default is the safe one — on a managed panel the install
   // confirm dialog can't be reliably auto-dismissed and ends up sitting over customer content,
@@ -421,18 +423,20 @@ module.exports = {
   // that does NOT distribute the player and you want ScreenTinker's OTA to own updates instead.
   // Advertised to players in /api/update/check as `allow_managed`; a player that doesn't
   // understand the field simply keeps its own behaviour.
+  // Deliberately STRICT (true/1 only, test/ota-allow-managed-config.test.js), not lib/env-flag: it
+  // turns on an unsafe behaviour, so a loose spelling must stay off.
   otaAllowManagedDevices: ['true', '1'].includes(String(process.env.OTA_ALLOW_MANAGED_DEVICES || '').toLowerCase()),
   // Redirect / -> /app instead of serving the marketing landing page.
   // For self-hosted internal deployments that don't want the public homepage.
-  disableHomepage: ['true', '1'].includes(String(process.env.DISABLE_HOMEPAGE || '').toLowerCase()),
+  disableHomepage: envFlag(process.env.DISABLE_HOMEPAGE),
   /*
    * View-only display access (lib/view-access.js): a read-only /view/<token> link per display, off
    * per display until an admin turns it on. This switch removes the feature from the whole instance.
    * Default: ON for self-hosted, OFF for the hosted cloud; VIEW_ONLY_ENABLED=true|false overrides.
    */
   viewOnlyEnabled: process.env.VIEW_ONLY_ENABLED !== undefined && process.env.VIEW_ONLY_ENABLED !== ''
-    ? ['true', '1'].includes(String(process.env.VIEW_ONLY_ENABLED).toLowerCase())
-    : process.env.SELF_HOSTED === 'true',
+    ? envFlag(process.env.VIEW_ONLY_ENABLED)
+    : envFlag(process.env.SELF_HOSTED),
   /*
    * Proxies whose X-Forwarded-For the view-only NETWORK check believes (comma-separated IPs/CIDRs,
    * or proxy-addr names such as loopback). Empty = believe only the TCP peer. ⚠️ Deliberately NOT the
@@ -796,16 +800,16 @@ module.exports = {
   go2rtcTurnTtl: Math.max(300, Math.min(7 * 86400, parseInt(process.env.GO2RTC_TURN_TTL, 10) || 6 * 3600)),
   // Live video must be switched on per workspace as well; this is the server-wide master gate. Off
   // by default so enabling the sidecar does not silently start offering video everywhere.
-  liveVideoEnabled: process.env.LIVE_VIDEO_ENABLED === 'true',
+  liveVideoEnabled: envFlag(process.env.LIVE_VIDEO_ENABLED),
   // #talk: dedicated master switch for the voice intercom / PA feature, separate from live video.
   // Per-org enablement lives in organizations.talk_enabled; this is the global gate. Off by default.
-  talkEnabled: process.env.TALK_ENABLED === 'true',
+  talkEnabled: envFlag(process.env.TALK_ENABLED),
   /*
    * #720: hand a screen its Wi-Fi passwords over a connection that is NOT HTTPS. Off by default:
    * lib/device-wifi.js refuses unless the device socket is TLS (natively, or through a trusted proxy
    * that says https). Only for an install that runs on a LAN it trusts end to end; logged at boot.
    */
-  wifiAllowInsecure: process.env.WIFI_ALLOW_INSECURE === '1' || process.env.WIFI_ALLOW_INSECURE === 'true',
+  wifiAllowInsecure: process.env.WIFI_ALLOW_INSECURE === '1' || process.env.WIFI_ALLOW_INSECURE === 'true',   // strict on purpose: opts in to an unsafe behaviour
   /*
    * 3.0: screen share to a screen (lib/screen-share.js, docs/screen-share.md). ON by default: it
    * needs no sidecar (peer-to-peer WebRTC, this server only relays signalling), only an editor can

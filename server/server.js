@@ -4433,6 +4433,9 @@ server.listen(listenPort, '0.0.0.0', () => {
 
   // A fresh self-hosted server: print the one-time setup code the first account needs
   // (lib/setup-code.js). Nothing on a server that has users, or on a hosted one.
+  // A SELF_HOSTED / HOSTED_INSTANCE value this server does not understand runs the hosted mode, where
+  // the first account needs no setup code: said loudly, before anything else (lib/setup-code.js).
+  try { require('./lib/setup-code').warnModeFlags(); } catch (e) { console.error('[setup] could not check SELF_HOSTED:', e && e.message); }
   try { require('./lib/setup-code').prepare(); } catch (e) { console.error('[setup] could not prepare the setup code:', e && e.message); }
 
   // Build the BrightSign package now rather than on the first player that asks. It is cached
@@ -4461,8 +4464,11 @@ server.listen(listenPort, '0.0.0.0', () => {
       console.error(`[EMAIL] ${es.transport.toUpperCase()} transport selected but MISCONFIGURED — missing: ${es.missing.join(', ')}. Email delivery is DISABLED until these are set.`);
     } else if (es.configured) {
       console.log(`[EMAIL] transport: ${es.transport} (configured)`);
+    } else if (!es.transportChosen) {
+      // Nothing chosen and nothing set: say that, not the name of a default nobody picked.
+      console.log('[EMAIL] email: none configured (emails are logged to stdout)');
     } else {
-      console.log(`[EMAIL] transport: ${es.transport} (not configured — emails log to stdout only)`);
+      console.log(`[EMAIL] transport: ${es.transport} (not configured, emails are logged to stdout)`);
     }
   } catch (e) {
     console.error(`[EMAIL] config check failed: ${e.message}`);

@@ -39,9 +39,7 @@ function belowFloor(range, version) {
   return null;
 }
 
-function truthy(v) {
-  return ['1', 'true', 'yes'].includes(String(v || '').toLowerCase());
-}
+const { envFlag: truthy } = require('./env-flag');
 
 function guardNode({
   pkgPath = path.join(__dirname, '..', 'package.json'),

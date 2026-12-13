@@ -214,7 +214,7 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `PORT` | HTTP port | `3001` |
 | `HTTPS_PORT` | HTTPS port (used when SSL certs are present) | `3443` |
 | `NODE_ENV` | Runtime env (`production` enables Express production optimizations + stricter error handling) | _(none)_ |
-| `SELF_HOSTED` | First user gets all features unlocked | `false` |
+| `SELF_HOSTED` | First user gets all features unlocked, and needs the setup code from the log. On/off switches accept `true`/`1`/`yes`/`on` (any case); an unrecognised value is warned about at boot and counts as off | `false` |
 | `ST_SETUP_CODE` | Self-hosted: presets the one-time setup code the first account must give (at least 8 letters or digits). Unset: a random code is printed in the server log on each start until the first account exists. Never logged; deleted after setup. | _(random)_ |
 | `OUTBOUND_ALLOW_HOSTS` | Hosts, `*.suffixes`, IPs or CIDRs that calendars, data sources, webhooks, OIDC and AI may reach on a private network (refused by default). Cloud metadata stays blocked. See [Outbound requests](docs/outbound-requests.md). | _(none)_ |
 | `OUTBOUND_ALLOW_PRIVATE` | Open every private-network range at once (single-tenant installs) | `false` |
@@ -982,11 +982,19 @@ Your database, uploads, and configuration are preserved — only code files are 
 ### Backups
 
 The SQLite database is at `server/db/remote_display.db` and uploaded content is in
-`server/uploads/`. For a one-off DB copy (safe while the server runs):
+`server/uploads/`. For a one-off DB copy (safe while the server runs), use the server's own
+SQLite through `scripts/db-tool.js`. It makes the copy with `VACUUM INTO`, pauses the server's WAL
+checkpointer while it reads, and checks the copy:
 
 ```bash
-sqlite3 server/db/remote_display.db ".backup /path/to/backup.db"
+node scripts/db-tool.js snapshot server/db/remote_display.db /path/to/backup.db   # prints: ok
+node scripts/db-tool.js check /path/to/backup.db integrity                          # prints: ok
 ```
+
+> ⚠️ Do not point the host's `sqlite3` tool at the live database. Versions before 3.51.3 (Ubuntu
+> 24.04 ships 3.45.1) can corrupt a WAL database that the server is writing; that happened twice in
+> production. Platform admins can also download a consistent copy from the admin page
+> (**Download DB Backup**).
 
 **Recommended: nightly automated backups** via `scripts/backup.sh`. It takes an
 atomic DB snapshot plus a hard-linked, point-in-time copy of your content (durable
@@ -1006,11 +1014,17 @@ Override defaults with env vars if your layout differs:
 
 ### Admin Recovery
 
-Locked out? Run this on the server to get a temporary admin token (1 hour):
+Locked out? Run this on the server to get a temporary admin token:
 
 ```bash
-node scripts/reset-admin.js
+node scripts/reset-admin.js                 # writes a single-use token to a 0600 file under certs/
+node scripts/reset-admin.js --list          # every unexpired grant, and when and from where it was used
+node scripts/reset-admin.js --revoke-all    # ends every recovery token and recovery session
 ```
+
+The token is single-use: its first request uses it up. Make that request
+`POST /api/auth/recovery/session` to get a session token for the dashboard, good until the same
+expiry (one hour at most); the script prints the exact commands.
 
 ### Forcing an update on one display
 
