@@ -142,7 +142,9 @@ function liveEmergency(workspaceId) {
       const alerts = feeds.liveAlerts(db, f);
       if (!alerts.length) continue;
       for (const d of feeds.devicesInScope(db, f)) screens.add(d);
-      for (const a of alerts) live.push({ hook_id: h.id, hook_name: h.name, headline: a.headline || '', severity: a.severity || null, expires: a.expires || null });
+      // QA pass 4 (ui4-2): the message too. Raise takes a message without a headline, and then the
+      // headline is empty and the dashboard had nothing to say about what is live.
+      for (const a of alerts) live.push({ hook_id: h.id, hook_name: h.name, headline: a.headline || '', message: String(a.description || '').slice(0, 500), severity: a.severity || null, expires: a.expires || null });
     }
   }
   return { live, screens: screens.size, hooks: rows };

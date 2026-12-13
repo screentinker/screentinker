@@ -12,6 +12,15 @@ import { showToast } from './toast.js';
  * Every value from the server reaches the page through esc() or textContent.
  */
 
+/*
+ * What each live alert says, for the banner and the Alerts card: its headline, else its message
+ * (an alert raised with a message only), trimmed. QA pass 4 (ui4-2).
+ */
+export function liveSummary(live, max = 3) {
+  const short = (s) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > 120 ? s.slice(0, 119).trimEnd() + '\u2026' : s; };
+  return (Array.isArray(live) ? live : []).map((a) => short(a && a.headline) || short(a && a.message)).filter(Boolean).slice(0, max).join(' \u00b7 ');
+}
+
 export async function fetchEmergency() {
   try { return await api.get('/automation/emergency'); } catch { return null; }
 }
@@ -89,7 +98,7 @@ export async function mountEmergencyBanner(host, { onChange } = {}) {
   strong.textContent = tn('emergency_now.live', st.screens || 0);
   const what = document.createElement('div');
   what.style.cssText = 'font-size:13px;opacity:.92';
-  what.textContent = st.live.map((a) => a.headline).filter(Boolean).slice(0, 3).join(' · ');
+  what.textContent = liveSummary(st.live);
   text.append(strong, what);
   box.appendChild(text);
   if (st.can_raise && canWrite('admin')) {

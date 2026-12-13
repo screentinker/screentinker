@@ -5,7 +5,7 @@ import { t, tn } from '../i18n.js';
 import { mountSettings as mountVerification } from '../components/screen-verify.js';
 import { confirmDialog } from '../components/library/dialog.js';
 import { dismissable } from '../components/transient-overlay.js';
-import { fetchEmergency, openRaiseEmergencyDialog, endAllEmergency } from '../components/emergency-now.js';
+import { fetchEmergency, openRaiseEmergencyDialog, endAllEmergency, liveSummary } from '../components/emergency-now.js';
 
 /*
  * Alerts — where a workspace hears that a screen went offline and came back (server:
@@ -70,7 +70,7 @@ async function mountEmergencyCard(host) {
       <div style="min-width:0;flex:1">
         <strong>${esc(t('emergency_now.card_title'))}</strong>
         <div class="corp-help" style="font-size:13px;margin-top:4px">${esc(t('emergency_now.card_desc'))}</div>
-        <div style="font-size:13px;margin-top:8px;${live.length ? 'color:#b91c1c;font-weight:600' : 'color:var(--text-secondary)'}" data-em-state>${esc(live.length ? tn('emergency_now.live', st.screens || 0) + ': ' + live.map((a) => a.headline).filter(Boolean).slice(0, 3).join(' · ') : t('emergency_now.none_live'))}</div>
+        <div style="font-size:13px;margin-top:8px;${live.length ? 'color:#b91c1c;font-weight:600' : 'color:var(--text-secondary)'}" data-em-state>${esc(live.length ? [tn('emergency_now.live', st.screens || 0), liveSummary(live)].filter(Boolean).join(': ') : t('emergency_now.none_live'))}</div>
         ${admin ? '' : `<div class="corp-help" style="font-size:12px;margin-top:4px">${esc(t('emergency_now.admin_only'))}</div>`}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
