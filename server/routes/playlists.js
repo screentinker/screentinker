@@ -2425,9 +2425,10 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
     }
     // 0 is allowed through here (it is the live "stay until skipped" dwell); resolveItemDuration
     // below coerces a 0 on any NON-live item back to a safe default, so a 0ms advance can never
-    // reach finite media. A negative or non-number is still rejected.
-    if (duration_sec !== undefined && duration_sec !== null && (typeof duration_sec !== 'number' || !Number.isFinite(duration_sec) || duration_sec < 0 || duration_sec > MAX_ITEM_DURATION_SEC)) {
-      return res.status(400).json({ error: `duration_sec must be a non-negative number of seconds, at most ${MAX_ITEM_DURATION_SEC}` });
+    // reach finite media. Whole seconds only, the same rule as PUT and the bulk duration action:
+    // 2.5 used to be accepted here and silently stored as 2.
+    if (duration_sec !== undefined && duration_sec !== null && (!Number.isInteger(duration_sec) || duration_sec < 0 || duration_sec > MAX_ITEM_DURATION_SEC)) {
+      return res.status(400).json({ error: `duration_sec must be a whole number of seconds from 0 to ${MAX_ITEM_DURATION_SEC}` });
     }
 
     let content = null;

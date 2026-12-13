@@ -14589,8 +14589,8 @@ paths:
                   minimum: 0
                   maximum: 86400
                   description: >-
-                    Omitted: video content uses its own length (rounded up), anything else 10s. 0 is kept only
-                    for live streams. Over 86400 is a 400.
+                    Whole seconds. Omitted: video content uses its own length (rounded up), anything else 10s.
+                    0 is kept only for live streams. A fraction, a string or over 86400 is a 400.
                 play_to_end:
                   type: boolean
                   description: 'YouTube items only; ignored otherwise. Omitted: on for YouTube.'

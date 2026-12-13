@@ -126,6 +126,12 @@ test('qa-content-5: item durations are whole seconds up to a day; blocks need re
   assert.equal(bulk.status, 400);
   const add = await as('POST', `/api/playlists/${S.pl}/items`, { content_id: S.ca, duration_sec: 1e9 });
   assert.equal(add.status, 400);
+  // POST follows the same whole-seconds rule as PUT (it used to store 2.5 as 2), with one message.
+  for (const bad of [2.5, '10', -1]) {
+    const r = await as('POST', `/api/playlists/${S.pl}/items`, { content_id: S.ca, duration_sec: bad });
+    assert.equal(r.status, 400, `POST duration ${JSON.stringify(bad)}`);
+    assert.match(r.body.error, /whole number of seconds/);
+  }
 
   const blocks = (b) => as('PUT', `/api/playlists/${S.pl}/items/${S.items[0]}/schedules`, { blocks: [{ days: [1], start: '09:00', end: '10:00', ...b }] });
   let r = await blocks({ start_date: '2027-02-01', end_date: '2027-01-01' });
