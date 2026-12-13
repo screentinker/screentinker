@@ -12685,8 +12685,9 @@ paths:
                           type: integer
                         items:
                           type: array
+                          description: The names of the items that play at that instant (at most 6).
                           items:
-                            type: object
+                            type: string
                         default_content: {}
                         error:
                           type: boolean
@@ -16559,7 +16560,9 @@ paths:
                     zone (stored with timezone_explicit 1). Omitted, empty or "UTC": the times are each
                     screen's local time (the server's clock for a screen that reports no zone), and the
                     target screen's (or group/wall leader's, else the oldest member's, else the workspace's)
-                    zone, else "UTC", is stored as a label. An unknown zone is a 400.
+                    zone, else "UTC", is stored as a label. An unknown zone is a 400. When no zone is known
+                    at all, a start_time or end_time sent with Z or an offset is a 400 (there is no zone to
+                    convert it into): send the local time, or set timezone.
                 recurrence:
                   type:
                     - string

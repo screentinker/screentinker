@@ -178,7 +178,13 @@ async function revokeAtCanva(integration, token) {
 // After COMMIT: the side effects outside the database. `revokeCanva(integration, token)` is
 // injectable for tests (like `unlink`). Social images are content-addressed and shared between
 // feeds, so they are not deleted per post: media.gc() drops every file no surviving post uses.
-function afterCommit({ canva = [], socialPosts = false, deletedWorkspaces = [] }, revokeCanva = revokeAtCanva) {
+function afterCommit({ canva = [], socialPosts = false, deletedWorkspaces = [], deletedDevices = [] }, revokeCanva = revokeAtCanva) {
+  // The screens whose rows went: a connected player is told now (device:unpaired, reason 'deleted'),
+  // the way deleting one screen tells it, so it clears its content instead of playing it on until a
+  // reconnect (lib/deleted-screens.js; a no-op where no socket server runs: scripts, bare tests).
+  if (deletedDevices.length) {
+    try { require('./deleted-screens').tellDeleted(deletedDevices); } catch { /* best effort: they learn on their next register */ }
+  }
   // #1010: only after COMMIT, so a rolled-back delete never makes a plugin drop live data.
   for (const id of deletedWorkspaces) {
     try { require('./plugins/hooks').emit('workspace.deleted', { workspace_id: id }); } catch { /* plugins report their own */ }
@@ -338,6 +344,8 @@ function purgeWorkspaces(db, wsIds, have, out = {}) {
       const dph = inClause(devIds.length);
       for (const lt of DEVICE_LOG_TABLES) if (have.has(lt)) db.prepare(`DELETE FROM ${lt} WHERE device_id IN (${dph})`).run(...devIds);
     }
+    // WORKSPACE_SCOPED deletes them below; afterCommit tells the connected ones.
+    out.deletedDevices = [...(out.deletedDevices || []), ...devIds];
   }
   purgeWorkspaceIntegrations(db, wsIds, have, out);
   for (const t of WORKSPACE_SCOPED) if (have.has(t)) db.prepare(`DELETE FROM ${t} WHERE workspace_id IN (${wph})`).run(...wsIds);
@@ -464,7 +472,9 @@ function removeDeletedFiles(contentRows, unlink) {
 
 // #36: cascade-delete a single workspace (and all its tenant resources). The
 // parent org is left intact. Platform-admin action; callers gate authorization.
-function deleteWorkspaceCascade(db, { workspaceId, unlink, before, revokeCanva }) {
+// tellScreens: false leaves connected players alone (an import rollback: those screens may be moving
+// back to the server they came from, so they must not wipe).
+function deleteWorkspaceCascade(db, { workspaceId, unlink, before, revokeCanva, tellScreens = true }) {
   const side = {};
   const gone = db.transaction(() => {
     db.pragma('defer_foreign_keys = ON');
@@ -473,6 +483,7 @@ function deleteWorkspaceCascade(db, { workspaceId, unlink, before, revokeCanva }
     if (before) before();
     return purgeWorkspaces(db, [workspaceId], tablesPresent(db), side);
   })();
+  if (!tellScreens) side.deletedDevices = [];
   afterCommit(side, revokeCanva);
   return removeDeletedFiles(gone, unlink);
 }
@@ -480,7 +491,7 @@ function deleteWorkspaceCascade(db, { workspaceId, unlink, before, revokeCanva }
 // #36: cascade-delete an organization - all its workspaces + tenant resources,
 // then the org itself (cascades organization_members). Member USERS are NOT
 // deleted (they may belong to other orgs); they simply lose this membership.
-function deleteOrgCascade(db, { orgId, unlink, revokeCanva }) {
+function deleteOrgCascade(db, { orgId, unlink, revokeCanva, tellScreens = true }) {
   const have = tablesPresent(db);
   const side = { canva: collectCanvaTokens(db, have, { orgIds: [orgId] }) };
   const gone = db.transaction(() => {
@@ -492,6 +503,7 @@ function deleteOrgCascade(db, { orgId, unlink, revokeCanva }) {
     db.prepare('DELETE FROM organizations WHERE id = ?').run(orgId); // cascades organization_members
     return rows;
   })();
+  if (!tellScreens) side.deletedDevices = [];
   afterCommit(side, revokeCanva);
   return removeDeletedFiles(gone, unlink);
 }

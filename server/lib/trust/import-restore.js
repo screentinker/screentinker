@@ -1142,9 +1142,11 @@ function rollback(db, job) {
     }
   }
   if (job.created_org && job.organization_id) {
-    del.deleteOrgCascade(db, { orgId: job.organization_id });
+    // tellScreens false: a screen that followed the move may be going back to its old server, so it
+    // is not told to wipe (lib/user-deletion.js).
+    del.deleteOrgCascade(db, { orgId: job.organization_id, tellScreens: false });
   } else {
-    for (const id of wsIds) del.deleteWorkspaceCascade(db, { workspaceId: id });
+    for (const id of wsIds) del.deleteWorkspaceCascade(db, { workspaceId: id, tellScreens: false });
   }
   for (const name of created('created:font_files')) {
     const p = path.join(config.fontsDir, path.basename(name));

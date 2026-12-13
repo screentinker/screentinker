@@ -152,14 +152,29 @@ test('only org_member and org_admin can be set', async () => {
   assert.equal(orgRole(t.o, t.member), 'org_member');
 });
 
-test('the role endpoint never creates an organization membership: a workspace-only person is a 404 like an unknown id', async () => {
+test('a workspace member with no org role (invited the ordinary way) can be given one: the membership is created', async () => {
   const t = team('WsOnly');
+  // The QA case: an invited workspace member was a 404 here, so the create-a-workspace refusal's
+  // advice ("ask an org admin to make you an org admin") could not be followed.
   const r = await setRole(t.o, t.wsOnly, t.admin, 'org_admin');
-  assert.equal(r.status, 404, JSON.stringify(r.body));
-  assert.deepEqual(r.body, (await setRole(t.o, 'user-that-does-not-exist', t.admin, 'org_admin')).body);
-  assert.equal(orgRole(t.o, t.wsOnly), null, 'no row was made');
-  assert.equal((await setRole(t.o, t.wsOnly, t.admin, 'org_member')).status, 404);
-  assert.equal(orgRole(t.o, t.wsOnly), null);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.changed, true);
+  assert.equal(orgRole(t.o, t.wsOnly), 'org_admin', 'the organization membership was made');
+  const made = dbRef.prepare('SELECT invited_by FROM organization_members WHERE organization_id = ? AND user_id = ?').get(t.o, t.wsOnly);
+  assert.equal(made.invited_by, t.admin);
+  assert.ok(dbRef.prepare("SELECT 1 FROM activity_log WHERE action = 'org:member_role_changed' AND details LIKE '%from no org role to org_admin%'").get());
+  // Someone who is not in the organization at all is still the same 404 as an unknown id.
+  const outsider = person('ws-outsider');
+  const out = await setRole(t.o, outsider, t.admin, 'org_admin');
+  assert.equal(out.status, 404);
+  assert.deepEqual(out.body, (await setRole(t.o, 'user-that-does-not-exist', t.admin, 'org_admin')).body);
+  assert.equal(orgRole(t.o, outsider), null, 'no row was made for an outsider');
+  // A plain member still cannot hand it out.
+  const t2 = team('WsOnly2');
+  assert.equal((await setRole(t2.o, t2.wsOnly, t2.member, 'org_admin')).status, 403);
+  assert.equal(orgRole(t2.o, t2.wsOnly), null);
+  assert.equal((await setRole(t2.o, t2.wsOnly, t2.owner, 'org_member')).status, 200);
+  assert.equal(orgRole(t2.o, t2.wsOnly), 'org_member');
 });
 
 test('targets in another organization, or that do not exist, are the same 404', async () => {
@@ -292,7 +307,7 @@ test('the Whole organization list says which rows the viewer may change', async 
   const row = (body, id) => ({ ...body.members.find((m) => m.user_id === id) });
   assert.deepEqual([row(byOwner.body, t.owner).role_editable, row(byOwner.body, t.owner).removable], [false, false], 'never the owner');
   assert.deepEqual([row(byOwner.body, t.admin).role_editable, row(byOwner.body, t.admin).removable], [true, true]);
-  assert.deepEqual([row(byOwner.body, t.wsOnly).role_editable, row(byOwner.body, t.wsOnly).removable, row(byOwner.body, t.wsOnly).org_role], [false, true, null], 'no organization role to change, but removable');
+  assert.deepEqual([row(byOwner.body, t.wsOnly).role_editable, row(byOwner.body, t.wsOnly).removable, row(byOwner.body, t.wsOnly).org_role], [true, true, null], 'no organization role yet: one can be given (and they can be removed)');
   const byAdmin = await req('GET', `/api/workspaces/${t.w}/organization-members`, t.admin);
   assert.deepEqual([row(byAdmin.body, t.admin).role_editable, row(byAdmin.body, t.admin).removable], [true, false], 'their own role yes, removing themself no (that is leaving)');
   assert.equal((await req('GET', `/api/workspaces/${t.w}/organization-members`, operator)).body.can_manage_roles, true);

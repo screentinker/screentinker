@@ -3929,7 +3929,8 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   // 3.0 funnel (hosted only, once per account; lib/conversion-events.js).
   require('./lib/conversion-events').record(db, { userId: req.user.id, workspaceId: updated.workspace_id || null, event: 'first_pair', meta: { via: 'code' } });
 
-  res.json(updated);
+  // The Device schema's shape, as GET /api/devices/:id: tags a list, the resolved capability set.
+  res.json({ ...updated, tags: require('./lib/content-tags').parseTags(updated.tags), capabilities: require('./lib/player-capabilities').capabilitiesFor(updated) });
 });
 
 // #146 Item C/E: OTA update-check log — COALESCED (one summarized line per reason per
