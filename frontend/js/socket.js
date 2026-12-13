@@ -203,7 +203,13 @@ export function connectSocket() {
   return dashboardSocket;
 }
 
+// QA pass 3 (journey-4): the text was set only on connect/disconnect, so after a language change the
+// sidebar kept the old language until the next reconnect. Re-word it on every change.
+let lastConnected = false;
+if (typeof window !== 'undefined') window.addEventListener('language-changed', () => updateConnectionStatus(lastConnected));
+
 function updateConnectionStatus(connected) {
+  lastConnected = !!connected;
   const el = document.getElementById('connectionStatus');
   if (!el) return;
   const dot = el.querySelector('.status-dot');

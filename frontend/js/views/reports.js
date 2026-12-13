@@ -1,7 +1,7 @@
 import { api, meshCapability } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc } from '../utils.js';
-import { t } from '../i18n.js';
+import { t, tn } from '../i18n.js';
 
 // A refused request must reject, not resolve.
 //
@@ -200,7 +200,7 @@ export async function render(container) {
             <tbody>
               ${summary.by_device.map(d => `
                 <tr style="border-bottom:1px solid var(--border)">
-                  <td style="padding:8px">${esc(d.device_name || '')}</td>
+                  <td style="padding:8px">${esc(d.device_name || '')}${d.wall ? `<div style="font-size:12px;color:var(--text-muted)" data-wall-plays>${esc(tn('report.wall_leader', d.wall.panels || 0, { wall: d.wall.name || '' }))}</div>` : ''}</td>
                   <td style="padding:8px;text-align:right">${d.plays}</td>
                   <td style="padding:8px;text-align:right">${(d.total_seconds / 3600).toFixed(1)}</td>
                 </tr>

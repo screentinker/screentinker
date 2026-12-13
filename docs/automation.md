@@ -109,6 +109,26 @@ are shown as text, never as HTML.
 - **Testing.** **Test** runs the hook for real: the alert shows on screens until it is cleared,
   ends, or you press **End now**.
 
+### Raise an emergency alert from the dashboard
+
+No hook to build first: **Raise an emergency alert** on the Screens page (and on the Alerts page)
+asks for a headline and a message and shows them on every screen in the workspace at once. It is
+the same machinery as an emergency hook. The first time, the workspace gets a hook named
+"Emergency alert (dashboard)" on every screen, listed on the Automation page like any other (switch
+it off there to stop the button working). While an alert from any emergency or mass notification
+hook is live, the Screens page shows a red banner with **End now**, which ends them all.
+
+Workspace admins only, like every hook. The API behind it (JWT only, under `/api/automation`):
+
+| Method and path | What it does |
+|---|---|
+| `GET /emergency` | `{ live: [{hook_id, hook_name, headline, severity, expires}], screens, can_raise }` |
+| `POST /emergency/raise` | `{ headline, message, expires_min? }`; `{ ok, raised, screens, hook_id }`. 409 `EMERGENCY_HOOK_DISABLED` when the dashboard hook is switched off |
+| `POST /emergency/end` | ends every live alert of the workspace's emergency and mass notification hooks; `{ ok, ended, screens }` |
+
+**Test** on a hook card also answers `raised`, `cleared` and `screens`, so the dashboard words the
+result in your language.
+
 ### Mass notification: Alertus, InformaCast, CAP
 
 Point the system's webhook, or its "CAP to IP" / "HTTP POST" output, at a **Mass notification**

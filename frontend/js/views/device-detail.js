@@ -3741,12 +3741,16 @@ function setupActions(device) {
       try {
         devicePublishBtn.disabled = true;
         devicePublishBtn.textContent = t('device.draft.publishing');
-        await api.publishPlaylist(device.playlist_id);
-        showToast(t('device.toast.published'));
+        // QA pass 3 (journey-6): the same path as Publish on the playlist page: the accessibility
+        // check first, and a workspace that requires review gets a submission, not a 403.
+        const outcome = await publishOrSubmit(device.playlist_id);
+        showToast(outcome === 'review' ? t('device.simple.needs_review') : t('device.toast.published'), outcome === 'review' ? 'info' : 'success');
         loadDevice(device.id, 'playlist');
       } catch (err) {
         devicePublishBtn.disabled = false;
         devicePublishBtn.textContent = t('device.draft.publish');
+        // "Go back and fix" in the accessibility check: nothing went out, and the dialog said so.
+        if (err && err.code === 'a11y_cancelled') return;
         showToast(err.message, 'error');
       }
     });
@@ -4323,7 +4327,7 @@ async function setupPlaylistActions(device) {
       layouts.filter(l => !l.is_template).forEach(l => {
         const opt = document.createElement('option');
         opt.value = l.id;
-        opt.textContent = t('device.layout.zones_count', { name: l.name, n: l.zones?.length || 0 });
+        opt.textContent = tn('device.layout.zones_count', l.zones?.length || 0, { name: l.name });
         if (device.layout_id === l.id) opt.selected = true;
         select.appendChild(opt);
       });
@@ -4331,7 +4335,7 @@ async function setupPlaylistActions(device) {
       layouts.filter(l => l.is_template).forEach(l => {
         const opt = document.createElement('option');
         opt.value = l.id;
-        opt.textContent = t('device.layout.template_zones_count', { name: l.name, n: l.zones?.length || 0 });
+        opt.textContent = tn('device.layout.template_zones_count', l.zones?.length || 0, { name: l.name });
         if (device.layout_id === l.id) opt.selected = true;
         select.appendChild(opt);
       });

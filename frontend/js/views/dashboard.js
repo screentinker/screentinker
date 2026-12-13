@@ -24,6 +24,8 @@ import * as cui from '../components/corporate-ui.js';
 import { openDeviceMoveDialog } from '../components/device-move-dialog.js';
 import * as screenVerify from '../components/screen-verify.js';
 import { wireGroupShareButtons } from '../components/screen-share.js';   // 3.0 multi share
+import { mountEmergencyBanner, openRaiseEmergencyDialog } from '../components/emergency-now.js';
+import { isPageHiddenNow, isPageReadonlyNow } from '../lib/hidden-pages.js';
 
 const DESTRUCTIVE_COMMANDS = ['reboot', 'shutdown'];
 // Command types only — labels resolved through t('dashboard.cmd.<type>')
@@ -679,7 +681,9 @@ export function render(container) {
              Admins only, like the move above: the workspace command route enforces it. -->
         ${currentWorkspaceCanAdmin() ? `<button class="btn btn-secondary" id="wsIdentifyBtn" data-advanced-ui title="${esc(t('dashboard.ws_identify_tip'))}">🪪 ${t('dashboard.ws_identify')}</button>` : ''}
         ${currentWorkspaceCanAdmin() ? `<button class="btn btn-secondary" id="wsSetServerUrlBtn" data-advanced-ui title="${t('dashboard.ws_set_server_url_tip')}">🔗 ${t('dashboard.ws_set_server_url')}</button>` : ''}
-        <button class="btn btn-primary" id="addDeviceBtn" ${canWrite() ? '' : 'hidden'}>
+        <!-- QA pass 3 (journey-f2): an emergency alert, one click from the Screens page. -->
+        <button class="btn btn-secondary" id="raiseEmergencyBtn" hidden style="color:#dc2626;border-color:#dc2626">${esc(t('emergency_now.button'))}</button>
+        <button class="btn btn-primary" id="addDeviceBtn" ${canWrite() && !isPageReadonlyNow('dashboard') ? '' : 'hidden'}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
           </svg>
@@ -687,6 +691,7 @@ export function render(container) {
         </button>
       </div>
     </div>
+    <div id="emergencyLive"></div>
     <div id="whatsNew"></div>
     <div id="gettingStarted"></div>
       <div id="dashStats" class="dash-stats-row" style="display:flex;gap:12px;margin-bottom:16px"></div>
@@ -753,6 +758,19 @@ export function render(container) {
     } catch (e) {
       showToast(e.message || t('dashboard.ws_identify_failed'), 'error');
     }
+  });
+
+  // QA pass 3 (journey-f2): while an emergency alert is on the screens, say so here, with End now.
+  const emergencyHost = container.querySelector('#emergencyLive');
+  // Shown once the server says this person may raise one (a workspace admin, Automation not hidden).
+  if (!isPageHiddenNow('automation')) {
+    mountEmergencyBanner(emergencyHost).then((st) => {
+      const b = container.querySelector('#raiseEmergencyBtn');
+      if (b) b.hidden = !(st && st.can_raise && canWrite('admin'));
+    });
+  }
+  container.querySelector('#raiseEmergencyBtn')?.addEventListener('click', async () => {
+    if (await openRaiseEmergencyDialog()) mountEmergencyBanner(emergencyHost);
   });
 
   const addBtn = container.querySelector('#addDeviceBtn');
@@ -1337,7 +1355,9 @@ async function loadDashboard() {
       if (devices.length > 0 && whatsNew.shouldFetch()) {
         try {
           const notes = await whatsNew.fetchNotes();
-          if (notes) whatsNew.render(wnHost, notes);
+          let me = null;
+          try { me = JSON.parse(localStorage.getItem('user') || 'null'); } catch { me = null; }
+          if (notes) whatsNew.render(wnHost, notes, { user: me });
         } catch (_) { /* a release note must never break the dashboard */ }
       }
     }

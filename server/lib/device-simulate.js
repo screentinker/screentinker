@@ -156,16 +156,18 @@ function resolveFromInputs(r, sched = { playlist_id: null, layout_id: null }) {
   if (r.playlist_source === 'none' && sp == null) playlist_id = null;
   else {
     playlist_id = sp
-      ?? (r.playlist_source === 'device' ? (r.playlist_id ?? null) : null)
-      ?? r.wall_playlist_id ?? r.group_playlist_id ?? r.playlist_id ?? null;
+      ?? (r.playlist_source === 'device' && r.wall_id == null ? (r.playlist_id ?? null) : null)
+      ?? r.wall_playlist_id ?? r.group_playlist_id ?? (r.wall_id == null ? r.playlist_id : null) ?? null;
   }
   let source;
   if (sp != null) source = 'schedule';
   else if (r.playlist_source === 'none') source = null;
-  else if (r.playlist_source === 'device' && r.playlist_id != null) source = 'device';
+  // A wall panel plays the wall: its own playlist is not consulted while it is a member (the
+  // view's WALL_PANEL rule, lib/playlist-resolver-sql.js).
+  else if (r.playlist_source === 'device' && r.playlist_id != null && r.wall_id == null) source = 'device';
   else if (r.wall_playlist_id != null) source = 'wall';
   else if (r.group_playlist_id != null) source = 'group';
-  else if (r.playlist_id != null) source = 'device';
+  else if (r.playlist_id != null && r.wall_id == null) source = 'device';
   else source = null;
   // Schedule's layout > the playlist's own (not on a wall member) > the device's.
   const playlistLayout = r.wall_id == null && playlist_id != null && typeof r.playlistLayout === 'function'

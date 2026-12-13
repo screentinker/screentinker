@@ -30,7 +30,7 @@ export function a11yWhy(i) {
     case 'flashing': return t('a11y.why.flashing', { n: v.per_sec, at: num(v.at_sec) });
     case 'red_flashing': return t('a11y.why.red_flashing', { n: v.per_sec, at: num(v.at_sec) });
     case 'flash_partial': return t('a11y.why.flash_partial', { sec: Math.round(Number(v.analysed_sec) || 0) });
-    case 'no_captions': return t('a11y.why.no_captions');
+    case 'no_captions': return t(v.required === false ? 'a11y.why.no_captions_optional' : 'a11y.why.no_captions');
     case 'youtube_captions_off': return t('a11y.why.youtube_captions_off');
     case 'media_pending': return t('a11y.why.media_pending');
     case 'media_remote': return t('a11y.why.media_remote');
@@ -122,7 +122,7 @@ export async function confirmAccessibility(type, id) {
     const overlay = modal(`
       <div class="modal-header"><h3 id="a11yGateTitle">${esc(t(blocked ? 'a11y.gate.blocked_title' : 'a11y.gate.title'))}</h3></div>
       <div class="modal-body">
-        <p>${esc(blocked === 'accessibility_pending' ? t('a11y.gate.pending') : blocked ? t('a11y.gate.blocked') : t('a11y.gate.lead', { errors: r.errors, warnings: r.warnings }))}</p>
+        <p>${esc(blocked === 'accessibility_pending' ? t('a11y.gate.pending') : blocked ? t('a11y.gate.blocked') : t('a11y.gate.lead_counts', { errors: tn('a11y.gate.n_errors', r.errors), warnings: tn('a11y.gate.n_warnings', r.warnings) }))}</p>
         <ul class="a11y-issues">${items.map(({ s, i }) => a11yIssueHtml({ ...i, text: i.text || s.name })).join('')}</ul>
         ${more > 0 ? `<p class="corp-help" style="font-size:12px">${esc(tn('a11y.gate.more', more))}</p>` : ''}
         <p class="corp-help" style="font-size:12px"><a href="#/accessibility" data-a11y-report>${esc(t('a11y.gate.open_report'))}</a></p>

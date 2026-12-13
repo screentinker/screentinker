@@ -3287,6 +3287,16 @@ components:
                 type:
                   - string
                   - 'null'
+              wall:
+                description: When this screen leads a video wall, that wall. A wall's plays are logged once, on its leader.
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  name:
+                    type: string
+                  panels:
+                    type: integer
               plays:
                 type: integer
               total_seconds:
