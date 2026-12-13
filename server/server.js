@@ -1617,6 +1617,7 @@ app.use('/api/auth/login', rateLimit(60000, 10)); // 10 attempts per minute
 // failure lockouts that must trip before the customer's directory does are in lib/ldap-lockout.js.
 app.use('/api/auth/ldap/login', rateLimit(60000, 10));
 app.use('/api/auth/register', rateLimit(60000, 5)); // 5 registrations per minute
+app.use('/api/auth/setup/verify', rateLimit(60000, 5)); // first-run setup code, see lib/setup-code.js
 // Scale-out dial-out (lib/mesh/dial-out.js): the two unauthenticated invite routes. The invite is a
 // 50-bit single-use code, so this is hygiene rather than the defence; only mounted with MESH_ALLOW_UPLINK.
 if (config.meshAllowUplink) app.use('/api/mesh/invite', rateLimit(60000, 20));
@@ -1631,6 +1632,10 @@ app.use('/api/auth/support', (req, res, next) => (req.path === '/' ? supportRede
 // 6-digit code. Cap attempts/min here; the per-user lockout (lib/totp-lockout) sits
 // on top in the handler.
 app.use('/api/auth/totp/verify', rateLimit(60000, 10));
+// The re-auth code on disable and regenerate is the only thing between a lifted session and the
+// account's second factor; capped like verify, with the per-user lockout in the handlers.
+app.use('/api/auth/totp/disable', rateLimit(60000, 10));
+app.use('/api/auth/totp/recovery-codes', rateLimit(60000, 10));
 // 3.0 passkeys (routes/passkeys.js). Options are minted on every login-page view (for autofill), so
 // that bucket is roomier; verification is the attempt itself and is capped like a password. The
 // second-factor pair sits atop the per-user TOTP lockout, which passkey failures also feed. The
@@ -4385,6 +4390,10 @@ server.listen(listenPort, '0.0.0.0', () => {
 ║  Listening on all interfaces (0.0.0.0)           ║
 ╚══════════════════════════════════════════════════╝
   `);
+
+  // A fresh self-hosted server: print the one-time setup code the first account needs
+  // (lib/setup-code.js). Nothing on a server that has users, or on a hosted one.
+  try { require('./lib/setup-code').prepare(); } catch (e) { console.error('[setup] could not prepare the setup code:', e && e.message); }
 
   // Build the BrightSign package now rather than on the first player that asks. It is cached
   // per stamped server URL, so this was never per-request work — but the FIRST request otherwise

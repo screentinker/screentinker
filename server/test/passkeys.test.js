@@ -261,7 +261,7 @@ test('with TOTP on: adding a passkey needs the code too, and a passkey can stand
   // used to enable TOTP is spent by the replay guard for the rest of its 30 seconds.
   const reg = await register(u);
   assert.equal(reg.verify.status, 200);
-  const s = await jfetch('/api/auth/totp/setup', post(u.token, {}));
+  const s = await jfetch('/api/auth/totp/setup', post(u.token, { password: PW }));
   const e = await jfetch('/api/auth/totp/enable', post(u.token, { code: totpCode(s.body.secret) }));
   u.token = e.body.token;
   const noCode = await jfetch('/api/auth/passkeys/register/options', post(u.token, { password: PW }));
@@ -291,7 +291,7 @@ test('with TOTP on: adding a passkey needs the code too, and a passkey can stand
 test('as a second factor, ANOTHER account\'s passkey is refused even with a perfect signature', async () => {
   const victim = await newUser();
   await register(victim);   // so the victim's second step really does offer a passkey challenge
-  const s = await jfetch('/api/auth/totp/setup', post(victim.token, {}));
+  const s = await jfetch('/api/auth/totp/setup', post(victim.token, { password: PW }));
   await jfetch('/api/auth/totp/enable', post(victim.token, { code: totpCode(s.body.secret) }));
   const attacker = await newUser();
   const { authn, cred } = await register(attacker);
@@ -375,7 +375,7 @@ test('an account its organization deactivated (SCIM) is refused a passkey sign-i
 test('deactivated between the password and the passkey second factor: no session (same answer as /login)', async () => {
   const u = await newUser();
   const reg = await register(u);
-  const s = await jfetch('/api/auth/totp/setup', post(u.token, {}));
+  const s = await jfetch('/api/auth/totp/setup', post(u.token, { password: PW }));
   await jfetch('/api/auth/totp/enable', post(u.token, { code: totpCode(s.body.secret) }));
   const login = await jfetch('/api/auth/login', post(null, { email: u.email, password: PW }));
   assert.equal(login.body.mfa_required, true);

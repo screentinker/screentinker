@@ -199,7 +199,7 @@ npm install
 SELF_HOSTED=true npm start
 ```
 
-The server starts on port 3001 (HTTP). If SSL certificates are present in `server/certs/`, it starts on port 3443 (HTTPS) with automatic HTTP-to-HTTPS redirect. Open the URL shown in the startup banner. The first registered user gets full access with all features unlocked.
+The server starts on port 3001 (HTTP). If SSL certificates are present in `server/certs/`, it starts on port 3443 (HTTPS) with automatic HTTP-to-HTTPS redirect. Open the URL shown in the startup banner. The first registered user gets full access with all features unlocked; with `SELF_HOSTED=true` that registration asks for the one-time **setup code** printed in the server log just below the banner (or preset with `ST_SETUP_CODE`).
 
 Schema migrations run automatically on first boot — no manual migration commands at any point in the lifecycle.
 
@@ -215,6 +215,7 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `HTTPS_PORT` | HTTPS port (used when SSL certs are present) | `3443` |
 | `NODE_ENV` | Runtime env (`production` enables Express production optimizations + stricter error handling) | _(none)_ |
 | `SELF_HOSTED` | First user gets all features unlocked | `false` |
+| `ST_SETUP_CODE` | Self-hosted: presets the one-time setup code the first account must give (at least 8 letters or digits). Unset: a random code is printed in the server log on each start until the first account exists. Never logged; deleted after setup. | _(random)_ |
 | `OUTBOUND_ALLOW_HOSTS` | Hosts, `*.suffixes`, IPs or CIDRs that calendars, data sources, webhooks, OIDC and AI may reach on a private network (refused by default). Cloud metadata stays blocked. See [Outbound requests](docs/outbound-requests.md). | _(none)_ |
 | `OUTBOUND_ALLOW_PRIVATE` | Open every private-network range at once (single-tenant installs) | `false` |
 | `AI_TIMEOUT_SCALE` | Multiplies the AI timeouts (sign and image generation, Test, model discovery; speech-to-text can only be shortened, never lengthened past 10 minutes) for workspaces that have not chosen an **AI model speed** in Settings > AI. A number, clamped to `0.5`..`6`; `2` or `3` suits a model running on a CPU. Only this variable can go below 1. A reverse proxy's own read timeout still applies. See [AI timeouts](docs/ai-settings.md#timeouts). | `1` |
@@ -878,7 +879,9 @@ journalctl -u screentinker -f    # the startup banner, or the reason it stopped
 ```
 
 Then open `http://<server>:3001` (or your proxy's address) and register: with `SELF_HOSTED=true` the first account
-is the admin. If you update the code later, repeat the `npm ci --omit=dev` and `chown` lines, then
+is the admin. It needs the one-time setup code the server prints while it has no accounts
+(`journalctl -u screentinker | grep -A1 "SETUP CODE"`; a new one on every start until setup is done, so use the
+latest), or the value you preset in `ST_SETUP_CODE`. If you update the code later, repeat the `npm ci --omit=dev` and `chown` lines, then
 `sudo systemctl restart screentinker`.
 
 #### Nginx Example

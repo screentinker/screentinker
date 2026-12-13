@@ -138,6 +138,16 @@ export async function render(container) {
               <input type="text" id="loginName" class="input" placeholder="${t('auth.placeholder_name')}">
             </div>
             ` : ''}
+            ${isSetup && config.setup_code_required ? `
+            <!-- A fresh self-hosted server: the first account needs the one-time code the server
+                 printed in its log (server/lib/setup-code.js). -->
+            <div class="form-group">
+              <label for="setupCode">${esc(t('auth.setup_code_label'))}</label>
+              <input type="text" id="setupCode" class="input" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX" style="letter-spacing:2px;font-family:monospace">
+              <p style="color:var(--text-muted);font-size:12px;margin-top:6px">${esc(t('auth.setup_code_hint'))}</p>
+              <p style="color:var(--text-muted);font-size:12px;margin-top:4px;overflow-wrap:anywhere">${SETUP_LOG_COMMANDS.map((c) => `<code>${esc(c)}</code>`).join(' &middot; ')}</p>
+            </div>
+            ` : ''}
             <button class="btn btn-primary" id="loginBtn" style="width:100%;justify-content:center;padding:10px">
               ${isSetup ? t('auth.create_admin_account') : t('auth.sign_in')}
             </button>
@@ -286,6 +296,10 @@ export async function render(container) {
   setupHandlers(container, config, isSetup, passkeyUsable);
 }
 
+// Where a self-hoster finds the first-run setup code: the unit the setup scripts install, the one
+// the README's manual install names, and Docker. Commands, not prose, so they are not translated.
+const SETUP_LOG_COMMANDS = ['journalctl -u screentinker-server', 'journalctl -u screentinker', 'docker compose logs screentinker'];
+
 function setupHandlers(container, config, isSetup, passkeyUsable = false) {
   const showError = (msg) => {
     const el = document.getElementById('loginError');
@@ -318,6 +332,29 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
   // Local login/register
   if (isSetup) {
     document.getElementById('loginBtn')?.addEventListener('click', () => doRegister(true));
+    /*
+     * First-run setup through single sign-on: the setup code is checked BEFORE the trip to the
+     * identity provider (POST /api/auth/setup/verify leaves a short-lived signed cookie that the
+     * account creation at the end of it requires). Capture phase, so it runs before the default
+     * navigation and before the Manager app hand-off.
+     */
+    if (config.setup_code_required && !container.dataset.setupSsoBound) {
+      container.dataset.setupSsoBound = '1';
+      container.addEventListener('click', async (e) => {
+        const a = e.target.closest && e.target.closest('a[href^="/api/auth/oidc/"], a[href^="/api/auth/saml/"]');
+        if (!a) return;
+        e.preventDefault();
+        e.stopImmediatePropagation(); // the Manager app hand-off below listens on the same element
+        const code = (setupCodeField().setup_code || '');
+        if (!code) { showError(t('auth.setup_code_needed')); document.getElementById('setupCode')?.focus(); return; }
+        try {
+          const res = await fetch('/api/auth/setup/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ setup_code: code }) });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { showError(data.error || t('auth.setup_code_needed')); return; }
+          startSso(a.getAttribute('href'));
+        } catch { showError(t('auth.error_registration_failed')); }
+      }, true);
+    }
   } else {
     /*
      * Identifier-first. The button is "Next" until an address has been submitted: we ask the server
@@ -655,6 +692,12 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     return {};
   }
 
+  // The one-time setup code, when this first-run page asks for one.
+  function setupCodeField() {
+    const el = document.getElementById('setupCode');
+    return el ? { setup_code: el.value.trim() } : {};
+  }
+
   async function doRegister(isFirstUser) {
     const email = document.getElementById(isFirstUser ? 'loginEmail' : 'regEmail').value.trim();
     const password = document.getElementById(isFirstUser ? 'loginPassword' : 'regPassword').value;
@@ -666,7 +709,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, name, ...signupSource() })
+        body: JSON.stringify({ email, password, name, ...(isFirstUser ? setupCodeField() : {}), ...signupSource() })
       });
       const data = await res.json();
       if (!res.ok) { showError(data.error); return; }
@@ -1104,7 +1147,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       'verification_failed', 'provider_refused', 'provider_unavailable', 'unknown_provider',
       'registration_disabled', 'account_exists_local', 'subject_mismatch', 'server_error',
       'domain_not_allowed', 'account_exists_other_provider', 'sso_required', 'saml_transient_nameid', 'account_disabled',
-      'removed_from_org'];
+      'setup_code_required', 'removed_from_org'];
     const key = known.includes(ssoError) ? `auth.sso_err_${ssoError}` : 'auth.sso_failed';
     showToast(t(key), 'error');
   }
