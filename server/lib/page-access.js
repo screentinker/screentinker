@@ -318,9 +318,14 @@ function writeGate(mountPath, { db: dbOverride } = {}) {
   return (req, res, next) => {
     if (SAFE_METHODS.has(req.method)) return next();
     if (isReadPost(mountPath, req.method, req.path)) return next();
-    if (!req.user || req.viaToken || !req.workspaceId || req.isPlatformStaff) return next();
+    if (!req.user || req.viaToken || req.isPlatformStaff) return next();
     const area = writeAreaFor(mountPath, req.path);
     if (!area) return next();
+    // A by-id route acts on the item's OWN workspace (lib/tenancy resourceAccess), which can differ
+    // from the X-Workspace-Id one checked here. Record the area so resourceAccess applies the
+    // view-only rules of the item's workspace too (resourceWriteBlocked below).
+    req.pageWriteArea = { mountPath, area };
+    if (!req.workspaceId) return next();
     let access;
     try {
       const { canWrite } = require('./permissions');
@@ -351,6 +356,19 @@ function areaReadOnlyFor(db, { userId, role, workspaceId, ctx, area }) {
   try { return writeBlocked(accessFor(db, { workspaceId, userId, isAdmin }), area); } catch { return false; }
 }
 
+/*
+ * For lib/tenancy resourceAccess: is this write (recorded by writeGate in req.pageWriteArea) refused
+ * by the view-only or hidden areas of `workspace`, the workspace of the item the route acts on?
+ * `ctx` is accessContext's answer for the person there. The workspace in the header is already
+ * checked by writeGate, so only another workspace is looked at here.
+ */
+function resourceWriteBlocked(db, req, workspace, ctx) {
+  const w = req && req.pageWriteArea;
+  if (!w || !workspace || !ctx || workspace.id === req.workspaceId) return false;
+  const areas = w.area === ANY_AREA ? [...new Set(Object.values(WRITE_BY_SEGMENT[w.mountPath] || {}))] : [w.area];
+  return areas.some((area) => areaReadOnlyFor(db, { userId: req.user && req.user.id, role: req.user && req.user.role, workspaceId: workspace.id, ctx, area }));
+}
+
 function groupView(row, members) {
   return {
     id: row.id,
@@ -370,5 +388,5 @@ function groupView(row, members) {
 module.exports = {
   CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_POSTS, READ_ONLY_ERROR,
   isCorePage, isPluginPageId, validPageId, pluginKey, cleanPages, groupsFor, accessFor, accessForReq,
-  mountGate, writeGate, writeAreaFor, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, groupView, parseList, parseCoreList,
+  mountGate, writeGate, writeAreaFor, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, resourceWriteBlocked, groupView, parseList, parseCoreList,
 };

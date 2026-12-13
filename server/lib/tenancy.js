@@ -92,10 +92,21 @@ function accessContext(userId, role, workspace) {
 // (list/create routes), so a token minted in wsA could GET/PUT a wsB device by id (audit F01).
 // Refusing here, in one place, is what makes "a token can't leave its bound workspace" true for
 // every by-id route instead of for the ones that happened to filter on req.workspaceId.
-function resourceAccess(req, workspace) {
+//
+// ⚠️ Member-group view only (#1153): the page-access writeGate checks the workspace in the header,
+// but the route acts on the resource's workspace. A write whose area is view only (or hidden) for the
+// person in the RESOURCE's workspace answers null here, so a view-only editor cannot get round the
+// restriction by sending the id of another workspace they belong to in X-Workspace-Id.
+function reachableContext(req, workspace) {
   if (!req || !req.user || !workspace) return null;
   if (req.viaToken && (!req.apiToken || workspace.id !== req.apiToken.workspace_id)) return null;
   return accessContext(req.user.id, req.user.role, workspace);
+}
+
+function resourceAccess(req, workspace) {
+  const ctx = reachableContext(req, workspace);
+  if (ctx && req.pageWriteArea && require('./page-access').resourceWriteBlocked(db, req, workspace, ctx)) return null;
+  return ctx;
 }
 
 // Can this request reach the workspace with this id at all (any role)? For a resource that names
@@ -105,7 +116,7 @@ function resourceAccess(req, workspace) {
 // When they can reach it (an org owner across their workspaces), the specific "not in this
 // workspace" refusal is safe and more useful. A null id (an unassigned row) is reachable by nobody.
 function workspaceReachable(req, workspaceId) {
-  return !!resourceAccess(req, loadWorkspace(workspaceId));
+  return !!reachableContext(req, loadWorkspace(workspaceId));
 }
 
 function resolveTenancy(req, res, next) {
