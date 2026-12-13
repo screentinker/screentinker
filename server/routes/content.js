@@ -348,6 +348,10 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
       }
     }
 
+    // gaps-6: the batch as a whole must fit the allowance (checkStorageLimit only saw usage before it).
+    const over = subscriptionLimits.batchStorageRefusal(req.user.id, req.workspaceId, files);
+    if (over) { discardUploads(req); return res.status(403).json(over); }
+
     const results = [];
     for (; next < files.length; next++) {
       results.push(await ingestUploadedFile({ file: files[next], userId: req.user.id, workspaceId: req.workspaceId, folderId }));
@@ -360,6 +364,8 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
     // files[next] was being ingested (ingest removes what it refuses); the rest were never reached.
     discardUploads(req, files.slice(next + 1));
     if (err && err.name === 'UnsupportedUploadError') return res.status(400).json({ error: err.message });
+    // A refused HTML bundle (ratio, unsafe path, size): the validator's message is written for the user.
+    if (err && err.name === 'BundleError') return res.status(400).json({ error: err.message });
     if (err && err.name === 'StorageWriteError') { err.discard(); return res.status(502).json({ error: err.message, code: 'STORAGE_WRITE_FAILED' }); }
     console.error('Upload error:', err);
     res.status(500).json({ error: 'Upload failed' });
@@ -598,7 +604,7 @@ router.post('/uploads/:id/finalize', async (req, res) => {
      * keeping it would invite a client to retry a finalize that can never succeed.
      */
     uploadSession.discard(session);
-    if (err && err.name === 'UnsupportedUploadError') return res.status(400).json({ error: err.message });
+    if (err && (err.name === 'UnsupportedUploadError' || err.name === 'BundleError')) return res.status(400).json({ error: err.message });
     console.error('Resumable finalize error:', err);
     res.status(500).json({ error: 'Upload failed' });
   }

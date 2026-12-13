@@ -6123,15 +6123,18 @@ paths:
         '400':
           description: >-
             No file, more than 60 files, a file over the size limit, an unsupported type (nothing in the
-            upload was added), an invalid HTML bundle, or a folder_id outside this workspace.
+            upload was added), an HTML bundle the validator refuses (the error names why: compression ratio,
+            unsafe path, size, no entry point), or a folder_id outside this workspace.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
           description: >-
-            No workspace context, read-only access, storage allowance already used up (code STORAGE_LIMIT,
-            with current_mb and limit_mb), or the account has no plan ("No plan found").
+            No workspace context, read-only access, storage allowance already used up or too small for the
+            whole batch (code STORAGE_LIMIT, with current_mb, limit_mb, and for a batch that does not fit
+            needed_bytes and available_bytes; nothing in the upload was added), or the account has no plan
+            ("No plan found").
           content:
             application/json:
               schema:
