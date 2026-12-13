@@ -124,6 +124,15 @@ class KioskSession(QObject):
     def is_showing_item(self, key):
         return self.is_showing and self.item_key == key
 
+    def failed_recently(self, key):
+        """Did this item's page fail and is it still inside its retry back-off? (The engine then plays
+        an interactive slide from its held copy instead of an empty kiosk view: QA pass 3, players-4.)"""
+        n, at = self._fails.get(key, (0, 0.0))
+        if not n:
+            return False
+        wait = min(FAIL_BACKOFF_MAX_S, FAIL_BACKOFF_MIN_S * (2 ** (n - 1)))
+        return time.monotonic() - at < wait
+
     # ------------------------------------------------------------------ app start
     def recover(self):
         """App start. A session cut off by a crash or power cut still counts: it becomes an

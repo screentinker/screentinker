@@ -1019,46 +1019,80 @@ router.post('/pair/register', (req, res) => {
 // ─── GET /api/embedded/pair/status ──────────────────────────────────────────────
 // Embedded device polls to check if the user entered the pairing code in the dashboard.
 // Protected by claim_secret (Bearer token or ?claim_secret=).
+//
+// ⚠️ THE ANSWER THAT CARRIES THE TOKEN CAN BE LOST (QA pass 3, players-3). The secret used to be set
+// to NULL on that answer, so a panel whose Wi-Fi dropped it kept polling with its genuine secret,
+// every poll was booked as a failed guess against the whole IP, and 5 of them locked the site's
+// address out of embedded pairing for 15 minutes: that panel never got its token and the panels
+// next to it could neither collect theirs nor register. Now:
+//   - the secret is replaced by a burn marker 'burnt:<unix sec>:<sha256 of the secret>', and the
+//     same secret within CLAIM_REPLAY_SEC gets the same answer again (never a failure). After the
+//     window it is refused like any wrong secret. The clear secret is never kept.
+//   - failures count against the CLAIM being guessed ('embedded-claim:<device id>'), not the IP. A
+//     claim secret is 256 random bits, so 5 tries per 15 minutes per claim keeps guessing it
+//     impractical, and a confused panel can only lock itself. Ids that are not a device at all
+//     (and a missing secret on one) count per address on their own key, which gates only those
+//     requests: never /pair/register or another panel's poll.
+const CLAIM_REPLAY_SEC = 10 * 60;
+const sha256hex = (v) => crypto.createHash('sha256').update(String(v), 'utf8').digest('hex');
+function safeEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  return bufA.length > 0 && bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+/** Does `secret` match a burn marker written less than CLAIM_REPLAY_SEC ago? */
+function matchesRecentBurn(stored, secret, nowSec) {
+  const m = /^burnt:(\d+):([0-9a-f]{64})$/.exec(String(stored || ''));
+  if (!m) return false;
+  const at = Number(m[1]);
+  if (!(nowSec - at >= 0 && nowSec - at <= CLAIM_REPLAY_SEC)) return false;
+  return safeEqual(sha256hex(secret), m[2]);
+}
+
 router.get('/pair/status', (req, res) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
-  if (pairLockout.isLocked(ip)) {
-    return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
-  }
+  const ipKey = 'embedded-status-ip:' + ip;
 
-  const { device_id } = req.query;
-  if (!device_id) {
+  const deviceId = typeof req.query.device_id === 'string' ? req.query.device_id.slice(0, 64) : '';
+  if (!deviceId) {
     return res.status(400).json({ error: 'device_id required' });
   }
 
   const authHeader = req.headers['authorization'];
   const claimSecret = (authHeader && authHeader.startsWith('Bearer '))
     ? authHeader.slice(7).trim()
-    : (req.query.claim_secret ? String(req.query.claim_secret).trim() : null);
+    : (typeof req.query.claim_secret === 'string' ? req.query.claim_secret.trim() : null);
 
-  if (!claimSecret) {
-    pairLockout.recordFailure(ip);
-    return res.status(401).json({ error: 'Authorization: Bearer <claim_secret> required' });
-  }
-
-  const device = db.prepare('SELECT id, status, workspace_id, device_token, pairing_code, claim_secret FROM devices WHERE id = ?').get(device_id);
+  const device = db.prepare('SELECT id, status, workspace_id, device_token, pairing_code, claim_secret FROM devices WHERE id = ?').get(deviceId);
   if (!device) {
-    pairLockout.recordFailure(ip);
+    if (pairLockout.isLocked(ipKey)) return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
+    pairLockout.recordFailure(ipKey);
     return res.status(404).json({ error: 'Device not found' });
   }
 
-  // Constant-time comparison for claim_secret
-  const bufA = Buffer.from(claimSecret, 'utf8');
-  const bufB = Buffer.from(device.claim_secret || '', 'utf8');
-  if (bufA.length === 0 || bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
-    pairLockout.recordFailure(ip);
+  const claimKey = 'embedded-claim:' + device.id;
+  if (pairLockout.isLocked(claimKey)) {
+    return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
+  }
+  if (!claimSecret) {
+    pairLockout.recordFailure(claimKey);
+    return res.status(401).json({ error: 'Authorization: Bearer <claim_secret> required' });
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const claimed = !!(device.workspace_id && device.status !== 'provisioning');
+  const live = safeEqual(claimSecret, device.claim_secret);
+  const replay = !live && claimed && matchesRecentBurn(device.claim_secret, claimSecret, nowSec);
+  if (!live && !replay) {
+    pairLockout.recordFailure(claimKey);
     return res.status(401).json({ error: 'Invalid claim secret' });
   }
 
-  // Once claimed into a workspace, return token and burn claim_secret
-  if (device.workspace_id && device.status !== 'provisioning') {
-    db.prepare("UPDATE devices SET claim_secret = NULL WHERE id = ?").run(device_id);
-    // No lockout reset: this map also counts pairing-code guesses from the IP, and a device's own
-    // successful poll must not wipe them (lib/pair-lockout.js).
+  // Once claimed into a workspace, return the token and burn the claim secret (see above: a retry
+  // with the same secret inside the window gets this same answer).
+  if (claimed) {
+    if (live) db.prepare('UPDATE devices SET claim_secret = ? WHERE id = ?').run(`burnt:${nowSec}:${sha256hex(claimSecret)}`, device.id);
+    // No lockout reset: a device's own successful poll must not wipe counted failures (lib/pair-lockout.js).
 
     return res.json({
       paired: true,
@@ -1068,7 +1102,7 @@ router.get('/pair/status', (req, res) => {
     });
   }
 
-  db.prepare("UPDATE devices SET last_heartbeat = strftime('%s','now') WHERE id = ?").run(device_id);
+  db.prepare("UPDATE devices SET last_heartbeat = strftime('%s','now') WHERE id = ?").run(device.id);
   res.json({
     paired: false,
     status: 'provisioning',
