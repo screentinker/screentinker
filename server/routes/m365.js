@@ -218,8 +218,8 @@ router.post('/folders', async (req, res) => {
   const provider = (req.body || {}).provider === undefined ? 'm365' : String((req.body || {}).provider);
   const offered = folders.offeredProviders();
   if (!offered.includes(provider)) return res.status(400).json({ error: `provider must be ${offered.map((p) => `"${p}"`).join(' or ')}.` });
-  const { fields, error } = folders.normaliseInput(req.body);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = folders.normaliseInput(req.body);
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   let row;
   try {
     row = await folders.createFolder({ workspaceId: req.workspaceId, organizationId: w.orgId, userId: req.user.id, shareUrl: (req.body || {}).share_url, fields, provider, apiKey: (req.body || {}).api_key });
@@ -233,8 +233,8 @@ router.post('/folders', async (req, res) => {
 router.put('/folders/:id', async (req, res) => {
   const w = workspaceCtx(req, res, { write: true }); if (!w) return;
   const row = loadFolder(req, res); if (!row) return;
-  const { fields, error } = folders.normaliseInput(req.body, row);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = folders.normaliseInput(req.body, row);
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   const b = req.body || {};
   // A new API key (Immich): org owners/admins only, like adding, and only once Immich accepts it for
   // this album. Absent or empty keeps the stored one (it is never sent back, so a form must not blank it).

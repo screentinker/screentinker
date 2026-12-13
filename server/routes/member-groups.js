@@ -77,7 +77,7 @@ function readBody(req, res, { creating }) {
     fields.name = name;
   }
   if (b.description !== undefined) {
-    if (b.description !== null && typeof b.description !== 'string') { res.status(400).json({ error: 'description must be text' }); return null; }
+    if (b.description !== null && typeof b.description !== 'string') { res.status(400).json({ error: 'description must be text', field: 'description' }); return null; }
     fields.description = (b.description || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, pa.DESC_MAX) || null;
   }
   if (b.everyone !== undefined) {

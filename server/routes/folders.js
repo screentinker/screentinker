@@ -69,7 +69,7 @@ router.post('/', (req, res) => {
   // adding rows here — and burning the per-workspace folder cap that then 429s editors.
   if (denyReadOnly(req, res)) return;
   const nameIn = req.body.name === undefined || req.body.name === null ? '' : asText(req.body.name);
-  if (nameIn === null) return res.status(400).json({ error: 'name must be text' });
+  if (nameIn === null) return res.status(400).json({ error: 'name must be text', field: 'name' });
   const name = nameIn.trim();
   if (!name) return res.status(400).json({ error: 'name is required' });
   if (name.length > 100) return res.status(400).json({ error: 'name too long' });
@@ -113,7 +113,7 @@ router.put('/:id', (req, res) => {
 
   if (req.body.name !== undefined) {
     const nameIn = asText(req.body.name);
-    if (nameIn === null && req.body.name !== null) return res.status(400).json({ error: 'name must be text' });
+    if (nameIn === null && req.body.name !== null) return res.status(400).json({ error: 'name must be text', field: 'name' });
     const name = (nameIn || '').trim();
     if (!name) return res.status(400).json({ error: 'name cannot be empty' });
     if (name.length > 100) return res.status(400).json({ error: 'name too long' });

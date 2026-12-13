@@ -227,9 +227,9 @@ router.post('/', (req, res) => {
   if (denyReadOnly(req, res)) return;   // a read-only member cannot create (PUT/DELETE use checkWidgetWrite)
   const { widget_type } = req.body;
   if (!widget_type || !req.body.name) return res.status(400).json({ error: 'widget_type and name required' });
-  if (typeof widget_type !== 'string') return res.status(400).json({ error: 'widget_type must be text' });
+  if (typeof widget_type !== 'string') return res.status(400).json({ error: 'widget_type must be text', field: 'widget_type' });
   const name = asText(req.body.name);
-  if (name === null) return res.status(400).json({ error: 'name must be text' });
+  if (name === null) return res.status(400).json({ error: 'name must be text', field: 'name' });
   // config is an object; a JSON string of one (what GET returns) is taken as that object.
   const cfg = configFromBody(req.body.config);
   if (cfg.error) return res.status(400).json({ error: cfg.error });
@@ -421,7 +421,7 @@ router.put('/:id', (req, res) => {
   if (corpMediaRefused(req, res, widget)) return;
 
   const name = req.body.name === undefined || req.body.name === null ? req.body.name : asText(req.body.name);
-  if (name === null && req.body.name !== null) return res.status(400).json({ error: 'name must be text' });
+  if (name === null && req.body.name !== null) return res.status(400).json({ error: 'name must be text', field: 'name' });
   // config is an object; a JSON string of one (what GET returns) is taken as that object, so a
   // GET-modify-PUT round trip stores it once instead of encoding it a second time.
   const cfg = configFromBody(req.body.config);

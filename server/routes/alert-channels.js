@@ -43,8 +43,8 @@ router.get('/', (req, res) => {
 
 router.post('/', (req, res) => {
   if (!access(req, res, { write: true })) return;
-  const { fields, error } = ch.normaliseInput(req.body);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = ch.normaliseInput(req.body);
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   const sc = ch.validateScopes(db, req.workspaceId, req.body.scopes === undefined ? [{ scope_kind: 'workspace' }] : req.body.scopes);
   if (sc.error) return res.status(400).json({ error: sc.error });
   const id = crypto.randomUUID();
@@ -61,8 +61,8 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
   if (!access(req, res, { write: true })) return;
   const row = load(req, res); if (!row) return;
-  const { fields, error } = ch.normaliseInput(req.body, row);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = ch.normaliseInput(req.body, row);
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   const sc = ch.validateScopes(db, req.workspaceId, req.body.scopes);
   if (sc.error) return res.status(400).json({ error: sc.error });
   db.transaction(() => {

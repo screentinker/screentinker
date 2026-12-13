@@ -121,7 +121,7 @@ function textFields(names) {
     if (b && typeof b === 'object') {
       for (const n of names) {
         if (b[n] !== undefined && b[n] !== null && typeof b[n] !== 'string') {
-          return res.status(400).json({ error: `${n} must be text` });
+          return res.status(400).json(notTextBody(n));
         }
       }
     }
@@ -158,6 +158,17 @@ function notTextBody(field) {
   return { error: `${field} must be text`, field };
 }
 
+/**
+ * A 400 body for a validator's message, with `field` when the validator named one, or when the
+ * message is notTextBody's "<field> must be text" (validators that return or throw only a string).
+ * The openapi Error rule: a route that checks a field itself always names it (QA verify6-4).
+ */
+function errorBody(error, field) {
+  const m = !field && typeof error === 'string' && /^([A-Za-z_][A-Za-z0-9_]*) must be text$/.exec(error);
+  const f = field || (m && m[1]) || null;
+  return f ? { error, field: f } : { error };
+}
+
 /** An Error that lib/api-errors.js answers as a 400 with this message. */
 function badRequest(message) {
   const e = new Error(message);
@@ -174,6 +185,6 @@ function codeField(code) {
 }
 
 module.exports = {
-  apiErrorHandler, textFields, isParameterShapeError, constraintError, asText, notTextField, notTextBody, badRequest, codeField,
+  apiErrorHandler, textFields, isParameterShapeError, constraintError, asText, notTextField, notTextBody, errorBody, badRequest, codeField,
   shapeErrorField,
 };
