@@ -7,6 +7,7 @@
  */
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const os = require('node:os');
@@ -49,7 +50,7 @@ let preset, random, hosted;
 const PRESET = 'BOOT-STRAP-CODE-42';
 before(async () => {
   [preset, random, hosted] = await Promise.all([
-    boot('preset', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET }),
+    boot('preset', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET, VIEW_TRUSTED_PROXIES: 'loopback' }),
     boot('random', { SELF_HOSTED: 'true', NODE_ENV: 'production' }),
     boot('hosted', { NODE_ENV: 'test', ST_SETUP_CODE: PRESET }),
   ]);
@@ -115,7 +116,7 @@ test('without a preset, a random code is printed and only its hash is stored', a
 });
 
 test('wrong codes lock out the address that sent them, not the owner, and the log says so', async () => {
-  const s = await boot('lock', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET });
+  const s = await boot('lock', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET, VIEW_TRUSTED_PROXIES: 'loopback' });
   const stranger = { 'X-Forwarded-For': '10.66.66.66' };
   const wrong = (i) => (i % 2
     ? s.call('POST', '/api/auth/setup/verify', { setup_code: 'WRONG-' + i }, stranger)
@@ -135,14 +136,47 @@ test('wrong codes lock out the address that sent them, not the owner, and the lo
 });
 
 test('many addresses together still hit a ceiling for the whole server', async () => {
-  const s = await boot('ceiling', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET });
+  const s = await boot('ceiling', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET, VIEW_TRUSTED_PROXIES: 'loopback' });
   let last;
   for (let i = 0; i < 200 && (!last || last.status !== 429); i++) last = await reg(s, { setup_code: 'WRONG-' + i });
   assert.notEqual(last.status, 429, 'not before 200 wrong codes');
-  const after = await reg(s, { setup_code: PRESET });
-  assert.equal(after.status, 429, 'after 200 wrong codes in 15 minutes, every address waits: ' + JSON.stringify(after.body));
   await sleep(100);
-  assert.match(s.log(), /LOCKED for every address/);
+  assert.match(s.log(), /LOCKED for every address that sent a wrong code/);
+  // A fresh address gets one try: wrong is recorded, and then that address waits as well.
+  const probe = { 'X-Forwarded-For': '10.200.0.1' };
+  const once = await s.call('POST', '/api/auth/setup/verify', { setup_code: 'WRONG-X' }, probe);
+  assert.equal(once.status, 403, JSON.stringify(once.body));
+  const twice = await s.call('POST', '/api/auth/setup/verify', { setup_code: PRESET }, probe);
+  assert.equal(twice.status, 429, 'an address that guessed waits: ' + JSON.stringify(twice.body));
+  // regression-p3-5: the owner, from an address that sent no wrong code, still sets up.
+  const owner = await reg(s, { setup_code: PRESET });
+  assert.equal(owner.status, 201, 'the ceiling does not lock out an address with no failures: ' + JSON.stringify(owner.body));
+});
+
+test('regression-p3-5: without a trusted proxy, a rotating X-Forwarded-For cannot dodge the per-address lock or trip the ceiling', async () => {
+  const s = await boot('spoof', { SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SETUP_CODE: PRESET });
+  let last;
+  for (let i = 0; i < 205; i++) {
+    last = await s.call('POST', '/api/auth/setup/verify', { setup_code: 'WRONG-' + i }, { 'X-Forwarded-For': `10.0.${i >> 8}.${(i & 255) + 1}` });
+    if (last.status === 429) break;
+  }
+  assert.equal(last.status, 429, 'the one real address is locked after its tenth wrong code');
+  await sleep(100);
+  const log = s.log();
+  assert.match(log, /LOCKED: 10 wrong setup codes from (::ffff:)?127\.0\.0\.1/);
+  assert.doesNotMatch(log, /from 10\.0\./, 'the invented addresses are never believed');
+  assert.doesNotMatch(log, /LOCKED for every address/);
+  // The owner on another address (127.0.0.2 is loopback too) sets up with the right code.
+  const owner = await new Promise((resolve, reject) => {
+    const u = new URL(s.BASE + '/api/auth/register');
+    const body = JSON.stringify({ email: 'owner@x.test', password: PW, setup_code: PRESET });
+    const r = http.request({ host: '127.0.0.1', port: u.port, path: u.pathname, method: 'POST', localAddress: '127.0.0.2',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+      let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => resolve({ status: res.statusCode, body: t }));
+    });
+    r.on('error', reject); r.end(body);
+  });
+  assert.equal(owner.status, 201, owner.body);
 });
 
 test('an unrecognised SELF_HOSTED is warned about at boot; 1 / True / yes / on mean self-hosted', async () => {

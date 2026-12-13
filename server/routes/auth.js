@@ -214,7 +214,7 @@ router.post('/register', (req, res) => {
 
   // A fresh self-hosted server: the first account (the platform admin) needs the setup code from
   // the server log (lib/setup-code.js). Null everywhere else.
-  const setupRefusal = setupCode.check(req.body.setup_code, { ip: getClientIp(req) });
+  const setupRefusal = setupCode.check(req.body.setup_code, { ip: setupCode.clientAddress(req) });
   if (setupRefusal) return res.status(setupRefusal.status).json(setupRefusal.body);
 
   const id = uuidv4();
@@ -1780,7 +1780,7 @@ router.get('/config', (req, res) => {
  */
 router.post('/setup/verify', (req, res) => {
   if (!setupCode.required()) return res.json({ ok: true, required: false });
-  const refused = setupCode.check((req.body || {}).setup_code, { ip: getClientIp(req) });
+  const refused = setupCode.check((req.body || {}).setup_code, { ip: setupCode.clientAddress(req) });
   if (refused) return res.status(refused.status).json(refused.body);
   setupCode.setProofCookie(req, res);
   res.json({ ok: true, required: true });

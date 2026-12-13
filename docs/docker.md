@@ -48,6 +48,12 @@ docker compose logs screentinker | grep -A1 "SETUP CODE"
 A new code is printed on every start until the first account exists; use the latest one. For an
 automated install, preset it with `ST_SETUP_CODE` (at least 8 letters or digits; it is never logged).
 
+Ten wrong codes from one address lock that address out for 15 minutes. After 200 wrong codes in 15
+minutes from any mix of addresses, every address that sent a wrong code waits and any other address
+gets one try, so the owner can still set up from a machine that has not guessed. The address is
+the connection's own unless it came through a proxy you list in `VIEW_TRUSTED_PROXIES` (for example
+`127.0.0.1` for nginx on the same box): a client cannot pick its address with `X-Forwarded-For`.
+
 ## 2. Configuration
 
 The server reads its **process environment**. In Docker that means the service's `environment:`
