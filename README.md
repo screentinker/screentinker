@@ -1014,11 +1014,17 @@ Override defaults with env vars if your layout differs:
 
 ### Admin Recovery
 
-Locked out? Run this on the server to get a temporary admin token (1 hour):
+Locked out? Run this on the server to get a temporary admin token:
 
 ```bash
-node scripts/reset-admin.js
+node scripts/reset-admin.js                 # writes a single-use token to a 0600 file under certs/
+node scripts/reset-admin.js --list          # every unexpired grant, and when and from where it was used
+node scripts/reset-admin.js --revoke-all    # ends every recovery token and recovery session
 ```
+
+The token is single-use: its first request uses it up. Make that request
+`POST /api/auth/recovery/session` to get a session token for the dashboard, good until the same
+expiry (one hour at most); the script prints the exact commands.
 
 ### Forcing an update on one display
 

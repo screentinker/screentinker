@@ -301,7 +301,7 @@ own. It holds `docker.sock`, which is root on the host; read
 
 ```bash
 docker compose logs -f screentinker              # logs (add ACCESS_LOG: "true" for HTTP access lines)
-docker compose exec screentinker node ../scripts/reset-admin.js   # locked out: a one-hour admin token
+docker compose exec screentinker node ../scripts/reset-admin.js   # locked out: a single-use admin token (it prints how to use it)
 docker compose restart screentinker
 ```
 

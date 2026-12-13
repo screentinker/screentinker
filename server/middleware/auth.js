@@ -187,12 +187,16 @@ function resolveSessionUser(token, { allowPasswordChange = false, sourceIp = nul
   // Recovery identities are synthetic (scripts/reset-admin.js) and have no users row, so
   // they skip the users lookup — but they are NOT accepted on the strength of the claim
   // alone. A `recovery: true` JWT is only honoured while a matching grant row exists,
-  // unexpired and unused (lib/recovery-grant), which is what makes break-glass revocable
-  // (DELETE the row), enumerable, and single-use. Redemption stamps used_at, so the same
-  // token cannot be replayed.
+  // unexpired (lib/recovery-grant), which is what makes break-glass revocable (DELETE the
+  // row) and enumerable. The token reset-admin.js mints is SINGLE-USE: its first request
+  // consumes it atomically. Only a session token (`session_of`, minted by
+  // POST /api/auth/recovery/session from that first request) is reusable until it expires.
   if (decoded.recovery) {
     const grants = require('../lib/recovery-grant');
-    if (!decoded.jti || !grants.redeem(decoded.jti, { sourceIp })) {
+    const ok = decoded.jti && (decoded.session_of
+      ? grants.redeem(decoded.jti, { sourceIp })
+      : grants.redeemOnce(decoded.jti, { sourceIp }));
+    if (!ok) {
       throw new SessionError('recovery_grant_invalid');
     }
     return { user: recoveryUser(decoded), decoded, viaRecovery: true };
@@ -272,6 +276,8 @@ function requireAuth(req, res, next) {
   req.authTime = (session.viaRecovery || session.viaSupport || !Number.isInteger(session.decoded.auth_time))
     ? undefined : session.decoded.auth_time;
   req.sessionKind = session.viaRecovery ? 'recovery' : (session.viaSupport ? 'support' : 'user');
+  // The single-use recovery token's claims, for POST /api/auth/recovery/session only.
+  if (session.viaRecovery) req.recoveryClaims = session.decoded;
   // Tenancy middleware reads this on the resolver step.
   req.jwtWorkspaceId = (session.viaRecovery || session.viaSupport) ? null : (session.decoded.current_workspace_id || null);
   next();

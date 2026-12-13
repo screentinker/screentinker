@@ -1786,6 +1786,26 @@ router.post('/setup/verify', (req, res) => {
   res.json({ ok: true, required: true });
 });
 
+/*
+ * Break-glass (scripts/reset-admin.js): trade the SINGLE-USE recovery token, which this request
+ * has just consumed in requireAuth, for a session token that stays good until the same expiry, so
+ * the dashboard (many requests) works. Revoked by `reset-admin.js --revoke-all` like the token it
+ * came from. Only the single-use token may ask; a session cannot extend or copy itself.
+ */
+router.post('/recovery/session', requireAuth, (req, res) => {
+  const c = req.recoveryClaims;
+  if (req.sessionKind !== 'recovery' || !c || !c.jti) return res.status(403).json({ error: 'Only a recovery token from reset-admin.js can start a recovery session' });
+  if (c.session_of) return res.status(400).json({ error: 'This is already a recovery session token' });
+  const grant = require('../lib/recovery-grant').startSession(c.jti);
+  if (!grant) return res.status(401).json({ error: 'Invalid or expired token' });
+  const ttl = Math.max(1, grant.expiresAt - Math.floor(Date.now() / 1000));
+  const token = jwt.sign(
+    { id: c.id, email: c.email, role: c.role, recovery: true, jti: grant.jti, session_of: c.jti },
+    config.jwtSecret, { expiresIn: ttl, algorithm: 'HS256' },
+  );
+  res.json({ token, expires_at: grant.expiresAt });
+});
+
 // Accept a workspace invite. Mounted here (under /api/auth) rather than in
 // routes/workspaces.js because the invite id is the only thing the caller
 // has - they don't necessarily know which workspace it targets yet, so
