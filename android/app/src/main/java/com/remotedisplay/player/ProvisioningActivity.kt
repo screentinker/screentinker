@@ -187,6 +187,10 @@ class ProvisioningActivity : AppCompatActivity() {
         registered = false
         armStuckTimer()
         wsService?.connect(url)
+        // connect() reuses a live socket to the same URL without registering again (#148), so no
+        // device:registered follows. If that socket already holds a code the server accepted, show
+        // it now instead of waiting out the stuck timer (QA pass 3, players-1).
+        showPairingIfReady()
     }
 
     // Fix 1: if we can't register within CONNECT_TIMEOUT_MS the URL is almost certainly wrong or
@@ -356,6 +360,12 @@ class ProvisioningActivity : AppCompatActivity() {
             }
             showPairingIfReady()
             if (wsService?.isPairingCodeLive() != true) startRepairTicker()
+        } else {
+            // A fresh setup screen over a service that already registered (device:registered has
+            // fired, so it will not fire again): show the code the server accepted. Before, only a
+            // re-pair did this, and a setup screen started again on an unpaired panel showed the URL
+            // form with no code (QA pass 3, players-1).
+            showPairingIfReady()
         }
     }
 

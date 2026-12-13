@@ -1278,7 +1278,10 @@ class WebSocketService : Service() {
              * screen is already on here and there is nothing to fix.
              */
             val screenOn = try { (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive } catch (_: Throwable) { false }
-            if (bringToFront && (!attached || !screenOn)) {
+            // ...and never over the setup screen of a screen that is not paired yet: there nothing
+            // is "attached" by definition, and a MainActivity start replaced it with a fresh one
+            // that had lost the pairing code (QA pass 3, players-1). power/WakeRelaunch.kt.
+            if (com.remotedisplay.player.power.WakeRelaunch.shouldStartActivity(bringToFront, attached, screenOn, config.isPaired)) {
                 try {
                     startActivity(Intent(this@WebSocketService, MainActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
