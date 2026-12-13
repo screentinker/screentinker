@@ -7,7 +7,7 @@
  * old city. A widget can now take the place from the SCREEN instead:
  *
  *   weather  location_source: 'screen'   the screen's latitude/longitude, labelled with its place
- *   clock    timezone_source: 'screen'   the screen's time zone
+ *   clock    timezone_source: 'screen'   the screen's time zone (also a clock with no zone and no source)
  *   radar    location_source: 'screen'   (the default for a radar; 'fixed' pins latitude/longitude)
  *   calendar timezone_source: 'screen'   (the default for a calendar; 'fixed' uses its own zone, #1002)
  *   slide    an element with "show when" (lib/slide-visibility.js): times and weekdays are read
@@ -56,7 +56,9 @@ function followsScreen(type, cfg) {
   if (type === 'slide') return slideHasCondition(c) || slideHasZonelessClock(c);
   if (type === 'radar') return c.location_source !== 'fixed';
   if (type === 'weather') return c.location_source === 'screen';
-  if (type === 'clock') return c.timezone_source === 'screen';
+  // A clock with neither a zone nor a source (made through the API or a template; the dashboard
+  // editor always sets a source) follows the screen. It used to render UTC on every screen (hands-4).
+  if (type === 'clock') return c.timezone_source === 'screen' || (!c.timezone_source && !c.timezone);
   if (type === 'calendar') return c.timezone_source !== 'fixed';
   return false;
 }

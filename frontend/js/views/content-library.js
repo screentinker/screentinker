@@ -2,7 +2,7 @@ import { api, assertLocalCallAllowed } from '../api.js';
 import * as gettingStarted from '../components/getting-started.js';
 import { showToast } from '../components/toast.js';
 import { esc, hydrateAuthImages } from '../utils.js';
-import { t } from '../i18n.js';
+import { t, tn } from '../i18n.js';
 import { openHistoryModal } from '../components/history-modal.js';
 import { generateCaptions, openCaptionsEditor } from '../components/captions.js';
 import { isPdf, renderPdfToPages, baseName } from '../components/pdf-pages.js';
@@ -15,7 +15,7 @@ import { onvifSection, wireOnvifPanel } from '../components/library/onvif-panel.
 import { createInspector } from '../components/library/inspector.js';
 import * as uploads from '../components/library/upload-queue.js';
 import {
-  typeOf, statusOf, durationOf, dimensionsOf, detailLine, usageText, thumbOf, typeIcon, isStoredFile, isHeic,
+  typeOf, statusOf, durationOf, dimensionsOf, detailLine, usageText, thumbOf, typeIcon, isStoredFile, isHeic, playlistChoices,
 } from '../components/library/content-meta.js';
 
 /*
@@ -977,16 +977,16 @@ async function playlistDialog(items) {
   let playlists;
   try { playlists = await api.getPlaylists(); } catch (err) { d.body.innerHTML = `<p role="alert">${esc(err.message)}</p>`; return; }
   if (d.closed) return;
-  // Smart playlists choose their own content (the bulk route refuses them); auto-generated ones are
-  // a screen's own and are not offered either.
-  const choices = (playlists || []).filter((p) => !p.smart_rules && !p.is_auto_generated)
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  // hands-2: the playlists screens play, auto-generated ones included, labelled with their screens
+  // (content-meta.js playlistChoices). Smart playlists choose their own content and are left out.
+  const choices = playlistChoices(playlists);
   if (!choices.length) { d.body.innerHTML = `<p>${esc(t('library.playlist.none'))}</p><div class="lib-dialog-actions"><a class="btn btn-primary" href="#/playlists">${esc(t('library.playlist.go'))}</a></div>`; d.body.querySelector('a').addEventListener('click', () => d.close()); return; }
   d.body.innerHTML = `
     <div class="lib-field"><label for="libPlFilter">${esc(t('library.playlist.filter'))}</label><input id="libPlFilter" class="input" type="search" autocomplete="off"></div>
     <fieldset class="lib-dest-list" style="max-height:320px;overflow:auto"><legend class="lib-visually-hidden">${esc(t('library.playlist.legend'))}</legend>
-      ${choices.map((p) => `<label class="lib-dest-opt" data-name="${esc(p.name.toLowerCase())}"><input type="radio" name="libPl" value="${esc(p.id)}"><span>${esc(p.name)}</span></label>`).join('')}
+      ${choices.map((p) => `<label class="lib-dest-opt" data-name="${esc(p.name.toLowerCase())}"><input type="radio" name="libPl" value="${esc(p.id)}"><span>${esc(p.label)}</span></label>`).join('')}
     </fieldset>
+    <p class="lib-field-help" data-shared aria-live="polite"></p>
     <p class="lib-field-help">${esc(t('library.playlist.note'))}</p>
     <div class="lib-dialog-actions"><span class="lib-form-error" role="alert" data-err></span>
       <button type="button" class="btn btn-secondary" data-cancel>${esc(t('common.cancel'))}</button>
@@ -995,6 +995,12 @@ async function playlistDialog(items) {
   d.body.querySelector('#libPlFilter').addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
     d.body.querySelectorAll('[data-name]').forEach((el) => { el.hidden = !!q && !el.dataset.name.includes(q); });
+  });
+  // Adding to a playlist several screens play changes ALL of them: say so when one is chosen.
+  d.body.querySelector('.lib-dest-list').addEventListener('change', () => {
+    const v = d.body.querySelector('input[name="libPl"]:checked');
+    const pl = v && choices.find((p) => p.id === v.value);
+    d.body.querySelector('[data-shared]').textContent = pl && pl.screens ? tn('library.playlist.shared_note', pl.screens) : '';
   });
   d.body.querySelector('[data-cancel]').addEventListener('click', () => d.close());
   d.body.querySelector('[data-ok]').addEventListener('click', async (e) => {

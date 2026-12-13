@@ -3738,7 +3738,6 @@ export default {
   'dashboard.plan_paused.trial_expired': 'Gepauzeerd — proefperiode afgelopen. Kies een abonnement om verder te gaan',
   'dashboard.plan_paused.device_limit': 'Gepauzeerd — boven de schermlimiet van je abonnement',
   'onboarding.step.player.try_browser_title': 'Geen tv bij de hand? Probeer het in deze browser',
-  'onboarding.step.player.try_browser_desc': 'Open de webspeler in een nieuw tabblad. Die toont meteen een koppelcode — kom hier terug en vul die in.',
   'onboarding.step.player.try_browser_btn': 'Webspeler openen',
   'onboarding.step.upload.use_sample': 'Een voorbeeldafbeelding gebruiken',
   'onboarding.step.upload.or': 'of',
@@ -11805,4 +11804,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "Wat {screen} in zijn zone {zone} toont. Gemaakt door de eenvoudige weergave; de andere zones houden de gedeelde afspeellijst.",
   'campaign.forecast_zone_list': "De speler van dit scherm kan niet van lay-out wisselen, maar deze afspeellijst is één lay-out. Hij speelt die lay-out dus met alle zones af, als een gewone lay-outafspeellijst.",
+  'library.playlist.label_screens_one': "{name} (1 scherm)",
+  'library.playlist.label_screens_other': "{name} ({n} schermen)",
+  'library.playlist.shared_note_one': "Deze afspeellijst speelt op 1 scherm. Het toont wat u toevoegt zodra u de afspeellijst publiceert.",
+  'library.playlist.shared_note_other': "Deze afspeellijst speelt op {n} schermen. Ze tonen allemaal wat u toevoegt zodra u de afspeellijst publiceert.",
+  'onboarding.step.player.try_browser_desc_auto': "Open de webspeler in een nieuw tabblad. Hij koppelt zichzelf aan uw account, u hoeft geen code te typen.",
+  'onboarding.toast.browser_paired': "De webspeler in deze browser is gekoppeld.",
+  'onboarding.step.pair.browser_paired': "De webspeler die u in deze browser opende is al gekoppeld. Hier hoeft u niets te typen.",
 };

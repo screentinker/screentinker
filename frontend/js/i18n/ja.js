@@ -2763,7 +2763,6 @@ export default {
   'dashboard.plan_paused.trial_expired': '一時停止中 — トライアル終了。再開するにはプランを選んでください',
   'dashboard.plan_paused.device_limit': '一時停止中 — プランの画面数の上限を超えています',
   'onboarding.step.player.try_browser_title': '手元にテレビがない場合は、このブラウザで試せます',
-  'onboarding.step.player.try_browser_desc': '新しいタブでウェブプレーヤーを開きます。すぐにペアリングコードが表示されるので、ここに戻って入力してください。',
   'onboarding.step.player.try_browser_btn': 'ウェブプレーヤーを開く',
   'onboarding.step.upload.use_sample': 'サンプル画像を使う',
   'onboarding.step.upload.or': 'または',
@@ -11392,4 +11391,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "{screen} の {zone} ゾーンに表示する内容です。シンプル表示で作成され、ほかのゾーンは共有プレイリストのままです。",
   'campaign.forecast_zone_list': "この画面のプレーヤーはレイアウトを切り替えられませんが、このプレイリストは 1 つのレイアウトだけなので、通常のレイアウトプレイリストと同じく、すべてのゾーンを含めてそのレイアウトを再生します。",
+  'library.playlist.label_screens_one': "{name}（1 台の画面）",
+  'library.playlist.label_screens_other': "{name}（{n} 台の画面）",
+  'library.playlist.shared_note_one': "このプレイリストは 1 台の画面で再生されています。プレイリストを公開すると、追加した内容が表示されます。",
+  'library.playlist.shared_note_other': "このプレイリストは {n} 台の画面で再生されています。プレイリストを公開すると、すべての画面に追加した内容が表示されます。",
+  'onboarding.step.player.try_browser_desc_auto': "新しいタブで Web プレーヤーを開きます。自動でアカウントに接続されるため、コードを入力する必要はありません。",
+  'onboarding.toast.browser_paired': "このブラウザーの Web プレーヤーが接続されました。",
+  'onboarding.step.pair.browser_paired': "このブラウザーで開いた Web プレーヤーはすでに接続されています。ここで入力するものはありません。",
 };
