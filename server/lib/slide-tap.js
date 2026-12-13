@@ -68,6 +68,19 @@ function normalizeInteractive(src) {
   return { idle_sec: Number.isFinite(n) ? Math.min(IDLE_MAX, Math.max(IDLE_MIN, n)) : IDLE_DEFAULT };
 }
 
+/*
+ * QA devices-2: the idle time of the slide a visitor started on, carried to the pages it opens as
+ * st_idle next to st_home, so a linked page with no Interactive setting of its own still goes home
+ * (a layout zone, or any player that does not hold the slide, has nothing else that moves it).
+ * Clamped like normalizeInteractive; null without a home or an idle time.
+ */
+function homeIdle(query) {
+  if (!query || typeof query !== 'object') return null;
+  const home = query.st_home, idle = query.st_idle;
+  if (typeof home !== 'string' || !WIDGET_ID.test(home) || typeof idle !== 'string' || !/^\d{1,6}$/.test(idle)) return null;
+  return normalizeInteractive({ idle_sec: Number(idle) }).idle_sec;
+}
+
 /** Publish's slide id -> widget id map, kept to valid pairs. */
 function normalizeLinks(src) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
@@ -100,16 +113,20 @@ function tapHosts(elements) {
  * The page side. ES5 on purpose: old Tizen and webOS engines render slides. One listener on the
  * document; an element carries data-st-tap ('url' | 'slide' | 'back') and data-st-to (the address,
  * or the other slide's widget id). Moving between slides keeps the page's query (device, rev) and
- * carries st_home, the slide the visitor started on, so Back and the idle return know where home is.
+ * carries st_home, the slide the visitor started on, so Back and the idle return know where home is,
+ * and st_idle, home's idle time, so a page without its own keeps it (QA devices-2; the server also
+ * renders it into data-st-idle, homeIdle above).
  * The idle return here is for players that do not hold the slide; one that does (the interactive
  * webpage mode) also returns on its own, to the same address.
  */
 const TAP_SCRIPT = `<script>
 (function(){
-  var b=document.body, idle=Number(b.getAttribute('data-st-idle'))||0, timer=null, overlay=null;
+  var b=document.body, timer=null, overlay=null;
   function q(){ var s=location.search.replace(/^\\?/,''), o={}; if(!s) return o; s.split('&').forEach(function(p){ var i=p.indexOf('='); if(i>0) o[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1)); }); return o; }
   var params=q(), self=(location.pathname.match(/\\/api\\/widgets\\/([^\\/]+)\\/render/)||[])[1]||'', home=params.st_home||self;
-  function slideUrl(id){ var p=q(); delete p.rev; if(id===home) delete p.st_home; else p.st_home=home; var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
+  var own=Number(b.getAttribute('data-st-idle'))||0, carried=Number(params.st_idle)||0;
+  var homeIdle=params.st_home?(carried>0?Math.min(3600,Math.max(15,Math.round(carried))):0):own, idle=own||homeIdle;
+  function slideUrl(id){ var p=q(); delete p.rev; if(id===home){ delete p.st_home; delete p.st_idle; } else { p.st_home=home; if(homeIdle>0) p.st_idle=String(homeIdle); else delete p.st_idle; } var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
   function goHome(){ if(home&&home!==self) location.replace(slideUrl(home)); else closeOverlay(); } // security-ok(url-sink): slideUrl is the fixed path /api/widgets/ plus encodeURIComponent of an id
   function arm(){ if(timer) clearTimeout(timer); if(idle>0&&(home!==self||overlay)) timer=setTimeout(goHome, idle*1000); }
   function closeOverlay(){ if(overlay&&overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay=null; arm(); }
@@ -147,8 +164,17 @@ const TAP_SCRIPT = `<script>
      keys (Back, its menus). */
   function taps(){ var l=document.querySelectorAll('[data-st-tap]'), o=[]; for(var i=0;i<l.length;i++){ var r=l[i].getBoundingClientRect(); if(r.width>0&&r.height>0) o.push(l[i]); } return o; }
   function centre(el){ var r=el.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2 }; }
-  function focusEl(el){ if(b.className.indexOf('st-keys')<0) b.className=(b.className?b.className+' ':'')+'st-keys'; try{ el.focus(); }catch(e){} }
-  function current(){ var a=document.activeElement; return a&&a.getAttribute&&a.getAttribute('data-st-tap')?a:null; }
+  /* The keyboard target is kept here as well as by real focus: newer Chrome ignores el.focus() inside a
+     cross-origin sandboxed frame the user has not interacted with, so activeElement stayed on the body
+     and the arrows lit the ring but never moved, and OK had nothing to open. st-kf marks the target
+     and draws the ring whether or not real focus followed. */
+  var kf=null;
+  function focusEl(el){ if(b.className.indexOf('st-keys')<0) b.className=(b.className?b.className+' ':'')+'st-keys';
+    if(kf&&kf!==el) kf.className=(' '+kf.className+' ').replace(' st-kf ',' ').replace(/^\s+|\s+$/g,'');
+    kf=el; if((' '+el.className+' ').indexOf(' st-kf ')<0) el.className=(el.className?el.className+' ':'')+'st-kf';
+    try{ el.focus(); }catch(e){} }
+  function current(){ var a=document.activeElement; if(a&&a.getAttribute&&a.getAttribute('data-st-tap')) return a;
+    return kf&&document.documentElement.contains(kf)?kf:null; }
   function nearest(from, dir, list){
     var c=centre(from), best=null, bestD=Infinity;
     for(var i=0;i<list.length;i++){
@@ -161,13 +187,27 @@ const TAP_SCRIPT = `<script>
     }
     return best;
   }
+  /* QA devices-1: with slides in several zones the player gives the keys to ONE of them. An arrow
+     with nothing more that way tells the player (st:key-edge), which moves key focus to the slide
+     in that direction and tells this one (st:key-blur): its ring goes, and the first arrow when
+     key focus comes back only shows it again. Unconsumed, so on Android the WebView's own focus
+     moves to the next zone the same way. */
+  var away=false;
+  function edge(kc){ if(window.parent&&window.parent!==window){ try{ window.parent.postMessage({type:'st:key-edge', keyCode:kc}, '*'); }catch(e){} } return false; }
+  function keyBlur(){ away=true; b.className=(' '+b.className+' ').replace(' st-keys ',' ').replace(/^\s+|\s+$/g,''); }
   function onKey(kc){
     if(overlay){ if(kc===13){ closeOverlay(); return true; } return false; }
-    var list=taps(); if(!list.length) return false;
-    var cur=current();
-    if(kc>=37&&kc<=40){ arm(); var n=cur?nearest(cur, kc, list):list[0]; if(n) focusEl(n); else if(cur) focusEl(cur); return true; }
+    var list=taps(), cur=current();
+    if(kc>=37&&kc<=40){
+      if(!list.length) return edge(kc);
+      arm();
+      if(away||!cur){ away=false; focusEl(cur||list[0]); return true; }
+      var n=nearest(cur, kc, list); if(n){ focusEl(n); return true; }
+      return edge(kc);
+    }
+    if(!list.length) return false;
     /* OK with nothing focused yet (a fresh slide) opens the first target (QA tv3-4). */
-    if(kc===13){ arm(); var t=cur||list[0]; if(!cur) focusEl(t); activate(t, true); return true; }
+    if(kc===13){ away=false; arm(); var t=cur||list[0]; if(!cur) focusEl(t); activate(t, true); return true; }
     return false;
   }
   function restoreKeys(){
@@ -178,13 +218,15 @@ const TAP_SCRIPT = `<script>
   document.addEventListener('click', onTap, true);
   document.addEventListener('touchstart', arm, true);
   document.addEventListener('keydown', function(ev){ if(onKey(ev.keyCode)&&ev.preventDefault) ev.preventDefault(); }, true);
-  window.addEventListener('message', function(ev){ var d=ev.data; if(ev.source===window.parent&&d&&d.type==='st:key'&&typeof d.keyCode==='number') onKey(d.keyCode); });
+  window.addEventListener('message', function(ev){ var d=ev.data; if(ev.source!==window.parent||!d) return; if(d.type==='st:key'&&typeof d.keyCode==='number') onKey(d.keyCode); else if(d.type==='st:key-blur') keyBlur(); });
+  /* Tell a framing player how many targets this slide has, so key focus starts on one that has some. */
+  function ready(){ restoreKeys(); if(window.parent&&window.parent!==window){ try{ window.parent.postMessage({type:'st:tap-ready', targets:taps().length}, '*'); }catch(e){} } }
   arm();
-  if(document.readyState==='complete') restoreKeys(); else window.addEventListener('load', restoreKeys);
+  if(document.readyState==='complete') ready(); else window.addEventListener('load', ready);
 })();
 </script>`;
 
 module.exports = {
   ACTIONS, IDLE_DEFAULT, IDLE_MIN, IDLE_MAX, SLIDE_ID,
-  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
+  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, homeIdle, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
 };

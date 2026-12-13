@@ -2189,7 +2189,8 @@ ZoneRenderer.prototype.render = function (layout, assignments) {
       w: zrNum(z.width_percent, 100), h: zrNum(z.height_percent, 100),
       z: zrNum(z.z_index, 0),
       sort: zrNum(z.sort_order, 0),   // the first zone (0) is the one that may sound, as on the web player
-      fit: z.fit_mode || 'cover'
+      fit: z.fit_mode || 'cover',
+      main: z.is_main === true || Number(z.is_main) === 1   // remote key focus starts here (QA devices-1, js/app.js)
     };
   });
 
@@ -2219,6 +2220,8 @@ ZoneRenderer.prototype.render = function (layout, assignments) {
     // ⚠️ NO FILL (#657). Every zone is saved with background_color "#000000" unless someone changes
     // it, and the web player and Android paint none in a layout zone: a full-screen zone holding a
     // transparent PNG is a frame over the zones beneath, not a black sheet. Wall zones keep theirs.
+    if (zone.main) div.setAttribute('data-st-main', '1');
+    div.setAttribute('data-st-zone', '1');   // remote key focus follows the zone (js/app.js keyFocusFrame)
     self.stage.appendChild(div);
     zone.el = div;
 

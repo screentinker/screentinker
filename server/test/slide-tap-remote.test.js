@@ -33,7 +33,7 @@ test('tappable elements can take focus and say they are buttons', () => {
   const tags = html.match(/<div data-st-tap="[^"]+"[^>]*>/g) || [];
   assert.equal(tags.length, 3);
   for (const t of tags) { assert.match(t, /tabindex="0"/); assert.match(t, /role="button"/); }
-  assert.match(html, /body\.st-keys \[data-st-tap\]:focus \{ outline:/, 'a focus ring, only once the keys are in use');
+  assert.match(html, /body\.st-keys \[data-st-tap\]:focus, body\.st-keys \[data-st-tap\]\.st-kf \{ outline:/, 'a focus ring, only once the keys are in use, also where real focus was refused');
 });
 
 test('both players forward the arrows and OK to a slide frame', () => {
@@ -47,6 +47,39 @@ test('both players forward the arrows and OK to a slide frame', () => {
   }
 });
 
+test('browser: when the engine refuses focus in the frame, arrows still move the target, show the ring and OK opens it', { skip: SKIP, timeout: 60000 }, async () => {
+  // Newer Chrome ignores el.focus() inside a cross-origin sandboxed frame the user has not touched: the
+  // arrows lit the ring but nothing moved and OK had no target (seen in CI). Simulated here by making
+  // focus() a no-op inside the slide, so it fails on any Chrome without the st-kf tracking.
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 720 });
+    await page.setContent('<!doctype html><html><body style="margin:0"><iframe id="f" style="border:0;width:1280px;height:720px"></iframe></body></html>');
+    await page.evaluate((h) => new Promise((res) => { const f = document.getElementById('f'); f.onload = res; f.srcdoc = h; }), html);
+    const frame = page.frames().find((fr) => fr !== page.mainFrame());
+    await frame.evaluate(() => { HTMLElement.prototype.focus = function () {}; });
+    const target = () => frame.evaluate(() => { const t = document.querySelector('[data-st-tap].st-kf'); return t ? t.textContent.trim() : null; });
+    const send = (kc) => page.evaluate((k) => document.getElementById('f').contentWindow.postMessage({ type: 'st:key', keyCode: k }, '*'), kc);
+    const tick = () => new Promise((r) => setTimeout(r, 100));
+
+    await send(39); await tick();
+    assert.equal(await target(), 'Menu', 'the first arrow picks the first target');
+    assert.equal(await frame.evaluate(() => document.activeElement.tagName), 'BODY', 'real focus did not move (as on newer Chrome)');
+    assert.equal(await frame.evaluate(() => getComputedStyle(document.querySelector('.st-kf')).outlineStyle), 'solid', 'the ring shows on the target');
+    await send(39); await tick();
+    assert.equal(await target(), 'Home', 'right moves the target');
+    assert.equal(await frame.evaluate(() => document.querySelectorAll('.st-kf').length), 1, 'only one target is marked');
+    await send(37); await tick();
+    await send(40); await tick();
+    assert.equal(await target(), 'Map', 'down from Menu');
+    await send(13); await tick();
+    assert.equal(await frame.evaluate(() => !!document.querySelector('iframe[src="https://example.net/"]')), true, 'OK opens the marked target');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('browser: arrows move focus to the nearest target, OK opens it, and player messages do the same', { skip: SKIP, timeout: 60000 }, async () => {
   const browser = await launch();
   try {
@@ -56,7 +89,7 @@ test('browser: arrows move focus to the nearest target, OK opens it, and player 
     await page.setContent('<!doctype html><html><body style="margin:0"><iframe id="f" style="border:0;width:1280px;height:720px"></iframe></body></html>');
     await page.evaluate((h) => new Promise((res) => { const f = document.getElementById('f'); f.onload = res; f.srcdoc = h; }), html);
     const frame = page.frames().find((fr) => fr !== page.mainFrame());
-    const focused = () => frame.evaluate(() => { const a = document.activeElement; return a && a.getAttribute('data-st-tap') ? a.textContent.trim() : null; });
+    const focused = () => frame.evaluate(() => { const a = document.activeElement; const t = a && a.getAttribute('data-st-tap') ? a : document.querySelector('[data-st-tap].st-kf'); return t ? t.textContent.trim() : null; });
     const send = (kc) => page.evaluate((k) => document.getElementById('f').contentWindow.postMessage({ type: 'st:key', keyCode: k }, '*'), kc);
     const tick = () => new Promise((r) => setTimeout(r, 100));
 
@@ -133,7 +166,7 @@ test('browser: OK works on a fresh slide and again on the page it opened, with n
       const f = document.getElementById('f');
       try { return f.contentWindow.location.pathname === `/api/widgets/${w}/render` && f.contentDocument.readyState === 'complete'; } catch (e) { return false; }
     }, { timeout: 10000 }, id);
-    const focused = () => frame().evaluate(() => { const a = document.activeElement; return a && a.getAttribute('data-st-tap') ? a.textContent.trim() : null; });
+    const focused = () => frame().evaluate(() => { const a = document.activeElement; const t = a && a.getAttribute('data-st-tap') ? a : document.querySelector('[data-st-tap].st-kf'); return t ? t.textContent.trim() : null; });
     const settle = () => new Promise((r) => setTimeout(r, 200));
 
     await loaded('w-one'); await settle();

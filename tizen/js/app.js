@@ -1598,20 +1598,126 @@
       if (forwardKeyToSlides(e.keyCode)) e.preventDefault();
     }
   }, true);
-  function forwardKeyToSlides(keyCode) {
-    var sent = false;
+  /*
+   * QA devices-1: the keys go to ONE slide, the one with KEY FOCUS, not to every slide on the stage
+   * (two interactive slides in two zones both opened a page on one OK). Key focus starts on the
+   * main zone's slide (a zone marked main, else the largest), preferring a slide that has tap
+   * targets (each says how many with st:tap-ready). An arrow that finds nothing more that way in
+   * the slide comes back as st:key-edge, and key focus moves to the nearest slide that way, as
+   * Android's own focus moves between zone WebViews. Same rule as the web player (stKeyFocusFrame).
+   */
+  var keyFocusWin = null;
+  // ...and its zone: a zone that moves between slides gets a new frame (a new window), and key
+  // focus must stay with that zone rather than jump to another that announced its targets first.
+  var keyFocusZone = null;
+  function zoneOf(f) {
+    for (var n = f; n && n.nodeType === 1; n = n.parentNode) if (n.getAttribute && n.getAttribute('data-st-zone') === '1') return n;
+    return null;
+  }
+  var keyTargets = [];   // [{ w: a slide frame's window, n: tap targets it announced }]
+  function isSlideFrame(f) {
+    // A slide from the server, or one replayed from the slide cache (srcdoc, js/player.js).
+    var src = f.getAttribute('src') || '';
+    return (/\/api\/widgets\/[^\/?#]+\/render/.test(src) || f.hasAttribute('srcdoc')) && !!f.contentWindow;
+  }
+  function targetsOf(w) {
+    for (var i = 0; i < keyTargets.length; i++) if (keyTargets[i].w === w) return keyTargets[i].n;
+    return 0;
+  }
+  function shownFrame(el) {
+    for (var n = el; n && n.nodeType === 1; n = n.parentNode) {
+      var cs = window.getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+    }
+    return true;
+  }
+  function inMainZone(el) {
+    for (var n = el; n && n.nodeType === 1; n = n.parentNode) if (n.getAttribute('data-st-main') === '1') return true;
+    return false;
+  }
+  function slideFrames() {
+    var out = [], frames = document.querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+      if (!isSlideFrame(frames[i])) continue;
+      var r = frames[i].getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0 || !shownFrame(frames[i])) continue;
+      out.push({ f: frames[i], w: frames[i].contentWindow, r: r, main: inMainZone(frames[i]) });
+    }
+    return out;
+  }
+  function keyPool(frames) {
+    var withTaps = [];
+    for (var i = 0; i < frames.length; i++) if (targetsOf(frames[i].w) > 0) withTaps.push(frames[i]);
+    return withTaps.length ? withTaps : frames;
+  }
+  function keyFocusFrame(frames) {
+    var i;
+    if (!frames.length) return null;
+    for (i = 0; i < frames.length; i++) if (frames[i].w === keyFocusWin) return frames[i];
+    if (keyFocusZone && document.documentElement.contains(keyFocusZone)) {
+      for (i = 0; i < frames.length; i++) if (zoneOf(frames[i].f) === keyFocusZone) { keyFocusWin = frames[i].w; return frames[i]; }
+    }
+    var pool = keyPool(frames), pick = null;
+    for (i = 0; i < pool.length; i++) if (pool[i].main) { pick = pool[i]; break; }
+    if (!pick) {
+      pick = pool[0];
+      for (i = 1; i < pool.length; i++) if (pool[i].r.width * pool[i].r.height > pick.r.width * pick.r.height) pick = pool[i];
+    }
+    keyFocusWin = pick.w;
+    keyFocusZone = zoneOf(pick.f);
+    return pick;
+  }
+  function nearestFrame(from, dir, frames) {
+    var cx = from.r.left + from.r.width / 2, cy = from.r.top + from.r.height / 2, best = null, bestD = Infinity;
+    for (var i = 0; i < frames.length; i++) {
+      var c = frames[i];
+      if (c === from) continue;
+      var dx = c.r.left + c.r.width / 2 - cx, dy = c.r.top + c.r.height / 2 - cy, main, side;
+      if (dir === 37) { main = -dx; side = dy; } else if (dir === 39) { main = dx; side = dy; } else if (dir === 38) { main = -dy; side = dx; } else { main = dy; side = dx; }
+      if (main <= 1) continue;
+      var d = main + 2 * Math.abs(side);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    return best;
+  }
+  function keyEdge(fromWin, keyCode) {
+    var frames = slideFrames(), from = null, others = [], i;
+    for (i = 0; i < frames.length; i++) { if (frames[i].w === fromWin) from = frames[i]; else others.push(frames[i]); }
+    if (!from) return;
+    var to = nearestFrame(from, keyCode, keyPool(others));
+    if (!to) return;   // nothing that way: key focus stays where it is
+    try { from.w.postMessage({ type: 'st:key-blur' }, '*'); } catch (e) { /* frame gone */ }
+    keyFocusWin = to.w;
+    keyFocusZone = zoneOf(to.f);
+    // A slide that took real focus gets the keys straight from the engine: hand focus over too.
+    if (document.activeElement && document.activeElement.tagName === 'IFRAME') { try { to.f.focus(); } catch (e) { /* */ } }
+    try { to.w.postMessage({ type: 'st:key', keyCode: keyCode }, '*'); } catch (e) { /* frame gone */ }
+  }
+  window.addEventListener('message', function (ev) {
+    var d = ev && ev.data;
+    if (!d || typeof d !== 'object' || !ev.source || (d.type !== 'st:tap-ready' && d.type !== 'st:key-edge')) return;
     try {
-      var frames = document.querySelectorAll('iframe');
-      for (var i = 0; i < frames.length; i++) {
-        // A slide from the server, or one replayed from the slide cache (srcdoc, js/player.js).
-        var src = frames[i].getAttribute('src') || '';
-        var slide = /\/api\/widgets\/[^\/?#]+\/render/.test(src) || frames[i].hasAttribute('srcdoc');
-        if (!slide || !frames[i].contentWindow) continue;
-        frames[i].contentWindow.postMessage({ type: 'st:key', keyCode: keyCode }, '*');
-        sent = true;
-      }
+      var frames = document.querySelectorAll('iframe'), ours = false, i;
+      for (i = 0; i < frames.length; i++) if (frames[i].contentWindow === ev.source && isSlideFrame(frames[i])) { ours = true; break; }
+      if (!ours) return;
+      if (d.type === 'st:tap-ready') {
+        // Kept to the frames still on the page, so the list never grows with the playlist.
+        var kept = [];
+        for (i = 0; i < keyTargets.length; i++) {
+          for (var j = 0; j < frames.length; j++) if (frames[j].contentWindow === keyTargets[i].w && keyTargets[i].w !== ev.source) { kept.push(keyTargets[i]); break; }
+        }
+        kept.push({ w: ev.source, n: Math.max(0, Number(d.targets) || 0) });
+        keyTargets = kept;
+      } else if (typeof d.keyCode === 'number') keyEdge(ev.source, d.keyCode);
     } catch (err) { /* a key must never break the player */ }
-    return sent;
+  });
+  function forwardKeyToSlides(keyCode) {
+    try {
+      var c = keyFocusFrame(slideFrames());
+      if (!c) return false;
+      c.w.postMessage({ type: 'st:key', keyCode: keyCode }, '*');
+      return true;
+    } catch (err) { return false; /* a key must never break the player */ }
   }
 
   // ---- boot ----
