@@ -4347,9 +4347,24 @@ module.exports = function setupDeviceSocket(io) {
     socket.on('group:sync', (data) => {
       if (!requireDeviceAuth()) return;
       if (!data?.group_id) return;
-      const group = db.prepare('SELECT id, sync_enabled, playlist_id FROM device_groups WHERE id = ?').get(data.group_id);
+      const group = db.prepare('SELECT id, sync_enabled, playlist_id, leader_device_id FROM device_groups WHERE id = ?').get(data.group_id);
       if (!groupSenderEligible(group)) return;
-      const payload = { ...data, device_id: currentDeviceId };
+      /*
+       * ONLY THE ELECTED LEADER SETS THE GROUP'S POSITION, as wall:sync does. Membership alone let
+       * any member (one whose device token leaked, say) broadcast its own index and position, and
+       * every follower jumped to it. Players emit only when group_sync.is_leader, and is_leader comes
+       * from this same resolveGroupLeader, so a real group loses nothing. Only the fields the
+       * players send and read are relayed, never the sender's whole object.
+       */
+      if (resolveGroupLeader(group) !== currentDeviceId) return;
+      const payload = {
+        group_id: group.id,
+        device_id: currentDeviceId,
+        content_id: typeof data.content_id === 'string' ? data.content_id : null,
+      };
+      if (Number.isInteger(data.current_index)) payload.current_index = data.current_index;
+      if (Number.isFinite(data.position_sec)) payload.position_sec = data.position_sec;
+      if (Number.isFinite(data.sent_at)) payload.sent_at = data.sent_at;
       for (const m of groupSyncMembers(group)) {
         if (m.id !== currentDeviceId) deviceNs.to(m.id).emit('group:sync', payload);
       }
