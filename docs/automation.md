@@ -122,13 +122,22 @@ the same machinery as an emergency hook. The first time, the workspace gets a ho
 it off there to stop the button working). While an alert from any emergency or mass notification
 hook is live, the Screens page shows a red banner with **End now**, which ends them all.
 
-Workspace admins only, like every hook. The API behind it (JWT only, under `/api/automation`):
+**Every workspace at once.** An organization owner or admin (in an organization with more than one
+workspace) also gets **Every workspace in the organization** in the dialog: the same alert is raised
+in each workspace, through each workspace's own dashboard hook, with an audit entry in each. A
+workspace that cannot take it (replicated over the mesh, or its dashboard hook switched off) is
+skipped and named. While alerts are live in more than one workspace, the banner also has **End in
+all N workspaces**. For alerts fired by triggers on the screens themselves, use Corporate emergency
+alerts instead.
+
+Workspace admins only, like every hook (the organization-wide form: organization owners and admins
+only). The API behind it (JWT only, under `/api/automation`):
 
 | Method and path | What it does |
 |---|---|
-| `GET /emergency` | `{ live: [{hook_id, hook_name, headline, severity, expires}], screens, can_raise }` |
-| `POST /emergency/raise` | `{ headline, message, expires_min? }`; `{ ok, raised, screens, hook_id }`. 409 `EMERGENCY_HOOK_DISABLED` when the dashboard hook is switched off |
-| `POST /emergency/end` | ends every live alert of the workspace's emergency and mass notification hooks; `{ ok, ended, screens }` |
+| `GET /emergency` | `{ live: [{hook_id, hook_name, headline, severity, expires}], screens, can_raise }`, plus `can_raise_org`, `org_workspaces` and `org_live: { workspaces, screens }` for an organization admin |
+| `POST /emergency/raise` | `{ headline, message, expires_min?, organization? }`; `{ ok, raised, screens, hook_id }`. 409 `EMERGENCY_HOOK_DISABLED` when the dashboard hook is switched off. With `organization: true`: `{ ok, organization, screens, workspaces: [{ id, name, ok, screens, error?, code? }], skipped }`, 403 `EMERGENCY_ORG_ADMIN_REQUIRED` for anyone who is not an organization owner or admin |
+| `POST /emergency/end` | ends every live alert of the workspace's emergency and mass notification hooks; `{ ok, ended, screens }`. With `{ organization: true }`: in every workspace of the organization, `{ ok, organization, ended, screens, workspaces }` |
 
 **Test** on a hook card also answers `raised`, `cleared` and `screens`, so the dashboard words the
 result in your language.

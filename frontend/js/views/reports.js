@@ -130,6 +130,11 @@ export async function render(container) {
     try {
       const summary = await API(`/reports/summary?device_id=${encodeURIComponent(deviceId)}&${rangeQuery(start, end)}`);
 
+      // A follower panel of a video wall logs no plays of its own (QA pass 5): say where they are.
+      const followers = Array.isArray(summary.wall_followers) ? summary.wall_followers : [];
+      const followerText = (f) => t('report.wall_follower', { wall: f.wall?.name || '', leader: f.leader_name || t('common.unknown') });
+      const followerOnly = deviceId ? followers.find((f) => f.device_id === deviceId) : null;
+      const followerRows = followers.filter((f) => !summary.by_device.some((d) => d.device_id === f.device_id));
       content.innerHTML = `
         <div class="info-grid" style="margin-bottom:24px">
           <div class="info-card">
@@ -204,7 +209,15 @@ export async function render(container) {
                   <td style="padding:8px;text-align:right">${d.plays}</td>
                   <td style="padding:8px;text-align:right">${(d.total_seconds / 3600).toFixed(1)}</td>
                 </tr>
-              `).join('') || `<tr><td colspan="3" style="padding:16px;text-align:center;color:var(--text-muted)">${t('report.no_data')}</td></tr>`}
+              `).join('')}
+              ${followerRows.map(f => `
+                <tr style="border-bottom:1px solid var(--border)">
+                  <td style="padding:8px">${esc(f.device_name || '')}<div style="font-size:12px;color:var(--text-muted)" data-wall-follower-row>${esc(followerText(f))}</div></td>
+                  <td style="padding:8px;text-align:right;color:var(--text-muted)">-</td>
+                  <td style="padding:8px;text-align:right;color:var(--text-muted)">-</td>
+                </tr>
+              `).join('')}
+              ${summary.by_device.length || followerRows.length ? '' : `<tr><td colspan="3" style="padding:16px;text-align:center;color:var(--text-muted)">${t('report.no_data')}</td></tr>`}
             </tbody>
           </table>
           </div>
@@ -212,6 +225,17 @@ export async function render(container) {
 
         <div id="kioskReportSection"></div>
       `;
+      if (followerOnly) {
+        const note = document.createElement('div');
+        note.className = 'empty-state';
+        note.style.cssText = 'margin-bottom:16px;padding:12px 16px';
+        note.dataset.wallFollower = '1';
+        const p = document.createElement('p');
+        p.style.margin = '0';
+        p.textContent = followerText(followerOnly);
+        note.appendChild(p);
+        content.prepend(note);
+      }
 
       // #473 v2: interactive web page usage. Its own request, so a server without the endpoint
       // (or an error in it) leaves the play report above untouched.

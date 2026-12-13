@@ -135,3 +135,17 @@ test('e2e: addresses inside one IPv6 /64 share a budget, across accounts', async
   // ... and from the next /64 over it pairs.
   assert.equal((await pair(c.jwt, seedDevice(), '2001:db8:42:2::1')).status, 200);
 });
+
+test('e2e (QA pass 5): the per-network pairing limit says how long to wait, with Retry-After', async () => {
+  const u = await register();
+  const ip = '203.0.113.77';
+  for (let i = 0; i < 5; i++) await pair(u.jwt, missCode(i), ip);
+  const res = await fetch(BASE + '/api/provision/pair', post(u.jwt, { pairing_code: '000009', name: 'x' }, ip));
+  assert.equal(res.status, 429);
+  const retry = Number(res.headers.get('retry-after'));
+  assert.ok(retry >= 1 && retry <= 60, 'Retry-After in seconds: ' + res.headers.get('retry-after'));
+  const body = await res.json();
+  assert.equal(body.code, 'PAIR_RATE_LIMITED');
+  assert.equal(body.retry_after, retry);
+  assert.match(body.error, new RegExp(`Wait ${retry} seconds`));
+});

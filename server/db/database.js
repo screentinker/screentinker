@@ -1807,6 +1807,10 @@ const migrations = [
    * reads this, not the saved document, so an unpublished edit cannot change what screens play.
    * NULL until the next publish, read as 16:9. */
   'ALTER TABLE slide_decks ADD COLUMN published_aspect TEXT',
+  /* QA pass 5 fresh-5: a save counter, so the editor can say which version it edited and a save over
+   * somebody else's newer one is refused (409) instead of silently throwing their change away.
+   * updated_at alone is a second, and two tabs saving inside one second looked like the same version. */
+  'ALTER TABLE slide_decks ADD COLUMN revision INTEGER NOT NULL DEFAULT 0',
   // Content approval + version history (lib/release-policy.js, lib/revisions.js). Off by default
   // for every workspace, existing and new; a draft column is NULL until a draft exists.
   'ALTER TABLE widgets ADD COLUMN draft_config TEXT',

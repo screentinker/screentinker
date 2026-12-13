@@ -3327,6 +3327,7 @@ router.post('/:id/items/bulk', requirePlaylistWrite, async (req, res) => {
   }
 });
 
+const STALE_ORDER_MESSAGE = 'This playlist was changed since you opened it. Reload it and try again.';
 router.post('/:id/items/reorder', requirePlaylistWrite, (req, res) => {
   const { order } = req.body;
   if (!Array.isArray(order)) return res.status(400).json({ error: 'order must be an array of item IDs' });
@@ -3347,13 +3348,15 @@ router.post('/:id/items/reorder', requirePlaylistWrite, (req, res) => {
   const unknown = ids.filter((n) => !currentIds.has(n));
   if (unknown.length) {
     return res.status(409).json({
-      error: 'Some of these items are no longer in this playlist (it was edited or its draft discarded since it was loaded). Reload it and try again.',
+      error: STALE_ORDER_MESSAGE,
       code: 'STALE_ITEM_IDS', unknown_ids: unknown, current_ids: current.map((r) => r.id),
     });
   }
   if (ids.length !== current.length) {
     const listed = new Set(ids);
-    return res.status(400).json({ error: 'order must list every item of the playlist exactly once', missing_ids: current.filter((r) => !listed.has(r.id)).map((r) => r.id) });
+    // QA pass 5 fresh-7: items missing from the list are, in practice, items someone else added since
+    // this page loaded. Same answer as unknown ids, so the page reloads instead of failing forever.
+    return res.status(409).json({ error: STALE_ORDER_MESSAGE, code: 'STALE_ITEM_IDS', missing_ids: current.filter((r) => !listed.has(r.id)).map((r) => r.id), current_ids: current.map((r) => r.id) });
   }
 
   // Nothing moved (same order, and no two items share a sort_order): no write, and no draft.

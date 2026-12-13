@@ -159,7 +159,9 @@ test('qa-content-6: reorder takes exactly the playlist\'s ids; sort orders stay 
   assert.equal(r.body.code, 'STALE_ITEM_IDS');
   assert.deepEqual(r.body.unknown_ids, [999999]);
   r = await reorder([S.items[2]]);
-  assert.equal(r.status, 400, 'a partial list');
+  assert.equal(r.status, 409, 'a partial list is a stale list (fresh-7)');
+  assert.equal(r.body.code, 'STALE_ITEM_IDS');
+  assert.match(r.body.error, /changed since you opened it/);
   assert.deepEqual(r.body.missing_ids.sort(), [S.items[0], S.items[1]].sort());
   r = await reorder([S.items[0], S.items[0], S.items[1]]);
   assert.equal(r.status, 400, 'an id twice');

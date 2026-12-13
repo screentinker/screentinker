@@ -25,8 +25,16 @@ export async function fetchEmergency() {
   try { return await api.get('/automation/emergency'); } catch { return null; }
 }
 
-/** The Raise dialog. Resolves true when an alert went up. */
-export function openRaiseEmergencyDialog() {
+/*
+ * The Raise dialog. Resolves true when an alert went up.
+ *
+ * QA pass 5: an organization owner or admin (GET /emergency says can_raise_org) also gets "Every
+ * workspace in the organization", which raises the same alert in each workspace at once
+ * (organization: true). Off by default: the plain case stays this workspace.
+ */
+export async function openRaiseEmergencyDialog() {
+  const st = await fetchEmergency();
+  const orgN = st && st.can_raise_org ? Number(st.org_workspaces) || 0 : 0;
   return new Promise((resolve) => {
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
@@ -41,6 +49,7 @@ export function openRaiseEmergencyDialog() {
         <div class="form-group"><label for="emNowMessage">${esc(t('emergency_now.message'))}</label>
           <textarea id="emNowMessage" class="input" rows="3" maxlength="2000" placeholder="${esc(t('emergency_now.message_ph'))}"></textarea></div>
         <p style="font-size:12px;color:var(--text-muted);margin:0 0 12px">${esc(t('emergency_now.where'))}</p>
+        ${orgN > 1 ? `<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:0 0 12px"><input type="checkbox" id="emNowOrg"> ${esc(t('emergency_now.org_scope', { n: orgN }))}</label>` : ''}
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" class="btn btn-secondary" data-em-cancel>${esc(t('common.cancel'))}</button>
           <button type="button" class="btn btn-danger" data-em-raise>${esc(t('emergency_now.raise'))}</button>
@@ -52,10 +61,17 @@ export function openRaiseEmergencyDialog() {
       const headline = dlg.body.querySelector('#emNowHeadline').value.trim();
       const message = dlg.body.querySelector('#emNowMessage').value.trim();
       if (!headline && !message) { showToast(t('emergency_now.empty'), 'error'); return; }
+      const organization = !!dlg.body.querySelector('#emNowOrg')?.checked;
       raiseBtn.disabled = true;
       try {
-        const r = await api.post('/automation/emergency/raise', { headline, message });
-        showToast(tn('emergency_now.raised', r.screens || 0), 'success');
+        const r = await api.post('/automation/emergency/raise', { headline, message, ...(organization ? { organization: true } : {}) });
+        if (organization) {
+          const skipped = (r.workspaces || []).filter((w) => !w.ok).map((w) => w.name);
+          showToast(tn('emergency_now.raised_org', r.screens || 0, { workspaces: (r.workspaces || []).length - skipped.length })
+            + (skipped.length ? ' ' + t('emergency_now.org_skipped', { names: skipped.join(', ') }) : ''), skipped.length ? 'warning' : 'success');
+        } else {
+          showToast(tn('emergency_now.raised', r.screens || 0), 'success');
+        }
         finish(true);
         dlg.close();
       } catch (e) {
@@ -66,10 +82,10 @@ export function openRaiseEmergencyDialog() {
   });
 }
 
-export async function endAllEmergency() {
-  if (!(await confirmDialog({ message: t('emergency_now.confirm_end'), danger: true, confirmLabel: t('emergency_now.end') }))) return false;
+export async function endAllEmergency({ organization = false } = {}) {
+  if (!(await confirmDialog({ message: t(organization ? 'emergency_now.confirm_end_org' : 'emergency_now.confirm_end'), danger: true, confirmLabel: t(organization ? 'emergency_now.end_org' : 'emergency_now.end') }))) return false;
   try {
-    await api.post('/automation/emergency/end', {});
+    await api.post('/automation/emergency/end', organization ? { organization: true } : {});
     showToast(t('emergency_now.ended'), 'success');
     return true;
   } catch (e) {
@@ -110,6 +126,17 @@ export async function mountEmergencyBanner(host, { onChange } = {}) {
     end.dataset.emEnd = '1';
     end.addEventListener('click', async () => { if (await endAllEmergency()) { mountEmergencyBanner(host, { onChange }); if (onChange) onChange(); } });
     box.appendChild(end);
+  }
+  // QA pass 5: an organization-wide drill ends everywhere at once, for an organization admin.
+  if (st.can_raise_org && st.org_live && st.org_live.workspaces > 1) {
+    const endOrg = document.createElement('button');
+    endOrg.type = 'button';
+    endOrg.className = 'btn btn-sm';
+    endOrg.style.cssText = 'background:#fff;color:#b91c1c;font-weight:600';
+    endOrg.textContent = t('emergency_now.end_org_n', { n: st.org_live.workspaces });
+    endOrg.dataset.emEndOrg = '1';
+    endOrg.addEventListener('click', async () => { if (await endAllEmergency({ organization: true })) { mountEmergencyBanner(host, { onChange }); if (onChange) onChange(); } });
+    box.appendChild(endOrg);
   }
   host.appendChild(box);
   return st;

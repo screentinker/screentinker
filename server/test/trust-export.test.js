@@ -172,7 +172,7 @@ test('an org owner exports everything: manifest lists every category; files, tab
   assert.equal(orgArchive['files/c-ex-a/alpha-logo.png'], 'ALPHA-PNG-BYTES');
   assert.ok(orgArchive['tables/data_sources.jsonl'].includes('api.alpha.example'));
   const wsExport = JSON.parse(orgArchive['workspaces/ws-ex-a/export.json']);
-  assert.equal(wsExport.format, 'screentinker-export-v2');
+  assert.equal(wsExport.format, 'screentinker-export-v3');
   assert.equal(wsExport.playlists[0].name, 'Alpha Morning');
   assert.equal(wsExport.content[0].original_filepath, 'alpha-logo.png');
   assert.ok(manifest.excluded_tables.mesh_edges, 'what is left out is said, with why');

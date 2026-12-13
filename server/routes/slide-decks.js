@@ -67,6 +67,7 @@ function present(deck) {
     playlist_id: deck.playlist_id,
     created_at: deck.created_at,
     updated_at: deck.updated_at,
+    revision: deck.revision || 0,
     doc,
     warnings: deckLib.deckWarnings(doc, voDurations(doc, deck.workspace_id)),
   };
@@ -216,6 +217,23 @@ router.put('/:id', (req, res) => {
   const deck = checkDeckAccess(req, res, true);
   if (!deck) return;
 
+  /*
+   * QA pass 5 fresh-5: the editor sends the revision it loaded (base_revision). A save over a newer
+   * version (somebody else saved, or published, since) is refused with 409 and the current revision,
+   * so the editor can offer to reload or to overwrite (by saving again with that revision). Without
+   * base_revision the save goes through as before, for API callers that never sent one.
+   */
+  const base = req.body ? req.body.base_revision : undefined;
+  if (base !== undefined && base !== null) {
+    if (!Number.isInteger(base) || base < 0) return res.status(400).json({ error: 'base_revision must be a whole number', field: 'base_revision' });
+    if (base !== (deck.revision || 0)) {
+      return res.status(409).json({
+        error: 'This deck was changed by someone else since you opened it.',
+        code: 'DECK_CHANGED', revision: deck.revision || 0, updated_at: deck.updated_at,
+      });
+    }
+  }
+
   const name = req.body && req.body.name !== undefined
     ? String(req.body.name).trim().slice(0, 120) : deck.name;
   if (!name) return res.status(400).json({ error: 'A deck needs a name.' });
@@ -224,8 +242,14 @@ router.put('/:id', (req, res) => {
     ? deckLib.normalizeDeck(req.body.doc) : deckLib.normalizeDeck(parseDoc(deck));
 
   const docJson = JSON.stringify(doc);
-  db.prepare('UPDATE slide_decks SET name = ?, doc = ?, updated_at = ? WHERE id = ?')
-    .run(name, docJson, nowSec(), deck.id);
+  // The revision check and the write are one statement: two saves that both passed the check above
+  // cannot both land (the second matches no row and is refused the same way).
+  const wrote = db.prepare('UPDATE slide_decks SET name = ?, doc = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND revision = ?')
+    .run(name, docJson, nowSec(), deck.id, deck.revision || 0);
+  if (!wrote.changes) {
+    const now = db.prepare('SELECT revision, updated_at FROM slide_decks WHERE id = ?').get(deck.id) || {};
+    return res.status(409).json({ error: 'This deck was changed by someone else since you opened it.', code: 'DECK_CHANGED', revision: now.revision || 0, updated_at: now.updated_at });
+  }
   // #940: a photo bound to a data source field is downloaded now, in the background, so the editor
   // preview and the published slide have it before the source's next sync.
   if (docJson.includes('_ds":"{{ds:')) require('../lib/data-sources/images').requestFor(deck.workspace_id);
@@ -277,7 +301,8 @@ function publishDeckNow(deck, req) {
     publishedWidgetIds: priorIds,
     publishedVariants: deck.published_variants,
   });
-  db.prepare('UPDATE slide_decks SET doc = ?, playlist_id = ?, published_widget_ids = ?, published_variants = ?, published_aspect = ?, updated_at = ? WHERE id = ?')
+  // Publish writes the document too (each slide's widget id), so it moves the revision on.
+  db.prepare('UPDATE slide_decks SET doc = ?, playlist_id = ?, published_widget_ids = ?, published_variants = ?, published_aspect = ?, updated_at = ?, revision = revision + 1 WHERE id = ?')
     .run(JSON.stringify(out.doc), out.playlistId, JSON.stringify(out.publishedWidgetIds), JSON.stringify(out.publishedVariants || {}), out.publishedAspect || '16:9', nowSec(), deck.id);
   // `release`: reached only through releaseSlideDeck, past the gate.
   require('./playlists').publishPlaylist(out.playlistId, req, undefined, { release: true });

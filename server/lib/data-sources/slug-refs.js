@@ -126,7 +126,7 @@ function rewriteReferences(workspaceId, oldSlug, newSlug) {
     const rewrittenDecks = [];   // { id, before, after }: the deck's updated_at around the rewrite
     try {
       decks = db().prepare('SELECT id, doc, updated_at FROM slide_decks WHERE workspace_id = ?').all(workspaceId).filter((d) => referencesSlug(d.doc, oldSlug));
-      updDeck = db().prepare("UPDATE slide_decks SET doc = ?, updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ? AND workspace_id = ?");
+      updDeck = db().prepare("UPDATE slide_decks SET doc = ?, updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)), revision = revision + 1 WHERE id = ? AND workspace_id = ?");
     } catch (_) { decks = []; /* no deck table in a stripped test db */ }
     for (const d of decks) {
       try {

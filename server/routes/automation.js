@@ -150,34 +150,62 @@ function liveEmergency(workspaceId) {
   return { live, screens: screens.size, hooks: rows };
 }
 
+/*
+ * QA pass 5 (friction): an organization-wide drill had to be raised once per workspace, switching
+ * workspace each time, and ended the same way. An organization owner or admin may now raise (and end)
+ * one alert in EVERY workspace of the organization at once (`organization: true`). It is the same
+ * per-workspace machinery run once per workspace, nothing new on the screens: each workspace gets its
+ * own manual hook, its own audit entry and its own End now. A workspace that cannot take it (replicated
+ * over the mesh, or its emergency hook switched off) is skipped and named in the answer. The org-wide
+ * Corporate emergency alerts (routes/corporate-emergency.js) stay the path for triggers on screens.
+ */
+function orgScope(req) {
+  const ws = req.workspaceId ? db.prepare('SELECT id, organization_id FROM workspaces WHERE id = ?').get(req.workspaceId) : null;
+  if (!ws || !ws.organization_id || req.viaToken) return null;
+  const m = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(ws.organization_id, req.user.id);
+  const isPlatformAdmin = require('../middleware/auth').isPlatformRole(req.user.role);
+  if (!isPlatformAdmin && !(m && (m.role === 'org_owner' || m.role === 'org_admin'))) return null;
+  const workspaces = db.prepare('SELECT id, name FROM workspaces WHERE organization_id = ? ORDER BY name').all(ws.organization_id);
+  return { organizationId: ws.organization_id, workspaces };
+}
+
+function isReplicated(workspaceId) {
+  try { return !!require('../lib/corporate/guard').isReplicatedWorkspace(db, workspaceId); } catch (_) { return false; }
+}
+
 router.get('/emergency', (req, res) => {
   const ctx = access(req, res); if (!ctx) return;
   const { live, screens } = liveEmergency(req.workspaceId);
-  res.json({ live, screens, can_raise: !!(ctx.actingAs || ctx.workspaceRole === 'workspace_admin') });
+  const org = orgScope(req);
+  const out = { live, screens, can_raise: !!(ctx.actingAs || ctx.workspaceRole === 'workspace_admin') };
+  if (org && org.workspaces.length > 1) {
+    let liveWs = 0, liveScreens = 0;
+    for (const w of org.workspaces) {
+      const l = liveEmergency(w.id);
+      if (l.live.length) { liveWs++; liveScreens += l.screens; }
+    }
+    Object.assign(out, { can_raise_org: true, org_workspaces: org.workspaces.length, org_live: { workspaces: liveWs, screens: liveScreens } });
+  }
+  res.json(out);
 });
 
-router.post('/emergency/raise', asyncRoute(async (req, res) => {
-  if (!access(req, res, { write: true })) return;
-  const mesh = meshRefusal(req);
-  if (mesh) return res.status(409).json({ error: mesh, code: 'MESH_REPLICATED' });
-  const b = req.body || {};
-  const headline = typeof b.headline === 'string' ? b.headline.trim().slice(0, 500) : '';
-  const message = typeof b.message === 'string' ? b.message.trim().slice(0, 2000) : '';
-  if (!headline && !message) return res.status(400).json({ error: 'An alert needs a headline or a message.', code: 'EMERGENCY_EMPTY' });
-  const v = hooks.validateConfig(db, req.workspaceId, 'emergency', {
-    op: 'raise', scopes: [{ scope_kind: 'workspace' }], expires_min: b.expires_min, severity: 'Extreme',
+/** Raise one alert in one workspace through its manual emergency hook. Never throws a refusal: returns it. */
+async function raiseIn(req, workspaceId, { headline, message, expires_min }) {
+  if (isReplicated(workspaceId)) return { ok: false, status: 409, code: 'MESH_REPLICATED', error: 'Automation is not available in a workspace replicated over the mesh: hooks are not replicated, so its screens would never see what a hook does.' };
+  const v = hooks.validateConfig(db, workspaceId, 'emergency', {
+    op: 'raise', scopes: [{ scope_kind: 'workspace' }], expires_min, severity: 'Extreme',
     headline: '{{body.headline}}', description: '{{body.message}}', alert_id: '{{body.id}}', event: 'Emergency',
   });
-  if (v.error) return res.status(400).json({ error: v.error });
+  if (v.error) return { ok: false, status: 400, error: v.error };
   const cfg = { ...v.config, via: 'manual' };
-  let h = db.prepare("SELECT * FROM automation_hooks WHERE workspace_id = ? AND kind = 'emergency' AND json_extract(config, '$.via') = 'manual'").get(req.workspaceId);
+  let h = db.prepare("SELECT * FROM automation_hooks WHERE workspace_id = ? AND kind = 'emergency' AND json_extract(config, '$.via') = 'manual'").get(workspaceId);
   if (h && !h.enabled) {
-    return res.status(409).json({ error: 'The emergency alert hook is switched off on the Automation page. Switch it back on there to raise an alert.', code: 'EMERGENCY_HOOK_DISABLED' });
+    return { ok: false, status: 409, code: 'EMERGENCY_HOOK_DISABLED', error: 'The emergency alert hook is switched off on the Automation page. Switch it back on there to raise an alert.' };
   }
   if (!h) {
     const id = crypto.randomUUID();
     db.prepare(`INSERT INTO automation_hooks (id, workspace_id, name, kind, config, secret_hash, enabled, created_by)
-      VALUES (?, ?, ?, 'emergency', ?, ?, 1, ?)`).run(id, req.workspaceId, 'Emergency alert (dashboard)', JSON.stringify(cfg), hooks.newSecret().hash, req.user.id);
+      VALUES (?, ?, ?, 'emergency', ?, ?, 1, ?)`).run(id, workspaceId, 'Emergency alert (dashboard)', JSON.stringify(cfg), hooks.newSecret().hash, req.user.id);
     h = db.prepare('SELECT * FROM automation_hooks WHERE id = ?').get(id);
   } else {
     db.prepare("UPDATE automation_hooks SET config = ?, updated_at = strftime('%s','now') WHERE id = ?").run(JSON.stringify(cfg), h.id);
@@ -185,21 +213,68 @@ router.post('/emergency/raise', asyncRoute(async (req, res) => {
   }
   const body = { id: `manual-${crypto.randomUUID()}`, headline, message };
   const r = await hooks.run(db, h, { body, text: JSON.stringify(body), format: 'json' }, { io: req.app.get('io') });
-  logActivity(req.user.id, 'automation:emergency_raised', `${headline || message}`.slice(0, 200), null, getClientIp(req), req.workspaceId);
-  if (r.ok) namedEventCovers(req);
-  res.status(r.ok ? 200 : (r.status || 500)).json({ ok: !!r.ok, raised: r.raised || 0, screens: r.screens || 0, hook_id: h.id, ...(r.ok ? {} : { error: r.outcome }) });
-}));
+  logActivity(req.user.id, 'automation:emergency_raised', `${headline || message}`.slice(0, 200), null, getClientIp(req), workspaceId);
+  if (r.ok) namedEventCovers(req);   // the named event covers the request row (verify5-4)
+  return { ok: !!r.ok, status: r.ok ? 200 : (r.status || 500), raised: r.raised || 0, screens: r.screens || 0, hook_id: h.id, ...(r.ok ? {} : { error: r.outcome }) };
+}
 
-router.post('/emergency/end', (req, res) => {
-  if (!access(req, res, { write: true })) return;
-  const before = liveEmergency(req.workspaceId);
+function endIn(req, workspaceId) {
+  const before = liveEmergency(workspaceId);
   for (const h of before.hooks) {
     hooks.endAll(db, h);
     require('../lib/automation/overrides').stop(db, { workspaceId: h.workspace_id, hookId: h.id });
   }
-  logActivity(req.user.id, 'automation:emergency_ended', `${before.live.length} alert(s)`, null, getClientIp(req), req.workspaceId);
-  namedEventCovers(req);
-  res.json({ ok: true, ended: before.live.length, screens: before.screens });
+  logActivity(req.user.id, 'automation:emergency_ended', `${before.live.length} alert(s)`, null, getClientIp(req), workspaceId);
+  namedEventCovers(req);   // the named event covers the request row (verify5-4)
+  return { ended: before.live.length, screens: before.screens };
+}
+
+const ORG_ONLY = 'Only an owner or admin of the organization can raise or end an alert in every workspace.';
+
+router.post('/emergency/raise', asyncRoute(async (req, res) => {
+  if (!access(req, res, { write: true })) return;
+  const b = req.body || {};
+  const headline = typeof b.headline === 'string' ? b.headline.trim().slice(0, 500) : '';
+  const message = typeof b.message === 'string' ? b.message.trim().slice(0, 2000) : '';
+  if (b.organization === true) {
+    const org = orgScope(req);
+    if (!org) return res.status(403).json({ error: ORG_ONLY, code: 'EMERGENCY_ORG_ADMIN_REQUIRED' });
+    if (!headline && !message) return res.status(400).json({ error: 'An alert needs a headline or a message.', code: 'EMERGENCY_EMPTY' });
+    const workspaces = [];
+    let screens = 0;
+    for (const w of org.workspaces) {
+      const r = await raiseIn(req, w.id, { headline, message, expires_min: b.expires_min });
+      screens += r.ok ? r.screens : 0;
+      workspaces.push({ id: w.id, name: w.name, ok: r.ok, screens: r.screens || 0, ...(r.ok ? {} : { error: r.error, code: r.code || null }) });
+    }
+    const okCount = workspaces.filter((w) => w.ok).length;
+    return res.status(okCount ? 200 : 409).json({ ok: okCount > 0, organization: true, screens, workspaces, skipped: workspaces.length - okCount });
+  }
+  const mesh = meshRefusal(req);
+  if (mesh) return res.status(409).json({ error: mesh, code: 'MESH_REPLICATED' });
+  if (!headline && !message) return res.status(400).json({ error: 'An alert needs a headline or a message.', code: 'EMERGENCY_EMPTY' });
+  const r = await raiseIn(req, req.workspaceId, { headline, message, expires_min: b.expires_min });
+  if (!r.ok && r.code) return res.status(r.status).json({ error: r.error, code: r.code });
+  if (!r.ok && r.status === 400) return res.status(400).json({ error: r.error });
+  res.status(r.status).json({ ok: r.ok, raised: r.raised || 0, screens: r.screens || 0, hook_id: r.hook_id, ...(r.ok ? {} : { error: r.error }) });
+}));
+
+router.post('/emergency/end', (req, res) => {
+  if (!access(req, res, { write: true })) return;
+  if (req.body && req.body.organization === true) {
+    const org = orgScope(req);
+    if (!org) return res.status(403).json({ error: ORG_ONLY, code: 'EMERGENCY_ORG_ADMIN_REQUIRED' });
+    let ended = 0, screens = 0;
+    const workspaces = [];
+    for (const w of org.workspaces) {
+      const r = endIn(req, w.id);
+      ended += r.ended; screens += r.screens;
+      if (r.ended) workspaces.push({ id: w.id, name: w.name, ended: r.ended, screens: r.screens });
+    }
+    return res.json({ ok: true, organization: true, ended, screens, workspaces });
+  }
+  const r = endIn(req, req.workspaceId);
+  res.json({ ok: true, ended: r.ended, screens: r.screens });
 });
 
 router.get('/:id', (req, res) => {

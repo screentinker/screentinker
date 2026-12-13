@@ -1866,7 +1866,7 @@ function renderItems(items) {
         renderItems(updated);
         refreshAfterMutation();
       } catch (err) {
-        showToast(err.message, 'error');
+        await reorderFailed(err);
       }
     });
   });
@@ -2145,11 +2145,23 @@ function setupDragReorder(container) {
       renderItems(items);
       refreshAfterMutation();
     } catch (err) {
-      showToast(err.message, 'error');
-      const playlist = await api.getPlaylist(currentPlaylistId);
-      renderItems(playlist.items || []);
+      await reorderFailed(err);
     }
   });
+}
+
+/*
+ * QA pass 5 fresh-7: a refused reorder (arrows or drag) always re-reads the playlist, so a list
+ * someone else changed is not refused again on every click. A stale list (409 STALE_ITEM_IDS: an
+ * item added or removed elsewhere since this page loaded) says the page was reloaded.
+ */
+async function reorderFailed(err) {
+  const stale = err && (err.code === 'STALE_ITEM_IDS' || err.status === 409);
+  showToast(stale ? t('playlist.reorder_stale_reloaded') : (err && err.message) || String(err), stale ? 'warning' : 'error');
+  try {
+    const playlist = await api.getPlaylist(currentPlaylistId);
+    renderItems(playlist.items || []);
+  } catch (_) { /* the toast already said what went wrong */ }
 }
 
 function inlineEdit(playlist, field) {

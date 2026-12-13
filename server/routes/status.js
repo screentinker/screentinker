@@ -288,11 +288,19 @@ function sendDbSnapshot(req, res, dbPath) {
 }
 
 /*
- * The data of one export in the screentinker-export-v2 format: the person's own resources
+ * The data of one export in the screentinker-export-v3 format: the person's own resources
  * (byWorkspace false — GET /export), or every resource of one workspace (byWorkspace true — used by
  * the complete organization export, which writes one re-importable export.json per workspace).
  * Returns null when the user row is gone.
  */
+/*
+ * v3 adds playlists' published state, playlist items' zone, data sources, slide decks and sign
+ * translations. The import reads v2 and v3 the same way (every v3 key is optional), so an older
+ * export still imports.
+ */
+const EXPORT_FORMAT = 'screentinker-export-v3';
+const V2_FORMATS = new Set(['screentinker-export-v2', 'screentinker-export-v3']);
+
 function collectExportData({ userId, workspaceId, byWorkspace = false }) {
   // Re-read with the export's own column list (it needs created_at, which the session
   // resolver doesn't select).
@@ -314,12 +322,22 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
   const layoutPlaceholders = layoutIds.map(() => '?').join(',') || "'__none__'";
   const layoutZones = layoutIds.length ? db.prepare(`SELECT * FROM layout_zones WHERE layout_id IN (${layoutPlaceholders})`).all(...layoutIds) : [];
 
-  const playlists = db.prepare(`SELECT id, name, description, is_auto_generated, smart_rules, created_at, updated_at, corporate${require('../lib/corporate/schema-probe').hasColumn(db, 'playlists', 'layout_id') ? ', layout_id' : ''} FROM playlists WHERE ${col} = ?`).all(key)
+  /*
+   * v3 (QA fresh-1): the released state travels too. status and published_structure (the rows as
+   * last published, before nesting is expanded) let the import publish the same version again, so a
+   * player paired into an imported screen plays at once instead of "Waiting for content". The
+   * device-facing published_snapshot is carried for reference only: it names this server's file
+   * paths, so the import rebuilds it from the structure through its id maps, never stores it as found.
+   */
+  const probe = require('../lib/corporate/schema-probe');
+  const hasPl = (c) => probe.hasColumn(db, 'playlists', c);
+  const playlists = db.prepare(`SELECT id, name, description, is_auto_generated, smart_rules, created_at, updated_at, corporate, status, playback_order${hasPl('layout_id') ? ', layout_id' : ''}${hasPl('published_layout_id') ? ', published_layout_id' : ''}${hasPl('published_structure') ? ', published_structure, published_snapshot, published_playback_order' : ''} FROM playlists WHERE ${col} = ?`).all(key)
     .map(({ corporate, ...p }) => (corporate ? { ...p, corporate: 1 } : p));
   const playlistIds = playlists.map(p => p.id);
   const playlistPlaceholders = playlistIds.map(() => '?').join(',') || "'__none__'";
-  const playlistItems = playlistIds.length ? db.prepare(`SELECT id, playlist_id, content_id, widget_id, child_playlist_id, sort_order, duration_sec, slot_id FROM playlist_items WHERE playlist_id IN (${playlistPlaceholders})`).all(...playlistIds)
-    .map(({ slot_id, ...pi }) => (slot_id ? { ...pi, slot_id } : pi)) : [];
+  // zone_id (QA fresh-2): which zone of the playlist's layout an item plays in.
+  const playlistItems = playlistIds.length ? db.prepare(`SELECT id, playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec, slot_id FROM playlist_items WHERE playlist_id IN (${playlistPlaceholders})`).all(...playlistIds)
+    .map(({ slot_id, zone_id, ...pi }) => ({ ...pi, ...(zone_id ? { zone_id } : {}), ...(slot_id ? { slot_id } : {}) })) : [];
   /*
    * ⚠️ CORPORATE (spec §6.3). A corporate playlist travels with its local slots, so a re-import into
    * the same org's head office keeps the slot ids the stores' content is attached to. What does NOT
@@ -361,9 +379,10 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
   const groupMembers = groupIds.length ? db.prepare(`SELECT * FROM device_group_members WHERE group_id IN (${groupPlaceholders})`).all(...groupIds) : [];
   const alertConfigs = db.prepare(`SELECT id, alert_type, enabled, config, created_at FROM alert_configs WHERE ${col} = ?`).all(key);
   const whiteLabel = workspaceId ? db.prepare('SELECT * FROM white_labels WHERE workspace_id = ?').get(workspaceId) : null;
+  const signs = collectSignsExport({ col, key, workspaceId, byWorkspace, widgets });
 
   return {
-    format: 'screentinker-export-v2',
+    format: EXPORT_FORMAT,
     exported_at: new Date().toISOString(),
     user,
     devices: devices.map(d => {
@@ -391,7 +410,69 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
     device_group_members: groupMembers,
     alert_configs: alertConfigs.map(a => ({ ...a, config: JSON.parse(a.config || '{}') })),
     white_label: whiteLabel || null,
+    data_sources: signs.dataSources,
+    slide_decks: signs.decks,
+    sign_translations: signs.translations,
   };
+}
+
+/*
+ * Data sources, slide decks and their translations for an export (QA fresh-3: a menu board did not
+ * survive export/import). A workspace export carries every one of the workspace; a personal export
+ * carries the person's own decks, their translations, and the data sources of the same workspaces
+ * that those decks or the exported widgets name ({{ds:slug.field}}, a menu board's source slug).
+ *
+ * ⚠️ SECRETS FOLLOW THE COMPLETE EXPORT'S RULE (lib/trust/export.js redactRow): a data source's
+ * config is scrubbed of encrypted values and secret-named keys (lib/mesh/replication.js scrubJson),
+ * so a password or API key never reaches the file; the import marks such a source as needing its
+ * credentials entered again.
+ */
+function collectSignsExport({ col, key, workspaceId, byWorkspace, widgets }) {
+  const out = { dataSources: [], decks: [], translations: [] };
+  const has = (t) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+  try {
+    if (has('slide_decks')) {
+      const deckCol = col === 'user_id' ? 'user_id' : 'workspace_id';
+      out.decks = db.prepare(`SELECT id, workspace_id, name, doc, playlist_id, published_widget_ids, published_variants, published_aspect, created_at, updated_at FROM slide_decks WHERE ${deckCol} = ?`).all(key);
+      const ids = out.decks.map((d) => d.id);
+      if (ids.length && has('sign_translations')) {
+        out.translations = db.prepare(`SELECT id, source_deck_id, lang, status, doc, notes, widget_map, created_at, updated_at FROM sign_translations WHERE source_deck_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+      }
+    }
+    if (has('data_sources')) {
+      const { scrubJson } = require('../lib/mesh/replication');
+      let rows;
+      if (byWorkspace) {
+        rows = db.prepare('SELECT id, workspace_id, slug, name, type, config, cached_data, created_at, updated_at FROM data_sources WHERE workspace_id = ?').all(workspaceId);
+      } else {
+        // The sources the exported decks and widgets name, in the workspaces they belong to.
+        const texts = [...out.decks.map((d) => ({ ws: d.workspace_id, text: d.doc })), ...out.translations.map((t) => ({ ws: (out.decks.find((d) => d.id === t.source_deck_id) || {}).workspace_id, text: t.doc }))];
+        const wsOfWidget = new Map();
+        if (widgets.length) {
+          for (const r of db.prepare(`SELECT id, workspace_id, config FROM widgets WHERE id IN (${widgets.map(() => '?').join(',')})`).all(...widgets.map((w) => w.id))) wsOfWidget.set(r.id, r);
+        }
+        for (const w of wsOfWidget.values()) texts.push({ ws: w.workspace_id, text: w.config });
+        const slugRefs = require('../lib/data-sources/slug-refs');
+        rows = [];
+        const seen = new Set();
+        for (const ws of new Set(texts.map((x) => x.ws).filter(Boolean))) {
+          for (const r of db.prepare('SELECT id, workspace_id, slug, name, type, config, cached_data, created_at, updated_at FROM data_sources WHERE workspace_id = ?').all(ws)) {
+            if (seen.has(r.id)) continue;
+            if (texts.some((x) => x.ws === ws && slugRefs.referencesSlug(x.text, r.slug))) { rows.push(r); seen.add(r.id); }
+          }
+        }
+      }
+      // credentials_removed: the scrub took something out (a key, a token, or the auth settings that
+      // go with them), so the import knows to ask for them again.
+      out.dataSources = rows.map(({ workspace_id, ...r }) => {
+        const config = scrubJson(r.config);
+        return { ...r, config, ...(config !== r.config ? { credentials_removed: true } : {}) };
+      });
+    }
+  } catch (e) { console.warn('[export] slide decks / data sources:', e.message); }
+  // The workspace column only scoped the search above; the file does not need it.
+  out.decks = out.decks.map(({ workspace_id, ...d }) => d);
+  return out;
 }
 
 /*
@@ -458,15 +539,32 @@ router.get('/export', async (req, res) => {
     return denySession(res, err);
   }
 
-  const exportData = collectExportData({ userId, workspaceId });
+  /*
+   * ?scope=workspace (QA pass 5 friction): every resource of the CURRENT workspace, whoever created
+   * it, the same data the organization export writes per workspace (workspaces/<id>/export.json).
+   * The default stays the person's own resources in every workspace ("Export my data"). A whole
+   * workspace is for its admins: a workspace admin, or an owner or admin of its organization.
+   */
+  const wholeWorkspace = req.query.scope === 'workspace';
+  if (wholeWorkspace) {
+    const ws = workspaceId ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(workspaceId) : null;
+    if (!ws) return res.status(403).json({ error: 'No workspace context. Switch to a workspace first.' });
+    const member = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(ws.id, userId);
+    const orgRole = (db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(ws.organization_id, userId) || {}).role;
+    if (!(member && member.role === 'workspace_admin') && orgRole !== 'org_owner' && orgRole !== 'org_admin') {
+      return res.status(403).json({ error: 'Only an admin of this workspace can export all of it. "Export my data" exports what you created.', code: 'workspace_admin_required' });
+    }
+  }
+  const exportData = collectExportData({ userId, workspaceId, byWorkspace: wholeWorkspace });
   if (!exportData) return res.status(404).json({ error: 'User not found' });
+  const filePrefix = wholeWorkspace ? 'screentinker-workspace-export' : 'screentinker-export';
 
   // If include_files requested, bundle as ZIP with content files
   if (req.query.include_files === 'true') {
     const { ZipArchive } = require('archiver');
     const dateStr = new Date().toISOString().split('T')[0];
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename=screentinker-export-${dateStr}.zip`);
+    res.setHeader('Content-Disposition', `attachment; filename=${filePrefix}-${dateStr}.zip`);
 
     const archive = new ZipArchive({ zlib: { level: 5 } });
     archive.pipe(res);
@@ -518,7 +616,7 @@ router.get('/export', async (req, res) => {
   }
 
   res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Content-Disposition', `attachment; filename=screentinker-export-${new Date().toISOString().split('T')[0]}.json`);
+  res.setHeader('Content-Disposition', `attachment; filename=${filePrefix}-${new Date().toISOString().split('T')[0]}.json`);
   res.json(exportData);
 });
 
@@ -812,6 +910,156 @@ router.post('/import', proxyImportIfCopied, authenticateImport, importUpload.sin
   }
 });
 
+/* ───────────── v3 import helpers (QA pass 5 fresh-1, fresh-2, fresh-3) ───────────── */
+
+function importableDataSourceType(type) {
+  if (!type || type.length > 64) return false;
+  if (type === 'ical' || type === 'weather') return true;
+  try { if (require('../lib/data-sources/builtin-types').getBuiltinType(type)) return true; } catch (_) { /* no builtins */ }
+  try { return !!require('../lib/plugins/registry').hasDataSource(type); } catch (_) { return false; }
+}
+
+/** A zone id from the file: the zone this import created, or a built-in template's own zone. */
+function importedZoneId(zoneId, idMap) {
+  if (!zoneId) return null;
+  if (idMap.zones[zoneId]) return idMap.zones[zoneId];
+  const z = db.prepare('SELECT l.is_template FROM layout_zones z JOIN layouts l ON l.id = z.layout_id WHERE z.id = ?').get(String(zoneId));
+  return z && z.is_template ? String(zoneId) : null;
+}
+
+/** A layout id from the file: one this import created, or a built-in template (shared by every tenant). */
+function importedLayoutId(layoutId, idMap) {
+  if (!layoutId) return null;
+  if (idMap.layouts[layoutId]) return idMap.layouts[layoutId];
+  return (db.prepare('SELECT is_template FROM layouts WHERE id = ?').get(String(layoutId)) || {}).is_template ? String(layoutId) : null;
+}
+
+/*
+ * A playlist's published_structure from the file, with every id moved through the import's maps.
+ * ⚠️ AN ID THAT IS NOT IN A MAP NEVER STAYS: the file is untrusted, and a raw content or widget id
+ * could name another tenant's row on this server. A row whose content, widget or child is unknown is
+ * dropped (as the draft items are), an unknown zone becomes "no zone", and the rows the draft import
+ * does not carry either (local slots, campaign layout items, experiment markers) are left out.
+ * Returns null when the file has no usable structure.
+ */
+function importedStructure(text, idMap) {
+  let rows;
+  try { rows = typeof text === 'string' ? JSON.parse(text) : text; } catch (_) { return null; }
+  if (!Array.isArray(rows)) return null;
+  const out = [];
+  for (const r of rows) {
+    if (!r || typeof r !== 'object' || r.slot_id || r.layout_ref_id) continue;
+    const content = r.content_id ? idMap.content[r.content_id] : null;
+    const widget = r.widget_id ? idMap.widgets[r.widget_id] : null;
+    const child = r.child_playlist_id ? idMap.playlists[r.child_playlist_id] : null;
+    if ((r.content_id && !content) || (r.widget_id && !widget) || (r.child_playlist_id && !child)) continue;
+    if (!content && !widget && !child) continue;
+    const { experiment_id, zone_sources, ...rest } = r;
+    void experiment_id; void zone_sources;
+    out.push({ ...rest, content_id: content, widget_id: widget, child_playlist_id: child, zone_id: importedZoneId(r.zone_id, idMap) });
+  }
+  return out;
+}
+
+/*
+ * Slide decks and sign translations from the file. Every id inside a document moves through the
+ * maps; a slide's widget_id that this import did not create is cleared (publish would otherwise reuse
+ * a widget the deck does not own, the reason POST /slide-decks/:id/duplicate clears them too).
+ * published_widget_ids and published_variants keep only widgets this import created, so a later
+ * publish or delete can only ever touch this deck's own widgets.
+ */
+function importSlideDecks(data, { userId, workspaceId, idMap, stats, followSlugs, uuid }) {
+  const decks = Array.isArray(data.slide_decks) ? data.slide_decks : [];
+  if (!decks.length) return;
+  const deckLib = require('../lib/slide-deck');
+  const own = new Set(Object.values(idMap.widgets));
+  const ids = { ...idMap.content, ...idMap.widgets };
+  const mapDoc = (docText) => {
+    let doc;
+    try { doc = JSON.parse(followSlugs(remapIdsIn(typeof docText === 'string' ? docText : JSON.stringify(docText || {}), ids))); } catch (_) { doc = { slides: [] }; }
+    doc = deckLib.normalizeDeck(doc);
+    for (const sl of doc.slides || []) if (sl.widget_id && !own.has(sl.widget_id)) sl.widget_id = null;
+    return doc;
+  };
+  const deckMap = {};
+  for (const d of decks) {
+    if (!d || typeof d !== 'object' || !d.id) continue;
+    const name = String(d.name || '').trim().slice(0, 120) || 'Imported deck';
+    let pub = [];
+    try { pub = JSON.parse(d.published_widget_ids || '[]'); } catch (_) { pub = []; }
+    pub = (Array.isArray(pub) ? pub : []).map((w) => idMap.widgets[w]).filter(Boolean);
+    let variants = {};
+    try { variants = JSON.parse(d.published_variants || '{}') || {}; } catch (_) { variants = {}; }
+    const mappedVariants = {};
+    for (const [aspect, m] of Object.entries(variants && typeof variants === 'object' ? variants : {})) {
+      if (!m || typeof m !== 'object') continue;
+      const inner = {};
+      for (const [base, v] of Object.entries(m)) if (idMap.widgets[base] && idMap.widgets[v]) inner[idMap.widgets[base]] = idMap.widgets[v];
+      if (Object.keys(inner).length) mappedVariants[String(aspect).slice(0, 20)] = inner;
+    }
+    const newId = uuid.v4();
+    deckMap[d.id] = newId;
+    const ts = Math.floor(Date.now() / 1000);
+    db.prepare(`INSERT INTO slide_decks (id, workspace_id, user_id, name, doc, playlist_id, published_widget_ids, published_variants, published_aspect, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(newId, workspaceId, userId, name, JSON.stringify(mapDoc(d.doc)), d.playlist_id ? (idMap.playlists[d.playlist_id] || null) : null,
+        JSON.stringify(pub), JSON.stringify(mappedVariants), typeof d.published_aspect === 'string' ? d.published_aspect.slice(0, 20) : null, d.created_at || ts, ts);
+    stats.slide_decks = (stats.slide_decks || 0) + 1;
+  }
+  for (const t of (Array.isArray(data.sign_translations) ? data.sign_translations : [])) {
+    if (!t || typeof t !== 'object' || !deckMap[t.source_deck_id]) continue;
+    const lang = String(t.lang || '').slice(0, 20);
+    if (!lang) continue;
+    let wm = {};
+    try { wm = JSON.parse(t.widget_map || '{}') || {}; } catch (_) { wm = {}; }
+    const mappedWm = {};
+    for (const [a, b] of Object.entries(wm && typeof wm === 'object' ? wm : {})) if (idMap.widgets[a] && idMap.widgets[b]) mappedWm[idMap.widgets[a]] = idMap.widgets[b];
+    const ts = Math.floor(Date.now() / 1000);
+    db.prepare(`INSERT OR IGNORE INTO sign_translations (id, workspace_id, source_deck_id, lang, status, doc, notes, widget_map, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(uuid.v4(), workspaceId, deckMap[t.source_deck_id], lang, t.status === 'approved' ? 'approved' : 'draft', JSON.stringify(mapDoc(t.doc)),
+        typeof t.notes === 'string' ? t.notes : '[]', JSON.stringify(mappedWm), userId, t.created_at || ts, ts);
+    stats.sign_translations = (stats.sign_translations || 0) + 1;
+  }
+}
+
+/*
+ * Publish again, after the import's transaction has committed, every playlist that was published in
+ * the export. With a structure in the file the RELEASED version is rebuilt (the rows as last
+ * published, which may differ from the draft that came with it), through the same path an approval
+ * workspace uses to rebuild a release (publishPlaylist fromPublishedStructure). The device-facing
+ * snapshot is then built here from this server's rows, never copied from the file. A smart playlist
+ * is published from its rules; an older export with no structure from its imported rows.
+ * Returns { done, failed }.
+ */
+function republishImported(list, req) {
+  let done = 0, failed = 0;
+  if (!list.length) return { done, failed };
+  const playlists = require('./playlists');
+  const io = req.app && req.app.get('io');
+  const order = (v) => (['shuffle', 'weighted', 'sequential'].includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : 'sequential');
+  for (const p of list) {
+    try {
+      if (!p.smart && Array.isArray(p.structure)) {
+        // The draft that came with it differs from the release: it stays marked as unpublished edits.
+        const sets = [p.pendingDraft ? "status = 'draft'" : "status = 'published'", "published_snapshot = '[]'", 'published_structure = ?', 'published_playback_order = ?', 'published_smart_rules = smart_rules'];
+        const args = [JSON.stringify(p.structure), order(p.order)];
+        if (p.layout !== undefined) { sets.push('published_layout_id = ?'); args.push(p.layout); } else sets.push('published_layout_id = layout_id');
+        db.prepare(`UPDATE playlists SET ${sets.join(', ')} WHERE id = ?`).run(...args, p.id);
+        playlists.publishPlaylist(p.id, io, undefined, { fromPublishedStructure: true });
+      } else {
+        playlists.publishPlaylist(p.id, io);
+      }
+      done++;
+    } catch (e) {
+      failed++;
+      console.warn('[import] republish', p.id, e && e.message);
+      try { db.prepare("UPDATE playlists SET status = 'draft', published_snapshot = NULL, published_structure = NULL WHERE id = ? AND published_snapshot = '[]'").run(p.id); } catch (_) { /* left as is */ }
+    }
+  }
+  return { done, failed };
+}
+
 async function handleImport(req, res) {
   const { userId, workspaceId, sessionRole, canBrand, storageRoom } = req.importAuth;
   const importerIsPlatformAdmin = PLATFORM_ROLES.includes(sessionRole);
@@ -868,7 +1116,7 @@ async function handleImport(req, res) {
     return res.status(400).json({ error: 'Invalid export file. Must be a ScreenTinker export JSON.' });
   }
 
-  const isV2 = data.format === 'screentinker-export-v2';
+  const isV2 = V2_FORMATS.has(data.format);
   const uuid = require('uuid');
   const stats = { devices: 0, content: 0, widgets: 0, layouts: 0, playlists: 0, schedules: 0, video_walls: 0, kiosk_pages: 0, device_groups: 0 };
 
@@ -915,6 +1163,8 @@ async function handleImport(req, res) {
   }
 
   const whiteLabelSkipped = !!(data.white_label && workspaceId && !canBrand);
+  const toRepublish = [];     // playlists that were published in the export (republishImported)
+  const slugMap = {};         // exported data source slug -> its slug here, only where they differ
   const scheduleSkips = [];   // schedule rows refused by importedScheduleFields, with the reason
   let schedulesUnpinned = 0;
   const importDb = db.transaction(() => {
@@ -1036,11 +1286,66 @@ async function handleImport(req, res) {
       stats.kiosk_pages++;
     }
 
+    /*
+     * Data sources (v3, QA fresh-3) BEFORE widgets and decks: slides and widgets name a source by its
+     * slug ({{ds:slug.field}}), so the slug is kept when it is free in this workspace. When it is
+     * taken, the source gets a new one and every imported widget, deck and translation that named
+     * the old one is rewritten to it (lib/data-sources/slug-refs.js, the rename's own rewrite).
+     * A source whose credentials the export could not carry (they are removed from every export)
+     * arrives with its status saying to enter them again.
+     */
+    for (const ds of (Array.isArray(data.data_sources) ? data.data_sources : [])) {
+      if (!ds || typeof ds !== 'object') continue;
+      const type = String(ds.type || '');
+      if (!importableDataSourceType(type)) { stats.data_sources_skipped = (stats.data_sources_skipped || 0) + 1; continue; }
+      let cfg = ds.config;
+      if (typeof cfg === 'string') { try { cfg = JSON.parse(cfg); } catch (_) { cfg = null; } }
+      if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) { stats.data_sources_skipped = (stats.data_sources_skipped || 0) + 1; continue; }
+      // A hand-edited file that carries an encrypted value anyway does not bring it in.
+      const configText = require('../lib/mesh/replication').scrubJson(JSON.stringify(cfg));
+      // Capped before any regex, and the underscores trimmed without /^_+|_+$/ (slow on a long run of
+      // underscores from a hand-made file).
+      let base = String(ds.slug || ds.name || 'source').slice(0, 200).toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
+      let a0 = 0, a1 = base.length;
+      while (a0 < a1 && base[a0] === '_') a0++;
+      while (a1 > a0 && base[a1 - 1] === '_') a1--;
+      base = base.slice(a0, a1).slice(0, 60) || 'source';
+      let slug = base;
+      for (let n = 1; db.prepare('SELECT 1 FROM data_sources WHERE workspace_id = ? AND slug = ?').get(workspaceId, slug); n++) slug = `${base}_${n}`;
+      if (ds.slug && slug !== ds.slug) slugMap[ds.slug] = slug;
+      const need = ds.credentials_removed ? { needs: true } : require('../lib/trust/import-restore').dataSourceNeedsSecret({ type, config: configText });
+      const cached = typeof ds.cached_data === 'string' ? ds.cached_data : (ds.cached_data != null ? JSON.stringify(ds.cached_data) : null);
+      const ts = Math.floor(Date.now() / 1000);
+      db.prepare(`INSERT INTO data_sources (id, workspace_id, slug, name, type, config, cached_data, last_fetched_at, last_status, last_error, created_at, updated_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`)
+        .run(`ds_${uuid.v4()}`, workspaceId, slug, String(ds.name || slug).slice(0, 200), type, configText, cached,
+          need.needs ? 'error' : 'pending', need.needs ? 'Imported from another server: enter the credentials again.' : null, ds.created_at || ts, ts);
+      stats.data_sources = (stats.data_sources || 0) + 1;
+      if (need.needs) stats.data_sources_need_credentials = (stats.data_sources_need_credentials || 0) + 1;
+    }
+    const slugRefs = require('../lib/data-sources/slug-refs');
+    const followSlugs = (text) => {
+      if (!Object.keys(slugMap).length || typeof text !== 'string') return text;
+      let obj;
+      try { obj = JSON.parse(text); } catch (_) { return text; }
+      let changed = false;
+      for (const [from, to] of Object.entries(slugMap)) if (slugRefs.rewriteConfig(obj, from, to)) changed = true;
+      return changed ? JSON.stringify(obj) : text;
+    };
+
     // Import widgets
+    const { decodeOverEncoded } = require('../lib/widget-config-input');
     for (const w of (data.widgets || [])) {
       const newId = uuid.v4();
       idMap.widgets[w.id] = newId;
       let config = typeof w.config === 'string' ? w.config : JSON.stringify(w.config || {});
+      /*
+       * QA verify5-2: an export written before #1225 can hold a config that was encoded twice (a JSON
+       * string of an object), which renders as an empty widget. Same rule as the one-time repair of
+       * stored rows (widget_config_double_encoding_v1): decoded to the object, anything else as found.
+       */
+      config = decodeOverEncoded(config) || config;
+      config = followSlugs(config);
       // A template widget's config is only ever built by lib/templates. From an export it is
       // re-validated against what THIS server has installed and THIS workspace owns; anything
       // that does not pass keeps only the template key, and render falls back to defaults.
@@ -1108,6 +1413,7 @@ async function handleImport(req, res) {
         const importedLayout = p.layout_id && !asCorporate ? (idMap.layouts[p.layout_id]
           || ((db.prepare('SELECT is_template FROM layouts WHERE id = ?').get(String(p.layout_id)) || {}).is_template ? String(p.layout_id) : null)) : null;
         if (importedLayout) db.prepare('UPDATE playlists SET layout_id = ? WHERE id = ?').run(importedLayout, newId);
+        if (p.playback_order && ['shuffle', 'weighted'].includes(p.playback_order)) db.prepare('UPDATE playlists SET playback_order = ? WHERE id = ?').run(p.playback_order, newId);
         stats.playlists++;
       }
       /*
@@ -1182,7 +1488,17 @@ async function handleImport(req, res) {
         // importing it silently returned playlists SHORTER than the ones exported.
         const childPlaylistId = pi.child_playlist_id ? idMap.playlists[pi.child_playlist_id] : null;
         if (!contentId && !widgetId && !childPlaylistId) continue;
-        db.prepare('INSERT INTO playlist_items (playlist_id, content_id, widget_id, child_playlist_id, sort_order, duration_sec) VALUES (?, ?, ?, ?, ?, ?)').run(playlistId, contentId, widgetId, childPlaylistId, pi.sort_order || 0, pi.duration_sec || 10);
+        // QA fresh-2: the item's zone, through the zone map (or a built-in template's own zone).
+        const zoneId = importedZoneId(pi.zone_id, idMap);
+        db.prepare('INSERT INTO playlist_items (playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec) VALUES (?, ?, ?, ?, ?, ?, ?)').run(playlistId, contentId, widgetId, childPlaylistId, zoneId, pi.sort_order || 0, pi.duration_sec || 10);
+      }
+      // What each playlist had published, for after the transaction (republishImported below).
+      for (const p of (data.playlists || [])) {
+        // Published at some point: a released structure in the file (status 'draft' then only means
+        // there were unpublished edits on top of it, which arrive as the draft), or status 'published'.
+        if (!idMap.playlists[p.id] || !(p.published_structure || p.status === 'published')) continue;
+        const layout = p.published_layout_id ? importedLayoutId(p.published_layout_id, idMap) : undefined;
+        toRepublish.push({ id: idMap.playlists[p.id], smart: !!p.smart_rules, structure: importedStructure(p.published_structure, idMap), order: p.published_playback_order || null, layout, pendingDraft: p.status === 'draft' });
       }
       // Set device playlist_id references
       for (const d of (data.devices || [])) {
@@ -1202,6 +1518,10 @@ async function handleImport(req, res) {
       // v1: defer playlist creation to after the transaction so we can async-probe videos
       // Just stash the mapping for now; actual insertion happens below after importDb()
     }
+
+    // Slide decks and their translations (v3, QA fresh-3), after the widgets, content and
+    // playlists their documents name.
+    importSlideDecks(data, { userId, workspaceId, idMap, stats, followSlugs, uuid });
 
     // Version history: the imported rows get their first revision, attributed to the import, from
     // the state that was just written (items and zones included, since this runs after them).
@@ -1380,6 +1700,11 @@ async function handleImport(req, res) {
       }
     }
 
+    // QA fresh-1: publish again what was published, so a paired player plays at once.
+    const republished = republishImported(toRepublish, req);
+    if (republished.done) stats.playlists_published = republished.done;
+    const drafts = (stats.playlists || 0) - republished.done;
+
     // The imported screens, each waiting for a player to take its place (lib/import-adopt.js).
     const devicePairings = (data.devices || []).map(d => {
       const newId = idMap.devices[d.id];
@@ -1397,6 +1722,11 @@ async function handleImport(req, res) {
         ...(devicePairings.length ? ['Each imported screen is waiting for a player. Start a player, then in Screens choose Add screen, enter the code it shows and pick the imported screen under "Takes the place of" (or use Pair a player on the waiting screen\'s card). Its playlist, wall position, groups and schedules move onto the new player.'] : []),
         stats.files_restored ? `${stats.files_restored} content files restored from export.` : 'File-based content needs to be re-uploaded. Remote URL content works immediately.',
         'All IDs have been regenerated to avoid conflicts.',
+        ...(republished.done ? [`${republished.done} playlist(s) were published as they were on the old server.`] : []),
+        ...(drafts > 0 ? [`${drafts} playlist(s) arrived as drafts (they were not published in the export, or the export is from an older version): publish each one in Playlists before its screens can play it.`] : []),
+        ...(republished.failed ? [`${republished.failed} playlist(s) could not be published automatically: publish them in Playlists.`] : []),
+        ...(stats.data_sources_need_credentials ? [`${stats.data_sources_need_credentials} data source(s) need their credentials entered again (exports never carry passwords or keys): open Data sources and edit each one.`] : []),
+        ...(Object.keys(slugMap).length ? [`${Object.keys(slugMap).length} data source(s) got a new short name because this workspace already used theirs; the imported slides and widgets follow it.`] : []),
         ...(whiteLabelSkipped ? ['Branding was not imported: only a workspace admin can change it.'] : []),
         ...(scheduleSkips.length ? [`${scheduleSkips.length} schedule(s) were not imported because the file's values would never run: ${scheduleSkips.slice(0, 5).join('; ')}${scheduleSkips.length > 5 ? '; ...' : ''}`] : []),
         ...(schedulesUnpinned ? [`${schedulesUnpinned} schedule(s) named a timezone this server does not know, so they follow each screen's own clock.`] : []),

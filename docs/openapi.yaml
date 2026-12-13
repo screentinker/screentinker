@@ -3045,6 +3045,9 @@ components:
         updated_at:
           type: integer
           description: Unix seconds.
+        revision:
+          type: integer
+          description: Moves on at every save and publish. Send it back as `base_revision` when saving.
         doc:
           $ref: '#/components/schemas/DeckDocument'
         warnings:
@@ -3331,6 +3334,34 @@ components:
                 type: integer
               total_seconds:
                 type: number
+        wall_followers:
+          type: array
+          description: |
+            The follower panels of this workspace's video walls (with `device_id`, only that screen
+            when it is one). A follower logs no plays of its own: the wall's plays are counted once,
+            on its leader, so the report names the leader instead of showing an empty screen.
+          items:
+            type: object
+            properties:
+              device_id:
+                type: string
+              device_name:
+                type:
+                  - string
+                  - 'null'
+              wall:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+              leader_device_id:
+                type: string
+              leader_name:
+                type:
+                  - string
+                  - 'null'
         by_hour:
           type: array
           description: 24 entries, hour of day in each device's time zone.
@@ -15411,8 +15442,9 @@ paths:
       summary: Reorder playlist items
       description: >-
         sort_order is set to each id's index in `order`, which must list every item of the playlist exactly
-        once. Item ids change when a draft is discarded, so ids that are not this playlist's now are a 409
-        (reload the playlist). An order identical to the current one changes nothing and leaves the
+        once. Item ids change when a draft is discarded, and items are added elsewhere while a page is open,
+        so a list that names ids that are not this playlist's now, or leaves some out, is a 409 (reload the
+        playlist). An order identical to the current one changes nothing and leaves the
         playlist's status alone. Requires scope: write.
       x-required-scope: write
       parameters:
@@ -15445,8 +15477,7 @@ paths:
                   $ref: '#/components/schemas/PlaylistItem'
         '400':
           description: >-
-            order is not an array of integer ids, lists an id twice, or leaves out some of the playlist's
-            items (`missing_ids`).
+            order is not an array of integer ids, or lists an id twice.
           content:
             application/json:
               schema:
@@ -15468,8 +15499,10 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: >-
-            STALE_ITEM_IDS: some ids are not items of this playlist now (`unknown_ids`; `current_ids` lists
-            the ones that are), for example after a Discard. Nothing was changed.
+            STALE_ITEM_IDS: the list does not match the playlist's items now. Either some ids are not its
+            items (`unknown_ids`, for example after a Discard) or some of its items are left out
+            (`missing_ids`, for example an item added in another tab). `current_ids` lists the items it has.
+            The message says to reload the playlist and try again. Nothing was changed.
           content:
             application/json:
               schema:
@@ -15944,7 +15977,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Too many requests (5 per minute per token), or too many failed pairing attempts (lockout).
+          description: >-
+            Too many requests (5 per minute per token, or per client network for a dashboard session):
+            code PAIR_RATE_LIMITED, with the wait in seconds in `retry_after` and the Retry-After header,
+            and the message says how long to wait. Or too many failed pairing attempts (lockout).
+          headers:
+            Retry-After:
+              description: Seconds until another pairing request fits (the per-minute limit only).
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -17440,7 +17481,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SlideDeck'
         '400':
-          description: A deck needs a name.
+          description: A deck needs a name, or `base_revision` is not a whole number.
           content:
             application/json:
               schema:
@@ -17487,6 +17528,11 @@ paths:
         Warnings come back on every save so an editor can show a problem while somebody works,
         rather than refusing the change. Renaming a deck also renames its playlist, but only while
         that playlist still has the deck's old name.
+
+        Send `base_revision` (the `revision` you loaded) so a save never overwrites a newer version
+        silently: when someone else saved or published the deck since, the answer is 409
+        `DECK_CHANGED` with the current `revision`. To overwrite on purpose, save again with that
+        revision. Without `base_revision` the save is not checked.
       x-required-scope: write
       parameters:
         - name: id
@@ -17507,6 +17553,10 @@ paths:
                   description: Trimmed and cut to 120 characters; may not be empty.
                 doc:
                   $ref: '#/components/schemas/DeckDocument'
+                base_revision:
+                  type: integer
+                  minimum: 0
+                  description: The deck's `revision` when the editor loaded it.
       responses:
         '200':
           description: The saved deck.
@@ -17532,6 +17582,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: The deck changed since `base_revision` (code `DECK_CHANGED`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - DECK_CHANGED
+                  revision:
+                    type: integer
+                  updated_at:
+                    type: integer
     delete:
       tags:
         - slides

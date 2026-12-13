@@ -173,6 +173,24 @@ router.get('/summary', (req, res) => {
                                          FROM video_walls w WHERE w.leader_device_id IS NOT NULL`).all().map((w) => [w.id, { name: w.name, panels: w.panels }]));
   } catch { /* no walls table: no wall rows */ }
   const byDevice = summary.by_device.map((d) => ({ ...d, device_name: deviceNames.get(d.device_id) || null, wall: wallOfLeader.get(d.device_id) || null }));
+  /*
+   * QA pass 5 (fresh friction): a follower panel logs nothing (only the leader does), so on its own
+   * it read as a screen that played nothing all day. Each follower of this workspace's walls is
+   * listed with its wall and leader, so the report can say where its plays are counted.
+   */
+  let wallFollowers = [];
+  if (req.workspaceId) {
+    try {
+      wallFollowers = db.prepare(`SELECT m.device_id, w.id AS wall_id, w.name AS wall_name, w.leader_device_id
+                                    FROM video_wall_devices m JOIN video_walls w ON w.id = m.wall_id
+                                   WHERE w.workspace_id = ? AND w.leader_device_id IS NOT NULL AND m.device_id != w.leader_device_id
+                                     ${device_id ? 'AND m.device_id = ?' : ''}
+                                   ORDER BY w.name, m.grid_row, m.grid_col`)
+        .all(...[req.workspaceId, ...(device_id ? [String(device_id)] : [])])
+        .map((f) => ({ device_id: f.device_id, device_name: deviceNames.get(f.device_id) || null,
+          wall: { id: f.wall_id, name: f.wall_name }, leader_device_id: f.leader_device_id, leader_name: deviceNames.get(f.leader_device_id) || null }));
+    } catch { /* no walls table: no followers */ }
+  }
   const byHour = summary.by_hour;
   const byDay = summary.by_day;
   const overall = summary.overall;
@@ -188,6 +206,7 @@ router.get('/summary', (req, res) => {
     },
     by_content: byContent,
     by_device: byDevice,
+    wall_followers: wallFollowers,
     by_hour: byHour,
     by_day: byDay,
   });

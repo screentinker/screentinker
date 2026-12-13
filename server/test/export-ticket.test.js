@@ -55,7 +55,7 @@ test('a ticket downloads once, is not the session token, and a made-up one is re
   assert.equal(expires_in, 60);
   const first = await fetch(`${BASE}/api/status/export?ticket=${encodeURIComponent(tk)}`);
   assert.equal(first.status, 200);
-  assert.equal((await first.json()).format, 'screentinker-export-v2');
+  assert.equal((await first.json()).format, 'screentinker-export-v3');
   const again = await fetch(`${BASE}/api/status/export?ticket=${encodeURIComponent(tk)}`);
   assert.equal(again.status, 401, 'single-use');
   const bogus = await fetch(`${BASE}/api/status/export?ticket=made-up`);

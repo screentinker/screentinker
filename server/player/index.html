@@ -3574,6 +3574,10 @@
      * ever fill. These keep it, and replay it with its REAL times once the socket is back.
      */
     let offlinePlayOpen = null;
+    // The fullscreen play this player opened on the server (play_start sent) and has not ended yet.
+    // An item replaced at once (an emergency alert raised or cleared, a stage change) never reaches
+    // nextItem's play_end, so playCurrentItem ends this one first (QA fresh-4).
+    let liveFullPlay = null;
     let offlinePlayFlushing = false;
     const OFFLINE_PLAY_KEY = 'st_offline_plays' + LINK_SUFFIX;   // per display link (3.0), '' for plain /player
     /*
@@ -8001,6 +8005,57 @@
     function soloFit(item) { return wallConfig ? 'fill' : itemFit(item, null); }
     function shouldLogPlay(item) { return !item || item.log_play !== 0; }
     /*
+     * QA fresh-4: proof of play for a classic multi-zone layout (a playlist or device layout). Each
+     * zone records its own rows, keyed by zone_id, like a campaign zone: the zone's previous item is
+     * ended when the next one shows, and every open zone play ends when the stage is torn down.
+     * Only a screen that is not on a wall reaches renderZones, so no follower double-counts.
+     */
+    // ⚠️ NOT a const initialised here: the cold boot renders a cached playlist BEFORE this line runs, and
+    // endZonePlays() (hoisted) reached the Set in its TDZ (a ReferenceError; 'undefined is not iterable' in
+    // the SSSP3 build, where const is lowered to var). A bare var plus a getter is safe at any point.
+    var zonePlayDivs;
+    function zonePlaySet() { return zonePlayDivs || (zonePlayDivs = new Set()); }
+    function endZonePlay(div) {
+      const open = div && div.__stZonePlay;
+      if (!open) return;
+      div.__stZonePlay = null;
+      zonePlaySet().delete(div);
+      if (!socket?.connected) return;
+      try {
+        socket.emit('device:play-event', {
+          device_id: config.deviceId, event: 'play_end',
+          content_id: open.content_id, widget_id: open.widget_id, zone_id: open.zone_id, completed: true,
+        });
+      } catch (e) { /* proof-of-play is best effort */ }
+    }
+    function endZonePlays() { for (const div of [...zonePlaySet()]) endZonePlay(div); }
+    function zoneLogShow(div, a, zoneId, layoutId) {
+      endZonePlay(div);
+      if (PREVIEW_MODE || !a || !shouldLogPlay(a) || !socket?.connected) return;
+      try {
+        socket.emit('device:play-event', {
+          device_id: config.deviceId, event: 'play_start',
+          content_id: a.content_id || null, widget_id: a.widget_id || null,
+          content_name: a.filename || a.widget_name || a.title || null,
+          duration_sec: a.duration_sec || null, zone_id: zoneId || null, layout_id: layoutId || null,
+        });
+        div.__stZonePlay = { content_id: a.content_id || null, widget_id: a.widget_id || null, zone_id: zoneId || null };
+        zonePlaySet().add(div);
+      } catch (e) { /* proof-of-play is best effort */ }
+    }
+    // Ends the fullscreen play still open (see liveFullPlay). completed:false: it was cut short.
+    function endLiveFullPlay() {
+      const open = liveFullPlay;
+      liveFullPlay = null;
+      if (!open || !socket?.connected) return;
+      try {
+        socket.emit('device:play-event', {
+          device_id: config.deviceId, event: 'play_end',
+          content_id: open.content_id, widget_id: open.widget_id, content_name: open.content_name, completed: false,
+        });
+      } catch (e) { /* best effort */ }
+    }
+    /*
      * ⚠️ playbackOrder / playOrderState / zoneOrderState ARE DECLARED WITH THE REST OF THE PLAYER
      * STATE, near the top. They used to sit here, three thousand lines below the cold-start branch
      * that reaches them, and `let` in that position is a temporal dead zone — see the comment at
@@ -8136,6 +8191,7 @@
       if (typeof accountSuspension !== 'undefined' && accountSuspension) { isPlaying = false; return; }
       if (typeof campaignActive === 'function' && campaignActive()) return;   // 3.0: the campaign engine owns the stage
       if (!playlist.length || !Number.isFinite(currentIndex)) {
+        if (typeof endLiveFullPlay === 'function') endLiveFullPlay();
         teardownCurrentMedia();
         if (typeof updateAudioGuideQR === 'function') updateAudioGuideQR(null);   // nothing playing: no audio-guide QR
         // The bed survives an ADVANCE, not the playlist going away — otherwise a screen with
@@ -8178,7 +8234,11 @@
           started_at: Math.floor(Date.now() / 1000),
         };
       }
-      if (socket?.connected && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
+      // The previous fullscreen play, if nothing ended it (an item replaced at once, QA fresh-4).
+      if (typeof endLiveFullPlay === 'function') endLiveFullPlay();
+      // A multi-zone stage records per zone (zoneLogShow), not this one item for the whole screen.
+      const zonedStage = typeof layout !== 'undefined' && !!(layout && layout.zones && layout.zones.length > 1 && !wallConfig);
+      if (socket?.connected && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
         // A widget item carries its id in widget_id and has NO content_id, so sending only
         // content_id logged widget plays with nothing attached — the row existed but named
         // neither what played nor which widget, and Reports read empty for any screen showing
@@ -8191,6 +8251,7 @@
           content_name: item.filename || item.widget_name || item.title || null,
           duration_sec: item.duration_sec || null,
         });
+        if (typeof liveFullPlay !== 'undefined') liveFullPlay = { content_id: item.content_id || null, widget_id: item.widget_id || null, content_name: item.filename || item.widget_name || item.title || null };
       }
 
       renderContent(item);
@@ -8262,6 +8323,8 @@
           completed: true,
         });
       }
+      // Ended above (or retracted, or queued): nothing is left for playCurrentItem to close.
+      if (typeof liveFullPlay !== 'undefined') liveFullPlay = null;
 
       // #74/#75: advance to the next item whose schedule allows it now (skip
       // filtered items); idle if none are active. Reuse the draw preload already
@@ -8587,6 +8650,7 @@
         clearTimeout(pendingWidgetSwap.timer); pendingWidgetSwap = null;
       }
       clearZoneTimers();
+      if (typeof endZonePlays === 'function') endZonePlays();   // the zones' last items leave the screen
       zoneState = null;
       stopWallZones();
       const container = document.getElementById('playerContainer');
@@ -10132,6 +10196,9 @@
 
     function renderZones(container, defaultItem, prev) {
       if (!prev) clearZoneTimers();
+      // The zones replace whatever played fullscreen (an emergency alert that just cleared, QA
+      // fresh-4): its play ends here, since this path never reaches nextItem or playCurrentItem.
+      if (typeof endLiveFullPlay === 'function') endLiveFullPlay();
       // Group assignments by zone, ordered by sort_order so each zone rotates its
       // OWN list independently (images/widgets on a duration timer, videos on end)
       // rather than every zone re-rendering on a single global tick.
@@ -10229,6 +10296,11 @@
           container.appendChild(div);
         }
         next.zones[zone.id] = { sig, baseSig, div, items };
+        // QA fresh-4: each zone records its own plays (not in the dashboard preview, see zoneLogShow).
+        if (typeof zoneLogShow === 'function') {
+          const layoutId = layout && layout.id;
+          div.__stOnShow = (a) => zoneLogShow(div, a, zone.id, layoutId);
+        }
         showZoneItem(zone, div, items, 0);   // clears the zone's own timer and content first
       });
       // A zone rendered before that now has nothing of its own is cleared.
@@ -10237,6 +10309,7 @@
           if (next.zones[id]) continue;
           if (zoneTimers[id]) { clearTimeout(zoneTimers[id]); delete zoneTimers[id]; }
           const div = prev.zones[id].div;
+          if (typeof endZonePlay === 'function') endZonePlay(div);   // its last item left the screen
           // The same per-zone state showZoneItem clears on every swap: a play-to-end YouTube safety
           // net would otherwise advance into this detached div, and a bundle frame stays registered.
           div.__stYtToken = (div.__stYtToken || 0) + 1;

@@ -39,7 +39,7 @@ test('⚠️ the fast path closes by rowid, and the search survives as the fallb
    */
   // Scale-out C2: the end time is a parameter (a play forwarded by a replica ends when it ended
   // there, not when the outbox drained), so both statements take `endSec` ahead of `completed`.
-  assert.match(SRC, /const known = takeOpenPlay\(device_id, content_id \|\| null, widget_id \|\| content_id \|\| null\);\s*\n\s*const endSec = [^\n]+;\s*\n\s*if \(known != null\) _closePlayById\.run\(endSec, endSec, completed \? 1 : 0, known\);\s*\n\s*else _closePlay\.run\(endSec, endSec, /,
+  assert.match(SRC, /const known = takeOpenPlay\(device_id, content_id \|\| null, widget_id \|\| content_id \|\| null, zone_id \|\| null\);\s*\n\s*const endSec = [^\n]+;\s*\n\s*if \(known != null\) _closePlayById\.run\(endSec, endSec, completed \? 1 : 0, known\);\s*\n\s*else _closePlay\.run\(endSec, endSec, /,
     'the rowid path must be taken whenever the row is known, with the search as the else');
   assert.match(SRC, /WHERE rowid = \? AND ended_at IS NULL/, 'the rowid update must not reopen a closed row');
 });
@@ -51,7 +51,7 @@ test('⚠️ the remembered row is only used when it describes THIS play', () =>
    * this key check exists to prevent.
    */
   assert.match(SRC, /function takeOpenPlay/, 'the accessor must exist');
-  assert.match(SRC, /e\.key === playKey\(contentId, widgetId\) \? e\.rowid : null/,
+  assert.match(SRC, /e\.key === playKey\(contentId, widgetId, zoneId\) \? e\.rowid : null/,
     'a key mismatch must fall through to the search rather than close the remembered row');
 });
 
@@ -64,7 +64,7 @@ test('the remembered row is forgotten whether or not it matched', () => {
 });
 
 test('the map is bounded: one entry per device, cleared on disconnect', () => {
-  assert.match(SRC, /rememberOpenPlay\(device_id, cid, wid, info\.lastInsertRowid\)/);
+  assert.match(SRC, /rememberOpenPlay\(device_id, cid, wid, info\.lastInsertRowid, zone_id \|\| null\)/);
   assert.match(SRC, /openPlayRow\.delete\(currentDeviceId\)/, 'disconnect must forget the row');
 });
 
