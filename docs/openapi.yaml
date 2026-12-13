@@ -8175,7 +8175,9 @@ paths:
                       description: The config as a JSON string.
                 rewrite_tags:
                   type: boolean
-                  description: With a new slug, rewrite the widgets that use the old one.
+                  description: >-
+                    With a new slug, rewrite the widgets that use the old one, and the slide decks and deck
+                    translations whose documents name it (so the next publish or approval keeps the new name).
       responses:
         '200':
           description: Updated.

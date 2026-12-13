@@ -148,3 +148,21 @@ test('a slug change lists the widgets that use it, and rewrites them only when a
   assert.equal(cfgOf(otherOrg).fields.price, '{{ds:menu.latte_price}}', 'another workspace is never touched');
   assert.deepEqual((await api(U.a, 'GET', `/api/data-sources/${dsId}/references`)).json.widgets.map((w) => w.id).sort(), [slide, board].sort());
 });
+
+test('a slug change with rewrite_tags rewrites the deck translations too (approve rebuilds from them)', async () => {
+  const r = await api(U.a, 'POST', '/api/data-sources', { name: 'Specials', slug: 'specials', type: 'table', config: table });
+  assert.equal(r.status, 201, r.text);
+  const doc = (text) => JSON.stringify({ aspect: '16:9', slides: [{ id: 's1', fields: { head: text } }] });
+  const ins = sqlite.prepare("INSERT INTO sign_translations (id, workspace_id, source_deck_id, lang, status, doc, updated_at) VALUES (?, ?, ?, 'fr', 'approved', ?, 1000)");
+  const mine = crypto.randomUUID();
+  const theirs = crypto.randomUUID();
+  ins.run(mine, U.a.ws, 'deck-a', doc('Aujourd\'hui {{ds:specials.title}} seulement'));
+  ins.run(theirs, U.b.ws, 'deck-b', doc('{{ds:specials.title}}'));
+  const put = await api(U.a, 'PUT', `/api/data-sources/${r.json.id}`, { slug: 'specials_x', rewrite_tags: true });
+  assert.equal(put.status, 200, put.text);
+  const row = sqlite.prepare('SELECT doc, updated_at FROM sign_translations WHERE id = ?').get(mine);
+  assert.equal(JSON.parse(row.doc).slides[0].fields.head, 'Aujourd\'hui {{ds:specials_x.title}} seulement');
+  assert.ok(row.updated_at > 1000);
+  assert.equal(JSON.parse(sqlite.prepare('SELECT doc FROM sign_translations WHERE id = ?').get(theirs).doc).slides[0].fields.head,
+    '{{ds:specials.title}}', 'another workspace is never touched');
+});
