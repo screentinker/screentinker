@@ -133,6 +133,24 @@ function rewriteReferences(workspaceId, oldSlug, newSlug) {
         if (rewriteConfig(doc, oldSlug, newSlug, [])) updDeck.run(JSON.stringify(doc), d.id, workspaceId);
       } catch (_) { /* a document we cannot read is left as it is */ }
     }
+    /*
+     * And a deck's translations (lib/sign-translate.js): each holds its own copy of the deck's
+     * document, and approving one rebuilds its widgets FROM that copy, so a translation left on the
+     * old slug put the dead tags back (an empty field on every screen in that language). Its
+     * source_rev is left alone: the source did not change in a way a translator has to look at.
+     */
+    let trans = [];
+    let updTrans = null;
+    try {
+      trans = db().prepare('SELECT id, doc FROM sign_translations WHERE workspace_id = ?').all(workspaceId).filter((t) => referencesSlug(t.doc, oldSlug));
+      updTrans = db().prepare("UPDATE sign_translations SET doc = ?, updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ? AND workspace_id = ?");
+    } catch (_) { trans = []; /* no translations table in a stripped test db */ }
+    for (const t of trans) {
+      try {
+        const doc = JSON.parse(t.doc || '{}');
+        if (rewriteConfig(doc, oldSlug, newSlug, [])) updTrans.run(JSON.stringify(doc), t.id, workspaceId);
+      } catch (_) { /* a document we cannot read is left as it is */ }
+    }
   })();
   return changedIds;
 }

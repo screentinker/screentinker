@@ -37,8 +37,9 @@ Every other player shows the slide as it always has. Its taps still work where a
 slide, but the playlist does not wait, so a visitor may be interrupted by the next item.
 
 Not interactive: a slide in a layout zone, on a video wall, or in a synced group (the same limits as
-interactive web pages). A translated slide (Screen language) keeps its web page and Back taps; its
-"Show another slide" taps do nothing yet.
+interactive web pages). A translated slide (Screen language) keeps all its taps; "Show another slide"
+goes to the translated slide in the same language. A translation approved before this worked has no
+such links: approve it again.
 
 ## Data
 

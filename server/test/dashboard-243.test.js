@@ -35,7 +35,7 @@ test('2: Top Content reads only fields the play report actually returns', () => 
   const used = new Set([...body.matchAll(/\bc\.(\w+)/g)].map((m) => m[1]));
   // What lib/play-report.js puts in each by_content row.
   const lib = fs.readFileSync(path.join(__dirname, '..', 'lib', 'play-report.js'), 'utf8');
-  const row = lib.match(/byContent\.get\(r\.content_id\) \|\| \{([^}]*)\}/);
+  const row = lib.match(/byContent\.get\(key\) \|\| \{([^}]*)\}/);
   assert.ok(row, 'the by_content row literal is where this test expects it');
   const returned = new Set([...row[1].matchAll(/(\w+)\s*:/g)].map((m) => m[1]));
   for (const f of used) assert.ok(returned.has(f), `Top Content reads c.${f}, which the report never returns`);

@@ -263,6 +263,16 @@ function applyEdits(srcDoc, row, edits) {
  * Approve: build (or update) one slide widget per published source slide, recorded in widget_map.
  * Unpublished source slides have no widget a screen could be showing, so nothing maps to them yet;
  * approving again after the deck is published adds them.
+ *
+ * widget_map is keyed by the SOURCE widget a screen would otherwise play: each slide's base widget,
+ * and (#1093) each of its published shape variants (slide_decks.published_variants), so a portrait
+ * screen set to German gets the German slide in the portrait layout. lib/slide-shapes.js swaps the
+ * shape first and applyScreenLanguage then finds the variant's own translation.
+ *
+ * ⚠️ TAPS ARE LINKED TOO. An interactive slide's "show another slide" tap targets a widget id
+ * (slideWidgetConfig's links); without the map a translated slide had no links and every such tap
+ * did nothing while the screen still waited for touches. A translated slide links to the
+ * translated target (of the same shape), never back into the original language.
  */
 function approve(db, { row, srcDeck, userId }) {
   const srcDoc = parseDoc(srcDeck.doc);
@@ -277,20 +287,49 @@ function approve(db, { row, srcDeck, userId }) {
     VALUES (?,?,?,'slide',?,?,?,?)`);
   // The variant carries the SOURCE deck's shape and soundtrack: only the words differ.
   const shaped = { ...srcDoc, slides: doc.slides };
+  const published = srcDoc.slides.filter((src) => src.widget_id && doc.slides.some((x) => x.id === src.id));
+  const slideOf = (src) => doc.slides.find((x) => x.id === src.id);
+  // A translated widget id for each source widget id, settled before any config is written so a tap
+  // can point at a slide that comes later in the deck.
+  const settle = (srcWidgetId) => {
+    const existing = map[srcWidgetId] && own.get(map[srcWidgetId], row.workspace_id);
+    return { id: existing ? existing.id : uuidv4(), existing: !!existing };
+  };
+  const write = (srcWidgetId, target, cfg, name) => {
+    if (target.existing) upd.run(cfg, name, ts, target.id);
+    else ins.run(target.id, userId || null, row.workspace_id, name, cfg, ts, ts);
+    next[srcWidgetId] = target.id;
+  };
+  let variants = {};
+  try { variants = deckLib.parseVariants(srcDeck.published_variants); } catch { variants = {}; }
   db.transaction(() => {
-    for (const src of srcDoc.slides) {
-      if (!src.widget_id) continue;
-      const slide = doc.slides.find((x) => x.id === src.id);
-      if (!slide) continue;
-      const cfg = deckLib.slideWidgetConfig(shaped, slide);
+    const main = new Map(published.map((src) => [src.widget_id, settle(src.widget_id)]));
+    const links = new Map(published.map((src) => [src.id, main.get(src.widget_id).id]));
+    for (const src of published) {
+      const slide = slideOf(src);
+      const cfg = deckLib.slideWidgetConfig(shaped, slide, links);
       const name = `${String(slide.name || srcDeck.name || 'Slide').slice(0, 180)} · ${row.lang}`;
-      const existing = map[src.widget_id] && own.get(map[src.widget_id], row.workspace_id);
-      if (existing) { upd.run(cfg, name, ts, existing.id); next[src.widget_id] = existing.id; }
-      else {
-        const id = uuidv4();
-        ins.run(id, userId || null, row.workspace_id, name, cfg, ts, ts);
-        next[src.widget_id] = id;
+      write(src.widget_id, main.get(src.widget_id), cfg, name);
+    }
+    // One translated widget per published shape variant, for a shape the deck still has.
+    for (const [aspect, rec] of Object.entries(variants)) {
+      if (!shaped.shapes || !shaped.shapes[aspect]) continue;
+      const these = published.filter((src) => rec[src.widget_id]);
+      const ids = new Map(these.map((src) => [src.widget_id, settle(rec[src.widget_id])]));
+      const shapeLinks = new Map(these.map((src) => [src.id, ids.get(src.widget_id).id]));
+      for (const src of these) {
+        const slide = slideOf(src);
+        const cfg = deckLib.slideWidgetConfig(shaped, slide, shapeLinks, aspect);
+        const name = `${String(slide.name || srcDeck.name || 'Slide').slice(0, 170)} (${aspect}) · ${row.lang}`;
+        write(rec[src.widget_id], ids.get(src.widget_id), cfg, name);
       }
+    }
+    // A widget this translation made for a slide or shape that is gone: removed, unless a playlist uses it.
+    const kept = new Set(Object.values(next));
+    for (const wid of Object.values(map)) {
+      if (kept.has(wid)) continue;
+      const used = db.prepare('SELECT 1 FROM playlist_items WHERE widget_id = ? LIMIT 1').get(wid);
+      if (!used) db.prepare("DELETE FROM widgets WHERE id = ? AND workspace_id = ? AND widget_type = 'slide'").run(wid, row.workspace_id);
     }
     db.prepare(`UPDATE sign_translations SET status = 'approved', widget_map = ?, updated_at = ? WHERE id = ?`)
       .run(JSON.stringify(next), ts, row.id);
@@ -353,6 +392,25 @@ function applyScreenLanguage(db, deviceId, workspaceId, items) {
     }
   }
   if (!variants.size) return items;
+  /*
+   * A screen whose shape was applied first (lib/slide-shapes.js) holds a shape variant. A translation
+   * approved before shape variants were translated has none for it: fall back to the base slide's
+   * translation (the main layout, in the right language) rather than the wrong language.
+   */
+  const baseOf = new Map();
+  try {
+    const { parseVariants } = require('./slide-deck');
+    for (const r of db.prepare("SELECT published_variants FROM slide_decks WHERE workspace_id = ? AND published_variants IS NOT NULL AND published_variants != '{}'").all(workspaceId)) {
+      for (const m of Object.values(parseVariants(r.published_variants))) for (const [b, v] of Object.entries(m)) baseOf.set(v, b);
+    }
+  } catch (_) { /* pre-migration schema: no shapes */ }
+  const variantsFor = (wid) => {
+    const own = variants.get(wid) || {};
+    const base = baseOf.has(wid) ? variants.get(baseOf.get(wid)) : null;
+    if (!base) return variants.get(wid) || null;
+    const out = { ...base, ...own };
+    return Object.keys(out).length ? out : null;
+  };
 
   const widgetRow = db.prepare("SELECT id, name, config, updated_at FROM widgets WHERE id = ? AND workspace_id = ? AND widget_type = 'slide'");
   const sourceRow = db.prepare('SELECT widget_type, config FROM widgets WHERE id = ?');
@@ -366,14 +424,14 @@ function applyScreenLanguage(db, deviceId, workspaceId, items) {
      * opaque banner and rotate mode would alternate. The flag makes every player draw the variant
      * see-through (transparent=1), and unticking the source clears it on the next payload.
      */
-    const src = sourceRow.get(item.widget_id);
+    const src = sourceRow.get(baseOf.get(item.widget_id) || item.widget_id);
     if (src) require('./backgrounds').applySlideTransparent(out, src.widget_type, src.config);
     return out;
   };
 
   const out = [];
   for (const it of items) {
-    const v = it && it.widget_id ? variants.get(it.widget_id) : null;
+    const v = it && it.widget_id ? variantsFor(it.widget_id) : null;
     if (!v) { out.push(it); continue; }
     if (pref.mode === 'fixed') {
       out.push((v[pref.langs[0]] && swap(it, v[pref.langs[0]])) || it);

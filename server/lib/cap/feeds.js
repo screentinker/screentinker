@@ -393,6 +393,9 @@ function applyPush(db, feed, alerts, now = clock()) {
       if (isEnd) { if (prior && !prior.ended) ended.push(key); continue; }
       let priorExpired = false;
       if (prior && !prior.ended) { try { priorExpired = hasExpired(JSON.parse(prior.data), now); } catch { priorExpired = false; } }
+      // Already past its expiry on arrival: kept (a later Update can still reference it) but nothing is
+      // on a screen, so it is not reported as raised.
+      if (hasExpired(a, now)) continue;
       if (!prior || prior.ended === ENDED_CLEARED || priorExpired) raised.push(key);
     }
     db.prepare('DELETE FROM cap_alerts WHERE feed_id = ? AND ended != 0 AND last_seen < ?').run(feed.id, now - 7 * 86400);

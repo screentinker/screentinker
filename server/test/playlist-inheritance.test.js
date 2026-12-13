@@ -81,11 +81,14 @@ test('⚠️ a WALL beats a group — a torn picture is the failure an operator 
     + 'UI would explain why');
 });
 
-test('a device override beats both', () => {
+test('a device override beats the group, but a wall panel plays its wall (qa-content-1)', () => {
   const own = mkPlaylist('mine'); const wallPl = mkPlaylist('w'); const grpPl = mkPlaylist('g');
-  const d = mkDevice({ playlist_id: own, playlist_source: 'device', wall_id: mkWall(wallPl) });
-  join(d, mkGroup(grpPl));
-  assert.deepEqual(resolveDevicePlaylist(d), { playlist_id: own, source: 'device' });
+  const grouped = mkDevice({ playlist_id: own, playlist_source: 'device' });
+  join(grouped, mkGroup(grpPl));
+  assert.deepEqual(resolveDevicePlaylist(grouped), { playlist_id: own, source: 'device' });
+  // Its own playlist on a panel would be cropped to its slice while the others play the wall's.
+  const panel = mkDevice({ playlist_id: own, playlist_source: 'device', wall_id: mkWall(wallPl) });
+  assert.deepEqual(resolveDevicePlaylist(panel), { playlist_id: wallPl, source: 'wall' });
 });
 
 test('⚠️ two groups: higher PRIORITY wins, not whatever SQLite returned first', () => {
@@ -149,7 +152,10 @@ test('⚠️ THE MIGRATION INVARIANT: no device changes what it plays', () => {
     + 'estate-wide restart at item 1, the #234 shape');
 
   for (const [devId, was] of before) {
-    assert.equal(resolveDevicePlaylist(devId).playlist_id, was, `device ${devId} changed`);
+    const now = resolveDevicePlaylist(devId);
+    // The one deliberate exception (verifyNoDeviceChanged): a wall panel plays its wall.
+    if (now.source === 'wall' && db.prepare('SELECT wall_id FROM devices WHERE id = ?').get(devId).wall_id) continue;
+    assert.equal(now.playlist_id, was, `device ${devId} changed`);
   }
 
   // And the classifications are the ones that make the model work afterwards.

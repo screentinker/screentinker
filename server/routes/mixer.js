@@ -156,8 +156,10 @@ router.post('/take', requireScope('full'), requireFleetWrite, (req, res) => {
 
   const setOverride = db.prepare("UPDATE devices SET playlist_id = ?, playlist_source = 'device' WHERE id = ?");
   for (const id of ids) {
-    const d = db.prepare('SELECT id, name, workspace_id, playlist_id FROM devices WHERE id = ?').get(id);
+    const d = db.prepare('SELECT id, name, workspace_id, playlist_id, wall_id FROM devices WHERE id = ?').get(id);
     if (!d || d.workspace_id !== req.workspaceId) { skipped.push({ device_id: id, reason: 'not_found' }); continue; }
+    // A wall panel plays its wall's playlist; an override on it alone would never show.
+    if (d.wall_id) { skipped.push({ device_id: id, name: d.name, reason: 'wall_panel' }); continue; }
     let mandated = false;
     try { mandated = corpGuard.isControlledFor(req, id); } catch { mandated = false; }
     if (mandated) { skipped.push({ device_id: id, name: d.name, reason: 'corporate' }); continue; }

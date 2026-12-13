@@ -281,7 +281,7 @@ const REFS = {
   revisions: { resource_id: '*', parent_id: 'revisions', submission_id: 'submissions', file_ref: null, thumb_ref: null },
   submissions: { resource_id: '*', request_id: 'content_requests' },
   play_logs: { client_event_id: 'external', zone_id: 'layout_zones', layout_id: 'layouts' },
-  play_log_hourly: { device_id: 'devices', content_id: '*' },
+  play_log_hourly: { device_id: 'devices', content_id: '*', widget_id: 'widgets' },
   audience_buckets: { device_id: 'devices', item_id: '*', playlist_id: 'playlists' },
   device_usage_daily: { device_id: 'devices' },
   device_status_log: { device_id: 'devices' },
