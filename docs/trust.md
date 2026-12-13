@@ -225,9 +225,15 @@ for a procurement pack.
 Tick **Include media files** for a zip with the media. **Import Data** adds the file to the
 workspace you are in.
 
-The file carries screens, content, widgets, layouts and zones, playlists (with the zone of every
-item and the version that was last published), schedules, video walls, groups, kiosk pages, data
+The file carries screens, content (with its expiry, whether it is active, and its tags and meta),
+widgets, layouts and zones, playlists (with the zone of every item and the version that was last
+published), schedules, video walls, groups, zone overrides of groups and screens, kiosk pages, data
 sources, slide decks and their translations, alerts and branding. On import:
+
+- Content that had expired stays inactive and off the screens, and so does content whose expiry
+  passed between the export and the import. A future expiry is kept, so the item stops on time.
+- A group's or screen's zone override (one zone playing another playlist) points at the imported
+  group or screen, zone and playlist. A row naming anything the file does not import is dropped.
 
 - A playlist that was published is published again as it was, so a player paired into an imported
   screen plays at once. Edits that were not published yet arrive as the playlist's draft, and a
@@ -250,7 +256,7 @@ sources, slide decks and their translations, alerts and branding. On import:
   wall's playlist, or nothing until you assign one).
 
 A workspace restored with **Settings → Import data** brings its screens back as screens **waiting for a
-player**: their name, tags, playlist, video wall position, groups and schedules are there, but no player
+player**: their name, tags, playlist, zone overrides, video wall position, groups and schedules are there, but no player
 is attached (tokens never leave a server). Start a player, then in **Screens** choose **Add screen**,
 type the code the player shows and pick the screen under **Takes the place of** (or use **Pair a
 player** on the waiting screen's card; a video wall's waiting panels have it on the wall's card). Everything the waiting screen held moves onto the new player,

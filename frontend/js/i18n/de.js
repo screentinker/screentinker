@@ -692,6 +692,7 @@ export default {
   'config_copy.field.remote_enabled': "Fernsteuerung",
   'config_copy.field.screen_share_guest': "Bildschirmfreigabe für Gäste",
   'config_copy.field.screen_share_multi': "Mehrere Personen teilen gleichzeitig",
+  'config_copy.field.rows.content': "Zonen-Überschreibungen",
   'config_copy.field.rows.groups': "Gruppen",
   'config_copy.field.rows.schedules': "Zeitpläne",
   'config_copy.field.rows.behaviour': "Sprachen und Endpunkte",

@@ -3497,6 +3497,7 @@ export default {
   'config_copy.field.live_video_enabled': "लाइव वीडियो",
   'config_copy.field.screen_share_guest': "मेहमान स्क्रीन शेयरिंग",
   'config_copy.field.screen_share_multi': "एक साथ कई लोगों की शेयरिंग",
+  'config_copy.field.rows.content': "ज़ोन ओवरराइड",
   'config_copy.field.rows.groups': "ग्रुप",
   'config_copy.field.rows.schedules': "शेड्यूल",
   'config_copy.field.rows.behaviour': "भाषाएँ और एंडपॉइंट",

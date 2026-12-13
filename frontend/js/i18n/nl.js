@@ -1156,6 +1156,7 @@ export default {
     'config_copy.field.live_video_enabled': "Livevideo",
     'config_copy.field.screen_share_guest': "Scherm delen door gasten",
     'config_copy.field.screen_share_multi': "Meerdere mensen tegelijk laten delen",
+    'config_copy.field.rows.content': "Zone-overschrijvingen",
     'config_copy.field.rows.groups': "Groepen",
     'config_copy.field.rows.schedules': "Planningen",
     'config_copy.field.rows.behaviour': "Talen en endpoints",

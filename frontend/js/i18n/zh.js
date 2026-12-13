@@ -6417,6 +6417,7 @@ export default {
   'config_copy.field.live_video_enabled': "实时视频",
   'config_copy.field.screen_share_guest': "访客屏幕共享",
   'config_copy.field.screen_share_multi': "多人同时共享",
+  'config_copy.field.rows.content': "区域覆盖",
   'config_copy.field.rows.groups': "分组",
   'config_copy.field.rows.schedules': "排程",
   'config_copy.field.rows.behaviour': "语言和端点",

@@ -3013,6 +3013,7 @@ export default {
   'config_copy.field.remote_enabled': "Remote control",
   'config_copy.field.screen_share_guest': "Guest screen sharing",
   'config_copy.field.screen_share_multi': "Several people sharing at once",
+  'config_copy.field.rows.content': "Zone overrides",
   'config_copy.field.rows.groups': "Groups",
   'config_copy.field.rows.schedules': "Schedules",
   'config_copy.field.rows.behaviour': "Languages and endpoints",

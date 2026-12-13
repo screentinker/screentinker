@@ -315,7 +315,19 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
   const deviceIds = devices.map(d => d.id);
   const devicePlaceholders = deviceIds.map(() => '?').join(',') || "'__none__'";
 
-  const content = db.prepare(`SELECT id, filename, mime_type, file_size, duration_sec, remote_url, width, height, created_at FROM content WHERE ${col} = ?`).all(key);
+  /*
+   * QA pass 7 verify7-1: what decides whether an item plays travels with it. expires_at and is_active
+   * (the #157 expiry: an expired item is inactive and left out of every snapshot) and tags/meta (smart
+   * playlist rules and the player's play rules read them). Without them an item that had expired came
+   * back active and played on the imported screens, and a future expiry was lost.
+   */
+  const { parseTags: exportTags, parseMeta: exportMeta } = require('../lib/content-tags');
+  const content = db.prepare(`SELECT id, filename, mime_type, file_size, duration_sec, remote_url, width, height, created_at, expires_at, is_active, tags, meta FROM content WHERE ${col} = ?`).all(key)
+    .map(({ tags, meta, expires_at, is_active, ...c }) => {
+      const t = exportTags(tags);
+      const m = exportMeta(meta);
+      return { ...c, expires_at: expires_at || null, is_active: is_active === 0 ? 0 : 1, ...(t.length ? { tags: t } : {}), ...(Object.keys(m).length ? { meta: m } : {}) };
+    });
   const widgets = db.prepare(`SELECT id, widget_type, name, config, created_at FROM widgets WHERE ${col} = ?`).all(key);
   const layouts = db.prepare(`SELECT id, name, width, height, is_template, template_category, created_at FROM layouts WHERE ${col} = ? AND is_template = 0`).all(key);
   const layoutIds = layouts.map(l => l.id);
@@ -385,6 +397,24 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
   const groupIds = deviceGroups.map(g => g.id);
   const groupPlaceholders = groupIds.map(() => '?').join(',') || "'__none__'";
   const groupMembers = groupIds.length ? db.prepare(`SELECT * FROM device_group_members WHERE group_id IN (${groupPlaceholders})`).all(...groupIds) : [];
+  /*
+   * QA pass 7 verify7-2: zone overrides (#1094) of the exported screens and groups, when the zone and
+   * the playlist are exported too (a row naming anything else could not be mapped on import). Without
+   * them a classroom whose group showed the cafeteria menu in the side zone showed the layout's own
+   * side items after a move.
+   */
+  let zoneOverrides = [];
+  try {
+    const exportedZones = new Set(layoutZones.map((z) => z.id));
+    const exportedPlaylists = new Set(playlistIds);
+    const targets = [...deviceIds.map((id) => ['device', id]), ...groupIds.map((id) => ['group', id])];
+    const stmt = db.prepare('SELECT target_type, target_id, zone_id, playlist_id FROM zone_overrides WHERE target_type = ? AND target_id = ? ORDER BY zone_id');
+    for (const [type, id] of targets) {
+      for (const r of stmt.all(type, id)) {
+        if (exportedZones.has(r.zone_id) && exportedPlaylists.has(r.playlist_id)) zoneOverrides.push(r);
+      }
+    }
+  } catch (_) { zoneOverrides = []; /* pre-migration schema: no overrides */ }
   const alertConfigs = db.prepare(`SELECT id, alert_type, enabled, config, created_at FROM alert_configs WHERE ${col} = ?`).all(key);
   const whiteLabel = workspaceId ? db.prepare('SELECT * FROM white_labels WHERE workspace_id = ?').get(workspaceId) : null;
   const signs = collectSignsExport({ col, key, workspaceId, byWorkspace, widgets });
@@ -420,6 +450,7 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
     kiosk_pages: kioskPages.map(k => ({ ...k, config: JSON.parse(k.config || '{}') })),
     device_groups: deviceGroups,
     device_group_members: groupMembers,
+    ...(zoneOverrides.length ? { zone_overrides: zoneOverrides } : {}),
     alert_configs: alertConfigs.map(a => ({ ...a, config: JSON.parse(a.config || '{}') })),
     white_label: whiteLabel || null,
     data_sources: signs.dataSources,
@@ -820,6 +851,29 @@ function authenticateImport(req, res, next) {
   if (storageRoom !== null && storageRoom <= 0) return res.status(403).json(importStorageRefusal());
   req.importAuth = { userId, workspaceId, sessionRole, canBrand, storageRoom };
   next();
+}
+
+/*
+ * QA pass 7 verify7-1: the play state of an imported content row. expires_at only as a positive
+ * integer (seconds); is_active 0 or 1, and 0 when the expiry has already passed (an export taken
+ * before the expiry and imported after it must not play the item). A file without the keys (older
+ * exports) imports active with no expiry, as before. Tags and meta go through the editor's own
+ * normalizers, so a hand-edited file stores nothing the content routes would refuse.
+ */
+function importedContentPlayState(c) {
+  const exp = Number(c && c.expires_at);
+  const expiresAt = Number.isInteger(exp) && exp > 0 ? exp : null;
+  let isActive = c && (c.is_active === 0 || c.is_active === false || c.is_active === '0') ? 0 : 1;
+  if (expiresAt !== null && expiresAt <= Math.floor(Date.now() / 1000)) isActive = 0;
+  const { normalizeTags, normalizeMeta } = require('../lib/content-tags');
+  const tags = c && c.tags !== undefined ? normalizeTags(c.tags) : undefined;
+  const meta = c && c.meta !== undefined ? normalizeMeta(c.meta) : undefined;
+  return {
+    expiresAt,
+    isActive,
+    tagsText: Array.isArray(tags) && tags.length ? JSON.stringify(tags) : null,
+    metaText: meta && typeof meta === 'object' && Object.keys(meta).length ? JSON.stringify(meta) : null,
+  };
 }
 
 /*
@@ -1302,7 +1356,10 @@ async function handleImport(req, res) {
         try { restoredSize = fs.statSync(path.join(config.contentDir, newFilepath)).size; } catch (_) { restoredSize = 0; }
       }
 
-      db.prepare(`INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, remote_url, thumbnail_path, width, height, created_at, byte_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId, c.filename, newFilepath, c.mime_type, restoredSize, c.duration_sec || null, c.remote_url || null, newThumbnail, c.width || null, c.height || null, c.created_at || Math.floor(Date.now() / 1000), restoredDigest);
+      // verify7-1: the expiry and active flag as exported (an expired item stays inactive, and the
+      // #157 sweep ends a future expiry on time), tags and meta through the editor's own normalizers.
+      const { expiresAt, isActive, tagsText, metaText } = importedContentPlayState(c);
+      db.prepare(`INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, remote_url, thumbnail_path, width, height, created_at, byte_digest, expires_at, is_active, tags, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId, c.filename, newFilepath, c.mime_type, restoredSize, c.duration_sec || null, c.remote_url || null, newThumbnail, c.width || null, c.height || null, c.created_at || Math.floor(Date.now() / 1000), restoredDigest, expiresAt, isActive, tagsText, metaText);
       stats.content++;
       // The restored file is local; if the workspace writes to a bucket it moves there once this
       // transaction has committed (a rolled-back import leaves no row, and the settle is a no-op).
@@ -1630,6 +1687,29 @@ async function handleImport(req, res) {
       if (!groupId || !leader) continue;
       if (db.prepare('SELECT 1 FROM device_group_members WHERE group_id = ? AND device_id = ?').get(groupId, leader)) {
         db.prepare('UPDATE device_groups SET leader_device_id = ? WHERE id = ?').run(leader, groupId);
+      }
+    }
+
+    /*
+     * QA pass 7 verify7-2: zone overrides (#1094), after the screens, groups, layouts and playlists
+     * they name. Every id goes through its map (a row naming anything not imported is dropped), and
+     * each row gets the checks PUT /zone-overrides applies (zone and playlist in this workspace, a
+     * plain list, not head office's, not a wall panel). The screens are new and waiting for a player,
+     * so there is nothing to push: the payload a paired player gets is built with the rows in place.
+     */
+    {
+      const zo = require('../lib/zone-overrides');
+      for (const o of (Array.isArray(data.zone_overrides) ? data.zone_overrides : [])) {
+        if (!o || typeof o !== 'object') continue;
+        const targetType = o.target_type === 'device' || o.target_type === 'group' ? o.target_type : null;
+        const targetId = targetType === 'device' ? idMap.devices[o.target_id] : targetType === 'group' ? idMap.groups[o.target_id] : null;
+        const zoneId = idMap.zones[o.zone_id];
+        const playlistId = idMap.playlists[o.playlist_id];
+        if (!targetId || !zoneId || !playlistId) { stats.zone_overrides_skipped = (stats.zone_overrides_skipped || 0) + 1; continue; }
+        const target = db.prepare(`SELECT workspace_id${targetType === 'device' ? ', wall_id' : ''} FROM ${targetType === 'device' ? 'devices' : 'device_groups'} WHERE id = ?`).get(targetId);
+        if (zo.refusal(db, { targetType, target, zoneId, playlistId, req })) { stats.zone_overrides_skipped = (stats.zone_overrides_skipped || 0) + 1; continue; }
+        zo.set(db, { targetType, targetId, workspaceId: target.workspace_id, zoneId, playlistId });
+        stats.zone_overrides = (stats.zone_overrides || 0) + 1;
       }
     }
 

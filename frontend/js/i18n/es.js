@@ -7215,6 +7215,7 @@ export default {
   'config_copy.field.live_video_enabled': "Vídeo en directo",
   'config_copy.field.screen_share_guest': "Compartir pantalla como invitado",
   'config_copy.field.screen_share_multi': "Varias personas compartiendo a la vez",
+  'config_copy.field.rows.content': "Anulaciones de zona",
   'config_copy.field.rows.groups': "Grupos",
   'config_copy.field.rows.schedules': "Programaciones",
   'config_copy.field.rows.behaviour': "Idiomas y endpoints",

@@ -2813,6 +2813,7 @@ export default {
   'config_copy.field.live_video_enabled': "Wideo na żywo",
   'config_copy.field.screen_share_guest': "Udostępnianie ekranu przez gości",
   'config_copy.field.screen_share_multi': "Udostępnianie przez kilka osób jednocześnie",
+  'config_copy.field.rows.content': "Nadpisania stref",
   'config_copy.field.rows.groups': "Grupy",
   'config_copy.field.rows.schedules': "Harmonogramy",
   'config_copy.field.rows.behaviour': "Języki i endpointy",

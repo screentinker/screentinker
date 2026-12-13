@@ -837,6 +837,7 @@ export default {
   'config_copy.field.live_video_enabled': "ライブ映像",
   'config_copy.field.screen_share_guest': "ゲストによる画面共有",
   'config_copy.field.screen_share_multi': "複数人での同時共有",
+  'config_copy.field.rows.content': "ゾーンの上書き",
   'config_copy.field.rows.groups': "グループ",
   'config_copy.field.rows.schedules': "スケジュール",
   'config_copy.field.rows.behaviour': "言語とエンドポイント",

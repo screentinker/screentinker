@@ -2348,6 +2348,7 @@ export default {
   'config_copy.field.live_video_enabled': "Live-video",
   'config_copy.field.screen_share_guest': "Skærmdeling for gæster",
   'config_copy.field.screen_share_multi': "Flere personer deler på én gang",
+  'config_copy.field.rows.content': "Zoneoverstyringer",
   'config_copy.field.rows.groups': "Grupper",
   'config_copy.field.rows.schedules': "Tidsplaner",
   'config_copy.field.rows.behaviour': "Sprog og endpoints",

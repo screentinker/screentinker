@@ -69,6 +69,10 @@ const COPY_COLUMNS = Object.freeze({
  * owner column is part of the key). swapOnly rows are moved by a swap and never duplicated by a copy.
  */
 const ROW_TABLES = Object.freeze({
+  // #1094 zone overrides of the screen itself (what one zone plays there): part of what it plays, so
+  // they go with the playlist. Without this a screen imported from another server lost its own zone
+  // override when a player took its place (QA pass 7 verify7-2). Its groups' rows stay with the group.
+  content: [{ table: 'zone_overrides', owner: 'target_id', where: "target_type = 'device'", id: null }],
   groups: [{ table: 'device_group_members', owner: 'device_id', id: null }],
   schedules: [
     { table: 'schedules', owner: 'device_id', id: 'text' },
@@ -303,6 +307,11 @@ function rowSummary(db, cls, device) {
   const id = device.id;
   const safe = (fn) => { try { return fn(); } catch (_) { return []; } };
   switch (cls) {
+    case 'content':
+      // The screen's own zone overrides, "Zone: playlist" (verify7-2).
+      return safe(() => db.prepare(`SELECT z.name AS zone_name, p.name AS playlist_name FROM zone_overrides o
+        LEFT JOIN layout_zones z ON z.id = o.zone_id LEFT JOIN playlists p ON p.id = o.playlist_id
+        WHERE o.target_type = 'device' AND o.target_id = ? ORDER BY z.name`).all(id).map((r) => `${r.zone_name || ''}: ${r.playlist_name || ''}`));
     case 'groups':
       return safe(() => db.prepare(`SELECT g.name FROM device_group_members m JOIN device_groups g ON g.id = m.group_id
         WHERE m.device_id = ? ORDER BY g.name`).all(id).map((r) => r.name));

@@ -2859,6 +2859,7 @@ export default {
   'config_copy.field.live_video_enabled': "Живое видео",
   'config_copy.field.screen_share_guest': "Гостевой показ экрана",
   'config_copy.field.screen_share_multi': "Одновременный показ от нескольких человек",
+  'config_copy.field.rows.content': "Переопределения зон",
   'config_copy.field.rows.groups': "Группы",
   'config_copy.field.rows.schedules': "Расписания",
   'config_copy.field.rows.behaviour': "Языки и конечные точки",

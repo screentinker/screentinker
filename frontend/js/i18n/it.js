@@ -614,6 +614,7 @@ export default {
   'config_copy.field.live_video_enabled': "Video live",
   'config_copy.field.screen_share_guest': "Condivisione schermo per ospiti",
   'config_copy.field.screen_share_multi': "Più persone che condividono insieme",
+  'config_copy.field.rows.content': "Sostituzioni di zona",
   'config_copy.field.rows.groups': "Gruppi",
   'config_copy.field.rows.schedules': "Pianificazioni",
   'config_copy.field.rows.behaviour': "Lingue ed endpoint",
