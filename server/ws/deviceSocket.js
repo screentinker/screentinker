@@ -1576,7 +1576,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
           const planKey = JSON.stringify({
             device: deviceId, zone,
             normal: { playlist_id: normal.playlist_id, source: normal.source, layout_id: normal.layout_id },
-            schedules: schedules.map((s) => [s.id, s.playlist_id, s.layout_id, s.start_time, s.end_time, s.recurrence, s.recurrence_end, s.priority, s.enabled]),
+            schedules: schedules.map((s) => [s.id, s.playlist_id, s.layout_id, s.start_time, s.end_time, s.recurrence, s.recurrence_end, s.priority, s.enabled, s.timezone_explicit ? s.timezone : null]),
           });
           const plan = planBuilder.buildCached({
             key: planKey,
@@ -1585,7 +1585,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
           // This is the live scheduler verdict used by evaluateSchedules and
           // device-simulate, including its inclusive end-minute and malformed
           // recurrence compatibility behavior.
-          pickAt: (rows, local) => rows.find((schedule) => scheduler.isScheduleActiveAt(schedule, local)) || null,
+          pickAt: (rows, local, _tz, ms) => rows.find((schedule) => scheduler.isScheduleActiveAt(schedule, local, ms)) || null,
           clock: makeClock(zone),
           });
           const requestedStates = new Map();

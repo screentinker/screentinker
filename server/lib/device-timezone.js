@@ -91,5 +91,22 @@ function reportedZone(input) {
   return typeof input === 'string' && input.length <= 64 && isRealTimezone(input) ? input : null;
 }
 
-module.exports = { effectiveDeviceTz, isRealTimezone, isDefaultZone, requestTimezone, pairingTimezone, normalizeOverride, reportedZone };
+/*
+ * The zone a SCHEDULE pins its own times to, or null when it follows the screen's clock.
+ *
+ * The dashboard never sends a zone: it shows a schedule's hours as the screen's local time, and
+ * that is what runs. schedules.timezone is filled in at creation with the target's zone (or the
+ * bare 'UTC' default) as a label of that clock, and a label is not a choice: honouring it would
+ * move a schedule when the screen's zone is corrected later, and put a whole group on its leader's
+ * clock. Only a zone an API caller sent on purpose (schedules.timezone_explicit = 1, never for
+ * 'UTC', which stays "unset" here as it does on a device) makes the start/end wall clock in THAT
+ * zone, whatever the screen's own is. A zone Intl does not know reads as unset.
+ */
+function pinnedScheduleTz(schedule) {
+  if (!schedule || !schedule.timezone_explicit) return null;
+  const tz = schedule.timezone;
+  return tz && tz !== 'UTC' && isRealTimezone(tz) ? tz : null;
+}
+
+module.exports = { pinnedScheduleTz, effectiveDeviceTz, isRealTimezone, isDefaultZone, requestTimezone, pairingTimezone, normalizeOverride, reportedZone };
 

@@ -180,9 +180,11 @@ function resolveFromInputs(r, sched = { playlist_id: null, layout_id: null }) {
  * itself always comes from scheduler.isScheduleActiveAt (the tick's function); this only names the
  * first gate that failed, in the same order that function tests them.
  */
-function scheduleReason(s, L) {
+function scheduleReason(s, L, ms) {
   const S = scheduler();
-  if (S.isScheduleActiveAt(s, L)) return 'active';
+  if (S.isScheduleActiveAt(s, L, ms)) return 'active';
+  // A schedule pinned to its own zone is explained on that zone's clock, as it is judged.
+  L = S.scheduleLocalParts(s, L, ms);
   const nowStamp = stampOf(L);
   const startStamp = String(s.start_time).slice(0, 16);
   const endStamp = String(s.end_time).slice(0, 16);
@@ -329,7 +331,7 @@ function stateAt(ctx, ms) {
   const LS = ctx.scheduleClock(ms);
   const S = scheduler();
   let active = null;
-  for (const s of ctx.schedules) if (S.isScheduleActiveAt(s, LS)) { active = s; break; }
+  for (const s of ctx.schedules) if (S.isScheduleActiveAt(s, LS, ms)) { active = s; break; }
   const sched = active ? { playlist_id: active.playlist_id || null, layout_id: active.layout_id || null } : { playlist_id: null, layout_id: null };
   const entry = payloadFor(ctx, sched);
   const LI = ctx.itemClock(ms);
@@ -486,7 +488,7 @@ function simulate(deviceId, atMs, opts = {}) {
     // A head office mandate sits above every schedule (the view's top tier): a schedule that is
     // live underneath one is reported as overruled, not as the winner.
     state: st.active && st.active.id === s.id ? (resolved.source === 'corporate' ? 'mandate_overrides' : 'won')
-      : (scheduler().isScheduleActiveAt(s, LS) ? 'outranked' : scheduleReason(s, LS)),
+      : (scheduler().isScheduleActiveAt(s, LS, atMs) ? 'outranked' : scheduleReason(s, LS, atMs)),
   }));
 
   const items = entry.items.map((it, i) => {
@@ -659,6 +661,9 @@ function timeline(deviceId, fromMs, toMs, opts = {}) {
   const expiries = new Set();
   for (const e of ctx.payloads.values()) for (const v of e.expiry.values()) if (v > start && v < end) expiries.add(Math.ceil(v / MINUTE) * MINUTE);
   const clocks = [ctx.scheduleClock, ctx.itemClock, ctx.powerClock];
+  // A schedule pinned to its own zone flips on THAT zone's minutes (and offset changes).
+  const { pinnedScheduleTz } = require('./device-timezone');
+  for (const z of new Set(ctx.schedules.map(pinnedScheduleTz).filter(Boolean))) clocks.push(scheduler().pinnedClock(z));
 
   const segments = [];
   let cur = null, curSig = null;

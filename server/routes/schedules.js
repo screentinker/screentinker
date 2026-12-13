@@ -394,10 +394,31 @@ function badScheduleColor(color) {
 }
 const BAD_COLOR_ERROR = 'invalid color, use a hex colour like #3B82F6';
 
+/*
+ * schedules.timezone from a caller. Absent, empty, null or 'UTC': unset, the times are the screen's
+ * local wall clock (the stored value is then only a label of the target's zone). Any other value
+ * must be an IANA zone and pins the times to it (timezone_explicit = 1).
+ */
+function explicitScheduleTimezone(tz) {
+  return typeof tz === 'string' && tz && tz !== 'UTC' ? tz : null;
+}
+function badScheduleTimezone(tz) {
+  if (tz === undefined || tz === null || tz === '' || tz === 'UTC') return null;
+  if (typeof tz !== 'string' || tz.length > 64 || !isRealTimezone(tz)) {
+    return 'timezone must be an IANA zone such as "Europe/Paris", or omitted (or "UTC") to use the screen\'s own clock';
+  }
+  return null;
+}
+
 router.post('/', (req, res) => {
   if (badScheduleColor(req.body.color)) return res.status(400).json({ error: BAD_COLOR_ERROR });
   const { device_id, group_id, wall_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time,
-          timezone, recurrence, recurrence_end, priority, color } = req.body;
+          recurrence, recurrence_end, priority, color } = req.body;
+  // A zone the caller SENT pins the times to it (lib/device-timezone pinnedScheduleTz); 'UTC' is the
+  // stored default and means "unset" (the screen's clock), as it does on a device.
+  const tzErr = badScheduleTimezone(req.body.timezone);
+  if (tzErr) return res.status(400).json({ error: tzErr });
+  const timezone = explicitScheduleTimezone(req.body.timezone);
 
   if (!start_time || !end_time) {
     return res.status(400).json({ error: 'start_time and end_time required' });
@@ -532,6 +553,7 @@ router.post('/', (req, res) => {
   `).run(id, req.user.id, targetWorkspaceId, device_id || null, group_id || null, zone_id || null, content_id || null, widget_id || null,
     layout_id || null, effectivePlaylistId, title || '', startTime, endTime, timezone || targetTz || 'UTC',
     recurrence || null, recurrence_end || null, priority || 0, color || '#3B82F6', ...(wall_id ? [wall_id] : []));
+  if (timezone) db.prepare('UPDATE schedules SET timezone_explicit = 1 WHERE id = ?').run(id);
 
   const schedule = db.prepare('SELECT * FROM schedules WHERE id = ?').get(id);
   refreshOfflinePlans(schedule);
@@ -609,8 +631,15 @@ router.put('/:id', requireScheduleWrite, (req, res) => {
   // Times with Z or an offset become wall clock in the schedule's zone (see wallClockTimes): an
   // explicit timezone in the body, else the (new) target's, else the workspace's, else the stored
   // one unless that is only the bare 'UTC' default a zone-less target was given.
+  const tzErr = badScheduleTimezone(req.body.timezone);
+  if (tzErr) return res.status(400).json({ error: tzErr });
+  // A zone sent pins the schedule to it; null / '' / 'UTC' sent unpins it (the screen's clock again).
+  // Not sent: as it was.
+  const tzSent = req.body.timezone !== undefined;
+  const pinnedTz = tzSent ? explicitScheduleTimezone(req.body.timezone)
+    : (schedule.timezone_explicit && explicitScheduleTimezone(schedule.timezone)) || null;
   if (OFFSET_STAMP_RE.test(String(req.body.start_time || '').trim()) || OFFSET_STAMP_RE.test(String(req.body.end_time || '').trim())) {
-    let tz = req.body.timezone || null;
+    let tz = pinnedTz;
     if (!tz && newDeviceId) tz = effectiveDeviceTz(db.prepare('SELECT timezone, reported_timezone FROM devices WHERE id = ?').get(newDeviceId));
     if (!tz && newGroupId) {
       const g = db.prepare('SELECT leader_device_id FROM device_groups WHERE id = ?').get(newGroupId);
@@ -618,7 +647,7 @@ router.put('/:id', requireScheduleWrite, (req, res) => {
     }
     if (!tz && newWallId) tz = wallTz(newWallId);
     if (!tz) tz = workspaceTz(schedule.workspace_id);
-    if (!tz && schedule.timezone && schedule.timezone !== 'UTC' && isRealTimezone(schedule.timezone)) tz = schedule.timezone;
+    if (!tz && !tzSent && schedule.timezone && schedule.timezone !== 'UTC' && isRealTimezone(schedule.timezone)) tz = schedule.timezone;
     const wc = wallClockTimes(req.body, tz);
     if (wc.error) return res.status(400).json({ error: wc.error });
     Object.assign(req.body, wc.values);
@@ -640,6 +669,11 @@ router.put('/:id', requireScheduleWrite, (req, res) => {
   if (wallSchedulesAvailable()) fields.push('wall_id');
   const updates = [];
   const values = [];
+  if (tzSent) {
+    // The column is NOT NULL: unpinning keeps the label it had, or the bare default.
+    req.body.timezone = pinnedTz || (schedule.timezone_explicit ? 'UTC' : schedule.timezone) || 'UTC';
+    updates.push('timezone_explicit = ?'); values.push(pinnedTz ? 1 : 0);
+  }
   fields.forEach(f => {
     if (req.body[f] !== undefined) { updates.push(`${f} = ?`); values.push(req.body[f]); }
   });

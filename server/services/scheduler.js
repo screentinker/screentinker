@@ -3,6 +3,8 @@ const { db } = require('../db/database');
 const { LOCAL_ROWS_SQL } = require('../lib/replica-proxy');
 const { _localParts } = require('../lib/schedule-eval');
 const playerCapabilities = require('../lib/player-capabilities');
+const { pinnedScheduleTz } = require('../lib/device-timezone');
+const { makeClock } = require('../lib/local-clock');
 
 let io = null;
 
@@ -289,8 +291,37 @@ function localStamp(parts) {
   return `${parts.y}-${p2(parts.mo)}-${p2(parts.day)}T${p2(hh)}:${p2(mm)}`;
 }
 
+/*
+ * `tz` is the SCREEN's clock (scheduleClockTz). A schedule pinned to its own zone (an API caller sent
+ * one: lib/device-timezone pinnedScheduleTz) is read on that zone's clock instead, so its
+ * start/end are wall clock there whatever zone the screen is in.
+ */
 function isScheduleActiveNow(schedule, now, tz) {
-  return isScheduleActiveAt(schedule, localParts(now, tz));
+  const own = pinnedScheduleTz(schedule);
+  return isScheduleActiveAt(schedule, localParts(now, own || tz));
+}
+
+// One memoised clock per pinned zone (lib/local-clock), bounded: zones are few.
+const _pinnedClocks = new Map();
+function pinnedClock(tz) {
+  let c = _pinnedClocks.get(tz);
+  if (!c) {
+    if (_pinnedClocks.size > 64) _pinnedClocks.clear();
+    c = makeClock(tz);
+    _pinnedClocks.set(tz, c);
+  }
+  return c;
+}
+
+/*
+ * The local parts a schedule is judged on: `L` (the screen's clock at `ms`) unless the schedule is
+ * pinned to its own zone, then that zone's clock at the same instant. Without `ms` there is no
+ * instant to re-read, so L is used as given (isScheduleActiveNow resolves the right zone itself).
+ */
+function scheduleLocalParts(schedule, L, ms) {
+  const own = pinnedScheduleTz(schedule);
+  if (!own || ms === undefined || ms === null) return L;
+  return pinnedClock(own)(Number(ms));
 }
 
 /*
@@ -298,7 +329,8 @@ function isScheduleActiveNow(schedule, now, tz) {
  * (lib/device-simulate.js) can sweep a fortnight minute by minute without a fresh Intl formatter
  * per schedule per minute; isScheduleActiveNow above is exactly this after one _localParts.
  */
-function isScheduleActiveAt(schedule, L) {
+function isScheduleActiveAt(schedule, L, ms) {
+  L = scheduleLocalParts(schedule, L, ms);
   const nowStamp = localStamp(L);                   // device-local "YYYY-MM-DDTHH:MM"
   const startStamp = String(schedule.start_time).slice(0, 16);
   const endStamp = String(schedule.end_time).slice(0, 16);
@@ -376,6 +408,8 @@ module.exports = { startScheduler, pushPlaylistToDevice, rebootDue, evaluateSche
 module.exports.isScheduleActiveNow = isScheduleActiveNow;
 // Shared with the preview-at-time simulator (lib/device-simulate.js) — see schedulesForDevice.
 module.exports.isScheduleActiveAt = isScheduleActiveAt;
+module.exports.scheduleLocalParts = scheduleLocalParts;
+module.exports.pinnedClock = pinnedClock;
 module.exports.schedulesForDevice = schedulesForDevice;
 module.exports.scheduleClockTz = scheduleClockTz;
 module.exports.pickActiveSchedule = pickActiveSchedule;

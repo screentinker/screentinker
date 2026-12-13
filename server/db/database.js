@@ -4297,6 +4297,17 @@ function migrateWallSchedules(conn = db) {
 migrateWallSchedules();
 
 /*
+ * schedules.timezone_explicit: 1 when an API caller SENT the schedule's zone, so the scheduler reads
+ * start/end as wall clock in that zone (lib/device-timezone pinnedScheduleTz). 0, the default and
+ * every existing row, keeps the screen's own clock: schedules.timezone there is only the label
+ * creation filled in from the target. Added here, after the phase 4 and wall rebuilds, so neither
+ * drops it; the wall rebuild copies the table's own columns and keeps it.
+ */
+try { db.prepare('ALTER TABLE schedules ADD COLUMN timezone_explicit INTEGER NOT NULL DEFAULT 0').run(); } catch (e) {
+  if (!/duplicate column name/i.test(e.message)) console.error('[migrate] schedules.timezone_explicit failed:', e.message);
+}
+
+/*
  * Audience buckets: `segment` and `observed_ms` (docs/audience-counting.md, lib/audience.js).
  * A player restarting its counter inside a minute sends a second, partial bucket for that minute
  * under a new segment number, so the uniqueness key gains `segment` — and SQLite cannot alter a

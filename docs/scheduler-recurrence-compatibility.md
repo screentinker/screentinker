@@ -11,4 +11,4 @@ This change deliberately affects only recurrence kinds created by ScreenTinker: 
 | Weekly without `BYDAY` | Active every day | Uses the weekday of `start_time` |
 | Unknown stored frequency | Daily-like, end-inclusive fallback | Unchanged |
 
-The evaluator still converts UTC to the device or wall timezone before applying these rules. Existing schedules should be reviewed before adopting this migration, especially weekly rules without `BYDAY` and overnight rules that previously never fired. End minutes remain inclusive so existing `00:00–23:59` all-day schedules retain their final minute.
+The evaluator still converts UTC to the device or wall timezone before applying these rules (or to the schedule's own timezone, when an API caller pinned one: `timezone_explicit` 1). Existing schedules should be reviewed before adopting this migration, especially weekly rules without `BYDAY` and overnight rules that previously never fired. End minutes remain inclusive so existing `00:00–23:59` all-day schedules retain their final minute.

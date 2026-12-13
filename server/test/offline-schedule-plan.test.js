@@ -153,7 +153,7 @@ test('only the explicit offline-plan capability gates the payload contract', () 
     'a future plan must be sent before its first schedule becomes active');
   assert.match(source, /overrideNow \|\| hookNow\) \{\s*assembled\.offline_plan = null;/,
     'an override explicitly clears a previously persisted plan');
-  assert.match(source, /scheduler\.isScheduleActiveAt\(schedule, local\)/,
+  assert.match(source, /scheduler\.isScheduleActiveAt\(schedule, local, ms\)/,
     'the plan uses the live scheduler evaluator rather than a second recurrence implementation');
 });
 

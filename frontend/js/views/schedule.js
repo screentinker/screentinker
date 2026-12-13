@@ -535,8 +535,12 @@ export async function render(container) {
   groupSelect.addEventListener('change', updateCorpNote);
 
   const tzNote = document.getElementById('schedTzNote');
+  // The zone of the schedule being edited when an API caller pinned it to one (it keeps it: this
+  // form never sends a zone). null for a new schedule or one on the screen's clock.
+  let editingPinnedTz = null;
   function updateTzNote() {
     if (!tzNote) return;
+    if (editingPinnedTz) { tzNote.textContent = t('schedule.tz_same').replace('{zone}', editingPinnedTz); return; }
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
     let zone = null;
     const zoneOf = (d) => (d && d.timezone && d.timezone !== 'UTC' ? d.timezone : null) || (d && d.reported_timezone) || null;
@@ -595,6 +599,9 @@ export async function render(container) {
   // anything else (an imported row, an older server) falls back to the default.
   const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : DEFAULT_SCHEDULE_COLOR);
   const colorOf = (ev) => safeColor(ownColorOf(ev) || targetColorOf(ev));
+  // A schedule an API caller pinned to its own zone runs on THAT clock, not the screen's: say so
+  // next to its times (services/scheduler.js, lib/device-timezone pinnedScheduleTz).
+  const pinnedZoneOf = (ev) => (ev.timezone_explicit && ev.timezone && ev.timezone !== 'UTC' ? ` (${ev.timezone})` : '');
   const labelOf = (ev) => ev.title || ev.playlist_name || ev.content_name || ev.widget_name || t('schedule.scheduled_label');
   const evStart = (ev) => new Date(ev.instance_start || ev.start_time);
   const evEnd = (ev) => new Date(ev.instance_end || ev.end_time);
@@ -838,7 +845,7 @@ export async function render(container) {
         } else {
           block.textContent = `${target.name} · ${labelOf(ev)}`;
         }
-        block.title = `${target.isWall ? t('schedule.target_wall') : target.isGroup ? t('schedule.target_group') : t('schedule.target_device')}: ${target.name}\n${labelOf(ev)}\n${formatRange(minsOf(evStart(ev)), minsOf(evEnd(ev)))}`
+        block.title = `${target.isWall ? t('schedule.target_wall') : target.isGroup ? t('schedule.target_group') : t('schedule.target_device')}: ${target.name}\n${labelOf(ev)}\n${formatRange(minsOf(evStart(ev)), minsOf(evEnd(ev)))}${pinnedZoneOf(ev)}`
           + ((continues || continued) ? `\n${t('schedule.overnight_note')}` : '')
           + `\n${t('schedule.tooltip_priority', { n: ev.priority })}`
           + (corpShadowed.has(ev.id) ? `\n${t('corp.sched.paused')}` : '');
@@ -1043,7 +1050,7 @@ export async function render(container) {
     const pop = openPopover(`
       <h3><span class="sw" style="background:${colorOf(ev)}"></span>${esc(labelOf(ev))}</h3>
       <div class="meta">
-        ${esc(fmtDate(s, { weekday: 'short', month: 'short', day: 'numeric' }))} · ${esc(formatRange(minsOf(s), minsOf(e)))}<br>
+        ${esc(fmtDate(s, { weekday: 'short', month: 'short', day: 'numeric' }))} · ${esc(formatRange(minsOf(s), minsOf(e)) + pinnedZoneOf(ev))}<br>
         ${esc(target.isWall ? t('schedule.target_wall') : target.isGroup ? t('schedule.target_group') : t('schedule.target_device'))}: ${esc(target.name)}<br>
         ${what.map((w) => esc(w) + '<br>').join('')}
         ${esc(recurrenceSentence(ev.recurrence, { startMin: minsOf(new Date(ev.start_time)), endMin: minsOf(new Date(ev.end_time)), until, startDate: new Date(ev.start_time) }))}
@@ -1405,6 +1412,7 @@ export async function render(container) {
 
   function editSchedule(ev) {
     editingId = ev.id;
+    editingPinnedTz = pinnedZoneOf(ev) ? ev.timezone : null;
     // ⚠️ THE DATE OF THE SCHEDULE BEING EDITED. Save rebuilds start_time from this date plus the
     // HH:MM in the form; without it every edit moved the schedule to today. ev.start_time is the
     // SCHEDULE's own anchor, not the clicked occurrence, so editing a rule keeps its start date.
@@ -1434,6 +1442,7 @@ export async function render(container) {
 
   document.getElementById('addScheduleBtn').onclick = () => {
     editingId = null;
+    editingPinnedTz = null;
     // Reset the date on OPEN, not on close: the inline dismissers cannot reach this scope, so a
     // date left over from a cancelled drag would otherwise stamp the next schedule.
     pendingCreateDate = null;

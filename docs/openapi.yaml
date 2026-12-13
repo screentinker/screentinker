@@ -2440,12 +2440,24 @@ components:
           type: string
         start_time:
           type: string
-          description: Wall clock in the schedule's timezone, "YYYY-MM-DDTHH:MM".
+          description: >-
+            Wall clock, "YYYY-MM-DDTHH:MM": the screen's local time, or the schedule's own timezone when
+            timezone_explicit is 1.
         end_time:
           type: string
           description: Same format as start_time.
         timezone:
           type: string
+          description: >-
+            With timezone_explicit 1: the IANA zone start_time and end_time are wall clock in. Otherwise a
+            label only (the target's zone when the schedule was created, else "UTC"): the times follow each
+            screen's own timezone, or the server's clock for a screen with none.
+        timezone_explicit:
+          type: integer
+          enum:
+            - 0
+            - 1
+          description: 1 when a caller sent a timezone other than "UTC", pinning the times to it.
         recurrence:
           type:
             - string
@@ -16514,9 +16526,10 @@ paths:
                   type: string
                   example: 2026-07-28T09:00
                   description: >-
-                    Wall clock in the schedule's timezone, "YYYY-MM-DDTHH:MM". A time sent with Z or an offset
-                    is converted to wall clock in the schedule's timezone; with no zone to convert to it is
-                    refused with 400.
+                    Wall clock, "YYYY-MM-DDTHH:MM": the screen's local time (what the dashboard shows and
+                    sends), or the time in `timezone` when one is sent. A time sent with Z or an offset is
+                    converted to wall clock in `timezone`, else the target's zone; with no zone to convert to
+                    it is refused with 400.
                 end_time:
                   type: string
                   example: 2026-07-28T17:00
@@ -16527,8 +16540,11 @@ paths:
                 timezone:
                   type: string
                   description: >-
-                    IANA zone. Omitted: the target screen's (or group/wall leader's, else the oldest member's,
-                    else the workspace's) zone, else UTC.
+                    IANA zone the times are wall clock in, for every screen of the target whatever its own
+                    zone (stored with timezone_explicit 1). Omitted, empty or "UTC": the times are each
+                    screen's local time (the server's clock for a screen that reports no zone), and the
+                    target screen's (or group/wall leader's, else the oldest member's, else the workspace's)
+                    zone, else "UTC", is stored as a label. An unknown zone is a 400.
                 recurrence:
                   type:
                     - string
@@ -16655,9 +16671,10 @@ paths:
                   type: string
                   example: 2026-07-28T09:00
                   description: >-
-                    Wall clock in the schedule's timezone, "YYYY-MM-DDTHH:MM". A time sent with Z or an offset
-                    is converted to wall clock in the schedule's timezone; with no zone to convert to it is
-                    refused with 400.
+                    Wall clock, "YYYY-MM-DDTHH:MM": the screen's local time (what the dashboard shows and
+                    sends), or the time in `timezone` when one is sent. A time sent with Z or an offset is
+                    converted to wall clock in `timezone`, else the target's zone; with no zone to convert to
+                    it is refused with 400.
                 end_time:
                   type: string
                   example: 2026-07-28T17:00
@@ -16690,8 +16707,12 @@ paths:
                     - 0
                     - 1
                 timezone:
-                  type: string
-                  description: IANA zone.
+                  type:
+                    - string
+                    - 'null'
+                  description: >-
+                    An IANA zone pins the times to it, as on create. null, empty or "UTC" unpins them: they
+                    are the screen's local time again. Not sent: unchanged. An unknown zone is a 400.
       responses:
         '200':
           description: 'Updated schedule; `approval_pending: true` when its generated playlist waits for review.'
