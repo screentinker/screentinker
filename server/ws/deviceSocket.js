@@ -273,6 +273,12 @@ const _insertLayoutPlay = { run: (...a) => db.prepare(`
   VALUES (?, NULL, NULL, NULL, ?, ?, 'layout', (SELECT workspace_id FROM devices WHERE id = ?), ?)
 `).run(...a) };
 const lastLayoutLogAt = new Map();
+// QA pass 6 fresh6-3: layout_end closes the device's open row for that layout step.
+const _closeLayoutPlay = { run: (...a) => db.prepare(`
+  UPDATE play_logs SET ended_at = ?, duration_sec = ? - started_at, completed = 1
+  WHERE id = (SELECT id FROM play_logs WHERE device_id = ? AND trigger_type = 'layout' AND ended_at IS NULL AND layout_id = ?
+              ORDER BY started_at DESC, id DESC LIMIT 1)
+`).run(...a) };
 
 /* Close by rowid — the whole point of remembering it. */
 const _closePlayById = db.prepare(`
@@ -2848,6 +2854,12 @@ const EVENT_APPLIERS = Object.freeze({
             lastLayoutLogAt.set(device_id, nowMs);
             try { _insertLayoutPlay.run(device_id, l.name || 'Layout', Math.floor(nowMs / 1000), device_id, l.id); } catch (_) { /* pre-migration */ }
           }
+        }
+      } else if (event === 'layout_end') {
+        // The campaign step left the screen (QA pass 6 fresh6-3): its layout row gets its duration.
+        if (typeof data.layout_id === 'string' && data.layout_id) {
+          const endSec = Math.floor(eventTimeMs(data, ctx) / 1000);
+          try { _closeLayoutPlay.run(endSec, endSec, device_id, data.layout_id); } catch (_) { /* pre-migration */ }
         }
       } else if (event === 'play_offline') {
         /*
