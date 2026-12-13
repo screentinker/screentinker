@@ -7248,7 +7248,7 @@ export default {
   'exp.stopped': "Stoppet. Det oprindelige element er tilbage på skærmene.",
   'exp.rolled_out': "Færdig. Den vindende version er nu på alle skærme.",
   'exp.rolled_out_note': "{v} blev beholdt og afspilles nu på alle skærme.",
-  'exp.notice.restored_unpublished': "Testen sluttede, mens playlisten havde ikke-udgivne ændringer. Det oprindelige element er tilbage i playlisten; udgiv playlisten for at sætte det på skærmene.",
+  'exp.notice.restored_unpublished': "Testen sluttede, mens playlisten havde ikke-udgivne ændringer. Skærmene viser igen det oprindelige element, og det er tilbage i playlisten; dine ændringer er stadig ikke udgivet.",
   'exp.never': "aldrig",
   'exp.data_title': "Resultatdata",
   'exp.sales_synced': "Salg senest importeret {when}.",

@@ -92,6 +92,7 @@ const EASINGS = Object.freeze({
  */
 const slideFonts = require('./slide-fonts');
 const { FIX_HOUR_CYCLE_JS } = require('./hour-cycle');
+const { SCREEN_LOCALE_JS } = require('./screen-locale');
 const slideVis = require('./slide-visibility');
 const slideTap = require('./slide-tap');
 
@@ -1224,8 +1225,10 @@ const FIT_SCRIPT = `<script>
 })();
 </script>`;
 
+// security-ok(server-html-interp): FIX_HOUR_CYCLE_JS and SCREEN_LOCALE_JS are this repository's own functions' source (lib/hour-cycle.js, lib/screen-locale.js), fixed at load, no request data
 const LIVE_SCRIPT = `<script>
 ${FIX_HOUR_CYCLE_JS}
+${SCREEN_LOCALE_JS}
 (function () {
   var els = document.querySelectorAll('.live');
   if (!els.length) return;
@@ -1283,9 +1286,12 @@ ${FIX_HOUR_CYCLE_JS}
       : h > 0 ? h + u[1] + ' ' + m + u[2] + ' ' + ss + u[3]
       : m + u[2] + ' ' + ss + u[3];
   }
+  var screenLocCache = null;
+  function screenLoc() { return screenLocCache || (screenLocCache = screenLocale()); }
   function text(el, kind, now) {
     if (kind === 'countdown') return span(el, now);
-    var loc = at(el, 'data-loc', '') || undefined;
+    // No locale: the screen's language, not the engine default (lib/screen-locale.js, qa-tv-2).
+    var loc = at(el, 'data-loc', '') || screenLoc();
     var tz = at(el, 'data-tz', '') || stageTz;
     var o = opts(el, kind);
     if (kind === 'clock') o = fixHourCycle(loc, o);   // lib/hour-cycle.js: 12-hour never shows 00:38
@@ -1295,6 +1301,7 @@ ${FIX_HOUR_CYCLE_JS}
       try { return new Intl.DateTimeFormat(loc, o).format(when); } catch (e) { delete o.timeZone; }
     }
     try { return new Intl.DateTimeFormat(loc, o).format(when); } catch (e) {}
+    try { return kind === 'clock' ? when.toLocaleTimeString(loc) : when.toLocaleDateString(loc); } catch (e) {}
     try { return kind === 'clock' ? when.toLocaleTimeString() : when.toLocaleDateString(); } catch (e) {}
     return '';
   }

@@ -40,6 +40,7 @@ let timer = null;
 const polling = new Set();      // feed ids with a poll in flight
 const liveSig = new Map();      // feed id -> signature of its live alert set ('' = none)
 const liveInfo = new Map();     // feed id -> Map(alert key -> summary), for raised/cleared events
+const pendingAt = new Map();    // feed id -> epoch s when its next scheduled alert starts (nextStart)
 let restoring = false;          // start(): re-deriving what was live is not news
 let clock = () => Math.floor(Date.now() / 1000);
 let testFetcher = null;   // in-process tests only (_setFetcher); never set by a request
@@ -171,10 +172,25 @@ function parseEvents(feed) {
   try { const v = JSON.parse(feed.events || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
+/*
+ * When the alert starts, in epoch seconds, or null for "as soon as it is here".
+ *
+ * Only an <effective> later than <sent> is a real schedule. An alert is sent when it is issued, so
+ * a <sent> in the future (with no later <effective>) is the sender's clock running fast, not a
+ * plan: a sender 20 s fast used to have its alert held back, and a push-mode feed was never looked
+ * at again, so it never showed while the hook said "raised" (regression-2).
+ */
+function startOf(a) {
+  const effective = Date.parse((a && a.effective) || '') / 1000;
+  const sent = Date.parse((a && a.sent) || '') / 1000;
+  if (Number.isFinite(effective) && (!Number.isFinite(sent) || effective > sent)) return effective;
+  return null;
+}
+
 function isLive(a, now) {
   if (!a || a.status !== 'Actual' || a.msgType === 'Cancel') return false;
-  const start = Date.parse(a.effective || a.sent || '') / 1000;
-  if (Number.isFinite(start) && start > now) return false;
+  const start = startOf(a);
+  if (start !== null && start > now) return false;
   const sent = Date.parse(a.sent || '') / 1000;
   const end = a.expires ? Date.parse(a.expires) / 1000 : (Number.isFinite(sent) ? sent + DEFAULT_TTL_SEC : NaN);
   if (!Number.isFinite(end)) return false;    // no time at all: nothing says it is current
@@ -210,6 +226,23 @@ function liveAlerts(db, feed, now = clock()) {
     if (isLive(a, now) && matchesFilters(feed, a)) out.push(a);
   }
   return out.sort((x, y) => (SEVERITY_RANK[y.severity] - SEVERITY_RANK[x.severity]) || String(y.sent).localeCompare(String(x.sent)));
+}
+
+/**
+ * The earliest start of an alert on this feed that is not live yet but will be (scheduled, not
+ * expired, passes the filters), or null. tick() looks at the feed again then, so an alert with a
+ * future <effective> goes up on time even on a push-mode feed nobody polls.
+ */
+function nextStart(db, feed, now = clock()) {
+  const rows = db.prepare('SELECT data FROM cap_alerts WHERE feed_id = ? AND in_feed = 1 AND ended = 0').all(feed.id);
+  let next = null;
+  for (const r of rows) {
+    let a; try { a = JSON.parse(r.data); } catch { continue; }
+    if (!a || a.status !== 'Actual' || a.msgType === 'Cancel' || hasExpired(a, now) || !matchesFilters(feed, a)) continue;
+    const start = startOf(a);
+    if (start !== null && start > now && (next === null || start < next)) next = start;
+  }
+  return next;
 }
 
 /* ============================== polling ============================== */
@@ -317,6 +350,8 @@ function refresh(db, feedId, { extraDevices = [], force = false } = {}) {
   const live = feed && feed.enabled ? liveAlerts(db, feed) : [];
   const sig = live.map((a) => `${alertKey(a)}@${a.sent}`).join('\n');
   if (sig) liveSig.set(feedId, sig); else liveSig.delete(feedId);
+  const next = feed && feed.enabled ? nextStart(db, feed) : null;
+  if (next !== null) pendingAt.set(feedId, next); else pendingAt.delete(feedId);
   announce(db, feed, feedId, live);
   if (sig === before && !force) { if (extraDevices.length) pushTo(extraDevices); return false; }
   if (feed) bumpWidget(db, feed);
@@ -464,8 +499,11 @@ function tick(db) {
       pollFeed(db, f).catch((e) => console.warn(`[cap] poll ${f.id} failed: ${e && e.message}`));
     }
   }
-  // Expiry with nobody polling: a live set can shrink on the clock alone.
-  for (const id of [...liveSig.keys()]) { try { refresh(db, id); } catch (_) { /* next tick */ } }
+  // Expiry with nobody polling: a live set can shrink on the clock alone. And it can grow on the
+  // clock alone: a scheduled alert (pendingAt) goes up when its <effective> time comes.
+  const due = new Set(liveSig.keys());
+  for (const [id, at] of pendingAt) if (at <= now) due.add(id);
+  for (const id of due) { try { refresh(db, id); } catch (_) { /* next tick */ } }
 }
 
 function start(ioRef) {
@@ -481,14 +519,14 @@ function start(ioRef) {
 }
 
 function _setClock(fn) { clock = fn || (() => Math.floor(Date.now() / 1000)); }
-function _reset() { liveSig.clear(); liveInfo.clear(); polling.clear(); }
+function _reset() { liveSig.clear(); liveInfo.clear(); pendingAt.clear(); polling.clear(); }
 function _setFetcher(fn) { testFetcher = fn || null; }
 function _setIo(ref) { io = ref || null; }
 
 module.exports = {
   normaliseInput, validateScopes, setScopes, scopesOf, devicesInScope, inScope,
   ensureWidget, liveAlerts, applyPoll, applyPush, endPushed, fetchFeed, pollFeed, refresh, overrideFor, cardItem, describeError,
-  isLive, matchesFilters, start, tick, severityOf, MIN_POLL, MAX_POLL, DEFAULT_POLL,
+  isLive, startOf, nextStart, matchesFilters, start, tick, severityOf, MIN_POLL, MAX_POLL, DEFAULT_POLL,
   now: () => clock(),
   _setClock, _reset, _setFetcher, _setIo,
 };

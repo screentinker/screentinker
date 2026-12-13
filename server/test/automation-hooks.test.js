@@ -584,3 +584,22 @@ test('the rate-limit key for a hook URL never contains its secret', () => {
   assert.equal(canonicalLimitPath(`/api/hooks/in/not-an-id/${secret}`), '/api/hooks/in/:unmatched');
   assert.equal(canonicalLimitPath('/api/hooks/in'), '/api/hooks/in/:unmatched');
 });
+
+test('regression-2: mass notification: a fast sender clock is live at once; a real <effective> later is reported as scheduled', async () => {
+  const h = await mkHook({ name: 'Skewed CAP', kind: 'mass_notification', config: { scopes: [{ scope_kind: 'workspace' }] } });
+  const cap = (id, sent, effective = '') => `<?xml version="1.0"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>${id}</identifier><sender>skew@acme.test</sender><sent>${sent}</sent>
+<status>Actual</status><msgType>Alert</msgType><scope>Public</scope>
+<info><event>Lockdown</event><urgency>Immediate</urgency><severity>Extreme</severity><certainty>Observed</certainty>${effective ? `<effective>${effective}</effective>` : ''}
+<headline>Lockdown in effect</headline><description>Stay in your room.</description></info></alert>`;
+  const fast = await post(h.url, cap('SKEW-1', new Date(Date.now() + 20e3).toISOString()));
+  assert.equal(fast.status, 200, JSON.stringify(fast.body));
+  assert.match(fast.body.result, /raised 1/);
+  assert.doesNotMatch(fast.body.result, /scheduled/);
+  const { isLive } = require('../lib/cap/feeds');
+  const stored = liveAlerts(h.id).map((x) => JSON.parse(x.data)).find((a) => a.identifier === 'SKEW-1');
+  assert.ok(stored && isLive(stored, Math.floor(Date.now() / 1000)), 'live now, not when the sender clock says');
+  const later = await post(h.url, cap('SKEW-2', new Date().toISOString(), new Date(Date.now() + 2 * 3600e3).toISOString()));
+  assert.equal(later.status, 200);
+  assert.match(later.body.result, /1 scheduled to show from /);
+});

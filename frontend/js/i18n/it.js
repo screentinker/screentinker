@@ -3449,7 +3449,7 @@ export default {
   'exp.stopped': 'Interrotto. L\'elemento originale è di nuovo sugli schermi.',
   'exp.rolled_out': 'Fatto. La versione vincente è ora su tutti gli schermi.',
   'exp.rolled_out_note': '{v} è stata tenuta e ora va in onda su tutti gli schermi.',
-  'exp.notice.restored_unpublished': 'Il test è terminato mentre la playlist aveva modifiche non pubblicate. L\'elemento originale è tornato nella playlist; pubblica la playlist per rimetterlo sugli schermi.',
+  'exp.notice.restored_unpublished': "Il test è terminato mentre la playlist aveva modifiche non pubblicate. Gli schermi sono tornati all'elemento originale, che è di nuovo nella playlist; le tue modifiche restano non pubblicate.",
   'exp.never': 'mai',
   'exp.data_title': 'Dati dei risultati',
   'exp.sales_synced': 'Ultima importazione delle vendite {when}.',

@@ -5192,7 +5192,7 @@ export default {
   'exp.stopped': 'Gestopt. Het oorspronkelijke item staat weer op de schermen.',
   'exp.rolled_out': 'Klaar. De winnende versie staat nu op elk scherm.',
   'exp.rolled_out_note': '{v} is gehouden en speelt nu op elk scherm.',
-  'exp.notice.restored_unpublished': 'De test eindigde terwijl de afspeellijst niet-gepubliceerde wijzigingen had. Het oorspronkelijke item staat weer in de afspeellijst; publiceer de afspeellijst om het op de schermen te zetten.',
+  'exp.notice.restored_unpublished': "De test eindigde terwijl de afspeellijst niet-gepubliceerde wijzigingen had. De schermen tonen weer het oorspronkelijke item, en het staat weer in de afspeellijst; je wijzigingen zijn nog steeds niet gepubliceerd.",
   'exp.never': 'nooit',
   'exp.data_title': 'Resultaatgegevens',
   'exp.sales_synced': 'Verkoop voor het laatst geïmporteerd {when}.',

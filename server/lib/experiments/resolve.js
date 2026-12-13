@@ -177,6 +177,56 @@ function restoreRows(exp, winner) {
 }
 
 /**
+ * A stored playlist structure (published_structure, the rows a Discard rebuilds) with every row of
+ * a test that is no longer running replaced by that test's original slot row, put back once where
+ * the slot was. Returns { rows, changed }. `onlyExpId` limits it to one test (finish below).
+ *
+ * ⚠️ Why: a test that ends while its playlist has a draft restores the working rows but cannot
+ * publish them (that would ship the draft). The structure published DURING the test still held its
+ * variant rows, so a later Discard rebuilt them as ordinary items, time blocks and all, with the
+ * control gone and nothing left to ever remove them (regression-1).
+ */
+function restoreEndedInStructure(rows, { onlyExpId = null } = {}) {
+  if (!Array.isArray(rows)) return { rows, changed: false };
+  const expOf = (r) => {
+    if (r && r.experiment_id) return String(r.experiment_id);
+    const pw = r && typeof r.play_when === 'string' ? r.play_when : (r && r.play_when ? JSON.stringify(r.play_when) : '');
+    const m = /"experiment_id":"([^"]+)"/.exec(pw);
+    return m ? m[1] : null;
+  };
+  const ended = new Map();   // exp id -> its row, for the tests in these rows that are not running
+  for (const r of rows) {
+    const id = expOf(r);
+    if (!id || ended.has(id) || (onlyExpId && id !== onlyExpId)) continue;
+    const e = db.prepare('SELECT id, status, original FROM experiments WHERE id = ?').get(id);
+    if (!e || e.status === 'running') continue;
+    let original = null;
+    try { original = JSON.parse(e.original || 'null'); } catch (_) { original = null; }
+    ended.set(id, original);
+  }
+  if (!ended.size) return { rows, changed: false };
+  const out = [];
+  const placed = new Set();
+  for (const r of rows) {
+    const id = expOf(r);
+    if (!id || !ended.has(id)) { out.push(r); continue; }
+    if (placed.has(id)) continue;
+    placed.add(id);
+    const orig = ended.get(id);
+    const it = orig && orig.item;
+    // No record of the slot (a test that never got past start): its rows are simply dropped.
+    if (!it) continue;
+    const row = {};
+    for (const k of ['content_id', 'widget_id', 'child_playlist_id', ...COPY_COLS]) row[k] = it[k] === undefined ? null : it[k];
+    if (!row.play_to_end) delete row.play_to_end;   // only when set, as publish writes it
+    const blocks = Array.isArray(orig.schedules) ? orig.schedules : [];
+    if (blocks.length) row.schedules = blocks;
+    out.push(row);
+  }
+  return { rows: out, changed: true };
+}
+
+/**
  * End a running test. reason: 'stopped' (a person, early), 'ended' (the end date, or End now).
  * A person's action requires a clean playlist; the sweep restores anyway and leaves the publish to
  * whoever is editing, with a notice.
@@ -196,6 +246,22 @@ function finish(exp, reqOrIo, { reason = 'ended', now = core.nowSec(), system = 
     try { publish(exp.playlist_id, reqOrIo, { gated: false }); } catch (e) { console.warn(`[experiments] publish after end failed: ${e && e.message}`); }
   } else {
     db.prepare("UPDATE playlists SET status = 'draft', updated_at = strftime('%s','now') WHERE id = ?").run(exp.playlist_id);
+    /*
+     * The draft stays a draft, but what is PUBLISHED must not stay the test: rewrite the published
+     * structure with the slot put back (restoreEndedInStructure) and republish from that structure,
+     * not from the draft rows. Screens stop alternating the versions at the end date, and a later
+     * Discard rebuilds the original slot, not the variants.
+     */
+    try {
+      const p = db.prepare('SELECT published_structure FROM playlists WHERE id = ?').get(exp.playlist_id);
+      let rows = null;
+      try { rows = p && p.published_structure ? JSON.parse(p.published_structure) : null; } catch (_) { rows = null; }
+      const fixed = restoreEndedInStructure(rows, { onlyExpId: exp.id });
+      if (fixed.changed) {
+        db.prepare('UPDATE playlists SET published_structure = ? WHERE id = ?').run(JSON.stringify(fixed.rows), exp.playlist_id);
+        require('../../routes/playlists').publishPlaylist(exp.playlist_id, reqOrIo, undefined, { fromPublishedStructure: true });
+      }
+    } catch (e) { console.warn(`[experiments] republish of the released rows after end failed: ${e && e.message}`); }
   }
   return core.load(exp.id, exp.workspace_id);
 }
@@ -224,4 +290,4 @@ function rollOut(exp, variantIndex, reqOrIo, { now = core.nowSec() } = {}) {
   return core.load(exp.id, exp.workspace_id);
 }
 
-module.exports = { start, finish, rollOut, restoreRows, schedulesOf, playlistClean };
+module.exports = { start, finish, rollOut, restoreRows, restoreEndedInStructure, schedulesOf, playlistClean };

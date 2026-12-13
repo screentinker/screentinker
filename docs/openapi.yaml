@@ -8231,6 +8231,8 @@ paths:
                   description: >-
                     With a new slug, rewrite the widgets that use the old one, and the slide decks and deck
                     translations whose documents name it (so the next publish or approval keeps the new name).
+                    A translation that was current before the rename stays current (it is not asked for review
+                    again just because the slug changed).
       responses:
         '200':
           description: Updated.
@@ -14484,7 +14486,9 @@ paths:
       summary: Discard draft changes
       description: >-
         Puts the items, playback order, smart rules, background colour and layout back to the published
-        version. Requires scope: write.
+        version. The rows of an A/B test that is no longer running never come back: its original item
+        does (and when the published version still held the test, the result is published to the
+        screens). Requires scope: write.
       x-required-scope: write
       parameters:
         - name: id
@@ -14608,8 +14612,8 @@ paths:
                   minimum: 0
                   maximum: 86400
                   description: >-
-                    Omitted: video content uses its own length (rounded up), anything else 10s. 0 is kept only
-                    for live streams. Over 86400 is a 400.
+                    Whole seconds. Omitted: video content uses its own length (rounded up), anything else 10s.
+                    0 is kept only for live streams. A fraction, a string or over 86400 is a 400.
                 play_to_end:
                   type: boolean
                   description: 'YouTube items only; ignored otherwise. Omitted: on for YouTube.'
@@ -15504,7 +15508,9 @@ paths:
               properties:
                 pairing_code:
                   type: string
-                  description: The code the screen shows.
+                  description: >-
+                    The six digits the screen shows. A JSON integer is taken as its digits. Anything that is
+                    not six digits is refused with 400 and does not count as a failed guess.
                 name:
                   type: string
                   description: 'Display name. Default: the restored name, else "Display N".'
@@ -15523,7 +15529,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Device'
         '400':
-          description: pairing_code missing.
+          description: pairing_code missing or not six digits.
           content:
             application/json:
               schema:
@@ -18107,7 +18113,8 @@ paths:
                         minimum: 0
                         description: >-
                           Unique per wall together with grid_row. Omitted, it is the panel's index in the list
-                          (with grid_row 0), as the canvas editor sends for free-form panels.
+                          on its row when that cell is free, else the first column no other panel in the list
+                          names on that row, so a defaulted panel never collides with an explicit one.
                       grid_row:
                         type: integer
                         minimum: 0

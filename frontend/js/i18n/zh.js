@@ -2975,7 +2975,7 @@ export default {
   'exp.stopped': '已停止。原来的项已回到屏幕上。',
   'exp.rolled_out': '完成。胜出的版本现已在所有屏幕上播放。',
   'exp.rolled_out_note': '已保留 {v}，现在所有屏幕都在播放它。',
-  'exp.notice.restored_unpublished': '测试结束时播放列表有未发布的更改。原来的项已放回播放列表；请发布播放列表，让它回到屏幕上。',
+  'exp.notice.restored_unpublished': "测试结束时播放列表有未发布的更改。屏幕已恢复播放原来的项，它也已放回播放列表；你的更改仍未发布。",
   'exp.never': '从未',
   'exp.data_title': '结果数据',
   'exp.sales_synced': '销售数据最近导入于 {when}。',

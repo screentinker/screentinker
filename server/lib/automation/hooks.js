@@ -564,6 +564,12 @@ function runMassNotification(db, hook, cfg, ctx, parsed) {
       const note = `${over.length} already expired (expires ${over[0].expires}) and not shown`;
       out.outcome = (out.raised || out.cleared) ? `${out.outcome}; ${note}` : `${note}${skipped ? `; ${skipped} not Actual (test/exercise)` : ''}`;
     }
+    // A real schedule (<effective> later than <sent>, lib/cap/feeds.js startOf): stored and shown at
+    // that time, and said so rather than reading as on screen now.
+    const { startOf } = require('../cap/feeds');
+    const later = alerts.filter((a) => a.status === 'Actual' && a.msgType !== 'Cancel' && !over.includes(a)
+      && startOf(a) !== null && startOf(a) * 1000 > now.getTime());
+    if (later.length) out.outcome += `; ${later.length} scheduled to show from ${later[0].effective}`;
     return out;
   }
   if (parsed.format === 'invalid') return { ok: false, status: 400, outcome: parsed.error };

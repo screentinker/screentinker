@@ -75,7 +75,7 @@ test('real IANA zones are accepted', async () => {
   }
 });
 
-test('an absent or empty timezone is still fine (falls back to UTC as before)', async () => {
+test('an absent or empty timezone is still fine (the clock then keeps the panel\'s own time)', async () => {
   assert.equal((await fetch(BASE + '/api/widgets', mk(undefined))).status, 201);
   assert.equal((await fetch(BASE + '/api/widgets', mk(''))).status, 201);
 });
