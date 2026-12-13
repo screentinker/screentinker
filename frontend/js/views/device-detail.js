@@ -3777,8 +3777,8 @@ function setupActions(device) {
         const opt = document.createElement('option');
         opt.value = p.id;
         opt.textContent = p.is_auto_generated
-          ? t('device.playlist_picker.with_auto', { name: p.name, n: p.item_count })
-          : t('device.playlist_picker.with_count', { name: p.name, n: p.item_count });
+          ? tn('device.playlist_picker.with_auto', p.item_count || 0, { name: p.name })
+          : tn('device.playlist_picker.with_count', p.item_count || 0, { name: p.name });
         if (p.id === device.playlist_id) opt.selected = true;
         playlistPicker.appendChild(opt);
       });
@@ -3850,7 +3850,7 @@ function setupActions(device) {
         body: JSON.stringify({ replace: false })
       });
       const data = await res.json();
-      if (res.ok) showToast(t('device.copy.toast', { n: data.copied, device: target.name }), 'success');
+      if (res.ok) showToast(tn('device.copy.toast', data.copied || 0, { device: target.name }), 'success');
       else showToast(data.error, 'error');
     } catch (err) { showToast(err.message, 'error'); }
   });

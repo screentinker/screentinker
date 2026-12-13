@@ -358,7 +358,7 @@ export async function render(container) {
               ${devices.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}${esc(corpMark(corpDevice(d.id)))}</option>`).join('')}
             </select>
             <select id="schedGroupSelect" class="input" style="background:var(--bg-input);display:none">
-              ${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)} (${t('schedule.group_devices_count', { n: g.device_count })})${esc(corpMark(corpGroup(g.id)))}</option>`).join('')}
+              ${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)} (${tn('schedule.group_devices_count', g.device_count || 0)})${esc(corpMark(corpGroup(g.id)))}</option>`).join('')}
             </select>
             <select id="schedWallSelect" class="input" style="background:var(--bg-input);display:none">
               ${walls.map((w) => `<option value="${esc(w.id)}">${esc(w.name)} (${tn('schedule.wall_panels_count', (w.devices || []).length)})</option>`).join('')}
