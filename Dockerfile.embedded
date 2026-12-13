@@ -56,7 +56,15 @@ COPY brightsign/ /app/brightsign/
 # copies live on the /data volume at $DATA_DIR/plugins.
 COPY plugins/ /app/plugins/
 
+# The server runs as `screentinker` (1001:1001), not root: see the same block in Dockerfile, which
+# this mirrors. Chromium (launched with --no-sandbox) runs as that user too.
+RUN groupadd --system --gid 1001 screentinker \
+    && useradd --system --uid 1001 --gid 1001 --create-home --home-dir /home/screentinker --shell /usr/sbin/nologin screentinker \
+    && mkdir -p /data /app/server/data \
+    && chown 1001:1001 /data /app/server/data
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/screentinker-entrypoint.sh
 VOLUME ["/data"]
 EXPOSE 3001
+ENTRYPOINT ["/usr/local/bin/screentinker-entrypoint.sh"]
 CMD ["node", "server.js"]
 
