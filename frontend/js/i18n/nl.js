@@ -2514,6 +2514,7 @@ export default {
     'admin.version': 'Versie',
     'admin.frontend_hash': 'Frontend-hash',
     'admin.download_db_backup': 'Databaseback-up downloaden',
+    'admin.db_backup_note': "Dit is alleen de database. Op zichzelf kan die geen tweestapsaanmelding, in het dashboard opgeslagen geheimen of media terugzetten. Bewaar ook de versleutelingssleutel (certs/.jwt_secret in de datamap, of uw JWT_SECRET) en de map uploads, even privé als dit bestand. scripts/backup.sh bewaart alle drie.",
     'admin.server_status': 'Serverstatus',
     'admin.toast.role_updated': 'Rol bijgewerkt',
     'admin.toast.plan_updated': 'Abonnement bijgewerkt',

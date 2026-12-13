@@ -1342,6 +1342,7 @@ async function loadSystem() {
         <button class="btn btn-secondary btn-sm" id="dbBackupBtn">${t('admin.download_db_backup')}</button>
         <a href="/api/status" target="_blank" class="btn btn-secondary btn-sm" style="text-decoration:none">${t('admin.server_status')}</a>
       </div>
+      <p class="form-hint" id="dbBackupNote" style="margin-top:8px;max-width:72ch">${esc(t('admin.db_backup_note'))}</p>
       <div id="updateResult" style="margin-top:12px"></div>
     `;
 
@@ -1371,6 +1372,8 @@ async function loadSystem() {
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(obj), 10000);
+        // The file is the database only (X-Backup-Contents): say what else a restore needs.
+        showToast(t('admin.db_backup_note'), 'info');
       } catch (err) {
         showToast(err.message, 'error');
       } finally {

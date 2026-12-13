@@ -1453,6 +1453,7 @@ export default {
   'admin.version': 'Version',
   'admin.frontend_hash': 'Frontend-Hash',
   'admin.download_db_backup': 'DB-Backup herunterladen',
+  'admin.db_backup_note': "Dies ist nur die Datenbank. Allein stellt sie weder die Zwei-Faktor-Anmeldung noch im Dashboard gespeicherte Geheimnisse oder Medien wieder her. Bewahren Sie auch den Schlüssel (certs/.jwt_secret im Datenordner oder Ihr JWT_SECRET) und den Ordner uploads auf, ebenso vertraulich wie diese Datei. scripts/backup.sh sichert alle drei.",
   'admin.server_status': 'Serverstatus',
   'admin.toast.role_updated': 'Rolle aktualisiert',
   'admin.toast.plan_updated': 'Plan aktualisiert',

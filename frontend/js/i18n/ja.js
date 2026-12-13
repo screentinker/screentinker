@@ -1839,6 +1839,7 @@ export default {
   'admin.version': "バージョン",
   'admin.frontend_hash': "フロントエンドハッシュ",
   'admin.download_db_backup': "DB バックアップをダウンロード",
+  'admin.db_backup_note': "これはデータベースのみです。これだけでは二要素サインイン、ダッシュボードに保存したシークレット、メディアを復元できません。暗号鍵（データフォルダーの certs/.jwt_secret、または設定した JWT_SECRET）と uploads フォルダーも、このファイルと同じく非公開で保管してください。scripts/backup.sh は 3 つすべてを保管します。",
   'admin.server_status': "サーバーステータス",
   'admin.toast.role_updated': "役割が更新されました",
   'admin.toast.plan_updated': "計画更新",

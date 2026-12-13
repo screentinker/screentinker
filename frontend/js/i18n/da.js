@@ -4107,6 +4107,7 @@ export default {
   'admin.version': "Version",
   'admin.frontend_hash': "Frontend-hash",
   'admin.download_db_backup': "Download databasebackup",
+  'admin.db_backup_note': "Dette er kun databasen. Alene kan den ikke gendanne totrinsgodkendelse, hemmeligheder gemt i dashboardet eller medier. Gem også krypteringsnøglen (certs/.jwt_secret i datamappen, eller din JWT_SECRET) og uploads-mappen, lige så privat som denne fil. scripts/backup.sh gemmer alle tre.",
   'admin.server_status': "Serverstatus",
   'admin.toast.role_updated': "Rollen er opdateret",
   'admin.toast.plan_updated': "Planen er opdateret",

@@ -4491,6 +4491,9 @@ server.listen(listenPort, '0.0.0.0', () => {
       get: (k) => appSettings.get(k, undefined),
       set: (k, v) => appSettings.set(k, v),
       certsDir: config.certsDir,
+      dbPath: config.dbPath,
+      // A known encrypted value: one two-factor secret, decrypted with the running key (QA gaps-9).
+      probe: () => cc.totpProbe(require('./db/database').db, require('./lib/secretbox').decrypt),
     });
     for (const m of sk.messages) console.error(m);
   } catch (e) {

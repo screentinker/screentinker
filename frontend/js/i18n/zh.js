@@ -935,6 +935,7 @@ export default {
   'admin.role.user': '用户', 'admin.role.platform_operator': '平台运营员', 'admin.role.platform_admin': '平台管理员', 'admin.role.admin': '管理员', 'admin.role.superadmin': '超级管理员',
   'admin.remove': '移除', 'admin.owner': '所有者', 'admin.confirm': '确认？', 'admin.total_users': '共 {n} 名用户', 'admin.unlimited': '无限制', 'admin.free': '免费',
   'admin.version': '版本', 'admin.frontend_hash': '前端哈希', 'admin.download_db_backup': '下载数据库备份', 'admin.server_status': '服务器状态',
+  'admin.db_backup_note': "这只是数据库。仅凭它无法恢复双重验证登录、仪表板中保存的密钥或媒体。请同时保存加密密钥（数据文件夹中的 certs/.jwt_secret，或您设置的 JWT_SECRET）和 uploads 文件夹，并像此文件一样妥善保密。scripts/backup.sh 会保存这三项。",
   'admin.toast.role_updated': '角色已更新', 'admin.toast.plan_updated': '方案已更新', 'admin.toast.workspace_updated': '工作区已更新', 'admin.toast.user_removed': '用户已移除',
   'admin.delete_user.title': "删除此用户及其组织？",
   'admin.delete_user.body': "{email} 是以下组织的唯一成员。删除该用户也会永久删除这些组织，以及其中的所有屏幕、播放列表和媒体文件：",

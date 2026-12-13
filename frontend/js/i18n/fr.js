@@ -1845,6 +1845,7 @@ export default {
   'admin.version': "Version",
   'admin.frontend_hash': "Hash du frontend",
   'admin.download_db_backup': "Télécharger la sauvegarde BDD",
+  'admin.db_backup_note': "Ceci n'est que la base de données. Seule, elle ne peut restaurer ni la connexion à deux facteurs, ni les secrets enregistrés dans le tableau de bord, ni les médias. Conservez aussi la clé de chiffrement (certs/.jwt_secret dans le dossier de données, ou votre JWT_SECRET) et le dossier uploads, aussi confidentiels que ce fichier. scripts/backup.sh conserve les trois.",
   'admin.server_status': "État du serveur",
   'admin.toast.role_updated': "Rôle mis à jour",
   'admin.toast.plan_updated': "Plan mis à jour",

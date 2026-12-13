@@ -241,6 +241,13 @@ which is unsigned: a retail Samsung panel needs a partner-signed one at `/data/S
 
 ## 6. Backups
 
+A complete backup is three things, all in the volume: the database (`/data/db/`), the encryption
+key (`/data/certs/.jwt_secret`, or your `JWT_SECRET` if you set one) and the media
+(`/data/uploads/`). Two-factor secrets and every secret saved in the dashboard are encrypted with
+the key: a database restored without it signs everyone out, refuses every two-factor code (only
+recovery codes work) and cannot read those secrets. The dashboard's **Download DB Backup** is the
+database only, on purpose; keep the key and the media as well.
+
 The database is the one thing to back up carefully: copying the file while the server writes to it
 can give a broken copy. Let SQLite make a consistent one:
 
@@ -258,7 +265,23 @@ docker run --rm -v screentinker_st-data:/data:ro -v "$PWD":/out debian:12-slim \
 ```
 
 The volume's full name is `<project>_st-data`, where the project is the compose directory's name
-(`screentinker` for `/opt/screentinker`); `docker volume ls` shows it.
+(`screentinker` for `/opt/screentinker`); `docker volume ls` shows it. The archive holds the key, so
+keep it as private as the key itself.
+
+**Restore** into an empty volume (a new host, or after `docker compose down -v`):
+
+```bash
+docker compose down
+docker run --rm -v screentinker_st-data:/data -v "$PWD":/in debian:12-slim \
+  sh -c 'cd /data && tar xzf /in/st-data-<date>.tgz && rm -f db/remote_display.db-wal db/remote_display.db-shm'
+docker compose up -d
+```
+
+To restore only a database copy taken with `db-tool.js snapshot`, stop the container, put the copy
+back as `/data/db/remote_display.db` (removing its `-wal` and `-shm` files), keep
+`/data/certs/.jwt_secret` from the same server, and start it. If the log shows
+`[secrets] ⚠️ The encryption key does not match this database`, the key is not the one that
+database was used with.
 
 ## 7. Upgrading
 

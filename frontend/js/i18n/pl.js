@@ -4696,6 +4696,7 @@ export default {
   'admin.version': "Wersja",
   'admin.frontend_hash': "Hash frontendu",
   'admin.download_db_backup': "Pobierz kopię zapasową bazy danych",
+  'admin.db_backup_note': "To jest tylko baza danych. Sama nie przywróci logowania dwuskładnikowego, sekretów zapisanych w panelu ani multimediów. Zachowaj też klucz szyfrowania (certs/.jwt_secret w folderze danych lub swój JWT_SECRET) i folder uploads, tak samo prywatnie jak ten plik. scripts/backup.sh zachowuje wszystkie trzy.",
   'admin.server_status': "Stan serwera",
   'admin.toast.role_updated': "Zaktualizowano rolę",
   'admin.toast.plan_updated': "Zaktualizowano plan",

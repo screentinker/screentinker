@@ -86,33 +86,68 @@ function checkValueFor(secret) {
 }
 
 /**
+ * The probe server.js passes to checkSecretKey: one stored two-factor secret, decrypted with the
+ * running key. true / false / null as checkSecretKey documents.
+ */
+function totpProbe(db, decrypt) {
+  const row = db.prepare("SELECT totp_secret_enc AS v FROM users WHERE totp_secret_enc IS NOT NULL AND totp_secret_enc != '' LIMIT 1").get();
+  return row ? decrypt(row.v) !== null : null;
+}
+
+/** What `node scripts/db-tool.js forget-key-check` stores: record the running key at the next boot. */
+const ACCEPT_CURRENT = 'accept-current';
+
+/**
  * Compare the running secret with the one this database was last used with.
  * `get`/`set` read and write app_settings. Returns { status: 'recorded' | 'ok' | 'changed', messages }.
+ *
+ * `probe()` (optional) tries one value this database holds encrypted (a two-factor secret) with the
+ * running key: true when it decrypts, false when it does not, null when there is none. It decides
+ * the case the check value cannot: a database with no check value yet (restored from before this
+ * check existed, or from a backup taken before its first boot with it) under a key it was never
+ * used with. That case was recorded as fine, and every two-factor login then failed one by one
+ * (QA gaps-9). A database the probe says does not match is reported and NOT recorded.
  */
-function checkSecretKey({ secret, get, set, certsDir, envSecret = process.env.JWT_SECRET, readFile = fs.readFileSync }) {
+function checkSecretKey({ secret, get, set, certsDir, envSecret = process.env.JWT_SECRET, readFile = fs.readFileSync, probe = null, dbPath = null }) {
   const current = checkValueFor(secret);
   const stored = get(CHECK_KEY);
-  if (!stored) {
-    try { set(CHECK_KEY, current); } catch { /* read-only replica: nothing to record */ }
+  if (stored === ACCEPT_CURRENT) {
+    // The operator cleared the warning (db-tool forget-key-check): this key is the database's now.
+    try { set(CHECK_KEY, current); } catch { /* read-only replica */ }
     return { status: 'recorded', messages: [] };
   }
-  if (stored === current) return { status: 'ok', messages: [] };
+  if (!stored) {
+    let decrypts = null;
+    try { decrypts = typeof probe === 'function' ? probe() : null; } catch { decrypts = null; }
+    if (decrypts !== false) {
+      try { set(CHECK_KEY, current); } catch { /* read-only replica: nothing to record */ }
+      return { status: 'recorded', messages: [] };
+    }
+  } else if (stored === current) {
+    return { status: 'ok', messages: [] };
+  }
 
   const generated = path.join(certsDir, '.jwt_secret');
   let fileSecret = null;
   try { fileSecret = readFile(generated, 'utf8').trim(); } catch { /* no generated secret on disk */ }
-  const fileIsPrevious = !!fileSecret && checkValueFor(fileSecret) === stored;
+  const fileIsPrevious = !!stored && !!fileSecret && checkValueFor(fileSecret) === stored;
 
+  /*
+   * ⚠️ ONE LINE THAT SAYS WHAT IS BROKEN. The usual way here is a restore: the database came back
+   * but the key file (certs/.jwt_secret) did not, so the server made a new one. Two-factor is named
+   * first because it is the one that locks people out, the platform admin included.
+   */
   const messages = [
-    '[secrets] ⚠️ JWT_SECRET is not the secret this database was last used with. Everyone has been signed out, and secrets saved in the dashboard before the change (integration and storage credentials, AI keys, view-only share links) can no longer be decrypted.',
+    `[secrets] ⚠️ The encryption key does not match this database (JWT_SECRET, or ${path.resolve(generated)} when JWT_SECRET is unset). Until the right key is back: two-factor codes are refused for every account that has two-factor on (only recovery codes work), secrets saved in the dashboard (integration and storage credentials, AI keys, view-only share links) can no longer be decrypted, and everyone has been signed out.`,
   ];
   if (fileIsPrevious && envSecret) {
     messages.push(`[secrets] The previous secret is the one this server generated, in ${path.resolve(generated)}. To go back: remove JWT_SECRET from the server's environment (or set it to that file's contents) and restart.`);
   } else {
-    messages.push('[secrets] If this was not intended, restore the previous JWT_SECRET and restart.');
+    messages.push(`[secrets] If this is a restore: put back the key file from the same backup (certs/.jwt_secret under the data folder) or the previous JWT_SECRET, and restart.`);
   }
-  messages.push(`[secrets] If it was intended, enter those secrets again, then clear this warning: sqlite3 <your database> "DELETE FROM app_settings WHERE key = '${CHECK_KEY}'"`);
+  const tool = path.resolve(__dirname, '..', '..', 'scripts', 'db-tool.js');
+  messages.push(`[secrets] If the new key is intended, enter those secrets again (and have two-factor users sign in with a recovery code and set it up again), then clear this warning with the server's own SQLite (safe while it runs; never the host sqlite3 tool): node ${tool} forget-key-check ${dbPath || '<your database>'}`);
   return { status: 'changed', messages };
 }
 
-module.exports = { parseEnvFile, envFileWarnings, checkValueFor, checkSecretKey, CHECK_KEY };
+module.exports = { parseEnvFile, envFileWarnings, checkValueFor, checkSecretKey, totpProbe, CHECK_KEY, ACCEPT_CURRENT };

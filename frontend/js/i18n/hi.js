@@ -9618,6 +9618,7 @@ export default {
   'admin.version': "संस्करण",
   'admin.frontend_hash': "फ़्रंटएंड हैश",
   'admin.download_db_backup': "DB बैकअप डाउनलोड करें",
+  'admin.db_backup_note': "यह केवल डेटाबेस है। अकेले यह टू-फ़ैक्टर साइन-इन, डैशबोर्ड में सहेजे गए सीक्रेट या मीडिया वापस नहीं ला सकता। एन्क्रिप्शन कुंजी (डेटा फ़ोल्डर में certs/.jwt_secret, या आपका JWT_SECRET) और uploads फ़ोल्डर भी रखें, इस फ़ाइल जितना ही निजी। scripts/backup.sh तीनों को रखता है।",
   'admin.server_status': "सर्वर स्थिति",
   'admin.toast.role_updated': "भूमिका अपडेट हुई",
   'admin.toast.plan_updated': "प्लान अपडेट हुआ",

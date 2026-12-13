@@ -1273,6 +1273,7 @@ export default {
   'admin.version': 'Versione',
   'admin.frontend_hash': 'Hash Frontend',
   'admin.download_db_backup': 'Scarica Backup DB',
+  'admin.db_backup_note': "Questo è solo il database. Da solo non può ripristinare l'accesso a due fattori, i segreti salvati nella dashboard né i contenuti multimediali. Conserva anche la chiave di cifratura (certs/.jwt_secret nella cartella dati, o il tuo JWT_SECRET) e la cartella uploads, riservate quanto questo file. scripts/backup.sh conserva tutti e tre.",
   'admin.server_status': 'Stato del Server',
   'admin.toast.role_updated': 'Ruolo aggiornato',
   'admin.toast.plan_updated': 'Piano aggiornato',

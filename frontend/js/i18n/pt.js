@@ -4259,6 +4259,7 @@ export default {
   'admin.version': 'Versão',
   'admin.frontend_hash': 'Hash do frontend',
   'admin.download_db_backup': 'Baixar backup do BD',
+  'admin.db_backup_note': "Isto é só o banco de dados. Sozinho, ele não restaura o login em duas etapas, os segredos salvos no painel nem as mídias. Guarde também a chave de criptografia (certs/.jwt_secret na pasta de dados, ou seu JWT_SECRET) e a pasta uploads, com a mesma privacidade deste arquivo. scripts/backup.sh guarda os três.",
   'admin.server_status': 'Status do servidor',
   'admin.toast.role_updated': 'Função atualizada',
   'admin.toast.plan_updated': 'Plano atualizado',

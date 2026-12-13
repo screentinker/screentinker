@@ -1182,6 +1182,7 @@ export default {
   'admin.version': 'Versión',
   'admin.frontend_hash': 'Hash del frontend',
   'admin.download_db_backup': 'Descargar respaldo de BD',
+  'admin.db_backup_note': "Esto es solo la base de datos. Por sí sola no puede restaurar el inicio de sesión en dos pasos, los secretos guardados en el panel ni los archivos multimedia. Guarde también la clave de cifrado (certs/.jwt_secret en la carpeta de datos, o su JWT_SECRET) y la carpeta uploads, con la misma privacidad que este archivo. scripts/backup.sh guarda los tres.",
   'admin.server_status': 'Estado del servidor',
   'admin.toast.role_updated': 'Rol actualizado',
   'admin.toast.plan_updated': 'Plan actualizado',

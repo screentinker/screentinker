@@ -5228,6 +5228,7 @@ export default {
   'admin.version': 'Version',
   'admin.frontend_hash': 'Frontend Hash',
   'admin.download_db_backup': 'Download DB Backup',
+  'admin.db_backup_note': "This is the database only. On its own it cannot restore two-factor sign-in, secrets saved in the dashboard or media. Also keep the encryption key (certs/.jwt_secret in the data folder, or your JWT_SECRET) and the uploads folder, as private as this file. scripts/backup.sh keeps all three.",
   'admin.server_status': 'Server Status',
   'admin.toast.role_updated': 'Role updated',
   'admin.toast.plan_updated': 'Plan updated',

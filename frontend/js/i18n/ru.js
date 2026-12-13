@@ -4785,6 +4785,7 @@ export default {
   'admin.version': "Версия",
   'admin.frontend_hash': "Хеш фронтенда",
   'admin.download_db_backup': "Скачать резервную копию БД",
+  'admin.db_backup_note': "Это только база данных. Сама по себе она не восстановит двухфакторный вход, секреты, сохранённые в панели, и медиафайлы. Сохраните также ключ шифрования (certs/.jwt_secret в папке данных или ваш JWT_SECRET) и папку uploads, так же закрыто, как этот файл. scripts/backup.sh сохраняет все три.",
   'admin.server_status': "Состояние сервера",
   'admin.toast.role_updated': "Роль обновлена",
   'admin.toast.plan_updated': "Тариф обновлён",

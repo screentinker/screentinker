@@ -981,6 +981,17 @@ Your database, uploads, and configuration are preserved — only code files are 
 
 ### Backups
 
+A complete backup is **three things**, and the database alone is not one of them:
+
+| What | Where (git checkout; Docker: under `/data`) | Why |
+|------|------|-----|
+| The database | `server/db/remote_display.db` | Everything you configured |
+| The encryption key | `server/certs/.jwt_secret`, or your `JWT_SECRET` if you set one | Two-factor secrets and every secret saved in the dashboard (integration and storage credentials, AI keys, view-only links) are encrypted with it. Without it a restored database signs everyone out, refuses every two-factor code (only recovery codes work, the platform admin's included) and cannot read those secrets. |
+| Uploaded media | `server/uploads/` | The files themselves; the database only names them |
+
+Keep the key file as private as the database (mode `600`, not in a shared folder): anyone holding
+both can decrypt every stored secret.
+
 The SQLite database is at `server/db/remote_display.db` and uploaded content is in
 `server/uploads/`. For a one-off DB copy (safe while the server runs), use the server's own
 SQLite through `scripts/db-tool.js`. It makes the copy with `VACUUM INTO`, pauses the server's WAL
@@ -994,7 +1005,8 @@ node scripts/db-tool.js check /path/to/backup.db integrity                      
 > ⚠️ Do not point the host's `sqlite3` tool at the live database. Versions before 3.51.3 (Ubuntu
 > 24.04 ships 3.45.1) can corrupt a WAL database that the server is writing; that happened twice in
 > production. Platform admins can also download a consistent copy from the admin page
-> (**Download DB Backup**).
+> (**Download DB Backup**). That download is the database only: it does not contain the key or the
+> media, on purpose, so the file alone cannot decrypt anything. Keep the key and `uploads/` as well.
 
 **Recommended: nightly automated backups** via `scripts/backup.sh`. It takes an
 atomic DB snapshot plus a hard-linked, point-in-time copy of your content (durable
@@ -1007,10 +1019,30 @@ retention and an error log. Add a cron entry:
 ```
 
 Override defaults with env vars if your layout differs:
-`SCREENTINKER_DIR` (default `/opt/screentinker`), `BACKUP_DIR`, `DB`, `UPLOADS`,
+`SCREENTINKER_DIR` (default `/opt/screentinker`), `BACKUP_DIR`, `DB`, `UPLOADS`, `CERTS`
+(default `$SCREENTINKER_DIR/server/certs`),
 `DAILY_KEEP` (7), `MONTHLY_KEEP` (12), `DB_KEEP_DAYS` (30). Backups land in
-`$BACKUP_DIR` (`remote_display-<ts>.db`, `content-latest/`, `content-<ts>/`,
-`content-monthly-<YYYYMM>/`) and each run appends to `$BACKUP_DIR/backup.log`.
+`$BACKUP_DIR` (`remote_display-<ts>.db` with its key beside it as `remote_display-<ts>.jwt_secret`,
+`content-latest/`, `content-<ts>/`, `content-monthly-<YYYYMM>/`) and each run appends to
+`$BACKUP_DIR/backup.log`. `$BACKUP_DIR` is created mode `700`, and the key copies are mode `600`.
+If you set `JWT_SECRET` yourself there is no key file to copy: the log says so, and that value must
+be kept with your backups.
+
+**Restore** (to this machine or a new one, same version or newer):
+
+```bash
+sudo systemctl stop screentinker
+cp backups/remote_display-<ts>.db         server/db/remote_display.db
+rm -f server/db/remote_display.db-wal server/db/remote_display.db-shm
+install -m 600 backups/remote_display-<ts>.jwt_secret server/certs/.jwt_secret   # or set the same JWT_SECRET
+rsync -a backups/content-<ts>/ server/uploads/        # or content-latest/ for the newest
+sudo systemctl start screentinker
+```
+
+If the server logs `[secrets] ⚠️ The encryption key does not match this database`, the key is not
+the one the database was used with: two-factor codes and saved secrets will not work until it is.
+Put the right key back and restart. If a new key is what you want, follow the lines after that
+message (it clears with `node scripts/db-tool.js forget-key-check <db>`, never the host `sqlite3`).
 
 ### Admin Recovery
 
