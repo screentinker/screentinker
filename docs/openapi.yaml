@@ -3224,13 +3224,17 @@ components:
               type: number
             unique_content:
               type: integer
+              description: Distinct things played, content files and widgets (each slide of a deck is a widget).
             unique_devices:
               type: integer
             avg_duration_sec:
               type: integer
         by_content:
           type: array
-          description: Top 50 by plays.
+          description: >-
+            Top 50 by plays, one row per content file or per widget (a sign, each slide of a deck). Hours
+            rolled up before widgets joined the rollup key, whose raw plays were already pruned, keep their widgets as one row with
+            both ids null.
           items:
             type: object
             properties:
@@ -3238,6 +3242,11 @@ components:
                 type:
                   - string
                   - 'null'
+              widget_id:
+                type:
+                  - string
+                  - 'null'
+                description: The widget played, when the row is a widget rather than a content file.
               content_name:
                 type:
                   - string
