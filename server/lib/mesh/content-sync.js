@@ -150,13 +150,20 @@ function evaluateManifest(db, edge, manifest, deps = {}) {
       continue;
     }
 
-    const prov = db.prepare(`SELECT local_content_id FROM mesh_content_provenance
-                              WHERE origin_node_id = ? AND origin_content_id = ?`)
-      .get(originNodeId, e.oid);
+    /*
+     * ⚠️ PER WORKSPACE (QA gaps-1). Looked up without the workspace, a copy pushed earlier into
+     * workspace A answered "already held" for a push into B, and B never got a row its playlists
+     * could use. The row must also still BE in that workspace.
+     */
+    const prov = deps.workspaceId
+      ? db.prepare(`SELECT local_content_id, bytes FROM mesh_content_provenance
+                     WHERE origin_node_id = ? AND origin_content_id = ? AND workspace_id = ?`)
+          .get(originNodeId, e.oid, deps.workspaceId)
+      : null;
 
     if (prov) {
-      const row = db.prepare('SELECT id, filepath, byte_digest FROM content WHERE id = ?')
-        .get(prov.local_content_id);
+      const row = db.prepare('SELECT id, filepath, byte_digest FROM content WHERE id = ? AND workspace_id = ?')
+        .get(prov.local_content_id, deps.workspaceId);
       // ⚠️ The row can exist while the bytes do not. Check the disk, not the database.
       const onDisk = row && row.filepath &&
         fs.existsSync(path.join(contentDir, path.basename(row.filepath)));
@@ -164,7 +171,13 @@ function evaluateManifest(db, edge, manifest, deps = {}) {
         have.push({ oid: e.oid, localId: row.id, matched: 'provenance' });
         continue;
       }
-      need.push({ oid: e.oid, why: onDisk ? 'digest-mismatch' : 'bytes-missing', sz: Number(e.sz) || 0 });
+      /*
+       * A replaced file (QA gaps-2) is committed onto the SAME row, so the allowance it needs is the
+       * growth, not the whole file: the old bytes are released as the new ones land.
+       */
+      const sz = Number(e.sz) || 0;
+      const charge = row ? Math.max(0, sz - (Number(prov.bytes) || 0)) : sz;
+      need.push({ oid: e.oid, why: onDisk ? 'digest-mismatch' : 'bytes-missing', sz, charge });
       continue;
     }
 
@@ -194,7 +207,7 @@ function evaluateManifest(db, edge, manifest, deps = {}) {
     need.push({ oid: e.oid, why: 'absent', sz: Number(e.sz) || 0 });
   }
 
-  const bytesNeeded = need.reduce((n, x) => n + (x.sz || 0), 0);
+  const bytesNeeded = need.reduce((n, x) => n + (x.charge ?? x.sz ?? 0), 0);
   return { ok: true, need, have, cannot, bytesNeeded };
 }
 
@@ -337,23 +350,49 @@ async function commitStagedAsset(db, edge, entry, stagedPath, deps) {
    * would restart playback on every platform for bytes that never changed, which is the exact
    * failure (#234) the content-addressed naming was chosen to avoid.
    */
-  const existing = db.prepare(
-    'SELECT id FROM content WHERE filepath = ? AND workspace_id = ? LIMIT 1',
+  /*
+   * ⚠️ A RE-PUSH AFTER THE HUB REPLACED THE FILE UPDATES THE ROW IT ALREADY MADE (QA gaps-2).
+   *
+   * The lookup below is by filename, and a replaced file has a new digest and so a new name, so it
+   * found nothing and INSERTed a second row: playlist items kept the old id (the screen kept the old
+   * picture), the library showed the file twice, and the provenance moved to the new row, so
+   * deleting the old one refunded nothing. The row this hub item already has in this workspace is
+   * repointed at the new bytes instead (same content.id, so the playlist follows), its updated_at
+   * moves (the player's content rev, so screens refetch), only the size difference is charged, and
+   * the old file goes if nothing else names it.
+   */
+  const prov = db.prepare(`SELECT local_content_id, bytes FROM mesh_content_provenance
+                            WHERE origin_node_id = ? AND origin_content_id = ? AND workspace_id = ?`)
+    .get(edge.peer_node_id, entry.oid, workspaceId || '');
+  const provRow = prov
+    ? db.prepare('SELECT id, filepath FROM content WHERE id = ? AND workspace_id = ?').get(prov.local_content_id, workspaceId)
+    : null;
+  const existing = provRow || db.prepare(
+    'SELECT id, filepath FROM content WHERE filepath = ? AND workspace_id = ? LIMIT 1',
   ).get(finalName, workspaceId);
 
   const localId = existing ? existing.id : crypto.randomUUID();
+  const oldFilepath = existing && existing.filepath !== finalName ? existing.filepath : null;
   // Only bytes we actually added to this workspace are charged. A re-push that resolved to a file
-  // already here has cost the operator nothing and must not spend their allowance again.
-  const charge = existing ? 0 : stat.size;
+  // already here has cost the operator nothing and must not spend their allowance again; a
+  // replaced file costs (or refunds) the difference from what its provenance was charged.
+  const provBytes = prov ? (Number(prov.bytes) || 0) : 0;
+  const charge = provRow ? stat.size - provBytes : (existing ? 0 : stat.size);
+  const recordedBytes = provRow ? stat.size : (existing ? provBytes : stat.size);
 
   const commit = db.transaction(() => {
     if (existing) {
-      db.prepare(`UPDATE content SET mime_type = ?, file_size = ?, byte_digest = ?,
+      db.prepare(`UPDATE content SET filepath = ?, mime_type = ?, file_size = ?, byte_digest = ?,
                                      duration_sec = COALESCE(?, duration_sec),
                                      width = COALESCE(?, width), height = COALESCE(?, height),
                                      updated_at = ?
                    WHERE id = ?`)
-        .run(mime, stat.size, digest, entry.dur ?? null, entry.w ?? null, entry.h ?? null, ts, localId);
+        .run(finalName, mime, stat.size, digest, entry.dur ?? null, entry.w ?? null, entry.h ?? null,
+             // A strictly later rev even when two pushes land in the same second.
+             oldFilepath ? Math.max(ts, (db.prepare('SELECT updated_at FROM content WHERE id = ?').get(localId).updated_at || 0) + 1) : ts,
+             localId);
+      // New bytes are local until settleSoon places them; a bucket copy of the old ones is not them.
+      if (oldFilepath) db.prepare('UPDATE content SET storage_profile_id = NULL, object_key = NULL WHERE id = ?').run(localId);
     } else {
       db.prepare(`INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type,
                                        file_size, byte_digest, duration_sec, width, height,
@@ -378,22 +417,31 @@ async function commitStagedAsset(db, edge, entry, stagedPath, deps) {
 
     db.prepare(`INSERT INTO mesh_content_provenance
                   (origin_node_id, origin_content_id, local_content_id, edge_id, bytes,
-                   first_seen_at, last_seen_at, relayable)
-                VALUES (?,?,?,?,?,?,?,?)
-                ON CONFLICT(origin_node_id, origin_content_id) DO UPDATE SET
+                   first_seen_at, last_seen_at, relayable, workspace_id)
+                VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(origin_node_id, origin_content_id, workspace_id) DO UPDATE SET
                   local_content_id = excluded.local_content_id,
+                  bytes            = excluded.bytes,
                   last_seen_at     = excluded.last_seen_at,
                   relayable        = excluded.relayable`)
-      .run(edge.peer_node_id, entry.oid, localId, edge.id, stat.size, ts, ts, relayable);
+      .run(edge.peer_node_id, entry.oid, localId, edge.id, recordedBytes, ts, ts, relayable, workspaceId || '');
 
     // The allowance is spent here, in the same transaction as the row that spent it. Accounting
     // that happens separately is accounting that drifts.
     if (charge) {
-      db.prepare('UPDATE mesh_edges SET write_bytes_used = COALESCE(write_bytes_used,0) + ? WHERE id = ?')
+      db.prepare('UPDATE mesh_edges SET write_bytes_used = MAX(0, COALESCE(write_bytes_used,0) + ?) WHERE id = ?')
         .run(charge, edge.id);
     }
   });
   commit();
+  if (oldFilepath) {
+    // The previous bytes, unless another row still names them (lib/content-files refcounts).
+    try { require('../content-files').unlinkIfUnreferenced(oldFilepath, localId, 'filepath'); } catch (_) { /* best effort */ }
+    // Screens playing it get a fresh payload now: the row's rev and filepath changed.
+    try {
+      if (_io) require('../content-replace').pushDevices(_io, require('../devices-playing').devicesPlayingContent(localId));
+    } catch (_) { /* their next payload has it */ }
+  }
   // Received bytes land on local disk (the transfer protocol stages them there); a workspace that
   // writes to a bucket gets them moved there, the same as an upload (lib/storage).
   try { require('../storage/locations').settleSoon(localId, { kinds: ['asset'] }); } catch (_) { /* stays local */ }
@@ -402,4 +450,8 @@ async function commitStagedAsset(db, edge, entry, stagedPath, deps) {
   return { ok: true, localId, filepath: finalName, digest, bytes: stat.size, reusedRow: !!existing };
 }
 
-module.exports = { evaluateManifest, admitTransfer, commitStagedAsset, MAX_MANIFEST_ENTRIES };
+// socket.io server, for pushing a re-pushed file to the screens playing it (server.js sets it).
+let _io = null;
+function setIo(io) { _io = io || null; }
+
+module.exports = { evaluateManifest, admitTransfer, commitStagedAsset, MAX_MANIFEST_ENTRIES, setIo };

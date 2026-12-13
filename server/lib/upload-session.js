@@ -66,6 +66,25 @@ const CHUNK_SIZE = 1024 * 1024;
  */
 const MAX_CHUNK_BYTES = 8 * 1024 * 1024;
 
+/**
+ * The chunk size one session is told to use, from its declared size.
+ *
+ * ⚠️ A BIG FILE ON A FAST LINK USED TO RUN INTO THE CHUNK LIMITER (QA gaps-7). At a fixed 1 MiB a
+ * 2.2 GB upload is ~2100 PATCHes, and on a LAN they all arrive inside a minute: past the per-IP
+ * session budget, so the upload died with 429 at about 1.2 GB. Larger files get larger chunks, which
+ * keeps the request count per minute inside the budget on gigabit (4 MiB at ~117 MB/s is ~1750/min)
+ * while a small or medium file keeps the 1 MiB chunk the slow-link reasoning above is about. A 4 MiB
+ * chunk still needs only ~0.27 Mbps to fit the 125 s ceiling, and a link that slow takes hours on
+ * a file this size whatever the chunk. Derived from declared_size, so a resume (GET /uploads/:id)
+ * gets the same answer as the create without storing anything. Never above MAX_CHUNK_BYTES.
+ */
+function chunkSizeFor(declaredSize) {
+  const n = Number(declaredSize) || 0;
+  if (n >= 512 * 1024 * 1024) return Math.min(4 * CHUNK_SIZE, MAX_CHUNK_BYTES);
+  if (n >= 64 * 1024 * 1024) return Math.min(2 * CHUNK_SIZE, MAX_CHUNK_BYTES);
+  return CHUNK_SIZE;
+}
+
 /** Sessions idle this long are collectable. Long enough that a stalled-but-alive client recovers. */
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -274,7 +293,7 @@ function startSweep(intervalMs = 60 * 60 * 1000) {
 function stopSweep() { if (_sweepTimer) { clearInterval(_sweepTimer); _sweepTimer = null; } }
 
 module.exports = {
-  CHUNK_SIZE, MAX_CHUNK_BYTES, SESSION_TTL_MS,
+  CHUNK_SIZE, MAX_CHUNK_BYTES, SESSION_TTL_MS, chunkSizeFor,
   create, get, append, offsetOf, isComplete, stageForIngest, discard, forget,
   sweep, startSweep, stopSweep, incomingDir, partPath, reservedBytes,
 };

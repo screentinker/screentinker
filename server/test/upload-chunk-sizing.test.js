@@ -62,7 +62,7 @@ test('a big file on a fast link stays inside the session rate budget', () => {
   // 500 MB is an ordinary video. On a fast uplink its chunks all arrive inside one minute, so the
   // per-minute budget for session traffic has to cover them.
   const chunks = Math.ceil((500 * MiB) / uploadSession.CHUNK_SIZE);
-  const SESSION_BUDGET_PER_MIN = 1200;   // server.js uploadSessionLimiter
+  const SESSION_BUDGET_PER_MIN = require('../config').rateLimitUploadChunks;   // server.js uploadSessionLimiter
   const GENERAL_BUDGET_PER_MIN = 30;     // server.js contentLimiter
   assert.ok(chunks > GENERAL_BUDGET_PER_MIN,
     'if this ever stops being true the dedicated budget is no longer load-bearing and can go');

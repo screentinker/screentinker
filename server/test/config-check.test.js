@@ -93,7 +93,10 @@ test('⚠️ JWT_SECRET set over a generated secret: warns, and names the genera
   assert.match(all, /can no longer be decrypted/);
   assert.match(all, /\/data\/certs\/\.jwt_secret/);
   assert.match(all, /remove JWT_SECRET from the server's environment/);
-  assert.match(all, /DELETE FROM app_settings WHERE key = 'secretbox_check'/);
+  assert.match(all, /scripts\/db-tool\.js forget-key-check/, 'the safe way to clear it, the server\'s own SQLite');
+  assert.doesNotMatch(all, /sqlite3 </, 'never the host sqlite3 tool on a live database');
+  assert.match(r.messages[0], /does not match this database/);
+  assert.match(r.messages[0], /two-factor/, 'the one line says what it breaks, 2FA first');
   assert.doesNotMatch(all, /generated-123|from-dotenv/, 'secrets are never logged');
   assert.equal(s.m.get(cc.CHECK_KEY), cc.checkValueFor('generated-123'), 'keeps warning until resolved');
 });
@@ -103,8 +106,49 @@ test('a changed secret with no generated file to go back to says to restore the 
   cc.checkSecretKey({ secret: 'old', ...s, certsDir: '/c', envSecret: 'old', readFile: files({}) });
   const r = cc.checkSecretKey({ secret: 'new', ...s, certsDir: '/c', envSecret: 'new', readFile: files({}) });
   assert.equal(r.status, 'changed');
-  assert.match(r.messages.join('\n'), /restore the previous JWT_SECRET/);
-  assert.doesNotMatch(r.messages.join('\n'), /\.jwt_secret/);
+  assert.match(r.messages.join('\n'), /previous JWT_SECRET/);
+  assert.doesNotMatch(r.messages.join('\n'), /remove JWT_SECRET from the server's environment/);
+});
+
+test('gaps-9: a restored database with no check value under the wrong key is caught by a value that no longer decrypts', () => {
+  const s = store();
+  const r = cc.checkSecretKey({ secret: 'new-key', ...s, certsDir: '/c', envSecret: undefined, readFile: files({}), probe: () => false, dbPath: '/data/db/remote_display.db' });
+  assert.equal(r.status, 'changed');
+  assert.match(r.messages[0], /does not match this database/);
+  assert.match(r.messages[0], /two-factor codes are refused/);
+  assert.match(r.messages.join('\n'), /forget-key-check \/data\/db\/remote_display\.db/);
+  assert.equal(s.m.get(cc.CHECK_KEY), undefined, 'not recorded: the warning comes back until it is resolved');
+  // A value that decrypts, or none at all, is the old behaviour: record the key.
+  assert.equal(cc.checkSecretKey({ secret: 'k', ...store(), certsDir: '/c', readFile: files({}), probe: () => true }).status, 'recorded');
+  assert.equal(cc.checkSecretKey({ secret: 'k', ...store(), certsDir: '/c', readFile: files({}), probe: () => null }).status, 'recorded');
+});
+
+test('gaps-9: forget-key-check makes the next boot record the running key', () => {
+  const s = store();
+  cc.checkSecretKey({ secret: 'old', ...s, certsDir: '/c', readFile: files({}) });
+  s.set(cc.CHECK_KEY, cc.ACCEPT_CURRENT);
+  const r = cc.checkSecretKey({ secret: 'new', ...s, certsDir: '/c', readFile: files({}), probe: () => false });
+  assert.equal(r.status, 'recorded');
+  assert.equal(s.m.get(cc.CHECK_KEY), cc.checkValueFor('new'));
+  assert.equal(cc.checkSecretKey({ secret: 'new', ...s, certsDir: '/c', readFile: files({}) }).status, 'ok');
+});
+
+test('gaps-9: db-tool forget-key-check writes the accept marker through the server\'s SQLite', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-fkc-'));
+  try {
+    const dbFile = path.join(dir, 'x.db');
+    const { Database } = require('../db/sqlite-driver');
+    const d = new Database(dbFile);
+    d.exec('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)');
+    d.prepare("INSERT INTO app_settings VALUES ('secretbox_check', 'abc', 0)").run();
+    d.close();
+    const r = spawnSync(process.execPath, [path.join(SERVER, '..', 'scripts', 'db-tool.js'), 'forget-key-check', dbFile], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stdout.trim(), 'ok');
+    const d2 = new Database(dbFile, { readonly: true });
+    assert.equal(d2.prepare("SELECT value FROM app_settings WHERE key = 'secretbox_check'").get().value, cc.ACCEPT_CURRENT);
+    d2.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the check value matches the key lib/secretbox.js derives', () => {
@@ -133,5 +177,32 @@ test('⚠️ a real boot: a changed JWT_SECRET is reported against the generated
     const changed = last(boot({ JWT_SECRET: 'set-later-by-a-dotenv' }));
     assert.equal(changed.status, 'changed');
     assert.match(changed.messages.join('\n'), new RegExp(path.join(root, 'certs', '.jwt_secret').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('gaps-9: a real restore, key file lost: the next boot names the mismatch from a two-factor secret', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-cfgrestore-'));
+  try {
+    const run = (env, code) => spawnSync(process.execPath, ['-e', code], { cwd: SERVER, encoding: 'utf8', timeout: 120000, env: { ...process.env, DATA_DIR: root, NODE_ENV: 'test', ...env } });
+    // Server A: a 2FA user, and a database with no check value (as one restored from an older backup).
+    const a = run({ JWT_SECRET: 'key-of-server-a-'.repeat(3) }, `
+      const { db } = require('./db/database');
+      db.prepare("INSERT INTO users (id, email, name, totp_secret_enc, totp_enabled) VALUES ('u', 'u@e', 'u', ?, 1)").run(require('./lib/secretbox').encrypt('JBSWY3DPEHPK3PXP'));
+      db.prepare("DELETE FROM app_settings WHERE key = 'secretbox_check'").run();
+    `);
+    assert.equal(a.status, 0, a.stderr);
+    // Server B: same database, a different key.
+    const b = run({ JWT_SECRET: 'key-of-server-b-'.repeat(3) }, `
+      const config = require('./config');
+      const cc = require('./lib/config-check');
+      const appSettings = require('./lib/app-settings');
+      const r = cc.checkSecretKey({ secret: config.jwtSecret, get: (k) => appSettings.get(k, undefined), set: (k, v) => appSettings.set(k, v), certsDir: config.certsDir, dbPath: config.dbPath,
+        probe: () => cc.totpProbe(require('./db/database').db, require('./lib/secretbox').decrypt) });
+      console.log(JSON.stringify(r));
+    `);
+    assert.equal(b.status, 0, b.stderr);
+    const r = JSON.parse(b.stdout.trim().split('\n').pop());
+    assert.equal(r.status, 'changed');
+    assert.match(r.messages[0], /does not match this database/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

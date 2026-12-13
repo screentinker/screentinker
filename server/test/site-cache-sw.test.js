@@ -55,6 +55,7 @@ function load({ box = 'ok' } = {}) {
       log.boxAuth.push(h.Authorization || (typeof h.get === 'function' ? h.get('Authorization') : null));
       if (box === 'down') throw new TypeError('Failed to fetch');
       if (box === '404') return new Response('{}', { status: 404 });
+      if (box === 'origin') return new Response('{}', { status: 404, headers: { 'X-ST-Cache': 'origin' } });
       if (box === 'warming-then-ok' && warmLeft-- > 0) return new Response('{}', { status: 503, headers: { 'Retry-After': '2' } });
       const bytes = box === 'lie' ? Buffer.from(BODY).fill(7, 0, 10) : BODY;
       return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
@@ -132,6 +133,17 @@ test('a box still downloading is waited for, so the site makes one WAN download'
   await env.sandbox.ensureCached(ASSET);
   assert.equal(env.log.box, 2, 'asked, waited, asked again');
   assert.equal(env.log.origin, 0);
+  assert.deepEqual(await stored(env), BODY);
+});
+
+test('gaps-5: a box that will not hold the file (404 X-ST-Cache: origin) sends the player to the origin at once', async () => {
+  const env = load({ box: 'origin' });
+  env.post({ type: 'st-site-cache', config: config() });
+  const t0 = Date.now();
+  await env.sandbox.ensureCached(ASSET);
+  assert.ok(Date.now() - t0 < 5000, 'no 12 s re-ask and no warming wait');
+  assert.equal(env.log.box, 1, 'asked once');
+  assert.ok(env.log.origin >= 1);
   assert.deepEqual(await stored(env), BODY);
 });
 

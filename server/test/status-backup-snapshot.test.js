@@ -19,6 +19,7 @@ const { freePort } = require('./helpers/free-port');
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'st-backup-snap-'));
 const DB_DIR = path.join(DATA_DIR, 'db');
 let proc, BASE, TOKEN;
+const SECRET = 'backup-snapshot-' + crypto.randomBytes(8).toString('hex');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 before(async () => {
@@ -28,7 +29,7 @@ before(async () => {
   proc = spawn('node', ['server.js'], {
     cwd: path.join(__dirname, '..'),
     env: { ...process.env, DATA_DIR, PORT: String(port), SELF_HOSTED: 'true', NODE_ENV: 'test', ST_SKIP_DEP_PREFLIGHT: '1',
-      JWT_SECRET: 'backup-snapshot-' + crypto.randomBytes(8).toString('hex') },
+      JWT_SECRET: SECRET },
     stdio: ['ignore', fd, fd],
   });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(BASE + '/api/status')).ok) break; } catch { /* */ } await sleep(250); }
@@ -50,8 +51,13 @@ test('a row committed just before the download is in the backup', async () => {
 
   const res = await fetch(BASE + '/api/status/backup', { headers: { Authorization: 'Bearer ' + TOKEN } });
   assert.equal(res.status, 200);
+  // gaps-9: the database only, and the response says what else a restore needs.
+  assert.equal(res.headers.get('x-backup-contents'), 'database-only');
+  assert.match(res.headers.get('x-backup-note') || '', /two-factor.*certs\/\.jwt_secret.*uploads/);
   const file = path.join(DATA_DIR, 'downloaded.db');
-  fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+  const bytes = Buffer.from(await res.arrayBuffer());
+  assert.equal(bytes.includes(Buffer.from(SECRET)), false, 'the key is never in the download');
+  fs.writeFileSync(file, bytes);
   const bk = new Database(file, { readonly: true });
   try {
     assert.equal(bk.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');

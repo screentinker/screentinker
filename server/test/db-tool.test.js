@@ -144,6 +144,39 @@ test('backup.sh snapshots through db-tool on a host with no sqlite3 tool at all'
   } finally { db.close(); fs.rmSync(d, { recursive: true, force: true }); }
 });
 
+test('gaps-9: backup.sh keeps the encryption key beside each database copy, private', () => {
+  const d = tmp();
+  const { file, db } = liveDb(d, 5);
+  try {
+    const uploads = path.join(d, 'uploads'); fs.mkdirSync(uploads);
+    const certs = path.join(d, 'certs'); fs.mkdirSync(certs);
+    fs.writeFileSync(path.join(certs, '.jwt_secret'), 'k'.repeat(128), { mode: 0o600 });
+    const backups = path.join(d, 'backups');
+    const run = (extra) => spawnSync('bash', [path.join(ROOT, 'scripts', 'backup.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: d, SCREENTINKER_DIR: ROOT, DB: file, UPLOADS: uploads, BACKUP_DIR: backups, CERTS: certs, ...extra },
+    });
+    const r = run({});
+    const log = fs.readFileSync(path.join(backups, 'backup.log'), 'utf8');
+    assert.equal(r.status, 0, r.stdout + r.stderr + log);
+    assert.match(log, /key backup ok: remote_display-.*\.jwt_secret/);
+    const key = fs.readdirSync(backups).find((n) => /^remote_display-.*\.jwt_secret$/.test(n));
+    assert.ok(key, log);
+    const db1 = fs.readdirSync(backups).find((n) => /^remote_display-.*\.db$/.test(n));
+    assert.equal(key.replace(/\.jwt_secret$/, ''), db1.replace(/\.db$/, ''), 'paired by timestamp with its database copy');
+    assert.equal(fs.readFileSync(path.join(backups, key), 'utf8'), 'k'.repeat(128));
+    assert.equal(fs.statSync(path.join(backups, key)).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(backups).mode & 0o077, 0, 'the backup folder is not readable by others');
+
+    // A server that takes its key from JWT_SECRET: nothing to copy, and the log says what to keep.
+    fs.rmSync(backups, { recursive: true, force: true });
+    const r2 = run({ CERTS: path.join(d, 'no-certs') });
+    const log2 = fs.readFileSync(path.join(backups, 'backup.log'), 'utf8');
+    assert.equal(r2.status, 0, log2);
+    assert.match(log2, /WARN: no .*\.jwt_secret - this server takes its key from JWT_SECRET/);
+  } finally { db.close(); fs.rmSync(d, { recursive: true, force: true }); }
+});
+
 test('the backup, upgrade and updater scripts prefer db-tool over the host sqlite3', () => {
   const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
   const backup = read('scripts/backup.sh');

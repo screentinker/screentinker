@@ -239,6 +239,8 @@ router.get('/backup', (req, res) => {
  * goes away, and on the next backup if this process died in between.
  */
 const SNAPSHOT_PREFIX = '.backup-download-';
+const BACKUP_NOTE = 'Database only. It cannot restore two-factor sign-in, secrets saved in the dashboard or media on its own: '
+  + 'also keep the encryption key (certs/.jwt_secret in the data folder, or your JWT_SECRET) and the uploads folder. See README, Backups.';
 const DB_TOOL = path.join(__dirname, '..', '..', 'scripts', 'db-tool.js');
 
 function sendDbSnapshot(req, res, dbPath) {
@@ -265,6 +267,14 @@ function sendDbSnapshot(req, res, dbPath) {
       console.error(`[backup] database snapshot failed: ${String((err && err.message) || stdout).split('\n')[0]}`);
       return res.status(500).json({ error: 'Could not make a consistent copy of the database. The server log has the reason.' });
     }
+    /*
+     * ⚠️ THE DATABASE ONLY, AND THE RESPONSE SAYS SO (QA gaps-9). The encryption key is left out on
+     * purpose: a file that held both could decrypt every stored secret for whoever has it. But a
+     * restore from this file alone locks out every two-factor user and loses every saved secret,
+     * so the download names what else to keep (the admin page shows the same note).
+     */
+    res.set('X-Backup-Contents', 'database-only');
+    res.set('X-Backup-Note', BACKUP_NOTE);
     // dotfiles: 'allow', because the temporary copy is a dotfile on purpose (see above).
     res.download(tmp, `remotedisplay-backup-${new Date().toISOString().split('T')[0]}.db`, { dotfiles: 'allow' }, (e) => {
       cleanup();

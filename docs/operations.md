@@ -507,7 +507,18 @@ an identity provider and that provider later fails, the login page cannot help y
 
 **Backups are only real once restored.** A snapshot that has never been restored is a hypothesis.
 Periodically restore the newest one into a throwaway instance and confirm it boots and serves
-`/api/status`.
+`/api/status`, that an account with two-factor can sign in with a code, and that media plays.
+
+**A complete backup is the database, the encryption key and the media.** The key is
+`certs/.jwt_secret` under the data folder (`server/certs/` in a git checkout, `/data/certs/` in
+Docker), or `JWT_SECRET` when you set one; the media is `uploads/`. The dashboard's **Download DB
+Backup** is the database only, deliberately: a file that also held the key could decrypt every
+stored secret. `scripts/backup.sh` copies all three (the key as `remote_display-<ts>.jwt_secret`
+beside each database copy). Restoring a database without its key signs everyone out, refuses every
+two-factor code (only recovery codes work, the platform admin's included) and loses every secret
+saved in the dashboard; the server says so at boot with one line, `[secrets] ⚠️ The encryption key
+does not match this database`. Put the key back and restart; the README's
+[Backups](../README.md#backups) section has the restore commands.
 
 **`curl … | sudo bash` answers the installer's questions for you.** The pipe *is* stdin, and bash
 has consumed it before any prompt runs — so every question gets an instant end-of-input and the
