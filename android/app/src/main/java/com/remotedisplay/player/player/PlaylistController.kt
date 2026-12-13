@@ -68,7 +68,9 @@ data class PlaylistItem(
     // feat/transition-engine: the resolved GL transition this item plays INTO (null = hard cut).
     val transition: TransitionSpec? = null,
     // An emergency alert card: a change to the set of these is applied at once (see Interrupt).
-    val interrupt: Boolean = false
+    val interrupt: Boolean = false,
+    // What proof of play records it as (PlayName): a widget's filename is null (QA devices-p6-4).
+    val playName: String = filename
 ) {
     /*
      * ⚠️  WHICH ITEM THIS IS, FOR CONTINUITY — AND IT IS NOT contentId.
@@ -503,7 +505,8 @@ class PlaylistController(
                     assignmentId = obj.optInt("id", 0),
                     // Tolerant: widget assignments have no content_id (getString threw).
                     contentId = if (obj.isNull("content_id")) "" else obj.optString("content_id", ""),
-                    filename = obj.optString("filename", "unknown"),
+                    // isNull first: optString returns the STRING "null" for a JSON null (every widget).
+                    filename = PlayName.str(obj, "filename", "unknown"),
                     mimeType = obj.optString("mime_type", "video/mp4"),
                     filepath = obj.optString("filepath", ""),
                     durationSec = obj.optInt("duration_sec", 10),
@@ -541,7 +544,8 @@ class PlaylistController(
                     imageAsVideoRevision = obj.optLong("image_as_video_revision", 0L),
                     transition = Transitions.parse(obj.optJSONObject("transition")),
                     slideAudio = parseSlideAudio(obj.optJSONObject("audio")),
-                    interrupt = obj.optBoolean("interrupt", false)
+                    interrupt = obj.optBoolean("interrupt", false),
+                    playName = PlayName.of(obj)
                 )
             )
         }
@@ -985,11 +989,10 @@ class PlaylistController(
              * content that never rendered a frame. See PlayEnd.
              */
             val completed = PlayEnd.completed(advancingAfterFault)
-            loggedItem?.let { prev -> if (prev !== item && prev.logPlay) onPlayLog?.invoke("play_end", prev, completed) }
             // Cleared whether or not anything was emitted: a fault that advances onto an item with
             // logPlay off must not leave the flag armed for the next healthy advance.
             advancingAfterFault = false
-            if (item.logPlay) onPlayLog?.invoke("play_start", item, false)
+            for ((event, it) in PlayLogStep.events(loggedItem, item)) onPlayLog?.invoke(event, it, if (event == "play_end") completed else false)
             loggedItem = if (item.logPlay) item else null
         }
 

@@ -209,6 +209,27 @@ function stQueueChime(reg, data) {
 var HOLD_MIME = 'application/x-st-hold';
 function stIsHold(it) { return !!(it && it.mime_type === HOLD_MIME); }
 function stHoldMode(it) { return it && it.remote_url === 'hold://freeze' ? 'freeze' : 'blank'; }
+/*
+ * The name a play is recorded under (play_start content_name), QA devices-p6-4. _logPlay sent
+ * item.filename || 'Unknown', and every widget (an emergency alert card included) has a null filename,
+ * so Reports listed it as "Unknown". The native Pi player's rule (logic/display_name.py, #1227): the
+ * filename, else widget_name, name or title; an alert card reads "Emergency alert: <name>" (or just
+ * "Emergency alert"); else the widget type or MIME type, else "content"; never a stream address.
+ */
+function stPlayName(it) {
+  if (!it) return '';
+  var keys = ['filename', 'widget_name', 'name', 'title'], name = '';
+  function usable(v) {
+    var t = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '') : '';
+    return (!t || t.indexOf('://') !== -1) ? '' : t.slice(0, 200);
+  }
+  for (var i = 0; i < keys.length && !name; i++) name = usable(it[keys[i]]);
+  if (it.widget_type === 'cap_alert' || it.interrupt === true) {
+    if (!name) return 'Emergency alert';
+    return name.toLowerCase().indexOf('emergency alert') === 0 ? name : ('Emergency alert: ' + name).slice(0, 200);
+  }
+  return name || usable(it.widget_type) || usable(it.mime_type) || 'content';
+}
 
 /*
  * An uploaded audio file (MP3, M4A, Ogg, WAV, FLAC). Uploads have always accepted these, but no
@@ -682,6 +703,7 @@ PlaylistPlayer.prototype.stop = function () {
   this._deferredRotation = false; this._deferredSuccessorId = null;
   this.clearStage();
   // Proof-of-play: close the open row so its duration is recorded on teardown.
+  this._stopPlayLoop();
   if (this._loggedItem) { this._logPlay('play_end', this._loggedItem, true); this._loggedItem = null; }
 };
 
@@ -839,6 +861,8 @@ PlaylistPlayer.prototype._releaseSoloHold = function (item) {
     var mime = item.mime_type || '';
     var v = this.currentVideoEl;
     this._soloReleased = true;
+    // It rotates now: its play ends when it leaves the screen (playCurrent), not once per loop.
+    this._stopPlayLoop();
     if (mime === 'video/hls') {
       if (v) { v.loop = false; v.onended = function () { self.advance(); }; }
       if (Number(item.duration_sec) > 0) this.schedule(this.durationMs(item));
@@ -997,6 +1021,7 @@ PlaylistPlayer.prototype.playStep = function (item, onDone) {
   // playCurrent closes only a DIFFERENT outgoing item, and a campaign may show the same item object
   // again (a one-step campaign, or the same step after a wrap): close its row here so every step is
   // its own play.
+  this._stopPlayLoop();
   if (this._loggedItem) { this._logPlay('play_end', this._loggedItem, true); this._loggedItem = null; }
   this._stepDone = typeof onDone === 'function' ? onDone : null;
   this.items = item ? [item] : [];
@@ -1015,6 +1040,28 @@ PlaylistPlayer.prototype.endStep = function () {
   this._forceRender = true;
 };
 
+/*
+ * QA devices-p6-3 on the full screen: a one-item playlist loops in place (no playCurrent per loop),
+ * so its one row stayed open and the server's stale-play sweep closed it at the item's length + 60 s
+ * (completed=0) while it kept playing. Once per slot (max(1, duration_sec || 10) s) the play is ended
+ * and a new one started: one closed row per loop, as the web player records a one-item playlist.
+ */
+PlaylistPlayer.prototype._armPlayLoop = function (item) {
+  var self = this;
+  this._stopPlayLoop();
+  if (typeof this.onPlayEvent !== 'function') return;   // nothing records plays (a preview, a test)
+  var slot = Math.max(1, Number(item.duration_sec) || 10) * 1000;
+  var t = this._playLoopTimer = setTimeout(function loop() {
+    if (self._playLoopTimer !== t || self._loggedItem !== item) return;
+    self._logPlay('play_end', item, true);
+    self._logPlay('play_start', item, false);
+    t = self._playLoopTimer = setTimeout(loop, slot);
+  }, slot);
+};
+PlaylistPlayer.prototype._stopPlayLoop = function () {
+  if (this._playLoopTimer) { clearTimeout(this._playLoopTimer); this._playLoopTimer = null; }
+};
+
 // Proof-of-play: build + forward a device:play-event payload via the onPlayEvent hook (set by app.js).
 // Widgets carry no content_id, so key on widget_id — keeping play_start/play_end consistent so the
 // row's duration closes. Mirrors server/player/index.html and the Android WebSocketService.
@@ -1026,7 +1073,7 @@ PlaylistPlayer.prototype._logPlay = function (event, item, completed) {
     device_id: this.getDeviceId(),
     event: event,
     content_id: cid || null,
-    content_name: item.filename || 'Unknown'
+    content_name: stPlayName(item)
   };
   if (event === 'play_start') payload.duration_sec = (item.duration_sec > 0 ? item.duration_sec : null);
   else payload.completed = !!completed;
@@ -1131,8 +1178,11 @@ PlaylistPlayer.prototype.playCurrent = function () {
 
   // Proof-of-play (parity with the web/Android players): close the outgoing item and open this one.
   // Wall followers don't log — the leader's single row represents the whole wall.
+  // The open play ALWAYS ends first, even when the same item is shown again (QA devices-p6-2: a start
+  // with no end opened a second row for one showing).
+  this._stopPlayLoop();
   if (!this.wallFollower) {
-    if (this._loggedItem && this._loggedItem !== item) this._logPlay('play_end', this._loggedItem, true);
+    if (this._loggedItem) this._logPlay('play_end', this._loggedItem, true);
     this._logPlay('play_start', item, false);
     this._loggedItem = item;
   }
@@ -1141,6 +1191,7 @@ PlaylistPlayer.prototype.playCurrent = function () {
   // A wall FOLLOWER also behaves "single": it holds the leader's current item
   // (looping, no auto-advance) and only switches when wall:sync says the index moved.
   var single = !this._stepDone && (this.wallFollower || (this.items.length === 1 && !this.anyScheduled()));
+  if (single && !this.wallFollower && item.log_play !== 0 && !stIsHold(item)) this._armPlayLoop(item);
   // load() releases a "single" render when items are added around it (_releaseSoloHold); it must
   // know whether THIS render was single, not guess from the old list's length.
   this._renderedSingle = single;
@@ -2133,12 +2184,13 @@ PlaylistPlayer.prototype._bundleSkip = function (reg, mounted, reason) {
       try {
         this.onPlayEvent({
           device_id: this.getDeviceId(), event: 'play_end',
-          content_id: item.content_id || item.widget_id || null, content_name: item.filename || 'Unknown',
+          content_id: item.content_id || item.widget_id || null, content_name: stPlayName(item),
           completed: false, skipped: true, elapsed_ms: Math.max(0, Date.now() - this.itemStartedAt)
         });
       } catch (e) {}
     }
     this._loggedItem = null;   // so the next playCurrent sends no play_end for it
+    this._stopPlayLoop();
   }
   if (this.timer) { clearTimeout(this.timer); this.timer = null; }
   this._skipAdvancing = true;
@@ -2189,8 +2241,12 @@ function ZoneRenderer(stageEl, getBase, getDeviceId) {
   this.DEFAULT_DURATION = 10;
   this.MIN_DURATION = 3;
   // 3.0 campaigns: called with (item, zone) each time a zone shows an item (js/campaign.js records
-  // proof of play for it). null outside a campaign: an ordinary layout logs nothing here, as before.
+  // proof of play for it). null outside a campaign, where onPlayEvent below records the zone plays.
   this.onItemShow = null;
+  // QA devices-p6-1: proof of play for an ordinary multi-zone layout (set by app.js; a device:play-event
+  // payload goes in). Each zone records its own rows, keyed by zone_id, like the web player's zoneLogShow.
+  this.onPlayEvent = null;
+  this.playLoopTimers = {}; // zoneId -> a one-item zone's proof-of-play loop
   this.stallTimers = {}; // zoneId -> offline stall watcher (QA devices-p5-3, stWatchVideoOffline)
 }
 
@@ -2240,6 +2296,8 @@ ZoneRenderer.prototype.cancelAll = function () {
 };
 
 ZoneRenderer.prototype.clear = function () {
+  // Every zone's open play ends: its last item leaves the screen.
+  for (var zi = 0; zi < this.zones.length; zi++) this._zoneEndPlay(this.zones[zi]);
   this.cancelAll();
   for (var k in this.videos) {
     if (this.videos.hasOwnProperty(k) && this.videos[k]) {
@@ -2398,6 +2456,44 @@ ZoneRenderer.prototype.contentUrl = function (item) {
     + (item.content_rev ? '?rev=' + encodeURIComponent(item.content_rev) : '');
 };
 
+/*
+ * Zone proof of play (QA devices-p6-1, p6-3). The zone's previous item ends, then the one it shows now
+ * starts (not a hold, not log_play 0, not while a campaign records the zone through onItemShow). A
+ * zone that holds one item never shows another, so once per slot (max(1, duration_sec || 10) s) its
+ * play is ended and a new one started; the server's stale-play sweep would otherwise close the one row
+ * at the item's length + 60 s while the zone kept playing. Live only, as the web player's zone plays.
+ */
+ZoneRenderer.prototype._zoneEmit = function (payload) {
+  if (typeof this.onPlayEvent !== 'function') return;
+  payload.device_id = this.getDeviceId();
+  try { this.onPlayEvent(payload); } catch (e) { /* proof of play is best effort */ }
+};
+ZoneRenderer.prototype._zoneEndPlay = function (zone) {
+  if (!zone) return;
+  if (this.playLoopTimers && this.playLoopTimers[zone.id]) { clearTimeout(this.playLoopTimers[zone.id]); this.playLoopTimers[zone.id] = null; }
+  var open = zone.openPlay;
+  if (!open) return;
+  zone.openPlay = null;
+  this._zoneEmit({ event: 'play_end', content_id: open.content_id, widget_id: open.widget_id, zone_id: open.zone_id, completed: true });
+};
+ZoneRenderer.prototype._zoneLogShow = function (zone, a, multi) {
+  this._zoneEndPlay(zone);
+  if (this.onItemShow || typeof this.onPlayEvent !== 'function' || !a || a.log_play === 0 || stIsHold(a)) return;
+  if (this.zones.indexOf(zone) === -1) return;   // a late callback of a zone clear() took down
+  var open = { content_id: a.content_id || null, widget_id: a.widget_id || null, zone_id: zone.id };
+  this._zoneEmit({
+    event: 'play_start', content_id: open.content_id, widget_id: open.widget_id, zone_id: zone.id,
+    content_name: stPlayName(a), duration_sec: a.duration_sec || null
+  });
+  zone.openPlay = open;
+  if (multi) return;
+  var self = this;
+  if (!this.playLoopTimers) this.playLoopTimers = {};
+  this.playLoopTimers[zone.id] = setTimeout(function () {
+    if (zone.openPlay === open) self._zoneLogShow(zone, a, false);
+  }, Math.max(1, Number(a.duration_sec) || 10) * 1000);
+};
+
 ZoneRenderer.prototype.showItem = function (zone, list, index) {
   if (this.timers[zone.id]) { clearTimeout(this.timers[zone.id]); this.timers[zone.id] = null; }
   this._stopStallWatch(zone.id);
@@ -2419,6 +2515,7 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
   // Scheduled zones cycle even with one active item so windows re-evaluate.
   var multi = list.length > 1 || list.some(function (x) { return (x.schedules && x.schedules.length) || x.play_from || x.play_until; });
   var advance = function () { self.showItem(zone, list, activeIdx + 1); };
+  this._zoneLogShow(zone, a, multi);
 
   // A HOLD: nothing new in this zone for its duration. FREEZE pauses the zone's media where it is
   // and keeps it on screen (its 'ended' can no longer advance the zone); BLANK clears the zone to

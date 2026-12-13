@@ -6821,10 +6821,15 @@ function zonePlaySet() {
   return zonePlayDivs || (zonePlayDivs = /* @__PURE__ */ new Set());
 }
 function endZonePlay(div) {
-  const open = div && div.__stZonePlay;
+  if (!div) return;
+  if (div.__stZonePlayLoop) {
+    clearTimeout(div.__stZonePlayLoop);
+    div.__stZonePlayLoop = null;
+  }
+  zonePlaySet().delete(div);
+  const open = div.__stZonePlay;
   if (!open) return;
   div.__stZonePlay = null;
-  zonePlaySet().delete(div);
   if (!(socket == null ? void 0 : socket.connected)) return;
   try {
     socket.emit("device:play-event", {
@@ -6841,9 +6846,14 @@ function endZonePlay(div) {
 function endZonePlays() {
   for (const div of [...zonePlaySet()]) endZonePlay(div);
 }
-function zoneLogShow(div, a, zoneId, layoutId) {
+function zoneLogShow(div, a, zoneId, layoutId, rotates) {
   endZonePlay(div);
-  if (PREVIEW_MODE || !a || !shouldLogPlay(a) || !(socket == null ? void 0 : socket.connected)) return;
+  if (PREVIEW_MODE || !a || !shouldLogPlay(a) || a.mime_type === "application/x-st-hold") return;
+  if (rotates === false) {
+    div.__stZonePlayLoop = setTimeout(() => zoneLogShow(div, a, zoneId, layoutId, false), Math.max(1, Number(a.duration_sec) || 10) * 1e3);
+    zonePlaySet().add(div);
+  }
+  if (!(socket == null ? void 0 : socket.connected)) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -8805,7 +8815,7 @@ function renderZones(container, defaultItem, prev) {
     next.zones[zone.id] = { sig, baseSig, div, items };
     if (typeof zoneLogShow === "function") {
       const layoutId = layout && layout.id;
-      div.__stOnShow = (a) => zoneLogShow(div, a, zone.id, layoutId);
+      div.__stOnShow = (a, rotates) => zoneLogShow(div, a, zone.id, layoutId, rotates);
     }
     showZoneItem(zone, div, items, 0);
   });
@@ -8933,13 +8943,13 @@ function showZoneItem(zone, div, items, index, timers = zoneTimers) {
   const a = items[index % items.length];
   div.__stIdx = index % items.length;
   div.__stItem = a;
+  const multi = items.length > 1 || items.some((it) => it.schedules && it.schedules.length || it.play_from || it.play_until || it.play_when);
   if (div.__stOnShow) {
     try {
-      div.__stOnShow(a);
+      div.__stOnShow(a, multi);
     } catch (e) {
     }
   }
-  const multi = items.length > 1 || items.some((it) => it.schedules && it.schedules.length || it.play_from || it.play_until || it.play_when);
   const advance = () => showZoneItem(zone, div, items, index + 1, timers);
   if (a.mime_type === "application/x-st-hold") {
     if (a.remote_url === "hold://freeze") {

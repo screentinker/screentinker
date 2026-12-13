@@ -8016,10 +8016,12 @@
     var zonePlayDivs;
     function zonePlaySet() { return zonePlayDivs || (zonePlayDivs = new Set()); }
     function endZonePlay(div) {
-      const open = div && div.__stZonePlay;
+      if (!div) return;
+      if (div.__stZonePlayLoop) { clearTimeout(div.__stZonePlayLoop); div.__stZonePlayLoop = null; }
+      zonePlaySet().delete(div);
+      const open = div.__stZonePlay;
       if (!open) return;
       div.__stZonePlay = null;
-      zonePlaySet().delete(div);
       if (!socket?.connected) return;
       try {
         socket.emit('device:play-event', {
@@ -8029,9 +8031,22 @@
       } catch (e) { /* proof-of-play is best effort */ }
     }
     function endZonePlays() { for (const div of [...zonePlaySet()]) endZonePlay(div); }
-    function zoneLogShow(div, a, zoneId, layoutId) {
+    /*
+     * QA devices-p6-3: a zone that holds ONE item (rotates === false) never shows another, so nothing
+     * ended its play and the server's stale-play sweep (lib/play-backfill.js expireStrandedPlays) closed
+     * the row at the item's length + 60 s, completed=0, while the zone kept playing all day. Once per
+     * slot (max(1, duration_sec || 10) s) the play is ended and a new one started: one closed row per
+     * loop, as the full-screen player records a one-item playlist. The loop keeps running while the
+     * socket is down, so the zone logs again once it is back. A hold shows nothing new: no play.
+     */
+    function zoneLogShow(div, a, zoneId, layoutId, rotates) {
       endZonePlay(div);
-      if (PREVIEW_MODE || !a || !shouldLogPlay(a) || !socket?.connected) return;
+      if (PREVIEW_MODE || !a || !shouldLogPlay(a) || a.mime_type === 'application/x-st-hold') return;
+      if (rotates === false) {
+        div.__stZonePlayLoop = setTimeout(() => zoneLogShow(div, a, zoneId, layoutId, false), Math.max(1, Number(a.duration_sec) || 10) * 1000);
+        zonePlaySet().add(div);
+      }
+      if (!socket?.connected) return;
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId, event: 'play_start',
@@ -10299,7 +10314,7 @@
         // QA fresh-4: each zone records its own plays (not in the dashboard preview, see zoneLogShow).
         if (typeof zoneLogShow === 'function') {
           const layoutId = layout && layout.id;
-          div.__stOnShow = (a) => zoneLogShow(div, a, zone.id, layoutId);
+          div.__stOnShow = (a, rotates) => zoneLogShow(div, a, zone.id, layoutId, rotates);
         }
         showZoneItem(zone, div, items, 0);   // clears the zone's own timer and content first
       });
@@ -10385,11 +10400,12 @@
       const a = items[index % items.length];
       div.__stIdx = index % items.length;   // #790: renderZones keeps this place on a revision-only change
       div.__stItem = a;
-      // 3.0 campaigns: a campaign zone records proof-of-play for each item it shows.
-      if (div.__stOnShow) { try { div.__stOnShow(a); } catch (e) { /* never let logging stop a zone */ } }
       // Scheduled zones must cycle (even a lone active item) so windows re-evaluate
       // at each transition rather than a loop ignoring the window end.
       const multi = items.length > 1 || items.some(it => (it.schedules && it.schedules.length) || it.play_from || it.play_until || it.play_when);
+      // Proof of play for the item this zone shows (a classic layout's zoneLogShow, a campaign zone's
+      // logger). `multi` tells a zone that moves on from one that holds its one item (QA devices-p6-3).
+      if (div.__stOnShow) { try { div.__stOnShow(a, multi); } catch (e) { /* never let logging stop a zone */ } }
       const advance = () => showZoneItem(zone, div, items, index + 1, timers);
       // A HOLD: nothing new for its duration — freeze the zone's last frame, or blank it. Literals,
       // not the HOLD_MIME helpers: showZoneItem is extracted + eval'd in isolation by a test.

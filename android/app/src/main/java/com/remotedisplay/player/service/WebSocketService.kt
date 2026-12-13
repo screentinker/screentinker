@@ -1806,6 +1806,28 @@ class WebSocketService : Service() {
         } catch (e: Throwable) { Log.w("WebSocketService", "sendPlayStart: ${e.message}") }
     }
 
+    /**
+     * A zone of a multi-zone layout started or ended an item (QA devices-p6-1; ZonePlayLog). Carries
+     * zone_id, and layout_id for a campaign layout step. Live only, as the web player's zone plays are:
+     * the offline queue holds one full-screen play at a time and is not keyed by zone.
+     */
+    fun sendZonePlay(event: String, zoneId: String, contentId: String, contentName: String, durationSec: Int, layoutId: String?, completed: Boolean) {
+        if (socket?.connected() != true) return
+        try {
+            val data = JSONObject().apply {
+                put("device_id", config.deviceId)
+                put("event", event)
+                put("content_id", if (contentId.isEmpty()) JSONObject.NULL else contentId)
+                put("content_name", contentName)
+                put("zone_id", zoneId)
+                if (!layoutId.isNullOrEmpty()) put("layout_id", layoutId)
+                if (event == "play_start") put("duration_sec", if (durationSec > 0) durationSec else JSONObject.NULL)
+                else put("completed", completed)
+            }
+            socket?.emit("device:play-event", data)
+        } catch (e: Throwable) { Log.w("WebSocketService", "sendZonePlay: ${e.message}") }
+    }
+
     /** 3.0 campaigns: a whole layout went on screen (server: play-event layout_start). Live only. */
     fun sendLayoutStart(layoutId: String, layoutName: String, durationSec: Int) {
         if (socket?.connected() != true || layoutId.isEmpty()) return

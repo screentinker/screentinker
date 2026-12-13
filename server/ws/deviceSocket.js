@@ -115,21 +115,10 @@ const OFFLINE_DEBOUNCE_MS = 5000;
 // disconnect handler bail out instead of arming a timer. Drained on consumption.
 const evictedSockets = new Set();
 
-// Proof-of-play write throttle. A player stuck in a tight loop (e.g. a playlist
-// with 0-second item durations) fires device:play-event 'play_start' several
-// times per second; unthrottled this once bloated play_logs to ~900k rows
-// (~3 inserts/sec from a single web player). Cap proof-of-play inserts to at
-// most one per device per PLAY_LOG_MIN_GAP_MS. The live dashboard progress
-// event is still forwarded every time, so the UI is unaffected. In-memory only.
-const lastPlayLogAt = new Map();
-const PLAY_LOG_MIN_GAP_MS = 2000;
-/*
- * The throttle's key. A multi-zone screen starts one item per zone at the same moment, so a key of
- * the device alone kept only the first zone's row and dropped the others (QA fresh-4). Per zone, a
- * runaway zone is still capped at one row per PLAY_LOG_MIN_GAP_MS, and the zones of one layout are
- * a handful at most.
- */
-const playThrottleKey = (deviceId, zoneId) => (zoneId ? `${deviceId}|${zoneId}` : deviceId);
+// Proof-of-play write throttle: per item and zone, with a burst cap per zone (lib/play-throttle.js
+// says why). The live dashboard progress event is still forwarded every time. In-memory only.
+const { createPlayThrottle, MIN_GAP_MS: PLAY_LOG_MIN_GAP_MS } = require('../lib/play-throttle');
+const playThrottle = createPlayThrottle();
 
 /*
  * Close the device's most recent OPEN play. Hoisted out of the message handler (#307): it was
@@ -177,8 +166,8 @@ function takeOpenPlay(deviceId, contentId, widgetId, zoneId) {
  * sends play_end, so those stay open) must survive its later skip. When nothing matches, the start
  * was throttled and never written, and there is nothing to retract.
  *
- * playLogAtBeforeOpen is the throttle clock as it stood before the remembered row was written, so a
- * retraction can wind the throttle back (see the play_end branch). Same bound as openPlayRow: one
+ * playLogAtBeforeOpen is the throttle's undo token for the remembered row, so a retraction can wind
+ * the throttle back (see the play_end branch). Same bound as openPlayRow: one
  * entry per device, replaced on each logged start, deleted on disconnect.
  */
 const playLogAtBeforeOpen = new Map();
@@ -218,10 +207,7 @@ function retractSkippedPlay(deviceId, data, endSec) {
    * or two, and a throttle still counting the retracted play would drop THAT one: a real play lost
    * to make room for one that never happened.
    */
-  if (removed && known != null) {
-    const tk = playThrottleKey(deviceId, data.zone_id || null);
-    if (before) lastPlayLogAt.set(tk, before); else lastPlayLogAt.delete(tk);
-  }
+  if (removed && known != null) playThrottle.undo(before);
   return removed;
 }
 
@@ -2743,17 +2729,15 @@ const EVENT_APPLIERS = Object.freeze({
         // a viewer needs every start, proof-of-play does not.
         nowPlaying.noteStart(device_id, { content_id, widget_id, zone_id }, eventTimeMs(data, ctx));
         try { screenVerify.notePlayStart(device_id, { content_id, widget_id, zone_id }, eventTimeMs(data, ctx)); } catch (_) { /* best effort */ }
-        // Throttle proof-of-play inserts per device so a runaway player
+        // Throttle proof-of-play inserts per item and zone so a runaway player
         // (0-second items) can't flood play_logs. Skipped cycles simply
         // don't create a row; the dashboard progress event below still fires.
         // When the event happened: the replica's receipt time for a forwarded play (it may have
         // waited in an outbox), this node's clock for a local socket. The throttle compares
         // event times, so a drained backlog is a sequence of real plays, not one runaway second.
         const nowMs = eventTimeMs(data, ctx);
-        const throttleKey = playThrottleKey(device_id, zone_id || null);
-        const lastMs = lastPlayLogAt.get(throttleKey) || 0;
-        if (nowMs - lastMs >= PLAY_LOG_MIN_GAP_MS) {
-          lastPlayLogAt.set(throttleKey, nowMs);
+        const throttleToken = playThrottle.take(device_id, zone_id || null, data, nowMs);
+        if (throttleToken) {
           // Resolve the reported id against what actually exists rather than handing it
           // straight to a foreign key. content_id references content(id) and widget_id
           // references widgets(id); a stale id from a cached playlist made the INSERT
@@ -2791,7 +2775,7 @@ const EVENT_APPLIERS = Object.freeze({
            * however much history accumulates — which matters because history only grows.
            */
           rememberOpenPlay(device_id, cid, wid, info.lastInsertRowid, zone_id || null);
-          playLogAtBeforeOpen.set(device_id, lastMs);
+          playLogAtBeforeOpen.set(device_id, throttleToken);
         }
         /*
          * #299: a new play beginning is the evidence that closes whatever the last outage or
@@ -2859,8 +2843,8 @@ const EVENT_APPLIERS = Object.freeze({
          * close the wrong one — the live row that happens to be open right now. Inserting a
          * closed row in one shot removes that race instead of trying to sequence around it.
          *
-         * ⚠️ AND IT DELIBERATELY BYPASSES lastPlayLogAt. That throttle bounds a runaway LIVE
-         * player (one row per device per 2s); applied here it would silently decimate a flush
+         * ⚠️ AND IT DELIBERATELY BYPASSES playThrottle. That throttle bounds a runaway LIVE
+         * player (one row per item per 2s); applied here it would silently decimate a flush
          * to roughly one surviving row per 2s of real flush time — the very loss the backfill
          * exists to prevent. boundBatch caps the payload instead.
          */
