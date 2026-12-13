@@ -792,6 +792,7 @@ router.post('/:id/invites', async (req, res) => {
   // 3.0 (additive): whether the email actually went out, and the link itself, so the inviter can pass
   // it on when it did not (no mail transport on a self-hosted server) or from a phone. The link only
   // works for the invited email address (accept-invite checks it).
+  logActivity(req.user.id, 'workspace:invite_created', `${ws.name}: ${maskedAddress(email)} as ${role}${sendResult.sent ? '' : ' (email not sent)'}`, null, getClientIp(req), ws.id);
   res.status(201).json({ id: inviteId, email, role, expires_at: expiresAt, email_sent: !!sendResult.sent, accept_url: acceptUrl });
 });
 
@@ -799,12 +800,25 @@ router.post('/:id/invites', async (req, res) => {
 router.delete('/:id/invites/:inviteId', (req, res) => {
   const ws = loadWorkspace(req, res, true);
   if (!ws) return;
-  const invite = db.prepare('SELECT id FROM workspace_invites WHERE id = ? AND workspace_id = ?')
+  const invite = db.prepare('SELECT id, email, role FROM workspace_invites WHERE id = ? AND workspace_id = ?')
     .get(req.params.inviteId, ws.id);
   if (!invite) return res.status(404).json({ error: 'Invite not found' });
   db.prepare('DELETE FROM workspace_invites WHERE id = ?').run(invite.id);
+  logActivity(req.user.id, 'workspace:invite_cancelled', `${ws.name}: ${maskedAddress(invite.email)} as ${invite.role}`, null, getClientIp(req), ws.id);
   res.json({ success: true });
 });
+
+/*
+ * Member changes name the person and the roles in the activity log (the generic request row only had
+ * the path, and the workspace id in its device_id). People by account id and masked address
+ * (lib/log-privacy.js personRef, so the row reads well after the account is deleted); an invited
+ * address by its masked form only.
+ */
+function memberRef(userId) {
+  const u = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+  return require('../lib/log-privacy').personRef(userId, u && u.email);
+}
+const maskedAddress = (email) => require('../lib/log-privacy').maskEmail(email);
 
 // PUT /:id/members/:userId - admin only. Change role.
 router.put('/:id/members/:userId', (req, res) => {
@@ -840,6 +854,9 @@ router.put('/:id/members/:userId', (req, res) => {
   }
   db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?')
     .run(newRole, ws.id, req.params.userId);
+  if (member.role !== newRole) {
+    logActivity(req.user.id, 'workspace:member_role_changed', `${ws.name}: ${memberRef(req.params.userId)} from ${member.role} to ${newRole}`, null, getClientIp(req), ws.id);
+  }
   res.json({ user_id: req.params.userId, role: newRole });
 });
 
@@ -876,6 +893,7 @@ router.delete('/:id/members/:userId', (req, res) => {
   // What they set up here under their own name goes with the membership (Canva links, folder syncs,
   // REST-hook subscriptions) - lib/user-deletion.js releaseWorkspaceMember.
   let released = null;
+  const who = memberRef(req.params.userId);   // before the row goes (the account stays; read it first anyway)
   db.transaction(() => {
     db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
       .run(ws.id, req.params.userId);
@@ -884,6 +902,7 @@ router.delete('/:id/members/:userId', (req, res) => {
   require('../lib/user-deletion').pushMovedScreens(req.app.get('io'), released, req.params.userId);
   // Their open dashboards joined this workspace's socket room at connect; take them out of it.
   try { require('../ws/dashboardSocket').dropUserFromWorkspace(req.params.userId, ws.id); } catch (_) { /* best-effort: writes are re-checked live anyway */ }
+  logActivity(req.user.id, self ? 'workspace:member_left' : 'workspace:member_removed', `${ws.name}: ${who} (was ${member.role})`, null, getClientIp(req), ws.id);
   res.json({ success: true });
 });
 
