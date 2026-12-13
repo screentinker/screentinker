@@ -5,7 +5,8 @@
  *
  *   automation-3   a REST response with many keys is flattened in linear time (it blocked the loop)
  *   automation-11  an HTML page in auto format, and a truncated RSS feed, are failed syncs
- *   automation-7   a stopped mesh uplink never redials its parent
+ *   automation-7   a stopped mesh uplink never redials its parent (and, regression-p3-8, the
+ *                  hub's NOC draws the link down as soon as its socket closes)
  *   automation-4   an event body's `event` is the event type, never the alert's own name
  *   automation-12  a delivery the SSRF guard refuses is failed at once with the guard's reason
  *   automation-2   an empty hook body is parsed as "empty", not as an object a table takes as a row
@@ -118,10 +119,19 @@ test('automation-7: a stopped uplink does not reconnect, and the parent sees it 
     for (let i = 0; i < 200 && !wired.isConnected('child-node'); i++) await new Promise((r) => setTimeout(r, 20));
     assert.ok(wired.isConnected('child-node'), 'connected first');
     assert.equal(connects, 1);
+    // regression-p3-8: the NOC judges the link by the socket the hub watched close, not only by
+    // the 10-minute report freshness.
+    const { childLinkState } = require('../lib/mesh/edge-status');
+    const { freshnessOf } = require('../lib/mesh/mirror-store');
+    const nowSec = () => Math.floor(Date.now() / 1000);
+    const reported = { ...edge, last_sync_at: nowSec() - 5 };
+    assert.equal(childLinkState(reported, null, nowSec()), 'connected', 'connected while the socket is open');
     up.stop();
     await new Promise((r) => setTimeout(r, 2500));
     assert.equal(connects, 1, 'never redialled');
     assert.equal(wired.isConnected('child-node'), false, 'the parent shows it disconnected');
+    assert.equal(childLinkState(reported, null, nowSec()), 'down', 'the NOC link is down at once, not 10 minutes later');
+    assert.equal(freshnessOf(reported, nowSec()), 'stale', 'and the node is no longer live');
     assert.equal(up.connected, false);
   } finally {
     up.stop();

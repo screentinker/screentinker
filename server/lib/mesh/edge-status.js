@@ -181,6 +181,9 @@ function onParentLost(edge, now) {
  * child that only sends telemetry has no replica row, so it is judged by when it last reported —
  * the edge's freshness, the same 10-minute rule the screens use.
  *
+ * freshnessOf also answers 'stale' (so 'down' here) the moment this hub has seen the child's last
+ * socket close and heard nothing since (lib/mesh/link-presence.js), not ten minutes later.
+ *
  * ⚠️ freshnessOf answers 'live', never 'fresh'. The NOC compared against 'fresh' from #399 on, so every
  * telemetry-only child was drawn DOWN while it reported every minute.
  *

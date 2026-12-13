@@ -115,6 +115,10 @@ function setupMeshSocket(io, deps) {
     let edge = socket.data.edge;
     const childId = socket.data.childNodeId;
     log.log(`[mesh] node ${childId} connected on edge ${edge.id}${socket.data.dialed ? ' (we dialled it)' : ''}`);
+    // Presence for the NOC: a link with no socket is down as soon as it closes (lib/mesh/link-presence).
+    const presence = require('../lib/mesh/link-presence');
+    const presenceEdgeId = edge.id;
+    presence.socketUp(presenceEdgeId);
     // A redial supersedes the socket it replaces. Left alone, the old one lingers half-open until its
     // ping timeout and logs a "disconnect" for a child that never went away.
     for (const old of liveSockets()) {
@@ -347,6 +351,7 @@ function setupMeshSocket(io, deps) {
     });
 
     socket.on('disconnect', (reason) => {
+      presence.socketDown(presenceEdgeId);
       // Not an alarm: a node going quiet is normal, and the connection view is where it shows.
       if (socket.data.superseded) log.log(`[mesh] node ${childId}: older connection closed, replaced by a new one`);
       else log.log(`[mesh] node ${childId} disconnected (${reason})`);
