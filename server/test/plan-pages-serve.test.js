@@ -48,6 +48,7 @@ async function boot(extraEnv) {
   if (!up) throw new Error('server did not boot; see ' + path.join(tmp, 'server.log'));
   return {
     base,
+    dbPath: path.join(env.DATA_DIR, 'db', 'remote_display.db'),
     get: (p) => fetch(base + p, { redirect: 'manual' }),
     stop: () => { try { proc.kill('SIGKILL'); } catch { /* */ } if (!process.env.KEEP_TMP) fs.rmSync(tmp, { recursive: true, force: true }); },
   };
@@ -89,6 +90,48 @@ describe('plan pages, DISABLE_HOMEPAGE=true', () => {
 
   test('pages that are not the homepage still serve', async () => {
     const r = await srv.get('/guides/digital-signage-getting-started.html');
+    assert.equal(r.status, 200);
+  });
+});
+
+/*
+ * hands-1: a fresh self-hosted server's homepage was the hosted marketing page (14-day trial,
+ * "Start Free Today"), and the owner had to know to type /app to set it up.
+ */
+describe('homepage, SELF_HOSTED=true', () => {
+  let srv;
+  before(async () => { srv = await boot({ SELF_HOSTED: 'true' }); }, { timeout: 60000 });
+  after(() => srv && srv.stop());
+
+  test('with no account yet, the homepage and pricing go to setup and are not cached', async () => {
+    for (const p of ['/', '/pricing', '/landing.html', '/pricing.html']) {
+      const r = await srv.get(p);
+      assert.equal(r.status, 302, p);
+      assert.equal(r.headers.get('location'), '/app#/login', p);
+      assert.match(r.headers.get('cache-control') || '', /no-store/, p);
+    }
+    const cfg = await (await srv.get('/api/auth/config')).json();
+    assert.equal(cfg.needsSetup, true, 'the login page draws the setup form');
+  });
+
+  test('once the first account exists, the homepage is served again', async () => {
+    const Database = require('better-sqlite3');
+    const db = new Database(srv.dbPath);
+    try {
+      db.prepare("INSERT INTO users (id, email, name) VALUES ('u-hands1', 'owner@example.test', 'Owner')").run();
+    } finally { db.close(); }
+    const r = await srv.get('/');
+    assert.equal(r.status, 200);
+  });
+});
+
+describe('homepage, hosted, no account yet', () => {
+  let srv;
+  before(async () => { srv = await boot({ SELF_HOSTED: 'false' }); }, { timeout: 60000 });
+  after(() => srv && srv.stop());
+
+  test('the hosted homepage is unchanged before any signup', async () => {
+    const r = await srv.get('/');
     assert.equal(r.status, 200);
   });
 });

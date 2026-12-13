@@ -688,6 +688,26 @@ function sendPage(res, file) {
 // The marketing homepage's own files. DISABLE_HOMEPAGE sends `/` and `/pricing` to the app; their
 // file URLs have to follow, or the switch only hides the short paths.
 const HOMEPAGE_FILES = new Set(['landing.html', 'pricing.html'].map((f) => path.join(config.frontendDir, f)));
+/*
+ * A fresh SELF-HOSTED server (no account yet) sends its homepage to setup: the owner who just
+ * started it wants the setup form, not the hosted cloud's trial offers, and used to have to know to
+ * type /app. The login page draws the setup form while /api/auth/config says needsSetup. Once the
+ * first account exists the homepage is the homepage again (the answer is cached from then on: users
+ * are never all deleted on a running server in a way this needs to follow). The hosted cloud and
+ * DISABLE_HOMEPAGE are unchanged.
+ */
+const SETUP_URL = '/app#/login';
+let selfHostedHasUsers = false;
+function selfHostedNeedsSetup() {
+  if (!config.selfHosted || selfHostedHasUsers) return false;
+  try {
+    const n = require('./db/database').db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
+    if (n > 0) selfHostedHasUsers = true;
+    return n === 0;
+  } catch (e) { return false; }
+}
+// no-store: the redirect lasts only until setup, so nothing may keep it.
+function toSetup(res) { res.setHeader('Cache-Control', 'no-store'); return res.redirect(302, SETUP_URL); }
 app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   /*
@@ -700,6 +720,7 @@ app.use((req, res, next) => {
   const file = PLAN_PAGES.get(p);
   if (!file) return next();
   if (config.disableHomepage && HOMEPAGE_FILES.has(file)) return res.redirect(302, '/app');
+  if (HOMEPAGE_FILES.has(file) && selfHostedNeedsSetup()) return toSetup(res);
   try { return sendPage(res, file); } catch (e) { return next(); }
 });
 
@@ -709,12 +730,14 @@ app.use((req, res, next) => {
 // 301) so flipping the var back later isn't hard-cached by browsers.
 app.get('/', (req, res) => {
   if (config.disableHomepage) return res.redirect(302, '/app');
+  if (selfHostedNeedsSetup()) return toSetup(res);
   sendPage(res, path.join(config.frontendDir, 'landing.html'));
 });
 
 // The pricing page. Its figures are plan tokens (lib/plan-copy.js), so it goes through sendPage.
 app.get('/pricing', (req, res) => {
   if (config.disableHomepage) return res.redirect(302, '/app');
+  if (selfHostedNeedsSetup()) return toSetup(res);
   sendPage(res, path.join(config.frontendDir, 'pricing.html'));
 });
 
