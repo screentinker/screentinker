@@ -1876,7 +1876,6 @@ export default {
   'dashboard.plan_paused.trial_expired': 'En pausa: la prueba terminó. Elige un plan para reanudar',
   'dashboard.plan_paused.device_limit': 'En pausa: supera el límite de pantallas de tu plan',
   'onboarding.step.player.try_browser_title': '¿No tienes un televisor a mano? Pruébalo en este navegador',
-  'onboarding.step.player.try_browser_desc': 'Abre el reproductor web en una pestaña nueva. Mostrará un código de vinculación al instante: vuelve aquí y escríbelo.',
   'onboarding.step.player.try_browser_btn': 'Abrir el reproductor web',
   'onboarding.step.upload.use_sample': 'Usar una imagen de muestra',
   'onboarding.step.upload.or': 'o',
@@ -11558,4 +11557,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "Lo que {screen} muestra en su zona {zone}. Creada por la vista simple; las demás zonas mantienen la lista de reproducción compartida.",
   'campaign.forecast_zone_list': "El reproductor de esta pantalla no puede cambiar de diseño, pero esta lista de reproducción es un solo diseño, así que reproduce ese diseño con todas sus zonas, como una lista de diseño normal.",
+  'library.playlist.label_screens_one': "{name} (1 pantalla)",
+  'library.playlist.label_screens_other': "{name} ({n} pantallas)",
+  'library.playlist.shared_note_one': "Esta lista se reproduce en 1 pantalla. Mostrará lo que añada cuando publique la lista.",
+  'library.playlist.shared_note_other': "Esta lista se reproduce en {n} pantallas. Todas mostrarán lo que añada cuando publique la lista.",
+  'onboarding.step.player.try_browser_desc_auto': "Abra el reproductor web en una pestaña nueva. Se conecta solo a su cuenta, así que no hay que escribir ningún código.",
+  'onboarding.toast.browser_paired': "El reproductor web de este navegador está conectado.",
+  'onboarding.step.pair.browser_paired': "El reproductor web que abrió en este navegador ya está conectado. Aquí no hay nada que escribir.",
 };

@@ -9,7 +9,7 @@
 //   expired    neutral past its expiry date, or deactivated by the expiry sweep
 // "Uploading", "processing" and "failed" belong to the upload queue: a row exists only once ready.
 
-import { t } from '../../i18n.js';
+import { t, tn } from '../../i18n.js';
 
 export const BUNDLE_MIME = 'application/vnd.screentinker.bundle+zip';
 export const HOLD_MIME = 'application/x-st-hold';
@@ -141,4 +141,23 @@ export const TYPE_ICONS = {
 };
 export function typeIcon(key, size = 32) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${TYPE_ICONS[key] || TYPE_ICONS.image}</svg>`;
+}
+
+/*
+ * hands-2: the playlists "Add to playlist" offers. Auto-generated ones used to be left out, and they
+ * are the ones a new account's screens actually play (onboarding makes "<Screen> playlist"), so the
+ * dialog said there was no playlist at all. Now every playlist is offered except a smart one (the
+ * bulk route refuses those: its rules choose its items) and an auto-generated one no screen plays (a
+ * schedule's throwaway, which nobody would look for). Each is labelled with how many screens play it
+ * (display_count, resolved on the server), and those come first.
+ */
+export function playlistChoices(playlists) {
+  return (Array.isArray(playlists) ? playlists : [])
+    .filter((p) => p && p.id && !p.smart_rules && (!p.is_auto_generated || Number(p.display_count) > 0))
+    .map((p) => {
+      const screens = Number(p.display_count) > 0 ? Number(p.display_count) : 0;
+      const name = String(p.name || '');
+      return { ...p, name, screens, label: screens ? tn('library.playlist.label_screens', screens, { name }) : name };
+    })
+    .sort((a, b) => (b.screens > 0) - (a.screens > 0) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }

@@ -3877,7 +3877,6 @@ export default {
   'onboarding.toast.publish_failed': "Kunne ikke udgive playlisten, så der ville ikke blive afspillet noget endnu",
   'onboarding.toast.error_with_error': "Fejl: {error}",
   'onboarding.step.player.try_browser_title': "Intet TV ved hånden? Prøv det i denne browser",
-  'onboarding.step.player.try_browser_desc': "Åbn webafspilleren i en ny fane. Den viser en parringskode med det samme — kom tilbage hertil, og skriv den ind.",
   'onboarding.step.player.try_browser_btn': "Åbn webafspilleren",
   'onboarding.step.upload.use_sample': "Brug et eksempelbillede",
   'onboarding.step.upload.or': "eller",
@@ -11367,4 +11366,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "Det, som {screen} viser i sin {zone}-zone. Lavet af den enkle visning; de andre zoner beholder den delte playliste.",
   'campaign.forecast_zone_list': "Denne skærms afspiller kan ikke skifte layout, men denne playliste er ét enkelt layout, så den afspiller layoutet med alle zoner som en almindelig layout-playliste.",
+  'library.playlist.label_screens_one': "{name} (1 skærm)",
+  'library.playlist.label_screens_other': "{name} ({n} skærme)",
+  'library.playlist.shared_note_one': "Denne playliste afspilles på 1 skærm. Den viser det, du tilføjer, når du udgiver playlisten.",
+  'library.playlist.shared_note_other': "Denne playliste afspilles på {n} skærme. De viser alle det, du tilføjer, når du udgiver playlisten.",
+  'onboarding.step.player.try_browser_desc_auto': "Åbn webafspilleren i en ny fane. Den forbinder sig selv til din konto, så der er ingen kode at skrive.",
+  'onboarding.toast.browser_paired': "Webafspilleren i denne browser er forbundet.",
+  'onboarding.step.pair.browser_paired': "Webafspilleren, du åbnede i denne browser, er allerede forbundet. Der er intet at skrive her.",
 };

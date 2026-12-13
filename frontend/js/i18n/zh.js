@@ -1517,7 +1517,6 @@ export default {
   'dashboard.plan_paused.trial_expired': '已暂停——试用已结束。选择方案即可恢复',
   'dashboard.plan_paused.device_limit': '已暂停——超出方案的屏幕数量上限',
   'onboarding.step.player.try_browser_title': '手边没有电视？在此浏览器中试试',
-  'onboarding.step.player.try_browser_desc': '在新标签页中打开网页播放器。它会立即显示配对代码——回到这里输入即可。',
   'onboarding.step.player.try_browser_btn': '打开网页播放器',
   'onboarding.step.upload.use_sample': '使用示例图片',
   'onboarding.step.upload.or': '或',
@@ -10295,4 +10294,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "{screen} 在其 {zone} 区域中显示的内容。由简洁视图创建；其他区域保留共享播放列表。",
   'campaign.forecast_zone_list': "此屏幕的播放器无法切换布局，但此播放列表只有一个布局，因此会像普通布局播放列表一样，播放该布局的所有区域。",
+  'library.playlist.label_screens_one': "{name}（1 个屏幕）",
+  'library.playlist.label_screens_other': "{name}（{n} 个屏幕）",
+  'library.playlist.shared_note_one': "此播放列表在 1 个屏幕上播放。发布播放列表后，它会显示你添加的内容。",
+  'library.playlist.shared_note_other': "此播放列表在 {n} 个屏幕上播放。发布播放列表后，所有屏幕都会显示你添加的内容。",
+  'onboarding.step.player.try_browser_desc_auto': "在新标签页中打开网页播放器。它会自动连接到你的账户，无需输入代码。",
+  'onboarding.toast.browser_paired': "此浏览器中的网页播放器已连接。",
+  'onboarding.step.pair.browser_paired': "你在此浏览器中打开的网页播放器已连接。这里无需输入任何内容。",
 };

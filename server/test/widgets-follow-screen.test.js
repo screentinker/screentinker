@@ -76,10 +76,13 @@ test('a device in another workspace, an unknown one or junk is never read (the r
   assert.equal(wl.screenPlace(db, 'x'.repeat(200), WS), null);
 });
 
-test('only a widget set to follow the screen changes; radar follows by default, weather and clock do not', () => {
+test('only a widget set to follow the screen changes; radar follows by default, weather and a zoned clock do not', () => {
   const place = wl.screenPlace(db, KENOSHA, WS);
   assert.equal(wl.followsScreen('weather', {}), false);
-  assert.equal(wl.followsScreen('clock', {}), false);
+  // hands-4: a clock with no zone and no source follows the screen; a typed zone or 'widget' stays.
+  assert.equal(wl.followsScreen('clock', {}), true);
+  assert.equal(wl.followsScreen('clock', { timezone: 'Asia/Tokyo' }), false);
+  assert.equal(wl.followsScreen('clock', { timezone_source: 'widget' }), false);
   assert.equal(wl.followsScreen('radar', {}), true);
   assert.equal(wl.followsScreen('radar', { location_source: 'fixed' }), false);
   assert.equal(wl.followsScreen('rss', { location_source: 'screen' }), false);
@@ -127,6 +130,14 @@ test('a clock following the screen shows the screen\'s zone', async () => {
   const w = await post({ widget_type: 'clock', name: 'Clock', config: { timezone: 'Asia/Tokyo', timezone_source: 'screen' } });
   assert.ok((await (await page(w.id, KENOSHA)).text()).includes('America/Chicago'));
   assert.ok((await (await page(w.id, null)).text()).includes('Asia/Tokyo'));
+});
+
+test('hands-4: a clock created with no time zone shows its screen\'s zone, not UTC', async () => {
+  const w = await post({ widget_type: 'clock', name: 'Bare clock', config: { format: '24h' } });
+  const html = await (await page(w.id, KENOSHA)).text();
+  assert.ok(html.includes('America/Chicago'), 'the screen\'s zone');
+  const fixed = await post({ widget_type: 'clock', name: 'Tokyo', config: { timezone: 'Asia/Tokyo' } });
+  assert.ok((await (await page(fixed.id, KENOSHA)).text()).includes('Asia/Tokyo'), 'a typed zone is kept');
 });
 
 /*

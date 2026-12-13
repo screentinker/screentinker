@@ -136,3 +136,20 @@ test('#319: the dashboard sorts a whole playlist through the existing reorder ro
   assert.match(fn, /const sortable = \(i\) => !!i\.content_id;/,
     'widgets and nested playlists have no filename or duration, so they are not fed to the comparator');
 });
+
+/*
+ * hands-2: the Content page now offers a screen's auto-generated playlist ("<Screen> playlist"). The
+ * bulk route has to take it like any other, or the newly offered choice would fail when picked.
+ */
+test('hands-2: content can be bulk-added to an auto-generated playlist', async () => {
+  const ws = db.prepare('SELECT workspace_id FROM playlists WHERE id = ?').get(playlistId).workspace_id;
+  const user = db.prepare('SELECT user_id FROM playlists WHERE id = ?').get(playlistId).user_id;
+  const autoId = 'auto-' + crypto.randomBytes(4).toString('hex');
+  db.prepare("INSERT INTO playlists (id, user_id, workspace_id, name, is_auto_generated) VALUES (?, ?, ?, 'Lobby browser playlist', 1)").run(autoId, user, ws);
+  const ids = await upload(2);
+  const r = await fetch(BASE + `/api/playlists/${autoId}/items/bulk`, jpost({ content_ids: ids }));
+  assert.equal(r.status, 201, await r.clone().text());
+  const body = await r.json();
+  assert.equal(body.added.length, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE playlist_id = ?').get(autoId).n, 2);
+});

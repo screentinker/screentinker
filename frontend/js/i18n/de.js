@@ -2156,7 +2156,6 @@ export default {
   'dashboard.plan_paused.trial_expired': 'Pausiert — Testversion abgelaufen. Wählen Sie einen Plan, um fortzufahren',
   'dashboard.plan_paused.device_limit': 'Pausiert — über dem Bildschirm-Limit Ihres Plans',
   'onboarding.step.player.try_browser_title': 'Kein Fernseher zur Hand? Probieren Sie es in diesem Browser aus',
-  'onboarding.step.player.try_browser_desc': 'Öffnen Sie den Web-Player in einem neuen Tab. Er zeigt sofort einen Kopplungscode an — kommen Sie dann hierher zurück und geben Sie ihn ein.',
   'onboarding.step.player.try_browser_btn': 'Web-Player öffnen',
   'onboarding.step.upload.use_sample': 'Beispielbild verwenden',
   'onboarding.step.upload.or': 'oder',
@@ -11443,4 +11442,11 @@ export default {
   // Machine-assisted translation pass (2026-12-12), from en.js: native review welcome.
   'simple.zone.playlist_desc': "Was {screen} in seiner Zone {zone} zeigt. Von der einfachen Ansicht angelegt; die anderen Zonen behalten die gemeinsame Playlist.",
   'campaign.forecast_zone_list': "Der Player dieses Bildschirms kann keine Layouts wechseln, aber diese Playlist besteht aus einem einzigen Layout. Er spielt dieses Layout daher mit allen Zonen ab, wie eine normale Layout-Playlist.",
+  'library.playlist.label_screens_one': "{name} (1 Bildschirm)",
+  'library.playlist.label_screens_other': "{name} ({n} Bildschirme)",
+  'library.playlist.shared_note_one': "Diese Playlist läuft auf 1 Bildschirm. Er zeigt das Hinzugefügte, sobald Sie die Playlist veröffentlichen.",
+  'library.playlist.shared_note_other': "Diese Playlist läuft auf {n} Bildschirmen. Alle zeigen das Hinzugefügte, sobald Sie die Playlist veröffentlichen.",
+  'onboarding.step.player.try_browser_desc_auto': "Öffnen Sie den Web-Player in einem neuen Tab. Er verbindet sich selbst mit Ihrem Konto, Sie müssen keinen Code eingeben.",
+  'onboarding.toast.browser_paired': "Der Web-Player in diesem Browser ist verbunden.",
+  'onboarding.step.pair.browser_paired': "Der Web-Player, den Sie in diesem Browser geöffnet haben, ist bereits verbunden. Hier ist nichts einzugeben.",
 };
