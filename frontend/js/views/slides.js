@@ -973,8 +973,14 @@ function renderEditor(container) {
       they were restyling one heading. Above the editor it reads as what it is — an action on the
       slide you are about to work on.
     -->
-    <div class="settings-section" style="padding:10px 12px;margin-bottom:12px">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="settings-section" style="padding:10px 12px;margin-bottom:12px" id="aiBar">
+      <!-- QA pass 3 (journey-f11): with no AI set up, say so here instead of letting someone type a
+           prompt and press Generate to find out. -->
+      <div id="aiOffNote" hidden style="gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--text-secondary)">
+        <span>${esc(t('slides.ai.not_set_up'))}</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="aiSetupBtn">${esc(t('ai_settings.set_up_in_settings'))}</button>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" id="aiBarControls">
         <input id="aiPrompt" class="input" style="flex:1;min-width:220px;margin:0"
                placeholder="${esc(t('slides.ai.placeholder'))}" maxlength="500">
         <button class="btn btn-secondary btn-sm" id="aiGenBtn">${esc(t('slides.ai.generate'))}</button>
@@ -1205,6 +1211,15 @@ function renderEditor(container) {
     window.open('#/settings?section=ai', '_blank', 'noopener');
   });
   import('../components/private-ai.js').then((m) => m.decoratePrivateBadges(container)).catch(() => {});
+  container.querySelector('#aiSetupBtn')?.addEventListener('click', () => window.open('#/settings?section=ai', '_blank', 'noopener'));
+  // Neither a text model (Generate) nor any image path (Generate background, layers): AI is off here.
+  Promise.all([api.aiGetSettings().catch(() => null), api.aiCapabilities().catch(() => null)]).then(([st, caps]) => {
+    if (!st || !caps || !container.isConnected) return;   // unknown: keep the bar as it always was
+    const off = !st.configured && !caps.image_own && !caps.image_hosted;
+    const note = container.querySelector('#aiOffNote'), controls = container.querySelector('#aiBarControls');
+    if (note) { note.hidden = !off; note.style.display = off ? 'flex' : 'none'; }
+    if (controls) controls.style.display = off ? 'none' : 'flex';
+  });
   container.querySelectorAll('.tabBtn').forEach((b) => b.addEventListener('click', () => {
     state.tab = b.dataset.tab; paintTabs(container); renderProps(container);
   }));

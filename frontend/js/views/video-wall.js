@@ -729,11 +729,20 @@ async function renderWallEditor(container, wallId) {
                data-device-id="${esc(d.id)}" data-device-name="${esc(d.name)}" data-device-status="${esc(d.status)}">
             <div class="playlist-item-info">
               <div class="playlist-item-name">${esc(d.name)}</div>
-              <div class="playlist-item-meta"><span class="status-dot ${d.status}" style="display:inline-block"></span> ${d.status}</div>
+              <div class="playlist-item-meta"><span class="status-dot ${esc(d.status)}" style="display:inline-block"></span> ${esc(d.status)}</div>
             </div>
+            ${canWrite() ? `<button type="button" class="btn btn-secondary btn-sm" data-add-panel="${esc(d.id)}" title="${esc(t('wall.add_to_wall_tip'))}">${esc(t('wall.add_to_wall'))}</button>` : ''}
           </div>
         `).join('')
       : `<p style="color:var(--text-muted);font-size:12px;text-align:center;padding:12px">${t('wall.all_assigned')}</p>`;
+
+    // QA pass 3 (journey-f6): a click (or Enter) adds a panel too, not only drag and drop.
+    sidebar.querySelectorAll('[data-add-panel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const row = btn.closest('[data-device-id]');
+        addPanelToNextCell({ device_id: row.dataset.deviceId, device_name: row.dataset.deviceName, device_status: row.dataset.deviceStatus });
+      });
+    });
 
     sidebar.querySelectorAll('[draggable]').forEach(el => {
       el.addEventListener('dragstart', (e) => {
@@ -785,6 +794,40 @@ async function renderWallEditor(container, wallId) {
   }
   document.addEventListener('keydown', onArrowNudge);
   cleanupHooks.push(() => document.removeEventListener('keydown', onArrowNudge));
+
+  /*
+   * QA pass 3 (journey-f6): place a panel in the next free cell of the grid (Columns x Rows, the
+   * Auto-arrange pitch), then fit the view so the whole wall is on screen. The first 1080p panel
+   * dropped used to fill the view with its top-left corner off screen.
+   */
+  function addPanelToNextCell(d) {
+    if (!d || !d.device_id || screens.some((x) => x.device_id === d.device_id)) return;
+    const rotation = defaultRotationFor(d.device_id);
+    const sz = footprintOnWall(d.device_id, rotation);
+    const cols = Math.max(1, parseInt(document.getElementById('gridCols').value) || 1);
+    const bH = Math.max(0, parseInt(document.getElementById('bezelH').value) || 0);
+    const bV = Math.max(0, parseInt(document.getElementById('bezelV').value) || 0);
+    const w = Math.max(sz.w, ...screens.map((x) => x.w || 0));
+    const h = Math.max(sz.h, ...screens.map((x) => x.h || 0));
+    const origin = screens.length ? boundsOf(screens) : { x: 0, y: 0 };
+    const taken = (x, y) => screens.some((o) => x < o.x + o.w && x + sz.w > o.x && y < o.y + o.h && y + sz.h > o.y);
+    let x = origin.x, y = origin.y, c = 0, r = 0;
+    for (let i = 0; i < 1000; i++) {
+      c = i % cols; r = Math.floor(i / cols);
+      x = origin.x + c * (w + bH); y = origin.y + r * (h + bV);
+      if (!taken(x, y)) break;
+    }
+    screens.push({
+      device_id: d.device_id,
+      device_name: d.device_name || t('wall.display_fallback'),
+      device_status: d.device_status || 'offline',
+      grid_col: c, grid_row: r, rotation,
+      x, y, w: sz.w, h: sz.h,
+    });
+    markDirty();
+    renderAll();
+    centerView();
+  }
 
   // Canvas accepts sidebar drops to spawn a new screen rect
   const viewport = document.getElementById('canvasViewport');
@@ -863,6 +906,7 @@ async function renderWallEditor(container, wallId) {
     });
     markDirty();
     renderAll();
+    centerView();   // QA pass 3 (journey-f6): the whole wall stays in view after a drop
   });
 
   // ---------- Toolbar ----------

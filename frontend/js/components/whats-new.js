@@ -74,13 +74,27 @@ function li(text) {
 }
 
 /**
+ * QA pass 3 (journey-f14): nobody here ever ran an older version, so there is nothing "new": a
+ * self-hosted install that was never upgraded (/me install_upgraded false), or an account made on or
+ * after this release's date. The notes stay under Settings > About.
+ */
+export function neverRanOlder(user, data) {
+  if (!user || !data || !data.current) return false;
+  if (user.self_hosted === true && user.install_upgraded === false) return true;
+  const released = Date.parse(String(data.current.date || '') + 'T00:00:00Z');
+  const created = Number(user.account_created_at) * 1000;
+  return Number.isFinite(released) && Number.isFinite(created) && created > 0 && created >= released;
+}
+
+/**
  * The dashboard panel. Renders nothing at all unless there are notes for the running version and
  * this browser has not already seen them.
  *
  * @returns {boolean} whether anything was shown
  */
-export function render(host, data) {
+export function render(host, data, { user = null } = {}) {
   if (!host || !data || !data.current || isSeen(data.version)) return false;
+  if (neverRanOlder(user, data)) { markSeen(data.version); return false; }
 
   host.style.display = '';
   host.innerHTML = `

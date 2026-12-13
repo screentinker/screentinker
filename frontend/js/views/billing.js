@@ -133,6 +133,65 @@ export async function render(container) {
     }
     if (!subData.self_hosted) api.trackEvent('billing_view', { from, plan: recommendedId || '' });
 
+    // The plan cards (hosted only: a self-hosted server shows a note instead, below).
+    const plansSectionHtml = () => `
+      <div class="settings-section">
+        <h3>${t('billing.available_plans')}</h3>
+        ${choices.length ? `
+        <fieldset id="billingOrgChoice" style="border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:0 0 16px">
+          <legend style="font-size:13px;font-weight:600;padding:0 6px">${esc(t(changeCurrent ? 'billing.choose_org.label_or_change' : 'billing.choose_org.label'))}</legend>
+          ${changeCurrent ? `
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
+            <input type="radio" name="billingOrg" value="" data-current="1" checked> ${esc(t('billing.choose_org.change_current', { org: orgBilling.organization_name || '' }))}
+          </label>` : ''}
+          ${changeCurrent ? `<div style="font-size:12px;color:var(--text-muted);margin:8px 0 2px">${esc(t('billing.choose_org.buy_for_other'))}</div>` : ''}
+          ${choices.map((o) => `
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
+            <input type="radio" name="billingOrg" value="${esc(o.id)}"> ${esc(o.name)}
+          </label>`).join('')}
+          ${withPlanShown.length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:8px">${esc(t('billing.choose_org.with_plan', { orgs: withPlanShown.map((o) => o.name).join(', ') }))}</div>` : ''}
+        </fieldset>` : ''}
+        ${coversText ? `<p id="billingCovers" style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">${esc(coversText)}</p>` : ''}
+        ${saleEligible ? `<div class="billing-sale"><span class="billing-sale-tag">${t('billing.sale_tag', { pct: promo.percent_off })}</span><strong>${esc(promo.headline)}</strong>${promo.ends_at ? `<span class="billing-sale-end">${t('billing.sale_ends', { when: new Date(promo.ends_at * 1000).toLocaleString() })}</span>` : ''}</div>` : ''}
+        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:16px">
+          ${plans.map(p => `
+            <div id="plan-card-${esc(p.id)}" style="background:var(--bg-secondary);border:${p.id === subData.plan.id ? '2px solid var(--accent)' : p.id === recommendedId ? '2px solid var(--success)' : '1px solid var(--border)'};border-radius:var(--radius-lg);padding:20px;position:relative">
+              ${p.id === subData.plan.id ? `<div style="position:absolute;top:-10px;right:12px;background:var(--accent);color:white;padding:2px 10px;border-radius:10px;font-size:11px;font-weight:500">${t('billing.current')}</div>` : ''}
+              ${p.id === recommendedId && p.id !== subData.plan.id ? `<div style="position:absolute;top:-10px;right:12px;background:var(--success);color:#06210f;padding:2px 10px;border-radius:10px;font-size:11px;font-weight:600">${t('billing.recommended')}</div>` : ''}
+              <div style="font-size:18px;font-weight:700;margin-bottom:4px">${esc(p.display_name)}</div>
+              <div style="font-size:24px;font-weight:700;color:var(--accent);margin-bottom:12px">
+                ${p.price_monthly > 0
+                  ? (saleFor(p, 'monthly')
+                    ? `<s class="billing-was">$${amount(p.price_monthly)}</s> $${amount(cut(p.price_monthly))}<span style="font-size:13px;color:var(--text-secondary);font-weight:400">${t('billing.per_month')}</span>`
+                    : `$${amount(p.price_monthly)}<span style="font-size:13px;color:var(--text-secondary);font-weight:400">${t('billing.per_month')}</span>`)
+                  : t('billing.free')}
+              </div>
+              ${p.id === recommendedId && p.id !== subData.plan.id ? `<div style="font-size:12px;color:var(--success);margin:-6px 0 8px">${subData.usage.devices > 0 ? t('billing.recommended_why', { n: subData.usage.devices }) : t('billing.recommended_why_new')}</div>` : ''}
+              <div style="font-size:13px;color:var(--text-secondary);line-height:2">
+                <div>${p.max_devices === -1 ? t('billing.unlimited') : p.max_devices} ${t('billing.devices_lc')}</div>
+                <div>${p.max_storage_mb === -1 ? t('billing.unlimited') : (p.max_storage_mb >= 1024 ? (p.max_storage_mb/1024) + ' GB' : p.max_storage_mb + ' MB')} ${t('billing.storage_lc')}</div>
+                <div>${p.remote_control ? '&#10003;' : '&#10007;'} ${t('billing.feat.remote_control')}</div>
+                <div>${p.remote_url ? '&#10003;' : '&#10007;'} ${t('billing.feat.remote_urls')}</div>
+                <div>${p.priority_support ? '&#10003;' : '&#10007;'} ${t('billing.feat.priority_support')}</div>
+              </div>
+              ${p.price_yearly > 0 ? (saleFor(p, 'yearly')
+                ? `<div style="font-size:12px;margin-top:8px">${t('billing.yearly_sale', { was: amount(p.price_yearly), now: amount(cut(p.price_yearly)) })}</div>`
+                : `<div style="font-size:11px;color:var(--text-muted);margin-top:8px">${t('billing.yearly_save', { price: amount(p.price_yearly), pct: Math.round((1 - p.price_yearly / (p.price_monthly * 12)) * 100) })}</div>`) : ''}
+              ${saleFor(p, 'monthly') || saleFor(p, 'yearly') ? `<div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t(`billing.sale_dur_${promo.duration}`, { n: promo.duration_in_months })}</div>` : ''}
+              ${offersCheckout(p, subData, { paying, mayManage }) ? `
+                <div style="margin-top:12px;display:flex;gap:6px">
+                  <button class="btn btn-primary btn-sm" style="flex:1" data-checkout-plan="${esc(p.id)}" data-checkout-interval="monthly">${t('billing.monthly')}</button>
+                  ${p.price_yearly > 0 ? `<button class="btn btn-secondary btn-sm" style="flex:1" data-checkout-plan="${esc(p.id)}" data-checkout-interval="yearly">${t('billing.yearly')}</button>` : ''}
+                </div>
+              ` : ''}
+              ${!subData.self_hosted && p.id === subData.plan.id && subData.subscription?.stripe_subscription_id ? `
+                ${mayManage ? `<button class="btn btn-secondary btn-sm" style="width:100%;margin-top:12px" data-manage-subscription>${t('billing.manage_subscription')}</button>` : ''}
+              ` : ''}
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
+
     content.innerHTML = `
       <div class="settings-section">
         <h3>${t('billing.current_plan')}</h3>
@@ -210,69 +269,13 @@ export async function render(container) {
             <div style="font-size:13px;margin-top:4px">
               ${subData.plan.remote_control ? `<div style="color:var(--success)">&#10003; ${t('billing.feat.remote_control')}</div>` : `<div style="color:var(--text-muted)">&#10007; ${t('billing.feat.remote_control')}</div>`}
               ${subData.plan.remote_url ? `<div style="color:var(--success)">&#10003; ${t('billing.feat.remote_urls')}</div>` : `<div style="color:var(--text-muted)">&#10007; ${t('billing.feat.remote_urls')}</div>`}
-              ${subData.plan.priority_support ? `<div style="color:var(--success)">&#10003; ${t('billing.feat.priority_support')}</div>` : `<div style="color:var(--text-muted)">&#10007; ${t('billing.feat.priority_support')}</div>`}
+              ${subData.self_hosted ? '' : subData.plan.priority_support ? `<div style="color:var(--success)">&#10003; ${t('billing.feat.priority_support')}</div>` : `<div style="color:var(--text-muted)">&#10007; ${t('billing.feat.priority_support')}</div>`}
             </div>
           </div>
         </div>
       </div>
 
-      <div class="settings-section">
-        <h3>${t('billing.available_plans')}</h3>
-        ${choices.length ? `
-        <fieldset id="billingOrgChoice" style="border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:0 0 16px">
-          <legend style="font-size:13px;font-weight:600;padding:0 6px">${esc(t(changeCurrent ? 'billing.choose_org.label_or_change' : 'billing.choose_org.label'))}</legend>
-          ${changeCurrent ? `
-          <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
-            <input type="radio" name="billingOrg" value="" data-current="1" checked> ${esc(t('billing.choose_org.change_current', { org: orgBilling.organization_name || '' }))}
-          </label>` : ''}
-          ${changeCurrent ? `<div style="font-size:12px;color:var(--text-muted);margin:8px 0 2px">${esc(t('billing.choose_org.buy_for_other'))}</div>` : ''}
-          ${choices.map((o) => `
-          <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
-            <input type="radio" name="billingOrg" value="${esc(o.id)}"> ${esc(o.name)}
-          </label>`).join('')}
-          ${withPlanShown.length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:8px">${esc(t('billing.choose_org.with_plan', { orgs: withPlanShown.map((o) => o.name).join(', ') }))}</div>` : ''}
-        </fieldset>` : ''}
-        ${coversText ? `<p id="billingCovers" style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">${esc(coversText)}</p>` : ''}
-        ${saleEligible ? `<div class="billing-sale"><span class="billing-sale-tag">${t('billing.sale_tag', { pct: promo.percent_off })}</span><strong>${esc(promo.headline)}</strong>${promo.ends_at ? `<span class="billing-sale-end">${t('billing.sale_ends', { when: new Date(promo.ends_at * 1000).toLocaleString() })}</span>` : ''}</div>` : ''}
-        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:16px">
-          ${plans.map(p => `
-            <div id="plan-card-${esc(p.id)}" style="background:var(--bg-secondary);border:${p.id === subData.plan.id ? '2px solid var(--accent)' : p.id === recommendedId ? '2px solid var(--success)' : '1px solid var(--border)'};border-radius:var(--radius-lg);padding:20px;position:relative">
-              ${p.id === subData.plan.id ? `<div style="position:absolute;top:-10px;right:12px;background:var(--accent);color:white;padding:2px 10px;border-radius:10px;font-size:11px;font-weight:500">${t('billing.current')}</div>` : ''}
-              ${p.id === recommendedId && p.id !== subData.plan.id ? `<div style="position:absolute;top:-10px;right:12px;background:var(--success);color:#06210f;padding:2px 10px;border-radius:10px;font-size:11px;font-weight:600">${t('billing.recommended')}</div>` : ''}
-              <div style="font-size:18px;font-weight:700;margin-bottom:4px">${esc(p.display_name)}</div>
-              <div style="font-size:24px;font-weight:700;color:var(--accent);margin-bottom:12px">
-                ${p.price_monthly > 0
-                  ? (saleFor(p, 'monthly')
-                    ? `<s class="billing-was">$${amount(p.price_monthly)}</s> $${amount(cut(p.price_monthly))}<span style="font-size:13px;color:var(--text-secondary);font-weight:400">${t('billing.per_month')}</span>`
-                    : `$${amount(p.price_monthly)}<span style="font-size:13px;color:var(--text-secondary);font-weight:400">${t('billing.per_month')}</span>`)
-                  : t('billing.free')}
-              </div>
-              ${p.id === recommendedId && p.id !== subData.plan.id ? `<div style="font-size:12px;color:var(--success);margin:-6px 0 8px">${subData.usage.devices > 0 ? t('billing.recommended_why', { n: subData.usage.devices }) : t('billing.recommended_why_new')}</div>` : ''}
-              <div style="font-size:13px;color:var(--text-secondary);line-height:2">
-                <div>${p.max_devices === -1 ? t('billing.unlimited') : p.max_devices} ${t('billing.devices_lc')}</div>
-                <div>${p.max_storage_mb === -1 ? t('billing.unlimited') : (p.max_storage_mb >= 1024 ? (p.max_storage_mb/1024) + ' GB' : p.max_storage_mb + ' MB')} ${t('billing.storage_lc')}</div>
-                <div>${p.remote_control ? '&#10003;' : '&#10007;'} ${t('billing.feat.remote_control')}</div>
-                <div>${p.remote_url ? '&#10003;' : '&#10007;'} ${t('billing.feat.remote_urls')}</div>
-                <div>${p.priority_support ? '&#10003;' : '&#10007;'} ${t('billing.feat.priority_support')}</div>
-              </div>
-              ${p.price_yearly > 0 ? (saleFor(p, 'yearly')
-                ? `<div style="font-size:12px;margin-top:8px">${t('billing.yearly_sale', { was: amount(p.price_yearly), now: amount(cut(p.price_yearly)) })}</div>`
-                : `<div style="font-size:11px;color:var(--text-muted);margin-top:8px">${t('billing.yearly_save', { price: amount(p.price_yearly), pct: Math.round((1 - p.price_yearly / (p.price_monthly * 12)) * 100) })}</div>`) : ''}
-              ${saleFor(p, 'monthly') || saleFor(p, 'yearly') ? `<div style="font-size:11px;color:var(--text-muted);margin-top:4px">${t(`billing.sale_dur_${promo.duration}`, { n: promo.duration_in_months })}</div>` : ''}
-              ${offersCheckout(p, subData, { paying, mayManage }) ? `
-                <div style="margin-top:12px;display:flex;gap:6px">
-                  <button class="btn btn-primary btn-sm" style="flex:1" data-checkout-plan="${esc(p.id)}" data-checkout-interval="monthly">${t('billing.monthly')}</button>
-                  ${p.price_yearly > 0 ? `<button class="btn btn-secondary btn-sm" style="flex:1" data-checkout-plan="${esc(p.id)}" data-checkout-interval="yearly">${t('billing.yearly')}</button>` : ''}
-                </div>
-              ` : ''}
-              ${!subData.self_hosted && p.id === subData.plan.id && subData.subscription?.stripe_subscription_id ? `
-                ${mayManage ? `<button class="btn btn-secondary btn-sm" style="width:100%;margin-top:12px" data-manage-subscription>${t('billing.manage_subscription')}</button>` : ''}
-              ` : ''}
-            </div>
-          `).join('')}
-        </div>
-        ${subData.self_hosted ? `<p style="color:var(--text-muted);font-size:12px;margin-top:12px">${t('billing.self_hosted_note')}</p>` : ''}
-      </div>
+      ${subData.self_hosted ? `<div class="settings-section" id="billingSelfHostedNote"><p style="color:var(--text-muted);font-size:13px;margin:0">${t('billing.self_hosted_note')}</p></div>` : plansSectionHtml()}
     `;
 
     window._checkout = async (planId, interval) => {

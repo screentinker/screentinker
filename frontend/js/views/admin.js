@@ -99,9 +99,41 @@ export async function render(container, section = 'overview') {
     <nav class="platform-tabs" aria-label="${esc(t('platform.nav_label'))}">
       ${Object.entries(SECTIONS).map(([id, d]) => `<a href="#/platform/${id}" class="platform-tab${id === current ? ' active' : ''}"${id === current ? ' aria-current="page"' : ''}>${esc(t(d.tab))}</a>`).join('')}
     </nav>
+    ${current === 'overview' || current === 'users' ? '<div id="platformRegNotice"></div>' : ''}
     ${def.html()}
   `;
   def.load();
+  if (user.self_hosted === true) showOpenRegistrationNotice(document.getElementById('platformRegNotice'));
+}
+
+/*
+ * QA pass 3 (journey-f4): on a self-hosted server sign-up stays open after setup (the default is
+ * not changed), so a first-time self-hoster did not know that a stranger who can reach the address
+ * can make an account. Say so on Platform > Overview and Users, with how to turn it off.
+ * /api/auth/config's registration_enabled is true here only when DISABLE_REGISTRATION is off (users
+ * exist: this person is signed in).
+ */
+async function showOpenRegistrationNotice(host) {
+  if (!host) return;
+  let cfg = null;
+  try { cfg = await fetch('/api/auth/config').then((r) => (r.ok ? r.json() : null)); } catch { cfg = null; }
+  if (!host.isConnected || !cfg || cfg.registration_enabled !== true) return;
+  const box = document.createElement('div');
+  box.className = 'corp-notice corp-notice-warn';
+  box.dataset.openRegistration = '1';
+  box.style.cssText = 'margin-bottom:16px';
+  const head = document.createElement('strong');
+  head.textContent = t('platform.open_registration.title');
+  const body = document.createElement('div');
+  body.style.cssText = 'margin-top:4px;font-size:13px';
+  body.textContent = t('platform.open_registration.body');
+  const code = document.createElement('code');
+  code.textContent = 'DISABLE_REGISTRATION=true';
+  const how = document.createElement('div');
+  how.style.cssText = 'margin-top:6px;font-size:13px';
+  how.append(document.createTextNode(t('platform.open_registration.how') + ' '), code);
+  box.append(head, body, how);
+  host.replaceChildren(box);
 }
 
 /*
