@@ -470,14 +470,20 @@ const RELEASED_ROWS_SQL = `(SELECT NULL AS id, ${['content_id', 'widget_id', 'ch
  * A finished list is re-filtered by the live rule below, so content deleted, deactivated or expired
  * since the release is not resurrected from the copy.
  */
-function releasedSource(own, depth, forced = false) {
+function releasedSource(own, depth, forced = false, draftFromRelease = false) {
   // forced: publishPlaylist({ fromPublishedStructure }), the playlist's own released rows whatever
   // the approval setting (an experiment that ended while a draft was open, lib/experiments/resolve.js).
-  if (!forced && !require('../lib/release-policy').approvalRequired(db, own.workspace_id)) return null;
+  // draftFromRelease (QA verify6-1): a NESTED playlist in a system republish (publishPlaylist without
+  // `release`) without approval: one with a pending draft contributes its release, so republishing
+  // a parent (an import, a sibling's publish, the expiry sweep) never puts a child's draft live. One
+  // published, or never released (flattened only through its parent), builds from its rows as before.
+  const approval = forced || require('../lib/release-policy').approvalRequired(db, own.workspace_id);
+  if (!approval && !draftFromRelease) return null;
   const cols = ['status', 'published_snapshot IS NULL AS never', "(published_snapshot IS NOT NULL AND published_snapshot != '[]') AS has_items"];
   for (const c of ['published_structure', 'published_playback_order']) if (schemaProbe.hasColumn(db, 'playlists', c)) cols.push(c);
   const r = db.prepare(`SELECT ${cols.join(', ')} FROM playlists WHERE id = ?`).get(own.id);
   if (!r) return null;
+  if (!approval && (r.status !== 'draft' || r.never)) return null;
   // At the top level a published smart playlist is its own refresh's business: lib/smart-playlist.js
   // decides what may go live for it (additions gated, removals at once). Only a smart playlist with
   // pending rule edits (status draft) is rebuilt from its release there.
@@ -677,7 +683,7 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   const own = db.prepare('SELECT id, workspace_id, smart_rules, playback_order FROM playlists WHERE id = ?').get(playlistId);
   // ⚠️ Nested (or asked for by emptyChildReference): in an approval workspace, the child's release.
   const released = opts.structureOverride ? { structure: opts.structureOverride, playbackOrder: null }
-    : own && !opts.current && (_depth > 0 || opts.released) ? releasedSource(own, _depth, opts.released === 'forced' && _depth === 0) : null;
+    : own && !opts.current && (_depth > 0 || opts.released) ? releasedSource(own, _depth, opts.released === 'forced' && _depth === 0, _depth > 0 && !!opts.nestedReleased) : null;
   if (released && released.items) return released.items;
   if (released && released.unreleased) {
     // Never released: only what is already live above it and came from nested playlists, item by
@@ -767,7 +773,9 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
   }
   // 3.0 campaigns (lib/campaign.js): each layout item becomes a marker carrying its zones' items, and
   // the rows those zones play leave the sequence. A playlist without one is untouched.
-  if (campaignRows) resolved = layoutItemsToMarkers(resolved, playlistId, _depth, ancestors);
+  // What a nested build inherits from this one (QA verify6-1: a system republish's children).
+  const childOpts = opts.nestedReleased ? { nestedReleased: true } : {};
+  if (campaignRows) resolved = layoutItemsToMarkers(resolved, playlistId, _depth, ancestors, childOpts);
 
   /*
    * ⚠️ NESTING IS EXPANDED HERE, AND NOWHERE ELSE.
@@ -790,7 +798,7 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
    * The `depth` guard below is belt-and-braces against a row written by some other path (an
    * import, a migration, a manual fix-up). It is not the primary defence and must not become it.
    */
-  const flat = expandChildPlaylists(resolved, _depth, [...ancestors, playlistId]);
+  const flat = expandChildPlaylists(resolved, _depth, [...ancestors, playlistId], childOpts);
   // The composable keeps its flags: the weave runs per store, after the splice (lib/corporate/compose.js).
   if (opts.noWeave) return flat;
   /*
@@ -828,7 +836,7 @@ function buildSnapshotItemsInner(playlistId, _depth = 0, _ancestors = null, opts
  * are the LAYOUT's content and leave the sequence. A layout item whose layout no longer exists is
  * dropped. Every zone item carries its zone's id.
  */
-function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
+function layoutItemsToMarkers(rows, playlistId, depth, ancestors, childOpts = {}) {
   const camp = require('../lib/campaign');
   const layoutRows = rows.filter((r) => r && r.layout_ref_id);
   const zonesByLayout = new Map();
@@ -846,7 +854,7 @@ function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
   const path = [...(ancestors || []), playlistId];
   const expandRow = (r, zid) => {
     if (r.child_playlist_id) {
-      return buildSnapshotItems(r.child_playlist_id, depth + 1, path, { poolZone: zid }).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid, [LIVE_KEPT]: true }));
+      return buildSnapshotItems(r.child_playlist_id, depth + 1, path, { ...childOpts, poolZone: zid }).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid, [LIVE_KEPT]: true }));
     }
     return [{ ...JSON.parse(JSON.stringify(r)), zone_id: zid }];
   };
@@ -867,7 +875,7 @@ function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
       if (src[zid]) {
         // A zone's playlist decides its own items (released, or kept-only-if-live): an enclosing
         // never-released level passes them through (LIVE_KEPT) instead of re-matching them.
-        list = buildSnapshotItems(src[zid], depth + 1, path, { poolZone: zid }).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid, [LIVE_KEPT]: true }));
+        list = buildSnapshotItems(src[zid], depth + 1, path, { ...childOpts, poolZone: zid }).filter((x) => !camp.isMarker(x)).map((x) => ({ ...x, zone_id: zid, [LIVE_KEPT]: true }));
       } else {
         list = [].concat(...(bound.get(zid) || []).map((b) => expandRow(b, zid)));
       }
@@ -885,7 +893,7 @@ function layoutItemsToMarkers(rows, playlistId, depth, ancestors) {
 /** Max nesting depth. 1 = a playlist may contain playlists, but those may not. */
 const MAX_NEST_DEPTH = 1;
 
-function expandChildPlaylists(items, depth, ancestors) {
+function expandChildPlaylists(items, depth, ancestors, childOpts = {}) {
   if (!items.some((i) => i && i.child_playlist_id)) return items;   // common case: no work, no copy
   const out = [];
   for (const it of items) {
@@ -899,7 +907,7 @@ function expandChildPlaylists(items, depth, ancestors) {
     // Recurse through buildSnapshotItems so the child gets the SAME treatment as a top-level
     // playlist: the same is_active/expiry filter, the same per-item schedule blocks. Anything less
     // and a nested item would obey different rules from the identical item played directly.
-    for (const child of buildSnapshotItems(it.child_playlist_id, depth + 1, ancestors)) {
+    for (const child of buildSnapshotItems(it.child_playlist_id, depth + 1, ancestors, childOpts)) {
       const play_from = laterStamp(it.play_from, child.play_from);
       const play_until = earlierStamp(it.play_until, child.play_until);
       const merged = { ...child, zone_id: child.zone_id || it.zone_id };
@@ -1112,7 +1120,10 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { re
    */
   const camp = require('../lib/campaign');
   const releasedOpt = fromRelease ? (fromPublishedStructure ? 'forced' : true) : false;
-  const rawItems = buildSnapshotItems(playlistId, 0, null, { keepLayouts: true, released: releasedOpt });
+  // ⚠️ QA verify6-1: a system republish (not this playlist's own release) flattens each nested
+  // playlist that has a pending draft from its release, at every depth (releasedSource).
+  const nestedReleased = !release;
+  const rawItems = buildSnapshotItems(playlistId, 0, null, { keepLayouts: true, released: releasedOpt, nestedReleased });
   const campaignObj = camp.campaignOf(rawItems);
   const nextCampaign = campaignObj ? JSON.stringify(campaignObj) : null;
   const snapshotItems = campaignObj ? camp.fallbackOf(db, rawItems) : rawItems;
@@ -1126,7 +1137,7 @@ function publishPlaylist(playlistId, reqOrIo, seen = new Set([playlistId]), { re
    */
   const isCorporate = schemaProbe.hasColumn(db, 'playlists', 'corporate')
     && !!(db.prepare('SELECT corporate FROM playlists WHERE id = ?').get(playlistId) || {}).corporate;
-  const composable = isCorporate ? JSON.stringify(buildSnapshotItems(playlistId, 0, null, { keepSlots: true, noWeave: true, released: releasedOpt })) : null;
+  const composable = isCorporate ? JSON.stringify(buildSnapshotItems(playlistId, 0, null, { keepSlots: true, noWeave: true, released: releasedOpt, nestedReleased })) : null;
   const corpFanout = require('../lib/corporate/fanout');
   // What the affected mandated screens compose to NOW, before this publish changes it (null when
   // nothing corporate is involved), so only screens whose loop really changes are pushed afterwards.
@@ -1467,10 +1478,10 @@ router.post('/', (req, res) => {
     return res.status(403).json({ error: 'Read-only access' });
   }
   const name = req.body.name === undefined || req.body.name === null ? '' : asText(req.body.name);
-  if (name === null) return res.status(400).json({ error: 'name must be text' });
+  if (name === null) return res.status(400).json({ error: 'name must be text', field: 'name' });
   if (!name.trim()) return res.status(400).json({ error: 'name required' });
   const description = req.body.description === undefined || req.body.description === null ? '' : asText(req.body.description);
-  if (description === null) return res.status(400).json({ error: 'description must be text' });
+  if (description === null) return res.status(400).json({ error: 'description must be text', field: 'description' });
   let rules = null;
   if (req.body.smart_rules !== undefined && req.body.smart_rules !== null) {
     rules = smartPlaylist.normalizeRules(req.body.smart_rules);
@@ -1791,7 +1802,7 @@ router.put('/:id', requirePlaylistWrite, (req, res) => {
   const values = [];
   if (req.body.name !== undefined) {
     const name = req.body.name === null ? '' : asText(req.body.name);
-    if (name === null) return res.status(400).json({ error: 'name must be text' });
+    if (name === null) return res.status(400).json({ error: 'name must be text', field: 'name' });
     if (!name.trim()) return res.status(400).json({ error: 'name cannot be empty' });
     updates.push('name = ?');
     values.push(name.trim());
@@ -1799,7 +1810,7 @@ router.put('/:id', requirePlaylistWrite, (req, res) => {
   if (req.body.description !== undefined) {
     // null clears the description, as an empty string does.
     const description = req.body.description === null ? '' : asText(req.body.description);
-    if (description === null) return res.status(400).json({ error: 'description must be text' });
+    if (description === null) return res.status(400).json({ error: 'description must be text', field: 'description' });
     updates.push('description = ?');
     values.push(description.trim());
   }
