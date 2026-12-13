@@ -6816,12 +6816,15 @@ function soloFit(item) {
 function shouldLogPlay(item) {
   return !item || item.log_play !== 0;
 }
-const zonePlayDivs = /* @__PURE__ */ new Set();
+var zonePlayDivs;
+function zonePlaySet() {
+  return zonePlayDivs || (zonePlayDivs = /* @__PURE__ */ new Set());
+}
 function endZonePlay(div) {
   const open = div && div.__stZonePlay;
   if (!open) return;
   div.__stZonePlay = null;
-  zonePlayDivs.delete(div);
+  zonePlaySet().delete(div);
   if (!(socket == null ? void 0 : socket.connected)) return;
   try {
     socket.emit("device:play-event", {
@@ -6836,7 +6839,7 @@ function endZonePlay(div) {
   }
 }
 function endZonePlays() {
-  for (const div of [...zonePlayDivs]) endZonePlay(div);
+  for (const div of [...zonePlaySet()]) endZonePlay(div);
 }
 function zoneLogShow(div, a, zoneId, layoutId) {
   endZonePlay(div);
@@ -6853,7 +6856,7 @@ function zoneLogShow(div, a, zoneId, layoutId) {
       layout_id: layoutId || null
     });
     div.__stZonePlay = { content_id: a.content_id || null, widget_id: a.widget_id || null, zone_id: zoneId || null };
-    zonePlayDivs.add(div);
+    zonePlaySet().add(div);
   } catch (e) {
   }
 }

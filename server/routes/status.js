@@ -1303,7 +1303,13 @@ async function handleImport(req, res) {
       if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) { stats.data_sources_skipped = (stats.data_sources_skipped || 0) + 1; continue; }
       // A hand-edited file that carries an encrypted value anyway does not bring it in.
       const configText = require('../lib/mesh/replication').scrubJson(JSON.stringify(cfg));
-      const base = String(ds.slug || ds.name || 'source').toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'source';
+      // Capped before any regex, and the underscores trimmed without /^_+|_+$/ (slow on a long run of
+      // underscores from a hand-made file).
+      let base = String(ds.slug || ds.name || 'source').slice(0, 200).toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
+      let a0 = 0, a1 = base.length;
+      while (a0 < a1 && base[a0] === '_') a0++;
+      while (a1 > a0 && base[a1 - 1] === '_') a1--;
+      base = base.slice(a0, a1).slice(0, 60) || 'source';
       let slug = base;
       for (let n = 1; db.prepare('SELECT 1 FROM data_sources WHERE workspace_id = ? AND slug = ?').get(workspaceId, slug); n++) slug = `${base}_${n}`;
       if (ds.slug && slug !== ds.slug) slugMap[ds.slug] = slug;

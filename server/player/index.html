@@ -8010,12 +8010,16 @@
      * ended when the next one shows, and every open zone play ends when the stage is torn down.
      * Only a screen that is not on a wall reaches renderZones, so no follower double-counts.
      */
-    const zonePlayDivs = new Set();
+    // ⚠️ NOT a const initialised here: the cold boot renders a cached playlist BEFORE this line runs, and
+    // endZonePlays() (hoisted) reached the Set in its TDZ (a ReferenceError; 'undefined is not iterable' in
+    // the SSSP3 build, where const is lowered to var). A bare var plus a getter is safe at any point.
+    var zonePlayDivs;
+    function zonePlaySet() { return zonePlayDivs || (zonePlayDivs = new Set()); }
     function endZonePlay(div) {
       const open = div && div.__stZonePlay;
       if (!open) return;
       div.__stZonePlay = null;
-      zonePlayDivs.delete(div);
+      zonePlaySet().delete(div);
       if (!socket?.connected) return;
       try {
         socket.emit('device:play-event', {
@@ -8024,7 +8028,7 @@
         });
       } catch (e) { /* proof-of-play is best effort */ }
     }
-    function endZonePlays() { for (const div of [...zonePlayDivs]) endZonePlay(div); }
+    function endZonePlays() { for (const div of [...zonePlaySet()]) endZonePlay(div); }
     function zoneLogShow(div, a, zoneId, layoutId) {
       endZonePlay(div);
       if (PREVIEW_MODE || !a || !shouldLogPlay(a) || !socket?.connected) return;
@@ -8036,7 +8040,7 @@
           duration_sec: a.duration_sec || null, zone_id: zoneId || null, layout_id: layoutId || null,
         });
         div.__stZonePlay = { content_id: a.content_id || null, widget_id: a.widget_id || null, zone_id: zoneId || null };
-        zonePlayDivs.add(div);
+        zonePlaySet().add(div);
       } catch (e) { /* proof-of-play is best effort */ }
     }
     // Ends the fullscreen play still open (see liveFullPlay). completed:false: it was cut short.
