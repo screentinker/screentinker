@@ -90,6 +90,10 @@ are shown as text, never as HTML.
 
 - **Raise.** The alert appears on screens in scope, the same way an emergency feed alert does: the
   alert card, or the playlist you chose. Head office emergency alerts still come first.
+- **Video walls.** An alert is never left off a wall panel, and a wall shows it as one: when the
+  scope reaches any panel of a wall (one screen, a group or a tag holding part of it), every panel
+  of that wall shows the alert, and the card spans the whole wall. The same holds for emergency
+  feeds.
 - **Shows at once.** The alert card replaces whatever is on screen immediately, mid-video if
   need be, and the all-clear brings the playlist back just as quickly. Ordinary playlist edits
   still wait for the current item to finish. (The card is sent with `interrupt: true`; see
