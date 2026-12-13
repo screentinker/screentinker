@@ -1570,12 +1570,12 @@ async function loadDevice(deviceId, activeTab = null) {
                   ? (latestTelemetry.battery_level != null ? t('device.info.battery_charging_pct', { level: latestTelemetry.battery_level }) : t('device.info.battery_charging'))
                   : (device.power_source === 'usb' || latestTelemetry.power_source === 'usb')
                     ? (latestTelemetry.battery_level != null ? t('device.info.battery_mains_pct', { level: latestTelemetry.battery_level }) : t('device.info.battery_mains'))
-                    : (latestTelemetry.battery_level != null ? `${latestTelemetry.battery_level}%` : '--')
+                    : (latestTelemetry.battery_level != null ? `${esc(latestTelemetry.battery_level)}%` : '--')
             }</div>
             ${latestTelemetry.battery_level != null ? `
             <div class="progress-bar">
               <div class="progress-bar-fill ${latestTelemetry.battery_level > 50 ? 'success' : latestTelemetry.battery_level > 20 ? 'warning' : 'danger'}"
-                   style="width:${latestTelemetry.battery_level}%"></div>
+                   style="width:${esc(latestTelemetry.battery_level)}%"></div>
             </div>` : ''}
           </div>` : ''}
           ${device.android_version && !device.android_version.startsWith('Web/') ? `
@@ -1636,7 +1636,7 @@ async function loadDevice(deviceId, activeTab = null) {
           ${latestTelemetry.temperature_c != null ? `
           <div class="info-card">
             <div class="info-card-label">${t('device.info.temperature')}</div>
-            <div class="info-card-value small" id="telTemp">${latestTelemetry.temperature_c}&deg;C</div>
+            <div class="info-card-value small" id="telTemp">${esc(latestTelemetry.temperature_c)}&deg;C</div>
           </div>` : ''}
           ${latestTelemetry.humidity != null ? `
           <div class="info-card">

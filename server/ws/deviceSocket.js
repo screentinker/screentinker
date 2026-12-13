@@ -2064,7 +2064,13 @@ function buildPlaylistPayload(deviceId) {
  * the `player-provision` mesh op, when a screen pairs THROUGH a replica and this node is the only
  * place a token may be minted (docs/scale-out-design.md §6).
  */
+/** A finite number, or null: for device-reported numbers stored in columns the dashboard prints. */
+function finiteOrNull(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
 function insertProvisioningRow({ id, pairing_code, token, ip, device_info, attachedNodeId = null }) {
+  if (!require('../lib/numeric-code').isPairingCode(pairing_code)) throw new Error('INVALID_PAIRING_CODE');
   db.prepare(`
     INSERT INTO devices (id, pairing_code, device_token, status, ip_address, android_version, app_version, screen_width, screen_height, render_width, render_height, last_heartbeat, attached_node_id)
     VALUES (?, ?, ?, 'provisioning', ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'), ?)
@@ -2102,7 +2108,7 @@ function provisionViaReplica({ pairing_code, device_info, fingerprint, hw_finger
   }
   emitToDeviceWorkspace(_dashboardNsRef, id, 'dashboard:device-added',
     require('../lib/device-sanitize').stripDeviceSecretsForList(db.prepare('SELECT * FROM devices WHERE id = ?').get(id)));
-  console.log(`New device registered via replica ${nodeId}: ${id} with pairing code: ${pairing_code}`);
+  console.log(`New device registered via replica ${nodeId}: ${id}`);
   return { device_id: id, device_token: token };
 }
 
@@ -2345,7 +2351,7 @@ const EVENT_APPLIERS = Object.freeze({
       // reads as a broken handler and disconnects the panel over — so keep it 0.
       const battRow = db.prepare('SELECT ignore_battery FROM devices WHERE id = ?').get(device_id);
       const ignoreBatt = !!(battRow && battRow.ignore_battery);
-      const battLevel = ignoreBatt ? null : (telemetry.battery_level ?? null);
+      const battLevel = ignoreBatt ? null : finiteOrNull(telemetry.battery_level);
       const battCharging = (ignoreBatt || telemetry.battery_charging == null)
         ? 0
         : (telemetry.battery_charging ? 1 : 0);
@@ -2358,18 +2364,20 @@ const EVENT_APPLIERS = Object.freeze({
         device_id,
         battLevel,
         battCharging,
-        telemetry.storage_free_mb ?? null,
-        telemetry.storage_total_mb ?? null,
-        telemetry.ram_free_mb ?? null,
-        telemetry.ram_total_mb ?? null,
+        // Device-supplied, headed for number columns the dashboard prints. SQLite keeps a string in
+        // a number column as text, so only a finite number is stored; anything else is "no reading".
+        finiteOrNull(telemetry.storage_free_mb),
+        finiteOrNull(telemetry.storage_total_mb),
+        finiteOrNull(telemetry.ram_free_mb),
+        finiteOrNull(telemetry.ram_total_mb),
         // Rounded to one decimal at the source (Phase −1). It was stored at full float
         // precision — 34.700234234333, 87,297 distinct values across 248k rows — and no
         // surface has ever shown more than a whole percent. Free bandwidth on every mesh
         // hop, and a smaller index, for a digit nobody can read.
         typeof telemetry.cpu_usage === 'number' && Number.isFinite(telemetry.cpu_usage)
           ? Math.round(telemetry.cpu_usage * 10) / 10 : null,
-        telemetry.wifi_rssi ?? null,
-        telemetry.uptime_seconds ?? null,
+        finiteOrNull(telemetry.wifi_rssi),
+        finiteOrNull(telemetry.uptime_seconds),
         // Device-supplied text headed for a column the dashboard renders: trim and cap it.
         // 45 chars is the longest legitimate value (a full IPv6 address).
         typeof telemetry.local_ip === 'string' ? telemetry.local_ip.trim().slice(0, 45) || null : null,
@@ -3239,7 +3247,7 @@ module.exports = function setupDeviceSocket(io) {
         heartbeat.registerConnection(out.device_id, socket.id);
         socket.join(out.device_id);
         socket.emit('device:registered', { device_id: out.device_id, device_token: out.device_token, status: 'provisioning' });
-        console.log(`[replica] new screen ${out.device_id} provisioned on ${edge.peer_node_id} (code ${pairing_code})`);
+        console.log(`[replica] new screen ${out.device_id} provisioned on ${edge.peer_node_id}`);
         return;
       }
 
@@ -3313,6 +3321,15 @@ module.exports = function setupDeviceSocket(io) {
     socket.on('device:register', (data) => {
       // `let`, because the enrolment-key exchange below may fill in device_id/device_token.
       let { pairing_code, device_id, device_token, device_info, fingerprint, hw_fingerprint } = data;
+      // A pairing code is exactly six digits (lib/numeric-code isPairingCode). A number is accepted
+      // as its digits; anything else (markup, a long string) is refused here, before any lookup,
+      // insert or log line can see it. Every player generates 100000..999999, so none is affected.
+      if (typeof pairing_code === 'number' && Number.isInteger(pairing_code)) pairing_code = String(pairing_code);
+      if (pairing_code !== undefined && pairing_code !== null && pairing_code !== ''
+          && !require('../lib/numeric-code').isPairingCode(pairing_code)) {
+        socket.emit('device:auth-error', { error: 'Invalid pairing code.', reason: 'invalid_pairing_code', retry: false });
+        return;
+      }
       // 3.0 mirrors: which install this socket is, so a later `?k=` register can tell "the same
       // browser reconnecting" from "the link opened somewhere else" (mirrorDecision).
       if (typeof fingerprint === 'string' && fingerprint) socket.data.stFingerprint = fingerprint.slice(0, 200);
@@ -3730,7 +3747,7 @@ module.exports = function setupDeviceSocket(io) {
                 if (pairing_code === oldDevice.pairing_code) {
                   const newToken = generateDeviceToken();
                   db.prepare('UPDATE devices SET device_token = ? WHERE id = ?').run(newToken, existing.device_id);
-                  console.log(`Fingerprint match: adopting UNCLAIMED same-code row ${existing.device_id} (code ${pairing_code}) instead of re-provisioning`);
+                  console.log(`Fingerprint match: adopting UNCLAIMED same-code row ${existing.device_id} instead of re-provisioning`);
                   authenticated = true;
                   // Cancel any pending offline timer - device is back in the grace window
                   if (pendingOfflines.has(existing.device_id)) {
@@ -4041,7 +4058,7 @@ module.exports = function setupDeviceSocket(io) {
           // without this every new screen looked like its platform's baseline at that moment.
           applyCapabilities(id, data);
         } catch (e) {
-          console.warn(`Provisioning rejected for pairing_code ${pairing_code} from ${getClientIp(socket)}: ${e.message}`);
+          console.warn(`Provisioning rejected from ${getClientIp(socket)}: ${e.message}`);
           socket.emit('device:auth-error', { error: 'Registration failed, please retry.', reason: 'register_failed', retry: true });
           return;
         }
@@ -4079,7 +4096,7 @@ module.exports = function setupDeviceSocket(io) {
         // platform_admin pairing view.
         emitToDeviceWorkspace(dashboardNs, id, 'dashboard:device-added',
           require('../lib/device-sanitize').stripDeviceSecretsForList(db.prepare('SELECT * FROM devices WHERE id = ?').get(id)));
-        console.log(`New device registered: ${id} with pairing code: ${pairing_code}`);
+        console.log(`New device registered: ${id}`);
       }
     });
 

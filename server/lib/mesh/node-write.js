@@ -444,8 +444,9 @@ function applyPlayerOp(db, edge, req, { writeGrant, writeScope, now }) {
   let targetKey, workspaceId = null, run;
   if (req.type === 'player-provision') {
     const p = req.payload || {};
-    const code = typeof p.pairing_code === 'string' ? p.pairing_code.trim().slice(0, 32) : '';
+    const code = typeof p.pairing_code === 'string' ? p.pairing_code.trim() : '';
     if (!code) return { ok: false, reason: 'A pairing code is required.' };
+    if (!require('../numeric-code').isPairingCode(code)) return { ok: false, reason: 'A pairing code is six digits.' };
     targetKey = `provision:${code}`;
     run = () => deviceSocket.provisionViaReplica({
       pairing_code: code, device_info: p.device_info && typeof p.device_info === 'object' ? p.device_info : null,

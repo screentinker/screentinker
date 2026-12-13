@@ -6197,6 +6197,30 @@ migrationStep('#1153 view-only areas', () => {
 });
 
 /*
+ * A pairing code is exactly six digits (lib/numeric-code isPairingCode). The register handler, the
+ * replica's forwarded provisioning and the pair routes refuse anything else.
+ *
+ * Here: a code that is already malformed is cleared. It can only have come from a client that sent
+ * one (no player generates such a code), and the dashboard renders this column on the provisioning
+ * card, so on an instance that was sent markup this is what removes it. The row simply has no code;
+ * a real player re-registers and gets a fresh one.
+ *
+ * And a backstop at the table: no future path can store a code with a character outside letters,
+ * digits, '_' and '-', so whatever else goes wrong, a code can never carry markup to the dashboard.
+ * (Not the full six-digit rule: test fixtures use short hex ids as codes.)
+ */
+migrationStep('pairing codes are six digits', () => {
+  const cleared = db.prepare("UPDATE devices SET pairing_code = NULL WHERE pairing_code IS NOT NULL AND pairing_code NOT GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]'").run().changes;
+  if (cleared) console.log(`[migrate] cleared ${cleared} malformed pairing code(s)`);
+  db.prepare(`CREATE TRIGGER IF NOT EXISTS trg_devices_pairing_code_ins BEFORE INSERT ON devices
+    WHEN NEW.pairing_code IS NOT NULL AND (NEW.pairing_code = '' OR NEW.pairing_code GLOB '*[^0-9A-Za-z_-]*')
+    BEGIN SELECT RAISE(ABORT, 'INVALID_PAIRING_CODE'); END`).run();
+  db.prepare(`CREATE TRIGGER IF NOT EXISTS trg_devices_pairing_code_upd BEFORE UPDATE OF pairing_code ON devices
+    WHEN NEW.pairing_code IS NOT NULL AND (NEW.pairing_code = '' OR NEW.pairing_code GLOB '*[^0-9A-Za-z_-]*')
+    BEGIN SELECT RAISE(ABORT, 'INVALID_PAIRING_CODE'); END`).run();
+});
+
+/*
  * #792: a content request can carry a WEBSITE instead of a file. It becomes a webpage widget (the
  * thing every player already renders for a URL), so the request points at a widget instead of a
  * content row. Exactly one of content_id / widget_id is set on a request.

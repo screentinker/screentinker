@@ -286,7 +286,7 @@ function renderDeviceCard(device) {
         </div>
         ${device.status === 'provisioning' && device.pairing_code ? `
         <div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.85);color:#f59e0b;padding:4px 12px;border-radius:6px;font-size:13px;font-weight:600;letter-spacing:2px;font-family:monospace">
-          ${device.pairing_code}
+          ${esc(device.pairing_code)}
         </div>` : ''}
         <div class="device-card-progress" id="progress-${device.id}" style="display:none">
           <div class="device-card-progress-label"><span class="dcp-name"></span><span class="dcp-time"></span></div>
@@ -336,7 +336,7 @@ function renderDeviceCard(device) {
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/>
             </svg>
-            ${device.battery_level}%
+            ${esc(device.battery_level)}%
           </div>` : ''}
           ${device.wifi_rssi ? `
           <div class="meta-item" data-card-field="wifi">
@@ -344,7 +344,7 @@ function renderDeviceCard(device) {
               <path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/>
               <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>
             </svg>
-            ${device.wifi_rssi} dBm
+            ${esc(device.wifi_rssi)} dBm
           </div>` : ''}
           ${device.storage_free_mb ? `
           <div class="meta-item" data-card-field="storage">
@@ -357,7 +357,7 @@ function renderDeviceCard(device) {
           ${(isEmbeddedCard(device) && (device.temperature_c != null || device.humidity != null)) ? `
           <div class="meta-item" data-card-field="sensors" title="${device.temperature_c != null ? device.temperature_c + '°C' : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? esc(t('device.info.humidity_value', { n: device.humidity })) : ''}">
             <span style="font-size:11px;margin-right:2px">🌡️</span>
-            ${device.temperature_c != null ? `${device.temperature_c}°C` : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? `${device.humidity}%` : ''}
+            ${device.temperature_c != null ? `${esc(device.temperature_c)}°C` : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? `${esc(device.humidity)}%` : ''}
           </div>` : ''}
         </div>
       </div>
