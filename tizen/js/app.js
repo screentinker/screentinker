@@ -893,6 +893,15 @@
   // back to a status card — the same shape as the web player's fallback — while images
   // (same-origin / CORS-ok) capture for real. This gives the dashboard a truthful frame
   // instead of a dead button.
+  // The name on the preview card, same rules as the web player's previewItemName (QA tv2-7,
+  // tv3-2): a widget or an alert card has no filename, and a stream address is never printed.
+  function previewItemName(item) {
+    if (!item) return '';
+    if (item.filename) return item.filename;
+    if (item.widget_name) return item.widget_name;
+    if (item.widget_type === 'cap_alert') return 'Emergency alert';
+    return item.widget_type || item.mime_type || 'content';
+  }
   function captureAndSend() {
     if (!socket || !socket.connected || !deviceId || !authenticated) return;
     var canvas = document.createElement('canvas');
@@ -927,10 +936,14 @@
       if (!captured) {
         ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, 960, 540);
         ctx.fillStyle = '#3b82f6'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('ScreenTinker (Tizen)', 480, 235);
+        ctx.fillText('ScreenTinker (Tizen)', 480, 225);
         ctx.fillStyle = '#94a3b8'; ctx.font = '16px sans-serif';
-        ctx.fillText('Live preview unavailable for video / YouTube on Tizen', 480, 280);
-        ctx.fillText(new Date().toLocaleTimeString(), 480, 312);
+        // QA tv3-2: name what is on screen (an alert card is not a video), as the web player does.
+        var cur = null;
+        try { cur = player.getCurrentItem(); } catch (e) {}
+        ctx.fillText(cur ? 'Playing: ' + previewItemName(cur) : 'No content', 480, 265);
+        ctx.fillText('Live preview unavailable for this item on Tizen', 480, 293);
+        ctx.fillText(new Date().toLocaleTimeString(), 480, 321);
       }
     } catch (e) {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 960, 540);
