@@ -49,7 +49,10 @@ The elements that react to a tap can also be reached with a remote (or a keyboar
   the one in the main zone (the zone marked main, else the largest) to start with, preferring a
   slide that has something to tap. When an arrow finds nothing more in that direction, the
   selection moves to the slide in the next zone that way, and OK acts on that slide only. Android
-  does the same with its own focus, which moves between the zones.
+  does the same with its own focus, which moves between the zones; the ring leaves the old zone
+  and shows on the element Android focused in the new one.
+- A slide or page opened with OK on the remote shows the ring on its first element at once (the
+  address carries `st_keys=1`; a touch does not set it), so the next OK or arrow acts right away.
 
 What a remote does **not** do: start the **wait**. A player notices that someone is using a slide
 from touches on it, so on a screen without a touch panel the playlist keeps moving on its dwell

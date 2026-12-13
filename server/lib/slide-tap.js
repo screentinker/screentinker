@@ -81,6 +81,15 @@ function homeIdle(query) {
   return normalizeInteractive({ idle_sec: Number(idle) }).idle_sec;
 }
 
+/*
+ * QA devices-p5-2: a page opened by OK on the remote carries st_keys=1, so it puts the ring on its
+ * first target (the tap script's restoreKeys). Only the exact value counts; the /render route turns
+ * it into data-st-keys and the page reads that.
+ */
+function keysOpened(query) {
+  return !!query && typeof query === 'object' && query.st_keys === '1';
+}
+
 /** Publish's slide id -> widget id map, kept to valid pairs. */
 function normalizeLinks(src) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
@@ -126,9 +135,9 @@ const TAP_SCRIPT = `<script>
   var params=q(), self=(location.pathname.match(/\\/api\\/widgets\\/([^\\/]+)\\/render/)||[])[1]||'', home=params.st_home||self;
   var own=Number(b.getAttribute('data-st-idle'))||0, carried=Number(params.st_idle)||0;
   var homeIdle=params.st_home?(carried>0?Math.min(3600,Math.max(15,Math.round(carried))):0):own, idle=own||homeIdle;
-  function slideUrl(id){ var p=q(); delete p.rev; if(id===home){ delete p.st_home; delete p.st_idle; } else { p.st_home=home; if(homeIdle>0) p.st_idle=String(homeIdle); else delete p.st_idle; } var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
-  function goHome(){ if(home&&home!==self) location.replace(slideUrl(home)); else closeOverlay(); } // security-ok(url-sink): slideUrl is the fixed path /api/widgets/ plus encodeURIComponent of an id
-  function arm(){ if(timer) clearTimeout(timer); if(idle>0&&(home!==self||overlay)) timer=setTimeout(goHome, idle*1000); }
+  function slideUrl(id, keys){ var p=q(); delete p.rev; delete p.st_keys; if(keys) p.st_keys='1'; if(id===home){ delete p.st_home; delete p.st_idle; } else { p.st_home=home; if(homeIdle>0) p.st_idle=String(homeIdle); else delete p.st_idle; } var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
+  function goHome(keys){ if(home&&home!==self) location.replace(slideUrl(home, keys)); else closeOverlay(); } // security-ok(url-sink): slideUrl is the fixed path /api/widgets/ plus encodeURIComponent of an id
+  function arm(){ if(timer) clearTimeout(timer); if(idle>0&&(home!==self||overlay)) timer=setTimeout(function(){ goHome(false); }, idle*1000); }
   function closeOverlay(){ if(overlay&&overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay=null; arm(); }
   function openUrl(u){
     if(!/^https?:\\/\\//i.test(u)) return;
@@ -143,13 +152,15 @@ const TAP_SCRIPT = `<script>
     overlay.appendChild(bar); overlay.appendChild(f); b.appendChild(overlay); arm();
   }
   /* QA tv3-4: a page opened from the remote focuses its first target, so the next OK works
-     without an arrow first. A short-lived mark in sessionStorage says the keys opened it. */
-  function keyNav(){ try{ sessionStorage.setItem('st_keys', String(Date.now())); }catch(e){} }
+     without an arrow first. QA devices-p5-2: the mark that the keys opened it rides the page's
+     address (st_keys=1, set only by OK on the remote), not session storage, which throws in the
+     players' allow-scripts sandbox. The server checks it and renders data-st-keys (homeIdle's
+     neighbour keysOpened); the idle return and a touch go without it. */
   function activate(el, byKey){
     var a=el.getAttribute('data-st-tap'), to=el.getAttribute('data-st-to')||'';
     if(a==='url') openUrl(to);
-    else if(a==='slide'&&/^[A-Za-z0-9-]{1,64}$/.test(to)){ if(byKey) keyNav(); location.href=slideUrl(to); } // security-ok(url-sink): a fixed path plus an id held to [A-Za-z0-9-]{1,64}
-    else if(a==='back'){ if(byKey&&home&&home!==self) keyNav(); goHome(); }
+    else if(a==='slide'&&/^[A-Za-z0-9-]{1,64}$/.test(to)) location.href=slideUrl(to, byKey===true); // security-ok(url-sink): a fixed path plus an id held to [A-Za-z0-9-]{1,64}
+    else if(a==='back') goHome(byKey===true);
   }
   function onTap(ev){
     arm();
@@ -170,7 +181,7 @@ const TAP_SCRIPT = `<script>
      and draws the ring whether or not real focus followed. */
   var kf=null;
   function focusEl(el){ if(b.className.indexOf('st-keys')<0) b.className=(b.className?b.className+' ':'')+'st-keys';
-    if(kf&&kf!==el) kf.className=(' '+kf.className+' ').replace(' st-kf ',' ').replace(/^\s+|\s+$/g,'');
+    if(kf&&kf!==el) kf.className=(' '+kf.className+' ').replace(' st-kf ',' ').replace(/^\\s+|\\s+$/g,'');
     kf=el; if((' '+el.className+' ').indexOf(' st-kf ')<0) el.className=(el.className?el.className+' ':'')+'st-kf';
     try{ el.focus(); }catch(e){} }
   function current(){ var a=document.activeElement; if(a&&a.getAttribute&&a.getAttribute('data-st-tap')) return a;
@@ -194,7 +205,7 @@ const TAP_SCRIPT = `<script>
      moves to the next zone the same way. */
   var away=false;
   function edge(kc){ if(window.parent&&window.parent!==window){ try{ window.parent.postMessage({type:'st:key-edge', keyCode:kc}, '*'); }catch(e){} } return false; }
-  function keyBlur(){ away=true; b.className=(' '+b.className+' ').replace(' st-keys ',' ').replace(/^\s+|\s+$/g,''); }
+  function keyBlur(){ away=true; b.className=(' '+b.className+' ').replace(' st-keys ',' ').replace(/^\\s+|\\s+$/g,''); }
   function onKey(kc){
     if(overlay){ if(kc===13){ closeOverlay(); return true; } return false; }
     var list=taps(), cur=current();
@@ -211,13 +222,25 @@ const TAP_SCRIPT = `<script>
     return false;
   }
   function restoreKeys(){
-    var at=0; try{ at=Number(sessionStorage.getItem('st_keys'))||0; if(at) sessionStorage.removeItem('st_keys'); }catch(e){}
-    if(!at||Date.now()-at>15000||current()) return;
+    if(b.getAttribute('data-st-keys')!=='1'||current()) return;
     var list=taps(); if(list.length) focusEl(list[0]);
   }
   document.addEventListener('click', onTap, true);
   document.addEventListener('touchstart', arm, true);
   document.addEventListener('keydown', function(ev){ if(onKey(ev.keyCode)&&ev.preventDefault) ev.preventDefault(); }, true);
+  /* QA devices-p5-1: a slide with no frame around it (Android shows each zone as its own WebView)
+     gets no st:key-blur and its targets take real focus from the platform's own focus search, not
+     from focusEl. So: losing window focus is the key-blur, and real focus landing on a target from
+     the keys (not a finger) marks it and shows the ring, the one OK opens. */
+  if(window.parent===window){
+    var touchAt=0, touched=function(){ touchAt=new Date().getTime(); };
+    document.addEventListener('touchstart', touched, true);
+    document.addEventListener('mousedown', touched, true);
+    window.addEventListener('blur', keyBlur);
+    document.addEventListener('focusin', function(ev){ var t=ev.target;
+      if(!t||!t.getAttribute||!t.getAttribute('data-st-tap')||overlay||new Date().getTime()-touchAt<1000) return;
+      away=false; arm(); focusEl(t); }, true);
+  }
   window.addEventListener('message', function(ev){ var d=ev.data; if(ev.source!==window.parent||!d) return; if(d.type==='st:key'&&typeof d.keyCode==='number') onKey(d.keyCode); else if(d.type==='st:key-blur') keyBlur(); });
   /* Tell a framing player how many targets this slide has, so key focus starts on one that has some. */
   function ready(){ restoreKeys(); if(window.parent&&window.parent!==window){ try{ window.parent.postMessage({type:'st:tap-ready', targets:taps().length}, '*'); }catch(e){} } }
@@ -228,5 +251,5 @@ const TAP_SCRIPT = `<script>
 
 module.exports = {
   ACTIONS, IDLE_DEFAULT, IDLE_MIN, IDLE_MAX, SLIDE_ID,
-  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, homeIdle, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
+  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, homeIdle, keysOpened, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
 };
