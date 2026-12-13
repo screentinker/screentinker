@@ -304,6 +304,48 @@ test('same organization: bring copies the screen\'s playlist without any other-o
   assert.equal(dev(d3).playlist_id, null);
 });
 
+test('QA pass 5 fresh-6: the playlist\'s own layout and its zones are copied, so the moved screen no longer depends on the old workspace', async () => {
+  const c = mkContent(WA1, 'zoned.png');
+  const w = crypto.randomUUID();
+  run(`INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config) VALUES (?, ?, ?, 'clock', 'Clock', '{}')`, w, U.admin.id, WA1);
+  const L = crypto.randomUUID(), zMain = crypto.randomUUID(), zSide = crypto.randomUUID();
+  run('INSERT INTO layouts (id, user_id, workspace_id, name, width, height, is_template) VALUES (?, ?, ?, ?, 1920, 1080, 0)', L, U.admin.id, WA1, 'Split');
+  run(`INSERT INTO layout_zones (id, layout_id, name, x_percent, y_percent, width_percent, height_percent) VALUES (?, ?, 'Main', 0, 0, 70, 100), (?, ?, 'Side', 70, 0, 30, 100)`, zMain, L, zSide, L);
+  const p = mkPlaylist(WA1, 'Zoned', { snapshot: [snapItem({ content_id: c, zone_id: zMain }), snapItem({ widget_id: w, mime_type: 'widget', zone_id: zSide, sort_order: 1 })],
+    structure: [{ content_id: c, zone_id: zMain }, { widget_id: w, zone_id: zSide }] });
+  run('UPDATE playlists SET layout_id = ?, published_layout_id = ? WHERE id = ?', L, L, p);
+  run('INSERT INTO playlist_items (playlist_id, content_id, zone_id, sort_order, duration_sec) VALUES (?, ?, ?, 0, 10)', p, c, zMain);
+  run('INSERT INTO playlist_items (playlist_id, widget_id, zone_id, sort_order, duration_sec) VALUES (?, ?, ?, 1, 10)', p, w, zSide);
+  const d = mkDevice(WA1, 'Shop counter', { playlist: p });
+
+  const pv = await preview('admin', [d], WA2, '&bring_playlist=1');
+  assert.equal(pv.status, 200, JSON.stringify(pv.body));
+  assert.equal(pv.body.screens[0].brought.layout, true, 'the preview says the layout is copied');
+  assert.equal(pv.body.screens[0].brought.layouts, 1);
+
+  const r = await move('admin', [d], WA2, { bring_playlist: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const np = q1('SELECT * FROM playlists WHERE id = ?', dev(d).playlist_id);
+  assert.notEqual(np.layout_id, L, 'not the old workspace\'s layout');
+  const nl = q1('SELECT * FROM layouts WHERE id = ?', np.layout_id);
+  assert.equal(nl.workspace_id, WA2, 'a copy in the new workspace');
+  assert.equal(np.published_layout_id, np.layout_id);
+  const newZones = q('SELECT id, name FROM layout_zones WHERE layout_id = ? ORDER BY name', nl.id);
+  assert.deepEqual(newZones.map((z) => z.name), ['Main', 'Side']);
+  const zid = Object.fromEntries(newZones.map((z) => [z.name, z.id]));
+  const items = q('SELECT zone_id FROM playlist_items WHERE playlist_id = ? ORDER BY sort_order', np.id);
+  assert.deepEqual(items.map((i) => i.zone_id), [zid.Main, zid.Side], 'items name the copied zones');
+  assert.deepEqual(JSON.parse(np.published_snapshot).map((i) => i.zone_id), [zid.Main, zid.Side], 'and so does what screens play');
+  assert.ok(!np.published_snapshot.includes(zMain) && !np.published_structure.includes(zSide));
+
+  // The old workspace deletes its layout: the moved screen's copy is untouched.
+  run('DELETE FROM layout_zones WHERE layout_id = ?', L);
+  run('DELETE FROM layouts WHERE id = ?', L);
+  const after = q1('SELECT layout_id FROM playlists WHERE id = ?', np.id);
+  assert.equal(after.layout_id, nl.id);
+  assert.equal(q('SELECT id FROM layout_zones WHERE layout_id = ?', nl.id).length, 2);
+});
+
 test('a smart playlist arrives as an ordinary one holding what it was showing', async () => {
   const c = mkContent(WA1, 'smart.png');
   const rules = JSON.stringify({ rules: [{ field: 'tag', op: 'has', value: 'menu' }] });

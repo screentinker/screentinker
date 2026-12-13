@@ -193,6 +193,8 @@ on the API) and the screen keeps playing exactly what it played. What the screen
 - its own playlist and the playlists it contains (items, order, mute, weights, "play every N", per-item
   hours, playback order — and the published version, so the screen never blanks);
 - its own layout (not a template) and its fallback picture;
+- the layout each of those playlists plays in (a playlist layout, not a template) with its zones, so the
+  copied items stay in their zones and nothing the old workspace does to its layout reaches the screen;
 - the media, widgets and kiosk pages those use; the data sources, shaders and fonts they name — unless
   the new workspace already has one with the same name, which is then used instead.
 
