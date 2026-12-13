@@ -882,7 +882,7 @@ function afterBulk(clear = true) {
 async function deleteDialog(items) {
   // Impact first: what each item is used in, from the same usage the list shows.
   const used = items.filter((c) => c.usage && (c.usage.playlists > 0 || c.usage.in_use));
-  const impact = used.length ? `<p>${esc(t('library.delete.impact', { count: used.length }))}</p>
+  const impact = used.length ? `<p>${esc(items.length === 1 ? t('library.delete.impact_single') : tn('library.delete.impact', used.length, { count: used.length }))}</p>
     <ul class="lib-confirm-list">${used.slice(0, 8).map((c) => `<li><strong>${esc(c.filename)}</strong> — ${esc(usageText(c))}</li>`).join('')}${used.length > 8 ? `<li class="lib-muted">${esc(t('library.and_more', { count: used.length - 8 }))}</li>` : ''}</ul>`
     : `<p>${esc(t('library.delete.no_impact'))}</p>`;
   const ok = await confirmDialog({
