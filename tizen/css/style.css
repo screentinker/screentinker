@@ -14,7 +14,17 @@
  * Only the setup/pairing/toast chrome uses rem; the stage and PiP layers are laid out in %/vw/vh
  * and are untouched.
  */
-html { font-size: clamp(7px, 0.926vmin, 56px); }
+/*
+ * qa-tv-4: NOT clamp(). Tizen 4.0 is Chromium 56 and clamp() arrived in Chrome 79, so the whole
+ * declaration was dropped there and 1rem fell back to the engine's 16px: every size on the
+ * setup/pairing card came out 1.6x too big and the card ran off the top and bottom of a 1080p
+ * screen (it scrolled). The same 7px..56px clamp, written as media queries the way
+ * server/player/index.html does it, which every engine we ship on understands. At 1280x720 this is
+ * the 7px floor, so the card shrinks to fit there too.
+ */
+html { font-size: 7px; }
+@media (min-width: 756px) and (min-height: 756px) { html { font-size: 0.926vmin; } }
+@media (min-width: 6048px) and (min-height: 6048px) { html { font-size: 56px; } }
 
 html, body {
     width: 100%; height: 100%;
@@ -136,6 +146,8 @@ button.ghost { background: transparent; color: #64748b; font-size: 1.8rem; margi
 }
 .dialog-box h2 { color: #f1f5f9; font-size: 3.6rem; margin-bottom: 1rem; }
 .dialog-box .sub { margin-bottom: 3.2rem; }
-.dialog-actions { display: flex; gap: 2rem; justify-content: center; }
+/* Margins, not flex `gap` (Chrome 84; Tizen 4.0 is Chromium 56 and drops it, so the buttons touched). */
+.dialog-actions { display: flex; justify-content: center; }
+.dialog-actions button + button { margin-left: 2rem; }
 .dialog-actions button.secondary { background: #1f2937; color: #cbd5e1; }
 .dialog-actions button:focus { outline: 0.4rem solid #93c5fd; }
