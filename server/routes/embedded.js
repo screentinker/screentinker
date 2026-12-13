@@ -34,7 +34,6 @@
 const express = require('express');
 const router  = express.Router();
 const crypto  = require('crypto');
-const net     = require('net');
 const fs      = require('fs');
 
 const { db, pruneTelemetry }  = require('../db/database');
@@ -312,7 +311,7 @@ function touchDeviceHeartbeat(device, req) {
   // and shown on the device page, and a loopback ip_address is what lets the dashboard capture the
   // host's framebuffer (see ws/deviceSocket.js getClientIp). Only a syntactically valid IP is kept.
   const rawIp = String(getClientIp(req) || req.socket?.remoteAddress || '').trim().replace(/^::ffff:/, '');
-  const clientIp = net.isIP(rawIp) ? rawIp : '';
+  const clientIp = require('../lib/forwarded-client-ip').isIp(rawIp) ? rawIp : '';
   req[HEARTBEAT_DONE] = clientIp;
   noteNextCallOnFinish(device, req);
 
