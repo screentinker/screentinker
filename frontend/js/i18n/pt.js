@@ -7431,6 +7431,7 @@ export default {
   'translate.screen_original': 'Original',
   'translate.screen_rotate_one': 'Alternar: original e 1 tradução',
   'translate.screen_rotate_other': 'Alternar: original e {n} traduções',
+  'translate.screen_head_office': "Esta tela reproduz agora a playlist da matriz, que toca como foi publicada: o idioma vale só para as playlists próprias deste espaço de trabalho.",
   'translate.screen_saved': '{name} atualizada.',
   // 3.0: Experiments
   'nav.experiments': 'Experimentos',
@@ -11974,6 +11975,8 @@ export default {
   'emergency_now.raised_other': "Alerta de emergência exibido em {n} telas",
   'emergency_now.live_one': "Alerta de emergência ativo em 1 tela",
   'emergency_now.live_other': "Alerta de emergência ativo em {n} telas",
+  'emergency_now.live_org_one': "Alerta de emergência ativo em 1 tela em {workspaces} espaços de trabalho",
+  'emergency_now.live_org_other': "Alerta de emergência ativo em {n} telas em {workspaces} espaços de trabalho",
   'emergency_now.end': "Encerrar agora",
   'emergency_now.confirm_end': "Encerrar todos os alertas de emergência que estão nas telas agora? Elas voltam ao que estavam reproduzindo.",
   'emergency_now.ended': "Alerta de emergência encerrado. As telas voltaram ao normal.",

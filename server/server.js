@@ -1890,7 +1890,13 @@ app.use('/api/organizations', rateLimit(60000, 30), require('./routes/org-member
  * per IP there too.
  */
 app.use('/scim/v2', rateLimit(60000, 3000), require('./routes/scim'));
-// Rate limit pairing to prevent brute force (5 attempts per minute per IP).
+/*
+ * Rate limit pairing (PAIR_PER_MINUTE requests per minute per client network, or per API token).
+ * QA pass 6: it was 5, and an installer pairing a classroom's screens in a row met it at the 7th
+ * every time. The brute-force guard is the failed-code lockout (lib/pair-lockout.js: 5 unknown codes
+ * lock the network and the account out for 15 minutes), so this limit only bounds the request rate.
+ */
+const PAIR_PER_MINUTE = 20;
 // #88: bind this to the whole /api/provision surface, not just /pair - the bare
 // POST /api/provision (routes/provisioning.js) is a second pairing endpoint that
 // was unthrottled, letting an authed user brute-force pairing codes. /api/provision
@@ -1898,9 +1904,9 @@ app.use('/scim/v2', rateLimit(60000, 3000), require('./routes/scim'));
 app.use('/api/provision', provisionLimiter());
 /*
  * #827: an API token may pair a screen (POST /api/provision/pair only; the bare POST /api/provision
- * router stays JWT-only). A token request skips the 5/min PER-IP budget, which an installer pairing a
- * batch from one site network or NAT address would share with everyone else there, and gets 5/min PER
- * TOKEN instead, counted after the token authenticates (pairTokenLimit, on the route). Requests that
+ * router stays JWT-only). A token request skips the PER-IP budget, which an installer pairing a
+ * batch from one site network or NAT address would share with everyone else there, and gets the same
+ * per-minute budget PER TOKEN instead, counted after the token authenticates (pairTokenLimit, on the route). Requests that
  * only carry a token-shaped header still meet a per-IP ceiling, so the token lookup is never unbounded.
  * Failed codes from a token lock out its OWNER, not the token: minting more tokens buys no more guesses.
  */
@@ -1930,13 +1936,13 @@ function pairLimitRefusal(req, res, retryAfter) {
 }
 function provisionLimiter() {
   // Per client NETWORK, not per exact address: IPv6 folded to its /64, or one host rotating through
-  // its own prefix gets 5/min per address. Only dashboard users call /api/provision (players never
+  // its own prefix gets its own budget per address. Only dashboard users call /api/provision (players never
   // do), so a site's screens sharing a /64 cannot be squeezed by this.
   const { netKey } = require('./lib/pair-lockout'); // ⚠️ required here: the module-level const sits further down (TDZ)
   // QA pass 5: an installer pairing a batch hit the limit with no hint of how long to wait. The
   // answer carries Retry-After (set by rateLimit) and says the wait in words, with a code the
   // dashboard shows in the viewer's language.
-  const perIp = rateLimit(60000, 5, pairLimitRefusal, (req) => netKey(getClientIp(req)) || 'net:unknown');
+  const perIp = rateLimit(60000, PAIR_PER_MINUTE, pairLimitRefusal, (req) => netKey(getClientIp(req)) || 'net:unknown');
   const tokenFront = rateLimit(60000, 120, null, (req) => 'st-front:' + getClientIp(req));
   return (req, res, next) => (isTokenPairRequest(req) ? tokenFront(req, res, next) : perIp(req, res, next));
 }
@@ -3739,7 +3745,7 @@ const pairLockout = require('./lib/pair-lockout');
  */
 const { requireScope: requireTokenScope } = require('./middleware/apiToken');
 const pairTokenLimit = (() => {
-  const limit = rateLimit(60000, 5, pairLimitRefusal, (req) => 'st-token:' + req.apiToken.id);
+  const limit = rateLimit(60000, PAIR_PER_MINUTE, pairLimitRefusal, (req) => 'st-token:' + req.apiToken.id);
   return (req, res, next) => (req.viaToken ? limit(req, res, next) : next());
 })();
 function auditTokenCreate(req, action, deviceId, deviceName) {
@@ -3817,7 +3823,7 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   // bookkeeping so a viewer's attempts neither pair nor burn the IP's guess budget.
   if (require('./lib/tenancy').denyReadOnly(req, res)) return;
   // #87: lock out an IP after repeated failed pairing-code guesses (brute-force defense
-  // beyond the 5/min rate-limit on /api/provision).
+  // beyond the per-minute rate-limit on /api/provision).
   // #827: a token's failures count against its OWNER (every token they hold), not the IP it calls from.
   // A dashboard session counts against BOTH the account and the client network (IPv6 folded to its
   // /64): keyed on the exact IP alone, rotating through one's own /64 bought a fresh budget per
@@ -3885,7 +3891,7 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   // Trade-off, deliberately taken: a code stays claimable while its screen is connected,
   // rather than for a fixed 15 minutes. That is the behaviour the product implies (the code
   // is displayed on the screen the whole time), and guessing is bounded by lib/pair-lockout
-  // (5 failures per IP per 15 min) plus the 5/min route limit, not by this TTL.
+  // (5 failures per IP per 15 min) plus the per-minute route limit, not by this TTL.
   const lastSeen = device.last_heartbeat || device.created_at;
   if (pairLockout.isCodeExpired(lastSeen)) {
     return res.status(410).json({ error: pairLockout.CODE_EXPIRED_MESSAGE });

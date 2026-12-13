@@ -457,9 +457,24 @@ function renderWallCard(wall) {
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.device_name)}</span>
             </a>`).join('')}
         </div>
+        ${wallWaitingStrip(members)}
       </div>
     </div>
   `;
+}
+
+/*
+ * QA pass 6: an imported wall's panels wait for players like any imported screen, but the wall card
+ * replaces their cards, so the "Pair a player" action the import note points at is offered here too
+ * (one per waiting panel, Add screen with that panel already chosen; wired in wireCardClicks).
+ */
+function wallWaitingStrip(members) {
+  const waiting = members.filter((m) => waitingScreens.some((w) => w.id === m.device_id));
+  if (!waiting.length) return '';
+  return `<div class="wall-card-waiting" style="margin-top:8px;font-size:12px">
+    <div style="color:var(--text-secondary);margin-bottom:4px">${esc(t('dashboard.waiting_for_player'))}</div>
+    ${canWrite() ? `<div style="display:flex;flex-wrap:wrap;gap:4px">${waiting.map((m) => `<button type="button" class="btn btn-primary btn-sm" data-pair-waiting="${esc(m.device_id)}" title="${esc(m.device_name)}">${esc(t('dashboard.pair_player_btn'))} (${esc(m.device_name)})</button>`).join('')}</div>` : ''}
+  </div>`;
 }
 
 function getGroupPlaylistLabel(devices, playlists) {

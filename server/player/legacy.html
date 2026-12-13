@@ -9244,34 +9244,38 @@ function campaignNextAllowed(from) {
   }
   return -1;
 }
-function campaignLogPlay(a, zoneId, layoutId) {
-  if (PREVIEW_MODE || !a || !shouldLogPlay(a) || !(socket == null ? void 0 : socket.connected)) return;
+var campaignOpenLayout;
+function campaignEndLayout() {
+  const open = campaignOpenLayout;
+  campaignOpenLayout = null;
+  if (!open || !(socket == null ? void 0 : socket.connected)) return;
   try {
-    socket.emit("device:play-event", {
-      device_id: config.deviceId,
-      event: "play_start",
-      content_id: a.content_id || null,
-      widget_id: a.widget_id || null,
-      content_name: a.filename || a.widget_name || a.title || null,
-      duration_sec: a.duration_sec || null,
-      zone_id: zoneId || null,
-      layout_id: layoutId || null
-    });
+    socket.emit("device:play-event", { device_id: config.deviceId, event: "layout_end", layout_id: open.layout_id });
   } catch (e) {
   }
 }
 function campaignLogLayout(s) {
+  campaignEndLayout();
   if (PREVIEW_MODE || !s || s.log_play === 0 || !(socket == null ? void 0 : socket.connected)) return;
   try {
+    const layoutId = s.layout_id || s.layout && s.layout.id || null;
     socket.emit("device:play-event", {
       device_id: config.deviceId,
       event: "layout_start",
-      layout_id: s.layout_id || s.layout && s.layout.id || null,
+      layout_id: layoutId,
       content_name: s.layout && s.layout.name || null,
       duration_sec: s.duration_sec || null
     });
+    if (layoutId) campaignOpenLayout = { layout_id: layoutId };
   } catch (e) {
   }
+}
+function endStagePlays(stage) {
+  if (!stage) return;
+  stage.querySelectorAll(".zone").forEach((d) => {
+    d.__stOnShow = null;
+    endZonePlay(d);
+  });
 }
 function releaseStage(stage, timers) {
   for (const k in timers || {}) {
@@ -9281,6 +9285,7 @@ function releaseStage(stage, timers) {
     }
   }
   if (!stage) return;
+  endStagePlays(stage);
   stage.querySelectorAll("video").forEach((v) => {
     try {
       destroyHls(v);
@@ -9352,6 +9357,7 @@ function runCampaignStep(from) {
   const idx = campaignNextAllowed(from);
   if (idx === -1) {
     if (prev) releaseStage(prev.stage, prev.timers);
+    campaignEndLayout();
     campaignRun = { idx: from, stage: null, timers: {}, gen, timer: setTimeout(() => runCampaignStep(from), 3e4) };
     if (!renderDefaultContent()) showNothingScheduled();
     return;
@@ -9378,6 +9384,8 @@ function runCampaignStep(from) {
     }
     return;
   }
+  if (prev && prev.stage) endStagePlays(prev.stage);
+  campaignEndLayout();
   const stage = document.createElement("div");
   stage.className = "campaign-stage";
   stage.dataset.step = String(idx);
@@ -9402,7 +9410,7 @@ function runCampaignStep(from) {
       div.dataset.zone = zone.id;
       div.style.cssText = "position:absolute;left:".concat(zone.x_percent, "%;top:").concat(zone.y_percent, "%;width:").concat(zone.width_percent, "%;height:").concat(zone.height_percent, "%;z-index:").concat(zone.z_index || 0, ";overflow:hidden");
       if (zone.is_main === true || Number(zone.is_main) === 1) div.setAttribute("data-st-main", "1");
-      div.__stOnShow = (a) => campaignLogPlay(a, zone.id, layoutId);
+      div.__stOnShow = (a) => zoneLogShow(div, a, zone.id, layoutId);
       stage.appendChild(div);
       showZoneItem(zone, div, items, 0, timers);
     }
@@ -9418,7 +9426,7 @@ function runCampaignStep(from) {
     div.style.cssText = "position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden";
     stage.appendChild(div);
     showZoneItem(zone, div, [a], 0, timers);
-    campaignLogPlay(a, null, null);
+    zoneLogShow(div, a, null, null);
     const isVideo = typeof a.mime_type === "string" && a.mime_type.startsWith("video/") && a.mime_type !== "video/youtube" && a.mime_type !== "video/hls";
     durMs = Math.max(1, Number(a.duration_sec) || 10) * 1e3;
     const v = isVideo ? div.querySelector("video") : null;
@@ -9465,6 +9473,7 @@ function stopCampaign() {
     releaseStage(campaignRun.stage, campaignRun.timers);
   }
   document.querySelectorAll("#playerContainer > .campaign-stage").forEach((el) => releaseStage(el, null));
+  campaignEndLayout();
   campaignPreloads = [];
   campaignRun = null;
   campaign = null;

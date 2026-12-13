@@ -10720,29 +10720,44 @@
       }
       return -1;
     }
-    function campaignLogPlay(a, zoneId, layoutId) {
-      if (PREVIEW_MODE || !a || !shouldLogPlay(a) || !socket?.connected) return;
-      try {
-        socket.emit('device:play-event', {
-          device_id: config.deviceId, event: 'play_start',
-          content_id: a.content_id || null, widget_id: a.widget_id || null,
-          content_name: a.filename || a.widget_name || a.title || null,
-          duration_sec: a.duration_sec || null, zone_id: zoneId || null, layout_id: layoutId || null,
-        });
-      } catch (e) { /* proof-of-play is best effort */ }
+    /*
+     * QA pass 6 fresh6-3: a campaign's plays are ENDED, like the plain zone and full-screen paths.
+     * Zone items and a full-screen step go through zoneLogShow / endZonePlay (the zone's previous
+     * item ends when the next one shows); a step change ends every play of the stage it leaves,
+     * before the next step's starts, and the layout row ends with layout_end. Before, every campaign
+     * row stayed open with no duration until a reconnect's stranded-play sweep guessed one.
+     * ⚠️ A bare var, never let/const with an initialiser: a cold boot can replay a cached campaign
+     * before this line runs (the TDZ trap of #1229), and "= null" here would also wipe an open row.
+     */
+    var campaignOpenLayout;
+    function campaignEndLayout() {
+      const open = campaignOpenLayout;
+      campaignOpenLayout = null;
+      if (!open || !socket?.connected) return;
+      try { socket.emit('device:play-event', { device_id: config.deviceId, event: 'layout_end', layout_id: open.layout_id }); } catch (e) { /* best effort */ }
     }
     function campaignLogLayout(s) {
+      campaignEndLayout();
       if (PREVIEW_MODE || !s || s.log_play === 0 || !socket?.connected) return;
       try {
+        const layoutId = s.layout_id || (s.layout && s.layout.id) || null;
         socket.emit('device:play-event', {
-          device_id: config.deviceId, event: 'layout_start', layout_id: s.layout_id || (s.layout && s.layout.id) || null,
+          device_id: config.deviceId, event: 'layout_start', layout_id: layoutId,
           content_name: (s.layout && s.layout.name) || null, duration_sec: s.duration_sec || null,
         });
+        if (layoutId) campaignOpenLayout = { layout_id: layoutId };
       } catch (e) { /* best effort */ }
+    }
+    // Ends every play still open on a stage, and stops its zones from logging more (its timers may
+    // still swap an item during the fade out).
+    function endStagePlays(stage) {
+      if (!stage) return;
+      stage.querySelectorAll('.zone').forEach((d) => { d.__stOnShow = null; endZonePlay(d); });
     }
     function releaseStage(stage, timers) {
       for (const k in timers || {}) { try { clearTimeout(timers[k]); } catch (e) {} }
       if (!stage) return;
+      endStagePlays(stage);
       stage.querySelectorAll('video').forEach((v) => { try { destroyHls(v); v.onended = null; v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} });
       stage.querySelectorAll('.zone').forEach((d) => { d.__stOnShow = null; d.__stYtToken = (d.__stYtToken || 0) + 1; });
       try { stage.remove(); } catch (e) {}
@@ -10789,6 +10804,7 @@
       if (idx === -1) {
         // Nothing allowed now (dayparts): the idle screen, and look again shortly.
         if (prev) releaseStage(prev.stage, prev.timers);
+        campaignEndLayout();
         campaignRun = { idx: from, stage: null, timers: {}, gen, timer: setTimeout(() => runCampaignStep(from), 30000) };
         if (!renderDefaultContent()) showNothingScheduled();
         return;
@@ -10809,6 +10825,9 @@
         if (PREVIEW_MODE) { try { window.__stCampaignStep = { index: idx, type: s.type, layout_id: s.layout.id, kept: true }; } catch (e) {} }
         return;
       }
+      // The step on screen ends here, before this one's plays start (its stage fades out below).
+      if (prev && prev.stage) endStagePlays(prev.stage);
+      campaignEndLayout();
       const stage = document.createElement('div');
       stage.className = 'campaign-stage';
       stage.dataset.step = String(idx);
@@ -10831,7 +10850,7 @@
           div.dataset.zone = zone.id;
           div.style.cssText = `position:absolute;left:${zone.x_percent}%;top:${zone.y_percent}%;width:${zone.width_percent}%;height:${zone.height_percent}%;z-index:${zone.z_index || 0};overflow:hidden`;
           if (zone.is_main === true || Number(zone.is_main) === 1) div.setAttribute('data-st-main', '1');   // remote key focus starts here (QA devices-1)
-          div.__stOnShow = (a) => campaignLogPlay(a, zone.id, layoutId);
+          div.__stOnShow = (a) => zoneLogShow(div, a, zone.id, layoutId);
           stage.appendChild(div);
           showZoneItem(zone, div, items, 0, timers);
         }
@@ -10847,7 +10866,7 @@
         div.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden';
         stage.appendChild(div);
         showZoneItem(zone, div, [a], 0, timers);
-        campaignLogPlay(a, null, null);
+        zoneLogShow(div, a, null, null);
         const isVideo = typeof a.mime_type === 'string' && a.mime_type.startsWith('video/') && a.mime_type !== 'video/youtube' && a.mime_type !== 'video/hls';
         durMs = Math.max(1, Number(a.duration_sec) || 10) * 1000;
         const v = isVideo ? div.querySelector('video') : null;
@@ -10885,6 +10904,7 @@
     function stopCampaign() {
       if (campaignRun) { if (campaignRun.timer) clearTimeout(campaignRun.timer); releaseStage(campaignRun.stage, campaignRun.timers); }
       document.querySelectorAll('#playerContainer > .campaign-stage').forEach((el) => releaseStage(el, null));
+      campaignEndLayout();
       campaignPreloads = [];
       campaignRun = null;
       campaign = null;
