@@ -1,0 +1,139 @@
+# Routes an API token can technically reach that are NOT part of the public API, and why.
+# server/test/openapi-completeness.test.js fails when a token-reachable route is neither documented
+# in docs/openapi.yaml nor listed here, and when an entry here names a route that no longer exists.
+# Typical reasons: the handler refuses tokens anyway, the route is called by a screen (player)
+# rather than an integrator, or it is a dashboard helper with no meaning outside the editor.
+- method: DELETE
+  path: /activity/prune
+  reason: 'unreachable for tokens: routes/activity.js:39 requires ELEVATED_ROLES, and middleware/apiToken.js:79
+    forces a token''s role to ''user'', so a token always gets 403'
+- method: GET
+  path: /content/{id}/bundle
+  reason: 'player-facing: server.js app.get /api/content/:id/bundle serves the flattened bundle to the player iframe,
+    gated by contentServable'
+- method: POST
+  path: /content/{id}/bundle-preview
+  reason: 'dashboard UI helper: routes/content.js mints a short-lived preview URL for the dashboard iframe (lib/bundle-preview-store);
+    page-access READ_POSTS treats it as a dashboard read'
+- method: GET
+  path: /content/{id}/bundle-preview/{token}
+  reason: 'dashboard UI helper: server.js app.get /api/content/:id/bundle-preview/:token serves the minted preview
+    HTML to the iframe, no auth'
+- method: GET
+  path: /content/{id}/image-as-video
+  reason: 'player-facing: server.js app.get /api/content/:id/image-as-video serves the revision-bound MP4 to Android
+    players'
+- method: GET
+  path: /content/{id}/poster
+  reason: 'player-facing: server.js app.get /api/content/:id/poster serves a video first-frame still to slide players'
+- method: GET
+  path: /content/{id}/sssp3-fit/{renditionId}
+  reason: 'player-facing: server.js app.get /api/content/:id/sssp3-fit/:renditionId serves renditions approved by
+    payload construction for SSSP3 panels'
+- method: GET
+  path: /content/{id}/variant/{kind}
+  reason: 'player-facing: server.js app.get /api/content/:id/variant/:kind serves TV-safe copies to players (status
+    is documented at /content/{id}/tv-copies)'
+- method: POST
+  path: /devices/move-workspace
+  reason: 'rejects tokens: lib/device-move.js:144 validate() returns 403 when req.viaToken'
+- method: GET
+  path: /devices/move-workspace/preview
+  reason: 'rejects tokens: lib/device-move.js:144 validate() returns 403 when req.viaToken ("needs a signed-in admin,
+    not an API token")'
+- method: GET
+  path: /devices/unassigned
+  reason: 'platform staff only: routes/devices.js:432 requires ELEVATED_ROLES or platform staff, and apiTokenAuth
+    forces a token''s role to ''user'' (middleware/apiToken.js:79), so a token always gets 403'
+- method: POST
+  path: /devices/{id}/enrol-key
+  reason: 'rejects tokens: routes/devices.js:1810 `if (req.viaToken) return 403 ENROL_KEY_DASHBOARD_ONLY` (a token
+    creates a new web player with POST /devices/web-player instead)'
+- method: GET
+  path: /devices/{id}/live
+  reason: 'dashboard live-video helper: a 30-second WebRTC session descriptor for the dashboard viewer (routes/devices.js:2099),
+    only meaningful with the go2rtc sidecar and LIVE_VIDEO_ENABLED'
+- method: POST
+  path: /devices/{id}/live/webrtc
+  reason: 'dashboard live-video helper: proxies the dashboard viewer''s SDP offer to go2rtc (routes/devices.js:2129,
+    application/sdp body)'
+- method: GET
+  path: /devices/{id}/main-zone
+  reason: 'dashboard UI helper: the Manager Simple view''s "replace the pictures" target zone (routes/devices.js:972,
+    lib/zone-overrides.js mainZoneForDevice); the documented zone-overrides routes do the change'
+- method: GET
+  path: /devices/{id}/preview-payload
+  reason: 'dashboard UI helper: the raw player payload (buildPlaylistPayloadUnchecked, routes/devices.js:790) the
+    dashboard preview frame renders; internal player format, not a stable contract'
+- method: GET
+  path: /devices/{id}/simulate/payload
+  reason: 'dashboard UI helper: the player payload the preview frame renders for an instant (routes/devices.js:866,
+    lib/device-simulate.js previewPayload); internal player format'
+- method: GET
+  path: /devices/{id}/talk
+  reason: 'dashboard intercom helper: talk session descriptor for the dashboard (routes/devices.js:2154), go2rtc
+    sidecar only'
+- method: POST
+  path: /devices/{id}/talk/publish
+  reason: 'dashboard intercom helper: proxies the operator microphone SDP offer to go2rtc (routes/devices.js:2172)'
+- method: POST
+  path: /devices/{id}/talk/view
+  reason: 'dashboard intercom helper: proxies the operator''s listen SDP offer to go2rtc (routes/devices.js:2190)'
+- method: PUT
+  path: /devices/{id}/view
+  reason: 'rejects tokens: viewAdminDevice, routes/devices.js:1858 `if (req.viaToken) 403`'
+- method: POST
+  path: /devices/{id}/view/regenerate
+  reason: 'rejects tokens: viewAdminDevice, routes/devices.js:1858 `if (req.viaToken) 403`'
+- method: GET
+  path: /groups/{id}/talk
+  reason: 'dashboard UI helper: routes/device-groups.js groupTalkGate + GET /:id/talk returns WebRTC ICE servers
+    and a publish path for the operator''s browser microphone (one-way PA); gated on the org talk flag and a live
+    go2rtc sidecar'
+- method: POST
+  path: /groups/{id}/talk/publish
+  reason: 'dashboard UI helper: routes/device-groups.js POST /:id/talk/publish is a raw application/sdp WebRTC offer/answer
+    exchange with the go2rtc sidecar for the browser microphone; not a JSON API'
+- method: POST
+  path: /layouts/auto-variant
+  reason: 'dashboard UI helper: routes/layouts.js:325 is pure arithmetic for the layout editor''s Portrait / 4:3
+    toggle; reads and writes nothing.'
+- method: GET
+  path: /playlists/{id}/preview-payload
+  reason: 'dashboard UI helper: routes/playlists.js:1753 returns the web player''s render payload for the dashboard
+    preview iframe (player-internal shape, not a stable contract).'
+- method: GET
+  path: /revisions/{type}/{id}/{rev}/render
+  reason: 'dashboard UI helper: routes/revisions.js:102 returns a widget revision rendered as preview HTML for the
+    history panel''s srcdoc frame'
+- method: GET
+  path: /slide-decks/qr-preview
+  reason: 'dashboard UI helper: the deck editor''s QR preview, returns { svg } for its canvas (routes/slide-decks.js:118);
+    qr-links/{id}/qr.svg is the integrator route'
+- method: GET
+  path: /widgets/clock-defaults
+  reason: 'dashboard UI helper: returns only the server''s own timezone to prefill the clock editor (routes/widgets.js:288)'
+- method: POST
+  path: /widgets/cloud-doc/check
+  reason: 'dashboard UI helper: the editor''s dry-run of a pasted cloud document link; create/PUT re-run the same
+    check (routes/widgets.js:1562)'
+- method: POST
+  path: /widgets/preview-session
+  reason: 'dashboard UI helper: keeps a rendered preview in server memory for 5 minutes so the editor iframe can
+    load it by src (routes/widgets.js:1605)'
+- method: GET
+  path: /widgets/preview-session/{id}
+  reason: 'dashboard UI helper, public (_skipAuth in server.js:2500): serves the editor''s in-memory preview HTML,
+    410 after 5 minutes'
+- method: GET
+  path: /widgets/{id}/telemetry
+  reason: 'diagnostic, public (_skipAuth in server.js:2499): in-memory frame-rate snapshot for the dashboard device
+    page, expires after 60s'
+- method: POST
+  path: /widgets/{id}/telemetry
+  reason: 'player-facing, public (_skipAuth in server.js:2498): the diag-smoothness widget posts frame stats from
+    the screen''s sandboxed frame'
+- method: POST
+  path: /devices/{id}/live/publish
+  reason: 'player-facing: server.js app.post /api/devices/:id/live/publish takes the screen''s own device token
+    (validateDeviceToken) and an SDP offer for the go2rtc live view; API tokens are refused with 401'
