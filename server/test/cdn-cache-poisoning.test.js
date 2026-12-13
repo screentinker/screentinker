@@ -43,6 +43,11 @@ before(async () => {
     await new Promise(r => setTimeout(r, 250));
   }
   if (!up) throw new Error('server did not boot:\n' + fs.readFileSync(LOG, 'utf8').slice(-2000));
+  // A set-up server: before its first account, a self-hosted server sends / to the setup form
+  // (server.js selfHostedNeedsSetup), and this file is about the homepage a set-up server serves.
+  const reg = await fetch(BASE + '/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'cdn@x.local', password: 'Passw0rd123' }) });
+  if (!reg.ok) throw new Error('could not create the first account: ' + reg.status);
 });
 after(() => { try { proc.kill('SIGKILL'); } catch { /* */ } });
 
