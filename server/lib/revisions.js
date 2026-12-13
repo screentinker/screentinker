@@ -698,7 +698,9 @@ function restoreToDraft(db, { type, id, revisionId, actor, materialized = null }
   } else if (type === 'layout') {
     db.prepare('UPDATE layouts SET draft_zones = ? WHERE id = ?').run(JSON.stringify({ name: state.name, width: state.width, height: state.height, zones: state.zones || [] }), id);
   } else if (type === 'slide_deck') {
-    db.prepare('UPDATE slide_decks SET name = ?, doc = ?, updated_at = ? WHERE id = ?').run(state.name || row.name, JSON.stringify(state.doc || { slides: [] }), now, id);
+    // A restore is a write like a save: it moves the deck's revision on, so an editor still open on
+    // the version before it gets a 409 DECK_CHANGED instead of saving over the restore.
+    db.prepare('UPDATE slide_decks SET name = ?, doc = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(state.name || row.name, JSON.stringify(state.doc || { slides: [] }), now, id);
   } else if (type === 'widget') {
     // A revision saved while the config was stored double-encoded holds it as a JSON string; restore
     // the object it stands for (verify5-2), never the string, or publishing blanks the widget again.

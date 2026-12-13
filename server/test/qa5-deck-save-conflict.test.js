@@ -16,6 +16,7 @@ const os = require('os');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'st-deck-409-'));
 process.env.DATA_DIR = tmp;
 process.env.JWT_SECRET = 'test-secret-deck-409';
+process.env.REVISION_COALESCE_SEC = '0';   // every save is its own version, so there is an old one to restore
 
 const express = require('express');
 const { db } = require('../db/database');
@@ -31,13 +32,15 @@ db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 app.use('/api/slide-decks', requireAuth, resolveTenancy, require('../routes/slide-decks'));
+app.use('/api/revisions', requireAuth, resolveTenancy, require('../routes/revisions'));
 const server = app.listen(0);
 test.after(() => { server.close(); });
 
 async function call(method, url, body) {
   await new Promise((r) => (server.listening ? r() : server.once('listening', r)));
   const u = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(ED);
-  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/slide-decks${url}`, {
+  const full = url.startsWith('/api/') ? url : `/api/slide-decks${url}`;
+  const res = await fetch(`http://127.0.0.1:${server.address().port}${full}`, {
     method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${generateToken(u, WS)}` },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -85,6 +88,33 @@ test('publish moves the revision on; a save without base_revision is not checked
   const bad = await call('PUT', `/${id}`, { name: 'Q', base_revision: 'x' });
   assert.equal(bad.status, 400);
   assert.equal(bad.body.field, 'base_revision');
+});
+
+test('a restore from version history moves the revision on, so a tab opened before it gets 409', async () => {
+  const id = (await call('POST', '/', { name: 'R', doc: { slides: [slide('One')] } })).body.id;
+  assert.equal((await call('PUT', `/${id}`, { name: 'R', doc: { slides: [slide('Uno')] }, base_revision: 0 })).status, 200);
+  assert.equal((await call('PUT', `/${id}`, { name: 'R', doc: { slides: [slide('One'), slide('Two')] }, base_revision: 1 })).status, 200);
+  const tab = (await call('GET', `/${id}`)).body;   // an editor open on the two-slide version
+  assert.equal(tab.revision, 2);
+
+  // Another session restores the first (one-slide) version.
+  const hist = await call('GET', `/api/revisions/slide_deck/${id}`);
+  assert.equal(hist.status, 200, JSON.stringify(hist.body));
+  const list = hist.body.revisions || hist.body;
+  const first = list.find((r) => r.rev_no === 1);
+  const rest = await call('POST', `/api/revisions/slide_deck/${id}/${first.id}/restore`, {});
+  assert.equal(rest.status, 200, JSON.stringify(rest.body));
+  const after = (await call('GET', `/${id}`)).body;
+  assert.equal(after.doc.slides.length, 1, 'the restore wrote the old version');
+  assert.equal(after.doc.slides[0].name, 'Uno');
+  assert.equal(after.revision, 3, 'the restore advanced the revision');
+
+  // The stale tab saves with the revision it loaded: refused, the restore survives.
+  const stale = await call('PUT', `/${id}`, { name: 'R', doc: tab.doc, base_revision: tab.revision });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.code, 'DECK_CHANGED');
+  assert.equal(stale.body.revision, 3);
+  assert.equal((await call('GET', `/${id}`)).body.doc.slides.length, 1);
 });
 
 test('the editor sends base_revision and offers reload or overwrite on DECK_CHANGED', () => {
