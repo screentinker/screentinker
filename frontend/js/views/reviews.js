@@ -6,6 +6,7 @@ import { t } from '../i18n.js';
 import { showToast } from '../components/toast.js';
 import { setPreviewSrcdoc } from '../components/frame-asset-bridge.js';
 import { approvalSettings } from '../components/approval-actions.js';
+import { promptDialog } from '../components/library/dialog.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const when = (sec) => sec ? new Date(sec * 1000).toLocaleString() : '';
@@ -139,8 +140,8 @@ export async function render(container) {
     actions.onclick = async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       try {
-        if (b.hasAttribute('data-approve')) { const c = prompt(t('review.approve_comment_prompt')) ?? ''; await api.approveSubmission(sub.id, c, sub.version); showToast(t('review.toast.approved'), 'success'); }
-        if (b.hasAttribute('data-changes')) { const c = prompt(t(rq ? 'creq.reject_prompt' : 'review.changes_comment_prompt')); if (!c) return; await api.requestChanges(sub.id, c, sub.version); showToast(t('review.toast.changes_requested')); }
+        if (b.hasAttribute('data-approve')) { const c = (await promptDialog({ label: t('review.approve_comment_prompt') })) ?? ''; await api.approveSubmission(sub.id, c, sub.version); showToast(t('review.toast.approved'), 'success'); }
+        if (b.hasAttribute('data-changes')) { const c = (await promptDialog({ label: t(rq ? 'creq.reject_prompt' : 'review.changes_comment_prompt') })); if (!c) return; await api.requestChanges(sub.id, c, sub.version); showToast(t('review.toast.changes_requested')); }
         if (b.hasAttribute('data-publish')) { await api.publishSubmission(sub.id); showToast(t('review.toast.published'), 'success'); }
         if (b.hasAttribute('data-withdraw')) { await api.withdrawSubmission(sub.id); showToast(t('review.toast.withdrawn')); }
         await show(sub.id);

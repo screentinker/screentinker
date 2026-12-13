@@ -10,6 +10,7 @@ import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 const BASE = '/social/connections';
 
@@ -106,11 +107,11 @@ export async function mountSocialConnections(host) {
       } else box.style.display = 'none';
     }));
     list.querySelectorAll('[data-sc-del]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm(t('social.conn_confirm_delete'))) return;
+      if (!(await confirmDialog({ message: t('social.conn_confirm_delete'), danger: true }))) return;
       try { await api.delete(`${BASE}/${b.dataset.scDel}`); }
       catch (err) {
         if (err.status !== 409) { showToast(err.message, 'error'); return; }
-        if (!confirm(err.message)) return;
+        if (!(await confirmDialog({ message: err.message }))) return;
         try { await api.delete(`${BASE}/${b.dataset.scDel}?force=1`); } catch (e2) { showToast(e2.message, 'error'); return; }
       }
       showToast(t('social.removed'), 'success');

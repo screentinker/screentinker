@@ -5,6 +5,7 @@ import { t } from '../i18n.js';
 import { isPrivateHost } from '../components/private-host.js';
 import { renderLog } from '../lib/queue-log.js';
 import { openModal } from '../components/corporate-ui.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 
 /*
  * "Now serving" queues (server: routes/queues.js, lib/queue/service.js, docs/now-serving-queue.md).
@@ -201,7 +202,7 @@ async function showOnScreen(q) {
 
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); showToast(t('queue.dash.copied'), 'success'); }
-  catch { window.prompt(t('queue.dash.copy'), text); }
+  catch { await promptDialog({ label: t('queue.dash.copy'), value: text, readOnly: true }); }
 }
 
 function wire(app, el, q0) {
@@ -224,18 +225,18 @@ function wire(app, el, q0) {
         if (!Number.isInteger(n) || n < 1) return err(t('queue.staff.call_invalid'));
         return run(async () => { const r = await api.post(`/queues/${id}/call`, { number: n }); el.querySelector('[data-f="callNum"]').value = ''; return r; });
       }
-      case 'reset': if (confirm(t('queue.staff.start_day_confirm'))) return run(() => api.post(`/queues/${id}/reset`)); return;
+      case 'reset': if (await confirmDialog({ message: t('queue.staff.start_day_confirm'), danger: true })) return run(() => api.post(`/queues/${id}/reset`)); return;
       case 'print': return printQr(q);
       case 'show': return showOnScreen(q);
       case 'copy-customer': return copy(abs(q.customer_path));
       case 'copy-staff': return q.staff_path && copy(abs(q.staff_path));
       case 'open-staff': if (q.staff_path) window.open(abs(q.staff_path), '_blank', 'noopener,noreferrer'); return;
       case 'rotate-staff':
-        if (q.staff_path && !confirm(t('queue.dash.rotate_confirm'))) return;
+        if (q.staff_path && !(await confirmDialog({ message: t('queue.dash.rotate_confirm') }))) return;
         return run(() => api.post(`/queues/${id}/staff-link`));
-      case 'revoke-staff': if (confirm(t('queue.dash.revoke_confirm'))) return run(() => api.delete(`/queues/${id}/staff-link`)); return;
+      case 'revoke-staff': if (await confirmDialog({ message: t('queue.dash.revoke_confirm'), danger: true })) return run(() => api.delete(`/queues/${id}/staff-link`)); return;
       case 'rotate-customer':
-        if (!confirm(t('queue.dash.rotate_customer_confirm'))) return;
+        if (!(await confirmDialog({ message: t('queue.dash.rotate_customer_confirm') }))) return;
         await run(() => api.post(`/queues/${id}/customer-link`));
         return loadQr(el, get());
       case 'save': {
@@ -244,7 +245,7 @@ function wire(app, el, q0) {
         return;
       }
       case 'delete':
-        if (!confirm(t('queue.dash.delete_confirm', { name: q.name }))) return;
+        if (!(await confirmDialog({ message: t('queue.dash.delete_confirm', { name: q.name }), danger: true }))) return;
         try { await api.delete(`/queues/${id}`); render(app); } catch (e) { err(e.message); }
         return;
       default:
@@ -276,7 +277,7 @@ export async function render(app) {
     ${isPrivateHost(location.hostname) ? `<p style="font-size:12px;color:#ca8a04;margin-top:12px">${esc(t('qr.private_origin', { origin: location.origin }))}</p>` : ''}
     <p style="font-size:13px;color:var(--text-muted);margin-top:12px">${esc(t('queue.dash.widget_hint'))}</p>`;
   document.getElementById('queueNew')?.addEventListener('click', async () => {
-    const name = prompt(t('queue.dash.new_name'), t('queue.dash.new_default'));
+    const name = await promptDialog({ label: t('queue.dash.new_name'), value: t('queue.dash.new_default') });
     if (name === null) return;
     try { await api.post('/queues', { name: name.trim() || t('queue.dash.new_default'), timezone: browserTimezone() }); render(app); }
     catch (e) { showToast(e.message, 'error'); }

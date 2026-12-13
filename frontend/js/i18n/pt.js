@@ -11647,4 +11647,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "Abra o player web em uma nova aba. Ele se conecta sozinho à sua conta, então não há código para digitar.",
   'onboarding.toast.browser_paired': "O player web deste navegador está conectado.",
   'onboarding.step.pair.browser_paired': "O player web que você abriu neste navegador já está conectado. Não há nada para digitar aqui.",
+  'dialog.confirm_title': "Confirme",
+  'dialog.notice_title': "Aviso",
+  'dialog.prompt_title': "Digite um valor",
+  'device.wall_panel.notice': "Parte do videowall {name}: reproduz o conteúdo do videowall.",
+  'device.wall_panel.open': "Abrir o videowall",
+  'device.wall_panel.locked': "Esta tela faz parte de um videowall, então reproduz o conteúdo dele. Defina a playlist e o layout no videowall.",
 };

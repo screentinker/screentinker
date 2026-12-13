@@ -3,6 +3,7 @@ import { mountPromotionsAdmin } from '../components/promotions-admin.js';
 import { showToast } from '../components/toast.js';
 import { esc, isPlatformAdmin, amount } from '../utils.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 import { pluginFieldsHtml, readPluginFields } from '../lib/plugin-fields.js';
 import { openAddUserModal, addUserSuccessMessage } from '../components/workspace-members-add-user-modal.js';
 import { openManageWorkspacesModal } from '../components/admin-user-workspaces-modal.js';
@@ -684,8 +685,8 @@ async function loadSsoOnlyRequests() {
   };
   // Approving RE-OPENS password sign-in for a whole organization, so it is confirmed; rejecting
   // only leaves the safe state in place and is not.
-  host.querySelectorAll('[data-sso-approve]').forEach((b) => b.addEventListener('click', () => {
-    if (window.confirm(t('admin.sso_only.confirm'))) decide(b.dataset.ssoApprove, 'approve');
+  host.querySelectorAll('[data-sso-approve]').forEach((b) => b.addEventListener('click', async () => {
+    if (await confirmDialog({ message: t('admin.sso_only.confirm') })) decide(b.dataset.ssoApprove, 'approve');
   }));
   host.querySelectorAll('[data-sso-reject]').forEach((b) => b.addEventListener('click', () => decide(b.dataset.ssoReject, 'reject')));
 }
@@ -774,7 +775,7 @@ async function loadOrgs() {
   // #951: rename (PUT /api/organizations/:id/name; a platform admin may rename any organization).
   el.querySelectorAll('[data-rename-org]').forEach(btn => btn.addEventListener('click', async () => {
     const id = btn.dataset.renameOrg, old = btn.dataset.orgName;
-    const name = (window.prompt(t('org_rename.prompt', { name: old }), old) || '').trim();
+    const name = ((await promptDialog({ label: t('org_rename.prompt', { name: old }), value: old })) || '').trim();
     if (!name || name === old) return;
     try {
       await api.renameOrganization(id, name);
@@ -797,7 +798,7 @@ async function loadOrgs() {
           // Stripe still charges for it: say which subscriptions, so they can be cancelled or moved there first.
           if (!e || e.code !== 'STRIPE_PAYMENTS') throw e;
           const subs = ((e.body && e.body.subscriptions) || []).map((x) => `  ${x.id}${x.status ? ' (' + x.status + ')' : ''}, ${x.holder === 'owner' ? t('admin.orgs.stripe_owner') : t('admin.orgs.stripe_org')}${x.customer ? ' ' + x.customer : ''}`).join('\n');
-          if (!confirm(`${e.message}\n\n${subs}\n\n${t('admin.orgs.stripe_delete_anyway')}`)) throw new Error(t('admin.orgs.stripe_not_deleted'));
+          if (!(await confirmDialog({ message: `${e.message}\n\n${subs}\n\n${t('admin.orgs.stripe_delete_anyway')}`, danger: true }))) throw new Error(t('admin.orgs.stripe_not_deleted'));
           await api.adminDeleteOrg(id, { acknowledge_stripe: true });
         }
         showToast(t('admin.orgs.org_deleted', { name }), 'success');
@@ -982,7 +983,7 @@ async function loadUsers() {
     el.querySelectorAll('[data-reset-pw-user]').forEach(btn => {
       btn.onclick = async () => {
         const email = btn.dataset.userEmail;
-        const pw = prompt(t('admin.prompt_reset_password', { email }));
+        const pw = await promptDialog({ label: t('admin.prompt_reset_password', { email }) });
         if (pw === null) return;
         if (pw.length < 8) { showToast(t('admin.toast.password_min_8'), 'error'); return; }
         try {
@@ -1404,7 +1405,7 @@ async function loadSystem() {
       const resultEl = document.getElementById('updateResult');
       const target = version.latest_version;
       if (updaterInfo?.available
-          && !confirm(t('admin.update_confirm', { from: version.version, to: target }))) return;
+          && !(await confirmDialog({ message: t('admin.update_confirm', { from: version.version, to: target }) }))) return;
       btn.disabled = true;
       btn.textContent = t('admin.updating');
       try {
@@ -1784,9 +1785,9 @@ async function loadPlugins() {
   host.querySelectorAll('[data-plugin-enable]').forEach((b) => b.addEventListener('click', () => toggle(b.dataset.pluginEnable, true)));
   host.querySelectorAll('[data-plugin-disable]').forEach((b) => b.addEventListener('click', () => toggle(b.dataset.pluginDisable, false)));
   host.querySelectorAll('[data-plugin-pin]').forEach((b) => b.addEventListener('click', () => post(`/api/admin/plugins/${encodeURIComponent(b.dataset.pluginPin)}/pin`, null, t('admin.plugins.pinned_ok'))));
-  host.querySelectorAll('[data-plugin-unpin]').forEach((b) => b.addEventListener('click', () => {
+  host.querySelectorAll('[data-plugin-unpin]').forEach((b) => b.addEventListener('click', async () => {
     const plugin = plugins.find((p) => p.id === b.dataset.pluginUnpin);
-    if (plugin && plugin.allowlist_source === 'upload' && !window.confirm(t('admin.plugins.unpin_upload_confirm'))) return;
+    if (plugin && plugin.allowlist_source === 'upload' && !(await confirmDialog({ message: t('admin.plugins.unpin_upload_confirm') }))) return;
     post(`/api/admin/plugins/${encodeURIComponent(b.dataset.pluginUnpin)}/unpin`);
   }));
   host.querySelectorAll('[data-plugin-settings-form]').forEach((form) => {
@@ -1812,7 +1813,7 @@ async function loadPlugins() {
   });
   if (subHost) {
     const approveOne = async (id) => {
-      if (!window.confirm(t('admin.plugins.approve_confirm'))) return;
+      if (!(await confirmDialog({ message: t('admin.plugins.approve_confirm') }))) return;
       try {
         const res = await fetch(`/api/admin/plugins/submissions/${id}/approve`, {
           method: 'POST',
@@ -1821,7 +1822,7 @@ async function loadPlugins() {
         });
         if (res.status === 409) {
           const e = await res.json().catch(() => ({}));
-          if (!window.confirm((e.error ? e.error + '\n\n' : '') + t('admin.plugins.replace_confirm'))) return;
+          if (!(await confirmDialog({ message: (e.error ? e.error + '\n\n' : '') + t('admin.plugins.replace_confirm') }))) return;
           const res2 = await fetch(`/api/admin/plugins/submissions/${id}/approve`, {
             method: 'POST',
             headers: { ...headers, 'Content-Type': 'application/json' },
@@ -2070,7 +2071,7 @@ async function loadRollouts() {
       </tr>`).join('')}</tbody></table></div>` : `<div class="corp-empty">${esc(t('platform.rollouts.empty'))}</div>`}`;
   host.querySelectorAll('[data-ro]').forEach((b) => b.addEventListener('click', async () => {
     const [family, version, action] = b.dataset.ro.split('|');
-    if ((action === 'halt' || action === 'release') && !confirm(t(`platform.rollouts.confirm.${action}`, { v: version }))) return;
+    if ((action === 'halt' || action === 'release') && !(await confirmDialog({ message: t(`platform.rollouts.confirm.${action}`, { v: version }), danger: action === 'halt' }))) return;
     try { await api.post(`/admin/ota-rollouts/${encodeURIComponent(family)}/${encodeURIComponent(version)}/${action}`, {}); showToast(t('platform.rollouts.done'), 'success'); loadRollouts(); }
     catch (e) { showToast(e.message, 'error'); }
   }));

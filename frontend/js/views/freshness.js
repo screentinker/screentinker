@@ -19,6 +19,7 @@ import { esc } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { switchWorkspaceTo } from '../components/corporate-ui.js';
 import { freshnessChipsHtml, freshnessWhy, invalidateFreshnessChips } from '../components/freshness-chips.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 let report = null;
 
@@ -241,7 +242,7 @@ function wire(app, body) {
       catch (err) { showToast(err.message, 'error'); }
     } else if (act === 'remove') {
       const item = report.items.find((i) => i.id === row.dataset.id);
-      if (!confirm(t('fresh.confirm_remove', { name: item ? item.name : '' }))) return;
+      if (!(await confirmDialog({ message: t('fresh.confirm_remove', { name: item ? item.name : '' }), danger: true }))) return;
       try {
         const r = await api.updateContent(row.dataset.id, { expires_at: Math.floor(Date.now() / 1000) });
         showToast(t(r && r.pending_review ? 'fresh.removed_review' : 'fresh.removed'), 'success');

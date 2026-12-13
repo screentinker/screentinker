@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { showToast } from './toast.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
+import { confirmDialog } from './library/dialog.js';
 
 /*
  * View-only access for one display (server lib/view-access.js). Off by default. Workspace admins get
@@ -85,7 +86,7 @@ export async function setupViewAccess(device) {
     if (!state.enabled) return;
     host.querySelector('#viewCopyBtn').addEventListener('click', () => copy('#viewShareUrl'));
     host.querySelector('#viewRegenBtn').addEventListener('click', async () => {
-      if (!confirm(t('device.view.confirm_regenerate'))) return;
+      if (!(await confirmDialog({ message: t('device.view.confirm_regenerate') }))) return;
       try { state = await api.regenerateViewLink(device.id); showToast(t('device.view.regenerated')); draw(); }
       catch (err) { showToast(err.message, 'error'); }
     });

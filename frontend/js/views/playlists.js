@@ -4,6 +4,7 @@ import { showToast } from '../components/toast.js';
 import { esc, hydrateAuthImages, canWrite, readOnlyNote } from '../utils.js';
 import { openContentPicker } from '../components/content-picker.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 import { frameDeviceOutput, displayAspectRatio } from '../lib/device-frame.js';
 import { renderApprovalBar, approvalSettings } from '../components/approval-actions.js';
 import { openSmartRulesModal, rulesSummary, loadFolders, DEFAULT_RULES, onThisDayNotes, memoryLabel } from '../components/smart-rules.js';
@@ -722,7 +723,7 @@ function renderDetailContent(container, playlist) {
   const discardBtn = document.getElementById('discardDraftBtn');
   if (discardBtn) {
     discardBtn.addEventListener('click', async () => {
-      if (!confirm(t('playlist.confirm_discard_draft'))) return;
+      if (!(await confirmDialog({ message: t('playlist.confirm_discard_draft'), danger: true }))) return;
       try {
         const updated = await api.discardPlaylistDraft(playlist.id);
         showToast(t('playlist.toast.draft_discarded'));
@@ -905,7 +906,7 @@ function renderDetailContent(container, playlist) {
     return;
   }
   document.getElementById('deletePlaylistBtn').addEventListener('click', async () => {
-    if (!confirm(t('playlist.confirm_delete', { name: playlist.name }))) return;
+    if (!(await confirmDialog({ message: t('playlist.confirm_delete', { name: playlist.name }), danger: true }))) return;
     try {
       await api.deletePlaylist(playlist.id);
       showToast(t('playlist.toast.deleted'));
@@ -1319,7 +1320,7 @@ async function handleSelection(act) {
     const enabledCount = currentPlaylistItems.filter((it) => it.enabled !== 0).length;
     const deactivatingEnabled = rows.filter((it) => it.enabled !== 0).length;
     if (deactivatingEnabled >= enabledCount && enabledCount > 0
-        && !confirm(t('playlist.bulk.deactivate_all_warn'))) return;
+        && !(await confirmDialog({ message: t('playlist.bulk.deactivate_all_warn'), danger: true }))) return;
     const r = await runSelection({ action: 'enabled', ids, enabled: 0 });
     if (r) showToast(t('playlist.bulk.updated').replace('{n}', r.updated || ids.length));
     return;
@@ -1335,7 +1336,7 @@ async function handleSelection(act) {
     return;
   }
   if (act === 'duration') {
-    const raw = prompt(t('playlist.bulk.duration'), rows[0] && rows[0].duration_sec || 10);
+    const raw = await promptDialog({ label: t('playlist.bulk.duration'), value: rows[0] && rows[0].duration_sec || 10 });
     if (raw == null) return;
     const d = parseInt(raw, 10);
     if (!d || d < 1) return;
@@ -1344,7 +1345,7 @@ async function handleSelection(act) {
     return;
   }
   if (act === 'weight') {
-    const raw = prompt(t('playlist.bulk.weight'), (rows[0] && rows[0].weight) || 1);
+    const raw = await promptDialog({ label: t('playlist.bulk.weight'), value: (rows[0] && rows[0].weight) || 1 });
     if (raw == null) return;
     let w = parseInt(raw, 10);
     if (!w || w < 1) return;
@@ -1354,9 +1355,9 @@ async function handleSelection(act) {
     return;
   }
   if (act === 'window') {
-    const from = prompt(t('playlist.play_from'), (rows[0] && rows[0].play_from) || '');
+    const from = await promptDialog({ label: t('playlist.play_from'), value: (rows[0] && rows[0].play_from) || '' });
     if (from == null) return;
-    const until = prompt(t('playlist.play_until'), (rows[0] && rows[0].play_until) || '');
+    const until = await promptDialog({ label: t('playlist.play_until'), value: (rows[0] && rows[0].play_until) || '' });
     if (until == null) return;
     return runSelection({ action: 'play_window', ids, play_from: from || null, play_until: until || null });
   }

@@ -17,6 +17,7 @@ import { api } from '../api.js';
 import { t, tn } from '../i18n.js';
 import { esc } from '../utils.js';
 import { showToast } from '../components/toast.js';
+import { confirmDialog } from '../components/library/dialog.js';
 import { sendCommand, reportCommandRefusal, on, off } from '../socket.js';
 import { openGroupOsUpdateModal } from '../components/group-os-update-modal.js';
 import { openSnoozeModal, openAcceptModal, riskTag, riskDate } from '../components/os-risk-modals.js';
@@ -336,7 +337,7 @@ function wire(onlineCapable, secTargets) {
     const policy = document.getElementById('osuWsPolicy').value;
     const time = document.getElementById('osuWsTime').value || null;
     if (policy !== 'notify' && policy !== (data.workspace.os_update_policy || 'notify')
-        && !confirm(t('os_updates.ws.confirm.' + policy))) return;
+        && !(await confirmDialog({ message: t('os_updates.ws.confirm.' + policy) }))) return;
     btn.disabled = true;
     try {
       await api.setWorkspaceOsUpdate({ os_update_policy: policy, os_update_time: time });
@@ -353,11 +354,11 @@ function wire(onlineCapable, secTargets) {
       if (!reportCommandRefusal('os_health_check', ack)) showToast(t('device.health.toast.checking'), 'success');
     });
   }));
-  document.querySelectorAll('[data-osu-install]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-osu-install]').forEach((b) => b.addEventListener('click', async () => {
     const id = b.getAttribute('data-id');
     const mode = b.getAttribute('data-osu-install') === 'all' ? 'all' : 'security';
     const s = (data.screens || []).find((x) => x.id === id);
-    if (!confirm(t('device.health.confirm_install.' + mode, { name: (s && s.name) || '' }))) return;
+    if (!(await confirmDialog({ message: t('device.health.confirm_install.' + mode, { name: (s && s.name) || '' }) }))) return;
     sendCommand(id, 'os_update', { mode, reboot: true }, (ack) => {
       if (!reportCommandRefusal('os_update', ack)) showToast(t('device.health.toast.installing'), 'success');
     });
@@ -370,7 +371,7 @@ function wire(onlineCapable, secTargets) {
   });
   document.getElementById('osuInstallSecAll')?.addEventListener('click', async (e) => {
     if (!secTargets.length) return;
-    if (!confirm(tn('os_updates.bulk.confirm_security', secTargets.length))) return;
+    if (!(await confirmDialog({ message: tn('os_updates.bulk.confirm_security', secTargets.length) }))) return;
     e.currentTarget.disabled = true;
     const { done, failed } = await runBulk(secTargets.map((s) => s.id), (id) => command(id, 'os_update', { mode: 'security', reboot: true }));
     reportBulk(done, failed, 'os_updates.toast.installing_n');

@@ -3,6 +3,7 @@ import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken, r
 import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t } from '../i18n.js';
+import { promptDialog } from '../components/library/dialog.js';
 
 // Background swatches: ids resolve to translated names; values are the actual
 // CSS to apply.
@@ -235,31 +236,31 @@ export function render(container, widgetId) {
     };
     input.click();
   };
-  document.getElementById('addVideo').onclick = () => {
-    const url = prompt(t('designer.prompt.video_url'));
+  document.getElementById('addVideo').onclick = async () => {
+    const url = await promptDialog({ label: t('designer.prompt.video_url') });
     if (url) addElement({ type: 'video', x: 5, y: 5, width: 50, height: 50, src: url, muted: true, loop: true });
   };
   document.getElementById('addClock').onclick = () => addElement({ type: 'clock', x: 60, y: 5, fontSize: 48, fontFamily: 'Arial', color: '#FFFFFF', format: '12h', showSeconds: true, shadow: true });
   document.getElementById('addDate').onclick = () => addElement({ type: 'date', x: 60, y: 20, fontSize: 24, fontFamily: 'Arial', color: '#FFFFFF', shadow: false });
-  document.getElementById('addWeather').onclick = () => {
-    const location = prompt(t('designer.prompt.weather_location'), 'Milwaukee, WI');
+  document.getElementById('addWeather').onclick = async () => {
+    const location = await promptDialog({ label: t('designer.prompt.weather_location'), value: 'Milwaukee, WI' });
     if (location) addElement({ type: 'weather', x: 5, y: 70, fontSize: 36, color: '#FFFFFF', location, units: 'imperial' });
   };
-  document.getElementById('addTicker').onclick = () => {
-    const url = prompt(t('designer.prompt.rss_url'), 'https://feeds.bbci.co.uk/news/rss.xml');
+  document.getElementById('addTicker').onclick = async () => {
+    const url = await promptDialog({ label: t('designer.prompt.rss_url'), value: 'https://feeds.bbci.co.uk/news/rss.xml' });
     if (url) addElement({ type: 'ticker', x: 0, y: 90, width: 100, height: 10, feedUrl: url, speed: 30, fontSize: 20, color: '#FFFFFF', bgColor: 'rgba(0,0,0,0.7)' });
   };
   document.getElementById('addShape').onclick = () => addElement({ type: 'shape', x: 20, y: 20, width: 30, height: 20, color: '#3b82f6', opacity: 0.7, radius: 8, shape: 'rect' });
-  document.getElementById('addQR').onclick = () => {
-    const data = prompt(t('designer.prompt.qr_url'), 'https://example.com');
+  document.getElementById('addQR').onclick = async () => {
+    const data = await promptDialog({ label: t('designer.prompt.qr_url'), value: 'https://example.com' });
     if (data) addElement({ type: 'qr', x: 80, y: 70, size: 15, data, fgColor: '#FFFFFF', bgColor: '#000000' });
   };
-  document.getElementById('addCountdown').onclick = () => {
-    const target = prompt(t('designer.prompt.countdown_date'), '2026-04-01');
+  document.getElementById('addCountdown').onclick = async () => {
+    const target = await promptDialog({ label: t('designer.prompt.countdown_date'), value: '2026-04-01' });
     if (target) addElement({ type: 'countdown', x: 20, y: 40, fontSize: 48, color: '#FFFFFF', targetDate: target, label: t('designer.default.coming_soon') });
   };
-  document.getElementById('addWebpage').onclick = () => {
-    const url = prompt(t('designer.prompt.webpage_url'));
+  document.getElementById('addWebpage').onclick = async () => {
+    const url = await promptDialog({ label: t('designer.prompt.webpage_url') });
     if (url) addElement({ type: 'webpage', x: 5, y: 5, width: 40, height: 40, url });
   };
 

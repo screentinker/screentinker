@@ -11700,4 +11700,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "Otwórz odtwarzacz internetowy w nowej karcie. Sam połączy się z Twoim kontem, nie trzeba wpisywać kodu.",
   'onboarding.toast.browser_paired': "Odtwarzacz internetowy w tej przeglądarce jest połączony.",
   'onboarding.step.pair.browser_paired': "Odtwarzacz internetowy otwarty w tej przeglądarce jest już połączony. Nie trzeba tu niczego wpisywać.",
+  'dialog.confirm_title': "Potwierdź",
+  'dialog.notice_title': "Komunikat",
+  'dialog.prompt_title': "Wpisz wartość",
+  'device.wall_panel.notice': "Część ściany wideo {name}: wyświetla zawartość ściany.",
+  'device.wall_panel.open': "Otwórz ścianę",
+  'device.wall_panel.locked': "Ten ekran jest częścią ściany wideo, więc wyświetla jej zawartość. Ustaw playlistę i układ na ścianie.",
 };

@@ -46,6 +46,14 @@ export function openDialog({ title, html = '', className = '', size = 'md', onRe
     el.inert = true;
     inerted.push(el);
   }
+  // Above whatever is open: some older overlays sit at z-index 10000 and more, and a dialog opened
+  // from one (a confirm inside an editor) must not land behind it while that overlay is inert.
+  let topZ = 0;
+  for (const el of document.body.children) {
+    const z = parseInt(getComputedStyle(el).zIndex, 10);
+    if (Number.isFinite(z) && z > topZ) topZ = z;
+  }
+  if (topZ >= 1100) backdrop.style.zIndex = String(topZ + 1);
   document.body.appendChild(backdrop);
 
   let closed = false;
@@ -102,15 +110,16 @@ export function openDialog({ title, html = '', className = '', size = 'md', onRe
 
 /**
  * A confirm that is a real dialog. Resolves true on confirm, false on cancel, Escape or backdrop.
- * `bodyHtml` is trusted markup built by the caller with esc() around every value.
+ * `bodyHtml` is trusted markup built by the caller with esc() around every value. `message` is plain
+ * text (escaped here, line breaks kept), for callers moving off window.confirm(msg).
  */
-export function confirmDialog({ title, bodyHtml = '', confirmLabel, cancelLabel, danger = false } = {}) {
+export function confirmDialog({ title, bodyHtml = '', message = '', confirmLabel, cancelLabel, danger = false } = {}) {
   return new Promise((resolve) => {
     let answer = false;
     const d = openDialog({
-      title,
+      title: title || t('dialog.confirm_title'),
       size: 'sm',
-      html: `<div class="lib-confirm-text">${bodyHtml}</div>
+      html: `<div class="lib-confirm-text">${bodyHtml}${messageHtml(message)}</div>
         <div class="lib-dialog-actions">
           <button type="button" class="btn btn-secondary" data-no>${esc(cancelLabel || t('common.cancel'))}</button>
           <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-yes>${esc(confirmLabel || t('library.confirm'))}</button>
@@ -120,5 +129,96 @@ export function confirmDialog({ title, bodyHtml = '', confirmLabel, cancelLabel,
     });
     d.root.querySelector('[data-no]').addEventListener('click', () => d.requestClose('cancel'));
     d.root.querySelector('[data-yes]').addEventListener('click', () => { answer = true; d.requestClose('confirm'); });
+  });
+}
+
+function messageHtml(message) {
+  return message ? `<p class="lib-dialog-message">${esc(String(message))}</p>` : '';
+}
+
+/**
+ * A text prompt that is a real dialog (the replacement for window.prompt). Resolves to the typed
+ * string (not trimmed, so callers keep their own rules) on OK or Enter, and to null on cancel,
+ * Escape or backdrop, like window.prompt. Without a `title` the label is the dialog's title and
+ * labels the input. `validate(value)` may return an error message to show instead of closing.
+ * `readOnly` shows a value to copy (the clipboard fallback).
+ */
+export function promptDialog({ title, label = '', value = '', placeholder = '', confirmLabel, cancelLabel, validate = null, message = '', readOnly = false, multiline = false } = {}) {
+  return new Promise((resolve) => {
+    let answer = null;
+    const fid = `libprompt${++seq}`;
+    // A long or multi-line question (a numbered list to pick from) does not fit in a heading: it
+    // goes above the field under a generic title.
+    const longLabel = !title && (String(label).length > 80 || String(label).includes('\n'));
+    if (longLabel) title = t('dialog.prompt_title');
+    const visibleLabel = title && label;
+    const field = multiline || /\n/.test(String(value ?? ''))
+      ? `<textarea class="input" id="${fid}" rows="4" ${readOnly ? 'readonly' : ''}></textarea>`
+      : `<input type="text" class="input" id="${fid}" autocomplete="off" ${readOnly ? 'readonly' : ''}>`;
+    const d = openDialog({
+      title: title || label || t('dialog.confirm_title'),
+      size: 'sm',
+      html: `${messageHtml(message)}
+        <form class="lib-field" data-prompt novalidate>
+          ${visibleLabel ? `<label for="${fid}" class="lib-dialog-message">${esc(label)}</label>` : ''}
+          ${field}
+          <div class="lib-field-err" id="${fid}-err" role="alert"></div>
+          <div class="lib-dialog-actions">
+            ${readOnly ? '' : `<button type="button" class="btn btn-secondary" data-no>${esc(cancelLabel || t('common.cancel'))}</button>`}
+            <button type="submit" class="btn btn-primary" data-yes>${esc(confirmLabel || t('common.ok'))}</button>
+          </div>
+        </form>`,
+      initialFocus: `#${fid}`,
+      onRequestClose: () => { resolve(answer); return true; },
+    });
+    const input = d.root.querySelector(`#${fid}`);
+    const err = d.root.querySelector(`#${fid}-err`);
+    // Set as properties, so the value and placeholder never go through markup.
+    input.value = value == null ? '' : String(value);
+    if (placeholder) input.placeholder = String(placeholder);
+    if (!visibleLabel) input.setAttribute('aria-labelledby', d.titleEl.id);
+    input.setAttribute('aria-describedby', err.id);
+    setTimeout(() => { if (document.activeElement === input) input.select(); }, 0);
+    d.root.querySelector('[data-no]')?.addEventListener('click', () => d.requestClose('cancel'));
+    d.root.querySelector('[data-prompt]').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (readOnly) { d.requestClose('confirm'); return; }
+      const v = input.value;
+      const problem = validate ? await validate(v) : null;
+      if (problem) {
+        err.textContent = String(problem);
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+        return;
+      }
+      answer = v;
+      d.requestClose('confirm');
+    });
+    // Enter in a textarea makes a new line; Ctrl/Cmd+Enter submits.
+    if (input.tagName === 'TEXTAREA') {
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); d.root.querySelector('[data-prompt]').requestSubmit(); }
+      });
+    }
+  });
+}
+
+/**
+ * A message with one OK button (the replacement for window.alert). Resolves when it closes.
+ * `bodyHtml` is trusted markup (esc() every value); `message` is plain text.
+ */
+export function alertDialog({ title, bodyHtml = '', message = '', okLabel } = {}) {
+  return new Promise((resolve) => {
+    const d = openDialog({
+      title: title || t('dialog.notice_title'),
+      size: 'sm',
+      html: `<div class="lib-confirm-text">${bodyHtml}${messageHtml(message)}</div>
+        <div class="lib-dialog-actions">
+          <button type="button" class="btn btn-primary" data-yes>${esc(okLabel || t('common.ok'))}</button>
+        </div>`,
+      initialFocus: '[data-yes]',
+      onRequestClose: () => { resolve(); return true; },
+    });
+    d.root.querySelector('[data-yes]').addEventListener('click', () => d.requestClose('confirm'));
   });
 }

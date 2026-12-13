@@ -59,6 +59,7 @@ import { mountQueueEditor, readQueueConfig } from '../components/queue-widget-ed
 import { mountCurbsideEditor, readCurbsideConfig } from '../components/curbside-widget-editor.js';
 import { mountCalendarEditor, readCalendarConfig } from '../components/calendar-widget-editor.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 // A refused request must reject, not resolve.
 //
@@ -1466,10 +1467,10 @@ export async function render(container) {
       [dirState.categories[i + 1], dirState.categories[i]] = [dirState.categories[i], dirState.categories[i + 1]];
       renderDirCategories();
     });
-    cont.querySelectorAll('[data-cat-delete]').forEach(b => b.onclick = () => {
+    cont.querySelectorAll('[data-cat-delete]').forEach(b => b.onclick = async () => {
       const i = +b.dataset.catDelete;
       const label = dirState.categories[i].name || t('widget.dir.unnamed');
-      if (!confirm(t('widget.dir.confirm_delete_category', { name: label }))) return;
+      if (!(await confirmDialog({ message: t('widget.dir.confirm_delete_category', { name: label }), danger: true }))) return;
       dirState.categories.splice(i, 1);
       renderDirCategories();
     });
@@ -2002,7 +2003,7 @@ export async function render(container) {
       if (deleteBtn) {
         const w = widgets.find(x => x.id === deleteBtn.dataset.deleteWidget);
         const label = w ? w.name : t('widget.this_widget');
-        if (!confirm(t('widget.confirm_delete', { name: label }))) return;
+        if (!(await confirmDialog({ message: t('widget.confirm_delete', { name: label }), danger: true }))) return;
         try {
           await API(`/widgets/${deleteBtn.dataset.deleteWidget}`, { method: 'DELETE' });
           showToast(t('widget.toast.deleted'), 'success');

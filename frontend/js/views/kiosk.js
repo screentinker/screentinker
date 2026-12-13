@@ -2,6 +2,7 @@ import { showToast } from '../components/toast.js';
 import { setPreviewSrc } from '../components/frame-asset-bridge.js';
 import { t } from '../i18n.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 
 // A refused request must reject, not resolve.
 //
@@ -52,7 +53,7 @@ async function renderList(container) {
   `;
 
   document.getElementById('newKioskBtn').onclick = async () => {
-    const name = prompt(t('kiosk.prompt_name'));
+    const name = (await promptDialog({ label: t('kiosk.prompt_name') }));
     if (!name) return;
     const page = await API('/kiosk', { method: 'POST', body: JSON.stringify({ name }) });
     window.location.hash = `#/kiosk/${page.id}`;
@@ -87,7 +88,7 @@ async function renderList(container) {
       btn.onclick = async (e) => {
         e.stopPropagation();
         const name = btn.dataset.kioskName;
-        if (!confirm(t('kiosk.confirm_delete', { name }))) return;
+        if (!(await confirmDialog({ message: t('kiosk.confirm_delete', { name }), danger: true }))) return;
         try {
           await API(`/kiosk/${btn.dataset.deleteKiosk}`, { method: 'DELETE' });
           showToast(t('kiosk.toast.deleted'));

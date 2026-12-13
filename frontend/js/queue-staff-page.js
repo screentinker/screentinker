@@ -11,6 +11,7 @@
  */
 import { t } from './i18n.js';
 import { renderLog } from './lib/queue-log.js';
+import { confirmDialog } from './components/library/dialog.js';
 
 const API = '/api/public/queue/s/';
 const POLL_MS = 4000;
@@ -101,7 +102,7 @@ $('callBtn').addEventListener('click', () => {
   act('call', { number: n }).then(() => { $('callNum').value = ''; });
 });
 $('sound').addEventListener('change', () => act('sound', { on: $('sound').checked }));
-$('reset').addEventListener('click', () => { if (confirm(t('queue.staff.start_day_confirm'))) act('reset'); });
+$('reset').addEventListener('click', async () => { if ((await confirmDialog({ message: t('queue.staff.start_day_confirm') }))) act('reset'); });
 
 labels();
 if (!key) {

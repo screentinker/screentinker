@@ -5,6 +5,7 @@ import { mountCanvaSettings } from '../components/canva-settings.js';
 import * as whatsNew from '../components/whats-new.js';
 import { showToast } from '../components/toast.js';
 import { getLanguage, setLanguage, getAvailableLanguages, t } from '../i18n.js';
+import { confirmDialog, promptDialog, alertDialog } from '../components/library/dialog.js';
 import { esc, isPlatformAdmin, inManagerApp, showOrgOverview } from '../utils.js';
 import { passkeysSupported, suggestedPasskeyName } from '../lib/passkeys.js';
 import { addPasskey, unavailableMessage } from '../components/passkey-setup.js';
@@ -834,7 +835,7 @@ export async function render(container) {
 
     el.querySelectorAll('.revoke-token-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!confirm(t('apitoken.revoke_confirm'))) return;
+        if (!(await confirmDialog({ message: t('apitoken.revoke_confirm'), danger: true }))) return;
         try {
           await api.revokeToken(btn.dataset.id);
           showToast(t('apitoken.revoked_toast'), 'success');
@@ -1068,7 +1069,7 @@ export async function render(container) {
         const slug = btn.dataset.linkSlug;
         const name = providers.find((p) => p.slug === slug)?.name || slug;
         // Deliberately blunt: the password is destroyed, and that is the part people miss.
-        if (!window.confirm(t('settings.signin_link_warning', { provider: name }))) return;
+        if (!(await confirmDialog({ message: t('settings.signin_link_warning', { provider: name }), danger: true }))) return;
         /*
          * Fetch the authorize URL, then navigate to it. NOT location.href straight at the start
          * route: the session is a bearer token in localStorage, so a top-level navigation arrives
@@ -1353,13 +1354,13 @@ export async function render(container) {
       const id = row.dataset.id;
       const current = (st.passkeys.find((p) => p.id === id) || {}).name || '';
       row.querySelector('[data-pk-rename]').addEventListener('click', async () => {
-        const name = window.prompt(t('passkey.rename_prompt'), current);
+        const name = await promptDialog({ label: t('passkey.rename_prompt'), value: current });
         if (name == null || !name.trim()) return;
         try { await api.passkeyRename(id, name.trim()); loadPasskeys(); }
         catch (err) { showToast(err.message, 'error'); }
       });
       row.querySelector('[data-pk-remove]').addEventListener('click', async () => {
-        if (!window.confirm(t('passkey.remove_confirm', { name: current }))) return;
+        if (!(await confirmDialog({ message: t('passkey.remove_confirm', { name: current }), danger: true }))) return;
         try {
           await api.passkeyDelete(id);
           showToast(t('passkey.removed_toast'), 'success');
@@ -1675,7 +1676,7 @@ export async function render(container) {
       if (enableBtn) enableBtn.addEventListener('click', async () => {
         // Confirmed, because it removes the only way in for everyone at these domains, and the way
         // back needs the operator rather than this button.
-        if (!window.confirm(t('sso.only_confirm'))) return;
+        if (!(await confirmDialog({ message: t('sso.only_confirm'), danger: true }))) return;
         const r = await post(`/api/organizations/${orgId}/sso-only`);
         if (r) {
           showToast(t('sso.only_on'), 'success');
@@ -1686,7 +1687,7 @@ export async function render(container) {
            */
           const stranded = r.stranded_members || [];
           if (stranded.length) {
-            window.alert(t('sso.only_stranded', { list: stranded.join('\n') }));
+            await alertDialog({ message: t('sso.only_stranded', { list: stranded.join('\n') }) });
           }
           await loadSso();
         }
@@ -1694,7 +1695,7 @@ export async function render(container) {
 
       const reqBtn = box.querySelector('#ssoOnlyRequest');
       if (reqBtn) reqBtn.addEventListener('click', async () => {
-        const reason = window.prompt(t('sso.only_reason_prompt')) || '';
+        const reason = (await promptDialog({ label: t('sso.only_reason_prompt') })) || '';
         const r = await post(`/api/organizations/${orgId}/sso-only/removal-request`, { reason });
         if (r) { showToast(t('sso.only_requested'), 'success'); await loadSso(); }
       });
@@ -1920,7 +1921,7 @@ export async function render(container) {
     });
     listEl.querySelectorAll('[data-sso-delete]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        if (!confirm(t('sso.confirm_delete'))) return;
+        if (!(await confirmDialog({ message: t('sso.confirm_delete'), danger: true }))) return;
         await ssoRequest('DELETE', `/${btn.dataset.ssoDelete}`);
       });
     });

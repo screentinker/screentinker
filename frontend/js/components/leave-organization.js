@@ -9,6 +9,7 @@
  */
 import { t } from '../i18n.js';
 import { esc } from '../utils.js';
+import { confirmDialog } from './library/dialog.js';
 
 const call = async (method, path, body) => {
   const res = await fetch('/api' + path, { method,
@@ -95,14 +96,14 @@ export async function mountLeaveOrganizations(el) {
       const sel = row.querySelector('[data-new-owner]');
       const who = sel ? sel.options[sel.selectedIndex].textContent : '';
       const ask = org.is_owner ? t('org_leave.confirm_owner', { org: org.name, who }) : t('org_leave.confirm', { org: org.name });
-      if (!confirm(ask)) return;
+      if (!(await confirmDialog({ message: ask }))) return;
       btn.disabled = true; msg.textContent = '';
       try {
         const body = sel ? { new_owner_id: sel.value } : {};
         let res = await call('POST', `/organizations/${encodeURIComponent(org.id)}/leave`, body);
         // While the person pays, the plan is the owner's: the server says what would change first.
         if (res.status === 409 && res.data.code === 'PLAN_FOLLOWS_OWNER') {
-          if (!confirm(res.data.error + '\n\n' + t('org_leave.confirm_plan'))) { btn.disabled = false; return; }
+          if (!(await confirmDialog({ message: res.data.error + '\n\n' + t('org_leave.confirm_plan') }))) { btn.disabled = false; return; }
           res = await call('POST', `/organizations/${encodeURIComponent(org.id)}/leave`, { ...body, acknowledge_plan_change: true });
         }
         if (res.status !== 200) { msg.textContent = res.data.error || t('org_leave.failed'); btn.disabled = false; return; }

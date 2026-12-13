@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Emergency feeds — public CAP alert feeds (server: lib/cap/feeds.js, routes/cap-feeds.js).
@@ -114,7 +115,7 @@ export async function render(app) {
     const f = cache.feeds.find((x) => x.id === card.dataset.id);
     card.querySelector('[data-act="edit"]').addEventListener('click', () => openForm(app, f));
     card.querySelector('[data-act="del"]').addEventListener('click', async () => {
-      if (!confirm(t('capf.confirm_delete', { name: f.name }))) return;
+      if (!(await confirmDialog({ message: t('capf.confirm_delete', { name: f.name }), danger: true }))) return;
       try { await api.delete(`/cap-feeds/${f.id}`); showToast(t('capf.deleted'), 'success'); render(app); }
       catch (e) { showToast((e && e.message) || t('common.error'), 'error'); }
     });

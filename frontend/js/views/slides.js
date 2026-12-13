@@ -5,6 +5,7 @@ import { showToast } from '../components/toast.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { enhanceFolderSelect } from '../components/folder-select.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
 import { mountHostedPicker } from '../components/ai-hosted-picker.js';
 import { confirmAccessibility } from '../components/accessibility.js';
@@ -898,7 +899,7 @@ function drawDeckRows(container, box, list, h) {
     const msg = d && d.playlist_id
       ? t('slides.editor.delete_published_confirm', { name: d.name })
       : t('slides.editor.delete_confirm', { name: d && d.name });
-    if (!confirm(msg)) return;                        // eslint-disable-line no-alert
+    if (!(await confirmDialog({ message: msg, danger: true }))) return;
     try {
       await api.delete(`/slide-decks/${b.dataset.del}`);
       state.decks = state.decks.filter((x) => x.id !== b.dataset.del);
@@ -1076,7 +1077,7 @@ function renderEditor(container) {
   });
 
   container.querySelector('#backBtn').addEventListener('click', async () => {
-    if (state.dirty && !confirm(t('slides.editor.leave_confirm'))) return; // eslint-disable-line no-alert
+    if (state.dirty && !(await confirmDialog({ message: t('slides.editor.leave_confirm'), danger: true }))) return;
     state.deck = null;
     // Opened from a #/slides?deck= link: drop the parameter, or render would reopen the same deck.
     if (window.location.hash.startsWith('#/slides?')) history.replaceState(null, '', '#/slides');
@@ -1098,13 +1099,13 @@ function renderEditor(container) {
    * so the player offers its unmute affordance and a click there starts the sound. An iframe in
    * this editor would inherit the same restriction with nowhere obvious to click.
    */
-  container.querySelector('#previewBtn').addEventListener('click', () => {
+  container.querySelector('#previewBtn').addEventListener('click', async () => {
     const d = state.deck;
     if (!d || !d.playlist_id) {
       showToast(t('slides.editor.preview_unpublished'), 'error');
       return;
     }
-    if (state.dirty && !confirm(t('slides.editor.preview_dirty_confirm'))) return; // eslint-disable-line no-alert
+    if (state.dirty && !(await confirmDialog({ message: t('slides.editor.preview_dirty_confirm') }))) return;
     window.open(`/player?preview=1&playlist=${encodeURIComponent(d.playlist_id)}`, '_blank', 'noopener');
   });
   container.querySelector('#pubBtn').addEventListener('click', () => publish(container));
@@ -1361,12 +1362,13 @@ function dropShapeMatchingMain() {
 function bindShapeBar(container) {
   const bar = container.querySelector('#shapeBar');
   if (!bar) return;
-  bar.addEventListener('click', (ev) => {
+  bar.addEventListener('click', async (ev) => {
     const chipEl = ev.target.closest('[data-shape]');
     if (chipEl) { state.shape = chipEl.dataset.shape || null; paintAll(container); return; }
     if (ev.target.closest('#shapeRemove')) {
       const a = activeShape();
-      if (!a || !window.confirm(t('slides.shapes.remove_confirm', { ratio: a }))) return;
+      if (!a || !(await confirmDialog({ message: t('slides.shapes.remove_confirm', { ratio: a }), danger: true }))) return;
+      if (!state.deck || !state.deck.doc.shapes) return;
       delete state.deck.doc.shapes[a];
       if (!Object.keys(state.deck.doc.shapes).length) delete state.deck.doc.shapes;
       state.shape = null;
@@ -2651,12 +2653,12 @@ function renderStrip(container) {
       state.si = +b.dataset.slide; state.ei = 0; state.sel = []; paintAll(container);
     });
     b.addEventListener('contextmenu', (ev) => onStripContextMenu(ev, container, +b.dataset.slide));
-    b.addEventListener('dblclick', (ev) => {
+    b.addEventListener('dblclick', async (ev) => {
       ev.stopPropagation();
       const idx = +b.dataset.slide;
       const targetSlide = state.deck.doc.slides[idx];
       if (!targetSlide) return;
-      const newName = prompt(t('slides.prompt_rename_slide'), targetSlide.name);
+      const newName = await promptDialog({ label: t('slides.prompt_rename_slide'), value: targetSlide.name });
       if (newName !== null && newName.trim()) {
         targetSlide.name = newName.trim();
         touch(container);
@@ -3335,7 +3337,7 @@ function renderProps(container) {
            * file to every screen showing a slide in it, so "where did this come from" needs an
            * answer somebody can give later.
            */
-          const note = prompt(t('slides.props.font_licence_prompt'), '') || '';   // eslint-disable-line no-alert
+          const note = (await promptDialog({ label: t('slides.props.font_licence_prompt'), value: '' })) || '';
           fd.append('licence_note', note.slice(0, 300));
           const added = await api.postForm('/fonts', fd);
           FONT_CATALOGUE = FONT_CATALOGUE.concat([added]);
@@ -3878,7 +3880,7 @@ async function aiGenerateLayered(container) {
    * ⚠️ ASKED, NOT ASSUMED. Every other button here costs at most one generation; this one costs
    * four and replaces the whole slide. Both of those are surprises worth one click to avoid.
    */
-  if (!window.confirm(t('slides.editor.ai_layers_confirm', { n: OBJECTS + 1 }))) return;
+  if (!(await confirmDialog({ message: t('slides.editor.ai_layers_confirm', { n: OBJECTS + 1 }) }))) return;
 
   // Same identity trick as the background button: this takes a minute and the operator can move.
   const target = state.deck.doc.slides[state.si];
@@ -3969,7 +3971,7 @@ async function aiGenerate(container) {
   const s = slide();
   const untouched = elementsOf(s).length <= 1
     && Object.values(s.fields || {}).every((v) => !String(v || '').trim() || String(v) === 'New slide' || String(v) === t('slides.editor.new_slide_text'));
-  if (!untouched && !window.confirm(t('slides.ai.replace_warn'))) return;
+  if (!untouched && !(await confirmDialog({ message: t('slides.ai.replace_warn'), danger: true }))) return;
 
   aiBusy = true;
   aiButtonsBusy(container, true);

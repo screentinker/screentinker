@@ -5,6 +5,7 @@
 
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
+import { alertDialog } from './library/dialog.js';
 
 let api = null;
 let host = null;
@@ -122,7 +123,7 @@ async function saveRoomOptions() {
     const r = await api.put(`/rooms/${cfg.room_id}`, body);
     rooms = rooms.map((x) => (x.id === r.id ? r : x));
     capture(); render();
-  } catch (e) { alert(e.message); }
+  } catch (e) { await alertDialog({ message: e.message }); }
 }
 
 function addRoomForm() {
@@ -175,7 +176,7 @@ function wireAddForm() {
         host.querySelector('#rdCal').value = o.value;
         host.querySelector('#rdName').value = o.dataset.name || '';
       };
-    } catch (e) { alert(e.message); }
+    } catch (e) { await alertDialog({ message: e.message }); }
   });
   host.querySelector('#rdCreate').addEventListener('click', async () => {
     const v = (id) => host.querySelector(id).value.trim();
@@ -190,7 +191,7 @@ function wireAddForm() {
       capture();
       cfg.room_id = r.id;
       await load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { await alertDialog({ message: e.message }); }
   });
 }
 

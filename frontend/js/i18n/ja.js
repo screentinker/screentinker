@@ -11398,4 +11398,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "新しいタブで Web プレーヤーを開きます。自動でアカウントに接続されるため、コードを入力する必要はありません。",
   'onboarding.toast.browser_paired': "このブラウザーの Web プレーヤーが接続されました。",
   'onboarding.step.pair.browser_paired': "このブラウザーで開いた Web プレーヤーはすでに接続されています。ここで入力するものはありません。",
+  'dialog.confirm_title': "確認してください",
+  'dialog.notice_title': "お知らせ",
+  'dialog.prompt_title': "値を入力してください",
+  'device.wall_panel.notice': "ビデオウォール {name} の一部です。ウォールのコンテンツを再生します。",
+  'device.wall_panel.open': "ウォールを開く",
+  'device.wall_panel.locked': "この画面はビデオウォールの一部のため、ウォールのコンテンツを再生します。プレイリストとレイアウトはウォールで設定してください。",
 };

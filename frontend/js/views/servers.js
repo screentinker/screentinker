@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { showToast } from '../components/toast.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Servers — the connected servers themselves: their screens, the shape of the graph, and pairing.
@@ -910,7 +911,7 @@ async function renderTopology(panel) {
     btn.addEventListener('click', async () => {
       const nodeId = btn.dataset.disconnectNode;
       // Says what happens BEFORE it happens: kept rows, dropped media, screens, and no new ones.
-      if (!window.confirm(t('servers.disconnect_confirm'))) return;
+      if (!(await confirmDialog({ message: t('servers.disconnect_confirm'), danger: true }))) return;
       try {
         const r = await api.delete(`/mesh/links/${encodeURIComponent(nodeId)}`);
         showToast(r.summary || t('servers.disconnected'), 'success');

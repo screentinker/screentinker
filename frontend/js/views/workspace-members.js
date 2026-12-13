@@ -12,6 +12,7 @@ import { api } from '../api.js';
 import { t, tn } from '../i18n.js';
 import { showToast } from '../components/toast.js';
 import { openModal } from '../components/corporate-ui.js';
+import { confirmDialog } from '../components/library/dialog.js';
 import { openInviteMemberModal, openInviteLinkModal } from '../components/workspace-members-invite-modal.js';
 import { openAddUserModal, addUserSuccessMessage } from '../components/workspace-members-add-user-modal.js';
 import { renderApprovalSettings } from '../components/approval-settings.js';
@@ -256,7 +257,7 @@ function attachMutationHandlers(container, workspaceId) {
     btn.addEventListener('click', async () => {
       const userId = btn.dataset.removeMember;
       const name = btn.dataset.memberName;
-      if (!confirm(t('members.confirm.remove_member', { name }))) return;
+      if (!(await confirmDialog({ message: t('members.confirm.remove_member', { name }), danger: true }))) return;
       try {
         await api.removeWorkspaceMember(workspaceId, userId);
         showToast(t('members.success.member_removed', { name }), 'success');
@@ -272,7 +273,7 @@ function attachMutationHandlers(container, workspaceId) {
     btn.addEventListener('click', async () => {
       const inviteId = btn.dataset.cancelInvite;
       const email = btn.dataset.inviteEmail;
-      if (!confirm(t('members.confirm.cancel_invite', { email }))) return;
+      if (!(await confirmDialog({ message: t('members.confirm.cancel_invite', { email }), danger: true }))) return;
       try {
         await api.cancelWorkspaceInvite(workspaceId, inviteId);
         showToast(t('members.success.invite_cancelled'), 'success');
@@ -399,7 +400,7 @@ async function renderOrgMembers(el, workspaceId) {
       const self = m.user_id === data.viewer_user_id;
       // Demoting an admin takes away every workspace they reach through the organization: say so first.
       if (m.org_role === 'org_admin' && sel.value === 'org_member'
-        && !confirm(self ? t('members.org.confirm_demote_self') : t('members.org.confirm_demote', { name: m.name || m.email }))) {
+        && !(await confirmDialog({ message: self ? t('members.org.confirm_demote_self') : t('members.org.confirm_demote', { name: m.name || m.email }), danger: true }))) {
         sel.value = m.org_role;
         return;
       }
@@ -420,7 +421,7 @@ async function renderOrgMembers(el, workspaceId) {
   el.querySelectorAll('[data-org-remove]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const name = btn.dataset.name;
-      if (!confirm(t('members.org.confirm_remove', { name, org: data.organization.name }))) return;
+      if (!(await confirmDialog({ message: t('members.org.confirm_remove', { name, org: data.organization.name }), danger: true }))) return;
       btn.disabled = true;
       try {
         await api.removeOrganizationMember(data.organization.id, btn.dataset.orgRemove);
