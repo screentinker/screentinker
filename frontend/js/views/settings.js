@@ -44,6 +44,10 @@ export async function render(container) {
   // Branding belongs to the workspace: the server lets its admins save it (routes/white-label.js,
   // requireWorkspaceAdmin). The section used to sit inside the platform-admin block, so on hosted
   // an Enterprise customer's own admins never saw it and only the platform team could brand them.
+  // QA pass 5: moving ONE workspace. Its admins (and the organization's) can export all of it,
+  // whoever created each item; the server checks the same rule (GET /api/status/export?scope=workspace).
+  const canExportWorkspace = !!user.current_workspace_id
+    && (user.current_org_role === 'org_owner' || user.current_org_role === 'org_admin' || user.current_workspace_role === 'workspace_admin');
   const canBrandWorkspace = isSuperAdmin || (!!user.current_workspace_id
     && (user.current_org_role === 'org_owner' || user.current_org_role === 'org_admin' || user.current_workspace_role === 'workspace_admin'));
   // The opt-out is self-hosted only (the server refuses it on hosted). A hosted org that turned it off
@@ -470,6 +474,7 @@ export async function render(container) {
     <div class="settings-section" data-personal>
       <h3>${t('settings.your_data')}</h3>
       <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">${t('settings.your_data_desc')}</p>
+      ${canExportWorkspace ? `<p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">${esc(t('settings.export_workspace_desc', { name: user.current_workspace?.name || '' }))}</p>` : ''}
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn btn-secondary btn-sm" id="exportDataBtn">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -477,6 +482,12 @@ export async function render(container) {
           </svg>
           ${t('settings.export_my_data')}
         </button>
+        ${canExportWorkspace ? `<button class="btn btn-secondary btn-sm" id="exportWorkspaceBtn" title="${esc(t('settings.export_workspace_hint'))}">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          ${t('settings.export_workspace')}
+        </button>` : ''}
         <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text-secondary);cursor:pointer">
           <input type="checkbox" id="exportIncludeFiles"> ${t('settings.include_media_zip')}
         </label>
@@ -681,6 +692,16 @@ export async function render(container) {
     try {
       const { ticket } = await api.post('/status/export-ticket', {});
       window.location.href = `/api/status/export?ticket=${encodeURIComponent(ticket)}${includeFiles ? '&include_files=true' : ''}`;
+    } catch (err) {
+      showToast(err.message || String(err), 'error');
+    }
+  });
+
+  document.getElementById('exportWorkspaceBtn')?.addEventListener('click', async () => {
+    const includeFiles = document.getElementById('exportIncludeFiles')?.checked;
+    try {
+      const { ticket } = await api.post('/status/export-ticket', {});
+      window.location.href = `/api/status/export?scope=workspace&ticket=${encodeURIComponent(ticket)}${includeFiles ? '&include_files=true' : ''}`;
     } catch (err) {
       showToast(err.message || String(err), 'error');
     }

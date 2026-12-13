@@ -212,6 +212,32 @@ for a procurement pack.
 | `fonts/<font id>/…` | Uploaded fonts. |
 | `workspaces/<id>/export.json` | Each workspace in the format **Settings → Import data** reads. To restore one workspace, zip its `export.json` together with `files/`. |
 
+### Move one workspace
+
+**Settings → Your data** has two exports in the same import format (`screentinker-export-v3`):
+
+- **Export My Data** exports what *you* created, in every workspace you belong to. Items other
+  members created are not in it.
+- **Export this workspace** (workspace admins, and the organization's owners and admins) exports
+  everything in the workspace you are in, whoever created it. It is the same file the organization
+  export writes for each workspace. The API is `GET /api/status/export?scope=workspace`.
+
+Tick **Include media files** for a zip with the media. **Import Data** adds the file to the
+workspace you are in.
+
+The file carries screens, content, widgets, layouts and zones, playlists (with the zone of every
+item and the version that was last published), schedules, video walls, groups, kiosk pages, data
+sources, slide decks and their translations, alerts and branding. On import:
+
+- A playlist that was published is published again as it was, so a player paired into an imported
+  screen plays at once. Edits that were not published yet arrive as the playlist's draft. An export
+  from an older version has no published version; its playlists arrive as drafts, and the import
+  notes say to publish them.
+- A data source keeps its short name (the `{{ds:name.field}}` the slides use) when it is free in the
+  workspace. Otherwise it gets a new one, and the imported slides and widgets follow it.
+- Passwords, tokens and keys of data sources are never in the file (the same rule as below). A
+  source that needs them is imported with the status "enter the credentials again".
+
 A workspace restored with **Settings → Import data** brings its screens back as screens **waiting for a
 player**: their name, tags, playlist, video wall position, groups and schedules are there, but no player
 is attached (tokens never leave a server). Start a player, then in **Screens** choose **Add screen**,

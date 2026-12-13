@@ -1687,8 +1687,10 @@ export default {
     'settings.setup_step_5': 'Upload inhoud in de Mediabibliotheek',
     'settings.setup_step_6': 'Wijs inhoud toe aan de afspeellijst van het scherm',
     'settings.your_data': 'Jouw gegevens',
-    'settings.your_data_desc':
-        'Exporteer of importeer je apparaten, inhoud, lay-outs, planningen en alle instellingen. Gebruik dit om te migreren tussen cloud- en zelfgehoste instanties.',
+    'settings.your_data_desc': "Mijn gegevens exporteren downloadt wat U hebt gemaakt, in elke werkruimte waar u lid van bent (schermen, inhoud, afspeellijsten, lay-outs, schema's, videowalls, diavoorstellingen). Gegevens importeren voegt een bestand toe aan de huidige werkruimte. Gebruik dit om te verhuizen tussen cloud en zelf-gehoste servers.",
+    'settings.export_workspace': "Deze werkruimte exporteren",
+    'settings.export_workspace_hint': "Alles in deze werkruimte, wie het ook heeft gemaakt, in een bestand dat Gegevens importeren kan lezen.",
+    'settings.export_workspace_desc': "Om de werkruimte \"{name}\" als geheel te verhuizen (ook wat andere leden hebben gemaakt), gebruik Deze werkruimte exporteren.",
     'settings.export_my_data': 'Mijn gegevens exporteren',
     'settings.include_media_zip': 'Mediabestanden opnemen (ZIP)',
     'settings.import_data': 'Gegevens importeren',
