@@ -161,6 +161,8 @@ test('pages under the dashboard CSP refuse inline event handlers; the landing pa
     const csp = r.headers.get('content-security-policy') || '';
     assert.match(csp, /script-src-attr 'none'/, p + ': ' + csp);
   }
-  const landing = await fetch(BASE + '/');
-  assert.equal(landing.headers.get('content-security-policy'), null, 'the landing page is exempt (inline script)');
+  // This server is self-hosted, whose homepage goes to the app; the landing page's own exemption
+  // is checked on a hosted server in cdn-cache-poisoning.test.js.
+  const landing = await fetch(BASE + '/', { redirect: 'manual' });
+  assert.equal(landing.status, 302);
 });

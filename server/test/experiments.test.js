@@ -705,3 +705,69 @@ test('the sweep ends a test whose end date has passed and restores the control',
   assert.equal(core.load(r.body.id, WS).status, 'ended');
   assert.equal(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get('pl-sweep').published_snapshot, before);
 });
+
+/*
+ * regression-1: a test that reached its end date while its playlist had a draft restored the working
+ * rows, but the structure published DURING the test still held the variant rows (marked with the
+ * test's id). Discard rebuilt from it and, the test no longer running, inserted the variants as
+ * ordinary items with their time blocks and no control, for good. Now the end corrects what is
+ * published (and pushes it), and Discard never brings an ended test's rows back.
+ */
+test('regression-1: a test that ends during a draft, then Discard: the control comes back, never the variants', async () => {
+  for (const id of ['c-d', 'c-e']) {
+    db.prepare("INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type) VALUES (?, ?, ?, ?, ?, 'image/png')").run(id, U, WS, `${id}.png`, `${id}.png`);
+  }
+  const PL = 'pl-enddraft';
+  const itemId = setupPlaylist(PL, [{ id: 'd-ed1', location: 'cafe' }]);
+  const otherId = db.prepare('SELECT id FROM playlist_items WHERE playlist_id = ? AND id != ?').get(PL, itemId).id;
+  const live = () => JSON.parse(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(PL).published_snapshot).map((it) => it.content_id);
+  const rows = () => db.prepare('SELECT content_id, duration_sec, experiment_id FROM playlist_items WHERE playlist_id = ? ORDER BY sort_order, id').all(PL);
+  assert.deepEqual(live(), ['c-c', 'c-a']);
+  let r = await api('POST', '/api/experiments', { name: 'EndDraft', mode: 'time', playlist_id: PL, slot_item_id: itemId,
+    variants: [{ kind: 'content', id: 'c-d' }, { kind: 'content', id: 'c-e' }],
+    config: { outcome: { source: 'csv', metric: 'value' }, block_hours: 2 }, planned_end_at: Math.floor(Date.now() / 1000) + 3600 });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const expId = r.body.id;
+  assert.equal((await api('POST', `/api/experiments/${expId}/start`)).status, 200);
+  assert.deepEqual(payloadNames('d-ed1'), ['c-c', 'c-d', 'c-e']);
+
+  // Publish during the test (the structure now holds the variant rows), then edit: a draft.
+  assert.equal((await api('PUT', `/api/playlists/${PL}/items/${otherId}`, { duration_sec: 9 })).status, 200);
+  assert.equal((await api('POST', `/api/playlists/${PL}/publish`)).status, 200);
+  const duringTest = db.prepare('SELECT published_structure, published_snapshot FROM playlists WHERE id = ?').get(PL);
+  assert.ok(JSON.parse(duringTest.published_structure).some((x) => x.experiment_id === expId));
+  assert.equal((await api('PUT', `/api/playlists/${PL}/items/${otherId}`, { duration_sec: 7 })).status, 200);
+  assert.equal(db.prepare('SELECT status FROM playlists WHERE id = ?').get(PL).status, 'draft');
+
+  // The end date passes.
+  const out = await require('../lib/experiments/sweep').sweep(null, Math.floor(Date.now() / 1000) + 7200);
+  assert.ok(out.ended >= 1);
+  const exp = core.load(expId, WS);
+  assert.equal(exp.status, 'ended');
+  assert.equal(exp.notice, 'restored_unpublished');
+  assert.equal(db.prepare('SELECT status FROM playlists WHERE id = ?').get(PL).status, 'draft', 'the draft stays a draft');
+  assert.deepEqual(rows().map((x) => [x.content_id, x.duration_sec]), [['c-c', 7], ['c-a', 10]], 'working rows: the draft edit, the control back');
+  assert.deepEqual(live(), ['c-c', 'c-a'], 'what is published is the control again, not the test');
+  assert.deepEqual(payloadNames('d-ed1'), ['c-c', 'c-a'], 'and that is what the screen plays');
+  assert.equal(JSON.parse(db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(PL).published_snapshot)[0].duration_sec, 9,
+    'published, not the draft (the draft said 7)');
+
+  // Discard: back to what is published, with the control, and no variant anywhere.
+  r = await api('POST', `/api/playlists/${PL}/discard`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(rows().map((x) => [x.content_id, x.duration_sec, x.experiment_id]), [['c-c', 9, null], ['c-a', 10, null]]);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM playlist_item_schedules s JOIN playlist_items i ON i.id = s.playlist_item_id WHERE i.playlist_id = ?').get(PL).n, 0,
+    'no time blocks left behind');
+  assert.deepEqual(payloadNames('d-ed1'), ['c-c', 'c-a']);
+  assert.equal(core.load(expId, WS).status, 'ended');
+
+  // A structure stored before this fix (the test's rows still in it, screens still on the test):
+  // Discard rebuilds the control and republishes.
+  db.prepare("UPDATE playlists SET status = 'draft', published_structure = ?, published_snapshot = ? WHERE id = ?").run(duringTest.published_structure, duringTest.published_snapshot, PL);
+  assert.deepEqual(payloadNames('d-ed1'), ['c-c', 'c-d', 'c-e']);
+  r = await api('POST', `/api/playlists/${PL}/discard`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(rows().map((x) => [x.content_id, x.experiment_id]), [['c-c', null], ['c-a', null]]);
+  assert.deepEqual(payloadNames('d-ed1'), ['c-c', 'c-a'], 'the screen leaves the test too');
+  assert.ok(!JSON.parse(db.prepare('SELECT published_structure FROM playlists WHERE id = ?').get(PL).published_structure).some((x) => x.experiment_id));
+});

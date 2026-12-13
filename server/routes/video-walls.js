@@ -345,12 +345,13 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
   const wall = req.wall;
   /*
    * Checked before the transaction: a repeated device, two panels on one grid cell or a panel with no
-   * grid position used to reach the UNIQUE / NOT NULL constraints and come back as a 500. grid_col /
-   * grid_row default to the panel's index on row 0 (what the canvas editor sends), so a free-form
-   * panel given only its canvas rect is accepted.
+   * grid position used to reach the UNIQUE / NOT NULL constraints and come back as a 500. grid_row
+   * defaults to 0 and grid_col to a free cell on that row (see below), so a free-form panel given
+   * only its canvas rect is accepted.
    */
   const seenDevices = new Set();
   const seenCells = new Set();
+  const defaulted = [];      // indexes of panels sent without a grid_col
   for (let i = 0; i < devices.length; i++) {
     const d = devices[i];
     if (!d || typeof d !== 'object' || typeof d.device_id !== 'string' || !d.device_id) {
@@ -358,19 +359,31 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
     }
     if (seenDevices.has(d.device_id)) return res.status(400).json({ error: `Device ${d.device_id} is listed more than once` });
     seenDevices.add(d.device_id);
-    if (d.grid_col === undefined || d.grid_col === null) d.grid_col = i;
     if (d.grid_row === undefined || d.grid_row === null) d.grid_row = 0;
-    if (!Number.isInteger(d.grid_col) || !Number.isInteger(d.grid_row) || d.grid_col < 0 || d.grid_row < 0) {
+    const noCol = d.grid_col === undefined || d.grid_col === null;
+    if ((!noCol && !Number.isInteger(d.grid_col)) || !Number.isInteger(d.grid_row) || (!noCol && d.grid_col < 0) || d.grid_row < 0) {
       return res.status(400).json({ error: `grid_col and grid_row must be whole numbers of 0 or more (device ${d.device_id})` });
     }
-    const cell = d.grid_col + ',' + d.grid_row;
-    if (seenCells.has(cell)) return res.status(400).json({ error: `Two panels share grid cell ${d.grid_col},${d.grid_row}` });
-    seenCells.add(cell);
     for (const f of ['canvas_x', 'canvas_y', 'canvas_width', 'canvas_height']) {
       if (d[f] !== undefined && d[f] !== null && (typeof d[f] !== 'number' || !Number.isFinite(d[f]))) {
         return res.status(400).json({ error: `${f} must be a number or null (device ${d.device_id})` });
       }
     }
+    if (noCol) { defaulted.push(i); continue; }
+    const cell = d.grid_col + ',' + d.grid_row;
+    if (seenCells.has(cell)) return res.status(400).json({ error: `Two panels share grid cell ${d.grid_col},${d.grid_row}` });
+    seenCells.add(cell);
+  }
+  // A panel without a grid_col takes its index on its row when that cell is free (what the canvas
+  // editor sends), else the first free column there. Done after every explicit cell is known, so a
+  // defaulted panel can never take, and be refused for, a cell another panel named.
+  for (const i of defaulted) {
+    const d = devices[i];
+    const taken = (c) => seenCells.has(c + ',' + d.grid_row);
+    let col = i;
+    if (taken(col)) { col = 0; while (taken(col)) col++; }
+    d.grid_col = col;
+    seenCells.add(col + ',' + d.grid_row);
   }
   for (const d of devices) {
     const dev = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(d.device_id);

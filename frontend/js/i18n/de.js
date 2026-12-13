@@ -3629,7 +3629,7 @@ export default {
   'exp.stopped': 'Angehalten. Das ursprüngliche Element ist wieder auf den Bildschirmen.',
   'exp.rolled_out': 'Fertig. Die Gewinnerversion läuft jetzt auf allen Bildschirmen.',
   'exp.rolled_out_note': '{v} wurde behalten und läuft jetzt auf allen Bildschirmen.',
-  'exp.notice.restored_unpublished': 'Der Test endete, während die Playlist unveröffentlichte Änderungen hatte. Das ursprüngliche Element ist wieder in der Playlist; veröffentlichen Sie die Playlist, um es auf die Bildschirme zu bringen.',
+  'exp.notice.restored_unpublished': "Der Test endete, während die Playlist unveröffentlichte Änderungen hatte. Die Bildschirme zeigen wieder das ursprüngliche Element, und es ist wieder in der Playlist; Ihre Änderungen sind weiterhin unveröffentlicht.",
   'exp.never': 'nie',
   'exp.data_title': 'Ergebnisdaten',
   'exp.sales_synced': 'Verkäufe zuletzt importiert {when}.',

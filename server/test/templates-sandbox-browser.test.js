@@ -320,7 +320,9 @@ async function loadAndCollect(url, { waitConsole = 'RESULT', seedOrigin = false 
   if (seedOrigin) {
     // Seed the SERVER ORIGIN with a fake dashboard session, the way the real dashboard would, so a
     // successful origin read would actually leak something.
-    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    // A plain same-origin document that never navigates: a self-hosted server's / now redirects
+    // to the app, whose router would destroy this page's context mid-test.
+    await page.goto(`${BASE}/robots.txt`, { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => {
       try { localStorage.setItem('token', 'FAKE-JWT-SECRET-SESSION'); } catch {}
       try { document.cookie = 'st_session=FAKE-COOKIE; path=/'; } catch {}
@@ -446,7 +448,9 @@ test('framed in a same-origin page (player shape): cannot touch parent/top', { s
   const page = await browser.newPage();
   const results = [];
   page.on('console', (m) => { const t = m.text(); if (t.startsWith('RESULT ')) { try { results.push(JSON.parse(t.slice(7))); } catch {} } });
-  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+  // A plain same-origin document that never navigates: a self-hosted server's / now redirects
+  // to the app, whose router would destroy this page's context mid-test.
+  await page.goto(`${BASE}/robots.txt`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => { try { localStorage.setItem('token', 'FAKE-JWT-SECRET-SESSION'); } catch {} try { document.cookie = 'st_session=FAKE-COOKIE'; } catch {} });
   // Mount the render URL exactly as the web player does: sandbox="allow-scripts", no allow-same-origin.
   const url = `${BASE}/api/widgets/${widgetIds['evil-probe']}/render`;
