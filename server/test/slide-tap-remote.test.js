@@ -92,3 +92,72 @@ test('browser: arrows move focus to the nearest target, OK opens it, and player 
     await browser.close();
   }
 });
+
+/*
+ * QA tv3-4: OK did nothing until an arrow had been pressed, on a fresh slide and again on every
+ * page a tap opened, because nothing is focused when a slide loads. Now OK with nothing focused
+ * opens the first target, and a page opened from the remote focuses its first target.
+ */
+test('browser: OK works on a fresh slide and again on the page it opened, with no arrow', { skip: SKIP, timeout: 60000 }, async () => {
+  const http = require('node:http');
+  const s1 = render.renderSlideHtml({
+    template: {
+      background: '#000', interactive: { idle_sec: 30 }, links: { s2: 'w-two', s3: 'w-three' },
+      elements: [
+        { slot: 'a', kind: 'head', box: { x: 5, y: 5, w: 40 }, tap: { action: 'slide', slide: 's2' } },
+        { slot: 'b', kind: 'head', box: { x: 55, y: 5, w: 40 }, tap: { action: 'slide', slide: 's3' } },
+      ],
+    },
+    fields: { a: 'Two', b: 'Three' },
+  });
+  const back = (label) => render.renderSlideHtml({
+    template: { background: '#000', interactive: { idle_sec: 30 }, elements: [{ slot: 'a', kind: 'head', box: { x: 5, y: 5, w: 40 }, tap: { action: 'back' } }] },
+    fields: { a: label },
+  });
+  const pages = { 'w-one': s1, 'w-two': back('Back from two'), 'w-three': back('Back from three') };
+  const server = http.createServer((req, res) => {
+    const m = /^\/api\/widgets\/([^/?]+)\/render/.exec(req.url);
+    if (m && pages[m[1]]) { res.writeHead(200, { 'content-type': 'text/html' }); res.end(pages[m[1]]); return; }
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><html><body style="margin:0"><iframe id="f" style="border:0;width:1280px;height:720px" src="/api/widgets/w-one/render?device=d1"></iframe></body></html>');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 720 });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
+    const frame = () => page.frames().find((fr) => fr !== page.mainFrame());
+    const send = (kc) => page.evaluate((k) => document.getElementById('f').contentWindow.postMessage({ type: 'st:key', keyCode: k }, '*'), kc);
+    const loaded = (id) => page.waitForFunction((w) => {
+      const f = document.getElementById('f');
+      try { return f.contentWindow.location.pathname === `/api/widgets/${w}/render` && f.contentDocument.readyState === 'complete'; } catch (e) { return false; }
+    }, { timeout: 10000 }, id);
+    const focused = () => frame().evaluate(() => { const a = document.activeElement; return a && a.getAttribute('data-st-tap') ? a.textContent.trim() : null; });
+    const settle = () => new Promise((r) => setTimeout(r, 200));
+
+    await loaded('w-one'); await settle();
+    assert.equal(await focused(), null, 'nothing is focused when the slide opens');
+    await send(13);
+    await loaded('w-two'); await settle();
+    assert.equal(await focused(), 'Back from two', 'the page OK opened has its target focused');
+    await send(13);
+    await loaded('w-one'); await settle();
+    assert.equal(await focused(), 'Two', 'and so does the page Back returned to');
+    await send(39); await settle();
+    assert.equal(await focused(), 'Three');
+    await send(13);
+    await loaded('w-three'); await settle();
+    assert.equal(await focused(), 'Back from three');
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test('a slide opened by touch does not take focus (the mark is from the remote only)', () => {
+  const { TAP_SCRIPT } = require('../lib/slide-tap');
+  assert.match(TAP_SCRIPT, /if\(a==='url'\) openUrl\(to\);/);
+  assert.match(TAP_SCRIPT, /activate\(el\);\n  \}/, 'onTap activates without the key mark');
+  assert.match(TAP_SCRIPT, /activate\(t, true\)/);
+});
