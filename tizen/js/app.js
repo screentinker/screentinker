@@ -949,7 +949,10 @@
         try { cur = player.getCurrentItem(); } catch (e) {}
         ctx.fillText(cur ? 'Playing: ' + previewItemName(cur) : 'No content', 480, 265);
         ctx.fillText('Live preview unavailable for this item on Tizen', 480, 293);
-        ctx.fillText(new Date().toLocaleTimeString(), 480, 321);
+        // The screen's language, not the engine default (Korean on some engines; QA tv3-1).
+        var lang = (navigator.language || (navigator.languages && navigator.languages[0]) || 'en');
+        var stamp; try { stamp = new Date().toLocaleTimeString(lang); } catch (e) { stamp = new Date().toLocaleTimeString('en'); }
+        ctx.fillText(stamp, 480, 321);
       }
     } catch (e) {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 960, 540);

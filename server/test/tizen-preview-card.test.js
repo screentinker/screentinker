@@ -50,3 +50,8 @@ test('a video, a slide and an empty playlist', () => {
   assert.ok(card({ mime_type: 'video/hls', remote_url: 'https://cam.example/live.m3u8?token=s' }).includes('Playing: video/hls'), 'a stream address is never printed');
   assert.ok(card(null).includes('No content'));
 });
+
+test('the preview card time is in the screen language, not the engine default (tv3-1 on Tizen)', () => {
+  assert.ok(!/toLocaleTimeString\(\)/.test(APP), 'no bare toLocaleTimeString() left in tizen/js/app.js');
+  assert.match(APP, /toLocaleTimeString\(lang\)/);
+});
