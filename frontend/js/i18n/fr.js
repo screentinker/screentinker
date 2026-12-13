@@ -1286,6 +1286,7 @@ export default {
   'add_display.replaces_none': "Rien (un nouvel écran)",
   'add_display.replaces_hint': "Un écran importé en attente d'un lecteur. Son nom, sa playlist, sa position dans le mur vidéo, ses groupes et ses plannings passent à ce lecteur.",
   'dashboard.waiting_for_player': "En attente d'un lecteur",
+  'simple.waiting_hint': "Importé depuis un autre serveur. Démarrez un lecteur et associez-le ici : il prend la place de cet écran, avec sa playlist, ses groupes et ses programmations.",
   'dashboard.pair_player_btn': "Associer un lecteur",
   'dashboard.toast.display_replaced': "Lecteur associé. Il a pris la place de l'écran importé.",
   'settings.import.failed': "Échec de l'import",

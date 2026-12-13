@@ -994,6 +994,7 @@ export default {
   'add_display.replaces_none': "无（新屏幕）",
   'add_display.replaces_hint': "等待播放器的已导入屏幕。其名称、播放列表、视频墙位置、分组和排程会转移到此播放器上。",
   'dashboard.waiting_for_player': "等待播放器",
+  'simple.waiting_hint': "从另一台服务器导入。启动一个播放器并在此配对：它将接替此屏幕，并沿用其播放列表、分组和日程。",
   'dashboard.pair_player_btn': "配对播放器",
   'dashboard.toast.display_replaced': "播放器已配对，已替代导入的屏幕。",
   'settings.import.failed': '导入失败', 'settings.import.failed_with_error': '导入失败：{error}', 'settings.import.read_failed': '文件读取失败：{error}',

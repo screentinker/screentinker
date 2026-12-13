@@ -4258,6 +4258,7 @@ export default {
   'add_display.replaces_none': "Nothing (a new screen)",
   'add_display.replaces_hint': "An imported screen waiting for a player. Its name, playlist, video wall position, groups and schedules move onto this player.",
   'dashboard.waiting_for_player': "Waiting for a player",
+  'simple.waiting_hint': "Imported from another server. Start a player and pair it here: it takes this screen's place, with its playlist, groups and schedules.",
   'dashboard.pair_player_btn': "Pair a player",
   'dashboard.toast.display_replaced': "Player paired. It took the place of the imported screen.",
   'settings.import.failed': 'Import failed',

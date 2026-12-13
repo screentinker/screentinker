@@ -3385,6 +3385,7 @@ export default {
   'add_display.replaces_none': "Nenhuma (uma tela nova)",
   'add_display.replaces_hint': "Uma tela importada aguardando um player. Nome, playlist, posição no videowall, grupos e agendamentos passam para este player.",
   'dashboard.waiting_for_player': "Aguardando um player",
+  'simple.waiting_hint': "Importada de outro servidor. Inicie um reprodutor e emparelhe-o aqui: ele ocupa o lugar desta tela, com a sua playlist, grupos e agendamentos.",
   'dashboard.pair_player_btn': "Parear um player",
   'dashboard.toast.display_replaced': "Player pareado. Ele ocupou o lugar da tela importada.",
   'settings.import.failed': 'Falha na importação',

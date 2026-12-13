@@ -3813,6 +3813,7 @@ export default {
   'add_display.replaces_none': "Nic (nowy ekran)",
   'add_display.replaces_hint': "Zaimportowany ekran czekający na odtwarzacz. Jego nazwa, playlista, miejsce w ścianie wideo, grupy i harmonogramy przejdą na ten odtwarzacz.",
   'dashboard.waiting_for_player': "Czeka na odtwarzacz",
+  'simple.waiting_hint': "Zaimportowano z innego serwera. Uruchom odtwarzacz i sparuj go tutaj: zajmie miejsce tego ekranu, z jego playlistą, grupami i harmonogramami.",
   'dashboard.pair_player_btn': "Sparuj odtwarzacz",
   'dashboard.toast.display_replaced': "Odtwarzacz sparowany. Zajął miejsce zaimportowanego ekranu.",
   'settings.import.failed': "Import nie powiódł się",

@@ -89,7 +89,8 @@ test('declining a content request needs a reason before Decline can be pressed',
 test('the guide pairs through api.pairDevice, the call that raises the upgrade prompt', () => {
   assert.ok(!/fetch\(\s*['"`]\/api\/provision\/pair/.test(ONBOARDING),
     'onboarding.js pairs with a raw fetch, which never reaches the upgrade prompt in api.js');
-  assert.match(ONBOARDING, /data = await api\.pairDevice\(code, name \|\| undefined\)/);
+  // verify7-4: a third argument carries "Takes the place of" (replaces_device_id).
+  assert.match(ONBOARDING, /data = await api\.pairDevice\(code, name \|\| undefined[,)]/);
   assert.match(ONBOARDING, /if \(err\.planPromptShown\) \{ if \(status\) status\.textContent = ''; return; \}/,
     'the step must not repeat the limit under the upgrade prompt');
 });

@@ -1724,6 +1724,7 @@ export default {
     'add_display.replaces_none': "Niets (een nieuw scherm)",
     'add_display.replaces_hint': "Een geïmporteerd scherm dat op een speler wacht. Naam, afspeellijst, plek in de videowall, groepen en planningen gaan over naar deze speler.",
     'dashboard.waiting_for_player': "Wacht op een speler",
+    'simple.waiting_hint': "Geïmporteerd van een andere server. Start een speler en koppel hem hier: hij neemt de plaats van dit scherm in, met zijn afspeellijst, groepen en planningen.",
     'dashboard.pair_player_btn': "Speler koppelen",
     'dashboard.toast.display_replaced': "Speler gekoppeld. Hij heeft de plaats van het geïmporteerde scherm ingenomen.",
     'settings.import.failed': 'Import mislukt',

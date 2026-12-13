@@ -851,6 +851,7 @@ export default {
   'add_display.replaces_none': "Nessuno (un nuovo schermo)",
   'add_display.replaces_hint': "Uno schermo importato in attesa di un player. Nome, playlist, posizione nel videowall, gruppi e programmazioni passano a questo player.",
   'dashboard.waiting_for_player': "In attesa di un player",
+  'simple.waiting_hint': "Importato da un altro server. Avvia un player e associalo qui: prende il posto di questo schermo, con la sua playlist, i gruppi e le programmazioni.",
   'dashboard.pair_player_btn': "Associa un player",
   'dashboard.toast.display_replaced': "Player associato. Ha preso il posto dello schermo importato.",
   'settings.import.failed': 'Importazione fallita',

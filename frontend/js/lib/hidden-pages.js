@@ -11,7 +11,7 @@
 // keeps the two lists equal. Personal pages (password, privacy, delete account) are never here.
 const under = (base) => (h) => h === base || h.startsWith(base + '/') || h.startsWith(base + '?');
 const ROUTES = {
-  dashboard: (h) => h === '' || h === '#' || h === '#/' || under('#/screens')(h) || h.startsWith('#/device/') || h === '#/add-screen',
+  dashboard: (h) => h === '' || h === '#' || h === '#/' || under('#/screens')(h) || h.startsWith('#/device/') || under('#/add-screen')(h),
   mixer: (h) => h === '#/mixer' || h.startsWith('#/mixer/'),
   walls: (h) => h === '#/walls' || h.startsWith('#/wall/'),
   'site-caches': under('#/site-caches'),

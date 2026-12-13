@@ -59,6 +59,16 @@ function brandName() {
   return (document.getElementById('brandName')?.textContent || 'ScreenTinker').trim();
 }
 function online(d) { return d && d.status === 'online'; }
+/*
+ * QA pass 7 verify7-4: an imported screen no player has taken yet (GET /devices waiting_for_player)
+ * is "Waiting for a player", not Offline: nothing was ever there to go offline.
+ */
+function waiting(d) { return !!(d && d.waiting_for_player); }
+function statusLabel(d) {
+  if (d && d.plan_paused) return t('simple.status.paused');
+  if (waiting(d)) return t('dashboard.waiting_for_player');
+  return online(d) ? t('simple.status.online') : t('simple.status.offline');
+}
 
 // ---------------------------------------------------------------------------------------------
 // Shell: top bar + a centred column, the same proportions as the setup guide
@@ -231,12 +241,17 @@ async function renderHome(container) {
     <${tag} class="simple-screen" ${canChange ? `href="#/simple/change?device=${encodeURIComponent(d.id)}" title="${esc(t('simple.task.change'))}"` : ''}>
       <span class="simple-screen-shot" data-shot="${esc(d.id)}">${d.screenshot_path ? `<img data-auth-src="${esc(screenshotUrl(d.id, d.screenshot_at || ''))}" alt="">` : '&#128250;'}</span>
       <span class="simple-screen-name">${esc(d.name)}</span>
-      <span class="simple-screen-status ${online(d) ? 'on' : 'off'}" data-sv-plain="${esc(d.id)}">${esc(d.plan_paused ? t('simple.status.paused') : online(d) ? t('simple.status.online') : t('simple.status.offline'))}</span>
+      <span class="simple-screen-status ${online(d) ? 'on' : 'off'}" data-sv-plain="${esc(d.id)}">${esc(statusLabel(d))}</span>
     </${tag}>`;
+    // verify7-4: a waiting screen gets "Pair a player", the Add screen guide with this screen
+    // already picked under "Takes the place of".
+    const pair = canChange && waiting(d) ? `
+      <p class="simple-muted">${esc(t('simple.waiting_hint'))}</p>
+      <a class="btn btn-primary btn-sm simple-screen-share" data-pair-waiting="${esc(d.id)}" href="#/add-screen?replaces=${encodeURIComponent(d.id)}">${esc(t('dashboard.pair_player_btn'))}</a>` : '';
     // Screen share (an editor, on a screen that can show one) and "What's coming up" under each card.
     const share = sharing && canShareTo(d) ? `
       <a class="btn btn-secondary btn-sm simple-screen-share" href="#/simple/share?device=${encodeURIComponent(d.id)}">&#128421;&#65039; ${esc(t('screen_share.start'))}</a>` : '';
-    return `<div class="simple-screen-wrap">${card}${mirrorLines(d)}${share}
+    return `<div class="simple-screen-wrap">${card}${pair}${mirrorLines(d)}${share}
     <details class="simple-coming" data-coming="${esc(d.id)}"><summary>${esc(t('simple.coming.title'))}</summary><div class="simple-coming-body"></div></details>
     </div>`;
   }).join('');
@@ -356,7 +371,7 @@ async function renderShare(container, presetId) {
           style="${picked.has(d.id) ? 'outline:3px solid var(--accent, #3b82f6);outline-offset:2px' : ''}">
           <span class="simple-screen-shot">${d.screenshot_path ? `<img data-auth-src="${esc(screenshotUrl(d.id, d.screenshot_at || ''))}" alt="">` : '&#128250;'}</span>
           <span class="simple-screen-name">${picked.has(d.id) ? '&#10003; ' : ''}${esc(d.name)}</span>
-          <span class="simple-screen-status ${online(d) ? 'on' : 'off'}">${esc(online(d) ? t('simple.status.online') : t('simple.status.offline'))}</span>
+          <span class="simple-screen-status ${online(d) ? 'on' : 'off'}">${esc(statusLabel(d))}</span>
         </button>`).join('')}</div>
         <div class="simple-done-actions"><button type="button" class="btn btn-primary simple-share-go" data-pick-next ${picked.size ? '' : 'disabled'}>${esc(t('screen_share.simple.next'))}</button></div>` }));
     hydrateAuthImages(container, { eager: true });
@@ -882,7 +897,7 @@ async function renderChange(container, presetId) {
         <button type="button" class="simple-screen" data-pick="${esc(d.id)}">
           <span class="simple-screen-shot">${d.screenshot_path ? `<img data-auth-src="${esc(screenshotUrl(d.id, d.screenshot_at || ''))}" alt="">` : '&#128250;'}</span>
           <span class="simple-screen-name">${esc(d.name)}</span>
-          <span class="simple-screen-status ${online(d) ? 'on' : 'off'}">${esc(online(d) ? t('simple.status.online') : t('simple.status.offline'))}</span>
+          <span class="simple-screen-status ${online(d) ? 'on' : 'off'}">${esc(statusLabel(d))}</span>
         </button>`).join('')}</div>` }));
     hydrateAuthImages(container, { eager: true });
     container.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
@@ -1034,7 +1049,7 @@ async function renderUpload(container, presetIds = []) {
       body: `
         <div class="simple-checks">${devices.map((d) => `
           <label><input type="checkbox" value="${esc(d.id)}" checked> <span>${esc(d.name)}</span>
-          <small class="simple-screen-status ${online(d) ? 'on' : 'off'}">${esc(online(d) ? t('simple.status.online') : t('simple.status.offline'))}</small></label>`).join('')}</div>
+          <small class="simple-screen-status ${online(d) ? 'on' : 'off'}">${esc(statusLabel(d))}</small></label>`).join('')}</div>
         <div class="simple-choice" role="radiogroup" aria-label="${esc(t('simple.change.how_label'))}">
           <label><input type="radio" name="simpleHow" value="add" checked> <span><strong>${esc(t('simple.change.add'))}</strong><small>${esc(t('simple.change.add_desc'))}</small></span></label>
           <label><input type="radio" name="simpleHow" value="replace"> <span><strong>${esc(t('simple.change.replace'))}</strong><small>${esc(t('simple.change.replace_desc'))}</small></span></label>

@@ -1280,6 +1280,7 @@ export default {
   'add_display.replaces_none': "なし (新しい画面)",
   'add_display.replaces_hint': "プレーヤーを待っているインポートされた画面です。名前、プレイリスト、ビデオウォールの位置、グループ、スケジュールがこのプレーヤーに移ります。",
   'dashboard.waiting_for_player': "プレーヤー待ち",
+  'simple.waiting_hint': "別のサーバーからインポートされました。プレーヤーを起動してここでペアリングすると、プレイリスト、グループ、スケジュールごとこの画面の代わりになります。",
   'dashboard.pair_player_btn': "プレーヤーをペアリング",
   'dashboard.toast.display_replaced': "プレーヤーをペアリングしました。インポートされた画面と置き換わりました。",
   'settings.import.failed': "インポートに失敗しました",

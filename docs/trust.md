@@ -264,7 +264,9 @@ A workspace restored with **Settings → Import data** brings its screens back a
 player**: their name, tags, playlist, zone overrides, video wall position, groups and schedules are there, but no player
 is attached (tokens never leave a server). Start a player, then in **Screens** choose **Add screen**,
 type the code the player shows and pick the screen under **Takes the place of** (or use **Pair a
-player** on the waiting screen's card; a video wall's waiting panels have it on the wall's card). Everything the waiting screen held moves onto the new player,
+player** on the waiting screen's card; a video wall's waiting panels have it on the wall's card). In
+Simple view the screen reads **Waiting for a player** with the same **Pair a player** button, and
+**Add a screen** offers **Takes the place of** on its pairing step. Everything the waiting screen held moves onto the new player,
 which keeps its own identity. The API is `POST /api/provision/pair` with `replaces_device_id`.
 
 Categories: organization, members, content, playlists, schedules, layouts, signs, widgets, data

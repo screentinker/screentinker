@@ -3270,6 +3270,7 @@ export default {
   'add_display.replaces_none': "Ingen (en ny skærm)",
   'add_display.replaces_hint': "En importeret skærm, der venter på en afspiller. Navn, playliste, plads i videovæggen, grupper og tidsplaner flyttes til denne afspiller.",
   'dashboard.waiting_for_player': "Venter på en afspiller",
+  'simple.waiting_hint': "Importeret fra en anden server. Start en afspiller og par den her: den overtager denne skærms plads med dens playliste, grupper og tidsplaner.",
   'dashboard.pair_player_btn': "Par en afspiller",
   'dashboard.toast.display_replaced': "Afspilleren er parret. Den har overtaget pladsen fra den importerede skærm.",
   'settings.import.failed': "Import mislykkedes",

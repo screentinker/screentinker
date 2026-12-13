@@ -742,6 +742,7 @@ export default {
   'add_display.replaces_none': "Ninguna (una pantalla nueva)",
   'add_display.replaces_hint': "Una pantalla importada a la espera de un reproductor. Su nombre, lista, posición en el videowall, grupos y programaciones pasan a este reproductor.",
   'dashboard.waiting_for_player': "A la espera de un reproductor",
+  'simple.waiting_hint': "Importada de otro servidor. Inicia un reproductor y vincúlalo aquí: ocupará el lugar de esta pantalla, con su lista de reproducción, grupos y programaciones.",
   'dashboard.pair_player_btn': "Vincular un reproductor",
   'dashboard.toast.display_replaced': "Reproductor vinculado. Ocupó el lugar de la pantalla importada.",
   'settings.import.failed': 'Error al importar',
