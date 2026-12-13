@@ -1229,27 +1229,46 @@ PlaylistPlayer.prototype._armVideoStallGuard = function (v, item) {
   var self = this;
   if (this._videoStallTimer) { clearInterval(this._videoStallTimer); this._videoStallTimer = null; }
   if (this.wallFollower) return;
+  var timer = stWatchVideoOffline(v, item, {
+    stallMs: this.VIDEO_OFFLINE_STALL_MS, pollMs: this.VIDEO_STALL_POLL_MS,
+    current: function () { return self.currentVideoEl === v; },
+    held: function () { return self._suspended || self.held; },
+    offline: function () { return self.isOffline(); },
+    done: function () { if (self._videoStallTimer === timer) self._videoStallTimer = null; },
+    stalled: function () { self.skipSoon(); }
+  });
+  this._videoStallTimer = timer;
+};
+
+/*
+ * The progress watcher itself, shared by the full-screen player (above) and layout zones
+ * (ZoneRenderer.showItem). Polls every pollMs; any progress, a hold (opts.held, or the page hidden)
+ * or being online resets the quiet clock. After stallMs of quiet it reports, drops the src and calls
+ * opts.stalled(). It stops by itself once the clip ends, leaves the stage or is no longer current;
+ * opts.done() runs whenever it stops. Returns the interval id (clearInterval stops it early).
+ */
+function stWatchVideoOffline(v, item, opts) {
   var lastT = Number(v.currentTime) || 0, maxRs = Number(v.readyState) || 0, maxBuf = -1, quietSince = Date.now();
   var bufferedEnd = function () {
     try { var b = v.buffered; return (b && b.length) ? b.end(b.length - 1) : 0; } catch (e) { return 0; }
   };
   var timer = setInterval(function () {
-    if (v.ended || self.currentVideoEl !== v || !v.parentNode || !(v.src || (v.getAttribute && v.getAttribute('src')))) {
-      clearInterval(timer); if (self._videoStallTimer === timer) self._videoStallTimer = null; return;
+    if (v.ended || !opts.current() || !v.parentNode || !(v.src || (v.getAttribute && v.getAttribute('src')))) {
+      clearInterval(timer); opts.done(); return;
     }
     var now = Date.now(), t = Number(v.currentTime) || 0, rs = Number(v.readyState) || 0, buf = bufferedEnd();
-    var held = self._suspended || self.held || (typeof document !== 'undefined' && document.hidden);
-    if (t !== lastT || rs > maxRs || buf > maxBuf || held || !self.isOffline()) quietSince = now;
+    var held = opts.held() || (typeof document !== 'undefined' && document.hidden);
+    if (t !== lastT || rs > maxRs || buf > maxBuf || held || !opts.offline()) quietSince = now;
     lastT = t; if (rs > maxRs) maxRs = rs; if (buf > maxBuf) maxBuf = buf;
-    if (now - quietSince < self.VIDEO_OFFLINE_STALL_MS) return;
-    clearInterval(timer); if (self._videoStallTimer === timer) self._videoStallTimer = null;
+    if (now - quietSince < opts.stallMs) return;
+    clearInterval(timer); opts.done();
     try { console.error('[media] video stalled offline (no progress for ' + Math.round((now - quietSince) / 1000)
       + 's; readyState=' + rs + ' networkState=' + v.networkState + ') ' + (item && (item.content_id || item.remote_url) || '')); } catch (e) {}
     try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
-    self.skipSoon();
-  }, this.VIDEO_STALL_POLL_MS);
-  this._videoStallTimer = timer;
-};
+    opts.stalled();
+  }, opts.pollMs);
+  return timer;
+}
 
 // Give a broken item ~2s then move on so the loop never wedges.
 PlaylistPlayer.prototype.skipSoon = function () {
@@ -2172,7 +2191,37 @@ function ZoneRenderer(stageEl, getBase, getDeviceId) {
   // 3.0 campaigns: called with (item, zone) each time a zone shows an item (js/campaign.js records
   // proof of play for it). null outside a campaign: an ordinary layout logs nothing here, as before.
   this.onItemShow = null;
+  this.stallTimers = {}; // zoneId -> offline stall watcher (QA devices-p5-3, stWatchVideoOffline)
 }
+
+/*
+ * QA devices-p5-3 in layout zones: a zone clip that cannot load while the server is unreachable is
+ * skipped within a few seconds, as the full-screen player does. app.js sets isOffline (the socket)
+ * and isHeld (the app is suspended: player.suspend paused every clip on the shared stage). Only a
+ * rotating zone is watched: a one-item zone has nothing to skip to, and dropping its src would leave
+ * it black after the server comes back. Zones never run on a wall follower (walls use
+ * WallZoneRenderer), so there is no follower case here.
+ */
+ZoneRenderer.prototype.VIDEO_OFFLINE_STALL_MS = PlaylistPlayer.prototype.VIDEO_OFFLINE_STALL_MS;
+ZoneRenderer.prototype.VIDEO_STALL_POLL_MS = PlaylistPlayer.prototype.VIDEO_STALL_POLL_MS;
+ZoneRenderer.prototype.isOffline = function () { return false; };
+ZoneRenderer.prototype.isHeld = function () { return false; };
+ZoneRenderer.prototype._stopStallWatch = function (zoneId) {
+  if (this.stallTimers && this.stallTimers[zoneId]) { clearInterval(this.stallTimers[zoneId]); this.stallTimers[zoneId] = null; }
+};
+ZoneRenderer.prototype._armZoneVideoStallGuard = function (zone, v, item, onStall) {
+  var self = this, zid = zone.id;
+  this._stopStallWatch(zid);
+  var timer = stWatchVideoOffline(v, item, {
+    stallMs: this.VIDEO_OFFLINE_STALL_MS, pollMs: this.VIDEO_STALL_POLL_MS,
+    current: function () { return self.videos[zid] === v && self.zones.indexOf(zone) !== -1; },
+    held: function () { return self.isHeld(); },
+    offline: function () { return self.isOffline(); },
+    done: function () { if (self.stallTimers[zid] === timer) self.stallTimers[zid] = null; },
+    stalled: onStall
+  });
+  this.stallTimers[zid] = timer;
+};
 
 ZoneRenderer.prototype.setTimezone = function (tz) { this.timezone = tz || null; };
 ZoneRenderer.prototype.active = function () { return this.zones.length > 0; };
@@ -2183,6 +2232,7 @@ ZoneRenderer.prototype.invalidate = function () { this.sig = ''; };
 ZoneRenderer.prototype.cancelAll = function () {
   for (var k in this.timers) { if (this.timers.hasOwnProperty(k) && this.timers[k]) clearTimeout(this.timers[k]); }
   this.timers = {};
+  for (var sk in this.stallTimers) { if (this.stallTimers.hasOwnProperty(sk)) this._stopStallWatch(sk); }
   // #624: a play-to-end YouTube zone's listener must not move a zone that is gone.
   var stops = this.ytStops || {};
   for (var z in stops) { if (stops.hasOwnProperty(z) && stops[z]) { try { stops[z](); } catch (e) {} } }
@@ -2350,6 +2400,7 @@ ZoneRenderer.prototype.contentUrl = function (item) {
 
 ZoneRenderer.prototype.showItem = function (zone, list, index) {
   if (this.timers[zone.id]) { clearTimeout(this.timers[zone.id]); this.timers[zone.id] = null; }
+  this._stopStallWatch(zone.id);
   // #649: the zone's bundle may no longer ask to be skipped; an item that left by anything but its
   // own skip closes the zone's skip pass (one guard per zone, so a skip moves only its zone).
   if (zone.bundleReg) { stRevokeBundleFrame(zone.bundleReg); zone.bundleReg = null; }
@@ -2465,6 +2516,8 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
       if (multi) {
         var secs = a.content_duration || a.duration_sec || this.DEFAULT_DURATION;
         this.scheduleAdvance(zone, (secs + 5) * 1000, advance); // safety net if 'ended' never fires
+        // QA devices-p5-3: offline, a clip with no progress is skipped like one that errors.
+        this._armZoneVideoStallGuard(zone, v, a, function () { self.scheduleAdvance(zone, 2000, advance); });
       }
     } else if (mime.indexOf('image/') === 0) {
       var img = document.createElement('img');

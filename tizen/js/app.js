@@ -1118,6 +1118,10 @@
   // Multi-zone layout renderer (matches the Android player). app.js picks the renderer
   // per playlist-update from payload.layout; the two never run at once.
   var zoneRenderer = new ZoneRenderer(elStage, function () { return serverUrl.replace(/\/+$/, ''); }, function () { return deviceId || ''; });
+  // QA devices-p5-3 in zones: the same offline test as the full-screen player, and a suspended app
+  // (player.suspend pauses every clip on the shared stage) never counts as a stall.
+  zoneRenderer.isOffline = function () { return !(socket && socket.connected); };
+  zoneRenderer.isHeld = function () { return !!player._suspended; };
   // #162: player and zoneRenderer SHARE the single #stage node. Track who currently owns it so we
   // only blank the OTHER renderer when actually switching modes — never on a same-mode unchanged
   // update, which (combined with each renderer's unchanged-sig short-circuit) used to leave the

@@ -132,3 +132,89 @@ test('the guard stops when the clip leaves, and is wired in both <video> paths a
   const APP = fs.readFileSync(path.join(TIZEN, 'app.js'), 'utf8');
   assert.match(APP, /player\.isOffline = function \(\) \{ return !\(socket && socket\.connected\); \};/);
 });
+
+/*
+ * The same watcher in a layout zone (ZoneRenderer). A rotating zone whose clip makes no progress
+ * while offline moves on after about 7 s (5 s quiet, then the 2 s beat an erroring clip gets); the
+ * other zones keep their own timers. Online, for a clip that plays, while the app is suspended, and
+ * in a one-item zone (nothing to skip to), nothing changes.
+ */
+function zoneSetup({ offline, held, list }) {
+  const ctx = setup();
+  const stage = makeEl('div');
+  const zr = new ctx.sandbox.ZoneRenderer(stage, () => 'http://10.0.2.2:4460', () => 'dev1');
+  zr.isOffline = () => offline.value;
+  zr.isHeld = () => !!(held && held.value);
+  const z = (id, x, sort) => ({ id, x_percent: x, y_percent: 0, width_percent: 50, height_percent: 100, z_index: 0, sort_order: sort });
+  const layout = { id: 'L', zones: [z('za', 0, 0), z('zb', 50, 1)] };
+  const assignments = (list || [
+    { zone_id: 'za', content_id: 'vid-z', mime_type: 'video/mp4', sort_order: 0, duration_sec: 12, content_duration: 12 },
+    { zone_id: 'za', content_id: 'img-za', mime_type: 'image/png', sort_order: 1, duration_sec: 10 },
+  ]).concat([
+    { zone_id: 'zb', content_id: 'img-b1', mime_type: 'image/png', sort_order: 0, duration_sec: 10 },
+    { zone_id: 'zb', content_id: 'img-b2', mime_type: 'image/png', sort_order: 1, duration_sec: 10 },
+  ]);
+  zr.render(layout, assignments);
+  const zoneEl = (id) => zr.zones.find((x) => x.id === id).el;
+  const shown = (id) => { const c = zoneEl(id).children[0]; return c ? (c.tag + ':' + c.src) : ''; };
+  const v = zoneEl('za').children[0];
+  assert.equal(v.tag, 'video', 'zone A starts on its clip');
+  return { ...ctx, zr, stage, v, shown };
+}
+
+test('zone: offline, a clip that never loads moves its zone on in a few seconds; the other zone is untouched', () => {
+  const offline = { value: true };
+  const { run, shown, errors } = zoneSetup({ offline });
+  run(4000);
+  assert.match(shown('za'), /^video:/, 'a few seconds of grace first');
+  run(4000);
+  assert.match(shown('za'), /^img:.*img-za/, 'skipped to the zone\'s next item at about 7 s, not after 17 s');
+  assert.match(shown('zb'), /img-b1/, 'the other zone keeps its own timer');
+  assert.ok(errors.some((m) => /video stalled offline/.test(m)));
+});
+
+test('zone: online, the stuck clip keeps its length + 5 s net', () => {
+  const offline = { value: false };
+  const { run, shown } = zoneSetup({ offline });
+  run(15000);
+  assert.match(shown('za'), /^video:/);
+  run(3000);
+  assert.match(shown('za'), /^img:.*img-za/, 'the net moves it on as before');
+});
+
+test('zone: offline, a clip that plays is never cut, and a suspended app never counts as a stall', () => {
+  const offline = { value: true };
+  const a = zoneSetup({ offline });
+  for (let i = 0; i < 11; i++) { a.v.readyState = 4; a.v.currentTime += 1; a.run(1000); }
+  assert.match(a.shown('za'), /^video:/, 'moving currentTime counts as progress');
+
+  const held = { value: true };
+  const b = zoneSetup({ offline, held });
+  b.run(10000);
+  assert.match(b.shown('za'), /^video:/, 'suspended: the clips were paused on purpose');
+  assert.ok(b.v.src, 'and its src is kept');
+});
+
+test('zone: a one-item zone is not watched (nothing to skip to, and it must not go black for good)', () => {
+  const offline = { value: true };
+  const { run, v, shown } = zoneSetup({ offline, list: [{ zone_id: 'za', content_id: 'vid-solo', mime_type: 'video/mp4', sort_order: 0, duration_sec: 12 }] });
+  run(10000);
+  assert.match(shown('za'), /^video:.*vid-solo/);
+  assert.ok(v.src, 'its src is kept, so it can play once the server is back');
+});
+
+test('zone: the watcher stops when the zone moves on or the layout is cleared, and app.js wires it', () => {
+  const offline = { value: false };
+  const { run, zr, intervals } = zoneSetup({ offline });
+  assert.equal(intervals.size, 1, 'one watcher, for zone A\'s clip');
+  run(18000);   // the net moves zone A on to its image
+  assert.equal(intervals.size, 0, 'none once the clip is off screen');
+  zr.clear();
+  assert.equal(intervals.size, 0);
+  const PLAYER = fs.readFileSync(path.join(TIZEN, 'player.js'), 'utf8');
+  assert.match(PLAYER, /this\._armZoneVideoStallGuard\(zone, v, a, /, 'armed in the zone <video> path');
+  assert.equal((PLAYER.match(/stWatchVideoOffline\(v, item, \{/g) || []).length, 2, 'one helper for full screen and zones');
+  const APP = fs.readFileSync(path.join(TIZEN, 'app.js'), 'utf8');
+  assert.match(APP, /zoneRenderer\.isOffline = function \(\) \{ return !\(socket && socket\.connected\); \};/);
+  assert.match(APP, /zoneRenderer\.isHeld = function \(\) \{ return !!player\._suspended; \};/);
+});
