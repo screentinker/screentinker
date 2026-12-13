@@ -65,10 +65,14 @@ function backfillPlaylistSource(db) {
  * which diffs the previous definition against the new one on every boot the SQL changes.
  */
 function verifyNoDeviceChanged(db) {
+  // One exception, made on purpose (lib/playlist-resolver-sql.js): a video wall panel plays its wall,
+  // never a playlist of its own. A panel that held a different playlist was tearing the picture
+  // across the seam; it is the one row allowed to resolve differently than its column says.
   return db.prepare(`
     SELECT d.id AS device_id, d.playlist_id AS was, r.playlist_id AS now, r.source
       FROM devices d JOIN device_resolved_playlist r ON r.device_id = d.id
      WHERE IFNULL(d.playlist_id, '') != IFNULL(r.playlist_id, '')
+       AND NOT (d.wall_id IS NOT NULL AND IFNULL(r.source, '') IN ('wall', ''))
   `).all();
 }
 

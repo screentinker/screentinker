@@ -5360,8 +5360,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: >-
-            CORPORATE_SLOT_REQUIRED (choose a slot; `slots` lists them), or the content is already in the
-            playlist.
+            CORPORATE_SLOT_REQUIRED (choose a slot; `slots` lists them), the content is already in the
+            playlist, or WALL_PANEL (the screen is a video wall panel: add it to the wall's playlist).
           content:
             application/json:
               schema:
@@ -5430,6 +5430,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: A device not found, or the source has no playlist or no items.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: WALL_PANEL, the target is a video wall panel (copy onto the wall's playlist instead).
           content:
             application/json:
               schema:
@@ -13792,7 +13798,7 @@ paths:
         Requires scope: full. Sets the playlist as each listed screen's own playlist (a device
         override) and tells online players to switch at once instead of at the end of the current
         item, with the optional transition. Stream outputs listed in `stream_ids` take the playlist
-        too. Screens outside the workspace, or controlled by a head office mandate, are skipped
+        too. Screens outside the workspace, video wall panels (a panel plays its wall), or screens controlled by a head office mandate, are skipped
         and listed in `skipped`. Self-hosted only; 404 when ST_HIDE_MIXER is set.
       x-required-scope: full
       requestBody:
@@ -13860,6 +13866,7 @@ paths:
                           enum:
                             - not_found
                             - corporate
+                            - wall_panel
         '400':
           description: No screens or streams, no playlist_id, or a bad transition.
           content:
@@ -14372,8 +14379,10 @@ paths:
         - playlists
       summary: Assign the playlist to a device
       description: >-
-        Sets it as the screen's own playlist (above its group and wall) and pushes it. Allowed on an
-        admin-only playlist for any member who can write. Requires scope: write.
+        Sets it as the screen's own playlist (above its group) and pushes it. Allowed on an admin-only
+        playlist for any member who can write. A video wall panel plays its wall's playlist, so assigning to
+        one is 409 WALL_PANEL (assign it to the wall). A panel that already had its own playlist when it
+        joined keeps it on record, unused, until it leaves the wall. Requires scope: write.
       x-required-scope: write
       parameters:
         - name: id
@@ -14418,6 +14427,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Playlist or device not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: WALL_PANEL, the device is a video wall panel (`wall_id` names the wall).
           content:
             application/json:
               schema:

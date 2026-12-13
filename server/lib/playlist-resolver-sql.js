@@ -101,15 +101,21 @@ const LOCAL_PLAYLIST_EXPR = `CASE
            -- it is the operator saying "at this time of day, this instead". It outranks 'none' too,
            -- or a deliberately dark screen could never be scheduled to show anything.
            d.scheduled_playlist_id,
-           CASE WHEN d.playlist_source = 'device' THEN d.playlist_id END,
+           -- ⚠️ A WALL PANEL PLAYS THE WALL. Its own playlist (chosen before it joined, or by any
+           -- path that wrote one since) used to win here, so that panel cropped ITS playlist to its
+           -- slice of the canvas while the others played the wall's: the picture tore across the
+           -- seam. The choice is kept on the row and comes back when the panel leaves the wall
+           -- (routes/video-walls.js keeps playlist_source = 'device'); while it is a member it is
+           -- not consulted, the same rule as mandates and schedules (WALL_PANEL).
+           CASE WHEN d.playlist_source = 'device' AND d.wall_id IS NULL THEN d.playlist_id END,
            i.wall_playlist_id,
            i.group_playlist_id,
            -- LAST RESORT: an id nobody has classified. playlist_source is NULL both for "inherits"
            -- and for "a writer set playlist_id and never learned about the column", and resolving
            -- the second case to NOTHING turned 12 tests red. Honouring the raw id BELOW the
            -- inherited sources means an unconverted writer keeps working while the migration is
-           -- staged, and a stale copy still loses to the group.
-           d.playlist_id
+           -- staged, and a stale copy still loses to the group. Never for a wall panel (above).
+           CASE WHEN d.wall_id IS NULL THEN d.playlist_id END
          ) END`;
 
 const RESOLVED_VIEW = `CREATE VIEW device_resolved_playlist AS
@@ -122,10 +128,10 @@ const RESOLVED_VIEW = `CREATE VIEW device_resolved_playlist AS
            WHEN cm.id IS NOT NULL THEN 'corporate'
            WHEN d.scheduled_playlist_id IS NOT NULL THEN 'schedule'
            WHEN d.playlist_source = 'none' THEN NULL
-           WHEN d.playlist_source = 'device' AND d.playlist_id IS NOT NULL THEN 'device'
+           WHEN d.playlist_source = 'device' AND d.playlist_id IS NOT NULL AND d.wall_id IS NULL THEN 'device'
            WHEN i.wall_playlist_id  IS NOT NULL THEN 'wall'
            WHEN i.group_playlist_id IS NOT NULL THEN 'group'
-           WHEN d.playlist_id IS NOT NULL THEN 'device'
+           WHEN d.playlist_id IS NOT NULL AND d.wall_id IS NULL THEN 'device'
            ELSE NULL
          END AS source,
          -- Layout follows the same rule, for the same reason: the scheduler used to overwrite
@@ -267,6 +273,10 @@ function applyResolverViews(db, opts = {}) {
         JOIN _prev_device_resolved_playlist o ON o.device_id = n.device_id
        WHERE IFNULL(n.source, '') != 'corporate'
          AND (n.playlist_id IS NOT o.playlist_id OR n.source IS NOT o.source OR n.layout_id IS NOT o.layout_id)
+         -- The one change made on purpose (see LOCAL_PLAYLIST_EXPR): a wall panel whose own playlist
+         -- used to win now plays the wall. Exactly that row, and no other, is allowed to differ.
+         AND NOT (o.source = 'device' AND IFNULL(n.source, '') IN ('wall', '')
+                  AND EXISTS (SELECT 1 FROM devices wd WHERE wd.id = n.device_id AND wd.wall_id IS NOT NULL))
     `).all();
   } catch (e) {
     changed = [{ device_id: '*', error: e.message }];

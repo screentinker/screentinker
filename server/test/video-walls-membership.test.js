@@ -5,7 +5,9 @@
  *   - a panel placed on a second wall leaves the first (no ghost row there: not in its canvas, not sent
  *     its commands), and the first wall's leader is re-picked;
  *   - a repeated device, two panels on one cell or a panel without grid_col is a 400, not a 500;
- *   - grid_cols / grid_rows / sync_mode and the numeric geometry are checked on create and update.
+ *   - grid_cols / grid_rows / sync_mode and the numeric geometry are checked on create and update;
+ *   - a wall panel plays the wall's playlist even when it has one of its own (kept for when it leaves),
+ *     and assigning a playlist or adding content to a panel alone is 409 WALL_PANEL (qa-content-1).
  */
 
 process.env.DATA_DIR = require('path').join(require('os').tmpdir(), 'st-wall-members-' + process.pid + '-' + Date.now());
@@ -26,7 +28,7 @@ db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUE
 db.prepare('INSERT OR IGNORE INTO organizations (id,name,owner_user_id) VALUES (?,?,?)').run(O, 'Org', U);
 db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS, O, 'Shop');
 db.prepare('INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,?)').run(WS, U, 'workspace_admin');
-for (const id of ['wm-a', 'wm-b', 'wm-c']) {
+for (const id of ['wm-a', 'wm-b', 'wm-c', 'wm-p', 'wm-q']) {
   db.prepare('INSERT OR IGNORE INTO devices (id,user_id,workspace_id,name) VALUES (?,?,?,?)').run(id, U, WS, id);
 }
 
@@ -40,6 +42,8 @@ const app = express();
 app.use(express.json());
 app.set('io', { of: () => nsp });
 app.use('/api/walls', requireAuth, resolveTenancy, require('../routes/video-walls'));
+app.use('/api/playlists', requireAuth, resolveTenancy, require('../routes/playlists'));
+app.use('/api/assignments', requireAuth, resolveTenancy, require('../routes/assignments'));
 const server = app.listen(0);
 after(() => { server.close(); try { fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }); } catch { /* */ } });
 
@@ -102,4 +106,44 @@ test('wall geometry and sync_mode are checked on create and update', async () =>
   assert.equal(ok.status, 200);
   assert.equal(ok.json.grid_cols, 3);
   assert.equal((await call('POST', '/api/walls', { name: 'E', grid_rows: 'abc' })).status, 400);
+});
+
+test('a wall panel plays the wall, not a playlist of its own (kept for when it leaves)', async () => {
+  const pl = (id, name) => db.prepare("INSERT OR IGNORE INTO playlists (id,user_id,workspace_id,name,status) VALUES (?,?,?,?,'published')").run(id, U, WS, name);
+  pl('pl-own', 'Own'); pl('pl-wall', 'Wall loop');
+  const resolved = (id) => db.prepare('SELECT playlist_id, source FROM device_resolved_playlist WHERE device_id = ?').get(id);
+  // Its own playlist first, then it joins a wall.
+  assert.equal((await call('POST', '/api/playlists/pl-own/assign', { device_id: 'wm-p' })).status, 200);
+  assert.deepEqual({ ...resolved('wm-p') }, { playlist_id: 'pl-own', source: 'device' });
+  const W = (await call('POST', '/api/walls', { name: 'Seam', playlist_id: 'pl-wall' })).json.id;
+  assert.equal((await call('PUT', `/api/walls/${W}/devices`, { devices: [
+    { device_id: 'wm-p', grid_col: 0, grid_row: 0 }, { device_id: 'wm-q', grid_col: 1, grid_row: 0 }] })).status, 200);
+  assert.deepEqual({ ...resolved('wm-p') }, { playlist_id: 'pl-wall', source: 'wall' }, 'the panel with its own playlist plays the wall');
+  assert.deepEqual({ ...resolved('wm-q') }, { playlist_id: 'pl-wall', source: 'wall' });
+  // Assigning to a panel, or adding content to it alone, says what to do instead.
+  const a = await call('POST', '/api/playlists/pl-own/assign', { device_id: 'wm-q' });
+  assert.equal(a.status, 409); assert.equal(a.json.code, 'WALL_PANEL'); assert.equal(a.json.wall_id, W);
+  db.prepare("INSERT OR IGNORE INTO widgets (id, workspace_id, widget_type, name, config) VALUES ('wm-w', ?, 'clock', 'Clock', '{}')").run(WS);
+  const add = await call('POST', '/api/assignments/device/wm-q', { widget_id: 'wm-w' });
+  assert.equal(add.status, 409); assert.equal(add.json.code, 'WALL_PANEL');
+  // Leaving the wall gives the panel its own choice back.
+  assert.equal((await call('PUT', `/api/walls/${W}/devices`, { devices: [{ device_id: 'wm-q', grid_col: 1, grid_row: 0 }] })).status, 200);
+  assert.deepEqual({ ...resolved('wm-p') }, { playlist_id: 'pl-own', source: 'device' });
+});
+
+test('the boot verifier lets exactly the wall-panel change through', () => {
+  const sql = require('../lib/playlist-resolver-sql');
+  // The definition before the change: the device override and the raw id ignore wall_id.
+  const prevResolved = sql.RESOLVED_VIEW
+    .replace("CASE WHEN d.playlist_source = 'device' AND d.wall_id IS NULL THEN d.playlist_id END", "CASE WHEN d.playlist_source = 'device' THEN d.playlist_id END")
+    .replace('CASE WHEN d.wall_id IS NULL THEN d.playlist_id END\n         ) END', 'd.playlist_id\n         ) END')
+    .replace("AND d.playlist_id IS NOT NULL AND d.wall_id IS NULL THEN 'device'", "AND d.playlist_id IS NOT NULL THEN 'device'")
+    .replace("WHEN d.playlist_id IS NOT NULL AND d.wall_id IS NULL THEN 'device'", "WHEN d.playlist_id IS NOT NULL THEN 'device'");
+  assert.notEqual(prevResolved, sql.RESOLVED_VIEW);
+  // A wall panel with its own playlist: the old view says 'device', the new 'wall'.
+  db.prepare("UPDATE devices SET playlist_id = 'pl-own', playlist_source = 'device' WHERE id = 'wm-q'").run();
+  assert.ok(db.prepare('SELECT wall_id FROM devices WHERE id = ?').get('wm-q').wall_id, 'wm-q is still on the wall');
+  const r = sql.applyResolverViews(db, { verify: true, previousSql: { inherited: sql.INHERITED_VIEW, resolved: prevResolved } });
+  assert.equal(r.status, 'verified', JSON.stringify(r.changed));
+  assert.equal(db.prepare('SELECT source FROM device_resolved_playlist WHERE device_id = ?').get('wm-q').source, 'wall');
 });

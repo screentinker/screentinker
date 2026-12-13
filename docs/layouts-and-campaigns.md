@@ -116,7 +116,10 @@ Special cases:
   playlist has its own layout ignored there; its items follow the parent item's zone, or the
   parent's main zone.
 - **Video walls** keep their wall layout (**Walls → Layout**). A wall member never takes a playlist
-  layout: the wall is the canvas.
+  layout: the wall is the canvas. It never plays a playlist of its own either: every panel plays the
+  wall's playlist, so the picture cannot tear across a seam. Assigning a playlist (or adding content)
+  to a single panel is refused (`WALL_PANEL`); a panel that had its own playlist before it joined
+  gets it back when it leaves the wall.
 - **Emergency alerts, CAP feeds and automation overrides** play full screen, as before.
 - A schedule that names no layout plays its playlist's own layout (if it has one), else the
   screen's.
