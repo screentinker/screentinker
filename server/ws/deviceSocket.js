@@ -3307,8 +3307,12 @@ module.exports = function setupDeviceSocket(io) {
           .run(getClientIp(socket), device_id);
         emitToDeviceWorkspace(dashboardNs, device_id, 'dashboard:device-status', { device_id, status: 'online', liveness: heartbeat.livenessFor(device_id) });
       }
-      socket.emit('device:registered', { device_id, device_token, status: 'online' });
       const paired = replica.row ? !!replica.row.user_id : !!verdict.paired;
+      // An unclaimed screen is still provisioning (QA tv2-1): see the local reconnect path. Only when
+      // we KNOW it is unclaimed: a cached verdict (a refresh, or the primary unreachable) carries no
+      // paired field, and telling a claimed screen 'provisioning' would put its pairing card up.
+      const knownUnclaimed = replica.row ? !replica.row.user_id : verdict.paired === false;
+      socket.emit('device:registered', { device_id, device_token, status: knownUnclaimed ? 'provisioning' : 'online' });
       if (paired) socket.emit('device:paired', { device_id, name: (replica.row && replica.row.name) || verdict.name || 'Display' });
       // Assignments and media come from the mirror; an unclaimed screen has nothing yet.
       socket.emit('device:playlist-update', previewRefresh.seen(device_id, replica.row ? buildPlaylistPayload(device_id) : { assignments: [], provisioning: true }));
@@ -3761,7 +3765,9 @@ module.exports = function setupDeviceSocket(io) {
                   evictPriorSocket(existing.device_id, socket.id);
                   db.prepare("UPDATE devices SET status = 'online', last_heartbeat = strftime('%s','now'), ip_address = ?, updated_at = strftime('%s','now'), offline_reason = NULL, offline_reason_at = NULL, offline_detail = NULL WHERE id = ?")
                     .run(getClientIp(socket), existing.device_id);
-                  socket.emit('device:registered', { device_id: existing.device_id, device_token: newToken, status: 'online',
+                  // status 'provisioning': the row is unclaimed, so the player must keep (or put back) its
+                  // pairing card. Tizen shows the card only on 'provisioning' (QA tv2-1).
+                  socket.emit('device:registered', { device_id: existing.device_id, device_token: newToken, status: 'provisioning',
                     pair_link: pairLink.forSocket(pairing_code, socket.handshake) || undefined });   // #962
                   // No device:paired — the row is unclaimed; the player stays on the pairing screen
                   // showing its (still-valid) code for the operator to claim.
@@ -3944,7 +3950,13 @@ module.exports = function setupDeviceSocket(io) {
           try { require('../lib/ota-breaker').forgiveDevice(device_id); } catch (_) { /* non-fatal */ }
           // #962: a screen that is still unclaimed keeps its code, so it keeps its QR deep link too.
           const pairLinkOut = !device.user_id && device.pairing_code ? pairLink.forSocket(device.pairing_code, socket.handshake) : null;
-          socket.emit('device:registered', { device_id, device_token: tokenToSend, status: 'online', pair_link: pairLinkOut || undefined });
+          // QA tv2-1: an UNCLAIMED screen that reconnects with its id/token is still provisioning. It
+          // used to be told 'online', and the Tizen app (which shows its pairing card only on
+          // 'provisioning') then booted to an empty stage with no code to claim after a power cycle.
+          // Every other player keys off its own paired flag (web, Android, native, BrightSign, SSSP3)
+          // or treats 'provisioning' as "not paired" (Roku), which is exactly true here. A claimed
+          // screen still gets 'online' and the device:paired below.
+          socket.emit('device:registered', { device_id, device_token: tokenToSend, status: device.user_id ? 'online' : 'provisioning', pair_link: pairLinkOut || undefined });
           // 3.0 screen share: remember the address this screen reaches us on (its QR) and send its
           // meeting-room code if it shows one. No-op for every screen with the code off.
           try { require('../lib/screen-share').onDeviceRegistered(device_id, socket.handshake); } catch (_) { /* never block register */ }

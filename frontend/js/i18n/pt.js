@@ -11627,6 +11627,7 @@ export default {
   'slides.interactive.wait': "Aguardar enquanto alguém usa este slide",
   'slides.interactive.idle': "Voltar após (segundos sem toque)",
   'slides.interactive.note': "Em uma tela touch compatível, o slide fica parado enquanto alguém toca nele e depois volta ao início. Defina o que cada elemento faz em Condição e toque.",
+  'slides.interactive.remote_note': "Com o controle remoto de uma TV, as setas passam pelos elementos que respondem a um toque e OK abre um deles. Esperar enquanto alguém usa o slide ainda precisa de uma tela touch.",
   'slides.tap.title': "Ao tocar",
   'slides.tap.action': "Ação",
   'slides.tap.none': "Nada",

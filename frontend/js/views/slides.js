@@ -2837,6 +2837,7 @@ function renderProps(container) {
            ${s.template.interactive ? `<div class="sl-row"><label for="sIdle">${esc(t('slides.interactive.idle'))}</label>
              <input type="number" class="input sl-num" id="sIdle" min="15" max="3600" step="5" value="${Number(s.template.interactive.idle_sec) || 30}"></div>` : ''}
            <p class="sl-note">${esc(t('slides.interactive.note'))}</p>
+           <p class="sl-note">${esc(t('slides.interactive.remote_note'))}</p>
          </div>`
       + `<div class="sl-group"><p class="sl-legend">${esc(t('slides.slide.background'))}</p>
            <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px;cursor:pointer">

@@ -88,3 +88,47 @@ test('an emergency hook shows the card in scope, outranks an override, and clear
   overrides.stop(db, { workspaceId: WS, hookId: p.id });
   assert.deepEqual(shows(D_BACK), ['own.png']);
 });
+
+/*
+ * QA tv2-3: an override on one video wall panel played that panel's slice of the other playlist
+ * while the rest of the wall played the wall's: the picture tore across the seam. A wall switches as
+ * one (the WALL_PANEL rule): a scope that names only some panels is refused, or leaves them out.
+ */
+test('a video wall is switched only as a whole: a single panel is refused WALL_PANEL, a whole wall switches together', async () => {
+  const WALL = 'vw-ap', P1 = 'd-ap-p1', P2 = 'd-ap-p2';
+  db.prepare("INSERT INTO video_walls (id, user_id, workspace_id, name, grid_cols, grid_rows, playlist_id) VALUES (?, ?, ?, 'Wall', 2, 1, ?)").run(WALL, U, WS, PL);
+  for (const [id, tags] of [[P1, ['wallpart', 'wallall']], [P2, ['wallall']]]) {
+    db.prepare("INSERT INTO devices (id, user_id, workspace_id, name, pairing_code, wall_id, tags) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, U, WS, id, crypto.randomUUID().slice(0, 6), WALL, JSON.stringify(tags));
+  }
+  // One panel by id (the Zapier action's device_id): refused, nothing written.
+  const one = overrides.start(db, { workspaceId: WS, playlistId: PROMO, minutes: 5, scopes: [{ scope_kind: 'device', scope_id: P2 }] });
+  assert.equal(one.code, 'WALL_PANEL', JSON.stringify(one));
+  assert.equal(one.wall_id, WALL);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM automation_overrides WHERE scope_id IN (?, ?)').get(P1, P2).n, 0);
+  const h = hook('playlist', { playlist_id: PROMO, minutes: 5, scopes: [{ scope_kind: 'device', scope_id: P1 }] });
+  const r = await send(h, {});
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'WALL_PANEL', r.outcome);
+
+  // A tag on one panel plus an ordinary screen: the screen switches, the panel is left out.
+  db.prepare('UPDATE devices SET tags = ? WHERE id = ?').run(JSON.stringify(['lobby', 'wallpart']), D_BACK);
+  const part = overrides.start(db, { workspaceId: WS, playlistId: PROMO, minutes: 5, scopes: [{ scope_kind: 'tag', scope_id: 'wallpart' }] });
+  assert.equal(part.devices, 1);
+  assert.equal(part.skipped_wall_panels, 1);
+  assert.deepEqual(shows(D_BACK), ['promo.png']);
+  assert.notDeepEqual(shows(P1), ['promo.png'], 'the panel keeps the wall');
+  overrides.stop(db, { workspaceId: WS, scopes: [{ scope_kind: 'workspace' }] });
+
+  // Every panel in scope: the wall switches together.
+  const all = overrides.start(db, { workspaceId: WS, playlistId: PROMO, minutes: 5, scopes: [{ scope_kind: 'tag', scope_id: 'wallall' }] });
+  assert.equal(all.devices, 2);
+  assert.deepEqual(shows(P1), ['promo.png']);
+  assert.deepEqual(shows(P2), ['promo.png']);
+
+  // A row on one panel only (written before this rule) is not played: the wall stays whole.
+  overrides.stop(db, { workspaceId: WS, scopes: [{ scope_kind: 'device', scope_id: P2 }] });
+  assert.notDeepEqual(shows(P1), ['promo.png'], 'P1 alone does not play the switch');
+  overrides.stop(db, { workspaceId: WS, scopes: [{ scope_kind: 'workspace' }] });
+  db.prepare('UPDATE devices SET tags = ? WHERE id = ?').run(JSON.stringify(['back']), D_BACK);
+});

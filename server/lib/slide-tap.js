@@ -125,18 +125,51 @@ const TAP_SCRIPT = `<script>
     f.setAttribute('style','flex:1 1 auto;border:0;width:100%;background:#fff');
     overlay.appendChild(bar); overlay.appendChild(f); b.appendChild(overlay); arm();
   }
-  function onTap(ev){
-    arm();
-    var el=ev.target; while(el&&el!==b&&!(el.getAttribute&&el.getAttribute('data-st-tap'))) el=el.parentNode;
-    if(!el||el===b) return;
+  function activate(el){
     var a=el.getAttribute('data-st-tap'), to=el.getAttribute('data-st-to')||'';
-    if(ev.preventDefault) ev.preventDefault();
     if(a==='url') openUrl(to);
     else if(a==='slide'&&/^[A-Za-z0-9-]{1,64}$/.test(to)) location.href=slideUrl(to); // security-ok(url-sink): a fixed path plus an id held to [A-Za-z0-9-]{1,64}
     else if(a==='back') goHome();
   }
+  function onTap(ev){
+    arm();
+    var el=ev.target; while(el&&el!==b&&!(el.getAttribute&&el.getAttribute('data-st-tap'))) el=el.parentNode;
+    if(!el||el===b) return;
+    if(ev.preventDefault) ev.preventDefault();
+    activate(el);
+  }
+  /* A TV remote (QA tv2-6): the arrows move focus to the nearest tappable element that way, OK
+     (Enter) opens the focused one. Keys come straight from the engine when the slide has focus, or
+     from the player as {type:'st:key', keyCode} messages, since a player keeps focus for its own
+     keys (Back, its menus). */
+  function taps(){ var l=document.querySelectorAll('[data-st-tap]'), o=[]; for(var i=0;i<l.length;i++){ var r=l[i].getBoundingClientRect(); if(r.width>0&&r.height>0) o.push(l[i]); } return o; }
+  function centre(el){ var r=el.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2 }; }
+  function focusEl(el){ if(b.className.indexOf('st-keys')<0) b.className=(b.className?b.className+' ':'')+'st-keys'; try{ el.focus(); }catch(e){} }
+  function current(){ var a=document.activeElement; return a&&a.getAttribute&&a.getAttribute('data-st-tap')?a:null; }
+  function nearest(from, dir, list){
+    var c=centre(from), best=null, bestD=Infinity;
+    for(var i=0;i<list.length;i++){
+      if(list[i]===from) continue;
+      var p=centre(list[i]), dx=p.x-c.x, dy=p.y-c.y, main, side;
+      if(dir===37){ main=-dx; side=dy; } else if(dir===39){ main=dx; side=dy; } else if(dir===38){ main=-dy; side=dx; } else { main=dy; side=dx; }
+      if(main<=1) continue;
+      var d=main+2*Math.abs(side);
+      if(d<bestD){ bestD=d; best=list[i]; }
+    }
+    return best;
+  }
+  function onKey(kc){
+    if(overlay){ if(kc===13){ closeOverlay(); return true; } return false; }
+    var list=taps(); if(!list.length) return false;
+    var cur=current();
+    if(kc>=37&&kc<=40){ arm(); var n=cur?nearest(cur, kc, list):list[0]; if(n) focusEl(n); else if(cur) focusEl(cur); return true; }
+    if(kc===13&&cur){ arm(); activate(cur); return true; }
+    return false;
+  }
   document.addEventListener('click', onTap, true);
   document.addEventListener('touchstart', arm, true);
+  document.addEventListener('keydown', function(ev){ if(onKey(ev.keyCode)&&ev.preventDefault) ev.preventDefault(); }, true);
+  window.addEventListener('message', function(ev){ var d=ev.data; if(ev.source===window.parent&&d&&d.type==='st:key'&&typeof d.keyCode==='number') onKey(d.keyCode); });
   arm();
 })();
 </script>`;

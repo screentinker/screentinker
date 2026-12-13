@@ -11680,6 +11680,7 @@ export default {
   'slides.interactive.wait': "Czekaj, gdy ktoś korzysta z tego slajdu",
   'slides.interactive.idle': "Wróć po (sekundach bez dotyku)",
   'slides.interactive.note': "Na ekranie dotykowym, który to obsługuje, slajd zostaje, dopóki ktoś go dotyka, a potem wraca na początek. Co robi każdy element, ustawisz w zakładce Warunek i dotyk.",
+  'slides.interactive.remote_note': "Na pilocie telewizora strzałki przechodzą między elementami, które reagują na dotyk, a OK otwiera jeden z nich. Czekanie, gdy ktoś korzysta ze slajdu, nadal wymaga ekranu dotykowego.",
   'slides.tap.title': "Po dotknięciu",
   'slides.tap.action': "Akcja",
   'slides.tap.none': "Nic",

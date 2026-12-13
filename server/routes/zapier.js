@@ -209,7 +209,7 @@ function zapierHook(req, kind, config) {
 
 function finish(req, res, label, r) {
   logActivity(req.user ? req.user.id : null, 'automation:zapier_action', `${label}: ${r.outcome}`.slice(0, 500), null, getClientIp(req), req.workspaceId, r.status);
-  res.status(r.ok ? 200 : (r.status || 500)).json({ ok: !!r.ok, result: r.outcome, ...(r.ok ? {} : { error: r.outcome }) });
+  res.status(r.ok ? 200 : (r.status || 500)).json({ ok: !!r.ok, result: r.outcome, ...(r.ok ? {} : { error: r.outcome }), ...(r.code ? { code: r.code } : {}) });
 }
 
 function meshRefusal(req, res) {
@@ -249,8 +249,9 @@ router.post('/actions/playlist', requireScope('full'), asyncRoute(async (req, re
     return finish(req, res, 'playlist stop', { ok: true, outcome: `released ${n} screen(s)` });
   }
   const r = ov.start(db, { workspaceId: req.workspaceId, playlistId: c.playlist_id, minutes: c.minutes, scopes: c.scopes });
-  if (r.error) return finish(req, res, 'playlist start', { ok: false, status: 409, outcome: r.error });
-  finish(req, res, 'playlist start', { ok: true, outcome: `switched ${r.devices} screen(s) for ${c.minutes} minute(s)` });
+  if (r.error) return finish(req, res, 'playlist start', { ok: false, status: 409, outcome: r.error, code: r.code });
+  const skippedNote = r.skipped_wall_panels ? `; left out ${r.skipped_wall_panels} video wall panel(s) whose wall is not all in scope` : '';
+  finish(req, res, 'playlist start', { ok: true, outcome: `switched ${r.devices} screen(s) for ${c.minutes} minute(s)${skippedNote}` });
 }));
 
 router.post('/actions/trigger', requireScope('full'), asyncRoute(async (req, res) => {
