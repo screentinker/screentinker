@@ -72,11 +72,12 @@ There are two supported onboarding methods for embedded firmware:
    - The user opens the ScreenTinker Web UI, goes to **Displays → Add Display**, and enters the 6-digit code shown on the screen.
 3. **Credential Stamping:**
    - The MCU periodically checks `GET /api/embedded/pair/status?device_id=<UUID>` with header `Authorization: Bearer <claim_secret>`.
-   - As soon as the user claims the display, the server verifies `claim_secret`, burns it in the database, and responds with:
+   - As soon as the user claims the display, the server verifies `claim_secret`, burns it in the database (only a hash is kept), and responds with:
      ```json
      { "paired": true, "status": "online", "device_id": "<UUID>", "device_token": "<SECRET_TOKEN>" }
      ```
    - The MCU writes `device_id` and `device_token` permanently to Flash/NVS.
+   - If that answer is lost, polling again with the same `claim_secret` within 10 minutes returns the same answer.
 4. **Regular Operation:**
    - The MCU enters the ultra-low-power sleep/wake loop, using standard HTTP `GET /api/embedded/render` with its stored `device_token`.
 
@@ -270,7 +271,7 @@ For presets that declare `parameterizedDimensions: true` (`seeed-xiao-led`), pas
 ### 3.6 `GET /api/embedded/pair/status`
 
 Polled by the MCU during setup to detect when the user claims the display in the web dashboard via `POST /api/provision/pair`.
-Protected by `pairLockout` and constant-time `claim_secret` validation.
+Protected by `pairLockout` and constant-time `claim_secret` validation. Five wrong secrets for one `device_id` lock that claim (429) for 15 minutes; other panels behind the same address are not affected. Unknown `device_id` values are counted per address and lock only further unknown ids.
 
 #### Headers / Query
 - **`Authorization`** *(header, recommended)*: `Bearer <claim_secret>`
@@ -279,7 +280,7 @@ Protected by `pairLockout` and constant-time `claim_secret` validation.
 
 #### Response (`200 OK`)
 - **Unclaimed:** `{"paired": false, "status": "provisioning", "pairing_code": "545658"}`
-- **Claimed / Paired:** `{"paired": true, "status": "online", "device_id": "<UUID>", "device_token": "<SECRET_TOKEN>"}` *(burns `claim_secret` on delivery)*
+- **Claimed / Paired:** `{"paired": true, "status": "online", "device_id": "<UUID>", "device_token": "<SECRET_TOKEN>"}` *(burns `claim_secret` on delivery; the same secret within 10 minutes gets this answer again, so a panel that lost it can retry)*
 
 ---
 
