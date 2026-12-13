@@ -14,6 +14,7 @@
  */
 
 const express = require('express');
+const { codeField } = require('../lib/api-errors');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
@@ -29,7 +30,7 @@ const netOf = (req) => { const ip = ipOf(req); return ip ? ipKeyGenerator(ip, 64
 
 function send(res, e) {
   if (e && (e.name === 'RequestError' || e.name === 'ApprovalError')) {
-    return res.status(e.status || 400).json({ error: e.message, code: e.code || null, ...(e.extra || {}) });
+    return res.status(e.status || 400).json({ error: e.message, ...codeField(e.code), ...(e.extra || {}) });
   }
   console.error('[requests] public error:', e && e.message);
   return res.status(500).json({ error: 'Something went wrong' });

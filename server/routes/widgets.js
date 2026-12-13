@@ -18,6 +18,8 @@ const backgrounds = require('../lib/backgrounds');
 const pluginRegistry = require('../lib/plugins/registry');
 const { BUILTIN_WIDGET_TYPES } = require('../lib/plugins/reserved');
 const { redactSecrets, mergeSecrets, fieldsForWidget, redactConfigJson } = require('../lib/plugins/secrets');
+const { configFromBody } = require('../lib/widget-config-input');
+const { asText } = require('../lib/api-errors');
 
 function redactWidgetRow(row) {
   if (!row) return row;
@@ -223,8 +225,15 @@ function rssFeedCredentialsError(type, config) {
 router.post('/', (req, res) => {
   if (!req.workspaceId) return res.status(403).json({ error: 'No workspace context. Switch to a workspace before creating widgets.' });
   if (denyReadOnly(req, res)) return;   // a read-only member cannot create (PUT/DELETE use checkWidgetWrite)
-  const { widget_type, name, config } = req.body;
-  if (!widget_type || !name) return res.status(400).json({ error: 'widget_type and name required' });
+  const { widget_type } = req.body;
+  if (!widget_type || !req.body.name) return res.status(400).json({ error: 'widget_type and name required' });
+  if (typeof widget_type !== 'string') return res.status(400).json({ error: 'widget_type must be text' });
+  const name = asText(req.body.name);
+  if (name === null) return res.status(400).json({ error: 'name must be text' });
+  // config is an object; a JSON string of one (what GET returns) is taken as that object.
+  const cfg = configFromBody(req.body.config);
+  if (cfg.error) return res.status(400).json({ error: cfg.error });
+  const config = cfg.value;
   if (!pluginRegistry.isAcceptedWidgetType(widget_type)) {
     return res.status(400).json({ error: 'Unknown widget_type' });
   }
@@ -411,8 +420,13 @@ router.put('/:id', (req, res) => {
   if (!widget) return;
   if (corpMediaRefused(req, res, widget)) return;
 
-  const { name } = req.body;
-  let { config } = req.body;
+  const name = req.body.name === undefined || req.body.name === null ? req.body.name : asText(req.body.name);
+  if (name === null && req.body.name !== null) return res.status(400).json({ error: 'name must be text' });
+  // config is an object; a JSON string of one (what GET returns) is taken as that object, so a
+  // GET-modify-PUT round trip stores it once instead of encoding it a second time.
+  const cfg = configFromBody(req.body.config);
+  if (cfg.error) return res.status(400).json({ error: cfg.error });
+  let config = cfg.value;
   if (config && typeof config === 'object' && !Array.isArray(config)) {
     config = mergeSecrets(config, storedWidgetConfig(widget), fieldsForWidget(widget.widget_type));
   }

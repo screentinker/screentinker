@@ -414,6 +414,17 @@ router.put('/:id', (req, res) => {
   let item = checkItemWrite(req, res);
   if (!item) return;
 
+  // Checked before any fork below, so a refused edit changes nothing.
+  const zoneIn = req.body.zone_id;
+  if (zoneIn !== undefined && zoneIn !== null && typeof zoneIn !== 'string') return res.status(400).json({ error: 'zone_id must be a zone id or null', field: 'zone_id' });
+  // An id that names no zone (of this workspace's layouts, or a shared template's) is the caller's
+  // mistake: the write below would otherwise hit the foreign key and answer 500.
+  if (zoneIn) {
+    const known = db.prepare(`SELECT 1 FROM layout_zones z JOIN layouts l ON l.id = z.layout_id
+      WHERE z.id = ? AND (l.workspace_id IS NULL OR l.is_template = 1 OR l.workspace_id = (SELECT workspace_id FROM playlists WHERE id = ?))`).get(zoneIn, item.playlist_id);
+    if (!known) return res.status(400).json({ error: 'zone_id does not name a zone of this workspace', field: 'zone_id' });
+  }
+
   /*
    * ⚠️ device_id turns an item-scoped edit back into a per-screen one.
    *

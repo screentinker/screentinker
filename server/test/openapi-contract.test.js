@@ -21,7 +21,7 @@ const yaml = require('js-yaml');
 // tree created and migrated, the developer's own database. Point it at a scratch directory first.
 process.env.DATA_DIR = process.env.DATA_DIR
   || fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'st-openapi-contract-'));
-const { PUBLIC_ROUTERS, JWT_ONLY_ROUTERS } = require('../config/api-surface');
+const { PUBLIC_ROUTERS, JWT_ONLY_ROUTERS, AGENCY_ROUTERS } = require('../config/api-surface');
 const { ALLOWED_COMMANDS } = require('../lib/device-command');
 
 const spec = yaml.load(fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'openapi.yaml'), 'utf8'));
@@ -29,6 +29,7 @@ const METHODS = ['get', 'post', 'put', 'delete', 'patch', 'head'];
 // Spec paths are written without the /api prefix (servers: [{ url: /api }]).
 const PUBLIC_PREFIXES = PUBLIC_ROUTERS.map(r => r.path.replace(/^\/api/, ''));
 const JWT_ONLY_PREFIXES = JWT_ONLY_ROUTERS.map(r => r.path.replace(/^\/api/, ''));
+const AGENCY_PREFIXES = AGENCY_ROUTERS.map(r => r.path.replace(/^\/api/, ''));
 const underPrefix = (p, prefixes) => prefixes.some(pre => p === pre || p.startsWith(pre + '/'));
 
 test('openapi: every operation x-required-scope matches the method-based enforcement', () => {
@@ -39,6 +40,11 @@ test('openapi: every operation x-required-scope matches the method-based enforce
     for (const [m, op] of Object.entries(ops)) {
       if (!METHODS.includes(m) || !op || typeof op !== 'object') continue;
       if (Array.isArray(op.security) && op.security.length === 0) continue; // unauthenticated render
+      // The agency surface (AGENCY_ROUTERS) takes only 'agency' tokens (middleware/apiToken.js agencyGate).
+      if (underPrefix(p, AGENCY_PREFIXES)) {
+        if (op['x-required-scope'] !== 'agency') mismatches.push(`${m.toUpperCase()} ${p}: spec='${op['x-required-scope']}' enforcement='agency'`);
+        continue;
+      }
       // Operational/fleet-affecting routes require 'full' even though they aren't GETs:
       // the group command route, and #109 PiP (push an arbitrary web overlay to devices).
       /*
@@ -117,6 +123,8 @@ test('openapi: every documented path is a token-reachable (public) router, never
     // POST /provision/pair is the single token route under the session-only /api/provision
     // (server.js isTokenPairRequest, #827), documented on purpose; nothing else there is.
     if (p === '/provision/pair') continue;
+    // The agency surface is token-reachable too, by 'agency' tokens only (AGENCY_ROUTERS).
+    if (underPrefix(p, AGENCY_PREFIXES) && !underPrefix(p, JWT_ONLY_PREFIXES)) continue;
     if (underPrefix(p, JWT_ONLY_PREFIXES) || !underPrefix(p, PUBLIC_PREFIXES)) offenders.push(p);
   }
   assert.deepEqual(offenders, [], 'spec documents non-public paths:\n' + offenders.join('\n'));

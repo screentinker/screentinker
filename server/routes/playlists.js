@@ -41,6 +41,16 @@ function normalizePlayStamp(v) {
 }
 // The merge rules live in lib/play-stamps.js, shared with corporate slot composition.
 const { laterStamp, earlierStamp } = require('../lib/play-stamps');
+const { asText, isParameterShapeError, constraintError } = require('../lib/api-errors');
+
+// The first of these body fields that is present but not an id (a string), as an error message.
+function idFieldError(body, names) {
+  for (const n of names) {
+    const v = body[n];
+    if (v !== undefined && v !== null && typeof v !== 'string') return `${n} must be an id (a string) or null`;
+  }
+  return null;
+}
 
 const FIT_MODES = new Set(['contain', 'cover', 'fill']);
 function normalizeFitMode(v) {
@@ -1456,8 +1466,11 @@ router.post('/', (req, res) => {
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     return res.status(403).json({ error: 'Read-only access' });
   }
-  const { name, description } = req.body;
-  if (!name || !name.trim()) return res.status(400).json({ error: 'name required' });
+  const name = req.body.name === undefined || req.body.name === null ? '' : asText(req.body.name);
+  if (name === null) return res.status(400).json({ error: 'name must be text' });
+  if (!name.trim()) return res.status(400).json({ error: 'name required' });
+  const description = req.body.description === undefined || req.body.description === null ? '' : asText(req.body.description);
+  if (description === null) return res.status(400).json({ error: 'description must be text' });
   let rules = null;
   if (req.body.smart_rules !== undefined && req.body.smart_rules !== null) {
     rules = smartPlaylist.normalizeRules(req.body.smart_rules);
@@ -1774,15 +1787,19 @@ router.get('/:id/preview-payload', requirePlaylistRead, (req, res) => {
 
 // Update playlist
 router.put('/:id', requirePlaylistWrite, (req, res) => {
-  const { name, description } = req.body;
   const updates = [];
   const values = [];
-  if (name !== undefined) {
+  if (req.body.name !== undefined) {
+    const name = req.body.name === null ? '' : asText(req.body.name);
+    if (name === null) return res.status(400).json({ error: 'name must be text' });
     if (!name.trim()) return res.status(400).json({ error: 'name cannot be empty' });
     updates.push('name = ?');
     values.push(name.trim());
   }
-  if (description !== undefined) {
+  if (req.body.description !== undefined) {
+    // null clears the description, as an empty string does.
+    const description = req.body.description === null ? '' : asText(req.body.description);
+    if (description === null) return res.status(400).json({ error: 'description must be text' });
     updates.push('description = ?');
     values.push(description.trim());
   }
@@ -2418,6 +2435,8 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
     if (req.body.layout_ref_id !== undefined && req.body.layout_ref_id !== null) return addLayoutItem(req, res);
     const { content_id, widget_id, child_playlist_id, sort_order, zone_id } = req.body;
     let { duration_sec } = req.body;
+    const badId = idFieldError(req.body, ['content_id', 'widget_id', 'child_playlist_id', 'zone_id']);
+    if (badId) return res.status(400).json({ error: badId });
     // A slot placement is made by the corporate slot routes (Stage B), never as an ordinary item.
     if (req.body.slot_id !== undefined && req.body.slot_id !== null) {
       return corpGuard.send(res, corpGuard.err('CORPORATE_SLOT_FIELD'), req);
@@ -2558,6 +2577,8 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
   } catch (err) {
     // A backstop refusal is an answer, not a server fault.
     if (corpGuard.send(res, err, req)) return;
+    // A value the database refused is the request's fault: lib/api-errors.js answers it as a 400.
+    if (isParameterShapeError(err) || constraintError(err)) throw err;
     console.error('Failed to add playlist item:', err);
     res.status(500).json({ error: 'Failed to add item' });
   }
@@ -3203,6 +3224,9 @@ router.post('/:id/items/bulk', requirePlaylistWrite, async (req, res) => {
     if (content_ids.length > MAX_BULK_ITEMS) {
       return res.status(400).json({ error: `Too many items in one request. The limit is ${MAX_BULK_ITEMS}; send them in batches.` });
     }
+    if (content_ids.some((c) => typeof c !== 'string')) return res.status(400).json({ error: 'content_ids must be an array of content IDs (strings)' });
+    const badZone = idFieldError(req.body, ['zone_id']);
+    if (badZone) return res.status(400).json({ error: badZone });
 
     if (zone_id) {
       const zone = db.prepare('SELECT lz.id FROM layout_zones lz JOIN layouts l ON l.id = lz.layout_id WHERE lz.id = ? AND (l.is_template = 1 OR l.workspace_id = ?)').get(zone_id, req.playlist.workspace_id);
@@ -3295,6 +3319,7 @@ router.post('/:id/items/bulk', requirePlaylistWrite, async (req, res) => {
     res.status(inserted.length ? 201 : 400).json({ added: inserted, skipped });
   } catch (err) {
     if (corpGuard.send(res, err, req)) return;
+    if (isParameterShapeError(err) || constraintError(err)) throw err;
     console.error('Failed to bulk-add playlist items:', err);
     res.status(500).json({ error: 'Failed to add items' });
   }

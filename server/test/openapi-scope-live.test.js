@@ -27,6 +27,7 @@ const { freePort } = require('./helpers/free-port');
 const spec = yaml.load(fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'openapi.yaml'), 'utf8'));
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 const SCOPE_REFUSAL = /API token scope '[^']*' (cannot perform|insufficient)/;
+const AGENCY_REFUSAL = /agency token required/;
 const PLACEHOLDER = '00000000-0000-4000-8000-000000000000';
 
 let PORT, BASE, proc, db, owner;
@@ -76,6 +77,8 @@ after(() => { try { db && db.close(); } catch { /* */ } try { proc.kill('SIGKILL
 test('every documented operation enforces exactly the scope the spec says', { timeout: 300000 }, async () => {
   const read = mint('read');
   const write = mint('write');
+  const full = mint('full');
+  const agency = mint('agency');
   const wrong = [];
   for (const [p, item] of Object.entries(spec.paths || {})) {
     for (const m of METHODS) {
@@ -83,6 +86,14 @@ test('every documented operation enforces exactly the scope the spec says', { ti
       if (!op) continue;
       if (Array.isArray(op.security) && op.security.length === 0) continue;   // public, no token involved
       const want = op['x-required-scope'];
+      if (want === 'agency') {
+        // Off the ladder (middleware/apiToken.js agencyGate): a full token is refused, an agency token is not.
+        const f = await call(full, m, p);
+        const a = await call(agency, m, p);
+        const refused = (x) => x.status === 403 && AGENCY_REFUSAL.test(x.text);
+        if (!refused(f) || refused(a)) wrong.push(`${m.toUpperCase()} ${p}: spec says agency, but full got ${f.status} (${f.text}) and agency got ${a.status} (${a.text})`);
+        continue;
+      }
       if (!['read', 'write', 'full'].includes(want)) { wrong.push(`${m.toUpperCase()} ${p}: x-required-scope is ${JSON.stringify(want)}`); continue; }
       const r = await call(read, m, p);
       const w = await call(write, m, p);
