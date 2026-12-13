@@ -144,7 +144,8 @@ Everything the Android player declares, plus `system.pty`. The authoritative, pe
 
 ```sh
 cd native
-pip install PySide6-Essentials PySide6-Addons 'python-socketio[asyncio_client]' aiohttp pytest
+pip install PySide6-Essentials PySide6-Addons PySide6-WebEngine 'python-socketio[asyncio_client]' aiohttp pytest
+# (PySide6 6.10 and later ship QtWebEngine as its own PySide6-WebEngine wheel, outside Addons)
 python3 -m pytest -q                               # logic ports (shared vectors) + player units
 # ⚠️ On a workstation, run players SILENT and away from the host mixer:
 export ST_TEST_NO_SYSTEM_AUDIO=1 PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent

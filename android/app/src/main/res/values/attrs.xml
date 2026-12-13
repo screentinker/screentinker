@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ui/MaxWidthLinearLayout: fill the parent's width up to android:maxWidth. -->
+    <declare-styleable name="MaxWidthLinearLayout">
+        <attr name="android:maxWidth" />
+    </declare-styleable>
+</resources>

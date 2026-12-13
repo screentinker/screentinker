@@ -39,7 +39,8 @@ class ScheduledWakeRelaunchTest {
         assertTrue("the relaunch must not be limited to 'no Activity attached'", !wake.contains("bringToFront && !attached)"))
         // ...but a reconnect re-applies "on" with the screen already lit: that must not pull the
         // player over Settings. Only a screen still off after the wake lock gets the relaunch.
-        assertTrue("relaunch when nothing is attached OR the screen is still off", wake.contains("if (bringToFront && (!attached || !screenOn))"))
+        assertTrue("relaunch when nothing is attached OR the screen is still off (WakeRelaunch)",
+            wake.contains("WakeRelaunch.shouldStartActivity(bringToFront, attached, screenOn, config.isPaired)"))
         assertTrue("screenOn is the PowerManager's", wake.contains(".isInteractive"))
         assertTrue("it starts MainActivity", wake.contains("startActivity(Intent(this@WebSocketService, MainActivity::class.java)"))
         assertTrue("as a wake", wake.contains("putExtra(MainActivity.EXTRA_WAKE, true)"))

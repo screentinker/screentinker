@@ -1296,11 +1296,19 @@ ${SCREEN_LOCALE_JS}
     var o = opts(el, kind);
     if (kind === 'clock') o = fixHourCycle(loc, o);   // lib/hour-cycle.js: 12-hour never shows 00:38
     var when = new Date(now);
+    // A 24-hour clock is zero-padded ('05:04'). Chrome 53 (Android 7 WebView) ignores hour:'2-digit'
+    // when hour12 is false and shows '5:04', so the hour is padded here rather than trusted to Intl.
+    // Only a leading single ASCII digit followed by a separator is touched (QA pass 3, players-6).
+    var pad = kind === 'clock' && at(el, 'data-fmt', '24').charAt(0) !== '1';
+    function fmt(x) {
+      var s = new Intl.DateTimeFormat(loc, x).format(when);
+      return pad ? s.replace(/^([^0-9]*)([0-9])(?=[^0-9])/, function (m, lead, h) { return lead + '0' + h; }) : s;
+    }
     if (tz) {
       o.timeZone = tz;
-      try { return new Intl.DateTimeFormat(loc, o).format(when); } catch (e) { delete o.timeZone; }
+      try { return fmt(o); } catch (e) { delete o.timeZone; }
     }
-    try { return new Intl.DateTimeFormat(loc, o).format(when); } catch (e) {}
+    try { return fmt(o); } catch (e) {}
     try { return kind === 'clock' ? when.toLocaleTimeString(loc) : when.toLocaleDateString(loc); } catch (e) {}
     try { return kind === 'clock' ? when.toLocaleTimeString() : when.toLocaleDateString(); } catch (e) {}
     return '';
