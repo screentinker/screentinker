@@ -24,7 +24,7 @@ async function boot(name, env) {
   const DATA_DIR = path.join(os.tmpdir(), `st-setupcode-${name}-` + crypto.randomBytes(4).toString('hex'));
   const LOG = DATA_DIR + '.log';
   const base = { ...process.env };
-  delete base.ST_SETUP_CODE; delete base.SELF_HOSTED;
+  delete base.ST_SETUP_CODE; delete base.SELF_HOSTED; delete base.HOSTED_INSTANCE;
   const logFd = fs.openSync(LOG, 'w');   // one descriptor: two would write over each other
   const proc = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'),
     env: { ...base, DATA_DIR, PORT: String(port), ST_SKIP_DEP_PREFLIGHT: '1', ...env }, stdio: ['ignore', logFd, logFd] });
@@ -151,6 +151,14 @@ test('an unrecognised SELF_HOSTED is warned about at boot; 1 / True / yes / on m
   assert.equal(warnModeFlags({ env: { SELF_HOSTED: 'ture' }, log: (l) => out.push(l) }).length, 2);
   assert.match(out[0], /SELF_HOSTED="ture" is not understood/);
   assert.match(out[1], /NOT in self-hosted mode/);
+  // regression-p3-9: neither flag set at all is hosted mode by accident far more often than on
+  // purpose, so it is said loudly; the hosted cloud sets HOSTED_INSTANCE=true and stays quiet.
+  const unset = [];
+  assert.equal(warnModeFlags({ env: {}, log: (l) => unset.push(l) }).length, 2);
+  assert.match(unset[0], /neither SELF_HOSTED nor HOSTED_INSTANCE is set, so this server runs in HOSTED mode/);
+  assert.match(unset[1], /NOT in self-hosted mode: the first account needs no setup code and becomes the platform administrator/);
+  assert.deepEqual(warnModeFlags({ env: { HOSTED_INSTANCE: 'true' }, log: () => {} }), [], 'hosted cloud');
+  assert.deepEqual(warnModeFlags({ env: { HOSTED_INSTANCE: 'false' }, log: () => {} }), [], 'explicitly not hosted, SELF_HOSTED unset');
   for (const v of ['1', 'True', 'YES', 'on', ' true ', 'false', '0', '']) {
     assert.deepEqual(warnModeFlags({ env: { SELF_HOSTED: v }, log: () => {} }), [], v);
   }
@@ -167,4 +175,7 @@ test('a hosted server is unchanged: no code, even with ST_SETUP_CODE set', async
   assert.equal(cfg.body.setup_code_required, false);
   const r = await reg(hosted);
   assert.ok(r.status === 201, JSON.stringify(r.body));
+  // Neither flag set (this boot sets none): the boot log says so loudly.
+  assert.match(hosted.log(), /neither SELF_HOSTED nor HOSTED_INSTANCE is set/);
+  assert.match(hosted.log(), /first account needs no setup code and becomes the platform administrator/);
 });

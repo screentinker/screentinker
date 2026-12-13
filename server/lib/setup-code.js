@@ -186,7 +186,7 @@ function check(code, { ip = 'unknown', now = Date.now(), log = console.warn } = 
 
 /**
  * Boot: say loudly when SELF_HOSTED or HOSTED_INSTANCE holds a value lib/env-flag does not
- * understand (it is then off, which is the HOSTED mode: no setup code, and the first account to
+ * understand, or when neither is set at all (SELF_HOSTED is then off, which is the HOSTED mode: no setup code, and the first account to
  * register becomes the platform admin). Returns the lines it logged.
  */
 function warnModeFlags({ env = process.env, log = console.error } = {}) {
@@ -194,6 +194,12 @@ function warnModeFlags({ env = process.env, log = console.error } = {}) {
   for (const name of ['SELF_HOSTED', 'HOSTED_INSTANCE']) {
     if (recognised(env[name])) continue;
     lines.push(`[setup] WARNING: ${name}=${JSON.stringify(String(env[name]))} is not understood, so it counts as OFF. Use true or false (1/0, yes/no and on/off work too).`);
+  }
+  // Neither flag set at all (a bare docker run of an image without SELF_HOSTED, a forgotten
+  // .env): hosted mode, which nothing else would tell the operator. The hosted cloud sets
+  // HOSTED_INSTANCE=true explicitly, so it never sees this.
+  if (env.SELF_HOSTED === undefined && env.HOSTED_INSTANCE === undefined) {
+    lines.push('[setup] WARNING: neither SELF_HOSTED nor HOSTED_INSTANCE is set, so this server runs in HOSTED mode.');
   }
   if (lines.length && !envFlag(env.SELF_HOSTED)) {
     lines.push('[setup] WARNING: this server is NOT in self-hosted mode: the first account needs no setup code and becomes the platform administrator. '

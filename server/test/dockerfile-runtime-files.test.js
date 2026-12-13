@@ -146,3 +146,11 @@ test('the certified-hardware page degrades to the static file rather than errori
   assert.match(route, /console\.error\('\[certified-hardware\] falling back/,
     'a silent fallback is how this went unnoticed');
 });
+
+// regression-p3-9: a bare `docker run` of the image set no SELF_HOSTED, which is the hosted mode:
+// no setup code, and the first stranger to register became the platform administrator.
+test('the runtime image is self-hosted by default (SELF_HOSTED=true in the final stage)', () => {
+  const stages = DOCKERFILE.split(/^FROM /m);
+  const runtime = stages[stages.length - 1];
+  assert.match(runtime, /^ENV SELF_HOSTED=true$/m);
+});

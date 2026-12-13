@@ -41,6 +41,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production
+# The image is for running your own server: self-hosted mode (the first account needs the one-time
+# setup code from the log, no billing). A hosted operator overrides it with SELF_HOSTED=false and
+# HOSTED_INSTANCE=true. Without it a bare `docker run` was the hosted mode, where the first
+# stranger to register becomes the platform administrator.
+ENV SELF_HOSTED=true
 # Relocate all state onto the volume (config.js reads DATA_DIR; unset would use
 # the in-repo paths, which we do not want in a container).
 ENV DATA_DIR=/data
