@@ -280,6 +280,7 @@ function normaliseInput(db, workspaceId, body, existing = null) {
   if (!existing && !KINDS.includes(kind)) return { error: `kind must be one of: ${KINDS.join(', ')}` };
   if (!existing) out.kind = kind;
   if (b.name !== undefined || !existing) {
+    if (require('../api-errors').notTextField(b, ['name'])) return { error: 'name must be text', field: 'name' };
     const name = String(b.name || '').trim().slice(0, 120);
     if (!name) return { error: 'name required' };
     out.name = name;

@@ -40,6 +40,27 @@ const REPORT_INTERVAL_MS = 60_000;
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
+/*
+ * Whether a running Uplink was built from different connection details than the edge row now holds.
+ * Only what the Uplink copies at construction counts; everything else is re-read per request.
+ */
+// Constant-time, on digests so the lengths always match. Both sides are this node's own values.
+function sameToken(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return a === b;
+  const crypto = require('crypto');
+  const h = (v) => crypto.createHash('sha256').update(v).digest();
+  return crypto.timingSafeEqual(h(a), h(b));
+}
+
+function linkIsStale(link, edge) {
+  const inbound = edge.transport_direction === 'they-dial';
+  if (!!link.inbound !== inbound) return true;
+  if (inbound) return false;
+  return !sameToken(link.edgeToken, edge.up_token)
+    || link.parentUrl !== edge.peer_url
+    || !!link.tlsVerify !== (edge.tls_verify !== 0);
+}
+
 function activeUpEdges(db) {
   try {
     return db.prepare(
@@ -312,7 +333,20 @@ function startMeshUplinks(db, { config, connect, logger = console } = {}) {
      * is its own kind of wrong: consent that takes a minute to become visible looks broken.
      */
     for (const edge of activeUpEdges(db)) {
-      const existing = links.get(edge.id);
+      let existing = links.get(edge.id);
+      /*
+       * ⚠️ A RE-PAIR REWRITES THE ROW IN PLACE (routes/mesh-enroll.js, ON CONFLICT ... up_token =
+       * excluded.up_token), so the edge id stays and only the token, address or transport changes.
+       * The running Uplink was built with the old values and would keep dialing a token the hub has
+       * revoked ("no longer authorised") until the next restart. When any of them differ, the old
+       * client is stopped and a new one is built from the row below.
+       */
+      if (existing && linkIsStale(existing, edge)) {
+        try { existing.stop(); } catch (e) { /* best effort */ }
+        links.delete(edge.id);
+        existing = null;
+        logger.log(`[mesh] the link to ${edge.peer_node_id} was paired again; reconnecting with the new details`);
+      }
       if (existing) {
         try { send(edge, existing); } catch (e) {
           logger.warn(`[mesh] could not re-report to ${edge.peer_node_id}: ${e && e.message}`);

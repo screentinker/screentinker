@@ -40,6 +40,9 @@ function checkTarget(raw) {
 function normaliseInput(body, existing = null) {
   const b = body || {};
   const out = {};
+  // A name sent as an object or array is refused by name (verify5-3), never stored as "[object Object]".
+  const bad = require('./api-errors').notTextField(b, ['name', 'target_url']);
+  if (bad) return { error: `${bad} must be text`, field: bad };
   if (b.name !== undefined || !existing) {
     const name = String(b.name || '').trim().slice(0, 120);
     if (!name) return { error: 'name required' };

@@ -83,6 +83,8 @@ function scenesOf(ws) {
 }
 /** Checks a scene as sent. Everything it names must belong to this workspace. */
 function cleanScene(req, b) {
+  const bad = require('../lib/api-errors').notTextField(b, ['name', 'playlist_id']);
+  if (bad) return { error: `${bad} must be text`, field: bad };
   const name = String(b.name || '').trim().slice(0, 60);
   if (!name) return { error: 'Give the scene a name.' };
   let playlist_id = null;
@@ -108,7 +110,7 @@ function cleanScene(req, b) {
 }
 router.post('/scenes', requireScope('full'), requireFleetWrite, (req, res) => {
   const v = cleanScene(req, req.body || {});
-  if (v.error) return res.status(400).json({ error: v.error });
+  if (v.error) return res.status(400).json(v.field ? { error: v.error, field: v.field } : { error: v.error });
   const n = db.prepare('SELECT COUNT(*) AS n, COALESCE(MAX(sort_order), 0) AS top FROM mixer_scenes WHERE workspace_id = ?').get(req.workspaceId);
   if (n.n >= 100) return res.status(400).json({ error: 'That is the most scenes a workspace can keep.' });
   const id = require('crypto').randomUUID(), x = v.value;

@@ -4055,6 +4055,18 @@ try {
   }
 } catch (e) { console.warn(`[migrate] widget config repair deferred: ${e && e.message}`); }
 
+// One-time, the same repair for widget REVISIONS (verify5-2): a revision captured while the config
+// was double-encoded keeps it as a JSON string, and restoring then publishing it blanked the widget
+// again. Same decode rule; the state hash and any submission bound to it move together.
+try {
+  const ID = 'widget_config_double_encoding_revisions_v1';
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(ID)) {
+    const n = require('../lib/widget-config-input').repairOverEncodedRevisionConfigs(db, require('../lib/revisions').hashState);
+    db.prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)').run(ID);
+    if (n > 0) console.log(`[migrate] decoded the widget config in ${n} revision(s)`);
+  }
+} catch (e) { console.warn(`[migrate] widget revision config repair deferred: ${e && e.message}`); }
+
 /*
  * mesh_content_provenance: key on the workspace too (QA gaps-1). The table was keyed on (origin node,
  * origin content id) alone, so a hub pushing one file to two workspaces here was told the second

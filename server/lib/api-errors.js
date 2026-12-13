@@ -57,6 +57,27 @@ function isUploadFormError(err) {
   return /^(Multipart: |Unexpected end of form|Malformed part header|Unexpected field)/i.test(String((err && err.message) || ''));
 }
 
+/*
+ * Which request field a driver's "wrong type" refusal is about, when that can be known. The driver
+ * does not say which value it could not bind, so this is the request's own evidence: exactly one
+ * member of the JSON body (or of the query string) holds an object or array. With none, or with
+ * several (a body with zones, config or a list alongside), there is no honest answer and the 400
+ * goes without `field`, as docs/openapi.yaml says.
+ */
+function shapeErrorField(req) {
+  const pick = (o) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    const hits = Object.keys(o).filter((k) => o[k] !== null && typeof o[k] === 'object');
+    return hits.length === 1 ? hits[0] : (hits.length ? false : null);
+  };
+  const fromBody = pick(req && req.body);
+  if (fromBody === false) return null;
+  const fromQuery = pick(req && req.query);
+  if (fromQuery === false) return null;
+  if (fromBody && fromQuery) return null;
+  return fromBody || fromQuery || null;
+}
+
 function apiErrorHandler(err, req, res, next) {
   const url = String(req.originalUrl || req.url || '');
   // Pages keep the framework's handling; so does a reply that has already started.
@@ -76,7 +97,10 @@ function apiErrorHandler(err, req, res, next) {
   if (isParameterShapeError(err)) {
     // Usually the request's fault, but it can be a route binding its own bad value: keep a line, briefly.
     try { console.warn('[api] parameter refused by the database on %s %s: %s', req.method, url.split('?')[0], err && err.message); } catch { /* */ }
-    return res.status(400).json({ error: 'A parameter has the wrong type or is out of range.' });
+    const field = shapeErrorField(req);
+    return res.status(400).json(field
+      ? { error: 'A parameter has the wrong type or is out of range.', field }
+      : { error: 'A parameter has the wrong type or is out of range.' });
   }
   const constraint = constraintError(err);
   if (constraint) {
@@ -116,6 +140,24 @@ function asText(v) {
   return null;
 }
 
+/**
+ * The first of these body fields that is present (not undefined or null) and is not text by
+ * asText's rule (a string, or a finite number taken as its digits); null when all are fine. For a
+ * route to answer 400 { error, field } before it String()-coerces an object into "[object Object]".
+ */
+function notTextField(body, names) {
+  const b = body && typeof body === 'object' ? body : {};
+  for (const n of names) {
+    if (b[n] !== undefined && b[n] !== null && asText(b[n]) === null) return n;
+  }
+  return null;
+}
+
+/** The 400 body for notTextField's answer. */
+function notTextBody(field) {
+  return { error: `${field} must be text`, field };
+}
+
 /** An Error that lib/api-errors.js answers as a 400 with this message. */
 function badRequest(message) {
   const e = new Error(message);
@@ -131,4 +173,7 @@ function codeField(code) {
   return typeof code === 'string' && code ? { code } : {};
 }
 
-module.exports = { apiErrorHandler, textFields, isParameterShapeError, constraintError, asText, badRequest, codeField };
+module.exports = {
+  apiErrorHandler, textFields, isParameterShapeError, constraintError, asText, notTextField, notTextBody, badRequest, codeField,
+  shapeErrorField,
+};

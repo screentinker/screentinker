@@ -95,6 +95,7 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Some of the sign\'s fields need attention.', errors: built.errors });
   }
 
+  if (require('../lib/api-errors').notTextField(body, ['name'])) return res.status(400).json({ error: 'name must be text', field: 'name' });
   const name = String(body.name || built.name || tpl.name).trim().slice(0, 120) || tpl.name;
   const deckId = uuidv4();
   const widgetId = uuidv4();

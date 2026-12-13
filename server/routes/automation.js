@@ -19,7 +19,7 @@ const router = express.Router();
 router.use(require('../lib/backstop-limiter'));
 const { db } = require('../db/database');
 const { resourceAccess } = require('../lib/tenancy');
-const { logActivity, getClientIp } = require('../services/activity');
+const { logActivity, getClientIp, namedEventCovers } = require('../services/activity');
 const hooks = require('../lib/automation/hooks');
 const events = require('../lib/automation/events');
 
@@ -214,6 +214,7 @@ async function raiseIn(req, workspaceId, { headline, message, expires_min }) {
   const body = { id: `manual-${crypto.randomUUID()}`, headline, message };
   const r = await hooks.run(db, h, { body, text: JSON.stringify(body), format: 'json' }, { io: req.app.get('io') });
   logActivity(req.user.id, 'automation:emergency_raised', `${headline || message}`.slice(0, 200), null, getClientIp(req), workspaceId);
+  if (r.ok) namedEventCovers(req);   // the named event covers the request row (verify5-4)
   return { ok: !!r.ok, status: r.ok ? 200 : (r.status || 500), raised: r.raised || 0, screens: r.screens || 0, hook_id: h.id, ...(r.ok ? {} : { error: r.outcome }) };
 }
 
@@ -224,6 +225,7 @@ function endIn(req, workspaceId) {
     require('../lib/automation/overrides').stop(db, { workspaceId: h.workspace_id, hookId: h.id });
   }
   logActivity(req.user.id, 'automation:emergency_ended', `${before.live.length} alert(s)`, null, getClientIp(req), workspaceId);
+  namedEventCovers(req);   // the named event covers the request row (verify5-4)
   return { ended: before.live.length, screens: before.screens };
 }
 

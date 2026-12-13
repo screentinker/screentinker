@@ -22,6 +22,7 @@ const { PLATFORM_ROLES, ELEVATED_ROLES } = require('../middleware/auth');
 // everywhere, writable only by platform_admin.
 const { denyReadOnly, resourceAccess, workspaceReachable } = require('../lib/tenancy');
 const { SCREENS_ON_LAYOUT_SQL } = require('../lib/wall-layout');
+const { notTextField, notTextBody } = require('../lib/api-errors');
 
 // List layouts in the caller's current workspace plus all templates.
 // Phase 2.2h: workspace-scoped. Templates (is_template=1) remain visible to
@@ -125,10 +126,39 @@ function safeHexColor(c, fallback = '#000000') {
   return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : fallback;
 }
 
+/*
+ * A layout's pixel size (verify5-3): a whole number of pixels from 16 to 16384, or absent. Anything
+ * truthy used to be stored ('wide', -5) and sent to the player as the layout's size. A string of
+ * digits is taken as that number, as a form field would send it. Returns { value } or { error, field }.
+ */
+const LAYOUT_DIM_MIN = 16;
+const LAYOUT_DIM_MAX = 16384;
+function layoutDim(v, field) {
+  if (v === undefined || v === null || v === '') return { value: undefined };
+  const n = typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : v;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < LAYOUT_DIM_MIN || n > LAYOUT_DIM_MAX) {
+    return { error: `${field} must be a whole number of pixels from ${LAYOUT_DIM_MIN} to ${LAYOUT_DIM_MAX}`, field };
+  }
+  return { value: n };
+}
+function layoutDims(body, res) {
+  const out = {};
+  for (const f of ['width', 'height']) {
+    const d = layoutDim(body[f], f);
+    if (d.error) { res.status(400).json({ error: d.error, field: d.field }); return null; }
+    out[f] = d.value;
+  }
+  return out;
+}
+
 // Create layout
 router.post('/', (req, res) => {
-  const { name, width, height, zones, is_template, template_category } = req.body;
+  const { name, zones, is_template, template_category } = req.body;
   if (!name) return res.status(400).json({ error: 'Name is required' });
+  if (notTextField(req.body, ['name'])) return res.status(400).json(notTextBody('name'));
+  const dims = layoutDims(req.body, res);
+  if (!dims) return;
+  const { width, height } = dims;
 
   // Templates are platform-wide; only platform_admin can create them.
   if (is_template && !PLATFORM_ROLES.includes(req.user.role)) {
@@ -178,7 +208,11 @@ router.put('/:id', (req, res) => {
   if (!layout) return;
   if (layout.is_template && !PLATFORM_ROLES.includes(req.user.role)) return res.status(403).json({ error: 'Cannot edit templates' });
 
-  const { name, width, height, zones } = req.body;
+  const { name, zones } = req.body;
+  if (notTextField(req.body, ['name'])) return res.status(400).json(notTextBody('name'));
+  const dims = layoutDims(req.body, res);
+  if (!dims) return;
+  const { width, height } = dims;
 
   // Approval on: the whole layout is saved as a DRAFT (draft_zones) and screens keep the zones
   // they have until a reviewed submission publishes it (lib/releases.js releaseLayoutDraft).
