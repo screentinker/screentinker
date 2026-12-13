@@ -18075,7 +18075,8 @@ paths:
                         minimum: 0
                         description: >-
                           Unique per wall together with grid_row. Omitted, it is the panel's index in the list
-                          (with grid_row 0), as the canvas editor sends for free-form panels.
+                          on its row when that cell is free, else the first column no other panel in the list
+                          names on that row, so a defaulted panel never collides with an explicit one.
                       grid_row:
                         type: integer
                         minimum: 0

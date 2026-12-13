@@ -92,6 +92,16 @@ test('bad panel lists are a 400, not a 500', async () => {
   assert.equal(free.status, 200);
   assert.equal(free.json.devices[0].grid_col, 0);
   assert.equal(free.json.devices[0].grid_row, 0);
+  // A defaulted panel never takes a cell another panel named explicitly: it gets a free one.
+  const mixed = await call('PUT', `/api/walls/${W}/devices`, { devices: [
+    { device_id: 'wm-c', canvas_x: 0, canvas_y: 0, canvas_width: 100, canvas_height: 100 },
+    { device_id: 'wm-a', grid_col: 0, grid_row: 0, canvas_x: 100, canvas_y: 0, canvas_width: 100, canvas_height: 100 },
+    { device_id: 'wm-b', grid_col: 1, grid_row: 0, canvas_x: 200, canvas_y: 0, canvas_width: 100, canvas_height: 100 }] });
+  assert.equal(mixed.status, 200, JSON.stringify(mixed.json));
+  const cells = Object.fromEntries(mixed.json.devices.map((d) => [d.device_id, d.grid_col + ',' + d.grid_row]));
+  assert.equal(cells['wm-a'], '0,0');
+  assert.equal(cells['wm-b'], '1,0');
+  assert.equal(cells['wm-c'], '2,0');
 });
 
 test('wall geometry and sync_mode are checked on create and update', async () => {
