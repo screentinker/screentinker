@@ -237,6 +237,9 @@ router.patch('/:id', (req, res) => {
   const values = [];
 
   if (req.body.name !== undefined) {
+    if (require('../lib/api-errors').notTextField(req.body, ['name']) || req.body.name === null) {
+      return res.status(400).json({ error: 'name must be text', field: 'name' });
+    }
     const name = String(req.body.name).trim();
     if (!name) return res.status(400).json({ error: 'Name cannot be empty' });
     if (name.length > NAME_MAX) return res.status(400).json({ error: `Name must be ${NAME_MAX} characters or fewer` });

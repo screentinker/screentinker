@@ -47,8 +47,8 @@ router.get('/:id', (req, res) => {
 
 router.post('/', (req, res) => {
   if (!access(req, res, { write: true })) return;
-  const { fields, error } = qr.normaliseInput(req.body);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = qr.normaliseInput(req.body);
+  if (error) return res.status(400).json(field ? { error, field } : { error });
   const id = crypto.randomUUID();
   let code;
   for (let i = 0; i < 5; i++) { code = qr.newCode(); if (!db.prepare('SELECT 1 FROM qr_links WHERE code = ?').get(code)) break; }
@@ -60,8 +60,8 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
   if (!access(req, res, { write: true })) return;
   const row = load(req, res); if (!row) return;
-  const { fields, error } = qr.normaliseInput(req.body, row);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = qr.normaliseInput(req.body, row);
+  if (error) return res.status(400).json(field ? { error, field } : { error });
   const cols = Object.keys(fields);
   if (cols.length) db.prepare(`UPDATE qr_links SET ${cols.map((c) => `${c} = @${c}`).join(', ')}, updated_at = strftime('%s','now') WHERE id = @id`).run({ ...fields, id: row.id });
   res.json(present(db.prepare('SELECT * FROM qr_links WHERE id = ?').get(row.id)));

@@ -337,6 +337,21 @@ router.get('/:id/render', (req, res) => {
  * relative path, or a bare host the render prefixes with https://. Tabs, newlines and other control
  * characters are dropped first, as a browser does when it parses the address ("java\tscript:").
  */
+/*
+ * verify5-3: the name is text and the config is an object. A number config used to be stored as
+ * "12345" and an object name as "[object Object]". Returns a 400 body naming the field, or null.
+ */
+function kioskShapeProblem(body) {
+  const { notTextField, notTextBody } = require('../lib/api-errors');
+  const bad = notTextField(body, ['name']);
+  if (bad) return notTextBody(bad);
+  const c = body && body.config;
+  if (c !== undefined && c !== null && (typeof c !== 'object' || Array.isArray(c))) {
+    return { error: 'config must be an object', field: 'config' };
+  }
+  return null;
+}
+
 function buttonAddressProblem(config) {
   const buttons = config && Array.isArray(config.buttons) ? config.buttons : [];
   for (let i = 0; i < buttons.length; i++) {
@@ -360,6 +375,8 @@ router.post('/', (req, res) => {
   if (denyReadOnly(req, res)) return;
   const { name, config: pageConfig } = req.body;
   if (!name) return res.status(400).json({ error: 'name required' });
+  const shape = kioskShapeProblem(req.body);
+  if (shape) return res.status(400).json(shape);
   const addrProblem = buttonAddressProblem(pageConfig);
   if (addrProblem) return res.status(400).json({ error: addrProblem, code: 'KIOSK_BAD_ADDRESS' });
 
@@ -483,6 +500,8 @@ router.put('/:id', (req, res) => {
   if (!page) return;
 
   const { name, config: pageConfig } = req.body;
+  const shape = kioskShapeProblem(req.body);
+  if (shape) return res.status(400).json(shape);
   const addrProblem = buttonAddressProblem(pageConfig);
   if (addrProblem) return res.status(400).json({ error: addrProblem, code: 'KIOSK_BAD_ADDRESS' });
   if (pageConfig && liveEditRefused(req, res, page)) return;

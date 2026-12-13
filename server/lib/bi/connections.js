@@ -49,6 +49,7 @@ function normaliseInput(body, existing = null, { canAllowPrivate = false, anyTab
   const prev = existing ? parseConfig(existing.config) : {};
   const pick = (k) => (b[k] !== undefined ? b[k] : prev[k]);
 
+  if (require('../api-errors').notTextField(b, ['name'])) throw new InputError('name must be text');
   const name = String(b.name !== undefined ? b.name : (existing ? existing.name : '')).trim().slice(0, 80);
   if (!name) throw new InputError('A name is required.');
 

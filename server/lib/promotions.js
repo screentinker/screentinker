@@ -92,6 +92,8 @@ function activeFor(planId, interval, at = nowSec()) {
  */
 function validate(input, { existingId = null, at = nowSec() } = {}) {
   const b = input || {};
+  const badText = require('./api-errors').notTextField(b, ['name', 'headline']);
+  if (badText) return { error: `${badText} must be text`, field: badText };
   const name = String(b.name || '').trim();
   if (!name || name.length > 80) return { error: 'Give the sale a name (80 characters at most)' };
   const headline = String(b.headline || '').trim();

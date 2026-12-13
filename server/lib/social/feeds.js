@@ -104,6 +104,7 @@ function normaliseBlocklist(v) {
 function normaliseInput(db, orgId, body, existing = null) {
   const b = body || {};
   const prev = existing || {};
+  if (require('../api-errors').notTextField(b, ['name'])) throw new InputError('name must be text');
   const name = String(b.name !== undefined ? b.name : (prev.name || '')).trim().slice(0, 80);
   if (!name) throw new InputError('A name is required.');
   const rawSources = b.sources !== undefined ? b.sources : parse(prev.sources, []);

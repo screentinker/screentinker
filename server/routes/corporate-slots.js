@@ -74,6 +74,7 @@ function register(router, h) {
   function slotFields(b, org, { full = false } = {}) {
     const out = {};
     if (full || b.name !== undefined) {
+      if (require('../lib/api-errors').notTextField(b, ['name'])) return { error: 'name must be text', field: 'name' };
       const name = String(b.name || '').trim();
       if (!name || name.length > 80) return { error: 'name is required (up to 80 characters)' };
       out.name = name;

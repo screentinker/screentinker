@@ -191,6 +191,7 @@ function checkConfig(workspaceId, body, variants, mode) {
 
 /** Create or (while a draft) replace the definition. */
 function define(workspaceId, body, existing = null) {
+  if (require('../api-errors').notTextField(body, ['name'])) fail('name must be text');
   const name = String(body.name || '').trim().slice(0, NAME_MAX);
   if (!name) fail('Give the test a name.');
   const mode = body.mode === 'time' ? 'time' : 'location';
@@ -291,6 +292,7 @@ function update(exp, body) {
     syncUnits(next);
     return next;
   }
+  if (require('../api-errors').notTextField(body, ['name'])) fail('name must be text');
   const name = body.name !== undefined ? String(body.name || '').trim().slice(0, NAME_MAX) : exp.name;
   if (!name) fail('Give the test a name.');
   let planned = exp.planned_end_at;

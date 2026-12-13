@@ -579,6 +579,7 @@ router.post('/:orgId/sso', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(asy
   if ((req.body || {}).kind === 'saml') return createSamlProvider(req, res);
   if ((req.body || {}).kind === 'ldap') return createLdapProvider(req, res);
   const { name, issuer, client_id: clientId, client_secret: clientSecret, scopes, email_domains: domains } = req.body || {};
+  if (require('../lib/api-errors').notTextField(req.body, ['name'])) return res.status(400).json({ error: 'name must be text', field: 'name' });
   if (!name || !issuer || !clientId) {
     return res.status(400).json({ error: 'name, issuer and client_id are required' });
   }
@@ -641,6 +642,7 @@ router.post('/:orgId/sso', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(asy
 /** #993: create an LDAP provider: same domain claiming, transaction and audit trail as the others. */
 function createLdapProvider(req, res) {
   const { name, email_domains: domains } = req.body || {};
+  if (require('../lib/api-errors').notTextField(req.body, ['name'])) return res.status(400).json({ error: 'name must be text', field: 'name' });
   if (!name) return res.status(400).json({ error: 'name is required' });
   const f = ldapFieldsFrom(req.body);
   if (f.error) return res.status(400).json({ error: f.error });
@@ -675,6 +677,7 @@ function createLdapProvider(req, res) {
 /** Create a SAML provider: same domain claiming, transaction and audit trail as an OIDC one. */
 function createSamlProvider(req, res) {
   const { name, email_domains: domains } = req.body || {};
+  if (require('../lib/api-errors').notTextField(req.body, ['name'])) return res.status(400).json({ error: 'name must be text', field: 'name' });
   if (!name) return res.status(400).json({ error: 'name is required' });
   const f = samlFieldsFrom(req.body);
   if (f.error) return res.status(400).json({ error: f.error });
@@ -707,6 +710,7 @@ router.put('/:orgId/sso/:id', requireOrgAdmin, requireVerifiedAdmin, asyncRoute(
   if (!existing) return res.status(404).json({ error: 'Not found' });
 
   const { name, issuer, client_id: clientId, client_secret: clientSecret, scopes, email_domains: domains, enabled } = req.body || {};
+  if (require('../lib/api-errors').notTextField(req.body, ['name'])) return res.status(400).json({ error: 'name must be text', field: 'name' });
 
   let cleanDomains = existing.email_domains;
   // `!== undefined` let a null through, and null took the destructive branch: normaliseDomains(null)

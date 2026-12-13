@@ -17,6 +17,7 @@ const { requireWorkspaceWrite, canWrite } = require('../lib/permissions');
 const { parseSafeUrl } = require('../lib/ssrf-guard');
 const { makePluginFetch } = require('../lib/plugins/egress');
 const { isRealTimezone } = require('../lib/device-timezone');
+const { notTextField, notTextBody } = require('../lib/api-errors');
 const pluginRegistry = require('../lib/plugins/registry');
 const { redactSecrets, mergeSecrets, encryptSecrets, decryptSecrets, fieldsForDataSource } = require('../lib/plugins/secrets');
 const { getBuiltinType } = require('../lib/data-sources/builtin-types');
@@ -320,6 +321,8 @@ router.post('/', requireWorkspaceWrite, (req, res) => {
     return res.status(400).json({ error: 'Workspace ID is required' });
   }
   const { name, type, config, slug: customSlug } = req.body || {};
+  const badText = notTextField(req.body, ['name', 'type', 'slug']);
+  if (badText) return res.status(400).json(notTextBody(badText));
 
   if (!name || !type || !config) {
     return res.status(400).json({ error: 'Name, type, and config are required' });
@@ -387,6 +390,8 @@ router.post('/', requireWorkspaceWrite, (req, res) => {
 router.put('/:id', requireWorkspaceWrite, (req, res) => {
   const wsId = req.workspaceId;
   const { name, config, slug: customSlug, rewrite_tags: rewriteTags } = req.body || {};
+  const badText = notTextField(req.body, ['name', 'slug']);
+  if (badText) return res.status(400).json(notTextBody(badText));
 
   const existing = db.prepare('SELECT * FROM data_sources WHERE id = ? AND workspace_id = ?').get(req.params.id, wsId);
   if (!existing) {

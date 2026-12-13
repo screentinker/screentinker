@@ -75,6 +75,7 @@ function normaliseInput(body, prev) {
   const b = body && typeof body === 'object' ? body : {};
   const fields = {};
   if (b.name !== undefined || !prev) {
+    if (require('../api-errors').notTextField(b, ['name'])) return { error: 'name must be text', field: 'name' };
     const name = String(b.name == null ? '' : b.name).trim();
     if (!name) return { error: 'Give the cache a name, for example "Main campus".' };
     if (name.length > 80) return { error: 'The name is too long (80 characters at most).' };

@@ -44,6 +44,7 @@ function intInRange(v, def, lo, hi) {
 
 function validateTriggerBody(db, workspaceId, b, { id = null, kind = 'normal' } = {}) {
   const emergency = kind === 'emergency';
+  if (require('./api-errors').notTextField(b, ['name'])) return 'name must be text';
   if (!b.name || !String(b.name).trim()) return 'name required';
 
   if (!TOKEN_RE.test(String(b.match_token || ''))) return `invalid match_token — ${TOKEN_HINT}`;

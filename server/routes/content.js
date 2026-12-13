@@ -811,6 +811,7 @@ router.post('/hold', (req, res) => {
     const { HOLD_MIME, HOLD_MODES, holdUrl } = require('../lib/hold-item');
     const mode = req.body && req.body.mode ? String(req.body.mode) : 'blank';
     if (!HOLD_MODES.includes(mode)) return res.status(400).json({ error: `mode must be one of: ${HOLD_MODES.join(', ')}` });
+    if (require('../lib/api-errors').notTextField(req.body, ['name'])) return res.status(400).json({ error: 'name must be text', field: 'name' });
     const name = (req.body && req.body.name && String(req.body.name).trim()) || (mode === 'freeze' ? 'Hold (freeze frame)' : 'Hold (blank)');
     const id = uuidv4();
     db.prepare(`
@@ -1538,6 +1539,7 @@ router.put('/:id/audio-tracks/:lang', (req, res) => {
   const lang = String(req.params.lang).slice(0, 35);
   const existing = audioTracks.listTracks(content.id).find((t) => t.lang === lang);
   if (!existing) return res.status(404).json({ error: 'No track for that language' });
+  if (require('../lib/api-errors').notTextField(req.body, ['label'])) return res.status(400).json({ error: 'label must be text', field: 'label' });
   audioTracks.upsertTrack(content.id, {
     lang,
     label: req.body.label !== undefined ? String(req.body.label).slice(0, 80) : undefined,

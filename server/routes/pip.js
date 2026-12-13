@@ -173,7 +173,10 @@ router.post('/', requireScope('full'), requireFleetWrite, (req, res) => {
     border_radius: borderRadius.val,
     close_button: b.close_button === true,
   };
-  if (b.title != null && b.title !== '') payload.title = String(b.title).slice(0, 200);
+  if (b.title != null && b.title !== '') {
+    if (require('../lib/api-errors').notTextField(b, ['title'])) return res.status(400).json({ error: 'title must be text', field: 'title' });
+    payload.title = String(b.title).slice(0, 200);
+  }
   if (b.title_color) payload.title_color = b.title_color;
   if (b.background_color) payload.background_color = b.background_color;
   // keyed: a graphic with its own transparency (the vision mixer's lower thirds). No backing box,

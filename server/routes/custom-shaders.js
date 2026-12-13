@@ -92,6 +92,8 @@ router.post('/', (req, res) => {
   if (!req.workspaceId) return res.status(403).json({ error: 'No workspace context.' });
   if (denyReadOnly(req, res)) return;
   const { source, name, licence_note } = req.body || {};
+  const badText = require('../lib/api-errors').notTextField(req.body, ['name', 'licence_note']);
+  if (badText) return res.status(400).json({ error: `${badText} must be text`, field: badText });
 
   const problem = validate(source);
   if (problem) return res.status(400).json({ error: problem });
