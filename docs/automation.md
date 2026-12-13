@@ -121,8 +121,8 @@ hook.
   its cancel is treated as a retry and stays off screens. A clear from the hook itself (a JSON
   all-clear, say) is not final, and the alert can be raised again.
 - **Not shown.** `Exercise`, `Test` and `System` messages never take a screen.
-- **Expiry.** With no `<expires>`, an alert ends after the minutes you set, 120 by default, counted from when the alert reaches the server (or its `<sent>` time, if that is later), so a delayed or retransmitted alert still shows. An alert whose own `<expires>` has already passed is not shown, and the reply says `already expired`.
-- **Start.** An alert shows as soon as it arrives, even when its `<sent>` is a little ahead of the server's clock (the sender's clock running fast). Only an `<effective>` later than `<sent>` is a schedule: the alert is stored, goes up on the screens at that time (checked every 15 seconds), and the reply says `scheduled to show from ...`.
+- **Expiry.** With no `<expires>`, an alert ends after the minutes you set, 120 by default, counted from when the alert reaches the server (or its `<sent>` or `<effective>` time, if that is later), so a delayed or retransmitted alert still shows and a scheduled one gets its full window. An alert whose own `<expires>` has already passed is not shown, and the reply says `already expired`.
+- **Start.** An alert shows as soon as it arrives, even when its `<sent>` is a little ahead of the server's clock (the sender's clock running fast). Only an `<effective>` later than `<sent>` is a schedule: the alert is stored, goes up on the screens at that time (checked every 15 seconds), and the reply says `scheduled to show from ...`. An alert whose `<expires>` is at or before its own `<effective>` ends before it starts: it is stored but never shown or counted as raised, and the reply says `expires before it takes effect (expires ..., effective ...) and is not shown`.
 
 **JSON.** The usual field names are found by themselves, at the top level or under `data`, `alert`,
 `message`, `notification`, `payload`, `event` or `incident`:

@@ -197,6 +197,14 @@ function isLive(a, now) {
   return end > now;
 }
 
+/** An <expires> at or before its own <effective>: isLive() is never true for it, at any time. */
+function neverShows(a) {
+  const start = startOf(a);
+  if (start === null || !a || !a.expires) return false;
+  const end = Date.parse(a.expires) / 1000;
+  return Number.isFinite(end) && end <= start;
+}
+
 /** Past its own end (expires, or 24 h after sent). Not-yet-effective is not expired. */
 function hasExpired(a, now) {
   const sent = Date.parse((a && a.sent) || '') / 1000;
@@ -238,7 +246,7 @@ function nextStart(db, feed, now = clock()) {
   let next = null;
   for (const r of rows) {
     let a; try { a = JSON.parse(r.data); } catch { continue; }
-    if (!a || a.status !== 'Actual' || a.msgType === 'Cancel' || hasExpired(a, now) || !matchesFilters(feed, a)) continue;
+    if (!a || a.status !== 'Actual' || a.msgType === 'Cancel' || hasExpired(a, now) || neverShows(a) || !matchesFilters(feed, a)) continue;
     const start = startOf(a);
     if (start !== null && start > now && (next === null || start < next)) next = start;
   }
@@ -433,6 +441,8 @@ function applyPush(db, feed, alerts, now = clock()) {
       // Already past its expiry on arrival: kept (a later Update can still reference it) but nothing is
       // on a screen, so it is not reported as raised.
       if (hasExpired(a, now)) continue;
+      // Ends before it starts (expires <= effective): it will never be on a screen either.
+      if (neverShows(a)) continue;
       if (!prior || prior.ended === ENDED_CLEARED || priorExpired) raised.push(key);
     }
     db.prepare('DELETE FROM cap_alerts WHERE feed_id = ? AND ended != 0 AND last_seen < ?').run(feed.id, now - 7 * 86400);
@@ -526,7 +536,7 @@ function _setIo(ref) { io = ref || null; }
 module.exports = {
   normaliseInput, validateScopes, setScopes, scopesOf, devicesInScope, inScope,
   ensureWidget, liveAlerts, applyPoll, applyPush, endPushed, fetchFeed, pollFeed, refresh, overrideFor, cardItem, describeError,
-  isLive, startOf, nextStart, matchesFilters, start, tick, severityOf, MIN_POLL, MAX_POLL, DEFAULT_POLL,
+  isLive, startOf, neverShows, nextStart, matchesFilters, start, tick, severityOf, MIN_POLL, MAX_POLL, DEFAULT_POLL,
   now: () => clock(),
   _setClock, _reset, _setFetcher, _setIo,
 };
