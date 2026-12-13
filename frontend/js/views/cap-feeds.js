@@ -3,6 +3,7 @@ import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { confirmDialog } from '../components/library/dialog.js';
+import { dismissable } from '../components/transient-overlay.js';
 
 /*
  * Emergency feeds — public CAP alert feeds (server: lib/cap/feeds.js, routes/cap-feeds.js).
@@ -198,6 +199,7 @@ function openForm(app, feed) {
   document.body.appendChild(overlay);
   const $ = (id) => overlay.querySelector('#' + id);
   const close = () => overlay.remove();
+  dismissable(overlay, close);
 
   function paintValue() {
     const kind = $('cfKind').value;

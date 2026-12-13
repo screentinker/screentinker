@@ -1249,7 +1249,8 @@ async function loadDevice(deviceId, activeTab = null) {
         </div>
         <div class="device-header-actions">
           <button class="btn btn-secondary btn-sm" id="devicePreviewBtn">${t('device.preview_btn')}</button>
-          <button class="btn btn-secondary btn-sm" id="renameBtn">${t('device.rename')}</button>
+          ${/* A view-only member sees none of the header's write actions (the server refuses each). */ ''}
+          ${canEditWorkspace() ? `<button class="btn btn-secondary btn-sm" id="renameBtn">${t('device.rename')}</button>` : ''}
           ${can('remote.screenshot') && previewMode !== 'off' ? `
           <button class="btn btn-secondary btn-sm" id="screenshotBtn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1258,7 +1259,7 @@ async function loadDevice(deviceId, activeTab = null) {
             </svg>
             ${t('device.screenshot_btn')}
           </button>` : ''}
-          ${talkAvailable && can('remote.talk') ? `
+          ${talkAvailable && can('remote.talk') && canEditWorkspace() ? `
           <button data-advanced-ui class="btn btn-secondary btn-sm" id="startTalkBtn">🎙️ ${t('device.talk.start')}</button>
           ${can('remote.talk') ? `<button data-advanced-ui class="btn btn-secondary btn-sm" id="start2wayBtn">🎙️ ${t('device.talk.two_way')}</button>` : ''}
           <button class="btn btn-danger btn-sm" id="stopTalkBtn" style="display:none">${t('device.talk.stop')}</button>
@@ -1271,9 +1272,10 @@ async function loadDevice(deviceId, activeTab = null) {
           ${/* #980: not data-advanced-ui, because the Manager app (Simple view) opens this page from an
                 Identify QR to fix remounted panels. Editors only; the server checks again. */ ''}
           ${canEditWorkspace() && !device.mirror_of ? `<button class="btn btn-secondary btn-sm" id="configCopyBtn">${t('config_copy.button')}</button>` : ''}
+          ${canEditWorkspace() ? `
           <button data-advanced-ui class="btn btn-secondary btn-sm" id="moveDeviceBtn">${t('move.button')}</button>
           <button data-advanced-ui class="btn btn-secondary btn-sm" id="blockDeviceBtn">${esc(device.blocked ? t('device.block.unblock') : t('device.block.block'))}</button>
-          <button class="btn btn-danger btn-sm" id="deleteDeviceBtn">${t('device.remove')}</button>
+          <button class="btn btn-danger btn-sm" id="deleteDeviceBtn">${t('device.remove')}</button>` : ''}
         </div>
       </div>
 
@@ -1283,7 +1285,7 @@ async function loadDevice(deviceId, activeTab = null) {
         /* system.kiosk opens the row too: COMMAND_CAPABILITY accepts it for lock_now / power_menu,
            and it is how a Linux player that runs its own kiosk session gets these controls without
            claiming to be an Android device owner. Each button is gated on what it sends. */
-        (device.tier === 2 || can('system.device_owner') || can('system.kiosk')) ? `
+        (device.tier === 2 || can('system.device_owner') || can('system.kiosk')) && canEditWorkspace() ? `
       <div data-advanced-ui style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 0 4px" title="${isNativeDevice(device) ? t('device.tier2.tip_linux') : t('device.tier2.tip')}">
         <span style="font-size:12px;color:var(--text-muted)">${isNativeDevice(device) ? t('device.tier2.label_linux') : t('device.tier2.label')}</span>
         ${(device.tier === 2 || can('system.reboot')) ? `

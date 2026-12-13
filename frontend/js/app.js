@@ -129,6 +129,7 @@ function renderRemoteOrgBanner() {
 import { showToast } from './components/toast.js';
 import { api, meshCapability, setErrorTranslator } from './api.js';
 import { esc } from './utils.js';
+import { closeTransientOverlays } from './components/transient-overlay.js';
 import { emailChangeToast } from './components/email-change.js';
 
 // Head office (corporate) refusals arrive with a code; show them in the viewer's language.
@@ -536,6 +537,8 @@ function enableHelpTips() {
 function route() {
   // Cleanup previous view
   if (currentView && currentView.cleanup) currentView.cleanup();
+  // A dialog left open by the previous page (Back, a hash link) must not cover the next one.
+  closeTransientOverlays();
 
   let hash = window.location.hash || '#/';
   // #1153: the view-only banner belongs to one page; the branches below that show a page put it back.

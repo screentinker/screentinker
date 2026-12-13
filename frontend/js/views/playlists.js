@@ -5,6 +5,7 @@ import { esc, hydrateAuthImages, canWrite, readOnlyNote } from '../utils.js';
 import { openContentPicker } from '../components/content-picker.js';
 import { t, tn } from '../i18n.js';
 import { confirmDialog, promptDialog } from '../components/library/dialog.js';
+import { dismissable } from '../components/transient-overlay.js';
 import { frameDeviceOutput, displayAspectRatio } from '../lib/device-frame.js';
 import { renderApprovalBar, approvalSettings } from '../components/approval-actions.js';
 import { openSmartRulesModal, rulesSummary, loadFolders, DEFAULT_RULES, onThisDayNotes, memoryLabel } from '../components/smart-rules.js';
@@ -111,6 +112,9 @@ let currentPlaylistItems = [];
  * 'fill' is a store's content for one local slot: limits, meters, no nesting / repeat / order.
  */
 let corpEditor = null;
+// A workspace viewer, or a non-admin on an admin-only playlist (#714): the item rows render without
+// the controls the server would refuse (set by renderDetailContent before the rows are drawn).
+let itemsReadOnly = false;
 let selectedItemIds = new Set();
 let selectAnchorId = null;
 const CLIP_KEY = 'st.playlistClipboard';
@@ -334,6 +338,7 @@ function showCreateModal(prefill = {}) {
     </div>
   `;
   document.body.appendChild(modal);
+  dismissable(modal, () => modal.remove());
 
   const nameInput = document.getElementById('newPlaylistName');
   // Back from the rules step (Cancel there) the operator's typing is restored, not thrown away.
@@ -586,6 +591,7 @@ function renderDetailContent(container, playlist) {
   // hides the controls that would answer 403 (same approach as the workspace read-only member below).
   const adminCanLock = canWrite('admin');
   const lockedForMe = !!playlist.admin_locked && !adminCanLock;
+  itemsReadOnly = !canWrite() || lockedForMe;
   const prev = corpEditor && corpEditor.playlistId === playlist.id ? corpEditor : null;
   corpEditor = corpMode ? { ...(prev || {}), mode: corpMode, playlistId: playlist.id, slots: (prev && prev.slots) || new Map() } : null;
 
@@ -645,7 +651,7 @@ function renderDetailContent(container, playlist) {
     
     <!-- #319: reordering was one-step-at-a-time only. A playlist of 160 photos spanning several
          screens made "put these in filename order" a manual, error-prone job. -->
-    <div id="playlistSortBar" style="display:none;align-items:center;gap:8px;margin-bottom:10px">
+    <div id="playlistSortBar" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
       <span style="font-size:13px;color:var(--text-muted)">${t('playlist.sort_label')}</span>
       <select id="playlistSort" class="input" style="width:auto;background:var(--bg-input)">
         <option value="">${t('playlist.sort.manual')}</option>
@@ -738,7 +744,7 @@ function renderDetailContent(container, playlist) {
   // without the buttons the server would refuse. (adminLockBtn stays: it is only rendered for admins.)
   if (!canWrite() || lockedForMe) ['publishBtn', 'discardDraftBtn', 'deletePlaylistBtn', 'editRulesBtn', 'addLayoutItemBtn', 'addSlotBtn', 'addHoldBtn', 'addItemBtn'].forEach((id) => { const el = document.getElementById(id); if (el) el.hidden = true; });
   // #714: rename/description are inline edits; don't offer them on a playlist this user can't change.
-  if (!lockedForMe) {
+  if (!itemsReadOnly) {
     document.getElementById('playlistTitle').addEventListener('click', () => inlineEdit(playlist, 'name'));
     document.getElementById('playlistDesc').addEventListener('click', () => inlineEdit(playlist, 'description'));
   } else {
@@ -1555,7 +1561,7 @@ function renderItems(items) {
   const sortBar = document.getElementById('playlistSortBar');
   // Head office's playlist, for someone who can't change it: no sort/order/selection tools (§7.9).
   const corpReadOnly = corpIsReadOnly();
-  if (sortBar) sortBar.style.display = items.length && !corpReadOnly ? 'flex' : 'none';
+  if (sortBar) sortBar.style.display = items.length && !corpReadOnly && !itemsReadOnly ? 'flex' : 'none';
   paintSelectBar();
 
   if (!items.length) {
@@ -1660,6 +1666,7 @@ function renderItems(items) {
   bindSelection(itemsEl, items);
   bindSlotRows(itemsEl);
   if (corpReadOnly) lockCorporateRows(itemsEl);
+  if (itemsReadOnly) lockReadOnlyRows(itemsEl);
 
   // Duration saves once the clicking stops, and does not rebuild the page. Each spinner click fires
   // input/change, and saving + re-rendering on every one cost a request, a revision and a full
@@ -1819,15 +1826,16 @@ function renderItems(items) {
   // #105 duplicate: server copies the row + its schedule blocks, appended at the end.
   itemsEl.querySelectorAll('.item-duplicate').forEach(btn => {
     btn.addEventListener('click', async (e) => {
-      const itemId = e.currentTarget.dataset.itemId;
+      const itemId = btn.dataset.itemId;
       try {
-        e.currentTarget.disabled = true;
+        btn.disabled = true;
         await api.duplicatePlaylistItem(currentPlaylistId, itemId);
         const playlist = await api.getPlaylist(currentPlaylistId);
         renderItems(playlist.items || []);
         refreshAfterMutation();
         showToast(t('playlist.toast.item_duplicated'));
       } catch (err) {
+        btn.disabled = false;
         showToast(err.message, 'error');
       }
     });
@@ -1928,6 +1936,22 @@ function bindSlotRows(itemsEl) {
  */
 function corpIsReadOnly() {
   return !!(corpEditor && corpEditor.mode === 'corporate' && corpEditor.canAuthor !== true);
+}
+
+/**
+ * A member who cannot change this playlist (workspace viewer, or #714 admin-only for a non-admin):
+ * the rows keep what they show but lose every control the server would refuse. Buttons and the
+ * selection ticks are hidden, inputs and selects are disabled, and nothing can be dragged. The slot
+ * preview is the one read-only button and stays.
+ */
+function lockReadOnlyRows(itemsEl) {
+  itemsEl.querySelectorAll('.playlist-item').forEach((row) => {
+    row.draggable = false;
+    row.style.cursor = 'default';
+    row.querySelectorAll('button').forEach((b) => { if (!b.classList.contains('slot-preview')) b.hidden = true; });
+    row.querySelectorAll('.item-select').forEach((cb) => { cb.hidden = true; });
+    row.querySelectorAll('input, select').forEach((el) => { el.disabled = true; });
+  });
 }
 
 /**
@@ -2261,7 +2285,10 @@ async function showAddHoldModal(playlistId, trigger) {
       d.root.querySelector('#holdSeconds').focus();
       return;
     }
-    e.currentTarget.disabled = true;
+    // e.currentTarget is null once the event has finished dispatching (after the first await), so
+    // keep the button itself for the failure path below.
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const page = await api.getLibraryPage({ type: 'hold', limit: 100 });
       const rows = Array.isArray(page) ? page : (page.items || []);
@@ -2275,7 +2302,7 @@ async function showAddHoldModal(playlistId, trigger) {
       document.getElementById('addHoldBtn')?.focus();
     } catch (err) {
       d.root.querySelector('[data-err]').textContent = err.message;
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
     }
   });
 }

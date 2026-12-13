@@ -995,7 +995,7 @@ function renderEditor(container) {
            provider configured; then "Generate background" follows whichever path is picked here. -->
       <div id="aiHostedRow" style="display:none;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"></div>
     </div>
-    <div style="display:grid;grid-template-columns:42px minmax(0,1fr) 290px;gap:12px;align-items:start">
+    <div class="sd-editor-grid" style="display:grid;grid-template-columns:42px minmax(0,1fr) 290px;gap:12px;align-items:start">
       <div class="settings-section" id="tools" style="padding:7px;display:flex;flex-direction:column;gap:5px"></div>
       <div class="settings-section" style="padding:12px">
         <!-- aspect-ratio here is only the pre-load default: it is re-set from the deck on every

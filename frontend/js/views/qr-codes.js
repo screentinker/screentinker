@@ -4,6 +4,7 @@ import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { isPrivateHost } from '../components/private-host.js';
 import { confirmDialog } from '../components/library/dialog.js';
+import { dismissable } from '../components/transient-overlay.js';
 
 /*
  * QR codes — tracked short links (server: lib/qr-links.js). The short address is this dashboard's
@@ -96,6 +97,7 @@ function openForm(app, l) {
       <button class="btn btn-primary" id="qrSave">${esc(t('common.save'))}</button></div></div>`;
   document.body.appendChild(overlay);
   const $ = (id) => overlay.querySelector('#' + id);
+  dismissable(overlay, () => overlay.remove());
   $('qrCancel').addEventListener('click', () => overlay.remove());
   $('qrSave').addEventListener('click', async () => {
     const body = { name: $('qrName').value.trim(), target_url: $('qrTarget').value.trim() };

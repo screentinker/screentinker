@@ -8,6 +8,7 @@ import { esc, livenessBadge, isPlatformAdmin, screenshotUrl, compareVersions, ca
 import { mountWallLive } from '../components/wall-live.js';
 import { t, tn } from '../i18n.js';
 import { confirmDialog, promptDialog } from '../components/library/dialog.js';
+import { dismissable } from '../components/transient-overlay.js';
 import * as gettingStarted from '../components/getting-started.js';
 import { healthWarningText, healthIcon, markedWarnings, worstLevel } from '../components/device-health.js';
 import * as whatsNew from '../components/whats-new.js';
@@ -759,7 +760,9 @@ export function render(container) {
     // 3.0: Simple view adds a screen with the same step-by-step guide as the first one (open the
     // player, connect, choose what it shows). Advanced view keeps this dialog and its options.
     if (isSimpleMode()) { window.location.hash = '#/add-screen'; return; }
-    document.getElementById('addDeviceModal').style.display = 'flex';
+    const addModal = document.getElementById('addDeviceModal');
+    addModal.style.display = 'flex';
+    dismissable(addModal, () => { addModal.style.display = 'none'; });
     resetAddDeviceDialog();   // #313: a previous create must not leave the dialog on its result panel
     document.getElementById('pairingCodeInput').value = '';
     document.getElementById('deviceNameInput').value = '';

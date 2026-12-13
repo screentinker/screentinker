@@ -207,8 +207,8 @@ async function renderEditor(container, layoutId, wallId = null) {
       <button class="btn btn-secondary btn-sm" id="variantRemoveBtn" style="display:none;color:var(--danger)">${esc(t('layoutvar.remove'))}</button>
       <span id="variantHint" style="font-size:12px;color:var(--text-muted)"></span>
     </div>`}
-    <div style="display:flex;gap:20px">
-      <div style="flex:1">
+    <div class="editor-split" style="display:flex;gap:20px">
+      <div style="flex:1;min-width:0">
         <div id="canvasWrap" style="position:relative;background:var(--bg-primary);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden">
           <!-- Canvas mirrors THIS layout's shape, not a fixed 16:9. It was hardcoded to 56.25%
                (the padding-ratio trick for 16:9), so authoring a portrait layout meant dragging
@@ -217,7 +217,7 @@ async function renderEditor(container, layoutId, wallId = null) {
           </div>
         </div>
       </div>
-      <div style="width:280px">
+      <div class="editor-side" style="width:280px">
         <h3 style="font-size:14px;margin-bottom:12px">${t('layout.zones')}</h3>
         <div id="zoneList"></div>
         <div id="zoneProperties" style="margin-top:16px;display:none">

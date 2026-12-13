@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { showToast } from './toast.js';
 import { esc } from '../utils.js';
 import { confirmDialog } from './library/dialog.js';
+import { dismissable } from './transient-overlay.js';
 
 /*
  * Member groups that hide dashboard pages (server lib/page-access.js, routes/member-groups.js,
@@ -207,6 +208,7 @@ function openEditor(data, group, onSaved) {
     </div>`;
   document.body.appendChild(overlay);
   const close = () => { try { overlay.remove(); } catch { /* gone */ } };
+  dismissable(overlay, close);
   overlay.querySelectorAll('[data-mg-close]').forEach((b) => b.addEventListener('click', close));
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   const membersBox = overlay.querySelector('#mgMembers');
