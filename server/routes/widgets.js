@@ -996,6 +996,7 @@ function renderWidgetHtml(type, config, opts = {}) {
       timezone: opts.timezone,
       clockTimezone: opts.clockTimezone,
       language: opts.language,   // interactive slides: the Back bar in the screen's language
+      homeIdle: opts.homeIdle,   // QA devices-2: a linked page keeps its home slide's idle time
     });
     default: {
       const plugin = pluginRegistry.getWidget(type);
@@ -1376,6 +1377,8 @@ router.get('/:id/render', (req, res) => {
     clockTimezone: place && place.timezone && place.timezoneKnown ? place.timezone : null,
     // Interactive slides: the screen's language (Screen language setting), first of its languages.
     language: widget.widget_type === 'slide' ? screenLang(req.query.device, widget.workspace_id) : null,
+    // ...and a page opened from one keeps the home slide's idle time (QA devices-2, lib/slide-tap.js homeIdle).
+    homeIdle: widget.widget_type === 'slide' ? require('../lib/slide-tap').homeIdle(req.query) : null,
   }));
 });
 

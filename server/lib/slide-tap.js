@@ -68,6 +68,19 @@ function normalizeInteractive(src) {
   return { idle_sec: Number.isFinite(n) ? Math.min(IDLE_MAX, Math.max(IDLE_MIN, n)) : IDLE_DEFAULT };
 }
 
+/*
+ * QA devices-2: the idle time of the slide a visitor started on, carried to the pages it opens as
+ * st_idle next to st_home, so a linked page with no Interactive setting of its own still goes home
+ * (a layout zone, or any player that does not hold the slide, has nothing else that moves it).
+ * Clamped like normalizeInteractive; null without a home or an idle time.
+ */
+function homeIdle(query) {
+  if (!query || typeof query !== 'object') return null;
+  const home = query.st_home, idle = query.st_idle;
+  if (typeof home !== 'string' || !WIDGET_ID.test(home) || typeof idle !== 'string' || !/^\d{1,6}$/.test(idle)) return null;
+  return normalizeInteractive({ idle_sec: Number(idle) }).idle_sec;
+}
+
 /** Publish's slide id -> widget id map, kept to valid pairs. */
 function normalizeLinks(src) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
@@ -100,16 +113,20 @@ function tapHosts(elements) {
  * The page side. ES5 on purpose: old Tizen and webOS engines render slides. One listener on the
  * document; an element carries data-st-tap ('url' | 'slide' | 'back') and data-st-to (the address,
  * or the other slide's widget id). Moving between slides keeps the page's query (device, rev) and
- * carries st_home, the slide the visitor started on, so Back and the idle return know where home is.
+ * carries st_home, the slide the visitor started on, so Back and the idle return know where home is,
+ * and st_idle, home's idle time, so a page without its own keeps it (QA devices-2; the server also
+ * renders it into data-st-idle, homeIdle above).
  * The idle return here is for players that do not hold the slide; one that does (the interactive
  * webpage mode) also returns on its own, to the same address.
  */
 const TAP_SCRIPT = `<script>
 (function(){
-  var b=document.body, idle=Number(b.getAttribute('data-st-idle'))||0, timer=null, overlay=null;
+  var b=document.body, timer=null, overlay=null;
   function q(){ var s=location.search.replace(/^\\?/,''), o={}; if(!s) return o; s.split('&').forEach(function(p){ var i=p.indexOf('='); if(i>0) o[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1)); }); return o; }
   var params=q(), self=(location.pathname.match(/\\/api\\/widgets\\/([^\\/]+)\\/render/)||[])[1]||'', home=params.st_home||self;
-  function slideUrl(id){ var p=q(); delete p.rev; if(id===home) delete p.st_home; else p.st_home=home; var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
+  var own=Number(b.getAttribute('data-st-idle'))||0, carried=Number(params.st_idle)||0;
+  var homeIdle=params.st_home?(carried>0?Math.min(3600,Math.max(15,Math.round(carried))):0):own, idle=own||homeIdle;
+  function slideUrl(id){ var p=q(); delete p.rev; if(id===home){ delete p.st_home; delete p.st_idle; } else { p.st_home=home; if(homeIdle>0) p.st_idle=String(homeIdle); else delete p.st_idle; } var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
   function goHome(){ if(home&&home!==self) location.replace(slideUrl(home)); else closeOverlay(); } // security-ok(url-sink): slideUrl is the fixed path /api/widgets/ plus encodeURIComponent of an id
   function arm(){ if(timer) clearTimeout(timer); if(idle>0&&(home!==self||overlay)) timer=setTimeout(goHome, idle*1000); }
   function closeOverlay(){ if(overlay&&overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay=null; arm(); }
@@ -186,5 +203,5 @@ const TAP_SCRIPT = `<script>
 
 module.exports = {
   ACTIONS, IDLE_DEFAULT, IDLE_MIN, IDLE_MAX, SLIDE_ID,
-  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
+  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, homeIdle, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
 };

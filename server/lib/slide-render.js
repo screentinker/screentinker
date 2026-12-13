@@ -1584,7 +1584,12 @@ function renderSlideHtml(rawConfig, opts = {}) {
   const visConds = slide.elements.map((e) => e.visibleWhen || null);
   const hasVis = visConds.some(Boolean);
   // Interactive slides: the tap script only on a slide with a tap action or that waits for people.
-  const hasTap = !!slide.interactive || slide.elements.some((e) => e.tap);
+  // QA devices-2: a page opened from an interactive slide (the /render route's st_home + st_idle,
+  // slideTap.homeIdle) keeps the home slide's idle time when it has none of its own, so it still
+  // goes home, and gets the tap script for that even with no taps of its own.
+  const carriedIdle = Number.isInteger(opts.homeIdle) && opts.homeIdle > 0 ? opts.homeIdle : 0;
+  const interactive = slide.interactive || (carriedIdle ? { idle_sec: carriedIdle } : null);
+  const hasTap = !!interactive || slide.elements.some((e) => e.tap);
   const screenTz = typeof opts.timezone === 'string' && opts.timezone.length <= 64 && TZ_RE.test(opts.timezone)
     ? opts.timezone : '';
   const visTz = hasVis ? screenTz : '';
@@ -1991,9 +1996,9 @@ function renderSlideHtml(rawConfig, opts = {}) {
   // Only a slide with something to hold: an entrance, an exit or a clip, and still in the head, so
   // it sees every clip the parser adds. Every other slide renders byte for byte as before.
   bgVideoUrl || slide.elements.some((e) => e.motion || e.exit || e.kind === 'video') ? HOLD_SCRIPT : ''}</head>
-<body${hasTap && slide.interactive
+<body${hasTap && interactive
     // security-ok(server-html-interp): a whole number of seconds from slide-tap.normalizeInteractive
-    ? ` data-st-idle="${Number(slide.interactive.idle_sec) || 0}"` : ''}${hasTap && opts.language
+    ? ` data-st-idle="${Number(interactive.idle_sec) || 0}"` : ''}${hasTap && opts.language
     // security-ok(server-html-interp): one of slide-tap.BACK_LABELS' fixed words, escapeHtml'd
     ? ` data-st-back="${escapeHtml(slideTap.backLabel(opts.language))}"` : ''}><div class="stage"${hasVis
     // security-ok(server-html-interp): a zone matched by TZ_RE and a JSON object of data values, both escapeHtml'd into attributes; the page only compares them

@@ -53,7 +53,9 @@ return still takes a visitor home. For a slide that must wait, use a touch scree
 so under Interactive.
 
 Not interactive: a slide in a layout zone, on a video wall, or in a synced group (the same limits as
-interactive web pages). A translated slide (Screen language) keeps all its taps; "Show another slide"
+interactive web pages). Its taps still work there, and a page opened from it goes back to the
+slide the visitor started on after that slide's idle time, even when the page has no Interactive
+setting of its own (the idle time travels with the visitor as `st_idle`). A translated slide (Screen language) keeps all its taps; "Show another slide"
 goes to the translated slide in the same language. A translation approved before this worked has no
 such links: approve it again.
 
