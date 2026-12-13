@@ -974,3 +974,45 @@ test('regression-5: the kiosk clock and the headlines widget use the screen lang
   assert.equal(pick({ language: '', languages: ['ja'] }), 'ja');
   assert.equal(pick(undefined), 'en');
 });
+
+/* ============ a 24-hour clock is zero-padded on old engines too ============ */
+
+/*
+ * QA pass 3 (players-6): Chrome 53 (the Android 7 WebView) ignores hour:'2-digit' when hour12 is
+ * false, so a 24-hour slide clock read '5:04' there and '05:04' everywhere else. The stand-in Intl
+ * below formats as that engine does (hour not padded, no formatToParts); the live script must pad it.
+ */
+function clockOnOldEngine(html, now) {
+  const vm = require('node:vm');
+  const attrs = {};
+  const tag = /<div class="e t live"([^>]*)>/.exec(html);
+  for (const m of tag[1].matchAll(/(data-[a-z]+)="([^"]*)"/g)) attrs[m[1]] = m[2];
+  const el = { textContent: '', getAttribute: (n) => (Object.prototype.hasOwnProperty.call(attrs, n) ? attrs[n] : null) };
+  function DateTimeFormat(l, o) {
+    const real = new Intl.DateTimeFormat(l, o);
+    return {
+      format: (d) => (o && o.hour12 === false || (o && o.hourCycle === 'h23') ? real.format(d).replace(/^0(?=[0-9])/, '') : real.format(d)),
+      resolvedOptions: () => ({ ...real.resolvedOptions(), hourCycle: undefined }),
+    };
+  }
+  DateTimeFormat.supportedLocalesOf = (x) => Intl.DateTimeFormat.supportedLocalesOf(x);
+  const body = R.LIVE_SCRIPT.replace(/^<script>/, '').replace(/<\/script>$/, '');
+  const FakeDate = class extends Date { static now() { return now; } };
+  vm.runInNewContext(body, {
+    document: { querySelectorAll: () => [el], querySelector: () => null },
+    navigator: { language: 'en-US' }, setInterval: () => 0,
+    Date: FakeDate, Intl: { DateTimeFormat }, Math, String, Object, parseInt, isFinite,
+  });
+  return el.textContent;
+}
+
+test('a 24-hour slide clock pads its hour on an engine whose Intl does not (Chrome 53)', () => {
+  const at = Date.UTC(2027, 0, 1, 5, 4, 9);
+  const c = (extra) => render([{ kind: 'clock', tz: 'UTC', ...extra }]);
+  assert.equal(clockOnOldEngine(c({ clock_format: '24', locale: 'ja-JP' }), at), '05:04');
+  assert.equal(clockOnOldEngine(c({ clock_format: '24s', locale: 'de-DE' }), at), '05:04:09');
+  assert.equal(clockOnOldEngine(c({ clock_format: '24', locale: 'en-GB' }), Date.UTC(2027, 0, 1, 15, 4)), '15:04', 'two digits stay as they are');
+  // 12-hour is left exactly as the engine formats it.
+  assert.equal(clockOnOldEngine(c({ clock_format: '12', locale: 'en-US' }), at),
+    new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'UTC' }).format(new Date(at)));
+});
