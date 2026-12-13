@@ -24,6 +24,9 @@ server/certs/cert.pem
 server/certs/license_private.pem
 server/certs/.jwt_secret
 server/certs/.license_key
+# Belt and braces: state built from an unset DATA_DIR (the string "undefined"). config.js now refuses
+# that value; test/no-stray-undefined-dir.test.js fails if a test run leaves this folder behind.
+server/undefined/
 
 # Android
 android/.gradle/

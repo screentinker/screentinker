@@ -5,6 +5,20 @@ const path = require('path');
 // DATA_DIR - or the individual *_PATH / *_DIR vars - to relocate state onto a
 // mounted volume (used by the Docker image). UNSET resolves to exactly the legacy
 // paths: server/db/remote_display.db, server/uploads/, server/certs/.
+//
+// A location variable holding the STRING "undefined" or "null" is a JS value that was never set,
+// written into process.env (which turns every value into a string: `process.env.DATA_DIR = prev`
+// with prev undefined). Taken as a path it is relative, so state landed in ./undefined/, and a test
+// once wrote a JWT secret into the source tree that way (server/undefined/certs/.jwt_secret). No
+// real install names its data folder that, so it is refused here rather than built into a path.
+const LOCATION_VARS = ['DATA_DIR', 'DB_PATH', 'UPLOADS_DIR', 'CERTS_DIR', 'AI_JOBS_DIR', 'PLAYER_DIST_DIR',
+  'BUNDLED_PLUGINS_DIR', 'PLUGINS_DIR', 'PLUGIN_INBOX_DIR', 'PLUGIN_DATA_DIR', 'SSL_CERT', 'SSL_KEY'];
+for (const name of LOCATION_VARS) {
+  const v = process.env[name];
+  if (v === 'undefined' || v === 'null') {
+    throw new Error(`[config] ${name} is the string "${v}", a value that was never set. Unset ${name} (delete process.env.${name}) or give it a real path.`);
+  }
+}
 const DATA_DIR = process.env.DATA_DIR || __dirname;
 
 /*

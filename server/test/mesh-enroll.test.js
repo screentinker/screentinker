@@ -444,7 +444,8 @@ test('⚠️ the hand-built mesh_edges matches the real schema', () => {
     const { db: realDb } = require('../db/database');
     real = realDb.prepare('PRAGMA table_info(mesh_edges)').all().map((c) => c.name).sort();
   } finally {
-    process.env.DATA_DIR = prev;
+    // `process.env.X = undefined` stores the string "undefined" (config refuses it), so unset it.
+    if (prev === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = prev;
     for (const k of Object.keys(require.cache)) {
       if (k.includes('/db/database') || k.endsWith('/server/config.js')) delete require.cache[k];
     }
