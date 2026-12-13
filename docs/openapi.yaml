@@ -757,6 +757,11 @@ components:
         status:
           type: string
           description: online, offline, or provisioning for an unclaimed screen.
+        waiting_for_player:
+          type: boolean
+          description: >-
+            List only. True for a screen a workspace import created that no player has taken yet. Pair a
+            player into it with POST /provision/pair and `replaces_device_id`.
         workspace_id:
           type:
             - string
@@ -6402,8 +6407,8 @@ paths:
         (MP4, WebM/MKV, Ogg, AVI, MOV), audio (MP3, M4A, Ogg, WAV, FLAC) and HTML bundles (a .zip or .wgt
         containing an index.html). The type is decided from the file's bytes, not its name or Content-Type;
         anything the server does not recognise is refused. Maximum size per file is MAX_FILE_SIZE (default 500
-        MB). The whole batch is checked before any of it is added: one unsupported file refuses the request
-        and nothing is created. One file answers the created item; more than one answers an array. For large
+        MB). The whole batch is checked before any of it is added: one unsupported file or refused HTML
+        bundle refuses the request and nothing is created. One file answers the created item; more than one answers an array. For large
         files prefer the resumable upload (POST /content/uploads). Rate limited per client IP and path:
         RATE_LIMIT_CONTENT write operations a minute (default 30, 0 turns it off); over the limit answers 429
         with Retry-After.
@@ -6444,7 +6449,8 @@ paths:
           description: >-
             No file, more than 60 files, a file over the size limit, an unsupported type (nothing in the
             upload was added), an HTML bundle the validator refuses (the error names why: compression ratio,
-            unsafe path, size, no entry point), or a folder_id outside this workspace.
+            unsafe path, size, no entry point, and which file; nothing in the upload was added), or a
+            folder_id outside this workspace.
           content:
             application/json:
               schema:
@@ -7322,8 +7328,10 @@ paths:
         '403':
           description: >-
             Read-only access (workspace viewer), a shared platform template (needs a platform admin, which a
-            token never is), or a head office refusal (code CORPORATE_TOKEN: media a corporate playlist plays
-            cannot be changed with an API token).
+            token never is), a head office refusal (code CORPORATE_TOKEN: media a corporate playlist plays
+            cannot be changed with an API token), or a new file whose size difference does not fit the
+            storage allowance (code STORAGE_LIMIT, with needed_bytes and available_bytes; the item is
+            unchanged). A file no larger than the old one is always accepted.
           content:
             application/json:
               schema:
@@ -15818,7 +15826,12 @@ paths:
         does not count as a failure). Counts against the plan's device limit. On hosted ScreenTinker (not
         self-hosted), a screen already used by another account's unpaid free trial is refused (403
         TRIAL_SCREEN_USED). Saved settings of the same hardware in this workspace are restored, and the screen
-        joins matching dynamic groups. The response includes the new `settings_pin`. Requires scope: full.
+        joins matching dynamic groups. The response includes the new `settings_pin`. With
+        `replaces_device_id`, the new screen takes the place of a screen a workspace import created
+        (`waiting_for_player` in GET /devices): that screen's name, tags, playlist, layout, video wall
+        position, groups, schedules and triggers move onto the new screen in the same transaction, the
+        waiting screen is deleted, and the response carries `replaced_device_id`; saved settings are not
+        restored then. Requires scope: full.
       x-required-scope: full
       requestBody:
         required: true
@@ -15842,11 +15855,17 @@ paths:
                   description: >-
                     Optional IANA zone. A native player still on its image's default zone is sent this zone
                     after pairing.
+                replaces_device_id:
+                  type: string
+                  description: >-
+                    Optional. The id of a screen in this workspace that is waiting for a player (an imported
+                    screen). Its configuration moves onto the screen being paired. The new player keeps its
+                    own id. A `name` sent too wins over the waiting screen's.
       responses:
         '200':
           description: >-
             The paired device row (trigger secret, local API secret, enrolment key and clear-all token
-            withheld from tokens).
+            withheld from tokens), with `replaced_device_id` when it took the place of a waiting screen.
           content:
             application/json:
               schema:
@@ -15873,7 +15892,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No device found with that pairing code (counts toward the lockout).
+          description: >-
+            No device found with that pairing code (counts toward the lockout), or `replaces_device_id` is
+            not a screen in this workspace (code NOT_WAITING; checked first, no guess counted).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            `replaces_device_id` names a screen that already has a player (code NOT_WAITING), or moving its
+            configuration was refused (for example CONFIG_COPY_WALL_GROUPS); nothing was paired.
           content:
             application/json:
               schema:
@@ -16956,7 +16985,8 @@ paths:
                   example: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR
                   description: >-
                     RRULE subset: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL (1 to 999), BYDAY (SU..SA). Null = a
-                    one-off. Any other FREQ, key or value is a 400 with `field` "recurrence".
+                    one-off. Any other FREQ, key or value is a 400 with `field` "recurrence", including
+                    COUNT, UNTIL and WKST: end a series with recurrence_end.
                 recurrence_end:
                   type:
                     - string
@@ -17097,7 +17127,8 @@ paths:
                   example: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR
                   description: >-
                     RRULE subset: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL (1 to 999), BYDAY (SU..SA). Null = a
-                    one-off. Any other FREQ, key or value is a 400 with `field` "recurrence".
+                    one-off. Any other FREQ, key or value is a 400 with `field` "recurrence", including
+                    COUNT, UNTIL and WKST: end a series with recurrence_end.
                 recurrence_end:
                   type:
                     - string

@@ -212,6 +212,13 @@ for a procurement pack.
 | `fonts/<font id>/…` | Uploaded fonts. |
 | `workspaces/<id>/export.json` | Each workspace in the format **Settings → Import data** reads. To restore one workspace, zip its `export.json` together with `files/`. |
 
+A workspace restored with **Settings → Import data** brings its screens back as screens **waiting for a
+player**: their name, tags, playlist, video wall position, groups and schedules are there, but no player
+is attached (tokens never leave a server). Start a player, then in **Screens** choose **Add screen**,
+type the code the player shows and pick the screen under **Takes the place of** (or use **Pair a
+player** on the waiting screen's card). Everything the waiting screen held moves onto the new player,
+which keeps its own identity. The API is `POST /api/provision/pair` with `replaces_device_id`.
+
 Categories: organization, members, content, playlists, schedules, layouts, signs, widgets, data
 sources, devices, alerts, automation, integrations, settings, history, proof of play, audit and
 outbound.

@@ -34,6 +34,7 @@ from . import capabilities
 from .config import Config
 from .logic import screen_share
 from .logic import identify
+from .logic import display_name
 from .logic.kiosk import SessionQueue
 from .logic.offline_play_queue import OfflinePlayQueue, make_play, new_id
 from .net import device_http, onvif_relay
@@ -552,7 +553,7 @@ class App:
         if self.link.connected:
             self._offline_open = None
             p = {"device_id": self.config.device_id, "event": event, "content_id": cid or None,
-                 "content_name": item.filename}
+                 "content_name": display_name.item_name(item)}
             if event == "play_start":
                 p["duration_sec"] = item.duration_sec if item.duration_sec > 0 else None
             else:
@@ -563,7 +564,7 @@ class App:
         # is DISCARDED — a fabricated start time in a customer report is worse than a missing row.
         now = int(time.time())
         if event == "play_start":
-            self._offline_open = (cid, item.filename, now)
+            self._offline_open = (cid, display_name.item_name(item), now)
         else:
             o, self._offline_open = self._offline_open, None
             if o and o[0] == cid:
@@ -579,7 +580,7 @@ class App:
             self._offline_open = None
             return
         self.emit("device:play-event", {"device_id": self.config.device_id, "event": "play_end",
-                                        "content_id": cid or None, "content_name": item.filename,
+                                        "content_id": cid or None, "content_name": display_name.item_name(item),
                                         "completed": False, "skipped": True, "elapsed_ms": int(max(0, elapsed_ms))})
 
     def campaign_play_start(self, item, zone_id, layout_id):
@@ -591,7 +592,7 @@ class App:
         raw = item.raw or {}
         p = {"device_id": self.config.device_id, "event": "play_start",
              "content_id": (item.content_id or item.widget_id or None),
-             "content_name": raw.get("filename") or raw.get("widget_name") or raw.get("title") or item.filename,
+             "content_name": display_name.item_name(item),
              "duration_sec": item.duration_sec if item.duration_sec > 0 else None,
              "zone_id": zone_id or None, "layout_id": layout_id or None}
         if item.widget_id:
@@ -1247,11 +1248,11 @@ class App:
         else:
             state = "offline"
         if self.engine.mode in ("zones", "wallzones"):
-            playing = "multi-zone layout"
+            playing = getattr(self.engine, "zones_label", None) or display_name.ZONES
         else:
             c = self.engine.controller
             it = c.current_item if c.has_content_on_screen else None
-            playing = it.filename if it is not None else ""
+            playing = display_name.item_name(it) if it is not None else ""
         return {"state": state, "pairing_code": self.config.get("pairing_code") or "",
                 "name": self.config.get("device_name") or "", "server": self.config.server_url,
                 "playing": playing, "blanked": self.blanked, "version": VERSION,

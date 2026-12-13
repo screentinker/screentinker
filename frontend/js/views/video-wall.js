@@ -7,6 +7,7 @@ import * as cui from '../components/corporate-ui.js';
 import { snapMove, snapResize } from '../components/snap.js';
 import { mountWallLive } from '../components/wall-live.js';
 import { confirmDialog, promptDialog } from '../components/library/dialog.js';
+import { boundsOf, refitPlayerAfterAdd, panelsOutsidePlayer } from '../lib/wall-player-fit.js';
 
 const API = (url, opts = {}) => {
   // ⚠️ This helper bypasses api.js's routing, so it must ask the same question itself.
@@ -104,7 +105,7 @@ async function renderList(container) {
         </div>
         <div class="content-item-body">
           <div class="content-item-name">${esc(w.name)}</div>
-          <div class="content-item-size">${t('wall.grid_summary', { cols: Number(w.grid_cols), rows: Number(w.grid_rows), n: w.devices?.length || 0 })}</div>
+          <div class="content-item-size">${tn('wall.grid_summary', w.devices?.length || 0, { cols: Number(w.grid_cols), rows: Number(w.grid_rows) })}</div>
         </div>
       </div>
     `).join('');
@@ -810,6 +811,7 @@ async function renderWallEditor(container, wallId) {
     const w = Math.max(sz.w, ...screens.map((x) => x.w || 0));
     const h = Math.max(sz.h, ...screens.map((x) => x.h || 0));
     const origin = screens.length ? boundsOf(screens) : { x: 0, y: 0 };
+    const before = screens.length ? boundsOf(screens) : null;
     const taken = (x, y) => screens.some((o) => x < o.x + o.w && x + sz.w > o.x && y < o.y + o.h && y + sz.h > o.y);
     let x = origin.x, y = origin.y, c = 0, r = 0;
     for (let i = 0; i < 1000; i++) {
@@ -824,6 +826,9 @@ async function renderWallEditor(container, wallId) {
       grid_col: c, grid_row: r, rotation,
       x, y, w: sz.w, h: sz.h,
     });
+    // QA verify-j1: the player window follows the panels unless it was shaped by hand, so the new
+    // panel is not left outside it (black) when the layout is saved.
+    refitPlayerAfterAdd(player, before, screens);
     markDirty();
     renderAll();
     centerView();
@@ -897,6 +902,7 @@ async function renderWallEditor(container, wallId) {
     // Drop pixel → canvas-data coord: undo viewport offset, pan, and zoom.
     const x = (e.clientX - vpRect.left - pan.x) / zoom - sz.w / 2;
     const y = (e.clientY - vpRect.top - pan.y) / zoom - sz.h / 2;
+    const before = screens.length ? boundsOf(screens) : null;
     screens.push({
       device_id: data.device_id,
       device_name: data.device_name || t('wall.display_fallback'),
@@ -904,6 +910,7 @@ async function renderWallEditor(container, wallId) {
       grid_col: 0, grid_row: 0, rotation,
       x, y, w: sz.w, h: sz.h,
     });
+    refitPlayerAfterAdd(player, before, screens);   // QA verify-j1, as Add to wall
     markDirty();
     renderAll();
     centerView();   // QA pass 3 (journey-f6): the whole wall stays in view after a drop
@@ -1136,6 +1143,13 @@ async function renderWallEditor(container, wallId) {
   });
 
   document.getElementById('saveLayoutBtn').addEventListener('click', async () => {
+    // QA verify-j1: a panel outside the player window shows nothing there. Saying so before it is
+    // saved, rather than leaving the operator to find a black screen on the wall.
+    const outside = panelsOutsidePlayer(player, screens);
+    if (outside.length && !(await confirmDialog({
+      message: t('wall.player_uncovered_confirm', { names: outside.map((s) => s.device_name || t('wall.display_fallback')).join(', ') }),
+      confirmLabel: t('wall.save_anyway'),
+    }))) return;
     try {
       // Persist player rect + grid/bezel inputs to the wall, devices to its
       // member list. Two PUTs because the existing routes are split that way.
@@ -1356,18 +1370,6 @@ function resizeHandlesHtml() {
   return ['nw','n','ne','e','se','s','sw','w']
     .map(d => `<div class="wall-handle wall-handle-${d}" data-dir="${d}"></div>`)
     .join('');
-}
-
-function boundsOf(rects) {
-  let x = Infinity, y = Infinity, x2 = -Infinity, y2 = -Infinity;
-  for (const r of rects) {
-    if (r.x < x) x = r.x;
-    if (r.y < y) y = r.y;
-    if (r.x + r.w > x2) x2 = r.x + r.w;
-    if (r.y + r.h > y2) y2 = r.y + r.h;
-  }
-  if (!isFinite(x)) return { x: 0, y: 0, w: 0, h: 0 };
-  return { x, y, w: x2 - x, h: y2 - y };
 }
 
 function intersect(a, b) {

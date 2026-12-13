@@ -58,6 +58,11 @@ let statusHandler = null;
 let screenshotHandler = null;
 let refreshInterval = null;
 let playbackHandler = null;
+let playbackStateHandler = null;
+// QA verify-2: imported screens waiting for a player (GET /devices waiting_for_player), offered in
+// Add screen as "Takes the place of"; and the view's opener for that dialog, for the card button.
+let waitingScreens = [];
+let openAddDeviceDialog = null;
 let progressTickInterval = null;
 let wallChangedHandler = null;
 let connectedHandler = null;
@@ -150,6 +155,11 @@ function wireCardClicks(root) {
   scope.querySelectorAll('[data-stop-click]:not([data-click-wired])').forEach((el) => {
     el.dataset.clickWired = '1';
     el.addEventListener('click', (e) => e.stopPropagation());
+  });
+  // A waiting imported screen's "Pair a player": Add screen, with this screen already chosen.
+  scope.querySelectorAll('[data-pair-waiting]:not([data-click-wired])').forEach((el) => {
+    el.dataset.clickWired = '1';
+    el.addEventListener('click', (e) => { e.stopPropagation(); if (openAddDeviceDialog) openAddDeviceDialog(el.dataset.pairWaiting); });
   });
 }
 
@@ -307,7 +317,12 @@ function renderDeviceCard(device) {
         <div class="device-card-status is-liveness">
           ${(() => { const b = livenessBadge(device, { short: true }); return `<span class="device-status-badge ${b.state}" data-liveness="${b.state}" data-offline-reason="${esc(b.reason)}"${b.title ? ` title="${esc(b.title)}"` : ''}>${esc(b.label)}</span>`; })()}
         </div>
-        ${device.status === 'provisioning' && device.pairing_code ? `
+        ${device.waiting_for_player ? `
+        <div class="device-card-waiting" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;background:rgba(0,0,0,0.85);color:#f59e0b;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap">
+          <span>${esc(t('dashboard.waiting_for_player'))}</span>
+          ${canWrite() ? `<button type="button" class="btn btn-primary btn-sm" data-pair-waiting="${esc(device.id)}">${esc(t('dashboard.pair_player_btn'))}</button>` : ''}
+        </div>` : ''}
+        ${device.status === 'provisioning' && device.pairing_code && !device.waiting_for_player ? `
         <div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.85);color:#f59e0b;padding:4px 12px;border-radius:6px;font-size:13px;font-weight:600;letter-spacing:2px;font-family:monospace">
           ${esc(device.pairing_code)}
         </div>` : ''}
@@ -773,11 +788,31 @@ export function render(container) {
     if (await openRaiseEmergencyDialog()) mountEmergencyBanner(emergencyHost);
   });
 
+  /*
+   * QA verify-2: "Takes the place of". Filled from the waiting imported screens each time the dialog
+   * opens; hidden when there are none. Options are built as elements, so a screen's name is text.
+   */
+  function fillReplacesSelect(preselectId) {
+    const group = document.getElementById('replacesGroup');
+    const sel = document.getElementById('replacesSelect');
+    if (!group || !sel) return;
+    sel.textContent = '';
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = t('add_display.replaces_none');
+    sel.appendChild(none);
+    for (const d of waitingScreens) {
+      const o = document.createElement('option');
+      o.value = d.id;
+      o.textContent = d.name || d.id;
+      sel.appendChild(o);
+    }
+    sel.value = preselectId && waitingScreens.some((d) => d.id === preselectId) ? preselectId : '';
+    group.style.display = waitingScreens.length ? '' : 'none';
+  }
+
   const addBtn = container.querySelector('#addDeviceBtn');
-  addBtn.addEventListener('click', () => {
-    // 3.0: Simple view adds a screen with the same step-by-step guide as the first one (open the
-    // player, connect, choose what it shows). Advanced view keeps this dialog and its options.
-    if (isSimpleMode()) { window.location.hash = '#/add-screen'; return; }
+  openAddDeviceDialog = (preselectId) => {
     const addModal = document.getElementById('addDeviceModal');
     addModal.style.display = 'flex';
     dismissable(addModal, () => { addModal.style.display = 'none'; });
@@ -791,6 +826,13 @@ export function render(container) {
     if (el) el.textContent = serverUrl;
     const tvEl = document.getElementById('addDeviceSmartTvUrl');
     if (tvEl) tvEl.textContent = `${serverUrl}/player`;
+    fillReplacesSelect(preselectId);
+  };
+  addBtn.addEventListener('click', () => {
+    // 3.0: Simple view adds a screen with the same step-by-step guide as the first one (open the
+    // player, connect, choose what it shows). Advanced view keeps this dialog and its options.
+    if (isSimpleMode()) { window.location.hash = '#/add-screen'; return; }
+    openAddDeviceDialog(null);
   });
 
   // #device-owner: provision a fresh/factory-reset Android panel straight from Add Display.
@@ -906,9 +948,10 @@ export function render(container) {
       return;
     }
     try {
-      await api.pairDevice(code, name || undefined);
+      const replaces = document.getElementById('replacesSelect')?.value || undefined;
+      await api.pairDevice(code, name || undefined, replaces ? { replaces_device_id: replaces } : undefined);
       document.getElementById('addDeviceModal').style.display = 'none';
-      showToast(t('dashboard.toast.display_paired'), 'success');
+      showToast(t(replaces ? 'dashboard.toast.display_replaced' : 'dashboard.toast.display_paired'), 'success');
       loadDashboard();
       // 3.0: the first screen is the moment a trial becomes real; plan-nudges says what is next.
       window.dispatchEvent(new CustomEvent('st:screen-paired'));
@@ -1109,6 +1152,19 @@ export function render(container) {
     renderProgressFor(data.device_id);
   };
 
+  /*
+   * QA hands4-1: a player that names what it shows in device:playback-state (the native player in a
+   * multi-zone layout, where no single item's play_start names the screen) labels the card too.
+   * A state without a content_name changes nothing, so the play_start's label stays.
+   */
+  playbackStateHandler = (data) => {
+    if (!data?.device_id || typeof data.content_name !== 'string' || !data.content_name) return;
+    const prev = playbackByDevice.get(data.device_id);
+    if (prev && prev.content_name === data.content_name) return;
+    playbackByDevice.set(data.device_id, { content_name: data.content_name, duration_sec: null, started_at: Date.now() });
+    renderProgressFor(data.device_id);
+  };
+
   wallChangedHandler = () => loadDashboard();
 
   // Re-sync the whole dashboard when our OWN socket (re)connects. Online status is pushed to the
@@ -1128,6 +1184,7 @@ export function render(container) {
   on('device-added', deviceAddedHandler);
   on('device-removed', deviceRemovedHandler);
   on('playback-progress', playbackHandler);
+  on('playback-state', playbackStateHandler);
   on('wall-changed', wallChangedHandler);
   on('connected', connectedHandler);
 
@@ -1335,6 +1392,7 @@ async function loadDashboard() {
     const seen = new Map();
     for (const d of rawDevices) seen.set(d.id, d);
     const devices = Array.from(seen.values());
+    waitingScreens = devices.filter((d) => d.waiting_for_player);
     // 3.0 display-link mirrors: "+2 mirrors" on an original's card, "Mirror" on each mirror's.
     mirrorCounts = new Map();
     for (const d of devices) if (d.mirror_of) mirrorCounts.set(d.mirror_of, (mirrorCounts.get(d.mirror_of) || 0) + 1);
@@ -2016,6 +2074,7 @@ export function cleanup() {
   if (screenshotHandler) off('screenshot-ready', screenshotHandler);
   off('verification-state', screenVerify.applyLiveState);
   if (playbackHandler) off('playback-progress', playbackHandler);
+  if (playbackStateHandler) off('playback-state', playbackStateHandler);
   if (wallChangedHandler) off('wall-changed', wallChangedHandler);
   if (connectedHandler) off('connected', connectedHandler);
   off('device-added', () => {});
@@ -2027,6 +2086,8 @@ export function cleanup() {
   statusHandler = null;
   screenshotHandler = null;
   playbackHandler = null;
+  playbackStateHandler = null;
+  openAddDeviceDialog = null;
   wallChangedHandler = null;
   connectedHandler = null;
   refreshInterval = null;
