@@ -991,6 +991,8 @@
 
   // ---- playback ----
   var player = new PlaylistPlayer(elStage, function () { return serverUrl.replace(/\/+$/, ''); }, function () { return deviceId || ''; });
+  // QA devices-p5-3: a clip that cannot load while the server is unreachable is skipped promptly.
+  player.isOffline = function () { return !(socket && socket.connected); };
   /* ===================== #299 offline proof-of-play =====================
    * Playback here is offline-native; reporting was not. A play that happened while the socket was
    * down was dropped at this hook and could never be recovered, so an outage left a permanent hole
