@@ -1607,6 +1607,13 @@
    * Android's own focus moves between zone WebViews. Same rule as the web player (stKeyFocusFrame).
    */
   var keyFocusWin = null;
+  // ...and its zone: a zone that moves between slides gets a new frame (a new window), and key
+  // focus must stay with that zone rather than jump to another that announced its targets first.
+  var keyFocusZone = null;
+  function zoneOf(f) {
+    for (var n = f; n && n.nodeType === 1; n = n.parentNode) if (n.getAttribute && n.getAttribute('data-st-zone') === '1') return n;
+    return null;
+  }
   var keyTargets = [];   // [{ w: a slide frame's window, n: tap targets it announced }]
   function isSlideFrame(f) {
     // A slide from the server, or one replayed from the slide cache (srcdoc, js/player.js).
@@ -1647,6 +1654,9 @@
     var i;
     if (!frames.length) return null;
     for (i = 0; i < frames.length; i++) if (frames[i].w === keyFocusWin) return frames[i];
+    if (keyFocusZone && document.documentElement.contains(keyFocusZone)) {
+      for (i = 0; i < frames.length; i++) if (zoneOf(frames[i].f) === keyFocusZone) { keyFocusWin = frames[i].w; return frames[i]; }
+    }
     var pool = keyPool(frames), pick = null;
     for (i = 0; i < pool.length; i++) if (pool[i].main) { pick = pool[i]; break; }
     if (!pick) {
@@ -1654,6 +1664,7 @@
       for (i = 1; i < pool.length; i++) if (pool[i].r.width * pool[i].r.height > pick.r.width * pick.r.height) pick = pool[i];
     }
     keyFocusWin = pick.w;
+    keyFocusZone = zoneOf(pick.f);
     return pick;
   }
   function nearestFrame(from, dir, frames) {
@@ -1677,6 +1688,7 @@
     if (!to) return;   // nothing that way: key focus stays where it is
     try { from.w.postMessage({ type: 'st:key-blur' }, '*'); } catch (e) { /* frame gone */ }
     keyFocusWin = to.w;
+    keyFocusZone = zoneOf(to.f);
     // A slide that took real focus gets the keys straight from the engine: hand focus over too.
     if (document.activeElement && document.activeElement.tagName === 'IFRAME') { try { to.f.focus(); } catch (e) { /* */ } }
     try { to.w.postMessage({ type: 'st:key', keyCode: keyCode }, '*'); } catch (e) { /* frame gone */ }

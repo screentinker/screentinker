@@ -12229,6 +12229,11 @@
     // direction, as Android's own focus moves between zone WebViews. Same rule in tizen/js/app.js.
     const stKeyTargets = new WeakMap();   // a slide frame's window -> tap targets it announced
     let stKeyWin = null;                  // the window of the slide with key focus
+    // ...and the zone it sits in. A zone that moves between slides gets a NEW frame (a new window):
+    // key focus follows the zone, not the old window, or it jumped to whichever other zone had
+    // already announced its targets while this one was still loading.
+    let stKeyZone = null;
+    function stZoneOf(f) { return (f && f.closest && f.closest('.zone')) || null; }
     function stIsSlideFrame(f) {
       const src = f.getAttribute('src') || '';
       return (/\/api\/widgets\/[^\/?#]+\/render/.test(src) || f.hasAttribute('srcdoc')) && !!f.contentWindow;
@@ -12265,10 +12270,13 @@
       if (!frames.length) return null;
       const kept = frames.find((c) => c.w === stKeyWin);
       if (kept) return kept;
+      const sameZone = stKeyZone && stKeyZone.isConnected ? frames.find((c) => stZoneOf(c.f) === stKeyZone) : null;
+      if (sameZone) { stKeyWin = sameZone.w; return sameZone; }
       const pool = stKeyPool(frames);
       const area = (c) => c.r.width * c.r.height;
       const pick = pool.find((c) => c.main) || pool.reduce((a, b) => (area(b) > area(a) ? b : a), pool[0]);
       stKeyWin = pick.w;
+      stKeyZone = stZoneOf(pick.f);
       return pick;
     }
     // The nearest frame from `from` in an arrow's direction, by the same measure as lib/slide-tap.js.
@@ -12294,6 +12302,7 @@
       if (!to) return;   // nothing that way: key focus stays where it is
       try { from.w.postMessage({ type: 'st:key-blur' }, '*'); } catch (e) {}
       stKeyWin = to.w;
+      stKeyZone = stZoneOf(to.f);
       // A slide that took real focus gets the keys straight from the engine: hand focus over too.
       if (document.activeElement && document.activeElement.tagName === 'IFRAME') { try { to.f.focus(); } catch (e) {} }
       try { to.w.postMessage({ type: 'st:key', keyCode: keyCode }, '*'); } catch (e) {}

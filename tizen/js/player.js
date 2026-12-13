@@ -2221,6 +2221,7 @@ ZoneRenderer.prototype.render = function (layout, assignments) {
     // it, and the web player and Android paint none in a layout zone: a full-screen zone holding a
     // transparent PNG is a frame over the zones beneath, not a black sheet. Wall zones keep theirs.
     if (zone.main) div.setAttribute('data-st-main', '1');
+    div.setAttribute('data-st-zone', '1');   // remote key focus follows the zone (js/app.js keyFocusFrame)
     self.stage.appendChild(div);
     zone.el = div;
 
