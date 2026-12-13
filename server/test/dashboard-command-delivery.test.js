@@ -148,3 +148,22 @@ test('a refused command is logged on the server', async () => {
     assert.match(log, /\[command\] refused zz_not_a_command on .*: invalid/);
   } finally { dev.close(); dash.close(); }
 });
+
+test('a command sent over the dashboard socket leaves an activity_log row, without its payload', async () => {
+  const { id, dev } = await pairScreen();
+  const dash = await dashboard();
+  try {
+    for (const [type, payload] of [['shell', { cmd: 'echo do-not-store-me' }], ['set_server_url', { url: 'https://other.example.com/x?k=secret' }]]) {
+      const ack = await new Promise((r) => dash.timeout(5000).emit('dashboard:device-command',
+        { device_id: id, type, payload }, (err, a) => r(err ? { reason: 'no_ack' } : a)));
+      assert.equal(ack.delivered, true, JSON.stringify(ack));
+    }
+    const rows = db.prepare("SELECT user_id, action, details, workspace_id FROM activity_log WHERE device_id = ? AND action = 'device_command' ORDER BY id").all(id);
+    assert.equal(rows.length, 2, 'one row per command');
+    assert.equal(rows[0].user_id, owner.userId);
+    assert.equal(rows[0].workspace_id, owner.wsId);
+    assert.match(rows[0].details, /type: shell/);
+    assert.match(rows[1].details, /type: set_server_url.*host: other\.example\.com/);
+    for (const r of rows) assert.doesNotMatch(r.details, /do-not-store-me|secret/, 'the payload is not stored');
+  } finally { dev.close(); dash.close(); }
+});

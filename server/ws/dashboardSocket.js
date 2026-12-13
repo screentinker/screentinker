@@ -41,6 +41,29 @@ function socketActor(socket) {
 }
 
 /*
+ * ⚠️ THE AUDIT TRAIL MUST NOT DEPEND ON WHICH DOOR WAS USED. POST /api/devices/:id/command is
+ * logged by activityLogger; the device page sends the same commands (shell, install_apk,
+ * set_server_url, update, reboot...) through this socket, which left only a console line. One
+ * activity_log row per accepted action, the same as the REST call. The payload is NOT stored (a
+ * shell line or an APK URL can carry a secret); a URL command records only the host it points at.
+ */
+const { logActivity } = require('../services/activity');
+function auditSocketAction(socket, action, deviceId, details, workspaceId = null) {
+  try {
+    const ip = (socket.handshake && socket.handshake.address) || null;
+    logActivity(socket.userId, action, details, deviceId, ip, workspaceId, null);
+  } catch (_) { /* logActivity shouts on its own; the action already happened */ }
+}
+function commandAuditDetails(type, payload, r) {
+  const parts = [`type: ${String(type).slice(0, 40)}`, `status: ${r.status}`, 'via: dashboard socket'];
+  const url = payload && (payload.url || payload.apk_url);
+  if (typeof url === 'string') {
+    try { parts.push(`host: ${new URL(url).host.slice(0, 120)}`); } catch (_) { /* not a URL: leave it out */ }
+  }
+  return parts.join(', ');
+}
+
+/*
  * ⚠️ RE-RESOLVE THE SESSION BEFORE A WRITE. The handshake resolved the user once and cached the
  * role on the socket, so a user deleted, logged out everywhere (token_version), demoted from
  * platform staff, or a support session whose grant was revoked kept fleet control (commands, PTY,
@@ -381,6 +404,7 @@ module.exports = function setupDashboardSocket(io) {
         return;
       }
       socket.remoteSessions.add(device_id);
+      auditSocketAction(socket, 'device_remote_start', device_id, null);
       deviceNs.to(device_id).emit('device:remote-start', {});
       console.log(`Remote session started for device ${device_id}`);
       if (typeof ack === 'function') ack({ delivered: true });
@@ -426,6 +450,7 @@ module.exports = function setupDashboardSocket(io) {
       const on = orgWebrtc.talkEnabledForDevice(device_id);
       if (!on || !go2rtc.enabled()) { if (typeof ack === 'function') ack({ delivered: false, reason: 'talk_unavailable' }); return; }
       const conn = heartbeat.getConnection(device_id);
+      auditSocketAction(socket, 'device_talk_start', device_id, duplex ? 'two-way' : 'one-way');
       deviceNs.to(device_id).emit('device:talk-start', { mode: 'device', duplex, iceServers: orgWebrtc.iceServersForDevice(device_id) });
       if (typeof ack === 'function') ack({ delivered: !!conn, reason: conn ? undefined : 'offline' });
     });
@@ -477,6 +502,11 @@ module.exports = function setupDashboardSocket(io) {
         if (!orgWebrtc.talkEnabledForDevice(d.id)) { skipped++; continue; }
         deviceNs.to(d.id).emit('device:talk-start', { mode: 'listen', scope: { kind, id }, iceServers: orgWebrtc.iceServersForDevice(d.id) });
         sent++;
+      }
+      if (sent > 0) {
+        let ws = kind === 'workspace' ? id : null;
+        try { if (!ws) ws = (db.prepare('SELECT workspace_id FROM device_groups WHERE id = ?').get(id) || {}).workspace_id || null; } catch (_) { ws = null; }
+        auditSocketAction(socket, 'group_talk_start', null, `${kind} ${String(id).slice(0, 64)}: ${sent} screen(s)`, ws);
       }
       if (typeof ack === 'function') ack({ delivered: sent > 0, sent, skipped });
     });
@@ -619,6 +649,8 @@ module.exports = function setupDashboardSocket(io) {
         if (typeof ack === 'function') ack({ delivered: false, reason: 'unsupported', capability: r.capability });
         return;
       }
+      // Every outcome below is accepted (delivered, relayed, queued or waiting for the screen).
+      auditSocketAction(socket, 'device_command', device_id, commandAuditDetails(type, payload, r));
       if (r.status === 'sent' || r.status === 'relayed') {
         console.log(`Command delivered to device ${device_id}: ${type}${r.via ? ` (via ${r.via})` : ''}`);
         if (typeof ack === 'function') ack({ delivered: true, via: r.via || null });
