@@ -44,11 +44,19 @@ const nowSec = () => Math.floor(Date.now() / 1000);
  * Whether a running Uplink was built from different connection details than the edge row now holds.
  * Only what the Uplink copies at construction counts; everything else is re-read per request.
  */
+// Constant-time, on digests so the lengths always match. Both sides are this node's own values.
+function sameToken(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return a === b;
+  const crypto = require('crypto');
+  const h = (v) => crypto.createHash('sha256').update(v).digest();
+  return crypto.timingSafeEqual(h(a), h(b));
+}
+
 function linkIsStale(link, edge) {
   const inbound = edge.transport_direction === 'they-dial';
   if (!!link.inbound !== inbound) return true;
   if (inbound) return false;
-  return link.edgeToken !== edge.up_token
+  return !sameToken(link.edgeToken, edge.up_token)
     || link.parentUrl !== edge.peer_url
     || !!link.tlsVerify !== (edge.tls_verify !== 0);
 }
