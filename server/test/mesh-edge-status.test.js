@@ -159,3 +159,22 @@ test('a replicating child is judged by its replica row, not by when it last repo
   assert.equal(childLinkState(e, { edge: 'up', lag_s: 61 }, now), 'lagging');
   assert.equal(childLinkState(e, { edge: 'down', lag_s: null }, now), 'down');
 });
+
+test('regression-p3-8: a child whose socket this hub saw close is DOWN at once; a report or a redial brings it back', () => {
+  const { childLinkState } = require('../lib/mesh/edge-status');
+  const presence = require('../lib/mesh/link-presence');
+  presence._reset();
+  const now = 1_800_000_000;
+  const e = { id: 'e-pres', revoked_at: null, last_sync_at: now - 30 };
+  assert.equal(childLinkState(e, null, now), 'connected', 'never seen here: the freshness rule');
+  presence.socketUp('e-pres');
+  presence.socketUp('e-pres');            // a redial before the old socket closed
+  presence.socketDown('e-pres', now - 20);
+  assert.equal(childLinkState(e, null, now), 'connected', 'one socket is still open');
+  presence.socketDown('e-pres', now - 10);
+  assert.equal(childLinkState(e, null, now), 'down', 'the last socket closed');
+  assert.equal(childLinkState({ ...e, last_sync_at: now - 5 }, null, now), 'connected', 'a report since then is evidence it is back');
+  presence.socketUp('e-pres');
+  assert.equal(childLinkState(e, null, now), 'connected', 'redialled');
+  presence._reset();
+});

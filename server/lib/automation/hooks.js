@@ -547,9 +547,13 @@ function runMassNotification(db, hook, cfg, ctx, parsed) {
       // No <expires>: the window runs from when it reached us (or its sent time, if that is later). From
       // <sent> alone, a delayed or retransmitted alert, or a sender whose clock is off, was already over
       // on arrival and never shown while the reply said "raised".
+      // With a real <effective> later than that, the window starts there, or a scheduled alert
+      // further ahead than the default window would end before it began and never show.
       if (!a.expires) {
         const sentMs = Date.parse(a.sent);
-        const from = Number.isFinite(sentMs) ? Math.max(sentMs, now.getTime()) : now.getTime();
+        let from = Number.isFinite(sentMs) ? Math.max(sentMs, now.getTime()) : now.getTime();
+        const start = require('../cap/feeds').startOf(a);
+        if (start !== null) from = Math.max(from, start * 1000);
         a.expires = new Date(from + expiresMin * 60000).toISOString();
       }
       if (!a.identifier) a.identifier = bodyId(parsed);
@@ -564,10 +568,17 @@ function runMassNotification(db, hook, cfg, ctx, parsed) {
       const note = `${over.length} already expired (expires ${over[0].expires}) and not shown`;
       out.outcome = (out.raised || out.cleared) ? `${out.outcome}; ${note}` : `${note}${skipped ? `; ${skipped} not Actual (test/exercise)` : ''}`;
     }
+    // An <expires> at or before its own <effective>: it ends before it starts, so it never shows
+    // (feeds.isLive), is not counted as raised (feeds.applyPush) and is not reported as scheduled.
+    const { startOf, neverShows } = require('../cap/feeds');
+    const never = alerts.filter((a) => a.status === 'Actual' && a.msgType !== 'Cancel' && !over.includes(a) && neverShows(a));
+    if (never.length) {
+      const note = `${never.length} expires before it takes effect (expires ${never[0].expires}, effective ${never[0].effective}) and is not shown`;
+      out.outcome = (out.raised || out.cleared || over.length) ? `${out.outcome}; ${note}` : note;
+    }
     // A real schedule (<effective> later than <sent>, lib/cap/feeds.js startOf): stored and shown at
     // that time, and said so rather than reading as on screen now.
-    const { startOf } = require('../cap/feeds');
-    const later = alerts.filter((a) => a.status === 'Actual' && a.msgType !== 'Cancel' && !over.includes(a)
+    const later = alerts.filter((a) => a.status === 'Actual' && a.msgType !== 'Cancel' && !over.includes(a) && !never.includes(a)
       && startOf(a) !== null && startOf(a) * 1000 > now.getTime());
     if (later.length) out.outcome += `; ${later.length} scheduled to show from ${later[0].effective}`;
     return out;

@@ -335,7 +335,10 @@ not a view into anybody who did not enrol (I7, I8), it discovers no address, and
 - **Links** are coloured connected / lagging / down / revoked and captioned with the state word and
   the *copy lag* (`?` when the link is down — a lag is never invented), `acked/head` revision on an up link, and on a down
   link the outbox depth, cache bytes, and the C2/C3 counters (`players.sent`, `expired`,
-  `refused_at_cap`, `cache.stored`). Click a node for the full card.
+  `refused_at_cap`, `cache.stored`). Click a node for the full card. A child that only sends
+  telemetry is `connected` while it reports (within 10 minutes) and its socket to this node is
+  open: once this node sees that socket close (the child unenrolled, stopped or lost the network),
+  the link is `down` and the node stops being live at once, until it redials or reports again.
 - **Movement** is a pulse on a link when its applied revision or its outbox depth changed since
   the last poll — the two numbers that mean rows or events crossed it. Counters, not envelopes;
   nothing is streamed to the browser.

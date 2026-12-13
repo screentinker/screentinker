@@ -90,6 +90,10 @@ are shown as text, never as HTML.
 
 - **Raise.** The alert appears on screens in scope, the same way an emergency feed alert does: the
   alert card, or the playlist you chose. Head office emergency alerts still come first.
+- **Video walls.** An alert is never left off a wall panel, and a wall shows it as one: when the
+  scope reaches any panel of a wall (one screen, a group or a tag holding part of it), every panel
+  of that wall shows the alert, and the card spans the whole wall. The same holds for emergency
+  feeds.
 - **Shows at once.** The alert card replaces whatever is on screen immediately, mid-video if
   need be, and the all-clear brings the playlist back just as quickly. Ordinary playlist edits
   still wait for the current item to finish. (The card is sent with `interrupt: true`; see
@@ -141,8 +145,8 @@ hook.
   its cancel is treated as a retry and stays off screens. A clear from the hook itself (a JSON
   all-clear, say) is not final, and the alert can be raised again.
 - **Not shown.** `Exercise`, `Test` and `System` messages never take a screen.
-- **Expiry.** With no `<expires>`, an alert ends after the minutes you set, 120 by default, counted from when the alert reaches the server (or its `<sent>` time, if that is later), so a delayed or retransmitted alert still shows. An alert whose own `<expires>` has already passed is not shown, and the reply says `already expired`.
-- **Start.** An alert shows as soon as it arrives, even when its `<sent>` is a little ahead of the server's clock (the sender's clock running fast). Only an `<effective>` later than `<sent>` is a schedule: the alert is stored, goes up on the screens at that time (checked every 15 seconds), and the reply says `scheduled to show from ...`.
+- **Expiry.** With no `<expires>`, an alert ends after the minutes you set, 120 by default, counted from when the alert reaches the server (or its `<sent>` or `<effective>` time, if that is later), so a delayed or retransmitted alert still shows and a scheduled one gets its full window. An alert whose own `<expires>` has already passed is not shown, and the reply says `already expired`.
+- **Start.** An alert shows as soon as it arrives, even when its `<sent>` is a little ahead of the server's clock (the sender's clock running fast). Only an `<effective>` later than `<sent>` is a schedule: the alert is stored, goes up on the screens at that time (checked every 15 seconds), and the reply says `scheduled to show from ...`. An alert whose `<expires>` is at or before its own `<effective>` ends before it starts: it is stored but never shown or counted as raised, and the reply says `expires before it takes effect (expires ..., effective ...) and is not shown`.
 
 **JSON.** The usual field names are found by themselves, at the top level or under `data`, `alert`,
 `message`, `notification`, `payload`, `event` or `incident`:

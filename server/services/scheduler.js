@@ -59,6 +59,21 @@ function evaluateSchedules(ioOverride, nowOverride, { skipReboots = false, devic
     try { if (evaluateDevice(device, now, deviceNs, opts)) toPush.push(device.id); }
     catch (e) { warnOnce(device.id, e); }
   }
+  // A member that switched changes its synced group's cohorts, and with them who leads the members
+  // that did NOT switch (regression-p3-4: they kept a group_sync block, is_leader included, from
+  // before the split). So the other online members of its sync-enabled groups are pushed too.
+  if (toPush.length && !noPush) {
+    try {
+      const push = new Set(toPush);
+      const siblings = db.prepare(`SELECT DISTINCT o.device_id AS id FROM device_group_members m
+          JOIN device_groups g ON g.id = m.group_id AND g.sync_enabled = 1
+          JOIN device_group_members o ON o.group_id = m.group_id
+          JOIN devices d ON d.id = o.device_id AND d.status = 'online'
+         WHERE m.device_id = ?`);
+      for (const id of toPush) for (const r of siblings.all(id)) push.add(r.id);
+      toPush.splice(0, toPush.length, ...push);
+    } catch (e) { warnOnce('group-sync-siblings', e); }
+  }
   for (const id of toPush) {
     try { pushPlaylistToDevice(id, deviceNs); }
     catch (e) { warnOnce(id, e); }

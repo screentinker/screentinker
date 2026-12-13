@@ -41,6 +41,13 @@ before(async () => {
   const dataSources = express.Router();
   dataSources.post('/test', (req, res) => res.json({ ok: true }));
   a.use('/api/data-sources', dataSources);
+  const templates = express.Router();
+  templates.post('/installed/:catalog/:id/preview', (req, res) => res.status(req.query.missing ? 404 : 200).json({ url: '/x' }));
+  a.use('/api/templates', templates);
+  const content = express.Router();
+  content.post('/:id/bundle-preview', (req, res) => res.json({ url: '/x' }));
+  content.post('/:id/replace', (req, res) => res.json({ ok: true }));
+  a.use('/api/content', content);
   server = http.createServer(a);
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -61,6 +68,15 @@ test('a sign preview and the update check write no activity row', async () => {
   await post('/api/signs/preview');
   await post('/api/admin/check-update');
   assert.deepEqual(actions(), []);
+});
+
+test('the template live preview and the HTML bundle preview write no activity row', async () => {
+  await post('/api/templates/installed/c/x/preview');
+  await post('/api/templates/installed/c/x/preview?missing=1');
+  await post('/api/content/abc/bundle-preview');
+  assert.deepEqual(actions(), []);
+  await post('/api/content/abc/replace');
+  assert.deepEqual(actions(), ['POST /api/content/:id/replace']);
 });
 
 test('writes next to them are still audited', async () => {

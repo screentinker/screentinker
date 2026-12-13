@@ -35,8 +35,8 @@ docker compose ps          # wait for "(healthy)"; the first boot runs database 
 curl -s localhost:3001/api/status
 ```
 
-Open `http://<server>:3001` and **register**. With `SELF_HOSTED=true` (set in the example) the
-first account is the platform admin and there is no billing.
+Open `http://<server>:3001` and **register**. With `SELF_HOSTED=true` (the image's default, and
+set in the example) the first account is the platform admin and there is no billing.
 
 The first account needs the **one-time setup code** the server prints in its log while it has no
 accounts, so nobody who merely reaches the page first can take the server:
@@ -47,6 +47,12 @@ docker compose logs screentinker | grep -A1 "SETUP CODE"
 
 A new code is printed on every start until the first account exists; use the latest one. For an
 automated install, preset it with `ST_SETUP_CODE` (at least 8 letters or digits; it is never logged).
+
+Ten wrong codes from one address lock that address out for 15 minutes. After 200 wrong codes in 15
+minutes from any mix of addresses, every address that sent a wrong code waits and any other address
+gets one try, so the owner can still set up from a machine that has not guessed. The address is
+the connection's own unless it came through a proxy you list in `VIEW_TRUSTED_PROXIES` (for example
+`127.0.0.1` for nginx on the same box): a client cannot pick its address with `X-Forwarded-For`.
 
 ## 2. Configuration
 
@@ -68,7 +74,7 @@ set:
 
 | Variable | What it does |
 |---|---|
-| `SELF_HOSTED` | `true` (or `1`, `yes`, `on`): first user is admin, no billing, no hosted signup mail. A value the server does not understand is warned about at boot and counts as off. |
+| `SELF_HOSTED` | `true` (or `1`, `yes`, `on`): first user is admin (with the setup code), no billing, no hosted signup mail. **The image sets `SELF_HOSTED=true` itself**, so a bare `docker run` is self-hosted; a hosted operator overrides it with `SELF_HOSTED=false` and `HOSTED_INSTANCE=true`. A value the server does not understand is warned about at boot and counts as off, and so is a server (outside the image) where neither `SELF_HOSTED` nor `HOSTED_INSTANCE` is set at all: it then runs in hosted mode and the first account to register becomes the platform administrator. |
 | `ST_SETUP_CODE` | Presets the one-time code the first account needs (otherwise a random one is printed in the log). Never logged; deleted once the first account exists. |
 | `APP_URL` | The public URL. Without it, emailed links (verification, reset, invites) use whatever host a request claims. |
 | `EMAIL_TRANSPORT=smtp` with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail (verification, password reset, invites, alerts). |

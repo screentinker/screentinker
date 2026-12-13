@@ -179,6 +179,10 @@ const NON_MUTATING_POSTS = new Set([
   'POST /api/widgets/preview',
   'POST /api/widgets/preview-session',
   'POST /api/widgets/cloud-doc/check',
+  // The template form's live preview (400 ms after every keystroke) and an HTML bundle's Open
+  // preview: both mint an in-memory preview token and write nothing to the database.
+  'POST /api/templates/installed/:catalog/:id/preview',
+  'POST /api/content/:id/bundle-preview',
 ]);
 function routeKey(req) {
   if (!req.route || typeof req.route.path !== 'string') return null;

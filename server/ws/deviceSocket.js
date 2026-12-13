@@ -530,7 +530,7 @@ function logDeviceStatus(deviceId, status, reason, detail) {
 // meaningless. Ordered by id for a stable auto-election.
 // platform + ip_address are selected for the sync-backend resolver, not for election: it decides
 // native-vs-ours from what the members ARE (BrightSign?) and where they are (one L2 network?).
-function groupSyncMembers(group) {
+function groupSyncMembers(group, cohort) {
   /*
    * ⚠️ Membership is decided on the RESOLVED playlist. This used to read d.playlist_id, i.e. the
    * copy the old fan-out left on each device — so once group and wall playlists stopped being
@@ -544,14 +544,16 @@ function groupSyncMembers(group) {
    * readers (this, deviceSyncGroup, syncDecisionFor, groupSenderEligible) — see
    * lib/corporate/resolve.js.
    */
-  return corpResolve.syncMembers(db, group, 'd.id, d.status, d.platform, d.ip_address');
+  // `cohort`: the members on that playlist (regression-p3-4: a group split across zones by a
+  // local-time schedule is two cohorts, each synced and led on its own). Omitted: the main key.
+  return corpResolve.syncMembers(db, group, 'd.id, d.status, d.platform, d.ip_address', cohort);
 }
 
 // Elect the group's sync leader: the pinned leader if it's an online, playlist-matching member;
 // else the first online matching member; else the first matching member (stable id while all
 // offline). null if the group has no eligible members.
-function resolveGroupLeader(group) {
-  const members = groupSyncMembers(group);
+function resolveGroupLeader(group, cohort) {
+  const members = groupSyncMembers(group, cohort);
   if (!members.length) return null;
   const online = members.filter(m => m.status === 'online');
   if (group.leader_device_id && online.some(m => m.id === group.leader_device_id)) return group.leader_device_id;
@@ -571,8 +573,9 @@ function resolveGroupSync(device, deviceId) {
   // device.playlist_id is already the resolved id (buildPlaylistPayload selects it from the view).
   const group = deviceSyncGroup(deviceId, device?.playlist_id);
   if (!group) return null;
-  const members = groupSyncMembers(group);
-  const leaderId = resolveGroupLeader(group);
+  // The device's own cohort: the members on the same playlist, with a leader among them.
+  const members = groupSyncMembers(group, device.playlist_id);
+  const leaderId = resolveGroupLeader(group, device.playlist_id);
   if (!leaderId) return null;
 
   // Which protocol this group actually runs. The decision lives in one pure function so the
@@ -4031,8 +4034,12 @@ module.exports = function setupDeviceSocket(io) {
               WHERE dgm.device_id = ? AND g.sync_enabled = 1 AND g.playlist_id IS NOT NULL
             `).all(device_id);
             for (const group of syncGroups) {
-              for (const m of groupSyncMembers(group)) {
-                if (m.id !== device_id) commandQueue.queueOrEmitPlaylistUpdate(deviceNs, m.id, buildPlaylistPayload);
+              // Every cohort (regression-p3-4): a split group has a leader in each.
+              const seen = new Set();
+              for (const key of corpResolve.groupSyncKeys(db, group)) {
+                for (const m of groupSyncMembers(group, String(key).split('|')[0])) {
+                  if (m.id !== device_id && !seen.has(m.id)) { seen.add(m.id); commandQueue.queueOrEmitPlaylistUpdate(deviceNs, m.id, buildPlaylistPayload); }
+                }
               }
             }
           } catch (e) { console.error('Group sync re-push failed:', e.message); }
@@ -4389,7 +4396,9 @@ module.exports = function setupDeviceSocket(io) {
        * from this same resolveGroupLeader, so a real group loses nothing. Only the fields the
        * players send and read are relayed, never the sender's whole object.
        */
-      if (resolveGroupLeader(group) !== currentDeviceId) return;
+      // Within the sender's own cohort (regression-p3-4): its leader, and only its members.
+      const cohort = corpResolve.resolvedPlaylistOf(db, currentDeviceId);
+      if (resolveGroupLeader(group, cohort) !== currentDeviceId) return;
       const payload = {
         group_id: group.id,
         device_id: currentDeviceId,
@@ -4398,7 +4407,7 @@ module.exports = function setupDeviceSocket(io) {
       if (Number.isInteger(data.current_index)) payload.current_index = data.current_index;
       if (Number.isFinite(data.position_sec)) payload.position_sec = data.position_sec;
       if (Number.isFinite(data.sent_at)) payload.sent_at = data.sent_at;
-      for (const m of groupSyncMembers(group)) {
+      for (const m of groupSyncMembers(group, cohort)) {
         if (m.id !== currentDeviceId) deviceNs.to(m.id).emit('group:sync', payload);
       }
     });
@@ -4410,7 +4419,7 @@ module.exports = function setupDeviceSocket(io) {
       if (!data?.group_id) return;
       const group = db.prepare('SELECT id, sync_enabled, playlist_id, leader_device_id FROM device_groups WHERE id = ?').get(data.group_id);
       if (!groupSenderEligible(group)) return;
-      const leaderId = resolveGroupLeader(group);
+      const leaderId = resolveGroupLeader(group, corpResolve.resolvedPlaylistOf(db, currentDeviceId));
       if (!leaderId || leaderId === currentDeviceId) return;
       deviceNs.to(leaderId).emit('group:sync-request', { group_id: group.id, requested_by: currentDeviceId });
     });

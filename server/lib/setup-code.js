@@ -17,8 +17,9 @@
  *   leaves a short-lived signed cookie) must give it. Compared in constant time; wrong codes count
  *   toward a lockout. Once the first account exists the code is deleted.
  * - The lockout is PER CLIENT ADDRESS (10 wrong codes, then 15 minutes), with a much higher ceiling
- *   for the whole server (200 wrong codes in 15 minutes) that still stops a brute force from many
- *   addresses. It used to be one counter for every source, so anyone who could reach the server
+ *   for the whole server (200 wrong codes in 15 minutes) after which every address that has sent a
+ *   wrong code waits and any other address gets a single try (see isLocked). The address is the TCP
+ *   peer unless a proxy listed in VIEW_TRUSTED_PROXIES forwarded it (clientAddress). It used to be one counter for every source, so anyone who could reach the server
  *   could lock the owner out of setup, and nothing in the log said so. Each wrong code and each
  *   lock is logged now, with the address (never the code).
  * - Hosted servers (SELF_HOSTED unset) are unchanged, and so is any server that already has users.
@@ -128,20 +129,30 @@ const all = { count: 0, since: 0, lockedUntil: 0 };   // the whole server, a rol
 
 const lockedBody = () => ({ status: 429, body: { error: 'Too many wrong setup codes. Wait 15 minutes, or restart the server for a new code.', code: 'setup_code_locked' } });
 
+/*
+ * ⚠️ THE CEILING REFUSES ONLY ADDRESSES THAT HAVE FAILED. It used to refuse everyone, so one client
+ * (spoofing X-Forwarded-For, or simply owning many addresses) could lock the owner out of setup in
+ * seconds. Now, once it trips, an address with a wrong code in the last 15 minutes waits, and an
+ * address with none still gets its attempt: the right code is accepted, a wrong one is recorded
+ * and that address waits too. A brute force then costs one fresh address per guess against a
+ * 12-character code from a 31-letter alphabet (about 59 bits), which stays impractical.
+ */
 function isLocked(ip, now) {
-  if (all.lockedUntil > now) return true;
   const rec = perIp.get(ip);
-  return !!(rec && rec.lockedUntil > now);
+  if (rec && rec.lockedUntil > now) return true;
+  if (all.lockedUntil > now) return !!(rec && now - rec.last < LOCKOUT_MS);
+  return false;
 }
 
 function recordFailure(ip, now, log) {
   let rec = perIp.get(ip);
   if (!rec) {
     if (perIp.size >= MAX_TRACKED) perIp.delete(perIp.keys().next().value);
-    rec = { count: 0, lockedUntil: 0 };
+    rec = { count: 0, lockedUntil: 0, last: 0 };
     perIp.set(ip, rec);
   }
   rec.count += 1;
+  rec.last = now;
   if (now - all.since > LOCKOUT_MS) { all.count = 0; all.since = now; }
   all.count += 1;
   log(`[setup] wrong setup code from ${ip} (${rec.count} of ${IP_MAX_FAILS} before that address is locked out for 15 minutes)`);
@@ -152,8 +163,8 @@ function recordFailure(ip, now, log) {
   }
   if (all.count >= GLOBAL_MAX_FAILS && all.lockedUntil <= now) {
     all.count = 0; all.lockedUntil = now + LOCKOUT_MS;
-    log(`[setup] LOCKED for every address: ${GLOBAL_MAX_FAILS} wrong setup codes in 15 minutes. Setup is refused until the lock ends; `
-      + 'restart the server for a new code, and keep it off the network until it is set up.');
+    log(`[setup] LOCKED for every address that sent a wrong code: ${GLOBAL_MAX_FAILS} wrong setup codes in 15 minutes. Those addresses are refused `
+      + 'until the lock ends, and any other address gets one try. Restart the server for a new code, and keep it off the network until it is set up.');
   }
 }
 
@@ -163,9 +174,23 @@ const sameHash = (a, b) => typeof a === 'string' && typeof b === 'string' && a.l
   && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /**
+ * The address the lockout is keyed on. ⚠️ NOT req.ip / getClientIp: the app trusts every private
+ * address as a proxy (server.js 'trust proxy'), so any LAN client could send a new
+ * X-Forwarded-For with every wrong code, never reach the per-address limit, and trip the ceiling.
+ * X-Forwarded-For is believed only through the proxies the operator listed in
+ * VIEW_TRUSTED_PROXIES (lib/view-access viewerIp, the rule the view-only door and the LAN fence
+ * use), plus this server's own signed loopback calls (lib/forwarded-client-ip); otherwise it is
+ * the TCP peer.
+ */
+function clientAddress(req) {
+  const forwarded = require('./forwarded-client-ip').verify(req);
+  if (forwarded) return forwarded;
+  return require('./view-access').viewerIp(req) || 'unknown';
+}
+
+/**
  * Null when no code is needed or `code` is right; else { status, body } to send. Wrong and
- * missing codes count toward the lockout of `ip` (the client address, services/activity
- * getClientIp) and of the whole server.
+ * missing codes count toward the lockout of `ip` (clientAddress(req)) and of the whole server.
  */
 function check(code, { ip = 'unknown', now = Date.now(), log = console.warn } = {}) {
   if (!required()) return null;
@@ -186,7 +211,7 @@ function check(code, { ip = 'unknown', now = Date.now(), log = console.warn } = 
 
 /**
  * Boot: say loudly when SELF_HOSTED or HOSTED_INSTANCE holds a value lib/env-flag does not
- * understand (it is then off, which is the HOSTED mode: no setup code, and the first account to
+ * understand, or when neither is set at all (SELF_HOSTED is then off, which is the HOSTED mode: no setup code, and the first account to
  * register becomes the platform admin). Returns the lines it logged.
  */
 function warnModeFlags({ env = process.env, log = console.error } = {}) {
@@ -194,6 +219,12 @@ function warnModeFlags({ env = process.env, log = console.error } = {}) {
   for (const name of ['SELF_HOSTED', 'HOSTED_INSTANCE']) {
     if (recognised(env[name])) continue;
     lines.push(`[setup] WARNING: ${name}=${JSON.stringify(String(env[name]))} is not understood, so it counts as OFF. Use true or false (1/0, yes/no and on/off work too).`);
+  }
+  // Neither flag set at all (a bare docker run of an image without SELF_HOSTED, a forgotten
+  // .env): hosted mode, which nothing else would tell the operator. The hosted cloud sets
+  // HOSTED_INSTANCE=true explicitly, so it never sees this.
+  if (env.SELF_HOSTED === undefined && env.HOSTED_INSTANCE === undefined) {
+    lines.push('[setup] WARNING: neither SELF_HOSTED nor HOSTED_INSTANCE is set, so this server runs in HOSTED mode.');
   }
   if (lines.length && !envFlag(env.SELF_HOSTED)) {
     lines.push('[setup] WARNING: this server is NOT in self-hosted mode: the first account needs no setup code and becomes the platform administrator. '
@@ -232,4 +263,4 @@ function checkProof(rawCookie) {
   } catch { return refused; }
 }
 
-module.exports = { prepare, required, enforced, check, consume, warnModeFlags, resetLockout, IP_MAX_FAILS, GLOBAL_MAX_FAILS, setProofCookie, checkProof, PROOF_COOKIE, generate, normalise, _hashOf: hashOf };
+module.exports = { prepare, required, enforced, check, clientAddress, consume, warnModeFlags, resetLockout, IP_MAX_FAILS, GLOBAL_MAX_FAILS, setProofCookie, checkProof, PROOF_COOKIE, generate, normalise, _hashOf: hashOf };

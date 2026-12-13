@@ -603,3 +603,27 @@ test('regression-2: mass notification: a fast sender clock is live at once; a re
   assert.equal(later.status, 200);
   assert.match(later.body.result, /1 scheduled to show from /);
 });
+
+test('regression-p3-6: a CAP alert whose <expires> is before its <effective> is reported as never shown, not as raised or scheduled', async () => {
+  const h = await mkHook({ name: 'Backwards CAP', kind: 'mass_notification', config: { scopes: [{ scope_kind: 'workspace' }] } });
+  const now = Date.now();
+  const body = `<?xml version="1.0"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>BACK-1</identifier><sender>back@acme.test</sender><sent>${new Date(now).toISOString()}</sent>
+<status>Actual</status><msgType>Alert</msgType><scope>Public</scope>
+<info><event>Lockdown</event><urgency>Immediate</urgency><severity>Extreme</severity><certainty>Observed</certainty>
+<effective>${new Date(now + 3600e3).toISOString()}</effective><expires>${new Date(now + 1800e3).toISOString()}</expires>
+<headline>Lockdown</headline><description>Stay put.</description></info></alert>`;
+  const r = await post(h.url, body);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.doesNotMatch(r.body.result, /raised 1/);
+  assert.doesNotMatch(r.body.result, /scheduled/);
+  assert.match(r.body.result, /1 expires before it takes effect \(expires .+, effective .+\) and is not shown/);
+  // No <expires> and an <effective> further ahead than the default window: the window starts at
+  // <effective>, so the scheduled alert does show then (it used to end exactly when it began).
+  const eff = now + 3 * 3600e3;
+  const sched = await post(h.url, body.replace('BACK-1', 'BACK-2').replace(/<effective>[^<]+<\/effective><expires>[^<]+<\/expires>/, `<effective>${new Date(eff).toISOString()}</effective>`));
+  assert.match(sched.body.result, /1 scheduled to show from /);
+  const { isLive } = require('../lib/cap/feeds');
+  const stored = liveAlerts(h.id).map((x) => JSON.parse(x.data)).find((a) => a.identifier === 'BACK-2');
+  assert.ok(stored && isLive(stored, Math.floor(eff / 1000) + 60), 'live once effective');
+});

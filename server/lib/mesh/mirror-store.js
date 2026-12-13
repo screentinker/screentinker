@@ -401,6 +401,9 @@ function purgeNode(db, originNodeId) {
 function freshnessOf(edge, nowSec, staleAfterSec = 600) {
   if (!edge || edge.revoked_at) return 'stale';
   if (!edge.last_sync_at) return 'unknown';   // never synced is not the same as gone quiet
+  // The hub watched this child's socket close and has heard nothing since: unreachable now, not in
+  // ten minutes (lib/mesh/link-presence.js).
+  if (require('./link-presence').seenGone(edge)) return 'stale';
   return (nowSec - edge.last_sync_at) > staleAfterSec ? 'stale' : 'live';
 }
 

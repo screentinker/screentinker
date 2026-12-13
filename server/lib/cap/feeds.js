@@ -125,6 +125,22 @@ function scopesOf(db, feedId) {
 }
 
 /** Every screen a feed reaches. Wall members included: the wall shows the card across itself. */
+/*
+ * ⚠️ AN ALERT COVERS A WHOLE VIDEO WALL (QA regression-p3-1). A panel plays the wall's canvas, so an
+ * alert on one panel was laid out across the whole wall and that panel showed only its slice of the
+ * card, cut at the seam, while the others kept playing. A wall switches as one (the rule overrides
+ * follow, lib/automation/overrides.js wholeWalls), and an alert is never left out, so a scope that
+ * reaches any panel of a wall reaches every panel of it: the card spans the wall.
+ */
+function withWholeWalls(db, ids, workspaceId) {
+  const walls = new Set();
+  const wallOf = db.prepare('SELECT wall_id FROM devices WHERE id = ?');
+  for (const id of ids) { const w = (wallOf.get(id) || {}).wall_id; if (w) walls.add(w); }
+  const panels = db.prepare('SELECT id FROM devices WHERE wall_id = ? AND workspace_id = ?');
+  for (const w of walls) for (const p of panels.all(w, workspaceId)) ids.add(p.id);
+  return ids;
+}
+
 function devicesInScope(db, feed) {
   const ids = new Set();
   for (const s of scopesOf(db, feed.id)) {
@@ -137,15 +153,19 @@ function devicesInScope(db, feed) {
       if (db.prepare('SELECT 1 FROM devices WHERE id = ? AND workspace_id = ?').get(s.scope_id, feed.workspace_id)) ids.add(s.scope_id);
     }
   }
-  return [...ids];
+  return [...withWholeWalls(db, ids, feed.workspace_id)];
 }
 
+/** Is this screen in the feed's scope: itself, or (a wall panel) any panel of its wall (see withWholeWalls). */
 function inScope(db, feed, deviceId) {
-  return !!db.prepare(`SELECT 1 FROM cap_feed_scopes s WHERE s.feed_id = ? AND (
+  return !!db.prepare(`WITH me(id) AS (
+      SELECT ? UNION SELECT p.id FROM devices d JOIN devices p ON p.wall_id = d.wall_id AND p.workspace_id = d.workspace_id
+       WHERE d.id = ? AND d.wall_id IS NOT NULL)
+    SELECT 1 FROM cap_feed_scopes s WHERE s.feed_id = ? AND (
       s.scope_kind = 'workspace'
-      OR (s.scope_kind = 'device' AND s.scope_id = ?)
-      OR (s.scope_kind = 'group' AND EXISTS (SELECT 1 FROM device_group_members m WHERE m.group_id = s.scope_id AND m.device_id = ?))
-    )`).get(feed.id, deviceId, deviceId);
+      OR (s.scope_kind = 'device' AND s.scope_id IN (SELECT id FROM me))
+      OR (s.scope_kind = 'group' AND EXISTS (SELECT 1 FROM device_group_members m WHERE m.group_id = s.scope_id AND m.device_id IN (SELECT id FROM me)))
+    )`).get(deviceId, deviceId, feed.id);
 }
 
 /* ============================== the hidden card widget ============================== */
@@ -197,6 +217,14 @@ function isLive(a, now) {
   return end > now;
 }
 
+/** An <expires> at or before its own <effective>: isLive() is never true for it, at any time. */
+function neverShows(a) {
+  const start = startOf(a);
+  if (start === null || !a || !a.expires) return false;
+  const end = Date.parse(a.expires) / 1000;
+  return Number.isFinite(end) && end <= start;
+}
+
 /** Past its own end (expires, or 24 h after sent). Not-yet-effective is not expired. */
 function hasExpired(a, now) {
   const sent = Date.parse((a && a.sent) || '') / 1000;
@@ -238,7 +266,7 @@ function nextStart(db, feed, now = clock()) {
   let next = null;
   for (const r of rows) {
     let a; try { a = JSON.parse(r.data); } catch { continue; }
-    if (!a || a.status !== 'Actual' || a.msgType === 'Cancel' || hasExpired(a, now) || !matchesFilters(feed, a)) continue;
+    if (!a || a.status !== 'Actual' || a.msgType === 'Cancel' || hasExpired(a, now) || neverShows(a) || !matchesFilters(feed, a)) continue;
     const start = startOf(a);
     if (start !== null && start > now && (next === null || start < next)) next = start;
   }
@@ -433,6 +461,8 @@ function applyPush(db, feed, alerts, now = clock()) {
       // Already past its expiry on arrival: kept (a later Update can still reference it) but nothing is
       // on a screen, so it is not reported as raised.
       if (hasExpired(a, now)) continue;
+      // Ends before it starts (expires <= effective): it will never be on a screen either.
+      if (neverShows(a)) continue;
       if (!prior || prior.ended === ENDED_CLEARED || priorExpired) raised.push(key);
     }
     db.prepare('DELETE FROM cap_alerts WHERE feed_id = ? AND ended != 0 AND last_seen < ?').run(feed.id, now - 7 * 86400);
@@ -526,7 +556,7 @@ function _setIo(ref) { io = ref || null; }
 module.exports = {
   normaliseInput, validateScopes, setScopes, scopesOf, devicesInScope, inScope,
   ensureWidget, liveAlerts, applyPoll, applyPush, endPushed, fetchFeed, pollFeed, refresh, overrideFor, cardItem, describeError,
-  isLive, startOf, nextStart, matchesFilters, start, tick, severityOf, MIN_POLL, MAX_POLL, DEFAULT_POLL,
+  isLive, startOf, neverShows, nextStart, matchesFilters, start, tick, severityOf, MIN_POLL, MAX_POLL, DEFAULT_POLL,
   now: () => clock(),
   _setClock, _reset, _setFetcher, _setIo,
 };

@@ -916,6 +916,8 @@ async function handleImport(req, res) {
   }
 
   const whiteLabelSkipped = !!(data.white_label && workspaceId && !canBrand);
+  const scheduleSkips = [];   // schedule rows refused by importedScheduleFields, with the reason
+  let schedulesUnpinned = 0;
   const importDb = db.transaction(() => {
     // Import devices (as offline, unlinked - they'll need re-pairing)
     for (const d of (data.devices || [])) {
@@ -1204,17 +1206,34 @@ async function handleImport(req, res) {
 
     // Import video walls, into the importer's workspace like every other row here (without it the
     // wall, and the schedules aimed at it, were invisible after an import).
+    // With what it plays and how it is laid out (QA regression-p3-2): its playlist, layout and
+    // leader through the id maps (all imported above), the player rect, and each panel's free-form
+    // canvas rect. Without them an imported wall arrived empty and leaderless and played nothing.
+    const wallNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const wallLeaders = new Map();   // new wall id -> new leader device id, set once its panel is in
     for (const w of (data.video_walls || [])) {
       const newId = uuid.v4();
       idMap.walls[w.id] = newId;
-      db.prepare(`INSERT INTO video_walls (id, user_id, workspace_id, name, grid_cols, grid_rows, bezel_h_mm, bezel_v_mm, screen_w_mm, screen_h_mm, sync_mode, content_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId || null, w.name, w.grid_cols, w.grid_rows, w.bezel_h_mm || 0, w.bezel_v_mm || 0, w.screen_w_mm || 400, w.screen_h_mm || 225, w.sync_mode || 'leader', w.content_id ? (idMap.content[w.content_id] || null) : null, w.created_at || Math.floor(Date.now() / 1000));
+      const playlistId = w.playlist_id ? (idMap.playlists[w.playlist_id] || null) : null;
+      const layoutId = w.layout_id ? (idMap.layouts[w.layout_id] || null) : null;
+      db.prepare(`INSERT INTO video_walls (id, user_id, workspace_id, name, grid_cols, grid_rows, bezel_h_mm, bezel_v_mm, screen_w_mm, screen_h_mm, sync_mode, content_id, playlist_id, layout_id, player_x, player_y, player_width, player_height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId || null, w.name, w.grid_cols, w.grid_rows, w.bezel_h_mm || 0, w.bezel_v_mm || 0, w.screen_w_mm || 400, w.screen_h_mm || 225, w.sync_mode || 'leader', w.content_id ? (idMap.content[w.content_id] || null) : null, playlistId, layoutId, wallNum(w.player_x), wallNum(w.player_y), wallNum(w.player_width), wallNum(w.player_height), w.created_at || Math.floor(Date.now() / 1000));
+      if (w.leader_device_id && idMap.devices[w.leader_device_id]) wallLeaders.set(newId, idMap.devices[w.leader_device_id]);
       stats.video_walls++;
     }
+    const wallPanels = new Map();    // new wall id -> its imported panel device ids
     for (const wd of (data.video_wall_devices || [])) {
       const wallId = idMap.walls[wd.wall_id];
       const devId = idMap.devices[wd.device_id];
       if (!wallId || !devId) continue;
-      db.prepare(`INSERT INTO video_wall_devices (wall_id, device_id, grid_col, grid_row, rotation) VALUES (?, ?, ?, ?, ?)`).run(wallId, devId, wd.grid_col, wd.grid_row, wd.rotation || 0);
+      db.prepare(`INSERT INTO video_wall_devices (wall_id, device_id, grid_col, grid_row, rotation, canvas_x, canvas_y, canvas_width, canvas_height) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(wallId, devId, wd.grid_col, wd.grid_row, wd.rotation || 0, wallNum(wd.canvas_x), wallNum(wd.canvas_y), wallNum(wd.canvas_width), wallNum(wd.canvas_height));
+      // Membership IS the assignment (routes/video-walls.js): the panel plays its wall.
+      db.prepare('UPDATE devices SET wall_id = ? WHERE id = ?').run(wallId, devId);
+      if (!wallPanels.has(wallId)) wallPanels.set(wallId, []);
+      wallPanels.get(wallId).push(devId);
+    }
+    // The leader only when it is one of the wall's own imported panels.
+    for (const [wallId, leader] of wallLeaders) {
+      if ((wallPanels.get(wallId) || []).includes(leader)) db.prepare('UPDATE video_walls SET leader_device_id = ? WHERE id = ?').run(leader, wallId);
     }
 
     // Import device groups
@@ -1240,16 +1259,26 @@ async function handleImport(req, res) {
      * instead of its own zone's.
      */
     const schedWallCol = db.prepare('PRAGMA table_info(schedules)').all().some((c) => c.name === 'wall_id');
+    // Each row is checked the way POST /api/schedules checks a body (routes/schedules.js
+    // importedScheduleFields, QA regression-p3-3); a row that fails is skipped and reported.
+    const { importedScheduleFields } = require('./schedules');
     for (const s of (data.schedules || [])) {
+      if (!s || typeof s !== 'object') continue;
       const devId = s.device_id ? (idMap.devices[s.device_id] || null) : null;
       const grpId = s.group_id ? (idMap.groups[s.group_id] || null) : null;
       const wallId = schedWallCol && s.wall_id ? (idMap.walls[s.wall_id] || null) : null;
       // Must have exactly one mapped target
       if ([devId, grpId, wallId].filter(Boolean).length !== 1) continue;
+      const checked = importedScheduleFields(s);
+      if (checked.skip) {
+        scheduleSkips.push(`"${String(s.title || s.id || '').slice(0, 60)}": ${checked.skip}`);
+        continue;
+      }
+      if (checked.unpinned) schedulesUnpinned++;
+      const v = checked.values;
       const newId = uuid.v4();
       const playlistId = s.playlist_id ? (idMap.playlists[s.playlist_id] || null) : null;
-      const pinned = s.timezone_explicit && s.timezone && s.timezone !== 'UTC' ? 1 : 0;
-      db.prepare(`INSERT INTO schedules (id, user_id, workspace_id, device_id, group_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time, timezone, timezone_explicit, recurrence, recurrence_end, priority, enabled, color, created_at${wallId ? ', wall_id' : ''}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${wallId ? ', ?' : ''})`).run(newId, userId, workspaceId || null, devId, grpId, s.zone_id ? (idMap.zones[s.zone_id] || null) : null, s.content_id ? (idMap.content[s.content_id] || null) : null, s.widget_id ? (idMap.widgets[s.widget_id] || null) : null, s.layout_id ? (idMap.layouts[s.layout_id] || null) : null, playlistId, s.title || '', s.start_time, s.end_time, s.timezone || 'UTC', pinned, s.recurrence || null, s.recurrence_end || null, s.priority || 0, s.enabled !== undefined ? s.enabled : 1, s.color || '#3B82F6', s.created_at || Math.floor(Date.now() / 1000), ...(wallId ? [wallId] : []));
+      db.prepare(`INSERT INTO schedules (id, user_id, workspace_id, device_id, group_id, zone_id, content_id, widget_id, layout_id, playlist_id, title, start_time, end_time, timezone, timezone_explicit, recurrence, recurrence_end, priority, enabled, color, created_at${wallId ? ', wall_id' : ''}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${wallId ? ', ?' : ''})`).run(newId, userId, workspaceId || null, devId, grpId, s.zone_id ? (idMap.zones[s.zone_id] || null) : null, s.content_id ? (idMap.content[s.content_id] || null) : null, s.widget_id ? (idMap.widgets[s.widget_id] || null) : null, s.layout_id ? (idMap.layouts[s.layout_id] || null) : null, playlistId, s.title || '', v.start_time, v.end_time, v.timezone, v.timezone_explicit, v.recurrence, s.recurrence_end || null, s.priority || 0, s.enabled !== undefined ? s.enabled : 1, s.color || '#3B82F6', s.created_at || Math.floor(Date.now() / 1000), ...(wallId ? [wallId] : []));
       stats.schedules++;
     }
     // A backup written before generated playlists carried the flag restores them as
@@ -1366,7 +1395,10 @@ async function handleImport(req, res) {
         stats.files_restored ? `${stats.files_restored} content files restored from export.` : 'File-based content needs to be re-uploaded. Remote URL content works immediately.',
         'All IDs have been regenerated to avoid conflicts.',
         ...(whiteLabelSkipped ? ['Branding was not imported: only a workspace admin can change it.'] : []),
-      ]
+        ...(scheduleSkips.length ? [`${scheduleSkips.length} schedule(s) were not imported because the file's values would never run: ${scheduleSkips.slice(0, 5).join('; ')}${scheduleSkips.length > 5 ? '; ...' : ''}`] : []),
+        ...(schedulesUnpinned ? [`${schedulesUnpinned} schedule(s) named a timezone this server does not know, so they follow each screen's own clock.`] : []),
+      ],
+      ...(scheduleSkips.length ? { schedules_skipped: scheduleSkips.length } : {}),
     });
   } catch (err) {
     console.error('Import error:', err);

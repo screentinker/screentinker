@@ -440,8 +440,64 @@ function badScheduleTimezone(tz) {
   return null;
 }
 
+/*
+ * recurrence: the RRULE subset the engine and the calendar evaluate (lib/schedule-recurrence.js):
+ * FREQ=DAILY, WEEKLY or MONTHLY, with INTERVAL and BYDAY. Anything else (FREQ=BOGUS, a word) used to
+ * be stored and then fell through to the legacy evaluator, which no form or doc describes.
+ * Absent, null or '' is a one-off. Returns the error text or null. Rows already stored are untouched.
+ */
+const RRULE_FREQS = new Set(['DAILY', 'WEEKLY', 'MONTHLY']);
+const RRULE_DAYS = new Set(['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']);
+const BAD_RECURRENCE_ERROR = 'recurrence must be FREQ=DAILY, FREQ=WEEKLY or FREQ=MONTHLY (with optional INTERVAL and BYDAY, e.g. "FREQ=WEEKLY;BYDAY=MO,WE"), or null for a one-off';
+function badRecurrence(v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v !== 'string' || v.length > 200) return BAD_RECURRENCE_ERROR;
+  let freq = null;
+  for (const part of v.trim().split(';')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    if (eq < 1) return BAD_RECURRENCE_ERROR;
+    const key = part.slice(0, eq).toUpperCase(), val = part.slice(eq + 1);
+    if (key === 'FREQ') { if (freq || !RRULE_FREQS.has(val)) return BAD_RECURRENCE_ERROR; freq = val; }
+    else if (key === 'INTERVAL') { if (!/^[1-9]\d{0,2}$/.test(val)) return BAD_RECURRENCE_ERROR; }
+    else if (key === 'BYDAY') { if (!val || !val.split(',').every((d) => RRULE_DAYS.has(d))) return BAD_RECURRENCE_ERROR; }
+    else if (key === 'COUNT' || key === 'UNTIL' || key === 'WKST') { /* read by the calendar, harmless */ }
+    else return BAD_RECURRENCE_ERROR;
+  }
+  return freq ? null : BAD_RECURRENCE_ERROR;
+}
+
+/*
+ * One schedule row from a workspace export file (routes/status.js import), checked the way POST and
+ * PUT check a caller's body (QA regression-p3-3): it used to be written as found, so an export made
+ * before time-2 imported '2027-04-05 09:00' stamps that the calendar drew and the engine never ran.
+ * - start_time / end_time: wall clock (normalizeWallClock), the space or lowercase-t form written
+ *   with the T as the normalize_schedule_space_stamps_v1 migration does; anything else skips the row.
+ * - A one-off whose end is on an earlier date skips the row; one that ends earlier on the same date
+ *   runs through midnight, stored on the next day (oneOffWindow), as on POST.
+ * - recurrence outside the subset (badRecurrence) skips the row.
+ * - A zone that is not a real IANA zone is imported unpinned (each screen's clock), never pinned.
+ * Returns { values, unpinned } or { skip: reason }.
+ */
+function importedScheduleFields(s) {
+  const start = normalizeWallClock(s && s.start_time);
+  if (!start) return { skip: 'start_time is not "YYYY-MM-DDTHH:MM"' };
+  const endWall = normalizeWallClock(s.end_time);
+  if (!endWall) return { skip: 'end_time is not "YYYY-MM-DDTHH:MM"' };
+  if (badRecurrence(s.recurrence)) return { skip: 'recurrence is not FREQ=DAILY, WEEKLY or MONTHLY' };
+  const recurrence = s.recurrence || null;
+  const win = oneOffWindow(start, endWall, recurrence);
+  if (win.error) return { skip: 'end_time is before start_time' };
+  let timezone = typeof s.timezone === 'string' && s.timezone ? s.timezone : 'UTC';
+  let pinned = s.timezone_explicit && explicitScheduleTimezone(timezone) ? 1 : 0;
+  let unpinned = false;
+  if (badScheduleTimezone(timezone)) { unpinned = !!pinned; timezone = 'UTC'; pinned = 0; }
+  return { values: { start_time: start, end_time: win.end || endWall, timezone, timezone_explicit: pinned, recurrence }, unpinned };
+}
+
 router.post('/', (req, res) => {
   if (badScheduleColor(req.body.color)) return res.status(400).json({ error: BAD_COLOR_ERROR });
+  if (badRecurrence(req.body.recurrence)) return res.status(400).json({ error: BAD_RECURRENCE_ERROR, field: 'recurrence' });
   if (req.body.priority !== undefined && req.body.priority !== null && schedulePriorityValue(req.body.priority) === undefined) {
     return res.status(400).json({ error: BAD_PRIORITY_ERROR, field: 'priority' });
   }
@@ -604,6 +660,7 @@ router.post('/', (req, res) => {
 router.put('/:id', requireScheduleWrite, (req, res) => {
   const schedule = req.schedule;
   if (badScheduleColor(req.body.color)) return res.status(400).json({ error: BAD_COLOR_ERROR });
+  if (badRecurrence(req.body.recurrence)) return res.status(400).json({ error: BAD_RECURRENCE_ERROR, field: 'recurrence' });
   if (req.body.enabled !== undefined) {
     const v = scheduleEnabledValue(req.body.enabled);
     if (v === undefined) return res.status(400).json({ error: BAD_ENABLED_ERROR, field: 'enabled' });
@@ -903,3 +960,6 @@ module.exports = router;
 module.exports.expandSchedule = expandSchedule;
 module.exports.localDateTime = localDateTime;
 module.exports.parseCalendarDate = parseCalendarDate;
+// The workspace import (routes/status.js) checks each schedule row the way POST does.
+module.exports.importedScheduleFields = importedScheduleFields;
+module.exports.badRecurrence = badRecurrence;

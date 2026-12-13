@@ -52,7 +52,28 @@ test('wrong codes from many addresses hit the server-wide ceiling', () => {
   for (let i = 0; i < setup.GLOBAL_MAX_FAILS; i++) {
     setup.check('x', { ip: `10.0.${i >> 8}.${i & 255}`, now: t0, log: (l) => logged.push(l) });
   }
-  assert.equal(setup.check(RIGHT, { ip: '198.51.100.10', now: t0, log: () => {} }).status, 429, 'brute force from many addresses is still stopped');
-  assert.equal(logged.filter((l) => l.includes('LOCKED for every address')).length, 1);
+  assert.equal(logged.filter((l) => l.includes('LOCKED for every address that sent a wrong code')).length, 1);
+  // regression-p3-5: the ceiling refuses the addresses that failed, not the owner elsewhere.
+  assert.equal(setup.check(RIGHT, { ip: '10.0.0.7', now: t0, log: () => {} }).status, 429, 'an address that guessed waits');
+  assert.equal(setup.check(RIGHT, { ip: '198.51.100.10', now: t0, log: () => {} }), null, 'the right code from a clean address is accepted');
+  // A clean address gets one try: a wrong code there is recorded and that address waits too, so a
+  // brute force costs one new address per guess.
+  assert.equal(setup.check('x', { ip: '198.51.100.11', now: t0, log: () => {} }).status, 403);
+  assert.equal(setup.check(RIGHT, { ip: '198.51.100.11', now: t0, log: () => {} }).status, 429);
+  assert.equal(setup.check(RIGHT, { ip: '10.0.0.7', now: t0 + 15 * 60_000 + 1, log: () => {} }), null, 'and the lock ends');
   setup.resetLockout();
+});
+
+test('regression-p3-5: the lockout address ignores X-Forwarded-For unless the peer is a listed trusted proxy', () => {
+  const config = require('../config');
+  const req = (peer, xff) => ({ headers: xff ? { 'x-forwarded-for': xff } : {}, socket: { remoteAddress: peer }, connection: { remoteAddress: peer } });
+  const saved = config.viewTrustedProxies;
+  try {
+    config.viewTrustedProxies = [];
+    assert.equal(setup.clientAddress(req('192.168.1.40', '10.0.0.1')), '192.168.1.40', 'a LAN client cannot pick its address');
+    assert.equal(setup.clientAddress(req('127.0.0.1', '10.0.0.2')), '127.0.0.1', 'nor can a loopback one');
+    config.viewTrustedProxies = ['127.0.0.1'];
+    assert.equal(setup.clientAddress(req('127.0.0.1', '203.0.113.9')), '203.0.113.9', 'a listed proxy is believed');
+    assert.equal(setup.clientAddress(req('192.168.1.40', '10.0.0.1')), '192.168.1.40', 'an unlisted one is not');
+  } finally { config.viewTrustedProxies = saved; }
 });

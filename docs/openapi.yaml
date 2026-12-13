@@ -16646,7 +16646,9 @@ paths:
                     - string
                     - 'null'
                   example: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR
-                  description: 'RRULE subset: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL, BYDAY. Null = a one-off.'
+                  description: >-
+                    RRULE subset: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL (1 to 999), BYDAY (SU..SA). Null = a
+                    one-off. Any other FREQ, key or value is a 400 with `field` "recurrence".
                 recurrence_end:
                   type:
                     - string
@@ -16785,7 +16787,9 @@ paths:
                     - string
                     - 'null'
                   example: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR
-                  description: 'RRULE subset: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL, BYDAY. Null = a one-off.'
+                  description: >-
+                    RRULE subset: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL (1 to 999), BYDAY (SU..SA). Null = a
+                    one-off. Any other FREQ, key or value is a 400 with `field` "recurrence".
                 recurrence_end:
                   type:
                     - string
