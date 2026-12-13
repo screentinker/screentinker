@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Automation — inbound hooks and Zapier (server: lib/automation, routes/automation.js, routes/zapier.js).
@@ -163,7 +164,7 @@ export async function render(app) {
 
   document.getElementById('autoNew')?.addEventListener('click', () => openForm(app, null));
   body.querySelectorAll('[data-unsub]').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm(t('auto.confirm_unsub'))) return;
+    if (!(await confirmDialog({ message: t('auto.confirm_unsub'), danger: true }))) return;
     try { await api.delete(`/automation/subscriptions/${b.dataset.unsub}`); render(app); }
     catch (e) { showToast((e && e.message) || t('common.error'), 'error'); }
   }));
@@ -171,18 +172,18 @@ export async function render(app) {
     const h = cache.hooks.find((x) => x.id === card.dataset.id);
     card.querySelector('[data-act="edit"]').addEventListener('click', () => openForm(app, h));
     card.querySelector('[data-act="del"]').addEventListener('click', async () => {
-      if (!confirm(t('auto.confirm_delete', { name: h.name }))) return;
+      if (!(await confirmDialog({ message: t('auto.confirm_delete', { name: h.name }), danger: true }))) return;
       try { await api.delete(`/automation/${h.id}`); showToast(t('auto.deleted'), 'success'); render(app); }
       catch (e) { showToast((e && e.message) || t('common.error'), 'error'); }
     });
     card.querySelector('[data-act="rotate"]').addEventListener('click', async () => {
-      if (!confirm(t('auto.confirm_rotate'))) return;
+      if (!(await confirmDialog({ message: t('auto.confirm_rotate') }))) return;
       try { const r = await api.post(`/automation/${h.id}/rotate`, {}); showUrl(r.url, h.name); }
       catch (e) { showToast((e && e.message) || t('common.error'), 'error'); }
     });
     card.querySelector('[data-act="test"]').addEventListener('click', async (ev) => {
       const takesOver = ['emergency', 'mass_notification', 'playlist', 'trigger'].includes(h.kind);
-      if (takesOver && !confirm(t('auto.confirm_test'))) return;
+      if (takesOver && !(await confirmDialog({ message: t('auto.confirm_test') }))) return;
       ev.target.disabled = true;
       try {
         const r = await api.post(`/automation/${h.id}/test`, {});
@@ -191,7 +192,7 @@ export async function render(app) {
       } catch (e) { showToast((e && e.message) || t('common.error'), 'error'); ev.target.disabled = false; }
     });
     card.querySelector('[data-act="end"]')?.addEventListener('click', async (ev) => {
-      if (!confirm(t('auto.confirm_end', { name: h.name }))) return;
+      if (!(await confirmDialog({ message: t('auto.confirm_end', { name: h.name }) }))) return;
       ev.target.disabled = true;
       try { await api.post(`/automation/${h.id}/end`, {}); showToast(t('auto.ended'), 'success'); render(app); }
       catch (e) { showToast((e && e.message) || t('common.error'), 'error'); ev.target.disabled = false; }

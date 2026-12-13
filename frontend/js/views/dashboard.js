@@ -7,6 +7,7 @@ import { showToast } from '../components/toast.js';
 import { esc, livenessBadge, isPlatformAdmin, screenshotUrl, compareVersions, canWrite, hydrateAuthImages } from '../utils.js';
 import { mountWallLive } from '../components/wall-live.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 import * as gettingStarted from '../components/getting-started.js';
 import { healthWarningText, healthIcon, markedWarnings, worstLevel } from '../components/device-health.js';
 import * as whatsNew from '../components/whats-new.js';
@@ -1016,7 +1017,7 @@ export function render(container) {
       .map(card => card.dataset.deviceId).filter(id => selectedDeviceIds.has(id));
     try {
       if (groupItem.hasAttribute('data-selection-create-group')) {
-        const name = prompt(t('dashboard.prompt_group_name'))?.trim();
+        const name = (await promptDialog({ label: t('dashboard.prompt_group_name') }))?.trim();
         if (!name) { menu.removeAttribute('open'); return; }
         const group = await api.createGroup(name);
         groupId = group.id;
@@ -1157,7 +1158,7 @@ function defaultGridForCount(n) {
 async function createWallFromSelection() {
   const ids = [...selectedDeviceIds];
   if (ids.length < 2) { showToast(t('dashboard.wall.select_two'), 'error'); return; }
-  const name = prompt(t('dashboard.wall.prompt_name'), t('dashboard.wall.default_name', { date: new Date().toLocaleString() }));
+  const name = await promptDialog({ label: t('dashboard.wall.prompt_name'), value: t('dashboard.wall.default_name', { date: new Date().toLocaleString() }) });
   if (!name) return;
   const { cols, rows } = defaultGridForCount(ids.length);
   try {
@@ -1649,9 +1650,9 @@ function attachGroupHandlers(groupsWithDevices) {
       // when a device is in several sync-enabled groups, so a half-move leaves sync ambiguous.
       const others = groupsByDeviceId.get(deviceId) || [];
       if (others.length > 0) {
-        if (!confirm(t('dashboard.confirm_move_to_group', {
+        if (!(await confirmDialog({ message: t('dashboard.confirm_move_to_group', {
           name: deviceName, groups: others.map(g => g.name).join(', '), target: targetGroup.name,
-        }))) return;
+        }) }))) return;
       }
       try {
         // Add first, then drop the old memberships: if the add fails the screen keeps the group it
@@ -1714,7 +1715,7 @@ function attachGroupHandlers(groupsWithDevices) {
       const groupName = e.target.dataset.groupName;
       const playlistName = e.target.options[e.target.selectedIndex].textContent;
 
-      if (!confirm(t('dashboard.confirm_assign_playlist', { playlist: playlistName, group: groupName }))) {
+      if (!(await confirmDialog({ message: t('dashboard.confirm_assign_playlist', { playlist: playlistName, group: groupName }) }))) {
         e.target.value = '';
         return;
       }
@@ -1813,7 +1814,7 @@ function attachGroupHandlers(groupsWithDevices) {
       }
 
       if (DESTRUCTIVE_COMMANDS.includes(type)) {
-        if (!confirm(t('dashboard.confirm_destructive_command', { cmd: cmdLabel.toUpperCase(), n: count, group: groupName }))) {
+        if (!(await confirmDialog({ message: t('dashboard.confirm_destructive_command', { cmd: cmdLabel.toUpperCase(), n: count, group: groupName }), danger: true }))) {
           e.target.value = '';
           return;
         }
@@ -1823,11 +1824,11 @@ function attachGroupHandlers(groupsWithDevices) {
       // group-wide move) before sending. Panels that cannot honour it are skipped and reported.
       let payload;
       if (type === 'set_server_url') {
-        const url = (prompt(t('dashboard.set_server_url_prompt', { n: count, group: groupName }), window.location.origin) || '').trim().replace(/\/+$/, '');
+        const url = ((await promptDialog({ label: t('dashboard.set_server_url_prompt', { n: count, group: groupName }), value: window.location.origin })) || '').trim().replace(/\/+$/, '');
         e.target.value = '';
         if (!url) return;
         if (!/^https?:\/\//i.test(url)) { showToast(t('device.ctl.set_server_url_bad'), 'error'); return; }
-        if (!confirm(t('dashboard.set_server_url_confirm', { url, n: count, group: groupName }))) return;
+        if (!(await confirmDialog({ message: t('dashboard.set_server_url_confirm', { url, n: count, group: groupName }) }))) return;
         payload = { url };
       }
 
@@ -1862,7 +1863,7 @@ function attachGroupHandlers(groupsWithDevices) {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const id = btn.dataset.groupDelete;
-      if (!confirm(t('dashboard.confirm_delete_group'))) return;
+      if (!(await confirmDialog({ message: t('dashboard.confirm_delete_group'), danger: true }))) return;
       try {
         await cui.withImpactAck((o) => api.deleteGroup(id, o));
         showToast(t('dashboard.toast.group_deleted'), 'success');

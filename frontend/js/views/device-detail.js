@@ -9,6 +9,7 @@ import { mountZoneOverrides } from '../components/zone-overrides.js';
 import { openContentPicker } from '../components/content-picker.js';
 import { esc, livenessBadge, hydrateAuthImages, screenshotUrl, compareVersions, canWrite } from '../utils.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 import { showDeviceOwnerQRModal } from '../components/device-owner-qr-modal.js';
 import { frameDeviceOutput, displayAspectRatio } from '../lib/device-frame.js';
 import * as gettingStarted from '../components/getting-started.js';
@@ -833,8 +834,8 @@ function wireHealthCard(device) {
     });
   });
   for (const [id, mode] of [['osUpdateSecurityBtn', 'security'], ['osUpdateAllBtn', 'all']]) {
-    document.getElementById(id)?.addEventListener('click', () => {
-      if (!confirm(t('device.health.confirm_install.' + mode, { name: device.name || '' }))) return;
+    document.getElementById(id)?.addEventListener('click', async () => {
+      if (!(await confirmDialog({ message: t('device.health.confirm_install.' + mode, { name: device.name || '' }) }))) return;
       sendCommand(device.id, 'os_update', { mode, reboot: true }, (ack) => {
         if (!reportCommandRefusal('os_update', ack)) showToast(t('device.health.toast.installing'), 'success');
       });
@@ -1342,6 +1343,7 @@ async function loadDevice(deviceId, activeTab = null) {
 
       <!-- Now Playing Tab -->
       <div class="tab-content active" id="tab-nowplaying">
+        ${wallPanelNotice(device)}
         ${/* #632: the page opens on THIS tab, and the only sign of an unpublished edit was the banner
               on the Playlist tab — so "I added a picture and the screen never changed" looked like a
               player fault. Say it where the operator is looking; the Publish button stays where it was. */ ''}
@@ -1382,6 +1384,7 @@ async function loadDevice(deviceId, activeTab = null) {
         ${/* Head office decides what plays here: its own section replaces the picker, the layout
               selector, the draft banner (head office's draft, not the store's) and the item list. */ ''}
         ${device.playlist_source === 'corporate' ? corporatePlaylistTab(device) : `
+        ${wallPanelNotice(device)}
         ${device.playlist_status === 'draft' ? `
         <div id="deviceDraftBanner" style="background:#78350f;border:1px solid #92400e;border-radius:var(--radius);padding:14px 20px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:16px">
           <div style="display:flex;align-items:center;gap:10px;color:#fbbf24">
@@ -2615,6 +2618,40 @@ function playlistSourceBadge(device) {
   return '';
 }
 
+/*
+ * A video wall panel plays the wall's content: the server refuses a playlist or added content on the
+ * panel itself (409 WALL_PANEL), and the wall's layout replaces the panel's own. So the page says
+ * which wall, links to it, and turns off the controls that would only bounce. Head office outranks
+ * a wall, and its own section already covers that case.
+ */
+function isWallPanel(device) {
+  return !!device.wall_id && device.playlist_source !== 'corporate';
+}
+
+function wallPanelNotice(device) {
+  if (!isWallPanel(device)) return '';
+  const name = device.wall_name || device.wall_id;
+  const link = `<a href="#/wall/${encodeURIComponent(device.wall_id)}">${esc(name)}</a>`;
+  // The sentence is translated with the name in it; split on the placeholder so the translation
+  // is escaped as text and only the link is markup.
+  const [before, after = ''] = t('device.wall_panel.notice', { name: '\u0000' }).split('\u0000');
+  return `<div class="wall-panel-notice" role="note" style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);padding:10px 16px;margin-bottom:12px;font-size:13px">
+    ${esc(before)}${link}${esc(after)}
+    <a class="btn btn-secondary btn-sm" style="margin-left:8px" href="#/wall/${encodeURIComponent(device.wall_id)}">${esc(t('device.wall_panel.open'))}</a>
+  </div>`;
+}
+
+function lockWallPanelControls(device) {
+  if (!isWallPanel(device)) return;
+  const why = t('device.wall_panel.locked');
+  for (const id of ['playlistPicker', 'addContentBtn', 'deviceLayoutSelect', 'applyLayoutBtn']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.disabled = true;
+    el.title = why;
+  }
+}
+
 /* ── Head office (corporate) on the device page (spec §7.9) ───────────────────────────────────
  *
  * A store manager must be able to answer "why can't I change this?" and "what CAN I change?" from
@@ -2955,7 +2992,7 @@ function renderMirrors(device) {
   el.querySelectorAll('[data-remove-mirror]').forEach((btn) => btn.addEventListener('click', async () => {
     const id = btn.getAttribute('data-remove-mirror');
     const m = list.find((x) => x.id === id);
-    if (!confirm(t('device.mirrors.confirm_remove', { name: m ? m.name : '' }))) return;
+    if (!(await confirmDialog({ message: t('device.mirrors.confirm_remove', { name: m ? m.name : '' }), danger: true }))) return;
     try {
       await api.deleteDevice(id);
       device.mirrors = list.filter((x) => x.id !== id);
@@ -3005,8 +3042,8 @@ function setupEnrolKey(device) {
       try { document.execCommand('copy'); showToast(t('device.enrol.copied')); }
       catch { showToast(t('device.enrol.copy_failed'), 'error'); }
     });
-    host.querySelector('#enrolRollBtn')?.addEventListener('click', () => {
-      if (!confirm(t('device.enrol.confirm_roll'))) return;
+    host.querySelector('#enrolRollBtn')?.addEventListener('click', async () => {
+      if (!(await confirmDialog({ message: t('device.enrol.confirm_roll'), danger: true }))) return;
       mint(true);
     });
     /*
@@ -3345,7 +3382,7 @@ async function showReAdoptModal(device) {
       const s = snapshots[parseInt(btn.dataset.i, 10)];
       let msg = t('device.readopt.confirm', { source: s.device_name || t('device.readopt.unnamed'), target: device.name || '' });
       if (s.blocked) msg += '\n\n⚠ ' + t('device.readopt.confirm_blocked');   // explicit: target will go dark
-      if (!confirm(msg)) return;
+      if (!(await confirmDialog({ message: msg, danger: !!s.blocked }))) return;
       btn.disabled = true;
       try {
         await api.reAdoptDevice(device.id, s.ref);
@@ -3367,7 +3404,7 @@ function setupActions(device) {
   // applies it on its next reconnect, and an operator rotating a leaked PIN needs to know
   // which of those happened rather than assuming access is already revoked.
   async function applyPin(body, confirmMsg) {
-    if (confirmMsg && !confirm(confirmMsg)) return;
+    if (confirmMsg && !(await confirmDialog({ message: confirmMsg, danger: true }))) return;
     try {
       const r = await api.setDevicePin(device.id, body);
       device.settings_pin = r.settings_pin;
@@ -3382,8 +3419,8 @@ function setupActions(device) {
   document.getElementById('rotatePinBtn')?.addEventListener('click', () =>
     applyPin({ rotate: true }, t('device.pin.rotate_confirm')));
 
-  document.getElementById('setPinBtn')?.addEventListener('click', () => {
-    const pin = prompt(t('device.pin.set_prompt'));
+  document.getElementById('setPinBtn')?.addEventListener('click', async () => {
+    const pin = await promptDialog({ label: t('device.pin.set_prompt') });
     if (pin === null) return;
     applyPin({ pin });
   });
@@ -3406,7 +3443,7 @@ function setupActions(device) {
 
   // Rename
   document.getElementById('renameBtn')?.addEventListener('click', async () => {
-    const name = prompt(t('device.prompt_new_name'), device.name);
+    const name = await promptDialog({ label: t('device.prompt_new_name'), value: device.name });
     if (name && name !== device.name) {
       try {
         await api.updateDevice(device.id, { name });
@@ -3715,7 +3752,7 @@ function setupActions(device) {
   const deviceDiscardBtn = document.getElementById('deviceDiscardDraftBtn');
   if (deviceDiscardBtn && device.playlist_id) {
     deviceDiscardBtn.addEventListener('click', async () => {
-      if (!confirm(t('device.confirm_discard_draft'))) return;
+      if (!(await confirmDialog({ message: t('device.confirm_discard_draft'), danger: true }))) return;
       try {
         await api.discardPlaylistDraft(device.playlist_id);
         showToast(t('device.toast.draft_discarded'));
@@ -3795,7 +3832,7 @@ function setupActions(device) {
       const others = devices.filter(d => d.id !== device.id);
       if (!others.length) { showToast(t('device.copy.no_other_devices'), 'info'); return; }
 
-      const targetId = prompt(t('device.copy.prompt', { list: others.map((d, i) => `${i + 1}. ${d.name}`).join('\n') }));
+      const targetId = await promptDialog({ label: t('device.copy.prompt', { list: others.map((d, i) => `${i + 1}. ${d.name}`).join('\n') }) });
       if (!targetId) return;
       const target = others[parseInt(targetId) - 1];
       if (!target) { showToast(t('device.copy.invalid_selection'), 'error'); return; }
@@ -3817,8 +3854,8 @@ function setupActions(device) {
   document.getElementById('deviceOwnerBtn')?.addEventListener('click', () => showDeviceOwnerQRModal());
 
   // #161 Tier-2 controls (rendered only for device-owner panels).
-  const t2 = (type, confirm) => {
-    if (confirm && !window.confirm(confirm)) return;
+  const t2 = async (type, confirmMsg) => {
+    if (confirmMsg && !(await confirmDialog({ message: confirmMsg, danger: true }))) return;
     sendCommand(device.id, type, {});
     showToast(t('device.tier2.sent'), 'success');
   };
@@ -3971,12 +4008,12 @@ function setupActions(device) {
   // #312 follow-up: point this device at a new server URL. The panel VERIFIES the address before
   // committing and rolls back if unreachable, but a typo still costs a round-trip and (on a healthy
   // switch) a reconnect, so confirm the exact old -> new here first.
-  document.getElementById('setServerUrlBtn')?.addEventListener('click', () => {
+  document.getElementById('setServerUrlBtn')?.addEventListener('click', async () => {
     const suggested = window.location.origin;
-    const url = (prompt(t('device.ctl.set_server_url_prompt'), suggested) || '').trim().replace(/\/+$/, '');
+    const url = ((await promptDialog({ label: t('device.ctl.set_server_url_prompt'), value: suggested })) || '').trim().replace(/\/+$/, '');
     if (!url) return;
     if (!/^https?:\/\//i.test(url)) { showToast(t('device.ctl.set_server_url_bad'), 'error'); return; }
-    if (!confirm(t('device.ctl.set_server_url_confirm', { url }))) return;
+    if (!(await confirmDialog({ message: t('device.ctl.set_server_url_confirm', { url }) }))) return;
     sendCommand(device.id, 'set_server_url', { url }, (ack) => {
       if (ack?.delivered) showToast(t('device.ctl.set_server_url_dispatched', { url }), 'success');
       else if (ack?.reason === 'unsupported') showToast(t('device.toast.command_unsupported', { cmd: t('device.ctl.set_server_url'), cap: ack.capability || '' }), 'error');
@@ -4103,7 +4140,7 @@ function setupActions(device) {
   trigSecretBtn?.addEventListener('click', async () => {
     // ⚠️ Rotating invalidates whatever the integrator already typed into their control system, and
     // there is no way to un-rotate. Confirm rather than treating it as an ordinary button.
-    if (trigSecretSet && !confirm(t('device.trigcfg.rotate_confirm'))) return;
+    if (trigSecretSet && !(await confirmDialog({ message: t('device.trigcfg.rotate_confirm'), danger: true }))) return;
     try {
       const res = await api.setTriggerSecret(device.id, { rotate: true });
       if (res.secret) {
@@ -4300,6 +4337,8 @@ async function setupPlaylistActions(device) {
   } catch (err) {
     console.warn('Failed to load layouts:', err);
   }
+
+  lockWallPanelControls(device);
 
   // Apply layout button
   document.getElementById('applyLayoutBtn')?.addEventListener('click', async () => {

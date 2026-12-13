@@ -336,7 +336,9 @@ function refresh(db, feedId, { extraDevices = [], force = false } = {}) {
 function announce(db, feed, feedId, live) {
   const prev = liveInfo.get(feedId) || new Map();
   const next = new Map(live.map((a) => [alertKey(a), {
-    alert_id: a.identifier, event: a.event, headline: a.headline, severity: a.severity, area: a.areaDesc, expires: a.expires,
+    // The CAP alert's own <event> ("Fire alarm") goes in alert_event: `event` is the event TYPE in
+    // every automation body (lib/automation/events.js present()).
+    alert_id: a.identifier, alert_event: a.event, headline: a.headline, severity: a.severity, area: a.areaDesc, expires: a.expires,
   }]));
   if (next.size) liveInfo.set(feedId, next); else liveInfo.delete(feedId);
   if (restoring || !feed) return;

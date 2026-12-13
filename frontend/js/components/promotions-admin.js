@@ -12,6 +12,7 @@ import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 // <input type="datetime-local"> speaks local wall time without a zone.
@@ -167,7 +168,7 @@ export async function mountPromotionsAdmin(el, editId = null) {
   });
   el.querySelectorAll('[data-delete]').forEach((b) => {
     b.onclick = async () => {
-      if (!confirm(t('admin.promo.confirm_delete', { name: b.dataset.name }))) return;
+      if (!(await confirmDialog({ message: t('admin.promo.confirm_delete', { name: b.dataset.name }), danger: true }))) return;
       b.disabled = true;
       try {
         const r = await api.adminDeletePromotion(b.dataset.delete);
@@ -181,7 +182,7 @@ export async function mountPromotionsAdmin(el, editId = null) {
   });
   el.querySelectorAll('[data-end]').forEach((b) => {
     b.onclick = async () => {
-      if (!confirm(t('admin.promo.confirm_end'))) return;
+      if (!(await confirmDialog({ message: t('admin.promo.confirm_end') }))) return;
       b.disabled = true;
       try {
         const r = await api.adminEndPromotion(b.dataset.end);

@@ -13,6 +13,7 @@
 import { isPlatformAdmin } from '../utils.js';
 import { showToast } from '../components/toast.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' });
 const API = (url, opts = {}) => fetch('/api' + url, { headers: headers(), ...opts });
@@ -160,7 +161,7 @@ export async function render(container) {
     loadList();
   };
   document.getElementById('pdDeleteOld').onclick = async () => {
-    if (!confirm(t('player_debug.confirm_delete_old'))) return;
+    if (!(await confirmDialog({ message: t('player_debug.confirm_delete_old'), danger: true }))) return;
     try {
       const res = await API('/player-debug/older-than?days=30', { method: 'DELETE' });
       const data = await res.json();

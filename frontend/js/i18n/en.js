@@ -11659,4 +11659,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "Open the web player in a new tab. It connects to your account by itself, so there is no code to type.",
   'onboarding.toast.browser_paired': "The web player in this browser is connected.",
   'onboarding.step.pair.browser_paired': "The web player you opened in this browser is already connected. There is nothing to type here.",
+  'dialog.confirm_title': "Please confirm",
+  'dialog.notice_title': "Notice",
+  'dialog.prompt_title': "Enter a value",
+  'device.wall_panel.notice': "Part of video wall {name}: it plays the wall's content.",
+  'device.wall_panel.open': "Open the wall",
+  'device.wall_panel.locked': "This screen is part of a video wall, so it plays the wall's content. Set the playlist and layout on the wall.",
 };

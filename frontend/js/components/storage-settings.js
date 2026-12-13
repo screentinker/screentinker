@@ -20,6 +20,7 @@
 import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './library/dialog.js';
 import { t, tn } from '../i18n.js';
 
 const BASE = '/storage-profiles';
@@ -186,17 +187,17 @@ export async function mountStorageSettings(host) {
       if (what === 'edit') return openForm(body.querySelector('#stForm'), p, { canPrivate: data.settings.can_allow_private, onSaved: reload });
       if (what === 'browse') return openBrowser(p, '');
       if (what === 'delete') {
-        if (!window.confirm(t('storage.confirm_delete', { name: p.name }))) return;
+        if (!(await confirmDialog({ message: t('storage.confirm_delete', { name: p.name }), danger: true }))) return;
         await api.delete(`${BASE}/${encodeURIComponent(id)}`); showToast(t('storage.deleted'), 'success'); return reload();
       }
       if (what === 'migrate' || what === 'migrate-ws') {
         const wsMove = what === 'migrate-ws';
-        if (!window.confirm(wsMove ? t('storage.confirm_migrate_ws', { name: p.name }) : t('storage.confirm_migrate_org', { name: p.name }))) return;
+        if (!(await confirmDialog({ message: wsMove ? t('storage.confirm_migrate_ws', { name: p.name }) : t('storage.confirm_migrate_org', { name: p.name }) }))) return;
         await api.post(`${BASE}/${encodeURIComponent(id)}/migrate`, wsMove ? { scope: 'workspace' } : {}); showToast(t('storage.copy_started'), 'success'); return reload();
       }
       if (what === 'commit') { await api.post(`${BASE}/${encodeURIComponent(id)}/migrate/commit`, {}); showToast(t('storage.switched'), 'success'); return reload(); }
       if (what === 'drain') {
-        if (!window.confirm(t('storage.confirm_drain'))) return;
+        if (!(await confirmDialog({ message: t('storage.confirm_drain'), danger: true }))) return;
         const r = await api.post(`${BASE}/${encodeURIComponent(id)}/migrate/drain`, {});
         showToast(tn('storage.removed_copies', r.drained.deleted), 'success'); return reload();
       }
@@ -286,7 +287,7 @@ export async function mountInstanceStorage(host) {
         if (b.dataset.iact === 'edit') return openForm(box, p, { canPrivate: true, onSaved: refresh });
         if (b.dataset.iact === 'test') return testProfile(p.id);
         if (b.dataset.iact === 'delete') {
-          if (!window.confirm(t('storage.confirm_delete_instance', { name: p.name }))) return;
+          if (!(await confirmDialog({ message: t('storage.confirm_delete_instance', { name: p.name }), danger: true }))) return;
           await api.delete(`${BASE}/${encodeURIComponent(p.id)}`); showToast(t('storage.deleted'), 'success'); return refresh();
         }
       } catch (err) { showToast(err.message, 'error'); }

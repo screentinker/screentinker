@@ -1,6 +1,7 @@
 import { showToast } from '../components/toast.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 /*
  * Audience (lib/audience.js, docs/audience-counting.md): opt-in, on-device people counting.
@@ -99,7 +100,7 @@ async function loadSettings() {
 
 async function saveSettings() {
   const allowed = document.getElementById('audAllowed').checked;
-  if (allowed && !settings.allowed && !confirm(t('audience.confirm_allow'))) return;
+  if (allowed && !settings.allowed && !(await confirmDialog({ message: t('audience.confirm_allow') }))) return;
   const body = {
     allowed,
     show_indicator: document.getElementById('audIndicator').checked,

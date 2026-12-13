@@ -28,6 +28,7 @@ import { api } from '../api.js';
 import { esc } from '../utils.js';
 import { showToast } from './toast.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog } from './library/dialog.js';
 
 const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : t('cloud_app.never'));
 
@@ -92,7 +93,7 @@ export async function mountM365Settings(host) {
   }
 
   async function remove() {
-    if (!confirm(t('m365.confirm_remove'))) return;
+    if (!(await confirmDialog({ message: t('m365.confirm_remove'), danger: true }))) return;
     try { await api.delete('/m365/app'); app = { configured: false, can_manage: true }; render(); showToast(t('m365.removed'), 'success'); }
     catch (err) { showToast(err.message, 'error'); }
   }
@@ -154,7 +155,7 @@ export async function mountGoogleDriveSettings(host) {
   }
 
   async function remove() {
-    if (!confirm(t('gdrive.confirm_remove'))) return;
+    if (!(await confirmDialog({ message: t('gdrive.confirm_remove'), danger: true }))) return;
     try { await api.delete('/m365/google/app'); app = { configured: false, can_manage: true }; render(); showToast(t('gdrive.removed'), 'success'); }
     catch (err) { showToast(err.message, 'error'); }
   }
@@ -353,7 +354,7 @@ export async function openCloudFolders({ onChange } = {}) {
       await load();
     }));
     body.querySelectorAll('[data-cf-del]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm(t('cloud_folders.confirm_stop'))) return;
+      if (!(await confirmDialog({ message: t('cloud_folders.confirm_stop'), danger: true }))) return;
       try { await api.delete(`/m365/folders/${b.dataset.cfDel}`); } catch (err) { showToast(err.message, 'error'); }
       await load();
     }));

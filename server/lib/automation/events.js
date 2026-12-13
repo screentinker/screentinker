@@ -60,11 +60,21 @@ function emit(db, workspaceId, type, data = {}) {
   }
 }
 
-/** The JSON a subscriber receives, and what the polling endpoint returns. */
+/**
+ * The JSON a subscriber receives, and what the polling endpoint returns.
+ *
+ * ⚠️ THE FIXED FIELDS GO LAST. `event` is always the event type (emergency_raised, ...): the data
+ * used to be spread over it, so an emergency's own CAP event name ("Fire alarm") replaced it and a
+ * raise and a clear arrived with the same `event`. That name is `alert_event`; an event stored
+ * before the rename has its `event` moved there.
+ */
 function present(row) {
   let data = {};
   try { data = JSON.parse(row.data || '{}'); } catch { data = {}; }
-  return { id: String(row.id), event: row.type, occurred_at: new Date(row.created_at * 1000).toISOString(), workspace_id: row.workspace_id, ...data };
+  if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
+  const { event: legacyEvent, id: _id, occurred_at: _at, workspace_id: _ws, ...rest } = data;
+  if (legacyEvent !== undefined && rest.alert_event === undefined) rest.alert_event = legacyEvent;
+  return { ...rest, id: String(row.id), event: row.type, occurred_at: new Date(row.created_at * 1000).toISOString(), workspace_id: row.workspace_id };
 }
 
 /** Recent events of one type, newest first — Zapier's polling fallback dedupes on `id`. */
@@ -80,7 +90,7 @@ function recent(db, workspaceId, type, limit = 50) {
 function sample(type, workspaceId) {
   const base = { id: '0', event: type, occurred_at: new Date(now() * 1000).toISOString(), workspace_id: workspaceId, sample: true };
   if (type === 'device_offline' || type === 'device_online') return { ...base, device_id: 'sample-device', device_name: 'Lobby screen', status: type === 'device_offline' ? 'offline' : 'online' };
-  if (type === 'emergency_raised' || type === 'emergency_cleared') return { ...base, feed_name: 'Building alerts', source: 'hook', alert_id: 'sample-1', event: 'Fire alarm', headline: 'Evacuate the building', severity: 'Extreme' };
+  if (type === 'emergency_raised' || type === 'emergency_cleared') return { ...base, feed_name: 'Building alerts', source: 'hook', alert_id: 'sample-1', alert_event: 'Fire alarm', headline: 'Evacuate the building', severity: 'Extreme' };
   if (type === 'content_approved') return { ...base, resource_type: 'content', resource_id: 'sample', name: 'Spring menu' };
   return { ...base, playlist_id: 'sample', playlist_name: 'Lobby loop' };
 }
@@ -89,6 +99,20 @@ function sample(type, workspaceId) {
 
 function sign(secret, t, body) {
   return crypto.createHmac('sha256', String(secret)).update(`${t}.${body}`).digest('hex');
+}
+
+/*
+ * The SSRF guard's refusal, said so a person can act on it. A refused address (loopback, private,
+ * metadata) can never succeed, so the delivery is not retried: `permanent`. A name that did not
+ * resolve may resolve later, so that one is retried like any unreachable receiver.
+ */
+function guardRefusal(e) {
+  if (!e || e.code !== 'ssrf') return null;
+  const reason = String(e.reason || '');
+  if (reason === 'dns-fail' || reason === 'no-address') return null;
+  const config = require('../../config');
+  const msg = config.selfHosted ? `The address is not allowed. ${require('../ssrf-guard').privateAddressHint()}` : 'The address is not allowed: it is not a public address.';
+  return { status: 0, error: msg, permanent: true };
 }
 
 async function send(url, body, headers) {
@@ -101,6 +125,8 @@ async function send(url, body, headers) {
     });
     return { status: res.statusCode };
   } catch (e) {
+    const refused = guardRefusal(e);
+    if (refused) return refused;
     const sc = e && (e.statusCode || Number((String(e.message).match(/\b([45]\d\d)\b/) || [])[1]));
     if (sc) return { status: sc };
     return { status: 0, error: e && /timed out|timeout/i.test(e.message || '') ? 'The receiver did not answer in time.' : 'The receiver could not be reached.' };
@@ -136,7 +162,7 @@ async function attempt(db, d) {
   }
   const err = r.error || `The receiver answered HTTP ${r.status}.`;
   db.prepare('UPDATE automation_subscriptions SET last_error = ? WHERE id = ?').run(err, sub.id);
-  if (attempts >= MAX_ATTEMPTS) {
+  if (attempts >= MAX_ATTEMPTS || r.permanent) {
     db.prepare("UPDATE automation_deliveries SET status = 'failed', attempts = ?, last_error = ? WHERE id = ?").run(attempts, err, d.id);
     return 'failed';
   }

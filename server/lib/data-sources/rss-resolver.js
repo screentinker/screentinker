@@ -224,6 +224,16 @@ async function resolveRss(config, ctx = {}) {
   if (!/<(?:rss|feed|rdf:RDF)[\s>]/i.test(text.slice(0, 4096))) {
     throw new UserFacingError(/^\s*<(?:!doctype html|html)/i.test(text) ? 'That address is a web page, not a feed. Look for an RSS or Atom link on the site (often /feed or /rss).' : 'That address did not return an RSS or Atom feed.', 'not-feed');
   }
+  /*
+   * ⚠️ A FEED CUT OFF MID-DOCUMENT IS A FAILED SYNC. A server that dropped the connection, or a
+   * proxy that truncated the body, used to come back as an empty feed ("ok", 0 items) and replace
+   * the headlines with nothing. Every complete feed closes its root element; one that does not is
+   * thrown, so the last good headlines stay (stale-on-error).
+   */
+  const root = /<(rss|feed|rdf:RDF)[\s>]/i.exec(text.slice(0, 4096))[1].toLowerCase();
+  if (!text.toLowerCase().includes(`</${root}`)) {
+    throw new UserFacingError(`The feed was cut off before its end (it has no closing </${root}>).`, 'parse');
+  }
   const feed = parseFeed(text);
   const max = c.max_items == null || c.max_items === '' ? 10 : parseInt(c.max_items, 10);
   const chars = Math.max(40, Math.min(1000, parseInt(c.summary_chars, 10) || 200));

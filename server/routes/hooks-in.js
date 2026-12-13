@@ -2,7 +2,7 @@
 
 /*
  * The inbound hook door: POST /api/hooks/in/<hook id>/<secret> (and GET, only for a hook with
- * "allow GET" switched on).
+ * "allow GET" switched on; HEAD is always refused).
  *
  * No session and no API token — the secret in the URL is the credential, which is what Zapier,
  * Make, n8n, Alertus, InformaCast and a building's fire panel can all actually send. See
@@ -39,6 +39,14 @@ async function handle(req, res) {
    * Refused with the same 404 as everything else, so the method says nothing about the hook.
    */
   if (req.method === 'GET' && !hooks.parseConfig(hook).allow_get) return res.status(404).json(NOT_FOUND);
+  /*
+   * ⚠️ HEAD NEVER RUNS A HOOK, with or without "allow GET". Express answers HEAD with the GET route,
+   * so a link unfurler or mail scanner that sends HEAD before (or instead of) GET used to run the
+   * hook with an empty body: a Replace table was wiped, switches ended, triggers fired. HEAD is a
+   * read by definition, and running a hook is never a read, so it gets the same 404 as any other
+   * refusal (after the same secret work above) and nothing is recorded.
+   */
+  if (req.method === 'HEAD') return res.status(404).json(NOT_FOUND);
   /*
    * #1007 LAN fence (lib/lan-fence.js). After the secret, so a caller without the URL learns nothing
    * new (still the one 404); a caller WITH it, from outside the trusted networks, is told why, and the

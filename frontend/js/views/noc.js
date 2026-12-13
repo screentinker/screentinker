@@ -25,6 +25,7 @@ import { api } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc } from '../utils.js';
 import { t, tn } from '../i18n.js';
+import { confirmDialog } from '../components/library/dialog.js';
 
 const POLL_MS = 3000;
 // Screens in the drawer are capped SERVER-side at 50 rows (stale first) with an "and N more"
@@ -389,7 +390,7 @@ function wireDetail(body, data) {
     btn.addEventListener('click', async () => {
       const nodeId = btn.dataset.disconnect;
       // The same consent copy as Servers → Topology → Disconnect: what stays, what goes, what stops.
-      if (!window.confirm(t('servers.disconnect_confirm'))) return;
+      if (!(await confirmDialog({ message: t('servers.disconnect_confirm'), danger: true }))) return;
       try {
         const r = await api.delete(`/mesh/links/${encodeURIComponent(nodeId)}`);
         showToast(r.summary || t('servers.disconnected'), 'success');

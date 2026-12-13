@@ -11449,4 +11449,10 @@ export default {
   'onboarding.step.player.try_browser_desc_auto': "Öffnen Sie den Web-Player in einem neuen Tab. Er verbindet sich selbst mit Ihrem Konto, Sie müssen keinen Code eingeben.",
   'onboarding.toast.browser_paired': "Der Web-Player in diesem Browser ist verbunden.",
   'onboarding.step.pair.browser_paired': "Der Web-Player, den Sie in diesem Browser geöffnet haben, ist bereits verbunden. Hier ist nichts einzugeben.",
+  'dialog.confirm_title': "Bitte bestätigen",
+  'dialog.notice_title': "Hinweis",
+  'dialog.prompt_title': "Wert eingeben",
+  'device.wall_panel.notice': "Teil der Videowand {name}: Er zeigt die Inhalte der Wand.",
+  'device.wall_panel.open': "Wand öffnen",
+  'device.wall_panel.locked': "Dieser Bildschirm gehört zu einer Videowand und zeigt deren Inhalte. Legen Sie Playlist und Layout an der Wand fest.",
 };

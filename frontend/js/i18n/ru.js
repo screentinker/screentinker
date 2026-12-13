@@ -11832,4 +11832,10 @@ export default {
   'library.playlist.label_screens_many': "{name} ({n} экранов)",
   'library.playlist.shared_note_few': "Этот плейлист играет на {n} экранах. Все они покажут добавленное, когда вы опубликуете плейлист.",
   'library.playlist.shared_note_many': "Этот плейлист играет на {n} экранах. Все они покажут добавленное, когда вы опубликуете плейлист.",
+  'dialog.confirm_title': "Подтвердите",
+  'dialog.notice_title': "Уведомление",
+  'dialog.prompt_title': "Введите значение",
+  'device.wall_panel.notice': "Часть видеостены {name}: показывает содержимое стены.",
+  'device.wall_panel.open': "Открыть стену",
+  'device.wall_panel.locked': "Этот экран входит в видеостену, поэтому показывает её содержимое. Задайте плейлист и макет на стене.",
 };

@@ -6,6 +6,7 @@ import { t, tn } from '../i18n.js';
 import * as cui from '../components/corporate-ui.js';
 import { snapMove, snapResize } from '../components/snap.js';
 import { mountWallLive } from '../components/wall-live.js';
+import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 
 const API = (url, opts = {}) => {
   // ⚠️ This helper bypasses api.js's routing, so it must ask the same question itself.
@@ -72,7 +73,7 @@ async function renderList(container) {
   `;
 
   document.getElementById('newWallBtn').onclick = async () => {
-    const name = prompt(t('wall.prompt_name'));
+    const name = await promptDialog({ label: t('wall.prompt_name') });
     if (!name) return;
     const wall = await API('/walls', { method: 'POST', body: JSON.stringify({ name }) });
     window.location.hash = `#/wall/${wall.id}`;
@@ -497,9 +498,14 @@ async function renderWallEditor(container, wallId) {
   // from data coords to viewport pixels. All rect children inherit it.
   let pan = { x: 0, y: 0 };
   let zoom = 1;
+  // Zoom range. The floor is low enough that Center/fit always fits a wide wall in a laptop
+  // viewport: 6x 1080p or 3x 4K across is 11520 px, which needs about 3.5% in a 540 px canvas.
+  const MIN_ZOOM = 0.01, MAX_ZOOM = 5;
 
   function applyTransform() {
     canvas.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
+    // The resize handles are sized against this, so they stay grabbable when zoomed far out.
+    canvas.style.setProperty('--wall-inv-zoom', String(1 / zoom));
     positionZoneOverlay();   // its border and label are sized against the zoom
     const r = document.getElementById('zoomReadout');
     if (r) r.textContent = Math.round(zoom * 100) + '%';
@@ -520,7 +526,7 @@ async function renderWallEditor(container, wallId) {
     } else {
       const fitX = (vw * 0.75) / b.w;
       const fitY = (vh * 0.75) / b.h;
-      zoom = Math.max(0.1, Math.min(1, fitX, fitY));
+      zoom = Math.max(MIN_ZOOM, Math.min(1, fitX, fitY));
       pan.x = vw / 2 - (b.x + b.w / 2) * zoom;
       pan.y = vh / 2 - (b.y + b.h / 2) * zoom;
     }
@@ -825,7 +831,7 @@ async function renderWallEditor(container, wallId) {
     const worldX = (cx - pan.x) / zoom;
     const worldY = (cy - pan.y) / zoom;
     const factor = ev.deltaY < 0 ? 1.1 : 1 / 1.1;
-    const newZoom = Math.max(0.1, Math.min(5, zoom * factor));
+    const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * factor));
     pan.x = cx - worldX * newZoom;
     pan.y = cy - worldY * newZoom;
     zoom = newZoom;
@@ -1133,7 +1139,7 @@ async function renderWallEditor(container, wallId) {
     e.target.value = '';
     if (!type) return;
     const label = e.target.querySelector(`option[value="${type}"]`)?.textContent || type;
-    if (WALL_DESTRUCTIVE.includes(type) && !confirm(t('wall.cmd_confirm', { cmd: label.toUpperCase(), n: screens.length, wall: wall.name }))) return;
+    if (WALL_DESTRUCTIVE.includes(type) && !(await confirmDialog({ message: t('wall.cmd_confirm', { cmd: label.toUpperCase(), n: screens.length, wall: wall.name }), danger: true }))) return;
     try {
       const r = await jsonOrThrow(`/walls/${wallId}/command`, { method: 'POST', body: JSON.stringify({ type }) });
       let msg = t('wall.toast.cmd_sent', { cmd: label, sent: r.sent, total: r.total });
@@ -1145,7 +1151,7 @@ async function renderWallEditor(container, wallId) {
   });
 
   document.getElementById('renameWallBtn').addEventListener('click', async () => {
-    const newName = prompt(t('wall.prompt_rename'), wall.name);
+    const newName = await promptDialog({ label: t('wall.prompt_rename'), value: wall.name });
     if (!newName || newName === wall.name) return;
     try {
       await API(`/walls/${wallId}`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
@@ -1165,7 +1171,7 @@ async function renderWallEditor(container, wallId) {
   });
 
   document.getElementById('deleteWallBtn').addEventListener('click', async () => {
-    if (!confirm(t('wall.delete_confirm', { name: wall.name }))) return;
+    if (!(await confirmDialog({ message: t('wall.delete_confirm', { name: wall.name }), danger: true }))) return;
     try {
       await API(`/walls/${wallId}`, { method: 'DELETE' });
       showToast(t('wall.toast.deleted'), 'success');

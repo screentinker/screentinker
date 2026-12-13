@@ -166,6 +166,9 @@ function render(device, telemetry) {
     // platform-dependent, covered in test/playlist-layout-routes.test.js.
     activeLayoutIdOf: (d) => (d && d.layout_id) || null,
     layoutSourceNote: () => '',
+    // Same again for the video wall panel notice: not platform-dependent, covered in
+    // test/device-wall-panel-notice.test.js.
+    wallPanelNotice: () => '',
     localStorage: { getItem: () => null, setItem: () => {} },
     // "Preload the next item" (docs/player-preload.md). Mirrors preloadSupported() in
     // device-detail.js: Android, the web player family and the native players, through the stubs
