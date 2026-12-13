@@ -98,7 +98,14 @@ describe('remote keys and two interactive slides in two zones', { skip: SKIP }, 
       // Wait for each move instead of a fixed pause: CI runners are slower than a laptop, and a
       // read taken before the frame handled the key saw no focus at all.
       await page.keyboard.press('ArrowRight');
-      assert.ok(await waitFor(async () => ['Two', 'Three'].includes(await focusedIn(homeA)), 5000), 'Right focuses a target in the left slide');
+      const okR = await waitFor(async () => ['Two', 'Three'].includes(await focusedIn(homeA)), 5000);
+      // On failure, say what every frame looks like: a CI-only failure here could not be reproduced
+      // locally, even with the CPU slowed 6x.
+      const diag = okR ? '' : JSON.stringify(await Promise.all(page.frames().slice(1).map(async (f) => ({
+        url: f.url().replace(/^.*\/api\/widgets\//, '').slice(0, 50),
+        state: await f.evaluate(() => { const a = document.activeElement; const fr = window.frameElement; const r = fr && fr.getBoundingClientRect(); return { focused: a && a.getAttribute('data-st-tap') ? a.textContent.trim() : (a ? a.tagName : null), keys: document.body.className, taps: document.querySelectorAll('[data-st-tap]').length, hasFocus: document.hasFocus(), rect: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null }; }).catch((e) => 'ERR ' + e.message),
+      }))));
+      assert.ok(okR, 'Right focuses a target in the left slide: ' + diag);
       if ((await focusedIn(homeA)) === 'Two') {
         await page.keyboard.press('ArrowRight');
         assert.ok(await waitFor(async () => (await focusedIn(homeA)) === 'Three', 5000), 'Right moves to the next target');
