@@ -731,6 +731,12 @@ const HOST = (() => {
         } catch (e) {
         }
       }, 0);
+      setTimeout(() => {
+        try {
+          if (typeof stForwardKeyToSlides === "function") stForwardKeyToSlides(d.keyCode | 0);
+        } catch (e) {
+        }
+      }, 0);
     }
   };
   window.addEventListener("message", (ev) => {
@@ -10050,7 +10056,7 @@ function renderCaptureCanvas() {
       ctx.fillStyle = "#94a3b8";
       ctx.font = "16px sans-serif";
       const item = playlist[currentIndex];
-      ctx.fillText(item ? "Playing: ".concat(item.filename) : "No content", W / 2, H / 2);
+      ctx.fillText(item ? "Playing: ".concat(previewItemName(item)) : "No content", W / 2, H / 2);
       ctx.fillText("".concat(config.deviceName || "Web Player", " | ").concat((/* @__PURE__ */ new Date()).toLocaleTimeString()), W / 2, H / 2 + 40);
       if (videoUncapturable) {
         ctx.fillStyle = "#fbbf24";
@@ -10601,6 +10607,31 @@ function unpairThisPlayer() {
     restartPlayer("operator unpaired at the panel");
   }, 1200);
 }
+function previewItemName(item) {
+  if (!item) return "";
+  if (item.filename) return item.filename;
+  if (item.widget_name) return item.widget_name;
+  if (item.widget_type === "cap_alert") return "Emergency alert";
+  return item.widget_type || item.mime_type || "content";
+}
+function stForwardKeyToSlides(keyCode) {
+  if (pinPromptOpen) return false;
+  if (!(keyCode === 13 || keyCode >= 37 && keyCode <= 40)) return false;
+  let sent = false;
+  try {
+    document.querySelectorAll("iframe").forEach((f) => {
+      const src = f.getAttribute("src") || "";
+      if (!(/\/api\/widgets\/[^\/?#]+\/render/.test(src) || f.hasAttribute("srcdoc")) || !f.contentWindow) return;
+      f.contentWindow.postMessage({ type: "st:key", keyCode }, "*");
+      sent = true;
+    });
+  } catch (err) {
+  }
+  return sent;
+}
+document.addEventListener("keydown", (e) => {
+  if (stForwardKeyToSlides(e.keyCode)) e.preventDefault();
+});
 document.addEventListener("keydown", (e) => {
   if ((e.keyCode === 461 || e.key === "GoBack") && HOST && HOST.platform === "webos") {
     e.preventDefault();

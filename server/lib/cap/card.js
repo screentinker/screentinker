@@ -82,24 +82,33 @@ function renderCard(alerts, { title = 'Emergency alert' } = {}) {
 <title>${esc(title)}</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
-  .s{position:absolute;inset:0;display:flex;flex-direction:column}
-  .band{display:flex;align-items:center;gap:3vw;padding:2.2vh 4vw;font-weight:800;letter-spacing:.04em}
+  /* QA tv2-2: no inset (Chrome 87) and no flex gap (Chrome 84). LG webOS 4-6 and Tizen 4 are Chrome
+     53-79: without a size the section shrink-wrapped its text in the top-left corner (and a wall
+     panel showing the right half of the frame was all black), and the gaps between the words went. */
+  .s{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;display:flex;flex-direction:column}
+  .band{display:flex;align-items:center;padding:2.2vh 4vw;font-weight:800;letter-spacing:.04em}
   .sev{font-size:4.2vh;padding:.6vh 1.6vw;border:.35vh solid currentColor;border-radius:1vh}
-  .ev{font-size:4.2vh;flex:1}
-  .n{font-size:3vh;opacity:.85}
+  .ev{font-size:4.2vh;flex:1;margin-left:3vw}
+  .n{font-size:3vh;opacity:.85;margin-left:3vw}
   .main{flex:1;padding:4vh 4vw;overflow:hidden;display:flex;flex-direction:column;min-height:0}
   h1{font-size:7vh;line-height:1.1;margin:0 0 2.5vh}
   .area{font-size:3.6vh;font-weight:600;margin:0 0 3vh;opacity:.95}
   /* Whole lines only: a long description is clamped, never cut through the middle of a line. */
   .body{font-size:3.8vh;line-height:1.35;margin:0 0 2.5vh;white-space:pre-line;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;overflow:hidden}
   .extra{font-size:2.8vh;line-height:1.35;margin:0;opacity:.85;white-space:pre-line;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-  .foot{display:flex;justify-content:space-between;gap:4vw;padding:2vh 4vw;font-size:2.8vh;opacity:.9;border-top:.2vh solid rgba(255,255,255,.3)}
+  .foot{display:flex;justify-content:space-between;padding:2vh 4vw;font-size:2.8vh;opacity:.9;border-top:.2vh solid rgba(255,255,255,.3)}
+  .foot span+span{margin-left:4vw;text-align:right}
 </style></head><body>
 ${slides}
 <script>
 (function(){
   var ts=document.querySelectorAll('time[data-t]');
-  for(var i=0;i<ts.length;i++){try{var d=new Date(ts[i].getAttribute('data-t'));if(!isNaN(d))ts[i].textContent=d.toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'});}catch(e){}}
+  /* QA tv2-2: the screen's language (navigator.language, then languages[0]) if the engine can format
+     it, else English. Never the engine default: on LG webOS 4 that is Korean on an en-US TV. */
+  var lang='en',c=[];
+  try{if(navigator.language)c.push(navigator.language);if(navigator.languages&&navigator.languages[0])c.push(navigator.languages[0]);}catch(e){}
+  for(var j=0;j<c.length;j++){try{if(typeof Intl!=='undefined'&&Intl.DateTimeFormat&&Intl.DateTimeFormat.supportedLocalesOf&&!Intl.DateTimeFormat.supportedLocalesOf([c[j]]).length)continue;new Date(0).toLocaleString(c[j]);lang=c[j];break;}catch(e){}}
+  for(var i=0;i<ts.length;i++){try{var d=new Date(ts[i].getAttribute('data-t'));if(!isNaN(d))ts[i].textContent=d.toLocaleString(lang, {weekday:'short',hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'});}catch(e){}}
   var s=document.querySelectorAll('section.s');if(s.length<2)return;var k=0;
   setInterval(function(){s[k].style.display='none';k=(k+1)%s.length;s[k].style.display='flex';},15000);
 })();

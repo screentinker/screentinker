@@ -11460,6 +11460,7 @@ export default {
   'slides.interactive.wait': "Attendi mentre qualcuno usa questa diapositiva",
   'slides.interactive.idle': "Torna indietro dopo (secondi senza tocco)",
   'slides.interactive.note': "Su uno schermo touch compatibile, la diapositiva resta visibile mentre qualcuno la tocca, poi torna all'inizio. Imposta cosa fa ogni elemento in Condizione e tocco.",
+  'slides.interactive.remote_note': "Con il telecomando di una TV, le frecce si spostano tra gli elementi che reagiscono al tocco e OK ne apre uno. Restare in attesa mentre qualcuno usa la diapositiva richiede comunque uno schermo touch.",
   'slides.tap.title': "Al tocco",
   'slides.tap.action': "Azione",
   'slides.tap.none': "Niente",

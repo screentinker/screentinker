@@ -11378,6 +11378,7 @@ export default {
   'slides.interactive.wait': "Attendre pendant que quelqu’un utilise cette diapositive",
   'slides.interactive.idle': "Revenir après (secondes sans toucher)",
   'slides.interactive.note': "Sur un écran tactile compatible, la diapositive reste affichée tant que quelqu’un la touche, puis revient au départ. Définissez l’action de chaque élément dans Condition et toucher.",
+  'slides.interactive.remote_note': "Avec une télécommande, les flèches passent d’un élément qui réagit au toucher à l’autre et OK en ouvre un. Attendre pendant que quelqu’un utilise la diapositive demande toujours un écran tactile.",
   'slides.tap.title': "Au toucher",
   'slides.tap.action': "Action",
   'slides.tap.none': "Rien",

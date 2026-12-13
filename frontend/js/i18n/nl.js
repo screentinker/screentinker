@@ -11791,6 +11791,7 @@ export default {
   'slides.interactive.wait': "Wachten terwijl iemand deze dia gebruikt",
   'slides.interactive.idle': "Teruggaan na (seconden zonder aanraking)",
   'slides.interactive.note': "Op een touchscreen dat dit ondersteunt, blijft de dia staan terwijl iemand erop tikt en gaat daarna terug naar het begin. Stel onder Voorwaarde en tikken in wat elk element doet.",
+  'slides.interactive.remote_note': "Met een tv-afstandsbediening gaan de pijltjes langs de elementen die op een tik reageren en opent OK er een. Wachten terwijl iemand de dia gebruikt, vraagt nog steeds een touchscreen.",
   'slides.tap.title': "Bij tikken",
   'slides.tap.action': "Actie",
   'slides.tap.none': "Niets",

@@ -5,7 +5,7 @@ deck**, or go **back to the start** when tapped, and a slide can **wait while so
 Code: `server/lib/slide-tap.js` (rules and the in-page script), `server/lib/slide-render.js`
 (markup), `server/lib/slide-deck.js` (storage and publish), `server/ws/deviceSocket.js`
 (`asInteractiveSlides`), the slide editor (`frontend/js/views/slides.js`). Tests:
-`server/test/interactive-slides.test.js`.
+`server/test/interactive-slides.test.js`, `server/test/slide-tap-remote.test.js`.
 
 ## In the editor
 
@@ -35,6 +35,22 @@ slide plays as before.
 
 Every other player shows the slide as it always has. Its taps still work where a touch reaches the
 slide, but the playlist does not wait, so a visitor may be interrupted by the next item.
+
+### With a TV remote
+
+The elements that react to a tap can also be reached with a remote (or a keyboard):
+
+- The **arrows** move to the nearest such element in that direction (the first press picks the
+  first one); a ring shows which one is selected. **OK** (Enter) does what a tap would do, and on
+  a web page opened from the slide, OK goes back.
+- The Samsung Tizen app and the web player (LG webOS, BrightSign, browsers) keep the keys for
+  themselves (Back, menus) and pass the arrows and OK on to the slide on screen.
+
+What a remote does **not** do: start the **wait**. A player notices that someone is using a slide
+from touches on it, so on a screen without a touch panel the playlist keeps moving on its dwell
+while someone uses the remote. "Show another slide" and "Back" still work, and the slide's own idle
+return still takes a visitor home. For a slide that must wait, use a touch screen. The editor says
+so under Interactive.
 
 Not interactive: a slide in a layout zone, on a video wall, or in a synced group (the same limits as
 interactive web pages). A translated slide (Screen language) keeps all its taps; "Show another slide"
