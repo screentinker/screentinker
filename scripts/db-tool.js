@@ -7,6 +7,11 @@
  *
  *   node scripts/db-tool.js snapshot <db> <out>        VACUUM INTO <out>, then quick_check <out>
  *   node scripts/db-tool.js check <db> [quick|integrity]
+ *   node scripts/db-tool.js forget-key-check <db>
+ *
+ * forget-key-check clears the server's "[secrets] The encryption key does not match this database"
+ * warning when the new key is intended: the server records the key it runs with at its next boot.
+ * It writes one app_settings row and nothing else (lib/config-check.js).
  *
  * Both print "ok" and exit 0 on success; otherwise they print what SQLite said (up to 20 lines) and
  * exit 1. Usage errors exit 2, so a caller can tell "the database is bad" from "I was called wrong".
@@ -30,7 +35,7 @@ const fs = require('fs');
 
 function usage(msg) {
   if (msg) console.error(msg);
-  console.error('usage: db-tool.js snapshot <db> <out> | check <db> [quick|integrity]');
+  console.error('usage: db-tool.js snapshot <db> <out> | check <db> [quick|integrity] | forget-key-check <db>');
   process.exit(2);
 }
 
@@ -97,6 +102,20 @@ function main(argv) {
     });
     const out = open(b, Database);
     try { return report(checkRows(out, 'quick')); } finally { out.close(); }
+  }
+  if (cmd === 'forget-key-check') {
+    if (!a) usage('forget-key-check needs a database');
+    if (!fs.existsSync(a)) throw new Error(`no such database: ${a}`);
+    const { Database } = driver();
+    const db = new Database(a, { fileMustExist: true });
+    try {
+      db.pragma('busy_timeout = 5000');
+      // Same key and value as lib/config-check.js CHECK_KEY / ACCEPT_CURRENT.
+      db.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('secretbox_check', 'accept-current', strftime('%s','now')) "
+        + "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run();
+    } finally { db.close(); }
+    console.log('ok');
+    return 0;
   }
   usage(cmd ? `unknown command: ${cmd}` : '');
   return 2;

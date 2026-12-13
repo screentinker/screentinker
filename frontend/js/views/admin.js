@@ -99,9 +99,41 @@ export async function render(container, section = 'overview') {
     <nav class="platform-tabs" aria-label="${esc(t('platform.nav_label'))}">
       ${Object.entries(SECTIONS).map(([id, d]) => `<a href="#/platform/${id}" class="platform-tab${id === current ? ' active' : ''}"${id === current ? ' aria-current="page"' : ''}>${esc(t(d.tab))}</a>`).join('')}
     </nav>
+    ${current === 'overview' || current === 'users' ? '<div id="platformRegNotice"></div>' : ''}
     ${def.html()}
   `;
   def.load();
+  if (user.self_hosted === true) showOpenRegistrationNotice(document.getElementById('platformRegNotice'));
+}
+
+/*
+ * QA pass 3 (journey-f4): on a self-hosted server sign-up stays open after setup (the default is
+ * not changed), so a first-time self-hoster did not know that a stranger who can reach the address
+ * can make an account. Say so on Platform > Overview and Users, with how to turn it off.
+ * /api/auth/config's registration_enabled is true here only when DISABLE_REGISTRATION is off (users
+ * exist: this person is signed in).
+ */
+async function showOpenRegistrationNotice(host) {
+  if (!host) return;
+  let cfg = null;
+  try { cfg = await fetch('/api/auth/config').then((r) => (r.ok ? r.json() : null)); } catch { cfg = null; }
+  if (!host.isConnected || !cfg || cfg.registration_enabled !== true) return;
+  const box = document.createElement('div');
+  box.className = 'corp-notice corp-notice-warn';
+  box.dataset.openRegistration = '1';
+  box.style.cssText = 'margin-bottom:16px';
+  const head = document.createElement('strong');
+  head.textContent = t('platform.open_registration.title');
+  const body = document.createElement('div');
+  body.style.cssText = 'margin-top:4px;font-size:13px';
+  body.textContent = t('platform.open_registration.body');
+  const code = document.createElement('code');
+  code.textContent = 'DISABLE_REGISTRATION=true';
+  const how = document.createElement('div');
+  how.style.cssText = 'margin-top:6px;font-size:13px';
+  how.append(document.createTextNode(t('platform.open_registration.how') + ' '), code);
+  box.append(head, body, how);
+  host.replaceChildren(box);
 }
 
 /*
@@ -1342,6 +1374,7 @@ async function loadSystem() {
         <button class="btn btn-secondary btn-sm" id="dbBackupBtn">${t('admin.download_db_backup')}</button>
         <a href="/api/status" target="_blank" class="btn btn-secondary btn-sm" style="text-decoration:none">${t('admin.server_status')}</a>
       </div>
+      <p class="form-hint" id="dbBackupNote" style="margin-top:8px;max-width:72ch">${esc(t('admin.db_backup_note'))}</p>
       <div id="updateResult" style="margin-top:12px"></div>
     `;
 
@@ -1371,6 +1404,8 @@ async function loadSystem() {
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(obj), 10000);
+        // The file is the database only (X-Backup-Contents): say what else a restore needs.
+        showToast(t('admin.db_backup_note'), 'info');
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
@@ -1767,11 +1802,28 @@ async function loadPlugins() {
 
   const post = async (url, extra, okMsg) => {
     try {
-      const res = await fetch(url, {
+      const send = (body) => fetch(url, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
-        body: extra ? JSON.stringify(extra) : '{}',
+        body: body ? JSON.stringify(body) : '{}',
       });
+      let res = await send(extra);
+      /*
+       * Disable / unpin of a plugin whose widget is on screens answers 409 PLUGIN_IN_USE with the
+       * counts (QA gaps-10). Say so in a dialog and send it again with confirm only if asked to.
+       */
+      if (res.status === 409) {
+        const e = await res.json().catch(() => ({}));
+        if (e.code !== 'PLUGIN_IN_USE') throw new Error(e.error || String(res.status));
+        const go = await confirmDialog({
+          title: t('admin.plugins.in_use_title'),
+          message: t('admin.plugins.in_use_confirm', { widgets: Number(e.widgets) || 0, screens: Number(e.screens) || 0 }),
+          confirmLabel: t('admin.plugins.in_use_go'),
+          danger: true,
+        });
+        if (!go) return;
+        res = await send({ ...(extra || {}), confirm: true });
+      }
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || String(res.status));
       const r = await res.json().catch(() => ({}));
       showToast(okMsg || (r.restart_required ? t('admin.plugins.restart_now') : t('admin.plugins.saved')), 'success');
@@ -1829,7 +1881,9 @@ async function loadPlugins() {
             body: JSON.stringify({ replace: true }),
           });
           if (!res2.ok) throw new Error((await res2.json().catch(() => ({}))).error || String(res2.status));
-          showToast(t('admin.plugins.approved_ok'), 'success');
+          // A replacement for a loaded plugin runs only after a restart (restart_required).
+          const r2 = await res2.json().catch(() => ({}));
+          showToast(r2.restart_required ? t('admin.plugins.restart_now') : t('admin.plugins.approved_ok'), 'success');
           await loadPlugins();
           return;
         }

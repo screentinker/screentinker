@@ -49,6 +49,20 @@ const ROUTES = {
 };
 export const HIDEABLE_PAGES = Object.keys(ROUTES);
 
+/*
+ * QA pass 3 (journey-2): Settings is also where a person changes their OWN password, two-factor,
+ * passkeys, signed-in devices and language. A group that hides Settings hides the workspace part
+ * only: the page still opens, with just the personal sections (views/settings.js account-only
+ * mode), and its sidebar entry stays. Without this a member of the "Content editor" preset had no
+ * way to change their password or language at all.
+ */
+const ACCOUNT_PART_STAYS = new Set(['settings']);
+
+/** True when Settings opens with the personal sections only (a member group hides the rest). */
+export function settingsAccountOnly(user) {
+  return isPageHidden(user, 'settings');
+}
+
 // Where a person lands when their home (the Screens page) is hidden: the first of these they can see.
 const FALLBACK_HOMES = [
   ['content', '#/content'], ['playlists', '#/playlists'], ['slides', '#/slides'], ['schedule', '#/schedule'],
@@ -138,6 +152,7 @@ export function widgetTypeHiddenNow(type) {
 export function hiddenPageForHash(user, hash) {
   if (!user || !Array.isArray(user.hidden_pages)) return null;
   for (const page of user.hidden_pages) {
+    if (ACCOUNT_PART_STAYS.has(page)) continue;
     if (ROUTES[page] && ROUTES[page](String(hash || ''))) return page;
   }
   return null;
@@ -151,6 +166,11 @@ export function hiddenPageForHash(user, hash) {
  */
 export function isPageReadonly(user, page) {
   return !!user && Array.isArray(user.readonly_pages) && user.readonly_pages.includes(page) && !isPageHidden(user, page);
+}
+
+/** The same, for the signed-in account as cached by app.js (localStorage 'user'). Never throws. */
+export function isPageReadonlyNow(page) {
+  try { return isPageReadonly(JSON.parse(localStorage.getItem('user') || 'null'), page); } catch { return false; }
 }
 
 /**
@@ -177,7 +197,7 @@ export function mixerAvailable(user) {
 /** Hide (or show again) the sidebar entries of the hidden pages. Safe to call on every /me. */
 export function syncHiddenNav(user, root = document) {
   for (const page of Object.keys(ROUTES)) {
-    const hidden = isPageHidden(user, page);
+    const hidden = isPageHidden(user, page) && !ACCOUNT_PART_STAYS.has(page);
     root.querySelectorAll(`.nav-link[data-view="${page}"]`).forEach((link) => {
       const li = link.closest('li');
       if (!li) return;

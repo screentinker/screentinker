@@ -500,9 +500,9 @@ test('⚠️ a content id from the hub is translated to the local row it became'
   const edge = mkEdge(['content-push'], [wsA]);
   const originId = 'content-id-on-the-hub';
   db.prepare(`INSERT INTO mesh_content_provenance
-                (origin_node_id, origin_content_id, local_content_id, edge_id, bytes, first_seen_at, last_seen_at)
-              VALUES (?,?,?,?,?,strftime('%s','now'),strftime('%s','now'))`)
-    .run(edge.peer_node_id, originId, localContent, edge.id, 10);
+                (origin_node_id, origin_content_id, local_content_id, edge_id, bytes, first_seen_at, last_seen_at, workspace_id)
+              VALUES (?,?,?,?,?,strftime('%s','now'),strftime('%s','now'),?)`)
+    .run(edge.peer_node_id, originId, localContent, edge.id, 10, wsA);
 
   const r = await applyWrite(db, edge, req({
     path: `/api/playlists/${plA}/items`, method: 'POST',

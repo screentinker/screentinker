@@ -290,9 +290,35 @@ describe('the cache node: pre-warm, entitlement, integrity, revocation', () => {
     assert.equal(node.isHeld(claimed), false, 'never moved into the store');
     assert.match(node.lastError || '', /sha256/);
     const r = await get(claimed, tokenFor(DA1));
-    assert.equal(r.status, 503, 'entitled but not held: warming, never the wrong bytes');
-    assert.equal(r.headers.get('x-st-cache'), 'warming');
+    // A download that just failed will not succeed in the next minutes: the screen is sent to the
+    // origin at once (QA gaps-5), and never gets the wrong bytes.
+    assert.equal(r.status, 404, 'entitled but not held after a failed download: use the origin');
+    assert.equal(r.headers.get('x-st-cache'), 'origin');
     assert.equal(fs.readdirSync(path.join(dir, 'tmp')).length, 0, 'the bad staging file is gone');
+  });
+
+  test('gaps-5: a file over SITE_CACHE_MAX_BYTES is reported, and the screen is sent to the origin at once', async () => {
+    const big = crypto.randomBytes(42 * 1024);
+    mkContent('c-sc-big', WA, big);
+    const items = JSON.parse(db.prepare("SELECT published_snapshot FROM playlists WHERE id = 'p-sc-a'").get().published_snapshot);
+    items.push({ content_id: 'c-sc-big', widget_id: null, filename: 'big.png', mime_type: 'image/png', filepath: files['c-sc-big'].name, duration_sec: 10, sort_order: 10 });
+    db.prepare("UPDATE playlists SET published_snapshot = ? WHERE id = 'p-sc-a'").run(JSON.stringify(items));
+    origin.forgetAll();
+    const saved = node.cfg.maxBytes;
+    node.cfg.maxBytes = node.usedBytes() + 10000;   // room for small files, never for this one
+    try {
+      await node.sync();
+      assert.equal(node.isHeld(files['c-sc-big'].sha), false);
+      assert.match(node.lastError || '', /SITE_CACHE_MAX_BYTES/, 'the dashboard is told why');
+      const row = db.prepare('SELECT last_error FROM site_caches WHERE id = ?').get(cacheA.id);
+      assert.match(row.last_error || '', /SITE_CACHE_MAX_BYTES/, 'and the report carried it to the origin');
+      const r = await get(files['c-sc-big'].sha, tokenFor(DA1));
+      assert.equal(r.status, 404, 'not 503 warming: it will never arrive');
+      assert.equal(r.headers.get('x-st-cache'), 'origin');
+      assert.match(r.headers.get('access-control-expose-headers') || '', /X-ST-Cache/, 'a cross-origin player can read the verdict');
+    } finally {
+      node.cfg.maxBytes = saved;
+    }
   });
 
   test('a scrub finds a held file that rotted on disk and deletes it', async () => {

@@ -75,6 +75,47 @@ async function jsonOrThrow(res) {
   return body;
 }
 
+/*
+ * ⚠️ A 429 IS A "WAIT", NOT A FAILURE (QA gaps-7). The session endpoints are rate limited per IP,
+ * and a fast LAN upload could outrun the budget; the uploader used to throw on the first 429 and the
+ * library showed the file as failed at about 1.2 GB. Now it waits for Retry-After (seconds, or an
+ * HTTP date; exponential backoff when absent), then sends the SAME request again. The offset does
+ * not move on a refusal, so resending the same chunk is exactly right. Bounded so a server that
+ * never stops refusing still ends in an error instead of a tab that spins forever.
+ */
+const MAX_RATE_LIMIT_RETRIES = 30;
+const MAX_RETRY_WAIT_MS = 60 * 1000;
+
+function retryAfterMs(res, attempt) {
+  const raw = res && res.headers && typeof res.headers.get === 'function' ? res.headers.get('Retry-After') : null;
+  if (raw != null && String(raw).trim() !== '') {
+    const secs = Number(raw);
+    if (Number.isFinite(secs) && secs >= 0) return Math.min(secs * 1000, MAX_RETRY_WAIT_MS);
+    const at = Date.parse(raw);
+    if (Number.isFinite(at)) return Math.min(Math.max(0, at - Date.now()), MAX_RETRY_WAIT_MS);
+  }
+  return Math.min(1000 * 2 ** Math.min(attempt, 6), MAX_RETRY_WAIT_MS);
+}
+
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) { reject(Object.assign(new Error('cancelled'), { cancelled: true })); return; }
+    const t = setTimeout(() => { if (signal) signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    function onAbort() { clearTimeout(t); reject(Object.assign(new Error('cancelled'), { cancelled: true })); }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** fetch(), with every 429 answered by waiting and asking again. `make` builds a fresh request each time. */
+async function fetchPatiently(make, signal, sleep = wait) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await make();
+    if (res.status !== 429 || attempt >= MAX_RATE_LIMIT_RETRIES) return res;
+    try { await res.arrayBuffer(); } catch (_) { /* drain; the body says nothing we need */ }
+    await sleep(retryAfterMs(res, attempt), signal);
+  }
+}
+
 /** Ask the server where an existing session got to. Returns null when it is gone or foreign. */
 async function describe(id) {
   try {
@@ -128,11 +169,11 @@ export async function uploadFileResumable(file, opts = {}) {
 
   // 2. Otherwise open a new one.
   if (!session) {
-    const created = await jsonOrThrow(await fetch('/api/content/uploads', {
+    const created = await jsonOrThrow(await fetchPatiently(() => fetch('/api/content/uploads', {
       method: 'POST',
       headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ filename: file.name, size: file.size, folder_id: folderId }),
-    }));
+    }), signal, opts.sleep));
     session = { id: created.id, chunk_size: created.chunk_size };
     offset = created.offset || 0;
     remember(fp, session.id);
@@ -151,12 +192,13 @@ export async function uploadFileResumable(file, opts = {}) {
     if (signal && signal.aborted) throw Object.assign(new Error('cancelled'), { cancelled: true });
 
     const end = Math.min(offset + chunkSize, file.size);
-    const res = await fetch(`/api/content/uploads/${encodeURIComponent(session.id)}`, {
+    const at = offset;
+    const res = await fetchPatiently(() => fetch(`/api/content/uploads/${encodeURIComponent(session.id)}`, {
       method: 'PATCH',
-      headers: { ...getAuthHeaders(), 'Content-Type': 'application/octet-stream', 'Upload-Offset': String(offset) },
-      body: file.slice(offset, end),
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/octet-stream', 'Upload-Offset': String(at) },
+      body: file.slice(at, end),
       signal,
-    });
+    }), signal, opts.sleep);
 
     if (res.status === 409) {
       /*
@@ -174,11 +216,11 @@ export async function uploadFileResumable(file, opts = {}) {
   }
 
   // 4. Assemble and ingest.
-  const content = await jsonOrThrow(await fetch(`/api/content/uploads/${encodeURIComponent(session.id)}/finalize`, {
+  const content = await jsonOrThrow(await fetchPatiently(() => fetch(`/api/content/uploads/${encodeURIComponent(session.id)}/finalize`, {
     method: 'POST',
     headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
     body: '{}',
-  }));
+  }), signal, opts.sleep));
   forget(fp);
   return content;
 }
@@ -209,4 +251,4 @@ export async function uploadFilesResumable(files, opts = {}) {
   return results;
 }
 
-export { fingerprint as _fingerprint, STORE_KEY as _STORE_KEY };
+export { fingerprint as _fingerprint, STORE_KEY as _STORE_KEY, retryAfterMs as _retryAfterMs, fetchPatiently as _fetchPatiently };

@@ -78,8 +78,8 @@ test('⚠️ a row without bytes on disk still counts as MISSING', async () => {
   db.prepare(`INSERT INTO content (id,user_id,workspace_id,filename,filepath,mime_type,file_size)
               VALUES (?,?,?,?,?,?,?)`).run(localId, userId, wsA, 'gone.mp4', 'gone.mp4', 'video/mp4', 10);
   db.prepare(`INSERT INTO mesh_content_provenance
-              (origin_node_id,origin_content_id,local_content_id,bytes,first_seen_at,last_seen_at)
-              VALUES (?,?,?,0,0,0)`).run(edge.peer_node_id, oid, localId);
+              (origin_node_id,origin_content_id,local_content_id,bytes,first_seen_at,last_seen_at,workspace_id)
+              VALUES (?,?,?,0,0,0,?)`).run(edge.peer_node_id, oid, localId, wsA);
 
   const r = evaluateManifest(db, edge, { content: [{ oid, kind: 'local', sz: 10 }] }, { contentDir, workspaceId: wsA });
   assert.equal(r.ok, true);

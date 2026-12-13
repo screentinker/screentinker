@@ -171,7 +171,10 @@ the cache (`Access-Control-Allow-Private-Network`).
    to the digest **the server** gave it, stores them in its own offline cache, and plays. Any
    failure — no answer within 4 s, a refusal, a wrong byte — and it fetches from the server as it
    always did. A cache still downloading a file says so (503 *warming*), and the player waits for it
-   a few minutes rather than making its own WAN download, which is the point.
+   a few minutes rather than making its own WAN download, which is the point. A file the cache will
+   not hold (over `SITE_CACHE_MAX_BYTES`, the disk floor, or a download that just failed) is answered
+   404 with `X-ST-Cache: origin`, and the player goes to the server at once; the reason shows as the
+   cache's last error on the dashboard.
 5. **Offline.** The cache keeps its manifest and key on disk, and players keep the cache address,
    so if the internet goes down a screen that reboots can still fill from the cache.
 

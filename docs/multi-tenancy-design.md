@@ -556,7 +556,7 @@ Subsequent registrants when `DISABLE_REGISTRATION=false`:
 - The platform_admin must invite them to a workspace (or grant org_admin).
 - Frontend shows "No workspace yet. Ask your administrator for access."
 
-When `DISABLE_REGISTRATION=true`: registration is closed at the route level. Bootstrap user is the only auto-created identity; others must arrive via invite.
+When `DISABLE_REGISTRATION=true`: registration is closed at the route level. Bootstrap user is the only auto-created identity; others must arrive via invite. An invited person creates their account from the invite link: `POST /api/auth/register` accepts the link's `invite_id` when it is an unexpired invite for exactly that email. While it is `false` on a self-hosted server, Platform > Overview and Users tell platform admins that anyone who can reach the server can create an account, and how to turn that off.
 
 Self-hosted instances may create multiple organizations. The `platform_admin` UI exposes a "create new organization" button. No Stripe involvement.
 

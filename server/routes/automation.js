@@ -121,6 +121,83 @@ router.get('/events', (req, res) => {
   res.json(events.recent(db, req.workspaceId, type, req.query.limit));
 });
 
+/*
+ * QA pass 3 (journey-f2): "raise an emergency alert now" from the dashboard, without first building a
+ * webhook. It is the SAME machinery as an emergency hook (lib/automation/hooks.js): the workspace gets
+ * one hook marked via = 'manual' (created on first use, every screen, shown on the Automation page
+ * like the Zapier one), and Raise runs it for real with the headline and message typed in. The
+ * Screens page reads GET /emergency to show what is live, and End now ends every emergency and mass
+ * notification hook's live alerts, the same as each card's End now.
+ */
+const EMERGENCY_KINDS = ['emergency', 'mass_notification'];
+
+function liveEmergency(workspaceId) {
+  const feeds = require('../lib/cap/feeds');
+  const rows = db.prepare(`SELECT * FROM automation_hooks WHERE workspace_id = ? AND kind IN (${EMERGENCY_KINDS.map(() => '?').join(',')})`)
+    .all(workspaceId, ...EMERGENCY_KINDS);
+  const live = [];
+  const screens = new Set();
+  for (const h of rows) {
+    for (const f of hooks.hookFeeds(db, h)) {
+      const alerts = feeds.liveAlerts(db, f);
+      if (!alerts.length) continue;
+      for (const d of feeds.devicesInScope(db, f)) screens.add(d);
+      for (const a of alerts) live.push({ hook_id: h.id, hook_name: h.name, headline: a.headline || '', severity: a.severity || null, expires: a.expires || null });
+    }
+  }
+  return { live, screens: screens.size, hooks: rows };
+}
+
+router.get('/emergency', (req, res) => {
+  const ctx = access(req, res); if (!ctx) return;
+  const { live, screens } = liveEmergency(req.workspaceId);
+  res.json({ live, screens, can_raise: !!(ctx.actingAs || ctx.workspaceRole === 'workspace_admin') });
+});
+
+router.post('/emergency/raise', asyncRoute(async (req, res) => {
+  if (!access(req, res, { write: true })) return;
+  const mesh = meshRefusal(req);
+  if (mesh) return res.status(409).json({ error: mesh, code: 'MESH_REPLICATED' });
+  const b = req.body || {};
+  const headline = typeof b.headline === 'string' ? b.headline.trim().slice(0, 500) : '';
+  const message = typeof b.message === 'string' ? b.message.trim().slice(0, 2000) : '';
+  if (!headline && !message) return res.status(400).json({ error: 'An alert needs a headline or a message.', code: 'EMERGENCY_EMPTY' });
+  const v = hooks.validateConfig(db, req.workspaceId, 'emergency', {
+    op: 'raise', scopes: [{ scope_kind: 'workspace' }], expires_min: b.expires_min, severity: 'Extreme',
+    headline: '{{body.headline}}', description: '{{body.message}}', alert_id: '{{body.id}}', event: 'Emergency',
+  });
+  if (v.error) return res.status(400).json({ error: v.error });
+  const cfg = { ...v.config, via: 'manual' };
+  let h = db.prepare("SELECT * FROM automation_hooks WHERE workspace_id = ? AND kind = 'emergency' AND json_extract(config, '$.via') = 'manual'").get(req.workspaceId);
+  if (h && !h.enabled) {
+    return res.status(409).json({ error: 'The emergency alert hook is switched off on the Automation page. Switch it back on there to raise an alert.', code: 'EMERGENCY_HOOK_DISABLED' });
+  }
+  if (!h) {
+    const id = crypto.randomUUID();
+    db.prepare(`INSERT INTO automation_hooks (id, workspace_id, name, kind, config, secret_hash, enabled, created_by)
+      VALUES (?, ?, ?, 'emergency', ?, ?, 1, ?)`).run(id, req.workspaceId, 'Emergency alert (dashboard)', JSON.stringify(cfg), hooks.newSecret().hash, req.user.id);
+    h = db.prepare('SELECT * FROM automation_hooks WHERE id = ?').get(id);
+  } else {
+    db.prepare("UPDATE automation_hooks SET config = ?, updated_at = strftime('%s','now') WHERE id = ?").run(JSON.stringify(cfg), h.id);
+    h = db.prepare('SELECT * FROM automation_hooks WHERE id = ?').get(h.id);
+  }
+  const body = { id: `manual-${crypto.randomUUID()}`, headline, message };
+  const r = await hooks.run(db, h, { body, text: JSON.stringify(body), format: 'json' }, { io: req.app.get('io') });
+  logActivity(req.user.id, 'automation:emergency_raised', `${headline || message}`.slice(0, 200), null, getClientIp(req), req.workspaceId);
+  res.status(r.ok ? 200 : (r.status || 500)).json({ ok: !!r.ok, raised: r.raised || 0, screens: r.screens || 0, hook_id: h.id, ...(r.ok ? {} : { error: r.outcome }) });
+}));
+
+router.post('/emergency/end', (req, res) => {
+  if (!access(req, res, { write: true })) return;
+  const before = liveEmergency(req.workspaceId);
+  for (const h of before.hooks) {
+    hooks.endAll(db, h);
+    require('../lib/automation/overrides').stop(db, { workspaceId: h.workspace_id, hookId: h.id });
+  }
+  logActivity(req.user.id, 'automation:emergency_ended', `${before.live.length} alert(s)`, null, getClientIp(req), req.workspaceId);
+  res.json({ ok: true, ended: before.live.length, screens: before.screens });
+});
+
 router.get('/:id', (req, res) => {
   if (!access(req, res)) return;
   const h = loadHook(req, res); if (!h) return;
@@ -197,7 +274,10 @@ router.post('/:id/test', asyncRoute(async (req, res) => {
   const parsed = hooks.parseBody(Buffer.from(raw), typeof body === 'string' && raw.trimStart().startsWith('<') ? 'application/xml' : 'application/json');
   const r = await hooks.run(db, h, parsed, { io: req.app.get('io'), test: true });
   logActivity(req.user.id, 'automation:hook_tested', `${h.name}: ${r.outcome}`, null, getClientIp(req), req.workspaceId);
-  res.status(r.ok ? 200 : 422).json({ ok: r.ok, outcome: r.outcome });
+  // QA pass 3 (journey-f18): counts as well as the log line, so the dashboard words it in the
+  // person's language ("Shown on 2 screens") instead of showing the English outcome.
+  res.status(r.ok ? 200 : 422).json({ ok: r.ok, outcome: r.outcome,
+    ...(Number.isFinite(r.raised) ? { raised: r.raised, cleared: r.cleared || 0, screens: r.screens || 0 } : {}) });
 }));
 
 /*

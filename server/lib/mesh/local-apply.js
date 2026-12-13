@@ -80,7 +80,28 @@ function createLocalApply(db, config, deps = {}) {
     ).run(workspaceId, userId);
   }
 
-  return async function applyLocally({ path, method, body, workspaceId, edge }) {
+  /*
+   * ⚠️ THE SCOPE OF THE ONE-REQUEST TOKEN (QA gaps-3).
+   *
+   * `write` is enough for every content-push route, but the command routes (requireCommandScope)
+   * want `full` for everything outside lib/device-command.js WRITE_SCOPE_COMMANDS. So a hub holding
+   * the device-command grant could not reboot, launch or set the time zone of a screen: the very
+   * powers the consent sentence ("Reboot, reload, change settings on screens") names.
+   *
+   * The token is minted `full` ONLY for a write the device-command rule authorised AND whose body
+   * names a MESH_COMMANDS type (checked again here, not only in write-proxy). The token is bound to
+   * this workspace, is sent on exactly one request to the path that was authorised, and is revoked
+   * when it returns, so `full` here reaches nothing but that one command. The grant remains the only
+   * thing that lets a hub send it; shell, install_apk and the rest stay outside MESH_COMMANDS.
+   */
+  function scopeFor(rule, body) {
+    const type = body && typeof body === 'object' ? body.type : null;
+    if (rule && rule.grant === 'device-command' && typeof type === 'string'
+        && require('../device-command').isMeshCommand(type)) return 'full';
+    return 'write';
+  }
+
+  return async function applyLocally({ path, method, body, workspaceId, edge, rule }) {
     if (!doFetch) throw new Error('no fetch available to apply the write');
     if (!workspaceId) throw new Error('a write must resolve to a workspace before it is applied');
 
@@ -92,9 +113,9 @@ function createLocalApply(db, config, deps = {}) {
     const tokenId = crypto.randomUUID();
 
     db.prepare(`INSERT INTO api_tokens (id, token_hash, prefix, name, user_id, workspace_id, scope, created_at)
-                VALUES (?,?,?,?,?,?, 'write', strftime('%s','now'))`)
+                VALUES (?,?,?,?,?,?,?, strftime('%s','now'))`)
       .run(tokenId, hash, secret.slice(0, 12),
-           `mesh write (${(edge && edge.peer_node_id) || 'peer'})`, principal, workspaceId);
+           `mesh write (${(edge && edge.peer_node_id) || 'peer'})`, principal, workspaceId, scopeFor(rule, body));
 
     try {
       /*

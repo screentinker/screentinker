@@ -2581,7 +2581,9 @@ components:
           type: integer
         chunk_size:
           type: integer
-          description: Bytes per PATCH the server asks for (1 MiB). Up to 8 MiB is accepted.
+          description: >-
+            Bytes per PATCH the server asks for: 1 MiB, 2 MiB for a declared size from 64 MiB, 4 MiB from
+            512 MiB. Up to 8 MiB is accepted.
         folder_id:
           type:
             - string
@@ -3285,6 +3287,16 @@ components:
                 type:
                   - string
                   - 'null'
+              wall:
+                description: When this screen leads a video wall, that wall. A wall's plays are logged once, on its leader.
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  name:
+                    type: string
+                  panels:
+                    type: integer
               plays:
                 type: integer
               total_seconds:
@@ -6123,15 +6135,18 @@ paths:
         '400':
           description: >-
             No file, more than 60 files, a file over the size limit, an unsupported type (nothing in the
-            upload was added), an invalid HTML bundle, or a folder_id outside this workspace.
+            upload was added), an HTML bundle the validator refuses (the error names why: compression ratio,
+            unsafe path, size, no entry point), or a folder_id outside this workspace.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
           description: >-
-            No workspace context, read-only access, storage allowance already used up (code STORAGE_LIMIT,
-            with current_mb and limit_mb), or the account has no plan ("No plan found").
+            No workspace context, read-only access, storage allowance already used up or too small for the
+            whole batch (code STORAGE_LIMIT, with current_mb, limit_mb, and for a batch that does not fit
+            needed_bytes and available_bytes; nothing in the upload was added), or the account has no plan
+            ("No plan found").
           content:
             application/json:
               schema:
@@ -7821,7 +7836,7 @@ paths:
         Requires scope: read. Answers in the Upload-Offset and Upload-Length headers, with no body. The offset
         is read from the bytes on disk, so a client that lost its connection needs only the session id to
         resume. Requests on an open session are rate limited separately: RATE_LIMIT_UPLOAD_CHUNKS a minute per
-        IP and path (default 1200, 0 turns it off); over it answers 429.
+        IP and path (default 4800, 0 turns it off); over it answers 429 with Retry-After.
       x-required-scope: read
       responses:
         '204':
@@ -7844,7 +7859,7 @@ paths:
       description: >-
         Requires scope: read. The same offset as HEAD, plus the filename and folder, for a resume prompt.
         Requests on an open session are rate limited separately: RATE_LIMIT_UPLOAD_CHUNKS a minute per IP and
-        path (default 1200, 0 turns it off); over it answers 429.
+        path (default 4800, 0 turns it off); over it answers 429 with Retry-After.
       x-required-scope: read
       responses:
         '200':
@@ -7875,7 +7890,7 @@ paths:
         is; chunks are applied strictly in order, and a mismatch answers 409 with the current offset so the
         client can correct itself in one round trip. An empty body changes nothing and answers the current
         offset. Requests on an open session are rate limited separately: RATE_LIMIT_UPLOAD_CHUNKS a minute per
-        IP and path (default 1200, 0 turns it off); over it answers 429.
+        IP and path (default 4800, 0 turns it off); over it answers 429 with Retry-After.
       x-required-scope: write
       parameters:
         - name: Upload-Offset
@@ -7956,7 +7971,7 @@ paths:
       description: >-
         Requires scope: write. Discards the session and its bytes. Idempotent: an unknown or already removed
         session gets the same answer. Requests on an open session are rate limited separately:
-        RATE_LIMIT_UPLOAD_CHUNKS a minute per IP and path (default 1200, 0 turns it off); over it answers 429.
+        RATE_LIMIT_UPLOAD_CHUNKS a minute per IP and path (default 4800, 0 turns it off); over it answers 429 with Retry-After.
       x-required-scope: write
       responses:
         '200':
@@ -7994,7 +8009,7 @@ paths:
         recognise is refused. The storage allowance is checked again here; a refusal for storage or for an
         unsupported type discards the session. A storage backend failure keeps the session so the finalize can
         be retried. Requests on an open session are rate limited separately: RATE_LIMIT_UPLOAD_CHUNKS a minute
-        per IP and path (default 1200, 0 turns it off); over it answers 429.
+        per IP and path (default 4800, 0 turns it off); over it answers 429 with Retry-After.
       x-required-scope: write
       parameters:
         - name: id

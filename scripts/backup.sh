@@ -5,11 +5,17 @@
 #   1. Set SCREENTINKER_DIR if your install isn't at /opt/screentinker.
 #   2. Add a root (or service-user) cron entry, e.g.:
 #        0 3 * * * /opt/screentinker/scripts/backup.sh
-#   3. Restore with:  stop the server, copy the .db straight back over the live one;
-#        cp -a backups/content-<ts>/<file> server/uploads/<file>
+#   3. Restore (README "Backups" has the full steps): stop the server, then
+#        cp backups/remote_display-<ts>.db server/db/remote_display.db   (remove its -wal / -shm)
+#        install -m 600 backups/remote_display-<ts>.jwt_secret server/certs/.jwt_secret
+#        rsync -a backups/content-<ts>/ server/uploads/
+#      and start it. The key matters: two-factor secrets and every secret saved in the dashboard
+#      are encrypted with it, so a database restored without it locks out every 2FA user and
+#      cannot read those secrets.
 #
-# What it keeps in $BACKUP_DIR:
+# What it keeps in $BACKUP_DIR (created mode 700):
 #   remote_display-<ts>.db       atomic SQLite snapshot   (kept $DB_KEEP_DAYS days)
+#   remote_display-<ts>.jwt_secret  the encryption key beside it, mode 600 (same retention)
 #   content-latest/              live mirror of uploads/  (current-state recovery)
 #   content-<ts>/                daily point-in-time copy (kept newest $DAILY_KEEP)
 #   content-monthly-<YYYYMM>/    long-horizon keep        (kept newest $MONTHLY_KEEP)
@@ -29,6 +35,7 @@ APP_DIR="${SCREENTINKER_DIR:-/opt/screentinker}"
 BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/backups}"
 DB="${DB:-$APP_DIR/server/db/remote_display.db}"
 UPLOADS="${UPLOADS:-$APP_DIR/server/uploads}"
+CERTS="${CERTS:-$APP_DIR/server/certs}"
 DAILY_KEEP="${DAILY_KEEP:-7}"
 MONTHLY_KEEP="${MONTHLY_KEEP:-12}"
 DB_KEEP_DAYS="${DB_KEEP_DAYS:-30}"
@@ -37,6 +44,8 @@ LOG="$BACKUP_DIR/backup.log"
 TIMESTAMP="$(date +%Y%m%d-%H%M)"
 MONTH="$(date +%Y%m)"
 mkdir -p "$BACKUP_DIR"
+# The key copies below make this folder as sensitive as the key itself.
+chmod 700 "$BACKUP_DIR" 2>/dev/null || true
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 log "=== backup start $TIMESTAMP (app=$APP_DIR) ==="
 
@@ -62,6 +71,22 @@ if [ "$rc" -eq 0 ]; then
 else
   rm -f "$RAW"   # never keep a copy that failed its check: retention would count it as a backup
   log "ERROR: db backup failed (exit $rc) - see the lines above; prior backups kept"
+fi
+
+# 1b) The encryption key, beside the database copy it belongs to. Without it a restored database
+# cannot decrypt two-factor secrets or anything saved in the dashboard (lib/secretbox.js derives its
+# key from JWT_SECRET, which the server generates into certs/.jwt_secret when it is not set).
+KEY_SRC="$CERTS/.jwt_secret"
+if [ -f "$RAW" ]; then
+  if [ -f "$KEY_SRC" ]; then
+    if install -m 600 "$KEY_SRC" "$BACKUP_DIR/remote_display-$TIMESTAMP.jwt_secret" 2>>"$LOG"; then
+      log "key backup ok: remote_display-$TIMESTAMP.jwt_secret"
+    else
+      log "ERROR: could not copy the encryption key $KEY_SRC - this database copy cannot restore 2FA or saved secrets on its own"
+    fi
+  else
+    log "WARN: no $KEY_SRC - this server takes its key from JWT_SECRET in its environment; keep that value with these backups, or 2FA and saved secrets cannot be restored"
+  fi
 fi
 
 # 2) Refresh the live content mirror (full, incl. screenshots - current-state DR).
@@ -90,6 +115,7 @@ fi
 
 # 4) Retention (name-sorted = chronological; see notes).
 find "$BACKUP_DIR" -maxdepth 1 -name "remote_display-*.db" -mtime +"$DB_KEEP_DAYS" -delete 2>>"$LOG"
+find "$BACKUP_DIR" -maxdepth 1 -name "remote_display-*.jwt_secret" -mtime +"$DB_KEEP_DAYS" -delete 2>>"$LOG"
 ls -d "$BACKUP_DIR"/content-2* 2>/dev/null | sort | head -n -"$DAILY_KEEP" | xargs -r rm -rf 2>>"$LOG"
 ls -d "$BACKUP_DIR"/content-monthly-* 2>/dev/null | sort | head -n -"$MONTHLY_KEEP" | xargs -r rm -rf 2>>"$LOG"
 

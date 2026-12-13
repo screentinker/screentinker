@@ -163,7 +163,16 @@ router.get('/summary', (req, res) => {
   // device renamed or deleted since the play does not change what was played.
   const deviceNames = new Map(db.prepare('SELECT id, name FROM devices').all().map((d) => [d.id, d.name]));
   const byContent = summary.by_content;
-  const byDevice = summary.by_device.map((d) => ({ ...d, device_name: deviceNames.get(d.device_id) || null }));
+  /*
+   * QA pass 3 (journey-f19): a video wall's plays are logged once, on its leader panel, so the report
+   * showed one panel with every play and the others with none. The leader's row names its wall.
+   */
+  let wallOfLeader = new Map();
+  try {
+    wallOfLeader = new Map(db.prepare(`SELECT w.leader_device_id AS id, w.name, (SELECT COUNT(*) FROM video_wall_devices m WHERE m.wall_id = w.id) AS panels
+                                         FROM video_walls w WHERE w.leader_device_id IS NOT NULL`).all().map((w) => [w.id, { name: w.name, panels: w.panels }]));
+  } catch { /* no walls table: no wall rows */ }
+  const byDevice = summary.by_device.map((d) => ({ ...d, device_name: deviceNames.get(d.device_id) || null, wall: wallOfLeader.get(d.device_id) || null }));
   const byHour = summary.by_hour;
   const byDay = summary.by_day;
   const overall = summary.overall;

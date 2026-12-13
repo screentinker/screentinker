@@ -186,8 +186,15 @@ export async function render(app) {
       if (takesOver && !(await confirmDialog({ message: t('auto.confirm_test') }))) return;
       ev.target.disabled = true;
       try {
-        const r = await api.post(`/automation/${h.id}/test`, {});
-        showToast(r.outcome || t('auto.tested'), r.ok ? 'success' : 'error');
+        // The sample alert in the person's language (the server's own sample is English).
+        const sample = h.kind === 'emergency' ? { body: { id: 'test-1', headline: t('auto.test_headline'), message: t('auto.test_message'), status: 'active' } }
+          : h.kind === 'mass_notification' ? { body: { alertId: 'test-1', title: t('auto.test_headline'), message: t('auto.test_message'), status: 'active' } } : {};
+        const r = await api.post(`/automation/${h.id}/test`, sample);
+        // QA pass 3 (journey-f18): an emergency hook's test is worded here, not the server's English log line.
+        const msg = r.ok && Number.isFinite(r.raised)
+          ? (r.raised ? tn('auto.test_shown', r.screens || 0) : r.cleared ? tn('auto.test_cleared', r.screens || 0) : t('auto.test_no_change'))
+          : (r.outcome || t('auto.tested'));
+        showToast(msg, r.ok ? 'success' : 'error');
         render(app);
       } catch (e) { showToast((e && e.message) || t('common.error'), 'error'); ev.target.disabled = false; }
     });

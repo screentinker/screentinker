@@ -227,6 +227,26 @@ class SiteCacheNode {
 
   usedBytes() { return this.listHeld().reduce((n, f) => n + f.size, 0); }
 
+  /*
+   * ⚠️ WHY A WANTED FILE WILL NOT BE HELD (QA gaps-5), or null when it may still arrive. A file
+   * over SITE_CACHE_MAX_BYTES or the disk floor, or one whose download just failed, is not
+   * "still downloading": answering 503 warming for it made web players wait up to three minutes
+   * per such file before they used the origin, and the dashboard showed no error. The two space
+   * reasons are the same sentences download() records.
+   */
+  whyNotHeld(file) {
+    if (!file) return null;
+    const failed = this.failedAt.get(file.sha256);
+    if (failed && Date.now() - failed < FAILURE_BACKOFF_MS) return this.lastError || 'A download failed.';
+    if (this.cfg.maxBytes > 0 && this.usedBytes() + file.size > this.cfg.maxBytes) {
+      return 'The cache is full (SITE_CACHE_MAX_BYTES). Some files are served from the origin instead.';
+    }
+    if (this.freeBytes() - file.size < this.cfg.minFreeBytes) {
+      return 'The disk is nearly full. Some files are served from the origin instead.';
+    }
+    return null;
+  }
+
   /** One asset from the origin into blobs/, verified. Returns true when it is held afterwards. */
   async download(file) {
     const { sha256: sha, size } = file;
@@ -302,7 +322,12 @@ class SiteCacheNode {
           if (this.isHeld(f.sha256)) continue;
           const failed = this.failedAt.get(f.sha256);
           if (failed && Date.now() - failed < FAILURE_BACKOFF_MS) continue;
-          if (this.cfg.maxBytes > 0 && this.usedBytes() + f.size > this.cfg.maxBytes) continue;
+          if (this.cfg.maxBytes > 0 && this.usedBytes() + f.size > this.cfg.maxBytes) {
+            // Said, not skipped in silence: the dashboard's last_error is how the operator learns why
+            // files_held stays below files_wanted.
+            this.lastError = 'The cache is full (SITE_CACHE_MAX_BYTES). Some files are served from the origin instead.';
+            continue;
+          }
           next = f; break;
         }
       }
@@ -478,6 +503,11 @@ class SiteCacheNode {
     }
     if (!this.isHeld(sha)) {
       this.stats.misses++;
+      // Will not arrive (space, or a download that just failed): send the screen to the origin now.
+      // 404 + X-ST-Cache: origin, which the player reads as "do not wait"; an older player treats it
+      // as a plain 404 and asks once more before going to the origin, still not minutes.
+      const why = this.whyNotHeld(this.wanted.get(sha));
+      if (why) return send(404, { error: 'This cache will not hold that file. Fetch it from the server.', reason: why }, { 'X-ST-Cache': 'origin' });
       this.priority.add(sha);
       this.kick();
       return send(503, { error: 'Still downloading.' }, { 'Retry-After': '15', 'X-ST-Cache': 'warming' });

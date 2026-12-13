@@ -166,9 +166,21 @@ function canRegister() {
   return userCount === 0;
 }
 
+function inviteAllowsRegistration(inviteId, email) {
+  if (typeof inviteId !== 'string' || !inviteId || typeof email !== 'string' || !email) return false;
+  try {
+    return !!db.prepare(`SELECT 1 FROM workspace_invites i JOIN workspaces w ON w.id = i.workspace_id
+                          WHERE i.id = ? AND lower(i.email) = lower(?) AND i.expires_at > strftime('%s','now')`).get(inviteId.slice(0, 100), email.trim());
+  } catch { return false; }
+}
+
 // Register
 router.post('/register', (req, res) => {
-  if (!canRegister()) {
+  // QA pass 3 (journey-f4): with public sign-up off (DISABLE_REGISTRATION), an INVITED person can
+  // still make their account: the invite link carries its id (the credential, sent to that address),
+  // and it must be an unexpired invite for exactly this email. Otherwise turning sign-up off, as the
+  // platform notice suggests, would also lock out everyone the admins invite.
+  if (!canRegister() && !inviteAllowsRegistration(req.body && req.body.invite_id, req.body && req.body.email)) {
     return res.status(403).json({ error: 'Public registration is disabled. Contact your administrator.' });
   }
   const { email, password, name, createOrg } = req.body;
@@ -312,6 +324,10 @@ function accountSummary(userId, workspaceId) {
     out.ui_mode = row.ui_mode === 'simple' ? 'simple' : (row.ui_mode === 'broadcast' && mixerAvailable() ? 'broadcast' : 'advanced');
     out.onboarded_at = row.onboarded_at || null;
     out.sponsor_prompt = sponsorEligible(row.created_at);
+    // QA pass 3 (journey-f14): "What's new" is news only to someone who used an older version: not
+    // on an install that was never upgraded, nor to an account made after this release.
+    out.account_created_at = row.created_at || null;
+    try { out.install_upgraded = !!db.prepare("SELECT 1 FROM app_settings WHERE key = 'last_upgraded_at'").get(); } catch { out.install_upgraded = false; }
     out.subscription_status = row.subscription_status || null;
     // Whose plan the shell talks about: the person's own, or (limits per organization) the plan of
     // the organization they are working in. A member with a trial of their own, working in an
@@ -1804,6 +1820,26 @@ router.post('/recovery/session', requireAuth, (req, res) => {
     config.jwtSecret, { expiresIn: ttl, algorithm: 'HS256' },
   );
   res.json({ token, expires_at: grant.expiresAt });
+});
+
+/*
+ * QA pass 3 (journey-f1): the invite link opened on a signed-out browser landed on a plain sign-in
+ * page that said nothing about the invite, so a new colleague had to guess "Create Account". This
+ * says who invited them, to what and as what, and the address it is for, so the page can greet them
+ * and fill it in. PUBLIC, like the link: the invite id is the credential (a random UUID sent to that
+ * address), and the answer is only what the link's own email already said. It never says whether an
+ * account exists for the address. Rate-limited in server.js.
+ */
+router.get('/invite-preview/:inviteId', (req, res) => {
+  let row = null;
+  try {
+    row = db.prepare(`SELECT i.email, i.role, i.expires_at, w.name AS workspace_name, u.name AS inviter_name, u.email AS inviter_email
+                        FROM workspace_invites i JOIN workspaces w ON w.id = i.workspace_id
+                        LEFT JOIN users u ON u.id = i.invited_by
+                       WHERE i.id = ?`).get(String(req.params.inviteId || '').slice(0, 100));
+  } catch { row = null; }
+  if (!row || row.expires_at <= Math.floor(Date.now() / 1000)) return res.status(404).json({ error: 'Invite not found or expired' });
+  res.json({ email: row.email, role: row.role, workspace_name: row.workspace_name, invited_by: row.inviter_name || row.inviter_email || null });
 });
 
 // Accept a workspace invite. Mounted here (under /api/auth) rather than in
