@@ -125,7 +125,14 @@ function recordsToTable(list) {
   });
   const order = [];
   const seenKey = new Set();
-  for (const r of flat.slice(0, 50)) for (const k of Object.keys(r)) if (!seenKey.has(k)) { seenKey.add(k); order.push(k); }
+  // Only the first MAX_COLUMNS columns are kept (rowsToTable), so only those are collected: every
+  // record is mapped over `order`, and 40,000 keys times 5,000 records blocked the event loop.
+  for (const r of flat.slice(0, 50)) {
+    for (const k of Object.keys(r)) {
+      if (order.length >= MAX_COLUMNS) break;
+      if (!seenKey.has(k)) { seenKey.add(k); order.push(k); }
+    }
+  }
   const rows = [order, ...flat.map((r) => order.map((k) => (r[k] == null ? '' : String(r[k]))))];
   return rowsToTable(rows, { headerRow: true });
 }
