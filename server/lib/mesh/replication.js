@@ -120,6 +120,22 @@ const NOT_A_SECRET = Object.freeze({
 const ENC_VALUE_RE = /^enc:v1:/;
 const SECRET_KEY_RE = /(?:^|[_-])(?:token|secret|password|passwd|api[_-]?key|apikey|auth|authorization|bearer|credential|access[_-]?key)(?:$|[_-])|^(?:token|secret|password|apikey|authorization|bearer)$/i;
 
+/*
+ * Keys the name pattern catches that hold a SETTING, not a credential (QA verify6-7: a REST source's
+ * auth_type 'none' made every no-auth source count as "credentials removed" on export). Kept only
+ * while the value is a plain word such as none, bearer, header or basic; anything else under the
+ * name is still dropped. auth_header and auth_username stay dropped: they go with a secret.
+ */
+const SETTING_KEYS = Object.freeze({ auth_type: /^[a-z][a-z0-9_-]{0,31}$/i });
+// A secret-named key with nothing in it ('' or null) hides nothing, so it is left as it is and does
+// not mark the config as scrubbed. Any other value (a string, a number, an object) is dropped.
+const emptyValue = (v) => v === '' || v === null;
+const isSecretKey = (k, v) => {
+  if (!SECRET_KEY_RE.test(k) || emptyValue(v)) return false;
+  const setting = Object.prototype.hasOwnProperty.call(SETTING_KEYS, k) ? SETTING_KEYS[k] : null;
+  return !(setting && typeof v === 'string' && setting.test(v));
+};
+
 function scrubJson(value) {
   if (typeof value !== 'string' || value[0] !== '{') return value;
   let obj;
@@ -129,7 +145,7 @@ function scrubJson(value) {
   const walk = (o) => {
     for (const k of Object.keys(o)) {
       const v = o[k];
-      if ((typeof v === 'string' && ENC_VALUE_RE.test(v)) || SECRET_KEY_RE.test(k)) { delete o[k]; changed = true; }
+      if ((typeof v === 'string' && ENC_VALUE_RE.test(v)) || isSecretKey(k, v)) { delete o[k]; changed = true; }
       else if (v && typeof v === 'object' && !Array.isArray(v)) walk(v);
     }
   };
