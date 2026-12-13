@@ -1,10 +1,9 @@
 import { api } from '../api.js';
-import { saveAccountPref } from '../lib/account-prefs.js';
 import { SPONSOR_URL } from '../components/plan-nudges.js';
 import { mountCanvaSettings } from '../components/canva-settings.js';
 import * as whatsNew from '../components/whats-new.js';
 import { showToast } from '../components/toast.js';
-import { getLanguage, setLanguage, getAvailableLanguages, t } from '../i18n.js';
+import { getLanguage, getAvailableLanguages, t } from '../i18n.js';
 import { confirmDialog, promptDialog, alertDialog } from '../components/library/dialog.js';
 import { esc, isPlatformAdmin, inManagerApp, showOrgOverview } from '../utils.js';
 import { settingsAccountOnly } from '../lib/hidden-pages.js';
@@ -27,6 +26,7 @@ import { mountDeleteAccountCard } from '../components/delete-account.js';
 import { mountEmailChange } from '../components/email-change.js';
 import { mountLeaveOrganizations } from '../components/leave-organization.js';
 import { mountThemePicker } from '../components/theme-picker.js';
+import { bindLanguagePicker, applyLanguage, refocusAfterRedraw } from '../components/language-menu.js';
 
 export async function render(container) {
   const serverUrl = `${window.location.protocol}//${window.location.host}`;
@@ -775,12 +775,11 @@ export async function render(container) {
     }
   });
 
-  document.getElementById('langSelect')?.addEventListener('change', (e) => {
-    // setLanguage dispatches hashchange so the router re-renders the current
-    // view (including this settings page) with new strings — no refresh needed.
-    setLanguage(e.target.value);
-    saveAccountPref('language', getLanguage());
-  });
+  // setLanguage dispatches hashchange so the router re-renders the current view (including this
+  // settings page) with new strings, no refresh needed. A mouse pick applies at once; the keyboard
+  // applies on Enter or on leaving the select (ui4-5), and focus comes back to the new select.
+  const langSelect = document.getElementById('langSelect');
+  if (langSelect) bindLanguagePicker(langSelect, (lang) => { refocusAfterRedraw('langSelect'); applyLanguage(lang); }, { applyOnBlur: true });
 
   // API Tokens — available to every user (manages their own, workspace-scoped).
   const fmtTokenDate = (ts) => {
