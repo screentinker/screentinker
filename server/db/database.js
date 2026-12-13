@@ -5351,7 +5351,6 @@ function migratePlayLogHourlyWidgetKey(conn = db) {
   const pk = cols.filter((c) => c.pk > 0).map((c) => c.name);
   if (pk.includes('widget_id')) return;
   const keep = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'play_log_hourly' AND type IN ('index', 'trigger') AND sql IS NOT NULL").all().map((r) => r.sql);
-  const names = cols.map((c) => c.name).filter((n) => n !== 'widget_id').map((n) => `"${n}"`).join(', ');
   db.transaction(() => {
     db.exec(`CREATE TABLE play_log_hourly_widget_new (
       device_id      TEXT NOT NULL,
@@ -5366,7 +5365,10 @@ function migratePlayLogHourlyWidgetKey(conn = db) {
       widget_id      TEXT NOT NULL DEFAULT '',
       PRIMARY KEY (workspace_id, device_id, content_id, widget_id, hour_utc)
     )`);
-    db.exec(`INSERT INTO play_log_hourly_widget_new (${names}) SELECT ${names} FROM play_log_hourly`);
+    db.exec(`INSERT INTO play_log_hourly_widget_new
+      (device_id, content_id, hour_utc, workspace_id, content_name, play_count, duration_sec, first_play, last_play)
+      SELECT device_id, content_id, hour_utc, workspace_id, content_name, play_count, duration_sec, first_play, last_play
+        FROM play_log_hourly`);
     db.exec('DROP TABLE play_log_hourly');
     db.exec('ALTER TABLE play_log_hourly_widget_new RENAME TO play_log_hourly');
     for (const sql of keep) db.exec(sql);
