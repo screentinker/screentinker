@@ -1038,6 +1038,11 @@ function republishImported(list, req) {
   const playlists = require('./playlists');
   const io = req.app && req.app.get('io');
   const order = (v) => (['shuffle', 'weighted', 'sequential'].includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : 'sequential');
+  // Nested playlists first (QA verify6-1), so a parent is flattened from each child's release
+  // (publishPlaylist, nestedReleased), never from a child whose release is not restored yet.
+  const ids = list.map((p) => p.id);
+  const nested = new Set(db.prepare(`SELECT DISTINCT child_playlist_id AS id FROM playlist_items WHERE child_playlist_id IN (${ids.map(() => '?').join(',')})`).all(...ids).map((r) => r.id));
+  list = [...list.filter((p) => nested.has(p.id)), ...list.filter((p) => !nested.has(p.id))];
   for (const p of list) {
     try {
       if (!p.smart && Array.isArray(p.structure)) {

@@ -113,7 +113,10 @@ test('e2e: a session rotating IPv4 addresses is locked out by the account bucket
   // A real code from yet another address: refused by the LOCKOUT (not the per-network 5/min limiter).
   const locked = await pair(u.jwt, seedDevice(), '198.51.100.99');
   assert.equal(locked.status, 429);
-  assert.match(locked.body.error, /failed pairing attempts/i);
+  // QA verify6-2: the lockout says how long it lasts (code, retry_after, Retry-After, words).
+  assert.equal(locked.body.code, 'PAIR_RATE_LIMITED');
+  assert.ok(locked.body.retry_after > 60 && locked.body.retry_after <= lk.LOCKOUT_MS / 1000, String(locked.body.retry_after));
+  assert.match(locked.body.error, new RegExp(`Wait ${locked.body.retry_after} seconds, then try again`));
 
   // A different account on a different address is not affected.
   const other = await register();
@@ -139,8 +142,10 @@ test('e2e: addresses inside one IPv6 /64 share a budget, across accounts', async
 test('e2e (QA pass 5): the per-network pairing limit says how long to wait, with Retry-After', async () => {
   const u = await register();
   const ip = '203.0.113.77';
-  for (let i = 0; i < 5; i++) await pair(u.jwt, missCode(i), ip);
-  const res = await fetch(BASE + '/api/provision/pair', post(u.jwt, { pairing_code: '000009', name: 'x' }, ip));
+  // Requests that are not guesses (not six digits: 400, no lockout count), so only the minute applies.
+  // After real failed guesses the wait is the lockout's instead (QA verify6-2, test/qa6-verify.test.js).
+  for (let i = 0; i < 5; i++) await pair(u.jwt, 'abc' + i, ip);
+  const res = await fetch(BASE + '/api/provision/pair', post(u.jwt, { pairing_code: 'abc9', name: 'x' }, ip));
   assert.equal(res.status, 429);
   const retry = Number(res.headers.get('retry-after'));
   assert.ok(retry >= 1 && retry <= 60, 'Retry-After in seconds: ' + res.headers.get('retry-after'));

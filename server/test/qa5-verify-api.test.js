@@ -239,7 +239,12 @@ test('verify5-4: one Activity row each for an emergency raise and end, a data so
   await settle();
   assert.deepEqual(rowsSince(since).filter((a) => !/^revision/.test(a)), ['data_source.create']);
 
+  const beforeCreate = lastId();
   const pl = (await api('POST', '/playlists', { name: 'To publish' })).json;
+  // The create's own row is written on the response's 'finish', a moment after the client has the
+  // response: wait for it, or it lands after `since` and reads as part of the publish (seen on the
+  // node:sqlite driver, where the write is slightly slower).
+  for (let i = 0; i < 50 && rowsSince(beforeCreate).length === 0; i++) await new Promise((r) => setTimeout(r, 20));
   since = lastId();
   r = await api('POST', `/playlists/${pl.id}/publish`, {});
   assert.equal(r.status, 200, r.text);

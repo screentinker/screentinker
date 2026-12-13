@@ -295,7 +295,7 @@ router.post('/', (req, res) => {
   const mesh = meshRefusal(req);
   if (mesh) return res.status(409).json({ error: mesh, code: 'MESH_REPLICATED' });
   const n = hooks.normaliseInput(db, req.workspaceId, req.body);
-  if (n.error) return res.status(400).json({ error: n.error });
+  if (n.error) return res.status(400).json(require('../lib/api-errors').errorBody(n.error, n.field));
   const count = db.prepare('SELECT COUNT(*) AS n FROM automation_hooks WHERE workspace_id = ?').get(req.workspaceId).n;
   if (count >= 100) return res.status(409).json({ error: 'A workspace can have up to 100 hooks.' });
   const id = crypto.randomUUID();
@@ -313,7 +313,7 @@ router.put('/:id', (req, res) => {
   if (!access(req, res, { write: true })) return;
   const h = loadHook(req, res); if (!h) return;
   const n = hooks.normaliseInput(db, req.workspaceId, req.body, h);
-  if (n.error) return res.status(400).json({ error: n.error });
+  if (n.error) return res.status(400).json(require('../lib/api-errors').errorBody(n.error, n.field));
   const cols = Object.keys(n.fields);
   if (cols.length) {
     db.prepare(`UPDATE automation_hooks SET ${cols.map((c) => `${c} = @${c}`).join(', ')}, updated_at = strftime('%s','now') WHERE id = @id`)

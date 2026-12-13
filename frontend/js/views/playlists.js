@@ -825,7 +825,9 @@ function renderDetailContent(container, playlist) {
       refreshAfterMutation();
       showToast(t('playlist.toast.sorted'), 'success');
     } catch (err) {
-      showToast(err.message, 'error');
+      // A stale list (another tab changed the playlist) is re-read and said, as the arrows and drag
+      // do (QA verify6-6); without it every Apply failed the same way on the cached list.
+      await reorderFailed(err);
     } finally {
       btn.disabled = false;
     }

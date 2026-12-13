@@ -1405,7 +1405,18 @@ function bindShapeBar(container) {
 function paintAll(container) {
   paintShapeBar(container);
   renderStage(container); renderStrip(container); renderLayers(container);
-  renderProps(container); renderStatus(container);
+  renderProps(container); renderStatus(container); renderHeaderName(container);
+}
+
+/*
+ * The header's deck name, drawn once by renderEditor, follows state.deck.name whenever the deck is
+ * replaced (QA verify6-5: "Reload their version" left the discarded name in the field). Left alone
+ * when it already says that name, so a trailing space someone is typing is not taken away.
+ */
+function renderHeaderName(container) {
+  const input = container.querySelector('#deckNameHeaderInput');
+  if (!input || !state.deck) return;
+  if ((input.value.trim() || t('slides.editor.untitled_deck')) !== state.deck.name) input.value = state.deck.name || '';
 }
 
 /*

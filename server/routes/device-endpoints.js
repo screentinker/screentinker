@@ -122,7 +122,7 @@ router.get('/:id', requireScope('read'), (req, res) => {
 router.post('/', requireScope('full'), requireFleetWrite, (req, res) => {
   const b = req.body || {};
   const bad = endpoints.validate(b);
-  if (bad) return res.status(400).json({ error: bad });
+  if (bad) return res.status(400).json(require('../lib/api-errors').errorBody(bad));
   const target = resolveTarget(req, b);
   if (target.error) return res.status(400).json({ error: target.error });
 
@@ -151,7 +151,7 @@ router.put('/:id', requireScope('full'), requireFleetWrite, (req, res) => {
 
   const b = req.body || {};
   const bad = endpoints.validate({ ...b, interval_sec: b.interval_sec ?? row.interval_sec, run_on: b.run_on ?? row.run_on }, { partial: true });
-  if (bad) return res.status(400).json({ error: bad });
+  if (bad) return res.status(400).json(require('../lib/api-errors').errorBody(bad));
 
   const before = endpoints.devicesForEndpoint(row.id);
 

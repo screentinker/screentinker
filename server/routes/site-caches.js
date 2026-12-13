@@ -74,8 +74,8 @@ router.get('/:id', (req, res) => {
 
 router.post('/', (req, res) => {
   if (!access(req, res, { write: true })) return;
-  const { fields, error } = origin.normaliseInput(req.body, null);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = origin.normaliseInput(req.body, null);
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   const count = db.prepare('SELECT COUNT(*) AS n FROM site_caches WHERE workspace_id = ?').get(req.workspaceId).n;
   if (count >= 100) return res.status(400).json({ error: 'This workspace already has 100 site caches.' });
   const { row, token } = origin.createCache(db, { workspaceId: req.workspaceId, name: fields.name, lanUrl: fields.lan_url, userId: req.user.id });
@@ -86,8 +86,8 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
   if (!access(req, res, { write: true })) return;
   const row = load(req, res); if (!row) return;
-  const { fields, error } = origin.normaliseInput(req.body, row);
-  if (error) return res.status(400).json({ error });
+  const { fields, error, field } = origin.normaliseInput(req.body, row);
+  if (error) return res.status(400).json(require('../lib/api-errors').errorBody(error, field));
   const cols = Object.keys(fields);
   if (cols.length) {
     db.prepare(`UPDATE site_caches SET ${cols.map((c) => `${c} = @${c}`).join(', ')}, updated_at = strftime('%s','now') WHERE id = @id`).run({ ...fields, id: row.id });

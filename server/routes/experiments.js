@@ -39,7 +39,7 @@ function loadOr404(req, res) {
 
 /** Map a thrown error to a response. ExperimentError carries its own status and code. */
 function sendError(res, e) {
-  if (e && e.name === 'ExperimentError') return res.status(e.status).json({ error: e.message, code: e.code });
+  if (e && e.name === 'ExperimentError') return res.status(e.status).json({ ...require('../lib/api-errors').errorBody(e.message, e.field), code: e.code });
   if (e && e.name === 'ReleaseError') return res.status(e.status || 409).json({ error: e.message, code: e.code });
   console.error('[experiments]', e && e.stack ? e.stack : e);
   return res.status(500).json({ error: 'Something went wrong with this experiment.' });

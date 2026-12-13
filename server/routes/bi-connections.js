@@ -64,7 +64,7 @@ router.post('/', (req, res) => {
   if (!requireOrgAdmin(req, res)) return;
   let input;
   try { input = conns.normaliseInput(req.body, null, inputOpts(req)); }
-  catch (e) { return res.status(e.status || 400).json({ error: e.message, code: e.code }); }
+  catch (e) { return res.status(e.status || 400).json({ ...require('../lib/api-errors').errorBody(e.message, e.field), code: e.code }); }
   const row = conns.create(db, req.organizationId, req.user.id, input);
   audit(req, 'bi_connection.create', { connection_id: row.id, kind: row.kind, name: row.name, organization_id: req.organizationId });
   res.status(201).json(conns.present(row));
@@ -75,7 +75,7 @@ router.put('/:id', (req, res) => {
   const row = load(req, res); if (!row) return;
   let input;
   try { input = conns.normaliseInput(req.body, row, inputOpts(req)); }
-  catch (e) { return res.status(e.status || 400).json({ error: e.message, code: e.code }); }
+  catch (e) { return res.status(e.status || 400).json({ ...require('../lib/api-errors').errorBody(e.message, e.field), code: e.code }); }
   const next = conns.update(db, row, input);
   audit(req, 'bi_connection.update', { connection_id: row.id, name: next.name, secret_changed: next.secret_enc !== row.secret_enc });
   res.json(conns.present(next));
