@@ -143,19 +143,8 @@ function safeLocale(l) {
   if (!l || typeof l !== 'string') return '__stLocale';     // the screen's language (CLOCK_LOCALE_JS)
   return LOCALE_RE.test(l) ? `'${l}'` : '__stLocale';
 }
-// ES5: it runs on every engine the clock does, Chrome 53 and SSSP included.
-const CLOCK_LOCALE_JS = `var __stLocale = (function () {
-  var c = [];
-  try { if (navigator.language) c.push(navigator.language); if (navigator.languages && navigator.languages[0]) c.push(navigator.languages[0]); } catch (e) {}
-  for (var i = 0; i < c.length; i++) {
-    try {
-      if (typeof Intl !== 'undefined' && Intl.DateTimeFormat && Intl.DateTimeFormat.supportedLocalesOf && !Intl.DateTimeFormat.supportedLocalesOf([c[i]]).length) continue;
-      new Date(0).toLocaleDateString(c[i]);
-      return c[i];
-    } catch (e) {}
-  }
-  return 'en';
-})();`;
+// ES5: it runs on every engine the clock does, Chrome 53 and SSSP included (lib/screen-locale.js).
+const { CLOCK_LOCALE_JS, SCREEN_LOCALE_JS } = require('../lib/screen-locale');
 
 /*
  * Save-time gate. Returns an error string, or null when the value is fine. A widget config is
@@ -164,7 +153,7 @@ const CLOCK_LOCALE_JS = `var __stLocale = (function () {
  */
 function validateTimezone(config) {
   const tz = config && config.timezone;
-  if (tz === undefined || tz === null || tz === '') return null;   // absent is fine: safeTimezone -> UTC
+  if (tz === undefined || tz === null || tz === '') return null;   // absent is fine: the panel's own clock (renderClock)
   if (isRealTimezone(tz)) return null;
   return `"${String(tz).slice(0, 60)}" is not a time zone. Use an IANA name such as Europe/Madrid, `
        + 'America/New_York or UTC — a country name or a GMT offset will not work.';
@@ -1669,7 +1658,14 @@ router.get('/preview-session/:id', (req, res) => {
 });
 
 function renderClock(c, legacy = false) {
-  const legacyTable = legacy ? require('../lib/tz-table').tzTable(safeTimezone(c.timezone), Date.now(), 400 * 24 * 3600 * 1000) : null;
+  /*
+   * No zone at all (a clock that follows a screen whose zone is not known, or a preview with no
+   * screen): the panel's own clock, the same as a slide clock with no zone. It used to be UTC. A
+   * zone that is set but not real still goes through safeTimezone (UTC beats a blank clock).
+   */
+  const ownClock = c.timezone === undefined || c.timezone === null || c.timezone === '';
+  const tzOpt = ownClock ? '' : `timeZone: '${safeTimezone(c.timezone)}', `;
+  const legacyTable = legacy && !ownClock ? require('../lib/tz-table').tzTable(safeTimezone(c.timezone), Date.now(), 400 * 24 * 3600 * 1000) : null;
   const datePosition = clockDatePosition(c.date_position);
   const dateFirst = datePosition === 'above' || datePosition === 'left';
   const row = datePosition === 'left' || datePosition === 'right';
@@ -1679,7 +1675,7 @@ function renderClock(c, legacy = false) {
   const dateHtml = c.show_date !== false ? '<div id="date"></div>' : '';
   const updateScript = legacy ? `
 function update() {
-  var now = new Date(), spans = ${JSON.stringify(legacyTable && legacyTable.spans || [])}, offset = spans[0].offset_min, i;
+  var now = new Date(), spans = ${JSON.stringify(legacyTable && legacyTable.spans || [])}, offset = spans.length ? spans[0].offset_min : -now.getTimezoneOffset(), i;
   for (i = 1; i < spans.length && now.getTime() >= spans[i].from_ms; i++) offset = spans[i].offset_min;
   var local = new Date(now.getTime() + offset * 60000), h = local.getUTCHours();
   var pad = function (n) { return ('0' + n).slice(-2); };
@@ -1689,9 +1685,9 @@ function update() {
   ${c.show_date !== false ? `document.getElementById('date').textContent = legacyDate(local, ${safeLocale(c.locale)}, ${JSON.stringify(['short', 'medium', 'long'].includes(c.date_format) ? c.date_format : 'long')});` : ''}
 }` : `
 function update() {
-  const opts = fixHourCycle(${safeLocale(c.locale)}, { hour12: ${c.format !== '24h'}, timeZone: '${safeTimezone(c.timezone)}', hour:'2-digit', minute:'2-digit'${c.show_seconds === false ? '' : ", second:'2-digit'"} });
+  const opts = fixHourCycle(${safeLocale(c.locale)}, { hour12: ${c.format !== '24h'}, ${tzOpt}hour:'2-digit', minute:'2-digit'${c.show_seconds === false ? '' : ", second:'2-digit'"} });
   document.getElementById('time').textContent = new Date().toLocaleTimeString(${safeLocale(c.locale)}, opts);
-  ${c.show_date !== false ? `document.getElementById('date').textContent = new Date().toLocaleDateString(${safeLocale(c.locale)}, { timeZone: '${safeTimezone(c.timezone)}', ${clockDateFormat(c.date_format)} });` : ''}
+  ${c.show_date !== false ? `document.getElementById('date').textContent = new Date().toLocaleDateString(${safeLocale(c.locale)}, { ${tzOpt}${clockDateFormat(c.date_format)} });` : ''}
 }`;
   return `<!DOCTYPE html><html><head><style>
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -2019,10 +2015,12 @@ function renderRSS(c, opts = {}) {
 <div id="root"><div class="msg">Loading feed...</div></div>
 <script type="application/json" id="cfg">${jsonForScript(cfg)}</script>
 <script>
+${SCREEN_LOCALE_JS}
 (function () {
   var cfg = JSON.parse(document.getElementById('cfg').textContent);
   var root = document.getElementById('root');
   var items = cfg.seed;
+  var screenLoc = screenLocale();   // lib/screen-locale.js: never the engine default
   var own = cfg.own || [];
   var shown = [], ownShown = 0;
   var anim = null, rot = null, idx = 0;
@@ -2085,7 +2083,7 @@ function renderRSS(c, opts = {}) {
     var d = new Date(iso); if (isNaN(d.getTime())) return '';
     var mins = Math.round((Date.now() - d.getTime()) / 60000);
     if (mins < 60 && mins >= 0) return mins <= 1 ? 'just now' : mins + ' min ago';
-    try { return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return d.toDateString(); }
+    try { return d.toLocaleString(screenLoc, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return d.toDateString(); }
   }
   function headlines() {
     stop();

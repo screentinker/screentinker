@@ -281,3 +281,43 @@ test('the test endpoint reports what a feed would show, without saving anything'
   const ed = await api('POST', '/api/cap-feeds/test', { url: 'https://example.org/feed' }, EDITOR);
   assert.equal(ed.status, 403);
 });
+
+/*
+ * regression-2: a push-mode (hook) feed whose alert was not live yet on arrival was never looked at
+ * again (tick() only re-checks feeds already live, and nobody polls a hook feed), so the hook said
+ * "raised 1" and no screen ever showed it. And a <sent> a few seconds ahead of our clock (the
+ * sender's clock running fast) counted as "not yet".
+ */
+test('regression-2: a scheduled alert on a push feed goes up at its <effective> time; a fast sender clock shows at once', async () => {
+  const parse = require('../lib/cap/parse');
+  NOW = Date.parse('2026-11-01T12:00:00Z') / 1000;
+  const iso = (s) => new Date(s * 1000).toISOString();
+  const doc = ({ id, sent, effective = '', expires = '' }) => `<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>${id}</identifier><sender>hook@x.test</sender>
+  <sent>${sent}</sent><status>Actual</status><msgType>Alert</msgType><scope>Public</scope>
+  <info><event>Lockdown</event><urgency>Immediate</urgency><severity>Extreme</severity><certainty>Observed</certainty>${effective ? `<effective>${effective}</effective>` : ''}${expires ? `<expires>${expires}</expires>` : ''}
+  <headline>Lockdown</headline></info></alert>`;
+  const r = await api('POST', '/api/cap-feeds', { name: 'Hook feed', url: 'https://example.org/hook-feed', min_severity: 'Minor', scopes: [{ scope_kind: 'device', scope_id: D_OUT }] });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  db.prepare("UPDATE cap_feeds SET source = 'hook' WHERE id = ?").run(r.body.id);
+  const feed = () => db.prepare('SELECT * FROM cap_feeds WHERE id = ?').get(r.body.id);
+  const push = (xml) => { feeds.applyPush(db, feed(), parse.parseFeed(xml).alerts, NOW); feeds.refresh(db, r.body.id); };
+  assert.deepEqual(shows(D_OUT), ['own.png']);
+
+  // A sender 20 s fast: <sent> in our future, no later <effective>. That is the clock, not a plan.
+  assert.equal(feeds.isLive({ status: 'Actual', msgType: 'Alert', sent: iso(NOW + 20) }, NOW), true);
+  push(doc({ id: 'fast-1', sent: iso(NOW + 20), expires: iso(NOW + 3600) }));
+  assert.deepEqual(shows(D_OUT), ['CARD'], 'shown at once');
+  feeds.endPushed(db, feed(), null, NOW); feeds.refresh(db, r.body.id);
+  assert.deepEqual(shows(D_OUT), ['own.png']);
+
+  // A real schedule: <effective> 60 s after <sent>. Not shown yet; the tick puts it up on time.
+  push(doc({ id: 'sched-1', sent: iso(NOW), effective: iso(NOW + 60), expires: iso(NOW + 600) }));
+  assert.deepEqual(shows(D_OUT), ['own.png'], 'not before its effective time');
+  NOW += 30; feeds.tick(db);
+  assert.deepEqual(shows(D_OUT), ['own.png'], 'still waiting');
+  NOW += 45; feeds.tick(db);
+  assert.deepEqual(shows(D_OUT), ['CARD'], 'up once the effective time has passed, with nobody polling');
+  NOW += 600; feeds.tick(db);
+  assert.deepEqual(shows(D_OUT), ['own.png'], 'and it still expires on schedule');
+  await api('DELETE', `/api/cap-feeds/${r.body.id}`);
+});

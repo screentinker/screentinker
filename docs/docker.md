@@ -72,7 +72,7 @@ set:
 | `ST_SETUP_CODE` | Presets the one-time code the first account needs (otherwise a random one is printed in the log). Never logged; deleted once the first account exists. |
 | `APP_URL` | The public URL. Without it, emailed links (verification, reset, invites) use whatever host a request claims. |
 | `EMAIL_TRANSPORT=smtp` with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail (verification, password reset, invites, alerts). |
-| `DISABLE_HOMEPAGE` | `true`: `/` goes straight to the app instead of the landing page. (With `SELF_HOSTED=true`, `/` already goes to the setup form until the first account exists.) |
+| `DISABLE_HOMEPAGE` | `true`: `/` goes straight to the app instead of the landing page. (With `SELF_HOSTED=true`, `/` and `/pricing` already go to the setup form until the first account exists, and to `/app` after it: the marketing pages advertise the hosted cloud's trial and prices.) |
 | `TERMS_URL`, `PRIVACY_URL` | Self-hosted: your own terms of use and privacy policy; `/legal/terms` and `/legal/privacy` redirect there. Unset: a neutral page saying the instance is run by you (screentinker.com's terms are never shown on a self-hosted server). |
 | `HIDE_BILLING` | `true`: hide the billing pages in the dashboard (display only). |
 | `ST_HIDE_MIXER` | `true`: hide the Mixer page and the Broadcast view, and answer 404 on `/api/mixer` and `/api/stream-out`. The Mixer is already hidden without `SELF_HOSTED=true`. Players keep what is on air; stream outputs already running keep running, so stop them first. |

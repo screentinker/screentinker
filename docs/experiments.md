@@ -203,8 +203,12 @@ the same way an editor would:
 
 Stopping restores the original row and its schedule blocks from a copy taken at start: the published
 snapshot is byte-for-byte what it was before the test. If the end date passes while the playlist has
-unpublished edits, the rows are restored but not published (that would publish someone's draft); the
-experiment page says so.
+unpublished edits, the rows are restored but the draft is not published (that would publish someone's
+draft). What is published is corrected instead: the published rows get the original slot row back and
+the screens are sent that, so they stop showing the versions at the end date while the draft stays a
+draft. The experiment page says so. A later Discard therefore brings back the original item, never the
+test's versions (and a Discard of a structure stored before this behaviour does the same, and pushes
+the result to the screens).
 
 ### Data model (all additive)
 

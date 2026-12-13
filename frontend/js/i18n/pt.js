@@ -7499,7 +7499,7 @@ export default {
   'exp.stopped': 'Parado. O item original voltou para as telas.',
   'exp.rolled_out': 'Pronto. A versão vencedora agora está em todas as telas.',
   'exp.rolled_out_note': '{v} foi mantida e agora é exibida em todas as telas.',
-  'exp.notice.restored_unpublished': 'O teste terminou enquanto a playlist tinha alterações não publicadas. O item original voltou para a playlist; publique a playlist para colocá-lo nas telas.',
+  'exp.notice.restored_unpublished': "O teste terminou enquanto a playlist tinha alterações não publicadas. As telas voltaram ao item original, que também voltou para a playlist; suas alterações continuam não publicadas.",
   'exp.never': 'nunca',
   'exp.data_title': 'Dados dos resultados',
   'exp.sales_synced': 'Vendas importadas pela última vez {when}.',

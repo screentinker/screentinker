@@ -7959,7 +7959,7 @@ export default {
   'exp.stopped': "Zatrzymano. Oryginalny element wrócił na ekrany.",
   'exp.rolled_out': "Gotowe. Zwycięska wersja jest teraz na każdym ekranie.",
   'exp.rolled_out_note': "Zachowano {v} — teraz jest odtwarzana na każdym ekranie.",
-  'exp.notice.restored_unpublished': "Test zakończył się, gdy playlista miała nieopublikowane zmiany. Oryginalny element wrócił do playlisty; opublikuj playlistę, aby umieścić go na ekranach.",
+  'exp.notice.restored_unpublished': "Test zakończył się, gdy playlista miała nieopublikowane zmiany. Ekrany wróciły do oryginalnego elementu, który jest też z powrotem w playliście; Twoje zmiany nadal nie są opublikowane.",
   'exp.never': "nigdy",
   'exp.data_title': "Dane wyników",
   'exp.sales_synced': "Ostatni import sprzedaży: {when}.",

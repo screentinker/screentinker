@@ -50,21 +50,46 @@ after(() => { try { tdb && tdb.close(); } catch { /* */ } try { proc.kill('SIGKI
 // a single persistent connection, as a `sqlite3` session would be.
 function dbEdit(sql, ...params) { return tdb.prepare(sql).run(...params).changes; }
 
+/*
+ * Waits for the server's actual answer (device:registered or device:auth-error), with a long ceiling
+ * for a slow CI runner: a fixed 4 s used to resolve with nothing on Node 24's node:sqlite fallback,
+ * and the next line threw on a null device. After a register it waits a little longer for the
+ * playlist the server builds next.
+ */
+const ANSWER_CEILING_MS = 20000;
 function register(payload) {
   return new Promise((resolve) => {
     const sock = ioClient(`${BASE}/device`, { transports: ['websocket'], reconnection: false, forceNew: true });
-    const got = { registered: false, authError: false, errorMsg: null, playlist: false, newId: null, newToken: null };
-    const finish = () => { try { sock.close(); } catch { /* */ } resolve(got); };
+    const got = { registered: false, authError: false, errorMsg: null, playlist: false, newId: null, newToken: null, timedOut: false };
+    let done = false;
+    let ceiling = null;
+    let afterRegister = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(ceiling); clearTimeout(afterRegister);
+      try { sock.close(); } catch { /* */ }
+      resolve(got);
+    };
     sock.on('connect', () => sock.emit('device:register', payload));
-    sock.on('device:registered', (d) => { got.registered = true; got.newId = d.device_id; got.newToken = d.device_token; setTimeout(finish, 250); });
-    sock.on('device:playlist-update', () => { got.playlist = true; });
+    sock.on('device:registered', (d) => {
+      got.registered = true; got.newId = d.device_id; got.newToken = d.device_token;
+      afterRegister = setTimeout(finish, got.playlist ? 250 : 3000);
+    });
+    sock.on('device:playlist-update', () => {
+      got.playlist = true;
+      if (got.registered) { clearTimeout(afterRegister); afterRegister = setTimeout(finish, 250); }
+    });
     sock.on('device:auth-error', (e) => { got.authError = true; got.errorMsg = e && e.error; finish(); });
-    setTimeout(finish, 4000);
+    ceiling = setTimeout(() => { got.timedOut = true; finish(); }, ANSWER_CEILING_MS);
   });
 }
 async function provision() {
   const g = await register({ pairing_code: String(crypto.randomInt(100000, 1000000)) });
-  return g.registered ? { id: g.newId, token: g.newToken } : null;
+  if (!g.registered) {
+    throw new Error(`provisioning a test device failed: ${g.timedOut ? `no answer within ${ANSWER_CEILING_MS} ms` : `auth-error ${JSON.stringify(g.errorMsg)}`}`);
+  }
+  return { id: g.newId, token: g.newToken };
 }
 
 test('#143 repro: a provisioned device whose token is NULLed is REJECTED (was: re-provisioned)', async () => {

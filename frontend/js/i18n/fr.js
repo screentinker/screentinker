@@ -4221,7 +4221,7 @@ export default {
   'exp.stopped': 'Arrêté. L’élément d’origine est de retour sur les écrans.',
   'exp.rolled_out': 'Terminé. La version gagnante est désormais sur tous les écrans.',
   'exp.rolled_out_note': '{v} a été gardée et est maintenant diffusée sur tous les écrans.',
-  'exp.notice.restored_unpublished': 'Le test s’est terminé alors que la liste de lecture avait des modifications non publiées. L’élément d’origine est de retour dans la liste ; publiez-la pour le remettre sur les écrans.',
+  'exp.notice.restored_unpublished': "Le test s’est terminé alors que la liste de lecture avait des modifications non publiées. Les écrans affichent de nouveau l’élément d’origine, qui est aussi de retour dans la liste ; vos modifications ne sont toujours pas publiées.",
   'exp.never': 'jamais',
   'exp.data_title': 'Données des résultats',
   'exp.sales_synced': 'Ventes importées pour la dernière fois {when}.',
