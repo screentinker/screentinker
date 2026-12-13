@@ -237,10 +237,11 @@ The database is the one thing to back up carefully: copying the file while the s
 can give a broken copy. Let SQLite make a consistent one:
 
 ```bash
-docker compose exec screentinker node -e 'new (require("better-sqlite3"))("/data/db/remote_display.db",{readonly:true}).exec("VACUUM INTO \x27/data/db/backup-" + new Date().toISOString().slice(0,10) + ".db\x27")'
+docker compose exec screentinker node ../scripts/db-tool.js snapshot /data/db/remote_display.db /data/db/backup-$(date +%F).db
 ```
 
-That writes the copy into the volume. To take everything off the host (database copy, uploads,
+That is `VACUUM INTO` through the server's own SQLite, with its WAL checkpointer paused while it
+reads, and it prints `ok` once the copy passes `quick_check` (the same as `scripts/backup.sh`). It writes the copy into the volume. To take everything off the host (database copy, uploads,
 keys), archive the volume:
 
 ```bash
@@ -258,7 +259,7 @@ Read the release notes first, then:
 ```bash
 cd /opt/screentinker
 cp -a docker-compose.yml docker-compose.yml.bak-pre-3.2.2
-docker compose exec screentinker node -e 'new (require("better-sqlite3"))("/data/db/remote_display.db",{readonly:true}).exec("VACUUM INTO \x27/data/db/pre-3.2.2.db\x27")'
+docker compose exec screentinker node ../scripts/db-tool.js snapshot /data/db/remote_display.db /data/db/pre-3.2.2.db
 sed -i 's|screentinker/screentinker:3.2.1|screentinker/screentinker:3.2.2|' docker-compose.yml
 docker compose pull && docker compose up -d
 docker compose ps && curl -s localhost:3001/api/status

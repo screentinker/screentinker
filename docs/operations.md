@@ -47,9 +47,13 @@ Every time, in this order:
 
 1. **Snapshot the database.**
    ```bash
-   sqlite3 <db> ".backup /path/to/pre-<version>-$(date +%Y%m%d-%H%M%S).db"
-   sqlite3 /path/to/pre-<version>-*.db "PRAGMA integrity_check;"   # want: ok
+   node scripts/db-tool.js snapshot <db> /path/to/pre-<version>-$(date +%Y%m%d-%H%M%S).db   # want: ok
+   node scripts/db-tool.js check /path/to/pre-<version>-*.db integrity                       # want: ok
    ```
+   This is what `scripts/backup.sh` and `scripts/upgrade.sh` use: `VACUUM INTO` through the server's
+   own SQLite, with its WAL checkpointer paused. Never the host's `sqlite3` tool on the live
+   database: before 3.51.3 it can corrupt a WAL database the server is writing (see
+   `scripts/db-tool.js`).
 2. **Record the row counts** you intend to still have afterwards:
    ```sql
    SELECT (SELECT COUNT(*) FROM devices), (SELECT COUNT(*) FROM users),

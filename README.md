@@ -982,11 +982,19 @@ Your database, uploads, and configuration are preserved — only code files are 
 ### Backups
 
 The SQLite database is at `server/db/remote_display.db` and uploaded content is in
-`server/uploads/`. For a one-off DB copy (safe while the server runs):
+`server/uploads/`. For a one-off DB copy (safe while the server runs), use the server's own
+SQLite through `scripts/db-tool.js`. It makes the copy with `VACUUM INTO`, pauses the server's WAL
+checkpointer while it reads, and checks the copy:
 
 ```bash
-sqlite3 server/db/remote_display.db ".backup /path/to/backup.db"
+node scripts/db-tool.js snapshot server/db/remote_display.db /path/to/backup.db   # prints: ok
+node scripts/db-tool.js check /path/to/backup.db integrity                          # prints: ok
 ```
+
+> ⚠️ Do not point the host's `sqlite3` tool at the live database. Versions before 3.51.3 (Ubuntu
+> 24.04 ships 3.45.1) can corrupt a WAL database that the server is writing; that happened twice in
+> production. Platform admins can also download a consistent copy from the admin page
+> (**Download DB Backup**).
 
 **Recommended: nightly automated backups** via `scripts/backup.sh`. It takes an
 atomic DB snapshot plus a hard-linked, point-in-time copy of your content (durable
