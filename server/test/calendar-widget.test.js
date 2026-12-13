@@ -447,11 +447,13 @@ test('render: the page draws in a DOM without errors (fake DOM)', () => {
 
 test('follows the screen\'s time zone by default; a fixed zone stays put', () => {
   const wl = require('../lib/widget-location');
-  const place = { lat: null, lon: null, label: '', timezone: 'Asia/Tokyo' };
+  const place = { lat: null, lon: null, label: '', timezone: 'Asia/Tokyo', timezoneKnown: true };
   assert.equal(wl.followsScreen('calendar', {}), true);
   assert.equal(wl.followsScreen('calendar', { timezone_source: 'fixed' }), false);
   assert.equal(wl.applyPlace('calendar', { timezone: 'UTC' }, place).timezone, 'Asia/Tokyo');
   assert.equal(wl.applyPlace('calendar', { timezone: 'UTC', timezone_source: 'fixed' }, place).timezone, 'UTC');
+  // A screen with only the column's 'UTC' default (zone not known) keeps the calendar's own zone.
+  assert.equal(wl.applyPlace('calendar', { timezone: 'Europe/Paris' }, { ...place, timezone: 'UTC', timezoneKnown: false }).timezone, 'Europe/Paris');
   assert.ok(wl.revSalt('calendar', {}, place) > 0);
   assert.notEqual(wl.revSalt('calendar', {}, place), wl.revSalt('calendar', {}, { ...place, timezone: 'Europe/Paris' }));
 });

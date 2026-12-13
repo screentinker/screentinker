@@ -114,14 +114,22 @@ describe('homepage, SELF_HOSTED=true', () => {
     assert.equal(cfg.needsSetup, true, 'the login page draws the setup form');
   });
 
-  test('once the first account exists, the homepage is served again', async () => {
+  // The marketing pages are the hosted cloud's (14-day Pro trial, prices), which a self-hosted
+  // server does not offer: after setup they go to the app, never back to the hosted offers.
+  test('once the first account exists, the homepage and pricing go to the app, not the hosted offers', async () => {
     const Database = require('better-sqlite3');
     const db = new Database(srv.dbPath);
     try {
       db.prepare("INSERT INTO users (id, email, name) VALUES ('u-hands1', 'owner@example.test', 'Owner')").run();
     } finally { db.close(); }
-    const r = await srv.get('/');
-    assert.equal(r.status, 200);
+    for (const p of ['/', '/pricing', '/landing.html', '/pricing.html', '/l%61nding.html']) {
+      const r = await srv.get(p);
+      assert.equal(r.status, 302, p);
+      assert.equal(r.headers.get('location'), '/app', p);
+      assert.match(r.headers.get('cache-control') || '', /no-store/, p);
+    }
+    const guide = await srv.get('/guides/digital-signage-getting-started.html');
+    assert.equal(guide.status, 200, 'other pages still serve');
   });
 });
 

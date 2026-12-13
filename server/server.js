@@ -692,9 +692,11 @@ const HOMEPAGE_FILES = new Set(['landing.html', 'pricing.html'].map((f) => path.
  * A fresh SELF-HOSTED server (no account yet) sends its homepage to setup: the owner who just
  * started it wants the setup form, not the hosted cloud's trial offers, and used to have to know to
  * type /app. The login page draws the setup form while /api/auth/config says needsSetup. Once the
- * first account exists the homepage is the homepage again (the answer is cached from then on: users
- * are never all deleted on a running server in a way this needs to follow). The hosted cloud and
- * DISABLE_HOMEPAGE are unchanged.
+ * first account exists the homepage goes to the app (selfHostedHome): the marketing pages are the
+ * hosted cloud's (14-day Pro trial, prices, "we run it for you"), which this server does not offer,
+ * and people the owner sends to the server's address read them. The "has users" answer is cached
+ * (users are never all deleted on a running server in a way this needs to follow). The hosted
+ * cloud and DISABLE_HOMEPAGE are unchanged.
  */
 const SETUP_URL = '/app#/login';
 let selfHostedHasUsers = false;
@@ -708,6 +710,15 @@ function selfHostedNeedsSetup() {
 }
 // no-store: the redirect lasts only until setup, so nothing may keep it.
 function toSetup(res) { res.setHeader('Cache-Control', 'no-store'); return res.redirect(302, SETUP_URL); }
+// A self-hosted server's homepage: setup before the first account, the app after. no-store for the
+// same reason as toSetup (the answer changes at setup). Returns false on the hosted cloud.
+function selfHostedHome(res) {
+  if (!config.selfHosted) return false;
+  if (selfHostedNeedsSetup()) { toSetup(res); return true; }
+  res.setHeader('Cache-Control', 'no-store');
+  res.redirect(302, '/app');
+  return true;
+}
 app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   /*
@@ -720,7 +731,7 @@ app.use((req, res, next) => {
   const file = PLAN_PAGES.get(p);
   if (!file) return next();
   if (config.disableHomepage && HOMEPAGE_FILES.has(file)) return res.redirect(302, '/app');
-  if (HOMEPAGE_FILES.has(file) && selfHostedNeedsSetup()) return toSetup(res);
+  if (HOMEPAGE_FILES.has(file) && selfHostedHome(res)) return;
   try { return sendPage(res, file); } catch (e) { return next(); }
 });
 
@@ -730,14 +741,14 @@ app.use((req, res, next) => {
 // 301) so flipping the var back later isn't hard-cached by browsers.
 app.get('/', (req, res) => {
   if (config.disableHomepage) return res.redirect(302, '/app');
-  if (selfHostedNeedsSetup()) return toSetup(res);
+  if (selfHostedHome(res)) return;
   sendPage(res, path.join(config.frontendDir, 'landing.html'));
 });
 
 // The pricing page. Its figures are plan tokens (lib/plan-copy.js), so it goes through sendPage.
 app.get('/pricing', (req, res) => {
   if (config.disableHomepage) return res.redirect(302, '/app');
-  if (selfHostedNeedsSetup()) return toSetup(res);
+  if (selfHostedHome(res)) return;
   sendPage(res, path.join(config.frontendDir, 'pricing.html'));
 });
 
@@ -3791,11 +3802,16 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   if (pairLockout.isLockedAny(lockKeys)) {
     return res.status(429).json({ error: 'Too many failed pairing attempts. Try again in a few minutes.' });
   }
-  const { pairing_code, name } = req.body;
+  const { name } = req.body;
+  // A JSON number is normalised to its string once, here, so the check and the lookup see the
+  // same value (the socket door does the same). Binding the raw number made SQLite compare the
+  // TEXT column against '700000.0': never a match, and each try counted as a failed guess.
+  const pairing_code = typeof req.body.pairing_code === 'number' && Number.isInteger(req.body.pairing_code)
+    ? String(req.body.pairing_code) : req.body.pairing_code;
   if (!pairing_code) return res.status(400).json({ error: 'pairing_code required' });
   // Six digits or nothing (lib/numeric-code isPairingCode): no lookup, no lockout count for a
   // value that can never be a code.
-  if (!require('./lib/numeric-code').isPairingCode(typeof pairing_code === 'number' ? String(pairing_code) : pairing_code)) {
+  if (!require('./lib/numeric-code').isPairingCode(pairing_code)) {
     return res.status(400).json({ error: 'pairing_code must be six digits' });
   }
   // Phase 2.2a: pair into the caller's current workspace. Refusing on no

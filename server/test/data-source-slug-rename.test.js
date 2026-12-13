@@ -166,3 +166,29 @@ test('a slug change with rewrite_tags rewrites the deck translations too (approv
   assert.equal(JSON.parse(sqlite.prepare('SELECT doc FROM sign_translations WHERE id = ?').get(theirs).doc).slides[0].fields.head,
     '{{ds:specials.title}}', 'another workspace is never touched');
 });
+
+test('a slug rename keeps a current translation current (only the slug changed), and a stale one stale', async () => {
+  const r = await api(U.a, 'POST', '/api/data-sources', { name: 'Menu src', slug: 'menusrc', type: 'table', config: table });
+  assert.equal(r.status, 201, r.text);
+  const doc = (text) => JSON.stringify({ aspect: '16:9', slides: [{ id: 's1', fields: { head: text } }] });
+  const deck = 'deck-stale-' + crypto.randomBytes(3).toString('hex');
+  sqlite.prepare('INSERT INTO slide_decks (id, workspace_id, name, doc, created_at, updated_at) VALUES (?, ?, ?, ?, 2000, 2000)')
+    .run(deck, U.a.ws, 'Menu', doc('{{ds:menusrc.title}}'));
+  const ins = sqlite.prepare("INSERT INTO sign_translations (id, workspace_id, source_deck_id, lang, status, doc, source_rev, updated_at) VALUES (?, ?, ?, ?, 'approved', ?, ?, 2000)");
+  const fresh = crypto.randomUUID();
+  const old = crypto.randomUUID();
+  const plain = crypto.randomUUID();
+  ins.run(fresh, U.a.ws, deck, 'fr', doc('{{ds:menusrc.title}} du jour'), 2000);
+  ins.run(old, U.a.ws, deck, 'de', doc('{{ds:menusrc.title}} heute'), 1500);
+  ins.run(plain, U.a.ws, deck, 'es', doc('Sin etiquetas'), 2000);   // no tag of its own; its deck still changed
+  const put = await api(U.a, 'PUT', `/api/data-sources/${r.json.id}`, { slug: 'menusrc2', rewrite_tags: true });
+  assert.equal(put.status, 200, put.text);
+  const d = sqlite.prepare('SELECT doc, updated_at FROM slide_decks WHERE id = ?').get(deck);
+  assert.match(d.doc, /menusrc2\.title/);
+  assert.ok(d.updated_at > 2000, 'the deck moved forward (screens and the editor pick the change up)');
+  const stale = (id) => { const t = sqlite.prepare('SELECT source_rev FROM sign_translations WHERE id = ?').get(id); return !!(t.source_rev && d.updated_at > t.source_rev); };
+  assert.equal(stale(fresh), false, 'a translation current before the rename is still current');
+  assert.equal(stale(plain), false, 'likewise one with no tag of its own');
+  assert.equal(stale(old), true, 'one that was already stale stays stale');
+  assert.match(sqlite.prepare('SELECT doc FROM sign_translations WHERE id = ?').get(fresh).doc, /menusrc2\.title/);
+});

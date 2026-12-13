@@ -112,14 +112,18 @@ function applyPlace(type, cfg, place) {
       if (place.label) c.label = place.label;
     }
   }
-  if ((type === 'clock' || type === 'calendar') && place.timezone) c.timezone = place.timezone;
+  // Only a zone the screen actually has (chosen, or reported by its OS): a freshly paired screen's
+  // column default 'UTC' is nobody's choice, and the clock then keeps the panel's own time, the same
+  // as a slide clock does (routes/widgets.js clockTimezone). It used to come out in UTC.
+  if ((type === 'clock' || type === 'calendar') && place.timezone && place.timezoneKnown) c.timezone = place.timezone;
   return c;
 }
 
 /** 0 when the widget does not follow the screen (or the screen has no place); else 1..999999. */
 function revSalt(type, cfg, place) {
   if (!place || !followsScreen(type, cfg)) return 0;
-  const key = type === 'clock' || type === 'calendar' || type === 'slide' ? String(place.timezone || '') : `${place.lat},${place.lon},${place.label}`;
+  const key = type === 'clock' || type === 'calendar' ? String((place.timezoneKnown && place.timezone) || '')
+    : type === 'slide' ? String(place.timezone || '') : `${place.lat},${place.lon},${place.label}`;
   if (key === '' || key === 'null,null,') return 0;
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }

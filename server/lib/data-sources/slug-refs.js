@@ -123,21 +123,26 @@ function rewriteReferences(workspaceId, oldSlug, newSlug) {
      */
     let decks = [];
     let updDeck = null;
+    const rewrittenDecks = [];   // { id, before, after }: the deck's updated_at around the rewrite
     try {
-      decks = db().prepare('SELECT id, doc FROM slide_decks WHERE workspace_id = ?').all(workspaceId).filter((d) => referencesSlug(d.doc, oldSlug));
+      decks = db().prepare('SELECT id, doc, updated_at FROM slide_decks WHERE workspace_id = ?').all(workspaceId).filter((d) => referencesSlug(d.doc, oldSlug));
       updDeck = db().prepare("UPDATE slide_decks SET doc = ?, updated_at = MAX(updated_at + 1, CAST(strftime('%s','now') AS INTEGER)) WHERE id = ? AND workspace_id = ?");
     } catch (_) { decks = []; /* no deck table in a stripped test db */ }
     for (const d of decks) {
       try {
         const doc = JSON.parse(d.doc || '{}');
-        if (rewriteConfig(doc, oldSlug, newSlug, [])) updDeck.run(JSON.stringify(doc), d.id, workspaceId);
+        if (rewriteConfig(doc, oldSlug, newSlug, [])) {
+          updDeck.run(JSON.stringify(doc), d.id, workspaceId);
+          const after = db().prepare('SELECT updated_at FROM slide_decks WHERE id = ?').get(d.id);
+          if (after) rewrittenDecks.push({ id: d.id, before: d.updated_at, after: after.updated_at });
+        }
       } catch (_) { /* a document we cannot read is left as it is */ }
     }
     /*
      * And a deck's translations (lib/sign-translate.js): each holds its own copy of the deck's
      * document, and approving one rebuilds its widgets FROM that copy, so a translation left on the
-     * old slug put the dead tags back (an empty field on every screen in that language). Its
-     * source_rev is left alone: the source did not change in a way a translator has to look at.
+     * old slug put the dead tags back (an empty field on every screen in that language). The
+     * source did not change in a way a translator has to look at, so staleness is kept (below).
      */
     let trans = [];
     let updTrans = null;
@@ -150,6 +155,19 @@ function rewriteReferences(workspaceId, oldSlug, newSlug) {
         const doc = JSON.parse(t.doc || '{}');
         if (rewriteConfig(doc, oldSlug, newSlug, [])) updTrans.run(JSON.stringify(doc), t.id, workspaceId);
       } catch (_) { /* a document we cannot read is left as it is */ }
+    }
+    /*
+     * The deck rewrite above advanced the deck's updated_at, and a translation is reported stale
+     * when its deck changed after source_rev (sign-translate present()). Only the slug changed, so
+     * a translation that was current before the rename is moved forward with its deck and stays
+     * current; one that was already stale stays stale.
+     */
+    if (rewrittenDecks.length) {
+      try {
+        const keep = db().prepare(`UPDATE sign_translations SET source_rev = ?
+          WHERE source_deck_id = ? AND workspace_id = ? AND source_rev IS NOT NULL AND source_rev >= ?`);
+        for (const d of rewrittenDecks) keep.run(d.after, d.id, workspaceId, d.before);
+      } catch (_) { /* no translations table in a stripped test db */ }
     }
   })();
   return changedIds;

@@ -8826,7 +8826,7 @@ export default {
   'exp.stopped': 'Stopped. The original item is back on the screens.',
   'exp.rolled_out': 'Done. The winning version is now on every screen.',
   'exp.rolled_out_note': '{v} was kept and now plays on every screen.',
-  'exp.notice.restored_unpublished': 'The test ended while the playlist had unpublished changes. The original item is back in the playlist; publish the playlist to put it on the screens.',
+  'exp.notice.restored_unpublished': "The test ended while the playlist had unpublished changes. The screens are back on the original item, and it is back in the playlist; your changes are still unpublished.",
   'exp.never': 'never',
   'exp.data_title': 'Results data',
   'exp.sales_synced': 'Sales last imported {when}.',

@@ -115,6 +115,24 @@ test('the pair route refuses a malformed code with 400 before any lookup', async
   assert.match((await r.json()).error, /six digits/);
 });
 
+test('the pair route takes a JSON-number code as its digits, and a miss is not burnt as a guess', async () => {
+  const reg = await fetch(base + '/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'pn' + crypto.randomBytes(3).toString('hex') + '@x.local', password: 'Passw0rd123' }) });
+  const { token } = await reg.json();
+  const code = String(100000 + Math.floor(Math.random() * 899999));
+  const d = await register({ pairing_code: code, device_info: {} });
+  assert.equal(d.ok, true, JSON.stringify(d.error));
+  const pair = (body) => fetch(base + '/api/provision/pair', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
+  const r = await pair({ pairing_code: Number(code), name: 'numeric' });
+  d.sock.close();
+  assert.equal(r.status, 200, await r.clone().text());
+  const row = db.prepare('SELECT user_id, pairing_code, name FROM devices WHERE id = ?').get(d.id);
+  assert.ok(row.user_id, 'the screen was claimed');
+  assert.equal(row.pairing_code, null);
+  // A fractional number can never be a code: 400, not a lookup.
+  const frac = await pair({ pairing_code: 123456.5, name: 'x' });
+  assert.equal(frac.status, 400);
+});
+
 test('the dashboard escapes the code and the telemetry it prints', () => {
   const dash = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'views', 'dashboard.js'), 'utf8');
   assert.match(dash, /\$\{esc\(device\.pairing_code\)\}/);

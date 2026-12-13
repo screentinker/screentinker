@@ -211,6 +211,7 @@ router.get('/:id/render', (req, res) => {
   </div>
 
   <script>
+    ${require('../lib/screen-locale').SCREEN_LOCALE_JS}
     // Button actions
     document.querySelectorAll('.kiosk-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -303,7 +304,8 @@ router.get('/:id/render', (req, res) => {
 
     // Clock update if element exists
     const clockEl = document.getElementById('clock');
-    if (clockEl) setInterval(() => { clockEl.textContent = new Date().toLocaleTimeString(); }, 1000);
+    // The screen's language, not the engine default (lib/screen-locale.js, qa-tv-2).
+    if (clockEl) { const loc = screenLocale(); setInterval(() => { clockEl.textContent = new Date().toLocaleTimeString(loc); }, 1000); }
   </script>
 </body></html>`;
 

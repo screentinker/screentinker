@@ -110,7 +110,8 @@ test('titles and meta descriptions carry no tokens (the SEO tests measure them a
 
 test('the server fills the pages, the hubs and the .md renditions from the plans table', async () => {
   const { startServer } = require('./helpers/web-player-e2e');
-  const srv = await startServer('plan-copy', { PLAN_COPY_TTL_MS: '0' });
+  // The hosted cloud: a self-hosted server sends its homepage to the app (server.js selfHostedHome).
+  const srv = await startServer('plan-copy', { PLAN_COPY_TTL_MS: '0', SELF_HOSTED: 'false' });
   try {
     const get = async (p) => { const r = await fetch(srv.base + p); return { status: r.status, type: r.headers.get('content-type'), cc: r.headers.get('cache-control'), body: await r.text() }; };
     const plans = await (await fetch(srv.base + '/api/subscription/plans')).json();
