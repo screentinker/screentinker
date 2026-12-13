@@ -161,10 +161,13 @@ test('update check apk_size equals the served file: bundled only, then with a da
   if (repoHoldsApk) return t.skip('this checkout holds a repo-root APK, which (correctly) shadows the bundled one');
 
   // (Re)written here: the unit tests above share DIST_DIR and clean up after themselves.
-  fs.writeFileSync(path.join(DIST_DIR, 'ScreenTinker.apk'), Buffer.alloc(2048, 2));
+  // The sidecar FIRST: a server refresh landing between the two writes saw the new APK with no
+  // sidecar yet, advertised the server's own version, and the wait below (which looks only at the
+  // size) stopped on that state. Seen on CI's Node 24 shard.
   fs.writeFileSync(path.join(DIST_DIR, 'ScreenTinker.apk.version'), '9.9.9\n');
+  fs.writeFileSync(path.join(DIST_DIR, 'ScreenTinker.apk'), Buffer.alloc(2048, 2));
   let last;
-  const a = await until(async () => { const r = last = await check('pd-a' + Date.now()); return r.apk_size === 2048 ? r : null; });
+  const a = await until(async () => { const r = last = await check('pd-a' + Date.now()); return r.apk_size === 2048 && r.latest_version === '9.9.9' ? r : null; });
   assert.ok(a, 'the bundled APK was picked up: ' + JSON.stringify(last));
   assert.equal(a.update_available, true);
   assert.equal(a.latest_version, '9.9.9', 'the bundled sidecar version is advertised');
