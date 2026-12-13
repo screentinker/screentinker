@@ -18,7 +18,7 @@
  * interrupted partway.
  *
  * ⚠️ BOTH SOURCES ARE NORMALISED TO THE SAME HOURLY GRAIN, which is what makes them addable at
- * all. Raw is grouped to (workspace, device, content, hour) in SQL — the rollup's own key — so a
+ * all. Raw is grouped to (workspace, device, content, widget, hour) in SQL — the rollup's own key — so a
  * caller cannot tell which side of the seam a row came from, and a range that crosses it produces
  * one uniform series instead of two that have to be reconciled.
  *
@@ -82,6 +82,7 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
     out.push(...db.prepare(`
       SELECT workspace_id, device_id,
              NULLIF(content_id, '') AS content_id,
+             NULLIF(widget_id, '') AS widget_id,
              content_name, hour_utc,
              play_count AS plays,
              duration_sec AS seconds
@@ -92,13 +93,13 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
 
   if (floor != null && endEpoch >= split) {
     out.push(...db.prepare(`
-      SELECT workspace_id, device_id, content_id, MAX(content_name) AS content_name,
+      SELECT workspace_id, device_id, content_id, widget_id, MAX(content_name) AS content_name,
              (started_at / ${HOUR}) * ${HOUR} AS hour_utc,
              COUNT(*) AS plays,
              COALESCE(SUM(duration_sec), 0) AS seconds
         FROM play_logs
        WHERE started_at >= ? AND started_at <= ?${scopeSql}
-       GROUP BY workspace_id, device_id, content_id, hour_utc
+       GROUP BY workspace_id, device_id, content_id, widget_id, hour_utc
     `).all(split, endEpoch, ...scopeParams));
   }
 
@@ -176,13 +177,17 @@ function summarise(rows, zones = new Map()) {
   for (const r of rows) {
     plays += r.plays;
     seconds += r.seconds;
-    if (r.content_id) contentIds.add(r.content_id);
+    // One row per thing played: a content file, or a widget (a sign, each slide of a deck), which
+    // has no content_id. Keyed on content alone, every widget used to fold into one null row.
+    const widgetId = r.widget_id || null;
+    const key = r.content_id ? `c:${r.content_id}` : (widgetId ? `w:${widgetId}` : '');
+    if (key) contentIds.add(key);
     deviceIds.add(r.device_id);
 
-    const c = byContent.get(r.content_id) || { content_id: r.content_id, content_name: r.content_name, plays: 0, total_seconds: 0 };
+    const c = byContent.get(key) || { content_id: r.content_id || null, widget_id: r.content_id ? null : widgetId, content_name: r.content_name, plays: 0, total_seconds: 0 };
     c.plays += r.plays; c.total_seconds += r.seconds;
     if (!c.content_name && r.content_name) c.content_name = r.content_name;
-    byContent.set(r.content_id, c);
+    byContent.set(key, c);
 
     const d = byDevice.get(r.device_id) || { device_id: r.device_id, plays: 0, total_seconds: 0 };
     d.plays += r.plays; d.total_seconds += r.seconds;

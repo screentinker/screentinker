@@ -279,3 +279,73 @@ test('avg duration is derived from sums, not averaged twice', () => {
   assert.equal(out.overall.total_duration_sec, 32);
   assert.equal(out.overall.avg_duration_sec, 8);
 });
+
+// ───────────────────────────── widgets and slides (QA qa-creative-3) ─────────────────────────────
+
+test('widget plays (slides) stay one row per widget, in raw, in the rollup and after the prune', () => {
+  for (const id of ['w-s1', 'w-s2']) {
+    db.prepare("INSERT OR IGNORE INTO widgets (id, workspace_id, widget_type, name, config) VALUES (?, ?, 'slide', ?, '{}')").run(id, WS_A, id);
+  }
+  const wplay = (at, widget, name) => db.prepare(`INSERT INTO play_logs (device_id, content_id, widget_id, content_name, started_at, ended_at, duration_sec, trigger_type, workspace_id)
+      VALUES (?, NULL, ?, ?, ?, ?, 2, 'playlist', ?)`).run(DEV, widget, name, at, at + 2, WS_A);
+  for (let i = 0; i < 3; i++) { wplay(T0 + 60 + i * 10, 'w-s1', 'Deck - s1'); wplay(T0 + 65 + i * 10, 'w-s2', 'Deck - s2'); }
+  play(T0 + 200);
+
+  const check = (rows, label) => {
+    const s = report.summarise(rows, new Map([[DEV, 'UTC']]));
+    const by = Object.fromEntries(s.by_content.map((c) => [c.widget_id || c.content_id, c]));
+    assert.equal(s.by_content.length, 3, `${label}: one row per slide plus the video`);
+    assert.equal(by['w-s1'].plays, 3); assert.equal(by['w-s1'].content_name, 'Deck - s1'); assert.equal(by['w-s1'].content_id, null);
+    assert.equal(by['w-s2'].plays, 3); assert.equal(by['w-s2'].content_name, 'Deck - s2');
+    assert.equal(by[CONTENT].plays, 1); assert.equal(by[CONTENT].widget_id, null);
+    assert.equal(s.overall.unique_content, 3, `${label}: widgets count as distinct things played`);
+  };
+  check(report.hourlyRows({ startEpoch: T0 - HOUR, endEpoch: NOW, workspaceId: WS_A }), 'raw');
+  rollup.rollupOnce({ now: NOW });
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM play_log_hourly WHERE hour_utc = ?').get(T0).n, 3);
+  db.prepare('DELETE FROM play_logs').run();
+  check(report.hourlyRows({ startEpoch: T0 - HOUR, endEpoch: NOW, workspaceId: WS_A }), 'rollup only');
+});
+
+test('an old play_log_hourly (no widget_id in the key) is rebuilt with its rows kept', () => {
+  const Database = require('better-sqlite3');
+  const old = new Database(':memory:');
+  old.exec(`CREATE TABLE play_log_hourly (
+    device_id TEXT NOT NULL, content_id TEXT NOT NULL DEFAULT '', hour_utc INTEGER NOT NULL,
+    workspace_id TEXT NOT NULL DEFAULT '', content_name TEXT, play_count INTEGER NOT NULL DEFAULT 0,
+    duration_sec INTEGER NOT NULL DEFAULT 0, first_play INTEGER, last_play INTEGER,
+    PRIMARY KEY (workspace_id, device_id, content_id, hour_utc));
+    CREATE INDEX idx_play_log_hourly_time ON play_log_hourly(hour_utc);
+    INSERT INTO play_log_hourly VALUES ('d', '', 3600, 'ws', 'merged', 6, 12, 3600, 3700);`);
+  const { _migratePlayLogHourlyWidgetKey: migrate } = require('../db/database');
+  migrate(old);
+  const pk = old.prepare('PRAGMA table_info(play_log_hourly)').all().filter((c) => c.pk > 0).map((c) => c.name);
+  assert.ok(pk.includes('widget_id'));
+  assert.deepEqual(old.prepare('SELECT device_id, widget_id, play_count, content_name FROM play_log_hourly').all(),
+    [{ device_id: 'd', widget_id: '', play_count: 6, content_name: 'merged' }]);
+  assert.ok(old.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_play_log_hourly_time'").get(), 'index kept');
+  migrate(old); // idempotent
+  assert.equal(old.prepare('SELECT COUNT(*) n FROM play_log_hourly').get().n, 1);
+  // Two widgets in one hour are two rows now.
+  old.prepare("INSERT INTO play_log_hourly (device_id, content_id, widget_id, hour_utc, workspace_id, play_count) VALUES ('d', '', 'w1', 7200, 'ws', 1), ('d', '', 'w2', 7200, 'ws', 1)").run();
+  old.close();
+});
+
+test('the one-time per-widget repair queues every hour raw still covers, and leaves the raw floor alone', () => {
+  play(T0 + 10);
+  play(T0 + 2 * HOUR + 10);
+  rollup.rollupOnce({ now: NOW });
+  const floor = rollup.rawFloor();
+  db.prepare("DELETE FROM schema_migrations WHERE id = 'play_rollup_widget_key_v1'").run();
+  db.prepare('DELETE FROM play_log_rollup_dirty').run();
+  rollup.__resetRepairForTests();
+  // Run only the repair (rollupOnce would drain the queue it fills).
+  const wm = rollup.watermark();
+  rollup.setWatermark(wm, NOW);
+  rollup.rollupOnce({ now: NOW, maxHours: 0 });
+  assert.ok(db.prepare("SELECT 1 FROM schema_migrations WHERE id = 'play_rollup_widget_key_v1'").get());
+  assert.equal(rollup.rawFloor(), floor, 'the floor is not re-inferred');
+  // Whatever was queued is drained by the sweep and the hours come back the same.
+  for (let i = 0; i < 50 && db.prepare('SELECT COUNT(*) n FROM play_log_rollup_dirty').get().n; i++) rollup.rerollDirty();
+  assert.equal(db.prepare('SELECT SUM(play_count) n FROM play_log_hourly').get().n, 2);
+});
