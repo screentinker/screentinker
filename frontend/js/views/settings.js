@@ -1695,7 +1695,10 @@ export async function render(container) {
 
       const reqBtn = box.querySelector('#ssoOnlyRequest');
       if (reqBtn) reqBtn.addEventListener('click', async () => {
-        const reason = (await promptDialog({ label: t('sso.only_reason_prompt') })) || '';
+        // Cancel (null) abandons the request; an empty reason is still allowed.
+        const answer = await promptDialog({ label: t('sso.only_reason_prompt') });
+        if (answer === null) return;
+        const reason = answer;
         const r = await post(`/api/organizations/${orgId}/sso-only/removal-request`, { reason });
         if (r) { showToast(t('sso.only_requested'), 'success'); await loadSso(); }
       });
