@@ -28,7 +28,7 @@ const tStub = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
 
 const add = load('components/library/add-content.js', ['youtubeId', 'liveKind', 'detectMediaType', 'treeOrder', 'UPLOAD_ACCEPT'], { t: tStub, esc: String });
 const tnStub = (k, n, v) => `${k}#${n}:${JSON.stringify(v || {})}`;
-const meta = load('components/library/content-meta.js', ['typeOf', 'statusOf', 'usageText', 'thumbOf', 'durationOf', 'dimensionsOf', 'formatDuration', 'formatSize', 'sourceOf', 'isStoredFile', 'isHeic', 'playlistChoices'], { t: tStub, tn: tnStub });
+const meta = load('components/library/content-meta.js', ['typeOf', 'statusOf', 'usageText', 'thumbOf', 'durationOf', 'dimensionsOf', 'formatDuration', 'formatSize', 'sourceOf', 'isStoredFile', 'isHeic', 'convertedCodecHint', 'playlistChoices'], { t: tStub, tn: tnStub });
 const inspectorDetails = load('components/library/inspector.js', ['detailsFor'], {
   t: tStub, ...meta, creditLine: () => '',
 });
@@ -188,7 +188,7 @@ test('upload queue: a failed file is that file’s problem — the rest still up
   const calls = [];
   const { document } = fakeDom();
   const q = load('components/library/upload-queue.js', ['enqueue', 'onUploaded', 'activeCount', 'setPdfImporter'], {
-    document, t: tStub, esc: String, setTimeout, clearTimeout, AbortController, isHeic: meta.isHeic,
+    document, t: tStub, esc: String, setTimeout, clearTimeout, AbortController, isHeic: meta.isHeic, convertedCodecHint: meta.convertedCodecHint,
     isPdf: (f) => /\.pdf$/.test(f.name),
     confirmDialog: async () => true,
     uploadFileResumable: async (file, o) => {
@@ -239,7 +239,7 @@ test('upload queue: a HEIC upload succeeds, says it will not play on most screen
   const { document, byId } = fakeDom();
   const timers = [];
   const q = load('components/library/upload-queue.js', ['enqueue', 'onUploaded', 'activeCount'], {
-    document, t: tStub, esc: String, clearTimeout, AbortController, isHeic: meta.isHeic,
+    document, t: tStub, esc: String, clearTimeout, AbortController, isHeic: meta.isHeic, convertedCodecHint: meta.convertedCodecHint,
     setTimeout: (fn, ms) => { timers.push(ms); return 0; },
     isPdf: () => false, confirmDialog: async () => true,
     uploadFileResumable: async (file, o) => {
@@ -263,6 +263,8 @@ test('HEIC: the library card, table row, inspector and playlist rows all say so,
   assert.match(lib, /const heicTag = \(c\) => \(isHeic\(c\) \? `<span class="lib-warn-tag" title="\$\{esc\(t\('library\.heic\.hint'\)\)\}">\$\{esc\(t\('library\.heic\.badge'\)\)\}<\/span>` : ''\);/);
   const cards = lib.slice(lib.indexOf('function gridHtml()'), lib.indexOf('function wireResults('));
   assert.equal((cards.match(/\$\{heicTag\(c\)\}/g) || []).length, 2, 'grid card and table row');
+  // QA pass 9: the same two places say when a video plays only as the server's H.264 copy.
+  assert.equal((cards.match(/\$\{heicTag\(c\)\}\$\{codecTag\(c\)\}/g) || []).length, 2, 'grid card and table row: codec tag');
   assert.match(lib, /!skippedIds\.has\(c\.id\) && isHeic\(c\)\)\) showToast\(t\('library\.heic\.playlist_added'\)/, 'adding one to a playlist warns, unless it was skipped');
   assert.match(read('components/library/inspector.js'), /\$\{isHeic\(c\) \? `<p class="lib-field-help lib-heic-note">\$\{esc\(t\('library\.heic\.hint'\)\)\}<\/p>` : ''\}/);
   assert.match(read('views/playlists.js'), /isHeic\(item\) \? `<span [^`]*title="\$\{esc\(t\('library\.heic\.hint'\)\)\}">\$\{esc\(t\('library\.heic\.badge'\)\)\}<\/span>`/);
