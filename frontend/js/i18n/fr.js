@@ -5110,6 +5110,8 @@ export default {
   'imp.reconnect.room_calendar': 'Salle « {name} » : saisissez à nouveau l’adresse du calendrier.',
   'imp.reconnect.cloud_folder': 'Dossier cloud « {name} » : reconnectez Microsoft 365, puis activez-le.',
   'imp.reconnect.trigger': 'Déclencheur « {name} » : copiez sa nouvelle adresse dans le système qui le déclenche.',
+  'imp.reconnect.queue': "File « {name} » (Numéro appelé) : elle a de nouveaux liens ici. Imprimez son nouveau code QR et donnez au personnel le nouveau lien du personnel (Numéro appelé).",
+  'imp.reconnect.curbside': "Point de retrait « {name} » : il a de nouveaux liens ici. Imprimez ses nouveaux codes QR et donnez au personnel le nouveau lien du personnel (Retrait en voiture).",
   'imp.reconnect.data_source': 'Source de données « {name} » ({type}) : saisissez à nouveau ses identifiants.',
   'imp.reconnect.passkeys': 'Clés d’accès : chacun ajoute à nouveau la sienne après s’être connecté ici.',
   'imp.move.title': 'Passer à un autre serveur',

@@ -4518,6 +4518,8 @@ export default {
   'imp.reconnect.room_calendar': 'Raum „{name}“: Geben Sie die Kalenderadresse erneut ein.',
   'imp.reconnect.cloud_folder': 'Cloud-Ordner „{name}“: Verbinden Sie Microsoft 365 neu und aktivieren Sie ihn dann.',
   'imp.reconnect.trigger': 'Auslöser „{name}“: Kopieren Sie seine neue Adresse in das System, das ihn auslöst.',
+  'imp.reconnect.queue': "Warteschlange „{name}“ (Aufrufsystem): Sie hat hier neue Links. Drucken Sie ihren neuen QR-Code und geben Sie dem Personal den neuen Personal-Link (Aufrufsystem).",
+  'imp.reconnect.curbside': "Abholort „{name}“: Er hat hier neue Links. Drucken Sie seine neuen QR-Codes und geben Sie dem Personal den neuen Personal-Link (Abholung am Parkplatz).",
   'imp.reconnect.data_source': 'Datenquelle „{name}“ ({type}): Geben Sie die Zugangsdaten erneut ein.',
   'imp.reconnect.passkeys': 'Passkeys: Alle fügen ihren Passkey nach der Anmeldung hier erneut hinzu.',
   'imp.move.title': 'Auf einen anderen Server umziehen',

@@ -146,7 +146,9 @@ Secrets never leave a server, so these arrive **switched off** with a checklist:
 dashboard (BI) connections, social connections, meeting-room connections and ICS calendars, storage
 buckets, AI providers (API keys), data sources with credentials (e.g. **Square / Shopify access
 tokens**, authenticated REST feeds), automation hooks (rotate to get a new URL), triggers (copy the
-new trigger address), API tokens and outgoing webhooks (create new ones). **Passkeys** are bound to
+new trigger address), API tokens and outgoing webhooks (create new ones). "Now serving" queues and
+curbside locations are created again with **new links**: the checklist names each one, so print its
+new QR code and hand staff the new staff link. **Passkeys** are bound to
 the old server's address and cannot move: people sign in with their password or SSO and add a
 passkey again. Site cache boxes must be set up again (`docs/site-cache.md`).
 
@@ -164,6 +166,7 @@ the old server (*Settings → Data & privacy → Delete everything*) or cancel t
 | Workspaces, media (files and thumbnails, re-hashed), folders, fonts, shaders | ✓ | |
 | Playlists (nested, per-item schedules, published snapshots), layouts and zones, schedules, power schedules | ✓ | |
 | Signs and slide decks, brand kits, translations, widgets, kiosk pages, QR links | ✓ (a QR or request-form code already taken on the new server gets a new one) | reprint QR codes whose code changed, or keep the old address pointing here |
+| "Now serving" queues and curbside locations | settings only (name, timezone, daily limit, sound; spots and words), created again with new links; their widgets show the new ones. Never tickets, check-ins or the old links | print the new QR codes, hand staff the new staff links (step 8) |
 | Screens, groups, walls, endpoints, saved screen settings, energy and language settings | ✓ (offline, no token) | move the screens (step 7) |
 | Data sources, CAP/social/room feeds, experiments, request forms, content requests | ✓ (credentials removed) | re-enter credentials |
 | Alerts, screen verification settings, freshness, accessibility, energy settings | ✓ | |

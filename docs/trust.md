@@ -238,7 +238,13 @@ timezone, spots, words), never their customer and staff links, tickets or check-
   start again at 1. A widget that named a queue or location the file does not carry (an older
   export, a personal export) shows nothing until one is picked, and the notes name that widget. If
   Now serving or Curbside pickup is view-only or hidden for you, they are not created and the notes
-  say so.
+  say so, with one note for each widget that showed one (it shows nothing until a workspace admin
+  creates the queue or location and it is picked in the widget).
+- A complete organization export restored on another server (Org import, `docs/move-server.md`)
+  does the same with the same code: queues and curbside locations are created again from their
+  settings with new links, never their tickets, check-ins or old links; the widgets show the new
+  ones; and the reconnect checklist names each queue and location whose QR code must be printed
+  again.
 
 - Content that had expired stays inactive and off the screens, and so does content whose expiry
   passed between the export and the import. A future expiry is kept, so the item stops on time.

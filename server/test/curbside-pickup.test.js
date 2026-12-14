@@ -513,7 +513,9 @@ test('a deleted workspace or location takes its arrivals with it; the export cla
   const imp = require('../lib/trust/import-tables');
   assert.ok(exp.EXPORTED.curbside_locations);
   assert.ok(exp.EXCLUDED.curbside_arrivals);
-  assert.ok(imp.NOT_RESTORED.curbside_locations);
+  // QA pass 9 (verify9-3): an organization restore creates the location again (new links), never copies it.
+  assert.ok(imp.RESTORED.curbside_locations && imp.RESTORED.curbside_locations.recreated);
+  assert.ok(!imp.NOT_RESTORED.curbside_locations);
 });
 
 test('the customer token in a path never names its own rate-limit bucket', () => {
