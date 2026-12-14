@@ -144,6 +144,9 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
              COALESCE(SUM(duration_sec), 0) AS seconds
         FROM play_logs
        WHERE started_at >= ? AND started_at <= ?${scopeSql}
+         -- QA pass 9: a campaign's layout step (trigger_type 'layout', named after the layout) is not a
+         -- played content item. Its zones' items have rows of their own and are what Top content counts.
+         AND COALESCE(trigger_type, '') != 'layout'
        GROUP BY workspace_id, device_id, content_id, widget_id, alert_name, bucket_utc
     `).all(split, endEpoch, ...scopeParams));
   }

@@ -69,8 +69,8 @@ Open a screen and select the **Preview at…** tab.
   uses the currently published loop.
 - **Offline screens.** A screen that is offline does not switch until it reconnects. The forecast
   shows what it *should* show.
-- **Timing.** The scheduler checks every 60 seconds, so a screen switches within a minute of the
-  forecast edge.
+- **Timing.** The scheduler checks once a minute, just after each minute turns (on the server's
+  clock), so an online screen switches within a second or two of the forecast edge.
 
 ## API
 

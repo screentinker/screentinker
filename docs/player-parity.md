@@ -307,8 +307,12 @@ slide engine plays H.264 and is unchanged. Tests: `video-variants-slide-webm.tes
 copy (file name and revision) once it is ready, which every player already loads. The Android player
 (not shipped yet) probes `MediaCodecList` at start and, when a decoder for AV1, VP9 or HEVC is
 missing, declares `playback.missing_video_codecs` and reports the list as `missing_video_codecs`, so
-such a box needs no setting. Details in [tv-safe-video.md](tv-safe-video.md). Tests:
-`video-variants-h264.test.js`, `video-variants-h264-route.test.js`.
+such a box needs no setting. The web player does the same from `canPlayType` /
+`MediaSource.isTypeSupported` (not inside a BrightSign host or on Samsung SSSP, where video plays
+outside the page), and skips a clip that plays with no picture (videoWidth 0) as a broken one, with a
+`playback_error` device event. ProRes, DNxHD, CineForm and MPEG-1/2 get the copy on every screen.
+Details in [tv-safe-video.md](tv-safe-video.md). Tests: `video-variants-h264.test.js`,
+`video-variants-h264-route.test.js`, `qa9-codec-copies.test.js`, `qa9-fresh-video-codec-e2e.test.js`.
 
 **Slide element conditions ("show this element when").** No player code: the condition, the field
 values and the screen's zone travel in the slide page (`/api/widgets/:id/render?device=`), which

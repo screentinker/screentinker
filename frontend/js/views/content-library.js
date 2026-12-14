@@ -8,6 +8,7 @@ import { generateCaptions, openCaptionsEditor } from '../components/captions.js'
 import { isPdf, renderPdfToPages, baseName } from '../components/pdf-pages.js';
 import { reportConnectResult, loadCanvaLinks, syncCanvaLink, openCanvaPicker } from '../components/canva-import.js';
 import { openDialog, confirmDialog } from '../components/library/dialog.js';
+import { confirmTagRemoval } from '../components/library/tag-usage.js';
 import { openMenu, closeMenu } from '../components/library/menu.js';
 import { openAddContent, treeOrder } from '../components/library/add-content.js';
 import { fisheyeSection, wireFisheyePanel } from '../components/library/fisheye-panel.js';
@@ -15,7 +16,7 @@ import { onvifSection, wireOnvifPanel } from '../components/library/onvif-panel.
 import { createInspector } from '../components/library/inspector.js';
 import * as uploads from '../components/library/upload-queue.js';
 import {
-  typeOf, statusOf, durationOf, dimensionsOf, detailLine, usageText, thumbOf, typeIcon, isStoredFile, isHeic, playlistChoices,
+  typeOf, statusOf, durationOf, dimensionsOf, detailLine, usageText, thumbOf, typeIcon, isStoredFile, isHeic, convertedCodec, convertedCodecHint, playlistChoices,
 } from '../components/library/content-meta.js';
 
 /*
@@ -694,6 +695,8 @@ const moreBtn = (c) => `<button type="button" class="lib-icon-btn lib-more" data
   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`;
 // A HEIC photo plays on Android 9+ only (components/library/content-meta.js isHeic): say so on the item.
 const heicTag = (c) => (isHeic(c) ? `<span class="lib-warn-tag" title="${esc(t('library.heic.hint'))}">${esc(t('library.heic.badge'))}</span>` : '');
+// fresh9-1: a ProRes/MPEG-2/... video plays on screens only as the server's H.264 copy (content-meta.js convertedCodec).
+const codecTag = (c) => (convertedCodec(c) ? `<span class="lib-warn-tag" title="${esc(convertedCodecHint(c))}">${esc(t('library.codec.badge'))}</span>` : '');
 const statusHtml = (c) => { const s = statusOf(c); return `<span class="lib-status"><span class="lib-dot is-${s.tone}" aria-hidden="true"></span>${esc(s.label)}</span>`; };
 function thumbHtml(c, size) {
   const th = thumbOf(c);
@@ -717,7 +720,7 @@ function gridHtml() {
       <div class="lib-card-body">
         <button type="button" class="lib-card-name" data-open="${esc(c.id)}" title="${esc(c.filename)}">${esc(c.filename)}</button>
         <div class="lib-card-meta">${esc(detailLine(c) || ty.label)}${state.canvaLinks.has(c.id) ? ` · ${esc(t('canva.linked_badge'))}` : ''}</div>
-        ${heicTag(c)}
+        ${heicTag(c)}${codecTag(c)}
         <div class="lib-card-foot">${statusHtml(c)}<span class="lib-card-usage">${esc(usageText(c))}</span>${moreBtn(c)}</div>
       </div>
     </li>`;
@@ -750,7 +753,7 @@ function tableHtml() {
       return `<tr class="lib-row${state.selected.has(c.id) ? ' is-selected' : ''}" data-id="${esc(c.id)}" draggable="${canWrite()}">
         <td class="lib-col-check">${checkbox(c)}</td>
         <td class="lib-col-name"><button type="button" class="lib-row-open" data-open="${esc(c.id)}" title="${esc(c.filename)}"><span class="lib-row-thumb">${thumbHtml(c, 20)}</span><span class="lib-row-name">${esc(c.filename)}</span></button></td>
-        <td class="lib-col-type">${esc(ty.label)}${heicTag(c)}</td>
+        <td class="lib-col-type">${esc(ty.label)}${heicTag(c)}${codecTag(c)}</td>
         <td class="lib-col-opt">${esc(durationOf(c) || '—')}</td>
         <td class="lib-col-opt">${esc(dimensionsOf(c) || '—')}</td>
         <td>${statusHtml(c)}</td>
@@ -953,6 +956,13 @@ function tagDialog(items) {
         <div class="lib-field-help" id="libTagAdd-help">${esc(t('content.tags_hint'))}</div></div>
       ${existing.length ? `<fieldset class="lib-field"><legend>${esc(t('library.tag.remove_label'))}</legend>
         <div class="lib-tag-remove">${existing.map((tg) => `<label class="lib-check-label"><input type="checkbox" value="${esc(tg)}" data-remove> #${esc(tg)}</label>`).join('')}</div></fieldset>` : ''}
+      ${existing.length ? `<fieldset class="lib-field"><legend>${esc(t('library.tag.rename_label'))}</legend>
+        <div class="lib-field-help" id="libTagRename-help">${esc(t('library.tag.rename_help'))}</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select class="input" data-rename-from aria-label="${esc(t('library.tag.rename_from'))}" aria-describedby="libTagRename-help">${existing.map((tg) => `<option value="${esc(tg)}">#${esc(tg)}</option>`).join('')}</select>
+          <input class="input" data-rename-to autocomplete="off" placeholder="${esc(t('library.tag.rename_to'))}" aria-label="${esc(t('library.tag.rename_to'))}" style="flex:1;min-width:140px">
+          <button type="button" class="btn btn-secondary btn-sm" data-rename>${esc(t('library.tag.rename_go'))}</button>
+        </div></fieldset>` : ''}
       <div class="lib-dialog-actions"><span class="lib-form-error" role="alert" data-err></span>
         <button type="button" class="btn btn-secondary" data-cancel>${esc(t('common.cancel'))}</button>
         <button type="button" class="btn btn-primary" data-ok>${esc(t('library.tag.ok'))}</button></div>`,
@@ -963,12 +973,30 @@ function tagDialog(items) {
     const remove = [...d.root.querySelectorAll('[data-remove]:checked')].map((x) => x.value);
     if (!add.length && !remove.length) { d.root.querySelector('[data-err]').textContent = t('library.tag.nothing'); d.root.querySelector('#libTagAdd').focus(); return; }
     e.target.disabled = true;
+    // QA pass 9: a tag a smart playlist chooses by is named before it goes (tag-usage.js).
+    if (remove.length && !(await confirmTagRemoval(remove))) { e.target.disabled = false; return; }
     try {
       await api.batchTagContent(items.map((c) => c.id), add, remove);
       showToast(t('library.tag.done', { count: items.length }), 'success');
       d.close();
       afterBulk(false);
     } catch (err) { d.root.querySelector('[data-err]').textContent = t('library.bulk.failed_none', { error: nameForError(err.message, items) }); e.target.disabled = false; }
+  });
+  // QA pass 9: rename a tag everywhere in this workspace, smart playlists included, in one step.
+  d.root.querySelector('[data-rename]')?.addEventListener('click', async (e) => {
+    const from = d.root.querySelector('[data-rename-from]').value;
+    const to = d.root.querySelector('[data-rename-to]').value.trim().replace(/^#+/, '');
+    if (!from || !to) { d.root.querySelector('[data-err]').textContent = t('library.tag.rename_missing'); d.root.querySelector('[data-rename-to]').focus(); return; }
+    e.target.disabled = true;
+    try {
+      const r = await api.renameTag(from, to);
+      const names = (r.smart_playlists || []).map((p) => p.name);
+      showToast(names.length
+        ? t('library.tag.renamed_smart', { from: r.from, to: r.to, n: r.updated, names: names.join(', ') })
+        : t('library.tag.renamed', { from: r.from, to: r.to, n: r.updated }), 'success', 8000);
+      d.close();
+      afterBulk(false);
+    } catch (err) { d.root.querySelector('[data-err]').textContent = err.message; e.target.disabled = false; }
   });
 }
 
@@ -1448,7 +1476,10 @@ function showEditModal(contentItem, onSave, { focus = null } = {}) {
     const webm = st && st.slide_webm;
     // #1174: an AV1/VP9/HEVC video's H.264 copy, for screens that cannot decode the original.
     const h264 = st && st.h264;
-    if (!tvEl || !document.contains(tvEl) || !st || (!st.tall && !webm && !h264)) { if (tvEl) tvEl.hidden = true; return; }
+    // fresh9-1: a codec no screen plays (st.everywhere) says so even before its copy row exists.
+    const everywhere = !!(st && st.everywhere);
+    const codecName = convertedCodec(contentItem) || (st && st.codec) || '';
+    if (!tvEl || !document.contains(tvEl) || !st || (!st.tall && !webm && !h264 && !everywhere)) { if (tvEl) tvEl.hidden = true; return; }
     const lines = [];
     const copies = st.copies || [];
     if (st.tall) {
@@ -1470,7 +1501,16 @@ function showEditModal(contentItem, onSave, { focus = null } = {}) {
       else line = t('content.tvsafe.webm_preparing');
       lines.push(`<strong>${esc(t('content.tvsafe.webm_title'))}</strong> ${esc(line)}`);
     }
-    if (h264) {
+    if (everywhere) {
+      let line;
+      const status = h264 ? h264.status : 'queued';
+      if (status === 'ready') line = t('content.tvsafe.h264_everywhere_ready', { codec: codecName });
+      else if (!st.enabled) line = t('content.tvsafe.h264_everywhere_off', { codec: codecName });
+      else if (status === 'denied') line = t('content.tvsafe.h264_allowance');
+      else if (status === 'failed') line = t('content.tvsafe.h264_everywhere_failed', { codec: codecName });
+      else line = t('content.tvsafe.h264_everywhere_preparing', { codec: codecName });
+      lines.push(`<strong>${esc(t('content.tvsafe.h264_title'))}</strong> ${esc(line)}`);
+    } else if (h264) {
       let line;
       if (!st.enabled) line = t('content.tvsafe.h264_off');
       else if (h264.status === 'ready') line = t('content.tvsafe.h264_ready');

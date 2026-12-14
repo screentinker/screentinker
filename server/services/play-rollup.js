@@ -96,6 +96,8 @@ const _rollupHour = db.prepare(`
     MAX(started_at)
   FROM play_logs
   WHERE started_at >= ? AND started_at < ?
+    -- QA pass 9: a campaign's layout step is not content (its zones' items have rows of their own).
+    AND COALESCE(trigger_type, '') != 'layout'
   GROUP BY 1, 2, 3, 4, 5
   ON CONFLICT(workspace_id, device_id, content_id, widget_id, hour_utc) DO UPDATE SET
     content_name = excluded.content_name,

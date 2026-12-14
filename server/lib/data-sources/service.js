@@ -312,7 +312,7 @@ async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}
       images_pending: imagesPending,
     };
   } catch (err) {
-    console.warn(`[data-sources] Sync failed for "${row.name}" (${row.id}): ${err.message}`);
+    console.warn(`[data-sources] Sync failed for "${row.name}" (${row.id}): ${cleanErrorText(err && err.message, 500)}`);
     const publicError = describeSyncError(err);
     const doneSec = Math.floor(Date.now() / 1000);
 
@@ -394,10 +394,26 @@ function notAllowedMessage() {
   return config.selfHosted ? 'The address is not allowed. ' + require('../ssrf-guard').privateAddressHint() : 'The address is not allowed';
 }
 
+/*
+ * QA pass 9: an error can quote the data (a CSV that came back as a ZIP named its "columns"
+ * \u0000\u0001PK\u0003\u0004...). Control characters (C0, DEL, C1) and lone surrogates become a
+ * space, runs of whitespace one space, and the result is capped, for the Data sources page and the
+ * server log alike.
+ */
+function cleanErrorText(v, max = 300) {
+  let out = String(v == null ? '' : v)
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufffd]/g, ' ')
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (out.length > max) out = out.slice(0, Math.max(0, max - 3)).trimEnd() + '...';
+  return out;
+}
+
 function describeSyncError(err) {
   if (!err) return 'Sync failed';
   // Written for the operator by the built-in resolvers (lib/data-sources/http.js UserFacingError).
-  if (typeof err.userMessage === 'string' && err.userMessage) return err.userMessage.slice(0, 300);
+  if (typeof err.userMessage === 'string' && err.userMessage) return cleanErrorText(err.userMessage, 300) || 'Sync failed';
   const m = String(err.message || '');
   if (err.name === 'SsrfError' || err.code === 'ssrf' || /^blocked:/i.test(m)) {
     return notAllowedMessage();
@@ -458,7 +474,8 @@ function describeSyncError(err) {
  * (lib/calendar-widget.js SHOWN_KEY_RE): it moves when one of those keys changed. `allChanged` is the
  * uncapped list when the caller has it (a sync); without it a capped list still means "maybe".
  */
-const TAG_KEY_RE = /^[a-zA-Z0-9_]+\}\}/;
+// The key of a tag, `key}}` or (QA pass 9, a fallback text) `key|text}}`: m[1] is the key.
+const TAG_KEY_RE = /^([a-zA-Z0-9_]+)(?:\|[^{}\r\n]{0,100})?\}\}/;
 function showsChange(config, slugLower, changed, { widgetType = null, allChanged = null } = {}) {
   const cfg = String(config);
   const lower = cfg.toLowerCase();
@@ -481,7 +498,7 @@ function showsChange(config, slugLower, changed, { widgetType = null, allChanged
   for (let i = lower.indexOf(tag); i !== -1; i = lower.indexOf(tag, i + tag.length)) {
     const m = TAG_KEY_RE.exec(cfg.slice(i + tag.length, i + tag.length + 200));
     if (!m) return true;
-    if (keys.has(m[0].slice(0, -2))) return true;
+    if (keys.has(m[1])) return true;
   }
   return false;
 }
@@ -619,6 +636,7 @@ module.exports = {
   changedKeys,
   scalarFieldDeltas,
   describeSyncError,
+  cleanErrorText,
   notAllowedMessage,
   getWorkspaceDataMapSync,
   withFetchSlot,

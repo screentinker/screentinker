@@ -16,6 +16,9 @@ const ALLOWED_EVENT_TYPES = new Set([
   // #473 v2: an interactive web page failed (reason: load_error | http_error | renderer_gone |
   // webview_too_old). Rate-limited on the player, one per host and reason per 15 minutes.
   'web_error',
+  // QA pass 9 fresh9-1: a clip the screen could not show (reason: no_picture = it played with sound
+  // but its video track could not be decoded). One per clip per 10 minutes on the player.
+  'playback_error',
 ]);
 
 function isAllowedEventType(type) {

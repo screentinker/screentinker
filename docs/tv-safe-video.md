@@ -81,7 +81,11 @@ screen that needs it. A screen needs it when either:
   setting on, the screen is treated as missing all three decoders; or
 - its player declares the `playback.missing_video_codecs` capability and reports which of `av1`,
   `vp9` and `hevc` it lacks. The Android player probes its decoders (`MediaCodecList`) at start and
-  does this on its own once updated; the display's settings then show what it reported.
+  does this on its own once updated; the web player (a browser, Chromebook or Raspberry Pi kiosk)
+  asks the browser (`canPlayType` and `MediaSource.isTypeSupported`) at every connect. Chrome on
+  Linux without a hardware HEVC decoder reports `hevc`, for example. The display's settings then
+  show what it reported. A web player inside a BrightSign host or on a Samsung SSSP screen, where
+  video plays outside the page, reports nothing.
 
 For such a screen, a video in one of the codecs it lacks is sent as the copy once the copy is ready,
 and as the original until then (the content details show **H.264 copy: Preparing…**, then
@@ -95,6 +99,24 @@ time, and only while copies may be made (the same on/off switch and time window)
 video kept in cloud storage downloads it first. A read that fails for a reason that may pass (the
 file could not be fetched, ffprobe timed out) is tried again about ten minutes later; only a file
 ffprobe reads and finds no video stream in is marked as unknown.
+
+### ProRes, DNxHD, CineForm and MPEG-2 (no screen plays them)
+
+Some formats come straight from an edit suite or an AV system and no screen plays them as they are:
+**ProRes**, **DNxHD**, **CineForm** and **MPEG-1/MPEG-2** (`.mpg` program streams are accepted for
+this reason). A browser player played their sound over an empty screen. For these the H.264 copy is
+made for **every** screen, whatever its player reports, and it is queued at upload. The library marks
+such a video **Converted for screens**, with the reason, and its details show the copy's state. If
+video copies are turned off on the server (Platform, System) the details say so and suggest exporting
+the video as an H.264 MP4. Older uploads whose codec was never read are not probed for this.
+
+### When a screen still cannot show a picture
+
+A web player that plays a clip whose picture it cannot decode (the sound plays, the picture size
+stays 0) treats it as a broken clip: it pauses it, writes `[media] video has no picture` to its log,
+skips to the next item (a clip alone in its playlist stays paused) and reports a **Playback error**
+on the screen's page, under **Recent incidents**, naming the file (at most once per clip every 10
+minutes). The next loop skips the clip at once. Once the server sends an H.264 copy the clip plays.
 
 This covers trigger playlists and the attract loop of an interactive kiosk item as well as the
 screen's own playlist. A screen on a site cache fetches the H.264 copy from this server, not from

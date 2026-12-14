@@ -37,6 +37,12 @@ const MIME_TO_EXT = {
   'video/x-msvideo': '.avi',
   'video/quicktime': '.mov',
   /*
+   * QA pass 9: MPEG-1/MPEG-2 program streams (.mpg, .mpeg, .vob) from an AV team. No screen plays
+   * one as it is, so every screen gets the server's H.264 copy (lib/video-variants.js
+   * ALWAYS_H264_CODECS), and the library says so until the copy is ready.
+   */
+  'video/mpeg': '.mpg',
+  /*
    * ⚠️ A ZIP LANDS ON `.zip` AND STAYS OUT OF INLINE_SAFE_EXTS, WHICH IS THE WHOLE POINT.
    *
    * An HTML bundle (a .wgt or a plain .zip of index.html + assets) is stored as an ordinary content
@@ -73,7 +79,7 @@ const MIME_TO_EXT = {
 // and the script does not run. Dropping SVG from this set silently breaks white-label.
 const INLINE_SAFE_EXTS = new Set([
   '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.avif', '.heic', '.jfif', '.svg',
-  '.mp4', '.webm', '.ogv', '.avi', '.mov', '.mkv', '.vtt',
+  '.mp4', '.webm', '.ogv', '.avi', '.mov', '.mkv', '.mpg', '.vtt',
   // Audio has to be inline or an <audio src> gets an attachment and plays nothing. Same reasoning
   // as the video extensions above: these are media types a browser decodes, not documents it runs.
   '.mp3', '.m4a', '.oga', '.wav', '.flac',
@@ -116,6 +122,8 @@ function sniffMime(buf) {
   // `PK\x07\x08` (spanned) are deliberately NOT accepted — neither can be a bundle.
   if (b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) return 'application/zip';
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm'; // EBML (webm/mkv)
+  // MPEG program stream: a pack header (00 00 01 BA). MPEG-1 and MPEG-2 (.mpg, .mpeg, .vob).
+  if (b[0] === 0x00 && b[1] === 0x00 && b[2] === 0x01 && b[3] === 0xba) return 'video/mpeg';
   if (a4 === 'OggS') {
     /*
      * ⚠️ Ogg IS A CONTAINER AND THE MAGIC ALONE CANNOT SAY WHAT IS IN IT. This used to return
@@ -169,6 +177,24 @@ function readHead(filePath) {
   }
 }
 
+/*
+ * QA pass 9: the refusal names what IS accepted. A video file in a format this server does not take
+ * (WMV, FLV, a transport stream...) was refused with "only image, video and audio files are
+ * accepted", which reads as wrong for a video. A file that looks like a video by its name or its
+ * declared type gets the list of video formats and the advice to convert; anything else the
+ * general line. No dashes that a test or a translator would trip on: plain sentences.
+ */
+const VIDEO_NAME_RE = /\.(wmv|asf|flv|f4v|ts|m2ts|mts|m2v|3gp|3g2|rm|rmvb|vob|divx|xvid|mxf|dv|m4v|ogv|mpe?g|mp4|mov|mkv|webm|avi)$/i;
+function unsupportedMessage(name, clientMime) {
+  const label = String(name || 'upload').slice(0, 200);
+  const video = VIDEO_NAME_RE.test(label) || /^video\//i.test(String(clientMime || ''));
+  if (video) {
+    return `Unsupported video format (${label}). Videos can be MP4, WebM, MOV, MKV, AVI or MPEG files; `
+      + 'convert this one to an H.264 MP4 and upload that.';
+  }
+  return `Unsupported file type (${label}). Only image, video and audio files are accepted.`;
+}
+
 class UnsupportedUploadError extends Error {
   constructor(msg) { super(msg); this.name = 'UnsupportedUploadError'; this.status = 400; }
 }
@@ -194,7 +220,7 @@ function finalizeUpload(file, root = require('../config').contentDir) {
   const ext = mime ? MIME_TO_EXT[mime] : null;
   if (!mime || !ext) {
     try { fs.unlinkSync(src); } catch { /* best effort */ }
-    throw new UnsupportedUploadError('Unsupported file type — only image, video and audio files are accepted');
+    throw new UnsupportedUploadError(unsupportedMessage(file && file.originalname, file && file.mimetype));
   }
   // `<uuid>.part` -> `<uuid><ext>`; keep the uuid multer already generated.
   const base = path.basename(src).replace(/\.part$/i, '');
@@ -209,6 +235,6 @@ function finalizeUpload(file, root = require('../config').contentDir) {
 }
 
 module.exports = {
-  finalizeUpload, sniffMime, readHead, UnsupportedUploadError,
+  finalizeUpload, sniffMime, readHead, UnsupportedUploadError, unsupportedMessage,
   MIME_TO_EXT, INLINE_SAFE_EXTS, SNIFF_BYTES,
 };

@@ -1339,7 +1339,7 @@ const PATCH_SCRIPT = `<script>
     for (var k in f){ if(!Object.prototype.hasOwnProperty.call(f,k)) continue;
       var n=document.querySelectorAll('[data-ds="'+sel(k)+'"]');
       if(!n.length) continue;
-      for(var i=0;i<n.length;i++){ n[i].textContent=String(f[k]); }
+      for(var i=0;i<n.length;i++){ var v=f[k]==null?'':String(f[k]); var fb=n[i].getAttribute('data-ds-fallback'); n[i].textContent=String(v===''&&fb?fb:v); }
       out.push(k);
     }
     return out;
@@ -1419,9 +1419,17 @@ ${VIS_SOURCE}
  * escaped on its own at the call site, so the output is identical in text to the plain path, just
  * segmented. Returns null when the text has no ds tag (the caller keeps the plain-string path).
  */
+/*
+ * QA pass 9: `{{ds:slug.key|text}}` shows `text` while the field is empty (a timetable feed that
+ * returned an empty list showed "B12:  at  B14: "). Up to 100 characters, no braces or line breaks.
+ * The plain `{{ds:slug.key}}` form is unchanged.
+ */
+// A fresh global regex each call (a shared /g one carries lastIndex between callers).
+const dsFallbackTag = () => /\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)(?:\|([^{}\r\n]{0,100}))?\}\}/g;
+
 function interpolateSegments(text, resolveData) {
   if (typeof text !== 'string' || !text.includes('{{ds:')) return null;
-  const re = /\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}\}/g;
+  const re = dsFallbackTag();
   const segs = [];
   let last = 0; let m; let any = false;
   while ((m = re.exec(text)) !== null) {
@@ -1434,7 +1442,9 @@ function interpolateSegments(text, resolveData) {
         else val = String(v);
       }
     }
-    segs.push({ slug: m[1], key: m[2], value: val.slice(0, MAX_FIELD_CHARS) });
+    const fallback = m[3] !== undefined ? m[3].trim() : null;
+    if (val === '' && fallback) val = fallback;
+    segs.push({ slug: m[1], key: m[2], value: val.slice(0, MAX_FIELD_CHARS), ...(fallback ? { fallback } : {}) });
     any = true;
     last = m.index + m[0].length;
   }
@@ -1450,18 +1460,20 @@ function interpolateDataSources(text, resolveData) {
   // If you need to bring a value into markup in a new place, keep escaping it on the way out —
   // do not use this function to build HTML.
   if (typeof text !== 'string' || !text.includes('{{ds:')) return text;
-  return text.replace(/\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}\}/g, (match, slug, key) => {
+  return text.replace(dsFallbackTag(), (match, slug, key, fb) => {
+    const fallback = fb !== undefined ? fb.trim().slice(0, MAX_FIELD_CHARS) : '';
     if (typeof resolveData === 'function') {
       const val = resolveData(slug, key);
       if (val !== undefined && val !== null) {
+        let out;
         if (typeof val === 'object') {
-          try { return JSON.stringify(val).slice(0, MAX_FIELD_CHARS); }
-          catch (_) { return ''; }
-        }
-        return String(val).slice(0, MAX_FIELD_CHARS);
+          try { out = JSON.stringify(val).slice(0, MAX_FIELD_CHARS); }
+          catch (_) { out = ''; }
+        } else out = String(val).slice(0, MAX_FIELD_CHARS);
+        return out === '' ? fallback : out;
       }
     }
-    return '';
+    return fallback;
   });
 }
 
@@ -1782,7 +1794,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
         // Slug lowercased so the marker matches the field-patch push, which only knows the source's
         // canonical slug (slugs are matched case-insensitively, as showsChange in data-sources does).
         // The key stays exact: Temp and temp are different fields.
-        ? `<span data-ds="${escapeHtml(seg.slug.toLowerCase())}.${escapeHtml(seg.key)}">${escapeHtml(seg.value)}</span>`
+        ? `<span data-ds="${escapeHtml(seg.slug.toLowerCase())}.${escapeHtml(seg.key)}"${seg.fallback ? ` data-ds-fallback="${escapeHtml(seg.fallback)}"` : ''}>${escapeHtml(seg.value)}</span>`
         : escapeHtml(seg.text))).join('');
       return `<div class="e t" style="${css.filter(Boolean).join(';')}">${marked}</div>`;
     }

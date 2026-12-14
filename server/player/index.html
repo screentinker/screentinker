@@ -2557,6 +2557,74 @@
       if (mayAdvance) scheduleAdvance(nextItem, 3000);  // skip the broken item; hold the prior frame
     }
     /*
+     * QA pass 9 fresh9-1: a video whose PICTURE this player cannot decode must not play as an empty
+     * screen with its sound.
+     *
+     * Chrome without an HEVC decoder (and every browser with a ProRes clip) drops the video track
+     * and plays the audio: readyState 4, videoWidth 0, currentTime moving, no MediaError, no stall.
+     * mediaFailureSkip and the stall watchdog never fire, so the screen showed its background colour
+     * for the clip's whole length, with sound, every loop, and nothing anywhere said so. Once the clip
+     * has played a moment (NO_PICTURE_AFTER_S, so an engine that reports its size late is not cut)
+     * with no picture size at all, it is a decode failure: paused (no sound over nothing), logged,
+     * reported to the server as a playback_error device event (the screen page lists it under Recent
+     * incidents), and skipped like a broken clip. Its src is remembered, so the next loop skips it at
+     * once instead of playing its sound again; when the server sends an H.264 copy the src changes.
+     *
+     * Uploaded video files only: an audio item plays through a hidden <video> and has no picture by
+     * design, and a live stream may be audio-only radio. Not where video plays outside the page
+     * (Samsung SSSP's __STNative, a BrightSign host's hardware plane): there the element's size says
+     * nothing about the panel.
+     */
+    const NO_PICTURE_AFTER_S = 1;
+    const NO_PICTURE_REPORT_MS = 10 * 60 * 1000;
+    const noPictureSrcs = new Set();
+    const noPictureReported = new Map();
+    function isPictureVideoItem(item) {
+      const m = String((item && item.mime_type) || '');
+      return m.indexOf('video/') === 0 && ['video/youtube', 'video/hls', 'video/rtsp', 'video/hdmi-in'].indexOf(m) === -1;
+    }
+    function videoPlaysOutsidePage() {
+      try {
+        if (typeof ON_BRIGHTSIGN !== 'undefined' && ON_BRIGHTSIGN) return true;
+        return !!(typeof window !== 'undefined' && window.__STNative);
+      } catch (e) { return false; }
+    }
+    function videoHasNoPicture(video) {
+      return !!video && !video.error && video.readyState >= 2 && !(video.videoWidth > 0) && !(video.videoHeight > 0);
+    }
+    function reportNoPicture(item, src) {
+      const key = String((item && (item.content_id || item.id)) || src);
+      const now = Date.now();
+      if (noPictureReported.has(key) && now - noPictureReported.get(key) < NO_PICTURE_REPORT_MS) return;
+      noPictureReported.set(key, now);
+      const name = String((item && (item.filename || item.name)) || '').slice(0, 200);
+      try { if (typeof emitDeviceEvent === 'function') emitDeviceEvent('playback_error', 'no_picture', name || null); } catch (e) { /* best effort */ }
+    }
+    // onFail: what the caller does next (skip to the next item, or nothing for a sole item).
+    function armNoPictureGuard(video, item, src, onFail) {
+      if (!video || !isPictureVideoItem(item) || videoPlaysOutsidePage()) return false;
+      const fail = (why) => {
+        if (video.__stFailed) return;
+        video.__stFailed = true;
+        noPictureSrcs.add(src);
+        try { video.pause(); } catch (e) { /* gone */ }
+        console.error(`[media] video has no picture (${why}; this player cannot decode its video track) - skipped: ${src}`);
+        reportNoPicture(item, src);
+        try { if (onFail) onFail(); } catch (e) { /* the skip must not throw out of a media event */ }
+      };
+      if (noPictureSrcs.has(src)) { setTimeout(() => fail('known from an earlier loop'), 0); return true; }
+      const check = () => {
+        if (video.__stFailed) { video.removeEventListener('timeupdate', check); return; }
+        const d = Number(video.duration);
+        const after = (isFinite(d) && d > 0) ? Math.min(NO_PICTURE_AFTER_S, d / 2) : NO_PICTURE_AFTER_S;
+        if (!((Number(video.currentTime) || 0) >= after)) return;
+        video.removeEventListener('timeupdate', check);
+        if (videoHasNoPicture(video)) fail(`readyState=${video.readyState} videoWidth=0 at ${(Number(video.currentTime) || 0).toFixed(1)}s`);
+      };
+      video.addEventListener('timeupdate', check);
+      return true;
+    }
+    /*
      * qa-tv-1: a full-screen video that never starts, or stops moving, must not freeze the screen.
      *
      * A solo video advanced only on 'ended' or 'error'. A decoder that wedges WITHOUT raising a
@@ -6528,6 +6596,15 @@
         caps.push('trigger.udp');
       }
 
+      // fresh9-1 (#1174 for the web player): the video codecs this browser cannot decode, probed below
+      // (missingVideoCodecs). Declared only when something is missing, as the Android player does, so
+      // the server makes an H.264 copy of an AV1/VP9/HEVC upload for this screen. typeof-guarded:
+      // the capability tests extract this function on its own.
+      try {
+        const mvc = typeof missingVideoCodecs === 'function' ? missingVideoCodecs() : null;
+        if (mvc && mvc.length) caps.push('playback.missing_video_codecs');
+      } catch (e) { /* not declared */ }
+
       // Transitions are a progressive enhancement — the bundle failing to load means hard cuts,
       // not a broken player — so this reflects whether the runtime actually loaded.
       //
@@ -6623,6 +6700,34 @@
         }
       } catch (e) { /* not iOS */ }
       return caps;
+    }
+
+    /*
+     * fresh9-1: which of AV1, VP9 and HEVC this browser's <video> cannot decode, from canPlayType and
+     * MediaSource.isTypeSupported (either saying yes counts as yes). Sent beside the capabilities as
+     * `missing_video_codecs` (server lib/video-variants.js parseMissingCodecs); the server then plays a
+     * video in one of those codecs to this screen from an H.264 copy. null (say nothing) where video
+     * plays outside the page (BrightSign's hardware plane, Samsung SSSP's native player), whose
+     * decoders a page probe does not describe, or where there is nothing to probe.
+     */
+    function missingVideoCodecs() {
+      try {
+        if (typeof videoPlaysOutsidePage === 'function' && videoPlaysOutsidePage()) return null;
+        if (typeof document === 'undefined') return null;
+        const v = typeof newVideoElement === 'function' ? newVideoElement() : null;
+        if (!v || typeof v.canPlayType !== 'function') return null;
+        const MS = typeof window !== 'undefined' ? window.MediaSource : null;
+        const yes = (type) => {
+          try { if (v.canPlayType(type)) return true; } catch (e) { /* next */ }
+          try { return !!(MS && typeof MS.isTypeSupported === 'function' && MS.isTypeSupported(type)); } catch (e) { return false; }
+        };
+        const probes = {
+          av1: ['video/mp4; codecs="av01.0.05M.08"', 'video/webm; codecs="av01.0.05M.08"'],
+          hevc: ['video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/mp4; codecs="hev1.1.6.L93.B0"'],
+          vp9: ['video/webm; codecs="vp9"', 'video/webm; codecs="vp09.00.10.08"', 'video/mp4; codecs="vp09.00.10.08"'],
+        };
+        return Object.keys(probes).filter((k) => !probes[k].some(yes));
+      } catch (e) { return null; }
     }
 
     // The version of the HOST package (autorun.brs) this player is running, or null off-platform
@@ -6837,6 +6942,8 @@
       // What this instance can actually do. The server persists it and the dashboard hides the
       // controls it does not contain, so a display never shows a button that cannot work.
       data.capabilities = declaredCapabilities();
+      // fresh9-1: what this browser cannot decode, beside the capabilities (see missingVideoCodecs).
+      try { const mvc = missingVideoCodecs(); if (mvc) data.missing_video_codecs = mvc; } catch (e) { /* additive */ }
       data.contract_version = 'v4';
       // Device identity. `fingerprint` is per-INSTALL and is what the server matches on.
       // `hw_fingerprint` is the old hardware-only value, sent alongside so a panel whose storage
@@ -9419,6 +9526,10 @@
       video.loop = !!o.loop;
       video.onended = () => { if (!video.loop && o.mayAdvance) nextItem(); };
       video.onerror = () => mediaFailureSkip(video, 'video', src, o.mayAdvance);
+      // fresh9-1: sound over an empty screen is a failure too. A sole item is not re-played into the
+      // same silence every few seconds: it stays paused (the screen keeps its background).
+      // typeof: the playback tests extract this function on its own.
+      if (typeof armNoPictureGuard === 'function') armNoPictureGuard(video, item, src, () => { if (o.mayAdvance && playlist.length > 1) scheduleAdvance(nextItem, 3000); });
       video.onloadeddata = () => {
         console.log('[wall/audio] video loaded file=' + item.filename + ' role=' + (o.role || 'solo') + ' muted=' + video.muted + ' volume=' + video.volume);
       };
@@ -10702,6 +10813,8 @@
           video.onerror = advance;
           timers[zone.id] = setTimeout(advance, dur + 5000);
         }
+        // fresh9-1: a clip with sound but no picture moves the zone on (a sole item stays paused).
+        if (typeof armNoPictureGuard === 'function') armNoPictureGuard(video, a, src, () => { if (multi) { if (timers[zone.id]) clearTimeout(timers[zone.id]); timers[zone.id] = setTimeout(advance, 3000); } });
         host.appendChild(video);
         /*
          * ⚠️ AUTOPLAY IS NOT ENOUGH, and this branch had nothing else. The fullscreen path has

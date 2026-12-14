@@ -282,6 +282,12 @@ router.get('/export', (req, res) => {
   if (device_id) { sql += ' AND pl.device_id = ?'; params.push(String(device_id)); }
   if (content_id) { sql += ' AND pl.content_id = ?'; params.push(String(content_id)); }
   if (widget_id) { sql += ' AND pl.widget_id = ?'; params.push(String(widget_id)); }
+  /*
+   * QA pass 9: a campaign's layout step has a row of its own named after the layout, which read as
+   * a played content item in a sponsor's file. Its zones' items have their own rows (with the
+   * layout in the Layout column), so the step row is left out unless ?include_layouts=1 asks.
+   */
+  if (!(req.query.include_layouts === '1' || req.query.include_layouts === 'true')) sql += " AND COALESCE(pl.trigger_type, '') != 'layout'";
   sql += ' ORDER BY pl.started_at ASC';
 
   const rows = db.prepare(sql).all(...params);
