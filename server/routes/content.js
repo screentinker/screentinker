@@ -32,6 +32,7 @@ const { denyReadOnly, resourceAccess, workspaceReachable } = require('../lib/ten
 // #73: the upload ingest (processing + insert) is now shared with the agency router.
 const { ingestUploadedFile, deriveMediaMetadata } = require('../lib/content-ingest');
 const uploadSession = require('../lib/upload-session');
+const apiTok = require('../middleware/apiToken');   // QA pass 7: tokenRevokedSince
 const subscriptionLimits = require('../middleware/subscription');
 const htmlBundle = require('../lib/html-bundle');
 const { finalizeUpload, sniffMime, readHead: readUploadHead, MIME_TO_EXT: UPLOAD_MIME_TO_EXT } = require('../lib/upload-sniff');
@@ -322,6 +323,8 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
   try {
     if (!req.workspaceId) { discardUploads(req); return res.status(403).json({ error: 'No workspace context. Switch to a workspace before uploading.' }); }
     if (denyReadOnly(req, res)) { discardUploads(req); return; }
+    // QA pass 7: the API token may have been revoked while the files were arriving.
+    if (apiTok.tokenRevokedSince(req)) { discardUploads(req); return res.status(401).json(apiTok.TOKEN_REVOKED_BODY); }
     if (files.length === 0) return res.status(400).json({ error: 'No file uploaded' });
 
     // #73: shared ingest - identical processing + insert for dashboard and agency uploads.
@@ -535,6 +538,8 @@ router.patch('/uploads/:id',
     if (!uploadSessionGate(req, res)) return;
     const session = uploadSession.get(req.params.id, req.workspaceId);
     if (!session) return res.status(404).json({ error: 'no such upload' });
+    // QA pass 7: a token revoked while this chunk was arriving cannot add it, and cannot finish the upload.
+    if (apiTok.tokenRevokedSince(req)) { uploadSession.discard(session); return res.status(401).json(apiTok.TOKEN_REVOKED_BODY); }
 
     const declaredOffset = Number(req.get('Upload-Offset'));
     if (!Number.isFinite(declaredOffset) || declaredOffset < 0) {
@@ -573,6 +578,7 @@ router.post('/uploads/:id/finalize', async (req, res) => {
   if (!uploadSessionGate(req, res)) return;
   const session = uploadSession.get(req.params.id, req.workspaceId);
   if (!session) return res.status(404).json({ error: 'no such upload' });
+  if (apiTok.tokenRevokedSince(req)) { uploadSession.discard(session); return res.status(401).json(apiTok.TOKEN_REVOKED_BODY); }
 
   const offset = uploadSession.offsetOf(session);
   if (!uploadSession.isComplete(session)) {
