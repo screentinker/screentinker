@@ -395,6 +395,10 @@ function PlaylistPlayer(stageEl, getBase, getDeviceId) {
   // 3.0 campaigns (js/campaign.js): a full-screen campaign step plays its one item through this
   // player, and its end (or its dwell) calls _stepDone instead of moving to a next item.
   this._stepDone = null;
+  // tizen-portrait-mute: the TV's own mute, which the AVPlay paths use for a muted item (AVPlay has
+  // no mute of its own). A run that ended with it on (a crash, a power cut) left a note: undo it.
+  this._avMuted = false;
+  this._recoverAvMute();
 }
 
 /*
@@ -1772,6 +1776,10 @@ PlaylistPlayer.prototype.renderVideoAv = function (item, single) {
   // currentVideoEl stays null: wall/group-sync per-frame drift needs an HTML5 element; portrait
   // signage is solo-first, and the schedule engine still drives index/position via gotoIndex.
   this.currentVideoEl = null;
+  // tizen-portrait-mute: the item's mute (#129). AVPlay has none of its own, so it is the TV's mute,
+  // on only while this muted clip plays; avStop (every way out of AVPlay) puts it back. Set before
+  // open so a muted clip never makes a sound. A wall follower is silent, as on the other paths.
+  this._setAvMute(this.wallFollower ? true : !!item.muted);
   try { webapis.avplay.close(); } catch (e) {}            // reset any prior session
   try {
     webapis.avplay.open(url);
@@ -1814,6 +1822,10 @@ PlaylistPlayer.prototype.renderVideoAv = function (item, single) {
 PlaylistPlayer.prototype.suspend = function () {
   this._suspended = true;
   if (this.avActive) { try { webapis.avplay.suspend(); } catch (e) {} }
+  // The TV's mute is the whole TV's: an app or an input the viewer switches to must not come up
+  // muted by our clip. Put back while hidden, turned on again on show.
+  this._avMuteOnResume = this._avMuted;
+  this._restoreAvMute();
   var media = this._mediaEls();
   for (var i = 0; i < media.length; i++) {
     var m = media[i];
@@ -1828,7 +1840,9 @@ PlaylistPlayer.prototype.resume = function (onReplay) {
   var replay = false;
   if (this.avActive) {
     try { webapis.avplay.restore(); } catch (e) { replay = true; }
+    if (this._avMuteOnResume) this._setAvMute(true);
   }
+  this._avMuteOnResume = false;
   var list = this._mediaEls();
   if (this._bedEl) list.push(this._bedEl);
   for (var i = 0; i < list.length; i++) {
@@ -1859,7 +1873,7 @@ PlaylistPlayer.prototype.avFallback = function (item) {
 };
 
 PlaylistPlayer.prototype.avStop = function () {
-  this._restoreWallMute();   // QA tv2-4: the wall crop path's TV mute
+  this._restoreAvMute();   // the TV mute the AVPlay paths set for a muted item (tv2-4, portrait)
   if (!this.avActive) return;
   try { webapis.avplay.stop(); } catch (e) {}
   try { webapis.avplay.close(); } catch (e) {}
@@ -1892,7 +1906,7 @@ PlaylistPlayer.prototype.renderVideoWallCrop = function (item, single) {
     try { console.warn('[wall] AVPlay crop failed (' + why + '), using <video> from now on'); } catch (e) {}
     self._wallCropOff = true;
     self.avStop();
-    self._restoreWallMute();
+    self._restoreAvMute();
     self.renderVideo(item, single);
   };
   var adapter = {
@@ -1911,7 +1925,7 @@ PlaylistPlayer.prototype.renderVideoWallCrop = function (item, single) {
     // Muting is the TV's own audio (AVPlay has none of its own). A follower is always silent.
     Object.defineProperty(adapter, 'muted', {
       get: function () { return adapter._muted; },
-      set: function (m) { adapter._muted = self.wallFollower ? true : !!m; self._setWallMute(adapter._muted); }
+      set: function (m) { adapter._muted = self.wallFollower ? true : !!m; self._setAvMute(adapter._muted); }
     });
   } catch (e) { fail('adapter'); return; }
   try { av.close(); } catch (e) {}
@@ -1946,16 +1960,36 @@ PlaylistPlayer.prototype.renderVideoWallCrop = function (item, single) {
     this.schedule((secs + 5) * 1000);                        // safety net if 'ended' never fires
   }
 };
-// The TV's own mute for the crop path; put back on leaving it, only if this path changed it.
-PlaylistPlayer.prototype._setWallMute = function (m) {
+// The TV's own mute for an AVPlay item (the wall crop and portrait paths); put back on leaving it,
+// and only if this player turned it on: a TV the viewer had muted already stays muted. A note in
+// localStorage says the mute is ours, so a run that dies with it on is undone on the next start.
+var ST_AV_MUTE_KEY = 'st_av_tv_muted';
+PlaylistPlayer.prototype._setAvMute = function (m) {
   try {
     var ac = window.tizen && tizen.tvaudiocontrol;
     if (!ac || typeof ac.setMute !== 'function') return;
-    if (m && !this._wallMuted) { ac.setMute(true); this._wallMuted = true; }
-    else if (!m && this._wallMuted) { ac.setMute(false); this._wallMuted = false; }
+    if (m && !this._avMuted) {
+      var already = false;
+      try { already = typeof ac.isMute === 'function' && !!ac.isMute(); } catch (e) {}
+      if (already) return;   // the viewer's mute, not ours: never undone here
+      ac.setMute(true); this._avMuted = true;
+      try { localStorage.setItem(ST_AV_MUTE_KEY, '1'); } catch (e) {}
+    } else if (!m && this._avMuted) {
+      this._avMuted = false;
+      try { localStorage.removeItem(ST_AV_MUTE_KEY); } catch (e) {}
+      ac.setMute(false);
+    }
   } catch (e) {}
 };
-PlaylistPlayer.prototype._restoreWallMute = function () { if (this._wallMuted) this._setWallMute(false); };
+PlaylistPlayer.prototype._restoreAvMute = function () { if (this._avMuted) this._setAvMute(false); };
+PlaylistPlayer.prototype._recoverAvMute = function () {
+  try {
+    if (localStorage.getItem(ST_AV_MUTE_KEY) !== '1') return;
+    localStorage.removeItem(ST_AV_MUTE_KEY);
+    var ac = window.tizen && tizen.tvaudiocontrol;
+    if (ac && typeof ac.setMute === 'function') ac.setMute(false);
+  } catch (e) {}
+};
 
 // 3.0 TV-safe video: an already-turned video in the unrotated layer (see _flatLayer). A hard cut —
 // like the AVPlay path, nothing here composites into a transition — and the same end/advance rules
