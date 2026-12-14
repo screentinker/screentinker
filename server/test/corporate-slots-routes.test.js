@@ -256,6 +256,31 @@ test('fill limits: count, seconds (a video at its real length), live, flat — a
   assert.deepEqual(await plays('store', dev, STORE), [hqContent, sA, sB, sC]);
 });
 
+test('per-item settings on the add open no way around head office: locked playlist, slot field, fill limits', async () => {
+  const beforeP = itemsOf(P);
+  const beforeFill = itemsOf(FILL);
+  const settings = { fit_mode: 'cover', muted: true, enabled: false, weight: 5, play_from: '2027-01-01T00:00' };
+  // A store cannot add to head office's playlist, settings or not.
+  let r = await api(`/api/playlists/${P}/items`, J('store', { content_id: sA, ...settings }, 'POST', STORE));
+  assert.ok(r.status === 403 || r.status === 404, JSON.stringify(r.body));
+  // Nor can a non-author in head office.
+  r = await api(`/api/playlists/${P}/items`, J('hqed', { content_id: hqContent, ...settings }, 'POST', HQ));
+  assert.equal(r.status, 403, JSON.stringify(r.body));
+  // A slot is placed by the slot routes only, even by an author sending settings with it.
+  r = await api(`/api/playlists/${P}/items`, J('admin', { content_id: hqContent, slot_id: SLOT, ...settings }, 'POST', HQ));
+  assert.equal(r.status, 400, JSON.stringify(r.body)); assert.equal(r.body.code, 'CORPORATE_SLOT_FIELD');
+  // The store's slot content keeps its limits: live and over-count adds are still refused.
+  r = await api(`/api/playlists/${FILL}/items`, J('store', { content_id: sLive, duration_sec: 30, ...settings }, 'POST', STORE));
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'FILL_LIVE');
+  r = await api(`/api/playlists/${FILL}/items`, J('store', { content_id: sD, duration_sec: 10, ...settings }, 'POST', STORE));
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'FILL_LIMIT');
+  // A bad setting is refused before anything else is written.
+  r = await api(`/api/playlists/${FILL}/items`, J('store', { content_id: sD, fit_mode: 'zoom' }, 'POST', STORE));
+  assert.equal(r.status, 400); assert.match(r.body.error, /fit_mode/);
+  assert.equal(itemsOf(P), beforeP, 'head office\'s playlist and its slot row are untouched');
+  assert.equal(itemsOf(FILL), beforeFill, 'the slot content is untouched');
+});
+
 test('⚠️ approvals: an over-limit fill approved by a reviewer is still refused at release (FILL_LIMIT)', async () => {
   let r = await api('/api/approvals/settings', J('admin', { require_approval: true, reviewers: [U.store2.id] }, 'PUT', STORE));
   assert.equal(r.status, 200, JSON.stringify(r.body));

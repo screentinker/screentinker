@@ -15008,7 +15008,10 @@ paths:
       summary: Add an item to a playlist
       description: >-
         Exactly one of content_id, widget_id, child_playlist_id or layout_ref_id. The playlist becomes a
-        draft. Refused on a smart playlist. Requires scope: write.
+        draft. Refused on a smart playlist. The per-item settings PUT /playlists/{id}/items/{itemId} takes
+        (muted, enabled, log_play, play_from, play_until, fit_mode, play_when, weight, repeat_every_sec,
+        play_to_end, transparent_bg) can be sent with the add, with the same rules: a bad value is a 400
+        naming the field and nothing is added. Requires scope: write.
       x-required-scope: write
       parameters:
         - name: id
@@ -15064,7 +15067,59 @@ paths:
                     0 is kept only for live streams. A fraction, a string or over 86400 is a 400.
                 play_to_end:
                   type: boolean
-                  description: 'YouTube items only; ignored otherwise. Omitted: on for YouTube.'
+                  description: 'YouTube items only (true on anything else is a 400). Omitted: on for YouTube.'
+                muted:
+                  type: boolean
+                  description: Mute the item's own sound.
+                enabled:
+                  type: boolean
+                  description: false keeps the item but leaves it out of what is published.
+                log_play:
+                  type: boolean
+                  description: false = no proof-of-play for this item.
+                play_from:
+                  type:
+                    - string
+                    - 'null'
+                  description: Local YYYY-MM-DDTHH:MM, or empty. Must be at or before play_until.
+                play_until:
+                  type:
+                    - string
+                    - 'null'
+                fit_mode:
+                  type:
+                    - string
+                    - 'null'
+                  enum:
+                    - contain
+                    - cover
+                    - fill
+                    - fit
+                    - stretch
+                    - inherit
+                    - ''
+                    - null
+                  description: fit = contain, stretch = fill; inherit / empty = the zone's.
+                play_when:
+                  type:
+                    - object
+                    - 'null'
+                  description: The same conditions as on PUT /playlists/{id}/items/{itemId}.
+                weight:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000
+                  description: Used when playback_order is weighted.
+                repeat_every_sec:
+                  type:
+                    - integer
+                    - 'null'
+                  minimum: 10
+                  maximum: 86400
+                  description: 'Sequential playlists: weave the item in every N seconds. Not for nested playlists.'
+                transparent_bg:
+                  type: boolean
+                  description: Widgets and HTML bundles only (true on anything else is a 400).
       responses:
         '201':
           description: Created item.
@@ -15074,8 +15129,8 @@ paths:
                 $ref: '#/components/schemas/PlaylistItem'
         '400':
           description: >-
-            Missing or conflicting item kind, smart playlist, bad duration_sec / sort_order / zone_id, expired
-            or deactivated content, nesting too deep, a layout item refused (CORPORATE_CAMPAIGN,
+            Missing or conflicting item kind, smart playlist, bad duration_sec / sort_order / zone_id, a bad
+            per-item setting (the message names the field), expired or deactivated content, nesting too deep, a layout item refused (CORPORATE_CAMPAIGN,
             CAMPAIGN_HAS_LAYOUT, CAMPAIGN_IN_ZONE), slot_id sent (CORPORATE_SLOT_FIELD), FILL_* limits.
           content:
             application/json:
