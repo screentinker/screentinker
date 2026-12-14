@@ -6888,6 +6888,15 @@ paths:
                 sort_order:
                   type: integer
       responses:
+        '401':
+          description: >-
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived). Nothing was saved and the uploaded bytes were removed; no track was added or changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: All tracks after the change.
           content:
@@ -7389,6 +7398,15 @@ paths:
                   type: string
                   format: binary
       responses:
+        '401':
+          description: >-
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived). Nothing was saved and the uploaded bytes were removed; the old file stays live.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: 'The updated content item, or under approval the item with draft: true and pending_review: true.'
           content:
@@ -7473,6 +7491,15 @@ paths:
                   type: string
                   maxLength: 10
       responses:
+        '401':
+          description: >-
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived). Nothing was saved and the uploaded bytes were removed; the previous subtitle is kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: The updated content item (subtitle_url is the stored .vtt file name).
           content:
@@ -12349,6 +12376,15 @@ paths:
                   type: string
                   maxLength: 300
       responses:
+        '401':
+          description: >-
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived). Nothing was saved and the uploaded bytes were removed; no font was added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '201':
           description: The stored font, including the u:<uuid> a slide references it by.
           content:
