@@ -172,10 +172,12 @@ fun fitTransitionBitmap(src: Bitmap, w: Int, h: Int): Bitmap =
  * to exactly the old contain+flip, so landscape is byte-identical.
  */
 fun fitTransitionBitmapRotated(src: Bitmap, stageW: Int, stageH: Int, screenW: Int, screenH: Int, rotDeg: Float,
-                               fit: String = FullScreenFit.CONTAIN): Bitmap {
+                               fit: String = FullScreenFit.CONTAIN, backdrop: Int = android.graphics.Color.BLACK): Bitmap {
     val out = Bitmap.createBitmap(screenW, screenH, Bitmap.Config.ARGB_8888)
     val c = Canvas(out)
-    c.drawColor(android.graphics.Color.BLACK)
+    // #1240: what the frame leaves uncovered (a contain letterbox) is the screen's background colour
+    // (#325), as it is before and after the wipe. It was always black, so bars "appeared" mid-change.
+    c.drawColor(backdrop)
     val iw = src.width.toFloat(); val ih = src.height.toFloat()
     if (iw > 0f && ih > 0f && stageW > 0 && stageH > 0) {
         // #769: framed like the mounted view (contain by default; fill / cover for the item's fit_mode).
@@ -211,10 +213,17 @@ class TransitionGLView(context: Context) : GLSurfaceView(context) {
         val params: Map<String, Float>,
         val durationMs: Int,
         val onDone: () -> Unit
-    ) { var startNs = 0L; var failed = false }
+    ) {
+        var startNs = 0L; var failed = false
+        private val swapped = java.util.concurrent.atomic.AtomicBoolean(false)
+        /** onDone runs ONCE: from the GL thread's finish, or from the watchdog, whichever is first. */
+        fun claim(): Boolean = swapped.compareAndSet(false, true)
+    }
 
     private val renderer = TxRenderer()
     @Volatile private var incoming: Job? = null
+    /** The newest wipe asked for (main thread), so a watchdog never hides a newer one. */
+    private var latest: Job? = null
 
     private companion object {
         // ~4 frames at 60Hz. How long the finished overlay lingers (showing the destination image)
@@ -222,6 +231,10 @@ class TransitionGLView(context: Context) : GLSurfaceView(context) {
         // underneath. Generous on purpose: a slow panel misses more vsyncs, and the wait costs
         // nothing visually because both layers hold identical pixels.
         const val PARK_DELAY_MS = 64L
+        // #1240: a wipe whose surface never draws (seen on the emulator: GLSurfaceView "!readyToDraw"
+        // on the first wipe of a process) never reached onDone, so the next item was never mounted
+        // and the screen kept the outgoing frame for good. Past its length plus this, it hard-cuts.
+        const val WATCHDOG_MS = 1_500L
     }
 
     init {
@@ -239,10 +252,19 @@ class TransitionGLView(context: Context) : GLSurfaceView(context) {
      *  (parkIfIdle), NOT by this callback, so a superseded wipe's late onDone can't hide the overlay out
      *  from under a newer wipe that's already in flight (that was a playlist-wedge bug). */
     fun play(from: Bitmap, to: Bitmap, fragmentSrc: String, params: Map<String, Float>, durationMs: Int, onDone: () -> Unit) {
-        incoming = Job(from, to, fragmentSrc, params, durationMs.coerceAtLeast(1), onDone)
+        val job = Job(from, to, fragmentSrc, params, durationMs.coerceAtLeast(1), onDone)
+        incoming = job
+        latest = job
         visibility = VISIBLE
         renderMode = RENDERMODE_CONTINUOUSLY
         requestRender()
+        postDelayed({
+            if (!job.claim()) return@postDelayed
+            Log.w("TransitionGL", "wipe did not finish in time, hard-cutting")
+            if (incoming === job) incoming = null
+            if (latest === job) { renderMode = RENDERMODE_WHEN_DIRTY; visibility = GONE }
+            job.onDone()
+        }, job.durationMs + WATCHDOG_MS)
     }
 
     private inner class TxRenderer : Renderer {
@@ -319,7 +341,7 @@ class TransitionGLView(context: Context) : GLSurfaceView(context) {
             swapOnMain(old)
         }
 
-        private fun swapOnMain(j: Job) { post { j.onDone() } } // View.post -> main thread (the content swap)
+        private fun swapOnMain(j: Job) { post { if (j.claim()) j.onDone() } } // View.post -> main thread (the content swap)
 
         // Hide the overlay + stop the render loop, but ONLY if nothing new is queued. `incoming` is
         // @Volatile and mutated only on the main thread (play), the same thread this posted block runs on,

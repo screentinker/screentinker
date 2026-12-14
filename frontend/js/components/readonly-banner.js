@@ -35,7 +35,8 @@ let installed = false;
 export function installReadonlyToast() {
   if (installed || typeof window === 'undefined') return;
   installed = true;
-  window.addEventListener('st:area-read-only', () => {
-    showToast(t('api.err.area_read_only'), 'error', 5000, { once: true });
+  window.addEventListener('st:area-read-only', (e) => {
+    const msg = e && e.detail && typeof e.detail.message === 'string' && e.detail.message ? e.detail.message : t('api.err.area_read_only');
+    showToast(msg, 'error', 5000, { once: true });
   });
 }

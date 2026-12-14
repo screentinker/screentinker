@@ -314,6 +314,32 @@ function writeBlocked(access, area) {
   return !!access && (access.readonly.has(area) || access.core.has(area));
 }
 
+/*
+ * QA pass 8 fresh8-3: on /api/approvals, submitting an item for review, withdrawing a submission and
+ * publishing an approved one are writes to the ITEM's area (Playlists, Content, Slides, ...), not to
+ * Reviews. A member group that hides Reviews (a cafeteria editor who only needs Content and
+ * Playlists) could otherwise never get anything published in a workspace that requires approval.
+ * Approve, request changes and the settings stay Reviews. An unknown type or submission stays
+ * Reviews too (the route answers 400 / 404 for it).
+ */
+const APPROVAL_TYPE_AREA = WRITE_BY_SEGMENT['/api/revisions'];
+function approvalsWriteArea(db, req) {
+  const p = String(req.path || '');
+  let type = null;
+  if (req.method === 'POST' && /^\/submit\/?$/.test(p)) {
+    type = req.body && typeof req.body.resource_type === 'string' ? req.body.resource_type : null;
+  } else {
+    const m = req.method === 'POST' && /^\/([^/]+)\/(withdraw|publish)\/?$/.exec(p);
+    if (m) {
+      try {
+        const row = db.prepare('SELECT resource_type FROM submissions WHERE id = ?').get(decodeURIComponent(m[1]));
+        type = row ? row.resource_type : null;
+      } catch { type = null; }
+    }
+  }
+  return type && Object.prototype.hasOwnProperty.call(APPROVAL_TYPE_AREA, type) ? APPROVAL_TYPE_AREA[type] : 'reviews';
+}
+
 /* Whether a POST to subPath on this mount is one of the read-only POSTs (READ_POSTS). */
 function isReadPost(mountPath, method, subPath) {
   if (method !== 'POST') return false;
@@ -338,7 +364,10 @@ function writeGate(mountPath, { db: dbOverride } = {}) {
     if (SAFE_METHODS.has(req.method)) return next();
     if (isReadPost(mountPath, req.method, req.path)) return next();
     if (!req.user || req.isPlatformStaff) return next();
-    const area = writeAreaFor(mountPath, req.path);
+    let area = writeAreaFor(mountPath, req.path);
+    if (area === 'reviews' && mountPath === '/api/approvals') {
+      try { area = approvalsWriteArea(dbOverride || require('../db/database').db, req); } catch { /* stays reviews */ }
+    }
     if (!area) return next();
     // A by-id route acts on the item's OWN workspace (lib/tenancy resourceAccess), which can differ
     // from the X-Workspace-Id one checked here. Record the area so resourceAccess applies the
@@ -407,5 +436,5 @@ function groupView(row, members) {
 module.exports = {
   CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_POSTS, READ_ONLY_ERROR, HIDDEN_READ_OPEN,
   isCorePage, isPluginPageId, validPageId, pluginKey, cleanPages, groupsFor, accessFor, accessForReq,
-  mountGate, writeGate, writeAreaFor, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, resourceWriteBlocked, groupView, parseList, parseCoreList,
+  mountGate, writeGate, writeAreaFor, approvalsWriteArea, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, resourceWriteBlocked, groupView, parseList, parseCoreList,
 };

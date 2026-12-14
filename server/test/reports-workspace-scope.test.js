@@ -18,7 +18,9 @@ mem.exec(`
   CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT, workspace_id TEXT);
   CREATE TABLE play_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT, content_id TEXT, widget_id TEXT, zone_id TEXT,
     content_name TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL, ended_at INTEGER, duration_sec INTEGER,
-    completed INTEGER NOT NULL DEFAULT 0, trigger_type TEXT, created_at INTEGER, client_event_id TEXT, workspace_id TEXT);
+    completed INTEGER NOT NULL DEFAULT 0, trigger_type TEXT, created_at INTEGER, client_event_id TEXT, workspace_id TEXT, layout_id TEXT);
+  CREATE TABLE layouts (id TEXT PRIMARY KEY, name TEXT);
+  CREATE TABLE layout_zones (id TEXT PRIMARY KEY, name TEXT);
 `);
 require.cache[require.resolve('../db/database')] = {
   id: require.resolve('../db/database'), loaded: true, exports: { db: mem },

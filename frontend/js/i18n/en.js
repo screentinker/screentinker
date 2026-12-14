@@ -3757,6 +3757,13 @@ export default {
   'member_groups.readonly_plugin_note': 'View only does not cover plugin pages yet: show or hide them.',
   'member_groups.readonly_banner': 'View only: your group can look at this page but not change it.',
   'api.err.area_read_only': 'This area is view-only for you.',
+  'api.err.area_read_only_named': "{area} is view-only for you, so this was not saved. Ask a workspace admin if you need to change it.",
+  'activity.actor_outside_system': "Outside system",
+  'activity.hook_set_up_by': "Hook set up by {name}",
+  'changes_home.title': "A reviewer asked for changes ({n})",
+  'changes_home.by': "{name} asked: \"{comment}\"",
+  'changes_home.untitled': "Untitled item",
+  'changes_home.more': "{n} more in Reviews",
   'api.err.pair_rate_limited': "Too many pairing attempts. Wait {seconds} seconds, then try again.",
   // Snooze and formal risk acceptance of OS security findings (components/os-risk-modals.js, server lib/os-risk.js).
   'os_risk.title': 'Security findings',

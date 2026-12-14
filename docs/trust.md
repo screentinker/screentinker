@@ -228,7 +228,17 @@ workspace you are in.
 The file carries screens, content (with its expiry, whether it is active, and its tags and meta),
 widgets, layouts and zones, playlists (with the zone of every item and the version that was last
 published), schedules, video walls, groups, zone overrides of groups and screens, kiosk pages, data
-sources, slide decks and their translations, alerts and branding. On import:
+sources, slide decks and their translations, alerts and branding. A workspace export also carries
+its "Now serving" queues (name, timezone, daily limit, sound) and curbside locations (name,
+timezone, spots, words), never their customer and staff links, tickets or check-ins. On import:
+
+- Each queue and curbside location is created again with new links, and the "Now serving" and
+  curbside widgets show the new one. The old QR codes and staff links do not work on the new server:
+  the import notes name each queue and location to print a new QR code for, and today's numbers
+  start again at 1. A widget that named a queue or location the file does not carry (an older
+  export, a personal export) shows nothing until one is picked, and the notes name that widget. If
+  Now serving or Curbside pickup is view-only or hidden for you, they are not created and the notes
+  say so.
 
 - Content that had expired stays inactive and off the screens, and so does content whose expiry
   passed between the export and the import. A future expiry is kept, so the item stops on time.

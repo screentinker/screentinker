@@ -132,9 +132,15 @@ function assertReleasable(db, { workspaceId, type, id }) {
   const sub = db.prepare(`SELECT * FROM submissions WHERE resource_type = ? AND resource_id = ? AND status = 'approved'
                           ORDER BY decided_at DESC, submitted_at DESC LIMIT 1`).get(type, id);
   if (!sub) {
-    const open = db.prepare(`SELECT status FROM submissions WHERE resource_type = ? AND resource_id = ? AND status IN ('submitted','changes_requested') ORDER BY submitted_at DESC LIMIT 1`).get(type, id);
+    const open = db.prepare(`SELECT status, comment FROM submissions WHERE resource_type = ? AND resource_id = ? AND status IN ('submitted','changes_requested') ORDER BY submitted_at DESC LIMIT 1`).get(type, id);
     if (open && open.status === 'submitted') throw new ReleaseError('This is waiting for review. It can be published once a reviewer approves it.', 'awaiting_review');
-    if (open && open.status === 'changes_requested') throw new ReleaseError('A reviewer requested changes. Address them and submit again.', 'changes_requested');
+    if (open && open.status === 'changes_requested') {
+      // The reviewer's comment travels with the refusal (QA pass 8 fresh8-5): the editor who presses
+      // Publish learns what to change without opening Reviews. A comment is mandatory on this decision.
+      const said = String(open.comment || '').trim().replace(/\s+/g, ' ');
+      const quote = said ? `: "${said.length > 300 ? said.slice(0, 300) + '...' : said}"` : '';
+      throw new ReleaseError(`A reviewer requested changes${quote}. Address them and submit again.`, 'changes_requested');
+    }
     throw new ReleaseError('This workspace requires review before publishing. Submit it for review first.', 'approval_required');
   }
   if (sub.state_hash !== hash) {

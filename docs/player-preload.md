@@ -16,6 +16,25 @@ macOS).
 Group sync keeps its own preload of the next clip whatever this says: that one is part of staying in
 step.
 
+## Video after video
+
+On Standard the next clip loads at the change, so a video that follows a video waits for that load
+with the outgoing clip's last frame on screen (measured on a 28 MB 1080p clip in a desktop browser:
+about 0.3 s; less for a small clip). "Images and videos" removes that wait: the web player in
+headless Chrome went from about 0.3 s to under 0.1 s between the two clips. It is not made the
+default for video after video: Standard is what each player did before the setting existed, and the
+web player cannot tell a desktop from a 1 or 2 GB stick or Pi running the same browser, where a
+second decoder can cost the clip on screen. Choose it per screen where the hardware has room.
+
+Until #1240, "Images and videos" did not work on the web player for a clip held by the offline
+cache: the warmed element revoked its own `blob:` URL (a second `load()` after setting the source
+fires `emptied`), so the clip failed and was skipped, and the warmed element was taken out of the
+page at the change, which pauses it. Both are fixed (#1240); a warmed clip now waits hidden in the
+page until it is shown.
+
+What a transition does with the clip coming in is in [player-parity.md](player-parity.md) ("Video
+to video changes").
+
 ## Existing screens do not change
 
 - `devices.preload_mode` is empty (`NULL`) for every screen, and empty is Standard. The migration
