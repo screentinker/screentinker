@@ -48,12 +48,20 @@ final class ShareLinkTests: XCTestCase {
         }
     }
 
-    /// Android shows such a host as punycode; Foundation has no IDNA, so iOS refuses it. Either way a
-    /// look-alike (here a Cyrillic "е") never passes as screentinker.com.
-    func testAnInternationalLookAlikeHostIsRefused() {
-        XCTAssertNil(ShareLink.parse("screentinker://share?server=https%3A%2F%2Fscr%D0%B5entinker.com&code=K7QM3XHP"))
-        XCTAssertNil(ShareLink.normaliseOrigin("https://scrеentinker.com"))
-        XCTAssertEqual(ShareLink.normaliseOrigin("https://xn--scrntinker-d6a.com"), "https://xn--scrntinker-d6a.com")
+    /// android-admin: "an international host is shown in ASCII (punycode), so a look-alike cannot pass as
+    /// the real one". Here too: the host is the xn-- form, or (if Foundation will not parse the name at
+    /// all) the link is refused. Either way it is never shown as screentinker.com.
+    func testAnInternationalHostIsShownInAsciiSoALookAlikeCannotPass() {
+        let link = "screentinker://share?server=https%3A%2F%2Fscr%D0%B5entinker.com&code=K7QM3XHP"   // Cyrillic e
+        if let t = ShareLink.parse(link) {
+            XCTAssertTrue(t.host.hasPrefix("xn--"), t.host)
+            XCTAssertNotEqual(t.host, "screentinker.com")
+        }
+        if let o = ShareLink.normaliseOrigin("https://scrеentinker.com") {
+            XCTAssertTrue(o.hasPrefix("https://xn--"), o)
+        }
+        // A real punycode name (münchen.de) stays as it is.
+        XCTAssertEqual(ShareLink.normaliseOrigin("https://xn--mnchen-3ya.de"), "https://xn--mnchen-3ya.de")
     }
 
     func testCodesAreReadLikeTheServerReadsThem() {

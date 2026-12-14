@@ -62,9 +62,9 @@ No audio is ever captured or sent.
 
 ### Differences from Android worth knowing
 
-- **International domain names** in a share link are **refused**, not shown as punycode: Foundation
-  has no IDNA conversion. A look-alike domain still never passes as the real one, which is the point
-  of the rule. The `xn--` form of a name works.
+- **International domain names** in a share link are shown as punycode (`xn--…`), as on Android
+  (`URLComponents.encodedHost`), so a look-alike never passes as the real name. A name Foundation will
+  not parse at all is refused.
 - **After a Photos share** the person opens the app themselves (see above).
 - **Each Start** needs the person's tap on iOS's own button. iOS asks every time, by design.
 

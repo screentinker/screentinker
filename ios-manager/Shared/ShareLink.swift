@@ -7,9 +7,9 @@ import Foundation
 /// why this is strict: a link from anywhere could otherwise send the phone's screen anywhere. Only
 /// http/https, a real host, no user:password@ trick, and only a code in the server's own alphabet.
 ///
-/// One difference from Android: Foundation has no IDNA, so a host that is not plain ASCII is REFUSED
-/// instead of shown as punycode. The rule it serves is the same: a look-alike domain never passes as the
-/// real one. (An international domain can still be used through its xn-- form.)
+/// International hosts come out as punycode (URLComponents.encodedHost, the xn-- form), as on Android,
+/// so a look-alike domain (a Cyrillic "е" in screentinker.com) is shown as xn--… and never passes as the
+/// real one. Anything Foundation will not turn into a plain ASCII host is refused.
 ///
 /// Links it understands (docs/screen-share.md):
 ///   screentinker://share?server=<origin>&code=<code>     the /share page's "use the app" link
@@ -53,7 +53,7 @@ enum ShareLink {
         guard let c = URLComponents(string: s), let scheme = c.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else { return nil }
         if c.user != nil || c.password != nil { return nil }            // https://screentinker.com@evil.example
-        guard let rawHost = c.percentEncodedHost, let host = asciiHost(rawHost) else { return nil }
+        guard let rawHost = encodedHost(c), let host = asciiHost(rawHost) else { return nil }
         let defaultPort = scheme == "http" ? 80 : 443
         if let p = c.port {
             if p <= 0 || p > 65535 { return nil }
@@ -85,7 +85,7 @@ enum ShareLink {
             while path.hasSuffix("/") { path.removeLast() }
             guard path.lowercased() == "/share" else { return nil }
             if c.user != nil || c.password != nil { return nil }
-            guard let host = c.percentEncodedHost else { return nil }
+            guard let host = encodedHost(c) else { return nil }
             var o = "\(scheme)://\(host)"
             if let p = c.port { o += ":\(p)" }
             guard let origin = normaliseOrigin(o) else { return nil }
@@ -104,9 +104,20 @@ enum ShareLink {
 
     // MARK: -
 
+    /// The host as ASCII: punycode for an international name (Apple's encodedHost, iOS 16+). Elsewhere
+    /// (the Linux checks of this file) the percent-encoded host, which asciiHost then refuses if it is
+    /// not plain ASCII.
+    private static func encodedHost(_ c: URLComponents) -> String? {
+        #if canImport(Darwin)
+        return c.encodedHost
+        #else
+        return c.percentEncodedHost
+        #endif
+    }
+
     private static func asciiHost(_ encoded: String) -> String? {
         // Percent-encoded bytes in a host are refused outright: whatever they decode to, it is not a
-        // plain ASCII name (this is where a look-alike with a Cyrillic letter ends up).
+        // plain ASCII name.
         if encoded.contains("%") { return nil }
         var h = encoded.trimmingCharacters(in: .whitespaces)
         while h.hasSuffix(".") { h.removeLast() }
