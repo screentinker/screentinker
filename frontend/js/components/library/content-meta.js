@@ -46,6 +46,27 @@ export function isHeic(c) {
   return HEIC_EXT_RE.test(String(c.filepath || ''));
 }
 
+/*
+ * QA pass 9 fresh9-1: a video in a codec NO screen plays as it is (ProRes and DNxHD from an edit
+ * suite, CineForm, MPEG-1/MPEG-2). The server makes an H.264 copy that every screen plays instead
+ * (server lib/video-variants.js ALWAYS_H264_CODECS, which this list must match), so the item is
+ * marked "Converted for screens" with the reason, like a HEIC photo: until then a browser player
+ * would play its sound over an empty screen. The codec is read at upload (content.video_codec) and
+ * only counts for the file it was read from.
+ */
+export const CONVERTED_CODECS = Object.freeze({ prores: 'ProRes', dnxhd: 'DNxHD', cfhd: 'CineForm', mpeg2video: 'MPEG-2', mpeg1video: 'MPEG-1' });
+export function convertedCodec(c) {
+  if (!c || !c.video_codec || !c.filepath || c.remote_url) return null;
+  const file = String(c.filepath).split('/').pop();
+  if (c.video_codec_file && c.video_codec_file !== file) return null;
+  const k = String(c.video_codec).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(CONVERTED_CODECS, k) ? CONVERTED_CODECS[k] : null;
+}
+export function convertedCodecHint(c) {
+  const name = convertedCodec(c);
+  return name ? t('library.codec.hint', { codec: name }) : '';
+}
+
 /** A file whose bytes this server holds (as opposed to a link, a stream, an input or a hold). */
 export const isStoredFile = (c) => !c.remote_url && !!c.filepath;
 

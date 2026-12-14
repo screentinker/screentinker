@@ -21,7 +21,7 @@ import { isPdf } from '../pdf-pages.js';
 import { esc } from '../../utils.js';
 import { t } from '../../i18n.js';
 import { confirmDialog } from './dialog.js';
-import { isHeic } from './content-meta.js';
+import { isHeic, convertedCodecHint } from './content-meta.js';
 
 const items = [];
 const listeners = new Set();
@@ -99,6 +99,8 @@ async function runOne(it) {
     // Said here, on the file, and the tray stays up until it is dismissed: a toast would be gone
     // before anyone wondered why a screen shows nothing.
     it.warn = [].concat(created || []).some(isHeic) ? t('library.heic.hint') : '';
+    // fresh9-1: a ProRes/MPEG-2/... video plays on screens only as the server's H.264 copy: said on the file too.
+    if (!it.warn) it.warn = [].concat(created || []).map(convertedCodecHint).find(Boolean) || '';
     renderTray();
     for (const fn of listeners) { try { fn({ item: it, created }); } catch (_) { /* a listener must not stop the queue */ } }
   } catch (err) {

@@ -82,6 +82,15 @@ const SLIDE_WEBM_CAPABILITY = 'playback.slide_video_webm';
 const MISSING_CODECS_CAPABILITY = 'playback.missing_video_codecs';
 // The source codecs an H.264 copy is made for (ffprobe's names). Fixed: a player may report only these.
 const H264_SOURCE_CODECS = Object.freeze(['av1', 'vp9', 'hevc']);
+/*
+ * QA pass 9 fresh9-1: codecs NO screen plays (ffprobe's names), so every screen gets the H.264 copy,
+ * whatever it declares. ProRes and DNxHD from an edit suite, CineForm from a GoPro, MPEG-1/MPEG-2
+ * from an AV team: a browser player played the sound over an empty screen, an Android or Tizen
+ * player nothing. The Debian ffmpeg in the image decodes all of them. Never in a player's report
+ * (parseMissingCodecs keeps to H264_SOURCE_CODECS): nobody has to say they lack these.
+ */
+const ALWAYS_H264_CODECS = Object.freeze(['prores', 'dnxhd', 'cfhd', 'mpeg2video', 'mpeg1video']);
+const COPY_SOURCE_CODECS = Object.freeze([...H264_SOURCE_CODECS, ...ALWAYS_H264_CODECS]);
 const extFor = (kind) => (kind === 'webm' ? 'webm' : 'mp4');
 
 // Stream types that are never a file this server holds bytes for.
@@ -132,9 +141,14 @@ function isLocalVideo(row) {
   return mime.startsWith('video/') && !LIVE_MIMES.has(mime);
 }
 
-/** An uploaded video whose codec is one an H.264 copy is made for (av1, vp9, hevc). */
+/** An uploaded video whose codec is one an H.264 copy is made for (av1, vp9, hevc, and the ALWAYS set). */
 function isH264Candidate(row) {
-  return isLocalVideo(row) && H264_SOURCE_CODECS.includes(codecOf(row));
+  return isLocalVideo(row) && COPY_SOURCE_CODECS.includes(codecOf(row));
+}
+
+/** An uploaded video in a codec no screen plays (ALWAYS_H264_CODECS): every screen gets the copy. */
+function needsCopyEverywhere(row) {
+  return isLocalVideo(row) && ALWAYS_H264_CODECS.includes(codecOf(row));
 }
 
 /** Whether this content row can have a copy of `kind`. */
@@ -183,7 +197,9 @@ function missingCodecsFor(device) {
 
 /** True when some screen of this workspace lacks `codec` (for the upload-time queue). */
 function workspaceLacksCodec(workspaceId, codec) {
-  if (!workspaceId || !H264_SOURCE_CODECS.includes(codec)) return false;
+  if (!workspaceId) return false;
+  if (ALWAYS_H264_CODECS.includes(codec)) return true;   // every screen lacks it
+  if (!H264_SOURCE_CODECS.includes(codec)) return false;
   let rows = [];
   try {
     rows = db.prepare(`SELECT h264_copies, missing_video_codecs, capabilities, platform, client_type, android_version
@@ -782,6 +798,8 @@ function describe(content) {
     copies: all.filter((r) => r.kind !== 'webm' && r.kind !== 'h264').map(shape),
     slide_webm: webm ? shape(webm) : null,
     codec: codecOf(content),
+    // fresh9-1: no screen plays this codec as it is, so every screen waits for the H.264 copy.
+    everywhere: needsCopyEverywhere(content),
     h264: h264 ? shape(h264) : null,
   };
 }
@@ -894,7 +912,7 @@ async function probeOne(content) {
   // Only if the row still names the file that was read.
   const r = db.prepare('UPDATE content SET video_codec = ?, video_codec_file = ? WHERE id = ? AND filepath = ?')
     .run(codec || 'unknown', file, content.id, content.filepath);
-  if (r.changes && H264_SOURCE_CODECS.includes(codec)) pushFor(content);
+  if (r.changes && COPY_SOURCE_CODECS.includes(codec)) pushFor(content);
 }
 
 /** True for the file name of an H.264 copy (stv_<id>_h264_<hex>.mp4). */
@@ -912,7 +930,11 @@ function isH264CopyFile(name) {
 function stampH264(items, device, { lazy = true } = {}) {
   if (!Array.isArray(items) || !items.length) return;
   const lacking = missingCodecsFor(device);
-  if (!lacking.size) return;
+  // fresh9-1: a codec no screen plays is swapped on EVERY screen (ALWAYS_H264_CODECS). A screen that
+  // lacks none of the three still reads each video item's codec for that, but never queues a probe
+  // for a row whose codec was not read at upload: that stays the business of screens that lack one.
+  const learn = lacking.size > 0;
+  for (const c of ALWAYS_H264_CODECS) lacking.add(c);
   const tvKind = kindForDevice(device);
   let stmt = null;
   for (const a of items) {
@@ -923,7 +945,7 @@ function stampH264(items, device, { lazy = true } = {}) {
       if (!c || !isLocalVideo(c)) continue;
       if (tvKind && isTallVideo(c)) continue;
       const codec = codecOf(c);
-      if (!codec) { if (lazy) learnCodec(c); continue; }
+      if (!codec) { if (lazy && learn) learnCodec(c); continue; }
       if (!lacking.has(codec) || !isH264Candidate(c)) continue;
       if (lazy && getSettings().enabled) ensure(c, 'h264');
       const r = readyCopy(c, 'h264');
@@ -1032,11 +1054,11 @@ function _resetForTest({ clockFn, cpuFn, encodeFn, ffmpeg = true } = {}) {
 }
 
 module.exports = {
-  KINDS, CAPABILITY, SLIDE_WEBM_CAPABILITY, MISSING_CODECS_CAPABILITY, H264_SOURCE_CODECS, FILE_RE,
+  KINDS, CAPABILITY, SLIDE_WEBM_CAPABILITY, MISSING_CODECS_CAPABILITY, H264_SOURCE_CODECS, ALWAYS_H264_CODECS, COPY_SOURCE_CODECS, FILE_RE,
   kindForOrientation, kindForDevice, isTallVideo, isWebmCandidate, isEligible, wantsSlideWebm, workspaceNeeds,
   ensure, onContentIngested, retry, removeFor, sweepOrphans, variantsForPayload, describe, stampItems,
   stampSlideMedia, slideVideoUrlFor, readyCopy,
-  normalizeCodec, codecOf, isH264Candidate, parseMissingCodecs, missingCodecsFor, workspaceLacksCodec,
+  normalizeCodec, codecOf, isH264Candidate, needsCopyEverywhere, parseMissingCodecs, missingCodecsFor, workspaceLacksCodec,
   stampH264, h264FileForRev, learnCodec, isH264CopyFile,
   getSettings, saveSettings, parseWindow, inWindow, monthKey, withinAllowance, chargeUsage, cpuGate,
   ffmpegArgs, scaleFilter, encodeWithFfmpeg,
