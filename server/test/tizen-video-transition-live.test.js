@@ -247,3 +247,65 @@ test('an image change still wipes on a runtime whose video has no readable pictu
   assert.equal(ctx.player._texturableStageFrame(), img);
   assert.equal(ctx.player._videoWillComposite({ content_id: 'v2', mime_type: 'video/mp4', transition: fade }), true, 'image to video keeps its warm-up');
 });
+
+/*
+ * QA pass 9 (tizen-mute-1): the incoming clip warms MUTED (autoplay), and the plain path then gives
+ * it the item's mute once it plays. The transition path never did: a clip that came in through a
+ * wipe, a held frame, a cut or the watchdog kept its warm-up mute. And a clip still playing from the
+ * live wipe fires no 'play' when it mounts, so app.js's volume listener never set the screen's
+ * volume on it either. Every mount now takes both (PlaylistPlayer._applyClipAudio).
+ */
+function warmAndMount(ctx, item, { duration = 30, path: how = 'wipe' } = {}) {
+  ctx.player.items = [item]; ctx.player.index = 0;
+  if (how !== 'cut') {
+    const out = makeEl(ctx.env, 'img'); out.complete = true; out.naturalWidth = 640; out.naturalHeight = 480;
+    ctx.stage.appendChild(out);
+  }
+  ctx.player.renderVideoBuffered(item, false);
+  const warm = ctx.lastVideo;
+  assert.equal(warm.muted, true, 'the clip warms muted (autoplay)');
+  if (how === 'watchdog') {
+    ctx.runTimers((t) => t.ms === 800);                    // never reached loadeddata in time: hard cut
+    return warm;
+  }
+  Object.assign(warm, { readyState: 4, videoWidth: 640, videoHeight: 480, duration, currentTime: 0.05 });
+  warm.fire('loadeddata');
+  ctx.runTimers((t) => t.ms === 150 || t.ms === 300);     // first frame
+  ctx.runRaf(16); ctx.runRaf(2000);                       // the wipe runs and lands
+  return warm;
+}
+
+test('a clip that comes in through a transition takes the item\'s mute and the screen\'s volume on every path', () => {
+  for (const how of ['wipe', 'held', 'cut', 'watchdog']) {
+    for (const muted of [false, true]) {
+      const ctx = load();
+      ctx.sandbox.__stChimeMediaVolume = () => 0.35;
+      const item = { content_id: 'v1', mime_type: 'video/mp4', sort_order: 0, content_duration: how === 'held' ? 1 : 30, muted, transition: fade };
+      const v = warmAndMount(ctx, item, { duration: how === 'held' ? 1 : 30, path: how });
+      assert.equal(v.parentNode, ctx.stage, `${how}: mounted`);
+      if (how === 'watchdog') { assert.equal(v.muted, true, 'not playing yet: still muted'); v.fire('playing'); }
+      assert.equal(v.muted, muted, `${how}, muted ${muted}: the item's mute`);
+      assert.equal(v.volume, 0.35, `${how}: the screen's volume`);
+    }
+  }
+});
+
+test('the live wipe: the clip is still playing when it lands and is unmuted then, not left muted', () => {
+  const ctx = load();
+  const item = { content_id: 'v1', mime_type: 'video/mp4', sort_order: 0, content_duration: 30, muted: false, transition: fade };
+  let live = 'unset';
+  const real = ctx.player._runGlWipe;
+  ctx.player._runGlWipe = function () { live = arguments[8]; return real.apply(this, arguments); };
+  const v = warmAndMount(ctx, item);
+  assert.equal(live, v, 'the wipe ran with the playing clip');
+  assert.equal(v.paused, false);
+  assert.equal(v.muted, false);
+  assert.equal(v.volume, undefined, 'no media volume set (or the TV took it): the element is left alone');
+});
+
+test('a wall follower stays silent through a transition', () => {
+  const ctx = load();
+  ctx.player.wallFollower = true;
+  const v = warmAndMount(ctx, { content_id: 'v1', mime_type: 'video/mp4', sort_order: 0, content_duration: 30, muted: false, transition: fade });
+  assert.equal(v.muted, true);
+});
