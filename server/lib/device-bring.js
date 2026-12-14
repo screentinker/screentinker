@@ -259,6 +259,23 @@ function itemsFromSnapshot(snapshotText) {
 }
 
 /*
+ * QA pass 7 (friction): the copy is named "<name> (moved)" when the new workspace already has a
+ * playlist of that name, then "(moved 2)" and so on, so the store is not left with two "Store loop"
+ * playlists nobody can tell apart (one of them on an agency token, the other not). A name that is
+ * free there is kept as it is.
+ */
+function movedName(db, workspaceId, name) {
+  const taken = (n) => !!db.prepare('SELECT 1 FROM playlists WHERE workspace_id = ? AND lower(name) = lower(?) LIMIT 1').get(workspaceId, n);
+  const base = String(name == null ? '' : name);
+  if (!taken(base)) return name;
+  for (let i = 1; i < 100; i++) {
+    const n = i === 1 ? `${base} (moved)` : `${base} (moved ${i})`;
+    if (!taken(n)) return n;
+  }
+  return `${base} (moved ${crypto.randomBytes(2).toString('hex')})`;
+}
+
+/*
  * Write the copies (inside the move's transaction). Returns the new ids for the device row plus
  * `fileOps`: filesystem copies to do AFTER the transaction commits (a rolled-back preview must
  * leave no files behind).
@@ -350,7 +367,7 @@ function apply(db, p, toWs, { userId, actorId }) {
     const newId = map.get(pl.id.toLowerCase());
     const smart = !!pl.smart_rules;
     copyRow(db, 'playlists', pl, {
-      id: newId, workspace_id: toWs, user_id: p.crossOrg ? userId : pl.user_id,
+      id: newId, workspace_id: toWs, user_id: p.crossOrg ? userId : pl.user_id, name: movedName(db, toWs, pl.name),
       corporate: 0, published_composable: null, published_composable_of: null,
       smart_rules: smart ? null : pl.smart_rules, published_smart_rules: smart ? null : pl.published_smart_rules,
       published_snapshot: remap(pl.published_snapshot, map), published_structure: smart ? null : remap(pl.published_structure, map),

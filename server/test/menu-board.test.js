@@ -173,3 +173,15 @@ test('the menu editor picks images with the widget image picker', () => {
   const widgets = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../frontend/js/views/widgets.js'), 'utf8');
   assert.match(widgets, /export function openContentPicker\(\{ multiple = false, title, returnItem = false \} = \{\}\) \{\n  return new Promise/);
 });
+
+// QA pass 7 (friction): '$1299.99' had no thousands separator and a French store got '3.50 €'.
+test('QA pass 7: prices follow the menu\'s number format, else the screen\'s language, else en-US', () => {
+  assert.equal(menu.formatPrice('1299.99', menu.normalise({ currency: '$', decimals: 2 })), '$1,299.99', 'thousands separator');
+  const fr = menu.normalise({ currency: '€', currency_after: true, decimals: 2 }, { locale: 'fr' });
+  assert.equal(menu.formatPrice('3.5', fr), '3,50 €', 'a French screen gets a decimal comma');
+  assert.equal(menu.formatPrice('1299.99', fr).replace(/\s/g, ' '), '1 299,99 €');
+  const own = menu.normalise({ currency: '€', currency_after: true, number_locale: 'de-DE' }, { locale: 'fr' });
+  assert.equal(menu.formatPrice('1299.5', own), '1.299,50 €', 'the menu\'s own number format wins over the screen');
+  assert.equal(menu.normalise({ number_locale: 'not a locale!' }).number_locale, 'en-US', 'a bad tag falls back');
+  assert.equal(menu.formatPrice('Market price', fr), 'Market price');
+});

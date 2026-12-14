@@ -301,6 +301,75 @@ function sendDbSnapshot(req, res, dbPath) {
 const EXPORT_FORMAT = 'screentinker-export-v3';
 const V2_FORMATS = new Set(['screentinker-export-v2', 'screentinker-export-v3']);
 
+/*
+ * QA pass 7: what an item's own settings say about when and how it plays travels with it: its play
+ * window (play_from, play_until), on/off (enabled), data-source condition (play_when), weight, mute,
+ * fit, proof-of-play logging, "play every N seconds", play to end, transparent background, and its
+ * daypart blocks. Only the values that differ from the defaults are written, so an item with none
+ * looks as it did before. The import checks each with the playlist editor's own rules.
+ */
+function exportedItemSettings(row) {
+  const out = {};
+  if (row.muted) out.muted = 1;
+  if (row.play_from) out.play_from = row.play_from;
+  if (row.play_until) out.play_until = row.play_until;
+  if (row.enabled === 0) out.enabled = 0;
+  if (row.log_play === 0) out.log_play = 0;
+  if (row.fit_mode) out.fit_mode = row.fit_mode;
+  if (row.play_when) { try { out.play_when = JSON.parse(row.play_when); } catch (_) { /* unreadable: not exported */ } }
+  if (row.weight && Number(row.weight) !== 1) out.weight = Number(row.weight);
+  if (row.repeat_every_sec) out.repeat_every_sec = row.repeat_every_sec;
+  if (row.play_to_end) out.play_to_end = 1;
+  if (row.transparent_bg) out.transparent_bg = 1;
+  try {
+    const blocks = require('./playlists').itemSettingRules.schedulesForItem(row.id);
+    if (blocks.length) out.schedules = blocks;
+  } catch (_) { /* no daypart table on this schema */ }
+  return out;
+}
+
+/*
+ * The same settings from an untrusted file, each checked with the playlist editor's rules (routes/
+ * playlists.js PUT /:id/items/:itemId and its schedules route). A value that fails is dropped (the
+ * item imports with that setting at its default) and counted in stats.item_settings_dropped.
+ * `followSlugs` rewrites a data source slug the import had to rename.
+ */
+function importedItemSettings(pi, { mime, isWidget, isNested, followSlugs, stats }) {
+  const rules = require('./playlists').itemSettingRules;
+  const drop = () => { stats.item_settings_dropped = (stats.item_settings_dropped || 0) + 1; };
+  const out = { muted: pi.muted ? 1 : 0, enabled: pi.enabled === 0 || pi.enabled === false ? 0 : 1, log_play: pi.log_play === 0 || pi.log_play === false ? 0 : 1,
+    play_from: null, play_until: null, fit_mode: null, play_when: null, weight: 1, repeat_every_sec: null, play_to_end: null, transparent_bg: null, blocks: [] };
+  for (const k of ['play_from', 'play_until']) {
+    if (pi[k] == null || pi[k] === '') continue;
+    const v = rules.normalizePlayStamp(pi[k]);
+    if (v === false) drop(); else out[k] = v;
+  }
+  if (out.play_from && out.play_until && out.play_from > out.play_until) { drop(); out.play_from = null; out.play_until = null; }
+  if (pi.fit_mode != null && pi.fit_mode !== '') { const v = rules.normalizeFitMode(pi.fit_mode); if (v === false) drop(); else out.fit_mode = v; }
+  if (pi.play_when != null && pi.play_when !== '') {
+    let when = pi.play_when;
+    if (typeof when === 'object') { try { when = JSON.parse(followSlugs(JSON.stringify(when))); } catch (_) { when = null; } }
+    const v = when == null ? false : rules.parsePlayWhen(when);
+    if (!v) drop(); else out.play_when = JSON.stringify(v);
+  }
+  if (pi.weight != null && pi.weight !== 1) { const v = rules.normalizeWeight(pi.weight); if (v === false) drop(); else out.weight = v; }
+  if (pi.repeat_every_sec != null) {
+    const v = require('../lib/repeat-every').normalizeRepeatEvery(pi.repeat_every_sec);
+    if (v === false || (v && isNested)) drop(); else out.repeat_every_sec = v || null;
+  }
+  if (pi.play_to_end) {
+    const pte = require('../lib/play-to-end');
+    if (pte.appliesTo(mime)) out.play_to_end = pte.normalizePlayToEnd(pi.play_to_end); else drop();
+  }
+  if (pi.transparent_bg) {
+    if (require('../lib/backgrounds').transparentApplies({ widget_id: isWidget ? 'w' : null, mime_type: mime })) out.transparent_bg = 1; else drop();
+  }
+  if (pi.schedules !== undefined) {
+    if (rules.validateBlocks(pi.schedules) || isNested) drop(); else out.blocks = pi.schedules;
+  }
+  return out;
+}
+
 function collectExportData({ userId, workspaceId, byWorkspace = false }) {
   // Re-read with the export's own column list (it needs created_at, which the session
   // resolver doesn't select).
@@ -336,8 +405,12 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
   const playlistIds = playlists.map(p => p.id);
   const playlistPlaceholders = playlistIds.map(() => '?').join(',') || "'__none__'";
   // zone_id (QA fresh-2): which zone of the playlist's layout an item plays in.
-  const playlistItems = playlistIds.length ? db.prepare(`SELECT id, playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec, slot_id FROM playlist_items WHERE playlist_id IN (${playlistPlaceholders})`).all(...playlistIds)
-    .map(({ slot_id, zone_id, ...pi }) => ({ ...pi, ...(zone_id ? { zone_id } : {}), ...(slot_id ? { slot_id } : {}) })) : [];
+  const playlistItems = playlistIds.length ? db.prepare(`SELECT * FROM playlist_items WHERE playlist_id IN (${playlistPlaceholders})`).all(...playlistIds)
+    .map((row) => {
+      const { id, playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec, slot_id } = row;
+      return { id, playlist_id, content_id, widget_id, child_playlist_id, sort_order, duration_sec,
+        ...(zone_id ? { zone_id } : {}), ...(slot_id ? { slot_id } : {}), ...exportedItemSettings(row) };
+    }) : [];
   /*
    * ⚠️ CORPORATE (spec §6.3). A corporate playlist travels with its local slots, so a re-import into
    * the same org's head office keeps the slot ids the stores' content is attached to. What does NOT
@@ -1537,7 +1610,16 @@ async function handleImport(req, res) {
         if (!contentId && !widgetId && !childPlaylistId) continue;
         // QA fresh-2: the item's zone, through the zone map (or a built-in template's own zone).
         const zoneId = importedZoneId(pi.zone_id, idMap);
-        db.prepare('INSERT INTO playlist_items (playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec) VALUES (?, ?, ?, ?, ?, ?, ?)').run(playlistId, contentId, widgetId, childPlaylistId, zoneId, pi.sort_order || 0, pi.duration_sec || 10);
+        // QA pass 7: the item's own settings (play window, on/off, condition, weight, dayparts...), checked.
+        const mime = contentId ? (db.prepare('SELECT mime_type FROM content WHERE id = ?').get(contentId) || {}).mime_type : null;
+        const st = importedItemSettings(pi, { mime, isWidget: !!widgetId, isNested: !!childPlaylistId, followSlugs, stats });
+        const itemRow = db.prepare(`INSERT INTO playlist_items (playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec,
+            muted, play_from, play_until, enabled, log_play, fit_mode, play_when, weight, repeat_every_sec, play_to_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(playlistId, contentId, widgetId, childPlaylistId, zoneId, pi.sort_order || 0, pi.duration_sec || 10,
+            st.muted, st.play_from, st.play_until, st.enabled, st.log_play, st.fit_mode, st.play_when, st.weight, st.repeat_every_sec, st.play_to_end);
+        if (st.transparent_bg) { try { db.prepare('UPDATE playlist_items SET transparent_bg = 1 WHERE id = ?').run(itemRow.lastInsertRowid); } catch (_) { /* older schema */ } }
+        st.blocks.forEach((b, i) => db.prepare('INSERT INTO playlist_item_schedules (id, playlist_item_id, active_days, start_time, end_time, start_date, end_date, sort_order) VALUES (?,?,?,?,?,?,?,?)')
+          .run(uuid.v4(), itemRow.lastInsertRowid, b.days.join(','), b.start, b.end, b.start_date || null, b.end_date || null, i));
       }
       // What each playlist had published, for after the transaction (republishImported below).
       for (const p of (data.playlists || [])) {

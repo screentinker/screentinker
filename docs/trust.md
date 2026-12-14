@@ -239,6 +239,10 @@ sources, slide decks and their translations, alerts and branding. On import:
 - Passwords, tokens and keys of data sources are never in the file (the same rule as below). A
   source that had them is imported with the status "enter the credentials again"; one that never
   had any (a public REST address, authentication "none") is imported ready to sync.
+- Each playlist item keeps its own settings: its play window (from, until), on or off, its
+  data-source or tag condition, weight, mute, fit, proof-of-play logging, "play every N seconds",
+  play to end, transparent background and its daypart blocks. A value a hand-edited file gets wrong
+  is dropped (the item keeps the default) and counted as `item_settings_dropped`.
 - A screen group keeps its default playlist (mapped to the imported copy), its priority, its sync
   and reboot settings and its OS update policy (automatic installs only when a workspace admin
   imports; otherwise "notify"). A sync leader is kept when it is one of the group's imported screens.
