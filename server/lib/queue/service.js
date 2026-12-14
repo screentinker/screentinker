@@ -123,8 +123,9 @@ function current(db, q, nowMs = Date.now()) {
   })();
 }
 
-function create(db, { workspaceId, name, timezone, maxPerDay, userId, nowMs = Date.now() }) {
-  const id = crypto.randomUUID();
+function create(db, { workspaceId, name, timezone, maxPerDay, userId, id: givenId, nowMs = Date.now() }) {
+  // `id` only from an organization restore (lib/queue-curbside-carry.js), which allocated it already.
+  const id = givenId || crypto.randomUUID();
   const tz = resolveTimezone(db, workspaceId, timezone);
   db.prepare(`INSERT INTO queues (id, workspace_id, name, timezone, public_token, staff_token, day, max_per_day, created_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)

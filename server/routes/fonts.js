@@ -72,6 +72,10 @@ router.post('/', upload.single('font'), (req, res) => {
     return res.status(403).json({ error: 'No workspace context. Switch to a workspace before uploading a font.' });
   }
   if (denyReadOnly(req, res)) return;   // a read-only member cannot upload a font
+  // QA pass 9 (verify9-1): an API token revoked (or whose creator lost access) while the font was
+  // arriving is refused like the content uploads. Memory storage, so there is no temp file to remove.
+  const apiTok = require('../middleware/apiToken');
+  if (apiTok.tokenRevokedSince(req)) return res.status(401).json(apiTok.TOKEN_REVOKED_BODY);
   if (!req.file || !req.file.buffer) return res.status(400).json({ error: 'No file received.' });
 
   let info;

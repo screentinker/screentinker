@@ -1439,6 +1439,9 @@ router.put('/:id/replace', replacePreflight, upload.single('file'), async (req, 
   // Re-read after the upload: the row may have changed (or gone) while the bytes were arriving.
   const content = checkContentWrite(req, res);
   if (!content) { discardUploads(req); return; }
+  // QA pass 9 (verify9-1): the token may have been revoked (or its creator removed) while the bytes
+  // were arriving. Refused like every other upload route; the old bytes stay live.
+  if (apiTok.tokenRevokedSince(req)) { discardUploads(req); return res.status(401).json(apiTok.TOKEN_REVOKED_BODY); }
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
 
   /*
@@ -1475,6 +1478,8 @@ router.post('/:id/subtitle', replacePreflight, upload.subtitleUpload.single('sub
     discardUploads(req);
     return;
   }
+  // QA pass 9 (verify9-1): same re-check as the replace route above.
+  if (apiTok.tokenRevokedSince(req)) { discardUploads(req); return res.status(401).json(apiTok.TOKEN_REVOKED_BODY); }
   if (!req.file) return res.status(400).json({ error: 'No subtitle file provided' });
 
   // Remove the previous subtitle file if there was one, unless it is shared (see purgeContentRow).
@@ -1518,6 +1523,8 @@ router.post('/:id/audio-tracks', replacePreflight, upload.audioTrackUpload.field
 ]), (req, res) => {
   const content = checkContentWrite(req, res);
   if (!content) { discardUploads(req); return; }
+  // QA pass 9 (verify9-1): same re-check as the replace route above.
+  if (apiTok.tokenRevokedSince(req)) { discardUploads(req); return res.status(401).json(apiTok.TOKEN_REVOKED_BODY); }
   // A repeated form field arrives as a list: refused like PUT does (QA verify6-3), not stored as "x,y".
   const badText = require('../lib/api-errors').notTextField(req.body, ['lang', 'label']);
   if (badText) { discardUploads(req); return res.status(400).json(require('../lib/api-errors').notTextBody(badText)); }

@@ -8397,6 +8397,8 @@ export default {
   'imp.reconnect.room_calendar': 'Sala "{name}": informe o endereço do calendário de novo.',
   'imp.reconnect.cloud_folder': 'Pasta na nuvem "{name}": reconecte o Microsoft 365 e depois ative-a.',
   'imp.reconnect.trigger': 'Gatilho "{name}": copie o novo endereço dele no sistema que o dispara.',
+  'imp.reconnect.queue': "Fila \"{name}\" (Fila de senhas): ela tem novos links aqui. Imprima o novo código QR e entregue à equipe o novo link da equipe (Fila de senhas).",
+  'imp.reconnect.curbside': "Local de retirada \"{name}\": ele tem novos links aqui. Imprima os novos códigos QR e entregue à equipe o novo link da equipe (Retirada no carro).",
   'imp.reconnect.data_source': 'Fonte de dados "{name}" ({type}): informe as credenciais de novo.',
   'imp.reconnect.passkeys': 'Chaves de acesso: cada pessoa adiciona a sua de novo depois de entrar aqui.',
   'imp.move.title': 'Mudar para outro servidor',

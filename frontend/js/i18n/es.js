@@ -4224,6 +4224,8 @@ export default {
   'imp.reconnect.room_calendar': 'Sala "{name}": vuelve a ingresar la dirección del calendario.',
   'imp.reconnect.cloud_folder': 'Carpeta en la nube "{name}": vuelve a conectar Microsoft 365 y actívala.',
   'imp.reconnect.trigger': 'Disparador "{name}": copia su dirección nueva en el sistema que lo activa.',
+  'imp.reconnect.queue': "Cola \"{name}\" (Atendiendo ahora): aquí tiene enlaces nuevos. Imprime su nuevo código QR y entrega al personal el nuevo enlace de personal (Atendiendo ahora).",
+  'imp.reconnect.curbside': "Punto de recogida \"{name}\": aquí tiene enlaces nuevos. Imprime sus nuevos códigos QR y entrega al personal el nuevo enlace de personal (Recogida en el auto).",
   'imp.reconnect.data_source': 'Fuente de datos "{name}" ({type}): vuelve a ingresar sus credenciales.',
   'imp.reconnect.passkeys': 'Llaves de acceso: cada persona vuelve a agregar la suya después de iniciar sesión aquí.',
   'imp.move.title': 'Mudarse a otro servidor',

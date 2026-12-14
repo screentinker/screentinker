@@ -1540,17 +1540,22 @@ async function handleImport(req, res) {
     };
 
     // QA pass 8 fresh8-2: queues and curbside locations, created again with new links (see the export).
+    // lib/queue-curbside-carry.js does the creating and the widget relink, the same for the
+    // organization restore (QA pass 9 verify9-3).
+    const carry = require('../lib/queue-curbside-carry');
     const clip = (v) => String(v == null ? '' : v).slice(0, 80);
+    // QA pass 9 (verify9-2): ids in the file that were skipped for the importer's access, so a widget
+    // that showed one is not also reported as showing something "not in this file".
+    const skippedQueues = new Map();
+    const skippedLocations = new Map();
     if (Array.isArray(data.queues) && data.queues.length) {
       if (blockedAreas.has('queue')) {
+        for (const q of data.queues) if (q && typeof q.id === 'string') skippedQueues.set(q.id, q.name);
         linkNotes.push(`Not created: ${data.queues.length} "Now serving" queue(s) (${data.queues.slice(0, 5).map((q) => `"${clip(q && q.name)}"`).join(', ')}), because Now serving is view-only or hidden for you. Ask a workspace admin to create them.`);
       } else {
-        const qsvc = require('../lib/queue/service');
-        const { isRealTimezone } = require('../lib/device-timezone');
         for (const q of data.queues) {
           if (!q || typeof q.id !== 'string') continue;
-          const made = qsvc.create(db, { workspaceId, name: q.name, timezone: isRealTimezone(q.timezone) ? q.timezone : undefined, maxPerDay: q.max_per_day, userId });
-          if (q.sound_on === 0 || q.sound_on === false) db.prepare('UPDATE queues SET sound_on = 0 WHERE id = ?').run(made.id);
+          const made = carry.recreateQueue(db, q, { workspaceId, userId });
           queueMap[q.id] = made.id;
           queuesMade.push(made.name);
         }
@@ -1559,18 +1564,12 @@ async function handleImport(req, res) {
     }
     if (Array.isArray(data.curbside_locations) && data.curbside_locations.length) {
       if (blockedAreas.has('curbside')) {
+        for (const l of data.curbside_locations) if (l && typeof l.id === 'string') skippedLocations.set(l.id, l.name);
         linkNotes.push(`Not created: ${data.curbside_locations.length} curbside location(s) (${data.curbside_locations.slice(0, 5).map((l) => `"${clip(l && l.name)}"`).join(', ')}), because Curbside pickup is view-only or hidden for you. Ask a workspace admin to create them.`);
       } else {
-        const csvc = require('../lib/curbside/service');
-        const { isRealTimezone } = require('../lib/device-timezone');
         for (const l of data.curbside_locations) {
           if (!l || typeof l.id !== 'string') continue;
-          const base = { workspaceId, name: l.name, timezone: isRealTimezone(l.timezone) ? l.timezone : undefined, userId };
-          let made;
-          try { made = csvc.create(db, { ...base, spots: Array.isArray(l.spots) && l.spots.length ? l.spots : undefined }); } catch (_) { made = csvc.create(db, base); }   // spots this server refuses: 1..10
-          if (l.texts && typeof l.texts === 'object' && Object.keys(l.texts).length) {
-            try { csvc.update(db, made, { texts: l.texts }); } catch (_) { /* invalid texts: the defaults */ }
-          }
+          const made = carry.recreateLocation(db, l, { workspaceId, userId });
           curbsideMap[l.id] = made.id;
           locationsMade.push(made.name);
         }
@@ -1579,21 +1578,22 @@ async function handleImport(req, res) {
     }
     if (queuesMade.length) linkNotes.push(`${queuesMade.length} "Now serving" queue(s) created again with new links (${queuesMade.slice(0, 5).map((n) => `"${clip(n)}"`).join(', ')}${queuesMade.length > 5 ? ', ...' : ''}): the old QR codes and staff links do not work here. Print each queue's new QR code and hand staff the new staff link (Now serving). Today's numbers start again at 1.`);
     if (locationsMade.length) linkNotes.push(`${locationsMade.length} curbside location(s) created again with new links (${locationsMade.slice(0, 5).map((n) => `"${clip(n)}"`).join(', ')}${locationsMade.length > 5 ? ', ...' : ''}): print the new QR codes and hand staff the new staff link (Curbside pickup).`);
-    // A widget that names a queue or location of the old server that this file does not carry.
+    // A widget is pointed at the queue or location created from the one it showed. One whose queue was
+    // skipped for the importer's access, or that names one this file does not carry, shows nothing:
+    // one note per widget, saying which.
     const relinkWidget = (type, config, name) => {
-      const spec = type === 'queue' ? { key: 'queue_id', map: queueMap, what: '"Now serving" widget', fix: 'create the queue in Now serving, pick it in the widget and print its QR code' }
-        : type === 'curbside' ? { key: 'location_id', map: curbsideMap, what: 'curbside widget', fix: 'create the location in Curbside pickup and pick it in the widget' } : null;
+      const spec = type === 'queue' ? { map: queueMap, skipped: skippedQueues, what: '"Now serving" widget', thing: 'queue', area: 'Now serving', fix: 'create the queue in Now serving, pick it in the widget and print its QR code' }
+        : type === 'curbside' ? { map: curbsideMap, skipped: skippedLocations, what: 'curbside widget', thing: 'location', area: 'Curbside pickup', fix: 'create the location in Curbside pickup and pick it in the widget' } : null;
       if (!spec) return config;
-      let obj;
-      try { obj = JSON.parse(config); } catch (_) { return config; }
-      if (!obj || typeof obj !== 'object' || !obj[spec.key]) return config;
-      const to = spec.map[String(obj[spec.key])];
-      if (to) obj[spec.key] = to;
-      else {
-        delete obj[spec.key];
-        linkNotes.push(`${spec.what} "${clip(name)}" showed a ${type === 'queue' ? 'queue' : 'location'} that is not in this file, so it shows nothing until you ${spec.fix}.`);
+      const out = carry.relinkWidgetConfig(type, config, (id) => spec.map[id]);
+      if (out.dropped) {
+        if (spec.skipped.has(out.dropped)) {
+          linkNotes.push(`${spec.what} "${clip(name)}" shows nothing: its ${spec.thing} "${clip(spec.skipped.get(out.dropped))}" was not created because ${spec.area} is view-only or hidden for you. Once a workspace admin creates it, pick it in the widget.`);
+        } else {
+          linkNotes.push(`${spec.what} "${clip(name)}" showed a ${spec.thing} that is not in this file, so it shows nothing until you ${spec.fix}.`);
+        }
       }
-      return JSON.stringify(obj);
+      return out.config;
     };
 
     // Import widgets

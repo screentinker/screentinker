@@ -6082,6 +6082,8 @@ export default {
   'imp.reconnect.room_calendar': 'Ruimte ‘{name}’: voer het agenda-adres opnieuw in.',
   'imp.reconnect.cloud_folder': 'Cloudmap ‘{name}’: koppel Microsoft 365 opnieuw en zet hem daarna aan.',
   'imp.reconnect.trigger': 'Trigger ‘{name}’: kopieer het nieuwe adres naar het systeem dat hem afvuurt.',
+  'imp.reconnect.queue': "Wachtrij ‘{name}’ (Nu aan de beurt): die heeft hier nieuwe links. Druk de nieuwe QR-code af en geef het personeel de nieuwe personeelslink (Nu aan de beurt).",
+  'imp.reconnect.curbside': "Afhaalpunt ‘{name}’: dat heeft hier nieuwe links. Druk de nieuwe QR-codes af en geef het personeel de nieuwe personeelslink (Afhalen bij de auto).",
   'imp.reconnect.data_source': 'Gegevensbron ‘{name}’ ({type}): voer de inloggegevens opnieuw in.',
   'imp.reconnect.passkeys': 'Toegangssleutels: iedereen voegt de zijne opnieuw toe na het aanmelden hier.',
   'imp.move.title': 'Naar een andere server verhuizen',
