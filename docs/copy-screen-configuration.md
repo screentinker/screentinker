@@ -26,7 +26,7 @@ another workspace, [move it](corporate-playlists.md) there first, then copy or s
 | Part | What it covers |
 |---|---|
 | Name, notes, tags and location | name, notes, tags, location label, latitude and longitude |
-| What it plays | its own playlist, layout and default content (and the scheduler's current pick) |
+| What it plays | its own playlist, layout and default content (and the scheduler's current pick), and its own zone overrides (a group's stay with the group) |
 | Display | orientation, background colour, schedule time zone, native 4K video, viewing distance and screen diagonal |
 | Behaviour | daily reboot time, live video, [preview and Remote control](device-preview.md), guest screen sharing, languages; endpoints on a swap only |
 | Groups | group memberships; on a swap, a sync group's leader role moves with the position |

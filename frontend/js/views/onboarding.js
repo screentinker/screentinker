@@ -97,6 +97,12 @@ function getSteps(addMode = false) {
           <input type="text" id="onboardDeviceName" placeholder="${t('onboarding.step.pair.name_placeholder')}"
             style="max-width:240px;width:100%;padding:10px;background:var(--bg-input);border:1px solid var(--border);border-radius:8px;color:var(--text-primary);font-size:14px;text-align:center">
         </div>
+        <!-- QA pass 7 verify7-4: "Takes the place of", filled with the waiting imported screens (fillReplaces). -->
+        <div id="onboardReplacesWrap" style="display:none;max-width:340px;margin:16px auto 0;text-align:left">
+          <label for="onboardReplaces" style="display:block;font-size:13px;color:var(--text-secondary);margin-bottom:4px">${t('add_display.replaces_label')}</label>
+          <select id="onboardReplaces" class="input" style="width:100%"></select>
+          <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:4px">${t('add_display.replaces_hint')}</span>
+        </div>
         <!--
           #313 — the same escape hatch the dashboard's Add Display dialog offers, because this is
           where a first-time operator actually is. A vMix browser input deletes its whole profile
@@ -221,10 +227,22 @@ function getSteps(addMode = false) {
   return [steps[0], importStep, ...steps.slice(1)];
 }
 
-export function render(container, { mode = 'first' } = {}) {
+export function render(container, { mode = 'first', replaces = null } = {}) {
   // 'add': Simple view's Add screen — the first-run guide for screen two, three... (#/add-screen).
   const addMode = mode === 'add';
+  /*
+   * QA pass 7 verify7-4: imported screens waiting for a player (GET /devices waiting_for_player).
+   * The pairing step offers them under "Takes the place of", as the Advanced Add screen dialog does;
+   * Simple view's "Pair a player" opens the guide with one picked (#/add-screen?replaces=<id>).
+   */
+  let waitingScreens = [];
+  let replacesChoice = typeof replaces === 'string' ? replaces : '';
+  const waitingLoaded = api.getDevices()
+    .then((list) => { waitingScreens = (Array.isArray(list) ? list : []).filter((d) => d && d.waiting_for_player); })
+    .catch(() => { waitingScreens = []; });
   let currentStep = 0;
+  // "Pair a player" on a waiting screen opens the guide on its pairing step: the player is running.
+  if (addMode && replacesChoice) currentStep = Math.max(0, getSteps(true).findIndex((st) => st.action === 'pair'));
   /*
    * Work that finishes later (an upload or "Use sample", a stock photo, "Show the same as another
    * screen") advances the guide only if it is still on the step it started from. Each of them used to
@@ -404,7 +422,28 @@ export function render(container, { mode = 'first' } = {}) {
         if (intro) intro.textContent = noStorage ? t('add_display.intro_no_storage') : t('onboarding.step.pair.intro');
         if (nextBtn) nextBtn.textContent = noStorage ? t('add_display.create_btn') : t('onboarding.pair_display');
       };
-      box?.addEventListener('change', sync);
+      const replacesWrap = document.getElementById('onboardReplacesWrap');
+      const replacesSel = document.getElementById('onboardReplaces');
+      // Options are built as elements, so a screen's name is text.
+      const fillReplaces = () => {
+        if (!replacesSel || !replacesWrap) return;
+        replacesSel.textContent = '';
+        const none = document.createElement('option');
+        none.value = '';
+        none.textContent = t('add_display.replaces_none');
+        replacesSel.appendChild(none);
+        for (const d of waitingScreens) {
+          const o = document.createElement('option');
+          o.value = d.id;
+          o.textContent = d.name || d.id;
+          replacesSel.appendChild(o);
+        }
+        replacesSel.value = waitingScreens.some((d) => d.id === replacesChoice) ? replacesChoice : '';
+        replacesWrap.style.display = waitingScreens.length && !box?.checked && !browserPlayerKey ? '' : 'none';
+      };
+      replacesSel?.addEventListener('change', () => { replacesChoice = replacesSel.value; });
+      waitingLoaded.then(() => { if (document.contains(replacesSel)) fillReplaces(); });
+      box?.addEventListener('change', () => { sync(); fillReplaces(); });
       sync();
 
       // A refusal ("No device found with that pairing code") answers the code that was sent, not
@@ -596,7 +635,10 @@ export function render(container, { mode = 'first' } = {}) {
       let data;
       try {
         if (status) status.textContent = t('onboarding.toast.pairing');
-        data = await api.pairDevice(code, name || undefined);
+        const rep = document.getElementById('onboardReplacesWrap')?.style.display !== 'none'
+          ? (document.getElementById('onboardReplaces')?.value || '') : '';
+        data = await api.pairDevice(code, name || undefined, rep ? { replaces_device_id: rep } : undefined);
+        if (rep) { waitingScreens = waitingScreens.filter((d) => d.id !== rep); replacesChoice = ''; }
       } catch (err) {
         // A plan limit is answered by the upgrade prompt (plan-nudges.js); the step does not repeat it.
         if (err.planPromptShown) { if (status) status.textContent = ''; return; }
@@ -605,7 +647,7 @@ export function render(container, { mode = 'first' } = {}) {
         return;
       }
       pairedDeviceId = data.id;
-      showToast(t('onboarding.toast.paired'), 'success');
+      showToast(t(data && data.replaced_device_id ? 'dashboard.toast.display_replaced' : 'onboarding.toast.paired'), 'success');
       advanceFrom(from);
       return;
     }

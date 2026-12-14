@@ -141,6 +141,9 @@ function dataSourceNeedsSecret(row) {
   let type = null;
   try { type = require('../data-sources/builtin-types').getBuiltinType(row.type); } catch (_) { type = null; }
   if (!type) return { needs: true, fields: [] };   // a plugin type: its secret fields are unknown here
+  // verify7-6: the export blanked a key or token carried in the source's address ("?api_key=").
+  const inUrl = require('../mesh/replication').blankedUrlSecrets(cfg);
+  if (inUrl.length) return { needs: true, fields: inUrl };
   const fields = (type.fields || []).filter((f) => f.type === 'password').map((f) => f.name);
   if (!fields.length) return { needs: false, fields: [] };
   if (row.type === 'rest' && (!cfg.auth_type || cfg.auth_type === 'none')) return { needs: false, fields: [] };
