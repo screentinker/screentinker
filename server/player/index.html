@@ -9021,7 +9021,10 @@
           if (res.blob) revokeBlobOnEmptied(v, res.url);
           // security-ok(url-sink): resolveVideoSrc gives mediaUrl(it) or a blob: of its cached copy, the same source playVideo sets
           v.src = res.url;
-          v.load();
+          // #1240: no v.load() here. Setting src already starts the load, and a second load() on an
+          // element that has a source fires 'emptied', which revokeBlobOnEmptied answers by revoking
+          // the blob: URL the element is about to read. Every cached clip warmed this way then failed
+          // (ERR_FILE_NOT_FOUND, "Format error") and was skipped at the boundary.
           document.body.appendChild(v);
           warm.el = v; warm.url = res.url; warm.blob = res.blob;
         } catch (e) {
@@ -9037,12 +9040,15 @@
       if (!w || !w.el) return;
       try { w.el.pause(); w.el.removeAttribute('src'); w.el.load(); w.el.remove(); } catch (e) {}
     }
-    // The warmed element for this clip, taken out of the page (it mounts like a fresh one), or null.
+    // The warmed element for this clip, or null. #1240: it stays where it is, hidden in the page,
+    // until renderVideoBuffered mounts it (appendChild moves it) or abandons it (and removes it).
+    // Taking it out of the page here paused it: a media element removed from its document is paused
+    // by the browser, so its warm-play never ran, the hold waited out its timers, and the wipe showed
+    // its first frame standing still.
     function takeVideoWarm(key) {
       const w = videoWarm;
       if (!w || !w.el || w.key !== key) { releaseVideoWarm(); return null; }
       videoWarm = null;
-      try { w.el.remove(); } catch (e) {}
       return w;
     }
     // Plain hard-cut mount: tear down the outgoing frame, show the incoming image, arm the dwell.
@@ -9167,10 +9173,19 @@
       if (!src || src.nodeName !== 'CANVAS') return;
       try { src.width = 1; src.height = 1; } catch (e) {}
     }
-    function fitToCanvas(src, w, h) {
+    // #1240: the wipe canvas is opaque (alpha:false), so whatever a frame leaves uncovered (the
+    // letterbox of a contain fit, the clear parts of a PNG) used to come out BLACK for the length of
+    // the wipe, while the stage shows the screen's background colour (#325) there before and after.
+    // The frame is now drawn over that colour. `into`: a canvas to draw into again (the live frame of
+    // a clip coming in), instead of a new one per call.
+    function fitToCanvas(src, w, h, backdrop, into) {
       const cap = vegaWipeSize(w, h);
-      const c = document.createElement('canvas'); c.width = cap.w; c.height = cap.h;
+      const c = into || document.createElement('canvas');
+      if (c.width !== cap.w) c.width = cap.w;
+      if (c.height !== cap.h) c.height = cap.h;
       const cx = c.getContext('2d');
+      if (backdrop) { cx.fillStyle = backdrop; cx.fillRect(0, 0, cap.w, cap.h); }
+      else if (into) cx.clearRect(0, 0, cap.w, cap.h);
       const iw = src.naturalWidth || src.videoWidth || src.width;
       const ih = src.naturalHeight || src.videoHeight || src.height;
       // Frame the wipe the way the element itself is framed (#769: fill / cover, not only contain),
@@ -9180,6 +9195,19 @@
       const s = fit === 'cover' ? Math.max(cap.w / iw, cap.h / ih) : Math.min(cap.w / iw, cap.h / ih);
       cx.drawImage(src, (cap.w - iw * s) / 2, (cap.h - ih * s) / 2, iw * s, ih * s);
       return c;
+    }
+    // The colour the stage shows behind content that does not fill it: #playerContainer's, else the
+    // body's (both set from background_color), else the stylesheet's black. Read when a wipe starts.
+    function wipeBackdrop() {
+      try {
+        const els = [document.getElementById('playerContainer'), document.body];
+        for (let i = 0; i < els.length; i++) {
+          if (!els[i]) continue;
+          const b = getComputedStyle(els[i]).backgroundColor;
+          if (b && b !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(b)) return b;
+        }
+      } catch (e) {}
+      return '#000';
     }
     // ONE persistent WebGL renderer, reused for EVERY transition. The canvas is attached to <body> ONCE
     // and only SHOWN/HIDDEN per wipe — NEVER detached. Detaching a canvas can drop its WebGL context in
@@ -9209,7 +9237,13 @@
     // path arms its dwell there for overlap timing; video advances on 'ended' instead). Any setup
     // failure / hidden tab / missing runtime calls hardCut() — never a blank frame. dwellMs bounds the
     // wipe so it can't outlast an image's on-screen time.
-    function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut) {
+    //
+    // live (#1240): the incoming <video>, PLAYING. Its current frame replaces the `to` texture on
+    // every wipe frame, so the clip coming in moves through the wipe instead of standing still on
+    // its first frame for the whole duration and only then starting (which read as "the player
+    // pauses between videos"). A frame that takes too long to copy (a weak GPU) pauses the clip
+    // where it is and the wipe goes on from that frame, which is the old behaviour from there on.
+    function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut, live) {
       const effect = t.effects[Math.floor(Math.random() * t.effects.length)]; // several effects -> pick one for variety
       const src = effect && shaderSource(effect.shader);
       if (!src) { hardCut(); return; }
@@ -9222,14 +9256,31 @@
       if (!geo) { hardCut(); return; }                  // no stage box to draw in -> hard cut
       const w = geo.w, h = geo.h;
       const cap = vegaWipeSize(w, h);
-      let raf = 0, startTs = 0, done = false, deadline = 0;
+      const backdrop = (typeof wipeBackdrop === 'function') ? wipeBackdrop() : null;
+      let raf = 0, startTs = 0, done = false, deadline = 0, liveCanvas = null;
+      const stopLive = () => {
+        if (!live) return;
+        try { live.pause(); } catch (e) {}              // hold the clip on the frame the wipe shows
+        live = null;
+      };
+      const refreshLive = () => {
+        if (!live || live.readyState < 2 || !live.videoWidth) return;
+        const t0 = Date.now();
+        try {
+          liveCanvas = fitToCanvas(live, w, h, backdrop, liveCanvas);
+          renderer.setTo(liveCanvas);
+        } catch (e) { stopLive(); return; }
+        if (Date.now() - t0 > 30) stopLive();           // too slow here: the rest of the wipe holds this frame
+      };
       const finish = () => { // end the wipe; mount the incoming element, KEEP the renderer/context alive
         if (done) return; done = true;
         if (raf) cancelAnimationFrame(raf);
         if (deadline) clearTimeout(deadline);
         if (glTxAbort === finish) glTxAbort = null;
+        live = null;
         mount();                                        // insert incoming + own its teardown/dwell/play
         canvas.style.display = 'none';                  // HIDE after the incoming frame is mounted (no flash); NEVER detach
+        releaseWipeBitmap(liveCanvas);
         // The textures and the framebuffer outlive the wipe. On Vega that is CMA the decoder
         // needs back. A 1×1 upload replaces the storage; the next wipe resizes and re-uploads.
         // typeof onVega: a missing predicate means "not Vega".
@@ -9250,8 +9301,8 @@
         canvas.style.transform = geo.transform;         // turned exactly as the stage is (portrait), 'none' otherwise
         canvas.style.transformOrigin = geo.transformOrigin;
         renderer.resize(cap.w, cap.h);                  // backing store only. CSS stays the stage box (portrait transform)
-        fromTex = fitToCanvas(fromFrame, geo.w, geo.h);
-        toCanvas = fitToCanvas(toTex, geo.w, geo.h);
+        fromTex = fitToCanvas(fromFrame, geo.w, geo.h, backdrop);
+        toCanvas = fitToCanvas(toTex, geo.w, geo.h, backdrop);
         renderer.setFrom(fromTex);
         renderer.setTo(toCanvas);
         renderer.setShader(src);                        // throws on a bad shader
@@ -9276,6 +9327,7 @@
         if (renderer.lost) return finish();
         if (!startTs) startTs = ts;
         const p = Math.min(1, (ts - startTs) / durMs);
+        refreshLive();
         if (!renderer.render(p, effect.params)) return finish();
         if (p >= 1) return finish();
         raf = requestAnimationFrame(frame);
@@ -9589,7 +9641,8 @@
       const mySeq = renderSeq;
       pendingVideoSeq = mySeq;                        // a warm-up is pending (see the media-health check)
       const stale = () => renderSeq !== mySeq;        // a newer dispatch or teardown superseded this one
-      const abandon = () => { try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {} };
+      // A warmed clip still waits hidden in the page (takeVideoWarm): an abandoned one leaves it.
+      const abandon = () => { try { video.pause(); video.removeAttribute('src'); video.load(); if (warmed && video.parentNode) video.parentNode.removeChild(video); } catch (e) {} };
       // The outgoing element's handlers belong to the item being left: a natural 'ended' inside the
       // warm-up window would nextItem() PAST the incoming clip (the legacy branch nulled these
       // synchronously at teardown). When no wipe needs its frame, pause it too — a single-decoder
@@ -9614,7 +9667,11 @@
       video.loop = (playlist.length === 1);             // single-item playlist holds by looping
       // #336: transparent, not #000 — with object-fit:contain the element paints its own letterbox,
       // and an opaque black here sat on top of the device background colour (#325) for every video.
-      video.style.cssText = `width:100%;height:100%;object-fit:${soloFit(item)};background:transparent`;
+      const mountCss = `width:100%;height:100%;object-fit:${soloFit(item)};background:transparent`;
+      // A warmed clip is still in the page (takeVideoWarm): it stays out of sight until mountVideo.
+      video.style.cssText = (warmed && video.parentNode)
+        ? `position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;object-fit:${soloFit(item)}`
+        : mountCss;
       let done = false, watchdog = null;
       // Full teardown + append + resume. The incoming <video> is detached until now, so teardown's
       // container-wide video cleanup can't touch it; we claim currentVideoEl only AFTER teardown (which
@@ -9628,8 +9685,9 @@
         // plane while the screen is "off". pause() on an already-paused element is a no-op.
         try { video.pause(); } catch (e) {}
         const c = document.getElementById('playerContainer');
-        teardownCurrentMedia();                         // drop the outgoing frame (new video still detached)
+        teardownCurrentMedia();                         // drop the outgoing frame (new video still detached, or hidden in <body> when warmed)
         c.style.display = 'block';
+        video.style.cssText = mountCss;
         c.appendChild(video);
         currentVideoEl = video;
         // A wall/group role flip mid-warm-up must not mount unmuted + self-advancing: re-read the
@@ -9662,10 +9720,17 @@
           } catch (e) { to = null; }                    // snapshot tainted/threw -> hard cut below
         }
         if (from && to) {
-          try { video.pause(); } catch (e) {}           // hold at the snapshot frame; mountVideo resumes from here
+          // #1240: the clip keeps playing (muted) through the wipe, which draws its current frame
+          // each time (runGlWipe `live`), so it does not stand still on its first frame for the
+          // whole wipe. Not for a clip that would end before the wipe does (its 'ended' is not
+          // wired until mountVideo): that one is held on its first frame, as before.
+          const left = (video.duration || 0) - (video.currentTime || 0);
+          const keepPlaying = !isFinite(video.duration) || left > (t.durationMs + 500) / 1000;
+          if (!keepPlaying) { try { video.pause(); } catch (e) {} }   // hold at the snapshot frame; mountVideo resumes from here
           runGlWipe(from, to, t, t.durationMs + 200,    // video has no image-dwell; bound only keeps the full duration
             () => {},                                    // onStart: video advance is driven by 'ended', not a dwell timer
-            mountVideo, mountVideo);                      // mount AND hardCut both mount+resume the real video
+            mountVideo, mountVideo,                      // mount AND hardCut both mount+resume the real video
+            keepPlaying ? video : null);
         } else {
           mountVideo();                                  // no transition / un-texturable / no runtime -> hard cut
         }

@@ -31,7 +31,7 @@ function extract(name) {
 function harness({ mode = null, items, wall = null, group = null, vega = false, native = false } = {}) {
   const calls = { commits: 0, images: [], appended: [], released: 0 };
   const el = () => {
-    const v = { style: {}, src: '', load() {}, pause() {}, removeAttribute(k) { if (k === 'src') { v.src = ''; calls.released++; } }, remove() { v.removed = true; } };
+    const v = { style: {}, src: '', loads: 0, load() { v.loads++; }, pause() {}, removeAttribute(k) { if (k === 'src') { v.src = ''; calls.released++; } }, remove() { v.removed = true; } };
     return v;
   };
   const env = {
@@ -108,9 +108,14 @@ test('\'all\' warms the next clip in a hidden element, and the boundary takes ex
   assert.match(v.style.cssText, /opacity:0/);
   api.preloadNextImage(); await tick();
   assert.equal(calls.appended.length, 1, 'the same next clip is not warmed twice');
+  // #1240: setting src starts the load. A second load() fires 'emptied', which revoked the blob:
+  // URL of a cached clip (revokeBlobOnEmptied) before the element read it: every warmed clip failed.
+  assert.equal(v.loads, 0, 'no load() after the src: it would revoke the blob the clip reads');
   const taken = api.takeVideoWarm('vid:v');
   assert.equal(taken.el, v);
-  assert.equal(v.removed, true, 'taken out of the page; it mounts like a fresh element');
+  // #1240: a media element taken out of its document is paused by the browser, so the warm-play
+  // never ran. It stays hidden in the page until the boundary mounts (moves) or abandons it.
+  assert.notEqual(v.removed, true, 'still in the page: removing it would pause it');
   assert.equal(api.warm(), null);
   assert.equal(calls.released, 0, 'its src is kept: no reload at the boundary');
 });
