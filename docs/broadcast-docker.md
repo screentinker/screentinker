@@ -26,11 +26,11 @@ Broadcast is available on self-hosted servers (`SELF_HOSTED=true`), which every 
 
 ## 1. Build it
 
-Make a directory next to your compose file, for example `builds/3.2.1-av/`, with this `Dockerfile`:
+Make a directory next to your compose file, for example `builds/3.3.2-av/`, with this `Dockerfile`:
 
 ```dockerfile
 # The ScreenTinker release image plus Chromium, Xvfb and PulseAudio for Broadcast stream out.
-ARG VERSION=3.2.1
+ARG VERSION=3.3.2
 FROM ghcr.io/screentinker/screentinker:${VERSION}
 RUN apt-get update \
  && apt-get install -y --no-install-recommends chromium fonts-liberation pulseaudio pulseaudio-utils xvfb \
@@ -45,19 +45,19 @@ Build and tag it with the release version and an `-av` suffix, so it never gets 
 published image:
 
 ```bash
-docker pull ghcr.io/screentinker/screentinker:3.2.1
-docker build --build-arg VERSION=3.2.1 -t screentinker:3.2.1-av builds/3.2.1-av
+docker pull ghcr.io/screentinker/screentinker:3.3.2
+docker build --build-arg VERSION=3.3.2 -t screentinker:3.3.2-av builds/3.3.2-av
 ```
 
 Check it before you switch to it:
 
 ```bash
-docker run --rm --entrypoint sh screentinker:3.2.1-av -c \
+docker run --rm --entrypoint sh screentinker:3.3.2-av -c \
   'cat /app/VERSION; chromium --version; pulseaudio --version; id st-render; ffmpeg -hide_banner -devices | grep x11grab'
 ```
 
 You should see the version, a Chromium version, `pulseaudio 16.x`, the `st-render` user and an
-`x11grab` line. The -av image is about 0.7 GB larger than the release (3.2.1: 1.38 GB, 2.05 GB with
+`x11grab` line. The -av image is about 0.7 GB larger than the release (3.3.2: 1.39 GB, 2.07 GB with
 the additions).
 
 ## 2. Switch to it
@@ -67,8 +67,8 @@ from the directory with your compose file; `screentinker` is the service name in
 `docker-compose.example.yml`.)
 
 ```bash
-cp -a docker-compose.yml docker-compose.yml.bak-pre-3.2.1
-docker compose exec screentinker node -e 'new (require("better-sqlite3"))("/data/db/remote_display.db",{readonly:true}).exec("VACUUM INTO \x27/data/db/pre-3.2.1.db\x27")'
+cp -a docker-compose.yml docker-compose.yml.bak-pre-3.3.2
+docker compose exec screentinker node -e 'new (require("better-sqlite3"))("/data/db/remote_display.db",{readonly:true}).exec("VACUUM INTO \x27/data/db/pre-3.3.2.db\x27")'
 ```
 
 Then point the service at the new image. Keep `init: true` (it is in `docker-compose.example.yml`):
@@ -77,7 +77,7 @@ each stream's renderer leaves a few processes behind when it stops, and the init
 ```yaml
 services:
   screentinker:
-    image: screentinker:3.2.1-av      # was ghcr.io/screentinker/screentinker:3.2.1
+    image: screentinker:3.3.2-av      # was ghcr.io/screentinker/screentinker:3.3.2
     init: true
     environment:
       SELF_HOSTED: "true"
@@ -86,7 +86,7 @@ services:
 ```bash
 docker compose up -d --force-recreate screentinker
 docker compose ps screentinker                                # wait for "(healthy)"
-curl -s localhost:3001/api/status                             # "version":"3.2.1"
+curl -s localhost:3001/api/status                             # "version":"3.3.2"
 ```
 
 In the dashboard, **Broadcast → Stream out** now offers outputs instead of the "needs a Chromium
@@ -104,6 +104,45 @@ image: it only knows how to move between published release images. Upgrade -av i
 with the steps above.
 
 To roll back, restore the compose backup and the database copy, then `docker compose up -d`.
+
+## 4. Disk space
+
+Every -av image is about 2 GB, and each upgrade builds a new one, so old ones pile up. After an
+upgrade has run for a while, keep the image you are running and one to roll back to, and remove the
+rest. Check what is in use first: `docker image rm` refuses an image a container still uses.
+
+```bash
+docker ps --format '{{.Names}} {{.Image}}'          # what is running
+docker images 'screentinker'                        # the -av images you built
+docker image rm screentinker:3.3.0-av               # an old one you no longer need
+docker builder prune -f                             # build cache; it is rebuilt on the next build
+```
+
+The database copies you take before each switch (`/data/db/pre-<version>.db`) are about the size of
+your database each. Keep the ones from recent releases and delete older ones the same way.
+
+## 5. A build of your own (not a release)
+
+To try a change before it is released, build the plain image from a source checkout first, then the
+-av layer on top of it. The Dockerfile above only changes its `FROM` line:
+
+```bash
+git -C screentinker rev-parse --short HEAD                     # e.g. 54ee0ed4
+docker build -t screentinker:main-54ee0ed4 screentinker         # the plain image, from the checkout
+```
+
+```dockerfile
+FROM screentinker:main-54ee0ed4
+# ...the same RUN and ENV lines as above
+```
+
+```bash
+docker build -t screentinker:main-54ee0ed4-av builds/main-54ee0ed4-av
+```
+
+Name both after the commit so you can always tell what is running, back up and switch as in step 2,
+and go back to a release image the same way. A source build is for testing: the instance updater
+does not know it, and its migrations may not match the next release's, so keep the database copy.
 
 ## Notes
 
