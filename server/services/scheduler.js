@@ -8,15 +8,38 @@ const { makeClock } = require('../lib/local-clock');
 
 let io = null;
 
-function startScheduler(socketIo) {
+/*
+ * QA pass 9 fresh9-3: the tick runs on the wall-clock minute, not every 60 s from boot. Schedules
+ * are minute stamps, so a boundary is acted on at the next tick; counted from the server's start
+ * second, an override set for 23:00 started at 23:00:45 when the server had booted at :45 past a
+ * minute (and ended late by as much). Each tick now arms the next one for just after the coming
+ * :00 (TICK_OFFSET_MS past it, so the minute has turned on every clock involved), re-aligned every
+ * time, so a slow tick or a drifting timer never accumulates. Overrides start and end within about
+ * a second of their minute.
+ */
+const TICK_OFFSET_MS = 500;
+function msToNextTick(nowMs) {
+  const into = ((Number(nowMs) % 60000) + 60000) % 60000;
+  let ms = 60000 - into + TICK_OFFSET_MS;
+  // Woken just before the offset (a timer fired a little early): the same minute's tick is still due.
+  if (into < TICK_OFFSET_MS) ms = TICK_OFFSET_MS - into;
+  return ms;
+}
+
+// timers: a TEST SEAM ({ now, setTimeout }); the live server passes nothing.
+function startScheduler(socketIo, timers = {}) {
   io = socketIo;
-  // Check schedules every 60 seconds
+  const now = timers.now || Date.now;
+  const later = timers.setTimeout || setTimeout;
   // Backstop only: evaluateSchedules already contains a failure to the one screen it came from.
   // The server exits on an uncaught exception by design, and this timer must never be the cause.
-  setInterval(() => {
+  const tick = () => {
     try { evaluateSchedules(); }
     catch (e) { console.error('[scheduler] tick failed, will run again in a minute:', (e && e.stack) || e); }
-  }, 60000);
+    arm();
+  };
+  const arm = () => { later(tick, msToNextTick(now())); };
+  arm();
   console.log('Scheduler service started');
 }
 
@@ -24,7 +47,7 @@ function startScheduler(socketIo) {
 // scheduled_layout_id, so it survives a restart and reverts by being cleared. The Map that used to
 // live here was the reason a restart mid-schedule stranded a device permanently.
 
-// ioOverride lets a test drive one evaluation without startScheduler's 60s setInterval, which keeps
+// ioOverride lets a test drive one evaluation without startScheduler's minute timer, which keeps
 // the process alive and turns the test run into a hang rather than a failure.
 function evaluateSchedules(ioOverride, nowOverride, { skipReboots = false, deviceId = null, deviceIds = null, noPush = false, refreshOfflinePlan = false } = {}) {
   const deviceNs = (ioOverride || io)?.of('/device');
@@ -426,7 +449,7 @@ function pushPlaylistToDevice(deviceId, deviceNs) {
 // evaluateSchedules is exported for tests: it is the whole of the scheduler's effect on what a
 // screen plays, and the columns it writes are the difference between a revertible override and the
 // permanent stranding the in-memory Map used to cause. Untested, that distinction is a comment.
-module.exports = { startScheduler, pushPlaylistToDevice, rebootDue, evaluateSchedules, maybeOsUpdateDevice };
+module.exports = { startScheduler, msToNextTick, pushPlaylistToDevice, rebootDue, evaluateSchedules, maybeOsUpdateDevice };
 // Exported for testing: whether a schedule is live right now is the single decision this service
 // exists to make, and it should be checkable without a ticking timer.
 module.exports.isScheduleActiveNow = isScheduleActiveNow;
