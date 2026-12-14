@@ -4922,9 +4922,9 @@ paths:
       responses:
         '401':
           description: >-
-            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
-            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
-            finalize). Nothing was saved, and a resumable session is discarded.
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived, for each chunk and at finalize). Nothing was saved, and a resumable session is discarded.
           content:
             application/json:
               schema:
@@ -6493,9 +6493,9 @@ paths:
       responses:
         '401':
           description: >-
-            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
-            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
-            finalize). Nothing was saved, and a resumable session is discarded.
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived, for each chunk and at finalize). Nothing was saved, and a resumable session is discarded.
           content:
             application/json:
               schema:
@@ -8291,9 +8291,9 @@ paths:
       responses:
         '401':
           description: >-
-            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
-            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
-            finalize). Nothing was saved, and a resumable session is discarded.
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived, for each chunk and at finalize). Nothing was saved, and a resumable session is discarded.
           content:
             application/json:
               schema:
@@ -8411,9 +8411,9 @@ paths:
       responses:
         '401':
           description: >-
-            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
-            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
-            finalize). Nothing was saved, and a resumable session is discarded.
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived, for each chunk and at finalize). Nothing was saved, and a resumable session is discarded.
           content:
             application/json:
               schema:
