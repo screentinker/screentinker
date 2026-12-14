@@ -1,0 +1,177 @@
+# XcodeGen spec for ScreenTinker Manager on iPhone and iPad (the iOS twin of android-admin/).
+# The repository keeps this text file, never a generated .xcodeproj:
+#   brew install xcodegen && cd ios-manager && xcodegen generate      (docs/ios-manager.md)
+#
+# Three targets share the Shared/ sources (each compiles its own copy, so nothing is embedded twice):
+#   Manager            the app: the server's Simple view in a WKWebView, saved servers, sign-in
+#   ManagerShare       Share Extension: photos and videos from Photos/Files to the library
+#   ManagerBroadcast   Broadcast Upload Extension: "Share my screen" (ReplayKit + WebRTC)
+# They meet in the App Group (group.com.screentinker.manager) and a shared Keychain group.
+name: ScreenTinkerManager
+options:
+  bundleIdPrefix: com.screentinker
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+packages:
+  # Google's libwebrtc (BSD-3-Clause), prebuilt as an XCFramework. The broadcast extension only.
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 159.0.0
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    # Signing is the distributor's, not the repository's: set DEVELOPMENT_TEAM (or sign in Xcode).
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Manager:
+    type: application
+    platform: iOS
+    sources:
+      - path: Manager
+      - path: Shared
+    dependencies:
+      - target: ManagerShare
+      - target: ManagerBroadcast
+    entitlements:
+      path: Manager/Manager.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.screentinker.manager]
+        keychain-access-groups: [$(AppIdentifierPrefix)com.screentinker.manager.shared]
+    info:
+      path: Manager/Info.plist
+      properties:
+        CFBundleDisplayName: ScreenTinker Manager
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # screentinker://share?server=…&code=…  the /share page's "use the app" link (ShareLink).
+        # The single sign-on return (screentinker-manager://sso) is caught by ASWebAuthenticationSession
+        # itself, so that scheme is deliberately NOT registered here.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.screentinker.manager.share-link
+            CFBundleURLSchemes: [screentinker]
+        # A self-hosted server is often plain http on the LAN. Web content and the app's own requests
+        # to it (server check, sign-in exchange, uploads) both need that.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: ScreenTinker Manager connects to your ScreenTinker server on the local network.
+        NSCameraUsageDescription: Take a photo or video to show on your screens, or scan the code on a meeting-room screen.
+        NSMicrophoneUsageDescription: Record sound with a video you take for your screens.
+        NSPhotoLibraryAddUsageDescription: Save pictures from your ScreenTinker library to Photos.
+        ITSAppUsesNonExemptEncryption: false
+        # The shared Keychain group the extensions read the session from (SessionVault).
+        STKeychainGroup: $(AppIdentifierPrefix)com.screentinker.manager.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.screentinker.manager
+        INFOPLIST_FILE: Manager/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Manager/Manager.entitlements
+
+  ManagerShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+      - path: Shared
+    entitlements:
+      path: ShareExtension/ManagerShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.screentinker.manager]
+        keychain-access-groups: [$(AppIdentifierPrefix)com.screentinker.manager.shared]
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Show on a screen
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        STKeychainGroup: $(AppIdentifierPrefix)com.screentinker.manager.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Up to 50 photos and videos, the Android app's MAX_FILES. Nothing else.
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 50
+              NSExtensionActivationSupportsMovieWithMaxCount: 50
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.screentinker.manager.share
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ManagerShare.entitlements
+
+  ManagerBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: BroadcastExtension
+      - path: Shared
+    dependencies:
+      - package: WebRTC
+    entitlements:
+      path: BroadcastExtension/ManagerBroadcast.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.screentinker.manager]
+        keychain-access-groups: [$(AppIdentifierPrefix)com.screentinker.manager.shared]
+    info:
+      path: BroadcastExtension/Info.plist
+      properties:
+        CFBundleDisplayName: ScreenTinker
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        STKeychainGroup: $(AppIdentifierPrefix)com.screentinker.manager.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.screentinker.manager.broadcast
+        INFOPLIST_FILE: BroadcastExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: BroadcastExtension/ManagerBroadcast.entitlements
+
+  ManagerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ManagerTests
+    dependencies:
+      - target: Manager
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        PRODUCT_BUNDLE_IDENTIFIER: com.screentinker.manager.tests
+schemes:
+  ScreenTinkerManager:
+    build:
+      targets:
+        Manager: all
+        ManagerTests: [test]
+    test:
+      targets:
+        - ManagerTests

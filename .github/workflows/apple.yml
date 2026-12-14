@@ -10,6 +10,8 @@ on:
     paths:
       - 'native/**'
       - 'ios/**'
+      - 'ios-manager/**'
+      - 'android-admin/app/src/main/res/values*/strings.xml'
       - 'shared/Transitions/**'
       - '.github/workflows/apple.yml'
   push:
@@ -17,6 +19,8 @@ on:
     paths:
       - 'native/**'
       - 'ios/**'
+      - 'ios-manager/**'
+      - 'android-admin/app/src/main/res/values*/strings.xml'
       - 'shared/Transitions/**'
       - '.github/workflows/apple.yml'
   workflow_dispatch:
@@ -164,4 +168,37 @@ jobs:
           echo "simulator $UDID"
           xcodebuild test -project ScreenTinker.xcodeproj -scheme ScreenTinker \
             -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO | tail -60
+          exit ${PIPESTATUS[0]}
+
+  ios-manager:
+    name: ScreenTinker Manager for iPhone/iPad (simulator build + unit tests)
+    # The app and both extensions (Share, Broadcast with WebRTC) compile; the unit tests run on a
+    # simulator. Nothing here can run ReplayKit or sign in to a real server: see docs/ios-manager.md.
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Strings match the Android app
+        run: python3 ios-manager/scripts/strings-from-android.py --check
+      - name: Generate the Xcode project
+        working-directory: ios-manager
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -version
+      - name: Build and test on a simulator (unsigned)
+        working-directory: ios-manager
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in d if "iOS" in k), reverse=True)
+          for k in ios:
+              for dev in d[k]:
+                  if dev["name"].startswith("iPhone"):
+                      print(dev["udid"]); sys.exit(0)
+          sys.exit("no iPhone simulator")')
+          echo "simulator $UDID"
+          xcodebuild test -project ScreenTinkerManager.xcodeproj -scheme ScreenTinkerManager \
+            -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO | tail -80
           exit ${PIPESTATUS[0]}
