@@ -269,7 +269,7 @@ export function render(container, { mode = 'first', replaces = null } = {}) {
     try { await work(from); } finally { filling = false; }
   }
   let pairedDeviceId = null;
-  let assignedPlaylistId = null;   // whatever the upload step put on this device, if anything
+  let assignedPlaylistId = null;   // what this device plays now: the upload step's playlist, or the one a replaced screen handed over
   let createdPlayerUrl = null;     // #313: set once a no-storage display has been created here
   let browserPlayerKey = null;     // hands-3: the enrolment key of the web player this guide opened here (paired already)
   let sentForReview = false;       // 3.0: the content went to the review queue, not to the screen
@@ -648,6 +648,17 @@ export function render(container, { mode = 'first', replaces = null } = {}) {
       }
       pairedDeviceId = data.id;
       showToast(t(data && data.replaced_device_id ? 'dashboard.toast.display_replaced' : 'onboarding.toast.paired'), 'success');
+      /*
+       * QA pass 8 verify8-1: a player that took a screen's place took its playlist too (the answer
+       * carries it). That is what this screen plays now, so the last step preselects it, and the
+       * upload step, which would offer to fill a screen that is already filled, is skipped. Back from
+       * the last step still reaches it, for someone who wants to show something else.
+       */
+      if (data && data.replaced_device_id && data.playlist_id) {
+        assignedPlaylistId = data.playlist_id;
+        if (currentStep === from) { currentStep = getSteps(addMode).length - 1; renderStep(); }
+        return;
+      }
       advanceFrom(from);
       return;
     }
@@ -794,6 +805,7 @@ export function render(container, { mode = 'first', replaces = null } = {}) {
     };
     if (text) text.textContent = t('onboarding.toast.uploaded_assigning');
 
+    let placedOn = null;   // only the playlist these items went into is published below, never one a replaced screen brought
     if (pairedDeviceId) {
       for (const content of items) {
         if (!content || !content.id) continue;
@@ -802,19 +814,19 @@ export function render(container, { mode = 'first', replaces = null } = {}) {
           const r = await api.addAssignment(pairedDeviceId, { content_id: content.id });
           // The created item names the playlist this device just got, so the last step can
           // preselect it: "keep what is already playing" must be the default there.
-          if (r && r.playlist_id) assignedPlaylistId = r.playlist_id;
+          if (r && r.playlist_id) assignedPlaylistId = placedOn = r.playlist_id;
         } catch { /* one refused item must not strand the rest */ }
       }
     }
 
     // The adds above only mark the playlist a draft. Publish it, or the screen stays blank behind a
     // success message.
-    const published = await publish(assignedPlaylistId);
+    const published = await publish(placedOn);
     if (!published.ok) return fail(published.error || t('onboarding.toast.publish_failed'));
 
     showToast(published.review ? t('onboarding.toast.sent_for_review')
       : items.length > 1 ? t('onboarding.toast.content_assigned_n', { n: items.length }) : t('onboarding.toast.content_assigned'), 'success');
-    if (assignedPlaylistId && !published.review) api.trackEvent('first_publish', { from: 'onboarding', items: items.length });
+    if (placedOn && !published.review) api.trackEvent('first_publish', { from: 'onboarding', items: items.length });
     advanceFrom(from);
   }
 
