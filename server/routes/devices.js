@@ -98,6 +98,8 @@ router.get('/', (req, res) => {
     // QA verify-2: a screen a workspace import created, waiting for a player to take its place
     // (POST /api/provision/pair with replaces_device_id; lib/import-adopt.js).
     waiting_for_player: require('../lib/import-adopt').isWaitingForPlayer(d),
+    // QA pass 7: an offline screen that had a player, which a new player can replace from Add screen.
+    replaceable_offline: require('../lib/import-adopt').isReplaceableOffline(d),
   })));
 });
 

@@ -50,7 +50,9 @@ only applies within its own group: another group that hides the page still hides
   does not exist: Site caches, Mixer (and stream out), Queue, Curbside, Alerts (alert channels),
   Emergency feeds, Automation, Audience, Experiments and OS updates.
 - An API another visible page also uses is **not** gated (content, playlists, devices, walls and so
-  on), because hiding a page must never break one the person can still see.
+  on), because hiding a page must never break one the person can still see. For the same reason one
+  read under a gated mount stays open: `GET /api/automation/emergency`, the live-emergency status the
+  Screens page banner shows (`HIDDEN_READ_OPEN` in `lib/page-access.js`).
 
 So hiding is a way to declutter the dashboard and keep people on the pages they need. It is not a
 permission boundary for shared data: what someone may change is decided by their role, and per area
