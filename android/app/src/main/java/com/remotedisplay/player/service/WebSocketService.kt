@@ -1829,8 +1829,8 @@ class WebSocketService : Service() {
     }
 
     /** 3.0 campaigns: a whole layout went on screen (server: play-event layout_start). Live only. */
-    fun sendLayoutStart(layoutId: String, layoutName: String, durationSec: Int) {
-        if (socket?.connected() != true || layoutId.isEmpty()) return
+    fun sendLayoutStart(layoutId: String, layoutName: String, durationSec: Int): Boolean {
+        if (socket?.connected() != true || layoutId.isEmpty()) return false
         try {
             val data = JSONObject().apply {
                 put("device_id", config.deviceId)
@@ -1840,24 +1840,45 @@ class WebSocketService : Service() {
                 put("duration_sec", if (durationSec > 0) durationSec else JSONObject.NULL)
             }
             socket?.emit("device:play-event", data)
+            return true
         } catch (e: Throwable) { Log.w("WebSocketService", "sendLayoutStart: ${e.message}") }
+        return false
+    }
+
+    /**
+     * 3.0 campaigns: the layout step left the screen (server: play-event layout_end closes its
+     * layout row, QA pass 7 devices-p7-1). Live only, like layout_start.
+     */
+    fun sendLayoutEnd(layoutId: String) {
+        if (socket?.connected() != true || layoutId.isEmpty()) return
+        try {
+            val data = JSONObject().apply {
+                put("device_id", config.deviceId)
+                put("event", "layout_end")
+                put("layout_id", layoutId)
+            }
+            socket?.emit("device:play-event", data)
+        } catch (e: Throwable) { Log.w("WebSocketService", "sendLayoutEnd: ${e.message}") }
     }
 
     fun sendPlayEnd(contentId: String, contentName: String, completed: Boolean) {
-        if (socket?.connected() != true) {
-            /*
-             * Offline: close the play we opened and queue it whole. Without a matching start we
-             * have no idea when it began, and inventing one would put a fabricated time into a
-             * report — so an unmatched end is discarded rather than guessed at.
-             */
-            val open = offlineStart
-            offlineStart = null
-            if (open != null && open.first == contentId) {
+        val connected = socket?.connected() == true
+        val open = offlineStart
+        offlineStart = null
+        when (OfflinePlayEnd.decide(connected, open?.first, contentId)) {
+            OfflinePlayEnd.Action.DROP -> return
+            OfflinePlayEnd.Action.QUEUE_WHOLE -> {
+                /*
+                 * The play began offline: close it and queue it whole, with its real start. Online
+                 * too (QA pass 7 devices-p7-4): the server never saw its start, so a bare play_end
+                 * would close nothing. Without a matching start (DROP above) we have no idea when
+                 * it began, and inventing one would put a fabricated time into a report.
+                 */
                 loadQueueOnce()
                 val now = System.currentTimeMillis() / 1000
                 /*
                  * The caller collapses content and widget into one id (MainActivity: `contentId
-                 * ifEmpty widgetId`), so this layer genuinely cannot tell them apart — and must not
+                 * ifEmpty widgetId`), so this layer genuinely cannot tell them apart, and must not
                  * guess. It is sent as content_id and the SERVER resolves which table owns it,
                  * exactly as it already does for live plays.
                  */
@@ -1867,14 +1888,16 @@ class WebSocketService : Service() {
                         contentId = contentId.ifEmpty { null },
                         widgetId = null,
                         contentName = contentName,
-                        startedAtSec = open.third,
+                        startedAtSec = open!!.third,
                         endedAtSec = now,
                         completed = completed,
                     )
                 )
                 persistQueue()
+                if (connected) flushOfflinePlays()
+                return
             }
-            return
+            OfflinePlayEnd.Action.SEND_END -> Unit
         }
         try {
             val data = JSONObject().apply {

@@ -200,6 +200,7 @@
     this.gen = 0;
     this.shownSig = null;   // #1094: the layout step on the stage (null: an item step, idle, or nothing yet)
     this.idle = false;      // the idle screen is up (no step allowed at the last look)
+    this.openLayout = null; // the layout row open now ({ layoutId }), ended by layout_end
   }
 
   CampaignPlayer.prototype.setTimezone = function (tz) { this.timezone = tz || null; };
@@ -232,9 +233,15 @@
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.gen++;
     if (this.campaign) {
-      if (this.zones) this.zones.onItemShow = null;
+      if (this.zones) {
+        this.zones.onItemShow = null;
+        // The zones still on the stage end their plays now, while they are still the campaign's.
+        if (this.zones.campaignLog) this._endZonePlays();
+        this.zones.campaignLog = null;
+      }
       if (this.player && this.player.endStep) this.player.endStep();
     }
+    this.endLayout();
     this.campaign = null;
     this.idx = -1;
     this.idle = false;
@@ -246,24 +253,41 @@
     try { this.emit(payload); } catch (e) { /* proof of play is best effort */ }
   };
 
-  /* Proof of play: a layout_start row per layout step (the server names it after the layout). */
+  /*
+   * Proof of play (QA pass 7 devices-p7-2, the web player's campaignLogLayout / campaignEndLayout):
+   * a layout_start row per layout step (the server names it after the layout), ENDED by layout_end
+   * when the step leaves the screen: the next step, the idle screen, or stop(). A step that keeps
+   * the stage (#1094) still ends its row and opens the next one.
+   */
+  CampaignPlayer.prototype.endLayout = function () {
+    var open = this.openLayout;
+    this.openLayout = null;
+    if (!open || !open.layoutId) return;
+    this._send({ device_id: this.getDeviceId(), event: 'layout_end', layout_id: open.layoutId });
+  };
   CampaignPlayer.prototype.logLayout = function (s) {
+    this.endLayout();
     if (!s || (s.gate && s.gate.log_play === 0)) return;
     this._send({
       device_id: this.getDeviceId(), event: 'layout_start', layout_id: s.layoutId,
       content_name: s.name, duration_sec: (s.gate && s.gate.duration_sec) || null
     });
+    if (s.layoutId) this.openLayout = { layoutId: s.layoutId };
   };
 
-  /* Proof of play: a zone item, carrying its zone and the layout it played in. */
-  CampaignPlayer.prototype.logZonePlay = function (a, zoneId, layoutId) {
-    if (!a || a.log_play === 0 || a.mime_type === 'application/x-st-hold') return;   // a hold plays nothing
-    this._send({
-      device_id: this.getDeviceId(), event: 'play_start',
-      content_id: a.content_id || null, widget_id: a.widget_id || null,
-      content_name: a.filename || a.widget_name || a.title || null,
-      duration_sec: a.duration_sec || null, zone_id: zoneId || null, layout_id: layoutId || null
-    });
+  /*
+   * Zone plays go through the zone renderer's own rules (ZoneRenderer._zoneLogShow): the zone's
+   * previous item ends when the next shows, a one-item zone logs one closed row per loop, and every
+   * open zone play ends at clear(). campaignLog only routes them here and adds layout_id. Before,
+   * a start-only logger ran instead, so no campaign zone row ever closed (QA pass 7 devices-p7-2).
+   */
+  CampaignPlayer.prototype._zoneLog = function (layoutId) {
+    var self = this;
+    return { layoutId: layoutId || null, emit: function (payload) { self._send(payload); } };
+  };
+  CampaignPlayer.prototype._endZonePlays = function () {
+    var z = this.zones, list = (z && z.zones) || [];
+    for (var i = 0; i < list.length; i++) { try { z._zoneEndPlay(list[i]); } catch (e) { /* best effort */ } }
   };
 
   CampaignPlayer.prototype.run = function (from) {
@@ -281,7 +305,9 @@
         this.idle = true;
         this.shownSig = null;
         this.zones.onItemShow = null;
-        this.zones.clear();
+        this.zones.clear();              // ends the zone plays (still routed to the campaign)
+        this.zones.campaignLog = null;
+        this.endLayout();
         this.player.endStep();
         this.player.stop();
         this.player.paintNothingScheduled();
@@ -303,11 +329,13 @@
         return;
       }
       // The full-screen player gives the stage up first (its AVPlay session closes in clearStage).
+      // Every play of the step leaving ends before this one's start: its item or zones, its layout.
       this.player.endStep();
       this.player.stop();
       this.zones.clear();
-      var layoutId = s.layoutId;
-      this.zones.onItemShow = function (item, zone) { self.logZonePlay(item, zone && zone.id, layoutId); };
+      this.endLayout();
+      this.zones.onItemShow = null;
+      this.zones.campaignLog = this._zoneLog(s.layoutId);
       // The step timer first: a step that fails to draw still moves on.
       this.timer = setTimeout(next, s.durationMs);
       this.zones.invalidate();
@@ -321,7 +349,10 @@
     this.zones.onItemShow = null;
     // Only when zones are up: clear() empties the shared stage, and from one full-screen step to the
     // next the player swaps its own content (an image is decode-gated, never cleared to black first).
+    // clear() ends the zone plays first, then the layout row ends.
     if (this.zones.active()) this.zones.clear();
+    this.zones.campaignLog = null;
+    this.endLayout();
     // A clip plays to its end (the player calls `next`); the timer is only a safety net. Anything
     // else lasts its duration (the player's own dwell may end it first: whichever comes first wins).
     this.timer = setTimeout(next, isVideo(s.item) ? Math.max(s.durationMs * 3, VIDEO_SAFETY_MIN_MS) : s.durationMs);

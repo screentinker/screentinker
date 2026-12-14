@@ -416,10 +416,27 @@ devices-p6-1 to p6-5):
   one-item full-screen playlist, ends its play and starts a new one once per slot
   (`max(1, duration_sec || 10)` seconds). Without it the one row stayed open and the server's
   stale-play sweep closed it at the item's length + 60 s with `completed = 0`.
+- **A campaign ends what it starts** (QA pass 7 devices-p7-1, p7-2). Its zones follow the two
+  rules above (Tizen through `ZoneRenderer._zoneLogShow` with `campaignLog`, the web player through
+  `zoneLogShow` with the zone's `rotates` flag, Android through `ZonePlayLog`), so a one-item zone
+  logs one closed row per loop. The step leaving the screen ends its rows before the next step's
+  start: its zone or full-screen plays, and its layout row with `layout_end` (`layout_id`). The
+  same at a step that keeps the stage (#1094), at the idle screen and when the campaign stops
+  (web `campaignEndLayout`, Tizen `CampaignPlayer.endLayout`, Android `CampaignStepLog`).
+- **Started offline, ended online.** The item on screen when the socket comes back has no row on
+  the server (its start was offline), so its end queues it whole with its real start and flushes,
+  instead of sending a bare `play_end` that closes nothing (QA pass 7 devices-p7-4: web
+  `nextItem`, Tizen `player.onPlayEvent` in `app.js`, Android `OfflinePlayEnd`).
+- **The backlog belongs to its pairing.** Reset, a change of server and a lost identity drop the
+  offline play queue with the schedule plan (#825), so it is never replayed under another device
+  identity (Tizen `clearOfflinePlays`). The server writes no backfill for a device with no
+  workspace (an unpaired one): it acks the batch with `written: 0, unpaired: true` (devices-p7-5).
 - **The name** (`content_name`) is the filename, else `widget_name`, `name` or `title`; an emergency
-  alert card reads "Emergency alert: <name>"; else the widget type or MIME type, else "content";
-  never a stream address. The native Pi player's `display_name` rule, on Android in `PlayName.kt`
-  and on Tizen in `stPlayName`.
+  alert card reads "Emergency alert: <name>", where <name> is the alert's headline when the card
+  carries one (`alert_headline`, the most severe live alert's, set by `lib/cap/feeds.js` `cardItem`),
+  else its `widget_name` (the feed or hook name); else the widget type or MIME type, else "content";
+  never a stream address. The native Pi player's `display_name` rule, on Android in `PlayName.kt`,
+  on Tizen in `stPlayName` and in the web player in `playItemName`.
 
 On the server (`ws/deviceSocket.js`, `lib/play-throttle.js`, `lib/play-backfill.js`):
 

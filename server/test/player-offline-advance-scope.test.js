@@ -47,7 +47,7 @@ function player({ connected = false, preview = false, storageBroken = false, que
   const queueCode = declarations + ['persistOfflinePlays', 'queueOfflinePlay', 'flushOfflinePlays'].map(extract).join('\n');
   const shared = queueStart < HTML.indexOf('function connect(serverUrl)');
   const initialization = shared ? `${queueCode}\nfunction connectQueue() {}` : `function connectQueue() { ${queueCode} }`;
-  vm.runInContext(`${initialization}\n${['scheduleAdvance', 'playCurrentItem', 'nextItem'].map(extract).join('\n')}
+  vm.runInContext(`${initialization}\n${['scheduleAdvance', 'playCurrentItem', 'nextItem', 'playItemName'].map(extract).join('\n')}
     function renderContent(item) { rendered.push(currentIndex); scheduleAdvance(nextItem, item.duration_sec * 1000); }
   `, scope);
   return {

@@ -250,6 +250,19 @@ app.use((req, res, next) => {
   if (config.pluginsEnabled && req.path.startsWith('/plugins/')) return exempt();
   return next();
 });
+/*
+ * QA pass 7 devices-p7-6: a widget or kiosk render is a page every player frames from ANOTHER origin
+ * (a Tizen app runs from its own package, an Android WebView from a local file). Helmet's default
+ * Cross-Origin-Resource-Policy: same-origin does not stop the frame itself, but it makes Chromium 73+
+ * reject a no-cors fetch of the same URL ("Failed to fetch"), and the Tizen kiosk's reachability probe
+ * is such a fetch: on Tizen 7 (Chromium 94) every interactive slide was dropped 2 s after it loaded,
+ * while Tizen 4 (Chromium 56, no CORP) kept it. These pages are public and already framable from any
+ * origin (frame-ancestors *), so cross-origin gives nothing away.
+ */
+app.use((req, res, next) => {
+  if (/^\/api\/(widgets|kiosk)\/[^/]+\/render$/.test(req.path)) res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+});
 // CORS policy.
 // - SELF_HOSTED=true: allow all origins (operator controls their own deployment).
 // - production:       allowlist screentinker.com (+ subdomains) and localhost dev.

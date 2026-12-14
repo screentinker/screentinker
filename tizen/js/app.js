@@ -411,6 +411,7 @@
     socket.on('device:unpaired', function (data) {
       del(LS.id); del(LS.token); del(LS.code); del(LS.payload);
       clearOfflinePlan(); // #825: a schedule plan belongs to the pairing that sent it
+      clearOfflinePlays(); // QA pass 7 devices-p7-5: and so does the offline play backlog
       deviceId = null; deviceToken = null;
       // Deleted on the dashboard: nothing it downloaded belongs to a screen any more. ONLY on
       // 'deleted' — the register path's 'not_found' is also what a restored backup or an
@@ -447,6 +448,7 @@
       // Bad/stale token or fingerprint-reclaim block: drop creds and re-pair.
       del(LS.id); del(LS.token); del(LS.payload); // A2: clear cached content when identity is lost
       clearOfflinePlan();                         // #825: and the schedule plan with it
+      clearOfflinePlays();                        // QA pass 7 devices-p7-5: and the offline plays
       deviceId = null; deviceToken = null;
       scheduleRegister(3000);
     });
@@ -1033,10 +1035,46 @@
     console.log('[play] flushed ' + batch.length + ' offline plays, ' + offlinePlays.size() + ' queued');
   }
 
+  /*
+   * QA pass 7 devices-p7-5: the backlog belongs to the pairing that played it. Reset, a change of
+   * server and a lost identity drop it, so it is never replayed under another device identity (it
+   * landed on the new, unpaired screen with no workspace). The schedule plan goes the same way (#825).
+   */
+  function clearOfflinePlays() {
+    offlinePlayOpen = null;
+    var n = offlinePlays.size();
+    try { offlinePlays.clear(); } catch (e) {}
+    try { del(OFFLINE_PLAY_KEY); } catch (e) {}
+    if (n) console.log('[play] offline backlog of the old pairing dropped: ' + n);
+  }
+
   // Proof-of-play: forward the player's device:play-event to the server (populates play_logs / Reports).
   player.onPlayEvent = function (payload) {
     try {
-      if (socket && socket.connected && deviceId) { socket.emit('device:play-event', payload); return; }
+      if (socket && socket.connected && deviceId) {
+        /*
+         * QA pass 7 devices-p7-4: started offline, ended online. The server never saw the start, so
+         * a bare play_end would close nothing and the play was lost (one per outage). Queue it
+         * whole with its real start, then flush, as the web player does. A start online drops any
+         * stale offline start.
+         */
+        if (payload && payload.event === 'play_end' && offlinePlayOpen) {
+          var was = offlinePlayOpen; offlinePlayOpen = null;
+          if (payload.skipped !== true && (was.content_id || null) === (payload.content_id || null) && (was.widget_id || null) === (payload.widget_id || null)) {
+            offlinePlays.add(OfflinePlayQueue.makePlay({
+              client_event_id: OfflinePlayQueue.newId(),
+              content_id: was.content_id, widget_id: was.widget_id, content_name: was.content_name,
+              started_at: was.started_at, ended_at: Math.floor(Date.now() / 1000), completed: !!payload.completed
+            }));
+            persistOfflinePlays();
+            flushOfflinePlays();
+            return;
+          }
+        }
+        if (payload && payload.event === 'play_start') offlinePlayOpen = null;
+        socket.emit('device:play-event', payload);
+        return;
+      }
       /*
        * Offline. Remember the start; complete and queue it when the item is left. An end with no
        * matching start is discarded rather than given an invented start time — a fabricated
@@ -1528,7 +1566,8 @@
     var v = (elUrl.value || '').trim();
     if (!v) { elSetupStatus.textContent = 'Enter a server URL'; return; }
     if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
-    if (serverUrl && v !== serverUrl) clearOfflinePlan(); // #825: another server's schedule is not this one's
+    // #825: another server's schedule is not this one's; nor are its offline plays (QA pass 7 devices-p7-5).
+    if (serverUrl && v !== serverUrl) { clearOfflinePlan(); clearOfflinePlays(); }
     serverUrl = v; set(LS.url, serverUrl);
     elSetupStatus.className = 'status';
     elSetupStatus.textContent = 'Connecting…';
@@ -1538,6 +1577,7 @@
     del(LS.url); del(LS.id); del(LS.token); del(LS.code); del(LS.payload); del(LS.suspended);
     suspension = null;
     clearOfflinePlan(); // #825
+    clearOfflinePlays(); // QA pass 7 devices-p7-5: never replayed under the next pairing
     deviceId = null; deviceToken = null; serverUrl = null;
     if (socket) { try { socket.disconnect(); } catch (e) {} }
     teardownSession(); // H4: stop heartbeat/stream/player-loop + pending register (no dangling timers on setup)

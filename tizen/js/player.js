@@ -214,7 +214,8 @@ function stHoldMode(it) { return it && it.remote_url === 'hold://freeze' ? 'free
  * item.filename || 'Unknown', and every widget (an emergency alert card included) has a null filename,
  * so Reports listed it as "Unknown". The native Pi player's rule (logic/display_name.py, #1227): the
  * filename, else widget_name, name or title; an alert card reads "Emergency alert: <name>" (or just
- * "Emergency alert"); else the widget type or MIME type, else "content"; never a stream address.
+ * "Emergency alert"), the alert's headline (alert_headline) taking the place of <name> when it has one;
+ * else the widget type or MIME type, else "content"; never a stream address.
  */
 function stPlayName(it) {
   if (!it) return '';
@@ -224,6 +225,8 @@ function stPlayName(it) {
     return (!t || t.indexOf('://') !== -1) ? '' : t.slice(0, 200);
   }
   for (var i = 0; i < keys.length && !name; i++) name = usable(it[keys[i]]);
+  // QA pass 7: an alert card names the alert it shows (its headline) when the server sent one.
+  if (it.widget_type === 'cap_alert' && usable(it.alert_headline)) name = usable(it.alert_headline);
   if (it.widget_type === 'cap_alert' || it.interrupt === true) {
     if (!name) return 'Emergency alert';
     return name.toLowerCase().indexOf('emergency alert') === 0 ? name : ('Emergency alert: ' + name).slice(0, 200);
@@ -2246,6 +2249,10 @@ function ZoneRenderer(stageEl, getBase, getDeviceId) {
   // QA devices-p6-1: proof of play for an ordinary multi-zone layout (set by app.js; a device:play-event
   // payload goes in). Each zone records its own rows, keyed by zone_id, like the web player's zoneLogShow.
   this.onPlayEvent = null;
+  // QA pass 7 devices-p7-2: a campaign layout step records its zones through the same rules
+  // (_zoneLogShow: ends, per-loop rows, end-all at clear) with { layoutId, emit } set here by
+  // js/campaign.js; each start then carries layout_id. null outside a campaign.
+  this.campaignLog = null;
   this.playLoopTimers = {}; // zoneId -> a one-item zone's proof-of-play loop
   this.stallTimers = {}; // zoneId -> offline stall watcher (QA devices-p5-3, stWatchVideoOffline)
 }
@@ -2463,10 +2470,16 @@ ZoneRenderer.prototype.contentUrl = function (item) {
  * play is ended and a new one started; the server's stale-play sweep would otherwise close the one row
  * at the item's length + 60 s while the zone kept playing. Live only, as the web player's zone plays.
  */
+ZoneRenderer.prototype._zoneSink = function () {
+  var c = this.campaignLog;
+  if (c && typeof c.emit === 'function') return c.emit;
+  return typeof this.onPlayEvent === 'function' ? this.onPlayEvent : null;
+};
 ZoneRenderer.prototype._zoneEmit = function (payload) {
-  if (typeof this.onPlayEvent !== 'function') return;
+  var sink = this._zoneSink();
+  if (!sink) return;
   payload.device_id = this.getDeviceId();
-  try { this.onPlayEvent(payload); } catch (e) { /* proof of play is best effort */ }
+  try { sink(payload); } catch (e) { /* proof of play is best effort */ }
 };
 ZoneRenderer.prototype._zoneEndPlay = function (zone) {
   if (!zone) return;
@@ -2478,13 +2491,15 @@ ZoneRenderer.prototype._zoneEndPlay = function (zone) {
 };
 ZoneRenderer.prototype._zoneLogShow = function (zone, a, multi) {
   this._zoneEndPlay(zone);
-  if (this.onItemShow || typeof this.onPlayEvent !== 'function' || !a || a.log_play === 0 || stIsHold(a)) return;
+  if (this.onItemShow || !this._zoneSink() || !a || a.log_play === 0 || stIsHold(a)) return;
   if (this.zones.indexOf(zone) === -1) return;   // a late callback of a zone clear() took down
   var open = { content_id: a.content_id || null, widget_id: a.widget_id || null, zone_id: zone.id };
-  this._zoneEmit({
+  var start = {
     event: 'play_start', content_id: open.content_id, widget_id: open.widget_id, zone_id: zone.id,
     content_name: stPlayName(a), duration_sec: a.duration_sec || null
-  });
+  };
+  if (this.campaignLog && this.campaignLog.layoutId) start.layout_id = this.campaignLog.layoutId;
+  this._zoneEmit(start);
   zone.openPlay = open;
   if (multi) return;
   var self = this;

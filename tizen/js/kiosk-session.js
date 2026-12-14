@@ -44,6 +44,7 @@
   var HOME_LABEL = '⌂  Home';
   var CARD_TOO_OLD = 'This page needs a newer web browser than this screen has.';
   var LOAD_TIMEOUT_MS = 30000;
+  var PROBE_XHR_TIMEOUT_MS = 10000;   // the second opinion on a rejected probe (see _mount)
   var WIPE_TIMEOUT_MS = 5000;      // a removeAllCookies that never calls back must not wedge the screen
   var FOCUS_GRACE_MS = 1500;       // engines without navigator.userActivation: focus this soon after a load is not a tap
 
@@ -310,14 +311,47 @@
     // opaquely for any HTTP status — so it can name load_error, never http_error.
     // (Not navigator.onLine: it reads false on a box with only a LAN/loopback route, which would skip a
     // page that loads fine. A real outage rejects the probe below anyway.)
+    //
+    // ⚠️ QA pass 7 devices-p7-6: a no-cors fetch ALSO rejects ("Failed to fetch") when the server
+    // answered with Cross-Origin-Resource-Policy: same-origin or same-site (Chromium 73+, so Tizen 5.5
+    // and later; Tizen 4 has no CORP). The frame is not subject to it and loads fine, so on Tizen 7
+    // every interactive slide was dropped 2 s after it appeared. A rejection is therefore only a
+    // suspicion: an XHR to the same URL (the runtime lets this app reach any origin, config.xml
+    // <access origin="*">, and CORP never applies to it) settles it. Any HTTP answer means the
+    // host is reachable and the page stays; an XHR that errors or times out too is the network
+    // failure, and the offline fallback (card, skip) runs as before.
     var fetchFn = this.o.fetch !== undefined ? this.o.fetch : (typeof root.fetch === 'function' ? root.fetch.bind(root) : null);
     if (fetchFn) {
       try {
         fetchFn(cfg.url, { mode: 'no-cors', credentials: 'omit', redirect: 'follow' }).then(function () {}, function (e) {
-          if (self.mountSeq === seq) self._fail('load_error', cfg.url, 'load error: ' + ((e && e.message) || 'network'));
+          if (self.mountSeq !== seq) return;
+          var why = 'load error: ' + ((e && e.message) || 'network');
+          self._reachable(cfg.url, function (ok) {
+            if (self.mountSeq !== seq) return;
+            if (ok) { self._log('info', 'reachability probe refused by the page\'s resource policy; the server answered, page kept'); return; }
+            self._fail('load_error', cfg.url, why);
+          });
         });
       } catch (e) {}
     }
+  };
+
+  /* Does `url` answer at all (any HTTP status)? cb(true|false), once. No XHR here: false. */
+  KioskSession.prototype._reachable = function (url, cb) {
+    var done = false;
+    function once(v) { if (!done) { done = true; cb(v); } }
+    var X = this.o.XMLHttpRequest !== undefined ? this.o.XMLHttpRequest : root.XMLHttpRequest;
+    if (typeof X !== 'function') { once(false); return; }
+    try {
+      var x = new X();
+      x.open('HEAD', url, true);
+      x.timeout = PROBE_XHR_TIMEOUT_MS;
+      x.onload = function () { once(x.status > 0); };
+      x.onerror = function () { once(false); };
+      x.ontimeout = function () { once(false); };
+      x.onabort = function () { once(false); };
+      x.send();
+    } catch (e) { once(false); }
   };
 
   /** The server's passive render (routes/widgets.js renderWebpage): lay out at 100/zoom %, scale back. */

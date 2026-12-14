@@ -172,6 +172,16 @@ test('p6-4: an emergency alert card is named from widget_name, in a zone and ful
   assert.equal(name({}), 'content');
 });
 
+test('QA pass 7: an alert card is named from the alert headline (alert_headline), else its widget_name', () => {
+  const card = { content_id: null, widget_id: 'w-card', filename: null, widget_name: 'Emergency alert: Emergency alert (dashboard)', widget_type: 'cap_alert', mime_type: null, duration_sec: 60, interrupt: true, alert_headline: 'Fire drill in progress' };
+  const { ev } = full([{ ...card }]);
+  assert.equal(ev[0].content_name, 'Emergency alert: Fire drill in progress');
+  const name = setup().sandbox.stPlayName;
+  assert.equal(name({ ...card, alert_headline: '  ' }), 'Emergency alert: Emergency alert (dashboard)', 'a blank headline: the hook name');
+  assert.equal(name({ ...card, alert_headline: null }), 'Emergency alert: Emergency alert (dashboard)');
+  assert.equal(name({ widget_type: 'clock', widget_name: 'Clock', alert_headline: 'x' }), 'Clock', 'only an alert card reads it');
+});
+
 test('app.js wires the zone logger live only', () => {
   const APP = fs.readFileSync(path.join(TIZEN, 'app.js'), 'utf8');
   assert.match(APP, /zoneRenderer\.onPlayEvent = function \(payload\) \{\s*if \(socket && socket\.connected && deviceId && authenticated\) socket\.emit\('device:play-event', payload\);/);

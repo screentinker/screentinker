@@ -37,6 +37,16 @@ class PlayNameTest {
     }
 
     @Test
+    fun `QA pass 7 - an alert card is named from its headline, else its widget_name`() {
+        val card = """"widget_id":"w1","filename":null,"widget_name":"Emergency alert: Emergency alert (dashboard)","widget_type":"cap_alert","interrupt":true"""
+        assertEquals("Emergency alert: Fire drill in progress", PlayName.of(o("{$card,\"alert_headline\":\"Fire drill in progress\"}")))
+        assertEquals("Emergency alert: Emergency alert (dashboard)", PlayName.of(o("{$card,\"alert_headline\":null}")))
+        assertEquals("Emergency alert: Emergency alert (dashboard)", PlayName.of(o("{$card,\"alert_headline\":\"  \"}")))
+        assertEquals("Emergency alert: Emergency alert (dashboard)", PlayName.of(o("{$card}")))
+        assertEquals("Clock", PlayName.of(o("""{"widget_name":"Clock","widget_type":"clock","alert_headline":"x"}""")))
+    }
+
+    @Test
     fun `str reads a JSON null as the fallback`() {
         assertEquals("unknown", PlayName.str(o("""{"filename":null}"""), "filename", "unknown"))
         assertEquals("x", PlayName.str(o("""{"filename":"x"}"""), "filename", "unknown"))

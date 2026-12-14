@@ -1095,7 +1095,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
     // No playlist, or an empty/unpublished one: the card. An alert must never show nothing.
     if (!Array.isArray(items) || !items.length) {
       require('../lib/cap/feeds').ensureWidget(db, feed);
-      items = [require('../lib/cap/feeds').cardItem(feed)];
+      items = [require('../lib/cap/feeds').cardItem(feed, capNow.alerts)];
       playback_order = 'sequential';
     } else {
       playback_order = (pl && pl.published_playback_order) || 'sequential';
@@ -2862,6 +2862,20 @@ const EVENT_APPLIERS = Object.freeze({
          */
         const nowSec = Math.floor(Date.now() / 1000);
         const plays = boundBatch(data.plays);
+        /*
+         * ⚠️ AN UNPAIRED DEVICE (no workspace) RECORDS NOTHING (QA pass 7 devices-p7-5). A TV that
+         * was reset, or pointed at another server, could still hold the backlog of its OLD pairing
+         * and replayed it on its first registration here, before a code was even entered: rows with
+         * workspace_id null, timed before this device existed, that showed in the screen's play list
+         * and not in the Reports summary. Those plays belong to another identity, so they are acked
+         * (the player drops them) and never written.
+         */
+        const owner = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(device_id);
+        if (!owner || !owner.workspace_id) {
+          ctx.reply('device:play-offline-ack', { received: plays.length, written: 0, rejected: plays.length, unpaired: true });
+          if (plays.length) console.log(`[play] backfill from ${device_id} dropped: ${plays.length} plays from a device with no workspace`);
+          return;
+        }
         let written = 0;
         let rejected = 0;
         for (const raw of plays) {

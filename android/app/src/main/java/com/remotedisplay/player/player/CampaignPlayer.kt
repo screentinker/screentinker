@@ -21,9 +21,13 @@ class CampaignPlayer(
     private val stage: View,
     private val zones: () -> ZoneManager?,
     private val render: (CampaignStep) -> Unit,
-    private val onLayoutStart: (CampaignStep.Layout) -> Unit,
-    private val onItemStart: (CampaignStep.Item) -> Unit,
+    /** Logs the layout step's start; true when a layout_start was sent (so its end is due). */
+    private val onLayoutStart: (CampaignStep.Layout) -> Boolean,
+    /** Logs the full-screen step's play_start; true when one was recorded (live or offline). */
+    private val onItemStart: (CampaignStep.Item) -> Boolean,
     private val onNothingAllowed: () -> Unit,
+    /** The step's row ends: layout_end for a layout step, play_end for a full-screen item. */
+    private val onStepEnd: (CampaignStep) -> Unit = {},
 ) {
     private val TAG = "CampaignPlayer"
     private val handler = Handler(Looper.getMainLooper())
@@ -32,6 +36,8 @@ class CampaignPlayer(
     private var advance: Runnable? = null
     // #1094: the signature of the layout step on the stage (null: an item step, or nothing drawn yet).
     private var shownSig: String? = null
+    // QA pass 7 devices-p7-1: the step whose row is open, ended when it leaves the screen.
+    private val stepLog = CampaignStepLog<CampaignStep> { onStepEnd(it) }
 
     val isActive: Boolean get() = campaign != null
     val currentIndex: Int get() = index
@@ -48,6 +54,7 @@ class CampaignPlayer(
     fun stop() {
         advance?.let { handler.removeCallbacks(it) }
         advance = null
+        stepLog.ended()
         campaign = null
         index = -1
         shownSig = null
@@ -62,6 +69,7 @@ class CampaignPlayer(
         advance?.let { handler.removeCallbacks(it) }
         val idx = Campaign.nextAllowed(c.steps, from) { allowed(it) }
         if (idx == -1) {
+            stepLog.ended()
             index = -1
             shownSig = null
             onNothingAllowed()
@@ -73,10 +81,14 @@ class CampaignPlayer(
         if (step is CampaignStep.Layout && Campaign.keepsStage(shownSig, step)) {
             // #1094: the same layout with the same zones is already on the stage. Keep it, so every
             // zone carries on through its own loop; only the step's timer and its log start again.
-            try { onLayoutStart(step) } catch (e: Throwable) { Log.w(TAG, "layout log failed: ${e.message}") }
+            stepLog.ended()   // the row of the step before ends first, then this one's starts
+            val logged = try { onLayoutStart(step) } catch (e: Throwable) { Log.w(TAG, "layout log failed: ${e.message}"); false }
+            stepLog.started(step, logged)
             schedule(step.durationMs) { runStep(idx + 1) }
             return
         }
+        // The step on screen ends here, before the next one's plays start (it fades out below).
+        stepLog.ended()
         // Fade out, swap, fade in: the old layout never blinks to black for a frame first.
         stage.animate().cancel()
         stage.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
@@ -86,10 +98,13 @@ class CampaignPlayer(
                 render(step)
                 shownSig = (step as? CampaignStep.Layout)?.stageSig
             } catch (e: Throwable) { Log.w(TAG, "step $idx failed to render: ${e.message}") }
-            when (step) {
-                is CampaignStep.Layout -> onLayoutStart(step)
-                is CampaignStep.Item -> onItemStart(step)
-            }
+            val logged = try {
+                when (step) {
+                    is CampaignStep.Layout -> onLayoutStart(step)
+                    is CampaignStep.Item -> onItemStart(step)
+                }
+            } catch (e: Throwable) { Log.w(TAG, "step log failed: ${e.message}"); false }
+            stepLog.started(step, logged)
             stage.animate().alpha(1f).setDuration(FADE_MS).start()
         }.start()
         schedule(step.durationMs + FADE_MS) { runStep(idx + 1) }

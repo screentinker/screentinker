@@ -6,7 +6,8 @@ and Tizen name items with previewItemName (QA tv2-7, tv3-2); this follows the sa
 
   * the filename, else the widget_name, name or title;
   * an emergency alert card (the hidden cap_alert widget) reads "Emergency alert: <name>", or just
-    "Emergency alert" when it has none;
+    "Emergency alert" when it has none; the alert's headline (alert_headline, set by the server's
+    lib/cap/feeds.js cardItem) takes the place of <name> when the card carries one;
   * else the widget type or the MIME type, else "content";
   * in a multi-zone layout, the layout's name, else "Multi-zone layout";
   * NEVER a stream address: a value with "://" in it is skipped (a camera URL can carry credentials).
@@ -34,7 +35,7 @@ def _raw(item):
     if isinstance(item, dict):
         return item
     # Anything else (a test double, a partial Item): read the same fields as attributes.
-    return {k: getattr(item, k, None) for k in _KEYS + ("widget_type", "mime_type", "interrupt")}
+    return {k: getattr(item, k, None) for k in _KEYS + ("widget_type", "mime_type", "interrupt", "alert_headline")}
 
 
 def item_name(item):
@@ -46,6 +47,8 @@ def item_name(item):
         name = _usable(raw.get(k))
         if name:
             break
+    if raw.get("widget_type") == "cap_alert" and _usable(raw.get("alert_headline")):
+        name = _usable(raw.get("alert_headline"))
     if raw.get("widget_type") == "cap_alert" or raw.get("interrupt") is True:
         if not name:
             return ALERT

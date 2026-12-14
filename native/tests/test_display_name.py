@@ -25,6 +25,11 @@ def test_emergency_alert_items_are_named_as_such():
     assert DN.item_name(Item.parse(raised)) == "Emergency alert: Emergency alert (dashboard)"
     assert DN.item_name(Item.parse(dict(raised, widget_name="Fire drill"))) == "Emergency alert: Fire drill"
     assert DN.item_name(Item.parse({"widget_id": "a", "widget_type": "cap_alert"})) == "Emergency alert"
+    # QA pass 7: the alert's headline (alert_headline on the card) names it, else the widget_name.
+    assert DN.item_name(Item.parse(dict(raised, alert_headline="Fire drill in progress"))) == "Emergency alert: Fire drill in progress"
+    assert DN.item_name(Item.parse(dict(raised, alert_headline="  "))) == "Emergency alert: Emergency alert (dashboard)"
+    assert DN.item_name(Item.parse(dict(raised, alert_headline=None))) == "Emergency alert: Emergency alert (dashboard)"
+    assert DN.item_name({"widget_type": "clock", "widget_name": "Clock", "alert_headline": "x"}) == "Clock"
 
 
 def test_never_a_stream_url():

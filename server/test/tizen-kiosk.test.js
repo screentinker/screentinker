@@ -825,3 +825,70 @@ test('deferral: interrupt items cut in at once from a one-item and from a multi-
   assert.equal(p._deferredRotation, false, 'multi -> alert: not deferred');
   assert.equal(p.items[p.getIndex()].widget_id, 'w-cap', 'the card is on screen now');
 });
+
+// ---------------- QA pass 7 devices-p7-6: a probe refused by the page's resource policy ----------------
+/*
+ * Tizen 7 (Chromium 94) rejects a no-cors fetch of a page that answers with Cross-Origin-Resource-
+ * Policy: same-origin ("Failed to fetch"), although the frame loads it. The probe's rejection is
+ * now confirmed by an XHR (the app may reach any origin, config.xml <access origin="*">; CORP
+ * never applies to XHR): any HTTP answer keeps the page, an XHR error too is the network failure.
+ * ⚠️ The XHR's behaviour on a real Tizen 7 panel against a third-party page still needs a check
+ * on the device: the emulator run of QA pass 7 saw the fetch fail; our own render pages now send
+ * CORP cross-origin (server.js), which the web-player e2e covers in desktop Chrome.
+ */
+function fakeXhr(outcome) {
+  const made = [];
+  function X() { this.status = 0; made.push(this); }
+  X.prototype.open = function (m, u, a) { this.method = m; this.url = u; this.async = a; };
+  X.prototype.send = function () {
+    const self = this;
+    Promise.resolve().then(() => {
+      if (outcome === 'answer') { self.status = 200; self.onload && self.onload(); }
+      else if (outcome === 'timeout') { self.ontimeout && self.ontimeout(); }
+      else { self.onerror && self.onerror(); }
+    });
+  };
+  X.made = made;
+  return X;
+}
+
+test('p7-6: the probe rejects (CORP) but the server answers an XHR: the loaded page stays', async () => {
+  const env = load();
+  const X = fakeXhr('answer');
+  const { k, stage, calls, setFetch } = makeSession(env, { XMLHttpRequest: X });
+  setFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+  k.show('w1|0', cfgOf(env.sb), 'w1');
+  frameOf(stage).fire('load');
+  await flush(); await flush(); env.c.advance(1);
+  assert.equal(X.made.length, 1, 'one XHR second opinion');
+  assert.equal(X.made[0].method, 'HEAD');
+  assert.equal(X.made[0].url, 'https://shop.example/menu');
+  assert.equal(X.made[0].timeout, 10000);
+  assert.deepEqual(calls.errors, [], 'no incident');
+  assert.equal(calls.skip, 0, 'the slide is not skipped');
+  assert.ok(frameOf(stage), 'the page is still up');
+  assert.ok(calls.logs.some((m) => /resource policy/.test(m)));
+});
+
+test('p7-6: the probe rejects and the XHR fails too: still the offline fallback (incident + skip)', async () => {
+  for (const outcome of ['error', 'timeout']) {
+    const env = load();
+    const { k, calls, setFetch } = makeSession(env, { XMLHttpRequest: fakeXhr(outcome) });
+    setFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    k.show('w1|0', cfgOf(env.sb), 'w1');
+    await flush(); await flush(); env.c.advance(1);
+    assert.deepEqual(calls.errors, [['load_error', 'shop.example: load error: Failed to fetch']], outcome);
+    assert.equal(calls.skip, 1, outcome);
+  }
+});
+
+test('p7-6: a page replaced while the XHR is out is never failed by its late answer', async () => {
+  const env = load();
+  const { k, calls, setFetch } = makeSession(env, { XMLHttpRequest: fakeXhr('error') });
+  setFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+  k.show('w1|0', cfgOf(env.sb), 'w1');
+  k.hide();
+  await flush(); await flush(); env.c.advance(1);
+  assert.deepEqual(calls.errors, []);
+  assert.equal(calls.skip, 0);
+});
