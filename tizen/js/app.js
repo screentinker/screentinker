@@ -575,6 +575,8 @@
         // nothing at all for the one content type people most often want muted.
         if (v) { v.muted = !!data.muted; return; }
         if (item.mime_type === 'video/youtube') player.setYouTubeMuted(!!data.muted);
+        // A portrait clip on AVPlay has no element either: its mute is the TV's (tizen-portrait-mute).
+        else if (player.avActive && !player.isWallFollower()) player._setAvMute(!!data.muted);
       } catch (e) {}
     });
 
@@ -1598,6 +1600,7 @@
   function exitApp(reason) {
     stopKeepAwake(); stopWatchdog(); // FIX A/B: clear timers cleanly before the app exits
     sendExitSignal('clean_exit', reason); // exit-signal: operator-initiated exit = confident clean_exit
+    try { if (player) player.avStop(); } catch (x) {}   // never leave the TV muted by a muted AVPlay clip
     try { tizen.application.getCurrentApplication().exit(); } catch (x) {}
   }
   function backToServerPrompt() {
@@ -1827,6 +1830,11 @@
     sendExitSignal('clean_exit', 'pagehide');
   });
   // @exit-signal-slice:end
+  // tizen-portrait-mute: a muted AVPlay clip holds the TV's own mute; an unload must give it back.
+  window.addEventListener('pagehide', function (ev) {
+    if (ev && ev.persisted) return;
+    try { if (player && player._restoreAvMute) player._restoreAvMute(); } catch (e) {}
+  });
   if (serverUrl && deviceId && deviceToken) {
     // A2: render cached content IMMEDIATELY so a cold-start/offline TV isn't blank while the socket
     // connects (or if it can't). The socket's fresh device:playlist-update replaces it on connect.
