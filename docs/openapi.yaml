@@ -3468,6 +3468,11 @@ components:
           description: Unix seconds.
         estimated_uptime_pct:
           type: number
+        period_start:
+          type: integer
+          description: >-
+            Unix seconds. Where this screen's period starts: the requested start, or when the screen
+            was added if that is later.
     ActivityEntry:
       type: object
       description: >-
@@ -5459,6 +5464,11 @@ paths:
         earlier open submission for the same resource is marked `superseded`. Refused when there
         is nothing unpublished to submit (except slide decks). A playlist whose nested playlist
         would play nothing is refused up front when the workspace requires approval.
+
+        Member groups: submitting is a write to the resource's own area (Playlists, Content, Slides,
+        Widgets or Layouts), not to Reviews, so a group that hides Reviews can still submit. The same
+        holds for withdrawing and for publishing an approved submission; approving and requesting
+        changes are Reviews writes.
       x-required-scope: write
       requestBody:
         required: true
@@ -5500,7 +5510,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Not a workspace editor or admin, or a head office (corporate) refusal.
+          description: >-
+            Not a workspace editor or admin, a head office (corporate) refusal, or `area_read_only` when
+            the resource's own area is view-only or hidden for the caller's member groups (`area` names it).
           content:
             application/json:
               schema:
@@ -16320,7 +16332,10 @@ paths:
       summary: Export proof-of-play as CSV
       description: |
         Raw play logs for the token's workspace as a CSV attachment (`proof-of-play.csv`), oldest
-        first, with columns Device, Content, Started, Ended, Duration (sec), Completed. With no
+        first, with columns Device, Content, Started, Ended, Duration (sec), Completed, Layout, Zone.
+        Layout and Zone name the layout (a campaign's layout step) and the zone a play ran in, empty
+        for a full-screen play. Duration is in whole seconds (a 0 s play prints 0); it is empty while
+        a play has not ended. A play row does not record its playlist. With no
         `start` the export begins at the oldest raw row; with no `end` it runs to now. A date-only
         `end` includes the whole of that day (UTC). Like `/reports/plays`, only rows still inside
         raw-log retention are exported. Cells that start with `=`, `+`, `-`, `@`, tab or carriage
@@ -16332,6 +16347,16 @@ paths:
           schema:
             type: string
           description: Only plays on this device.
+        - name: content_id
+          in: query
+          schema:
+            type: string
+          description: Only plays of this content item (a sponsor's poster).
+        - name: widget_id
+          in: query
+          schema:
+            type: string
+          description: Only plays of this widget.
         - name: start
           in: query
           schema:
@@ -16496,7 +16521,8 @@ paths:
       description: |
         Heartbeat counts per device in the token's workspace over a period (default: the last 30
         days), with an estimated uptime percentage (heartbeats x 15 seconds over the period, capped
-        at 100). Unlike the play reports this is scoped by each device's CURRENT workspace. A
+        at 100). Each screen's period starts when it was added (`period_start`) if that is later than
+        the requested start, so a screen paired today is not judged over days it did not exist. Unlike the play reports this is scoped by each device's CURRENT workspace. A
         date-only `end` includes the whole of that day (UTC). Devices with no heartbeat in the
         period are not listed.
       x-required-scope: read

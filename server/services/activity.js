@@ -183,6 +183,12 @@ const NON_MUTATING_POSTS = new Set([
   // preview: both mint an in-memory preview token and write nothing to the database.
   'POST /api/templates/installed/:catalog/:id/preview',
   'POST /api/content/:id/bundle-preview',
+  // Device-authenticated reads in server.js (QA pass 8 fresh8-4): a web player asks for its audio
+  // guide QR on every boot and once a minute while a guide item plays, and a player offers its
+  // screen to go2rtc for a live view. Neither writes anything; each wrote a "created device" row.
+  // POST /api/device/exit stays audited: it records the device's offline reason.
+  'POST /api/device/audio-guide',
+  'POST /api/devices/:id/live/publish',
 ]);
 function routeKey(req) {
   if (!req.route || typeof req.route.path !== 'string') return null;

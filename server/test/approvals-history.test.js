@@ -342,6 +342,10 @@ test('concurrent reviews and stale versions are refused with a useful message', 
   assert.equal(stale.status, 409); assert.equal(stale.json.code, 'version_conflict');
   const rc = await call('POST', `/api/approvals/${s.id}/request-changes`, 'carol', { comment: 'Shorten item 3', version: s.version });
   assert.equal(rc.status, 200); assert.equal(rc.json.status, 'changes_requested'); assert.equal(rc.json.comment, 'Shorten item 3');
+  // QA pass 8 fresh8-5: publishing now is refused with the reviewer's comment in the message.
+  const pub = await call('POST', `/api/playlists/${PL}/publish`, 'alice');
+  assert.equal(pub.status, 409); assert.equal(pub.json.code, 'changes_requested');
+  assert.match(pub.json.error, /requested changes: "Shorten item 3"\. Address them/);
   // Bob authored part of this submission, so his refusal is self-approval; Carol's is "not pending".
   const bobs = await call('POST', `/api/approvals/${s.id}/approve`, 'bob');
   assert.equal(bobs.status, 403); assert.equal(bobs.json.code, 'self_approval');

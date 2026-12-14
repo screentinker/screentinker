@@ -66,6 +66,19 @@ const NAMESPACES = new Set(['auth', 'workspace', 'org', 'automation']);
 const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
 function has(tr, key) { const s = tr(key); return typeof s === 'string' && s !== key ? s : null; }
 
+/*
+ * Who a row is shown as having done it. QA pass 8: an inbound hook call (the paging system raising a
+ * Code Blue) is stored under the hook's creator, so the row stays theirs to see, but it read as if
+ * that person had raised the alert. It is shown as an outside system, with who set the hook up.
+ */
+export function rowActor(item, tr) {
+  const person = (item && (item.user_name || item.user_email)) || null;
+  if (item && item.action === 'automation:hook_called') {
+    return { actor: tr('activity.actor_outside_system'), note: person ? tr('activity.hook_set_up_by', { name: person }) : null };
+  }
+  return { actor: person || tr('activity.system'), note: null };
+}
+
 /** True for an action written by a named audit event, not by the HTTP request logger. */
 export function isEventAction(action) {
   return typeof action === 'string' && !/^(POST|PUT|PATCH|DELETE|GET) \//.test(action);

@@ -96,15 +96,46 @@ test('a 5xx on a listed route is still audited, and a 502 from the update check 
   assert.deepEqual(actions(), ['POST /api/admin/check-update']);
 });
 
+test('fresh8-4: a player asking for its audio guide QR writes no activity row; its exit beacon does', async () => {
+  const { db: d } = require('../db/database');
+  d.prepare("INSERT OR IGNORE INTO devices (id, name) VALUES ('dev-ag', 'Lobby')").run();
+  const a = express();
+  a.use(express.json());
+  a.use(activityLogger);
+  a.post('/api/device/audio-guide', (req, res) => res.json({ enabled: false }));
+  a.post('/api/device/exit', (req, res) => res.status(204).end());
+  a.post('/api/devices/:id/live/publish', (req, res) => res.status(409).json({ error: 'off' }));
+  const s = http.createServer(a);
+  await new Promise((r) => s.listen(0, r));
+  const b = `http://127.0.0.1:${s.address().port}`;
+  try {
+    const send = async (p) => {
+      const res = await fetch(b + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device_id: 'dev-ag', device_token: 't' }) });
+      await res.text();
+      await new Promise((r) => setTimeout(r, 30));
+    };
+    await send('/api/device/audio-guide');
+    await send('/api/device/audio-guide');
+    await send('/api/devices/dev-ag/live/publish');
+    assert.deepEqual(actions(), []);
+    await send('/api/device/exit');
+    assert.deepEqual(actions(), ['POST /api/device/exit'], 'a real device write next to it is still audited');
+  } finally { await new Promise((r) => s.close(r)); }
+});
+
 test('every NON_MUTATING_POSTS entry names a real POST route (no stale or misspelt keys)', () => {
   assert.ok(NON_MUTATING_POSTS.size > 0);
   for (const key of NON_MUTATING_POSTS) {
     const m = /^POST (\/api\/[a-z0-9-]+)(\/.*)$/.exec(key);
     assert.ok(m, `${key} is "POST <mount><route path>"`);
     const mount = API_SURFACE.find((e) => e.path === m[1]);
-    assert.ok(mount && mount.mod, `${m[1]} is a mount in config/api-surface.js`);
-    const src = fs.readFileSync(path.join(__dirname, '..', mount.mod + '.js'), 'utf8');
     const quoted = m[2].replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-    assert.match(src, new RegExp(`router\\.post\\(\\s*['"]${quoted}['"]`), `${mount.mod} has router.post('${m[2]}')`);
+    const inRouter = mount && mount.mod && new RegExp(`router\\.post\\(\\s*['"]${quoted}['"]`)
+      .test(fs.readFileSync(path.join(__dirname, '..', mount.mod + '.js'), 'utf8'));
+    if (inRouter) continue;
+    // Else an app-level route in server.js (the device-authenticated ones).
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const full = (m[1] + m[2]).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+    assert.match(server, new RegExp(`app\\.post\\(\\s*['"]${full}['"]`), `${key}: a router.post in its mount or an app.post in server.js`);
   }
 });

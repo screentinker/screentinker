@@ -121,7 +121,7 @@ The staff page and the dashboard show the last 20 things that happened in the qu
 - The pages are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and are not indexed by search engines. Server logs record the route shape only, never the key.
 - A number is stored with an optional random id the customer's browser made (so a second scan gets the same number), and nothing else: no address, no device, no name. Tickets are deleted when the day restarts.
 - A screen's widget never sees either key; it reads the number through its own widget id.
-- Deleting a workspace deletes its queues, tickets and activity. An organization export includes each queue's settings and recent activity, without the keys; an import does not re-create queues (make a new one and print its QR code).
+- Deleting a workspace deletes its queues, tickets and activity. An organization export includes each queue's settings and recent activity, without the keys; an organization import does not re-create queues (make a new one and print its QR code). **Export this workspace** and **Import Data** do: each queue is created again with new links, its "Now serving" widgets follow it, and the import notes say which QR codes to print again ([trust.md](trust.md)).
 
 ## If something looks wrong
 
