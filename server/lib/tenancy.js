@@ -82,6 +82,15 @@ function accessContext(userId, role, workspace) {
   return null;
 }
 
+// Does an API token's creator still reach the token's workspace? A token runs as its creator with
+// platform powers stripped (role 'user', middleware/apiToken.js), so this is the rule lib/tenancy
+// applies to every request it makes. False means the token is "stopped": GET
+// /organizations/:org/tokens lists it so (routes/org-ownership.js) and an upload in progress with it
+// is refused as if it were revoked (apiToken.tokenRevokedSince). One rule for both.
+function tokenCreatorReaches(creatorId, workspace) {
+  return !!(creatorId && workspace && accessContext(creatorId, 'user', workspace));
+}
+
 // Access check for a RESOURCE loaded by id (device, playlist, content row, schedule, ...): the
 // resource's own workspace, tested for THIS REQUEST. Every route under the public/agency routers
 // must use this rather than calling accessContext(req.user.id, req.user.role, ws) directly.
@@ -266,6 +275,7 @@ module.exports = {
   // Exported for testing / direct use by routes that need ad-hoc checks. Routes checking a
   // resource loaded by id use resourceAccess(req, ws), which also honours an API token's binding.
   accessContext,
+  tokenCreatorReaches,
   resourceAccess,
   workspaceReachable,
   denyReadOnly,

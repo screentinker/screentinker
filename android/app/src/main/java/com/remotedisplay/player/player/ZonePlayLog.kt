@@ -63,4 +63,25 @@ class ZonePlayLog(
     fun endAll() {
         for (id in open.keys.toList()) ended(id)
     }
+
+    companion object {
+        /** How close to the stage's end a one-item zone's loop is held back (QA pass 8 devices-p8-1). */
+        const val STAGE_END_MARGIN_MS = 500L
+
+        /**
+         * QA pass 8 devices-p8-1: how long a one-item zone's loop tick waits, 0 to loop now.
+         *
+         * A campaign step's zones render after the stage's fade-out while the step's end is timed from
+         * before it, so the last loop of a step landed a few ms before the step end and opened a row the
+         * step end closed at 0-1 s (one play too many per zone per step). A tick within [marginMs] of
+         * the stage's end ([stageEndsAtMs], 0 when nothing ends the stage) waits until just after it:
+         * the step end has by then ended the row and cancelled the loop, or, when the next step keeps
+         * the same stage (#1094), the loop goes on against that step's end.
+         */
+        fun loopDeferMs(nowMs: Long, stageEndsAtMs: Long, marginMs: Long = STAGE_END_MARGIN_MS): Long {
+            if (stageEndsAtMs <= 0L) return 0L
+            if (nowMs < stageEndsAtMs - marginMs || nowMs >= stageEndsAtMs + marginMs) return 0L
+            return stageEndsAtMs + marginMs - nowMs
+        }
+    }
 }

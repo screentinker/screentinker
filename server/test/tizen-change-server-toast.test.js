@@ -71,3 +71,51 @@ test('...nor an older banner that was already up', () => {
   h.backToServerPrompt();
   assert.equal(h.toastVisible(), false);
 });
+
+// QA pass 8 devices-p8-4: the pairing screen's own "Change server" button (#resetBtn) takes the same
+// socket.disconnect() path, so it must clear the toast the same way.
+function resetHarness() {
+  const toastSrc = slice('  var toastTimer = null;', '  // Keep the screen awake');
+  const onDisconnect = slice("    socket.on('disconnect', function", "    socket.on('device:registered'");
+  const resetSrc = slice("  elReset.addEventListener('click', function", '  // TV remote RETURN key');
+  const classes = () => {
+    const set = new Set();
+    return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) };
+  };
+  const elToast = { textContent: '', classList: classes() };
+  elToast.classList.add('hidden');
+  const handlers = {};
+  const socket = {
+    on(ev, fn) { handlers[ev] = fn; },
+    disconnect() { if (handlers.disconnect) handlers.disconnect('io client disconnect'); },
+  };
+  let resetClick = null;
+  const elReset = { addEventListener(ev, fn) { if (ev === 'click') resetClick = fn; } };
+  const shown = [];
+  const fns = new Function(
+    'elToast', 'socket', 'elReset', 'elUrl', 'elSetup', 'show', 'teardownSession', 'stopHeartbeat', 'mono', 'navigator', 'setTimeout', 'clearTimeout',
+    'del', 'LS', 'clearOfflinePlan', 'clearOfflinePlays',
+    `var authenticated = true, disconnectedAtMono = 0, linkLostDuringGap = false;
+     var suspension = null, deviceId = 'd', deviceToken = 't', serverUrl = 'http://x';
+     ${toastSrc}
+     ${onDisconnect}
+     ${resetSrc}
+     return { toast: toast };`,
+  )(elToast, socket, elReset, { focus() {} }, 'setup', (el) => shown.push(el), () => {}, () => {}, () => 1, { onLine: true },
+    () => 1, () => {}, () => {}, {}, () => {}, () => {});
+  return { ...fns, click: () => resetClick(), shown, toastVisible: () => !elToast.classList.contains('hidden') };
+}
+
+test('devices-p8-4: the pairing screen "Change server" (#resetBtn) leaves no "Reconnecting…"', () => {
+  const h = resetHarness();
+  h.click();
+  assert.deepEqual(h.shown, ['setup']);
+  assert.equal(h.toastVisible(), false);
+});
+
+test('devices-p8-4: ...nor an older banner that was already up', () => {
+  const h = resetHarness();
+  h.toast('Reconnecting…', true);
+  h.click();
+  assert.equal(h.toastVisible(), false);
+});

@@ -225,11 +225,16 @@ function requireBillingRead(req, res, next) {
  * landed in the library (201); only the next request was refused. Upload paths call this once the
  * bytes have arrived (a single-shot upload, each chunk) and before a resumable upload is finalized,
  * and refuse with TOKEN_REVOKED_BODY. False for anything but an API token.
+ * QA pass 8 (verify8-2): a token whose creator was removed from its workspace (or from the
+ * organization that gave them access) since the request started is "stopped", not revoked, and is
+ * refused here too, by the same rule the organization's token list uses (tenancy.tokenCreatorReaches).
  */
 function tokenRevokedSince(req) {
   if (!req || !req.viaToken || !req.apiToken || !req.apiToken.id) return false;
-  const row = db.prepare('SELECT user_id, revoked_at FROM api_tokens WHERE id = ?').get(req.apiToken.id);
-  return !row || !!row.revoked_at || ownerDisabled(row.user_id);
+  const row = db.prepare('SELECT user_id, workspace_id, revoked_at FROM api_tokens WHERE id = ?').get(req.apiToken.id);
+  if (!row || row.revoked_at || ownerDisabled(row.user_id)) return true;
+  const workspace = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(row.workspace_id);
+  return !require('../lib/tenancy').tokenCreatorReaches(row.user_id, workspace);
 }
 const TOKEN_REVOKED_BODY = Object.freeze({ error: 'This API token was revoked while the upload was in progress. Nothing was saved.', code: 'TOKEN_REVOKED' });
 

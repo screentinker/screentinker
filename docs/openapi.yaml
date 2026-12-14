@@ -3292,8 +3292,9 @@ components:
         by_content:
           type: array
           description: >-
-            Top 50 by plays, one row per content file or per widget (a sign, each slide of a deck). Hours
-            rolled up before widgets joined the rollup key, whose raw plays were already pruned, keep their widgets as one row with
+            Top 50 by plays, one row per content file or per widget (a sign, each slide of a deck), and one row
+            per emergency alert (named "Emergency alert: <headline>"; hours already rolled up and pruned keep one row
+            per alert card). Hours rolled up before widgets joined the rollup key, whose raw plays were already pruned, keep their widgets as one row with
             both ids null.
           items:
             type: object
@@ -4927,9 +4928,9 @@ paths:
       responses:
         '401':
           description: >-
-            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
-            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
-            finalize). Nothing was saved, and a resumable session is discarded.
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived, for each chunk and at finalize). Nothing was saved, and a resumable session is discarded.
           content:
             application/json:
               schema:
@@ -6505,9 +6506,9 @@ paths:
       responses:
         '401':
           description: >-
-            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
-            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
-            finalize). Nothing was saved, and a resumable session is discarded.
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived, for each chunk and at finalize). Nothing was saved, and a resumable session is discarded.
           content:
             application/json:
               schema:
@@ -8303,9 +8304,9 @@ paths:
       responses:
         '401':
           description: >-
-            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
-            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
-            finalize). Nothing was saved, and a resumable session is discarded.
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived, for each chunk and at finalize). Nothing was saved, and a resumable session is discarded.
           content:
             application/json:
               schema:
@@ -8423,9 +8424,9 @@ paths:
       responses:
         '401':
           description: >-
-            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
-            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
-            finalize). Nothing was saved, and a resumable session is discarded.
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked, or its
+            creator lost access to its workspace, while this upload was in progress (checked again once the
+            bytes have arrived, for each chunk and at finalize). Nothing was saved, and a resumable session is discarded.
           content:
             application/json:
               schema:
