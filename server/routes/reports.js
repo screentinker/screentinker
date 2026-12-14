@@ -260,24 +260,38 @@ router.get('/kiosk-sessions', (req, res) => {
 // filter at all - any authenticated user could export the entire platform's
 // play_logs. The added WHERE clause closes that pre-existing cross-tenant leak.
 router.get('/export', (req, res) => {
-  const { device_id, start, end } = req.query;
+  const { device_id, content_id, widget_id } = req.query;
   const range = resolveRange(req, res, { defaultStart: () => 0, defaultEnd: () => Math.floor(Date.now() / 1000) });
   if (!range) return;
   const { startEpoch, endEpoch } = range;
 
+  /*
+   * QA pass 8: a sponsor's file. Layout and Zone say where a play ran (a campaign's layout step and
+   * the zone of a poster), so the file needs no hand filtering, and content_id / widget_id narrow it
+   * to one item. Both are appended after the original columns, so a script reading them by position
+   * keeps working. A play row does not record its playlist (only its layout), so there is no
+   * playlist column. A 0 s row prints 0; an empty cell means the play has not ended.
+   */
   const scope = getPlayLogScope(req);
-  let sql = `SELECT pl.*, d.name as device_name FROM play_logs pl JOIN devices d ON pl.device_id = d.id WHERE pl.started_at >= ? AND pl.started_at <= ?${scope.sql}`;
+  let sql = `SELECT pl.*, d.name as device_name, lay.name AS layout_name, z.name AS zone_name
+    FROM play_logs pl JOIN devices d ON pl.device_id = d.id
+    LEFT JOIN layouts lay ON lay.id = pl.layout_id
+    LEFT JOIN layout_zones z ON z.id = pl.zone_id
+    WHERE pl.started_at >= ? AND pl.started_at <= ?${scope.sql}`;
   const params = [startEpoch, endEpoch, ...scope.params];
-  if (device_id) { sql += ' AND pl.device_id = ?'; params.push(device_id); }
+  if (device_id) { sql += ' AND pl.device_id = ?'; params.push(String(device_id)); }
+  if (content_id) { sql += ' AND pl.content_id = ?'; params.push(String(content_id)); }
+  if (widget_id) { sql += ' AND pl.widget_id = ?'; params.push(String(widget_id)); }
   sql += ' ORDER BY pl.started_at ASC';
 
   const rows = db.prepare(sql).all(...params);
 
-  const header = 'Device,Content,Started,Ended,Duration (sec),Completed\n';
+  const header = 'Device,Content,Started,Ended,Duration (sec),Completed,Layout,Zone\n';
   const csv = header + rows.map(r => {
     const started = new Date(r.started_at * 1000).toISOString();
     const ended = r.ended_at ? new Date(r.ended_at * 1000).toISOString() : '';
-    return `${csvCell(r.device_name)},${csvCell(r.content_name)},"${started}","${ended}",${r.duration_sec || ''},${r.completed ? 'Yes' : 'No'}`;
+    const dur = r.duration_sec === null || r.duration_sec === undefined ? '' : r.duration_sec;
+    return `${csvCell(r.device_name)},${csvCell(r.content_name)},"${started}","${ended}",${dur},${r.completed ? 'Yes' : 'No'},${csvCell(r.layout_name || '')},${csvCell(r.zone_name || '')}`;
   }).join('\n');
 
   res.setHeader('Content-Type', 'text/csv');
@@ -302,7 +316,7 @@ router.get('/uptime', (req, res) => {
   const { startEpoch, endEpoch } = range;
 
   const scope = getWorkspaceDeviceFilter(req);
-  let sql = `SELECT dt.device_id, d.name as device_name,
+  let sql = `SELECT dt.device_id, d.name as device_name, d.created_at AS device_added_at,
     COUNT(*) as heartbeat_count,
     MIN(dt.reported_at) as first_seen,
     MAX(dt.reported_at) as last_seen
@@ -315,10 +329,16 @@ router.get('/uptime', (req, res) => {
 
   const uptimeData = db.prepare(sql).all(...params);
 
-  // Estimate uptime: heartbeats are every 15s, so heartbeat_count * 15 / total_period
-  const totalPeriod = endEpoch - startEpoch;
+  // Estimate uptime: heartbeats are every 15s, so heartbeat_count * 15 / period. QA pass 8: the
+  // period starts when the screen was added if that is later than the range start, so a screen paired
+  // today is not judged over 30 days it did not exist (it read ~0%).
   uptimeData.forEach(d => {
-    d.estimated_uptime_pct = Math.min(100, Math.round((d.heartbeat_count * 15 / totalPeriod) * 100 * 10) / 10);
+    const added = Number(d.device_added_at) || 0;
+    const from = Math.min(Math.max(startEpoch, added), endEpoch);
+    const period = Math.max(endEpoch - from, 15);
+    d.period_start = from;
+    d.estimated_uptime_pct = Math.min(100, Math.round((d.heartbeat_count * 15 / period) * 100 * 10) / 10);
+    delete d.device_added_at;
   });
 
   res.json(uptimeData);
