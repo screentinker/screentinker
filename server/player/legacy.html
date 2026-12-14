@@ -2470,6 +2470,71 @@ function mediaFailureSkip(el, label, src, mayAdvance = true) {
   console.error("[media] ".concat(label, " failed (").concat(detail, ") src=").concat(src));
   if (mayAdvance) scheduleAdvance(nextItem, 3e3);
 }
+const NO_PICTURE_AFTER_S = 1;
+const NO_PICTURE_REPORT_MS = 10 * 60 * 1e3;
+const noPictureSrcs = /* @__PURE__ */ new Set();
+const noPictureReported = /* @__PURE__ */ new Map();
+function isPictureVideoItem(item) {
+  const m = String(item && item.mime_type || "");
+  return m.indexOf("video/") === 0 && ["video/youtube", "video/hls", "video/rtsp", "video/hdmi-in"].indexOf(m) === -1;
+}
+function videoPlaysOutsidePage() {
+  try {
+    if (typeof ON_BRIGHTSIGN !== "undefined" && ON_BRIGHTSIGN) return true;
+    return !!(typeof window !== "undefined" && window.__STNative);
+  } catch (e) {
+    return false;
+  }
+}
+function videoHasNoPicture(video) {
+  return !!video && !video.error && video.readyState >= 2 && !(video.videoWidth > 0) && !(video.videoHeight > 0);
+}
+function reportNoPicture(item, src) {
+  const key = String(item && (item.content_id || item.id) || src);
+  const now = Date.now();
+  if (noPictureReported.has(key) && now - noPictureReported.get(key) < NO_PICTURE_REPORT_MS) return;
+  noPictureReported.set(key, now);
+  const name = String(item && (item.filename || item.name) || "").slice(0, 200);
+  try {
+    if (typeof emitDeviceEvent === "function") emitDeviceEvent("playback_error", "no_picture", name || null);
+  } catch (e) {
+  }
+}
+function armNoPictureGuard(video, item, src, onFail) {
+  if (!video || !isPictureVideoItem(item) || videoPlaysOutsidePage()) return false;
+  const fail = (why) => {
+    if (video.__stFailed) return;
+    video.__stFailed = true;
+    noPictureSrcs.add(src);
+    try {
+      video.pause();
+    } catch (e) {
+    }
+    console.error("[media] video has no picture (".concat(why, "; this player cannot decode its video track) - skipped: ").concat(src));
+    reportNoPicture(item, src);
+    try {
+      if (onFail) onFail();
+    } catch (e) {
+    }
+  };
+  if (noPictureSrcs.has(src)) {
+    setTimeout(() => fail("known from an earlier loop"), 0);
+    return true;
+  }
+  const check = () => {
+    if (video.__stFailed) {
+      video.removeEventListener("timeupdate", check);
+      return;
+    }
+    const d = Number(video.duration);
+    const after = isFinite(d) && d > 0 ? Math.min(NO_PICTURE_AFTER_S, d / 2) : NO_PICTURE_AFTER_S;
+    if (!((Number(video.currentTime) || 0) >= after)) return;
+    video.removeEventListener("timeupdate", check);
+    if (videoHasNoPicture(video)) fail("readyState=".concat(video.readyState, " videoWidth=0 at ").concat((Number(video.currentTime) || 0).toFixed(1), "s"));
+  };
+  video.addEventListener("timeupdate", check);
+  return true;
+}
 const VIDEO_STALL_POLL_MS = 5e3;
 const VIDEO_STALL_FLOOR_MS = 3e4;
 const VIDEO_STALL_CAP_MS = 12e4;
@@ -5727,6 +5792,11 @@ function declaredCapabilities() {
     caps.push("trigger.udp");
   }
   try {
+    const mvc = typeof missingVideoCodecs === "function" ? missingVideoCodecs() : null;
+    if (mvc && mvc.length) caps.push("playback.missing_video_codecs");
+  } catch (e) {
+  }
+  try {
     if (typeof transitionRuntimeReady === "function" && transitionRuntimeReady()) {
       caps.push("playback.transitions");
     }
@@ -5781,6 +5851,34 @@ function declaredCapabilities() {
   } catch (e) {
   }
   return caps;
+}
+function missingVideoCodecs() {
+  try {
+    if (typeof videoPlaysOutsidePage === "function" && videoPlaysOutsidePage()) return null;
+    if (typeof document === "undefined") return null;
+    const v = typeof newVideoElement === "function" ? newVideoElement() : null;
+    if (!v || typeof v.canPlayType !== "function") return null;
+    const MS = typeof window !== "undefined" ? window.MediaSource : null;
+    const yes = (type) => {
+      try {
+        if (v.canPlayType(type)) return true;
+      } catch (e) {
+      }
+      try {
+        return !!(MS && typeof MS.isTypeSupported === "function" && MS.isTypeSupported(type));
+      } catch (e) {
+        return false;
+      }
+    };
+    const probes = {
+      av1: ['video/mp4; codecs="av01.0.05M.08"', 'video/webm; codecs="av01.0.05M.08"'],
+      hevc: ['video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/mp4; codecs="hev1.1.6.L93.B0"'],
+      vp9: ['video/webm; codecs="vp9"', 'video/webm; codecs="vp09.00.10.08"', 'video/mp4; codecs="vp09.00.10.08"']
+    };
+    return Object.keys(probes).filter((k) => !probes[k].some(yes));
+  } catch (e) {
+    return null;
+  }
 }
 function hostPackageVersion() {
   try {
@@ -5923,6 +6021,11 @@ function register() {
     }
   }
   data.capabilities = declaredCapabilities();
+  try {
+    const mvc = missingVideoCodecs();
+    if (mvc) data.missing_video_codecs = mvc;
+  } catch (e) {
+  }
   data.contract_version = "v4";
   data.fingerprint = generateBrowserFingerprint();
   data.hw_fingerprint = generateHardwareFingerprint();
@@ -8026,6 +8129,9 @@ function wireSoloVideoPlayback(video, item, src, opts) {
     if (!video.loop && o.mayAdvance) nextItem();
   };
   video.onerror = () => mediaFailureSkip(video, "video", src, o.mayAdvance);
+  if (typeof armNoPictureGuard === "function") armNoPictureGuard(video, item, src, () => {
+    if (o.mayAdvance && playlist.length > 1) scheduleAdvance(nextItem, 3e3);
+  });
   video.onloadeddata = () => {
     console.log("[wall/audio] video loaded file=" + item.filename + " role=" + (o.role || "solo") + " muted=" + video.muted + " volume=" + video.volume);
   };
@@ -9204,6 +9310,12 @@ function showZoneItem(zone, div, items, index, timers = zoneTimers) {
       video.onerror = advance;
       timers[zone.id] = setTimeout(advance, dur + 5e3);
     }
+    if (typeof armNoPictureGuard === "function") armNoPictureGuard(video, a, src, () => {
+      if (multi) {
+        if (timers[zone.id]) clearTimeout(timers[zone.id]);
+        timers[zone.id] = setTimeout(advance, 3e3);
+      }
+    });
     host.appendChild(video);
     try {
       const p = video.play();

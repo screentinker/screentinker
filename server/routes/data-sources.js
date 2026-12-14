@@ -31,7 +31,7 @@ function isSupportedDataSourceType(type) {
 // The message a failed test or sync may show. A UserFacingError (lib/data-sources/http.js) was
 // written for the operator and reveals nothing a public URL did not; anything else stays generic.
 function testErrorMessage(type, err) {
-  if (err && typeof err.userMessage === 'string' && err.userMessage) return err.userMessage;
+  if (err && typeof err.userMessage === 'string' && err.userMessage) return require('../lib/data-sources/service').cleanErrorText(err.userMessage, 300) || 'Sync failed';
   if (type === 'weather') return 'Could not fetch the weather. Check the location and try again.';
   if (type === 'sheets') return 'Could not reach Google Sheets. Check the link and try again.';
   if (type === 'rss') return 'Could not fetch the feed. Check the address and try again.';

@@ -175,7 +175,8 @@ function flattenTable(table, opts = {}) {
    */
   if (opts.keyColumn && table.columns.length && !findKeyColumn(table.columns, opts.keyColumn)) {
     const { UserFacingError } = require('./http');
-    const names = table.columns.map((c) => c.name);
+    // QA pass 9: a header row from binary data carries control characters; each name is cleaned and capped.
+    const names = table.columns.map((c) => String(c.name == null ? '' : c.name).replace(/[\u0000-\u001f\u007f-\u009f\ufffd]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || '?');
     const list = `its columns: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ', ...' : ''}`;
     throw new UserFacingError(`The key column "${String(opts.keyColumn).slice(0, 80)}" is not in the data (${list}). Put the column back, or change the key column in the data source's settings.`, 'key-column-missing');
   }

@@ -2661,6 +2661,18 @@ components:
               type: integer
         in_use:
           type: boolean
+    TagSmartPlaylist:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+          description: Which of the asked tags its rules name.
     ContentTvCopies:
       type: object
       properties:
@@ -2688,6 +2700,11 @@ components:
           type:
             - string
             - 'null'
+        everywhere:
+          type: boolean
+          description: >-
+            True for a video in a codec no screen plays as it is (prores, dnxhd, cfhd, mpeg2video,
+            mpeg1video): every screen plays its H.264 copy, which is queued at upload.
         h264:
           oneOf:
             - $ref: '#/components/schemas/VideoCopy'
@@ -6473,10 +6490,13 @@ paths:
       description: >-
         Requires scope: write. multipart/form-data with the files in `files` (up to 60) and/or `file` (one),
         and an optional `folder_id`. Accepted: images (JPEG, PNG, GIF, BMP, WebP, AVIF, HEIC, SVG), video
-        (MP4, WebM/MKV, Ogg, AVI, MOV), audio (MP3, M4A, Ogg, WAV, FLAC) and HTML bundles (a .zip or .wgt
-        containing an index.html). The type is decided from the file's bytes, not its name or Content-Type;
-        anything the server does not recognise is refused. Maximum size per file is MAX_FILE_SIZE (default 500
-        MB). The whole batch is checked before any of it is added: one unsupported file or refused HTML
+        (MP4, WebM/MKV, Ogg, AVI, MOV, MPEG-1/MPEG-2 program streams), audio (MP3, M4A, Ogg, WAV, FLAC) and
+        HTML bundles (a .zip or .wgt containing an index.html). The type is decided from the file's bytes,
+        not its name or Content-Type; anything the server does not recognise is refused, and a refused
+        video says which video formats are accepted and to convert it to an H.264 MP4. A ProRes, DNxHD,
+        CineForm or MPEG-1/2 video is accepted and every screen plays its server-made H.264 copy. Maximum
+        size per file is MAX_FILE_SIZE (default 500 MB); over it the answer says the limit (and, to a
+        platform admin of a self-hosted server, that MAX_FILE_SIZE raises it) with max_bytes. The whole batch is checked before any of it is added: one unsupported file or refused HTML
         bundle refuses the request and nothing is created. One file answers the created item; more than one answers an array. For large
         files prefer the resumable upload (POST /content/uploads). Rate limited per client IP and path:
         RATE_LIMIT_CONTENT write operations a minute (default 30, 0 turns it off); over the limit answers 429
@@ -7844,6 +7864,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /content/tags/usage:
+    get:
+      tags:
+        - content
+      summary: Smart playlists that choose by these tags
+      description: >-
+        Requires scope: read. The smart playlists of the current workspace with a tag rule naming one of the
+        given tags (in the rules being edited or the released ones), so a client can warn before removing a
+        tag. Tags are normalized as for batch tags.
+      x-required-scope: read
+      parameters:
+        - name: tag
+          in: query
+          required: true
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 50
+            items:
+              type: string
+          description: One or more tags (repeat the parameter).
+      responses:
+        '200':
+          description: The playlists, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  smart_playlists:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TagSmartPlaylist'
+        '400':
+          description: A tag of the wrong type.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /content/tags/rename:
+    post:
+      tags:
+        - content
+      summary: Rename a tag across the workspace and its smart playlists
+      description: >-
+        Requires scope: write. Renames the tag on every content item of the current workspace and in the tag
+        rules of its smart playlists (both the rules being edited and the released ones), in one transaction,
+        so a smart playlist keeps playing the same items and needs no review or republish. Renaming onto a
+        tag an item already has merges the two. Read-only members are refused, as is an admin-only smart
+        playlist for someone who is not an admin. Rate limited per client IP and path: RATE_LIMIT_CONTENT
+        write operations a minute (default 30, 0 turns it off); over the limit answers 429 with Retry-After.
+      x-required-scope: write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - from
+                - to
+              properties:
+                from:
+                  type: string
+                  description: The tag to rename (a leading # is dropped).
+                to:
+                  type: string
+                  description: The new name, normalized like any tag.
+      responses:
+        '200':
+          description: Renamed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  from:
+                    type: string
+                  to:
+                    type: string
+                  updated:
+                    type: integer
+                    description: Content items renamed.
+                  smart_playlists:
+                    type: array
+                    description: Smart playlists whose rules now name the new tag.
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+        '400':
+          description: from or to missing or not a tag, the same name twice, or no workspace selected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Read-only access, an item you cannot change, or an admin-only smart playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The workspace is not one you can reach.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /content/batch/tags:
     post:
       tags:
@@ -7898,6 +8032,14 @@ paths:
                     type: boolean
                   updated:
                     type: integer
+                  smart_playlists_using_removed:
+                    type: array
+                    description: >-
+                      Only when a removed tag is one a smart playlist of this workspace chooses by: those
+                      playlists (they lose these items now). POST /content/tags/rename renames a tag
+                      without that.
+                    items:
+                      $ref: '#/components/schemas/TagSmartPlaylist'
         '400':
           description: >-
             ids missing, empty, over 500, or an id that is not a UUID, add/remove of the wrong type, nothing
@@ -8228,7 +8370,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '413':
-          description: Larger than the server file-size limit (MAX_FILE_SIZE).
+          description: >-
+            Larger than the server file-size limit (MAX_FILE_SIZE). The error names the limit (and, to a
+            platform admin of a self-hosted server, MAX_FILE_SIZE); max_bytes is the limit in bytes.
           content:
             application/json:
               schema:
@@ -16426,7 +16570,9 @@ paths:
         first, with columns Device, Content, Started, Ended, Duration (sec), Completed, Layout, Zone.
         Layout and Zone name the layout (a campaign's layout step) and the zone a play ran in, empty
         for a full-screen play. Duration is in whole seconds (a 0 s play prints 0); it is empty while
-        a play has not ended. A play row does not record its playlist. With no
+        a play has not ended. A play row does not record its playlist. A campaign's layout step row
+        itself (named after the layout) is left out, since its zones' items have rows of their own;
+        `include_layouts=1` keeps it. With no
         `start` the export begins at the oldest raw row; with no `end` it runs to now. A date-only
         `end` includes the whole of that day (UTC). Like `/reports/plays`, only rows still inside
         raw-log retention are exported. Cells that start with `=`, `+`, `-`, `@`, tab or carriage
@@ -16448,6 +16594,14 @@ paths:
           schema:
             type: string
           description: Only plays of this widget.
+        - name: include_layouts
+          in: query
+          schema:
+            type: string
+            enum:
+              - '1'
+              - 'true'
+          description: Also list each campaign layout step as its own row.
         - name: start
           in: query
           schema:

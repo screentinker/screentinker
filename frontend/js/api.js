@@ -644,6 +644,9 @@ export const api = {
   getContentImageAsVideoStatus: (id) => request(`/content/${id}/image-as-video-status`),
   retryContentImageAsVideo: (id) => request(`/content/${id}/image-as-video/retry`, { method: 'POST' }),
   setContentPrerotated: (id, on) => request(`/content/${id}`, { method: 'PUT', body: JSON.stringify({ video_prerotated: on ? 1 : 0 }) }),
+  // QA pass 9: rename a tag across the library and its smart playlists; which smart playlists use tags.
+  renameTag: (from, to) => request('/content/tags/rename', { method: 'POST', body: JSON.stringify({ from, to }) }),
+  tagUsage: (tags) => request('/content/tags/usage?' + [].concat(tags || []).map((tg) => 'tag=' + encodeURIComponent(tg)).join('&')),
   batchTagContent: (ids, add, remove) => request('/content/batch/tags', {
     method: 'POST',
     body: JSON.stringify({ ids, ...(add && add.length ? { add } : {}), ...(remove && remove.length ? { remove } : {}) })

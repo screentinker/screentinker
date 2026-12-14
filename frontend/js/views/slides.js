@@ -185,7 +185,8 @@ function resetShapeBox(e) {
 
 /* A field's value as the editor knows it (last sync), formatted for text, or undefined when the tag
  * does not resolve: unknown source or key, a source not synced yet, an empty cell. */
-const DS_TAG_RE = /\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}\}/g;
+// QA pass 9: `{{ds:slug.key|text}}` shows `text` while the field is empty (server lib/slide-render.js).
+const DS_TAG_RE = /\{\{ds:([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)(?:\|([^{}\r\n]{0,100}))?\}\}/g;
 function dsTextValue(slug, key) {
   const formatVal = (val) => {
     if (typeof val === 'object') {
@@ -208,9 +209,9 @@ function dsTextValue(slug, key) {
 /* The text as a screen will show it: a tag that does not resolve shows nothing (the renderer's rule). */
 function resolveInterpolatedText(str) {
   if (typeof str !== 'string' || !str.includes('{{ds:')) return str;
-  return str.replace(DS_TAG_RE, (match, slug, key) => {
+  return str.replace(DS_TAG_RE, (match, slug, key, fb) => {
     const v = dsTextValue(slug, key);
-    return v === undefined ? '' : v;
+    return v === undefined || v === '' ? (fb || '').trim() : v;
   });
 }
 
@@ -229,6 +230,7 @@ function paintBoundText(d, str) {
     if (m.index > last) parts.push(document.createTextNode(str.slice(last, m.index)));
     const v = dsTextValue(m[1], m[2]);
     if (v !== undefined && v !== '') parts.push(document.createTextNode(v));
+    else if (m[3] && m[3].trim()) parts.push(document.createTextNode(m[3].trim()));
     else {
       const ph = document.createElement('span');
       ph.className = 'sl-unbound';

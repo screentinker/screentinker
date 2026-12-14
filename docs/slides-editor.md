@@ -132,6 +132,15 @@ edit them. One that has no artwork shows its words in plain type, centred in the
 colour, size and font, on screens and the same way in the editor (with a dashed outline there
 as an editing cue), instead of an empty box.
 
+## Text for an empty field
+
+A text element can say what to show while a data field is empty: write the tag with a `|` and the
+text, for example `{{ds:timetable.b12_course|No lecture}}`. When the feed has a value the screen
+shows it; when the field is empty or missing (a timetable feed that returns an empty list today,
+a sheet cell left blank) the screen shows `No lecture` instead of nothing. The text may be up to 100
+characters, without braces or line breaks. It also applies when a field is patched live on the
+screen, and the editor's canvas shows it the same way. A tag without `|` behaves as before.
+
 ## Photos from a data source (#940)
 
 A photo element, a lettering element and the slide background can take their picture from a data

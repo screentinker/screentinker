@@ -268,9 +268,7 @@ function uploadContentFilesGuarded(req, res, next) {
         });
       }
       if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({
-          error: `That file is larger than the ${Math.round(config.maxFileSize / (1024 * 1024))} MB limit for a single upload.`,
-        });
+        return res.status(400).json({ error: fileTooLargeMessage(req), max_bytes: config.maxFileSize });
       }
       return res.status(400).json({ error: `Upload rejected: ${err.message}` });
     }
@@ -353,7 +351,7 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
       if (!mime || !UPLOAD_MIME_TO_EXT[mime]) {
         discardUploads(req);
         return res.status(400).json({
-          error: `Unsupported file type (${file.originalname || 'upload'}) — only image, video and audio files are accepted. Nothing in this upload was added.`,
+          error: `${require('../lib/upload-sniff').unsupportedMessage(file.originalname, file.mimetype)} Nothing in this upload was added.`,
         });
       }
     }
@@ -431,6 +429,21 @@ function uploadSessionGate(req, res) {
 
 // Open a session. Answers with the chunk size the SERVER wants, so the limit can be tuned here
 // without shipping a new dashboard.
+/*
+ * QA pass 9: the single-file limit, said once for both upload paths. On a self-hosted server the
+ * person who can change it (a platform admin) is told how: MAX_FILE_SIZE, which takes a suffix
+ * (5GB) and needs a restart. Everyone else, and every hosted tenant, gets the limit only.
+ */
+function fileTooLargeMessage(req) {
+  const mb = Math.round(config.maxFileSize / 1048576);
+  const limit = mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
+  let msg = `That file is larger than the ${limit} limit for a single upload.`;
+  if (config.selfHosted && req && req.user && PLATFORM_ROLES.includes(req.user.role)) {
+    msg += ' To allow larger files, set MAX_FILE_SIZE on this server (for example MAX_FILE_SIZE=5GB) and restart it.';
+  }
+  return msg;
+}
+
 router.post('/uploads', checkStorageLimit, (req, res) => {
   if (!uploadSessionGate(req, res)) return;
   const { filename, size, folder_id: folderId } = req.body || {};
@@ -440,9 +453,7 @@ router.post('/uploads', checkStorageLimit, (req, res) => {
     return res.status(400).json({ error: 'filename and a positive size are required' });
   }
   if (declared > config.maxFileSize) {
-    return res.status(413).json({
-      error: `file is larger than the ${Math.round(config.maxFileSize / 1048576)}MB limit`,
-    });
+    return res.status(413).json({ error: fileTooLargeMessage(req), max_bytes: config.maxFileSize });
   }
 
   /*
@@ -1127,6 +1138,105 @@ router.post('/batch/move', (req, res) => {
   res.json({ success: true, moved: rows.length, folder_id: folderId });
 });
 
+/*
+ * QA pass 9: tags a smart playlist chooses by. Renaming 'open-day' to 'open-day-2027' used to mean
+ * adding the new tag and removing the old one, which emptied the smart playlist at once (its screen
+ * fell to "Waiting for content") and nothing said a playlist used the tag.
+ *
+ * smartPlaylistsUsingTags: the workspace's smart playlists with a tag rule naming one of `tags`, in
+ * the rules being edited or the released ones.
+ */
+function smartPlaylistsUsingTags(workspaceId, tags) {
+  const want = new Set(tags);
+  const out = [];
+  if (!workspaceId || !want.size) return out;
+  const rows = db.prepare('SELECT id, name, smart_rules, published_smart_rules FROM playlists WHERE workspace_id = ? AND (smart_rules IS NOT NULL OR published_smart_rules IS NOT NULL) ORDER BY name COLLATE NOCASE').all(workspaceId);
+  for (const r of rows) {
+    const used = new Set();
+    for (const raw of [r.smart_rules, r.published_smart_rules]) {
+      let rules = null;
+      try { rules = raw ? JSON.parse(raw) : null; } catch (_) { rules = null; }
+      for (const rule of (rules && Array.isArray(rules.rules) ? rules.rules : [])) {
+        if (rule && rule.field === 'tag' && want.has(String(rule.value || '').toLowerCase())) used.add(String(rule.value).toLowerCase());
+      }
+    }
+    if (used.size) out.push({ id: r.id, name: r.name, tags: [...used].sort() });
+  }
+  return out;
+}
+
+// Which smart playlists choose by these tags (?tag=a&tag=b), so the library can warn before a removal.
+// ⚠️ Before GET /:id/usage, which would read 'tags' as a content id.
+router.get('/tags/usage', (req, res) => {
+  if (!req.workspaceId) return res.json({ smart_playlists: [] });
+  const raw = req.query.tag === undefined ? [] : [].concat(req.query.tag).slice(0, 50);
+  const tags = normalizeTags(raw.map(String));
+  if (tags === false) return res.status(400).json({ error: 'tag must be one or more labels' });
+  res.json({ smart_playlists: smartPlaylistsUsingTags(req.workspaceId, tags) });
+});
+
+/*
+ * Rename a tag across the workspace's content AND its smart playlists' tag rules, in one
+ * transaction, so a smart playlist follows the new name and never empties on the way. The rules
+ * being edited and the released ones are rewritten alike: what the playlist plays does not change
+ * (the same items carry the new name), so no review or republish is due. A merge (renaming onto a
+ * tag some items already have) just drops the duplicate.
+ */
+router.post('/tags/rename', (req, res) => {
+  if (!req.workspaceId) return res.status(400).json({ error: 'No workspace selected' });
+  const from = normalizeTags(typeof req.body.from === 'string' ? [req.body.from] : []);
+  const to = normalizeTags(typeof req.body.to === 'string' ? [req.body.to] : []);
+  if (!from || !from.length || !to || !to.length) return res.status(400).json({ error: 'from and to must each be a tag label' });
+  const [a, b] = [from[0], to[0]];
+  if (a === b) return res.status(400).json({ error: 'The new name is the same as the old one' });
+  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(req.workspaceId);
+  const ctx = ws && resourceAccess(req, ws);
+  if (!ctx) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') return res.status(403).json({ error: 'Read-only access' });
+
+  const like = '%"' + a.replace(/[\\%_]/g, (m) => '\\' + m) + '"%';
+  const rows = db.prepare("SELECT * FROM content WHERE workspace_id = ? AND tags LIKE ? ESCAPE '\\'").all(req.workspaceId, like)
+    .filter((c) => parseTags(c.tags).includes(a));
+  const locked = rows.filter((c) => !contentWritable(req, c));
+  if (locked.length) return res.status(403).json({ error: `You cannot change ${locked[0].filename}, which has this tag`, code: 'TAG_RENAME_DENIED' });
+  const playlists = smartPlaylistsUsingTags(req.workspaceId, [a]);
+  const pls = require('./playlists');
+  for (const p of playlists) {
+    if (typeof pls.adminLockedFor === 'function' && pls.adminLockedFor(req, p.id)) {
+      return res.status(403).json({ error: `Only an administrator can change the smart playlist ${p.name}, which uses this tag`, code: 'PLAYLIST_ADMIN_LOCKED' });
+    }
+  }
+  const renameRules = (raw) => {
+    if (!raw) return raw;
+    let obj;
+    try { obj = JSON.parse(raw); } catch (_) { return raw; }
+    if (!obj || !Array.isArray(obj.rules)) return raw;
+    let changed = false;
+    for (const rule of obj.rules) {
+      if (rule && rule.field === 'tag' && String(rule.value || '').toLowerCase() === a) { rule.value = b; changed = true; }
+    }
+    return changed ? JSON.stringify(obj) : raw;
+  };
+  db.transaction(() => {
+    const upd = db.prepare('UPDATE content SET tags = ? WHERE id = ?');
+    for (const c of rows) {
+      const next = [];
+      for (const tg of parseTags(c.tags)) { const v = tg === a ? b : tg; if (!next.includes(v)) next.push(v); }
+      upd.run(JSON.stringify(next), c.id);
+    }
+    const updPl = db.prepare('UPDATE playlists SET smart_rules = ?, published_smart_rules = ? WHERE id = ?');
+    for (const p of playlists) {
+      const r = db.prepare('SELECT smart_rules, published_smart_rules FROM playlists WHERE id = ?').get(p.id);
+      updPl.run(renameRules(r.smart_rules), renameRules(r.published_smart_rules), p.id);
+    }
+  })();
+  const actor = require('../lib/releases').actorOf(req);
+  for (const c of rows) {
+    try { revisionsLib.recordCurrent(db, 'content', c.id, { actor, summary: `Renamed tag ${a} to ${b}` }); } catch (_) { /* history is best-effort */ }
+  }
+  res.json({ success: true, from: a, to: b, updated: rows.length, smart_playlists: playlists.map((p) => ({ id: p.id, name: p.name })) });
+});
+
 // Where one item is used: the playlists by name, and counts of every other kind of reference
 // (lib/content-library.js). Read access, like the item itself.
 router.get('/:id/usage', (req, res) => {
@@ -1172,7 +1282,10 @@ router.post('/batch/tags', (req, res) => {
   for (const id of next.keys()) {
     try { revisionsLib.recordCurrent(db, 'content', id, { actor, summary: 'Updated tags' }); } catch (_) { /* history is best-effort */ }
   }
-  res.json({ success: true, updated: rows.length });
+  // QA pass 9: say which smart playlists choose by a removed tag (the library asks before, this is
+  // for every other caller of the API).
+  const smart = remove.length ? smartPlaylistsUsingTags(req.workspaceId, remove).map((p) => ({ id: p.id, name: p.name, tags: p.tags })) : [];
+  res.json({ success: true, updated: rows.length, ...(smart.length ? { smart_playlists_using_removed: smart } : {}) });
 });
 
 // Get content metadata

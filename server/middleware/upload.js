@@ -58,7 +58,7 @@ const fileFilter = (req, file, cb) => {
    * way — finalizeUpload reads the bytes and unlinks anything the magic does not recognise, so a
    * .mp4 full of something else gets no further than this filter lets it.
    */
-  const looksLikeMedia = /\.(mp3|m4a|m4b|wav|ogg|oga|opus|flac|mp4|m4v|webm|mkv|mov|avi|jpg|jpeg|png|gif|webp|avif|heic|bmp)$/i
+  const looksLikeMedia = /\.(mp3|m4a|m4b|wav|ogg|oga|opus|flac|mp4|m4v|webm|mkv|mov|avi|mpg|mpeg|jpg|jpeg|png|gif|webp|avif|heic|bmp)$/i
     .test(file.originalname || '')
     && ZIP_MIMETYPES.includes(String(file.mimetype || '').toLowerCase());
   if (allowedTypes.includes(file.mimetype) || file.mimetype.startsWith('video/') || file.mimetype.startsWith('image/')
