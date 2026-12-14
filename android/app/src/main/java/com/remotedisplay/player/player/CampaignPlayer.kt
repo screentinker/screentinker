@@ -2,6 +2,7 @@ package com.remotedisplay.player.player
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 
@@ -55,6 +56,7 @@ class CampaignPlayer(
         advance?.let { handler.removeCallbacks(it) }
         advance = null
         stepLog.ended()
+        stageEnds(0L)
         campaign = null
         index = -1
         shownSig = null
@@ -70,6 +72,7 @@ class CampaignPlayer(
         val idx = Campaign.nextAllowed(c.steps, from) { allowed(it) }
         if (idx == -1) {
             stepLog.ended()
+            stageEnds(0L)
             index = -1
             shownSig = null
             onNothingAllowed()
@@ -84,11 +87,16 @@ class CampaignPlayer(
             stepLog.ended()   // the row of the step before ends first, then this one's starts
             val logged = try { onLayoutStart(step) } catch (e: Throwable) { Log.w(TAG, "layout log failed: ${e.message}"); false }
             stepLog.started(step, logged)
+            stageEnds(step.durationMs)
             schedule(step.durationMs) { runStep(idx + 1) }
             return
         }
         // The step on screen ends here, before the next one's plays start (it fades out below).
+        // Its zones' plays end now too, and their one-item loop timers go, so nothing opens a 0-1 s
+        // row during the fade (QA pass 8 devices-p8-1). render() rebuilds the zones from scratch.
+        try { zones()?.endStagePlays() } catch (e: Throwable) { Log.w(TAG, "zone plays end failed: ${e.message}") }
         stepLog.ended()
+        stageEnds(step.durationMs + FADE_MS)
         // Fade out, swap, fade in: the old layout never blinks to black for a frame first.
         stage.animate().cancel()
         stage.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
@@ -108,6 +116,11 @@ class CampaignPlayer(
             stage.animate().alpha(1f).setDuration(FADE_MS).start()
         }.start()
         schedule(step.durationMs + FADE_MS) { runStep(idx + 1) }
+    }
+
+    /** Tell the zones when this step ends, in [ms] (0: nothing ends the stage). See ZonePlayLog.loopDeferMs. */
+    private fun stageEnds(ms: Long) {
+        try { zones()?.stageEndsAtMs = if (ms > 0) SystemClock.uptimeMillis() + ms else 0L } catch (_: Throwable) { }
     }
 
     private fun schedule(ms: Long, fn: () -> Unit) {
