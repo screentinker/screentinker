@@ -43,8 +43,12 @@
     <!-- #170: Tizen AVPlay video surface. HTML5 <video> lives on a hardware plane that ignores
          CSS rotate, so portrait/flipped VIDEO blacks out; AVPlay's setDisplayRotation rotates the
          hardware plane. Hidden until a portrait/flipped video plays; off-hardware (no webapis) it
-         stays unused. Sits above the (empty-during-AV) stage so the hole-punched plane is visible. -->
-    <object id="avPlayer" type="application/avplayer" style="position:fixed;inset:0;width:100%;height:100%;z-index:5;display:none"></object>
+         stays unused. Sits above the (empty-during-AV) stage so the hole-punched plane is visible.
+         ⚠️ #1253: its layout lives in css/style.css (#avPlayer), NOT in a style attribute. Tizen 7
+         ignores a style attribute on this plugin <object> (style.cssText stays empty), so the object
+         rendered as a 300x150 inline box at the top left: the grey plugin dot in #1253, whose real
+         panel also showed the video pushed down below it. Script-set display (avplay paths) works. -->
+    <object id="avPlayer" type="application/avplayer"></object>
 
     <!-- 3.0 TV-safe video: an already-turned video for a portrait-mounted screen (the server's
          rot_cw/rot_ccw copy, or a file marked pre-rotated) plays here, UNROTATED and full-screen —
