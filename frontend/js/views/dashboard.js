@@ -25,6 +25,7 @@ import { openDeviceMoveDialog } from '../components/device-move-dialog.js';
 import * as screenVerify from '../components/screen-verify.js';
 import { wireGroupShareButtons } from '../components/screen-share.js';   // 3.0 multi share
 import { mountEmergencyBanner, openRaiseEmergencyDialog } from '../components/emergency-now.js';
+import { mountChangesRequested } from '../components/changes-requested-home.js';
 import { isPageHiddenNow, isPageReadonlyNow } from '../lib/hidden-pages.js';
 
 const DESTRUCTIVE_COMMANDS = ['reboot', 'shutdown'];
@@ -724,6 +725,7 @@ export function render(container) {
       </div>
     </div>
     <div id="emergencyLive"></div>
+    <div id="changesRequestedHome"></div>
     <div id="whatsNew"></div>
     <div id="gettingStarted"></div>
       <div id="dashStats" class="dash-stats-row" style="display:flex;gap:12px;margin-bottom:16px"></div>
@@ -804,6 +806,8 @@ export function render(container) {
   container.querySelector('#raiseEmergencyBtn')?.addEventListener('click', async () => {
     if (await openRaiseEmergencyDialog()) mountEmergencyBanner(emergencyHost);
   });
+  // QA pass 8: the person's own items a reviewer sent back, with the comment and a link.
+  mountChangesRequested(container.querySelector('#changesRequestedHome'));
 
   /*
    * QA verify-2: "Takes the place of". Filled from the waiting imported screens each time the dialog

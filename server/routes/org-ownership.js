@@ -596,7 +596,7 @@ router.delete('/:orgId/members/:userId', requireAuth, loadOrg, (req, res) => {
  * it); or 'active'.
  */
 function orgTokenRows(orgId) {
-  const { accessContext } = require('../lib/tenancy');
+  const { tokenCreatorReaches } = require('../lib/tenancy');
   const rows = db.prepare(`
     SELECT t.id, t.prefix, t.name, t.scope, t.auto_publish, t.workspace_id, w.name AS workspace_name, t.created_at, t.last_used_at, t.revoked_at,
            t.user_id AS creator_id, u.name AS creator_name, u.email AS creator_email
@@ -608,7 +608,7 @@ function orgTokenRows(orgId) {
   return rows.map((r) => {
     let status = 'active';
     if (r.revoked_at) status = 'revoked';
-    else if (!r.creator_email || !accessContext(r.creator_id, 'user', wsOf(r.workspace_id))) status = 'stopped';
+    else if (!r.creator_email || !tokenCreatorReaches(r.creator_id, wsOf(r.workspace_id))) status = 'stopped';
     return {
       id: r.id, prefix: r.prefix, name: r.name, scope: r.scope, auto_publish: !!r.auto_publish,
       workspace: { id: r.workspace_id, name: r.workspace_name },

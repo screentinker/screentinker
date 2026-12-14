@@ -132,6 +132,23 @@ object PlaybackResume {
         if (age < 0L || age > RESUME_WINDOW_MS) return 0
         return savedIndex
     }
+
+    /**
+     * QA pass 8 devices-p8-2: the list a saved index belongs to, its items' keys in order. The index
+     * used to be saved alone, so a screen switched from a layout to a DIFFERENT playlist within the
+     * window started that one at the old list's position (a three-slide deck opened on slide three).
+     * A changed list (another playlist, or items added, removed or reordered) starts at the top.
+     */
+    fun listSig(keys: List<String>): String = "${keys.size}:" + Integer.toHexString(keys.joinToString("\n").hashCode())
+
+    /** Whether a save made under [savedSig] applies to the list whose signature is [sig]. */
+    fun sameList(savedSig: String?, sig: String): Boolean = !savedSig.isNullOrEmpty() && savedSig == sig
+
+    /** Where start() scans from: [saved] (index, at, list signature) applied to the list of [keys] at [nowMs]. */
+    fun startFrom(saved: Triple<Int, Long, String>?, keys: List<String>, nowMs: Long): Int {
+        if (saved == null || !sameList(saved.third, listSig(keys))) return 0
+        return resumeIndex(saved.first, saved.second, nowMs, keys.size)
+    }
 }
 
 /**

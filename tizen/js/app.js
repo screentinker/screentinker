@@ -1581,6 +1581,7 @@
     deviceId = null; deviceToken = null; serverUrl = null;
     if (socket) { try { socket.disconnect(); } catch (e) {} }
     teardownSession(); // H4: stop heartbeat/stream/player-loop + pending register (no dangling timers on setup)
+    clearToast(); // QA pass 8 devices-p8-4: as in backToServerPrompt (qa-tv-3), after the disconnect
     show(elSetup); elUrl.focus();   // a remote has to land somewhere to type
   });
 

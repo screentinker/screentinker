@@ -29,7 +29,7 @@ With approval **off**, `assertReleasable` returns `{ mode: 'direct' }` and every
 |------|---------|
 | `approval_required` | No submission for this revision. Submit for review first. |
 | `awaiting_review` | Submitted, no decision yet. |
-| `changes_requested` | A reviewer asked for changes; the comment is in the message. |
+| `changes_requested` | A reviewer asked for changes; the reviewer's comment is quoted in the message (the first 300 characters). |
 | `approval_stale` | The item was edited after approval. Submit again. |
 | `deps_changed` | Something the item depends on (content bytes, widget config, nested playlist) changed since approval. Submit again. |
 | `approver_ineligible` | The reviewer who approved no longer has reviewer access. The submission is back in the queue. |
@@ -70,7 +70,7 @@ Draft → Submitted → Approved → Published, with **Changes requested** and *
 - **Submit for review** (on the item) records a revision, opens a submission, and supersedes any earlier open submission for that item. Editing after submitting invalidates it: a new submission is required.
 - **Reviews** in the nav lists open submissions with the submitter, time, affected screens, a preview, and the diff against the live version. Reviewers **Approve** or **Request changes** (a comment is mandatory). The submitter, or anyone who authored a revision in the submitted range, cannot approve it. In a single-user workspace the setting cannot be enabled at all, and the card says why.
 - **Approve** records reviewer, decision, time and comment. It does not publish. Anyone with write access then presses **Publish approved version** (or the item's own Publish button). The server rechecks the reviewer's eligibility, the revision hash and the dependency stamps at that moment.
-- Two reviewers acting at once: decisions carry a version number, and the loser gets a clear `version_conflict` message rather than a silent overwrite.
+- Two reviewers acting at once: exactly one decision is recorded. The other gets a clear 409 rather than a silent overwrite: `not_pending` when the first decision has already landed (the usual case; the message says what it was decided as), or `version_conflict` when both were in flight at the same moment (decisions carry a version number).
 - Submitters (and admins) can **Withdraw**.
 
 ## Version history

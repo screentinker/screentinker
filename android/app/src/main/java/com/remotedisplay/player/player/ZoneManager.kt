@@ -51,6 +51,8 @@ class ZoneManager(
     val playLog = ZonePlayLog { event, play, completed -> try { onZonePlay(event, play, completed) } catch (_: Throwable) { } }
     // A one-item zone's proof-of-play loop timer (see armPlayLoop).
     private val zonePlayLoops = mutableMapOf<String, Runnable>()
+    /** When the campaign step on the stage ends (SystemClock.uptimeMillis), 0 outside a campaign (see armPlayLoop). */
+    var stageEndsAtMs: Long = 0L
     private val zoneViews = mutableMapOf<String, View>()
     private val zoneExoPlayers = mutableMapOf<String, ExoPlayer>()
     /*
@@ -333,6 +335,9 @@ class ZoneManager(
         val r = object : Runnable {
             override fun run() {
                 if (zonePlayLoops[zoneId] !== this) return
+                // QA pass 8 devices-p8-1: no new row a few ms before the campaign step ends it.
+                val wait = ZonePlayLog.loopDeferMs(SystemClock.uptimeMillis(), stageEndsAtMs)
+                if (wait > 0) { handler.postDelayed(this, wait); return }
                 playLog.loop(zoneId)
                 if (playLog.isOpen(zoneId)) handler.postDelayed(this, slot) else zonePlayLoops.remove(zoneId)
             }
@@ -344,6 +349,9 @@ class ZoneManager(
     private fun cancelPlayLoop(zoneId: String) {
         zonePlayLoops.remove(zoneId)?.let { handler.removeCallbacks(it) }
     }
+
+    /** A campaign step ends (QA pass 8 devices-p8-1): every zone's play ends and no loop re-opens one. */
+    fun endStagePlays() = endAllPlays()
 
     /** Every zone's play ends: the stage is torn down (or rebuilt from scratch). */
     private fun endAllPlays() {

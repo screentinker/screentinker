@@ -132,8 +132,14 @@ are not areas: they target a workspace by id and are gated by role inside. A new
 classified before the tests pass (`page-access-readonly.test.js`).
 
 Not covered yet: **plugin pages** can only be shown or hidden, not made view only (a plugin's own API
-is not gated). Some actions that start in one page are owned by the area of the API they call, for
-example submitting content for review is a write to Reviews (`/api/approvals`).
+is not gated). Some actions that start in one page are owned by the area of the API they call.
+
+Reviews (`/api/approvals`): **Submit for review**, **Withdraw** and **Publish approved version** are
+writes to the item's own area (Playlists, Content, Slides, Widgets or Layouts), so a group that hides
+Reviews (a cafeteria editor who only needs Content and Playlists) can still get its work reviewed and
+published in a workspace that requires approval. Approving, requesting changes and the approval
+settings are writes to Reviews: a reviewer whose group hides Reviews cannot decide. A refused write
+names the area in the dashboard ("Playlists is view-only for you...").
 
 ## Simple view and the Manager app
 

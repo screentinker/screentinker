@@ -6856,7 +6856,16 @@ function zoneLogShow(div, a, zoneId, layoutId, rotates) {
   endZonePlay(div);
   if (PREVIEW_MODE || !a || !shouldLogPlay(a) || a.mime_type === "application/x-st-hold") return;
   if (rotates === false) {
-    div.__stZonePlayLoop = setTimeout(() => zoneLogShow(div, a, zoneId, layoutId, false), Math.max(1, Number(a.duration_sec) || 10) * 1e3);
+    const loop = () => {
+      const st = div.closest ? div.closest(".campaign-stage") : null;
+      const left = st && st.__stStepEndsAt ? st.__stStepEndsAt - Date.now() : Infinity;
+      if (left < 500 && left > -5e3) {
+        div.__stZonePlayLoop = setTimeout(loop, Math.max(0, left) + 150);
+        return;
+      }
+      zoneLogShow(div, a, zoneId, layoutId, false);
+    };
+    div.__stZonePlayLoop = setTimeout(loop, Math.max(1, Number(a.duration_sec) || 10) * 1e3);
     zonePlaySet().add(div);
   }
   if (!(socket == null ? void 0 : socket.connected)) return;
@@ -9421,9 +9430,11 @@ function runCampaignStep(from) {
     campaignRun = kept;
     prev.stage.dataset.step = String(idx);
     campaignLogLayout(s);
+    const keptMs = Math.max(1, Number(s.duration_sec) || 10) * 1e3;
+    prev.stage.__stStepEndsAt = Date.now() + keptMs;
     kept.timer = setTimeout(() => {
       if (campaignRun === kept) runCampaignStep(idx + 1);
-    }, Math.max(1, Number(s.duration_sec) || 10) * 1e3);
+    }, keptMs);
     const nxtKept = campaignNextAllowed(idx + 1);
     preloadCampaignStep(nxtKept === -1 || campaignLayoutSig(campaign.steps[nxtKept]) === sig ? null : campaign.steps[nxtKept]);
     if (PREVIEW_MODE) {
@@ -9466,6 +9477,7 @@ function runCampaignStep(from) {
     }
     campaignLogLayout(s);
     durMs = Math.max(1, Number(s.duration_sec) || 10) * 1e3;
+    stage.__stStepEndsAt = Date.now() + durMs;
     run.timer = setTimeout(advance, durMs);
   } else {
     const a = s.item;

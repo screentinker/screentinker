@@ -72,6 +72,17 @@ function rawCompleteFrom() {
   } catch (_) { return 0; }
 }
 
+/*
+ * QA pass 8 devices-p8-3: every emergency alert's play row carries the same widget_id (the hook's
+ * or feed's hidden 'cap_alert' card), so grouping on widget_id alone folded "Fire drill" and
+ * "Gas leak" into one line under whichever name MAX() picked. An alert row is told apart by its
+ * name ("Emergency alert: <headline>", #1239), so its name is part of its group. Ordinary widgets
+ * stay grouped on widget_id alone, so a renamed sign is still one line. The hourly rollup keys on
+ * widget_id (its primary key), so hours read from it still hold one line per card.
+ */
+const ALERT_NAME_SQL = `CASE WHEN content_id IS NULL AND (content_name LIKE 'Emergency alert: %'
+    OR widget_id IN (SELECT id FROM widgets WHERE widget_type = 'cap_alert')) THEN content_name END`;
+
 /**
  * Hourly-grained rows for [startEpoch, endEpoch], combining rollup and raw with no overlap.
  *
@@ -126,13 +137,14 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
   if (floor != null && endEpoch >= split) {
     out.push(...db.prepare(`
       SELECT workspace_id, device_id, content_id, widget_id, MAX(content_name) AS content_name,
+             ${ALERT_NAME_SQL} AS alert_name,
              (started_at / ${QUARTER}) * ${QUARTER} AS bucket_utc,
              ((started_at / ${QUARTER}) * ${QUARTER} / ${HOUR}) * ${HOUR} AS hour_utc,
              COUNT(*) AS plays,
              COALESCE(SUM(duration_sec), 0) AS seconds
         FROM play_logs
        WHERE started_at >= ? AND started_at <= ?${scopeSql}
-       GROUP BY workspace_id, device_id, content_id, widget_id, bucket_utc
+       GROUP BY workspace_id, device_id, content_id, widget_id, alert_name, bucket_utc
     `).all(split, endEpoch, ...scopeParams));
   }
 
@@ -215,7 +227,9 @@ function summarise(rows, zones = new Map()) {
     // One row per thing played: a content file, or a widget (a sign, each slide of a deck), which
     // has no content_id. Keyed on content alone, every widget used to fold into one null row.
     const widgetId = r.widget_id || null;
-    const key = r.content_id ? `c:${r.content_id}` : (widgetId ? `w:${widgetId}` : '');
+    // An alert row (devices-p8-3, ALERT_NAME_SQL) is one line per alert, not per card widget.
+    const alertName = !r.content_id && r.alert_name ? r.alert_name : null;
+    const key = r.content_id ? `c:${r.content_id}` : (widgetId ? `w:${widgetId}${alertName ? `:a:${alertName}` : ''}` : '');
     if (key) contentIds.add(key);
     deviceIds.add(r.device_id);
 

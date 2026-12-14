@@ -2,7 +2,7 @@ import { meshCapability } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { esc } from '../utils.js';
 import { t } from '../i18n.js';
-import { isEventAction, formatEvent, formatDetails } from '../components/activity-format.js';
+import { isEventAction, formatEvent, formatDetails, rowActor } from '../components/activity-format.js';
 
 // A refused request must reject, not resolve.
 //
@@ -119,17 +119,19 @@ export async function render(container) {
         const icon = getActionIcon(item.action);
         // The request finished with a refusal or an error: word it as an attempt (see notCompleted).
         const failed = notCompleted(item);
+        const who = rowActor(item, t);
 
         return `
           <div style="display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);align-items:flex-start">
             <div style="width:32px;height:32px;border-radius:50%;background:var(--bg-card);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:14px">${icon}</div>
             <div style="flex:1;min-width:0">
               <div style="font-size:13px">
-                <strong>${esc(item.user_name || item.user_email || t('activity.system'))}</strong>
+                <strong>${esc(who.actor)}</strong>
                 <span style="color:var(--text-secondary)"> ${esc(eventLabel(item.action) || formatAction(item.action, failed))}</span>
               </div>
               ${failed ? `<div style="font-size:12px;color:var(--warning,#d97706);margin-top:2px">${esc(t('activity.not_completed', { code: item.status_code }))}</div>` : ''}
               ${item.details && !failed ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px;overflow-wrap:anywhere">${esc(formatDetails(item.details))}</div>` : ''}
+              ${who.note ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(who.note)}</div>` : ''}
             </div>
             <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;flex-shrink:0">${timeStr}</div>
           </div>

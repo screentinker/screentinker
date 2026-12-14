@@ -134,7 +134,7 @@ On the **staff page**, see [Give staff the link](#3-give-staff-the-link).
 - A check-in stores the spot, the order number, the optional note, the times, the status and that random browser id, plus, only while it is open, a keyed hash of the network address (for the limit above). Nothing else: no name, no phone number, no device. Check-ins are deleted after 7 days.
 - A screen's widget never sees either key and never sees the note; it reads the order numbers, spots and statuses through its own widget id.
 - Everything a customer or an admin types is shown as text everywhere (pages, widget, dashboard) and never treated as HTML.
-- Deleting a location deletes its check-ins. Deleting a workspace deletes its locations and check-ins. An organization export includes each location's settings and words, without the keys, and no check-ins; an import does not re-create locations (make a new one and print its QR codes).
+- Deleting a location deletes its check-ins. Deleting a workspace deletes its locations and check-ins. An organization export includes each location's settings and words, without the keys, and no check-ins; an organization import does not re-create locations (make a new one and print its QR codes). **Export this workspace** and **Import Data** do: each location is created again with new links, its widgets follow it, and the import notes say which QR codes to print again ([trust.md](trust.md)).
 
 ## If something looks wrong
 

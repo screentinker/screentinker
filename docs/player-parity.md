@@ -434,6 +434,11 @@ devices-p6-1 to p6-5):
   start: its zone or full-screen plays, and its layout row with `layout_end` (`layout_id`). The
   same at a step that keeps the stage (#1094), at the idle screen and when the campaign stops
   (web `campaignEndLayout`, Tizen `CampaignPlayer.endLayout`, Android `CampaignStepLog`).
+- **No loop row at the step end** (QA pass 8 devices-p8-1). A step's zones render after the fade,
+  so a one-item zone's last loop can fall a few ms before the step ends. Android ends the zones'
+  plays and cancels their loop timers at the step end, before the fade, and holds a loop tick that
+  falls within 500 ms of the step end (`ZonePlayLog.loopDeferMs`), so a 30 s step of a 10 s item
+  logs three rows, not three and a 0-1 s one.
 - **Started offline, ended online.** The item on screen when the socket comes back has no row on
   the server (its start was offline), so its end queues it whole with its real start and flushes,
   instead of sending a bare `play_end` that closes nothing (QA pass 7 devices-p7-4: web

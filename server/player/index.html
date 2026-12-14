@@ -8055,7 +8055,16 @@
       endZonePlay(div);
       if (PREVIEW_MODE || !a || !shouldLogPlay(a) || a.mime_type === 'application/x-st-hold') return;
       if (rotates === false) {
-        div.__stZonePlayLoop = setTimeout(() => zoneLogShow(div, a, zoneId, layoutId, false), Math.max(1, Number(a.duration_sec) || 10) * 1000);
+        // QA pass 8 fresh8-1: in a campaign stage whose step ends with this loop (a 20 s poster in a
+        // 20 s step, the normal setup) the loop waits for the step: it fired a moment first, opened a
+        // row, and the step's end closed it at 0 s. A stage the next step keeps loops on just after.
+        const loop = () => {
+          const st = div.closest ? div.closest('.campaign-stage') : null;
+          const left = st && st.__stStepEndsAt ? st.__stStepEndsAt - Date.now() : Infinity;
+          if (left < 500 && left > -5000) { div.__stZonePlayLoop = setTimeout(loop, Math.max(0, left) + 150); return; }
+          zoneLogShow(div, a, zoneId, layoutId, false);
+        };
+        div.__stZonePlayLoop = setTimeout(loop, Math.max(1, Number(a.duration_sec) || 10) * 1000);
         zonePlaySet().add(div);
       }
       if (!socket?.connected) return;
@@ -10896,7 +10905,9 @@
         campaignRun = kept;
         prev.stage.dataset.step = String(idx);
         campaignLogLayout(s);
-        kept.timer = setTimeout(() => { if (campaignRun === kept) runCampaignStep(idx + 1); }, Math.max(1, Number(s.duration_sec) || 10) * 1000);
+        const keptMs = Math.max(1, Number(s.duration_sec) || 10) * 1000;
+        prev.stage.__stStepEndsAt = Date.now() + keptMs;   // see zoneLogShow (fresh8-1)
+        kept.timer = setTimeout(() => { if (campaignRun === kept) runCampaignStep(idx + 1); }, keptMs);
         const nxtKept = campaignNextAllowed(idx + 1);
         preloadCampaignStep(nxtKept === -1 || campaignLayoutSig(campaign.steps[nxtKept]) === sig ? null : campaign.steps[nxtKept]);
         if (PREVIEW_MODE) { try { window.__stCampaignStep = { index: idx, type: s.type, layout_id: s.layout.id, kept: true }; } catch (e) {} }
@@ -10935,6 +10946,7 @@
         }
         campaignLogLayout(s);
         durMs = Math.max(1, Number(s.duration_sec) || 10) * 1000;
+        stage.__stStepEndsAt = Date.now() + durMs;   // see zoneLogShow (fresh8-1)
         run.timer = setTimeout(advance, durMs);
       } else {
         const a = s.item;
