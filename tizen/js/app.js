@@ -1575,16 +1575,32 @@
     elSetupStatus.textContent = 'Connecting…';
     connect();
   }
+  /*
+   * The Server URL form, from the stage or the pairing screen. ONE helper for both ways there
+   * (Return > Change server, backToServerPrompt, and the pairing screen's own #resetBtn), because
+   * the two copies drifted twice: the button kept the "Reconnecting…" toast (QA pass 8 devices-p8-4)
+   * and then the form's old "Connecting…" line (QA pass 9 devices-p9-2).
+   * - H4: stop heartbeat/stream/player-loop and a pending register, no dangling timers on setup.
+   * - qa-tv-3: socket.disconnect() fires 'disconnect' synchronously, whose handler puts up a STICKY
+   *   "Reconnecting…". Nothing is reconnecting now (the operator left on purpose), and nothing else
+   *   would clear it until the next connect, so it sat on the setup form. Cleared after the
+   *   disconnect, not before.
+   * - Nothing is connecting either: doConnect's "Connecting…" goes too.
+   */
+  function showServerPrompt() {
+    if (socket) { try { socket.disconnect(); } catch (x) {} }
+    teardownSession();
+    clearToast();
+    elSetupStatus.textContent = ''; elSetupStatus.className = 'status';
+    show(elSetup); elUrl.focus();   // a remote has to land somewhere to type
+  }
   elReset.addEventListener('click', function () {
     del(LS.url); del(LS.id); del(LS.token); del(LS.code); del(LS.payload); del(LS.suspended);
     suspension = null;
     clearOfflinePlan(); // #825
     clearOfflinePlays(); // QA pass 7 devices-p7-5: never replayed under the next pairing
     deviceId = null; deviceToken = null; serverUrl = null;
-    if (socket) { try { socket.disconnect(); } catch (e) {} }
-    teardownSession(); // H4: stop heartbeat/stream/player-loop + pending register (no dangling timers on setup)
-    clearToast(); // QA pass 8 devices-p8-4: as in backToServerPrompt (qa-tv-3), after the disconnect
-    show(elSetup); elUrl.focus();   // a remote has to land somewhere to type
+    showServerPrompt();
   });
 
   // TV remote RETURN key (10009).
@@ -1604,16 +1620,8 @@
     try { tizen.application.getCurrentApplication().exit(); } catch (x) {}
   }
   function backToServerPrompt() {
-    if (socket) { try { socket.disconnect(); } catch (x) {} }
-    teardownSession(); // H4: same clean teardown when BACK returns to setup
-    // qa-tv-3: socket.disconnect() fires 'disconnect' synchronously, whose handler puts up a STICKY
-    // "Reconnecting…". Nothing is reconnecting now (the operator left on purpose), and nothing else
-    // would clear it until the next connect, so it sat on the setup form. Clear it after the
-    // disconnect, not before.
-    clearToast();
     elUrl.value = serverUrl || '';
-    elSetupStatus.textContent = ''; elSetupStatus.className = 'status';
-    show(elSetup); elUrl.focus();
+    showServerPrompt();   // the same reset as the pairing screen's Change server
   }
   var elExitDialog = document.getElementById('exitDialog');
   var exitButtons = Array.prototype.slice.call(elExitDialog.querySelectorAll('button'));

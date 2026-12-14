@@ -25,6 +25,7 @@ function harness() {
   const toastSrc = slice('  var toastTimer = null;', '  // Keep the screen awake');
   const onDisconnect = slice("    socket.on('disconnect', function", "    socket.on('device:registered'");
   const backSrc = slice('  function backToServerPrompt()', '  var elExitDialog');
+  const promptSrc = slice('  function showServerPrompt()', "  elReset.addEventListener('click', function");
   const classes = () => {
     const set = new Set();
     return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) };
@@ -44,11 +45,12 @@ function harness() {
     `var authenticated = true, disconnectedAtMono = 0, linkLostDuringGap = false;
      ${toastSrc}
      ${onDisconnect}
+     ${promptSrc}
      ${backSrc}
      return { toast: toast, backToServerPrompt: backToServerPrompt };`,
   )(elToast, socket, elUrl, elSetupStatus, 'setup', (el) => shown.push(el), () => {}, () => {}, () => 1, 'http://x', { onLine: true },
     () => 1, () => {});
-  return { ...fns, elToast, handlers, shown, toastVisible: () => !elToast.classList.contains('hidden') };
+  return { ...fns, elToast, elSetupStatus, elUrl, handlers, shown, toastVisible: () => !elToast.classList.contains('hidden') };
 }
 
 test('a dropped link still shows the sticky "Reconnecting…"', () => {
@@ -78,6 +80,7 @@ function resetHarness() {
   const toastSrc = slice('  var toastTimer = null;', '  // Keep the screen awake');
   const onDisconnect = slice("    socket.on('disconnect', function", "    socket.on('device:registered'");
   const resetSrc = slice("  elReset.addEventListener('click', function", '  // TV remote RETURN key');
+  const promptSrc = slice('  function showServerPrompt()', "  elReset.addEventListener('click', function");
   const classes = () => {
     const set = new Set();
     return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) };
@@ -91,19 +94,21 @@ function resetHarness() {
   };
   let resetClick = null;
   const elReset = { addEventListener(ev, fn) { if (ev === 'click') resetClick = fn; } };
+  const elSetupStatus = { textContent: '', className: '' };
   const shown = [];
   const fns = new Function(
-    'elToast', 'socket', 'elReset', 'elUrl', 'elSetup', 'show', 'teardownSession', 'stopHeartbeat', 'mono', 'navigator', 'setTimeout', 'clearTimeout',
+    'elToast', 'socket', 'elReset', 'elUrl', 'elSetupStatus', 'elSetup', 'show', 'teardownSession', 'stopHeartbeat', 'mono', 'navigator', 'setTimeout', 'clearTimeout',
     'del', 'LS', 'clearOfflinePlan', 'clearOfflinePlays',
     `var authenticated = true, disconnectedAtMono = 0, linkLostDuringGap = false;
      var suspension = null, deviceId = 'd', deviceToken = 't', serverUrl = 'http://x';
      ${toastSrc}
      ${onDisconnect}
+     ${promptSrc}
      ${resetSrc}
      return { toast: toast };`,
-  )(elToast, socket, elReset, { focus() {} }, 'setup', (el) => shown.push(el), () => {}, () => {}, () => 1, { onLine: true },
+  )(elToast, socket, elReset, { focus() {} }, elSetupStatus, 'setup', (el) => shown.push(el), () => {}, () => {}, () => 1, { onLine: true },
     () => 1, () => {}, () => {}, {}, () => {}, () => {});
-  return { ...fns, click: () => resetClick(), shown, toastVisible: () => !elToast.classList.contains('hidden') };
+  return { ...fns, click: () => resetClick(), shown, elSetupStatus, toastVisible: () => !elToast.classList.contains('hidden') };
 }
 
 test('devices-p8-4: the pairing screen "Change server" (#resetBtn) leaves no "Reconnecting…"', () => {
@@ -118,4 +123,36 @@ test('devices-p8-4: ...nor an older banner that was already up', () => {
   h.toast('Reconnecting…', true);
   h.click();
   assert.equal(h.toastVisible(), false);
+});
+
+// QA pass 9 devices-p9-2: the pairing screen's Change server left doConnect's "Connecting…" under
+// the Connect button. Both ways to the form now share one reset (showServerPrompt).
+test('devices-p9-2: the pairing screen "Change server" clears the old "Connecting…" line', () => {
+  const h = resetHarness();
+  h.elSetupStatus.textContent = 'Connecting…';
+  h.elSetupStatus.className = 'status';
+  h.click();
+  assert.equal(h.elSetupStatus.textContent, '');
+  assert.equal(h.elSetupStatus.className, 'status');
+  assert.deepEqual(h.shown, ['setup']);
+});
+
+test('devices-p9-2: Return > Change server clears it too, and fills in the server it left', () => {
+  const h = harness();
+  h.elSetupStatus.textContent = 'Could not reach server: x';
+  h.elSetupStatus.className = 'status error';
+  h.backToServerPrompt();
+  assert.equal(h.elSetupStatus.textContent, '');
+  assert.equal(h.elSetupStatus.className, 'status');
+  assert.equal(h.elUrl.value, 'http://x');
+});
+
+test('devices-p9-2: both paths go through the one helper, so they cannot drift again', () => {
+  const back = slice('  function backToServerPrompt()', '  var elExitDialog');
+  const reset = slice("  elReset.addEventListener('click', function", '  // TV remote RETURN key');
+  assert.match(back, /showServerPrompt\(\)/);
+  assert.match(reset, /showServerPrompt\(\)/);
+  for (const src of [back, reset]) {
+    assert.doesNotMatch(src, /socket\.disconnect|clearToast|show\(elSetup\)/, 'no second copy of the reset');
+  }
 });

@@ -999,6 +999,7 @@ function renderWidgetHtml(type, config, opts = {}) {
       language: opts.language,   // interactive slides: the Back bar in the screen's language
       homeIdle: opts.homeIdle,   // QA devices-2: a linked page keeps its home slide's idle time
       keysOpened: opts.keysOpened,   // QA devices-p5-2: opened from the remote
+      pageAddr: opts.pageAddr,   // QA devices-p9-1: its own address, for a srcdoc mount
     });
     default: {
       const plugin = pluginRegistry.getWidget(type);
@@ -1384,6 +1385,8 @@ router.get('/:id/render', (req, res) => {
     homeIdle: widget.widget_type === 'slide' ? require('../lib/slide-tap').homeIdle(req.query) : null,
     // ...and one opened by OK on the remote rings its first target (QA devices-p5-2, keysOpened).
     keysOpened: widget.widget_type === 'slide' && require('../lib/slide-tap').keysOpened(req.query),
+    // ...and every slide knows its own address, which a srcdoc mount (the Tizen slide cache) has not (QA devices-p9-1).
+    pageAddr: widget.widget_type === 'slide' ? require('../lib/slide-tap').pageAddr(widget.id, req.query) : null,
   }));
 });
 

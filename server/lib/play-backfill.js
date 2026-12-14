@@ -227,12 +227,74 @@ function expireStrandedPlays(db, opts = {}) {
   return info.changes;
 }
 
+/**
+ * Shorten a play the maintenance sweep closed at its ceiling, once the player's backlog shows it
+ * ended sooner (QA pass 9 devices-p9-3).
+ *
+ * expireStrandedPlays closes an open row at started_at + its length + INFER_GRACE_SEC when no end
+ * has come. That is right while the device is silent, but a player that comes back late (Android's
+ * reconnect backoff reaches 60 s) then flushes plays that prove the next item started long before
+ * that ceiling: a 12 s clip stood as 72 s, the outage credited as playback and the row overlapping
+ * its successors. closeStrandedPlays cannot see it, because it only looks at OPEN rows.
+ *
+ * Which rows: the sweep's own signature, completed = 0 AND ended_at = started_at + the ceiling it
+ * used. Nothing else is touched: a row the player closed, or one closeStrandedPlays closed at its
+ * successor, keeps its end.
+ *
+ * The evidence and the bounds are closeStrandedPlays': the first later start on the same device and
+ * zone, and only one strictly after the row's start and strictly before the sweep's end. So the new
+ * end is never later than the sweep's and never at or before the start. The corrected row no
+ * longer matches the signature (its end is earlier than its ceiling), which is the mark: it is
+ * never corrected twice, by this or a later flush.
+ *
+ * BOUNDED like the rest of this module. `sinceSec` is the earliest start in the flush that brought
+ * the evidence: only a swept row still running at that moment can be shortened by it, and a swept
+ * row runs at most unknownMaxSec + INFER_GRACE_SEC, so the lookup is a started_at range on
+ * idx_play_logs_device (device_id, started_at), not the screen's history. `completed` stays 0.
+ *
+ * @returns {number} rows shortened
+ */
+function correctSweptPlays(db, deviceId, sinceSec, opts = {}) {
+  const since = Number(sinceSec);
+  if (!deviceId || !Number.isFinite(since)) return 0;
+  const graceSec = opts.graceSec == null ? INFER_GRACE_SEC : opts.graceSec;
+  const unknownMaxSec = opts.unknownMaxSec == null ? INFER_UNKNOWN_MAX_SEC : opts.unknownMaxSec;
+  const limit = opts.limit || 500;
+  const info = db.prepare(`
+    UPDATE play_logs
+       SET ended_at = fx.next_start,
+           duration_sec = fx.next_start - play_logs.started_at
+      FROM (SELECT x.id,
+                   (SELECT n.started_at FROM play_logs n
+                     WHERE n.device_id = x.device_id
+                       AND n.started_at > x.started_at
+                       AND n.started_at < x.ended_at
+                       AND n.zone_id IS x.zone_id
+                     ORDER BY n.started_at LIMIT 1) AS next_start
+              FROM (SELECT p.id, p.device_id, p.zone_id, p.started_at, p.ended_at
+                      FROM play_logs p
+                      LEFT JOIN content c ON c.id = p.content_id
+                     WHERE p.device_id = ?
+                       AND p.started_at >= ?
+                       AND p.ended_at > ?
+                       AND p.completed = 0
+                       AND p.ended_at = p.started_at + CASE
+                             WHEN c.duration_sec IS NOT NULL AND c.duration_sec > 0 THEN c.duration_sec + ?
+                             ELSE ?
+                           END
+                     LIMIT ?) AS x) AS fx
+     WHERE play_logs.id = fx.id AND fx.next_start IS NOT NULL
+  `).run(deviceId, Math.floor(since) - unknownMaxSec - graceSec, Math.floor(since), graceSec, unknownMaxSec, limit);
+  return info.changes;
+}
+
 module.exports = {
   normalizeBackfillPlay,
   boundBatch,
   closeStrandedPlays,
   runPinned,
   expireStrandedPlays,
+  correctSweptPlays,
   MAX_BACKFILL_BATCH,
   BACKFILL_MAX_AGE_SEC,
   BACKFILL_FUTURE_SKEW_SEC,

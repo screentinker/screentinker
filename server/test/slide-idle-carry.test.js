@@ -70,12 +70,12 @@ test('the /render route renders a linked page with the home slide\'s idle time',
   const plain = await (await fetch(`${base}/api/widgets/w-two-0001/render?st_home=w-home-0001`)).text();
   assert.doesNotMatch(plain, /data-st-idle/, 'no st_idle: as before');
   const carried = await (await fetch(`${base}/api/widgets/w-two-0001/render?device=d1&st_home=w-home-0001&st_idle=15`)).text();
-  assert.match(carried, /<body data-st-idle="15">/);
+  assert.match(carried, /<body data-st-idle="15"[ >]/);
 });
 
 test('the tap script carries st_idle to the pages it opens and drops it on the way home', () => {
   assert.match(tap.TAP_SCRIPT, /p\.st_home=home; if\(homeIdle>0\) p\.st_idle=String\(homeIdle\)/);
-  assert.match(tap.TAP_SCRIPT, /if\(id===home\)\{ delete p\.st_home; delete p\.st_idle; \}/);
+  assert.match(tap.TAP_SCRIPT, /if\(id===home\|\|!home\)\{ delete p\.st_home; delete p\.st_idle; \}/);
 });
 
 test('browser: in a zone, a page opened from the home slide goes home after the idle time', { skip: SKIP, timeout: 60000 }, async () => {
