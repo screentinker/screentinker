@@ -467,8 +467,9 @@ class MainActivity : AppCompatActivity() {
             },
             // #234: carry the playback position across Activity rebuilds. Without this a relaunch
             // restarts the playlist at item 1, so anything after it never gets a turn.
-            loadResume = { config.resumeIndex.takeIf { it >= 0 }?.let { it to config.resumeAt } },
-            saveResume = { index, atMs -> config.resumeIndex = index; config.resumeAt = atMs }
+            // QA pass 8 devices-p8-2: with the list's signature, so only the same list resumes.
+            loadResume = { config.resumeIndex.takeIf { it >= 0 }?.let { Triple(it, config.resumeAt, config.resumeSig) } },
+            saveResume = { index, atMs, sig -> config.resumeIndex = index; config.resumeAt = atMs; config.resumeSig = sig }
         )
         // #473: interactive web pages mount inside rootLayout, so orientation transforms apply.
         kiosk = com.remotedisplay.player.kiosk.KioskSession(
