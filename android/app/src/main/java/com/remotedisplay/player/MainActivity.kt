@@ -406,12 +406,27 @@ class MainActivity : AppCompatActivity() {
             zones = { zoneManager },
             render = { step -> renderCampaignStep(step) },
             // Proof of play: the layout itself, and a full-screen step's item, like any played item.
-            onLayoutStart = { l -> if (suspendGate.mayLogPlayStart() && l.gate.optInt("log_play", 1) != 0) wsService?.sendLayoutStart(l.layoutId, l.layoutName, (l.durationMs / 1000).toInt()) },
+            onLayoutStart = { l ->
+                suspendGate.mayLogPlayStart() && l.gate.optInt("log_play", 1) != 0 &&
+                    wsService?.sendLayoutStart(l.layoutId, l.layoutName, (l.durationMs / 1000).toInt()) == true
+            },
             onItemStart = { s ->
-                val cid = if (!s.item.isNull("widget_id") && s.item.optString("widget_id", "").isNotEmpty()) s.item.optString("widget_id") else s.item.optString("content_id", "")
-                if (suspendGate.mayLogPlayStart() && s.item.optInt("log_play", 1) != 0) wsService?.sendPlayStart(cid, PlayName.of(s.item), (s.durationMs / 1000).toInt())
+                val ws = wsService
+                if (ws != null && suspendGate.mayLogPlayStart() && s.item.optInt("log_play", 1) != 0) {
+                    ws.sendPlayStart(campaignItemId(s), PlayName.of(s.item), (s.durationMs / 1000).toInt())
+                    true
+                } else false
             },
             onNothingAllowed = { zoneManager?.cleanup(); showStatus("Nothing scheduled right now") },
+            // QA pass 7 devices-p7-1: every campaign row is ENDED when its step leaves the screen (the
+            // next step, the idle screen, stop), as the web player's campaign does. A play_end is
+            // always sent, like the zones' (it closes a row opened before a suspension).
+            onStepEnd = { s ->
+                when (s) {
+                    is CampaignStep.Layout -> wsService?.sendLayoutEnd(s.layoutId)
+                    is CampaignStep.Item -> wsService?.sendPlayEnd(campaignItemId(s), PlayName.of(s.item), true)
+                }
+            },
         )
         // Wall zones draw into the wall-transformed rootView, just above the static fullscreen views
         // (and below the status overlay and anything layered on later).
@@ -2508,6 +2523,10 @@ class MainActivity : AppCompatActivity() {
      * layout. The single-item engine stays stopped while a campaign runs, and the zone signatures are
      * cleared so the normal path rebuilds from scratch if the campaign ends.
      */
+    /** A full-screen campaign step's play id: the widget id for a widget, else the content id. */
+    private fun campaignItemId(s: CampaignStep.Item): String =
+        if (!s.item.isNull("widget_id") && s.item.optString("widget_id", "").isNotEmpty()) s.item.optString("widget_id") else s.item.optString("content_id", "")
+
     private fun renderCampaignStep(step: CampaignStep) {
         if (!suspendGate.mayPlay()) { campaignPlayer?.stop(); return }
         hideStatus()

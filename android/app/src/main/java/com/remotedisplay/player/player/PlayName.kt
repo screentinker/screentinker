@@ -13,7 +13,8 @@ import org.json.JSONObject
  *
  *  - the filename, else widget_name, name or title (a null or blank value is skipped);
  *  - an emergency alert card (the cap_alert widget, or any interrupt item) reads
- *    "Emergency alert: <name>", or just "Emergency alert" when it has none;
+ *    "Emergency alert: <name>", or just "Emergency alert" when it has none; on the card, the alert's
+ *    headline (alert_headline, lib/cap/feeds.js cardItem) takes the place of <name> when it is set;
  *  - else the widget type or the MIME type, else "content";
  *  - never a stream address: a value containing "://" is skipped (a camera URL can carry credentials).
  */
@@ -35,7 +36,10 @@ object PlayName {
         if (item == null) return ""
         var name = ""
         for (k in KEYS) { name = usable(item, k); if (name.isNotEmpty()) break }
-        val alert = usable(item, "widget_type") == "cap_alert" || item.optBoolean("interrupt", false)
+        val isCard = usable(item, "widget_type") == "cap_alert"
+        // QA pass 7: an alert card names the alert it shows (its headline) when the server sent one.
+        if (isCard) usable(item, "alert_headline").let { if (it.isNotEmpty()) name = it }
+        val alert = isCard || item.optBoolean("interrupt", false)
         if (alert) {
             if (name.isEmpty()) return ALERT
             if (name.lowercase().startsWith(ALERT.lowercase())) return name

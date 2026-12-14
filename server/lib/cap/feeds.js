@@ -510,11 +510,19 @@ function overrideFor(db, deviceId) {
  * alerts (lib/corporate/emergency-live.js) flag their items the same way. See
  * docs/player-parity.md, "Emergency alerts cut in".
  */
-function cardItem(feed) {
+function cardItem(feed, alerts) {
+  /*
+   * alert_headline: the headline of the alert the card shows first (alerts arrive sorted most severe
+   * first, see liveAlerts), so a play row reads "Emergency alert: <headline>" instead of the feed or
+   * hook name. Every player names the card from it when it is set, else from widget_name (QA pass 7).
+   */
+  const top = Array.isArray(alerts) && alerts[0] ? alerts[0] : null;
+  const headline = top && typeof top.headline === 'string' ? top.headline.trim().slice(0, 200) : '';
   return {
     content_id: null, widget_id: feed.widget_id, child_playlist_id: null, zone_id: null, sort_order: 0,
     duration_sec: 60, muted: 1, filename: null, mime_type: null, remote_url: null,
     widget_name: `Emergency alert: ${feed.name}`, widget_type: 'cap_alert', widget_config: null, widget_rev: null,
+    alert_headline: headline || null,
     interrupt: true,
   };
 }

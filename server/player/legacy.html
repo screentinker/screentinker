@@ -6816,6 +6816,12 @@ function soloFit(item) {
 function shouldLogPlay(item) {
   return !item || item.log_play !== 0;
 }
+function playItemName(a) {
+  if (!a) return null;
+  const h = a.widget_type === "cap_alert" && typeof a.alert_headline === "string" ? a.alert_headline.trim() : "";
+  if (h) return ("Emergency alert: " + h).slice(0, 200);
+  return a.filename || a.widget_name || a.title || null;
+}
 var zonePlayDivs;
 function zonePlaySet() {
   return zonePlayDivs || (zonePlayDivs = /* @__PURE__ */ new Set());
@@ -6860,7 +6866,7 @@ function zoneLogShow(div, a, zoneId, layoutId, rotates) {
       event: "play_start",
       content_id: a.content_id || null,
       widget_id: a.widget_id || null,
-      content_name: a.filename || a.widget_name || a.title || null,
+      content_name: playItemName(a),
       duration_sec: a.duration_sec || null,
       zone_id: zoneId || null,
       layout_id: layoutId || null
@@ -7058,7 +7064,7 @@ function playCurrentItem() {
     offlinePlayOpen = {
       content_id: item.content_id || null,
       widget_id: item.widget_id || null,
-      content_name: item.filename || item.widget_name || item.title || null,
+      content_name: playItemName(item),
       started_at: Math.floor(Date.now() / 1e3)
     };
   }
@@ -7070,10 +7076,10 @@ function playCurrentItem() {
       event: "play_start",
       content_id: item.content_id || null,
       widget_id: item.widget_id || null,
-      content_name: item.filename || item.widget_name || item.title || null,
+      content_name: playItemName(item),
       duration_sec: item.duration_sec || null
     });
-    if (typeof liveFullPlay !== "undefined") liveFullPlay = { content_id: item.content_id || null, widget_id: item.widget_id || null, content_name: item.filename || item.widget_name || item.title || null };
+    if (typeof liveFullPlay !== "undefined") liveFullPlay = { content_id: item.content_id || null, widget_id: item.widget_id || null, content_name: playItemName(item) };
   }
   renderContent(item);
   if (PREVIEW_MODE) postPreviewState();
@@ -9410,7 +9416,7 @@ function runCampaignStep(from) {
       div.dataset.zone = zone.id;
       div.style.cssText = "position:absolute;left:".concat(zone.x_percent, "%;top:").concat(zone.y_percent, "%;width:").concat(zone.width_percent, "%;height:").concat(zone.height_percent, "%;z-index:").concat(zone.z_index || 0, ";overflow:hidden");
       if (zone.is_main === true || Number(zone.is_main) === 1) div.setAttribute("data-st-main", "1");
-      div.__stOnShow = (a) => zoneLogShow(div, a, zone.id, layoutId);
+      div.__stOnShow = (a, rotates) => zoneLogShow(div, a, zone.id, layoutId, rotates);
       stage.appendChild(div);
       showZoneItem(zone, div, items, 0, timers);
     }

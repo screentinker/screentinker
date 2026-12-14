@@ -657,3 +657,72 @@ test('app.js: a wall or a synced group never runs the campaign', () => {
   assert.equal(h.calls('zones', 'render').length, 0);
   assert.equal(h.calls('player', 'load').length, 1, 'the simplified version plays');
 });
+
+// ------------------------------------------------------------------ QA pass 7 devices-p7-2
+/*
+ * A campaign's zone and layout rows are ENDED. campaign.js logged zones through a start-only
+ * onItemShow hook, which also switched off ZoneRenderer's own end/loop logic: every zone row and
+ * the layout row stayed open, and a one-item zone logged one row per step instead of per loop.
+ * Zones now go through ZoneRenderer._zoneLogShow (campaignLog carries the layout), and the layout
+ * row ends with layout_end when its step leaves the screen.
+ */
+function orderedCampaign(steps) {
+  const h = load();
+  const all = [];
+  h.player.onPlayEvent = (p) => all.push(Object.assign({ via: 'player' }, plain(p)));
+  const cp = new h.sb.CampaignPlayer({ player: h.player, zones: h.zones, getDeviceId: () => 'dev1', emit: (p) => all.push(plain(p)) });
+  cp.adopt(h.sb.StCampaign.parse(campaignPayload(steps)));
+  const brief = () => all.map((e) => [e.via === 'player' ? 'P' : 'C', e.event, e.content_id || e.layout_id || null, e.zone_id || null]);
+  return Object.assign(h, { all, cp, brief });
+}
+
+test('p7-2: zone rows end, a one-item zone logs one row per loop, the layout row ends at the step change', () => {
+  const h = orderedCampaign([
+    layoutStep(LAYOUT_A, { za1: [img('a1'), img('a2')], za2: [img('a3', { duration_sec: 10 })] }, { duration_sec: 30 }),
+    itemStep(img('full', { duration_sec: 10 })),
+  ]);
+  const starts = h.all.filter((e) => e.event === 'play_start');
+  assert.deepEqual(starts.map((e) => [e.content_id, e.zone_id, e.layout_id]), [['a1', 'za1', 'LA'], ['a3', 'za2', 'LA']], 'zone starts carry zone and layout');
+  assert.equal(starts[0].content_name, 'a1.jpg');
+  h.timers.fireMs(5000);    // za1 moves on: a1 ends, a2 starts
+  h.timers.fireMs(10000);   // za2's one item loops: its row ends and a new one starts
+  const zoneEvents = h.all.filter((e) => e.zone_id === 'za2').map((e) => [e.event, e.content_id]);
+  assert.deepEqual(zoneEvents, [['play_start', 'a3'], ['play_end', 'a3'], ['play_start', 'a3']], 'one closed row per loop');
+  assert.ok(h.all.some((e) => e.event === 'play_end' && e.content_id === 'a1' && e.zone_id === 'za1'), 'a1 ended when a2 showed');
+  h.all.length = 0;
+  h.timers.fireMs(30000);   // the step changes to the full-screen item
+  const b = h.brief();
+  const iLayoutEnd = b.findIndex((e) => e[1] === 'layout_end');
+  const iFull = b.findIndex((e) => e[0] === 'P' && e[1] === 'play_start' && e[2] === 'full');
+  assert.ok(iLayoutEnd >= 0, 'layout_end sent: ' + JSON.stringify(b));
+  assert.deepEqual(h.all[iLayoutEnd], { device_id: 'dev1', event: 'layout_end', layout_id: 'LA' });
+  assert.ok(iFull > iLayoutEnd, 'the layout row ends before the next step starts: ' + JSON.stringify(b));
+  for (const z of ['za1', 'za2']) {
+    const i = b.findIndex((e) => e[1] === 'play_end' && e[3] === z);
+    assert.ok(i >= 0 && i < iLayoutEnd, `zone ${z} ended first: ` + JSON.stringify(b));
+  }
+  assert.equal(h.zones.campaignLog, null, 'no campaign zone logging during a full-screen step');
+});
+
+test('p7-2: a step that keeps the stage ends its layout row and opens the next; stop() ends what is open', () => {
+  const same = () => layoutStep(LAYOUT_A, { za1: [img('a1'), img('a2')] }, { duration_sec: 10 });
+  const h = orderedCampaign([same(), same()]);
+  h.all.length = 0;
+  h.timers.fireMs(10000);
+  assert.deepEqual(h.brief().filter((e) => e[1].indexOf('layout') === 0), [['C', 'layout_end', 'LA', null], ['C', 'layout_start', 'LA', null]], 'end, then start');
+  h.all.length = 0;
+  h.cp.stop();
+  const b = h.brief();
+  assert.deepEqual(b.filter((e) => e[1] === 'layout_end'), [['C', 'layout_end', 'LA', null]], 'stop ends the layout row');
+  assert.ok(b.some((e) => e[1] === 'play_end' && e[3] === 'za1'), 'and the zone row on screen: ' + JSON.stringify(b));
+  assert.equal(h.zones.campaignLog, null);
+  h.all.length = 0;
+  h.cp.stop();
+  assert.deepEqual(h.all, [], 'a second stop sends nothing');
+});
+
+test('p7-2: a layout step with log_play 0 sends neither layout_start nor layout_end', () => {
+  const h = orderedCampaign([layoutStep(LAYOUT_B, { zb1: [img('b1')] }, { log_play: 0, duration_sec: 10 }), itemStep(img('full'))]);
+  h.timers.fireMs(10000);
+  assert.equal(h.all.filter((e) => e.event === 'layout_start' || e.event === 'layout_end').length, 0);
+});

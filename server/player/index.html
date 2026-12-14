@@ -8005,6 +8005,18 @@
     function soloFit(item) { return wallConfig ? 'fill' : itemFit(item, null); }
     function shouldLogPlay(item) { return !item || item.log_play !== 0; }
     /*
+     * The name a play is recorded under. An emergency alert card names the alert it shows, from the
+     * headline the server puts on the card (lib/cap/feeds.js cardItem alert_headline), else its
+     * widget_name ("Emergency alert: <feed or hook name>"). Anything else as before: the filename,
+     * else widget_name or title. A pure function declaration, safe to call from anywhere at boot.
+     */
+    function playItemName(a) {
+      if (!a) return null;
+      const h = a.widget_type === 'cap_alert' && typeof a.alert_headline === 'string' ? a.alert_headline.trim() : '';
+      if (h) return ('Emergency alert: ' + h).slice(0, 200);
+      return a.filename || a.widget_name || a.title || null;
+    }
+    /*
      * QA fresh-4: proof of play for a classic multi-zone layout (a playlist or device layout). Each
      * zone records its own rows, keyed by zone_id, like a campaign zone: the zone's previous item is
      * ended when the next one shows, and every open zone play ends when the stage is torn down.
@@ -8051,7 +8063,7 @@
         socket.emit('device:play-event', {
           device_id: config.deviceId, event: 'play_start',
           content_id: a.content_id || null, widget_id: a.widget_id || null,
-          content_name: a.filename || a.widget_name || a.title || null,
+          content_name: playItemName(a),
           duration_sec: a.duration_sec || null, zone_id: zoneId || null, layout_id: layoutId || null,
         });
         div.__stZonePlay = { content_id: a.content_id || null, widget_id: a.widget_id || null, zone_id: zoneId || null };
@@ -8245,7 +8257,7 @@
         offlinePlayOpen = {
           content_id: item.content_id || null,
           widget_id: item.widget_id || null,
-          content_name: item.filename || item.widget_name || item.title || null,
+          content_name: playItemName(item),
           started_at: Math.floor(Date.now() / 1000),
         };
       }
@@ -8263,10 +8275,10 @@
           event: 'play_start',
           content_id: item.content_id || null,
           widget_id: item.widget_id || null,
-          content_name: item.filename || item.widget_name || item.title || null,
+          content_name: playItemName(item),
           duration_sec: item.duration_sec || null,
         });
-        if (typeof liveFullPlay !== 'undefined') liveFullPlay = { content_id: item.content_id || null, widget_id: item.widget_id || null, content_name: item.filename || item.widget_name || item.title || null };
+        if (typeof liveFullPlay !== 'undefined') liveFullPlay = { content_id: item.content_id || null, widget_id: item.widget_id || null, content_name: playItemName(item) };
       }
 
       renderContent(item);
@@ -10850,7 +10862,9 @@
           div.dataset.zone = zone.id;
           div.style.cssText = `position:absolute;left:${zone.x_percent}%;top:${zone.y_percent}%;width:${zone.width_percent}%;height:${zone.height_percent}%;z-index:${zone.z_index || 0};overflow:hidden`;
           if (zone.is_main === true || Number(zone.is_main) === 1) div.setAttribute('data-st-main', '1');   // remote key focus starts here (QA devices-1)
-          div.__stOnShow = (a) => zoneLogShow(div, a, zone.id, layoutId);
+          // QA pass 7 devices-p7-3: `rotates` too, so a one-item zone logs one closed row per loop
+          // (zoneLogShow arms its loop timer only when told the zone holds its item), as a classic layout does.
+          div.__stOnShow = (a, rotates) => zoneLogShow(div, a, zone.id, layoutId, rotates);
           stage.appendChild(div);
           showZoneItem(zone, div, items, 0, timers);
         }
