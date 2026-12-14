@@ -291,7 +291,7 @@ const _closePlay = db.prepare(`
  * socket; the batch cap is what replaces the throttle above for replayed plays, since a flush
  * must not be decimated by a limiter meant to bound a runaway LIVE player.
  */
-const { normalizeBackfillPlay, boundBatch, closeStrandedPlays } = require('../lib/play-backfill');
+const { normalizeBackfillPlay, boundBatch, closeStrandedPlays, correctSweptPlays } = require('../lib/play-backfill');
 // Existence probes for the proof-of-play insert (see the play_start handler): the id a
 // player reports comes from its CACHED playlist and can outlive the row it names.
 const contentExists = db.prepare('SELECT 1 FROM content WHERE id = ?').pluck();
@@ -2878,9 +2878,11 @@ const EVENT_APPLIERS = Object.freeze({
         }
         let written = 0;
         let rejected = 0;
+        let earliest = null;   // QA devices-p9-3: how far back this flush's evidence reaches
         for (const raw of plays) {
           const p = normalizeBackfillPlay(raw, nowSec);
           if (!p) { rejected++; continue; }
+          if (earliest === null || p.started_at < earliest) earliest = p.started_at;
           // The paused page played offline is not a play either (see the top of this handler).
           if (pausedCard.isPausedCardId(p.widget_id) || pausedCard.isPausedCardId(p.content_id)) continue;
 
@@ -2917,6 +2919,13 @@ const EVENT_APPLIERS = Object.freeze({
          * ran until the next one started.
          */
         const closed = closeStrandedPlays(db, device_id);
+        /*
+         * QA devices-p9-3: and what the maintenance sweep already closed at its ceiling while the
+         * player was still away (it came back after clip length + 60 s). The same evidence shortens
+         * that row to the next play's start; lib/play-backfill.js correctSweptPlays has the bounds.
+         */
+        let corrected = 0;
+        if (earliest !== null) { try { corrected = correctSweptPlays(db, device_id, earliest); } catch (e) { /* never lose the ack */ } }
 
         /*
          * Acked so the player can drop exactly what landed. It keeps its queue until this
@@ -2925,7 +2934,7 @@ const EVENT_APPLIERS = Object.freeze({
          */
         ctx.reply('device:play-offline-ack', { received: plays.length, written, rejected });
         if (plays.length) {
-          console.log(`[play] backfill from ${device_id}: ${plays.length} received, ${written} written, ${rejected} rejected, ${closed} stranded closed`);
+          console.log(`[play] backfill from ${device_id}: ${plays.length} received, ${written} written, ${rejected} rejected, ${closed} stranded closed${corrected ? `, ${corrected} swept corrected` : ''}`);
         }
       } else if (event === 'play_end') {
         // A widget play is closed by its widget id. Binding content_id to BOTH columns meant a
