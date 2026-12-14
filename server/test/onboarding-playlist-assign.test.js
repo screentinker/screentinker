@@ -177,8 +177,11 @@ test('onboarding publishes what it assigns', () => {
   assert.match(release, /api\.publishPlaylist\(playlistId\)/, 'publishOrSubmit must publish through the API');
   assert.match(api, /publishPlaylist: \(id\) => request\(`\/playlists\/\$\{id\}\/publish`/,
     'api.publishPlaylist must be POST /api/playlists/:id/publish');
-  assert.match(onboarding, /const published = await publish\(assignedPlaylistId\)/,
+  // verify8-1: the playlist these items went into (placedOn), never one a replaced screen brought along.
+  assert.match(onboarding, /const published = await publish\(placedOn\)/,
     'the upload step must publish the playlist it just created');
+  assert.match(onboarding, /assignedPlaylistId = placedOn = r\.playlist_id/,
+    'placedOn is the playlist the upload step just put its items in');
   // A playlist that already has a snapshot may carry someone's in-progress draft edits; a setup
   // wizard must not push those to every screen using it.
   assert.match(onboarding, /if \(neverPublished\.has\(pick\)\)/,
