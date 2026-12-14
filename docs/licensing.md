@@ -6,8 +6,8 @@ have to take on trust.
 
 ## The short answer
 
-**No GPL or AGPL anywhere in the product.** Neither the server nor the Android player links,
-bundles, or ships anything under strong or network copyleft.
+**No GPL or AGPL anywhere in the product.** Neither the server, the Android player nor the
+iPhone/iPad apps link, bundle, or ship anything under strong or network copyleft.
 
 ## Where the answer comes from
 
@@ -79,6 +79,17 @@ commercially.
 It is now excluded in `android/app/build.gradle.kts`. Nothing is lost — Android has provided
 `org.json` in the platform since API 1 and `minSdk` is 23 — and `android/licenses.json` denies it by
 name so it cannot return quietly.
+
+## The iPhone/iPad apps
+
+The iOS player (`ios/`) has no third-party dependencies. ScreenTinker Manager for iOS
+(`ios-manager/`) has one: **WebRTC** (Google's libwebrtc, BSD-3-Clause), in the Broadcast Extension
+only, for "Share my screen". It comes as the prebuilt XCFramework from
+[stasel/WebRTC](https://github.com/stasel/WebRTC), pinned to an exact version in
+`ios-manager/project.yml` (the package's `Package.swift` pins the archive's SHA-256). Its `LICENSE`
+(read from the 159.0.0 archive, 2026-12-14) is the WebRTC BSD-3-Clause text and nothing else: no
+GPL. The notice is listed in `frontend/legal/third-party.html`. There is no automated gate for the
+Swift package yet; a version bump means reading the new archive's `LICENSE` again.
 
 ## SBOM
 

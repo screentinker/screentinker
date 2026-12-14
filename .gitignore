@@ -116,6 +116,10 @@ native/packaging/windows/THIRD-PARTY-NOTICES.txt
 ios/ScreenTinker.xcodeproj/
 ios/build/
 ios/DerivedData/
+# The same for the Manager app (ios-manager/project.yml).
+ios-manager/ScreenTinkerManager.xcodeproj/
+ios-manager/build/
+ios-manager/DerivedData/
 .roku-build/
 
 # 3.0: last booted version, next to the database (server/lib/upgrade-snapshot.js)
