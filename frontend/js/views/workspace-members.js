@@ -430,14 +430,21 @@ async function renderOrgMembers(el, workspaceId) {
       const name = btn.dataset.name;
       if (!(await confirmDialog({ message: t('members.org.confirm_remove', { name, org: data.organization.name }), danger: true }))) return;
       btn.disabled = true;
+      let out;
       try {
-        await api.removeOrganizationMember(data.organization.id, btn.dataset.orgRemove);
+        out = await api.removeOrganizationMember(data.organization.id, btn.dataset.orgRemove);
       } catch (err) {
         btn.disabled = false;
         showToast(err.message || t('members.org.remove_failed'), 'error');
         return;
       }
       showToast(t('members.org.removed', { name }), 'success');
+      // fresh7-1: their API tokens stopped with their access (tokens follow their creator); say which.
+      const stopped = (out && out.api_tokens_stopped) || [];
+      if (stopped.length) {
+        showToast(t(stopped.length === 1 ? 'members.org.tokens_stopped_one' : 'members.org.tokens_stopped_other',
+          { n: stopped.length, names: stopped.slice(0, 3).map((tk) => `${tk.name} (${tk.workspace})`).join(', ') }), 'warning');
+      }
       reload();
     });
   });

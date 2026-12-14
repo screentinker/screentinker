@@ -964,7 +964,8 @@ function renderWidgetHtml(type, config, opts = {}) {
       : require('../lib/social/widget').previewHtml(config);
     case 'directory-board': return opts.legacyDataFrame ? renderLegacyDirectoryBoard(config) : renderDirectoryBoard(config);
     case 'menu-board': {
-      const menuOpts = { dataMap: config && config.source && config.source.slug && opts.workspaceId ? require('../lib/data-sources/service').getWorkspaceDataMapSync(opts.workspaceId) : null };
+      // QA pass 7: prices are formatted in the screen's language unless the menu names a number format.
+      const menuOpts = { dataMap: config && config.source && config.source.slug && opts.workspaceId ? require('../lib/data-sources/service').getWorkspaceDataMapSync(opts.workspaceId) : null, locale: opts.language || null };
       return opts.legacyDataFrame ? renderLegacyMenuBoard(config, menuOpts) : require('../lib/menu-board').renderMenuBoard(config, menuOpts);
     }
     case 'directory-search': return opts.legacyDataFrame ? renderLegacyDirectorySearch(config, opts.workspaceId) : renderDirectorySearch(config);
@@ -1377,7 +1378,8 @@ router.get('/:id/render', (req, res) => {
     // (lib/widget-location.js screenPlace().timezoneKnown), so a default-UTC screen keeps its own clock.
     clockTimezone: place && place.timezone && place.timezoneKnown ? place.timezone : null,
     // Interactive slides: the screen's language (Screen language setting), first of its languages.
-    language: widget.widget_type === 'slide' ? screenLang(req.query.device, widget.workspace_id) : null,
+    // QA pass 7: a menu board formats its prices in it (lib/menu-board.js numberLocale).
+    language: (widget.widget_type === 'slide' || widget.widget_type === 'menu-board') ? screenLang(req.query.device, widget.workspace_id) : null,
     // ...and a page opened from one keeps the home slide's idle time (QA devices-2, lib/slide-tap.js homeIdle).
     homeIdle: widget.widget_type === 'slide' ? require('../lib/slide-tap').homeIdle(req.query) : null,
     // ...and one opened by OK on the remote rings its first target (QA devices-p5-2, keysOpened).

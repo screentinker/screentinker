@@ -219,7 +219,22 @@ function requireBillingRead(req, res, next) {
   return res.status(403).json({ error: 'billing read requires a billing:read token or a platform-admin session' });
 }
 
+/*
+ * QA pass 7 (friction): a token checked at the start of a request can be revoked while the request is
+ * still in flight. An agency upload of a few megabytes, revoked a third of the way through, still
+ * landed in the library (201); only the next request was refused. Upload paths call this once the
+ * bytes have arrived (a single-shot upload, each chunk) and before a resumable upload is finalized,
+ * and refuse with TOKEN_REVOKED_BODY. False for anything but an API token.
+ */
+function tokenRevokedSince(req) {
+  if (!req || !req.viaToken || !req.apiToken || !req.apiToken.id) return false;
+  const row = db.prepare('SELECT user_id, revoked_at FROM api_tokens WHERE id = ?').get(req.apiToken.id);
+  return !row || !!row.revoked_at || ownerDisabled(row.user_id);
+}
+const TOKEN_REVOKED_BODY = Object.freeze({ error: 'This API token was revoked while the upload was in progress. Nothing was saved.', code: 'TOKEN_REVOKED' });
+
 module.exports = {
+  tokenRevokedSince, TOKEN_REVOKED_BODY,
   tokenReadsWorkspace,
   bearerAuth, apiTokenAuth, tokenScopeGate, requireScope, agencyGate, requireBillingRead,
   hashToken, generateToken, displayPrefix, TOKEN_PREFIX, scopeAllows,

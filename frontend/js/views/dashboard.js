@@ -62,6 +62,8 @@ let playbackStateHandler = null;
 // QA verify-2: imported screens waiting for a player (GET /devices waiting_for_player), offered in
 // Add screen as "Takes the place of"; and the view's opener for that dialog, for the card button.
 let waitingScreens = [];
+// QA pass 7: offline screens that had a player; a new player can replace one (a dead panel).
+let replaceableScreens = [];
 let openAddDeviceDialog = null;
 let progressTickInterval = null;
 let wallChangedHandler = null;
@@ -792,13 +794,13 @@ export function render(container) {
 
   // QA pass 3 (journey-f2): while an emergency alert is on the screens, say so here, with End now.
   const emergencyHost = container.querySelector('#emergencyLive');
-  // Shown once the server says this person may raise one (a workspace admin, Automation not hidden).
-  if (!isPageHiddenNow('automation')) {
-    mountEmergencyBanner(emergencyHost).then((st) => {
-      const b = container.querySelector('#raiseEmergencyBtn');
-      if (b) b.hidden = !(st && st.can_raise && canWrite('admin'));
-    });
-  }
+  // QA pass 7 (fresh7-3): the banner shows for everyone who sees Screens, Automation hidden or not
+  // (the server keeps GET /api/automation/emergency open for them). Raise is shown once the server
+  // says this person may raise one (a workspace admin, Automation not hidden: can_raise).
+  mountEmergencyBanner(emergencyHost).then((st) => {
+    const b = container.querySelector('#raiseEmergencyBtn');
+    if (b) b.hidden = !(st && st.can_raise && canWrite('admin') && !isPageHiddenNow('automation'));
+  });
   container.querySelector('#raiseEmergencyBtn')?.addEventListener('click', async () => {
     if (await openRaiseEmergencyDialog()) mountEmergencyBanner(emergencyHost);
   });
@@ -816,14 +818,30 @@ export function render(container) {
     none.value = '';
     none.textContent = t('add_display.replaces_none');
     sel.appendChild(none);
-    for (const d of waitingScreens) {
-      const o = document.createElement('option');
-      o.value = d.id;
-      o.textContent = d.name || d.id;
-      sel.appendChild(o);
-    }
-    sel.value = preselectId && waitingScreens.some((d) => d.id === preselectId) ? preselectId : '';
-    group.style.display = waitingScreens.length ? '' : 'none';
+    // Two kinds, labelled apart: imported screens waiting for a player, and (QA pass 7) offline
+    // screens that had a player, which this one replaces (a dead screen or wall panel).
+    const addGroup = (label, list, kind) => {
+      if (!list.length) return;
+      const og = document.createElement('optgroup');
+      og.label = label;
+      for (const d of list) {
+        const o = document.createElement('option');
+        o.value = d.id;
+        o.dataset.kind = kind;
+        o.textContent = d.name || d.id;
+        og.appendChild(o);
+      }
+      sel.appendChild(og);
+    };
+    addGroup(t('add_display.replaces_group_waiting'), waitingScreens, 'waiting');
+    addGroup(t('add_display.replaces_group_offline'), replaceableScreens, 'offline');
+    const all = [...waitingScreens, ...replaceableScreens];
+    sel.value = preselectId && all.some((d) => d.id === preselectId) ? preselectId : '';
+    group.style.display = all.length ? '' : 'none';
+    const hint = document.getElementById('replacesOfflineHint');
+    const syncHint = () => { if (hint) hint.style.display = sel.selectedOptions[0]?.dataset.kind === 'offline' ? '' : 'none'; };
+    sel.onchange = syncHint;
+    syncHint();
   }
 
   const addBtn = container.querySelector('#addDeviceBtn');
@@ -963,8 +981,12 @@ export function render(container) {
       return;
     }
     try {
-      const replaces = document.getElementById('replacesSelect')?.value || undefined;
-      await api.pairDevice(code, name || undefined, replaces ? { replaces_device_id: replaces } : undefined);
+      const replacesSel = document.getElementById('replacesSelect');
+      const replaces = replacesSel?.value || undefined;
+      const replacingOffline = replacesSel?.selectedOptions[0]?.dataset.kind === 'offline';
+      if (replacingOffline && !(await confirmDialog({
+        message: t('add_display.replace_confirm', { name: replacesSel.selectedOptions[0].textContent }), danger: true }))) return;
+      await api.pairDevice(code, name || undefined, replaces ? { replaces_device_id: replaces, confirm_replace: replacingOffline } : undefined);
       document.getElementById('addDeviceModal').style.display = 'none';
       showToast(t(replaces ? 'dashboard.toast.display_replaced' : 'dashboard.toast.display_paired'), 'success');
       loadDashboard();
@@ -1408,6 +1430,7 @@ async function loadDashboard() {
     for (const d of rawDevices) seen.set(d.id, d);
     const devices = Array.from(seen.values());
     waitingScreens = devices.filter((d) => d.waiting_for_player);
+    replaceableScreens = devices.filter((d) => d.replaceable_offline);
     // 3.0 display-link mirrors: "+2 mirrors" on an original's card, "Mirror" on each mirror's.
     mirrorCounts = new Map();
     for (const d of devices) if (d.mirror_of) mirrorCounts.set(d.mirror_of, (mirrorCounts.get(d.mirror_of) || 0) + 1);

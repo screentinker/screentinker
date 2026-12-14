@@ -507,7 +507,9 @@ export const api = {
   pairDevice: (pairing_code, name, opts) => request('/provision/pair', {
     method: 'POST',
     body: JSON.stringify({ pairing_code, name, browser_timezone: browserTimezone(),
-      ...(opts && opts.replaces_device_id ? { replaces_device_id: opts.replaces_device_id } : {}) })
+      ...(opts && opts.replaces_device_id ? { replaces_device_id: opts.replaces_device_id } : {}),
+      // QA pass 7: replacing an offline screen that had a player removes it, so it is confirmed.
+      ...(opts && opts.confirm_replace ? { confirm_replace: true } : {}) })
   }),
 
   // Content
@@ -1040,6 +1042,9 @@ export const api = {
   // #965: an org admin changing the address of a person the organization's own SSO signs in.
   // #970: an organization member's role (org_member / org_admin), and taking someone out of the organization.
   setOrganizationMemberRole: (orgId, userId, role) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/role`, { method: 'PUT', body: JSON.stringify({ role }) }),
+  // fresh7-1: every API token of the organization's workspaces, for its owner and admins (read and revoke only).
+  getOrgTokens: (orgId) => request(`/organizations/${encodeURIComponent(orgId)}/tokens`),
+  revokeOrgToken: (orgId, tokenId) => request(`/organizations/${encodeURIComponent(orgId)}/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
   removeOrganizationMember: (orgId, userId) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
   changeMemberEmail: (orgId, userId, email) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/email`, { method: 'PUT', body: JSON.stringify({ email }) }),
   getWorkspaceInvites: (id) => request(`/workspaces/${id}/invites`),

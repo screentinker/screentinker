@@ -173,11 +173,41 @@ function isReplicated(workspaceId) {
   try { return !!require('../lib/corporate/guard').isReplicatedWorkspace(db, workspaceId); } catch (_) { return false; }
 }
 
+/*
+ * QA pass 7 (friction): alerts a CAP feed raised (Emergency feeds page) on this workspace's screens.
+ * They were shown only on that page, so the Screens page said nothing while two screens showed a
+ * warning. Listed apart from `live` (the hook alerts End now ends): a feed's alert ends when the
+ * feed drops it, so the banner shows it without End now.
+ */
+function liveCap(workspaceId) {
+  const feeds = require('../lib/cap/feeds');
+  const live = [];
+  const screens = new Set();
+  for (const f of db.prepare("SELECT * FROM cap_feeds WHERE workspace_id = ? AND enabled = 1 AND IFNULL(source, '') != 'hook' ORDER BY created_at, rowid").all(workspaceId)) {
+    const alerts = feeds.liveAlerts(db, f);
+    if (!alerts.length) continue;
+    for (const d of feeds.devicesInScope(db, f)) screens.add(d);
+    for (const a of alerts) live.push({ feed_id: f.id, feed_name: f.name, headline: a.headline || '', message: String(a.description || '').slice(0, 500), severity: a.severity || null, expires: a.expires || null });
+  }
+  return { live, screens: screens.size };
+}
+
+/*
+ * The live part is read by the Screens page for everyone who sees Screens, even with Automation
+ * hidden by a member group (lib/page-access.js HIDDEN_READ_OPEN). For them can_raise is false:
+ * raising and ending stay behind the Automation page.
+ */
+function automationHidden(req) {
+  try { return require('../lib/page-access').accessForReq(db, req).core.has('automation'); } catch (_) { return false; }
+}
+
 router.get('/emergency', (req, res) => {
   const ctx = access(req, res); if (!ctx) return;
   const { live, screens } = liveEmergency(req.workspaceId);
-  const org = orgScope(req);
-  const out = { live, screens, can_raise: !!(ctx.actingAs || ctx.workspaceRole === 'workspace_admin') };
+  const hidden = automationHidden(req);
+  const org = hidden ? null : orgScope(req);
+  const cap = liveCap(req.workspaceId);
+  const out = { live, screens, can_raise: !hidden && !!(ctx.actingAs || ctx.workspaceRole === 'workspace_admin'), cap_live: cap.live, cap_screens: cap.screens };
   if (org && org.workspaces.length > 1) {
     let liveWs = 0, liveScreens = 0;
     for (const w of org.workspaces) {

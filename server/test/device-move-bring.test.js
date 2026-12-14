@@ -304,6 +304,26 @@ test('same organization: bring copies the screen\'s playlist without any other-o
   assert.equal(dev(d3).playlist_id, null);
 });
 
+test('QA pass 7: a brought playlist whose name the new workspace already uses is named "(moved)"', async () => {
+  const c = mkContent(WA1, 'loop.png');
+  const p = mkPlaylist(WA1, 'Store loop', { snapshot: [snapItem({ content_id: c })] });
+  addItem(p, { content: c });
+  mkPlaylist(WA2, 'Store loop');                       // the new store has one of its own
+  const d = mkDevice(WA1, 'Loop screen', { playlist: p });
+  assert.equal((await move('admin', [d], WA2, { bring_playlist: true })).status, 200);
+  assert.equal(q1('SELECT name FROM playlists WHERE id = ?', dev(d).playlist_id).name, 'Store loop (moved)');
+  assert.equal(q1('SELECT name FROM playlists WHERE id = ?', p).name, 'Store loop', 'the original keeps its name');
+  // A second one gets the next free name; a name the new store does not use is kept as it is.
+  const d2 = mkDevice(WA1, 'Loop screen 2', { playlist: p });
+  assert.equal((await move('admin', [d2], WA2, { bring_playlist: true })).status, 200);
+  assert.equal(q1('SELECT name FROM playlists WHERE id = ?', dev(d2).playlist_id).name, 'Store loop (moved 2)');
+  const p2 = mkPlaylist(WA1, 'Only here', { snapshot: [snapItem({ content_id: c })] });
+  addItem(p2, { content: c });
+  const d3 = mkDevice(WA1, 'Unique', { playlist: p2 });
+  assert.equal((await move('admin', [d3], WA2, { bring_playlist: true })).status, 200);
+  assert.equal(q1('SELECT name FROM playlists WHERE id = ?', dev(d3).playlist_id).name, 'Only here');
+});
+
 test('QA pass 5 fresh-6: the playlist\'s own layout and its zones are copied, so the moved screen no longer depends on the old workspace', async () => {
   const c = mkContent(WA1, 'zoned.png');
   const w = crypto.randomUUID();
