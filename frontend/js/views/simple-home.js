@@ -47,7 +47,7 @@ import { renderNews } from './simple-news.js';
 import { on, off } from '../socket.js';
 // Member groups: tiles and links for pages this person has hidden are not shown.
 import { pruneHiddenLinks, isPageHidden } from '../lib/hidden-pages.js';
-import { confirmDialog } from '../components/library/dialog.js';
+import { confirmDialog, openDialog } from '../components/library/dialog.js';
 
 const SAMPLE_URL = '/assets/samples/welcome-screen.jpg';
 const ACCEPT = 'image/*,video/*,audio/*';
@@ -796,8 +796,81 @@ export async function showOnScreen(device, contentIds, how, ctx = {}) {
   }
   if (!playlistId) return { ok: true };
   device.playlist_id = playlistId;
-  const state = await publishOrSubmit(playlistId, { note: ctx.note || `From the Simple view: ${device.name}` });
+  const holdBack = await askAboutWaiting(playlistId, added, ctx);
+  const state = await publishOrSubmit(playlistId, { note: ctx.note || `From the Simple view: ${device.name}`, holdBack });
   return { ok: true, review: state === 'review' };
+}
+
+/*
+ * QA pass 9 fresh9-2: rows of a playlist that are waiting to go live, besides the ones just added.
+ *
+ * "Add to what it shows now" publishes the screen's list, and a publish puts EVERY row live. An
+ * agency contractor's upload lands as a draft row precisely so that an administrator's publish is
+ * its review (routes/agency.js), and another editor's unfinished change is a draft row too: the
+ * Simple view published both without a word ("The new items join what is already playing").
+ * Waiting = a switched-on row whose content or sign is not in the published snapshot (each
+ * published entry matches one row, so a second copy of a live photo counts). Nested playlists,
+ * layouts and head-office slots are flattened or rebuilt in the snapshot and are never counted.
+ */
+export function waitingRowsOf(pl, exceptIds = new Set()) {
+  if (!pl || pl.status !== 'draft' || !Array.isArray(pl.items)) return [];
+  let snap = [];
+  try { snap = typeof pl.published_snapshot === 'string' ? JSON.parse(pl.published_snapshot || '[]') : (pl.published_snapshot || []); } catch { snap = []; }
+  if (!Array.isArray(snap)) snap = [];
+  const key = (it) => (it.content_id ? 'c:' + it.content_id : it.widget_id ? 'w:' + it.widget_id : null);
+  const live = new Map();
+  for (const it of snap) { const k = it && key(it); if (k) live.set(k, (live.get(k) || 0) + 1); }
+  const out = [];
+  for (const it of pl.items) {
+    if (!it || it.enabled === 0 || it.child_playlist_id || it.layout_ref_id || it.slot_id) continue;
+    const k = key(it);
+    if (!k) continue;
+    const n = live.get(k) || 0;
+    if (n > 0) { live.set(k, n - 1); continue; }
+    if (!exceptIds.has(String(it.id))) out.push(it);
+  }
+  return out;
+}
+
+/*
+ * When the list has rows waiting besides `added` (row ids, as strings), name them and ask: put them
+ * on too, or only the new items (the others keep waiting: publishOrSubmit holdBack). Cancel removes
+ * the rows just added and changes nothing. Returns the row ids to hold back.
+ */
+async function askAboutWaiting(playlistId, added, ctx = {}) {
+  let pl = null;
+  try { pl = await api.getPlaylist(playlistId); } catch { return []; }
+  const waiting = waitingRowsOf(pl, added);
+  if (!waiting.length) return [];
+  const names = waiting.map((it) => it.filename || it.widget_name || t('simple.waiting.unnamed'));
+  const choice = ctx.waitingChoice || await new Promise((resolve) => {
+    let answer = 'cancel';
+    const d = openDialog({
+      title: t('simple.waiting.title'),
+      size: 'sm',
+      html: `<div class="lib-confirm-text">
+          <p class="lib-dialog-message">${esc(tn('simple.waiting.lead', waiting.length))}</p>
+          <ul class="simple-waiting-list" data-waiting-list>${names.slice(0, 12).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+          ${names.length > 12 ? `<p class="lib-dialog-message">${esc(tn('simple.waiting.more', names.length - 12))}</p>` : ''}
+          <p class="lib-dialog-message">${esc(t('simple.waiting.question'))}</p>
+        </div>
+        <div class="lib-dialog-actions">
+          <button type="button" class="btn btn-secondary" data-waiting="cancel">${esc(t('common.cancel'))}</button>
+          <button type="button" class="btn btn-secondary" data-waiting="all">${esc(t('simple.waiting.all'))}</button>
+          <button type="button" class="btn btn-primary" data-waiting="mine">${esc(t('simple.waiting.mine'))}</button>
+        </div>`,
+      initialFocus: '[data-waiting="mine"]',
+      onRequestClose: () => { resolve(answer); return true; },
+    });
+    d.root.querySelectorAll('[data-waiting]').forEach((b) => b.addEventListener('click', () => { answer = b.dataset.waiting; d.requestClose('button'); }));
+  });
+  if (choice === 'all') return [];
+  if (choice === 'mine') return waiting.map((it) => it.id);
+  // Cancel: take back what was just added, so nothing changes.
+  for (const id of added) { try { await api.deletePlaylistItem(playlistId, id); } catch { /* already gone */ } }
+  const e = new Error(t('simple.waiting.cancelled'));
+  e.code = 'waiting_cancelled';
+  throw e;
 }
 
 /*
@@ -817,8 +890,14 @@ async function showInMainZone(device, contentIds, how, mz, ctx = {}) {
     const items = await api.getPlaylistItems(pid);
     for (const it of items || []) await api.deletePlaylistItem(pid, it.id);
   }
-  for (const id of contentIds) await api.addPlaylistItem(pid, typeof id === 'object' ? id : { content_id: id });
-  const state = await publishOrSubmit(pid, { note: ctx.note || `From the Simple view: ${device.name} (${mz.zone.name || 'main zone'})` });
+  const added = new Set();
+  for (const id of contentIds) {
+    const r = await api.addPlaylistItem(pid, typeof id === 'object' ? id : { content_id: id });
+    if (r && r.id != null) added.add(String(r.id));
+  }
+  // fresh9-2: the zone's own list may hold rows another editor left unpublished.
+  const holdBack = how === 'add' ? await askAboutWaiting(pid, added, ctx) : [];
+  const state = await publishOrSubmit(pid, { note: ctx.note || `From the Simple view: ${device.name} (${mz.zone.name || 'main zone'})`, holdBack });
   if (!(mz.override && mz.override.playlist_id === pid)) await api.setDeviceZoneOverride(device.id, mz.zone.id, pid);
   return { ok: true, review: state === 'review', zone: mz.zone.name || null };
 }

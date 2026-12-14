@@ -17,21 +17,45 @@ import { confirmAccessibility, a11yCancelled } from './accessibility.js';
 
 const NEEDS_REVIEW = new Set(['approval_required', 'approval_stale', 'deps_changed', 'changes_requested', 'awaiting_review', 'approver_ineligible']);
 
-/** @returns {Promise<'live'|'review'>} */
-export async function publishOrSubmit(playlistId, { note } = {}) {
+/*
+ * QA pass 9 fresh9-2: `holdBack` (playlist item ids) keeps those rows waiting. They are switched off
+ * for the publish, so the live list is the published one plus the caller's own new rows, and then
+ * switched back on, so they are still waiting (as a draft) for whoever reviews them: an agency
+ * contractor's upload, another editor's half-done change. In a workspace that reviews changes the
+ * rows are switched back on BEFORE submitting, so the reviewer sees everything that is waiting.
+ *
+ * @returns {Promise<'live'|'review'>}
+ */
+export async function publishOrSubmit(playlistId, { note, holdBack = [] } = {}) {
   if (!playlistId) return 'live';
-  if (!(await confirmAccessibility('playlist', playlistId))) throw a11yCancelled();
+  const held = [];
+  const restore = async () => {
+    while (held.length) {
+      const id = held.shift();
+      try { await api.updatePlaylistItem(playlistId, id, { enabled: true }); } catch { /* best effort: the row is still there, switched off */ }
+    }
+  };
   try {
-    await api.publishPlaylist(playlistId);
-    return 'live';
-  } catch (err) {
-    if (!err || !NEEDS_REVIEW.has(String(err.code || ''))) throw err;
+    for (const id of holdBack || []) {
+      try { await api.updatePlaylistItem(playlistId, id, { enabled: false }); held.push(id); } catch { /* a row gone since: nothing to hold */ }
+    }
+    if (!(await confirmAccessibility('playlist', playlistId))) throw a11yCancelled();
+    try {
+      await api.publishPlaylist(playlistId);
+      await restore();
+      return 'live';
+    } catch (err) {
+      if (!err || !NEEDS_REVIEW.has(String(err.code || ''))) throw err;
+    }
+    await restore();
+    try {
+      await api.submitForReview('playlist', playlistId, note || undefined);
+    } catch (err) {
+      // Already submitted with exactly this content: it is in the queue, which is what we wanted.
+      if (!err || String(err.code || '') !== 'nothing_to_submit') throw err;
+    }
+    return 'review';
+  } finally {
+    await restore();
   }
-  try {
-    await api.submitForReview('playlist', playlistId, note || undefined);
-  } catch (err) {
-    // Already submitted with exactly this content: it is in the queue, which is what we wanted.
-    if (!err || String(err.code || '') !== 'nothing_to_submit') throw err;
-  }
-  return 'review';
 }
