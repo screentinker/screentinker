@@ -5110,6 +5110,8 @@ export default {
   'imp.reconnect.room_calendar': '会議室「{name}」: カレンダーのアドレスをもう一度入力してください。',
   'imp.reconnect.cloud_folder': 'クラウドフォルダー「{name}」: Microsoft 365 を再接続してから、オンにしてください。',
   'imp.reconnect.trigger': 'トリガー「{name}」: 新しいアドレスを、トリガーを起動するシステムにコピーしてください。',
+  'imp.reconnect.queue': "キュー「{name}」(呼び出し表示): ここでは新しいリンクになります。新しい QR コードを印刷し、新しいスタッフ用リンクをスタッフに渡してください (呼び出し表示)。",
+  'imp.reconnect.curbside': "受け取り場所「{name}」: ここでは新しいリンクになります。新しい QR コードを印刷し、新しいスタッフ用リンクをスタッフに渡してください (カーブサイド受け取り)。",
   'imp.reconnect.data_source': 'データソース「{name}」（{type}）: 認証情報をもう一度入力してください。',
   'imp.reconnect.passkeys': 'パスキー: 各自がこのサーバーにサインインした後、もう一度追加します。',
   'imp.move.title': '別のサーバーに移行',

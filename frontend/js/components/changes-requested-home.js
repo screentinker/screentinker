@@ -29,7 +29,11 @@ export function itemHref(s) {
   }
 }
 
-export async function mountChangesRequested(host) {
+/*
+ * QA pass 9 (verify9-4): the Simple home mounts the same card. `hrefFor` says where an item opens
+ * there (Simple has no Playlists or Reviews page); `moreHref` null shows "and N more" as plain text.
+ */
+export async function mountChangesRequested(host, { hrefFor = itemHref, moreHref = '#/reviews', max = MAX } = {}) {
   if (!host) return 0;
   let list = [];
   try { list = changesRequested(await api.get('/approvals/mine')); } catch { list = []; }
@@ -45,11 +49,11 @@ export async function mountChangesRequested(host) {
   card.appendChild(title);
   const ul = document.createElement('ul');
   ul.style.cssText = 'margin:0;padding-left:18px;font-size:13px';
-  for (const s of list.slice(0, MAX)) {
+  for (const s of list.slice(0, max)) {
     const li = document.createElement('li');
     const a = document.createElement('a');
-    // security-ok(url-sink): itemHref returns a fixed '#/...' route; the only dynamic part is the encoded id
-    a.href = itemHref(s);
+    // security-ok(url-sink): itemHref (and the Simple home's simpleItemHref) return a fixed '#/...' route; the only dynamic part is an encoded id
+    a.href = hrefFor(s);
     a.textContent = s.resource_name || t('changes_home.untitled');
     li.appendChild(a);
     const who = s.reviewer_name || s.reviewer_email;
@@ -63,11 +67,12 @@ export async function mountChangesRequested(host) {
     ul.appendChild(li);
   }
   card.appendChild(ul);
-  if (list.length > MAX) {
-    const more = document.createElement('a');
-    more.href = '#/reviews';
+  if (list.length > max) {
+    const more = document.createElement(moreHref ? 'a' : 'div');
+    // security-ok(url-sink): moreHref is a fixed '#/...' route chosen by the caller, never server data
+    if (moreHref) more.href = moreHref;
     more.style.cssText = 'display:inline-block;margin-top:6px;font-size:12px';
-    more.textContent = t('changes_home.more', { n: list.length - MAX });
+    more.textContent = t('changes_home.more', { n: list.length - max });
     card.appendChild(more);
   }
   host.appendChild(card);

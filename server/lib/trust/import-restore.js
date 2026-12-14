@@ -43,6 +43,7 @@ const T = require('./import-tables');
 const archive = require('./import-archive');
 const { ImportError } = archive;
 const { relinkKioskUrls } = require('../kiosk-relink');
+const carry = require('../queue-curbside-carry');   // QA pass 9 verify9-3: queues and curbside locations
 
 const BATCH = 400;
 // Tables an import drops even when an archive carries them (see scan()).
@@ -234,6 +235,9 @@ async function scan(arch, ctx, onProgress = () => {}) {
         if (t === 'rooms' && r.source === 'ics') summary.integrations.push({ kind: 'room_calendar', table: t, name: String(r.name || '') });
         if (t === 'cloud_folders') summary.integrations.push({ kind: 'cloud_folder', table: t, name: String(r.name || '') });
         if (t === 'triggers') summary.integrations.push({ kind: 'trigger', table: t, name: String(r.name || '') });
+        // Created again with new links (RECREATED below): their QR codes must be printed again.
+        if (t === 'queues') summary.integrations.push({ kind: 'queue', table: t, name: String(r.name || '') });
+        if (t === 'curbside_locations') summary.integrations.push({ kind: 'curbside', table: t, name: String(r.name || '') });
       }
     }, { batch: 1000 });
     if (keep) ids.set(t, keep);
@@ -745,6 +749,7 @@ class Restorer {
   }
 
   writeRow(t, raw) {
+    if (RECREATED[t]) return this.recreate(t, raw);
     const r = this.insertOne(t, raw);
     if (!r) return;
     const s = this.schema(t);
@@ -1056,6 +1061,15 @@ const HOOKS = {
         row.config = JSON.stringify({ template: typeof cfg.template === 'string' ? cfg.template.slice(0, 100) : '', values: {}, ds_refs: [] });
       }
     }
+    // QA pass 9 (verify9-3): a "Now serving" or curbside widget shows the queue or location created
+    // again from the one it showed (the general rewrite above already moved the id). One naming
+    // anything else loses the id, as in the workspace import, rather than keep an id that names nothing.
+    if (carry.WIDGET_KEYS[row.widget_type]) {
+      const made = r.recreatedIds(row.widget_type === 'queue' ? 'queues' : 'curbside_locations');
+      const out = carry.relinkWidgetConfig(row.widget_type, row.config, (v) => (made.has(v) ? v : null));
+      row.config = out.config;
+      if (out.dropped) r.stat('widgets', 'unlinked');
+    }
     if (row.widget_type === 'bi-dashboard') {
       const bi = require('../bi/widget');
       try { row.config = JSON.stringify(bi.normaliseConfig(r.db, r.orgId, cfg)); } catch (_) {
@@ -1100,6 +1114,40 @@ const HOOKS = {
     }
     return row;
   },
+};
+
+/*
+ * Tables created again through their own service rather than copied (import-tables.js RESTORED
+ * `recreated`): only the settings are read from the archive, with the id this restore allocated so
+ * every reference to it (a widget's config) follows. The same code as the workspace import
+ * (lib/queue-curbside-carry.js).
+ */
+const RECREATED = {
+  queues: carry.recreateQueue,
+  curbside_locations: carry.recreateLocation,
+};
+
+Restorer.prototype.recreate = function recreate(table, raw) {
+  const id = raw && raw.id != null ? this.map(table).get(String(raw.id)) : null;
+  const workspaceId = raw ? this.ref('workspaces', raw.workspace_id) : undefined;
+  if (!id || !workspaceId) return this.drop(table, 'outside');
+  if (this.db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id)) { this.stat(table, 'kept_existing'); return null; }
+  try {
+    RECREATED[table](this.db, raw, { id, workspaceId, userId: this.mapUser(raw.created_by, false) });
+  } catch (e) {
+    this.stat(table, 'dropped', 0);
+    this.stats[table].last_error = String(e && e.message).slice(0, 200);
+    return this.drop(table, 'constraint');
+  }
+  this.stat(table, 'restored');
+  return null;
+};
+
+/** The ids this restore allocated for a recreated table (what its widgets may name). */
+Restorer.prototype.recreatedIds = function recreatedIds(table) {
+  if (!this._recreatedIds) this._recreatedIds = new Map();
+  if (!this._recreatedIds.has(table)) this._recreatedIds.set(table, new Set([...this.map(table).values()].map(String)));
+  return this._recreatedIds.get(table);
 };
 
 Restorer.prototype.emailOf = function emailOf(uid) {

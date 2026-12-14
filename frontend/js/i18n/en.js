@@ -9767,6 +9767,8 @@ export default {
   'imp.reconnect.room_calendar': 'Room "{name}": enter the calendar address again.',
   'imp.reconnect.cloud_folder': 'Cloud folder "{name}": reconnect Microsoft 365, then switch it on.',
   'imp.reconnect.trigger': 'Trigger "{name}": copy its new address into the system that fires it.',
+  'imp.reconnect.queue': "\"Now serving\" queue \"{name}\": it has new links here. Print its new QR code and hand staff the new staff link (Now serving).",
+  'imp.reconnect.curbside': "Curbside location \"{name}\": it has new links here. Print its new QR codes and hand staff the new staff link (Curbside pickup).",
   'imp.reconnect.data_source': 'Data source "{name}" ({type}): enter its credentials again.',
   'imp.reconnect.passkeys': 'Passkeys: everyone adds theirs again after signing in here.',
   'imp.move.title': 'Move to another server',

@@ -8140,6 +8140,8 @@ export default {
   'imp.reconnect.room_calendar': "Lokale \"{name}\": indtast kalenderadressen igen.",
   'imp.reconnect.cloud_folder': "Cloudmappe \"{name}\": forbind Microsoft 365 igen, og slå den derefter til.",
   'imp.reconnect.trigger': "Trigger \"{name}\": kopiér dens nye adresse ind i det system, der udløser den.",
+  'imp.reconnect.queue': "Kø \"{name}\" (Nu betjenes): den har nye links her. Udskriv dens nye QR-kode, og giv personalet det nye personalelink (Nu betjenes).",
+  'imp.reconnect.curbside': "Afhentningssted \"{name}\": det har nye links her. Udskriv dets nye QR-koder, og giv personalet det nye personalelink (Afhentning ved fortovet).",
   'imp.reconnect.data_source': "Datakilde \"{name}\" ({type}): indtast dens legitimationsoplysninger igen.",
   'imp.reconnect.passkeys': "Adgangsnøgler: alle tilføjer deres igen efter at have logget ind her.",
   'imp.move.title': "Flyt til en anden server",

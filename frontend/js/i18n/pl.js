@@ -8879,6 +8879,8 @@ export default {
   'imp.reconnect.room_calendar': "Sala „{name}”: ponownie wpisz adres kalendarza.",
   'imp.reconnect.cloud_folder': "Folder w chmurze „{name}”: ponownie połącz Microsoft 365, a następnie go włącz.",
   'imp.reconnect.trigger': "Wyzwalacz „{name}”: skopiuj jego nowy adres do systemu, który go uruchamia.",
+  'imp.reconnect.queue': "Kolejka „{name}” (Teraz obsługiwany): ma tu nowe linki. Wydrukuj jej nowy kod QR i przekaż personelowi nowy link dla personelu (Teraz obsługiwany).",
+  'imp.reconnect.curbside': "Punkt odbioru „{name}”: ma tu nowe linki. Wydrukuj jego nowe kody QR i przekaż personelowi nowy link dla personelu (Odbiór przy samochodzie).",
   'imp.reconnect.data_source': "Źródło danych „{name}” ({type}): ponownie wpisz jego dane uwierzytelniające.",
   'imp.reconnect.passkeys': "Klucze dostępu: każdy dodaje swój ponownie po zalogowaniu się tutaj.",
   'imp.move.title': "Przenieś na inny serwer",

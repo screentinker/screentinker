@@ -3861,6 +3861,8 @@ export default {
   'imp.reconnect.room_calendar': '会议室“{name}”：重新输入日历地址。',
   'imp.reconnect.cloud_folder': '云文件夹“{name}”：重新连接 Microsoft 365，然后开启。',
   'imp.reconnect.trigger': '触发器“{name}”：将其新地址复制到触发它的系统中。',
+  'imp.reconnect.queue': "队列“{name}”（叫号）：在这里有新的链接。请打印新的二维码，并把新的员工链接交给员工（叫号）。",
+  'imp.reconnect.curbside': "取货点“{name}”：在这里有新的链接。请打印新的二维码，并把新的员工链接交给员工（路边取货）。",
   'imp.reconnect.data_source': '数据源“{name}”（{type}）：重新输入其凭据。',
   'imp.reconnect.passkeys': '通行密钥：每个人在此登录后需重新添加自己的通行密钥。',
   'imp.move.title': '迁移到另一台服务器',

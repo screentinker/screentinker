@@ -32,6 +32,7 @@ import { plansVisible } from '../components/plan-nudges.js';
 import { isPlatformAdmin, inManagerApp, openOutsideApp, isTouchFirst } from '../utils.js';
 import { renderStatsPrompt } from './dashboard.js';
 import { publishOrSubmit } from '../components/release.js';
+import { mountChangesRequested } from '../components/changes-requested-home.js';
 import { switchWorkspaceTo } from '../components/corporate-ui.js';
 import { mountStockPicker } from '../components/stock-picker.js';
 import { passkeysSupported, suggestedPasskeyName } from '../lib/passkeys.js';
@@ -176,6 +177,7 @@ async function renderHome(container) {
   const multiWs = switchableWorkspaces(cachedUser()).length > 0;
   shell(container, `
     <div id="simpleAdminNotices"></div>
+    <div id="simpleChangesRequested"></div>
     <h1 class="simple-h1">${esc(t(canChange ? 'simple.home.title' : 'simple.home.title_viewer'))}</h1>
     ${multiWs && currentWorkspace() ? `<p class="simple-where">${esc(t('simple.home.in_workspace', { name: workspaceLabel(currentWorkspace()) }))}</p>` : ''}
     ${canChange ? '' : `<p class="simple-muted simple-viewer-note">${esc(t('simple.home.viewer_note'))}</p>`}
@@ -195,6 +197,7 @@ async function renderHome(container) {
     <div id="simpleScreens" class="simple-screens"><p class="simple-muted">${esc(t('common.loading'))}</p></div>`}`);
 
   adminNotices(document.getElementById('simpleAdminNotices'));
+  if (canChange) simpleChangesRequested(document.getElementById('simpleChangesRequested'));
   if (canChange) freshnessLine(document.getElementById('simpleFreshness'));
   if (canChange) energyLine(document.getElementById('simpleEnergy'));
   if (canChange) aiSetupTask(container);
@@ -460,6 +463,29 @@ async function renderShare(container, presetId) {
  * "Not now" hides it for a week on this browser; nothing is stored on the server.
  */
 const FRESH_DISMISS_KEY = 'st_fresh_simple_dismissed';
+/*
+ * QA pass 9 (verify9-4): what a reviewer sent back, the Advanced home's card (components/
+ * changes-requested-home.js). Simple's Upload photos and Change what a screen shows go to review in a
+ * workspace that requires approval, and Simple has no Reviews page, so the home says it. Each item
+ * opens Change for the screen whose list it is (Make a sign for a sign).
+ */
+async function simpleChangesRequested(host) {
+  if (!host) return;
+  let devices = [];
+  try { devices = await api.getDevices(); } catch { devices = []; }
+  if (!document.contains(host)) return;
+  await mountChangesRequested(host, { hrefFor: (s) => simpleItemHref(s, devices), moreHref: null, max: 10 });
+}
+
+export function simpleItemHref(s, devices = []) {
+  if (s && s.resource_type === 'slide_deck') return '#/simple/sign';
+  if (s && s.resource_type === 'playlist') {
+    const d = (Array.isArray(devices) ? devices : []).find((x) => x && x.playlist_id && x.playlist_id === s.resource_id);
+    if (d) return `#/simple/change?device=${encodeURIComponent(d.id)}`;
+  }
+  return '#/simple/change';
+}
+
 async function freshnessLine(host) {
   if (!host) return;
   try {

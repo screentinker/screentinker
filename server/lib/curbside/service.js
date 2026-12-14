@@ -159,11 +159,12 @@ function current(db, loc, nowMs = Date.now()) {
   })();
 }
 
-function create(db, { workspaceId, name, timezone, spots, spotsCount, userId, nowMs = Date.now() }) {
+function create(db, { workspaceId, name, timezone, spots, spotsCount, userId, id: givenId, nowMs = Date.now() }) {
   // Nothing said about spots (missing, null or a blank string, as an empty form field sends) means 1..10.
   const blank = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
   const list = blank(spots) && blank(spotsCount) ? cleanSpots(undefined, 10) : cleanSpots(blank(spots) ? undefined : spots, blank(spotsCount) ? undefined : spotsCount);
-  const id = crypto.randomUUID();
+  // `id` only from an organization restore (lib/queue-curbside-carry.js), which allocated it already.
+  const id = givenId || crypto.randomUUID();
   const tz = resolveTimezone(db, workspaceId, timezone);
   db.prepare(`INSERT INTO curbside_locations (id, workspace_id, name, timezone, spots, texts, public_token, staff_token, day, created_by)
     VALUES (?, ?, ?, ?, ?, '{}', ?, ?, ?, ?)`)
