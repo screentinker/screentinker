@@ -179,6 +179,13 @@ whose long edge is at most 960. What wipes there:
 Players that ignore zone transitions simply cut, so no capability gates them: the server sends
 the same payload either way.
 
+**Tizen video to video changes (#1240).** Where a clip's picture can be read (`drawImage`), the
+clip coming in plays through the wipe (`_runGlWipe` `live`) and the wipe draws over the screen's
+background colour, not black. On the Tizen 4.0 and 7.0 emulators `<video>` is on a hardware plane
+and gives no picture (transparent on 4.0, black on 7.0): a video change there cuts as soon as the
+clip can show (about 200 to 250 ms), instead of about 800 ms of black. Image to image wipes keep
+the background colour in the letterbox on both.
+
 `playback.bundle` is an uploaded HTML bundle (`.wgt` / `.zip`) played as a playlist item. It means
 the player can **mount** one — today that is the server's flattened single-document render at
 `/api/content/:id/bundle`, which is the widget iframe with a different URL. It deliberately does

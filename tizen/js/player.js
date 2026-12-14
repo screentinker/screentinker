@@ -1439,7 +1439,7 @@ PlaylistPlayer.prototype._texturableStageFrame = function () {
   var img = this.stage.querySelector('img');
   if (img && img.complete && img.naturalWidth > 0) return img;
   var v = this.stage.querySelector('video');
-  if (v && v.readyState >= 2 && v.videoWidth > 0) {
+  if (v && v.readyState >= 2 && v.videoWidth > 0 && this._videoFramesReadable(v)) {
     try {
       var w = this.stage.clientWidth || 1280, h = this.stage.clientHeight || 720;
       var mode = v.className === 'contain' ? 'contain' : (v.className === 'fill' ? 'fill' : 'cover');
@@ -1447,6 +1447,46 @@ PlaylistPlayer.prototype._texturableStageFrame = function () {
     } catch (e) { return null; }
   }
   return null;
+};
+// #1240: can this runtime read a video's pixels at all? Where <video> is composited on a hardware
+// plane, drawImage(video) succeeds, throws nothing and paints no picture: fully transparent on some
+// runtimes (BrightSign, the web player's videoFrameIsCapturable), opaque BLACK on the Tizen 7
+// emulator. The wipe then ran from or into that empty frame, and its opaque canvas sat over the video
+// plane: the change showed black for the length of the wipe. A 16x16 probe:
+//   - a pixel with some colour: frames arrive. Kept for the session (a property of the runtime).
+//   - every pixel transparent: no frames, ever. Kept too.
+//   - every pixel opaque pure black: no picture HERE. It may be a clip that really is black at this
+//     instant (a fade from black), so it is not kept: this change cuts, the next one asks again.
+// Unreadable: a video change keeps the outgoing frame up until the incoming clip can show, then
+// cuts; image-to-image still wipes.
+PlaylistPlayer.prototype._videoFramesReadable = function (v) {
+  if (this._videoReadable === true || this._videoReadable === false) return this._videoReadable;
+  if (!v || v.readyState < 2 || !v.videoWidth) return true;   // undecided: do not keep a guess
+  var verdict = 'none';
+  try {
+    var probe = document.createElement('canvas');
+    probe.width = 16; probe.height = 16;
+    var pctx = probe.getContext('2d');
+    if (pctx) {
+      pctx.drawImage(v, 0, 0, 16, 16);
+      try {
+        var data = pctx.getImageData(0, 0, 16, 16).data;
+        for (var i = 0; i < data.length; i += 4) {
+          if (data[i + 3] === 0) continue;
+          if (data[i] || data[i + 1] || data[i + 2]) { verdict = 'picture'; break; }
+          verdict = 'black';
+        }
+      } catch (e) { verdict = 'picture'; }   // SecurityError: the canvas is tainted, so pixels did land
+    }
+  } catch (e) { verdict = 'none'; }        // the draw itself failed: nothing landed
+  if (verdict === 'picture') { this._videoReadable = true; return true; }
+  if (verdict === 'none') this._videoReadable = false;
+  if (!this._videoUnreadableLogged) {
+    this._videoUnreadableLogged = true;
+    console.log('[transition] no video picture could be read (' + (verdict === 'none' ? 'transparent' : 'black') +
+      ', hardware plane?): video changes cut, image-to-image still wipes');
+  }
+  return false;
 };
 PlaylistPlayer.prototype._fitMode = function (item) {
   var f = String(item.fit_mode || item.fit || item.scale || 'cover').toLowerCase();
@@ -1456,9 +1496,18 @@ PlaylistPlayer.prototype._fitMode = function (item) {
 };
 // draw a source image onto a stage-sized canvas honoring the item's fit mode, so the transition frames
 // match the static <img>'s object-fit (no pop). Stays texturable iff the source is (else texImage2D throws).
-PlaylistPlayer.prototype._fitToCanvas = function (src, w, h, mode) {
-  var c = document.createElement('canvas'); c.width = w; c.height = h;
+// #1240: the wipe canvas is opaque (alpha:false), so whatever a frame leaves uncovered (the letterbox
+// of a contain fit, the clear parts of a PNG) came out BLACK for the length of the wipe, while the
+// stage shows the screen's background colour (#325) there before and after. `backdrop` paints that
+// colour under the frame. `into`: a canvas to draw into again (the live frame of a clip coming in)
+// instead of a new one per call.
+PlaylistPlayer.prototype._fitToCanvas = function (src, w, h, mode, backdrop, into) {
+  var c = into || document.createElement('canvas');
+  if (c.width !== w) c.width = w;
+  if (c.height !== h) c.height = h;
   var cx = c.getContext('2d');
+  if (backdrop) { cx.fillStyle = backdrop; cx.fillRect(0, 0, w, h); }
+  else if (into) cx.clearRect(0, 0, w, h);
   // a <video> exposes its intrinsic size as videoWidth/Height, not naturalWidth/width — check both,
   // else the divisor is 0 and drawImage paints NaN/blank.
   var iw = src.naturalWidth || src.videoWidth || src.width, ih = src.naturalHeight || src.videoHeight || src.height;
@@ -1467,6 +1516,19 @@ PlaylistPlayer.prototype._fitToCanvas = function (src, w, h, mode) {
   else { var s = (mode === 'cover') ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih); dw = iw * s; dh = ih * s; }
   cx.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
   return c;
+};
+// #1240: the colour the stage shows behind content that does not fill it: #stage's (app.js
+// applyBackground sets it from background_color), else the body's, else black. Read when a wipe starts.
+PlaylistPlayer.prototype._wipeBackdrop = function () {
+  try {
+    var els = [this.stage, document.body];
+    for (var i = 0; i < els.length; i++) {
+      if (!els[i] || typeof getComputedStyle !== 'function') continue;
+      var b = getComputedStyle(els[i]).backgroundColor;
+      if (b && b !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(b)) return b;
+    }
+  } catch (e) {}
+  return '#000';
 };
 // ONE persistent WebGL renderer, reused for every transition. A context per transition leaks GPU
 // contexts and chokes real hardware after a few; detaching the canvas between transitions keeps the
@@ -1491,7 +1553,13 @@ PlaylistPlayer.prototype._getGlTransition = function () {
 // schedule/preload. onStart() runs once the wipe is committed (the image path schedules its dwell there
 // for overlap timing; video advances on 'ended'). Any setup failure / missing runtime / tainted source
 // calls hardCut() — never a blank stage. dwellMs bounds the wipe so it can't outlast an image's dwell.
-PlaylistPlayer.prototype._runGlWipe = function (fromFrame, toTex, t, item, dwellMs, onStart, mount, hardCut) {
+//
+// live (#1240): the incoming <video>, PLAYING (muted, off the page). Its current frame replaces the
+// `to` texture on every wipe frame, so the clip coming in moves through the wipe instead of standing
+// still on its first frame for the whole wipe and only then starting. A frame that takes too long to
+// copy (a weak GPU) pauses the clip where it is and the rest of the wipe holds that frame, which is
+// the old behaviour from there on.
+PlaylistPlayer.prototype._runGlWipe = function (fromFrame, toTex, t, item, dwellMs, onStart, mount, hardCut, live) {
   var self = this, stage = this.stage;
   var effect = t.effects[Math.floor(Math.random() * t.effects.length)];   // vary among the chosen effects
   var src = effect && window.__TRANSITION_SHADERS[effect.shader];
@@ -1500,9 +1568,25 @@ PlaylistPlayer.prototype._runGlWipe = function (fromFrame, toTex, t, item, dwell
   var canvas = gl.canvas, renderer = gl.renderer;
   var mode = this._fitMode(item);
   var w = stage.clientWidth || 1280, h = stage.clientHeight || 720;
-  var raf = 0, startTs = 0, done = false, deadline = 0;
+  var raf = 0, startTs = 0, done = false, deadline = 0, liveCanvas = null;
+  var backdrop = this._wipeBackdrop();
+  var stopLive = function () {
+    if (!live) return;
+    try { live.pause(); } catch (e) {}                       // hold the clip on the frame the wipe shows
+    live = null;
+  };
+  var refreshLive = function () {
+    if (!live || live.readyState < 2 || !live.videoWidth) return;
+    var t0 = Date.now();
+    try {
+      liveCanvas = self._fitToCanvas(live, w, h, mode, backdrop, liveCanvas);
+      renderer.setTo(liveCanvas);
+    } catch (e) { stopLive(); return; }
+    if (Date.now() - t0 > 30) stopLive();                    // too slow here: the rest of the wipe holds this frame
+  };
   var finish = function () {
     if (done) return; done = true;
+    live = null;
     if (raf) cancelAnimationFrame(raf);
     if (deadline) clearTimeout(deadline);
     if (self._glTxAbort === finish) self._glTxAbort = null;
@@ -1511,8 +1595,8 @@ PlaylistPlayer.prototype._runGlWipe = function (fromFrame, toTex, t, item, dwell
   };
   try {
     renderer.resize(w, h);                                    // size the persistent canvas to the stage
-    renderer.setFrom(self._fitToCanvas(fromFrame, w, h, mode)); // throws (SecurityError) on a tainted source
-    renderer.setTo(self._fitToCanvas(toTex, w, h, mode));
+    renderer.setFrom(self._fitToCanvas(fromFrame, w, h, mode, backdrop)); // throws (SecurityError) on a tainted source
+    renderer.setTo(self._fitToCanvas(toTex, w, h, mode, backdrop));
     renderer.setShader(src);                                  // throws on a bad shader
     renderer.render(0, effect.params);
   } catch (e) { try { if (canvas.parentNode) canvas.parentNode.removeChild(canvas); } catch (x) {} hardCut(); return; }
@@ -1527,6 +1611,7 @@ PlaylistPlayer.prototype._runGlWipe = function (fromFrame, toTex, t, item, dwell
     if (renderer.lost) { finish(); return; }
     if (!startTs) startTs = ts;
     var p = Math.min(1, (ts - startTs) / durMs);
+    refreshLive();
     if (!renderer.render(p, effect.params)) { finish(); return; }
     if (p >= 1) { finish(); return; }
     raf = requestAnimationFrame(frame);
@@ -1551,9 +1636,9 @@ PlaylistPlayer.prototype._runImageTransition = function (fromImg, toImg, t, item
     swapPlain);                                               // hardCut
 };
 // Landscape VIDEO target (image→video / video→video): warm-play the incoming clip MUTED offscreen until
-// its first frame is PRESENTED (a just-'loadeddata' <video> won't reliably drawImage), freeze it,
-// snapshot that frame as the wipe's `to`, run the wipe, then swap in + resume the real <video> from that
-// same frame. Every failure path hard-cuts to a plain video mount. Only reached for landscape (portrait
+// its first frame is PRESENTED (a just-'loadeddata' <video> won't reliably drawImage), snapshot that
+// frame as the wipe's `to`, run the wipe with the clip still playing (#1240: the wipe redraws its
+// current frame, see _runGlWipe `live`), then swap in the real <video> where it has got to. Every failure path hard-cuts to a plain video mount. Only reached for landscape (portrait
 // video rides the AVPlay hardware plane, which can't be textured — always a hard cut there).
 PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
   var self = this, stage = this.stage;
@@ -1599,18 +1684,27 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
     if (done) return; done = true;
     if (watchdog) clearTimeout(watchdog);
     if (stale()) { abandon(); return; }                     // superseded before the wipe even started
-    try { v.pause(); } catch (e) {}                          // hold at the snapshot frame; mountVideo resumes here
     var w = stage.clientWidth || 1280, h = stage.clientHeight || 720;
     var to = null;
-    if (v.readyState >= 2 && v.videoWidth > 0) { try { to = self._fitToCanvas(v, w, h, self._fitMode(item)); } catch (e) { to = null; } }
+    if (v.readyState >= 2 && v.videoWidth > 0 && self._videoFramesReadable(v)) { try { to = self._fitToCanvas(v, w, h, self._fitMode(item)); } catch (e) { to = null; } }
     if (from && to && t && t.effects && t.effects.length && self._transitionRuntimeReady()) {
-      self._runGlWipe(from, to, t, item, t.durationMs + 200, function () {}, mountVideo, mountVideo);
+      // #1240: the clip keeps playing (muted) through the wipe, which draws its current frame each
+      // time, so it does not stand still on its first frame for the whole wipe. Not a clip that
+      // would end before the wipe does (its 'ended' is not wired until mountVideo): that one is held
+      // on its first frame, as before.
+      var left = (v.duration || 0) - (v.currentTime || 0);
+      var keepPlaying = !isFinite(v.duration) || left > (t.durationMs + 500) / 1000;
+      if (!keepPlaying) { try { v.pause(); } catch (e) {} }  // hold at the snapshot frame; mountVideo resumes here
+      self._runGlWipe(from, to, t, item, t.durationMs + 200, function () {}, mountVideo, mountVideo, keepPlaying ? v : null);
     } else {
+      try { v.pause(); } catch (e) {}                        // no wipe: mountVideo resumes from this frame
       mountVideo();
     }
   };
   var armFrame = function () {
-    if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(function () { onFirstFrame(); });
+    // #1240: the Tizen 7 runtime never calls requestVideoFrameCallback for a <video> that is not in
+    // the page, so the change waited for the 800 ms watchdog. A timer backs it up (onFirstFrame runs once).
+    if ('requestVideoFrameCallback' in v) { v.requestVideoFrameCallback(function () { onFirstFrame(); }); setTimeout(onFirstFrame, 300); }
     else setTimeout(onFirstFrame, 150);
   };
   v.addEventListener('loadeddata', function () { var p = v.play(); if (p && p.then) p.then(armFrame).catch(armFrame); else armFrame(); }, { once: true });
@@ -1630,7 +1724,13 @@ PlaylistPlayer.prototype._videoWillComposite = function (item) {
   var t = item.transition;
   if (!(t && t.effects && t.effects.length)) return false;
   if (!this._transitionRuntimeReady()) return false;
-  return this._hasStageFrame();
+  if (!this._hasStageFrame()) return false;
+  // #1240: an outgoing clip whose picture cannot be read (a hardware plane) cannot be wiped from, and
+  // warming the incoming clip off the page there took the plane: the screen went black for the 800 ms
+  // watchdog while the clip played unseen, and it came in half a second late. Such a change takes the
+  // plain path, as a change without a transition does.
+  var v = this.stage.querySelector('img') ? null : this.stage.querySelector('video');
+  return !v || this._videoFramesReadable(v);
 };
 
 PlaylistPlayer.prototype.setOrientation = function (o) { this.orientation = o || 'landscape'; };
