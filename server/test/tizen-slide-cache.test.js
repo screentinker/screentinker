@@ -592,3 +592,25 @@ test('offline schedule plan: a future interval\'s slide reaches the slide sweep,
   assert.ok(withMedia.some((i) => i.content_id === 'c-clip'), 'its widget_media joins the media sweep');
   assert.deepEqual(Object.keys(SlideCache.mediaIndex(out)).sort(), ['c-clip', 'c-photo']);
 });
+
+// ------------------------------------------------------------------ QA devices-p9-1
+test('compose: a held interactive slide keeps its own render address for the tap script', () => {
+  const tap = require('../lib/slide-tap');
+  const render = require('../lib/slide-render');
+  const it = slide({ widget_id: 'w-home-1', widget_media: [] });
+  // The page as the cache fetches it: the URL the player loads (renderUrl) is the address written in.
+  const url = SlideCache.renderUrl(BASE, 'dev-1', it);
+  const q = Object.fromEntries(new URL(url).searchParams);
+  const page = render.renderSlideHtml({
+    template: { background: '#000', interactive: { idle_sec: 30 }, links: { s2: 'w-two-1' },
+      elements: [{ slot: 'a', kind: 'head', box: { x: 5, y: 5, w: 40 }, tap: { action: 'slide', slide: 's2' } }] },
+    fields: { a: 'Go' },
+  }, { pageAddr: tap.pageAddr(it.widget_id, q) });
+  const held = SlideCache.compose(page, { base: BASE, fonts: {}, strip: {}, end: 123 });
+  assert.match(held, /<body[^>]* data-st-addr="\/api\/widgets\/w-home-1\/render\?device=dev-1&amp;rev=7"/);
+  assert.match(held, /<base href="http:\/\/server:3001\/">/);
+  assert.match(held, /getAttribute\('data-st-addr'\)/, 'the tap script reads it');
+  // The player mounts it as a sandboxed srcdoc (the case the address is for).
+  const player = fs.readFileSync(path.join(TIZEN, 'player.js'), 'utf8');
+  assert.match(player, /function stMountHeld\(f, held\) \{\s*f\.setAttribute\('sandbox', held\.sandbox \|\| 'allow-scripts'\);\s*f\.srcdoc = held\.html;/);
+});

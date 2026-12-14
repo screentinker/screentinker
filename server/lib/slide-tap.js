@@ -90,6 +90,24 @@ function keysOpened(query) {
   return !!query && typeof query === 'object' && query.st_keys === '1';
 }
 
+/*
+ * QA devices-p9-1: the page's own render address, written into it as data-st-addr, for a page that
+ * is not loaded from that address. The Tizen slide cache mounts a held slide as an iframe srcdoc,
+ * whose location is about:srcdoc, so the tap script had no widget id and no query: a page opened
+ * from it got an empty st_home and no device, and its Back and idle return went nowhere. Only
+ * string values are kept (the query parser can give arrays); null when the id is not a widget id.
+ * The script reads location first, so a page loaded by URL behaves exactly as before.
+ */
+function pageAddr(widgetId, query) {
+  if (typeof widgetId !== 'string' || !WIDGET_ID.test(widgetId)) return null;
+  const parts = [];
+  for (const [k, v] of Object.entries(query && typeof query === 'object' ? query : {})) {
+    if (typeof v === 'string' && k.length <= 64 && v.length <= 256) parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+    if (parts.length >= 16) break;
+  }
+  return `/api/widgets/${widgetId}/render${parts.length ? `?${parts.join('&')}` : ''}`;
+}
+
 /** Publish's slide id -> widget id map, kept to valid pairs. */
 function normalizeLinks(src) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
@@ -131,11 +149,16 @@ function tapHosts(elements) {
 const TAP_SCRIPT = `<script>
 (function(){
   var b=document.body, timer=null, overlay=null;
-  function q(){ var s=location.search.replace(/^\\?/,''), o={}; if(!s) return o; s.split('&').forEach(function(p){ var i=p.indexOf('='); if(i>0) o[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1)); }); return o; }
-  var params=q(), self=(location.pathname.match(/\\/api\\/widgets\\/([^\\/]+)\\/render/)||[])[1]||'', home=params.st_home||self;
+  /* QA devices-p9-1: a page mounted as a srcdoc (the Tizen slide cache) has about:srcdoc for an
+     address, so its own render address comes from data-st-addr, which the server writes. A page
+     loaded from its URL reads location, as before. */
+  var RE=/\\/api\\/widgets\\/([^\\/?#]+)\\/render/, addr=b.getAttribute('data-st-addr')||'', here=RE.test(location.pathname), ai=addr.indexOf('?');
+  var path=here?location.pathname:(ai>=0?addr.slice(0,ai):addr), srch=here?location.search:(ai>=0?addr.slice(ai):'');
+  function q(){ var s=srch.replace(/^\\?/,''), o={}; if(!s) return o; s.split('&').forEach(function(p){ var i=p.indexOf('='); if(i>0) o[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1)); }); return o; }
+  var params=q(), self=(path.match(RE)||[])[1]||'', home=params.st_home||self;
   var own=Number(b.getAttribute('data-st-idle'))||0, carried=Number(params.st_idle)||0;
   var homeIdle=params.st_home?(carried>0?Math.min(3600,Math.max(15,Math.round(carried))):0):own, idle=own||homeIdle;
-  function slideUrl(id, keys){ var p=q(); delete p.rev; delete p.st_keys; if(keys) p.st_keys='1'; if(id===home){ delete p.st_home; delete p.st_idle; } else { p.st_home=home; if(homeIdle>0) p.st_idle=String(homeIdle); else delete p.st_idle; } var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
+  function slideUrl(id, keys){ var p=q(); delete p.rev; delete p.st_keys; if(keys) p.st_keys='1'; if(id===home||!home){ delete p.st_home; delete p.st_idle; } else { p.st_home=home; if(homeIdle>0) p.st_idle=String(homeIdle); else delete p.st_idle; } var s=[]; for(var k in p) if(Object.prototype.hasOwnProperty.call(p,k)) s.push(encodeURIComponent(k)+'='+encodeURIComponent(p[k])); return '/api/widgets/'+encodeURIComponent(id)+'/render'+(s.length?'?'+s.join('&'):'')+location.hash; }
   function goHome(keys){ if(home&&home!==self) location.replace(slideUrl(home, keys)); else closeOverlay(); } // security-ok(url-sink): slideUrl is the fixed path /api/widgets/ plus encodeURIComponent of an id
   function arm(){ if(timer) clearTimeout(timer); if(idle>0&&(home!==self||overlay)) timer=setTimeout(function(){ goHome(false); }, idle*1000); }
   function closeOverlay(){ if(overlay&&overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay=null; arm(); }
@@ -251,5 +274,5 @@ const TAP_SCRIPT = `<script>
 
 module.exports = {
   ACTIONS, IDLE_DEFAULT, IDLE_MIN, IDLE_MAX, SLIDE_ID,
-  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, homeIdle, keysOpened, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
+  BACK_LABELS, backLabel, webUrl, normalizeTap, normalizeInteractive, homeIdle, keysOpened, pageAddr, normalizeLinks, slideTargets, tapHosts, TAP_SCRIPT,
 };

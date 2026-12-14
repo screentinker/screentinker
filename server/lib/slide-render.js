@@ -2001,7 +2001,9 @@ function renderSlideHtml(rawConfig, opts = {}) {
     ? ` data-st-idle="${Number(interactive.idle_sec) || 0}"` : ''}${hasTap && opts.language
     // security-ok(server-html-interp): one of slide-tap.BACK_LABELS' fixed words, escapeHtml'd
     ? ` data-st-back="${escapeHtml(slideTap.backLabel(opts.language))}"` : ''}${hasTap && opts.keysOpened === true
-    ? ' data-st-keys="1"' : ''}><div class="stage"${hasVis
+    ? ' data-st-keys="1"' : ''}${hasTap && typeof opts.pageAddr === 'string' && opts.pageAddr
+    // security-ok(server-html-interp): slide-tap.pageAddr, a fixed path plus encodeURIComponent'd query, escapeHtml'd
+    ? ` data-st-addr="${escapeHtml(opts.pageAddr)}"` : ''}><div class="stage"${hasVis
     // security-ok(server-html-interp): a zone matched by TZ_RE and a JSON object of data values, both escapeHtml'd into attributes; the page only compares them
     ? ` data-st-tz="${escapeHtml(visTz)}" data-st-vv="${escapeHtml(JSON.stringify(visValues))}"` : ''}${liveTz
     // security-ok(server-html-interp): a zone matched by TZ_RE, escapeHtml'd into an attribute; the live script only formats with it
