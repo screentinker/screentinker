@@ -489,6 +489,29 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
     }
   } catch (_) { zoneOverrides = []; /* pre-migration schema: no overrides */ }
   const alertConfigs = db.prepare(`SELECT id, alert_type, enabled, config, created_at FROM alert_configs WHERE ${col} = ?`).all(key);
+  /*
+   * QA pass 8 fresh8-2: a workspace's "Now serving" queues and curbside locations travel as their
+   * settings only, so the import creates them again (with NEW customer and staff links: those are
+   * credentials that never leave a server) and points the widgets at them. Not today's tickets, cars
+   * or the staff log. They belong to a workspace, so a personal export carries none.
+   */
+  let queues = [];
+  let curbsideLocations = [];
+  if (byWorkspace) {
+    try {
+      queues = db.prepare('SELECT id, name, timezone, max_per_day, sound_on, created_at FROM queues WHERE workspace_id = ? ORDER BY created_at').all(workspaceId)
+        .map((q) => ({ ...q, sound_on: q.sound_on ? 1 : 0 }));
+    } catch (_) { queues = []; }
+    try {
+      curbsideLocations = db.prepare('SELECT id, name, timezone, spots, texts, created_at FROM curbside_locations WHERE workspace_id = ? ORDER BY created_at').all(workspaceId)
+        .map((l) => {
+          let spots = []; let texts = {};
+          try { spots = JSON.parse(l.spots || '[]'); } catch (_) { spots = []; }
+          try { texts = JSON.parse(l.texts || '{}'); } catch (_) { texts = {}; }
+          return { ...l, spots, texts };
+        });
+    } catch (_) { curbsideLocations = []; }
+  }
   const whiteLabel = workspaceId ? db.prepare('SELECT * FROM white_labels WHERE workspace_id = ?').get(workspaceId) : null;
   const signs = collectSignsExport({ col, key, workspaceId, byWorkspace, widgets });
 
@@ -525,6 +548,8 @@ function collectExportData({ userId, workspaceId, byWorkspace = false }) {
     device_group_members: groupMembers,
     ...(zoneOverrides.length ? { zone_overrides: zoneOverrides } : {}),
     alert_configs: alertConfigs.map(a => ({ ...a, config: JSON.parse(a.config || '{}') })),
+    ...(queues.length ? { queues } : {}),
+    ...(curbsideLocations.length ? { curbside_locations: curbsideLocations } : {}),
     white_label: whiteLabel || null,
     data_sources: signs.dataSources,
     slide_decks: signs.decks,
@@ -860,6 +885,7 @@ function authenticateImport(req, res, next) {
   let workspaceId;
   let sessionRole = null;
   let canBrand = false;
+  const importBlocked = new Set();
   try {
     const session = resolveSessionUser(authHeader.split(' ')[1]);
     // A break-glass identity has no users row: the lookup this replaced returned nothing
@@ -911,6 +937,8 @@ function authenticateImport(req, res, next) {
       const access = pa.accessFor(db, { workspaceId, userId, isAdmin: !!ctx.actingAs || ctx.workspaceRole === 'workspace_admin' });
       const blocked = IMPORT_AREAS.find((area) => pa.writeBlocked(access, area));
       if (blocked) return res.status(403).json(pa.readOnlyBody(blocked));
+      // Queues and curbside locations are not refused as a whole: the import skips them, and says so.
+      for (const area of ['queue', 'curbside']) if (pa.writeBlocked(access, area)) importBlocked.add(area);
     }
   } catch (err) {
     return res.status(403).json({ error: 'Access denied' });
@@ -923,7 +951,7 @@ function authenticateImport(req, res, next) {
   let storageRoom = null;
   try { storageRoom = require('../middleware/subscription').storageRoomBytes(userId, workspaceId); } catch (_) { storageRoom = null; }
   if (storageRoom !== null && storageRoom <= 0) return res.status(403).json(importStorageRefusal());
-  req.importAuth = { userId, workspaceId, sessionRole, canBrand, storageRoom };
+  req.importAuth = { userId, workspaceId, sessionRole, canBrand, storageRoom, blockedAreas: importBlocked };
   next();
 }
 
@@ -1228,7 +1256,7 @@ function republishImported(list, req) {
 }
 
 async function handleImport(req, res) {
-  const { userId, workspaceId, sessionRole, canBrand, storageRoom } = req.importAuth;
+  const { userId, workspaceId, sessionRole, canBrand, storageRoom, blockedAreas = new Set() } = req.importAuth;
   const importerIsPlatformAdmin = PLATFORM_ROLES.includes(sessionRole);
 
   let data;
@@ -1289,6 +1317,12 @@ async function handleImport(req, res) {
 
   // Map old IDs to new IDs
   const idMap = { devices: {}, content: {}, widgets: {}, layouts: {}, zones: {}, playlists: {}, groups: {}, walls: {}, kiosk: {} };
+  // QA pass 8 fresh8-2: queues and curbside locations created again, and what the import says about them.
+  const queueMap = {};
+  const curbsideMap = {};
+  const queuesMade = [];
+  const locationsMade = [];
+  const linkNotes = [];
 
   /*
    * ⚠️ CORPORATE (spec §6.3). Corporate playlists come back as corporate ONLY when the importer can
@@ -1505,6 +1539,63 @@ async function handleImport(req, res) {
       return changed ? JSON.stringify(obj) : text;
     };
 
+    // QA pass 8 fresh8-2: queues and curbside locations, created again with new links (see the export).
+    const clip = (v) => String(v == null ? '' : v).slice(0, 80);
+    if (Array.isArray(data.queues) && data.queues.length) {
+      if (blockedAreas.has('queue')) {
+        linkNotes.push(`Not created: ${data.queues.length} "Now serving" queue(s) (${data.queues.slice(0, 5).map((q) => `"${clip(q && q.name)}"`).join(', ')}), because Now serving is view-only or hidden for you. Ask a workspace admin to create them.`);
+      } else {
+        const qsvc = require('../lib/queue/service');
+        const { isRealTimezone } = require('../lib/device-timezone');
+        for (const q of data.queues) {
+          if (!q || typeof q.id !== 'string') continue;
+          const made = qsvc.create(db, { workspaceId, name: q.name, timezone: isRealTimezone(q.timezone) ? q.timezone : undefined, maxPerDay: q.max_per_day, userId });
+          if (q.sound_on === 0 || q.sound_on === false) db.prepare('UPDATE queues SET sound_on = 0 WHERE id = ?').run(made.id);
+          queueMap[q.id] = made.id;
+          queuesMade.push(made.name);
+        }
+        if (queuesMade.length) stats.queues = queuesMade.length;
+      }
+    }
+    if (Array.isArray(data.curbside_locations) && data.curbside_locations.length) {
+      if (blockedAreas.has('curbside')) {
+        linkNotes.push(`Not created: ${data.curbside_locations.length} curbside location(s) (${data.curbside_locations.slice(0, 5).map((l) => `"${clip(l && l.name)}"`).join(', ')}), because Curbside pickup is view-only or hidden for you. Ask a workspace admin to create them.`);
+      } else {
+        const csvc = require('../lib/curbside/service');
+        const { isRealTimezone } = require('../lib/device-timezone');
+        for (const l of data.curbside_locations) {
+          if (!l || typeof l.id !== 'string') continue;
+          const base = { workspaceId, name: l.name, timezone: isRealTimezone(l.timezone) ? l.timezone : undefined, userId };
+          let made;
+          try { made = csvc.create(db, { ...base, spots: Array.isArray(l.spots) && l.spots.length ? l.spots : undefined }); } catch (_) { made = csvc.create(db, base); }   // spots this server refuses: 1..10
+          if (l.texts && typeof l.texts === 'object' && Object.keys(l.texts).length) {
+            try { csvc.update(db, made, { texts: l.texts }); } catch (_) { /* invalid texts: the defaults */ }
+          }
+          curbsideMap[l.id] = made.id;
+          locationsMade.push(made.name);
+        }
+        if (locationsMade.length) stats.curbside_locations = locationsMade.length;
+      }
+    }
+    if (queuesMade.length) linkNotes.push(`${queuesMade.length} "Now serving" queue(s) created again with new links (${queuesMade.slice(0, 5).map((n) => `"${clip(n)}"`).join(', ')}${queuesMade.length > 5 ? ', ...' : ''}): the old QR codes and staff links do not work here. Print each queue's new QR code and hand staff the new staff link (Now serving). Today's numbers start again at 1.`);
+    if (locationsMade.length) linkNotes.push(`${locationsMade.length} curbside location(s) created again with new links (${locationsMade.slice(0, 5).map((n) => `"${clip(n)}"`).join(', ')}${locationsMade.length > 5 ? ', ...' : ''}): print the new QR codes and hand staff the new staff link (Curbside pickup).`);
+    // A widget that names a queue or location of the old server that this file does not carry.
+    const relinkWidget = (type, config, name) => {
+      const spec = type === 'queue' ? { key: 'queue_id', map: queueMap, what: '"Now serving" widget', fix: 'create the queue in Now serving, pick it in the widget and print its QR code' }
+        : type === 'curbside' ? { key: 'location_id', map: curbsideMap, what: 'curbside widget', fix: 'create the location in Curbside pickup and pick it in the widget' } : null;
+      if (!spec) return config;
+      let obj;
+      try { obj = JSON.parse(config); } catch (_) { return config; }
+      if (!obj || typeof obj !== 'object' || !obj[spec.key]) return config;
+      const to = spec.map[String(obj[spec.key])];
+      if (to) obj[spec.key] = to;
+      else {
+        delete obj[spec.key];
+        linkNotes.push(`${spec.what} "${clip(name)}" showed a ${type === 'queue' ? 'queue' : 'location'} that is not in this file, so it shows nothing until you ${spec.fix}.`);
+      }
+      return JSON.stringify(obj);
+    };
+
     // Import widgets
     const { decodeOverEncoded } = require('../lib/widget-config-input');
     for (const w of (data.widgets || [])) {
@@ -1548,6 +1639,7 @@ async function handleImport(req, res) {
       // ids of pages IN this export move: a platform template page (workspace_id NULL, never
       // exported) keeps the shared id it names.
       if (w.widget_type === 'webpage') config = relinkKioskUrls(config, idMap.kiosk);
+      config = relinkWidget(w.widget_type, config, w.name);
       db.prepare(`INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(newId, userId, workspaceId, w.widget_type, w.name, config, w.created_at || Math.floor(Date.now() / 1000));
       stats.widgets++;
     }
@@ -1971,6 +2063,8 @@ async function handleImport(req, res) {
         ...headOfficeNotes.slice(0, 20),
         ...(headOfficeNotes.length > 20 ? [`${headOfficeNotes.length - 20} more screen(s) played head office's content too.`] : []),
         ...(schedulesUnpinned ? [`${schedulesUnpinned} schedule(s) named a timezone this server does not know, so they follow each screen's own clock.`] : []),
+        ...linkNotes.slice(0, 20),
+        ...(linkNotes.length > 20 ? [`${linkNotes.length - 20} more queue or curbside note(s).`] : []),
       ],
       ...(scheduleSkips.length ? { schedules_skipped: scheduleSkips.length } : {}),
     });
