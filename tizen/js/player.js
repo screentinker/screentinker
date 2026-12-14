@@ -1669,6 +1669,10 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
     v.onended = function () { if (!single || self._soloReleased) self.advance(); };
     v.onerror = function () { self.skipSoon(); };
     var p = v.play(); if (p && p.catch) p.catch(function () {});
+    // The clip warmed MUTED; mounted, it takes the item's mute and the screen's volume, as the plain
+    // path does. A clip still playing from the live wipe fires no 'play' here, so app.js's volume
+    // listener never sees it either.
+    self._applyClipAudio(v, item);
     self._armVideoStallGuard(v, item);                       // QA devices-p5-3: an unreachable clip offline
     if (!single || self._soloReleased) {
       if ((item.mime_type || '') === 'video/hls') {
@@ -1712,6 +1716,21 @@ PlaylistPlayer.prototype.renderVideoBuffered = function (item, single) {
   watchdog = setTimeout(function () { if (done) return; done = true; if (stale()) { abandon(); return; } mountVideo(); }, 800); // cold/slow clip -> hard cut
   v.src = this.contentUrl(item);
   v.load();
+};
+// The item's mute (#129) and the screen's media volume, on a clip that warmed muted. Mute is applied
+// once the clip plays (a reused or warmed clip may already be playing: then at once), so autoplay is
+// never refused; a wall follower stays silent. The volume is app.js's media level
+// (window.__stChimeMediaVolume: null when the TV's own volume took it, or when none was set).
+PlaylistPlayer.prototype._applyClipAudio = function (v, item) {
+  var self = this;
+  var apply = function () {
+    try { v.muted = self.wallFollower ? true : !!(item && item.muted); } catch (e) {}
+    var mv = null;
+    try { mv = typeof window.__stChimeMediaVolume === 'function' ? window.__stChimeMediaVolume() : null; } catch (e) {}
+    if (typeof mv === 'number' && isFinite(mv)) { try { v.volume = Math.max(0, Math.min(1, mv)); } catch (e) {} }
+  };
+  v.addEventListener('playing', apply, { once: true });
+  if (!v.paused && v.readyState >= 2) apply();
 };
 // A landscape video will composite into the wipe iff it carries a transition, the runtime is ready, and
 // there's a texturable frame on stage. Portrait/flipped video uses the AVPlay hardware plane (untexturable)
@@ -2041,9 +2060,7 @@ PlaylistPlayer.prototype.renderVideo = function (item, single) {
   // Audio parity (#129): honor per-item mute. Warm-play stays muted so autoplay can't be blocked,
   // then apply the real state once playing (Tizen is a privileged app, so unmuted playback is fine).
   // Wall followers stay muted — only the audio leader is unmuted by the dashboard/remote.
-  var applyMute = function () { try { v.muted = self.wallFollower ? true : !!item.muted; } catch (e) {} };
-  v.addEventListener('playing', applyMute, { once: true });
-  if (!v.paused && v.readyState >= 2) applyMute(); // a reused preload may already be playing
+  this._applyClipAudio(v, item);   // a reused preload may already be playing: then at once
   // Advance timing splits by whether the clip ENDS:
   //  - normal uploaded/remote video: 'ended' advances; the timer is only a safety net (duration + buf).
   //  - live HLS (video/hls): the stream never ends, so 'ended' never fires. duration_sec is DWELL:

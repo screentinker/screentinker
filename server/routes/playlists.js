@@ -101,6 +101,75 @@ function normalizeWeight(v) {
   if (!Number.isFinite(n) || n < 1) return false;
   return Math.min(1000, Math.floor(n));
 }
+/*
+ * The per-item settings an item edit (PUT /:id/items/:itemId) takes, read and validated in ONE place
+ * so the add (POST /:id/items) accepts the same fields with the same rules. The add used to drop
+ * them all and answer 201, so a caller that sent fit_mode or muted with the add believed it was set.
+ *
+ * `target` is the row the settings land on: { mime_type, widget_id, child_playlist_id, play_from,
+ * play_until } (play_from/play_until are its current window, for the order check).
+ * Returns { error } (a 400 message naming the field) or { cols: [[column, value], ...] } for the
+ * fields present in the body only. What differs stays with the callers: the add gives a YouTube
+ * item play_to_end when the body has none (lib/play-to-end.js resolvePlayToEnd), and the edit
+ * patches the live snapshot when muted changes (emitMuteChanged).
+ */
+const ITEM_SETTING_COLUMNS = Object.freeze(['play_from', 'play_until', 'enabled', 'log_play', 'fit_mode', 'play_when',
+  'weight', 'repeat_every_sec', 'play_to_end', 'transparent_bg', 'muted']);
+function readItemSettings(body, target) {
+  const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
+  const cols = [];
+  const playFrom = has('play_from') ? normalizePlayStamp(body.play_from) : undefined;
+  const playUntil = has('play_until') ? normalizePlayStamp(body.play_until) : undefined;
+  if (playFrom === false) return { error: 'play_from must be YYYY-MM-DDTHH:MM or empty' };
+  if (playUntil === false) return { error: 'play_until must be YYYY-MM-DDTHH:MM or empty' };
+  if (playFrom !== undefined) cols.push(['play_from', playFrom]);
+  if (playUntil !== undefined) cols.push(['play_until', playUntil]);
+  const nextFrom = playFrom !== undefined ? playFrom : target.play_from;
+  const nextUntil = playUntil !== undefined ? playUntil : target.play_until;
+  if (nextFrom && nextUntil && nextFrom > nextUntil) return { error: 'play_from must be at or before play_until' };
+  if (has('enabled')) cols.push(['enabled', body.enabled ? 1 : 0]);
+  if (has('log_play')) cols.push(['log_play', body.log_play ? 1 : 0]);
+  if (has('fit_mode')) {
+    const fit = normalizeFitMode(body.fit_mode);
+    if (fit === false) return { error: 'fit_mode must be contain, cover, fill, or empty' };
+    cols.push(['fit_mode', fit]);
+  }
+  if (has('play_when')) {
+    const when = parsePlayWhen(body.play_when);
+    if (when === false) return { error: 'play_when must be { slug, path, op, value }, { type:tag }, { type:meta }, { type:weather }, { type:geo }, or empty' };
+    cols.push(['play_when', when ? JSON.stringify(when) : null]);
+  }
+  if (has('weight')) {
+    const w = normalizeWeight(body.weight);
+    if (w === false) return { error: 'weight must be an integer from 1 to 1000' };
+    cols.push(['weight', w]);
+  }
+  // "Play every N seconds" (lib/repeat-every.js). A nested playlist is a block of items, not one
+  // item, so it cannot be woven in on its own.
+  if (has('repeat_every_sec')) {
+    const every = normalizeRepeatEvery(body.repeat_every_sec);
+    if (every === false) return { error: 'repeat_every_sec must be a number of seconds from 10 to 86400, or empty' };
+    if (every && target.child_playlist_id) return { error: 'A nested playlist cannot repeat on its own interval; set it on the items inside it' };
+    cols.push(['repeat_every_sec', every]);
+  }
+  // #624 "Play to end" (lib/play-to-end.js): YouTube only. Turning it off is always allowed; a row
+  // later swapped to other content keeps the column, but the snapshot drops it for non-YouTube.
+  if (has('play_to_end')) {
+    const on = playToEnd.normalizePlayToEnd(body.play_to_end);
+    if (on && !playToEnd.appliesTo(target.mime_type)) return { error: 'play_to_end applies to YouTube items only' };
+    cols.push(['play_to_end', on]);
+  }
+  // #660 "Transparent background": widgets and HTML bundles only, the items with a page of ours.
+  if (has('transparent_bg')) {
+    const on = backgrounds.normalizeTransparentBg(body.transparent_bg);
+    if (on && !backgrounds.transparentApplies({ widget_id: target.widget_id, mime_type: target.mime_type })) {
+      return { error: 'transparent_bg applies to widgets and HTML bundles only' };
+    }
+    cols.push(['transparent_bg', on]);
+  }
+  if (body.muted !== undefined) cols.push(['muted', body.muted ? 1 : 0]);
+  return { cols };
+}
 function attachPlayWhen(it) {
   if (!it.play_when) { delete it.play_when; return; }
   const parsed = parsePlayWhen(it.play_when);
@@ -1595,12 +1664,17 @@ function addLayoutItem(req, res) {
   if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 1 || duration > 43200) {
     return res.status(400).json({ error: 'duration_sec must be between 1 and 43200 seconds' });
   }
+  // The per-item settings PUT takes (enabled, play window, conditions...), as on any other add.
+  const settings = readItemSettings(req.body, { mime_type: null, widget_id: null, child_playlist_id: null, play_from: null, play_until: null });
+  if (settings.error) return res.status(400).json({ error: settings.error });
+  const extraCols = settings.cols.filter(([col]) => ITEM_SETTING_COLUMNS.includes(col));
   let id;
   try {
     db.transaction(() => {
       const max = db.prepare('SELECT MAX(CAST(sort_order AS INTEGER)) AS m FROM playlist_items WHERE playlist_id = ?').get(req.params.id);
-      id = db.prepare('INSERT INTO playlist_items (playlist_id, layout_ref_id, sort_order, duration_sec) VALUES (?, ?, ?, ?)')
-        .run(req.params.id, layout_ref_id, (max.m || 0) + 1, Math.floor(duration)).lastInsertRowid;
+      // security-ok(sql-dynamic): the extra column names are filtered to ITEM_SETTING_COLUMNS (a frozen const), values are bound
+      id = db.prepare(`INSERT INTO playlist_items (playlist_id, layout_ref_id, sort_order, duration_sec${extraCols.map(([col]) => `, ${col}`).join('')}) VALUES (?, ?, ?, ?${extraCols.map(() => ', ?').join('')})`)
+        .run(req.params.id, layout_ref_id, (max.m || 0) + 1, Math.floor(duration), ...extraCols.map(([, v]) => v)).lastInsertRowid;
       camp.writeSources(db, { id, playlist_id: req.params.id, layout_ref_id }, req.body.zone_sources === undefined ? {} : req.body.zone_sources, req.playlist.workspace_id, req);
     })();
   } catch (e) {
@@ -2539,6 +2613,12 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
         return res.status(403).json({ error: 'Widget is not in this playlist\'s workspace' });
       }
     }
+    // The per-item settings PUT /items/:itemId takes, validated by the same code (readItemSettings)
+    // and written by the INSERT below. play_to_end keeps the add's YouTube default when absent.
+    const settings = readItemSettings(req.body, { mime_type: content && content.mime_type, widget_id: widget_id || null,
+      child_playlist_id: child_playlist_id || null, play_from: null, play_until: null });
+    if (settings.error) return res.status(400).json({ error: settings.error });
+    const extraCols = settings.cols.filter(([col]) => col !== 'play_to_end' && ITEM_SETTING_COLUMNS.includes(col));
 
     // #public-api: optional multi-zone placement. Validate the zone belongs to a
     // template or a layout in this playlist's workspace (the agency portal needs this).
@@ -2564,14 +2644,20 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
       order = (max.max_order || 0) + 1;
     }
 
-    const result = db.prepare(`
-      INSERT INTO playlist_items (playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec, play_to_end)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(req.params.id, content_id || null, widget_id || null, child_playlist_id || null,
-           playlistLayout.zoneForNewItem(db, req.params.id, zone_id || null), order, duration_sec, playToEndValue);
-
-    // Mark as draft (items changed since last publish)
-    markDraft(req.params.id, req, 'Added item');
+    // The settings ride in the same INSERT, so the row is never seen without them. Their column
+    // names come from ITEM_SETTING_COLUMNS, never from the body.
+    const result = db.transaction(() => {
+      // security-ok(sql-dynamic): the extra column names are filtered to ITEM_SETTING_COLUMNS (a frozen const), values are bound
+      const r = db.prepare(`
+        INSERT INTO playlist_items (playlist_id, content_id, widget_id, child_playlist_id, zone_id, sort_order, duration_sec, play_to_end${extraCols.map(([col]) => `, ${col}`).join('')})
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?${extraCols.map(() => ', ?').join('')})
+      `).run(req.params.id, content_id || null, widget_id || null, child_playlist_id || null,
+             playlistLayout.zoneForNewItem(db, req.params.id, zone_id || null), order, duration_sec, playToEndValue,
+             ...extraCols.map(([, v]) => v));
+      // Mark as draft (items changed since last publish)
+      markDraft(req.params.id, req, 'Added item');
+      return r;
+    })();
 
     const item = db.prepare(`
       SELECT pi.*,
@@ -2684,69 +2770,12 @@ router.put('/:id/items/:itemId', requirePlaylistWrite, (req, res) => {
     updates.push('duration_sec = ?');
     values.push(duration_sec);
   }
-  const playFrom = Object.prototype.hasOwnProperty.call(req.body, 'play_from')
-    ? normalizePlayStamp(req.body.play_from) : undefined;
-  const playUntil = Object.prototype.hasOwnProperty.call(req.body, 'play_until')
-    ? normalizePlayStamp(req.body.play_until) : undefined;
-  if (playFrom === false) return res.status(400).json({ error: 'play_from must be YYYY-MM-DDTHH:MM or empty' });
-  if (playUntil === false) return res.status(400).json({ error: 'play_until must be YYYY-MM-DDTHH:MM or empty' });
-  if (playFrom !== undefined) { updates.push('play_from = ?'); values.push(playFrom); }
-  if (playUntil !== undefined) { updates.push('play_until = ?'); values.push(playUntil); }
-  const nextFrom = playFrom !== undefined ? playFrom : item.play_from;
-  const nextUntil = playUntil !== undefined ? playUntil : item.play_until;
-  if (nextFrom && nextUntil && nextFrom > nextUntil) {
-    return res.status(400).json({ error: 'play_from must be at or before play_until' });
-  }
-  if (Object.prototype.hasOwnProperty.call(req.body, 'enabled')) {
-    updates.push('enabled = ?'); values.push(req.body.enabled ? 1 : 0);
-  }
-  if (Object.prototype.hasOwnProperty.call(req.body, 'log_play')) {
-    updates.push('log_play = ?'); values.push(req.body.log_play ? 1 : 0);
-  }
-  if (Object.prototype.hasOwnProperty.call(req.body, 'fit_mode')) {
-    const fit = normalizeFitMode(req.body.fit_mode);
-    if (fit === false) return res.status(400).json({ error: 'fit_mode must be contain, cover, fill, or empty' });
-    updates.push('fit_mode = ?'); values.push(fit);
-  }
-  if (Object.prototype.hasOwnProperty.call(req.body, 'play_when')) {
-    const when = parsePlayWhen(req.body.play_when);
-    if (when === false) return res.status(400).json({ error: 'play_when must be { slug, path, op, value }, { type:tag }, { type:meta }, { type:weather }, { type:geo }, or empty' });
-    updates.push('play_when = ?'); values.push(when ? JSON.stringify(when) : null);
-  }
-  if (Object.prototype.hasOwnProperty.call(req.body, 'weight')) {
-    const w = normalizeWeight(req.body.weight);
-    if (w === false) return res.status(400).json({ error: 'weight must be an integer from 1 to 1000' });
-    updates.push('weight = ?'); values.push(w);
-  }
-  // "Play every N seconds" (lib/repeat-every.js). A nested playlist is a block of items, not one
-  // item, so it cannot be woven in on its own.
-  if (Object.prototype.hasOwnProperty.call(req.body, 'repeat_every_sec')) {
-    const every = normalizeRepeatEvery(req.body.repeat_every_sec);
-    if (every === false) return res.status(400).json({ error: 'repeat_every_sec must be a number of seconds from 10 to 86400, or empty' });
-    if (every && item.child_playlist_id) return res.status(400).json({ error: 'A nested playlist cannot repeat on its own interval; set it on the items inside it' });
-    updates.push('repeat_every_sec = ?'); values.push(every);
-  }
-  // #624 "Play to end" (lib/play-to-end.js): YouTube only. Turning it off is always allowed; a row
-  // later swapped to other content keeps the column, but the snapshot drops it for non-YouTube.
-  if (has('play_to_end')) {
-    const on = playToEnd.normalizePlayToEnd(req.body.play_to_end);
-    if (on) {
-      const c = item.content_id ? db.prepare('SELECT mime_type FROM content WHERE id = ?').get(item.content_id) : null;
-      if (!c || !playToEnd.appliesTo(c.mime_type)) return res.status(400).json({ error: 'play_to_end applies to YouTube items only' });
-    }
-    updates.push('play_to_end = ?'); values.push(on);
-  }
-  // #660 "Transparent background": widgets and HTML bundles only, the items with a page of ours.
-  if (has('transparent_bg')) {
-    const on = backgrounds.normalizeTransparentBg(req.body.transparent_bg);
-    if (on) {
-      const c = item.content_id ? db.prepare('SELECT mime_type FROM content WHERE id = ?').get(item.content_id) : null;
-      if (!backgrounds.transparentApplies({ widget_id: item.widget_id, mime_type: c && c.mime_type })) {
-        return res.status(400).json({ error: 'transparent_bg applies to widgets and HTML bundles only' });
-      }
-    }
-    updates.push('transparent_bg = ?'); values.push(on);
-  }
+  // The settings (play window, enabled, fit, conditions, weight, repeat, play to end, transparent
+  // background, mute): readItemSettings, shared with the add so the two cannot drift.
+  const settingMime = item.content_id ? (db.prepare('SELECT mime_type FROM content WHERE id = ?').get(item.content_id) || {}).mime_type : null;
+  const settings = readItemSettings(req.body, { ...item, mime_type: settingMime });
+  if (settings.error) return res.status(400).json({ error: settings.error });
+  for (const [col, v] of settings.cols) { updates.push(`${col} = ?`); values.push(v); }
   /*
    * ⚠️ #129's per-item mute, which this route never read.
    *
@@ -2765,7 +2794,6 @@ router.put('/:id/items/:itemId', requirePlaylistWrite, (req, res) => {
   if (!existing) return res.status(404).json({ error: 'item not found' });
   const { muted } = req.body;
   const mutedChanged = muted !== undefined && (existing.muted ? 1 : 0) !== (muted ? 1 : 0);
-  if (muted !== undefined) { updates.push('muted = ?'); values.push(muted ? 1 : 0); }
 
   // #105 replace: swap the item's content/widget in place while preserving zone_id,
   // duration, sort_order and schedule rows. playlist_items is normalized (no
