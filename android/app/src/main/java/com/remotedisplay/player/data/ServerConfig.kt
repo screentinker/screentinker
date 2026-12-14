@@ -390,6 +390,11 @@ class ServerConfig(private val context: Context) {
         get() = prefs.getLong("resume_at", 0L)
         set(value) = prefs.edit().putLong("resume_at", value).apply()
 
+    // QA pass 8 devices-p8-2: the list resumeIndex belongs to (PlaybackResume.listSig).
+    var resumeSig: String
+        get() = prefs.getString("resume_sig", "") ?: ""
+        set(value) = prefs.edit().putString("resume_sig", value).apply()
+
     fun clearPlaylistCache() {
         prefs.edit().remove("cached_playlist").apply()
     }
