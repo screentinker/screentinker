@@ -149,6 +149,10 @@ On the menu board:
   e.g. `Small, Large`.
 - **Currency** and **Decimals** aren't used for POS prices, which come already formatted. Set the
   data source's *Prices* option to *Number only* if you want the board to add its own currency.
+- **Number format** (the board's own prices, and *Number only* ones): the thousands separator and
+  decimal mark follow each screen's language (Screen language setting), so a French screen shows
+  `3,50 €` and an English one `$1,299.99`. Type a locale such as `fr-FR` to use one format on every
+  screen.
 
 ---
 

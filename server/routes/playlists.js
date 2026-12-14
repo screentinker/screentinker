@@ -3451,6 +3451,8 @@ module.exports.adminLockRefused = adminLockRefused;
 module.exports.adminLockedFor = adminLockedFor;
 module.exports.ADMIN_LOCK_ERROR = ADMIN_LOCK_ERROR;
 module.exports.publishPlaylist = publishPlaylist; // #73: shared with the agency auto-publish path
+// QA pass 7: the workspace import (routes/status.js) checks an item's settings with the same rules as PUT /:id/items/:itemId.
+module.exports.itemSettingRules = { normalizePlayStamp, normalizeFitMode, parsePlayWhen, normalizeWeight, validateBlocks, schedulesForItem };
 module.exports.buildSnapshotItems = buildSnapshotItems;
 module.exports.emptyChildRefusal = emptyChildRefusal;
 module.exports.previewPayload = previewPayload;

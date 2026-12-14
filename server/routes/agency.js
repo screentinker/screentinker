@@ -73,6 +73,13 @@ router.get('/folders', (req, res) => {
 router.post('/content', checkStorageLimit, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+    // QA pass 7: the token may have been revoked while the file was arriving.
+    const tok = require('../middleware/apiToken');
+    if (tok.tokenRevokedSince(req)) {
+      const staged = req.file.path ? resolveWithin(config.contentDir, req.file.path) : null;
+      if (staged) { try { fs.unlinkSync(staged); } catch (_) { /* already gone */ } }
+      return res.status(401).json(tok.TOKEN_REVOKED_BODY);
+    }
     // Default target = the bound folder (or root if none bound). A supplied folder_id must be
     // WITHIN the bound subtree — never a sibling, a parent, or another workspace's folder.
     let folderId = req.apiToken.upload_folder_id || null;

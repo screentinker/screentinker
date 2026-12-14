@@ -764,8 +764,14 @@ components:
         waiting_for_player:
           type: boolean
           description: >-
-            List only. True for a screen a workspace import created that no player has taken yet. Pair a
-            player into it with POST /provision/pair and `replaces_device_id`.
+            List only. True for a screen no player has ever registered on (no device token, never seen):
+            one a workspace import created ('provisioning') or a whole-server restore brought back
+            ('offline'). Pair a player into it with POST /provision/pair and `replaces_device_id`.
+        replaceable_offline:
+          type: boolean
+          description: >-
+            List only. True for an offline screen that has had a player (not a mirror): a new player can
+            replace it with POST /provision/pair, `replaces_device_id` and `confirm_replace: true`.
         workspace_id:
           type:
             - string
@@ -4914,6 +4920,15 @@ paths:
                   type: string
                   description: A folder in the token's upload area (GET /agency/folders).
       responses:
+        '401':
+          description: >-
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
+            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
+            finalize). Nothing was saved, and a resumable session is discarded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '201':
           description: The created content item.
           content:
@@ -6476,6 +6491,15 @@ paths:
                   type: string
                   description: A content folder in this workspace (GET /folders). Omit for the root.
       responses:
+        '401':
+          description: >-
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
+            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
+            finalize). Nothing was saved, and a resumable session is discarded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '201':
           description: The created content item (one file), or an array of them (several files).
           content:
@@ -8265,6 +8289,15 @@ paths:
               type: string
               format: binary
       responses:
+        '401':
+          description: >-
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
+            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
+            finalize). Nothing was saved, and a resumable session is discarded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Chunk stored. The new offset is also in the Upload-Offset header.
           headers:
@@ -8376,6 +8409,15 @@ paths:
             type: string
           description: Upload session id.
       responses:
+        '401':
+          description: >-
+            Missing, invalid or revoked credential. Code TOKEN_REVOKED: the API token was revoked while
+            this upload was in progress (checked again once the bytes have arrived, for each chunk and at
+            finalize). Nothing was saved, and a resumable session is discarded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '201':
           description: The created content item.
           content:
@@ -15895,7 +15937,11 @@ paths:
         (`waiting_for_player` in GET /devices): that screen's name, tags, playlist, layout, video wall
         position, groups, schedules and triggers move onto the new screen in the same transaction, the
         waiting screen is deleted, and the response carries `replaced_device_id`; saved settings are not
-        restored then. Requires scope: full.
+        restored then. `replaces_device_id` may also name an OFFLINE screen that has had a player
+        (`replaceable_offline` in GET /devices), to replace a dead screen or wall panel: the same move,
+        then the old screen is removed (its old player, if it comes back, has to be paired again), so the
+        request must also send `confirm_replace: true`; the response then has `replaced_had_player: true`.
+        Requires scope: full.
       x-required-scope: full
       requestBody:
         required: true
@@ -15923,13 +15969,20 @@ paths:
                   type: string
                   description: >-
                     Optional. The id of a screen in this workspace that is waiting for a player (an imported
-                    screen). Its configuration moves onto the screen being paired. The new player keeps its
-                    own id. A `name` sent too wins over the waiting screen's.
+                    screen), or of an offline screen to replace (with `confirm_replace`). Its configuration
+                    moves onto the screen being paired. The new player keeps its own id. A `name` sent too
+                    wins over the waiting screen's.
+                confirm_replace:
+                  type: boolean
+                  description: >-
+                    Required (true) when `replaces_device_id` is an offline screen that has had a player:
+                    that screen is removed once its configuration has moved.
       responses:
         '200':
           description: >-
             The paired device row (trigger secret, local API secret, enrolment key and clear-all token
-            withheld from tokens), with `replaced_device_id` when it took the place of a waiting screen.
+            withheld from tokens), with `replaced_device_id` when it took the place of a waiting screen
+            (and `replaced_had_player: true` when it replaced an offline screen).
           content:
             application/json:
               schema:
@@ -15965,8 +16018,10 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: >-
-            `replaces_device_id` names a screen that already has a player (code NOT_WAITING), or moving its
-            configuration was refused (for example CONFIG_COPY_WALL_GROUPS); nothing was paired.
+            `replaces_device_id` names a screen that has a player and is not offline (code NOT_WAITING), an
+            offline screen without `confirm_replace: true` (code CONFIRM_REPLACE), an offline screen with
+            mirrors (code HAS_MIRRORS), or moving its configuration was refused (for example
+            CONFIG_COPY_WALL_GROUPS); nothing was paired.
           content:
             application/json:
               schema:

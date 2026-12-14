@@ -64,6 +64,31 @@ monthly content snapshots). Archives are for disaster recovery only and are neve
 deleted account. A self-hosted server keeps what its operator configured
 (`scripts/backup.sh` keeps database snapshots 30 days by default).
 
+## Leaving an organization, or being removed: API tokens
+
+An API token works only while the person who created it can reach its workspace (tokens follow
+their creator), so when someone leaves an organization (Settings, Your organizations, including an
+owner who hands it over) or an admin removes them, every token they made in its workspaces stops.
+That is not silent:
+
+- the leave dialog says how many tokens will stop before the person confirms;
+- the tokens are revoked (an invitation back does not bring them back to life), and their REST-hook
+  subscriptions are removed;
+- the answer (`api_tokens_stopped: [{ id, name, workspace_id, workspace }]` and
+  `released.api_tokens_stopped`) and the activity log entry (`org:member_left`, `org:member_removed`:
+  "2 API tokens stopped: Ad agency (Downtown), ...") name them;
+- the organization's owner and admins see every token of its workspaces under **Settings, API
+  tokens, Every token in this organization**, with who created it and its status (active, stopped
+  because its creator no longer reaches its workspace, or revoked), and can revoke any of them. The
+  secret is never shown; to replace a token, create a new one.
+
+API (JWT only): `GET /api/organizations/:orgId/tokens` (`{ organization, tokens: [{ id, prefix, name,
+scope, auto_publish, workspace, created_by, created_at, last_used_at, revoked_at, status }] }`) and
+`DELETE /api/organizations/:orgId/tokens/:tokenId` (logged as `org:token_revoked`). Owners and
+organization admins (and the instance operator); anyone else in the organization gets 403, an
+outsider 404. `GET /api/organizations/mine` also gives `api_tokens`, the number of live tokens the
+caller made in each organization.
+
 ## Re-authentication
 
 A session alone is not enough: a token taken from an unlocked laptop or by XSS must not be able to

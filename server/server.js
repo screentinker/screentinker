@@ -3871,7 +3871,15 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   if (req.body.replaces_device_id !== undefined && req.body.replaces_device_id !== null && req.body.replaces_device_id !== '') {
     waiting = db.prepare('SELECT * FROM devices WHERE id = ?').get(String(req.body.replaces_device_id));
     if (!waiting || waiting.workspace_id !== req.workspaceId) return res.status(404).json({ error: 'No screen waiting for a player with that id in this workspace.', code: 'NOT_WAITING' });
-    if (!importAdopt.isWaitingForPlayer(waiting)) return res.status(409).json({ error: `"${waiting.name}" already has a player.`, code: 'NOT_WAITING' });
+    // QA pass 7: an OFFLINE screen that had a player can be replaced too (a dead panel), which
+    // removes the old screen, so the caller confirms it (confirm_replace: true).
+    if (importAdopt.isReplaceableOffline(waiting)) {
+      if (req.body.confirm_replace !== true) {
+        return res.status(409).json({ error: `"${waiting.name}" had a player of its own. Replacing it moves its configuration onto the new player and removes it; send confirm_replace: true to go ahead.`, code: 'CONFIRM_REPLACE' });
+      }
+    } else if (!importAdopt.isWaitingForPlayer(waiting)) {
+      return res.status(409).json({ error: `"${waiting.name}" already has a player and is not offline.`, code: 'NOT_WAITING' });
+    }
   }
 
   const device = db.prepare('SELECT * FROM devices WHERE pairing_code = ?').get(pairing_code);
@@ -3970,7 +3978,7 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
     try {
       adopted = corpGuard.guarded(req, res, () => db.transaction(() => {
         claimRow();
-        const out = importAdopt.adopt(db, req, waiting.id, device.id);
+        const out = importAdopt.adopt(db, req, waiting.id, device.id, { replaceOffline: req.body.confirm_replace === true });
         if (name) db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name, device.id);
         return out;
       })());
@@ -4051,14 +4059,16 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
     emitToWorkspace(dashboardNs, workspaceRoom(updated.workspace_id), 'dashboard:device-removed', { device_id: adopted.replaced.id });
     // The wall and sync-group peers' payloads name their members: push them, as a swap does.
     try { require('./lib/device-config-copy').notify(io, db, adopted.audience, [device.id]); } catch (e) { console.warn(`[pair] adopt push failed: ${e && e.message}`); }
-    try { require('./lib/audit').auditFromReq(req, 'device.import_adopted', { workspace_id: updated.workspace_id, device_id: device.id, replaced_device_id: adopted.replaced.id, replaced_name: adopted.replaced.name }); } catch (_) { /* never block a pairing */ }
+    try { require('./lib/audit').auditFromReq(req, adopted.replaced.had_player ? 'device.replaced' : 'device.import_adopted', { workspace_id: updated.workspace_id, device_id: device.id, replaced_device_id: adopted.replaced.id, replaced_name: adopted.replaced.name }); } catch (_) { /* never block a pairing */ }
+    // A replaced screen's old player, should it ever come back, is told its screen is gone (as a delete does).
+    if (adopted.replaced.had_player) deviceNs.to(adopted.replaced.id).emit('device:unpaired', { reason: 'deleted' });
   }
   // 3.0 funnel (hosted only, once per account; lib/conversion-events.js).
   require('./lib/conversion-events').record(db, { userId: req.user.id, workspaceId: updated.workspace_id || null, event: 'first_pair', meta: { via: 'code' } });
 
   // The Device schema's shape, as GET /api/devices/:id: tags a list, the resolved capability set.
   res.json({ ...updated, tags: require('./lib/content-tags').parseTags(updated.tags), capabilities: require('./lib/player-capabilities').capabilitiesFor(updated),
-    ...(adopted ? { replaced_device_id: adopted.replaced.id } : {}) });
+    ...(adopted ? { replaced_device_id: adopted.replaced.id, replaced_had_player: !!adopted.replaced.had_player } : {}) });
 });
 
 // #146 Item C/E: OTA update-check log — COALESCED (one summarized line per reason per

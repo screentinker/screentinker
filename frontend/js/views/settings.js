@@ -300,6 +300,10 @@ export async function render(container) {
       <div id="tokenSecretBox" style="display:none"></div>
       <div id="tokenList"><p style="color:var(--text-muted);font-size:13px">${t('settings.loading_users')}</p></div>
       <div id="tokenEditPanel" style="display:none"></div>
+      ${canManageOrgSecurity && user.current_organization?.id ? `
+      <h4 style="font-size:14px;margin:24px 0 4px">${esc(t('apitoken.org_title'))}</h4>
+      <p style="color:var(--text-muted);font-size:12px;margin-bottom:8px">${esc(t('apitoken.org_desc'))}</p>
+      <div id="orgTokenList"><p style="color:var(--text-muted);font-size:13px">${esc(t('common.loading'))}</p></div>` : ''}
     </div>
 
     ${canManageOrgSecurity ? `
@@ -817,6 +821,50 @@ export async function render(container) {
     full: t('apitoken.scope_full'),
     agency: t('apitoken.scope_agency'),
   }[s] || s);
+
+  /*
+   * fresh7-1: every API token of the organization's workspaces, for its owner and admins. A token is
+   * listed above only to its creator, so one made by someone who has left was invisible here.
+   * Read and revoke only (routes/org-ownership.js GET/DELETE /api/organizations/:id/tokens).
+   */
+  async function loadOrgTokens() {
+    const el = document.getElementById('orgTokenList');
+    const orgIdForTokens = user.current_organization?.id;
+    if (!el || !orgIdForTokens) return;
+    let r;
+    try { r = await api.getOrgTokens(orgIdForTokens); } catch (err) { el.innerHTML = `<p style="color:var(--text-muted);font-size:13px">${esc(err.message)}</p>`; return; }
+    const toks = (r && r.tokens) || [];
+    if (!toks.length) { el.innerHTML = `<p style="color:var(--text-muted);font-size:13px">${esc(t('apitoken.org_none'))}</p>`; return; }
+    const statusText = (s) => ({ active: t('apitoken.status_active'), stopped: t('apitoken.status_stopped'), revoked: t('apitoken.revoked') }[s] || s);
+    el.innerHTML = `
+      <div class="table-wrap">
+      <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:640px">
+        <thead><tr style="border-bottom:1px solid var(--border);text-align:left">
+          ${['col_token', 'col_name', 'col_workspace', 'col_created_by', 'col_last_used', 'col_status'].map((k) => `<th style="padding:8px 12px;color:var(--text-muted);font-weight:500">${esc(t('apitoken.' + k))}</th>`).join('')}
+          <th></th></tr></thead>
+        <tbody>
+          ${toks.map((tok) => `
+            <tr style="border-bottom:1px solid var(--border)${tok.status === 'revoked' ? ';opacity:0.55' : ''}">
+              <td style="padding:10px 12px;font-family:monospace">${esc(tok.prefix || '')}&hellip;</td>
+              <td style="padding:10px 12px">${esc(tok.name || '')}<div style="font-size:11px;color:var(--text-muted)">${esc(scopeLabel(tok.scope))}</div></td>
+              <td style="padding:10px 12px">${esc(tok.workspace?.name || '')}</td>
+              <td style="padding:10px 12px">${esc(tok.created_by ? (tok.created_by.name || tok.created_by.email) : t('apitoken.creator_gone'))}</td>
+              <td style="padding:10px 12px">${tok.last_used_at ? esc(fmtTokenDate(tok.last_used_at)) : esc(t('apitoken.never'))}</td>
+              <td style="padding:10px 12px${tok.status === 'stopped' ? ';color:var(--danger)' : ''}" ${tok.status === 'stopped' ? `title="${esc(t('apitoken.status_stopped_hint'))}"` : ''}>${esc(statusText(tok.status))}</td>
+              <td style="padding:10px 12px;text-align:right">${tok.status === 'revoked' ? '' : `<button class="btn btn-secondary btn-sm org-revoke-token-btn" data-id="${esc(String(tok.id))}">${esc(t('apitoken.revoke'))}</button>`}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+      </div>`;
+    el.querySelectorAll('.org-revoke-token-btn').forEach((btn) => btn.addEventListener('click', async () => {
+      if (!(await confirmDialog({ message: t('apitoken.org_revoke_confirm'), danger: true }))) return;
+      try {
+        await api.revokeOrgToken(orgIdForTokens, btn.dataset.id);
+        showToast(t('apitoken.revoked_toast'), 'success');
+        loadOrgTokens(); loadTokens();
+      } catch (err) { showToast(err.message, 'error'); }
+    }));
+  }
 
   async function loadTokens() {
     const el = document.getElementById('tokenList');
@@ -1400,6 +1448,7 @@ export async function render(container) {
   }
 
   loadTokens();
+  loadOrgTokens();
   load2FA();
   loadPasskeys();
   loadSsoLink();

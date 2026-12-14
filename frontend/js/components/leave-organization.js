@@ -95,7 +95,9 @@ export async function mountLeaveOrganizations(el) {
     btn.addEventListener('click', async () => {
       const sel = row.querySelector('[data-new-owner]');
       const who = sel ? sel.options[sel.selectedIndex].textContent : '';
-      const ask = org.is_owner ? t('org_leave.confirm_owner', { org: org.name, who }) : t('org_leave.confirm', { org: org.name });
+      let ask = org.is_owner ? t('org_leave.confirm_owner', { org: org.name, who }) : t('org_leave.confirm', { org: org.name });
+      // fresh7-1: tokens follow their creator, so leaving stops the API tokens they made here. Say so first.
+      if (org.api_tokens > 0) ask += '\n\n' + t(org.api_tokens === 1 ? 'org_leave.tokens_stop_one' : 'org_leave.tokens_stop_other', { n: org.api_tokens });
       if (!(await confirmDialog({ message: ask }))) return;
       btn.disabled = true; msg.textContent = '';
       try {

@@ -372,7 +372,7 @@ test('demoting an org admin releases the workspaces they lose, and keeps the one
     /from org_admin to org_member; 1 screen moved to the owner, 1 folder sync paused/);
   // Promoting releases nothing.
   const up = await setRole(t.o, t.admin, t.owner, 'org_admin');
-  assert.deepEqual(up.body.released, { devices_moved: 0, content_moved: 0, cloud_folders_paused: 0, canva_links: 0, subscriptions: 0 });
+  assert.deepEqual(up.body.released, { devices_moved: 0, content_moved: 0, cloud_folders_paused: 0, canva_links: 0, subscriptions: 0, api_tokens_stopped: 0 });
 });
 
 test('an org admin who leaves releases every workspace of the organization too (shared with removal)', async () => {

@@ -140,7 +140,21 @@ function sectionsFromData(data) {
 }
 
 /** The config as the page will show it: validated, clamped, data source applied. */
-function normalise(config, { dataMap = null } = {}) {
+/*
+ * QA pass 7 (friction): which number format a price uses. The menu's own number_locale (a BCP 47 tag
+ * such as fr-FR) if it has one, else the screen's language (Screen language setting), else en-US.
+ * A tag this server's Intl does not know falls through to the next.
+ */
+function numberLocale(...candidates) {
+  for (const c of candidates) {
+    const tag = typeof c === 'string' ? c.trim() : '';
+    if (!tag || tag.length > 35 || !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(tag)) continue;
+    try { if (Intl.NumberFormat.supportedLocalesOf([tag]).length) return tag; } catch (_) { /* not a tag */ }
+  }
+  return 'en-US';
+}
+
+function normalise(config, { dataMap = null, locale = null } = {}) {
   const c = config && typeof config === 'object' ? config : {};
   const theme = THEMES[c.theme] ? c.theme : 'dark';
   const slug = c.source && typeof c.source === 'object' ? str(c.source.slug, 80) : '';
@@ -157,6 +171,7 @@ function normalise(config, { dataMap = null } = {}) {
     currency: str(c.currency == null ? '$' : c.currency, 6),
     currency_after: !!c.currency_after,
     decimals: [0, 1, 2, 3].includes(Number(c.decimals)) ? Number(c.decimals) : 2,
+    number_locale: numberLocale(c.number_locale, locale),
     price_labels: (Array.isArray(c.price_labels) ? c.price_labels : String(c.price_labels || '').split(','))
       .map((s) => str(s, 20)).filter(Boolean).slice(0, MAX_PRICES),
     columns: cols >= 1 && cols <= 4 ? cols : 0,
@@ -176,7 +191,11 @@ function formatPrice(p, m) {
   const raw = String(p).trim();
   const num = /^-?\d+(?:[.,]\d+)?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
   if (!Number.isFinite(num)) return raw;   // "Market price", "2 for 5": shown as written
-  const v = num.toFixed(m.decimals);
+  // Thousands separator and decimal mark by the locale: "$1,299.99", "3,50 €" on a French screen.
+  let v;
+  try {
+    v = new Intl.NumberFormat(m.number_locale || 'en-US', { minimumFractionDigits: m.decimals, maximumFractionDigits: m.decimals }).format(num);
+  } catch (_) { v = num.toFixed(m.decimals); }
   return m.currency_after ? `${v}${m.currency ? ' ' + m.currency : ''}` : `${m.currency}${v}`;
 }
 

@@ -254,11 +254,25 @@ const PAGES_BY_API = (() => {
  * gets the same answer as the person who minted it (req.user is its owner, req.workspaceId its bound
  * workspace), worked out on every request, so a group change applies to existing tokens at once.
  */
+/*
+ * Reads below a gated mount that another page needs, so they stay open (GET and HEAD only) when the
+ * owning page is hidden. QA pass 7 (fresh7-3): the Screens page's "Emergency alert live" banner reads
+ * GET /api/automation/emergency; a member group that hid Automation got its 404 and no banner, on
+ * screens that were showing an evacuation alert. Raising and ending stay gated (they are POSTs).
+ * Tested against the path below the mount; every pattern is anchored at both ends.
+ */
+const HIDDEN_READ_OPEN = Object.freeze({
+  '/api/automation': Object.freeze([/^\/emergency\/?$/]),
+});
+const isOpenRead = (mountPath, req) => (req.method === 'GET' || req.method === 'HEAD')
+  && !!HIDDEN_READ_OPEN[mountPath] && HIDDEN_READ_OPEN[mountPath].some((re) => re.test(String(req.path || '')));
+
 function mountGate(mountPath) {
   const pages = PAGES_BY_API.get(mountPath);
   if (!pages) return null;
   return (req, res, next) => {
     if (!req.user || !req.workspaceId) return next();
+    if (isOpenRead(mountPath, req)) return next();
     let access;
     try { access = accessForReq(require('../db/database').db, req); } catch { return next(); }
     if (pages.some((p) => access.core.has(p))) return res.status(404).json({ error: 'Not found' });
@@ -391,7 +405,7 @@ function groupView(row, members) {
 }
 
 module.exports = {
-  CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_POSTS, READ_ONLY_ERROR,
+  CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_POSTS, READ_ONLY_ERROR, HIDDEN_READ_OPEN,
   isCorePage, isPluginPageId, validPageId, pluginKey, cleanPages, groupsFor, accessFor, accessForReq,
   mountGate, writeGate, writeAreaFor, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, resourceWriteBlocked, groupView, parseList, parseCoreList,
 };

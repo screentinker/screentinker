@@ -200,6 +200,14 @@ table or id column is left undecided.
   unchanged. Platform roles are restored only in this mode.
 - Instance settings are only **added**: a plan, setting or catalog the new server already has is
   never overwritten.
+- **Each restored organization's owners and admins** see their organization's part of the restore
+  (Settings, Move to another server): its screens list with *Pair*, its invites and its handover file.
+  Changing the import itself (cancel, restore again, delete a partial restore) stays the platform
+  admin's.
+- **Restored screens wait for a player.** They arrive offline and no player has ever registered on
+  them here, so the Screens page shows **Pair a player** on each card, and **Add screen** offers them
+  under **Takes the place of**, as for a workspace import (a screen counts as waiting when it has no
+  device token and has never been seen, whatever its status; a real offline screen never does).
 
 ## Who can do what
 
@@ -207,7 +215,7 @@ table or id column is left undecided.
 | --- | --- |
 | Import into a new organization | organization owners/admins, platform admins |
 | Import into an existing empty organization | its owners/admins, platform admins |
-| See an import | the person who started it, owners/admins of the organization it restored into, platform admins |
+| See an import | the person who started it, owners/admins of the organization it restored into (for a whole-server restore: that organization's part of it), platform admins |
 | Use the imports folder, export/import the whole server, set-password links | platform admins only |
 | Send screens to a new server (old server) | owners/admins of that organization; only its own screens |
 | Pair a screen into an imported screen | owners/admins of the imported organization |

@@ -82,6 +82,16 @@ A swap of two screens' configuration (#980, [copy-screen-configuration.md](copy-
 moves the wall seat (cell, rotation, canvas rect) and the wall's leader role with it, so remounted
 panels are fixed from each panel's page without editing the wall. A copy never moves a seat.
 
+## Replacing a dead panel
+
+A panel that died (or a screen that is gone for good) is replaced from **Add screen**: type the new
+player's code and pick the old one under **Takes the place of**, in *Replace an offline screen*. Any
+offline screen that has had a player is listed there. After a confirmation the new player takes the
+old one's name, playlist, wall seat and leader role, groups, schedules, triggers and overrides (the
+same swap as above), and the old screen is removed; its old player, if it ever comes back, has to be
+paired again. The API is `POST /api/provision/pair` with `replaces_device_id` and
+`confirm_replace: true`.
+
 ## Which players support what
 
 Every current player declares both `playback.wall_zones` and `playback.hold`: web (and webOS,

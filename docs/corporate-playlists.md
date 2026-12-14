@@ -191,7 +191,10 @@ on the API) and the screen keeps playing exactly what it played. What the screen
 **copied** into the new workspace and kept on the screen:
 
 - its own playlist and the playlists it contains (items, order, mute, weights, "play every N", per-item
-  hours, playback order — and the published version, so the screen never blanks);
+  hours, playback order — and the published version, so the screen never blanks). A copy whose name
+  the new workspace already uses is named "<name> (moved)" (then "(moved 2)" and so on), so the store
+  does not end up with two playlists of the same name. An API token that named the original (an
+  agency's playlists) does not name the copy: add it to the token if the agency should reach it;
 - its own layout (not a template) and its fallback picture;
 - the layout each of those playlists plays in (a playlist layout, not a template) with its zones, so the
   copied items stay in their zones and nothing the old workspace does to its layout reaches the screen;

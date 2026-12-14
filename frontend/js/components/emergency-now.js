@@ -3,6 +3,7 @@ import { t, tn } from '../i18n.js';
 import { esc, canWrite } from '../utils.js';
 import { openDialog, confirmDialog } from './library/dialog.js';
 import { showToast } from './toast.js';
+import { isPageHiddenNow } from '../lib/hidden-pages.js';
 
 /*
  * QA pass 3 (journey-f2): "Raise an emergency alert" from the dashboard, and a live alert shown on
@@ -109,12 +110,44 @@ export async function endAllEmergency({ organization = false } = {}) {
  * The red banner on the Screens page while an emergency alert is live, with End now for admins.
  * `host` is emptied when nothing is live. `onChange` runs after an alert was raised or ended.
  */
+function capBanner(st) {
+  const box = document.createElement('div');
+  box.className = 'emergency-live-banner emergency-cap-banner';
+  box.setAttribute('role', 'alert');
+  box.style.cssText = 'background:#b45309;color:#fff;border-radius:var(--radius);padding:10px 14px;margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap';
+  const text = document.createElement('div');
+  text.style.cssText = 'flex:1;min-width:220px';
+  const strong = document.createElement('strong');
+  strong.textContent = tn('emergency_now.cap_live', st.cap_screens || 0);
+  const what = document.createElement('div');
+  what.style.cssText = 'font-size:13px;opacity:.92';
+  const feedNames = [...new Set(st.cap_live.map((a) => a && a.feed_name).filter(Boolean))].join(', ');
+  what.textContent = [liveSummary(st.cap_live), feedNames].filter(Boolean).join(' \u00b7 ');
+  text.append(strong, what);
+  box.appendChild(text);
+  if (!isPageHiddenNow('emergency-feeds')) {
+    const link = document.createElement('a');
+    link.href = '#/emergency-feeds';
+    link.className = 'btn btn-sm';
+    link.style.cssText = 'background:#fff;color:#b45309;font-weight:600;text-decoration:none';
+    link.textContent = t('emergency_now.cap_open');
+    box.appendChild(link);
+  }
+  return box;
+}
+
 export async function mountEmergencyBanner(host, { onChange } = {}) {
   if (!host) return null;
   const st = await fetchEmergency();
   if (!host.isConnected) return st;
   host.textContent = '';
-  if (!st || !Array.isArray(st.live) || !st.live.length) return st;
+  if (!st) return st;
+  const hookLive = Array.isArray(st.live) && st.live.length > 0;
+  const capLive = Array.isArray(st.cap_live) && st.cap_live.length > 0;
+  // QA pass 7: an alert an emergency feed (CAP) raised shows here too, without End now (it ends
+  // when the feed drops it), with a link to the Emergency feeds page.
+  if (capLive) host.appendChild(capBanner(st));
+  if (!hookLive) return st;
   const box = document.createElement('div');
   box.className = 'emergency-live-banner';
   box.setAttribute('role', 'alert');

@@ -58,12 +58,23 @@ function fail(res, e) {
   throw e;
 }
 
-/** The job, if this request may see it; otherwise a 404 has been sent. */
-function loadJob(req, res) {
+/*
+ * QA pass 7 (fresh7-2): one organization's part of a whole-server restore (a child job, parent_id
+ * set) is seen by the owners and admins of the organization it restored into, as docs/move-server.md
+ * says: its screens list, pairing a player into a screen, its invites and its handover file. Only to
+ * read it and pair into it: changing the import itself (link, upload, restore, cancel, deleting a
+ * partial restore) stays the platform administrator's, who started it.
+ */
+const restoredIntoByMe = (req, job) => !!(job && job.parent_id && job.kind === 'org' && job.organization_id
+  && imp.canTarget(db, { userId: req.user.id }, job.organization_id));
+
+/** The job, if this request may see it; otherwise a 404 has been sent. `child`: a restored organization's part of a whole-server import is allowed too. */
+function loadJob(req, res, { child = false } = {}) {
   const job = imp.getJob(db, req.params.id);
   const ok = job && (req.isPlatformAdmin || (!job.parent_id && job.kind === 'org' && (
     job.requested_by === req.user.id
-    || (job.organization_id && imp.canTarget(db, { userId: req.user.id }, job.organization_id)))));
+    || (job.organization_id && imp.canTarget(db, { userId: req.user.id }, job.organization_id))))
+    || (child && restoredIntoByMe(req, job)));
   if (!ok) { res.status(404).json({ error: 'Import not found' }); return null; }
   return job;
 }
@@ -107,6 +118,12 @@ router.get('/jobs', (req, res) => {
     rows = db.prepare(`SELECT * FROM org_imports WHERE kind = 'org' AND parent_id IS NULL AND (requester_org_id = ? OR organization_id = ? OR requested_by = ?)
                         ORDER BY created_at DESC LIMIT 20`).all(req.organizationId || '', req.organizationId || '', req.user.id)
       .filter((j) => j.requested_by === req.user.id || req.isPlatformAdmin || (j.organization_id && imp.canTarget(db, who(req), j.organization_id)) || j.requester_org_id === req.organizationId);
+    // fresh7-2: this organization's part of a whole-server restore, for its owners and admins.
+    if (req.organizationId) {
+      const children = db.prepare("SELECT * FROM org_imports WHERE kind = 'org' AND parent_id IS NOT NULL AND organization_id = ? ORDER BY created_at DESC LIMIT 20")
+        .all(req.organizationId).filter((j) => req.isPlatformAdmin || restoredIntoByMe(req, j));
+      rows = rows.concat(children).sort((a, b) => (b.created_at || 0) - (a.created_at || 0)).slice(0, 20);
+    }
   }
   res.json({ jobs: rows.map(imp.publicJob) });
 });
@@ -125,7 +142,7 @@ router.post('/jobs', async (req, res) => {
 });
 
 router.get('/jobs/:id', (req, res) => {
-  const job = loadJob(req, res);
+  const job = loadJob(req, res, { child: true });
   if (!job) return;
   const out = imp.publicJob(job);
   if (job.source === 'upload' && job.status === 'receiving') {
@@ -195,7 +212,7 @@ function inviteRows(req, job) {
 }
 
 router.get('/jobs/:id/invites', (req, res) => {
-  const job = loadJob(req, res);
+  const job = loadJob(req, res, { child: true });
   if (!job) return;
   res.json({ invites: inviteRows(req, job) });
 });
@@ -257,14 +274,14 @@ router.get('/jobs/:id/accounts', (req, res) => {
 /* ───────────── screens ───────────── */
 
 router.get('/jobs/:id/screens', (req, res) => {
-  const job = loadJob(req, res);
+  const job = loadJob(req, res, { child: true });
   if (!job) return;
   if (job.status !== 'done') return res.json({ screens: [] });
   res.json({ screens: screens.listScreens(db, job, origin(req)) });
 });
 
 router.get('/jobs/:id/handover', (req, res) => {
-  const job = loadJob(req, res);
+  const job = loadJob(req, res, { child: true });
   if (!job) return;
   if (job.status !== 'done') return res.status(409).json({ error: 'The import has not finished' });
   const org = db.prepare('SELECT name FROM organizations WHERE id = ?').get(job.organization_id) || {};
@@ -275,7 +292,7 @@ router.get('/jobs/:id/handover', (req, res) => {
 });
 
 router.post('/jobs/:id/screens/:deviceId/pair', (req, res) => {
-  const job = loadJob(req, res);
+  const job = loadJob(req, res, { child: true });
   if (!job) return;
   // An owner or admin of the organization the screen was imported into (not merely of whichever
   // organization this session happens to be looking at).
