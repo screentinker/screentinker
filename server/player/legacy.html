@@ -7663,7 +7663,6 @@ function warmNextVideo(it) {
       v.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px";
       if (res.blob) revokeBlobOnEmptied(v, res.url);
       v.src = res.url;
-      v.load();
       document.body.appendChild(v);
       warm.el = v;
       warm.url = res.url;
@@ -7698,10 +7697,6 @@ function takeVideoWarm(key) {
     return null;
   }
   videoWarm = null;
-  try {
-    w.el.remove();
-  } catch (e) {
-  }
   return w;
 }
 function mountImage(img, item) {
@@ -7779,12 +7774,16 @@ function releaseWipeBitmap(src) {
   } catch (e) {
   }
 }
-function fitToCanvas(src, w, h) {
+function fitToCanvas(src, w, h, backdrop, into) {
   const cap = vegaWipeSize(w, h);
-  const c = document.createElement("canvas");
-  c.width = cap.w;
-  c.height = cap.h;
+  const c = into || document.createElement("canvas");
+  if (c.width !== cap.w) c.width = cap.w;
+  if (c.height !== cap.h) c.height = cap.h;
   const cx = c.getContext("2d");
+  if (backdrop) {
+    cx.fillStyle = backdrop;
+    cx.fillRect(0, 0, cap.w, cap.h);
+  } else if (into) cx.clearRect(0, 0, cap.w, cap.h);
   const iw = src.naturalWidth || src.videoWidth || src.width;
   const ih = src.naturalHeight || src.videoHeight || src.height;
   const fit = src.style && src.style.objectFit || "contain";
@@ -7795,6 +7794,18 @@ function fitToCanvas(src, w, h) {
   const s = fit === "cover" ? Math.max(cap.w / iw, cap.h / ih) : Math.min(cap.w / iw, cap.h / ih);
   cx.drawImage(src, (cap.w - iw * s) / 2, (cap.h - ih * s) / 2, iw * s, ih * s);
   return c;
+}
+function wipeBackdrop() {
+  try {
+    const els = [document.getElementById("playerContainer"), document.body];
+    for (let i = 0; i < els.length; i++) {
+      if (!els[i]) continue;
+      const b = getComputedStyle(els[i]).backgroundColor;
+      if (b && b !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(b)) return b;
+    }
+  } catch (e) {
+  }
+  return "#000";
 }
 let glTx = null, glTxAbort = null;
 function getGlTransition() {
@@ -7819,7 +7830,7 @@ function getGlTransition() {
     return null;
   }
 }
-function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut) {
+function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut, live) {
   const effect = t.effects[Math.floor(Math.random() * t.effects.length)];
   const src = effect && shaderSource(effect.shader);
   if (!src) {
@@ -7844,15 +7855,38 @@ function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut) {
   }
   const w = geo.w, h = geo.h;
   const cap = vegaWipeSize(w, h);
-  let raf = 0, startTs = 0, done = false, deadline = 0;
+  const backdrop = typeof wipeBackdrop === "function" ? wipeBackdrop() : null;
+  let raf = 0, startTs = 0, done = false, deadline = 0, liveCanvas = null;
+  const stopLive = () => {
+    if (!live) return;
+    try {
+      live.pause();
+    } catch (e) {
+    }
+    live = null;
+  };
+  const refreshLive = () => {
+    if (!live || live.readyState < 2 || !live.videoWidth) return;
+    const t0 = Date.now();
+    try {
+      liveCanvas = fitToCanvas(live, w, h, backdrop, liveCanvas);
+      renderer.setTo(liveCanvas);
+    } catch (e) {
+      stopLive();
+      return;
+    }
+    if (Date.now() - t0 > 30) stopLive();
+  };
   const finish = () => {
     if (done) return;
     done = true;
     if (raf) cancelAnimationFrame(raf);
     if (deadline) clearTimeout(deadline);
     if (glTxAbort === finish) glTxAbort = null;
+    live = null;
     mount();
     canvas.style.display = "none";
+    releaseWipeBitmap(liveCanvas);
     if (typeof onVega === "function" && onVega()) {
       try {
         const blank = document.createElement("canvas");
@@ -7875,8 +7909,8 @@ function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut) {
     canvas.style.transform = geo.transform;
     canvas.style.transformOrigin = geo.transformOrigin;
     renderer.resize(cap.w, cap.h);
-    fromTex = fitToCanvas(fromFrame, geo.w, geo.h);
-    toCanvas = fitToCanvas(toTex, geo.w, geo.h);
+    fromTex = fitToCanvas(fromFrame, geo.w, geo.h, backdrop);
+    toCanvas = fitToCanvas(toTex, geo.w, geo.h, backdrop);
     renderer.setFrom(fromTex);
     renderer.setTo(toCanvas);
     renderer.setShader(src);
@@ -7901,6 +7935,7 @@ function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut) {
     if (renderer.lost) return finish();
     if (!startTs) startTs = ts;
     const p = Math.min(1, (ts - startTs) / durMs);
+    refreshLive();
     if (!renderer.render(p, effect.params)) return finish();
     if (p >= 1) return finish();
     raf = requestAnimationFrame(frame);
@@ -8200,6 +8235,7 @@ function renderVideoBuffered(item) {
       video.pause();
       video.removeAttribute("src");
       video.load();
+      if (warmed && video.parentNode) video.parentNode.removeChild(video);
     } catch (e) {
     }
   };
@@ -8221,7 +8257,8 @@ function renderVideoBuffered(item) {
   attachSubtitleTrack(video, item);
   video.muted = true;
   video.loop = playlist.length === 1;
-  video.style.cssText = "width:100%;height:100%;object-fit:".concat(soloFit(item), ";background:transparent");
+  const mountCss = "width:100%;height:100%;object-fit:".concat(soloFit(item), ";background:transparent");
+  video.style.cssText = warmed && video.parentNode ? "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;object-fit:".concat(soloFit(item)) : mountCss;
   let done = false, watchdog = null;
   const mountVideo = () => {
     if (stale()) {
@@ -8235,6 +8272,7 @@ function renderVideoBuffered(item) {
     const c = document.getElementById("playerContainer");
     teardownCurrentMedia();
     c.style.display = "block";
+    video.style.cssText = mountCss;
     c.appendChild(video);
     currentVideoEl = video;
     const followerNow = !!(wallConfig && !wallConfig.is_leader || groupSync);
@@ -8264,9 +8302,13 @@ function renderVideoBuffered(item) {
       }
     }
     if (from && to) {
-      try {
-        video.pause();
-      } catch (e) {
+      const left = (video.duration || 0) - (video.currentTime || 0);
+      const keepPlaying = !isFinite(video.duration) || left > (t.durationMs + 500) / 1e3;
+      if (!keepPlaying) {
+        try {
+          video.pause();
+        } catch (e) {
+        }
       }
       runGlWipe(
         from,
@@ -8278,7 +8320,9 @@ function renderVideoBuffered(item) {
         },
         // onStart: video advance is driven by 'ended', not a dwell timer
         mountVideo,
-        mountVideo
+        mountVideo,
+        // mount AND hardCut both mount+resume the real video
+        keepPlaying ? video : null
       );
     } else {
       mountVideo();

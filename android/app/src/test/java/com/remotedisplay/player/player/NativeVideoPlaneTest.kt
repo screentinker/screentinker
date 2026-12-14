@@ -65,12 +65,12 @@ class NativeVideoPlaneTest {
         val mount = source.substringAfter("private fun mountVideo(").substringBefore("fun showImage(")
         assertTrue("a held plane keeps its last frame rather than the shutter", mount.contains("if (holdPlane) {\n            try { playerView.setKeepContentOnPlayerReset(true) }") ||
             mount.contains("if (holdPlane) {\r\n            try { playerView.setKeepContentOnPlayerReset(true) }"))
-        val cover = mount.indexOf("coverSwitchGap(myGeneration, imageStill)")
+        val cover = mount.indexOf("coverSwitchGap(myGeneration, wipeTo ?: imageStill")
         val typeChange = mount.indexOf("currentType = MediaType.VIDEO")
         assertTrue("captures/retains the outgoing frame before changing media type", cover >= 0 && typeChange > cover)
         assertTrue("keeps the cover when this mount owns it", mount.contains("if (coverGeneration != myGeneration) imageView.visibility = android.view.View.GONE"))
         assertTrue("removes the cover after a real video frame renders", source.contains("override fun onRenderedFirstFrame()") && source.contains("if (player === exoPlayer) clearSwitchCover()"))
-        assertTrue("the cover falls back to the incoming still", source.contains("captureCoverFrame() else null) ?: incomingStill"))
+        assertTrue("the cover falls back to the incoming still", source.contains("val frame = grabbed ?: incomingStill"))
         // #904: a picture that does not fill the screen must not let the incoming video show around it.
         val gap = source.substringAfter("private fun coverSwitchGap(").substringBefore("private fun clearSwitchCover(")
         assertTrue("both cover paths fill the empty area", gap.split("setCoverBackdrop(true)").size == 3)

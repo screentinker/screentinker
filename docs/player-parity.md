@@ -179,6 +179,17 @@ whose long edge is at most 960. What wipes there:
 Players that ignore zone transitions simply cut, so no capability gates them: the server sends
 the same payload either way.
 
+**Video to video changes (#1240).** How a full-screen change into a clip looks, per player:
+
+| | Android | Web player (browser, webOS) | Tizen | Pi / Windows |
+|---|---|---|---|---|
+| The clip coming in, during a transition | The default Crossfade (no dip to black) fades the held outgoing frame out over the clip, which is already playing. Any other effect wipes into the clip's first frame (extracted from the file), and the clip starts when the wipe lands, covered by that same frame until it renders (it used to show the outgoing frame again for a moment). A wipe that never draws hard-cuts after its length plus 1.5 s. | Plays through the wipe: the wipe draws its current frame each time (`runGlWipe` `live`). A device too slow to copy a frame in 30 ms holds that frame for the rest of the wipe. Where a video frame cannot be read (a hardware plane) a video change hard-cuts, as before. | ❌ held on its first frame through the wipe, then started (`renderVideoBuffered`) | ✅ live snapshots of both slots (`TransitionRunner`) |
+| The wait before the change | Standard: the clip is prepared at the change, the outgoing frame is held meanwhile. "Images and videos": prepared ahead on the second player. | Standard: loaded at the change (the outgoing frame stays up). "Images and videos": loaded ahead in a hidden `<video>` (this was broken: every cached clip warmed that way failed and was skipped). | loaded at the change | Standard: loaded into the back slot at the change; "Images and videos": ahead |
+| What the transition leaves uncovered (a clip that does not fill the screen) | The screen's background colour (it was black during a wipe). The outgoing clip keeps the fit it was shown with, in the wipe and in the held frame (a cover clip used to get bars for the length of the change). | The screen's background colour (it was black during a wipe). | black during a wipe | ❓ not checked |
+
+A letterbox that is the item's fit (contain on a screen of another shape) is expected, before,
+during and after the change; what changed is that the change itself adds nothing to it.
+
 `playback.bundle` is an uploaded HTML bundle (`.wgt` / `.zip`) played as a playlist item. It means
 the player can **mount** one — today that is the server's flattened single-document render at
 `/api/content/:id/bundle`, which is the widget iframe with a different URL. It deliberately does
