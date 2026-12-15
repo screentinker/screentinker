@@ -14,6 +14,17 @@
   ],
   "releases": [
     {
+      "version": "3.4.0",
+      "date": "2026-12-15",
+      "notes": [
+        "Security update: fixes from a full security review, including a serious one in how screens report their pairing code. Self-hosted servers now ask for a one-time setup code (printed in the server log) before the first account is created, and the Docker image no longer runs as root. Please upgrade.",
+        "More than 200 bugs fixed after nine rounds of testing: schedules and time zones, proof of play, imports and exports, video walls, the TV players (including Samsung TVs that lost their pairing code after a restart) and smoother video-to-video changes.",
+        "Member groups: hide dashboard pages from some people, or make an area view only, for example a content editor who can change content but not screens.",
+        "Slides: tap actions (open a page, go to another slide, go back) and a slide that waits while someone is using it. One deck can now have a layout per screen shape, such as landscape and portrait.",
+        "New ScreenTinker Manager for iPhone and iPad (beta). Videos in AV1, VP9 or HEVC get an H.264 copy for screens that cannot play them, and the dashboard is translated into all 12 languages."
+      ]
+    },
+    {
       "version": "3.3.2",
       "date": "2026-12-10",
       "notes": [
