@@ -9,7 +9,8 @@ for a school, a hospital and a university), plus a full security review. It also
 groups, interactive slides, a layout per screen shape, H.264 copies for screens without newer
 decoders, and ScreenTinker Manager for iPhone and iPad.
 
-Thanks to **@Omniflux** for the image-as-video follow-ups (#1169) and for the reports behind the
+Thanks to **@Paradoxx1973** for reporting the pairing-code vulnerability (GHSA-45r9-7j76-h8g4),
+**@Omniflux** for the image-as-video follow-ups (#1169) and for the reports behind the
 device page, updater, systemd and button fixes (#1165-#1171, #1179); **@der8en** for asking for a
 layout per screen shape (#1093); **@gelir95** for the custom roles request (#1153); **@asvision4it**
 for the reTerminal E1002 report (#1144); **@teo-mobilni** for asking to snooze device health
@@ -21,7 +22,8 @@ for the Tizen grey dot report (#1253). ESP32 firmware 1.6.1 is @renebohne's (#11
 Upgrade, especially on hosted, multi-tenant or internet-facing installs. Found in an internal
 security review unless noted.
 
-- **A screen could put markup into the dashboard through its pairing code** (GHSA-45r9-7j76-h8g4).
+- **A screen could put markup into the dashboard through its pairing code** (GHSA-45r9-7j76-h8g4,
+  reported by @Paradoxx1973).
   Pairing codes are now exactly six digits everywhere (device register, mesh provisioning,
   `POST /provision/pair`), a migration clears stored codes that are not, and every device-reported
   value the screen card and device page print is escaped. Pairing codes are no longer logged (#1196).
