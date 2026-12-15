@@ -1,5 +1,139 @@
 # Changelog
 
+## 3.4.0
+
+3.4.0 is a security release and the biggest round of fixes so far: **more than 200 bugs** found
+and fixed in nine rounds of QA (a fresh self-hosted install clicked through as a first-time user,
+every documented API operation, the LG and Samsung TV emulators and real players, and scenario days
+for a school, a hospital and a university), plus a full security review. It also adds member
+groups, interactive slides, a layout per screen shape, H.264 copies for screens without newer
+decoders, and ScreenTinker Manager for iPhone and iPad.
+
+Thanks to **@Omniflux** for the image-as-video follow-ups (#1169) and for the reports behind the
+device page, updater, systemd and button fixes (#1165-#1171, #1179); **@der8en** for asking for a
+layout per screen shape (#1093); **@gelir95** for the custom roles request (#1153); **@asvision4it**
+for the reTerminal E1002 report (#1144); **@teo-mobilni** for asking to snooze device health
+findings (#1173); **@lpfxh** for the Android 9 box that could not play AV1 (#1174); and **@pgkmop**
+for the Tizen grey dot report (#1253). ESP32 firmware 1.6.1 is @renebohne's (#1193).
+
+### ⚠️ Security
+
+Upgrade, especially on hosted, multi-tenant or internet-facing installs. Found in an internal
+security review unless noted.
+
+- **A screen could put markup into the dashboard through its pairing code** (GHSA-45r9-7j76-h8g4).
+  Pairing codes are now exactly six digits everywhere (device register, mesh provisioning,
+  `POST /provision/pair`), a migration clears stored codes that are not, and every device-reported
+  value the screen card and device page print is escaped. Pairing codes are no longer logged (#1196).
+- **Stored markup on the dashboard:** schedule colours and the embedded panel's address are
+  validated and escaped, and the dashboard CSP now blocks inline event handlers
+  (`script-src-attr 'none'`; all 50 inline handlers were replaced) (#1200).
+- **The first account on a fresh self-hosted server** needs a one-time setup code printed in the
+  server log, so nobody who reaches a new install first can take it over (#1203).
+- **Authentication:** a self-registered account no longer counts as having proven its address for
+  invites; setting up two-factor needs the current password; wrong codes when disabling 2FA count
+  toward the lockout; SSO unlink needs a recent sign-in; login timing no longer reveals whether an
+  account exists; platform role changes are logged (#1203).
+- **Access:** view-only and hidden areas could be bypassed by naming another workspace in
+  `X-Workspace-Id`; restrictions now follow the item's own workspace. API tokens follow the member
+  groups of the person who minted them. Slide decks respect playlist admin locks. Status import
+  checks the storage quota and compression ratio (#1204).
+- **Dashboard updater:** the backup, history line and rollback restore ran as root on files the app
+  user can write; they now run as the app user (#1197).
+- **Server-side rendering** goes through an in-process egress proxy that resolves and checks every
+  connection, closing a DNS-rebinding gap in the SSRF guard (#1198).
+- **Docker images run as an unprivileged user** (uid 1001), with volume ownership repaired on start
+  (#1199).
+- **Mesh and devices:** a child node cannot report as another node, embedded pairing is rate
+  limited, `group:sync` is relayed only from the group leader, device commands over the dashboard
+  socket are logged, and a workspace admin's mesh uplink goes through the SSRF guard (#1201).
+
+### ⚠️ Upgrade notes and behaviour changes
+
+- **Self-hosted first run:** the setup form asks for the setup code from the server log
+  (`journalctl -u screentinker` or `docker compose logs`). `ST_SETUP_CODE` presets it. Servers that
+  already have accounts, and hosted servers, are unaffected.
+- **Docker:** the first start re-owns the data volume once. A CIFS/SMB share mounted with
+  `uid=0,gid=0` (the old documented example) must be mounted with `uid=1001,gid=1001`
+  (docs/onprem-smb-share.md).
+- **Dashboard plugin pages that use inline `onclick=` handlers stop working** (none exist in the
+  repo); use event listeners.
+- **API tokens** now follow their minter's member-group restrictions: 403 `area_read_only` on writes
+  to a view-only area, 404 in a hidden one.
+- **Backups** are written as the app user, so the backups directory must be writable by it (the
+  default is).
+- **API:** bad input that used to answer 500 now answers 400 with a `field` where known. Schedule
+  colours must be `#rgb`/`#rrggbb`, recurrence must be in the documented subset, and an explicit IANA
+  `timezone` on a schedule is now honoured. Deleting a playlist a schedule uses answers 409
+  `SCHEDULE_IN_USE`.
+- On a server **without email**, a self-registered user sees pending invites only through the
+  invite link.
+
+### Added
+
+- **ScreenTinker Manager for iPhone and iPad (beta)**, `ios-manager/`: the Simple view, saved
+  servers, single sign-on, uploads from Photos (Share Extension) and Share my screen (ReplayKit +
+  WebRTC). Built and unit-tested in CI; not yet on a real device (#1255, docs/ios-manager.md).
+- **Member groups** (#1180, #1189): hide dashboard pages (plugin pages included) for chosen members
+  or everyone, or make an area view only. Presets for a content editor and a viewer.
+- **Interactive slides** (#1183, #1186): tap to open a web page, show another slide or go back, and
+  a slide that waits while someone uses it (on players with interactive webpage support).
+- **A layout per screen shape** (#1190): one deck carries extra shapes, such as 9:16 next to 16:9,
+  that move and resize elements while sharing the content.
+- **H.264 copies of AV1, VP9 and HEVC videos** for screens without that decoder, per screen or
+  automatically (#1191).
+- **Snooze and formal risk acceptance** of OS update security findings (#1175).
+- **Device page:** an Android app that is behind, and an APK update that cannot install because of
+  a different signing key (#1177). The sidebar Update badge opens the System page (#1176).
+- **Zones:** a single-layout campaign reaches older players as a plain layout with each zone's
+  playlist; Simple view Replace changes only the main zone (#1182).
+- **Every dashboard string in all 12 languages** (machine-assisted; native review welcome, and
+  needed for Hindi) (#1184).
+- **ESP32 / reTerminal firmware 1.6.1** in the /flash installer and for OTA (#1193).
+- **Onboarding:** a fresh self-hosted server goes straight to setup, and "Open the web player" pairs
+  the new tab by itself (#1206). The dashboard uses its own dialogs instead of browser prompts
+  (#1211).
+- **The API reference covers every token route**, checked against a running server (#1195, #1202).
+
+### Fixed
+
+More than 200 bugs, each described in its pull request:
+
+- **Players and TVs:** video-to-video changes keep the next clip moving with no added black, on the
+  web player, Android and Tizen (#1245, #1246, #1249; #1240); Samsung TVs keep showing their pairing
+  code after a restart before pairing (#1217); the Tizen grey dot that pushed cached video down
+  (#1254); video stall watchdog, clock locale, Tizen layout and alert banner (#1210); one zone timing
+  on every player and a native zone watchdog (#1181); Android pairing and layouts, web player zones,
+  ESP32 claim, native offline slides (#1223); TV preview names, locale and log repeats (#1224); no
+  false Blank for Android's native video plane (#1178); image-as-video follow-ups (#1169).
+- **Proof of play:** campaign and zone rows close, a play that straddles a reconnect is kept, an old
+  pairing's offline backlog is not uploaded to a new one, a swept play is corrected by a late
+  backfill, alert report lines (#1235, #1239, #1243, #1251).
+- **Schedules and reports:** time zones, DST, group sync and report bucketing (#1208, #1213); the
+  schedule dialog closes on Escape (#1219); experiments that end during a draft (#1215).
+- **Import and export:** video walls, published playlists, zone items, data sources, slide decks and
+  sign translations round-trip (#1218, #1222, #1229, #1234, #1237, #1238).
+- **Dashboard:** viewer controls, dialog dismissal, activity log and phone editors (#1216); one style
+  for disabled buttons (#1185); the System page no longer sticks on "Checking..." (#1163); QA pass
+  4 to 9 dashboard findings (#1226, #1227, #1231, #1233, #1242, #1248).
+- **Accounts and access:** member groups on Zapier and agency tokens, org roles, deleted screens
+  (#1207); organization token view, restored and replaced screens (#1238).
+- **Automation:** hooks, triggers, tokens, Zapier, data sources, mesh uplink and CAP timing (#1209,
+  #1212, #1215).
+- **API:** a sweep of 252 documented operations; bad input answers 400 instead of 500 (#1225, #1247).
+- **Install and operations:** one systemd unit for every install path (#1187); Update Now also
+  updates the player packages (#1188); backup download, env flags, setup lockout, recovery token,
+  entrypoint ownership, boot log (#1214); mesh write, uploads, site cache, plugins, backups (#1220);
+  a duplicate import that stopped the server starting (#1205).
+- **Scenario days** (school, hospital, university) and the first-time-user journey (#1221, #1234,
+  #1244, #1250).
+
+### Known open
+
+- #1240: Android layout zones still wipe into the incoming clip's first frame, and the live Tizen
+  wipe needs a check on a real panel.
+- #1252: the offline proof-of-play queue holds about 9 hours of plays.
+
 ## 3.3.2
 
 3.3.2 is a security release: it moves the server to **Node.js 22.24.0**, and rolls in the fixes merged
