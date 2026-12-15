@@ -10,7 +10,7 @@
  * Every call is optional. A missing turbo module must not keep the player off the screen.
  */
 
-export const APP_VERSION = '3.3.2';
+export const APP_VERSION = '3.4.0';
 
 export type VegaIdentity = {
   model: string;
