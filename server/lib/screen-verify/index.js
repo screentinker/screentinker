@@ -275,6 +275,18 @@ function onNativePlane(db, deviceId, current) {
   } catch { return false; }
 }
 
+/*
+ * A web player on an LG webOS panel: video there plays on a hardware plane and a capture of it comes
+ * back opaque black (classify.videoPlaneBlack). Known by the engine name the player reports as
+ * android_version ('Web/' + the last user-agent token): 'Colt/2.0' from LG's signage browser and URL
+ * launcher (NCH's panels, Chrome 79 and 124), 'WebAppManager' from our webOS app.
+ */
+function lgWebPlayer(db, deviceId) {
+  let d = null;
+  try { d = db.prepare('SELECT android_version FROM devices WHERE id = ?').get(deviceId); } catch { return false; }
+  return !!d && /^Web\/(Colt\/|WebAppManager\b)/.test(String(d.android_version || ''));
+}
+
 /* The expected item for a frame, from the player's own play_start reports. */
 function expectedContext(db, device, m, nowMs) {
   if (m.ctx && nowMs - m.ctxAt < CONTEXT_TTL_MS) return m.ctx;
@@ -298,6 +310,7 @@ function expectedContext(db, device, m, nowMs) {
       wall, inPlaylist: !!(pl && key && pl.keys.has(key)),
     };
     current.nativePlane = onNativePlane(db, device.id, current);
+    current.videoPlaneHidden = (kind === 'video' || kind === 'live') && lgWebPlayer(db, device.id);
   }
   // The item before this one, so a frame that is a beat behind is not "unexpected".
   let previous = null;
@@ -393,7 +406,9 @@ async function analyse(device, buf, settings, nowMs) {
   const newest = h0[h0.length - 1];
   // A black capture of the native plane is not what the screen showed: keep it out of the history
   // the freeze rules read (#1166).
-  if (current && current.nativePlane) { /* not evidence */ }
+  // The same for a video plane the page could not read (classify.videoPlaneBlack): a run of identical
+  // black captures is not a frozen screen.
+  if ((current && current.nativePlane) || (v.detail && v.detail.reason === 'video_plane_black')) { /* not evidence */ }
   else if (h0.length >= 2 && nowMs - h0[h0.length - 2].at < spacingMs && newest.itemKey === entry.itemKey
     && cl.sameFrame(newest.metrics, entry.metrics, settings.sensitivity)) h0[h0.length - 1] = entry;
   else h0.push(entry);

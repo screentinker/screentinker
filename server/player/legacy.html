@@ -10048,6 +10048,14 @@ function isMediaReadable(el) {
     return false;
   }
 }
+function onLgWebos() {
+  try {
+    if (typeof HOST !== "undefined" && HOST && HOST.platform === "webos") return true;
+    return /\bWeb0S\b|\bwebOS\b|\bNetCast\b/i.test(navigator.userAgent || "");
+  } catch (e) {
+    return false;
+  }
+}
 function videoFrameIsCapturable(video) {
   if (!video) return false;
   if (typeof onVega === "function" && onVega()) return false;
@@ -10064,8 +10072,14 @@ function videoFrameIsCapturable(video) {
   }
   try {
     const data = pctx.getImageData(0, 0, 16, 16).data;
-    for (let i = 3; i < data.length; i += 4) if (data[i] !== 0) return true;
-    return false;
+    let opaque = false, flatBlack = true;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] !== 0) opaque = true;
+      if (data[i] > 2 || data[i + 1] > 2 || data[i + 2] > 2 || data[i + 3] !== 255) flatBlack = false;
+    }
+    if (!opaque) return false;
+    if (flatBlack && onLgWebos()) return false;
+    return true;
   } catch (e) {
     return true;
   }

@@ -102,6 +102,27 @@ function blankKind(m, level) {
   return 'solid';
 }
 
+/*
+ * Is this frame the signature of a video the capture could not see, rather than a screen showing
+ * black? The player is meant to say so itself (its "cannot be captured" card, which
+ * captureLimitation() skips), but a player older than that check, or a platform the check does
+ * not know, sends the black instead. NCH's LG webOS 6 panels (Chrome 79) did exactly this, 2026-12:
+ * every capture of a playing video came back mean 1, std 0, edge 0, while the panel played fine.
+ *
+ * Deliberately narrow, so a black SLIDE (an image), a widget, a browser that can read its video,
+ * or a dark video with anything
+ * drawn on it is still judged: only a file or live video, and only a frame with no variation at
+ * all. Real video, even a fade through black, carries encoder noise and a grain of structure; a
+ * frame this perfectly flat is a capture that drew nothing. The cost, accepted on the "wrong in the
+ * quiet direction" rule: a video that really does play as solid black is not reported as blank.
+ */
+function videoPlaneBlack(m, cur) {
+  // Only where the plane is known to hide video from the page (cur.videoPlaneHidden, set from the
+  // device in lib/screen-verify/index.js): on any other browser a black video IS a blank screen.
+  if (!cur || !cur.videoPlaneHidden || (cur.kind !== 'video' && cur.kind !== 'live')) return false;
+  return m.mean <= 2 && m.std < 1 && m.edge === 0;
+}
+
 /** Largest per-cell luma difference between two grids. */
 function maxCellDiff(a, b) {
   if (!a || !b || a.length !== b.length) return 255;
@@ -265,6 +286,9 @@ function judgeFrame(m, ctx = {}) {
     const bk = blankKind(m, level);
     if (bk) {
       if (cur && cur.kind === 'hold') return { verdict: 'ok', detail: { reason: 'hold_item' } };
+      // A video on a hardware plane the page cannot read (LG webOS: drawImage(video) hands back
+      // OPAQUE black, so the player's alpha probe passes and it sends the black as a real frame).
+      if (videoPlaneBlack(m, cur)) return { verdict: 'unknown', detail: { reason: 'video_plane_black' } };
       // The item is itself this flat (a black slide on purpose): what is on screen is correct.
       if (ctx.reference && blankKind(ctx.reference, 'high') === bk) return { verdict: 'ok', detail: { reason: 'flat_by_design' } };
       return { verdict: 'blank', detail: { kind: bk, mean: m.mean, std: m.std, edge: m.edge } };
@@ -494,6 +518,6 @@ function presentSettings(row) {
 
 module.exports = {
   CHECKS, SENSITIVITIES, SENS, DEFAULTS,
-  itemKind, isStillKind, captureLimitation, blankKind, sameFrame, maxCellDiff, hamming,
+  itemKind, isStillKind, captureLimitation, blankKind, videoPlaneBlack, sameFrame, maxCellDiff, hamming,
   resemblance, judgeFrame, shrinkGrid, unexpectedEligible, evaluateFreeze, step, normaliseSettings, presentSettings,
 };
