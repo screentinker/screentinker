@@ -48,6 +48,7 @@ class DeviceInfo(private val context: Context) {
             put("battery_charging", isBatteryCharging() ?: JSONObject.NULL)
             put("storage_free_mb", getStorageFreeMB())
             put("storage_total_mb", getStorageTotalMB())
+            putMediaStorage(this)
             put("ram_free_mb", getRamFreeMB())
             put("ram_total_mb", getRamTotalMB())
             // #474: real CPU load, or no key at all where /proc/stat is unreadable (see CpuLoad).
@@ -185,6 +186,31 @@ class DeviceInfo(private val context: Context) {
         if (!batteryPresent(intent)) return null   // #724: mains-powered panel, no battery
         val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         return status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    }
+
+    /**
+     * What ScreenTinker's media takes and where it lives (MediaStorage). Read from fields the
+     * playlist thread keeps current, never by walking the cache here: this runs on the main looper.
+     *  - cache_mb: the media cache. content_mb: the distinct content assigned to this screen.
+     *  - media_storage: "internal" or "external" (USB / SD); media_storage_setting: what the operator
+     *    chose, which differs while the chosen drive is missing; media_external_available: a drive is
+     *    mounted now. media_free_mb / media_total_mb: the volume the media is on, when it is a drive.
+     */
+    private fun putMediaStorage(o: JSONObject) {
+        val ms = com.remotedisplay.player.data.MediaStorage
+        if (ms.cacheBytes >= 0) o.put("cache_mb", ms.cacheBytes / (1024 * 1024))
+        if (ms.contentBytes >= 0) o.put("content_mb", ms.contentBytes / (1024 * 1024))
+        o.put("media_storage", ms.activeKind)
+        o.put("media_storage_setting", ms.preference)
+        o.put("media_external_available", ms.externalAvailable)
+        val dir = ms.activeDir
+        if (dir != null && ms.activeKind == ms.EXTERNAL) {
+            try {
+                val st = StatFs(dir.path)
+                o.put("media_free_mb", st.availableBytes / (1024 * 1024))
+                o.put("media_total_mb", st.totalBytes / (1024 * 1024))
+            } catch (_: Throwable) { /* drive went away between reports */ }
+        }
     }
 
     private fun getStorageFreeMB(): Long {

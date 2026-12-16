@@ -478,6 +478,26 @@ function formatBytes(mb) {
 }
 
 /*
+ * What ScreenTinker's media takes on an Android screen and where it lives (android MediaStorage.kt).
+ * Accepts the stored telemetry row (media_setting, media_external) and the live socket report
+ * (media_storage_setting, media_external_available), which name two fields differently. Returns ''
+ * for a player that does not report it, so the card shows nothing rather than "--".
+ */
+function mediaStorageLine(tel) {
+  if (!tel || tel.cache_mb == null) return '';
+  const parts = [t('device.info.media_cache', { size: formatBytes(tel.cache_mb) })];
+  if (tel.content_mb != null) parts.push(t('device.info.media_assigned', { size: formatBytes(tel.content_mb) }));
+  if (tel.media_storage === 'external') {
+    parts.push(tel.media_free_mb != null
+      ? t('device.info.media_on_drive_free', { size: formatBytes(tel.media_free_mb) })
+      : t('device.info.media_on_drive'));
+  } else if ((tel.media_setting || tel.media_storage_setting) === 'external') {
+    parts.push(t('device.info.media_drive_missing'));
+  }
+  return parts.join(' · ');
+}
+
+/*
  * The web player's offline-cache report (devices.offline_cache, ws/deviceSocket.js 'cache-status'):
  * whether this screen would keep playing with its network gone. Amber when it would not.
  */
@@ -1522,6 +1542,19 @@ async function loadDevice(deviceId, activeTab = null) {
             </svg>
             ${t('device.ctl.clear_update_cache')}
           </button>` : ''}` : ''}
+          ${/* Media on a USB drive / SD card (android MediaStorage.kt). Write tier, like the other
+                commands an operator undoes by sending the opposite (device-command.js
+                ADMIN_ONLY_COMMANDS). Gated on storage.media_location (no baseline), so only an
+                Android build that can do it shows it. */ ''}
+          ${can('storage.media_location') && canEditWorkspace() ? `
+          <span class="media-storage-control" style="display:inline-flex;gap:6px;align-items:center" title="${esc(t('device.ctl.media_storage_tip'))}">
+            <label for="mediaStorageSel" style="font-size:12px;color:var(--text-muted)">${t('device.ctl.media_storage')}</label>
+            <select id="mediaStorageSel" class="input input-sm">
+              <option value="internal"${(latestTelemetry.media_setting || 'internal') === 'internal' ? ' selected' : ''}>${t('device.ctl.media_storage_internal')}</option>
+              <option value="external"${latestTelemetry.media_setting === 'external' ? ' selected' : ''}>${t('device.ctl.media_storage_external')}</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" id="mediaStorageApply">${t('device.ctl.media_storage_apply')}</button>
+          </span>` : ''}
           ${can('system.reboot') && !isEmbeddedDevice(device) ? `
           <button class="btn btn-danger btn-sm" id="shutdownBtn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1592,6 +1625,7 @@ async function loadDevice(deviceId, activeTab = null) {
               <div class="progress-bar-fill ${((latestTelemetry.storage_total_mb - latestTelemetry.storage_free_mb) / latestTelemetry.storage_total_mb) < 0.8 ? 'success' : 'warning'}"
                    style="width:${((latestTelemetry.storage_total_mb - latestTelemetry.storage_free_mb) / latestTelemetry.storage_total_mb * 100)}%"></div>
             </div>` : ''}
+            <div class="info-card-value small" id="telMedia" style="color:var(--text-muted);margin-top:4px">${esc(mediaStorageLine(latestTelemetry))}</div>
           </div>
           ` : `
           <div class="info-card">
@@ -4096,6 +4130,22 @@ function setupActions(device) {
     sendWithFeedback('clear_update_cache', t('device.ctl.clear_update_cache'), 'device.toast.update_cache_cleared');
   });
 
+  // Media storage location. Choosing "USB drive or SD card" on a screen with none mounted is
+  // allowed (the panel keeps the choice and moves the media when one is plugged in), but say so.
+  document.getElementById('mediaStorageApply')?.addEventListener('click', () => {
+    const location = document.getElementById('mediaStorageSel')?.value === 'external' ? 'external' : 'internal';
+    const label = t('device.ctl.media_storage');
+    sendCommand(device.id, 'set_media_storage', { location }, (ack) => {
+      if (ack?.delivered) {
+        const noDrive = location === 'external' && Number((device.telemetry?.[0] || {}).media_external) !== 1;
+        showToast(t(noDrive ? 'device.toast.media_storage_no_drive' : 'device.toast.media_storage_set'), noDrive ? 'warning' : 'success');
+      } else if (ack?.reason === 'unsupported') showToast(t('device.toast.command_unsupported', { cmd: label, cap: ack.capability || '' }), 'error');
+      else if (ack?.queued) showToast(t('device.toast.command_queued', { cmd: label }), 'warning');
+      else if (ack?.reason === 'no_ack') showToast(t('device.toast.command_no_ack', { cmd: label }), 'error');
+      else showToast(t('device.toast.command_undeliverable', { cmd: label }), 'error');
+    });
+  });
+
   // #109: PiP overlay tester — pushes/clears an overlay via the public API (POST /api/pip).
   document.getElementById('sendPipBtn')?.addEventListener('click', async () => {
     const uri = (document.getElementById('pipUri')?.value || '').trim();
@@ -4938,6 +4988,7 @@ function updateTelemetryDisplay(telemetry) {
     update('telBattery', text);
   }
   if (telemetry.storage_free_mb) update('telStorage', t('device.info.size_free', { size: formatBytes(telemetry.storage_free_mb) }));
+  { const line = mediaStorageLine(telemetry); if (line) update('telMedia', line); }
   if (telemetry.local_ip) update('telLocalIp', telemetry.local_ip);
   // update() no-ops when the card is absent, which is the case for a v4-only panel — a screen that
   // acquires a v6 address mid-session picks the card up on the next full render, not this path.

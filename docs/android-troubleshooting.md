@@ -149,6 +149,42 @@ the pairing port only exists while the pairing dialog is open.
 
 ---
 
+## Symptom: "Low disk space" on an Android screen
+
+The player already cleans up after itself: media that no playlist uses any more is deleted 7 days
+after it stopped being used, and at once when free space drops below 10% of the disk or 500 MB.
+So a disk that stays full is almost always one of two things, and the screen's page now tells you
+which (with the updated Android player):
+
+- **The Storage card** on the Info tab shows what ScreenTinker's media takes on the TV and what the
+  content assigned to the screen adds up to, for example `ScreenTinker media: 2.8 GB · assigned: 2.9 GB`.
+- **"The content assigned to this screen is bigger than the space it can use"** (Health tab) means
+  the playlist can never fit, however often the TV is cleaned or the app reinstalled: a reinstall
+  empties the cache, the player downloads the same playlist again, and the disk fills again. Use
+  smaller files (re-encode long or 4K videos to 1080p), fewer items, or put the media on a drive
+  (below).
+- If **ScreenTinker's media is small** and the disk is still full, another app is using the space:
+  check Settings, Storage on the TV.
+
+### Keeping media on a USB drive or SD card
+
+Device Info tab (Advanced view), **Media storage**, next to Clear Update Cache: *Internal storage* (the default) or *USB drive or SD card*. On the
+drive the player uses its own private folder (`Android/data/<package>/files/content_cache`), which
+needs no storage permission.
+
+- Switching **empties the old location** and downloads the assigned content again into the new one,
+  so expect a re-download. The screen keeps playing what it has while that happens.
+- With *USB drive or SD card* chosen and **no drive mounted**, the player uses internal storage and
+  says so on the Storage card ("chosen but not found"). It moves the media to the drive by itself
+  when one is plugged in, and back to internal storage if the drive is pulled out.
+- **Not every TV lets apps use a USB drive.** Many Android TVs mount USB drives for their own media
+  player only, and the app is never told about them. If the Storage card still says "not found"
+  with a drive plugged in, that TV is one of them. Some of those TVs can instead format the drive as
+  internal storage (Settings, Storage, the drive, "set up as device storage"); after that the TV's
+  own storage is simply bigger and nothing in ScreenTinker needs to change.
+- Use a drive that stays plugged in. A drive that comes and goes makes the player download
+  everything again each time it moves.
+
 ## Scheduled screen off vs device off
 
 These are different things and the difference is the whole design. A **display power schedule** blanks

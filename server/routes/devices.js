@@ -47,6 +47,7 @@ router.get('/', (req, res) => {
       t.battery_level, t.battery_charging, t.storage_free_mb, t.storage_total_mb,
       t.ram_free_mb, t.ram_total_mb, t.wifi_rssi, t.uptime_seconds, t.local_ip, t.local_ip6, t.attached_display, t.video_mode,
       t.cpu_usage, t.temperature_c, t.humidity,
+      t.cache_mb, t.content_mb, t.media_storage, t.media_free_mb,
       -- lib/device-preview.js: no picture for an 'off' display, nor for a mirror of one.
       CASE WHEN d.preview_mode = 'off' OR o.preview_mode = 'off' THEN NULL ELSE s.filepath END as screenshot_path,
       CASE WHEN d.preview_mode = 'off' OR o.preview_mode = 'off' THEN NULL ELSE s.captured_at END as screenshot_at,

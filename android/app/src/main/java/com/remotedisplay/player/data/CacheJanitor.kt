@@ -38,12 +38,23 @@ import java.io.File
  * No Android dependency beyond Log, so the policy is tested against a temp dir (CacheJanitorTest).
  */
 class CacheJanitor(
-    private val dir: File,
+    initialDir: File,
     private val now: () -> Long = System::currentTimeMillis,
-    private val freeBytes: () -> Long = { dir.usableSpace },
-    private val totalBytes: () -> Long = { dir.totalSpace },
+    freeBytes: (() -> Long)? = null,
+    totalBytes: (() -> Long)? = null,
     private val graceMs: Long = GRACE_MS
 ) {
+    /** The media folder. Moves when the operator switches storage (MediaStorage, [relocate]). */
+    @Volatile var dir: File = initialDir
+        private set
+    // Measured on whatever volume the folder is on NOW: after a move to a USB drive, "low space"
+    // means the drive is full, not the TV.
+    private val freeBytes: () -> Long = freeBytes ?: { this.dir.usableSpace }
+    private val totalBytes: () -> Long = totalBytes ?: { this.dir.totalSpace }
+
+    @Synchronized
+    fun relocate(newDir: File) { dir = newDir }
+
     data class Result(val deletedIds: Set<String>, val freedBytes: Long, val lowSpace: Boolean)
 
     /**

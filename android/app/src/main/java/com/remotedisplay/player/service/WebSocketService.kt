@@ -540,7 +540,7 @@ class WebSocketService : Service() {
                     if (DeletedDeviceWipe.isDeletion(args.firstOrNull())) {
                         val keep = lastTriggerContentIds + DeletedDeviceWipe.triggerContentIds(config.cachedPlaylist)
                         config.cachedPlaylist = ""
-                        DeletedDeviceWipe.wipe(DeletedDeviceWipe.dirsUnder(filesDir), keep)
+                        DeletedDeviceWipe.wipe(DeletedDeviceWipe.dirsFor(this@WebSocketService), keep)
                     }
                     handleServerRejection("device:unpaired (removed on server)")
                 }
