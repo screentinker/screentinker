@@ -264,6 +264,35 @@ test('#1166: a black capture of the native video plane is no verdict, never a bl
   assert.equal((await sv.analyse(d3, BLACK, settingsA(), at(0))).verdict, 'blank');
 });
 
+test('an LG webOS web player: a perfectly black capture during a video is no verdict (hardware plane)', async () => {
+  // NCH Healthcare, 2026-12: LG signage panels load /player/legacy in LG's browser ("Web/Colt/2.0");
+  // every capture of a playing video is opaque black, and screen verification called them Blank.
+  const lg = mkDevice('d-lg-colt', WA);
+  db.prepare("UPDATE devices SET android_version = 'Web/Colt/2.0', platform = 'Chrome 79' WHERE id = ?").run(lg.id);
+  for (const sec of [0, 330, 660, 990]) {
+    nowPlaying.noteStart(lg.id, { content_id: 'ct-vid' }, at(sec) - 5000);
+    const r = await sv.analyse(lg, BLACK, settingsA(), at(sec));
+    assert.equal(r.verdict, 'unknown', `at ${sec}s`);
+  }
+  assert.notEqual((stateOf(lg.id) || {}).state, 'blank');
+  assert.equal(incidentsOf(lg.id).length, 0, 'not even a suspicion');
+  assert.equal(sv._mem(lg.id).history.length, 0, 'and nothing for the freeze rules to read');
+
+  // Our webOS app reports its engine as WebAppManager: the same.
+  const app = mkDevice('d-lg-wam', WA);
+  db.prepare("UPDATE devices SET android_version = 'Web/WebAppManager' WHERE id = ?").run(app.id);
+  nowPlaying.noteStart(app.id, { content_id: 'ct-vid' }, at(0) - 5000);
+  assert.equal((await sv.analyse(app, BLACK, settingsA(), at(0))).verdict, 'unknown');
+
+  // The same LG panel showing black where an IMAGE should be is still a blank screen.
+  db.prepare("INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size) VALUES ('ct-lg-img', ?, ?, 'i.jpg', 'i.jpg', 'image/jpeg', 1)")
+    .run(ADMIN, WA);
+  const lg2 = mkDevice('d-lg-img', WA);
+  db.prepare("UPDATE devices SET android_version = 'Web/Colt/2.0' WHERE id = ?").run(lg2.id);
+  nowPlaying.noteStart(lg2.id, { content_id: 'ct-lg-img' }, at(0) - 5000);
+  assert.equal((await sv.analyse(lg2, BLACK, settingsA(), at(0))).verdict, 'blank');
+});
+
 /* ------------------------------------------------------------------ panel */
 
 test('panel off from the player\'s own display event: confirmed after it persists; a reconnect forgets it', async () => {

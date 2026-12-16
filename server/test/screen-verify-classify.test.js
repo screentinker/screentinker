@@ -356,3 +356,37 @@ test('settings: validated, unknown checks refused, defaults when nothing is stor
   assert.equal(d.is_default, true);
   assert.deepEqual(d.alert_checks, ['blank', 'frozen', 'panel_off'], 'unexpected is shown but does not page by default');
 });
+
+/* ------------------------------------------------------------------ a video plane the page cannot read */
+
+// NCH Healthcare, 2026-12: LG webOS 6 panels (Chrome 79) playing a video. drawImage(video) on that
+// engine returns OPAQUE black, so the web player's alpha probe passes and the capture is sent as a
+// real frame. The fixture is one of those captures (960x1707, a portrait panel), byte for byte.
+test('a perfectly black capture while a VIDEO plays is "cannot tell", not blank (LG webOS hardware plane)', async () => {
+  const fs = require('node:fs');
+  const m = await core.frameMetrics(fs.readFileSync(path.join(FX, 'webos-video-black.jpg')));
+  assert.equal(cl.blankKind(m, 'normal'), 'black', 'the frame IS black: this is about what it means');
+  for (const kind of ['video', 'live']) {
+    const v = cl.judgeFrame(m, { current: { kind, videoPlaneHidden: true } });
+    assert.equal(v.verdict, 'unknown', kind);
+    assert.equal(v.detail.reason, 'video_plane_black', kind);
+  }
+  // The same frame where an image, a widget or nothing at all is expected is still a dead screen.
+  for (const cur of [{ kind: 'image', videoPlaneHidden: true }, { kind: 'widget' }, { kind: 'other' }, null,
+    { kind: 'video' } /* a browser that CAN read its video: black there is a dead screen */]) {
+    assert.equal(cl.judgeFrame(m, { current: cur }).verdict, 'blank', JSON.stringify(cur));
+  }
+});
+
+test('the video-plane excuse is narrow: a dark-but-not-flat or very dark grey frame during a video is still blank', async () => {
+  // Very dark grey (mean ~5): a panel showing a dim, empty picture, not a capture that drew nothing.
+  const dim = await metricsOf(solid(0x050505ff));
+  assert.equal(cl.videoPlaneBlack(dim, { kind: 'video', videoPlaneHidden: true }), false);
+  assert.equal(cl.judgeFrame(dim, { current: { kind: 'video', videoPlaneHidden: true } }).verdict, 'blank');
+  // Pure synthetic black passes the signature (it is what a hardware plane hands back).
+  const black = await metricsOf(solid(0x000000ff));
+  assert.equal(cl.videoPlaneBlack(black, { kind: 'video', videoPlaneHidden: true }), true);
+  assert.equal(cl.videoPlaneBlack(black, { kind: 'video' }), false, 'not an LG panel');
+  assert.equal(cl.videoPlaneBlack(black, { kind: 'image', videoPlaneHidden: true }), false);
+  assert.equal(cl.videoPlaneBlack(black, null), false);
+});

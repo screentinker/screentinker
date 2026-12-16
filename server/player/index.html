@@ -11488,6 +11488,19 @@
     // ALPHA is the discriminator, not colour. A scratch canvas starts fully transparent, and a real
     // decoded frame writes alpha=255 even when the frame is pure black — so a legitimate
     // fade-to-black still reads as captured, while "nothing arrived" reads as not captured.
+    /*
+     * An LG webOS panel, whichever way it opened the player. Inside our webOS app the shell says so
+     * (HOST.platform). LG's signage browser and URL launcher do not: NCH's panels load /player/legacy
+     * directly, and their engine reports "Mozilla/5.0 (Linux; NetCast; U) ... SmartTV/10.0 Colt/2.0",
+     * with no "webOS" anywhere. NetCast is LG's own token; the app's WebAppManager says "Web0S".
+     */
+    function onLgWebos() {
+      try {
+        if (typeof HOST !== 'undefined' && HOST && HOST.platform === 'webos') return true;
+        return /\bWeb0S\b|\bwebOS\b|\bNetCast\b/i.test(navigator.userAgent || '');
+      } catch (e) { return false; }
+    }
+
     function videoFrameIsCapturable(video) {
       if (!video) return false;
       // Screenshot and zone capture call this, then draw the whole frame if it
@@ -11506,8 +11519,22 @@
       }
       try {
         const data = pctx.getImageData(0, 0, 16, 16).data;
-        for (let i = 3; i < data.length; i += 4) if (data[i] !== 0) return true;
-        return false;
+        let opaque = false, flatBlack = true;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] !== 0) opaque = true;
+          if (data[i] > 2 || data[i + 1] > 2 || data[i + 2] > 2 || data[i + 3] !== 255) flatBlack = false;
+        }
+        if (!opaque) return false;
+        // LG webOS fails the OTHER way: drawImage(video) hands back OPAQUE black while the panel plays
+        // the video perfectly (NCH's webOS 6 / Chrome 79 panels, 2026-12: every capture of a playing
+        // video was mean 1, std 0, and screen verification called those screens Blank). Alpha cannot
+        // tell that from a real black frame, so inside the webOS shell a probe that is opaque and
+        // perfectly black means "could not see it", and the screenshot becomes the card that SAYS the
+        // video is on the hardware plane instead of a black picture that reads as a dead screen. The
+        // cost is that card for a genuine all-black frame. Only on an LG panel: a browser's
+        // fade-to-black must still read as captured.
+        if (flatBlack && onLgWebos()) return false;
+        return true;
       } catch (e) {
         // SecurityError means the canvas was TAINTED, and tainting only happens once cross-origin
         // pixels have actually been drawn. So this is evidence of success, not failure.

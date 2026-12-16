@@ -103,6 +103,15 @@ Every check leans towards silence. A false page teaches people to mute pages.
   (`playback.image_as_video`). Screenshots and the dashboard preview cannot see that layer, so they
   show the video area black. Such a frame is no verdict at all (not blank, not frozen evidence); the
   screen's other items are still checked. The preview staying black for these items is expected.
+- the screen is an **LG webOS panel** and a video is playing, and the frame is perfectly black (no
+  variation at all). LG plays video on a hardware plane, and a capture of it comes back as opaque
+  black rather than empty, so it looks like a real black picture. The web player now recognises
+  this on LG panels (inside the webOS app, or LG's signage browser, whose user agent says
+  `NetCast` and `Colt`) and sends its "cannot be captured" card instead; the server also excuses
+  the black frame from LG screens (reported engine `Web/Colt/...` or `Web/WebAppManager`) for
+  players older than that. An image that shows black on an LG panel is still blank, and so is a
+  dim but not perfectly flat frame. The cost: a video that really plays as solid black on an LG
+  panel is not reported.
 
 **Frozen** is not reported for:
 - a playlist with a single still item (an image or a widget is meant not to move);

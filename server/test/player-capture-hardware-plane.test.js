@@ -44,8 +44,8 @@ function extract(name) {
  * Build videoFrameIsCapturable with a fake document.
  * `alpha` is what getImageData reports for every pixel; `throws` selects a failure mode.
  */
-function build({ alpha = 255, drawThrows = false, getImageDataThrows = false, noCtx = false } = {}) {
-  const src = extract('videoFrameIsCapturable');
+function build({ alpha = 255, rgb = 0, host, ua = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0 Safari/537.36', drawThrows = false, getImageDataThrows = false, noCtx = false } = {}) {
+  const src = extract('onLgWebos') + '\n' + extract('videoFrameIsCapturable');
   const calls = { draws: 0, sizes: [] };
   const scope = {
     document: {
@@ -62,7 +62,7 @@ function build({ alpha = 255, drawThrows = false, getImageDataThrows = false, no
             }
             const data = new Uint8ClampedArray(w * h * 4);
             for (let i = 0; i < data.length; i += 4) {
-              data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; data[i + 3] = alpha;
+              data[i] = rgb; data[i + 1] = rgb; data[i + 2] = rgb; data[i + 3] = alpha;
             }
             return { data };
           },
@@ -70,6 +70,9 @@ function build({ alpha = 255, drawThrows = false, getImageDataThrows = false, no
       }),
     },
     Uint8ClampedArray,
+    // The webOS shell's bridge object (`HOST.platform === 'webos'`); undefined = a plain browser.
+    HOST: host,
+    navigator: { userAgent: ua },
   };
   const fn = new Function(...Object.keys(scope), `${src} return videoFrameIsCapturable;`)(...Object.values(scope));
   return { fn, calls };
@@ -89,6 +92,38 @@ test('a genuinely BLACK frame still counts as captured — colour is not the tes
   // exactly the moment a video dips to black.
   const { fn } = build({ alpha: 255 });
   assert.equal(fn(fakeVideo), true);
+});
+
+// NCH's LG webOS 6 panels (Chrome 79), 2026-12: drawImage(video) returns OPAQUE black while the
+// panel plays normally, so the alpha test above passes and a black picture went out as the
+// screenshot. Screen verification then reported those screens Blank for days.
+test('inside the webOS shell, an opaque PERFECTLY black probe is not captured (hardware plane)', () => {
+  const webos = { platform: 'webos' };
+  assert.equal(build({ alpha: 255, rgb: 0, host: webos }).fn(fakeVideo), false, 'black from webOS = could not see it');
+  assert.equal(build({ alpha: 255, rgb: 2, host: webos }).fn(fakeVideo), false, 'JPEG-ish near-zero still the signature');
+  // Real content on webOS is captured as before.
+  assert.equal(build({ alpha: 255, rgb: 40, host: webos }).fn(fakeVideo), true, 'a dark but real frame is captured');
+  assert.equal(build({ alpha: 0, host: webos }).fn(fakeVideo), false, 'transparent is still not captured');
+  // Nowhere else: a browser's (or another shell's) fade-to-black is a real frame.
+  assert.equal(build({ alpha: 255, rgb: 0 }).fn(fakeVideo), true, 'plain browser');
+  assert.equal(build({ alpha: 255, rgb: 0, host: { platform: 'vega' } }).fn(fakeVideo), true, 'another shell');
+  assert.equal(build({ alpha: 255, rgb: 0, host: null }).fn(fakeVideo), true, 'no bridge');
+});
+
+test('an LG panel is recognised WITHOUT the webOS app: NCH load /player/legacy in LG\'s signage browser', () => {
+  // The user agents prod saw from NCH's panels (no "webOS" in them), and the webOS app's engine.
+  const colt79 = 'Mozilla/5.0 (Linux; NetCast; U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.79 Safari/537.36 SmartTV/10.0 Colt/2.0';
+  const colt124 = 'Mozilla/5.0 (Linux; NetCast; U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.207 Safari/537.36 SmartTV/10.0 Colt/2.0';
+  const wam = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.79 Safari/537.36 WebAppManager';
+  for (const ua of [colt79, colt124, wam]) {
+    assert.equal(build({ alpha: 255, rgb: 0, ua }).fn(fakeVideo), false, ua);
+    assert.equal(build({ alpha: 255, rgb: 90, ua }).fn(fakeVideo), true, 'real pixels still captured: ' + ua);
+  }
+  // Samsung, BrightSign and a desktop are not LG: their black stays a black frame.
+  for (const ua of ['Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 Chrome/94.0 TV Safari/537.36',
+    'Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 Chrome/87.0 Safari/537.36 BrightSign/8.5']) {
+    assert.equal(build({ alpha: 255, rgb: 0, ua }).fn(fakeVideo), true, ua);
+  }
 });
 
 test('a partially opaque frame counts as captured', () => {
