@@ -245,7 +245,10 @@ async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}
 
       // #790: for live field patch, the scalar new values of the changed keys (null on a first fill,
       // so those widgets just reload). See scalarFieldDeltas for the keying and what it leaves out.
-      const deltaFields = row.cached_data ? scalarFieldDeltas(row.slug, keysChanged, resolvedData) : null;
+      // The COMPLETE change list, not keysChanged: a table source changes five or six keys per column
+      // (the value, sum/avg/min/max, rows_text), so two or three moving numbers passed the 10-key cap
+      // and every such change skipped the patch and reloaded the slide.
+      const deltaFields = row.cached_data ? scalarFieldDeltas(row.slug, allKeysChanged, resolvedData) : null;
       // Only the widgets that SHOW a changed field (#790). A first fill (no previous cache) moves them all.
       slidesUpdated = bumpDependentWidgets(row, doneSec, row.cached_data ? keysChanged : null, deltaFields, { allChanged: allKeysChanged }).length;
     } else {
@@ -370,6 +373,8 @@ function keepUpdatedStamp(data, prevJson) {
  * source can change hundreds of row keys at once and the toast only needs the first few.
  */
 const MAX_CHANGED_KEYS = 10;
+/** #790: the most changed fields one live patch carries; a bigger change reloads the slide instead. */
+const MAX_PATCH_FIELDS = 64;
 function changedKeys(prevJson, next, limit = MAX_CHANGED_KEYS) {
   let prev = {};
   try { prev = prevJson ? JSON.parse(prevJson) : {}; } catch (_) { prev = {}; }
@@ -527,8 +532,11 @@ function scalarFieldDeltas(slug, keys, data) {
    * changed key out (an array/object, a key that became null or was removed, or a list cut short at
    * MAX_CHANGED_KEYS) therefore left that part of the slide stale until a cold reload. Any change we
    * cannot patch means no patch at all — the widgets take the normal rev reload.
+   *
+   * So `keys` must be the COMPLETE list of changed keys (syncDataSource passes allKeysChanged), never
+   * the capped one. MAX_PATCH_FIELDS only bounds the message; more than that is a reload.
    */
-  if (!keys || keys.length >= MAX_CHANGED_KEYS) return null;
+  if (!keys || !keys.length || keys.length > MAX_PATCH_FIELDS) return null;
   for (const k of keys) {
     const v = data ? data[k] : undefined;
     if (v === null || v === undefined || typeof v === 'object') return null;
@@ -560,8 +568,23 @@ function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, {
 
     const widgetIds = dependentWidgets.map(w => w.id);
     const placeholders = widgetIds.map(() => '?').join(',');
+    /*
+     * #790 follow-up: each widget's updated_at before AND after the bump, for the live field patch.
+     * A player's widget_rev is not updated_at: the payload adds the render epoch and media/location
+     * salts (ws/deviceSocket.js), so the player cannot use the new updated_at as its rev. It shifts
+     * the rev it already holds by (after - before), which a data-only change leaves exact. Read per
+     * widget because strictlyAfter can give each widget a different new value.
+     */
+    const revsOf = () => new Map(db.prepare(`SELECT id, updated_at FROM widgets WHERE id IN (${placeholders})`).all(...widgetIds).map(r => [r.id, r.updated_at]));
+    const revsBefore = revsOf();
     if (strictlyAfter) db.prepare(`UPDATE widgets SET updated_at = MAX(?, updated_at + 1) WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
     else db.prepare(`UPDATE widgets SET updated_at = ? WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
+    const revsAfter = revsOf();
+    const revs = {};
+    for (const id of widgetIds) {
+      const from = Number(revsBefore.get(id)), to = Number(revsAfter.get(id));
+      if (Number.isFinite(from) && Number.isFinite(to)) revs[id] = [from, to];
+    }
 
     // Push the revision change to all displays currently playing any of these widgets
     const io = ioInstance;
@@ -592,7 +615,8 @@ function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, {
         if (liveFieldPatch) {
           try {
             const r = deviceNs.adapter.rooms.get(devId);
-            if (r && r.size > 0) deviceNs.to(devId).emit('device:field-patch', { rev: nowSec, widgetIds, fields: deltaFields });
+            // `rev` stays for players that predate `revs`: they behave exactly as before.
+            if (r && r.size > 0) deviceNs.to(devId).emit('device:field-patch', { rev: nowSec, revs, widgetIds, fields: deltaFields });
           } catch (_) { /* best effort; the playlist-update below is the reliable fallback */ }
         }
         commandQueue.queueOrEmitPlaylistUpdate(deviceNs, devId, buildPlaylistPayload);

@@ -4978,6 +4978,25 @@
       });
 
       /*
+       * #790 follow-up: the widget_rev a patched item should carry. A playlist item's widget_rev is NOT
+       * the widget's updated_at: the server adds the render epoch and media/location salts
+       * (ws/deviceSocket.js). Setting it to the pushed updated_at therefore never matched the
+       * playlist-update that follows, which re-rendered the slide after every patch: a buffered swap
+       * on a plain screen, a black flash on a wall panel (walls do not buffer). The server now sends
+       * each widget's updated_at before and after the bump (`revs`); a data-only change leaves the
+       * salts alone, so shifting the rev we hold by that difference lands exactly on the next rev.
+       * A server without `revs` gets the old behaviour.
+       */
+      function patchedRev(item, data) {
+        const pair = data && data.revs && item ? data.revs[item.widget_id] : null;
+        const held = Number(item && item.widget_rev);
+        if (Array.isArray(pair) && pair.length === 2 && Number.isFinite(Number(pair[0])) && Number.isFinite(Number(pair[1])) && Number.isFinite(held)) {
+          return held + (Number(pair[1]) - Number(pair[0]));
+        }
+        return data && data.rev != null ? data.rev : (item ? item.widget_rev : undefined);
+      }
+
+      /*
        * #790 live field patch. A data source changed a few scalar fields; the server sends the new
        * values so a slide already on screen can update that field in place instead of reloading.
        * We ALSO adopt the new widget_rev on every matching playlist item, so the playlist-update
@@ -4994,7 +5013,7 @@
           for (let i = 0; i < playlist.length; i++) {
             const it = playlist[i];
             if (it && it.widget_id && ids.has(it.widget_id)) {
-              if (data.rev != null) it.widget_rev = data.rev;   // adopt the new rev; the reload is now a no-op
+              it.widget_rev = patchedRev(it, data);   // adopt the new rev; the reload is now a no-op
               if (i === currentIndex) currentOnScreen = true;
             }
           }
