@@ -48,6 +48,31 @@ before(() => {
 
 after(() => svc.stopDataSourcesPoller());
 
+test('a table change that moves many derived keys is still patched (the complete change list, not the 10-key cap)', async () => {
+  const cfg = (row) => JSON.stringify({ columns: ['uptime', 'orders', 'latency', 'tickets'], rows: [row] });
+  db.prepare("INSERT INTO data_sources (id, workspace_id, slug, name, type, config) VALUES ('ds-noc', 'ws-revs', 'noc', 'N', 'table', ?)")
+    .run(cfg(['99.98%', '1,284', '184 ms', '7']));
+  await svc.syncDataSource('ds-noc', true);                        // first fill: no patch, just the reload
+  db.prepare("UPDATE data_sources SET config = ? WHERE id = 'ds-noc'").run(cfg(['99.97%', '1,203', '204 ms', '9']));
+  emitted.length = 0;
+  const out = await svc.syncDataSource('ds-noc', true);
+  assert.ok(out.changed);
+  const patch = emitted.find((e) => e.event === 'device:field-patch');
+  assert.ok(patch, 'three moving numbers (well over 10 changed keys with sum/avg/min/max) still get a live patch');
+  for (const [k, v] of Object.entries({ 'noc.row1_uptime': '99.97%', 'noc.row1_orders': '1,203', 'noc.row1_latency': '204 ms', 'noc.row1_tickets': '9' })) {
+    assert.equal(patch.payload.fields[k], v, k);
+  }
+  assert.ok(Object.keys(patch.payload.fields).length > 10, 'the whole change, derived keys included');
+});
+
+test('scalarFieldDeltas: a complete list beyond the old 10-key cap patches; past MAX_PATCH_FIELDS it reloads', () => {
+  const keys = Array.from({ length: 12 }, (_, i) => 'k' + i);
+  const data = Object.fromEntries(keys.map((k, i) => [k, i]));
+  assert.equal(Object.keys(svc.scalarFieldDeltas('s', keys, data)).length, 12);
+  const many = Array.from({ length: 65 }, (_, i) => 'k' + i);
+  assert.equal(svc.scalarFieldDeltas('s', many, Object.fromEntries(many.map((k) => [k, 1]))), null);
+});
+
 test('the patch carries each widget\'s updated_at before and after the bump', () => {
   emitted.length = 0;
   const now = 1797480000;

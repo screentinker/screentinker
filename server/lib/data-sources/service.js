@@ -245,7 +245,10 @@ async function syncDataSourceRow(row, force, { imagesInBackground = false } = {}
 
       // #790: for live field patch, the scalar new values of the changed keys (null on a first fill,
       // so those widgets just reload). See scalarFieldDeltas for the keying and what it leaves out.
-      const deltaFields = row.cached_data ? scalarFieldDeltas(row.slug, keysChanged, resolvedData) : null;
+      // The COMPLETE change list, not keysChanged: a table source changes five or six keys per column
+      // (the value, sum/avg/min/max, rows_text), so two or three moving numbers passed the 10-key cap
+      // and every such change skipped the patch and reloaded the slide.
+      const deltaFields = row.cached_data ? scalarFieldDeltas(row.slug, allKeysChanged, resolvedData) : null;
       // Only the widgets that SHOW a changed field (#790). A first fill (no previous cache) moves them all.
       slidesUpdated = bumpDependentWidgets(row, doneSec, row.cached_data ? keysChanged : null, deltaFields, { allChanged: allKeysChanged }).length;
     } else {
@@ -370,6 +373,8 @@ function keepUpdatedStamp(data, prevJson) {
  * source can change hundreds of row keys at once and the toast only needs the first few.
  */
 const MAX_CHANGED_KEYS = 10;
+/** #790: the most changed fields one live patch carries; a bigger change reloads the slide instead. */
+const MAX_PATCH_FIELDS = 64;
 function changedKeys(prevJson, next, limit = MAX_CHANGED_KEYS) {
   let prev = {};
   try { prev = prevJson ? JSON.parse(prevJson) : {}; } catch (_) { prev = {}; }
@@ -527,8 +532,11 @@ function scalarFieldDeltas(slug, keys, data) {
    * changed key out (an array/object, a key that became null or was removed, or a list cut short at
    * MAX_CHANGED_KEYS) therefore left that part of the slide stale until a cold reload. Any change we
    * cannot patch means no patch at all — the widgets take the normal rev reload.
+   *
+   * So `keys` must be the COMPLETE list of changed keys (syncDataSource passes allKeysChanged), never
+   * the capped one. MAX_PATCH_FIELDS only bounds the message; more than that is a reload.
    */
-  if (!keys || keys.length >= MAX_CHANGED_KEYS) return null;
+  if (!keys || !keys.length || keys.length > MAX_PATCH_FIELDS) return null;
   for (const k of keys) {
     const v = data ? data[k] : undefined;
     if (v === null || v === undefined || typeof v === 'object') return null;
