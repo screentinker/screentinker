@@ -9209,12 +9209,31 @@
         return false;
       }
       if (!v || v.readyState < 2 || !v.videoWidth) return true;   // undecided — don't cache a guess
-      _videoCompositingOk = videoFrameIsCapturable(v);
-      if (!_videoCompositingOk) {
-        console.log('[transition] video frames are not readable on this platform (hardware plane) — ' +
-                    'transitions involving video will hard-cut; image-to-image still wipes');
-      }
-      return _videoCompositingOk;
+      if (videoFrameIsCapturable(v)) { _videoCompositingOk = true; return true; }
+      /*
+       * A MISS is only evidence about the PLATFORM when this video is on the page and has played.
+       * The incoming clip of a change warm-plays DETACHED, and onFirstFrame also runs from a 150 ms
+       * fallback timer, so on a busy device it probes a clip that has not presented a frame yet: the
+       * probe reads transparent exactly as a hardware plane does. Caching that latched video
+       * transitions off for the whole session (CI, 2026-12-16: every video change hard-cut on a
+       * loaded runner, web-player-video-transition-e2e; the same can happen on a slow screen at
+       * boot). So an unproven miss hard-cuts THIS change and is asked again next time; a real
+       * hardware plane (BrightSign hwz, Tizen AVPlay) misses on the mounted, playing video too, and
+       * is cached from that.
+       */
+      if (!videoOnPageAndPlayed(v)) return false;
+      _videoCompositingOk = false;
+      console.log('[transition] video frames are not readable on this platform (hardware plane); ' +
+                  'transitions involving video will hard-cut; image-to-image still wipes');
+      return false;
+    }
+    // In the document and past its first frame. Chrome 53 (the legacy player on webOS 4) has no
+    // isConnected, so it falls back to contains().
+    function videoOnPageAndPlayed(v) {
+      try {
+        const attached = typeof v.isConnected === 'boolean' ? v.isConnected : document.documentElement.contains(v);
+        return !!attached && (v.currentTime || 0) > 0;
+      } catch (e) { return false; }
     }
 
     function currentTexturableFrame() {
@@ -9350,17 +9369,23 @@
     // its first frame for the whole duration and only then starting (which read as "the player
     // pauses between videos"). A frame that takes too long to copy (a weak GPU) pauses the clip
     // where it is and the wipe goes on from that frame, which is the old behaviour from there on.
+    // Why a transition that was configured did not run. One line per change, only when a wipe was
+    // wanted, so the screen's log (and a failing e2e test) says WHICH guard cut it: these guards
+    // fail silently by design, and "every change hard-cut" has several causes that look identical.
+    function txHardCutReason(reason) {
+      try { console.log('[transition] hard cut: ' + reason); } catch (e) {}
+    }
     function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut, live) {
       const effect = t.effects[Math.floor(Math.random() * t.effects.length)]; // several effects -> pick one for variety
       const src = effect && shaderSource(effect.shader);
-      if (!src) { hardCut(); return; }
-      if (document.hidden) { hardCut(); return; }        // rAF frozen when hidden -> hard cut
+      if (!src) { txHardCutReason('no shader source'); hardCut(); return; }
+      if (document.hidden) { txHardCutReason('page hidden'); hardCut(); return; }        // rAF frozen when hidden -> hard cut
       const gl = getGlTransition();
-      if (!gl) { hardCut(); return; }
+      if (!gl) { txHardCutReason('no WebGL renderer'); hardCut(); return; }
       const canvas = gl.canvas, renderer = gl.renderer;
       const container = document.getElementById('playerContainer');
       const geo = stageGeometry();
-      if (!geo) { hardCut(); return; }                  // no stage box to draw in -> hard cut
+      if (!geo) { txHardCutReason('no stage geometry'); hardCut(); return; }                  // no stage box to draw in -> hard cut
       const w = geo.w, h = geo.h;
       const cap = vegaWipeSize(w, h);
       const backdrop = (typeof wipeBackdrop === 'function') ? wipeBackdrop() : null;
@@ -9414,7 +9439,7 @@
         renderer.setTo(toCanvas);
         renderer.setShader(src);                        // throws on a bad shader
         renderer.render(0, effect.params);
-      } catch (e) { canvas.style.display = 'none'; hardCut(); return; }
+      } catch (e) { canvas.style.display = 'none'; txHardCutReason('wipe setup threw: ' + (e && e.message)); hardCut(); return; }
       finally {
         releaseWipeBitmap(fromTex);
         releaseWipeBitmap(toCanvas);
@@ -9823,7 +9848,9 @@
         // video is precisely the playing element it needs, so a hardware plane settles the verdict
         // one boundary earlier than the outgoing frame could. The hold below runs regardless.
         let to = null;
-        if (wantsWipe && video.readyState >= 2 && video.videoWidth > 0 && isMediaReadable(video)
+        // Only with a `from`: with nothing to wipe from (the first video after boot) there is no
+        // wipe, and probing here would only judge a clip that may not have painted yet.
+        if (wantsWipe && from && video.readyState >= 2 && video.videoWidth > 0 && isMediaReadable(video)
             && videoCompositingAvailable(video)) {
           try {
             const g = stageGeometry();
@@ -9843,6 +9870,7 @@
             mountVideo, mountVideo,                      // mount AND hardCut both mount+resume the real video
             keepPlaying ? video : null);
         } else {
+          if (wantsWipe) txHardCutReason(!from ? 'no outgoing frame' : 'incoming clip not texturable');
           mountVideo();                                  // no transition / un-texturable / no runtime -> hard cut
         }
       };

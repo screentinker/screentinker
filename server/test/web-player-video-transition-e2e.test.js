@@ -170,6 +170,16 @@ async function record({ transition, preload }) {
     await cdp.send('Page.startScreencast', { format: 'png', maxWidth: 640, maxHeight: 360, everyNthFrame: 1 });
     await sleep(15000);
     await cdp.send('Page.stopScreencast');
+    // When a run hard-cuts every change, these say WHICH guard did it (CI, 2026-12-16: two runs
+    // hard-cut all three changes and the failure said only "letterbox []").
+    page.state = await page.evaluate(() => {
+      let webgl = false;
+      try { webgl = !!document.createElement('canvas').getContext('webgl'); } catch (e) { /* */ }
+      return {
+        compositing: typeof _videoCompositingOk === 'undefined' ? 'n/a' : _videoCompositingOk,
+        hidden: document.hidden, webgl,
+      };
+    }).catch((e) => ({ error: e.message }));
     return { rows: analyse(frames), page };
   } finally { await ctx.close(); }
 }
@@ -181,15 +191,17 @@ describe('web player: video to video changes (#1240)', { skip: SKIP_ALL }, () =>
     const cs = changes(rows);
     const c = best(cs);
     t.diagnostic(`plain change ${ref} ms; with the wipe: ${cs.map((x) => x.stillMs).join(', ')} ms (${rows.length} frames)`);
+    const why = `player ${JSON.stringify(page.state)}; ${page.logs.filter((l) => /\[transition\]/.test(l)).slice(-8).join(' | ') || 'no [transition] lines'}`;
+    t.diagnostic(why);
     assert.ok(cs.length, `a red -> blue change was recorded (${rows.length} frames)`);
     assert.ok(c, 'the blue clip was seen moving');
     // The wipe lasts 1.5 s. A clip held on its first frame through it stands still for all of that,
     // plus what a plain change takes. Unloaded, a change through the wipe is well under 900 ms; a
     // loaded machine may add what it adds to the plain change, up to 1300 ms, short of the wipe.
     const bound = Math.min(1300, Math.max(900, (ref || 0) + 600));
-    assert.ok(c.stillMs < bound, `the next clip moves during the wipe, still for ${c.stillMs} ms (bound ${bound} ms)`);
+    assert.ok(c.stillMs < bound, `the next clip moves during the wipe, still for ${c.stillMs} ms (bound ${bound} ms); ${why}`);
     for (const x of cs) {
-      assert.deepEqual(x.letterbox, ['bg'], `the letterbox is the background colour throughout (${x.letterbox})`);
+      assert.deepEqual(x.letterbox, ['bg'], `the letterbox is the background colour throughout (${x.letterbox}); ${why}`);
       assert.ok(!x.centre.includes('black'), `no black frame in the picture (${x.centre})`);
     }
     assert.deepEqual(page.errors, [], 'the player never threw');

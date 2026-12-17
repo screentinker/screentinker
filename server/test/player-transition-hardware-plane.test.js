@@ -148,7 +148,7 @@ test('#BS-guard: the hold is not gated on the plane probe or a transition', () =
 // Function parameters cannot see reassignment.
 
 function harnessBuffered({ transition = null, planeOk = true, rvfc = true, interacted = true, pendingSwap = false } = {}) {
-  const calls = { teardown: 0, order: [], appended: [], mutedAtMount: null, skips: [], wipes: [] };
+  const calls = { teardown: 0, order: [], appended: [], mutedAtMount: null, skips: [], wipes: [], cutReasons: [] };
   const timers = new Map();
   let seq = 0;
   const SEQ = { v: 7 };
@@ -186,6 +186,7 @@ function harnessBuffered({ transition = null, planeOk = true, rvfc = true, inter
     stageGeometry: () => ({ w: 1920, h: 1080 }),
     fitToCanvas: () => 'TO',
     videoCompositingAvailable: () => planeOk,
+    txHardCutReason: (r) => calls.cutReasons.push(r),
     transitionRuntimeReady: () => true,
     runGlWipe: (from, to, t, ms, onStart, mount) => { calls.wipes.push([from, to]); video.__mount = mount; },
     teardownCurrentMedia: () => { calls.teardown++; SEQ.v++; },  // the real one invalidates in-flight warm-ups
@@ -308,6 +309,7 @@ test('plane: no wipe from a transparent texture, but the hold still runs', async
   assert.deepEqual(h.calls.wipes, [], 'no wipe fades in from nothing');
   assert.equal(h.calls.teardown, 1, 'plain hard-cut hold, on the first frame');
   assert.deepEqual(h.calls.appended, [h.video]);
+  assert.deepEqual(h.calls.cutReasons, ['incoming clip not texturable'], 'the log says why the transition did not run');
 });
 
 test('wipe: a texturable platform still wipes from the outgoing into the incoming frame', async () => {
@@ -327,6 +329,68 @@ test('#BS-guard: undetermined is treated as available, so a fresh player is not 
   const fn = extract('videoCompositingAvailable');
   assert.match(fn, /return true/, 'an undecided probe must not latch off');
   assert.match(fn, /_videoCompositingOk !== null/, 'the platform answer must be cached once known');
+});
+
+/*
+ * CI, 2026-12-16 (web-player-video-transition-e2e failed on a loaded runner, then on main): the
+ * incoming clip of a change warm-plays DETACHED and onFirstFrame can run from its 150 ms fallback
+ * timer before the clip has presented a frame. Probing that clip reads transparent, exactly like a
+ * hardware plane, and caching it latched every later video transition into a hard cut for the
+ * whole session. Real slow screens hit the same race at boot.
+ *
+ * Runs the real videoCompositingAvailable with the real videoFrameIsCapturable over a fake canvas.
+ */
+function compositingHarness() {
+  const scope = { probeAlpha: 0 };
+  const src = extract('videoOnPageAndPlayed') + '\n' + extract('onLgWebos') + '\n'
+    + extract('videoFrameIsCapturable') + '\n' + extract('videoCompositingAvailable');
+  const make = new Function('document', 'navigator', 'scope', `
+    let _videoCompositingOk = null;
+    const HOST = null;
+    ${src}
+    return { available: videoCompositingAvailable, cached: () => _videoCompositingOk };
+  `);
+  const document = {
+    createElement: () => fakeCanvas(255),
+    documentElement: { contains: () => false },
+  };
+  // fakeCanvas paints `alpha` everywhere; swap it per call through the scope object.
+  document.createElement = () => fakeCanvas(scope.probeAlpha);
+  const api = make(document, { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/131.0' }, scope);
+  return { scope, ...api };
+}
+const clip = (over) => ({ readyState: 4, videoWidth: 1920, currentTime: 0, isConnected: false, ...over });
+
+test('a detached clip that has not presented a frame does NOT latch video transitions off', () => {
+  const h = compositingHarness();
+  h.scope.probeAlpha = 0;                                   // nothing painted yet: reads transparent
+  assert.equal(h.available(clip()), false, 'this change hard-cuts (no texture to wipe into)');
+  assert.equal(h.cached(), null, 'but nothing is learned about the platform from it');
+  // The next change: the outgoing clip is on screen and playing, and its pixels are readable.
+  h.scope.probeAlpha = 255;
+  assert.equal(h.available(clip({ isConnected: true, currentTime: 3.2 })), true);
+  assert.equal(h.cached(), true, 'a success is cached');
+  h.scope.probeAlpha = 0;                                   // a later unpainted warm-up is moot now
+  assert.equal(h.available(clip()), true, 'the platform answer stands');
+});
+
+test('a real hardware plane still latches: the mounted, playing video reads transparent too', () => {
+  const h = compositingHarness();
+  h.scope.probeAlpha = 0;
+  assert.equal(h.available(clip({ isConnected: true, currentTime: 1.5 })), false);
+  assert.equal(h.cached(), false, 'BrightSign hwz / Tizen AVPlay: cached, so later changes do not re-probe');
+  // Chrome 53 (legacy player on webOS 4) has no isConnected: contains() decides.
+  const h2 = compositingHarness();
+  h2.scope.probeAlpha = 0;
+  const v = clip({ currentTime: 2 }); delete v.isConnected;
+  assert.equal(h2.available(v), false);
+  assert.equal(h2.cached(), null, 'contains() says detached here, so not cached');
+});
+
+test('the first video after boot is not probed for a wipe it will not run (no from-frame)', () => {
+  const src = PLAYER.slice(PLAYER.indexOf('const onFirstFrame = () => {'), PLAYER.indexOf('const armFrame = () => {'));
+  assert.match(src, /if \(wantsWipe && from && video\.readyState >= 2/,
+    'the incoming clip is only probed when there is an outgoing frame to wipe from');
 });
 
 // Emulator pass (3.3.0): a playlist change while a widget iframe was still loading. The widget's late

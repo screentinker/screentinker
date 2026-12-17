@@ -7834,11 +7834,22 @@ function videoCompositingAvailable(v) {
     return false;
   }
   if (!v || v.readyState < 2 || !v.videoWidth) return true;
-  _videoCompositingOk = videoFrameIsCapturable(v);
-  if (!_videoCompositingOk) {
-    console.log("[transition] video frames are not readable on this platform (hardware plane) \u2014 transitions involving video will hard-cut; image-to-image still wipes");
+  if (videoFrameIsCapturable(v)) {
+    _videoCompositingOk = true;
+    return true;
   }
-  return _videoCompositingOk;
+  if (!videoOnPageAndPlayed(v)) return false;
+  _videoCompositingOk = false;
+  console.log("[transition] video frames are not readable on this platform (hardware plane); transitions involving video will hard-cut; image-to-image still wipes");
+  return false;
+}
+function videoOnPageAndPlayed(v) {
+  try {
+    const attached = typeof v.isConnected === "boolean" ? v.isConnected : document.documentElement.contains(v);
+    return !!attached && (v.currentTime || 0) > 0;
+  } catch (e) {
+    return false;
+  }
 }
 function currentTexturableFrame() {
   const c = document.getElementById("playerContainer");
@@ -7942,19 +7953,28 @@ function getGlTransition() {
     return null;
   }
 }
+function txHardCutReason(reason) {
+  try {
+    console.log("[transition] hard cut: " + reason);
+  } catch (e) {
+  }
+}
 function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut, live) {
   const effect = t.effects[Math.floor(Math.random() * t.effects.length)];
   const src = effect && shaderSource(effect.shader);
   if (!src) {
+    txHardCutReason("no shader source");
     hardCut();
     return;
   }
   if (document.hidden) {
+    txHardCutReason("page hidden");
     hardCut();
     return;
   }
   const gl = getGlTransition();
   if (!gl) {
+    txHardCutReason("no WebGL renderer");
     hardCut();
     return;
   }
@@ -7962,6 +7982,7 @@ function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut, live) 
   const container = document.getElementById("playerContainer");
   const geo = stageGeometry();
   if (!geo) {
+    txHardCutReason("no stage geometry");
     hardCut();
     return;
   }
@@ -8029,6 +8050,7 @@ function runGlWipe(fromFrame, toTex, t, dwellMs, onStart, mount, hardCut, live) 
     renderer.render(0, effect.params);
   } catch (e) {
     canvas.style.display = "none";
+    txHardCutReason("wipe setup threw: " + (e && e.message));
     hardCut();
     return;
   } finally {
@@ -8408,7 +8430,7 @@ function renderVideoBuffered(item) {
       return;
     }
     let to = null;
-    if (wantsWipe && video.readyState >= 2 && video.videoWidth > 0 && isMediaReadable(video) && videoCompositingAvailable(video)) {
+    if (wantsWipe && from && video.readyState >= 2 && video.videoWidth > 0 && isMediaReadable(video) && videoCompositingAvailable(video)) {
       try {
         const g = stageGeometry();
         to = g ? fitToCanvas(video, g.w, g.h) : null;
@@ -8440,6 +8462,7 @@ function renderVideoBuffered(item) {
         keepPlaying ? video : null
       );
     } else {
+      if (wantsWipe) txHardCutReason(!from ? "no outgoing frame" : "incoming clip not texturable");
       mountVideo();
     }
   };
