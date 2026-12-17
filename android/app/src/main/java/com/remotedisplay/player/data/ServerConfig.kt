@@ -301,8 +301,9 @@ class ServerConfig(private val context: Context) {
 
     /*
      * #299: plays recorded while the socket was down, as the JSON OfflinePlayQueue serialises.
-     * Kept in the same prefs as everything else so it survives a reboot — an outage that spans one
-     * is precisely when the backlog matters most.
+     * ⚠️ LEGACY (#1252): read once to migrate an older build's backlog into the service's own file
+     * (offline-plays.json), then cleared. A week-long backlog must not live in SharedPreferences,
+     * which rewrites and holds the whole file for every change.
      */
     var offlinePlayQueue: String
         get() = prefs.getString("offline_play_queue", "") ?: ""

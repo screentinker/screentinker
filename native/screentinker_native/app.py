@@ -36,7 +36,7 @@ from .logic import screen_share
 from .logic import identify
 from .logic import display_name
 from .logic.kiosk import SessionQueue
-from .logic.offline_play_queue import OfflinePlayQueue, make_play, new_id
+from .logic.offline_play_queue import OfflinePlayQueue, make_play
 from .net import device_http, onvif_relay
 from .net.link import DeviceLink
 from .net.triggers import TriggerManager
@@ -568,7 +568,7 @@ class App:
         else:
             o, self._offline_open = self._offline_open, None
             if o and o[0] == cid:
-                self.play_queue.add(make_play(new_id(), o[2], content_id=cid or None, content_name=o[1],
+                self.play_queue.add(make_play(self.play_queue.new_id(), o[2], content_id=cid or None, content_name=o[1],
                                               ended_at=now, completed=bool(completed)))
                 self.play_queue.save()
 
@@ -1601,6 +1601,11 @@ class App:
         threading.Thread(target=self._net_main, name="net", daemon=True).start()
         rc = self.qt.exec()
         self.audience.shutdown()      # faces still in view leave now; the partial minute is queued
+        # #1252: a large offline backlog is written at most once a minute; write what is pending now.
+        try:
+            self.play_queue.save(force=True)
+        except Exception:
+            pass
         # A backend whose supervisor only tells "clean" from "not" (macOS launchd) turns a clean quit
         # nobody chose from the menu into one that brings the player back while the kiosk is locked.
         final = getattr(ops, "final_exit_code", None)

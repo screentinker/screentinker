@@ -31,16 +31,42 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  /** ~11 hours of 20-second items: past a typical outage, still small on disk. */
-  var MAX_ENTRIES = 2000;
-  /** One flush sends at most this many; the server bounds its own side independently. */
-  var BATCH = 200;
+  /*
+   * About a WEEK of plays (#1252): 7 days of 12-second items, ~9 days of 16-second ads. 2,000 was
+   * ~9 hours, and screens on unreliable links (multi-day outages) lost all but the last evening.
+   * Room on disk is what makes this safe: the compact v2 format below is ~25 chars a play, so a
+   * full queue is ~1.3M chars, inside even a 5 MB localStorage quota (UTF-16) with room to spare.
+   * The server keeps backfill for 30 days (lib/play-backfill.js BACKFILL_MAX_AGE_SEC).
+   */
+  var MAX_ENTRIES = 50000;
+  /** One flush sends at most this many: the server's MAX_BACKFILL_BATCH, so a week drains in ~7 min. */
+  var BATCH = 500;
+  /*
+   * Write throttle. Up to PERSIST_EAGER_MAX plays every add is written at once (the old behaviour,
+   * where a short outage loses nothing to a power cut); past it, at most once per PERSIST_MIN_MS,
+   * so a week-long backlog is not rewritten (~1 MB) on every 16-second ad. Callers force a final
+   * write on shutdown.
+   */
+  var PERSIST_EAGER_MAX = 2000;
+  var PERSIST_MIN_MS = 60000;
 
   function OfflinePlayQueue(maxEntries) {
     this.maxEntries = maxEntries || MAX_ENTRIES;
     this.entries = [];
     this.dropped = 0;
+    // Ids for this session: one random prefix + a counter, so storage holds the prefix ONCE and a
+    // few chars per play. A new prefix per instance (per boot) means a restored-but-stale counter
+    // can never re-issue an id the server already has (the unique index would drop the new play).
+    this.idPrefix = OfflinePlayQueue.newId().replace(/\./g, '');
+    this.idSeq = 0;
+    this.savedAt = 0;
+    this.saveTimer = null;
   }
+
+  /** A unique client_event_id: `<session prefix>.<counter>`. Prefer this to the static newId(). */
+  OfflinePlayQueue.prototype.newId = function () {
+    return this.idPrefix + '.' + (this.idSeq++).toString(36);
+  };
 
   OfflinePlayQueue.prototype.size = function () {
     return this.entries.length;
@@ -77,8 +103,57 @@
     this.entries = [];
   };
 
+  /*
+   * STORAGE FORMAT v2 (compact; the wire shape is unchanged). Mirrored by OfflinePlayQueue.kt and
+   * offline_play_queue.py:
+   *   {"v":2, "p":[id prefixes], "s":[strings], "r":[[pi, suffix, c, w, n, dt, d, k], ...]}
+   *   pi/suffix  id = p[pi] + "." + suffix; pi = -1 means suffix IS the whole id
+   *   c, w, n    content_id, widget_id, content_name as an index into s; -1 = null
+   *   dt         started_at minus the previous row's started_at (the first row: absolute)
+   *   d          ended_at - started_at; -1 = no end
+   *   k          completed 1/0
+   * restore() still reads the v1 plain array, so an upgrade keeps an existing backlog.
+   */
   OfflinePlayQueue.prototype.serialize = function () {
-    try { return JSON.stringify(this.entries); } catch (e) { return '[]'; }
+    try {
+      var prefixes = [], pIdx = {}, strings = [], sIdx = {}, rows = [], prev = 0;
+      var str = function (v) {
+        if (v === null || v === undefined || v === '') return -1;
+        v = String(v);
+        if (!Object.prototype.hasOwnProperty.call(sIdx, v)) { sIdx[v] = strings.length; strings.push(v); }
+        return sIdx[v];
+      };
+      for (var i = 0; i < this.entries.length; i++) {
+        var e = this.entries[i], id = String(e.client_event_id), dot = id.lastIndexOf('.'), pi = -1, suffix = id;
+        if (dot > 0 && dot < id.length - 1) {
+          var pre = id.slice(0, dot);
+          if (!Object.prototype.hasOwnProperty.call(pIdx, pre)) { pIdx[pre] = prefixes.length; prefixes.push(pre); }
+          pi = pIdx[pre]; suffix = id.slice(dot + 1);
+        }
+        var d = e.ended_at > 0 ? e.ended_at - e.started_at : -1;
+        rows.push([pi, suffix, str(e.content_id), str(e.widget_id), str(e.content_name), e.started_at - prev, d, e.completed ? 1 : 0]);
+        prev = e.started_at;
+      }
+      return JSON.stringify({ v: 2, p: prefixes, s: strings, r: rows });
+    } catch (err) { return '[]'; }
+  };
+
+  /*
+   * Write via `write(text)`, throttled as described at PERSIST_EAGER_MAX. force: write now (shutdown,
+   * pagehide). A write that throws is swallowed: storage is the expendable half, playback is not.
+   */
+  OfflinePlayQueue.prototype.save = function (write, force) {
+    var self = this, now = Date.now();
+    var due = force || this.entries.length <= PERSIST_EAGER_MAX || now - this.savedAt >= PERSIST_MIN_MS;
+    if (!due) {
+      if (!this.saveTimer && typeof setTimeout === 'function') {
+        this.saveTimer = setTimeout(function () { self.saveTimer = null; self.save(write, true); }, PERSIST_MIN_MS - (now - this.savedAt));
+      }
+      return false;
+    }
+    if (this.saveTimer) { try { clearTimeout(this.saveTimer); } catch (e) {} this.saveTimer = null; }
+    this.savedAt = now;
+    try { write(this.serialize()); return true; } catch (e) { return false; }
   };
 
   /*
@@ -91,6 +166,7 @@
     if (!text) return;
     try {
       var arr = JSON.parse(text);
+      if (arr && arr.v === 2) { this.restoreV2(arr); return; }
       if (!Array.isArray(arr)) return;
       for (var i = 0; i < arr.length; i++) {
         var e = arr[i];
@@ -102,6 +178,28 @@
       }
     } catch (err) {
       this.entries = [];
+    }
+  };
+
+  OfflinePlayQueue.prototype.restoreV2 = function (o) {
+    var p = Array.isArray(o.p) ? o.p : [], s = Array.isArray(o.s) ? o.s : [], r = Array.isArray(o.r) ? o.r : [];
+    var at = function (i) { return (typeof i === 'number' && i >= 0 && i < s.length) ? s[i] : null; };
+    var started = 0;
+    for (var i = 0; i < r.length; i++) {
+      var row = r[i];
+      if (!Array.isArray(row) || row.length < 8) continue;
+      if (typeof row[5] === 'number') started += row[5]; else continue;   // keep the chain even past a bad row
+      var id = (typeof row[0] === 'number' && row[0] >= 0 && row[0] < p.length) ? p[row[0]] + '.' + row[1] : (row[0] === -1 ? String(row[1]) : '');
+      if (!id || !(started > 0)) continue;
+      this.add({
+        client_event_id: id,
+        content_id: at(row[2]),
+        widget_id: at(row[3]),
+        content_name: at(row[4]) || 'Unknown',
+        started_at: started,
+        ended_at: (typeof row[6] === 'number' && row[6] >= 0) ? started + row[6] : null,
+        completed: row[7] === 1,
+      });
     }
   };
 
@@ -130,5 +228,7 @@
 
   OfflinePlayQueue.MAX_ENTRIES = MAX_ENTRIES;
   OfflinePlayQueue.BATCH = BATCH;
+  OfflinePlayQueue.PERSIST_EAGER_MAX = PERSIST_EAGER_MAX;
+  OfflinePlayQueue.PERSIST_MIN_MS = PERSIST_MIN_MS;
   return OfflinePlayQueue;
 });
