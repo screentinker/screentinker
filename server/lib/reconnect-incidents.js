@@ -46,6 +46,32 @@ function fmtGap(ms) {
 }
 
 /**
+ * Who closed the connection, from what the player saw (web and Tizen players send these since the
+ * reconnect-incidents change; older players send nothing and get no suffix):
+ *   disconnect_reason  socket.io's reason ('transport close', 'ping timeout', ...)
+ *   close_code         the WebSocket close code (1001 going away, 1006 cut with no close frame, ...)
+ *   close_reason       the close frame's text, if any
+ * Cloudflare restarting its WebSocket proxy sends 1001 "CloudFlare WebSocket proxy restarting"; that
+ * was 2 of 8 drops in a probe held through Cloudflare for 11 h on 2026-12-17, while the same probe
+ * straight to the origin dropped 0 times. Returns a short phrase, or '' when there is nothing to say.
+ * The text comes from the device, so it is cleaned and capped here and escaped where it is shown.
+ */
+function closeCause(r) {
+  const code = Number(r && r.close_code);
+  const validCode = Number.isInteger(code) && code >= 1000 && code <= 4999;
+  const text = typeof (r && r.close_reason) === 'string'
+    ? r.close_reason.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
+  const why = typeof (r && r.disconnect_reason) === 'string' ? r.disconnect_reason : '';
+  if (/cloudflare/i.test(text)) return `Cloudflare restarted its connection (${validCode ? code : 'no code'})`;
+  if (validCode && code === 1006) return 'connection cut with no close message (1006)';
+  if (validCode) return `closed with code ${code}` + (text ? ` "${text}"` : '');
+  if (why === 'ping timeout') return 'no heartbeat from the server (ping timeout)';
+  if (why === 'io server disconnect') return 'closed by the server';
+  if (why === 'transport error') return 'connection error';
+  return '';
+}
+
+/**
  * Remembers recent disconnects so a reconnect report can ask "did most of the fleet drop when I
  * did?". Bounded: only the last few minutes are kept.
  */
@@ -87,6 +113,8 @@ function decide(report, ctx = {}) {
   const nowMs = ctx.nowMs || Date.now();
   const gap = Number.isFinite(Number(r.offline_ms)) && r.offline_ms !== null && r.offline_ms !== '' ? Math.max(0, Number(r.offline_ms)) : null;
   const base = classifyConnectivity(r);
+  const cause = closeCause(r);
+  const withCause = (detail) => (cause ? `${detail} · ${cause}` : detail);
 
   if (r.cold_start === true) return { quiet: false, ...base };
 
@@ -96,13 +124,13 @@ function decide(report, ctx = {}) {
       || (ctx.burst && ctx.burst.wasBurst(startMs));
     if (ours) {
       return { quiet: true, type: 'reconnect', reason: 'server_maintenance',
-        detail: `ScreenTinker server restart or maintenance, back in ${fmtGap(gap)}` };
+        detail: withCause(`ScreenTinker server restart or maintenance, back in ${fmtGap(gap)}`) };
     }
     if (gap < BRIEF_MS) {
       return { quiet: true, type: 'reconnect', reason: 'brief_reconnect',
-        detail: `Connection dropped for ${fmtGap(gap)} and came back` + (r.link_lost === true ? ' · Wi-Fi/Ethernet link blipped' : '') };
+        detail: withCause(`Connection dropped for ${fmtGap(gap)} and came back` + (r.link_lost === true ? ' · Wi-Fi/Ethernet link blipped' : '')) };
     }
-    return { quiet: false, ...base, detail: `${base.detail} · down ${fmtGap(gap)}` };
+    return { quiet: false, ...base, detail: withCause(`${base.detail} · down ${fmtGap(gap)}`) };
   }
   // The player did not measure the gap (an old build): keep the old classification.
   return { quiet: false, ...base };
@@ -133,5 +161,5 @@ function gapFromDetail(detail) {
 
 module.exports = {
   BRIEF_MS, UNSTABLE_COUNT, UNSTABLE_WINDOW_S, BURST_MIN, BURST_SHARE,
-  createBurstTracker, decide, unstable, fmtGap, gapFromDetail,
+  createBurstTracker, decide, unstable, fmtGap, gapFromDetail, closeCause,
 };

@@ -1771,6 +1771,16 @@ function moveToServer(rawUrl, handoffKey) {
 let _videoCompositingOk = null;
 let disconnectedAt = 0;
 let linkLostDuringGap = false;
+let gapClose = null;
+function describeClose(reason, details) {
+  const out = { reason: typeof reason === "string" ? reason.slice(0, 40) : void 0 };
+  const ev = details && details.context;
+  if (ev && typeof ev.code === "number") {
+    out.code = ev.code;
+    if (typeof ev.reason === "string" && ev.reason) out.text = ev.reason.slice(0, 120);
+  }
+  return out;
+}
 let swRegistrationFailed = false;
 function wireHostDiagnostics() {
   try {
@@ -4323,13 +4333,14 @@ function connect(serverUrl) {
     stopReconnectSupervisor();
     register();
   });
-  socket.on("disconnect", (reason) => {
+  socket.on("disconnect", (reason, details) => {
     console.log("Disconnected", reason || "");
     stopHeartbeat();
     stopWatchdog();
     if (!disconnectedAt) {
       disconnectedAt = Date.now();
       linkLostDuringGap = typeof navigator !== "undefined" && navigator.onLine === false;
+      gapClose = describeClose(reason, details);
     }
     if (shouldSuperviseReconnect(reason)) {
       disconnectedSinceMs = Date.now();
@@ -4368,6 +4379,9 @@ function connect(serverUrl) {
           device_id: config.deviceId,
           offline_ms: Math.max(0, Date.now() - disconnectedAt),
           link_lost: linkLostDuringGap,
+          disconnect_reason: gapClose ? gapClose.reason : void 0,
+          close_code: gapClose ? gapClose.code : void 0,
+          close_reason: gapClose ? gapClose.text : void 0,
           cold_start: false
         });
       } catch (e) {

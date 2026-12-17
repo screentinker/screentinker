@@ -136,3 +136,31 @@ test('both player bundles skip "screen off" while the page is unloading (a reloa
     assert.match(src, /if \(document\.hidden && pageLeaving\)\s*(?:return;|\{\s*return;\s*\})/, f);
   }
 });
+
+test('the close code says who dropped the connection, appended to the reconnect detail', () => {
+  const cf = ri.decide({ offline_ms: 1300, cold_start: false, disconnect_reason: 'transport close', close_code: 1001, close_reason: 'CloudFlare WebSocket proxy restarting' }, { nowMs: 1e12 });
+  assert.equal(cf.reason, 'brief_reconnect');
+  assert.equal(cf.detail, 'Connection dropped for 1s and came back · Cloudflare restarted its connection (1001)');
+  assert.equal(ri.gapFromDetail(cf.detail), 1000, 'the summary still reads the gap');
+
+  assert.equal(ri.closeCause({ close_code: 1006, close_reason: '' }), 'connection cut with no close message (1006)');
+  assert.equal(ri.closeCause({ close_code: 4000, close_reason: 'bye\nnow' }), 'closed with code 4000 "bye now"');
+  assert.equal(ri.closeCause({ disconnect_reason: 'ping timeout' }), 'no heartbeat from the server (ping timeout)');
+  assert.equal(ri.closeCause({ close_code: 99999, close_reason: 'x'.repeat(500) }), '', 'an invalid code with no Cloudflare text says nothing');
+  assert.ok(ri.closeCause({ close_code: 4001, close_reason: 'y'.repeat(500) }).length < 120, 'device text is capped');
+  // Older players send none of it: the detail is unchanged.
+  assert.equal(ri.decide({ offline_ms: 1300, cold_start: false }, { nowMs: 1e12 }).detail, 'Connection dropped for 1s and came back');
+  // A long gap keeps its cause too.
+  assert.match(ri.decide({ offline_ms: 600000, cold_start: false, close_code: 1006 }, { nowMs: 1e12 }).detail, / · down 10m · connection cut with no close message \(1006\)$/);
+});
+
+test('web and Tizen players send the close code and reason of the drop that opened the gap', () => {
+  const files = [['player', 'index.html'], ['player', 'legacy.html']].map((p) => path.join(__dirname, '..', ...p));
+  files.push(path.join(__dirname, '..', '..', 'tizen', 'js', 'app.js'));
+  for (const f of files) {
+    const src = fs.readFileSync(f, 'utf8');
+    assert.match(src, /gapClose = describeClose\(reason, details\)/, f);
+    assert.match(src, /close_code: gapClose \? gapClose\.code : (?:undefined|void 0)/, f);
+    assert.match(src, /details && details\.context/, f);
+  }
+});

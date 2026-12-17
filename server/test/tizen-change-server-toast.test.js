@@ -42,7 +42,8 @@ function harness() {
   const shown = [];
   const fns = new Function(
     'elToast', 'socket', 'elUrl', 'elSetupStatus', 'elSetup', 'show', 'teardownSession', 'stopHeartbeat', 'mono', 'serverUrl', 'navigator', 'setTimeout', 'clearTimeout',
-    `var authenticated = true, disconnectedAtMono = 0, linkLostDuringGap = false;
+    `var authenticated = true, disconnectedAtMono = 0, linkLostDuringGap = false, gapClose = null;
+     function describeClose() { return null; }
      ${toastSrc}
      ${onDisconnect}
      ${promptSrc}
@@ -99,7 +100,8 @@ function resetHarness() {
   const fns = new Function(
     'elToast', 'socket', 'elReset', 'elUrl', 'elSetupStatus', 'elSetup', 'show', 'teardownSession', 'stopHeartbeat', 'mono', 'navigator', 'setTimeout', 'clearTimeout',
     'del', 'LS', 'clearOfflinePlan', 'clearOfflinePlays',
-    `var authenticated = true, disconnectedAtMono = 0, linkLostDuringGap = false;
+    `var authenticated = true, disconnectedAtMono = 0, linkLostDuringGap = false, gapClose = null;
+     function describeClose() { return null; }
      var suspension = null, deviceId = 'd', deviceToken = 't', serverUrl = 'http://x';
      ${toastSrc}
      ${onDisconnect}
