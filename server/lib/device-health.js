@@ -48,6 +48,11 @@ function int(v, min, max) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 function bool(v) { return v === true || v === 1; }
+function nonNegOrNull(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+}
 // A Debian package name, or a Windows update by its KB number (KB5070000).
 const PKG = /^(?:[a-z0-9][a-z0-9+.-]{0,99}|KB\d{6,8})$/;
 
@@ -145,9 +150,28 @@ function healthWarnings(health, healthAt, telemetry, nowS = Math.floor(Date.now(
   }
   if (telemetry) {
     const free = Number(telemetry.storage_free_mb), total = Number(telemetry.storage_total_mb);
+    // What the player's own media cache holds (Android only, null elsewhere). Carried on low_disk so
+    // the warning says whether ScreenTinker is what filled the disk, not only that it is full.
+    const cache = nonNegOrNull(telemetry.cache_mb);
+    const content = nonNegOrNull(telemetry.content_mb);
+    const onDrive = telemetry.media_storage === 'external';
     if (Number.isFinite(free) && Number.isFinite(total) && total > 0
         && (free < LOW_DISK_MB || free / total < LOW_DISK_RATIO)) {
-      out.push({ code: 'low_disk', level: free < LOW_DISK_MB / 4 ? 'error' : 'warn', free_mb: Math.round(free) });
+      const w = { code: 'low_disk', level: free < LOW_DISK_MB / 4 ? 'error' : 'warn', free_mb: Math.round(free) };
+      // On a drive, the TV's own storage holds none of the media: saying "uses N MB" would blame it.
+      if (cache != null && !onDrive) w.cache_mb = cache;
+      out.push(w);
+    }
+    /*
+     * THE ASSIGNED CONTENT CAN NEVER FIT. A player can make room by deleting media nothing uses
+     * (CacheJanitor), so the room it has for this screen's content is the free space plus its whole
+     * cache. When the content is bigger than that, downloads fail forever and reinstalling or
+     * "cleaning" the TV only buys the time it takes to fill up again; the fixes are smaller files,
+     * fewer items, or the media on a USB drive. Measured on the volume the media is on.
+     */
+    const roomFree = onDrive ? nonNegOrNull(telemetry.media_free_mb) : (Number.isFinite(free) ? free : null);
+    if (content != null && content > 0 && cache != null && roomFree != null && content > roomFree + cache) {
+      out.push({ code: 'content_too_big', level: 'error', content_mb: content, room_mb: Math.round(roomFree + cache) });
     }
     const temp = Number(telemetry.temperature_c);
     if (telemetry.temperature_c != null && Number.isFinite(temp) && temp >= HOT_C) {

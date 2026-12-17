@@ -195,3 +195,47 @@ test('Android Low Power Standby is a warning: the screen drops off the network w
   const en = require('fs').readFileSync(require('path').join(__dirname, '../../frontend/js/i18n/en.js'), 'utf8');
   assert.match(en, /'device\.health\.w\.low_power_standby':/);
 });
+
+// Player media storage (android MediaStorage.kt): the low-disk warning says what ScreenTinker itself
+// holds, and a playlist that can never fit is its own error, measured on the volume the media is on.
+test('low disk carries the media cache size, unless the media is on a drive', () => {
+  const tel = { storage_free_mb: 0, storage_total_mb: 8000, cache_mb: 2900, content_mb: 2800 };
+  const w = H.healthWarnings(null, null, tel, NOW).find((x) => x.code === 'low_disk');
+  assert.equal(w.cache_mb, 2900);
+  const onDrive = H.healthWarnings(null, null, { ...tel, media_storage: 'external', media_free_mb: 50000 }, NOW).find((x) => x.code === 'low_disk');
+  assert.equal(onDrive.cache_mb, undefined, 'the TV is full of something else: do not blame the media');
+  // A player that does not report the cache keeps the old warning exactly.
+  assert.deepEqual(H.healthWarnings(null, null, { storage_free_mb: 0, storage_total_mb: 8000 }, NOW), [{ code: 'low_disk', level: 'error', free_mb: 0 }]);
+});
+
+test('content bigger than free space plus the whole cache is an error', () => {
+  const codes = (tel) => H.healthWarnings(null, null, tel, NOW).map((x) => x.code);
+  // 3 GB of content, 500 MB free, 2 GB cached: it can never all be on disk.
+  const tooBig = { storage_free_mb: 500, storage_total_mb: 8000, cache_mb: 2000, content_mb: 3000 };
+  const w = H.healthWarnings(null, null, tooBig, NOW).find((x) => x.code === 'content_too_big');
+  assert.deepEqual(w, { code: 'content_too_big', level: 'error', content_mb: 3000, room_mb: 2500 });
+  // Fits once the cache is counted as reclaimable room (it holds most of the content already).
+  assert.ok(!codes({ ...tooBig, cache_mb: 2600 }).includes('content_too_big'));
+  // On a drive, the drive's free space is the room, not the TV's.
+  assert.ok(!codes({ ...tooBig, media_storage: 'external', media_free_mb: 60000 }).includes('content_too_big'));
+  assert.ok(codes({ ...tooBig, storage_free_mb: 60000, media_storage: 'external', media_free_mb: 100 }).includes('content_too_big'));
+  // Unknown is never a warning: no cache report, no content report, or junk.
+  assert.ok(!codes({ storage_free_mb: 10, storage_total_mb: 8000, content_mb: 9000 }).includes('content_too_big'));
+  assert.ok(!codes({ storage_free_mb: 10, storage_total_mb: 8000, cache_mb: 'x', content_mb: 9000 }).includes('content_too_big'));
+  assert.ok(!codes({ storage_free_mb: 10, storage_total_mb: 8000, cache_mb: 0, content_mb: 0 }).includes('content_too_big'));
+});
+
+test('set_media_storage: an enum, android only, gated on storage.media_location', () => {
+  assert.ok(ALLOWED_COMMANDS.includes('set_media_storage'));
+  assert.ok(!ADMIN_ONLY_COMMANDS.includes('set_media_storage'), 'undone by sending the opposite: write tier');
+  assert.deepEqual(validateCommand('set_media_storage', { location: 'external' }), { ok: true });
+  assert.deepEqual(validateCommand('set_media_storage', { location: 'internal' }), { ok: true });
+  assert.equal(validateCommand('set_media_storage', { location: '/sdcard' }).ok, false);
+  assert.equal(validateCommand('set_media_storage', {}).ok, false);
+  assert.ok(caps.CAPABILITIES.includes('storage.media_location'));
+  assert.equal(caps.commandAllowed({ android_version: '11', capabilities: JSON.stringify(['storage.media_location']) }, 'set_media_storage').ok, true);
+  assert.equal(caps.commandAllowed({ platform: 'web', capabilities: JSON.stringify(['storage.media_location']) }, 'set_media_storage').ok, false, 'android only');
+  assert.equal(caps.commandAllowed({ android_version: '11', capabilities: JSON.stringify(['display.rotation']) }, 'set_media_storage').ok, false, 'no baseline grants it');
+  const en = require('fs').readFileSync(require('path').join(__dirname, '../../frontend/js/i18n/en.js'), 'utf8');
+  for (const k of ['content_too_big', 'low_disk_cache']) assert.match(en, new RegExp(`'device\\.health\\.w\\.${k}':`));
+});

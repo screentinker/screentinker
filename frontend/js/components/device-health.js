@@ -12,10 +12,15 @@ export const HEALTH_COLOR = { error: 'danger', warn: 'warning', info: 'text-mute
 
 export function healthWarningText(w) {
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  // A size reported in MB, shown in GB from 1 GB up (content sizes run to gigabytes).
+  const size = (mb) => (n(mb) >= 1024 ? `${(n(mb) / 1024).toFixed(1)} GB` : `${Math.round(n(mb))} MB`);
   switch (w.code) {
     case 'os_security_updates': return t('device.health.w.os_security_updates', { count: n(w.count), total: n(w.total) });
     case 'os_updates': return t('device.health.w.os_updates', { count: n(w.count) });
-    case 'low_disk': return t('device.health.w.low_disk', { mb: n(w.free_mb) });
+    case 'low_disk': return w.cache_mb != null
+      ? t('device.health.w.low_disk_cache', { mb: n(w.free_mb), cache: size(w.cache_mb) })
+      : t('device.health.w.low_disk', { mb: n(w.free_mb) });
+    case 'content_too_big': return t('device.health.w.content_too_big', { content: size(w.content_mb), room: size(w.room_mb) });
     case 'hot': return t('device.health.w.hot', { c: n(w.temperature_c) });
     case 'os_upgrade_failed': return t('device.health.w.os_upgrade_failed', { code: n(w.exit_code) });
     case 'old_security_patch': return t('device.health.w.old_security_patch', { patch: String(w.patch || ''), months: n(w.months) });

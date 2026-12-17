@@ -2076,6 +2076,12 @@ function buildPlaylistPayload(deviceId) {
 function finiteOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
+/** A size in MB as a whole, non-negative number below a petabyte, or null. */
+function mbOrNull(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e9 ? Math.round(v) : null;
+}
+// Where a player keeps its media (android MediaStorage.kt): internal storage or a USB drive / SD card.
+const MEDIA_PLACES = new Set(['internal', 'external']);
 
 function insertProvisioningRow({ id, pairing_code, token, ip, device_info, attachedNodeId = null }) {
   if (!require('../lib/numeric-code').isPairingCode(pairing_code)) throw new Error('INVALID_PAIRING_CODE');
@@ -2381,8 +2387,9 @@ const EVENT_APPLIERS = Object.freeze({
       db.prepare(`
         INSERT INTO device_telemetry (device_id, battery_level, battery_charging, storage_free_mb, storage_total_mb,
           ram_free_mb, ram_total_mb, cpu_usage, wifi_rssi, uptime_seconds, local_ip, local_ip6, temperature_c,
-          attached_display, video_mode)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          attached_display, video_mode,
+          cache_mb, content_mb, media_storage, media_setting, media_external, media_free_mb, media_total_mb)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         device_id,
         battLevel,
@@ -2419,7 +2426,16 @@ const EVENT_APPLIERS = Object.freeze({
         // bounded like the address fields above: this is a string the DISPLAY chose, not one
         // we control, and a monitor with a silly name must not be able to grow the row.
         typeof telemetry.attached_display === 'string' ? telemetry.attached_display.trim().slice(0, 64) || null : null,
-        typeof telemetry.video_mode === 'string' ? telemetry.video_mode.trim().slice(0, 32) || null : null
+        typeof telemetry.video_mode === 'string' ? telemetry.video_mode.trim().slice(0, 32) || null : null,
+        // Media storage (android MediaStorage.kt). Sizes: a finite, non-negative number or nothing.
+        // The two words are an enum, so anything else the device sends is "not reported".
+        mbOrNull(telemetry.cache_mb),
+        mbOrNull(telemetry.content_mb),
+        MEDIA_PLACES.has(telemetry.media_storage) ? telemetry.media_storage : null,
+        MEDIA_PLACES.has(telemetry.media_storage_setting) ? telemetry.media_storage_setting : null,
+        typeof telemetry.media_external_available === 'boolean' ? (telemetry.media_external_available ? 1 : 0) : null,
+        mbOrNull(telemetry.media_free_mb),
+        mbOrNull(telemetry.media_total_mb)
       );
       pruneTelemetry(device_id);
 

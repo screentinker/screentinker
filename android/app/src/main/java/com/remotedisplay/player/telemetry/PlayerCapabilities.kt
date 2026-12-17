@@ -100,6 +100,8 @@ object PlayerCapabilities {
                 "display.rotation",
                 // #964: the Identify overlay (remote/IdentifyOverlay.kt), drawn above playback.
                 "display.identify",
+                // Media on a USB drive / SD card (data/MediaStorage.kt, command set_media_storage).
+                "storage.media_location",
                 // Per-window overlay dim (WindowManager.LayoutParams.screenBrightness) — Tier 0, no
                 // permission, works at any privilege level. Distinct from "system.brightness" below,
                 // which writes the system-wide setting and DOES need WRITE_SETTINGS or owner.
