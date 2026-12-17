@@ -1734,19 +1734,60 @@ class WebSocketService : Service() {
      */
     private val FLUSH_ACK_GRACE_MS = 4000L
 
+    /*
+     * #1252: the backlog lives in its OWN FILE now, not SharedPreferences. A week of plays is ~1 MB;
+     * in prefs it was the whole XML rewritten (and held in memory) on every play. Written atomically
+     * (temp + rename: power loss mid-write is the ordinary case) on a background thread, throttled
+     * past OfflinePlayQueue.PERSIST_EAGER_MAX, and forced in onDestroy.
+     */
+    private val queueFile by lazy { java.io.File(filesDir, "offline-plays.json") }
+    private val queueIo = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var queueSavedAt = 0L
+    private var queueSavePending = false
+    private val queueSaveRunnable = Runnable { queueSavePending = false; persistQueue(force = true) }
+
     private fun loadQueueOnce() {
         if (queueLoaded) return
         queueLoaded = true
-        try { playQueue.restore(config.offlinePlayQueue) } catch (e: Throwable) {
+        try {
+            val legacy = config.offlinePlayQueue   // a backlog saved by a build before #1252
+            if (queueFile.exists()) playQueue.restore(queueFile.readText())
+            else if (legacy.isNotBlank()) { playQueue.restore(legacy); persistQueue(force = true) }
+            if (legacy.isNotBlank()) config.offlinePlayQueue = ""
+        } catch (e: Throwable) {
             Log.w("WebSocketService", "play queue restore: ${e.message}")
         }
         if (playQueue.size > 0) Log.i("WebSocketService", "offline play backlog restored: ${playQueue.size}")
     }
 
-    private fun persistQueue() {
-        try { config.offlinePlayQueue = playQueue.serialize() } catch (e: Throwable) {
-            Log.w("WebSocketService", "play queue persist: ${e.message}")
+    private fun persistQueue(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && playQueue.size > OfflinePlayQueue.PERSIST_EAGER_MAX && now - queueSavedAt < OfflinePlayQueue.PERSIST_MIN_MS) {
+            if (!queueSavePending) {
+                queueSavePending = true
+                handler.postDelayed(queueSaveRunnable, OfflinePlayQueue.PERSIST_MIN_MS - (now - queueSavedAt))
+            }
+            return
         }
+        if (queueSavePending) { handler.removeCallbacks(queueSaveRunnable); queueSavePending = false }
+        queueSavedAt = now
+        val snapshot = try { playQueue.snapshot() } catch (e: Throwable) { return }
+        val file = queueFile
+        try {
+            queueIo.execute {
+                try {
+                    val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+                    java.io.FileOutputStream(tmp).use { out ->
+                        out.write(OfflinePlayQueue.serialize(snapshot).toByteArray(Charsets.UTF_8))
+                        out.fd.sync()
+                    }
+                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                } catch (e: Throwable) {
+                    // A full disk costs the backlog, never playback.
+                    Log.w("WebSocketService", "play queue persist: ${e.message}")
+                }
+            }
+        } catch (e: Throwable) { /* executor shut down: nothing to do */ }
     }
 
     /**
@@ -1884,7 +1925,7 @@ class WebSocketService : Service() {
                  */
                 playQueue.add(
                     OfflinePlayQueue.Play(
-                        clientEventId = java.util.UUID.randomUUID().toString(),
+                        clientEventId = playQueue.newId(),
                         contentId = contentId.ifEmpty { null },
                         widgetId = null,
                         contentName = contentName,
@@ -2260,6 +2301,13 @@ class WebSocketService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(osHealthRunnable)
+        // #1252: a large backlog is written at most once a minute; write what is pending, and let the
+        // I/O thread finish it (bounded) before the process may go.
+        try {
+            if (queueLoaded && queueSavePending) persistQueue(force = true)
+            queueIo.shutdown()
+            queueIo.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Throwable) { /* never let this block teardown */ }
         // Exit-signal contract v1 — 'clean_exit' (BEST-EFFORT). onDestroy runs ONLY on cooperative
         // teardown (stopService/unbind/memory-reclaim-with-grace); a force-stop / MDM-uninstall / SIGKILL
         // skips it entirely -> the server infers 'silent' (correct — not misclassified). Try the still-

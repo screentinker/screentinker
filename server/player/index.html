@@ -3664,21 +3664,24 @@
     const offlineQueueAvailable = typeof OfflinePlayQueue === 'function';
     const offlinePlays = offlineQueueAvailable ? new OfflinePlayQueue() : {
       restore() {}, size() { return 0; }, serialize() { return '[]'; }, add() {}, peekBatch() { return []; }, ack() {},
+      save() { return false; }, newId() { return ''; },
     };
     if (!offlineQueueAvailable) console.log('[play] offline-play-queue.js unavailable — offline proof-of-play disabled, playback unaffected');
     try { offlinePlays.restore(localStorage.getItem(OFFLINE_PLAY_KEY)); } catch (e) { /* storage may be unavailable */ }
     if (offlinePlays.size()) console.log('[play] offline backlog restored:', offlinePlays.size());
 
-    function persistOfflinePlays() {
+    function persistOfflinePlays(force) {
       // ⚠️ A private-mode or quota-full localStorage must not take the player down; the backlog
-      // is the expendable half here, playback is not.
-      try { localStorage.setItem(OFFLINE_PLAY_KEY, offlinePlays.serialize()); } catch (e) { /* ignore */ }
+      // is the expendable half here, playback is not. Throttled past 2,000 plays (#1252: a week's
+      // backlog is ~1 MB, not rewritten on every ad); a page going away forces the last write.
+      try { offlinePlays.save((text) => localStorage.setItem(OFFLINE_PLAY_KEY, text), force); } catch (e) { /* ignore */ }
     }
+    try { window.addEventListener('pagehide', () => { if (offlinePlays.size()) persistOfflinePlays(true); }); } catch (e) {}
 
     function queueOfflinePlay(open, completed) {
       if (!offlineQueueAvailable) return;
       offlinePlays.add(OfflinePlayQueue.makePlay({
-        client_event_id: OfflinePlayQueue.newId(),
+        client_event_id: offlinePlays.newId(),
         content_id: open.content_id,
         widget_id: open.widget_id,
         content_name: open.content_name,

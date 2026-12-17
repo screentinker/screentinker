@@ -3315,6 +3315,12 @@ const offlinePlays = offlineQueueAvailable ? new OfflinePlayQueue() : {
     return [];
   },
   ack() {
+  },
+  save() {
+    return false;
+  },
+  newId() {
+    return "";
   }
 };
 if (!offlineQueueAvailable) console.log("[play] offline-play-queue.js unavailable \u2014 offline proof-of-play disabled, playback unaffected");
@@ -3323,16 +3329,22 @@ try {
 } catch (e) {
 }
 if (offlinePlays.size()) console.log("[play] offline backlog restored:", offlinePlays.size());
-function persistOfflinePlays() {
+function persistOfflinePlays(force) {
   try {
-    localStorage.setItem(OFFLINE_PLAY_KEY, offlinePlays.serialize());
+    offlinePlays.save((text) => localStorage.setItem(OFFLINE_PLAY_KEY, text), force);
   } catch (e) {
   }
+}
+try {
+  window.addEventListener("pagehide", () => {
+    if (offlinePlays.size()) persistOfflinePlays(true);
+  });
+} catch (e) {
 }
 function queueOfflinePlay(open, completed) {
   if (!offlineQueueAvailable) return;
   offlinePlays.add(OfflinePlayQueue.makePlay({
-    client_event_id: OfflinePlayQueue.newId(),
+    client_event_id: offlinePlays.newId(),
     content_id: open.content_id,
     widget_id: open.widget_id,
     content_name: open.content_name,

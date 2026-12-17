@@ -17,7 +17,7 @@ def play(**over):
 
 
 def test_constants_match_android():
-    assert MAX_ENTRIES == 2000 and BATCH == 200
+    assert MAX_ENTRIES == 50000 and BATCH == 500
 
 
 def test_THE_BUG_a_play_recorded_offline_is_kept():
@@ -133,7 +133,8 @@ def test_save_and_load_through_a_file(tmp_path):
     q = OfflinePlayQueue(path=path)
     q.add(play(client_event_id="persisted"))
     assert q.save() is True
-    assert json.loads(open(path).read())[0]["client_event_id"] == "persisted"
+    stored = json.loads(open(path).read())
+    assert stored["v"] == 2 and stored["r"][0][:2] == [-1, "persisted"]
     assert not [f for f in os.listdir(os.path.dirname(path)) if f.startswith(".offline-plays.")]
     back = OfflinePlayQueue(path=path)
     back.load()
@@ -156,3 +157,73 @@ def test_save_without_a_path_or_to_an_unwritable_dir_reports_false(tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("x")
     assert OfflinePlayQueue(path=str(blocker / "q.json")).save() is False
+
+
+# ---- #1252: a week of plays, compact storage, throttled writes ----
+
+from screentinker_native.logic import offline_play_queue as opq
+
+
+def test_v2_round_trip_keeps_every_field():
+    q = OfflinePlayQueue()
+    a = make_play(q.new_id(), 1_800_000_000, content_id="c1", content_name="ad one.mp4", ended_at=1_800_000_016, completed=True)
+    b = make_play(q.new_id(), 1_800_000_016, widget_id="w9", content_name="menu", ended_at=None, completed=False)
+    c = make_play("legacy-uuid-without-dot", 1_799_999_990, content_id="c1", content_name="ad one.mp4", ended_at=1_800_000_000)
+    for x in (a, b, c):
+        q.add(x)
+    back = OfflinePlayQueue()
+    back.restore(q.serialize())
+    assert back.peek_batch() == [a, b, c]
+
+
+def test_a_v1_backlog_from_before_the_upgrade_still_loads():
+    v1 = json.dumps([play(client_event_id="old-1"), play(client_event_id="old-2", ended_at=None)])
+    q = OfflinePlayQueue()
+    q.restore(v1)
+    assert [p["client_event_id"] for p in q.peek_batch()] == ["old-1", "old-2"]
+
+
+def test_session_ids_are_unique_and_differ_between_sessions():
+    a, b = OfflinePlayQueue(), OfflinePlayQueue()
+    ids = {a.new_id() for _ in range(5000)} | {b.new_id() for _ in range(5000)}
+    assert len(ids) == 10000
+
+
+def test_a_full_week_is_small_on_disk():
+    q = OfflinePlayQueue()
+    names = ["ad %d.mp4" % i for i in range(40)]
+    t = 1_800_000_000
+    for i in range(MAX_ENTRIES):
+        q.add(make_play(q.new_id(), t, content_id="c%d" % (i % 40), content_name=names[i % 40], ended_at=t + 16, completed=True))
+        t += 16
+    text = q.serialize()
+    assert q.size() == MAX_ENTRIES and q.dropped == 0
+    assert len(text) < 1_600_000, len(text)          # ~1.3M chars: fits a 5 MB localStorage quota
+    back = OfflinePlayQueue()
+    back.restore(text)
+    assert back.size() == MAX_ENTRIES and back.peek_batch(3) == q.peek_batch(3)
+
+
+def test_a_bad_v2_row_costs_that_row_not_the_backlog():
+    q = OfflinePlayQueue()
+    q.restore(json.dumps({"v": 2, "p": ["pre"], "s": ["c"], "r": [
+        [0, "1", 0, -1, 0, 1_800_000_000, 10, 1], "junk", [9, "x", 0, -1, 0, 5, 1, 1], [0, "2", 0, -1, 0, 20, -1, 0]]}))
+    got = q.peek_batch()
+    assert [p["client_event_id"] for p in got] == ["pre.1", "pre.2"]
+    assert got[1]["started_at"] == 1_800_000_025 and got[1]["ended_at"] is None
+
+
+def test_large_backlog_writes_are_throttled_but_forced_on_shutdown(tmp_path, monkeypatch):
+    monkeypatch.setattr(opq, "PERSIST_EAGER_MAX", 3)
+    path = str(tmp_path / "plays.json")
+    q = OfflinePlayQueue(path=path)
+    for i in range(3):
+        q.add(play(started_at=1_800_000_000 + i))
+        assert q.save() is True                      # small queue: every add is written
+    q.add(play(started_at=1_800_000_100))
+    assert q.save() is False                         # past the eager size, inside the window: deferred
+    assert len(json.loads(open(path).read())["r"]) == 3
+    assert q.save(force=True) is True                # shutdown writes what is pending
+    assert len(json.loads(open(path).read())["r"]) == 4
+    if q._save_timer:
+        q._save_timer.cancel()

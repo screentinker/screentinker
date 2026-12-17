@@ -1009,10 +1009,13 @@
   try { offlinePlays.restore(get(OFFLINE_PLAY_KEY)); } catch (e) {}
   if (offlinePlays.size()) console.log('[play] offline backlog restored: ' + offlinePlays.size());
 
-  function persistOfflinePlays() {
-    // Storage failure must cost the backlog, never playback.
-    try { set(OFFLINE_PLAY_KEY, offlinePlays.serialize()); } catch (e) {}
+  function persistOfflinePlays(force) {
+    // Storage failure must cost the backlog, never playback. Throttled past 2,000 plays (#1252: a
+    // week's backlog is ~1 MB, not rewritten on every ad); the page going away forces the last write.
+    try { offlinePlays.save(function (text) { set(OFFLINE_PLAY_KEY, text); }, force); } catch (e) {}
   }
+  try { window.addEventListener('pagehide', function () { if (offlinePlays.size()) persistOfflinePlays(true); }); } catch (e) {}
+  try { window.addEventListener('unload', function () { if (offlinePlays.size()) persistOfflinePlays(true); }); } catch (e) {}
 
   function flushOfflinePlays() {
     if (offlinePlayFlushing || !offlinePlays.size()) return;
@@ -1064,7 +1067,7 @@
           var was = offlinePlayOpen; offlinePlayOpen = null;
           if (payload.skipped !== true && (was.content_id || null) === (payload.content_id || null) && (was.widget_id || null) === (payload.widget_id || null)) {
             offlinePlays.add(OfflinePlayQueue.makePlay({
-              client_event_id: OfflinePlayQueue.newId(),
+              client_event_id: offlinePlays.newId(),
               content_id: was.content_id, widget_id: was.widget_id, content_name: was.content_name,
               started_at: was.started_at, ended_at: Math.floor(Date.now() / 1000), completed: !!payload.completed
             }));
@@ -1095,7 +1098,7 @@
       } else if (payload.event === 'play_end' && offlinePlayOpen) {
         var open = offlinePlayOpen; offlinePlayOpen = null;
         offlinePlays.add(OfflinePlayQueue.makePlay({
-          client_event_id: OfflinePlayQueue.newId(),
+          client_event_id: offlinePlays.newId(),
           content_id: open.content_id,
           widget_id: open.widget_id,
           content_name: open.content_name,

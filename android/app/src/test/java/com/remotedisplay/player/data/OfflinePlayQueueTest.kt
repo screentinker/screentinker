@@ -150,4 +150,58 @@ class OfflinePlayQueueTest {
         q.add(play()); q.clear()
         assertEquals(0, q.size)
     }
+
+    // ---- #1252: about a week of plays, compact storage ----
+
+    @Test fun the_cap_is_about_a_week_and_a_flush_is_the_servers_full_batch() {
+        assertEquals(50000, OfflinePlayQueue.MAX_ENTRIES)
+        assertEquals(500, OfflinePlayQueue.BATCH)   // server lib/play-backfill.js MAX_BACKFILL_BATCH
+    }
+
+    @Test fun v2_round_trips_every_field_including_nulls_and_old_ids() {
+        val q = OfflinePlayQueue()
+        val a = OfflinePlayQueue.Play(q.newId(), "c1", null, "ad one.mp4", 1_800_000_000L, 1_800_000_016L, true)
+        val b = OfflinePlayQueue.Play(q.newId(), null, "w9", "menu", 1_800_000_016L, null, false)
+        val c = OfflinePlayQueue.Play("6f1c2b8e-0000-4000-8000-000000000000", "c1", null, "ad one.mp4", 1_799_999_990L, 1_800_000_000L, false)
+        listOf(a, b, c).forEach { q.add(it) }
+        val back = OfflinePlayQueue()
+        back.restore(q.serialize())
+        assertEquals(listOf(a, b, c), back.peekBatch())
+    }
+
+    @Test fun a_v1_backlog_saved_before_the_upgrade_still_loads() {
+        val back = OfflinePlayQueue()
+        back.restore("""[{"client_event_id":"old-1","content_id":"c1","widget_id":null,"content_name":"x","started_at":1799999000,"ended_at":1799999020,"completed":true}]""")
+        assertEquals("old-1", back.peekBatch()[0].clientEventId)
+    }
+
+    @Test fun session_ids_are_unique_across_sessions() {
+        val a = OfflinePlayQueue(); val b = OfflinePlayQueue()
+        val ids = HashSet<String>()
+        repeat(5000) { ids.add(a.newId()); ids.add(b.newId()) }
+        assertEquals(10000, ids.size)
+    }
+
+    @Test fun a_full_week_is_small_on_disk_and_reads_back() {
+        val q = OfflinePlayQueue()
+        var t = 1_800_000_000L
+        repeat(OfflinePlayQueue.MAX_ENTRIES) { i ->
+            q.add(OfflinePlayQueue.Play(q.newId(), "c${i % 40}", null, "ad ${i % 40}.mp4", t, t + 16, true)); t += 16
+        }
+        val text = q.serialize()
+        assertTrue("${text.length} chars", text.length < 1_600_000)
+        assertEquals(0L, q.dropped)
+        val back = OfflinePlayQueue(); back.restore(text)
+        assertEquals(OfflinePlayQueue.MAX_ENTRIES, back.size)
+        assertEquals(q.peekBatch(3), back.peekBatch(3))
+    }
+
+    @Test fun a_corrupt_v2_row_costs_that_row_not_the_backlog() {
+        val q = OfflinePlayQueue()
+        q.restore("""{"v":2,"p":["pre"],"s":["c"],"r":[[0,"1",0,-1,0,1800000000,10,1],"junk",[9,"x",0,-1,0,5,1,1],[0,"2",0,-1,0,20,-1,0]]}""")
+        val got = q.peekBatch()
+        assertEquals(listOf("pre.1", "pre.2"), got.map { it.clientEventId })
+        assertEquals(1_800_000_025L, got[1].startedAtSec)
+        assertEquals(null, got[1].endedAtSec)
+    }
 }
