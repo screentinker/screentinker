@@ -2808,6 +2808,7 @@ try {
 }
 let clockOffsetMs = 0;
 let clockRttMs = null;
+const clockSamples = [];
 try {
   const c = localStorage.getItem("st_clock_offset");
   if (c != null && isFinite(Number(c))) clockOffsetMs = Number(c);
@@ -2822,8 +2823,12 @@ function ingestClockSample(serverMs, clientMs) {
   const rtt = Math.max(0, t4 - clientMs);
   if (rtt > 5e3) return;
   const sample = serverMs - (clientMs + t4) / 2;
-  if (clockRttMs === null || Math.abs(sample - clockOffsetMs) > 1e3) clockOffsetMs = Math.round(sample);
-  else clockOffsetMs = Math.round(clockOffsetMs * 0.8 + sample * 0.2);
+  clockSamples.push({ off: sample, rtt });
+  if (clockSamples.length > 8) clockSamples.shift();
+  let best = clockSamples[0];
+  for (const s of clockSamples) if (s.rtt < best.rtt) best = s;
+  if (clockRttMs === null || Math.abs(best.off - clockOffsetMs) > 1e3) clockOffsetMs = Math.round(best.off);
+  else clockOffsetMs = Math.round(clockOffsetMs + Math.max(-20, Math.min(20, best.off - clockOffsetMs)));
   clockRttMs = Math.round(rtt);
   try {
     localStorage.setItem("st_clock_offset", String(clockOffsetMs));
@@ -4529,32 +4534,14 @@ function connect(serverUrl) {
       currentIndex = (data.current_index % playlist.length + playlist.length) % playlist.length;
       playCurrentItem();
     }
-    if (currentVideoEl && typeof data.position_sec === "number") {
-      const now = Date.now();
-      const latency = data.sent_at ? Math.max(0, (now - data.sent_at) / 1e3) : 0;
-      const target = data.position_sec + latency;
-      const drift = (currentVideoEl.currentTime || 0) - target;
-      const absDrift = Math.abs(drift);
-      if (absDrift > 0.3 && isFinite(currentVideoEl.duration) && target < currentVideoEl.duration) {
-        try {
-          currentVideoEl.currentTime = target;
-        } catch (_) {
-        }
-        try {
-          currentVideoEl.playbackRate = 1;
-        } catch (_) {
-        }
-      } else if (absDrift > 0.05) {
-        try {
-          currentVideoEl.playbackRate = drift > 0 ? 0.97 : 1.03;
-        } catch (_) {
-        }
-      } else if (currentVideoEl.playbackRate !== 1) {
-        try {
-          currentVideoEl.playbackRate = 1;
-        } catch (_) {
-        }
-      }
+    if (typeof data.position_sec === "number") {
+      wallAnchor = {
+        pos: data.position_sec,
+        atSynced: typeof data.synced_at === "number" ? data.synced_at : null,
+        sentAt: data.sent_at || Date.now(),
+        index: typeof data.current_index === "number" ? currentIndex : null
+      };
+      startWallControl();
     }
   });
   socket.on("wall:sync-request", (data) => {
@@ -6180,6 +6167,7 @@ function applyWallMode(config2) {
     wallSyncTimer = null;
   }
   lastWallSync = null;
+  stopWallControl();
   try {
     if (config2) localStorage.setItem("st_wall_config" + LINK_SUFFIX, JSON.stringify(config2));
     else localStorage.removeItem("st_wall_config" + LINK_SUFFIX);
@@ -6217,15 +6205,153 @@ function emitWallSync() {
   if (wallZonesActive()) return;
   const item = playlist[currentIndex];
   if (!item) return;
-  const position = currentVideoEl ? currentVideoEl.currentTime || 0 : Math.max(0, (Date.now() - currentItemStartedAt) / 1e3);
+  if (currentVideoEl) trackPresentedFrames(currentVideoEl);
+  const position = currentVideoEl ? presentedPosition(currentVideoEl) : Math.max(0, (Date.now() - currentItemStartedAt) / 1e3);
   socket.emit("wall:sync", {
     wall_id: wallConfig.wall_id,
     device_id: config.deviceId,
     current_index: currentIndex,
     content_id: item.content_id || null,
     position_sec: position,
-    sent_at: Date.now()
+    sent_at: Date.now(),
+    // On the server-disciplined clock: a follower on another box (own RTC) can place this
+    // anchor in its own time without trusting relay latency or the two boxes' wall clocks.
+    synced_at: syncedNow()
   });
+}
+var WALL_CTRL_MS = 66;
+var WALL_RESYNC_SEC = 0.25, WALL_SEEK_COOLDOWN_MS = 1500;
+var WALL_LOCK_SEC = 0.02, WALL_LOCK_HOLD_MS = 400, WALL_UNLOCK_SEC = 0.08;
+var WALL_CATCHUP_GAIN = 0.5, WALL_CATCHUP_CLAMP = 0.1;
+var WALL_HOLD_DEADBAND_SEC = 8e-3, WALL_HOLD_GAIN = 0.5, WALL_HOLD_CLAMP = 0.02;
+var WALL_HOLD_STEP = 5e-3, WALL_HOLD_MIN_MS = 1e3, WALL_FILTER = 0.3;
+var wallAnchor = null;
+var wallCtrlTimer = null;
+var wallCtrl = null;
+var wallFrames = typeof WeakMap === "function" ? /* @__PURE__ */ new WeakMap() : null;
+function trackPresentedFrames(v) {
+  if (!v || !wallFrames || wallFrames.has(v) || typeof v.requestVideoFrameCallback !== "function") return;
+  wallFrames.set(v, null);
+  const onFrame = function(now, md) {
+    wallFrames.set(v, { mediaTime: md.mediaTime, at: md.expectedDisplayTime || now });
+    try {
+      v.requestVideoFrameCallback(onFrame);
+    } catch (e) {
+    }
+  };
+  try {
+    v.requestVideoFrameCallback(onFrame);
+  } catch (e) {
+  }
+}
+function presentedPosition(v) {
+  const f = wallFrames && wallFrames.get(v);
+  if (f && !v.paused && !v.seeking) {
+    const age = (performance.now() - f.at) / 1e3;
+    if (age > -0.05 && age < 0.25) return f.mediaTime + age * (v.playbackRate || 1);
+  }
+  return v.currentTime || 0;
+}
+function wallTarget() {
+  const a = wallAnchor;
+  if (!a) return null;
+  const elapsedMs = a.atSynced != null ? syncedNow() - a.atSynced : Date.now() - a.sentAt;
+  if (elapsedMs > 3e3 || elapsedMs < -1e3) return null;
+  return a.pos + elapsedMs / 1e3;
+}
+function wallSetRate(v, r, step) {
+  const q = step || 1e-3;
+  r = Math.round(r / q) * q;
+  r = Math.round(r * 1e3) / 1e3;
+  if (Math.abs((v.playbackRate || 1) - r) >= 1e-3) {
+    try {
+      v.playbackRate = r;
+    } catch (e) {
+    }
+  }
+  if (wallCtrl) wallCtrl.rate = r;
+}
+function startWallControl() {
+  if (!wallCtrlTimer) wallCtrlTimer = setInterval(wallControl, WALL_CTRL_MS);
+}
+function stopWallControl() {
+  if (wallCtrlTimer) {
+    clearInterval(wallCtrlTimer);
+    wallCtrlTimer = null;
+  }
+  wallAnchor = null;
+  wallCtrl = null;
+}
+function wallControl() {
+  try {
+    if (!wallConfig || wallConfig.is_leader || !wallAnchor) return;
+    if (wallZonesActive()) return;
+    if (nativeSync) return;
+    const v = currentVideoEl;
+    if (!v || v.paused || v.readyState < 3) return;
+    if (typeof wallAnchor.index === "number" && wallAnchor.index !== currentIndex) return;
+    trackPresentedFrames(v);
+    if (!wallCtrl || wallCtrl.el !== v) wallCtrl = { el: v, synced: false, lockSince: 0, lastSeekAt: 0, seeks: 0, rate: 1, diff: 0, lastReport: 0 };
+    const d = v.duration;
+    if (!isFinite(d) || d <= 0) return;
+    let tgt = wallTarget();
+    if (tgt == null) {
+      wallSetRate(v, 1);
+      return;
+    }
+    if (tgt >= d) {
+      if (!v.loop) return;
+      tgt = tgt % d;
+    }
+    let diff = tgt - presentedPosition(v);
+    if (Math.abs(diff) > d / 2) diff -= (diff > 0 ? 1 : -1) * d;
+    wallCtrl.diff = diff;
+    wallCtrl.f = wallCtrl.f == null || Math.abs(diff - wallCtrl.f) > 0.05 ? diff : wallCtrl.f + WALL_FILTER * (diff - wallCtrl.f);
+    const ad = Math.abs(diff), now = Date.now();
+    if (ad > WALL_RESYNC_SEC) {
+      if (now - wallCtrl.lastSeekAt > WALL_SEEK_COOLDOWN_MS && !v.seeking) {
+        try {
+          v.currentTime = Math.max(0, Math.min(d - 0.05, tgt));
+        } catch (e) {
+        }
+        wallCtrl.lastSeekAt = now;
+        wallCtrl.seeks++;
+        wallCtrl.synced = false;
+        wallCtrl.lockSince = 0;
+        wallSetRate(v, 1);
+      }
+    } else if (!wallCtrl.synced) {
+      if (ad < WALL_LOCK_SEC) {
+        if (!wallCtrl.lockSince) wallCtrl.lockSince = now;
+        if (now - wallCtrl.lockSince >= WALL_LOCK_HOLD_MS) wallCtrl.synced = true;
+        wallSetRate(v, 1 + Math.max(-WALL_HOLD_CLAMP, Math.min(WALL_HOLD_CLAMP, diff * WALL_HOLD_GAIN)));
+      } else {
+        wallCtrl.lockSince = 0;
+        wallSetRate(v, 1 + Math.max(-WALL_CATCHUP_CLAMP, Math.min(WALL_CATCHUP_CLAMP, diff * WALL_CATCHUP_GAIN)));
+      }
+    } else {
+      if (ad > WALL_UNLOCK_SEC) {
+        wallCtrl.synced = false;
+        wallCtrl.lockSince = 0;
+      }
+      const fd = wallCtrl.f;
+      const want = Math.abs(fd) < WALL_HOLD_DEADBAND_SEC ? 1 : 1 + Math.max(-WALL_HOLD_CLAMP, Math.min(WALL_HOLD_CLAMP, fd * WALL_HOLD_GAIN));
+      const wantQ = Math.round(Math.round(want / WALL_HOLD_STEP) * WALL_HOLD_STEP * 1e3) / 1e3;
+      if (wantQ !== wallCtrl.rate && now - (wallCtrl.rateAt || 0) >= WALL_HOLD_MIN_MS) {
+        wallSetRate(v, wantQ, WALL_HOLD_STEP);
+        wallCtrl.rateAt = now;
+      }
+    }
+    try {
+      window.__wallSync = { diffMs: Math.round(diff * 1e3), rate: wallCtrl.rate, locked: wallCtrl.synced, seeks: wallCtrl.seeks, clockOffsetMs, clockRttMs };
+    } catch (e) {
+    }
+    if (now - wallCtrl.lastReport > 1e4) {
+      wallCtrl.lastReport = now;
+      groupReport("info", "wall drift " + Math.round(diff * 1e3) + "ms rate " + wallCtrl.rate + (wallCtrl.synced ? " locked" : " pulling") + " seeks " + wallCtrl.seeks + " off=" + clockOffsetMs + "ms rtt=" + clockRttMs + "ms");
+    }
+  } catch (e) {
+  }
 }
 function groupScheduleSlots() {
   const slots = [];
