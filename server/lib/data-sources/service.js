@@ -560,8 +560,23 @@ function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, {
 
     const widgetIds = dependentWidgets.map(w => w.id);
     const placeholders = widgetIds.map(() => '?').join(',');
+    /*
+     * #790 follow-up: each widget's updated_at before AND after the bump, for the live field patch.
+     * A player's widget_rev is not updated_at: the payload adds the render epoch and media/location
+     * salts (ws/deviceSocket.js), so the player cannot use the new updated_at as its rev. It shifts
+     * the rev it already holds by (after - before), which a data-only change leaves exact. Read per
+     * widget because strictlyAfter can give each widget a different new value.
+     */
+    const revsOf = () => new Map(db.prepare(`SELECT id, updated_at FROM widgets WHERE id IN (${placeholders})`).all(...widgetIds).map(r => [r.id, r.updated_at]));
+    const revsBefore = revsOf();
     if (strictlyAfter) db.prepare(`UPDATE widgets SET updated_at = MAX(?, updated_at + 1) WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
     else db.prepare(`UPDATE widgets SET updated_at = ? WHERE id IN (${placeholders})`).run(nowSec, ...widgetIds);
+    const revsAfter = revsOf();
+    const revs = {};
+    for (const id of widgetIds) {
+      const from = Number(revsBefore.get(id)), to = Number(revsAfter.get(id));
+      if (Number.isFinite(from) && Number.isFinite(to)) revs[id] = [from, to];
+    }
 
     // Push the revision change to all displays currently playing any of these widgets
     const io = ioInstance;
@@ -592,7 +607,8 @@ function bumpDependentWidgets(row, nowSec, changed = null, deltaFields = null, {
         if (liveFieldPatch) {
           try {
             const r = deviceNs.adapter.rooms.get(devId);
-            if (r && r.size > 0) deviceNs.to(devId).emit('device:field-patch', { rev: nowSec, widgetIds, fields: deltaFields });
+            // `rev` stays for players that predate `revs`: they behave exactly as before.
+            if (r && r.size > 0) deviceNs.to(devId).emit('device:field-patch', { rev: nowSec, revs, widgetIds, fields: deltaFields });
           } catch (_) { /* best effort; the playlist-update below is the reliable fallback */ }
         }
         commandQueue.queueOrEmitPlaylistUpdate(deviceNs, devId, buildPlaylistPayload);

@@ -4472,6 +4472,14 @@ function connect(serverUrl) {
     console.log("Playlist update:", (_a = data.assignments) == null ? void 0 : _a.length, "items");
     handlePlaylistUpdate(data);
   });
+  function patchedRev(item, data) {
+    const pair = data && data.revs && item ? data.revs[item.widget_id] : null;
+    const held = Number(item && item.widget_rev);
+    if (Array.isArray(pair) && pair.length === 2 && Number.isFinite(Number(pair[0])) && Number.isFinite(Number(pair[1])) && Number.isFinite(held)) {
+      return held + (Number(pair[1]) - Number(pair[0]));
+    }
+    return data && data.rev != null ? data.rev : item ? item.widget_rev : void 0;
+  }
   socket.on("device:field-patch", (data) => {
     try {
       if (!data || !data.fields || !Array.isArray(data.widgetIds)) return;
@@ -4480,7 +4488,7 @@ function connect(serverUrl) {
       for (let i = 0; i < playlist.length; i++) {
         const it = playlist[i];
         if (it && it.widget_id && ids.has(it.widget_id)) {
-          if (data.rev != null) it.widget_rev = data.rev;
+          it.widget_rev = patchedRev(it, data);
           if (i === currentIndex) currentOnScreen = true;
         }
       }
