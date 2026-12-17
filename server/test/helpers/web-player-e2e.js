@@ -139,6 +139,43 @@ async function launch(extraArgs = []) {
   }
 }
 
+/*
+ * For a test that needs WebGL (the transition wipe). CI runners have no GPU: Chrome runs WebGL in
+ * software in a GPU process, and on a loaded runner that process can die. After a few deaths Chrome
+ * stops giving pages WebGL for the rest of the browser's life, so every wipe hard-cuts ("no WebGL
+ * renderer", webgl:false). CI 2026-12-16: web-player-video-transition-e2e failed exactly so.
+ * Reproduced locally by killing the test browser's GPU process three times mid-recording: same
+ * failure with Chrome's defaults; with these three flags WebGL survives and every change still wipes.
+ * Each one alone was not enough (measured):
+ *   --disable-gpu-process-crash-limit       keep restarting the GPU process instead of giving up
+ *   --disable-domain-blocking-for-3d-apis   do not block WebGL for a page whose context was lost
+ *   --enable-unsafe-swiftshader             allow WebGL on the software fallback
+ * Not --use-angle=swiftshader or --in-process-gpu: both broke video compositing here.
+ */
+const WEBGL_ARGS = ['--disable-gpu-process-crash-limit', '--disable-domain-blocking-for-3d-apis', '--enable-unsafe-swiftshader'];
+
+/** Can a page of this browser get a WebGL context right now? */
+async function webglAvailable(browser) {
+  const p = await browser.newPage();
+  try {
+    return await p.evaluate(() => {
+      try { return !!document.createElement('canvas').getContext('webgl'); } catch (e) { return false; }
+    });
+  } finally { await p.close().catch(() => {}); }
+}
+
+/** Chrome's own GPU/WebGL complaints on stderr, kept so a failure can quote them. */
+function gpuLog(browser) {
+  const lines = [];
+  const proc = browser && browser.process && browser.process();
+  if (proc && proc.stderr) {
+    proc.stderr.on('data', (d) => {
+      for (const l of String(d).split('\n')) if (/gpu|webgl|swiftshader|angle/i.test(l) && lines.length < 40) lines.push(l.trim().slice(0, 200));
+    });
+  }
+  return lines;
+}
+
 /** A page that records uncaught errors, so a test can assert the player never threw. */
 async function playerPage(browser) {
   const page = await browser.newPage();
@@ -154,4 +191,4 @@ function player(page, expr) {
   return page.evaluate(expr).catch(() => undefined);
 }
 
-module.exports = { SKIP, sleep, waitFor, startServer, launch, playerPage, player };
+module.exports = { SKIP, sleep, waitFor, startServer, launch, playerPage, player, WEBGL_ARGS, webglAvailable, gpuLog };

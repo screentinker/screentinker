@@ -34,7 +34,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { SKIP, sleep, waitFor, startServer, launch, playerPage } = require('./helpers/web-player-e2e');
+const { SKIP, sleep, waitFor, startServer, launch, playerPage, WEBGL_ARGS, webglAvailable, gpuLog } = require('./helpers/web-player-e2e');
 
 const FFMPEG = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 let PNG = null;
@@ -125,11 +125,15 @@ function reference() {
   return referenceP;
 }
 
-let srv, browser, red, blue, fade;
+let srv, browser, red, blue, fade, gpuLines = [];
 before(async () => {
   if (SKIP_ALL) return;
   srv = await startServer('vid-tx');
-  browser = await launch(['--autoplay-policy=no-user-gesture-required']);
+  browser = await launch(['--autoplay-policy=no-user-gesture-required', ...WEBGL_ARGS]);
+  gpuLines = gpuLog(browser);
+  // The wipe is WebGL. Without it every change hard-cuts by design, which is a broken TEST
+  // ENVIRONMENT, not a player bug: say so instead of failing on "letterbox []".
+  assert.ok(await webglAvailable(browser), `this Chrome has no WebGL, so no transition can run (environment, not the player). Chrome said: ${gpuLines.slice(0, 12).join(' | ') || 'nothing'}`);
   red = await srv.upload(clip('red', 'red'), 'video/webm');
   blue = await srv.upload(clip('blue', 'blue'), 'video/webm');
   fade = await srv.api('POST', '/widgets', {
@@ -191,7 +195,8 @@ describe('web player: video to video changes (#1240)', { skip: SKIP_ALL }, () =>
     const cs = changes(rows);
     const c = best(cs);
     t.diagnostic(`plain change ${ref} ms; with the wipe: ${cs.map((x) => x.stillMs).join(', ')} ms (${rows.length} frames)`);
-    const why = `player ${JSON.stringify(page.state)}; ${page.logs.filter((l) => /\[transition\]/.test(l)).slice(-8).join(' | ') || 'no [transition] lines'}`;
+    const why = `player ${JSON.stringify(page.state)}; ${page.logs.filter((l) => /\[transition\]/.test(l)).slice(-8).join(' | ') || 'no [transition] lines'}`
+      + (page.state && page.state.webgl === false ? `; Chrome said: ${gpuLines.slice(0, 12).join(' | ') || 'nothing'}` : '');
     t.diagnostic(why);
     assert.ok(cs.length, `a red -> blue change was recorded (${rows.length} frames)`);
     assert.ok(c, 'the blue clip was seen moving');
@@ -201,6 +206,9 @@ describe('web player: video to video changes (#1240)', { skip: SKIP_ALL }, () =>
     const bound = Math.min(1300, Math.max(900, (ref || 0) + 600));
     assert.ok(c.stillMs < bound, `the next clip moves during the wipe, still for ${c.stillMs} ms (bound ${bound} ms); ${why}`);
     for (const x of cs) {
+      // The recording can end right after the red clip's last frame: that change is cut off
+      // (stillMs null) with no frame in between, so there is no letterbox to judge.
+      if (x.stillMs === null && !x.letterbox.length) continue;
       assert.deepEqual(x.letterbox, ['bg'], `the letterbox is the background colour throughout (${x.letterbox}); ${why}`);
       assert.ok(!x.centre.includes('black'), `no black frame in the picture (${x.centre})`);
     }
