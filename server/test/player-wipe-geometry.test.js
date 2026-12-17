@@ -55,7 +55,8 @@ test('the wipe canvas takes the stage box AND its placement: size, left, top, tr
 
 test('a stage with no box is a hard cut, not a 2x2 wipe', () => {
   assert.match(extract('stageGeometry'), /return null/);
-  assert.match(extract('runGlWipe'), /if \(!\w+\) \{ hardCut\(\); return; \}/);
+  // (txHardCutReason only logs which guard fired; the guard still hard-cuts and returns.)
+  assert.match(extract('runGlWipe'), /if \(!geo\) \{ (?:txHardCutReason\([^)]*\); )?hardCut\(\); return; \}/);
 });
 
 test('both video snapshots are fitted to the same box as the wipe', () => {
