@@ -2388,7 +2388,7 @@ async function loadDevice(deviceId, activeTab = null) {
 
     // Render the Recent incidents panel (merges typed device_events with
     // offline→online transitions derived from the status log).
-    renderIncidents(device.deviceEvents || [], device.statusLog || []);
+    renderIncidents(device.deviceEvents || [], device.statusLog || [], device.reconnectSummary || null);
 
     frameNowPlaying();
     setupTabs();
@@ -4860,15 +4860,21 @@ function offlinePeriods(statusLog, nowSec) {
 // (display sleep, crash, reboot, network, app_error) with offline→online periods
 // derived from the status log (so a device with only server-side offline data still
 // shows incidents, and downtime carries a duration).
-function renderIncidents(deviceEvents = [], statusLog = []) {
+function renderIncidents(deviceEvents = [], statusLog = [], reconnectSummary = null) {
   const panel = document.getElementById('incidentsPanel');
   if (!panel) return;
+  // A finished offline period this short is a socket coming back, not an incident (the server
+  // applies the same line to reconnect reports: server/lib/reconnect-incidents.js BRIEF_MS).
+  // Inside the function: tests extract renderIncidents on its own.
+  const BRIEF_OFFLINE_SEC = 60;
 
   const nowSec = Math.floor(Date.now() / 1000);
   const incidents = [];
+  let briefPeriods = 0;
 
   // Offline periods from the status log (server-side ground truth).
   for (const p of offlinePeriods(statusLog, nowSec)) {
+    if (!p.ongoing && p.end - p.start < BRIEF_OFFLINE_SEC) { briefPeriods++; continue; }
     incidents.push({
       type: 'offline',
       reason: p.reason,
@@ -4891,8 +4897,17 @@ function renderIncidents(deviceEvents = [], statusLog = []) {
     });
   }
 
+  // Short drops and our own maintenance, counted rather than listed. The server's count covers
+  // reconnect reports; the status-log periods above are the same drops seen from the server, so
+  // the larger of the two is shown, never their sum.
+  const brief = Math.max(briefPeriods, (reconnectSummary && reconnectSummary.brief) || 0);
+  const maint = (reconnectSummary && reconnectSummary.maintenance) || 0;
+  const quiet = (brief || maint)
+    ? `<div style="font-size:11px;color:var(--text-muted);padding:6px 0">${esc(t('device.incidents.quiet_summary', { brief, maint }))}</div>`
+    : '';
+
   if (!incidents.length) {
-    panel.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:8px 0">${t('device.incidents.none')}</div>`;
+    panel.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:8px 0">${t('device.incidents.none')}</div>` + quiet;
     return;
   }
 
@@ -4916,7 +4931,7 @@ function renderIncidents(deviceEvents = [], statusLog = []) {
           <span style="color:var(--text-muted);font-size:11px">${esc(relTime(inc.timestamp, nowSec))}</span>
         </span>
       </div>`;
-  }).join('');
+  }).join('') + quiet;
 }
 
 function updateTelemetryDisplay(telemetry) {

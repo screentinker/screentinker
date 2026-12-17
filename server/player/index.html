@@ -12312,7 +12312,16 @@
     window.addEventListener('online', verifyLivenessSoon);     // network switch (wifi<->cellular)
 
     // feat/offline-cause-log: display sleep / backgrounding proxy — screen off/on on a TV.
+    // A page that is UNLOADING (a reload, the player updating itself, the shell navigating) also
+    // turns hidden on its way out, and reported that as "Screen off / sleep": every screen showed
+    // one after a server restart. beforeunload fires BEFORE that visibility change on a reload or
+    // navigation and never when a panel sleeps, so it tells the two apart with no timer (a TV that
+    // freezes timers while hidden would never have sent a delayed report).
+    let pageLeaving = false;
+    window.addEventListener('beforeunload', () => { pageLeaving = true; });
+    window.addEventListener('pageshow', () => { pageLeaving = false; });
     document.addEventListener('visibilitychange', () => {
+      if (document.hidden && pageLeaving) return;
       emitDeviceEvent(document.hidden ? 'display_off' : 'display_on');
     });
     // feat/offline-cause-log: browser-side offline detection feeds link_lost on the next reconnect —

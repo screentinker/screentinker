@@ -10749,7 +10749,15 @@ window.addEventListener("pageshow", (ev) => {
   }
 });
 window.addEventListener("online", verifyLivenessSoon);
+let pageLeaving = false;
+window.addEventListener("beforeunload", () => {
+  pageLeaving = true;
+});
+window.addEventListener("pageshow", () => {
+  pageLeaving = false;
+});
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && pageLeaving) return;
   emitDeviceEvent(document.hidden ? "display_off" : "display_on");
 });
 window.addEventListener("offline", () => {
