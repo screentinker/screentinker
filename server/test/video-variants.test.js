@@ -112,6 +112,7 @@ test('the ffmpeg command is the gentle one: 2 threads, veryfast, no rotation met
   assert.match(a, /-threads 2 .*-i in\.mp4/);
   assert.match(a, /-preset veryfast/);
   assert.match(a, /-c:v libx264/);
+  assert.match(a, /-level:v 4\.1/, 'H.264 High@L4.1 cap for 1080p TV hardware decoders');
   assert.match(a, /-map 0:a:0\?/, 'audio kept when there is some');
   assert.match(a, /-metadata:s:v:0 rotate=0/);
   assert.match(a, /\+faststart/);

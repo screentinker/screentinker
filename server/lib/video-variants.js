@@ -660,7 +660,7 @@ function ffmpegArgs({ src, out, kind, encoder }) {
   ];
 }
 
-const SOFTWARE = { name: 'libx264', args: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-profile:v', 'high', '-maxrate', '8M', '-bufsize', '16M', '-threads', '2'] };
+const SOFTWARE = { name: 'libx264', args: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-profile:v', 'high', '-level:v', '4.1', '-maxrate', '8M', '-bufsize', '16M', '-threads', '2'] };
 const HARDWARE = {
   vaapi: { name: 'h264_vaapi', pre: ['-vaapi_device', '/dev/dri/renderD128'], post: ',format=nv12,hwupload', args: ['-c:v', 'h264_vaapi', '-qp', '23', '-profile:v', 'high'] },
   qsv: { name: 'h264_qsv', post: ',format=nv12', args: ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-global_quality', '23', '-profile:v', 'high'] },
