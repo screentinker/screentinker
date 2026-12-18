@@ -110,10 +110,15 @@ unit_env() {
   printf '%s' "$v"
 }
 # Does the unit mention KEY at all, whether or not its value could be read?
+# Only a word that IS a non-empty KEY assignment counts (a leading quote allowed: that is what makes
+# it unreadable). ⚠️ Not a substring: PLUGIN_DATA_DIR= contains DATA_DIR=, and an empty DATA_DIR= is
+# unset to the server; both used to fail every nightly run of a plain in-checkout install.
+# EnvironmentFile= lines need no check here: file_env reads them (anchored, comments skipped), so
+# one that sets KEY has already been used.
 unit_mentions() {
   [ "$UNIT_FOUND" = 1 ] || return 1
-  { systemctl show -p Environment --value "$SERVICE_NAME" 2>/dev/null
-    unit_env_files | while IFS= read -r f; do [ -r "$f" ] && cat "$f"; done; } | grep -q "$1="
+  systemctl show -p Environment --value "$SERVICE_NAME" 2>/dev/null | tr ' ' '\n' \
+    | grep -qE "^[\"']?(export[[:space:]]+)?$1=[^\"'[:space:]]"
 }
 # server/.env is read only by `npm start` (node --env-file-if-exists=.env): in effect with no unit
 # (the README quick start, pm2 running npm start) or with a unit that starts the server through npm.

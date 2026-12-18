@@ -322,3 +322,42 @@ test('V-8: retention prunes only its own database copies, never upgrade.sh\'s pr
   assert.equal(fs.existsSync(mine), false, 'an expired nightly copy is pruned');
   assert.equal(fs.existsSync(upgrade), true, 'the upgrade rollback copy is left to the operator');
 });
+
+/*
+ * V-14 (verifier re-check, 3.4.1 review): the "fail instead of guessing" check matched DATA_DIR= as a
+ * SUBSTRING, so a documented PLUGIN_DATA_DIR=, a commented-out `# DATA_DIR=` line or an empty
+ * DATA_DIR= (unset to the server) made every nightly run of a plain in-checkout install exit 1.
+ */
+test('V-14: PLUGIN_DATA_DIR, a commented DATA_DIR and an empty DATA_DIR do not fail an in-checkout install', (t) => {
+  const f = fixture(t);
+  const envFile = path.join(f.root, 'screentinker.env');
+  fs.writeFileSync(envFile, `# DATA_DIR=/var/lib/old-location\n  #DATA_DIR=/also/old\nPORT=3001\nDATA_DIR=\n`);
+  const cases = [
+    ['PLUGIN_DATA_DIR in Environment=', { UNIT_ENV: `NODE_ENV=production PLUGIN_DATA_DIR=${f.root}/plugin-data` }],
+    ['commented and empty DATA_DIR in an EnvironmentFile', { UNIT_ENV_FILES: envFile }],
+    ['empty DATA_DIR= in Environment=', { UNIT_ENV: 'NODE_ENV=production DATA_DIR=' }],
+    ['quoted empty "DATA_DIR=" in Environment=', { UNIT_ENV: 'NODE_ENV=production "DATA_DIR="' }],
+  ];
+  for (const [label, env] of cases) {
+    fs.rmSync(f.backups, { recursive: true, force: true });
+    const r = f.run(env);
+    assert.equal(r.status, 0, `${label}\n${r.out}`);
+    assert.equal(markerOf(path.join(f.backups, f.list(DBS)[0])), 'STALE-CHECKOUT', `${label}: the in-checkout database is the server's`);
+    assert.doesNotMatch(r.out, /cannot tell which database/, label);
+  }
+});
+
+test('V-14 neighbours: plain unit DATA_DIR, no unit at all, and DATA_DIR in the environment only still exit 0', (t) => {
+  const f = fixture(t);
+  for (const [label, env, marker] of [
+    ['plain unquoted unit DATA_DIR', { UNIT_ENV: `NODE_ENV=production DATA_DIR=${f.data}` }, 'LIVE-DATA-DIR'],
+    ['no unit, no DATA_DIR', {}, 'STALE-CHECKOUT'],
+    ['DATA_DIR in the environment only', { DATA_DIR: f.data }, 'LIVE-DATA-DIR'],
+    ['unit without DATA_DIR', { UNIT_ENV: 'NODE_ENV=production PORT=3001' }, 'STALE-CHECKOUT'],
+  ]) {
+    fs.rmSync(f.backups, { recursive: true, force: true });
+    const r = f.run(env);
+    assert.equal(r.status, 0, `${label}\n${r.out}`);
+    assert.equal(markerOf(path.join(f.backups, f.list(DBS)[0])), marker, label);
+  }
+});
