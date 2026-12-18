@@ -103,7 +103,10 @@ a rename, so it needs room for one more tree) until the new one is proven. After
 database with the new driver. If `npm ci` fails, or the driver does not load, it puts the previous
 release **and its dependencies** back, without the network, and stops **without** restarting, so
 the running server is never replaced by one that cannot start, and a crash or reboot starts what was
-running before. A run killed part way leaves that folder; the next run puts it back first.
+running before. A run killed part way leaves that folder; the next run puts it back first, but only
+if nothing has happened since (the checkout is still at the release that run was installing, and
+that release never started on the database). If the install moved on (fixed by hand, the dashboard
+updater, another tag) the next run says so and discards the folder instead.
 
 **Every run is recorded** in `backups/upgrade-history.jsonl` (beside the database backups), one
 JSON line whatever the outcome: when and by whom, the release and commit it came **from** and went

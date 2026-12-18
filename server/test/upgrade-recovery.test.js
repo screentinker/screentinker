@@ -56,6 +56,7 @@ function setup(t, { driver = false } = {}) {
   fs.writeFileSync(path.join(app, '.gitignore'), 'node_modules/\nnode_modules.pre-upgrade/\nbackups/\n.upgrade-in-progress\n');
   fs.writeFileSync(path.join(app, 'server', 'package.json'), '{"name":"t","version":"1.0.0"}\n');
   fs.writeFileSync(path.join(app, 'server', 'server.js'), '// v1\n');
+  fs.writeFileSync(path.join(app, 'VERSION'), '1.0.0\n');
   git(app, 'init', '-q');
   git(app, 'add', '.');
   git(app, 'commit', '-qm', 'v1');
@@ -63,8 +64,14 @@ function setup(t, { driver = false } = {}) {
   const deps = driver ? ',"dependencies":{"better-sqlite3":"*"}' : '';
   fs.writeFileSync(path.join(app, 'server', 'package.json'), `{"name":"t","version":"2.0.0"${deps}}\n`);
   fs.writeFileSync(path.join(app, 'server', 'server.js'), '// v2\n');
+  fs.writeFileSync(path.join(app, 'VERSION'), '2.0.0\n');
   git(app, 'commit', '-qam', 'v2');
   git(app, 'tag', 'v2.0.0');
+  // A later release, for an install that moved on through another path (the dashboard updater).
+  fs.writeFileSync(path.join(app, 'server', 'server.js'), '// v3\n');
+  fs.writeFileSync(path.join(app, 'VERSION'), '3.0.0\n');
+  git(app, 'commit', '-qam', 'v3');
+  git(app, 'tag', 'v3.0.0');
   git(app, 'checkout', '-q', 'v1.0.0');
   git(root, 'clone', '-q', '--bare', app, origin);
   git(app, 'remote', 'add', 'origin', origin);
@@ -119,8 +126,14 @@ case "$1" in show) exit 0 ;; is-active) exit 3 ;; *) exit 1 ;; esac`);
     const f = path.join(app, 'backups', 'upgrade-history.jsonl');
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
   };
-  const leftovers = () => fs.readdirSync(path.join(app, 'server')).filter((n) => n.startsWith('node_modules.'));
-  return { app, run, head, tree, history, leftovers };
+  const leftovers = () => fs.readdirSync(path.join(app, 'server')).filter((n) => n.startsWith('node_modules.')).sort();
+  // What the server leaves when a release boots on the database (lib/upgrade-snapshot.js).
+  const booted = (version) => {
+    fs.mkdirSync(path.join(app, 'server', 'db'), { recursive: true });
+    fs.writeFileSync(path.join(app, 'server', 'db', '.last-boot-version'), `${version}\n`);
+  };
+  const setTree = (v) => { fs.rmSync(nm, { recursive: true, force: true }); fs.mkdirSync(path.join(nm, 'express'), { recursive: true }); fs.writeFileSync(path.join(nm, 'TREE'), v); };
+  return { app, run, head, tree, history, leftovers, booted, setTree };
 }
 
 test('⚠️ npm ci failing part way puts the previous release AND its dependencies back, recorded once', (t) => {
@@ -180,7 +193,7 @@ test('⚠️ after an upgrade killed mid-install, the next run goes back to the 
   const killed = s.run('killed');
   assert.notEqual(killed.status, 0, killed.out);
   assert.equal(s.head(), 'v2.0.0', 'killed before it could put anything back');
-  assert.deepEqual(s.leftovers(), ['node_modules.pre-upgrade'], `the saved tree is all that is left of v1\n${killed.out}`);
+  assert.deepEqual(s.leftovers(), ['node_modules.pre-upgrade', 'node_modules.pre-upgrade.from'], `the saved tree is all that is left of v1\n${killed.out}`);
   // The next run fails its install too: it must still end on the release that was running before
   // the killed one, with that release's tree, not on the half tree the kill left.
   const r = s.run('partial');
@@ -193,4 +206,59 @@ test('⚠️ after an upgrade killed mid-install, the next run goes back to the 
   assert.equal(ok.status, 0, ok.out);
   assert.equal(s.head(), 'v2.0.0');
   assert.equal(s.history().at(-1).from, 'v1.0.0');
+});
+
+/*
+ * ⚠️ V-2 (verifier, 3.4.1 review): the saved tree belongs to ONE attempt. A leftover from a killed run
+ * was put back by a LATER run even after the install had moved on, leaving an older release on a
+ * database the newer one had migrated, recorded as rolled_back.
+ */
+const PROC = !fs.existsSync('/proc/self/cmdline') && 'needs /proc to find the script to kill';
+
+test('⚠️ a leftover tree is discarded, not restored, once the killed release was fixed by hand and booted', { skip: PROC }, (t) => {
+  const s = setup(t);
+  assert.notEqual(s.run('killed').status, 0);
+  // The operator finishes v2.0.0 by hand (npm ci) and starts it: v2.0.0 boots on the database.
+  s.setTree('v2-by-hand');
+  s.booted('2.0.0');
+  const r = s.run('partial');
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /Discarding \S+node_modules\.pre-upgrade, left by an interrupted upgrade/);
+  assert.doesNotMatch(r.out, /putting \S+ and its dependencies back first/);
+  assert.equal(s.head(), 'v2.0.0', `never back to the release before the database moved on\n${r.out}`);
+  assert.equal(s.tree(), 'v2-by-hand', 'the running release keeps its own tree');
+  assert.deepEqual(s.leftovers(), []);
+  const last = s.history().at(-1);
+  assert.equal(last.result, 'rolled_back');
+  assert.equal(last.from, 'v2.0.0');
+});
+
+test('⚠️ a leftover tree is discarded once the install moved to another release (dashboard updater)', { skip: PROC }, (t) => {
+  const s = setup(t);
+  assert.notEqual(s.run('killed').status, 0);
+  // The dashboard updater (st-updater.sh, which knows nothing of the saved tree) installs v3.0.0.
+  git(s.app, 'checkout', '-q', 'v3.0.0');
+  s.setTree('v3');
+  s.booted('3.0.0');
+  const r = s.run('partial');
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /Discarding/);
+  assert.equal(s.head(), 'v3.0.0', r.out);
+  assert.equal(s.tree(), 'v3');
+  assert.deepEqual(s.leftovers(), []);
+});
+
+test('the saved tree\'s record sits beside it, so a symlinked node_modules is not written into', { skip: PROC }, (t) => {
+  const s = setup(t);
+  const nm = path.join(s.app, 'server', 'node_modules');
+  const real = path.join(path.dirname(s.app), 'shared-node_modules');
+  fs.renameSync(nm, real);
+  fs.symlinkSync(real, nm);
+  assert.notEqual(s.run('killed').status, 0);
+  assert.deepEqual(fs.readdirSync(real).sort(), ['TREE', 'express'], 'killed mid-install: nothing written into the link target');
+  const r = s.run('partial');
+  assert.notEqual(r.status, 0, r.out);
+  assert.equal(fs.lstatSync(nm).isSymbolicLink(), true, 'the symlink is put back as it was');
+  assert.equal(s.tree(), 'v1');
+  assert.deepEqual(fs.readdirSync(real).sort(), ['TREE', 'express'], 'nothing written into the link target');
 });

@@ -417,12 +417,16 @@ fi
 # network) and moved back if anything fails before the restart, with the previous commit.
 NM="$APP_DIR/server/node_modules"
 NM_SAVED="$APP_DIR/server/node_modules.pre-upgrade"
+# Which attempt the saved tree belongs to, BESIDE it (not inside: node_modules may be a symlink):
+# from=<commit it belongs to>, to=<commit being installed>, booted=<DB's .last-boot-version then>.
+NM_SAVED_INFO="$NM_SAVED.from"
+BOOT_SIDECAR="$(dirname "$DB")/.last-boot-version"
 put_back_previous() {
   local ok=0
   git checkout -q -f "$PREV_REF" || ok=1
   if [ -d "$NM_SAVED" ]; then
     rm -rf "$NM" && mv "$NM_SAVED" "$NM" || ok=1
-    rm -f "$NM/.st-upgrade-from"
+    rm -f "$NM/.st-upgrade-from" "$NM_SAVED_INFO"
   elif [ "${HAD_NM:-1}" = 0 ]; then
     rm -rf "$NM"   # there was none before this run
   else
@@ -430,21 +434,30 @@ put_back_previous() {
   fi
   return "$ok"
 }
-# A run killed while the new tree was installing (power, SIGKILL) left the saved tree behind: go back
-# to the release it belongs to before starting again, or this run would save the half tree instead.
-if [ -d "$NM_SAVED" ]; then
-  STEP="putting back the release an interrupted upgrade left"
-  _from="$(cat "$NM_SAVED/.st-upgrade-from" 2>/dev/null || true)"
-  if [ -z "$_from" ] || ! git rev-parse -q --verify "$_from^{commit}" >/dev/null; then
-    echo "ERROR: $NM_SAVED is left from an interrupted upgrade, and the release it belongs to is unknown." >&2
-    echo "       Move it away (or delete it) after checking which release is installed, then run this again." >&2
-    record refused "interrupted upgrade left $NM_SAVED for an unknown release"
-    trap - ERR; exit 1
+# A run killed while the new tree was installing (power, SIGKILL) left the saved tree behind. Put it
+# back ONLY for the attempt that saved it, untouched since: HEAD still at the commit that attempt was
+# installing, and that release never booted on this database (the server writes its version to
+# .last-boot-version when a new one starts). ⚠️ Anything else means the install moved on (fixed by
+# hand, the dashboard updater, another tag): restoring then would put an older release on a database
+# a newer one may have migrated. Such a tree is discarded (it is only a reinstallable node_modules).
+if [ -e "$NM_SAVED" ] || [ -e "$NM_SAVED_INFO" ]; then
+  STEP="checking the dependencies an interrupted upgrade left"
+  _info() { sed -n "s/^$1=//p" "$NM_SAVED_INFO" 2>/dev/null | tail -1 || true; }
+  _from="$(_info from)"; _to="$(_info to)"; _booted="$(_info booted)"
+  _head="$(git rev-parse HEAD)"
+  _now_booted="$(cat "$BOOT_SIDECAR" 2>/dev/null | tr -d '[:space:]' || true)"
+  _to_version="$( [ -n "$_to" ] && git show "$_to:VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
+  if [ -d "$NM_SAVED" ] && [ -n "$_from" ] && [ -n "$_to" ] && git rev-parse -q --verify "$_from^{commit}" >/dev/null \
+     && [ "$_head" = "$_to" ] && [ "$_now_booted" = "$_booted" ] && [ -n "$_to_version" ] && [ "$_to_version" != "$_booted" ]; then
+    echo "==> An earlier upgrade was interrupted: putting $_from and its dependencies back first"
+    PREV_REF="$_from"
+    PREV_NAME="$(git describe --tags --exact-match "$_from" 2>/dev/null || git rev-parse --short "$_from")"
+    put_back_previous
+  else
+    echo "==> Discarding $NM_SAVED, left by an interrupted upgrade${_to:+ to ${_to:0:12}}: the install has moved on since" >&2
+    echo "    (now at $(git rev-parse --short HEAD)${_now_booted:+, last booted $_now_booted}), so it is not the running release's tree." >&2
+    rm -rf "$NM_SAVED" "$NM_SAVED_INFO"
   fi
-  echo "==> An earlier upgrade was interrupted: putting $_from and its dependencies back first"
-  PREV_REF="$_from"
-  PREV_NAME="$(git describe --tags --exact-match "$_from" 2>/dev/null || git rev-parse --short "$_from")"
-  put_back_previous
 fi
 
 STEP="checking out $TARGET"
@@ -452,7 +465,8 @@ HAD_NM=0
 if [ -d "$NM" ]; then
   rm -rf "$NM_SAVED"
   mv "$NM" "$NM_SAVED"
-  printf '%s\n' "$PREV_REF" > "$NM_SAVED/.st-upgrade-from"
+  printf 'from=%s\nto=%s\nbooted=%s\n' "$PREV_REF" "$(git rev-parse "$TARGET^{commit}")" \
+    "$(cat "$BOOT_SIDECAR" 2>/dev/null | tr -d '[:space:]' || true)" > "$NM_SAVED_INFO"
   HAD_NM=1
 fi
 CHECKED_OUT=1   # from here a failure puts the previous release back (on_error)
@@ -551,7 +565,7 @@ pm2_id_for_checkout() {
 
 # node_modules is final: the restart below, and any other start from here on, may run the preflight.
 CHECKED_OUT=0
-rm -rf "$NM_SAVED"
+rm -rf "$NM_SAVED" "$NM_SAVED_INFO"
 [ -n "${UPGRADE_MARKER:-}" ] && rm -f "$UPGRADE_MARKER"
 
 STEP="restarting the server"
