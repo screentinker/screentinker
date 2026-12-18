@@ -590,8 +590,15 @@ class WebSocketService : Service() {
                 }
 
                 safeOn("device:auth-error") { args ->
-                    val msg = (args.firstOrNull() as? JSONObject)?.optString("error", "Authentication failed") ?: "Authentication failed"
-                    handleServerRejection("auth-error: $msg")
+                    val d = args.firstOrNull() as? JSONObject
+                    val msg = d?.optString("error", "Authentication failed") ?: "Authentication failed"
+                    // M-5: "register again, keep your identity" is not a rejection (AuthRejection).
+                    if (AuthRejection.isRetryable(msg, d?.optBoolean("retry", false) == true, d?.optString("reason", ""))) {
+                        Log.w("WebSocketService", "auth-error is retryable ($msg): registering again, pairing kept")
+                        scheduleRetryRegister()
+                    } else {
+                        handleServerRejection("auth-error: $msg")
+                    }
                 }
 
                 safeOn("device:paired") { args ->
@@ -993,6 +1000,20 @@ class WebSocketService : Service() {
      */
     /** Content ids the last payload's triggers referenced; kept by the delete wipe. */
     @Volatile private var lastTriggerContentIds: Set<String> = emptySet()
+
+    /** One register again after a retryable auth-error, 3 s later; the identity is kept. */
+    @Volatile private var retryRegisterPending = false
+    private fun scheduleRetryRegister() {
+        if (retryRegisterPending) return
+        retryRegisterPending = true
+        handler.postDelayed({
+            retryRegisterPending = false
+            if (socket?.connected() == true && !offlineReady) register()
+        }, 3000L)
+    }
+
+    /** Live proof-of-play: connected AND registered on this socket (M-5). */
+    private fun playLive(): Boolean = AuthRejection.playLive(socket?.connected() == true, offlineReady)
 
     private fun handleServerRejection(reason: String) {
         lastRejectionReason = reason
@@ -1832,7 +1853,8 @@ class WebSocketService : Service() {
     }
 
     fun sendPlayStart(contentId: String, contentName: String, durationSec: Int) {
-        if (socket?.connected() != true) {
+        // Offline, or connected but not yet registered (M-5): the server would refuse a live event.
+        if (!playLive()) {
             // Offline: remember when this item started so the play can be completed on leaving it.
             loadQueueOnce()
             offlineStart = Triple(contentId, contentName, System.currentTimeMillis() / 1000)
@@ -1857,7 +1879,7 @@ class WebSocketService : Service() {
      * the offline queue holds one full-screen play at a time and is not keyed by zone.
      */
     fun sendZonePlay(event: String, zoneId: String, contentId: String, contentName: String, durationSec: Int, layoutId: String?, completed: Boolean) {
-        if (socket?.connected() != true) return
+        if (!playLive()) return
         try {
             val data = JSONObject().apply {
                 put("device_id", config.deviceId)
@@ -1875,7 +1897,7 @@ class WebSocketService : Service() {
 
     /** 3.0 campaigns: a whole layout went on screen (server: play-event layout_start). Live only. */
     fun sendLayoutStart(layoutId: String, layoutName: String, durationSec: Int): Boolean {
-        if (socket?.connected() != true || layoutId.isEmpty()) return false
+        if (!playLive() || layoutId.isEmpty()) return false
         try {
             val data = JSONObject().apply {
                 put("device_id", config.deviceId)
@@ -1895,7 +1917,7 @@ class WebSocketService : Service() {
      * layout row, QA pass 7 devices-p7-1). Live only, like layout_start.
      */
     fun sendLayoutEnd(layoutId: String) {
-        if (socket?.connected() != true || layoutId.isEmpty()) return
+        if (!playLive() || layoutId.isEmpty()) return
         try {
             val data = JSONObject().apply {
                 put("device_id", config.deviceId)
@@ -1907,7 +1929,7 @@ class WebSocketService : Service() {
     }
 
     fun sendPlayEnd(contentId: String, contentName: String, completed: Boolean) {
-        val connected = socket?.connected() == true
+        val connected = playLive()   // registered too (M-5): before that a play is an offline one
         val open = offlineStart
         offlineStart = null
         when (OfflinePlayEnd.decide(connected, open?.first, contentId)) {
@@ -1962,7 +1984,7 @@ class WebSocketService : Service() {
      * remembered start is dropped, never queued.
      */
     fun sendPlaySkipped(contentId: String, contentName: String, elapsedMs: Long) {
-        if (socket?.connected() != true) { offlineStart = null; return }
+        if (!playLive()) { offlineStart = null; return }
         try {
             val data = JSONObject().apply {
                 put("device_id", config.deviceId)
