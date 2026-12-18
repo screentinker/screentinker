@@ -1018,24 +1018,33 @@ retention and an error log. Add a cron entry:
 0 3 * * * /opt/screentinker/scripts/backup.sh
 ```
 
-Override defaults with env vars if your layout differs:
-`SCREENTINKER_DIR` (default `/opt/screentinker`), `BACKUP_DIR`, `DB`, `UPLOADS`, `CERTS`
-(default `$SCREENTINKER_DIR/server/certs`),
-`DAILY_KEEP` (7), `MONTHLY_KEEP` (12), `DB_KEEP_DAYS` (30). Backups land in
-`$BACKUP_DIR` (`remote_display-<ts>.db` with its key beside it as `remote_display-<ts>.jwt_secret`,
-`content-latest/`, `content-<ts>/`, `content-monthly-<YYYYMM>/`) and each run appends to
-`$BACKUP_DIR/backup.log`. `$BACKUP_DIR` is created mode `700`, and the key copies are mode `600`.
-If you set `JWT_SECRET` yourself there is no key file to copy: the log says so, and that value must
-be kept with your backups.
+It backs up the data the server actually uses: `DATA_DIR`, `DB_PATH`, `UPLOADS_DIR`, `CERTS_DIR` and
+`JWT_SECRET` are read from the script's environment or, when unset there, from the systemd unit
+(`SERVICE_NAME`, default the first of `screentinker`, `screentinker-server`, `remotedisplay` that
+exists); otherwise the in-checkout `server/` folders. Cron has almost no environment, so an install
+run by pm2 or by hand with its data elsewhere puts `DATA_DIR=...` on the cron line. Each run logs the
+paths it used. Explicit overrides still win: `SCREENTINKER_DIR` (default `/opt/screentinker`),
+`BACKUP_DIR`, `DB`, `UPLOADS`, `CERTS`, `DAILY_KEEP` (7), `MONTHLY_KEEP` (12), `DB_KEEP_DAYS` (30).
+Backups land in `$BACKUP_DIR` (`remote_display-<ts>.db` with its key beside it as
+`remote_display-<ts>.jwt_secret`, `content-latest/`, `content-<ts>/`, `content-monthly-<YYYYMM>/`)
+and each run appends to `$BACKUP_DIR/backup.log`. `$BACKUP_DIR` is created mode `700`, and the key
+copies are mode `600`. If you set `JWT_SECRET` yourself there is no key file to copy: the log says
+so, and that value must be kept with your backups.
+
+A run keeps its set only when every step worked (database copy, key copy, content mirror and
+snapshot). Otherwise it keeps nothing from that run, leaves every earlier backup and the retention
+alone, prints the error to stderr (cron mails it) and exits `1`. A run that starts while another is
+still going exits `75` without touching anything. Watch for a non-zero exit.
 
 **Restore** (to this machine or a new one, same version or newer):
 
 ```bash
 sudo systemctl stop screentinker
-cp backups/remote_display-<ts>.db         server/db/remote_display.db
-rm -f server/db/remote_display.db-wal server/db/remote_display.db-shm
-install -m 600 backups/remote_display-<ts>.jwt_secret server/certs/.jwt_secret   # or set the same JWT_SECRET
-rsync -a backups/content-<ts>/ server/uploads/        # or content-latest/ for the newest
+# <data> is server/ in a plain git checkout, or your DATA_DIR
+cp backups/remote_display-<ts>.db         <data>/db/remote_display.db
+rm -f <data>/db/remote_display.db-wal <data>/db/remote_display.db-shm
+install -m 600 backups/remote_display-<ts>.jwt_secret <data>/certs/.jwt_secret   # or set the same JWT_SECRET
+rsync -a backups/content-<ts>/ <data>/uploads/        # or content-latest/ for the newest
 sudo systemctl start screentinker
 ```
 
