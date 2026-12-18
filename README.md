@@ -1021,7 +1021,10 @@ retention and an error log. Add a cron entry:
 It backs up the data the server actually uses: `DATA_DIR`, `DB_PATH`, `UPLOADS_DIR`, `CERTS_DIR` and
 `JWT_SECRET` are read from the script's environment or, when unset there, from the systemd unit
 (`SERVICE_NAME`, default the first of `screentinker`, `screentinker-server`, `remotedisplay` that
-exists); otherwise the in-checkout `server/` folders. Cron has almost no environment, so an install
+exists), or `server/.env` when the server is started with `npm start`; otherwise the in-checkout
+`server/` folders. If nothing names a location but something points elsewhere (a unit value it cannot
+read, a `server/.env` the service does not load that names another database), the run fails rather
+than back up the in-checkout copy. Cron has almost no environment, so an install
 run by pm2 or by hand with its data elsewhere puts `DATA_DIR=...` on the cron line. Each run logs the
 paths it used. Explicit overrides still win: `SCREENTINKER_DIR` (default `/opt/screentinker`),
 `BACKUP_DIR`, `DB`, `UPLOADS`, `CERTS`, `DAILY_KEEP` (7), `MONTHLY_KEEP` (12), `DB_KEEP_DAYS` (30).
@@ -1035,6 +1038,8 @@ A run keeps its set only when every step worked (database copy, key copy, conten
 snapshot). Otherwise it keeps nothing from that run, leaves every earlier backup and the retention
 alone, prints the error to stderr (cron mails it) and exits `1`. A run that starts while another is
 still going exits `75` without touching anything. Watch for a non-zero exit.
+Retention prunes only its own `remote_display-<timestamp>.db` copies: the `remote_display-pre-<tag>-<time>.db`
+copies `scripts/upgrade.sh` takes before each upgrade stay until you delete them.
 
 **Restore** (to this machine or a new one, same version or newer):
 

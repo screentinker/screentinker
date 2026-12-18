@@ -16,7 +16,10 @@
 # Where the data is: the SAME places the server uses. Explicit DB, UPLOADS and CERTS win; otherwise
 # the server's own DB_PATH, UPLOADS_DIR, CERTS_DIR and DATA_DIR, read from this environment or, when
 # unset here, from the systemd unit (SERVICE_NAME, default: the first of screentinker,
-# screentinker-server, remotedisplay that exists); otherwise the in-checkout server/ folders. Cron
+# screentinker-server, remotedisplay that exists), or server/.env when the server is started by
+# `npm start` (no unit, or a unit that runs npm); otherwise the in-checkout server/ folders. When
+# nothing names a location but there are signs of one elsewhere (a unit value that cannot be read, a
+# server/.env not in effect pointing at another database), the run fails instead of guessing. Cron
 # runs with almost no environment, so an install run by pm2 or by hand with DATA_DIR elsewhere must
 # put DATA_DIR (or DB/UPLOADS/CERTS) on the cron line. The log names the paths each run used.
 #
@@ -65,25 +68,74 @@ if [ -z "${SERVICE_NAME:-}" ]; then
     done
   fi
 fi
-# The value of KEY in the systemd unit's Environment= or EnvironmentFile= (same reading as upgrade.sh).
-unit_env() {
-  local key="$1" v="" f fv
-  command -v systemctl >/dev/null 2>&1 || return 0
-  v="$(systemctl show -p Environment --value "$SERVICE_NAME" 2>/dev/null | tr ' ' '\n' | sed -n "s/^$key=//p" | tail -1)"
-  for f in $(systemctl show -p EnvironmentFiles --value "$SERVICE_NAME" 2>/dev/null | sed 's/ (ignore_errors=[a-z]*)//g'); do
-    if [ -r "$f" ]; then
-      fv="$(sed -n "s/^[[:space:]]*$key=//p" "$f" | tail -1 | tr -d "\"'")"
-      [ -n "$fv" ] && v="$fv"
-    fi
-  done
+UNIT_FOUND=0
+command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE_NAME" >/dev/null 2>&1 && UNIT_FOUND=1
+# One assignment per line from Environment= as `systemctl show` prints it. ⚠️ An assignment holding a
+# space comes back QUOTED ("DATA_DIR=/srv/st data"), so splitting on spaces lost it and the run fell
+# back to the stale in-checkout database; xargs reads that quoting the way the shell does.
+env_words() {
+  local w
+  w="$(printf '%s\n' "$1" | xargs -r -n1 printf '%s\n' 2>/dev/null)" || w="$(printf '%s\n' "$1" | tr ' ' '\n')"
+  printf '%s\n' "$w"
+}
+# KEY's value in an environment file (systemd EnvironmentFile=, or server/.env for `npm start`): the
+# last assignment wins, surrounding quotes go, and an unquoted value ends at " #".
+file_env() { # file key
+  local line v
+  line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$2[[:space:]]*=" "$1" 2>/dev/null | tail -1)" || true
+  [ -n "$line" ] || return 0
+  v="${line#*=}"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+  case "$v" in
+    \"*\") v="${v#\"}"; v="${v%\"}" ;;
+    \'*\') v="${v#\'}"; v="${v%\'}" ;;
+    *) v="${v%% #*}"; v="${v%"${v##*[![:space:]]}"}" ;;
+  esac
   printf '%s' "$v"
 }
-# KEY from this environment, else from the unit: sets SV (value) and SS (where it came from, for the log).
+# The unit's EnvironmentFile= paths, one per line (a path may hold spaces).
+unit_env_files() {
+  systemctl show -p EnvironmentFiles --value "$SERVICE_NAME" 2>/dev/null | sed 's/ (ignore_errors=[a-z]*)/\n/g' \
+    | sed 's/^[[:space:]]*//' | grep -v '^$' || true
+}
+# The value of KEY in the unit's Environment= or EnvironmentFile= (the files win, as in systemd).
+unit_env() {
+  local key="$1" v="" f fv
+  [ "$UNIT_FOUND" = 1 ] || return 0
+  v="$(env_words "$(systemctl show -p Environment --value "$SERVICE_NAME" 2>/dev/null)" | sed -n "s/^$key=//p" | tail -1)"
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -r "$f" ] || continue
+    fv="$(file_env "$f" "$key")"
+    [ -n "$fv" ] && v="$fv"
+  done < <(unit_env_files)
+  printf '%s' "$v"
+}
+# Does the unit mention KEY at all, whether or not its value could be read?
+unit_mentions() {
+  [ "$UNIT_FOUND" = 1 ] || return 1
+  { systemctl show -p Environment --value "$SERVICE_NAME" 2>/dev/null
+    unit_env_files | while IFS= read -r f; do [ -r "$f" ] && cat "$f"; done; } | grep -q "$1="
+}
+# server/.env is read only by `npm start` (node --env-file-if-exists=.env): in effect with no unit
+# (the README quick start, pm2 running npm start) or with a unit that starts the server through npm.
+DOTENV="$APP_DIR/server/.env"
+DOTENV_ACTIVE=0
+if [ -r "$DOTENV" ]; then
+  if [ "$UNIT_FOUND" = 0 ]; then DOTENV_ACTIVE=1
+  elif systemctl show -p ExecStart --value "$SERVICE_NAME" 2>/dev/null | grep -qE 'npm|env-file'; then DOTENV_ACTIVE=1
+  fi
+fi
+# KEY from this environment, else the unit, else server/.env when it is in effect: sets SV (value)
+# and SS (where it came from, for the log).
 setting() { # KEY
   SV="${!1:-}"; SS="$1 (environment)"
   [ -n "$SV" ] && return 0
   SV="$(unit_env "$1")"; SS="$1 (unit $SERVICE_NAME)"
-  [ -n "$SV" ] || SS=""
+  [ -n "$SV" ] && return 0
+  if [ "$DOTENV_ACTIVE" = 1 ]; then
+    SV="$(file_env "$DOTENV" "$1")"; SS="$1 (server/.env)"
+    [ -n "$SV" ] && return 0
+  fi
+  SV=""; SS=""
 }
 # A relative server path is relative to server/, the service's working directory.
 abs() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$APP_DIR/server/$1" ;; esac; }
@@ -99,6 +151,24 @@ resolve DB DB_PATH "$DATA/db/remote_display.db"; DB="$R"; DB_SRC="$R_SRC"
 resolve UPLOADS UPLOADS_DIR "$DATA/uploads"; UPLOADS="$R"; UPLOADS_SRC="$R_SRC"
 resolve CERTS CERTS_DIR "$DATA/certs"; CERTS="$R"; CERTS_SRC="$R_SRC"
 setting JWT_SECRET; EXTERNAL_KEY="$SV"; EXTERNAL_KEY_SRC="$SS"; SV=""
+
+# ⚠️ NEVER FALL BACK TO THE IN-CHECKOUT DATABASE ON A GUESS. When nothing named a data location but
+# there are signs of one elsewhere, stop and say so: a backup of a stale copy looks like a backup.
+RESOLVE_ERR=""
+if [ "$DB_SRC" = "in-checkout default" ]; then
+  for _k in DATA_DIR DB_PATH; do
+    if unit_mentions "$_k"; then
+      RESOLVE_ERR="the $SERVICE_NAME unit sets $_k, but its value could not be read"
+    elif [ -r "$DOTENV" ] && [ "$DOTENV_ACTIVE" = 0 ]; then
+      _v="$(file_env "$DOTENV" "$_k")"
+      [ -n "$_v" ] && _v="$(abs "$_v")"
+      [ "$_k" = DATA_DIR ] && [ -n "$_v" ] && _v="$_v/db/remote_display.db"
+      if [ -n "$_v" ] && [ -f "$_v" ] && [ "$_v" != "$DB" ]; then
+        RESOLVE_ERR="server/.env sets $_k (database $_v), but the $SERVICE_NAME unit does not start the server with it"
+      fi
+    fi
+  done
+fi
 
 case "$DAILY_KEEP$MONTHLY_KEEP$DB_KEEP_DAYS" in *[!0-9]*) BAD_KEEP=1 ;; *) BAD_KEEP=0 ;; esac
 [ "$BAD_KEEP" = 0 ] && [ "$DAILY_KEEP" -ge 1 ] && [ "$MONTHLY_KEEP" -ge 1 ] && [ "$DB_KEEP_DAYS" -ge 1 ] || BAD_KEEP=1
@@ -154,6 +224,7 @@ fail() { err "$*"; FAILED="${FAILED}${FAILED:+; }$*"; }
 log "=== backup start $TIMESTAMP (app=$APP_DIR) ==="
 log "db=$DB [$DB_SRC] uploads=$UPLOADS [$UPLOADS_SRC] certs=$CERTS [$CERTS_SRC]"
 [ "$BAD_KEEP" = 1 ] && fail "DAILY_KEEP, MONTHLY_KEEP and DB_KEEP_DAYS must be whole numbers of at least 1"
+[ -n "$RESOLVE_ERR" ] && fail "cannot tell which database the server uses: $RESOLVE_ERR. Set DATA_DIR (or DB, UPLOADS and CERTS) for this script"
 mkdir -m 700 "$STAGE" || fail "cannot create $STAGE"
 
 # 1) Atomic DB backup (safe while the server is running), verified before it is kept.
@@ -256,8 +327,10 @@ fi
 
 # 5) Retention, only after a complete run (name-sorted = chronological; see notes). The set just
 # published is never older than DB_KEEP_DAYS nor outside the newest DAILY_KEEP, so it always stays.
-find "$BACKUP_DIR" -maxdepth 1 -type f -name "remote_display-*.db" -mtime +"$DB_KEEP_DAYS" -delete 2>>"$LOG"
-find "$BACKUP_DIR" -maxdepth 1 -type f -name "remote_display-*.jwt_secret" -mtime +"$DB_KEEP_DAYS" -delete 2>>"$LOG"
+# Only this script's own copies (remote_display-<timestamp>): upgrade.sh's remote_display-pre-<tag>-*.db
+# rollback copies are kept until the operator deletes them.
+find "$BACKUP_DIR" -maxdepth 1 -type f -name "remote_display-2*.db" -mtime +"$DB_KEEP_DAYS" -delete 2>>"$LOG"
+find "$BACKUP_DIR" -maxdepth 1 -type f -name "remote_display-2*.jwt_secret" -mtime +"$DB_KEEP_DAYS" -delete 2>>"$LOG"
 prune() { # glob keep
   find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name "$1" -print0 | sort -z | head -z -n -"$2" \
     | xargs -0 -r rm -rf -- 2>>"$LOG"

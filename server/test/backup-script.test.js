@@ -52,11 +52,11 @@ function markerOf(file) {
  * scripts/ is the real one (db-tool.js runs on the server's own SQLite). systemctl is always a stub,
  * so a unit on the machine running the tests is never read.
  */
-function fixture(t, { backupName = 'bk dir' } = {}) {
+function fixture(t, { backupName = 'bk dir', dataName = 'data' } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-backup-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const app = path.join(root, 'app');
-  const data = path.join(root, 'data');
+  const data = path.join(root, dataName);
   fs.mkdirSync(path.join(app, 'server'), { recursive: true });
   fs.symlinkSync(path.join(ROOT, 'scripts'), path.join(app, 'scripts'));
   for (const [dir, marker] of [[path.join(app, 'server'), 'STALE-CHECKOUT'], [data, 'LIVE-DATA-DIR']]) {
@@ -69,9 +69,16 @@ function fixture(t, { backupName = 'bk dir' } = {}) {
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
   // No unit unless UNIT_ENV is set; then a unit named screentinker with that Environment=.
+  // A unit named screentinker exists when UNIT_ENV, UNIT_ENV_FILES or UNIT_EXISTS is set. UNIT_ENV is
+  // printed exactly as given (systemd 255 prints `"DATA_DIR=/srv/st data" PLAIN=1`, checked on a real
+  // transient unit); UNIT_EXEC is its ExecStart.
   stub(bin, 'systemctl', `case "$1" in
-  cat) [ -n "\${UNIT_ENV:-}" ] && [ "$2" = screentinker ] && exit 0; exit 1 ;;
-  show) [ -n "\${UNIT_ENV:-}" ] && [ "$3" = Environment ] && echo "$UNIT_ENV"; exit 0 ;;
+  cat) [ -n "\${UNIT_ENV:-}\${UNIT_ENV_FILES:-}\${UNIT_EXISTS:-}" ] && [ "$2" = screentinker ] && exit 0; exit 1 ;;
+  show) case "$3" in
+      Environment) [ -n "\${UNIT_ENV:-}" ] && printf '%s\\n' "$UNIT_ENV" ;;
+      EnvironmentFiles) [ -n "\${UNIT_ENV_FILES:-}" ] && printf '%s (ignore_errors=no)\\n' "$UNIT_ENV_FILES" ;;
+      ExecStart) printf '%s\\n' "\${UNIT_EXEC:-{ path=/usr/bin/node ; argv[]=/usr/bin/node server.js ; }}" ;;
+    esac; exit 0 ;;
   *) exit 1 ;;
 esac`);
   stub(bin, 'date', 'if [ -n "${FAKE_DATE:-}" ]; then exec /bin/date -d "$FAKE_DATE" "$@"; fi\nexec /bin/date "$@"');
@@ -245,4 +252,73 @@ test('a run that finds another one going exits 75 and touches nothing', { skip: 
   const again = f.run(f.live);
   assert.equal(again.status, 0, again.out);
   assert.equal(f.list(DBS).length, 1);
+});
+
+/*
+ * V-2/V-3 follow-up (verifier, 3.4.1 review): systemd QUOTES an Environment= assignment that holds a
+ * space, and server/.env is where `npm start` installs keep DATA_DIR. Both were missed and the stale
+ * in-checkout database was backed up with exit 0.
+ */
+test('⚠️ a DATA_DIR with a space is read from the unit (quoted Environment= and EnvironmentFile=)', (t) => {
+  const f = fixture(t, { dataName: 'data dir' });
+  const cases = [
+    ['Environment="DATA_DIR=..."', { UNIT_ENV: `NODE_ENV=production "DATA_DIR=${f.data}" SELF_HOSTED=true` }],
+    ['EnvironmentFile with DATA_DIR="..."', (() => {
+      const file = path.join(f.root, 'env file');
+      fs.writeFileSync(file, `# settings\nPORT=3001\nDATA_DIR="${f.data}"\n`);
+      return { UNIT_ENV_FILES: file };
+    })()],
+  ];
+  for (const [label, env] of cases) {
+    fs.rmSync(f.backups, { recursive: true, force: true });
+    const r = f.run(env);
+    assert.equal(r.status, 0, `${label}\n${r.out}`);
+    const [db] = f.list(DBS);
+    assert.equal(markerOf(path.join(f.backups, db)), 'LIVE-DATA-DIR', `${label}\n${r.out}`);
+    assert.match(r.log, /\[DATA_DIR \(unit screentinker\)\]/, label);
+  }
+});
+
+test('server/.env is used when `npm start` reads it, and a mismatch fails instead of guessing', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.app, 'server', '.env'), `PORT=3001\nDATA_DIR=${f.data}   # data on the big disk\n`);
+  // No unit (README quick start, pm2 running npm start): .env is in effect.
+  let r = f.run({});
+  assert.equal(r.status, 0, r.out);
+  assert.equal(markerOf(path.join(f.backups, f.list(DBS)[0])), 'LIVE-DATA-DIR', r.out);
+  assert.match(r.log, /\[DATA_DIR \(server\/\.env\)\]/);
+  // A unit that starts the server through npm: in effect too.
+  fs.rmSync(f.backups, { recursive: true, force: true });
+  r = f.run({ UNIT_EXISTS: '1', UNIT_EXEC: '{ path=/usr/bin/npm ; argv[]=/usr/bin/npm start ; }' });
+  assert.equal(r.status, 0, r.out);
+  assert.equal(markerOf(path.join(f.backups, f.list(DBS)[0])), 'LIVE-DATA-DIR', r.out);
+  // A unit that runs `node server.js` does not read .env, yet .env points at another real database:
+  // which one the server uses cannot be told from here, so the run fails and publishes nothing.
+  fs.rmSync(f.backups, { recursive: true, force: true });
+  r = f.run({ UNIT_EXISTS: '1' });
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.stderr, /cannot tell which database the server uses: server\/\.env sets DATA_DIR/);
+  assert.deepEqual(f.list(DBS), []);
+});
+
+test('a unit whose DATA_DIR cannot be read fails loudly instead of backing up the in-checkout copy', (t) => {
+  const f = fixture(t);
+  // Unbalanced quoting: the value cannot be parsed, but the unit plainly sets DATA_DIR.
+  const r = f.run({ UNIT_ENV: `NODE_ENV=production "DATA_DIR=${f.data}` });
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.stderr, /the screentinker unit sets DATA_DIR, but its value could not be read/);
+  assert.deepEqual(f.list(DBS), []);
+});
+
+test('V-8: retention prunes only its own database copies, never upgrade.sh\'s pre-upgrade copies', (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(f.backups, { recursive: true });
+  const old = new Date(Date.now() - 60 * 86400 * 1000);
+  const mine = path.join(f.backups, 'remote_display-20250101-030000.db');
+  const upgrade = path.join(f.backups, 'remote_display-pre-v3.4.0-20250101-120000.db');
+  for (const p of [mine, upgrade]) { fs.writeFileSync(p, 'x'); fs.utimesSync(p, old, old); }
+  const r = f.run(f.live);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(fs.existsSync(mine), false, 'an expired nightly copy is pruned');
+  assert.equal(fs.existsSync(upgrade), true, 'the upgrade rollback copy is left to the operator');
 });
