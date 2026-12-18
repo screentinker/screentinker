@@ -651,9 +651,19 @@ router.get('/:id', (req, res) => {
   // reboot), most-recent first. Best-effort — an old DB without the table just yields [].
   let deviceEvents = [];
   try {
+    // 'reconnect' rows are a screen's socket coming back (lib/reconnect-incidents.js): kept for
+    // diagnostics, never listed as incidents, so they cannot crowd real ones out of the 50.
     deviceEvents = db.prepare(
-      'SELECT id, type, reason, detail, timestamp FROM device_events WHERE device_id = ? ORDER BY timestamp DESC, id DESC LIMIT 50'
+      "SELECT id, type, reason, detail, timestamp FROM device_events WHERE device_id = ? AND type != 'reconnect' ORDER BY timestamp DESC, id DESC LIMIT 50"
     ).all(req.params.id);
+  } catch (_) {}
+  // The one-line summary under Recent incidents: short drops and our own maintenance, last 24 h.
+  let reconnectSummary = { brief: 0, maintenance: 0 };
+  try {
+    for (const r of db.prepare("SELECT reason, COUNT(*) AS n FROM device_events WHERE device_id = ? AND type = 'reconnect' AND timestamp > ? GROUP BY reason").all(req.params.id, dayAgo)) {
+      if (r.reason === 'server_maintenance') reconnectSummary.maintenance = r.n;
+      else reconnectSummary.brief += r.n;
+    }
   } catch (_) {}
 
   // Also get telemetry timestamps as heartbeat proof (fills gaps between status events)
@@ -697,7 +707,7 @@ router.get('/:id', (req, res) => {
   // Each security finding's deferral state (lib/os-risk.js): accepted, snoozed, overdue or pending.
   let os_risk = null;
   try { os_risk = require('../lib/os-risk').deviceRisk(db, device, health_warnings, req); } catch (_) { os_risk = null; }
-  res.json({ ...stripDeviceSecrets(device), tags: parseTags(device.tags), group_ids: groupIdsByDevice([device.id])[device.id] || [], local_weather: require('../lib/local-conditions').readingFor(device), capabilities, edid, telemetry, os_health, health_warnings, os_update_effective, os_risk, platform_family: playerCapabilities.platformFamily(device), ota_failure_current: require('../lib/apk-ota-failure').currentFailure(device), diagnostic_logs_latest, screenshot, assignments, active_layout_zones, resolved_layout, playlist_status, playlist_has_published, uptimeData, statusLog, deviceEvents, ...mirrorFields(device) });
+  res.json({ ...stripDeviceSecrets(device), tags: parseTags(device.tags), group_ids: groupIdsByDevice([device.id])[device.id] || [], local_weather: require('../lib/local-conditions').readingFor(device), capabilities, edid, telemetry, os_health, health_warnings, os_update_effective, os_risk, platform_family: playerCapabilities.platformFamily(device), ota_failure_current: require('../lib/apk-ota-failure').currentFailure(device), diagnostic_logs_latest, screenshot, assignments, active_layout_zones, resolved_layout, playlist_status, playlist_has_published, uptimeData, statusLog, deviceEvents, reconnectSummary, ...mirrorFields(device) });
 });
 
 /*

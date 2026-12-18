@@ -40,6 +40,9 @@ const capsLib = require('../lib/player-capabilities');
 const logCoalescer = require('../lib/log-coalescer');
 const loopLag = require('../services/loop-lag');
 const incidentClassify = require('../lib/incident-classify'); // offline-cause log: disconnect-reason + connectivity classification
+// Which reconnects are incidents and which are a screen's socket coming back (lib/reconnect-incidents.js).
+const reconnectIncidents = require('../lib/reconnect-incidents');
+const reconnectBursts = reconnectIncidents.createBurstTracker();
 const pluginHooks = require('../lib/plugins/hooks');
 const { playerBrandForDevice } = require('../lib/branding'); // #674: device:paired carries the workspace brand
 const pairLink = require('../lib/pair-link');   // #962: QR deep link beside the pairing code
@@ -2719,7 +2722,10 @@ const EVENT_APPLIERS = Object.freeze({
     if (device_id && device_id !== deviceId) return;          // forged/mismatched -> no-op
     // (deviceId is the authenticated device)
     try {
-      const { reason, detail, type } = incidentClassify.classifyConnectivity(data);
+      // lib/reconnect-incidents.js: a brief gap, or one caused by OUR restart/maintenance, is kept
+      // quietly as a 'reconnect' row, not reported as the site's "network problem".
+      const nowMs = eventTimeMs(data, ctx);
+      const d = reconnectIncidents.decide(data, { nowMs, bootMs: heartbeat._BACKLOG.bootAt, burst: reconnectBursts });
       // Ensure any buffered offline transition for this device is on disk before we
       // reach back to annotate it (the writer coalesces on a ~1s interval otherwise).
       statusLogWriter.flushNow();
@@ -2729,9 +2735,17 @@ const EVENT_APPLIERS = Object.freeze({
           SELECT id FROM device_status_log
           WHERE device_id = ? AND status IN ('offline','offline_timeout')
             AND timestamp > strftime('%s','now') - 900
-          ORDER BY timestamp DESC, id DESC LIMIT 1)`).run(reason, detail, deviceId);
+          ORDER BY timestamp DESC, id DESC LIMIT 1)`).run(d.reason, d.detail, deviceId);
       db.prepare("INSERT INTO device_events (device_id, type, reason, detail) VALUES (?, ?, ?, ?)")
-        .run(deviceId, type, reason, detail);
+        .run(deviceId, d.type, d.reason, d.detail);
+      // Short drops that keep coming back raise ONE "unstable connection" incident per window.
+      if (d.quiet && d.reason === 'brief_reconnect') {
+        const since = Math.floor(nowMs / 1000) - reconnectIncidents.UNSTABLE_WINDOW_S;
+        const briefs = db.prepare("SELECT timestamp, detail FROM device_events WHERE device_id = ? AND type = 'reconnect' AND reason = 'brief_reconnect' AND timestamp >= ?").all(deviceId, since);
+        const flagged = !!db.prepare("SELECT 1 FROM device_events WHERE device_id = ? AND type = 'network' AND reason = 'unstable' AND timestamp >= ? LIMIT 1").get(deviceId, since);
+        const u = reconnectIncidents.unstable(briefs.map((b) => b.timestamp), briefs.map((b) => reconnectIncidents.gapFromDetail(b.detail)), flagged);
+        if (u) db.prepare("INSERT INTO device_events (device_id, type, reason, detail) VALUES (?, ?, ?, ?)").run(deviceId, u.type, u.reason, u.detail);
+      }
     } catch (_) { /* offline-cause annotation is best-effort; never crash the socket */ }
   },
 
@@ -4542,6 +4556,8 @@ module.exports = function setupDeviceSocket(io) {
       console.log(`Device disconnected: ${deviceId} (offline transition deferred ${OFFLINE_DEBOUNCE_MS}ms)`);
       // The heartbeat sweep pauses when many registered screens drop at once (a mass reconnect).
       heartbeat.noteDeviceDisconnect();
+      // ...and a reconnect report whose gap began in such a burst is OUR maintenance, not the site's.
+      try { reconnectBursts.noteDisconnect(Date.now(), heartbeat.getConnectedCount()); } catch (_) { /* best effort */ }
 
       // Defensive: clear any existing timer for this device. Shouldn't happen
       // (register would have cleared it), but if two disconnects fire in

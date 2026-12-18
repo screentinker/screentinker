@@ -1782,6 +1782,19 @@
     // can't see SSID/RSSI, so we send only offline_ms + link_lost + cold_start:false.
     let disconnectedAt = 0;         // Date.now() at the first disconnect of the current gap (0 = not in a gap)
     let linkLostDuringGap = false;  // navigator went offline at any point during the gap
+    // How the drop that opened the gap happened: socket.io's reason plus the WebSocket close code and
+    // reason, so the server can say WHO closed it (Cloudflare restarting its proxy sends 1001 with
+    // "CloudFlare WebSocket proxy restarting"; a cut connection is 1006 with no reason).
+    let gapClose = null;
+    function describeClose(reason, details) {
+      const out = { reason: typeof reason === 'string' ? reason.slice(0, 40) : undefined };
+      const ev = details && details.context;
+      if (ev && typeof ev.code === 'number') {
+        out.code = ev.code;
+        if (typeof ev.reason === 'string' && ev.reason) out.text = ev.reason.slice(0, 120);
+      }
+      return out;
+    }
     // Set when register() is REFUSED (not merely pending). A runtime can expose navigator
     // .serviceWorker and still decline to run one — a real BrightSign widget does exactly that —
     // and the display must stop claiming an offline capability it cannot honour.
@@ -4742,7 +4755,7 @@
         register();
       });
 
-      socket.on('disconnect', (reason) => {
+      socket.on('disconnect', (reason, details) => {
         console.log('Disconnected', reason || '');
         stopHeartbeat();
         stopWatchdog(); // the watchdog is for HALF-OPEN only; a known-down socket is the supervisor's job
@@ -4750,6 +4763,7 @@
         if (!disconnectedAt) {
           disconnectedAt = Date.now();
           linkLostDuringGap = (typeof navigator !== 'undefined' && navigator.onLine === false);
+          gapClose = describeClose(reason, details);
         }
         // socket.io does NOT retry every disconnect. On 'io server disconnect' it deliberately
         // stands down and waits to be told to reconnect — so a server that closes a socket (a
@@ -4815,6 +4829,9 @@
               device_id: config.deviceId,
               offline_ms: Math.max(0, Date.now() - disconnectedAt),
               link_lost: linkLostDuringGap,
+              disconnect_reason: gapClose ? gapClose.reason : undefined,
+              close_code: gapClose ? gapClose.code : undefined,
+              close_reason: gapClose ? gapClose.text : undefined,
               cold_start: false,
             });
           } catch (e) {}
@@ -12459,7 +12476,16 @@
     window.addEventListener('online', verifyLivenessSoon);     // network switch (wifi<->cellular)
 
     // feat/offline-cause-log: display sleep / backgrounding proxy — screen off/on on a TV.
+    // A page that is UNLOADING (a reload, the player updating itself, the shell navigating) also
+    // turns hidden on its way out, and reported that as "Screen off / sleep": every screen showed
+    // one after a server restart. beforeunload fires BEFORE that visibility change on a reload or
+    // navigation and never when a panel sleeps, so it tells the two apart with no timer (a TV that
+    // freezes timers while hidden would never have sent a delayed report).
+    let pageLeaving = false;
+    window.addEventListener('beforeunload', () => { pageLeaving = true; });
+    window.addEventListener('pageshow', () => { pageLeaving = false; });
     document.addEventListener('visibilitychange', () => {
+      if (document.hidden && pageLeaving) return;
       emitDeviceEvent(document.hidden ? 'display_off' : 'display_on');
     });
     // feat/offline-cause-log: browser-side offline detection feeds link_lost on the next reconnect —
