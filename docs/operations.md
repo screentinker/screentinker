@@ -98,9 +98,12 @@ missing and you are at a terminal it **offers to fix it** (`Upgrade Node to 22.x
 carries on: Node from NodeSource's apt repository (a node apt does not own, such as nvm, is left
 alone with instructions), the toolchain with `apt-get`. With no terminal it stops instead;
 `ST_AUTO_INSTALL_PREREQS=1` answers yes in advance, `ST_ALLOW_OLD_NODE=1` skips the Node check.
-After `npm ci` it opens a database with the new driver, and if that fails it puts the previous
-release back and stops **without** restarting, so the running server is never replaced by one that
-cannot start.
+It keeps the running release's `server/node_modules` aside (as `server/node_modules.pre-upgrade`,
+a rename, so it needs room for one more tree) until the new one is proven. After `npm ci` it opens a
+database with the new driver. If `npm ci` fails, or the driver does not load, it puts the previous
+release **and its dependencies** back, without the network, and stops **without** restarting, so
+the running server is never replaced by one that cannot start, and a crash or reboot starts what was
+running before. A run killed part way leaves that folder; the next run puts it back first.
 
 **Every run is recorded** in `backups/upgrade-history.jsonl` (beside the database backups), one
 JSON line whatever the outcome: when and by whom, the release and commit it came **from** and went

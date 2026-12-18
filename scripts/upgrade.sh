@@ -25,9 +25,30 @@ set -Eeuo pipefail
 STEP="starting"
 on_error() {
   local rc=$?
+  # ⚠️ ONE REPORT PER FAILURE. `set -E` hands this trap to subshells and command substitutions as
+  # well, so a failing `( cd server && npm ci )` ran it twice (two "failed" lines in the history for
+  # one attempt) and a probe inside $(...) printed a false "stopped while starting". Only the script
+  # itself reports; the subshell's failure reaches it as the failed command.
+  [ "$BASHPID" = "$$" ] || return "$rc"
+  trap - ERR
   echo "" >&2
   echo "ERROR: the upgrade stopped while ${STEP} (exit ${rc}). The steps after it did not run." >&2
   [ -n "${BK:-}" ] && echo "       Your database backup is at $BK." >&2
+  if [ "${CHECKED_OUT:-0}" = 1 ] && type put_back_previous >/dev/null 2>&1; then
+    # The new release is on disk but was never started: put the previous one back, code AND
+    # dependencies, so a restart (a crash, a reboot, an operator) runs what was running before.
+    if put_back_previous; then
+      echo "       $PREV_NAME and its dependencies are back in place; the server was not restarted." >&2
+      echo "       Fix the error above and run this script again; it is safe to re-run." >&2
+      type record >/dev/null 2>&1 && record rolled_back "stopped while ${STEP} (exit ${rc}); $PREV_NAME and its dependencies put back, not restarted"
+    else
+      echo "       Putting $PREV_NAME back did not finish (see above): run 'git checkout $PREV_REF' and" >&2
+      echo "       'npm ci --omit=dev' in server/ before the server restarts." >&2
+      type record >/dev/null 2>&1 && record failed "stopped while ${STEP} (exit ${rc}); putting $PREV_NAME back did not finish"
+    fi
+    echo "       Do not finish with a plain 'git pull': that moves you to main, not a release." >&2
+    exit "$rc"
+  fi
   echo "       Fix the error above and run this script again; it is safe to re-run." >&2
   echo "       Do not finish with a plain 'git pull': that moves you to main, not a release." >&2
   type record >/dev/null 2>&1 && record failed "stopped while ${STEP} (exit ${rc})"
@@ -389,7 +410,52 @@ if printf '%s' "$TARGET_PKG" | grep -q '"better-sqlite3"' && [ "${ST_SQLITE_DRIV
   fi
 fi
 
+# ⚠️ KEEP THE RUNNING RELEASE'S DEPENDENCIES UNTIL THE NEW ONES ARE PROVEN. `npm ci` deletes
+# node_modules before it installs, so an install that failed half way (a registry timeout) left the
+# new release checked out over a half tree: the old process kept serving from memory, and the next
+# restart, whatever caused it, could not find express. The tree is moved aside (a rename: no copy, no
+# network) and moved back if anything fails before the restart, with the previous commit.
+NM="$APP_DIR/server/node_modules"
+NM_SAVED="$APP_DIR/server/node_modules.pre-upgrade"
+put_back_previous() {
+  local ok=0
+  git checkout -q -f "$PREV_REF" || ok=1
+  if [ -d "$NM_SAVED" ]; then
+    rm -rf "$NM" && mv "$NM_SAVED" "$NM" || ok=1
+    rm -f "$NM/.st-upgrade-from"
+  elif [ "${HAD_NM:-1}" = 0 ]; then
+    rm -rf "$NM"   # there was none before this run
+  else
+    ok=1
+  fi
+  return "$ok"
+}
+# A run killed while the new tree was installing (power, SIGKILL) left the saved tree behind: go back
+# to the release it belongs to before starting again, or this run would save the half tree instead.
+if [ -d "$NM_SAVED" ]; then
+  STEP="putting back the release an interrupted upgrade left"
+  _from="$(cat "$NM_SAVED/.st-upgrade-from" 2>/dev/null || true)"
+  if [ -z "$_from" ] || ! git rev-parse -q --verify "$_from^{commit}" >/dev/null; then
+    echo "ERROR: $NM_SAVED is left from an interrupted upgrade, and the release it belongs to is unknown." >&2
+    echo "       Move it away (or delete it) after checking which release is installed, then run this again." >&2
+    record refused "interrupted upgrade left $NM_SAVED for an unknown release"
+    trap - ERR; exit 1
+  fi
+  echo "==> An earlier upgrade was interrupted: putting $_from and its dependencies back first"
+  PREV_REF="$_from"
+  PREV_NAME="$(git describe --tags --exact-match "$_from" 2>/dev/null || git rev-parse --short "$_from")"
+  put_back_previous
+fi
+
 STEP="checking out $TARGET"
+HAD_NM=0
+if [ -d "$NM" ]; then
+  rm -rf "$NM_SAVED"
+  mv "$NM" "$NM_SAVED"
+  printf '%s\n' "$PREV_REF" > "$NM_SAVED/.st-upgrade-from"
+  HAD_NM=1
+fi
+CHECKED_OUT=1   # from here a failure puts the previous release back (on_error)
 echo "==> Checking out $TARGET (from $PREV_NAME)"
 git checkout -q "$TARGET"
 
@@ -406,11 +472,16 @@ if [ "$NATIVE_DRIVER" = 1 ]; then
     echo "ERROR: better-sqlite3 is missing or will not load after the install." >&2
     echo "       Putting $PREV_NAME back so the running server's code stays consistent..." >&2
     STEP="rolling back to $PREV_NAME"
-    git checkout -q "$PREV_REF"
-    ( cd server && npm ci --omit=dev ) >/dev/null 2>&1 || echo "       (npm ci for $PREV_NAME failed too: run it in server/ by hand)" >&2
-    echo "       Rolled back to $PREV_NAME; the server was not restarted. Check the npm output above." >&2
-    record rolled_back "better-sqlite3 missing or not loading after npm ci; $PREV_NAME checked back out, not restarted"
-    trap - ERR; exit 1
+    trap - ERR
+    if put_back_previous; then
+      echo "       Rolled back to $PREV_NAME and its dependencies; the server was not restarted. Check the npm output above." >&2
+      record rolled_back "better-sqlite3 missing or not loading after npm ci; $PREV_NAME and its dependencies put back, not restarted"
+    else
+      echo "       Putting $PREV_NAME back did not finish: run 'git checkout $PREV_REF' and 'npm ci --omit=dev' in server/" >&2
+      echo "       before the server restarts." >&2
+      record failed "better-sqlite3 missing or not loading after npm ci; putting $PREV_NAME back did not finish"
+    fi
+    exit 1
   fi
   echo "==> Database driver loads"
 fi
@@ -479,6 +550,8 @@ pm2_id_for_checkout() {
 }
 
 # node_modules is final: the restart below, and any other start from here on, may run the preflight.
+CHECKED_OUT=0
+rm -rf "$NM_SAVED"
 [ -n "${UPGRADE_MARKER:-}" ] && rm -f "$UPGRADE_MARKER"
 
 STEP="restarting the server"
