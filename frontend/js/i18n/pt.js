@@ -11832,6 +11832,7 @@ export default {
   'activity.ev.ai_settings_update': "alterou as configurações de IA",
   'activity.ev.alert_device_offline': "a tela ficou offline (alerta enviado)",
   'activity.ev.approval_reviewers_changed': "alterou os revisores",
+  'activity.ev.approval_no_reviewer': "deixou a aprovação sem revisor",
   'activity.ev.approval_submitted': "enviou para revisão",
   'activity.ev.approval_withdrawn': "retirou uma solicitação de revisão",
   'activity.ev.audience_settings_updated': "alterou as configurações de público",

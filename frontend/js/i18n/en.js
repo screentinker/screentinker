@@ -11862,6 +11862,7 @@ export default {
   'activity.ev.ai_settings_update': "changed the AI settings",
   'activity.ev.alert_device_offline': "screen went offline (alert sent)",
   'activity.ev.approval_reviewers_changed': "changed the reviewers",
+  'activity.ev.approval_no_reviewer': "left approval with no reviewer",
   'activity.ev.approval_submitted': "submitted for review",
   'activity.ev.approval_withdrawn': "withdrew a review request",
   'activity.ev.audience_settings_updated': "changed the audience settings",
