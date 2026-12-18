@@ -1094,7 +1094,9 @@
   // Proof-of-play: forward the player's device:play-event to the server (populates play_logs / Reports).
   player.onPlayEvent = function (payload) {
     try {
-      if (socket && socket.connected && deviceId) {
+      // Live only once THIS socket is registered (M-5): the server refuses a play event before
+      // device:registered ("Not authenticated"), so such a play is recorded the offline way.
+      if (socket && socket.connected && deviceId && authenticated) {
         /*
          * QA pass 7 devices-p7-4: started offline, ended online. The server never saw the start, so
          * a bare play_end would close nothing and the play was lost (one per outage). Queue it

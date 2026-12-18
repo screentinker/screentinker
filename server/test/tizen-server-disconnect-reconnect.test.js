@@ -152,3 +152,18 @@ test('a plain server close reconnects after 3 s; a transport drop is left to soc
   h2.socket.handlers.disconnect('transport close');
   assert.equal(h2.timeouts.filter((t) => t.fn).length, n, 'socket.io reconnects a dropped transport itself');
 });
+
+test('M-5: connected but not registered yet, a play is not sent live; it goes up whole once registered', () => {
+  const h = bootApp(PAIRED);
+  const s = h.socket;
+  s.connected = true;
+  s.handlers.connect();                                   // socket up, register not answered yet
+  s.emitted.length = 0;
+  h.player.onPlayEvent({ device_id: 'dev1', event: 'play_start', content_id: 'c1', widget_id: null, content_name: 'a.png', duration_sec: 10 });
+  assert.deepEqual(s.emitted.filter((e) => e[0] === 'device:play-event'), [], 'nothing live before device:registered (it would be refused and lost)');
+  s.handlers['device:registered']({ device_id: 'dev1', device_token: 'tok1', status: 'online' });
+  h.player.onPlayEvent({ device_id: 'dev1', event: 'play_end', content_id: 'c1', widget_id: null, content_name: 'a.png', completed: true });
+  const sent = s.emitted.filter((e) => e[0] === 'device:play-event').map((e) => e[1]);
+  assert.deepEqual(sent.map((p) => p.event), ['play_offline'], 'queued whole and flushed, no bare play_end');
+  assert.equal(sent[0].plays[0].content_id, 'c1');
+});
