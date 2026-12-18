@@ -2218,6 +2218,7 @@ app.get('/api/content/:id/sssp3-fit/:renditionId', (req, res) => {
   const file = require('./lib/sssp3-fit-rendition').resolveReady(content.id, req.params.renditionId);
   if (!file) return res.status(404).json({ error: 'Rendition not ready' });
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   // This is a player-gated derivative. Do not let a shared cache continue
   // serving it after assignment or authorization has changed.
@@ -2354,6 +2355,7 @@ async function proxyRemoteThumbnail(url, res) {
     res.set('Content-Type', ct);
     res.set('Cache-Control', 'public, max-age=86400');
     res.set('Access-Control-Allow-Origin', '*');
+    res.set('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
     res.set('Cross-Origin-Resource-Policy', 'cross-origin'); // load in sandboxed widget iframes
     return res.send(buf);
   } catch (e) {
@@ -2380,6 +2382,7 @@ app.get('/api/content/:id/thumbnail', (req, res) => {
   if (!safePath.startsWith(path.resolve(config.contentDir))) return res.status(403).json({ error: 'Invalid path' });
   // See /file — cross-origin so sandboxed widget iframes can load it.
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   if (!fs.existsSync(safePath) && require('./lib/storage/serve').storedElsewhere(content)) {
     return require('./lib/storage/serve').serveFromStorage(req, res, content, 'thumb', { harden: hardenUploadResponse });
@@ -2432,6 +2435,7 @@ app.get('/api/content/:id/image-as-video', (req, res) => {
   hardenUploadResponse(res, file);
   res.setHeader('Content-Type', 'video/mp4');
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Cache-Control', 'private, no-store');
   res.sendFile(file);
@@ -2457,6 +2461,7 @@ app.get('/api/content/:id/poster', (req, res) => {
   hardenUploadResponse(res, file);
   res.setHeader('Content-Type', 'image/jpeg');
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Cache-Control', 'private, no-store');
   res.sendFile(file);
@@ -3342,6 +3347,7 @@ app.use('/uploads/content', (req, res, next) => {
         const local = path.resolve(config.contentDir, path.basename(req.path));
         if (r.ok && fs.existsSync(local)) {
           res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
           res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
           res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
           hardenUploadResponse(res, local);
