@@ -134,11 +134,14 @@
       // WHOLE asset and anything we already hold is wrong.
       this.drop(contentId);
       e = this.index[contentId] = { rev: rev, bytes: 0, total: res.total || 0, validator: res.validator || null, complete: false, path: null, uri: null };
-      if (!this.commit(contentId, e, res.body, 0, res.total || (res.body && res.body.length) || 0)) return 'stalled';
-      // 'done' is a claim about the ASSET, not about the write. A 200 whose body is shorter than
-      // its own Content-Length (a truncated proxy response) wrote successfully and is still
-      // incomplete; reporting 'done' there stopped the sweep on an asset that had more to fetch.
-      return e.complete ? 'done' : 'progress';
+      var self = this;
+      return Promise.resolve(this.commit(contentId, e, res.body, 0, res.total || (res.body && res.body.length) || 0)).then(function (ok) {
+        if (!ok) return 'stalled';
+        // 'done' is a claim about the ASSET, not about the write. A 200 whose body is shorter than
+        // its own Content-Length (a truncated proxy response) wrote successfully and is still
+        // incomplete; reporting 'done' there stopped the sweep on an asset that had more to fetch.
+        return e.complete ? 'done' : 'progress';
+      });
     }
 
     if (res.status !== 206) return 'stalled';
@@ -154,55 +157,75 @@
     // asset. We keep the bytes only when we can prove on the next pass that they still belong.
     e.validator = res.validator || null;
 
-    var wrote = this.commit(contentId, e, res.body, e.bytes, res.total);
-    if (!wrote) return 'stalled';
+    var self2 = this;
+    return Promise.resolve(this.commit(contentId, e, res.body, e.bytes, res.total)).then(function (wrote) {
+      if (!wrote) return 'stalled';
 
-    /*
-     * No validator and more to fetch: there is no safe resume. A later attempt could append the
-     * tail of a different asset, so the bytes have to go.
-     *
-     * What matters is that we then STOP asking. Dropping alone left the entry absent, so the next
-     * sweep started from zero, pulled the same first megabyte, dropped it again, and did that every
-     * sweep forever — burning the link this feature exists to be gentle on, permanently, for an
-     * asset it could never finish. A tombstone at the current revision records "we tried, this
-     * server will not let us resume" and costs one skipped item instead. Publishing a new revision
-     * clears it (prune drops anything at a superseded rev), and an asset small enough to arrive in
-     * one chunk is unaffected — it completes before this branch is reached.
-     */
-    if (!e.validator && !e.complete) {
-      this.drop(contentId);
-      this.index[contentId] = { rev: rev, unresumable: true, bytes: 0, total: 0, validator: null, complete: false, path: null, uri: null };
-      this.save();
-      return 'stalled';
-    }
-    return e.complete ? 'done' : 'progress';
+      /*
+       * No validator and more to fetch: there is no safe resume. A later attempt could append the
+       * tail of a different asset, so the bytes have to go.
+       *
+       * What matters is that we then STOP asking. Dropping alone left the entry absent, so the next
+       * sweep started from zero, pulled the same first megabyte, dropped it again, and did that every
+       * sweep forever — burning the link this feature exists to be gentle on, permanently, for an
+       * asset it could never finish. A tombstone at the current revision records "we tried, this
+       * server will not let us resume" and costs one skipped item instead. Publishing a new revision
+       * clears it (prune drops anything at a superseded rev), and an asset small enough to arrive in
+       * one chunk is unaffected — it completes before this branch is reached.
+       */
+      if (!e.validator && !e.complete) {
+        self2.drop(contentId);
+        self2.index[contentId] = { rev: rev, unresumable: true, bytes: 0, total: 0, validator: null, complete: false, path: null, uri: null };
+        self2.save();
+        return 'stalled';
+      }
+      return e.complete ? 'done' : 'progress';
+    });
   };
 
   /* Append [body] at [offset] and mark the entry complete when it reaches [total]. */
   MediaCache.prototype.commit = function (contentId, e, body, offset, total) {
     if (!body || !body.length) return false;
-    var written;
+    var self = this;
+    function finishWrite(written) {
+      if (!(written > 0)) return false;
+      e.bytes = offset + written;
+      e.total = total || e.total;
+
+      if (e.total > 0 && e.bytes >= e.total) {
+        // Promote only when whole. A player handed a partial file has no way to report it as
+        // incomplete — only as broken.
+        var promoted;
+        try { promoted = self.backend.promotePart(contentId); } catch (err) { promoted = null; }
+        if (promoted && typeof promoted.then === 'function') {
+          return promoted.then(function (res) {
+            if (!res) return false;
+            e.complete = true;
+            e.path = res.path;
+            e.uri = res.uri;
+            self.save();
+            return true;
+          }, function () { return false; });
+        }
+        if (!promoted) return false;
+        e.complete = true;
+        e.path = promoted.path;
+        e.uri = promoted.uri;
+      }
+      self.save();
+      return true;
+    }
+
+    var writtenRes;
     try {
-      written = this.backend.appendPart(contentId, body, offset);
+      writtenRes = this.backend.appendPart(contentId, body, offset);
     } catch (err) {
       return false;
     }
-    if (!(written > 0)) return false;
-    e.bytes = offset + written;
-    e.total = total || e.total;
-
-    if (e.total > 0 && e.bytes >= e.total) {
-      // Promote only when whole. A player handed a partial file has no way to report it as
-      // incomplete — only as broken.
-      var promoted;
-      try { promoted = this.backend.promotePart(contentId); } catch (err) { promoted = null; }
-      if (!promoted) return false;
-      e.complete = true;
-      e.path = promoted.path;
-      e.uri = promoted.uri;
+    if (writtenRes && typeof writtenRes.then === 'function') {
+      return writtenRes.then(finishWrite, function () { return false; });
     }
-    this.save();
-    return true;
+    return finishWrite(writtenRes);
   };
 
   /* Forget an entry and delete its bytes, partial or complete. */
@@ -316,6 +339,61 @@
    * Removing the rename removes the last asynchronous operation from this adapter.
    * ------------------------------------------------------------------ */
   var DIR = 'wgt-private/st-media';
+  var ROOT_DIR = 'wgt-private';
+  var SUB_DIR = 'st-media';
+
+  function loadIndex() {
+    try { return JSON.parse(localStorage.getItem(INDEX_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function saveIndex(idx) {
+    try { localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); } catch (e) { /* full */ }
+  }
+  function httpRange(url, start, end, validator) {
+    return new Promise(function (resolve) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', url, true);
+      // Binary over responseText: the widget runtime on the shipped panels predates a reliable
+      // arraybuffer path through this API, and x-user-defined keeps every byte addressable.
+      xhr.overrideMimeType('text/plain; charset=x-user-defined');
+      xhr.setRequestHeader('Range', 'bytes=' + start + '-' + end);
+      if (validator) xhr.setRequestHeader('If-Range', validator);
+      // A stalled chunk must give up rather than hold the slot forever — on a bad link a hung
+      // request is indistinguishable from a dead one, and the next sweep resumes anyway.
+      xhr.timeout = 60000;
+      function done(res) { resolve(res); }
+      xhr.onerror = function () { done(null); };
+      xhr.ontimeout = function () { done(null); };
+      xhr.onload = function () {
+        var cr = xhr.getResponseHeader('Content-Range') || '';
+        var m = /bytes\s+(\d+)-(\d+)\/(\d+)/.exec(cr);
+        var body = null;
+        if (xhr.status === 200 || xhr.status === 206) {
+          var text = xhr.responseText || '';
+          body = [];
+          for (var i = 0; i < text.length; i++) body.push(text.charCodeAt(i) & 0xff);
+        }
+        /*
+         * total comes from Content-Range on a 206 and from Content-Length ONLY on a 200.
+         *
+         * Content-Length on a 206 is the length of the CHUNK, so falling back to it would
+         * report a 1MB first slice of a 50MB video as a 1MB asset — and the decision layer,
+         * correctly trusting its input, would mark it complete and hand the panel a truncated
+         * file to play. It is not hypothetical: a proxy that strips Content-Range, or a CORS
+         * context where the header is simply not readable, produces exactly this. 0 means
+         * "unknown", which the decision layer already treats as a stall.
+         */
+        var isPartial = xhr.status === 206;
+        done({
+          status: xhr.status,
+          start: m ? Number(m[1]) : 0,
+          total: m ? Number(m[3]) : (isPartial ? 0 : Number(xhr.getResponseHeader('Content-Length') || 0)),
+          validator: xhr.getResponseHeader('ETag') || xhr.getResponseHeader('Last-Modified') || null,
+          body: body
+        });
+      };
+      try { xhr.send(null); } catch (e) { done(null); }
+    });
+  }
 
   function tizenBackend() {
     var fsm = null;
@@ -333,58 +411,9 @@
 
     return {
       available: function () { return usable; },
-      loadIndex: function () {
-        try { return JSON.parse(localStorage.getItem(INDEX_KEY) || '{}'); } catch (e) { return {}; }
-      },
-      saveIndex: function (idx) {
-        try { localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); } catch (e) { /* full */ }
-      },
-      httpRange: function (url, start, end, validator) {
-        return new Promise(function (resolve) {
-          var xhr = new XMLHttpRequest();
-          xhr.open('GET', url, true);
-          // Binary over responseText: the widget runtime on the shipped panels predates a reliable
-          // arraybuffer path through this API, and x-user-defined keeps every byte addressable.
-          xhr.overrideMimeType('text/plain; charset=x-user-defined');
-          xhr.setRequestHeader('Range', 'bytes=' + start + '-' + end);
-          if (validator) xhr.setRequestHeader('If-Range', validator);
-          // A stalled chunk must give up rather than hold the slot forever — on a bad link a hung
-          // request is indistinguishable from a dead one, and the next sweep resumes anyway.
-          xhr.timeout = 60000;
-          function done(res) { resolve(res); }
-          xhr.onerror = function () { done(null); };
-          xhr.ontimeout = function () { done(null); };
-          xhr.onload = function () {
-            var cr = xhr.getResponseHeader('Content-Range') || '';
-            var m = /bytes\s+(\d+)-(\d+)\/(\d+)/.exec(cr);
-            var body = null;
-            if (xhr.status === 200 || xhr.status === 206) {
-              var text = xhr.responseText || '';
-              body = [];
-              for (var i = 0; i < text.length; i++) body.push(text.charCodeAt(i) & 0xff);
-            }
-            /*
-             * total comes from Content-Range on a 206 and from Content-Length ONLY on a 200.
-             *
-             * Content-Length on a 206 is the length of the CHUNK, so falling back to it would
-             * report a 1MB first slice of a 50MB video as a 1MB asset — and the decision layer,
-             * correctly trusting its input, would mark it complete and hand the panel a truncated
-             * file to play. It is not hypothetical: a proxy that strips Content-Range, or a CORS
-             * context where the header is simply not readable, produces exactly this. 0 means
-             * "unknown", which the decision layer already treats as a stall.
-             */
-            var isPartial = xhr.status === 206;
-            done({
-              status: xhr.status,
-              start: m ? Number(m[1]) : 0,
-              total: m ? Number(m[3]) : (isPartial ? 0 : Number(xhr.getResponseHeader('Content-Length') || 0)),
-              validator: xhr.getResponseHeader('ETag') || xhr.getResponseHeader('Last-Modified') || null,
-              body: body
-            });
-          };
-          try { xhr.send(null); } catch (e) { done(null); }
-        });
-      },
+      loadIndex: loadIndex,
+      saveIndex: saveIndex,
+      httpRange: httpRange,
       /*
        * A POSITIONED write, not an append.
        *
@@ -438,7 +467,104 @@
     };
   }
 
+  /*
+   * Tizen 4.0 asynchronous backend (tizen.filesystem.resolve + File.openStream).
+   *
+   * Tizen 4.0 panels (e.g. QM32R-AN / Chromium 56) lack the 5.0 synchronous openFile/pathExists/toURI
+   * methods. Without this backend, MediaCache.create() returned null and every video was streamed
+   * over HTTPS in a loop. Every callback here resolves a Promise, and commit() awaits it.
+   */
+  function tizen4Backend() {
+    var fsm = null;
+    try { fsm = (typeof tizen !== 'undefined' && tizen.filesystem) ? tizen.filesystem : null; }
+    catch (e) { fsm = null; }
+
+    var usable = !!(fsm && typeof fsm.resolve === 'function');
+
+    function resolveMediaDir(createIfMissing) {
+      return new Promise(function (resolve, reject) {
+        if (!usable) { reject(new Error('unavailable')); return; }
+        try {
+          fsm.resolve(DIR, function (dir) { resolve(dir); }, function () {
+            if (!createIfMissing) { reject(new Error('missing')); return; }
+            try {
+              fsm.resolve(ROOT_DIR, function (rootDir) {
+                try {
+                  resolve(rootDir.resolve(SUB_DIR));
+                } catch (e1) {
+                  try { resolve(rootDir.createDirectory(SUB_DIR)); }
+                  catch (e2) { reject(e2); }
+                }
+              }, function (err) { reject(err); }, 'rw');
+            } catch (e3) { reject(e3); }
+          }, 'rw');
+        } catch (e) { reject(e); }
+      });
+    }
+
+    return {
+      available: function () { return usable; },
+      loadIndex: loadIndex,
+      saveIndex: saveIndex,
+      httpRange: httpRange,
+      appendPart: function (contentId, body, offset) {
+        if (!usable || !body || !body.length) return Promise.resolve(0);
+        return resolveMediaDir(true).then(function (dir) {
+          return new Promise(function (resolve) {
+            var file = null;
+            try {
+              try {
+                file = dir.resolve(contentId);
+              } catch (e) {
+                if (offset > 0) { resolve(0); return; }
+                file = dir.createFile(contentId);
+              }
+              if (offset > 0 && Number(file.fileSize) !== offset) {
+                // Size mismatch (crash window between write and saveIndex): refuse to append into a hole/duplicate.
+                resolve(0);
+                return;
+              }
+              var mode = offset > 0 ? 'a' : 'w';
+              file.openStream(mode, function (stream) {
+                try {
+                  stream.writeBytes(body);
+                  try { stream.close(); } catch (eClose) {}
+                  resolve(body.length);
+                } catch (eWrite) {
+                  try { stream.close(); } catch (eClose2) {}
+                  resolve(0);
+                }
+              }, function () { resolve(0); });
+            } catch (eOp) {
+              resolve(0);
+            }
+          });
+        }, function () { return 0; });
+      },
+      promotePart: function (contentId) {
+        if (!usable) return Promise.resolve(null);
+        return resolveMediaDir(false).then(function (dir) {
+          try {
+            var file = dir.resolve(contentId);
+            var uri = typeof file.toURI === 'function' ? file.toURI() : null;
+            if (!uri) return null;
+            return { path: file.fullPath || (DIR + '/' + contentId), uri: uri };
+          } catch (e) { return null; }
+        }, function () { return null; });
+      },
+      remove: function (contentId) {
+        if (!usable) return;
+        resolveMediaDir(false).then(function (dir) {
+          try {
+            dir.deleteFile(DIR + '/' + contentId, function () {}, function () {});
+          } catch (e) { /* best effort */ }
+        }, function () {});
+      }
+    };
+  }
+
   MediaCache.tizenBackend = tizenBackend;
+  MediaCache.tizen4Backend = tizen4Backend;
 
   /*
    * The live instance, or null when the platform cannot give us persistent storage. Null is a
@@ -448,8 +574,10 @@
   MediaCache.create = function () {
     try {
       var backend = tizenBackend();
-      if (!backend.available()) return null;
-      return new MediaCache(backend);
+      if (backend.available()) return new MediaCache(backend);
+      var b4 = tizen4Backend();
+      if (b4.available()) return new MediaCache(b4);
+      return null;
     } catch (e) {
       return null;
     }

@@ -418,18 +418,47 @@ test('ADAPTER: offset 0 truncates, so a lost index restarts cleanly instead of p
 });
 
 test('ADAPTER: a panel without the synchronous filesystem says so instead of writing nothing', () => {
-  // Tizen 4.0 (2018 models). The deprecated resolve()/openStream() pair cannot serve a synchronous
-  // backend at all, and a cache that reports itself available and then silently writes zero bytes is
-  // worse than no cache — capabilities.js declares offline.cache on the strength of create().
+  // Tizen 4.0 (2018 models). tizenBackend() is strictly the 5.0 synchronous surface; without it,
+  // tizenBackend().available() is false, while MediaCache.create() falls back to tizen4Backend() when
+  // resolve() is present, and returns null when no filesystem exists at all.
   for (const fake of [fakeTizen({ version: 4.0 }), { filesystem: null }, {}]) {
     withTizen(fake, () => {
       const b = MediaCache.tizenBackend();
       assert.equal(b.available(), false);
       assert.equal(b.appendPart('c1', [1, 2, 3], 0), 0, 'and must not pretend to have written');
       assert.equal(b.promotePart('c1'), null);
-      assert.equal(MediaCache.create(), null, 'so no cache is created, and no capability claimed');
     });
   }
+  for (const fake of [{ filesystem: null }, {}]) {
+    withTizen(fake, () => {
+      assert.equal(MediaCache.create(), null, 'no filesystem -> no cache created, and no capability claimed');
+    });
+  }
+});
+
+test('ADAPTER: a Tizen 4.0 panel caches, resumes and hands back a URI via resolve/openStream', async () => {
+  const fake = fakeTizen({ version: 4.0 });
+  await withTizen(fake, async () => {
+    const mc = MediaCache.create();
+    assert.ok(mc, 'Tizen 4.0 with resolve() must create a MediaCache');
+    const b = mc.backend;
+    assert.equal(b.available(), true);
+
+    assert.equal(await b.appendPart('c1', [1, 2, 3], 0), 3, 'first write must report bytes written');
+    assert.equal(await b.appendPart('c1', [4, 5], 3), 2, 'resumed write must append');
+    assert.deepEqual(fake.__files.get(MEDIA_DIR + 'c1'), [1, 2, 3, 4, 5]);
+
+    // Size mismatch (crash window between write and index save) must be refused, never appended.
+    assert.equal(await b.appendPart('c1', [9, 9], 99), 0, 'mismatched offset must refuse append');
+
+    const p = await b.promotePart('c1');
+    assert.ok(p && p.uri.startsWith('file://'), 'a finished asset must resolve to a playable URI');
+
+    b.remove('c1');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(fake.__files.has(MEDIA_DIR + 'c1'), false);
+    assert.equal(await b.promotePart('c1'), null, 'and must not claim a file that is gone');
+  });
 });
 
 test('ADAPTER: no deprecated asynchronous call is on the write path', () => {
