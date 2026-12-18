@@ -53,6 +53,10 @@ class DeviceLink:
         self.loop = None
         self.sio = None
         self.connected = False
+        # device:registered seen on THIS socket. The server refuses every other event before it
+        # ("Not authenticated"), so live proof-of-play waits for it (App.play_event queues instead).
+        self.registered = False
+        self._retry_register_pending = False
         self._stop = False
         self._wake = None                  # asyncio.Event: reopen now
         self._throttle_until = 0.0
@@ -198,7 +202,7 @@ class DeviceLink:
         on("device:registered", self._on_registered)
         on("device:heartbeat-ack", self._on_ack)
         on("device:unpaired", self._on_unpaired)
-        on("device:auth-error", lambda d: self._rejected("auth-error: %s" % ((d or {}).get("error") or "Authentication failed")))
+        on("device:auth-error", self._on_auth_error)
         on("device:throttled", self._on_throttled)
         on("device:paired", self._on_paired)
         on("device:settings-pin", self._on_settings_pin)
@@ -218,6 +222,7 @@ class DeviceLink:
 
     async def _on_connect(self):
         self.connected = True
+        self.registered = False
         self._last_server_msg = time.monotonic()
         self._fail_count = 0
         log.info("connected to %s", self.config.server_url)
@@ -231,6 +236,7 @@ class DeviceLink:
     async def _on_disconnect(self, *args):
         was = self.connected
         self.connected = False
+        self.registered = False
         self._stop_heartbeat()
         self._armed = False
         if was:
@@ -309,6 +315,7 @@ class DeviceLink:
             self._repair_pending = False
             self._repair_backoff = 0.0
             self._repair_hold_until = 0.0
+        self.registered = True
         log.info("registered as %s (%s)", dev_id, d.get("status") or "active")
         # #962: the QR deep link beside the pairing code (None = show the code alone).
         on_pair_link = getattr(self.h, "on_pair_link", None)
@@ -360,11 +367,39 @@ class DeviceLink:
                     log.exception("wiping downloads after delete failed")
         self._rejected("device:unpaired (removed on server)")
 
+    def _on_auth_error(self, d):
+        """Only a definite refusal of our credentials clears the pairing. An auth-error with retry:true,
+        or "Not authenticated" / "Registration failed" (an event that reached this socket before its
+        register finished, or a register the server could not complete), means "register again, keep
+        your identity", as Tizen (app.js) and the server (requireDeviceAuth) say. Clearing on those
+        turned a slow register (a replica waiting on its primary) into an unpaired screen whose
+        offline plays were then discarded (release review mesh soak S4)."""
+        d = d or {}
+        err = str(d.get("error") or "")
+        if d.get("retry") is True or re.match(r"^(Not authenticated|Registration failed)", err):
+            log.warning("auth-error is retryable (%s): registering again, pairing kept", err or d.get("reason") or "")
+            self._schedule_retry_register(3.0)
+            return
+        self._rejected("auth-error: %s" % (err or "Authentication failed"))
+
+    def _schedule_retry_register(self, delay):
+        if self._retry_register_pending:
+            return
+        self._retry_register_pending = True
+
+        async def later():
+            await asyncio.sleep(delay)
+            self._retry_register_pending = False
+            if self.connected and not self.registered:
+                await self.register()
+        asyncio.ensure_future(later())
+
     def _rejected(self, reason):
         m = re.search(r"offline for (\d+) seconds", reason or "")
         settle = int(m.group(1)) if m else 0
         log.warning("server rejected device (%s), settle=%ss", reason, settle)
         self.pairing_code_live = False
+        self.registered = False
         self.config.clear_identity()
         if settle > 0:
             self._repair_hold_until = time.monotonic() + settle

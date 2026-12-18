@@ -568,8 +568,19 @@ class App:
         cid = item.content_id or item.widget_id or ""
         if event == "play_start":
             self.audience.set_item("content" if item.content_id else "widget", cid or None)
-        if self.link.connected:
-            self._offline_open = None
+        # Live only once this socket is registered: before that the server refuses the event (it was
+        # lost), so the play is recorded as an offline one instead (release review M-2).
+        if self.link.connected and getattr(self.link, "registered", True):
+            o, self._offline_open = self._offline_open, None
+            if event != "play_start" and o and o[0] == cid:
+                # Started offline (or before the register finished), ended online: the server never
+                # saw the start, so a bare play_end would close nothing. Queue it whole and flush, as
+                # the web, Tizen and Android players do (QA devices-p7-4).
+                self.play_queue.add(make_play(self.play_queue.new_id(), o[2], content_id=cid or None, content_name=o[1],
+                                              ended_at=int(time.time()), completed=bool(completed)))
+                self.play_queue.save()
+                self.on_net(self.flush_offline_plays())
+                return
             p = {"device_id": self.config.device_id, "event": event, "content_id": cid or None,
                  "content_name": display_name.item_name(item)}
             if event == "play_start":
@@ -594,7 +605,7 @@ class App:
         """#649: a bundle asked to be skipped, so its play was not a play. Live: play_end skipped=true (the
         server deletes the row; an older one records it incomplete). Offline: the start is dropped."""
         cid = item.content_id or item.widget_id or ""
-        if not self.link.connected:
+        if not (self.link.connected and getattr(self.link, "registered", True)):
             self._offline_open = None
             return
         self.emit("device:play-event", {"device_id": self.config.device_id, "event": "play_end",
@@ -605,7 +616,7 @@ class App:
         """3.0 campaigns: a play_start for an item a campaign step shows, carrying the zone and the
         layout it played in (web campaignLogPlay). Online only and start only, as the web and Android
         players do: these plays are not queued offline (the single-item controller's are)."""
-        if not self.link.connected:
+        if not (self.link.connected and getattr(self.link, "registered", True)):
             return
         raw = item.raw or {}
         p = {"device_id": self.config.device_id, "event": "play_start",
@@ -619,7 +630,7 @@ class App:
 
     def layout_start(self, layout_id, name, duration_sec):
         """3.0 campaigns: a layout went on screen for a campaign step (web campaignLogLayout). Online only."""
-        if not self.link.connected or not layout_id:
+        if not (self.link.connected and getattr(self.link, "registered", True)) or not layout_id:
             return
         self.emit("device:play-event", {"device_id": self.config.device_id, "event": "layout_start",
                                         "layout_id": layout_id, "content_name": name or None,

@@ -450,7 +450,10 @@ devices-p6-1 to p6-5):
 - **Started offline, ended online.** The item on screen when the socket comes back has no row on
   the server (its start was offline), so its end queues it whole with its real start and flushes,
   instead of sending a bare `play_end` that closes nothing (QA pass 7 devices-p7-4: web
-  `nextItem`, Tizen `player.onPlayEvent` in `app.js`, Android `OfflinePlayEnd`).
+  `nextItem`, Tizen `player.onPlayEvent` in `app.js`, Android `OfflinePlayEnd`, native
+  `App.play_event`). The native player also counts a play as offline until `device:registered`
+  arrives on the new socket (the server refuses events before it), and an auth-error with
+  `retry: true` or "Not authenticated" never clears its pairing (it registers again), as Tizen.
 - **The backlog belongs to its pairing.** Reset, a change of server and a lost identity drop the
   offline play queue with the schedule plan (#825), so it is never replayed under another device
   identity (Tizen `clearOfflinePlays`). The server writes no backfill for a device with no
