@@ -28,6 +28,7 @@
 
 const crypto = require('node:crypto');
 const store = require('./store');
+const { boundBatch } = require('../play-backfill');
 
 const VERIFY_PATH = '/api/mesh/verify-device';
 /** How long a player waits before asking again while the primary is unreachable. */
@@ -323,6 +324,18 @@ function forwardEvent(db, edge, deviceId, kind, data, ctx, localSideEffects) {
   const stamped = { ...(data || {}), ts: Date.now() };
   try { enqueue(db, edge, deviceId, kind, stamped); } catch (e) { console.warn(`[replica] could not queue ${kind} for ${deviceId}: ${e && e.message}`); return; }
   outbox.kick(edge);
+  /*
+   * An offline proof-of-play batch is this replica's to deliver once it is in the outbox (on disk,
+   * retried until the primary takes it). Settle it with the player now: a player keeps a batch until
+   * a reply names its ids and resends it on a timeout, so during a primary outage every resend would
+   * be another ~100 KB row here. The primary's own reply, relayed later, then settles nothing new.
+   */
+  if (kind === 'play-event' && data && data.event === 'play_offline' && ctx && typeof ctx.reply === 'function') {
+    const ids = boundBatch(data.plays).map((p) => (p && typeof p.client_event_id === 'string' && p.client_event_id ? p.client_event_id : null)).filter(Boolean);
+    const ack = { ids, queued: true };
+    if (typeof data.batch_id === 'string') ack.batch_id = data.batch_id;
+    try { ctx.reply('device:play-offline-ack', ack); } catch (_) { /* best effort */ }
+  }
 }
 
 /**

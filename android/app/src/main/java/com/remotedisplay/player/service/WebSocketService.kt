@@ -413,6 +413,7 @@ class WebSocketService : Service() {
             socket = IO.socket(URI.create("$url/device"), options).apply {
                 safeOn(Socket.EVENT_CONNECT) {
                     Log.i("WebSocketService", "Connected to server")
+                    offlineLinkChanged()
                     consecutiveFailures = 0
                     armConnectivityReport()   // feat/offline-cause-log: capture the gap, flush post-auth
                     register()
@@ -430,6 +431,7 @@ class WebSocketService : Service() {
                 safeOn(Socket.EVENT_DISCONNECT) { args ->
                     val reason = args.firstOrNull()?.toString() ?: "unknown"
                     Log.w("WebSocketService", "Disconnected from server: $reason")
+                    offlineLinkChanged()
                     // feat/offline-cause-log: mark the START of an in-process offline gap. Keep the
                     // EARLIEST timestamp if several disconnects fire before we reconnect, so offline_ms
                     // spans the whole gap. elapsedRealtime = monotonic (immune to wall-clock jumps).
@@ -487,6 +489,7 @@ class WebSocketService : Service() {
                     // connectivity-report armed at 'connect' (requireDeviceAuth gates it server-side).
                     flushConnectivityReport()
                     // #299: authenticated now, so any plays recorded while offline can be replayed.
+                    offlineReady = true
                     flushOfflinePlays()
                     // #473 v2: interactive-page sessions queued while offline (or before this boot).
                     kioskFlushInFlight = false
@@ -496,6 +499,9 @@ class WebSocketService : Service() {
                     flushAudience()
                     scheduleOsHealth()
                 }
+
+                // #299: the offline plays the server settled (by id), or an older server's counts.
+                safeOn("device:play-offline-ack") { args -> onOfflinePlaysAck(args.firstOrNull() as? JSONObject) }
 
                 // Audience counts the server has (or refused for good): drop them from the queue.
                 safeOn("device:audience-ack") { args ->
@@ -1726,13 +1732,10 @@ class WebSocketService : Service() {
     private var queueLoaded = false
     /** The play we are inside, when offline: completed and queued when the item is left. */
     private var offlineStart: Triple<String, String, Long>? = null   // contentId, name, startedAtSec
-    private var flushInFlight = false
-    /*
-     * The server acks a flush with counts, not ids, so the entries just sent are cleared after a
-     * short grace rather than on a per-id reply. Long enough for a round trip on a slow link;
-     * short enough that a large backlog still drains promptly.
-     */
-    private val FLUSH_ACK_GRACE_MS = 4000L
+    /** Registered on the current connection: a flush before that is refused by the server. */
+    @Volatile private var offlineReady = false
+    /** Resends a batch that got no reply (OfflinePlayQueue.nextBatch). */
+    private val offlineFlushRunnable = Runnable { flushOfflinePlays() }
 
     /*
      * #1252: the backlog lives in its OWN FILE now, not SharedPreferences. A week of plays is ~1 MB;
@@ -1750,10 +1753,11 @@ class WebSocketService : Service() {
         if (queueLoaded) return
         queueLoaded = true
         try {
-            val legacy = config.offlinePlayQueue   // a backlog saved by a build before #1252
-            if (queueFile.exists()) playQueue.restore(queueFile.readText())
-            else if (legacy.isNotBlank()) { playQueue.restore(legacy); persistQueue(force = true) }
-            if (legacy.isNotBlank()) config.offlinePlayQueue = ""
+            // An older build's backlog (SharedPreferences) moves to the file; cleared only once moved.
+            val text = com.remotedisplay.player.data.OfflinePlayFile.loadOrMigrate(queueFile, config.offlinePlayQueue) {
+                config.offlinePlayQueue = ""
+            }
+            playQueue.restore(text)
         } catch (e: Throwable) {
             Log.w("WebSocketService", "play queue restore: ${e.message}")
         }
@@ -1775,56 +1779,56 @@ class WebSocketService : Service() {
         val file = queueFile
         try {
             queueIo.execute {
-                try {
-                    val tmp = java.io.File(file.parentFile, file.name + ".tmp")
-                    java.io.FileOutputStream(tmp).use { out ->
-                        out.write(OfflinePlayQueue.serialize(snapshot).toByteArray(Charsets.UTF_8))
-                        out.fd.sync()
-                    }
-                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-                } catch (e: Throwable) {
-                    // A full disk costs the backlog, never playback.
-                    Log.w("WebSocketService", "play queue persist: ${e.message}")
+                // A full disk costs this write, never playback, and never the last good file.
+                if (!com.remotedisplay.player.data.OfflinePlayFile.write(file, OfflinePlayQueue.serialize(snapshot))) {
+                    Log.w("WebSocketService", "play queue persist failed; the previous file is kept")
                 }
             }
         } catch (e: Throwable) { /* executor shut down: nothing to do */ }
     }
 
     /**
-     * Send the queued backlog, oldest first, one batch at a time.
+     * Send the queued backlog, oldest first, one batch at a time, each kept until the server's reply
+     * accounts for it (OfflinePlayQueue.nextBatch / onAck). A batch with no reply goes again after a
+     * timeout; the server de-duplicates by client_event_id, so a resend never double-counts.
      *
-     * ⚠️ ENTRIES ARE DROPPED ONLY ON THE SERVER'S ACK. Clearing at send time would turn a flush
-     * into a dead socket back into exactly the silent loss this whole change exists to stop.
+     * ⚠️ NEVER CLEAR ON A TIMER. Until 3.4.x the batch was dropped 4 s after sending, reply or not,
+     * and a send into a dying socket or a refused write lost up to 500 plays for good.
      */
     fun flushOfflinePlays() {
         loadQueueOnce()
-        if (flushInFlight || playQueue.size == 0 || socket?.connected() != true) return
-        val batch = playQueue.peekBatch()
-        if (batch.isEmpty()) return
-        flushInFlight = true
+        handler.removeCallbacks(offlineFlushRunnable)
+        if (playQueue.size == 0 || socket?.connected() != true || !offlineReady) return
         try {
-            val payload = JSONObject().apply {
-                put("device_id", config.deviceId)
-                put("event", "play_offline")
-                put("plays", playQueue.batchJson(batch))
+            val out = playQueue.nextBatch(SystemClock.elapsedRealtime())
+            if (out != null) {
+                val payload = JSONObject().apply {
+                    put("device_id", config.deviceId)
+                    put("event", "play_offline")
+                    put("plays", playQueue.batchJson(out.plays))
+                    put("batch_id", out.batchId)
+                }
+                socket?.emit("device:play-event", payload)
+                Log.i("WebSocketService", "sent ${out.plays.size} offline plays (${playQueue.size} queued)")
             }
-            socket?.emit("device:play-event", payload)
-            /*
-             * The ack carries only counts, so the ids acked are the ones just sent. A batch the
-             * server partially rejected (an unusable timestamp) is still removed — retrying it
-             * forever would wedge the queue behind one bad entry and block everything after it.
-             */
-            handler.postDelayed({
-                playQueue.ack(batch.map { it.clientEventId })
-                persistQueue()
-                flushInFlight = false
-                if (playQueue.size > 0) flushOfflinePlays()   // drain the rest
-            }, FLUSH_ACK_GRACE_MS)
-            Log.i("WebSocketService", "flushed ${batch.size} offline plays (${playQueue.size} queued)")
         } catch (e: Throwable) {
-            flushInFlight = false
-            Log.w("WebSocketService", "flushOfflinePlays: ${e.message}")
+            Log.w("WebSocketService", "flushOfflinePlays: ${e.message}")   // kept: the timeout sends it again
         }
+        val wait = playQueue.waitMs(SystemClock.elapsedRealtime())
+        if (wait >= 0) handler.postDelayed(offlineFlushRunnable, wait + 50)
+    }
+
+    /** device:play-offline-ack: drop what the server settled, then send the next batch (if any). */
+    private fun onOfflinePlaysAck(d: JSONObject?) {
+        if (playQueue.onAck(d)) persistQueue()
+        flushOfflinePlays()
+    }
+
+    /** A connect or disconnect: a reply to a batch sent before can no longer arrive. Its plays stay queued. */
+    private fun offlineLinkChanged() {
+        offlineReady = false
+        handler.removeCallbacks(offlineFlushRunnable)
+        playQueue.connectionChanged()
     }
 
     fun sendPlayStart(contentId: String, contentName: String, durationSec: Int) {

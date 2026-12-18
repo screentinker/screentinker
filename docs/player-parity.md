@@ -451,6 +451,18 @@ devices-p6-1 to p6-5):
   offline play queue with the schedule plan (#825), so it is never replayed under another device
   identity (Tizen `clearOfflinePlays`). The server writes no backfill for a device with no
   workspace (an unpaired one): it acks the batch with `written: 0, unpaired: true` (devices-p7-5).
+- **A backlog batch leaves the player only when a reply names it.** Every player (web and legacy,
+  Tizen, native, Android) sends one `play_offline` batch at a time with a `batch_id` and keeps it
+  until `device:play-offline-ack` settles it: the server echoes `batch_id` and lists in `ids` every
+  `client_event_id` it stored, already had, or refused for good (`retry: true` when a database
+  error stopped it part way). No reply in 30 s (a send into a dying socket, a lost reply, a refused
+  write): the same batch goes again, backing off to 5 minutes; the server ignores ids it already
+  holds, so a resend never double-counts. A connect or disconnect forgets the batch in flight (not
+  its plays). An older server replies with counts only: that reply settles the batch in flight on
+  the connection it went out on, and a second reply owed to a resend is ignored. A replica settles
+  a batch once it is in its outbox. Until 3.4.x the players dropped a batch 4 s after sending it,
+  reply or not (shared rules: `server/lib/offline-play-queue.js` `nextBatch` / `onAck`; tests
+  `offline-play-delivery.test.js`, native `test_offline_play_queue.py`, `OfflinePlayDeliveryTest.kt`).
 - **The name** (`content_name`) is the filename, else `widget_name`, `name` or `title`; an emergency
   alert card reads "Emergency alert: <name>", where <name> is the alert's headline when the card
   carries one (`alert_headline`, the most severe live alert's, set by `lib/cap/feeds.js` `cardItem`),

@@ -338,6 +338,7 @@
       // flag and kill any heartbeat carried over from the previous socket, so a beat can't
       // fire on this fresh, unregistered connection (TV sleep/wake reconnects often).
       authenticated = false;
+      offlinePlaysLinkChanged();
       stopHeartbeat();
       clearToast();
       register();
@@ -356,6 +357,7 @@
     });
     socket.on('disconnect', function () {
       authenticated = false; // #118
+      offlinePlaysLinkChanged();
       stopHeartbeat();        // #118: no beats on a dead socket
       // feat/offline-cause-log: open an offline gap so the next reconnect can report cause.
       if (!disconnectedAtMono) {
@@ -454,6 +456,8 @@
     });
 
     socket.on('device:playlist-update', onLivePlaylist);
+    // #299: the server names the offline plays it settled; only those leave the queue.
+    socket.on('device:play-offline-ack', onOfflinePlaysAck);
     // #473 v2: the server names the usage records it stored; only those leave the queue.
     socket.on('device:kiosk-sessions-ack', function (d) { if (kioskOutbox) kioskOutbox.onAck(d); });
 
@@ -1005,7 +1009,7 @@
   var OFFLINE_PLAY_KEY = 'st_offline_plays';
   var offlinePlays = new OfflinePlayQueue();
   var offlinePlayOpen = null;
-  var offlinePlayFlushing = false;
+  var offlineFlushTimer = null;   // resends a batch that got no reply (offline-play-queue.js nextBatch)
   try { offlinePlays.restore(get(OFFLINE_PLAY_KEY)); } catch (e) {}
   if (offlinePlays.size()) console.log('[play] offline backlog restored: ' + offlinePlays.size());
 
@@ -1017,27 +1021,40 @@
   try { window.addEventListener('pagehide', function () { if (offlinePlays.size()) persistOfflinePlays(true); }); } catch (e) {}
   try { window.addEventListener('unload', function () { if (offlinePlays.size()) persistOfflinePlays(true); }); } catch (e) {}
 
+  /*
+   * Send the backlog, one batch at a time, each kept until the server's reply accounts for it
+   * (offline-play-queue.js nextBatch / onAck). A batch with no reply is sent again after a timeout;
+   * the server de-duplicates by client_event_id, so a resend never double-counts.
+   * NEVER clear on a timer: until 3.4.x a batch was dropped 4 s after sending, reply or not, and a
+   * send into a dying socket or a refused write lost up to 500 plays for good.
+   */
   function flushOfflinePlays() {
-    if (offlinePlayFlushing || !offlinePlays.size()) return;
-    if (!socket || !socket.connected || !deviceId) return;
-    var batch = offlinePlays.peekBatch();
-    if (!batch.length) return;
-    offlinePlayFlushing = true;
-    try {
-      socket.emit('device:play-event', { device_id: deviceId, event: 'play_offline', plays: batch });
-    } catch (e) { offlinePlayFlushing = false; return; }
-    /*
-     * Cleared only after the server has had its say — dropping at send time would turn a flush
-     * into a dead socket back into the same silent loss. A partly-rejected batch still clears, or
-     * one unusable entry would wedge everything behind it.
-     */
-    setTimeout(function () {
-      offlinePlays.ack(batch.map(function (p) { return p.client_event_id; }));
-      persistOfflinePlays();
-      offlinePlayFlushing = false;
-      if (offlinePlays.size()) flushOfflinePlays();
-    }, 4000);
-    console.log('[play] flushed ' + batch.length + ' offline plays, ' + offlinePlays.size() + ' queued');
+    if (offlineFlushTimer) { clearTimeout(offlineFlushTimer); offlineFlushTimer = null; }
+    if (!offlinePlays.size()) return;
+    // Registered on THIS socket: a flush racing the register is refused by the server (no reply).
+    if (!socket || !socket.connected || !deviceId || !authenticated) return;
+    var out = offlinePlays.nextBatch(Date.now());
+    if (out) {
+      try {
+        socket.emit('device:play-event', { device_id: deviceId, event: 'play_offline', plays: out.plays, batch_id: out.batch_id });
+        console.log('[play] sent ' + out.plays.length + ' offline plays, ' + offlinePlays.size() + ' queued');
+      } catch (e) { /* kept: the timeout below sends it again */ }
+    }
+    var wait = offlinePlays.waitMs(Date.now());
+    if (wait >= 0) offlineFlushTimer = setTimeout(flushOfflinePlays, wait + 50);
+  }
+
+  // device:play-offline-ack: drop what the server settled, then send the next batch (if any).
+  function onOfflinePlaysAck(d) {
+    try { if (offlinePlays.onAck(d)) persistOfflinePlays(); } catch (e) {}
+    flushOfflinePlays();
+  }
+
+  // A connect or disconnect: a reply to a batch sent before it can no longer arrive, so that batch
+  // is forgotten (its plays stay queued) and the next flush starts afresh.
+  function offlinePlaysLinkChanged() {
+    if (offlineFlushTimer) { clearTimeout(offlineFlushTimer); offlineFlushTimer = null; }
+    try { offlinePlays.connectionChanged(); } catch (e) {}
   }
 
   /*

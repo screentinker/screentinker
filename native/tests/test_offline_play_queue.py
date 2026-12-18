@@ -227,3 +227,144 @@ def test_large_backlog_writes_are_throttled_but_forced_on_shutdown(tmp_path, mon
     assert len(json.loads(open(path).read())["r"]) == 4
     if q._save_timer:
         q._save_timer.cancel()
+
+
+# ---- delivery: a batch leaves the queue only on a reply that accounts for it -------------------
+# Until 3.4.x flush_offline_plays cleared the batch 4 s after sending it, even when aemit returned
+# False, so a send into a dying socket or a refused write lost up to 500 plays. The rules are the JS
+# queue's (server/test/offline-play-delivery.test.js); these pin the Python port to them.
+
+from screentinker_native.logic import offline_play_queue as opq  # noqa: E402
+
+
+def _queue(n, start=1_800_000_000):
+    q = OfflinePlayQueue()
+    for i in range(n):
+        q.add(play(client_event_id=q.new_id(), started_at=start + i * 15, ended_at=start + i * 15 + 15))
+    return q
+
+
+def _reply(batch, ids=None, **extra):
+    d = {"received": len(batch["plays"]), "batch_id": batch["batch_id"],
+         "ids": [p["client_event_id"] for p in batch["plays"]] if ids is None else ids}
+    d.update(extra)
+    return d
+
+
+def test_THE_BUG_no_reply_never_clears_by_time_and_the_same_batch_goes_again():
+    q = _queue(5)
+    b1 = q.next_batch(0.0)
+    assert b1 and len(b1["plays"]) == 5
+    assert q.next_batch(4.0) is None, "nothing new while the batch awaits its reply"
+    assert q.size() == 5
+    assert q.wait_sec(4.0) == opq.ACK_TIMEOUT_SEC - 4.0
+    b2 = q.next_batch(opq.ACK_TIMEOUT_SEC)
+    assert b2["batch_id"] == b1["batch_id"] and b2["plays"] == b1["plays"]
+    assert q.on_ack(_reply(b2)) is True
+    assert q.size() == 0 and q.wait_sec(0.0) == -1
+
+
+def test_a_late_reply_for_batch_A_cannot_clear_batch_B():
+    q = _queue(600)
+    a = q.next_batch(0.0)
+    late_a = _reply(a)
+    assert q.on_ack(_reply(q.next_batch(opq.ACK_TIMEOUT_SEC)))   # A resent and settled
+    b = q.next_batch(opq.ACK_TIMEOUT_SEC + 1)
+    assert len(b["plays"]) == 100
+    q.on_ack(late_a)
+    assert q.size() == 100, "B stays queued"
+    assert q.next_batch(opq.ACK_TIMEOUT_SEC + 2) is None, "and still awaits its own reply"
+
+
+def test_retry_keeps_the_rest_and_waits_for_the_timeout():
+    q = _queue(5)
+    b = q.next_batch(0.0)
+    first_two = [p["client_event_id"] for p in b["plays"][:2]]
+    assert q.on_ack(_reply(b, ids=first_two, retry=True)) is True
+    assert q.size() == 3
+    assert q.next_batch(1.0) is None, "no hot loop"
+    again = q.next_batch(opq.ACK_TIMEOUT_SEC)
+    assert again["batch_id"] == b["batch_id"] and len(again["plays"]) == 3
+
+
+def test_an_older_server_counts_only_and_the_reply_owed_to_a_resend_is_swallowed():
+    q = _queue(600)
+    q.next_batch(0.0)
+    q.next_batch(opq.ACK_TIMEOUT_SEC)                    # sent twice on this connection
+    assert q.on_ack({"received": 500, "written": 500}) is True
+    assert q.size() == 100
+    q.next_batch(opq.ACK_TIMEOUT_SEC + 1)                # B, its send lost
+    assert q.on_ack({"received": 500, "written": 0}) is False
+    assert q.size() == 100
+    q.connection_changed()
+    assert q.on_ack({"received": 100, "written": 100}) is False, "nothing in flight on this connection"
+    assert q.size() == 100
+
+
+def test_resends_back_off_to_the_cap():
+    q = _queue(1)
+    t, waits = 0.0, []
+    for _ in range(6):
+        q.next_batch(t)
+        w = q.wait_sec(t)
+        waits.append(w)
+        t += w
+    assert waits == [30.0, 60.0, 120.0, 240.0, 300.0, 300.0]
+
+
+def _lift_app_offline_methods():
+    """The App methods that deliver the queue, lifted out of app.py (it imports PySide6)."""
+    import ast
+    import asyncio
+    import logging
+    import textwrap
+    import time
+    import types
+    src_path = os.path.join(os.path.dirname(__file__), "..", "screentinker_native", "app.py")
+    src = open(src_path, encoding="utf-8").read()
+    cls = next(n for n in ast.parse(src).body if isinstance(n, ast.ClassDef) and n.name == "App")
+    ns = {"asyncio": asyncio, "time": time, "log": logging.getLogger("t"), "make_play": make_play}
+    out = {}
+    for n in cls.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and "offline" in n.name:
+            exec(compile(textwrap.dedent(ast.get_source_segment(src, n)), "app.py", "exec"), ns)
+            out[n.name] = ns[n.name]
+    return out, types
+
+
+def test_app_keeps_a_batch_aemit_could_not_send(monkeypatch):
+    """aemit returns False (the socket was torn down mid-emit): the batch must stay queued."""
+    import asyncio
+    methods, types = _lift_app_offline_methods()
+    sent = []
+
+    class Link:
+        connected = True
+
+        async def aemit(self, ev, payload):
+            sent.append(payload)
+            return False
+
+    async def instant(*_a, **_k):
+        return None
+
+    async def go():
+        app = types.SimpleNamespace(play_queue=_queue(5), link=Link(), config=types.SimpleNamespace(device_id="d1"),
+                                    loop=asyncio.get_event_loop(), _flush_in_flight=False, _offline_ready=False,
+                                    _offline_flush_handle=None)
+        for name, f in methods.items():
+            setattr(app, name, types.MethodType(f, app))
+        if hasattr(app, "_offline_link"):
+            app._offline_link("registered")
+        monkeypatch.setattr(asyncio, "sleep", instant)   # the old 4 s grace, without the wait
+        await app.flush_offline_plays()
+        monkeypatch.undo()
+        h = getattr(app, "_offline_flush_handle", None)
+        if h is not None:
+            h.cancel()
+        return app
+
+    app = asyncio.new_event_loop().run_until_complete(go())
+    assert sent and sent[0]["event"] == "play_offline"
+    assert app.play_queue.size() == 5, "nothing leaves the queue without a reply"
+    assert sent[0].get("batch_id"), "the batch is named so the reply can settle it"

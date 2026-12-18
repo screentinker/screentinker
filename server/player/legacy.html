@@ -3298,7 +3298,8 @@ function generateBrowserFingerprint() {
 }
 let offlinePlayOpen = null;
 let liveFullPlay = null;
-let offlinePlayFlushing = false;
+let offlineFlushTimer = null;
+let offlinePlaysLinkReady = false;
 const OFFLINE_PLAY_KEY = "st_offline_plays" + LINK_SUFFIX;
 const offlineQueueAvailable = typeof OfflinePlayQueue === "function";
 const offlinePlays = offlineQueueAvailable ? new OfflinePlayQueue() : {
@@ -3322,6 +3323,17 @@ const offlinePlays = offlineQueueAvailable ? new OfflinePlayQueue() : {
   },
   newId() {
     return "";
+  },
+  nextBatch() {
+    return null;
+  },
+  waitMs() {
+    return -1;
+  },
+  onAck() {
+    return false;
+  },
+  connectionChanged() {
   }
 };
 if (!offlineQueueAvailable) console.log("[play] offline-play-queue.js unavailable \u2014 offline proof-of-play disabled, playback unaffected");
@@ -3356,22 +3368,44 @@ function queueOfflinePlay(open, completed) {
   persistOfflinePlays();
 }
 function flushOfflinePlays() {
-  if (offlinePlayFlushing || !offlinePlays.size() || !(socket == null ? void 0 : socket.connected)) return;
-  const batch = offlinePlays.peekBatch();
-  if (!batch.length) return;
-  offlinePlayFlushing = true;
-  socket.emit("device:play-event", {
-    device_id: config.deviceId,
-    event: "play_offline",
-    plays: batch
-  });
-  setTimeout(() => {
-    offlinePlays.ack(batch.map((p) => p.client_event_id));
-    persistOfflinePlays();
-    offlinePlayFlushing = false;
-    if (offlinePlays.size()) flushOfflinePlays();
-  }, 4e3);
-  console.log("[play] flushed", batch.length, "offline plays,", offlinePlays.size(), "queued");
+  if (offlineFlushTimer) {
+    clearTimeout(offlineFlushTimer);
+    offlineFlushTimer = null;
+  }
+  if (!offlinePlays.size() || !(socket == null ? void 0 : socket.connected) || !offlinePlaysLinkReady) return;
+  if (typeof offlinePlays.nextBatch !== "function") return;
+  const out = offlinePlays.nextBatch(Date.now());
+  if (out) {
+    socket.emit("device:play-event", {
+      device_id: config.deviceId,
+      event: "play_offline",
+      plays: out.plays,
+      batch_id: out.batch_id
+    });
+    console.log("[play] sent", out.plays.length, "offline plays,", offlinePlays.size(), "queued");
+  }
+  const wait = offlinePlays.waitMs(Date.now());
+  if (wait >= 0) offlineFlushTimer = setTimeout(flushOfflinePlays, wait + 50);
+}
+function onOfflinePlaysAck(d) {
+  if (typeof offlinePlays.onAck !== "function") return;
+  if (offlinePlays.onAck(d)) persistOfflinePlays();
+  flushOfflinePlays();
+}
+function offlinePlaysLink(state) {
+  offlinePlaysLinkReady = state === "registered";
+  if (state === "registered") {
+    flushOfflinePlays();
+    return;
+  }
+  if (offlineFlushTimer) {
+    clearTimeout(offlineFlushTimer);
+    offlineFlushTimer = null;
+  }
+  try {
+    offlinePlays.connectionChanged();
+  } catch (e) {
+  }
 }
 let autoContinueTimer;
 function cancelAutoContinue() {
@@ -4339,10 +4373,12 @@ function connect(serverUrl) {
   socket.on("connect", () => {
     console.log("Connected");
     stopReconnectSupervisor();
+    offlinePlaysLink("connect");
     register();
   });
   socket.on("disconnect", (reason) => {
     console.log("Disconnected", reason || "");
+    offlinePlaysLink("disconnect");
     stopHeartbeat();
     stopWatchdog();
     if (!disconnectedAt) {
@@ -4360,7 +4396,8 @@ function connect(serverUrl) {
     document.getElementById("connectBtn").disabled = false;
   });
   socket.on("device:play-offline-ack", (d) => {
-    console.log("[play] backfill ack:", JSON.stringify(d));
+    console.log("[play] backfill ack:", JSON.stringify({ batch_id: d && d.batch_id, received: d && d.received, written: d && d.written, rejected: d && d.rejected, settled: d && Array.isArray(d.ids) ? d.ids.length : void 0 }));
+    onOfflinePlaysAck(d);
   });
   socket.on("device:trigger-wire", (d) => {
     try {
@@ -4375,7 +4412,7 @@ function connect(serverUrl) {
     if (data.device_token) config.deviceToken = data.device_token;
     saveConfig(config);
     console.log("Registered:", data.device_id);
-    flushOfflinePlays();
+    offlinePlaysLink("registered");
     if (typeof maybeFetchAudioGuide === "function") maybeFetchAudioGuide();
     kioskFlushInFlight = false;
     flushKioskSessions();

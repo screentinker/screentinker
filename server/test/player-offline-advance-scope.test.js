@@ -46,7 +46,7 @@ function player({ connected = false, preview = false, storageBroken = false, que
   vm.createContext(scope);
   const queueStart = HTML.indexOf('let offlinePlayOpen = null;');
   const declarations = HTML.slice(queueStart, HTML.indexOf('function persistOfflinePlays(', queueStart));
-  const queueCode = declarations + ['persistOfflinePlays', 'queueOfflinePlay', 'flushOfflinePlays'].map(extract).join('\n');
+  const queueCode = declarations + ['persistOfflinePlays', 'queueOfflinePlay', 'flushOfflinePlays', 'onOfflinePlaysAck', 'offlinePlaysLink'].map(extract).join('\n');
   const shared = queueStart < HTML.indexOf('function connect(serverUrl)');
   const initialization = shared ? `${queueCode}\nfunction connectQueue() {}` : `function connectQueue() { ${queueCode} }`;
   vm.runInContext(`${initialization}\n${['scheduleAdvance', 'playCurrentItem', 'nextItem', 'playItemName'].map(extract).join('\n')}
@@ -152,14 +152,20 @@ test('a play that started offline and ended online is queued once, never replaye
   };
   p.run('connectQueue(); playCurrentItem();');           // cached boot: "welcome" opens offline
   p.scope.socket.connected = true;                        // the socket comes up mid-item
+  p.run("offlinePlaysLink('connect'); offlinePlaysLink('registered');");
   fire(5000);                                             // welcome ends online
-  const flushed = p.events.filter(([, d]) => d.event === 'play_offline').flatMap(([, d]) => d.plays);
+  const sent = p.events.filter(([, d]) => d.event === 'play_offline').map(([, d]) => d);
+  const flushed = sent.flatMap((d) => d.plays);
   assert.equal(flushed.length, 1, 'the offline-started play goes up whole');
   assert.equal(flushed[0].widget_id, 'welcome');
   assert.equal(p.events.filter(([, d]) => d.event === 'play_end').length, 0,
     'no bare play_end for a start the server never saw');
-  fire(4000);                                             // server ack clears the queue
+  // The server's reply settles it (it used to be cleared by a 4 s timer, reply or not).
+  p.scope.__ack = { received: 1, written: 1, rejected: 0, batch_id: sent[0].batch_id, ids: [flushed[0].client_event_id] };
+  p.run('onOfflinePlaysAck(__ack);');
+  assert.equal(storedPlays(p.stored.get('st_offline_plays')).length, 0, 'settled by the reply');
   p.scope.socket.connected = false;                       // outage while slide-2 (started online) plays
+  p.run("offlinePlaysLink('disconnect');");
   fire(8000);
   const queued = storedPlays(p.stored.get('st_offline_plays'));
   assert.deepEqual(queued.filter(q => q.widget_id === 'welcome'), [],
