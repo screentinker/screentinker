@@ -610,7 +610,14 @@
     // platform cannot honour. Omitted entirely if the module failed to load: the server then falls
     // back to its per-platform baseline, which is the right behaviour for an older .wgt and much
     // better than declaring an empty set, which would read as "supports nothing".
-    try { if (window.STCapabilities) msg.capabilities = STCapabilities.detect(); } catch (e) {}
+    try {
+      if (window.STCapabilities) {
+        msg.capabilities = STCapabilities.detect();
+        if (typeof STCapabilities.missingVideoCodecs === 'function') {
+          msg.missing_video_codecs = STCapabilities.missingVideoCodecs();
+        }
+      }
+    } catch (e) {}
     if (deviceId && deviceToken) { msg.device_id = deviceId; msg.device_token = deviceToken; }
     else { msg.pairing_code = pairingCode(); }
     socket.emit('device:register', msg);
