@@ -434,28 +434,57 @@ put_back_previous() {
   fi
   return "$ok"
 }
-# A run killed while the new tree was installing (power, SIGKILL) left the saved tree behind. Put it
+# Is the tree in server/node_modules whole for the release checked out? 0: every production package
+# its package-lock.json installs is there; 1: some are missing (an install died part way); 2: cannot
+# tell (no lockfile, no node). Offline: it only reads the lockfile and the tree.
+tree_state() {
+  local rc=0
+  [ -d "$NM" ] || return 1
+  [ -f "$APP_DIR/server/package-lock.json" ] || return 2
+  node -e '
+    const fs = require("fs"), path = require("path"), dir = process.argv[1];
+    let lock; try { lock = JSON.parse(fs.readFileSync(path.join(dir, "package-lock.json"), "utf8")); } catch { process.exit(2); }
+    const pk = lock.packages; if (!pk) process.exit(2);
+    const missing = Object.keys(pk).filter((k) => k.startsWith("node_modules/") && !pk[k].dev && !pk[k].devOptional
+      && !pk[k].optional && !fs.existsSync(path.join(dir, k, "package.json")));
+    process.exit(missing.length ? 1 : 0);' "$APP_DIR/server" >/dev/null 2>&1 || rc=$?
+  case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
+}
+# A run killed while the new tree was installing (power, SIGKILL) left the saved tree behind. It is put
 # back ONLY for the attempt that saved it, untouched since: HEAD still at the commit that attempt was
-# installing, and that release never booted on this database (the server writes its version to
-# .last-boot-version when a new one starts). ⚠️ Anything else means the install moved on (fixed by
-# hand, the dashboard updater, another tag): restoring then would put an older release on a database
-# a newer one may have migrated. Such a tree is discarded (it is only a reinstallable node_modules).
+# installing, no other release started on the database since (the server writes its version to
+# .last-boot-version when a different one starts), and the tree in place not whole (a finished
+# install, by hand or by a retry, is). Then the tree in place is that attempt's HALF tree and must
+# never become this run's "previous" one (V-13: with equal versions it once did, and a failed retry
+# then left a server that could not start).
+# ⚠️ Anything else means the install moved on (fixed by hand, the dashboard updater, another tag):
+# restoring then would put an older release on a database a newer one may have migrated. Such a tree
+# is discarded (it is only a reinstallable node_modules).
 if [ -e "$NM_SAVED" ] || [ -e "$NM_SAVED_INFO" ]; then
   STEP="checking the dependencies an interrupted upgrade left"
   _info() { sed -n "s/^$1=//p" "$NM_SAVED_INFO" 2>/dev/null | tail -1 || true; }
   _from="$(_info from)"; _to="$(_info to)"; _booted="$(_info booted)"
   _head="$(git rev-parse HEAD)"
   _now_booted="$(cat "$BOOT_SIDECAR" 2>/dev/null | tr -d '[:space:]' || true)"
-  _to_version="$( [ -n "$_to" ] && git show "$_to:VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
-  if [ -d "$NM_SAVED" ] && [ -n "$_from" ] && [ -n "$_to" ] && git rev-parse -q --verify "$_from^{commit}" >/dev/null \
-     && [ "$_head" = "$_to" ] && [ "$_now_booted" = "$_booted" ] && [ -n "$_to_version" ] && [ "$_to_version" != "$_booted" ]; then
+  _tree=0; tree_state || _tree=$?
+  _why=""
+  if [ ! -d "$NM_SAVED" ] || [ -z "$_from" ] || [ -z "$_to" ] || ! git rev-parse -q --verify "$_from^{commit}" >/dev/null; then
+    _why="it does not say which release it belongs to"
+  elif [ "$_head" != "$_to" ]; then
+    _why="the checkout is now at $(git rev-parse --short HEAD), not the ${_to:0:12} that upgrade was installing"
+  elif [ "$_now_booted" != "$_booted" ]; then
+    _why="$_now_booted has started on this database since"
+  elif [ "$_tree" = 0 ]; then
+    _why="the dependencies of the release in place were installed since"
+  fi
+  if [ -z "$_why" ]; then
     echo "==> An earlier upgrade was interrupted: putting $_from and its dependencies back first"
     PREV_REF="$_from"
     PREV_NAME="$(git describe --tags --exact-match "$_from" 2>/dev/null || git rev-parse --short "$_from")"
     put_back_previous
   else
-    echo "==> Discarding $NM_SAVED, left by an interrupted upgrade${_to:+ to ${_to:0:12}}: the install has moved on since" >&2
-    echo "    (now at $(git rev-parse --short HEAD)${_now_booted:+, last booted $_now_booted}), so it is not the running release's tree." >&2
+    echo "==> Discarding $NM_SAVED, left by an interrupted upgrade: the install has moved on since" >&2
+    echo "    ($_why), so it is not the running release's tree." >&2
     rm -rf "$NM_SAVED" "$NM_SAVED_INFO"
   fi
 fi

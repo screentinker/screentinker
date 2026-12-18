@@ -45,7 +45,7 @@ function stub(bin, name, body) {
  *   nodriver the install "succeeds" but better-sqlite3 is missing (npm dropping a failed native build)
  *   killed   part way, then the upgrade script itself is killed (SIGKILL, like a power cut)
  */
-function setup(t, { driver = false } = {}) {
+function setup(t, { driver = false, sameVersion = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-upgrade-rec-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const origin = path.join(root, 'origin.git');
@@ -57,6 +57,9 @@ function setup(t, { driver = false } = {}) {
   fs.writeFileSync(path.join(app, 'server', 'package.json'), '{"name":"t","version":"1.0.0"}\n');
   fs.writeFileSync(path.join(app, 'server', 'server.js'), '// v1\n');
   fs.writeFileSync(path.join(app, 'VERSION'), '1.0.0\n');
+  // A lockfile, so the script can tell a whole tree (express installed) from a half one.
+  fs.writeFileSync(path.join(app, 'server', 'package-lock.json'),
+    JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/express': { version: '5.0.0' } } }));
   git(app, 'init', '-q');
   git(app, 'add', '.');
   git(app, 'commit', '-qm', 'v1');
@@ -64,12 +67,13 @@ function setup(t, { driver = false } = {}) {
   const deps = driver ? ',"dependencies":{"better-sqlite3":"*"}' : '';
   fs.writeFileSync(path.join(app, 'server', 'package.json'), `{"name":"t","version":"2.0.0"${deps}}\n`);
   fs.writeFileSync(path.join(app, 'server', 'server.js'), '// v2\n');
-  fs.writeFileSync(path.join(app, 'VERSION'), '2.0.0\n');
+  // sameVersion: tags that do not bump VERSION (V-13), so .last-boot-version cannot tell them apart.
+  fs.writeFileSync(path.join(app, 'VERSION'), sameVersion ? '1.0.0\n' : '2.0.0\n');
   git(app, 'commit', '-qam', 'v2');
   git(app, 'tag', 'v2.0.0');
   // A later release, for an install that moved on through another path (the dashboard updater).
   fs.writeFileSync(path.join(app, 'server', 'server.js'), '// v3\n');
-  fs.writeFileSync(path.join(app, 'VERSION'), '3.0.0\n');
+  fs.writeFileSync(path.join(app, 'VERSION'), sameVersion ? '1.0.0\n' : '3.0.0\n');
   git(app, 'commit', '-qam', 'v3');
   git(app, 'tag', 'v3.0.0');
   git(app, 'checkout', '-q', 'v1.0.0');
@@ -78,6 +82,7 @@ function setup(t, { driver = false } = {}) {
   // The running release's dependency tree.
   const nm = path.join(app, 'server', 'node_modules');
   fs.mkdirSync(path.join(nm, 'express'), { recursive: true });
+  fs.writeFileSync(path.join(nm, 'express', 'package.json'), '{}');
   fs.writeFileSync(path.join(nm, 'TREE'), 'v1');
 
   const log = path.join(root, 'calls.log');
@@ -89,8 +94,8 @@ mode="$(head -1 '${plan}')"; [ "$(wc -l < '${plan}')" -gt 1 ] && sed -i 1d '${pl
 rm -rf node_modules; mkdir -p node_modules
 echo v2 > node_modules/TREE
 case "$mode" in
-  ok) mkdir -p node_modules/express; ${driver ? `ln -s '${realDriver}' node_modules/better-sqlite3;` : ''} exit 0 ;;
-  nodriver) mkdir -p node_modules/express; exit 0 ;;
+  ok) mkdir -p node_modules/express; echo '{}' > node_modules/express/package.json; ${driver ? `ln -s '${realDriver}' node_modules/better-sqlite3;` : ''} exit 0 ;;
+  nodriver) mkdir -p node_modules/express; echo '{}' > node_modules/express/package.json; exit 0 ;;
   partial) echo "npm error code ETIMEDOUT" >&2; exit 1 ;;
   killed) p=$PPID; kill_list=""
     while [ -n "$p" ] && [ "$p" -gt 1 ]; do
@@ -132,7 +137,7 @@ case "$1" in show) exit 0 ;; is-active) exit 3 ;; *) exit 1 ;; esac`);
     fs.mkdirSync(path.join(app, 'server', 'db'), { recursive: true });
     fs.writeFileSync(path.join(app, 'server', 'db', '.last-boot-version'), `${version}\n`);
   };
-  const setTree = (v) => { fs.rmSync(nm, { recursive: true, force: true }); fs.mkdirSync(path.join(nm, 'express'), { recursive: true }); fs.writeFileSync(path.join(nm, 'TREE'), v); };
+  const setTree = (v) => { fs.rmSync(nm, { recursive: true, force: true }); fs.mkdirSync(path.join(nm, 'express'), { recursive: true }); fs.writeFileSync(path.join(nm, 'express', 'package.json'), '{}'); fs.writeFileSync(path.join(nm, 'TREE'), v); };
   return { app, run, head, tree, history, leftovers, booted, setTree };
 }
 
@@ -261,4 +266,45 @@ test('the saved tree\'s record sits beside it, so a symlinked node_modules is no
   assert.equal(fs.lstatSync(nm).isSymbolicLink(), true, 'the symlink is put back as it was');
   assert.equal(s.tree(), 'v1');
   assert.deepEqual(fs.readdirSync(real).sort(), ['TREE', 'express'], 'nothing written into the link target');
+});
+
+/*
+ * ⚠️ V-13 (verifier re-check): with tags that do not bump VERSION, the boot record cannot show whether
+ * the target started, and the killed attempt's own saved tree was discarded as "moved on". The run
+ * then saved the HALF tree as its previous one, and a failing retry left a server that could not
+ * start (express missing), recorded as rolled_back. Whether the tree in place is whole decides now.
+ */
+test('⚠️ V-13: same-VERSION tags: after a kill, the next run restores the saved tree, never the half one', { skip: PROC }, (t) => {
+  const s = setup(t, { sameVersion: true });
+  s.booted('1.0.0');   // the running release has started on this database, as on any real install
+  assert.notEqual(s.run('killed').status, 0);
+  assert.equal(s.head(), 'v2.0.0');
+  const r = s.run('partial');
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /An earlier upgrade was interrupted: putting \S+ and its dependencies back first/, r.out);
+  assert.doesNotMatch(r.out, /Discarding/);
+  assert.equal(s.head(), 'v1.0.0', r.out);
+  assert.equal(s.tree(), 'v1', 'the whole v1 tree, not the half one the kill left');
+  assert.ok(fs.existsSync(path.join(s.app, 'server', 'node_modules', 'express', 'package.json')));
+  assert.deepEqual(s.leftovers(), []);
+  const last = s.history().at(-1);
+  assert.equal(last.result, 'rolled_back');
+  assert.equal(last.from, 'v1.0.0');
+  const ok = s.run('ok');
+  assert.equal(ok.status, 0, ok.out);
+  assert.equal(s.head(), 'v2.0.0');
+  assert.equal(s.tree(), 'v2');
+});
+
+test('V-13 neighbour: same-VERSION tags, the killed release finished by hand: its whole tree is kept', { skip: PROC }, (t) => {
+  const s = setup(t, { sameVersion: true });
+  s.booted('1.0.0');   // the running release has started on this database, as on any real install
+  assert.notEqual(s.run('killed').status, 0);
+  s.setTree('v2-by-hand');   // npm ci by hand at v2.0.0; same VERSION, so no new boot record
+  const r = s.run('partial');
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /Discarding \S+node_modules\.pre-upgrade, left by an interrupted upgrade: the install has moved on since\n\s+\(the dependencies of the release in place were installed since\)/);
+  assert.equal(s.head(), 'v2.0.0', r.out);
+  assert.equal(s.tree(), 'v2-by-hand');
+  assert.deepEqual(s.leftovers(), []);
 });
