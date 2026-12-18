@@ -75,13 +75,16 @@ function settings(db, workspaceId) {
 }
 
 function updateSettings(db, { workspaceId, requireApproval, reviewerIds, actor, ip }) {
-  const ws = db.prepare('SELECT id, require_approval FROM workspaces WHERE id = ?').get(workspaceId);
-  if (!ws) throw new ApprovalError('Workspace not found', 404);
-  const eligible = new Set(eligibleMembers(db, workspaceId).map((u) => u.id));
   const txn = db.transaction(() => {
+    const ws = db.prepare('SELECT id, require_approval FROM workspaces WHERE id = ?').get(workspaceId);
+    if (!ws) throw new ApprovalError('Workspace not found', 404);
+    const eligible = new Set(eligibleMembers(db, workspaceId).map((u) => u.id));
     if (Array.isArray(reviewerIds)) {
       const bad = reviewerIds.filter((u) => !eligible.has(u));
       if (bad.length) throw new ApprovalError('Reviewers must be members of this workspace with edit or admin access', 400, 'reviewer_not_eligible');
+      if (ws.require_approval && requireApproval !== false && reviewerIds.length === 0) {
+        throw new ApprovalError('Keep at least one reviewer while approval is required', 400, 'no_reviewer');
+      }
       const before = new Set(db.prepare('SELECT user_id FROM workspace_reviewers WHERE workspace_id = ?').all(workspaceId).map((r) => r.user_id));
       db.prepare('DELETE FROM workspace_reviewers WHERE workspace_id = ?').run(workspaceId);
       const ins = db.prepare('INSERT OR IGNORE INTO workspace_reviewers (workspace_id, user_id, added_by, created_at) VALUES (?, ?, ?, ?)');
