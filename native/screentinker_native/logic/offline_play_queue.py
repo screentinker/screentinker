@@ -103,6 +103,7 @@ class OfflinePlayQueue:
         self._save_timer = None
         self._inflight = None       # {"batch_id", "ids", "sends", "due"} awaiting its reply
         self._stale_count_acks = 0  # count-only replies still owed to earlier sends of a settled batch
+        self._ids_seen = False      # this connection carried a reply with ids: count-only ones are not ours
         self._batch_seq = 0
 
     def new_id(self) -> str:
@@ -148,6 +149,7 @@ class OfflinePlayQueue:
             self._entries.clear()
             self._inflight = None
             self._stale_count_acks = 0
+            self._ids_seen = False
 
     # ---- delivery ---------------------------------------------------------------------------
     # ⚠️ NOTHING LEAVES THE QUEUE BECAUSE TIME PASSED. Until 3.4.x a flush cleared the batch 4 s
@@ -161,6 +163,7 @@ class OfflinePlayQueue:
         with self._lock:
             self._inflight = None
             self._stale_count_acks = 0
+            self._ids_seen = False
 
     def next_batch(self, now: float):
         """The batch to send now, {"batch_id", "plays"}, or None while one awaits its reply (or there is
@@ -198,6 +201,7 @@ class OfflinePlayQueue:
             f = self._inflight
             ids = d.get("ids")
             if isinstance(ids, list):
+                self._ids_seen = True
                 before = len(self._entries)
                 self.ack([i for i in ids if isinstance(i, str) and i])
                 removed = len(self._entries) < before
@@ -209,8 +213,9 @@ class OfflinePlayQueue:
                 return True
             # An older server: counts only, after it processed the whole batch, in order, on this
             # connection. A batch sent twice here is owed two replies; the second must not settle
-            # the next batch.
-            if not f:
+            # the next batch. Once this connection has carried a reply with ids, a count-only one is
+            # an older primary's answer relayed by a replica that already settled it (V-5): ignored.
+            if not f or self._ids_seen:
                 return False
             if self._stale_count_acks > 0:
                 self._stale_count_acks -= 1
@@ -294,6 +299,7 @@ class OfflinePlayQueue:
             self._entries = deque()
             self._inflight = None
             self._stale_count_acks = 0
+            self._ids_seen = False
             if not text or not isinstance(text, str):
                 return
             try:

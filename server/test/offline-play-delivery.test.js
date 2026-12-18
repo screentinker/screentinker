@@ -203,6 +203,19 @@ test('queue: an older server (counts only) settles the batch; the reply owed to 
   assert.equal(q.size(), 100);
 });
 
+test('queue: once a connection has carried ids, a count-only reply on it settles nothing (an older primary relayed by a replica, V-5)', () => {
+  const q = queueOf(1000);   // B as big as A: the received-count check cannot tell them apart
+  const a = q.nextBatch(0);
+  assert.equal(q.onAck({ batch_id: a.batch_id, ids: a.plays.map((p) => p.client_event_id), queued: true }), true, 'the replica settles A');
+  q.nextBatch(1);                                                  // B in flight, its send lost
+  assert.equal(q.onAck({ received: 500, written: 500, rejected: 0 }), false, 'the old primary\'s late answer to A');
+  assert.equal(q.size(), 500, 'B stays queued');
+  q.connectionChanged();
+  q.nextBatch(2);
+  assert.equal(q.onAck({ received: 500, written: 500, rejected: 0 }), true, 'a new connection to an older server still settles');
+  assert.equal(q.size(), 0);
+});
+
 test('queue: resends back off to the cap; clear and restore forget the batch in flight', () => {
   const q = queueOf(1);
   let t = 0;

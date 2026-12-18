@@ -124,6 +124,7 @@ class OfflinePlayQueue(private val maxEntries: Int = MAX_ENTRIES) {
     private class InFlight(val batchId: String, val ids: List<String>, var sends: Int, var due: Long)
     private var inflight: InFlight? = null
     private var staleCountAcks = 0      // count-only replies still owed to earlier sends of a settled batch
+    private var idsSeen = false         // this connection carried a reply with ids: count-only ones are not ours
     private var batchSeq = 0L
 
     /*
@@ -142,6 +143,7 @@ class OfflinePlayQueue(private val maxEntries: Int = MAX_ENTRIES) {
     @Synchronized fun connectionChanged() {
         inflight = null
         staleCountAcks = 0
+        idsSeen = false
     }
 
     /** The batch to send now, or null while one awaits its reply (or nothing is queued). */
@@ -173,6 +175,7 @@ class OfflinePlayQueue(private val maxEntries: Int = MAX_ENTRIES) {
         val f = inflight
         val arr = d.optJSONArray("ids")
         if (arr != null) {
+            idsSeen = true
             val ids = (0 until arr.length()).mapNotNull { (arr.opt(it) as? String)?.takeIf { s -> s.isNotEmpty() } }
             val before = entries.size
             ack(ids)
@@ -183,8 +186,9 @@ class OfflinePlayQueue(private val maxEntries: Int = MAX_ENTRIES) {
             inflight = null
             return true
         }
-        // An older server: counts only.
-        if (f == null) return false
+        // An older server: counts only. Once this connection carried a reply with ids, a count-only
+        // one is an older primary's answer relayed by a replica that already settled it (V-5).
+        if (f == null || idsSeen) return false
         if (staleCountAcks > 0) { staleCountAcks--; return false }
         if (d.has("received") && d.optLong("received", 0L) > f.ids.size) return false
         staleCountAcks = f.sends - 1

@@ -71,6 +71,7 @@
     this.saveTimer = null;
     this.inflight = null;      // { batch_id, ids, sends, due } of the batch awaiting its reply
     this.staleCountAcks = 0;   // count-only replies still owed to earlier sends of a settled batch
+    this.idsSeen = false;      // this connection has carried a reply with ids: count-only ones are not ours
     this.batchSeq = 0;
   }
 
@@ -128,6 +129,9 @@
    *    can only arrive on the connection the batch went out on, in order, so it settles the batch in
    *    flight on this connection. A batch sent twice on one connection (a timeout, then a resend) is
    *    owed two replies: the second is swallowed (staleCountAcks) so it cannot settle the next batch.
+   *  - Once a connection has carried a reply with `ids`, a count-only reply on it is never ours to
+   *    act on: it is an older primary's answer relayed by a replica that already settled that batch
+   *    (verifier V-5), and it would otherwise settle whichever batch is in flight now.
    *
    * The caller reports every connect and disconnect (connectionChanged): a reply to anything sent
    * before can no longer arrive, so the batch in flight is forgotten (not its entries) and the next
@@ -136,6 +140,7 @@
   OfflinePlayQueue.prototype.connectionChanged = function () {
     this.inflight = null;
     this.staleCountAcks = 0;
+    this.idsSeen = false;
   };
 
   /**
@@ -178,6 +183,7 @@
     var f = this.inflight, i;
     if (!d || typeof d !== 'object') return false;
     if (Array.isArray(d.ids)) {
+      this.idsSeen = true;
       var before = this.entries.length, ids = [];
       for (i = 0; i < d.ids.length; i++) if (typeof d.ids[i] === 'string' && d.ids[i]) ids.push(d.ids[i]);
       this.ack(ids);
@@ -191,7 +197,7 @@
       return true;
     }
     // An older server: counts only.
-    if (!f) return false;
+    if (!f || this.idsSeen) return false;
     if (this.staleCountAcks > 0) { this.staleCountAcks--; return false; }
     if (typeof d.received === 'number' && d.received > f.ids.length) return false;
     this.staleCountAcks = f.sends - 1;

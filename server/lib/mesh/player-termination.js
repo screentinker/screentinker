@@ -220,7 +220,15 @@ function createOutbox(db, { writeTo, onReply, logger = console } = {}) {
           backoffUntil.delete(edge.id);
           sentByEdge.set(edge.id, (sentByEdge.get(edge.id) || 0) + 1);   // NOC: "data moved" counter
           const replies = res.outcome && Array.isArray(res.outcome.replies) ? res.outcome.replies : [];
-          for (const r of replies) { try { onReply && onReply(row.device_id, r.event, r.payload); } catch (e) { /* */ } }
+          for (const r of replies) {
+            /*
+             * A count-only play-offline-ack is an older primary's. This replica already settled that
+             * batch with the player when it queued it, and the player would read a count-only reply
+             * as settling whatever batch it has in flight NOW (verifier V-5). Not relayed.
+             */
+            if (r && r.event === 'device:play-offline-ack' && !(r.payload && Array.isArray(r.payload.ids))) continue;
+            try { onReply && onReply(row.device_id, r.event, r.payload); } catch (e) { /* */ }
+          }
           continue;
         }
         if (res && res.indeterminate) {

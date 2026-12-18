@@ -29,7 +29,11 @@ bundles, menu boards) is a **still frame** the server renders in headless Chromi
 animation, no video inside a page, no touch. `refresh` works (the scene is rebuilt); `launch` rides
 the same capability and means the same thing. The dashboard's time zone reaches it as an offset table
 in the payload (`clock.tz_table`). A power window blanks the screen; it cannot switch the TV.
-No YouTube, PiP, slide audio, walls, group sync, triggers or offline media cache. The baseline and the
+No YouTube, PiP, slide audio, walls, group sync, triggers or offline media cache, and no offline
+proof-of-play queue (#299 was not ported): plays are emitted live only (`MainScene.brs`); the socket
+task keeps unsent packets in memory across a reconnect (gone on restart), where they reach the new
+session ahead of `device:register`, and a live `play_start` is stamped with the server's arrival
+time, so an outage is not reported faithfully (read from the code, not run on a Roku). The baseline and the
 reason for every omission are in `BASELINE.roku`; the player itself is in
 [`roku-player.md`](roku-player.md). Nothing here has run on a Roku yet.
 
@@ -459,8 +463,11 @@ devices-p6-1 to p6-5):
   write): the same batch goes again, backing off to 5 minutes; the server ignores ids it already
   holds, so a resend never double-counts. A connect or disconnect forgets the batch in flight (not
   its plays). An older server replies with counts only: that reply settles the batch in flight on
-  the connection it went out on, and a second reply owed to a resend is ignored. A replica settles
-  a batch once it is in its outbox. Until 3.4.x the players dropped a batch 4 s after sending it,
+  the connection it went out on, and a second reply owed to a resend is ignored; once a connection
+  has carried a reply with `ids`, a count-only reply on it is ignored (it can only be an older
+  primary's, relayed late by a replica), and a replica does not relay a count-only reply at all. A
+  replica settles a batch once it is in its outbox, and keeps it there until the primary has stored
+  all of it: a partial store (`retry`) is not done, the same op goes again. Until 3.4.x the players dropped a batch 4 s after sending it,
   reply or not (shared rules: `server/lib/offline-play-queue.js` `nextBatch` / `onAck`; tests
   `offline-play-delivery.test.js`, native `test_offline_play_queue.py`, `OfflinePlayDeliveryTest.kt`).
 - **The name** (`content_name`) is the filename, else `widget_name`, `name` or `title`; an emergency

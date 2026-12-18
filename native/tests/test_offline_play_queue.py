@@ -301,6 +301,20 @@ def test_an_older_server_counts_only_and_the_reply_owed_to_a_resend_is_swallowed
     assert q.size() == 100
 
 
+def test_after_a_reply_with_ids_a_count_only_reply_settles_nothing():
+    """V-5: an older primary's count-only answer relayed late by a replica that already settled A."""
+    q = _queue(1000)  # B as big as A: the received-count check cannot tell them apart
+    a = q.next_batch(0.0)
+    assert q.on_ack({"batch_id": a["batch_id"], "ids": [p["client_event_id"] for p in a["plays"]], "queued": True})
+    q.next_batch(1.0)
+    assert q.on_ack({"received": 500, "written": 500}) is False
+    assert q.size() == 500
+    q.connection_changed()
+    q.next_batch(2.0)
+    assert q.on_ack({"received": 500, "written": 500}) is True, "a new connection to an older server still settles"
+    assert q.size() == 0
+
+
 def test_resends_back_off_to_the_cap():
     q = _queue(1)
     t, waits = 0.0, []

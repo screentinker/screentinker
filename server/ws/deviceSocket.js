@@ -2948,7 +2948,7 @@ const EVENT_APPLIERS = Object.freeze({
             written += info.changes;
           } catch (e) {
             retry = true;
-            console.error(`[play] backfill from ${device_id} stopped after ${settled.length} of ${plays.length}: ${e && e.message} (the player sends the rest again)`);
+            console.error(`[play] backfill from ${device_id} stopped after ${settled.length} of ${plays.length}: ${e && e.message} (sent again: by the player, or through a replica by its outbox)`);
             break;
           }
           if (id) settled.push(id);

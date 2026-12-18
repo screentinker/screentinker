@@ -141,6 +141,21 @@ class OfflinePlayDeliveryTest {
         assertEquals(5, queue.size)
     }
 
+    @Test fun after_a_reply_with_ids_a_count_only_reply_settles_nothing() {
+        // V-5: an older primary's count-only answer, relayed late by a replica that already settled A.
+        val queue = q(1000)   // B as big as A: the received-count check cannot tell them apart
+        val a = queue.nextBatch(0L)!!
+        val ids = JSONArray(); a.plays.forEach { ids.put(it.clientEventId) }
+        assertTrue(queue.onAck(JSONObject().put("batch_id", a.batchId).put("ids", ids).put("queued", true)))
+        queue.nextBatch(1L)
+        assertFalse(queue.onAck(JSONObject().put("received", 500).put("written", 500)))
+        assertEquals(500, queue.size)
+        queue.connectionChanged()
+        queue.nextBatch(2L)
+        assertTrue("a new connection to an older server still settles", queue.onAck(JSONObject().put("received", 500).put("written", 500)))
+        assertEquals(0, queue.size)
+    }
+
     @Test fun resends_back_off_to_the_cap() {
         val queue = q(1)
         var t = 0L
