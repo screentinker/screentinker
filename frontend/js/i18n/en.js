@@ -6229,6 +6229,12 @@ export default {
   'approval.enable_confirm': 'Enable approval? Live content keeps playing. From now on, publishing needs a reviewer.',
   'approval.disable_confirm': 'Disable approval? {n} pending submission(s) will be cancelled. Nothing is auto-published; their drafts and history are kept, and editors can publish them directly afterwards.',
   'approval.toast.saved': 'Approval settings saved.',
+  'approval.stranded_no_reviewer': 'Approval is required, but nobody here can approve anything: no assigned reviewer still has edit or admin access. {n} submission(s) are waiting. Screens keep playing what was last approved. Tick a reviewer below and save, or turn approval off.',
+  'approval.stranded_single_user': 'Approval is required, but only one member has edit or admin access, so nobody can review their changes. Add a second editor or admin and make them a reviewer, or turn approval off. Screens keep playing what was last approved.',
+  'approval.lapsed_reviewers': 'Assigned but no longer able to review (not an editor or admin here): {names}',
+  'approval.toast.left_without_reviewer': 'Content approval is on and nobody can approve now. Assign a reviewer in Content approval below, or turn approval off.',
+  'approval.banner.blocked': 'Content approval is on, but nobody in this workspace can approve. Publishing is waiting.',
+  'approval.banner.open': 'Fix in Members',
 
   // Templates library (#/templates). See frontend/js/views/templates.js. Names, descriptions and
   // labels of templates are third-party text and are never part of these strings.
