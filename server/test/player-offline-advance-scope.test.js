@@ -85,7 +85,7 @@ test('cached welcome slide advances before a server connection and persists comp
 
 test('losing the connection during an online play does not stop advancement', () => {
   const p = player({ connected: true });
-  p.run('connectQueue(); playCurrentItem();');
+  p.run("connectQueue(); offlinePlaysLink('connect'); offlinePlaysLink('registered'); playCurrentItem();");
   p.advance();
   p.scope.socket.connected = false;
   p.advance(); p.advance();
@@ -106,7 +106,7 @@ test('reconnecting does not replace the queue or strand an open offline play', (
 
 test('online playback continues to emit start/end records', () => {
   const p = player({ connected: true });
-  p.run('connectQueue(); playCurrentItem();');
+  p.run("connectQueue(); offlinePlaysLink('connect'); offlinePlaysLink('registered'); playCurrentItem();");
   p.advance(); p.advance();
   assert.deepEqual(p.rendered, [0, 1, 0]);
   assert.equal(p.events.filter(([, data]) => data.event === 'play_start').length, 3);
@@ -170,4 +170,22 @@ test('a play that started offline and ended online is queued once, never replaye
   const queued = storedPlays(p.stored.get('st_offline_plays'));
   assert.deepEqual(queued.filter(q => q.widget_id === 'welcome'), [],
     'the welcome record from boot must not be replayed as a fabricated play');
+});
+
+/*
+ * M-5 (release review mesh soak): connected is not enough. Before device:registered the server refuses
+ * play events ("Not authenticated"), so a play that starts then is recorded the offline way and goes
+ * up whole, with its real start, once the socket is registered. Nothing is emitted live before that.
+ */
+test('M-5: connected but not yet registered: no live play event; the play is queued whole and flushed after register', () => {
+  const p = player({ connected: true });
+  p.run("connectQueue(); offlinePlaysLink('connect'); playCurrentItem();");   // socket up, register not answered yet
+  assert.equal(p.events.filter(([, d]) => d.event === 'play_start').length, 0, 'THE BUG: a play_start before device:registered is refused and lost');
+  p.run("offlinePlaysLink('registered');");
+  p.advance();                                                                   // the item ends, now registered
+  const sent = p.events.filter(([, d]) => d.event === 'play_offline').flatMap(([, d]) => d.plays);
+  assert.equal(sent.length, 1, 'queued whole and flushed');
+  assert.equal(sent[0].widget_id, 'welcome');
+  assert.equal(p.events.filter(([, d]) => d.event === 'play_end').length, 0, 'no bare play_end for a start the server never saw');
+  assert.equal(p.events.filter(([, d]) => d.event === 'play_start').length, 1, 'the next item, started after register, is live');
 });

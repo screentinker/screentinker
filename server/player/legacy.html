@@ -2634,7 +2634,7 @@ function bundleSkipIgnored(reg, item, why) {
 }
 function retractBundlePlay(item, zoneId, startedAt) {
   if (PREVIEW_MODE || !item) return;
-  if (!(socket == null ? void 0 : socket.connected)) return;
+  if (!((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -3300,6 +3300,7 @@ let offlinePlayOpen = null;
 let liveFullPlay = null;
 let offlineFlushTimer = null;
 let offlinePlaysLinkReady = false;
+let authRetryTimer = null;
 const OFFLINE_PLAY_KEY = "st_offline_plays" + LINK_SUFFIX;
 const offlineQueueAvailable = typeof OfflinePlayQueue === "function";
 const offlinePlays = offlineQueueAvailable ? new OfflinePlayQueue() : {
@@ -4518,6 +4519,15 @@ function connect(serverUrl) {
       config.enrolKey = null;
       config.paired = false;
       showEnrolKeyRefused();
+    }
+    const authErr = String(data && data.error || "");
+    if ((data == null ? void 0 : data.reason) !== "enrol_key_unknown" && ((data == null ? void 0 : data.retry) === true || /^(Not authenticated|Registration failed)/.test(authErr))) {
+      console.warn("Device auth not ready (" + authErr + "): registering again, pairing kept");
+      if (!authRetryTimer) authRetryTimer = setTimeout(() => {
+        authRetryTimer = null;
+        if (socket == null ? void 0 : socket.connected) register();
+      }, 3e3);
+      return;
     }
     console.warn("Device auth rejected:", (data == null ? void 0 : data.error) || "unknown");
     enterRepairMode("This device needs to be re-paired. Getting a new code\u2026");
@@ -7123,7 +7133,7 @@ function endZonePlay(div) {
   const open = div.__stZonePlay;
   if (!open) return;
   div.__stZonePlay = null;
-  if (!(socket == null ? void 0 : socket.connected)) return;
+  if (!((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -7155,7 +7165,7 @@ function zoneLogShow(div, a, zoneId, layoutId, rotates) {
     div.__stZonePlayLoop = setTimeout(loop, Math.max(1, Number(a.duration_sec) || 10) * 1e3);
     zonePlaySet().add(div);
   }
-  if (!(socket == null ? void 0 : socket.connected)) return;
+  if (!((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -7175,7 +7185,7 @@ function zoneLogShow(div, a, zoneId, layoutId, rotates) {
 function endLiveFullPlay() {
   const open = liveFullPlay;
   liveFullPlay = null;
-  if (!open || !(socket == null ? void 0 : socket.connected)) return;
+  if (!open || !((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -7356,7 +7366,8 @@ function playCurrentItem() {
   currentItemStartedAt = Date.now();
   applySlideAudio(item);
   offlinePlayOpen = null;
-  if (!PREVIEW_MODE && !(socket == null ? void 0 : socket.connected) && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
+  const reportLive = (socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady);
+  if (!PREVIEW_MODE && !reportLive && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
     offlinePlayOpen = {
       content_id: item.content_id || null,
       widget_id: item.widget_id || null,
@@ -7366,7 +7377,7 @@ function playCurrentItem() {
   }
   if (typeof endLiveFullPlay === "function") endLiveFullPlay();
   const zonedStage = typeof layout !== "undefined" && !!(layout && layout.zones && layout.zones.length > 1 && !wallConfig);
-  if ((socket == null ? void 0 : socket.connected) && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
+  if (reportLive && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
       event: "play_start",
@@ -7404,13 +7415,14 @@ function nextItem() {
     startPlaybackAt(idx2);
     return;
   }
-  if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && !(socket == null ? void 0 : socket.connected) && offlinePlayOpen) {
+  const reportLive = (socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady);
+  if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && !reportLive && offlinePlayOpen) {
     const open = offlinePlayOpen;
     offlinePlayOpen = null;
     queueOfflinePlay(open, true);
   }
   let endedViaQueue = false;
-  if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && (socket == null ? void 0 : socket.connected) && offlinePlayOpen) {
+  if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && reportLive && offlinePlayOpen) {
     const open = offlinePlayOpen;
     offlinePlayOpen = null;
     queueOfflinePlay(open, true);
@@ -7418,7 +7430,7 @@ function nextItem() {
     endedViaQueue = true;
   }
   offlinePlayOpen = null;
-  if (!bySkip && !endedViaQueue && playlist[currentIndex] && (socket == null ? void 0 : socket.connected)) {
+  if (!bySkip && !endedViaQueue && playlist[currentIndex] && reportLive) {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
       event: "play_end",
@@ -9626,7 +9638,7 @@ var campaignOpenLayout;
 function campaignEndLayout() {
   const open = campaignOpenLayout;
   campaignOpenLayout = null;
-  if (!open || !(socket == null ? void 0 : socket.connected)) return;
+  if (!open || !((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", { device_id: config.deviceId, event: "layout_end", layout_id: open.layout_id });
   } catch (e) {
@@ -9634,7 +9646,7 @@ function campaignEndLayout() {
 }
 function campaignLogLayout(s) {
   campaignEndLayout();
-  if (PREVIEW_MODE || !s || s.log_play === 0 || !(socket == null ? void 0 : socket.connected)) return;
+  if (PREVIEW_MODE || !s || s.log_play === 0 || !((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     const layoutId = s.layout_id || s.layout && s.layout.id || null;
     socket.emit("device:play-event", {

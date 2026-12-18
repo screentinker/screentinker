@@ -2783,7 +2783,7 @@
     // Retract the play an item opened: the server deletes the row (an older one marks it incomplete).
     function retractBundlePlay(item, zoneId, startedAt) {
       if (PREVIEW_MODE || !item) return;
-      if (!socket?.connected) return;
+      if (!(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId,
@@ -3661,6 +3661,7 @@
     let liveFullPlay = null;
     let offlineFlushTimer = null;      // resends a batch that got no reply (offline-play-queue.js nextBatch)
     let offlinePlaysLinkReady = false;  // registered on the current socket: a flush before that is refused
+    let authRetryTimer = null;           // one pending re-register after a retryable auth-error (M-5)
     const OFFLINE_PLAY_KEY = 'st_offline_plays' + LINK_SUFFIX;   // per display link (3.0), '' for plain /player
     /*
      * ⚠️ GUARDED, BECAUSE THIS NOW RUNS AS THE PAGE LOADS (#460), not inside connect(). If
@@ -5007,6 +5008,20 @@
           showEnrolKeyRefused();
         }
 
+        /*
+         * ⚠️ RETRYABLE IS NOT REJECTED (M-5, release review mesh soak). The server answers an event that
+         * reached this socket before its register finished with retry:true ("Not authenticated. Send
+         * device:register first."), and a register it could not complete with "Registration
+         * failed": both mean "register again, keep your identity". Clearing the pairing on them made
+         * a screen behind a slow replica (or a busy server) a new, unclaimed one. Tizen and the native
+         * player already do this. Only a definite refusal enters repair mode.
+         */
+        const authErr = String((data && data.error) || '');
+        if (data?.reason !== 'enrol_key_unknown' && (data?.retry === true || /^(Not authenticated|Registration failed)/.test(authErr))) {
+          console.warn('Device auth not ready (' + authErr + '): registering again, pairing kept');
+          if (!authRetryTimer) authRetryTimer = setTimeout(() => { authRetryTimer = null; if (socket?.connected) register(); }, 3000);
+          return;
+        }
         console.warn('Device auth rejected:', data?.error || 'unknown');
         enterRepairMode('This device needs to be re-paired. Getting a new code…');
       });
@@ -8317,7 +8332,7 @@
       const open = div.__stZonePlay;
       if (!open) return;
       div.__stZonePlay = null;
-      if (!socket?.connected) return;
+      if (!(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId, event: 'play_end',
@@ -8350,7 +8365,7 @@
         div.__stZonePlayLoop = setTimeout(loop, Math.max(1, Number(a.duration_sec) || 10) * 1000);
         zonePlaySet().add(div);
       }
-      if (!socket?.connected) return;
+      if (!(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;   // online only, and only once registered (M-5)
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId, event: 'play_start',
@@ -8366,7 +8381,7 @@
     function endLiveFullPlay() {
       const open = liveFullPlay;
       liveFullPlay = null;
-      if (!open || !socket?.connected) return;
+      if (!open || !(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId, event: 'play_end',
@@ -8545,7 +8560,11 @@
       // survive into this one, or a later offline end would queue it with the wrong content and a
       // start time from hours ago.
       offlinePlayOpen = null;
-      if (!PREVIEW_MODE && !socket?.connected && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
+      // M-5 (release review): "live" means connected AND registered on this socket. Before
+      // device:registered the server refuses play events ("Not authenticated"), so a play that starts
+      // then is recorded the offline way and goes up whole with its real start.
+      const reportLive = (socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady));
+      if (!PREVIEW_MODE && !reportLive && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
         offlinePlayOpen = {
           content_id: item.content_id || null,
           widget_id: item.widget_id || null,
@@ -8557,7 +8576,7 @@
       if (typeof endLiveFullPlay === 'function') endLiveFullPlay();
       // A multi-zone stage records per zone (zoneLogShow), not this one item for the whole screen.
       const zonedStage = typeof layout !== 'undefined' && !!(layout && layout.zones && layout.zones.length > 1 && !wallConfig);
-      if (socket?.connected && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
+      if (reportLive && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
         // A widget item carries its id in widget_id and has NO content_id, so sending only
         // content_id logged widget plays with nothing attached — the row existed but named
         // neither what played nor which widget, and Reports read empty for any screen showing
@@ -8616,14 +8635,15 @@
        */
       // Keep preview out of reporting while allowing real playback to close its offline
       // record from the shared queue, whether or not connect() has run yet.
-      if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && !socket?.connected && offlinePlayOpen) {
+      const reportLive = (socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady));   // connected AND registered (M-5)
+      if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && !reportLive && offlinePlayOpen) {
         const open = offlinePlayOpen; offlinePlayOpen = null;
         queueOfflinePlay(open, true);
       }
       // Started offline, ended online: the server never saw the start, so a bare play_end would
       // close nothing (or some older row). Queue it whole, as offline plays are, and flush now.
       let endedViaQueue = false;
-      if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && socket?.connected && offlinePlayOpen) {
+      if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && reportLive && offlinePlayOpen) {
         const open = offlinePlayOpen; offlinePlayOpen = null;
         queueOfflinePlay(open, true);
         flushOfflinePlays();
@@ -8631,7 +8651,7 @@
       }
       offlinePlayOpen = null;
       // Send play_end for current (a skipped bundle's was already sent, as a retraction)
-      if (!bySkip && !endedViaQueue && playlist[currentIndex] && socket?.connected) {
+      if (!bySkip && !endedViaQueue && playlist[currentIndex] && reportLive) {
         socket.emit('device:play-event', {
           device_id: config.deviceId,
           event: 'play_end',
@@ -11136,12 +11156,12 @@
     function campaignEndLayout() {
       const open = campaignOpenLayout;
       campaignOpenLayout = null;
-      if (!open || !socket?.connected) return;
+      if (!open || !(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try { socket.emit('device:play-event', { device_id: config.deviceId, event: 'layout_end', layout_id: open.layout_id }); } catch (e) { /* best effort */ }
     }
     function campaignLogLayout(s) {
       campaignEndLayout();
-      if (PREVIEW_MODE || !s || s.log_play === 0 || !socket?.connected) return;
+      if (PREVIEW_MODE || !s || s.log_play === 0 || !(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try {
         const layoutId = s.layout_id || (s.layout && s.layout.id) || null;
         socket.emit('device:play-event', {
