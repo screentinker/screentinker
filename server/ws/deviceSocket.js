@@ -3359,6 +3359,11 @@ module.exports = function setupDeviceSocket(io) {
           const prior = playerTermination.cachedVerdict(db, device_id, hash);
           if (!prior) return wait('primary_unreachable');
           verdict = { verified: true, cached: true, offline: true };
+        } else if (v.refused) {
+          // The primary answered but not about this token (no grant, edge not authorised): wait and
+          // retry this address, keep the pairing. Not "Invalid device token" (M-1, release review).
+          console.warn(`[replica] could not verify ${device_id} with ${edge.peer_node_id}: ${v.reason}`);
+          return wait('primary_unverified');
         } else if (!v.verified) {
           playerTermination.forgetVerdict(db, device_id);
           console.warn(`Invalid device token for ${device_id} (via ${edge.peer_node_id}) from ${getClientIp(socket)}`);

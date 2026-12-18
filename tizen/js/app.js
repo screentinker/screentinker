@@ -311,6 +311,7 @@
     keepAwake();
     if (socket) { try { socket.disconnect(); } catch (e) {} socket = null; }
     if (registerTimer) { clearTimeout(registerTimer); registerTimer = null; } // H4: a fresh connect supersedes any pending re-register
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
 
     var base = serverUrl.replace(/\/+$/, '');
     socket = io(base + '/device', {
@@ -355,9 +356,21 @@
         toast('Reconnecting…', true);
       }
     });
-    socket.on('disconnect', function () {
+    socket.on('disconnect', function (reason) {
       authenticated = false; // #118
       offlinePlaysLinkChanged();
+      /*
+       * socket.io does not reconnect after the SERVER closed the socket ('io server disconnect'):
+       * a throttle, a replica waiting for its primary (device:throttled, M-1), an eviction. Nothing
+       * else watches a closed socket here (the watchdog needs a connected one), so the TV stayed
+       * offline until it was relaunched. Reconnect after the hold the server asked for, else 3 s.
+       */
+      if (reason === 'io server disconnect') {
+        var holdMs = Math.max(3000, throttleHoldUntil - Date.now());
+        throttleHoldUntil = 0;
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(function () { reconnectTimer = null; connect(); }, holdMs);
+      }
       stopHeartbeat();        // #118: no beats on a dead socket
       // feat/offline-cause-log: open an offline gap so the next reconnect can report cause.
       if (!disconnectedAtMono) {
@@ -455,6 +468,11 @@
       scheduleRegister(3000);
     });
 
+    // #314: the server asks for a pause before the next try; honoured when it closes the socket.
+    socket.on('device:throttled', function (d) {
+      var ms = Math.min(5 * 60 * 1000, Math.max(1000, (d && Number(d.retry_after_ms)) || 0));
+      throttleHoldUntil = Date.now() + ms;
+    });
     socket.on('device:playlist-update', onLivePlaylist);
     // #299: the server names the offline plays it settled; only those leave the queue.
     socket.on('device:play-offline-ack', onOfflinePlaysAck);
@@ -978,6 +996,8 @@
   // H4 (teardown hygiene): TRACK the register re-try so a reset/reconnect can cancel a pending late
   // register (Lens 2 found it untracked -> a stray register could fire on a fresh socket).
   var registerTimer = null;
+  var reconnectTimer = null;      // reconnect after the server closed the socket (see 'disconnect')
+  var throttleHoldUntil = 0;      // epoch ms until which the server asked us to wait (device:throttled)
   function scheduleRegister(delay) {
     if (registerTimer) clearTimeout(registerTimer);
     registerTimer = setTimeout(function () { registerTimer = null; register(); }, delay);
@@ -994,6 +1014,7 @@
     try { wallZones.clear(); } catch (e) {}
     stageOwner = ''; // #162: stage cleared — next playlist must repaint
     if (registerTimer) { clearTimeout(registerTimer); registerTimer = null; }
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     authenticated = false;
   }
 

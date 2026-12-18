@@ -138,13 +138,20 @@ async function verifyWithPrimary(readFrom, edge, deviceId, hash) {
       method: 'GET',
     });
   } catch (e) { res = { ok: false, offline: true, reason: e && e.message }; }
-  if (!res || !res.ok) {
-    // "not connected" and "refused" are different answers (the grant may be missing on the
-    // primary); only the first one is something waiting can fix.
-    if (res && res.offline) return { unreachable: true, reason: res.reason };
-    return { verified: false, reason: (res && res.reason) || 'refused' };
+  /*
+   * ⚠️ ONLY A DEFINITE "NO" IS A MISMATCH. The caller tells the screen "Invalid device token" on a
+   * mismatch, and every player then forgets its pairing: an unclaimed screen until an operator
+   * claims it again. A read that timed out (the primary stalled: a long transaction, a busy
+   * database), failed on the primary, or found it offline says nothing about the token: that is
+   * `unreachable` (a remembered verdict still serves the screen). Any other refusal (no grant on
+   * the primary, the edge no longer authorised) is `refused`: the screen waits and keeps its
+   * pairing, and the verdict is not used, because the primary did answer and did not say yes.
+   */
+  if (!res || res.ok !== true) {
+    if (!res || res.offline || res.timeout || res.error) return { unreachable: true, reason: res && res.reason };
+    return { refused: true, reason: res.reason || 'refused' };
   }
-  if (!res.verified) return { verified: false };
+  if (res.verified !== true) return { verified: false };
   return { verified: true, workspace_id: res.workspace_id || null, paired: !!res.paired, name: res.name || null };
 }
 
