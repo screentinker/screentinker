@@ -311,19 +311,25 @@ function stClockTarget(items, nowMs, allows) {
  *   else -> ride at 1.0
  * `st` carries alignPending / lastSeekAt. Returns the action taken, for the live log.
  */
-function stDriftCorrect(v, target, st, nowMs) {
+function stDriftCorrect(v, target, st, nowMs, opts) {
   var drift = (v.currentTime || 0) - target, ad = Math.abs(drift);
+  var noRate = !!(opts && opts.noRateNudge);
+  var seekThresh = (opts && opts.seekThresholdSec) || 0.3;
+  var seekCooldown = (opts && opts.seekCooldownMs) || 1200;
   if (st.alignPending) {
-    if (ad > 0.05) { v.currentTime = target; st.lastSeekAt = nowMs; }
-    v.playbackRate = 1.0; st.alignPending = false;
+    if (ad > (noRate ? 0.25 : 0.05)) { v.currentTime = target; st.lastSeekAt = nowMs; }
+    if (!noRate) v.playbackRate = 1.0;
+    st.alignPending = false;
     return 'align ' + drift.toFixed(2);
   }
-  if (ad > 0.3 && nowMs - (st.lastSeekAt || 0) > 1200) {
-    v.currentTime = target; v.playbackRate = 1.0; st.lastSeekAt = nowMs;
+  if (ad > seekThresh && nowMs - (st.lastSeekAt || 0) > seekCooldown) {
+    v.currentTime = target;
+    if (!noRate) v.playbackRate = 1.0;
+    st.lastSeekAt = nowMs;
     return 'seek ' + drift.toFixed(2);
   }
-  if (ad > 0.05) { v.playbackRate = drift > 0 ? 0.97 : 1.03; return 'nudge ' + drift.toFixed(2); }
-  if (v.playbackRate !== 1.0) v.playbackRate = 1.0;
+  if (!noRate && ad > 0.05) { v.playbackRate = drift > 0 ? 0.97 : 1.03; return 'nudge ' + drift.toFixed(2); }
+  if (!noRate && v.playbackRate !== 1.0) v.playbackRate = 1.0;
   return 'hold';
 }
 // 3.0 TV-safe video: the URL of a server-made copy (js/video-plan.js), the cached one when held.
@@ -493,6 +499,7 @@ PlaylistPlayer.prototype.indexOfIdentity = function (arr, id) {
 };
 PlaylistPlayer.prototype.hasContentOnScreen = function () {
   if (this._holdShowing) return true;   // a blank hold is on screen even with nothing mounted
+  if (this.avActive) return true;       // hardware AVPlay session is live
   if (this._flatEl && this._flatEl.querySelector && this._flatEl.querySelector('video')) return true;   // 3.0 TV-safe video
   return !!(this.stage && this.stage.querySelector &&
     (this.stage.querySelector('video') || this.stage.querySelector('img') || this.stage.querySelector('iframe')));
@@ -512,6 +519,10 @@ PlaylistPlayer.prototype.preloadVideo = function (idx) {
   if (typeof StVideoPlan !== 'undefined' && StVideoPlan.plan(item, this.orientation, this.avAvailable()).mode !== 'html5') {
     this.preloadIdx = idx; this.preloadEl = null; return;
   }
+  // Tizen < 5.0 (Chromium 56) has a single smooth hardware video pipeline: opening a second
+  // offscreen <video preload="auto"> while the current clip plays starves the decoder and causes
+  // severe stutter. MediaCache already serves local file:// URIs, so skip double-decoding here.
+  if (this._isLegacyTizen()) { this.preloadIdx = idx; this.preloadEl = null; return; }
   try {
     if (this.preloadEl && this.preloadEl.parentNode) this.preloadEl.parentNode.removeChild(this.preloadEl);
     var v = document.createElement('video');
@@ -1744,6 +1755,7 @@ PlaylistPlayer.prototype._videoWillComposite = function (item) {
   var mime = item.mime_type || '';
   if (mime.indexOf('video/') !== 0) return false;
   if (this.orientation === 'portrait' || this.orientation === 'portrait-flipped') return false;
+  if (this._isLegacyTizen() && this.avAvailable() && !this.wallFollower && !this.scheduleDriven && mime !== 'video/hls') return false;
   var t = item.transition;
   if (!(t && t.effects && t.effects.length)) return false;
   if (!this._transitionRuntimeReady()) return false;
@@ -1758,23 +1770,37 @@ PlaylistPlayer.prototype._videoWillComposite = function (item) {
 
 PlaylistPlayer.prototype.setOrientation = function (o) { this.orientation = o || 'landscape'; };
 PlaylistPlayer.prototype.avAvailable = function () { return !!(window.webapis && webapis.avplay); };
+PlaylistPlayer.prototype._isLegacyTizen = function () {
+  if (this._legacyTizen !== undefined) return this._legacyTizen;
+  try {
+    var v = window.tizen && tizen.systeminfo && tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version');
+    this._legacyTizen = !!(v && parseFloat(v) < 5);
+  } catch (e) { this._legacyTizen = false; }
+  return this._legacyTizen;
+};
 
 // #170: on Tizen the HTML5 <video> is composited on a hardware plane that ignores CSS rotate,
 // so portrait/portrait-flipped orientation blacks the video out. AVPlay's setDisplayRotation
-// rotates the hardware plane itself. We use it ONLY for portrait/flipped video — landscape keeps
-// the proven <video> path (double-buffer + group-sync drift). Any AVPlay failure degrades to an
-// honest note, never a silent black screen.
-PlaylistPlayer.prototype.renderVideoAv = function (item, single) {
+// rotates the hardware plane itself. We also use it on Tizen < 5.0 (Chromium 56) for solo
+// fullscreen landscape playback, where HTML5 <video> stutters on Blink's pipeline.
+PlaylistPlayer.prototype.renderVideoAv = function (item, single, noRotate) {
   var self = this;
   var url = this.contentUrl(item);
   if (!url) { this.skipSoon(); return; }
-  var deg = this.orientation === 'portrait-flipped' ? 270 : 90;
-  var rot = deg === 270 ? 'PLAYER_DISPLAY_ROTATION_270' : 'PLAYER_DISPLAY_ROTATION_90';
+  var rotMap = {
+    'portrait': 'PLAYER_DISPLAY_ROTATION_90',
+    'portrait-flipped': 'PLAYER_DISPLAY_ROTATION_270',
+    'landscape-flipped': 'PLAYER_DISPLAY_ROTATION_180'
+  };
+  var rot = noRotate ? 'PLAYER_DISPLAY_ROTATION_NONE' : (rotMap[this.orientation] || 'PLAYER_DISPLAY_ROTATION_NONE');
+  this._avNoRotate = !!noRotate;
+  var dispMethod = this._fitMode(item) === 'fill' ? 'PLAYER_DISPLAY_MODE_FULL_SCREEN' : 'PLAYER_DISPLAY_MODE_LETTER_BOX';
   var obj = document.getElementById('avPlayer');
   var w = window.innerWidth || (window.screen && screen.width) || 1920;
   var h = window.innerHeight || (window.screen && screen.height) || 1080;
-  // currentVideoEl stays null: wall/group-sync per-frame drift needs an HTML5 element; portrait
-  // signage is solo-first, and the schedule engine still drives index/position via gotoIndex.
+  var seq = this._playSeq;
+  // currentVideoEl stays null: wall/group-sync per-frame drift needs an HTML5 element;
+  // solo fullscreen / portrait signage uses AVPlay hardware decode directly.
   this.currentVideoEl = null;
   // tizen-portrait-mute: the item's mute (#129). AVPlay has none of its own, so it is the TV's mute,
   // on only while this muted clip plays; avStop (every way out of AVPlay) puts it back. Set before
@@ -1785,19 +1811,33 @@ PlaylistPlayer.prototype.renderVideoAv = function (item, single) {
     webapis.avplay.open(url);
     if (obj) obj.style.display = 'block';
     webapis.avplay.setDisplayRect(0, 0, w, h);
-    try { webapis.avplay.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX'); } catch (e) {}
-    webapis.avplay.setDisplayRotation(rot);
+    try { webapis.avplay.setDisplayMethod(dispMethod); } catch (e) {}
+    if (rot !== 'PLAYER_DISPLAY_ROTATION_NONE') webapis.avplay.setDisplayRotation(rot);
+    else { try { webapis.avplay.setDisplayRotation(rot); } catch (e) {} }
     webapis.avplay.setListener({
       onstreamcompleted: function () {
+        if (seq !== self._playSeq) return;
         if (single && !self._soloReleased) { try { webapis.avplay.seekTo(0); webapis.avplay.play(); } catch (e) { self.avStop(); self.skipSoon(); } }
         else { self.advance(); }
       },
-      onerror: function () { self.avFallback(item); }
+      onerror: function (err) {
+        try { console.warn('[avplay] onerror:', err); } catch (e) {}
+        if (seq === self._playSeq) self.avFallback(item);
+      }
     });
     this.avActive = true;
     webapis.avplay.prepareAsync(
-      function () { try { webapis.avplay.play(); } catch (e) { self.avFallback(item); } },
-      function () { self.avFallback(item); }
+      function () {
+        if (seq !== self._playSeq) return;
+        try { webapis.avplay.play(); } catch (e) {
+          try { console.warn('[avplay] play error:', e && e.message ? e.message : e); } catch (x) {}
+          self.avFallback(item);
+        }
+      },
+      function (err) {
+        try { console.warn('[avplay] prepareAsync error:', err); } catch (e) {}
+        if (seq === self._playSeq) self.avFallback(item);
+      }
     );
     // Safety net (mirrors the <video> path): advance after the known duration if
     // onstreamcompleted never fires.
@@ -1805,7 +1845,10 @@ PlaylistPlayer.prototype.renderVideoAv = function (item, single) {
       var secs = Number(item.content_duration || item.duration_sec) || this.DEFAULT_DURATION;
       this.schedule((secs + 5) * 1000);
     }
-  } catch (e) { this.avFallback(item); }
+  } catch (e) {
+    try { console.warn('[avplay] open/setup error:', e && e.message ? e.message : e); } catch (x) {}
+    this.avFallback(item);
+  }
 };
 
 // Multitasking (Samsung certification CO-MT-01: "when the application resumes, media playback
@@ -1863,7 +1906,18 @@ PlaylistPlayer.prototype.resume = function (onReplay) {
 // will play by itself, the payload remounts it), the server cannot make one (no ffmpeg), or none is
 // available — and the wide-video case names the real "already rotated" switch.
 PlaylistPlayer.prototype.avFallback = function (item) {
+  var noRotate = !!this._avNoRotate;
   this.avStop();
+  var single = !this._stepDone && (this.wallFollower || (this.items.length === 1 && !this.anyScheduled()));
+  // If AVPlay failed on a pre-rotated/flat portrait copy, fall back to the unrotated <video> layer.
+  if (noRotate) { this._renderVideoFlatHtml5(item, single); return; }
+  // On landscape Tizen 4.0, fall back to HTML5 <video> if AVPlay fails, unless the clip is a tall
+  // video still waiting on its server copy.
+  var isLandscape = this.orientation !== 'portrait' && this.orientation !== 'portrait-flipped';
+  if (isLandscape && !(item && item.video_variant_state === 'preparing')) {
+    this._renderVideoHtml5(item, single);
+    return;
+  }
   var key = typeof StVideoPlan !== 'undefined' ? StVideoPlan.noteKey(item) : 'portrait_video_unsupported';
   this.stage.innerHTML =
     '<div class="card" style="position:relative"><h1>ScreenTinker</h1>' +
@@ -1879,6 +1933,7 @@ PlaylistPlayer.prototype.avStop = function () {
   try { webapis.avplay.close(); } catch (e) {}
   var obj = document.getElementById('avPlayer');
   if (obj) obj.style.display = 'none';
+  this._avNoRotate = false;
   this.avActive = false;
 };
 
@@ -1995,6 +2050,13 @@ PlaylistPlayer.prototype._recoverAvMute = function () {
 // like the AVPlay path, nothing here composites into a transition — and the same end/advance rules
 // as the <video> path below.
 PlaylistPlayer.prototype.renderVideoFlat = function (item, single) {
+  if (this._isLegacyTizen() && this.avAvailable() && !this.wallFollower && !this.scheduleDriven) {
+    return this.renderVideoAv(item, single, true);
+  }
+  return this._renderVideoFlatHtml5(item, single);
+};
+
+PlaylistPlayer.prototype._renderVideoFlatHtml5 = function (item, single) {
   var self = this;
   var url = this.contentUrl(item);
   if (!url) { this.skipSoon(); return; }
@@ -2071,6 +2133,15 @@ PlaylistPlayer.prototype.renderVideo = function (item, single) {
   // (image→video / video→video). playCurrent skipped the pre-dispatch clearStage for exactly this case,
   // so the outgoing frame is still on stage to capture. Plain videos fall through to the proven path.
   if (this._videoWillComposite(item)) { return this.renderVideoBuffered(item, single); }
+  // Tizen < 5.0 (QM32R-AN / Chromium 56): use AVPlay hardware decoder for solo fullscreen landscape
+  // videos (not wall/group-sync, not HLS) instead of HTML5 <video>.
+  if (this._isLegacyTizen() && this.avAvailable() && !this.wallFollower && !this.scheduleDriven && (item.mime_type || '') !== 'video/hls') {
+    return this.renderVideoAv(item, single);
+  }
+  return this._renderVideoHtml5(item, single);
+};
+
+PlaylistPlayer.prototype._renderVideoHtml5 = function (item, single) {
   var self = this;
   // A live HLS channel (video/hls + remote_url .m3u8) is a plain <video> whose src is the stream URL
   // — shaped exactly like a remote MP4 — but it NEVER ends, so its duration_sec is DWELL (how long to
@@ -3095,8 +3166,11 @@ GroupSyncController.prototype.tick = function () {
       var target = t.posSec % v.duration;                        // loop-safe when slot > clip length
       if (this.player.getIndex() !== this.lastAlignedIndex) this.alignPending = true;
       var aligning = this.alignPending;
-      // stDriftCorrect: align once on a fresh item, then seek (with a 1.2s cooldown) / nudge / ride.
-      try { action = stDriftCorrect(v, target, this, Date.now()); } catch (e) {}
+      // stDriftCorrect: align once on a fresh item, then seek (with a cooldown) / nudge / ride.
+      // On Tizen < 5.0 (Chromium 56), mutating playbackRate (0.97/1.03) and frequent hard seeks
+      // flush the hardware decoder and cause severe stutter / backward jumps.
+      var driftOpts = this.player._isLegacyTizen() ? { noRateNudge: true, seekThresholdSec: 1.0, seekCooldownMs: 5000 } : null;
+      try { action = stDriftCorrect(v, target, this, Date.now(), driftOpts); } catch (e) {}
       if (aligning && !this.alignPending) this.lastAlignedIndex = this.player.getIndex();
     }
   }
