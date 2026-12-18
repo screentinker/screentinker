@@ -56,7 +56,7 @@ These are deliberately outside the approval workflow and are listed so nobody as
 Workspace admins find **Content approval** at the bottom of Members.
 
 - Tick reviewers (only admins and editors are eligible), save, then enable **Require approval before publishing**.
-- The toggle cannot be enabled with fewer than two eligible members (there would be nobody to review) or with no reviewer assigned. The card says which.
+- The toggle cannot be enabled with fewer than two eligible members (there would be nobody to review) or with no reviewer assigned. The card says which. While approval is required, keep at least one reviewer assigned. To clear the list, turn approval off in the same save.
 - Enabling changes nothing that is playing. Existing published content stays published and needs no retroactive approval.
 - Disabling asks for confirmation, states how many submissions are pending, cancels them with a comment, keeps their drafts and history, and never auto-publishes.
 - Every change is written to the activity log (`approval:enabled`, `approval:disabled`, `approval:reviewers_changed`).
