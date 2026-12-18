@@ -2823,6 +2823,7 @@ function ingestClockSample(serverMs, clientMs) {
   const rtt = Math.max(0, t4 - clientMs);
   if (rtt > 5e3) return;
   const sample = serverMs - (clientMs + t4) / 2;
+  if (clockRttMs !== null && Math.abs(sample - clockOffsetMs) > 1e3 + rtt / 2) clockSamples.length = 0;
   clockSamples.push({ off: sample, rtt });
   if (clockSamples.length > 8) clockSamples.shift();
   let best = clockSamples[0];

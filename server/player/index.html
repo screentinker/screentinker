@@ -2989,6 +2989,12 @@
       // NTP-style filter (as listen/index.html): the lowest-RTT sample of the recent window carries
       // the least path-asymmetry error, so trust it. Snap on the first sample or a big jump (clock
       // step); otherwise SLEW toward it, so a video wall's target never jumps by a whole frame.
+      // A STEP of this box's own clock (NTP, or the RTC set after boot) shows in the NEWEST sample
+      // first. The window still holds samples from before it, and one of those with a lower RTT kept
+      // the old offset (wrong by the whole step) for up to 8 heartbeats, about 2 minutes of a group
+      // or wall panel on the wrong position. A disagreement larger than 1 s plus this sample's own
+      // path uncertainty (rtt/2) is a step: those older samples describe a clock that is gone.
+      if (clockRttMs !== null && Math.abs(sample - clockOffsetMs) > 1000 + rtt / 2) clockSamples.length = 0;
       clockSamples.push({ off: sample, rtt });
       if (clockSamples.length > 8) clockSamples.shift();
       let best = clockSamples[0];
