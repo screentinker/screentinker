@@ -112,7 +112,7 @@ function fakeAvplay({ prepareFails = false } = {}) {
   return av;
 }
 
-function load({ avplay = null, lang = 'en' } = {}) {
+function load({ avplay = null, lang = 'en', tizenVersion = null } = {}) {
   const avObj = makeEl('object');
   const sandbox = {
     console, Date,
@@ -128,6 +128,7 @@ function load({ avplay = null, lang = 'en' } = {}) {
   };
   sandbox.window = sandbox;
   if (avplay) sandbox.webapis = { avplay };
+  if (tizenVersion) sandbox.tizen = { systeminfo: { getCapability: () => tizenVersion } };
   vm.createContext(sandbox);
   const dir = path.join(__dirname, '..', '..', 'tizen', 'js');
   vm.runInContext(fs.readFileSync(path.join(dir, 'video-plan.js'), 'utf8'), sandbox, { filename: 'video-plan.js' });
@@ -227,4 +228,28 @@ test('player strings: every Tizen language has the new notes or falls back to En
     assert.ok(stage.innerHTML.length > 60, `${lang}: a real sentence`);
     assert.doesNotMatch(stage.innerHTML, /tall_video_preparing/, `${lang}: never the raw key`);
   }
+});
+
+test('player: Tizen 4.0 landscape solo fullscreen routes through AVPlay (no rotation) and falls back to <video> on error', () => {
+  const av = fakeAvplay();
+  const { stage, player } = setup('landscape', { avplay: av, tizenVersion: '4.0' });
+  assert.equal(player._videoWillComposite({ ...WIDE, transition: { durationMs: 500, effects: [{ shader: 'Crossfade' }] } }), false);
+  player.renderVideo(WIDE, true);
+  assert.deepEqual(av.calls.find((c) => c[0] === 'rotate'), ['rotate', 'PLAYER_DISPLAY_ROTATION_NONE']);
+  assert.equal(player.hasContentOnScreen(), true);
+  assert.equal(stage.querySelector('video'), null);
+
+  const avFail = fakeAvplay({ prepareFails: true });
+  const fb = setup('landscape', { avplay: avFail, tizenVersion: '4.0' });
+  fb.player.renderVideo(WIDE, true);
+  assert.ok(fb.stage.querySelector('video'), 'falls back to HTML5 <video> when AVPlay prepare fails in landscape');
+});
+
+test('player: Tizen 4.0 portrait with rot_cw copy routes through AVPlay with NONE rotation (already turned)', () => {
+  const av = fakeAvplay();
+  const { player, flat } = setup('portrait', { avplay: av, tizenVersion: '4.0' });
+  player.renderVideo({ ...TALL, video_variants: READY }, true);
+  assert.deepEqual(av.calls.find((c) => c[0] === 'open'), ['open', 'http://server/api/content/c1/variant/rot_cw?rev=11']);
+  assert.deepEqual(av.calls.find((c) => c[0] === 'rotate'), ['rotate', 'PLAYER_DISPLAY_ROTATION_NONE']);
+  assert.equal(flat(), undefined);
 });
