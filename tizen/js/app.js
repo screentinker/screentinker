@@ -312,6 +312,7 @@
     if (socket) { try { socket.disconnect(); } catch (e) {} socket = null; }
     if (registerTimer) { clearTimeout(registerTimer); registerTimer = null; } // H4: a fresh connect supersedes any pending re-register
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    refusedForGood = false;   // a deliberate connect (setup, resume, watchdog) may try again, once
 
     var base = serverUrl.replace(/\/+$/, '');
     socket = io(base + '/device', {
@@ -365,12 +366,20 @@
        * else watches a closed socket here (the watchdog needs a connected one), so the TV stayed
        * offline until it was relaunched. Reconnect after the hold the server asked for, else 3 s.
        */
-      if (reason === 'io server disconnect') {
-        var holdMs = Math.max(3000, throttleHoldUntil - Date.now());
-        throttleHoldUntil = 0;
+      /*
+       * N-1: never after a definite refusal (a blocked device, a refused identity): that TV was
+       * refused for good, and reconnecting made it knock every few seconds for ever. And back off:
+       * 3 s, 6 s, 12 s ... up to 5 minutes, with +-20% jitter so a fleet does not come back in step,
+       * reset by a successful registration. A longer hold asked by device:throttled wins.
+       */
+      if (reason === 'io server disconnect' && !refusedForGood) {
+        var backoffMs = Math.min(300000, Math.round(3000 * Math.pow(2, Math.min(serverCloseCount, 10)) * (0.8 + Math.random() * 0.4)));
+        serverCloseCount++;
+        var holdMs = Math.min(300000, Math.max(backoffMs, throttleHoldUntil - Date.now()));
         if (reconnectTimer) clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(function () { reconnectTimer = null; connect(); }, holdMs);
       }
+      throttleHoldUntil = 0;
       stopHeartbeat();        // #118: no beats on a dead socket
       // feat/offline-cause-log: open an offline gap so the next reconnect can report cause.
       if (!disconnectedAtMono) {
@@ -381,6 +390,7 @@
     });
 
     socket.on('device:registered', function (data) {
+      serverCloseCount = 0; refusedForGood = false;   // N-1: a good registration resets the backoff
       deviceId = data.device_id; deviceToken = data.device_token;
       set(LS.id, deviceId); set(LS.token, deviceToken);
       authenticated = true; // #118: this socket may now send post-register events
@@ -460,6 +470,7 @@
         return;
       }
       toast(err || 'Auth error', false);
+      refusedForGood = true;   // N-1: no automatic reconnect when the server then closes the socket
       // Bad/stale token or fingerprint-reclaim block: drop creds and re-pair.
       del(LS.id); del(LS.token); del(LS.payload); // A2: clear cached content when identity is lost
       clearOfflinePlan();                         // #825: and the schedule plan with it
@@ -998,6 +1009,8 @@
   var registerTimer = null;
   var reconnectTimer = null;      // reconnect after the server closed the socket (see 'disconnect')
   var throttleHoldUntil = 0;      // epoch ms until which the server asked us to wait (device:throttled)
+  var serverCloseCount = 0;       // server-closed sockets since the last good registration (backoff)
+  var refusedForGood = false;     // a definite auth-error: the server-closed reconnect is not attempted
   function scheduleRegister(delay) {
     if (registerTimer) clearTimeout(registerTimer);
     registerTimer = setTimeout(function () { registerTimer = null; register(); }, delay);

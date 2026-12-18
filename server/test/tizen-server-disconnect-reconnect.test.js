@@ -144,7 +144,7 @@ test('a plain server close reconnects after 3 s; a transport drop is left to soc
   h.connect();
   h.socket.connected = false;
   h.socket.handlers.disconnect('io server disconnect');
-  assert.equal(h.timeouts.filter((t) => t.fn && t.ms === 3000).length >= 1, true);
+  assert.equal(h.timeouts.filter((t) => t.fn && t.ms >= 2400 && t.ms <= 3600).length, 1, 'about 3 s (+-20% jitter)');
   const h2 = bootApp(PAIRED);
   h2.connect();
   const n = h2.timeouts.filter((t) => t.fn).length;
@@ -166,4 +166,43 @@ test('M-5: connected but not registered yet, a play is not sent live; it goes up
   const sent = s.emitted.filter((e) => e[0] === 'device:play-event').map((e) => e[1]);
   assert.deepEqual(sent.map((p) => p.event), ['play_offline'], 'queued whole and flushed, no bare play_end');
   assert.equal(sent[0].plays[0].content_id, 'c1');
+});
+
+/*
+ * N-1 (verifier on 067cdcb6): after a DEFINITE refusal (a blocked device, a refused identity) the
+ * server closes the socket, and the reconnect above made the TV knock every 3 s for ever. ed8bb4a0
+ * stayed offline there; so does this. Any other server close backs off exponentially to 5 minutes.
+ */
+test('N-1: a definite refusal ("Device blocked") is not followed by an automatic reconnect', () => {
+  const h = bootApp(PAIRED);
+  h.connect();
+  const before = h.sockets.length;
+  h.socket.handlers['device:auth-error']({ error: 'Device blocked' });
+  h.socket.connected = false;
+  h.socket.handlers.disconnect('io server disconnect');
+  for (let round = 0; round < 3; round++) for (const t of h.timeouts.filter((x) => x.fn)) { const fn = t.fn; t.fn = null; fn(); }
+  assert.equal(h.sockets.length, before, 'no new socket: the refused TV stays off the server until someone acts');
+});
+
+test('N-1: repeated server closes back off 3 s, 6 s, 12 s ... to at most 5 minutes; a registration resets it', () => {
+  const h = bootApp(PAIRED);
+  h.connect();
+  const delays = [];
+  for (let i = 0; i < 9; i++) {
+    h.socket.connected = false;
+    h.socket.handlers.disconnect('io server disconnect');
+    const t = h.timeouts.filter((x) => x.fn && x.ms >= 2000).pop();
+    delays.push(t.ms);
+    const fn = t.fn; t.fn = null; fn();               // reconnect: a fresh socket, never registered
+    h.socket.connected = true; h.socket.handlers.connect();
+  }
+  const base = [3000, 6000, 12000, 24000, 48000, 96000, 192000, 300000, 300000];
+  delays.forEach((d, i) => {
+    assert.ok(d >= Math.min(300000, base[i] * 0.8) && d <= Math.min(300000, base[i] * 1.2), `close ${i + 1}: ${d} ms, want about ${base[i]}`);
+  });
+  h.socket.handlers['device:registered']({ device_id: 'dev1', device_token: 'tok1', status: 'online' });
+  h.socket.connected = false;
+  h.socket.handlers.disconnect('io server disconnect');
+  const after = h.timeouts.filter((x) => x.fn && x.ms >= 2000).pop();
+  assert.ok(after.ms >= 2400 && after.ms <= 3600, 'back to about 3 s after a good registration: ' + after.ms);
 });
