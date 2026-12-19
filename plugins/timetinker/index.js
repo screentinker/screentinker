@@ -32,8 +32,9 @@ const { createSnapshotter } = require('./lib/snapshot');
 const TICK_MS = Math.max(Number(process.env.TIMETINKER_TICK_MS) || 15000, 200);
 const SWEEP_FIRST_MS = Number(process.env.TIMETINKER_SWEEP_MS) || 30 * 1000;
 const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
-const DAY = 24 * 60 * 60 * 1000;
 // Test hook: how often a screen polls its feed (production: 30 s, set in lib/render.js).
+// Test hook: snapshot period (production: daily).
+const SNAPSHOT_EVERY_MS = Number(process.env.TIMETINKER_SNAPSHOT_EVERY_MS) || undefined;
 const WIDGET_OPTS = Object.freeze({ pollMs: Number(process.env.TIMETINKER_WIDGET_POLL_MS) || undefined });
 
 function activate(api) {
@@ -44,7 +45,7 @@ function activate(api) {
   const svc = createService({ db: handle, secret, log });
   const scheduler = createScheduler(svc, { log });
   // Daily snapshot in a worker thread with its own connection (never VACUUM on the main thread).
-  const snapshots = createSnapshotter({ dbPath: path.join(dir, db.DB_FILE), dir, driverPath: db.driverPath(), log });
+  const snapshots = createSnapshotter({ dbPath: path.join(dir, db.DB_FILE), dir, driverPath: db.driverPath(), log, everyMs: SNAPSHOT_EVERY_MS });
   svc.maintenanceStatus = () => snapshots.status();
 
   api.registerRouter(dashboardRoutes(svc, api.access, { log }));
