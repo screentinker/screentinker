@@ -273,7 +273,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
         font: theme.font, quality: 'auto', reduced_motion: false, target: pack.target.at, target_label: pack.target.label, hold_hours: pack.target.hold_hours,
         timeline: [], default_scene: 'countdown', sections: ['clock', 'countdown', 'messages', 'photos'], greeting: '', names: [],
         dinner: { meal: 'Christmas dinner', at: '12-25T17:00', state: 'auto' }, morning: { ...pack.morning, humor: pack.morning.humor, replay_at: null },
-        northpole: { ...pack.northpole }, override: null, demo: { state: 'stopped' }, activity: { kind: 'none' }, guests: { enabled: false, messages: false }, join_url: '' },
+        northpole: { ...pack.northpole }, override: null, demo: { state: 'stopped' }, activity: { kind: 'none' }, guests: { enabled: false, messages: false } },
       messages: [], photos: [], memories: [], trivia: { state: 'idle' }, poll: null, roulette: { names: [] }, bingo: { called: [] }, guesswho: null, santa: { drawn: false },
     };
   }

@@ -58,10 +58,11 @@ function pollPublic(p) {
   return p ? { id: p.id, q: p.q, options: p.options, counts: p.counts, open: p.open, total: p.counts.reduce((a, b) => a + b, 0) } : null;
 }
 
-function experiencePublic(exp, pack, nowMs, codesFor) {
+function experiencePublic(exp, pack, nowMs) {
   const theme = themeOf(pack, exp.theme);
   const guestsOn = !!(exp.enabled && exp.guests.enabled);
-  const joinUrl = guestsOn && codesFor ? codesFor(exp).join_url : '';
+  // No participation code here: screens show the QR as an image from the door (/qr.svg), so the
+  // code is never part of a feed or a cached page.
   return {
     id: exp.id, pack: exp.pack, name: exp.name, household: exp.household, enabled: exp.enabled,
     theme: exp.theme, themes: pack ? pack.themes : [], palette: theme ? theme.palette : null, renderer: theme ? theme.renderer : 'classic', font: theme ? theme.font : 'serif',
@@ -79,11 +80,10 @@ function experiencePublic(exp, pack, nowMs, codesFor) {
     demo_data: !!exp.demo_data,
     activity: exp.activity,
     guests: { enabled: guestsOn, messages: guestsOn && exp.guests.messages },
-    join_url: joinUrl,
   };
 }
 
-function display(state, exp, pack, nowMs, codesFor) {
+function display(state, exp, pack, nowMs) {
   const approved = (x) => x.exp === exp.id && x.status === 'approved';
   const showNick = exp.guests.attribution;
   const messages = state.messages.filter(approved).slice(-MAX_MESSAGES).map((m) => ({
@@ -98,7 +98,7 @@ function display(state, exp, pack, nowMs, codesFor) {
     v: 1,
     server_now: nowMs,
     offset_min: M.offsetMinutes(exp.timezone, nowMs),
-    exp: experiencePublic(exp, pack, nowMs, codesFor),
+    exp: experiencePublic(exp, pack, nowMs),
     messages,
     photos,
     memories: exp.memories.slice(-100).map((m) => ({ year: m.year, q: m.q, text: m.text, nick: m.nick })),
