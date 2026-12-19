@@ -49,6 +49,10 @@ function every(fn, ms) { var id = setInterval(function () { if (!R.dead) fn(); }
 function cancel(id) { clearTimeout(id); clearInterval(id); removeFrom(R.timers, id); removeFrom(R.intervals, id); }
 function removeFrom(a, v) { for (var i = a.length - 1; i >= 0; i--) if (a[i] === v) a.splice(i, 1); }
 function on(t, ev, fn) { t.addEventListener(ev, fn, false); R.listeners.push([t, ev, fn]); }
+function off(t, ev, fn) {
+  t.removeEventListener(ev, fn, false);
+  for (var i = R.listeners.length - 1; i >= 0; i--) if (R.listeners[i][0] === t && R.listeners[i][1] === ev && R.listeners[i][2] === fn) R.listeners.splice(i, 1);
+}
 function safe(fn, label) {
   try { return fn(); } catch (e) { if (W.console && console.warn) console.warn('[holidaytinker] ' + (label || '') + ': ' + (e && e.message)); return null; }
 }

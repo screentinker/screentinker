@@ -22,7 +22,7 @@ window.HT_STR = {
   demo_data_load: 'Load the demonstration family', demo_data_clear: 'Remove demonstration data', demo_data_hint: 'Adds fictional messages, memories and game names so you can see everything working. No real people.',
   saved: 'Saved', save: 'Save', cancel: 'Cancel', delete: 'Delete', duplicate: 'Duplicate', export: 'Export', import: 'Import', add: 'Add', remove: 'Remove',
   confirm_delete_exp: 'Delete "{name}" with its messages and photos? This cannot be undone.',
-  enabled: 'Enabled', disabled: 'Disabled', new_experience: 'New experience',
+  enabled: 'Enabled', disabled: 'Disabled', enable_action: 'Enable', disable_action: 'Disable', new_experience: 'New experience',
   household: 'Home or event name', name: 'Experience name', theme: 'Theme', quality: 'Visual quality', reduced_motion: 'Reduce motion on every screen',
   q_auto: 'Automatic', q_high: 'High', q_standard: 'Standard', q_low: 'Low power', q_static: 'Static (no animation)',
   target: 'Countdown target (month-day and time)', greeting: 'Holiday greeting', personal: 'Personal greetings', personal_hint: 'Off by default. When on, screens may greet these first names or nicknames ("Merry Christmas, Holly and Pip!"). Never full names.',

@@ -419,12 +419,13 @@ Fireplace.prototype.draw = function (ctx, w, h, t, dt) {
 function Tree(opts) {
   var o = opts || {};
   this.pattern = o.pattern || 'twinkle';
+  this.scale = o.scale || 1;
   this.extra = 0;
   this.snow = new Snow(90, { wind: 0.1 });
 }
 Tree.prototype.init = function (w, h) {
   this.p = pal();
-  var r = rng(42), th = h * 0.72, tw = th * 0.72, cx = w / 2, top = h * 0.13;
+  var r = rng(42), th = h * 0.72 * this.scale, tw = th * 0.72, cx = w / 2, top = h * (this.scale < 1 ? 0.06 : 0.13);
   this.L = { cx: cx, top: top, th: th, tw: tw };
   this.lights = []; this.orns = [];
   var tiers = 5, i;

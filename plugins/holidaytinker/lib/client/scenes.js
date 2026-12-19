@@ -853,7 +853,7 @@ SCENES.northpole = function () {
       if (!Q.fps) drawMap(0);
     },
     update: function () { this.second(); },
-    unmount: function () { if (rot) rot.stop(); if (logRot) logRot.stop(); }
+    unmount: function () { if (rot) rot.stop(); if (logRot) logRot.stop(); off(W, 'resize', fit); }
   };
 };
 
@@ -975,7 +975,7 @@ SCENES.intro = function () {
 };
 SCENES.closing = function () {
   return {
-    bg: function () { return new Tree({ pattern: 'twinkle' }); },
+    bg: function () { return new Tree({ pattern: 'twinkle', scale: 0.72 }); },
     mount: function (r) {
       var root = el('div', 'scene s-closing'), main = el('div', 'main bottom');
       main.appendChild(el('div', 'merry', str('closing')));

@@ -204,7 +204,7 @@
           return h('tr', null, h('td', null, h('b', { text: x.name }), h('div', { class: 'small muted', text: x.household })),
             h('td', { text: x.theme }), h('td', { text: t('sc_' + (x.now && x.now.scene)) }),
             h('td', null, h('div', { class: 'btns', style: 'margin:0' },
-              btn(x.enabled ? t('disabled') : t('enabled'), function () { cur = x.id; act('PATCH', '/experiences/' + x.id, { enabled: !x.enabled }); }, 'small'),
+              btn(x.enabled ? t('disable_action') : t('enable_action'), function () { cur = x.id; act('PATCH', '/experiences/' + x.id, { enabled: !x.enabled }); }, 'small'),
               btn(t('duplicate'), function () { act('POST', '/experiences/' + x.id + '/duplicate'); }, 'small'),
               btn(t('export'), function () { download('/experiences/' + x.id + '/export', 'holidaytinker-' + x.name.replace(/[^a-z0-9]+/gi, '-') + '.json'); }, 'small ro'),
               btn(t('delete'), function () { if (confirm(t('confirm_delete_exp', { name: x.name }))) act('DELETE', '/experiences/' + x.id); }, 'small danger'))));
@@ -493,7 +493,7 @@
         h('td', null, input(x.from, { maxlength: 11, style: 'width:120px', oninput: function (ev) { x.from = ev.target.value; } })),
         h('td', null, input(x.to, { maxlength: 11, style: 'width:120px', oninput: function (ev) { x.to = ev.target.value; } })),
         h('td', null, select(x.scene, sceneOpts(false), { onchange: function (ev) { x.scene = ev.target.value; } })),
-        h('td', null, btn(t('remove'), function () { rows.splice(i, 1); tb.replaceChild(h('tr'), tb.children[i]); }, 'small')));
+        h('td', null, btn(t('remove'), function (ev) { x._removed = true; var tr = ev.target.closest('tr'); if (tr) tr.style.display = 'none'; }, 'small')));
     }
     var tb = h('tbody', null, rows.map(row));
     return h('div', { class: 'card' }, h('h2', { text: t('schedule') }), h('p', { class: 'muted', text: t('sched_hint') }),
@@ -501,7 +501,7 @@
       field(t('default_scene'), select(def.v, sceneOpts(false), { onchange: function (ev) { def.v = ev.target.value; } })),
       h('div', { class: 'btns' },
         btn(t('add_line'), function () { var x = { label: '', from: '12-01T00:00', to: '12-02T00:00', scene: 'countdown', disabled: false }; rows.push(x); tb.appendChild(row(x, rows.length - 1)); }),
-        btn(t('save'), function () { act('PATCH', ep(''), { timeline: rows.filter(Boolean), default_scene: def.v }); }, 'primary'),
+        btn(t('save'), function () { act('PATCH', ep(''), { timeline: rows.filter(function (x) { return !x._removed; }).map(function (x) { var y = Object.assign({}, x); delete y._removed; return y; }), default_scene: def.v }); }, 'primary'),
         btn(t('restore_pack'), function () { act('PATCH', ep(''), { timeline: P().timeline }); })));
   }
 

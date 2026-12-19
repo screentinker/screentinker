@@ -131,7 +131,8 @@ body{font-family:${FONTS.sans};font-size:2.6vmin;line-height:1.3;-webkit-font-sm
 .cd.compact .cd-cell{min-width:10vmin;padding:1.2vmin 1vmin 1vmin;border-radius:1.4vmin}.cd.compact .cd-v{font-size:6.5vmin}.cd.compact .cd-l{font-size:1.5vmin}
 .cd-date{margin-top:3vmin;font-size:2.8vmin}
 .card{background:rgba(0,0,0,.32);border:.2vmin solid rgba(255,255,255,.16);border-radius:2vmin;padding:3vmin 3.6vmin;box-shadow:0 1.2vmin 4vmin rgba(0,0,0,.35);transition:opacity .7s ease}
-.r-winter .card,.r-winter .cd-cell,.r-winter .tile{background:rgba(220,235,255,.14);border-color:rgba(230,240,255,.45)}
+.r-winter .card,.r-winter .cd-cell,.r-winter .tile{background:rgba(12,30,64,.66);border-color:rgba(230,240,255,.5);box-shadow:0 1vmin 3vmin rgba(7,20,46,.45),0 0 0 .1vmin rgba(255,255,255,.08) inset}
+.r-winter .cd-date,.r-winter .sub,.r-winter .merry,.r-winter .empty,.r-winter .fire-cap,.r-winter .tree-cap{text-shadow:0 0 1.2vmin rgba(7,20,46,.95),0 .2vmin .6vmin rgba(7,20,46,.95)}
 .r-cozy .card,.r-cozy .cd-cell,.r-cozy .tile{background:rgba(40,18,8,.55);border-color:rgba(255,190,120,.3)}
 .r-northpole .card,.r-northpole .cd-cell,.r-northpole .tile,.term{background:rgba(0,20,12,.72);border:.2vmin solid rgba(92,255,157,.45);border-radius:1vmin;box-shadow:0 0 2vmin rgba(92,255,157,.15) inset}
 .rot-box{position:relative;width:100%;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
@@ -208,13 +209,16 @@ body:not(.still) .m-success{animation:pulse 1.2s ease-in-out infinite}
 .mem-years{display:flex;gap:2vmin;justify-content:center;flex-wrap:wrap;margin-top:1vmin}.mem-yr{font-size:2vmin;padding:.6vmin 1.6vmin;border-radius:2vmin;border:.2vmin solid rgba(255,255,255,.25);opacity:.6;transition:opacity .5s ease}.mem-yr.on{opacity:1;background:rgba(232,196,106,.3);border-color:var(--accent,${p.accent})}
 .m-quiet{font-size:5vmin;font-style:italic;opacity:.85}
 .m-settled{align-self:flex-start;text-align:left}.m-settled .merry{font-size:5.4vmin}.m-grid{width:100%;flex:1;margin-top:2vmin}
+.s-closing .main{margin:0 -5.5vmin -4.5vmin;padding:10vmin 5vmin 5vmin;flex:0 0 auto;margin-top:auto;background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.72) 45%)}
 .intro-t{font-size:10vmin;font-weight:700;color:var(--light,${p.light});text-shadow:0 0 3vmin rgba(255,220,150,.5)}
 .net{position:absolute;right:3vmin;bottom:2vmin;font-size:1.7vmin;opacity:.7}
 @media (orientation:portrait){
  body{font-size:2.4vmax}.scene{padding:5vmin 5vmin}
  .hd-title{font-size:4.4vmin}.merry{font-size:10vmin}.cd-cell{min-width:20vmin}.cd-v{font-size:14vmin}
  .split,.np,.gw{flex-direction:column}.side{width:auto;flex-direction:row;gap:3vmin}
- .np-map{min-height:34vh}.tile{flex-basis:100%;min-height:16vh}.dash.n2 .tile,.dash.n4 .tile{flex-basis:100%}
+ .np-map{min-height:34vh}.tile{flex-basis:47%;min-width:0;min-height:0;padding:1.6vmin}.dash.n1 .tile,.dash.n2 .tile,.dash.n3 .tile{flex-basis:100%}
+ .clk{font-size:9vmin}.tile .cd.compact .cd-cell{min-width:8vmin}.tile .merry.small{font-size:4vmin}.tile .qr.small{width:14vmin;height:14vmin}.tile .rot-box{min-height:10vmin}
+ .np-title{font-size:3.4vmin;letter-spacing:.06em}.s-np .hd{flex-wrap:wrap}
  .pola{width:62vw;max-width:62vw}.pola-set.n3 .pola:nth-child(3){display:none}.pola-set{flex-direction:column;gap:3vmin}
  .choices{width:90vw}.choice{flex-basis:100%}.poll{width:90vw}.poll-o{width:34vw}.lb{width:88vw}.m-lines{min-width:88vw;font-size:2.8vmin}
 }
