@@ -105,8 +105,9 @@ function css(p) {
   return withFallbacks(`*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:${p.bg};color:${p.text}}
 body{font-family:${FONTS.sans};font-size:2.6vmin;line-height:1.3;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 .f-serif{font-family:${FONTS.serif}}.f-mono{font-family:${FONTS.mono}}
-#bg{position:fixed;left:0;top:0;width:100%;height:100%;display:block}
-.nocanvas #bg{display:none}.nocanvas{background:linear-gradient(160deg,${p.bg2},${p.bg})}
+#bg,#bgs{position:fixed;left:0;top:0;width:100%;height:100%;display:block}
+#vig{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(0,0,0,.5) 100%)}
+.nocanvas #bg,.nocanvas #bgs{display:none}.nocanvas{background:linear-gradient(160deg,${p.bg2},${p.bg})}
 #stage{position:fixed;left:0;top:0;right:0;bottom:0}
 .holder{position:absolute;left:0;top:0;right:0;bottom:0;opacity:1;transition:opacity .7s ease}
 .fade{opacity:0!important}
@@ -346,7 +347,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="st-widget" content="holidaytinker"><meta name="referrer" content="no-referrer">'
     + `<title>${esc(title)}</title><style>${css(theme.palette)}</style></head>`
-    + `<body class="f-${esc(theme.font)} r-${esc(theme.renderer)}"><canvas id="bg"></canvas><div id="stage"></div>`
+    + `<body class="f-${esc(theme.font)} r-${esc(theme.renderer)}"><canvas id="bgs"></canvas><canvas id="bg"></canvas><div id="vig"></div><div id="stage"></div>`
     + `<script>var HT_CFG=${scriptJson(htCfg)};</script><script>${timeline}</script><script>${engine}</script></body></html>`;
 }
 

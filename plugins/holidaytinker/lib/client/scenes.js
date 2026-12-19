@@ -336,7 +336,7 @@ SCENES.tree = function () {
       root.appendChild(cap);
       r.appendChild(root);
     },
-    update: function () { if (tree) { tree.extra = extraOrnaments(); requestFrame(); } },
+    update: function () { if (tree) { var n = extraOrnaments(); if (n !== tree.extra) { tree.extra = n; paintStill(); requestFrame(); } } },
     second: function () {},
     unmount: function () {}
   };

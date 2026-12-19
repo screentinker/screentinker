@@ -1,7 +1,12 @@
 /*
  * HolidayTinker screen engine, part 2 of 3: everything drawn on the canvas. Original procedural art:
- * no image files, fonts or video. Each background is { init(w,h), resize(w,h), draw(ctx,w,h,t,dt),
- * stop() }. Particle counts scale with Q.k (quality) and the screen's area, so a 4K panel is not
+ * no image files, fonts or video. Each background is { init(w,h), resize(w,h), still(ctx,w,h),
+ * draw(ctx,w,h,t,dt), stop() }.
+ *
+ * TWO LAYERS. still() paints what does not move (gradients, hills, stones, the tree itself) onto a
+ * canvas that is painted once per scene, resize or change; draw() paints only what moves (snow,
+ * flames, lights) onto a transparent canvas above it, cleared each frame. Measured: repainting
+ * full-screen gradients every frame was most of the cost, not the script. The vignette is CSS. Particle counts scale with Q.k (quality) and the screen's area, so a 4K panel is not
  * asked for four times the work of a 1080p one. Glows are pre-rendered sprites (drawImage is far
  * cheaper than a gradient per particle on a set-top box).
  */
@@ -84,11 +89,11 @@ Bokeh.prototype.draw = function (ctx, w, h, t, dt) {
   ctx.globalAlpha = 1;
 };
 
-function Stars(n) { this.base = n; this.stars = []; }
+function Stars(n, maxY) { this.base = n; this.stars = []; this.maxY = maxY; }
 Stars.prototype.init = function (w, h) {
   var r = rng(23), n = count(this.base);
   this.stars = [];
-  for (var i = 0; i < n; i++) this.stars.push({ x: r() * w, y: r() * h * 0.7, r: 0.5 + r() * 1.4, ph: r() * 6.28, sp: 0.5 + r() * 2 });
+  for (var i = 0; i < n; i++) this.stars.push({ x: r() * w, y: r() * h * (this.maxY || 0.7), r: 0.5 + r() * 1.4, ph: r() * 6.28, sp: 0.5 + r() * 2 });
 };
 Stars.prototype.draw = function (ctx, w, h, t) {
   ctx.fillStyle = '#ffffff';
@@ -151,22 +156,20 @@ function present(ctx, x, y, w, h, color, ribbon) {
   ctx.beginPath(); ctx.ellipse ? ctx.ellipse(x + w * 0.4, y - h * 0.08, w * 0.12, h * 0.09, -0.5, 0, 6.2832) : ctx.arc(x + w * 0.4, y - h * 0.08, w * 0.1, 0, 6.2832); ctx.fill();
   ctx.beginPath(); ctx.ellipse ? ctx.ellipse(x + w * 0.6, y - h * 0.08, w * 0.12, h * 0.09, 0.5, 0, 6.2832) : ctx.arc(x + w * 0.6, y - h * 0.08, w * 0.1, 0, 6.2832); ctx.fill();
 }
-function vignette(ctx, w, h, a) {
-  var g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
-  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,' + a + ')');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-}
 
 /* ---------------------------------------------------------------- the four theme backgrounds */
 
 function ClassicBg() { var p = pal(); this.snow = new Snow(160, { wind: 0.1 }); this.bokeh = new Bokeh(26, [p.light, p.accent, '#ffd9a0']); this.p = p; }
 ClassicBg.prototype.init = function (w, h) { this.p = pal(); this.snow.init(w, h); this.bokeh.init(w, h); };
 ClassicBg.prototype.resize = ClassicBg.prototype.init;
-ClassicBg.prototype.draw = function (ctx, w, h, t, dt) {
+ClassicBg.prototype.still = function (ctx, w, h) {
   var p = this.p;
   var g = ctx.createRadialGradient(w * 0.5, h * 0.25, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
   g.addColorStop(0, p.bg2); g.addColorStop(1, p.bg);
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+};
+ClassicBg.prototype.draw = function (ctx, w, h, t, dt) {
+  var p = this.p;
   this.bokeh.draw(ctx, w, h, t, dt);
   // Hanging ornaments along the top edge, swinging gently.
   // Kept to the right of the page title (top left), which they would otherwise cross.
@@ -179,10 +182,9 @@ ClassicBg.prototype.draw = function (ctx, w, h, t, dt) {
     bauble(ctx, bx, by + r, r, colors[i % colors.length], 0.5 + 0.5 * Math.sin(t * 1.5 + i));
   }
   this.snow.draw(ctx, w, h, t, dt);
-  vignette(ctx, w, h, 0.45);
 };
 
-function WinterBg() { this.stars = new Stars(140); this.snowFar = new Snow(110, { wind: 0.35, layers: 2 }); this.snowNear = new Snow(60, { wind: 0.5, layers: 1 }); }
+function WinterBg() { this.stars = new Stars(140, 0.45); this.snowFar = new Snow(110, { wind: 0.35, layers: 2 }); this.snowNear = new Snow(60, { wind: 0.5, layers: 1 }); }
 WinterBg.prototype.init = function (w, h) {
   this.p = pal(); this.stars.init(w, h); this.snowFar.init(w, h); this.snowNear.init(w, h);
   var r = rng(5), i;
@@ -206,19 +208,17 @@ function pine(ctx, x, y, s, c) {
   ctx.lineTo(x + s * 0.42, y); ctx.lineTo(x - s * 0.42, y); ctx.lineTo(x - s * 0.18, y - s * 0.45); ctx.lineTo(x - s * 0.32, y - s * 0.45);
   ctx.closePath(); ctx.fill();
 }
-WinterBg.prototype.draw = function (ctx, w, h, t, dt) {
+WinterBg.prototype.still = function (ctx, w, h) {
   var p = this.p;
   var g = ctx.createLinearGradient(0, 0, 0, h);
   g.addColorStop(0, p.bg); g.addColorStop(0.7, p.bg2); g.addColorStop(1, '#3b5f93');
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  this.stars.draw(ctx, w, h, t);
   // Moon and its halo.
   var mx = w * 0.8, my = h * 0.2, mr = Math.min(w, h) * 0.06;
   ctx.globalAlpha = 0.55; ctx.drawImage(glowSprite('#dfe9ff', 256), mx - mr * 5, my - mr * 5, mr * 10, mr * 10); ctx.globalAlpha = 1;
   ctx.fillStyle = '#f4f7ff'; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 6.2832); ctx.fill();
   ctx.fillStyle = 'rgba(180,195,225,0.35)';
   ctx.beginPath(); ctx.arc(mx - mr * 0.3, my - mr * 0.2, mr * 0.2, 0, 6.2832); ctx.arc(mx + mr * 0.35, my + mr * 0.3, mr * 0.14, 0, 6.2832); ctx.fill();
-  this.snowFar.draw(ctx, w, h, t, dt);
   var shades = ['#9db4d6', '#c9d8ee', '#eef4fc'];
   var pineShades = ['#3a5578', '#27405f', '#1b2f48'];
   for (var l = 0; l < this.hills.length; l++) {
@@ -233,13 +233,17 @@ WinterBg.prototype.draw = function (ctx, w, h, t, dt) {
   var m = ctx.createLinearGradient(0, h * 0.6, 0, h);
   m.addColorStop(0, 'rgba(255,255,255,0)'); m.addColorStop(1, 'rgba(255,255,255,0.18)');
   ctx.fillStyle = m; ctx.fillRect(0, h * 0.6, w, h * 0.4);
+};
+WinterBg.prototype.draw = function (ctx, w, h, t, dt) {
+  this.stars.draw(ctx, w, h, t);
+  this.snowFar.draw(ctx, w, h, t, dt);
   this.snowNear.draw(ctx, w, h, t, dt);
 };
 
 function NorthPoleBg() {}
 NorthPoleBg.prototype.init = function () { this.p = pal(); };
 NorthPoleBg.prototype.resize = NorthPoleBg.prototype.init;
-NorthPoleBg.prototype.draw = function (ctx, w, h, t) {
+NorthPoleBg.prototype.still = function (ctx, w, h) {
   var p = this.p;
   var g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.7);
   g.addColorStop(0, p.bg2); g.addColorStop(1, p.bg);
@@ -249,25 +253,32 @@ NorthPoleBg.prototype.draw = function (ctx, w, h, t) {
   for (var x = 0; x < w; x += step) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); }
   for (var y = 0; y < h; y += step) { ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); }
   ctx.stroke();
+};
+NorthPoleBg.prototype.draw = function (ctx, w, h, t) {
+  var p = this.p;
   // A slow scan line, like an old monitor.
   if (Q.fps) { var sy = (t * 60) % (h + 200) - 100; var sg = ctx.createLinearGradient(0, sy - 80, 0, sy + 80); sg.addColorStop(0, rgba(p.accent, 0)); sg.addColorStop(0.5, rgba(p.accent, 0.05)); sg.addColorStop(1, rgba(p.accent, 0)); ctx.fillStyle = sg; ctx.fillRect(0, sy - 80, w, 160); }
-  vignette(ctx, w, h, 0.6);
 };
 
 function CozyBg() { this.embers = new Embers(40, '#ffb35c'); }
 CozyBg.prototype.init = function (w, h) { this.p = pal(); this.embers.init(w, h); };
 CozyBg.prototype.resize = CozyBg.prototype.init;
-CozyBg.prototype.draw = function (ctx, w, h, t, dt) {
-  var p = this.p, flick = Q.fps ? 0.85 + 0.15 * Math.sin(t * 7.1) * Math.sin(t * 3.3) : 1;
+CozyBg.prototype.still = function (ctx, w, h) {
+  var p = this.p;
   ctx.fillStyle = p.bg; ctx.fillRect(0, 0, w, h);
   var g = ctx.createRadialGradient(w * 0.5, h * 1.05, 0, w * 0.5, h * 1.05, Math.max(w, h) * 0.95);
-  g.addColorStop(0, rgba(p.accent, 0.55 * flick)); g.addColorStop(0.35, rgba(p.accent2, 0.25 * flick)); g.addColorStop(1, rgba(p.bg, 0));
+  g.addColorStop(0, rgba(p.accent, 0.5)); g.addColorStop(0.35, rgba(p.accent2, 0.22)); g.addColorStop(1, rgba(p.bg, 0));
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
   // A string of warm bulbs across the top.
   var n = Math.max(8, Math.round(w / 120)), sag = h * 0.05;
   ctx.strokeStyle = 'rgba(30,18,10,0.9)'; ctx.lineWidth = Math.max(1.5, w / 1200); ctx.beginPath();
   for (var i = 0; i <= n; i++) { var x = i * w / n, y = h * 0.04 + Math.sin(i / n * Math.PI * 3) * sag * 0.3 + sag * Math.sin((i % 4) / 4 * Math.PI); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
   ctx.stroke();
+};
+CozyBg.prototype.draw = function (ctx, w, h, t, dt) {
+  var n = Math.max(8, Math.round(w / 120)), sag = h * 0.05, i, flick = Q.fps ? 0.85 + 0.15 * Math.sin(t * 7.1) * Math.sin(t * 3.3) : 1;
+  // The room's glow breathes with a cheap sprite instead of repainting the gradient.
+  ctx.globalAlpha = 0.18 * flick; ctx.drawImage(glowSprite(this.p.accent, 256), w * 0.1, h * 0.55, w * 0.8, h * 0.9); ctx.globalAlpha = 1;
   var colors = ['#ffcf7a', '#ff9d5c', '#ffe6a8', '#ffb46b'];
   for (i = 0; i <= n; i++) {
     var bx = i * w / n, by = h * 0.04 + Math.sin(i / n * Math.PI * 3) * sag * 0.3 + sag * Math.sin((i % 4) / 4 * Math.PI) + h * 0.018;
@@ -276,7 +287,6 @@ CozyBg.prototype.draw = function (ctx, w, h, t, dt) {
     ctx.fillStyle = colors[i % 4]; ctx.beginPath(); ctx.arc(bx, by, Math.max(3, w / 380), 0, 6.2832); ctx.fill();
   }
   this.embers.draw(ctx, w, h, t, dt);
-  vignette(ctx, w, h, 0.55);
 };
 
 /* ---------------------------------------------------------------- the fireplace */
@@ -324,12 +334,17 @@ Fireplace.prototype.spawn = function (any) {
   var max = (0.6 + Math.random() * 0.9) * (0.7 + 0.15 * this.intensity);
   return { x: x, y: L.oy + L.oh * 0.8, vx: (cx - x) * 0.35, vy: -(L.oh * (0.35 + Math.random() * 0.35)) * (0.8 + 0.1 * this.intensity), life: any ? Math.random() * max : 0, max: max, s: L.ow * (0.05 + Math.random() * 0.05) };
 };
-Fireplace.prototype.draw = function (ctx, w, h, t, dt) {
-  var p = this.p, L = this.L, i, flick = Q.fps ? 0.82 + 0.18 * Math.sin(t * 9.3) * Math.sin(t * 4.7 + 1) : 1;
+Fireplace.prototype.openingPath = function (ctx) {
+  var L = this.L;
+  ctx.beginPath(); ctx.moveTo(L.ox, L.oy + L.oh); ctx.lineTo(L.ox, L.oy + L.oh * 0.25);
+  ctx.quadraticCurveTo(L.ox + L.ow / 2, L.oy - L.oh * 0.12, L.ox + L.ow, L.oy + L.oh * 0.25); ctx.lineTo(L.ox + L.ow, L.oy + L.oh); ctx.closePath();
+};
+Fireplace.prototype.still = function (ctx, w, h) {
+  var p = this.p, L = this.L, i;
   // The room, lit by the fire.
   ctx.fillStyle = '#140904'; ctx.fillRect(0, 0, w, h);
   var room = ctx.createRadialGradient(L.ox + L.ow / 2, L.oy + L.oh * 0.7, 0, L.ox + L.ow / 2, L.oy + L.oh * 0.7, Math.max(w, h) * 0.85);
-  room.addColorStop(0, rgba('#ff9a3c', 0.55 * flick)); room.addColorStop(0.4, rgba('#7a2f12', 0.35 * flick)); room.addColorStop(1, 'rgba(10,4,2,0)');
+  room.addColorStop(0, rgba('#ff9a3c', 0.5)); room.addColorStop(0.4, rgba('#7a2f12', 0.32)); room.addColorStop(1, 'rgba(10,4,2,0)');
   ctx.fillStyle = room; ctx.fillRect(0, 0, w, h);
   // Stone surround.
   var sw = L.w / 8, sh = L.h / 9;
@@ -347,9 +362,26 @@ Fireplace.prototype.draw = function (ctx, w, h, t, dt) {
   var og = ctx.createLinearGradient(0, L.oy, 0, L.oy + L.oh);
   og.addColorStop(0, '#050201'); og.addColorStop(1, '#2a0f05');
   ctx.fillStyle = og;
-  ctx.beginPath(); ctx.moveTo(L.ox, L.oy + L.oh); ctx.lineTo(L.ox, L.oy + L.oh * 0.25);
-  ctx.quadraticCurveTo(L.ox + L.ow / 2, L.oy - L.oh * 0.12, L.ox + L.ow, L.oy + L.oh * 0.25); ctx.lineTo(L.ox + L.ow, L.oy + L.oh); ctx.closePath(); ctx.fill();
-  ctx.save(); ctx.clip();
+  this.openingPath(ctx); ctx.fill();
+  // Stockings on the mantel.
+  if (this.stockings) {
+    var colorsS = [p.accent2 || '#9b1c2b', '#2f6b4f', '#b8862f', '#3a4f8f'];
+    var ns = Math.max(3, Math.min(6, this.names.length || 4));
+    for (i = 0; i < ns; i++) {
+      var cx = L.x + L.w * ((i + 0.5) / ns), cy = L.y - L.h * 0.03, s2 = L.w * 0.055;
+      ctx.fillStyle = colorsS[i % 4];
+      ctx.beginPath(); ctx.moveTo(cx - s2 * 0.5, cy); ctx.lineTo(cx + s2 * 0.5, cy); ctx.lineTo(cx + s2 * 0.5, cy + s2 * 1.6);
+      ctx.quadraticCurveTo(cx + s2 * 0.5, cy + s2 * 2.3, cx - s2 * 0.2, cy + s2 * 2.25); ctx.quadraticCurveTo(cx - s2 * 1.2, cy + s2 * 2.2, cx - s2 * 1.1, cy + s2 * 1.75);
+      ctx.quadraticCurveTo(cx - s2 * 0.9, cy + s2 * 1.4, cx - s2 * 0.5, cy + s2 * 1.4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f5efe6'; ctx.fillRect(cx - s2 * 0.6, cy, s2 * 1.2, s2 * 0.42);
+    }
+  }
+};
+Fireplace.prototype.draw = function (ctx, w, h, t, dt) {
+  var L = this.L, i, flick = Q.fps ? 0.82 + 0.18 * Math.sin(t * 9.3) * Math.sin(t * 4.7 + 1) : 1;
+  // The firelight on the room flickers as a sprite, not a repainted gradient.
+  ctx.globalAlpha = 0.22 * flick; ctx.drawImage(glowSprite('#ff9a3c', 256), L.ox - L.ow * 0.6, L.oy - L.oh * 0.6, L.ow * 2.2, L.oh * 2.2); ctx.globalAlpha = 1;
+  ctx.save(); this.openingPath(ctx); ctx.clip();
   // Flames: hot tongues first, then a few bright licks of glow rising off them.
   ctx.globalCompositeOperation = 'lighter';
   var baseY = L.oy + L.oh * 0.84, hmax = L.oh * (0.55 + 0.1 * this.intensity);
@@ -393,20 +425,6 @@ Fireplace.prototype.draw = function (ctx, w, h, t, dt) {
     ctx.restore();
   }
   this.sparks.draw(ctx, w, h, t, dt);
-  // Stockings on the mantel.
-  if (this.stockings) {
-    var colorsS = [p.accent2 || '#9b1c2b', '#2f6b4f', '#b8862f', '#3a4f8f'];
-    var ns = Math.max(3, Math.min(6, this.names.length || 4));
-    for (i = 0; i < ns; i++) {
-      var cx = L.x + L.w * ((i + 0.5) / ns), cy = L.y - L.h * 0.03, s2 = L.w * 0.055;
-      ctx.fillStyle = colorsS[i % 4];
-      ctx.beginPath(); ctx.moveTo(cx - s2 * 0.5, cy); ctx.lineTo(cx + s2 * 0.5, cy); ctx.lineTo(cx + s2 * 0.5, cy + s2 * 1.6);
-      ctx.quadraticCurveTo(cx + s2 * 0.5, cy + s2 * 2.3, cx - s2 * 0.2, cy + s2 * 2.25); ctx.quadraticCurveTo(cx - s2 * 1.2, cy + s2 * 2.2, cx - s2 * 1.1, cy + s2 * 1.75);
-      ctx.quadraticCurveTo(cx - s2 * 0.9, cy + s2 * 1.4, cx - s2 * 0.5, cy + s2 * 1.4); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#f5efe6'; ctx.fillRect(cx - s2 * 0.6, cy, s2 * 1.2, s2 * 0.42);
-    }
-  }
-  vignette(ctx, w, h, 0.5);
 };
 
 /* ---------------------------------------------------------------- the tree */
@@ -442,7 +460,7 @@ Tree.prototype.init = function (w, h) {
   this.snow.init(w, h);
 };
 Tree.prototype.resize = Tree.prototype.init;
-Tree.prototype.draw = function (ctx, w, h, t, dt) {
+Tree.prototype.still = function (ctx, w, h) {
   var p = this.p, L = this.L, i;
   var g = ctx.createRadialGradient(L.cx, h * 0.45, 0, L.cx, h * 0.5, Math.max(w, h) * 0.75);
   g.addColorStop(0, p.bg2); g.addColorStop(1, p.bg);
@@ -467,7 +485,20 @@ Tree.prototype.draw = function (ctx, w, h, t, dt) {
   // Ornaments: the base set plus extras for guests and messages.
   var colors = [p.accent2, p.accent, '#c0c7d0', '#3a6fb5'];
   var n = Math.min(this.orns.length, 18 + this.extra);
-  for (i = 0; i < n; i++) { var o = this.orns[i]; bauble(ctx, o.x, o.y, o.r, colors[o.c], 0.4 + 0.4 * Math.sin(t * 1.2 + o.ph)); }
+  for (i = 0; i < n; i++) { var o = this.orns[i]; bauble(ctx, o.x, o.y, o.r, colors[o.c], 0.55); }
+  // The star.
+  var sr = Math.min(w, h) * 0.045, sx = L.cx, sy = L.top + L.th * 0.03;
+  ctx.fillStyle = '#ffd75e'; star5(ctx, sx, sy, sr, 0.45); ctx.fill();
+  ctx.fillStyle = '#fff6cf'; star5(ctx, sx, sy, sr * 0.5, 0.45); ctx.fill();
+  // Presents.
+  var py = L.top + L.th * 0.97, pw = L.tw * 0.16;
+  present(ctx, L.cx - L.tw * 0.42, py - pw * 0.8, pw, pw * 0.8, p.accent2, p.accent);
+  present(ctx, L.cx - L.tw * 0.24, py - pw * 0.6, pw * 0.8, pw * 0.6, '#2b5f9e', '#e9edf5');
+  present(ctx, L.cx + L.tw * 0.18, py - pw * 0.9, pw * 1.1, pw * 0.9, '#c9a24a', p.accent2);
+  present(ctx, L.cx + L.tw * 0.04, py - pw * 0.5, pw * 0.7, pw * 0.5, '#2f6b4f', '#f1e6c8');
+};
+Tree.prototype.draw = function (ctx, w, h, t, dt) {
+  var L = this.L, i;
   // Lights.
   var lc = ['#fff3c4', '#ffd36b', '#ff7b7b', '#8fd3ff', '#b6ff9e'];
   for (i = 0; i < this.lights.length; i++) {
@@ -481,24 +512,15 @@ Tree.prototype.draw = function (ctx, w, h, t, dt) {
     ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(lt.x, lt.y, Math.max(1.8, s * 0.09), 0, 6.2832); ctx.fill();
   }
   ctx.globalAlpha = 1;
-  // The star.
+  // The star's glow pulses above the star painted on the still layer.
   var sr = Math.min(w, h) * 0.045, pulse = Q.fps ? 0.85 + 0.15 * Math.sin(t * 2) : 1, sx = L.cx, sy = L.top + L.th * 0.03;
-  ctx.globalAlpha = 0.8 * pulse; ctx.drawImage(glowSprite('#ffe9a3', 128), sx - sr * 3, sy - sr * 3, sr * 6, sr * 6); ctx.globalAlpha = 1;
-  ctx.fillStyle = '#ffd75e'; star5(ctx, sx, sy, sr, 0.45); ctx.fill();
-  ctx.fillStyle = '#fff6cf'; star5(ctx, sx, sy, sr * 0.5, 0.45); ctx.fill();
-  // Presents.
-  var py = L.top + L.th * 0.97, pw = L.tw * 0.16;
-  present(ctx, L.cx - L.tw * 0.42, py - pw * 0.8, pw, pw * 0.8, p.accent2, p.accent);
-  present(ctx, L.cx - L.tw * 0.24, py - pw * 0.6, pw * 0.8, pw * 0.6, '#2b5f9e', '#e9edf5');
-  present(ctx, L.cx + L.tw * 0.18, py - pw * 0.9, pw * 1.1, pw * 0.9, '#c9a24a', p.accent2);
-  present(ctx, L.cx + L.tw * 0.04, py - pw * 0.5, pw * 0.7, pw * 0.5, '#2f6b4f', '#f1e6c8');
+  ctx.globalAlpha = 0.55 * pulse; ctx.drawImage(glowSprite('#ffe9a3', 128), sx - sr * 3, sy - sr * 3, sr * 6, sr * 6); ctx.globalAlpha = 1;
   this.snow.draw(ctx, w, h, t, dt);
-  vignette(ctx, w, h, 0.4);
 };
 
 /* ---------------------------------------------------------------- Christmas Eve night (morning intro) */
 
-function NightBg() { this.stars = new Stars(160); this.snow = new Snow(80, { wind: 0.2 }); }
+function NightBg() { this.stars = new Stars(160, 0.6); this.snow = new Snow(80, { wind: 0.2 }); }
 NightBg.prototype.init = function (w, h) {
   this.stars.init(w, h); this.snow.init(w, h);
   var r = rng(9), x = 0;
@@ -506,11 +528,10 @@ NightBg.prototype.init = function (w, h) {
   while (x < w) { var rw = w * (0.08 + r() * 0.1), rh = h * (0.12 + r() * 0.12); this.roofs.push({ x: x, w: rw, h: rh, ch: r() > 0.4, win: r() > 0.3 }); x += rw * 0.92; }
 };
 NightBg.prototype.resize = NightBg.prototype.init;
-NightBg.prototype.draw = function (ctx, w, h, t, dt) {
+NightBg.prototype.still = function (ctx, w, h) {
   var g = ctx.createLinearGradient(0, 0, 0, h);
   g.addColorStop(0, '#040a1c'); g.addColorStop(1, '#16284d');
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  this.stars.draw(ctx, w, h, t);
   var mx = w * 0.18, my = h * 0.18, mr = Math.min(w, h) * 0.05;
   ctx.globalAlpha = 0.5; ctx.drawImage(glowSprite('#e8eeff', 256), mx - mr * 5, my - mr * 5, mr * 10, mr * 10); ctx.globalAlpha = 1;
   ctx.fillStyle = '#f2f5ff'; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 6.2832); ctx.fill();
@@ -522,8 +543,11 @@ NightBg.prototype.draw = function (ctx, w, h, t, dt) {
     ctx.fillStyle = '#e8eef8';
     ctx.beginPath(); ctx.moveTo(rf.x, by + rf.h * 0.35); ctx.lineTo(rf.x + rf.w / 2, by); ctx.lineTo(rf.x + rf.w, by + rf.h * 0.35); ctx.lineTo(rf.x + rf.w, by + rf.h * 0.4); ctx.lineTo(rf.x + rf.w / 2, by + rf.h * 0.07); ctx.lineTo(rf.x, by + rf.h * 0.4); ctx.closePath(); ctx.fill();
     if (rf.ch) { ctx.fillStyle = '#0a1226'; ctx.fillRect(rf.x + rf.w * 0.68, by + rf.h * 0.02, rf.w * 0.1, rf.h * 0.25); }
-    if (rf.win) { ctx.fillStyle = 'rgba(255,205,120,' + (0.55 + 0.1 * Math.sin(t + i)) + ')'; ctx.fillRect(rf.x + rf.w * 0.4, by + rf.h * 0.55, rf.w * 0.2, rf.h * 0.18); }
+    if (rf.win) { ctx.fillStyle = 'rgba(255,205,120,0.6)'; ctx.fillRect(rf.x + rf.w * 0.4, by + rf.h * 0.55, rf.w * 0.2, rf.h * 0.18); }
   }
+};
+NightBg.prototype.draw = function (ctx, w, h, t, dt) {
+  this.stars.draw(ctx, w, h, t);
   this.snow.draw(ctx, w, h, t, dt);
 };
 
@@ -532,6 +556,7 @@ NightBg.prototype.draw = function (ctx, w, h, t, dt) {
 function Celebrate(under) { this.under = under; this.bits = []; this.started = 0; }
 Celebrate.prototype.init = function (w, h) { if (this.under && this.under.init) this.under.init(w, h); this.burst(w, h); };
 Celebrate.prototype.resize = function (w, h) { if (this.under && this.under.resize) this.under.resize(w, h); };
+Celebrate.prototype.still = function (ctx, w, h) { if (this.under && this.under.still) this.under.still(ctx, w, h); };
 Celebrate.prototype.burst = function (w, h) {
   var p = pal(), colors = [p.accent, p.accent2, '#ffffff', '#7fd1ff', '#9bf08f'], n = count(220);
   this.bits = [];

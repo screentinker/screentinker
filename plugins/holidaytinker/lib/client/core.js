@@ -182,14 +182,19 @@ function chooseQuality(feedQ) {
 function prefersReducedMotion() {
   try { return !!(W.matchMedia && W.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
 }
-function measureFrame(ms) {
-  if (!Q.auto) return;
-  Q.frames++; Q.sum += ms;
-  if (Q.frames < 90) return;
+/*
+ * Automatic quality watches the frame INTERVAL actually achieved, not the script's own time: on a
+ * slow player the cost is the browser painting the canvases, which script timing never sees. Two
+ * windows of 60 frames running at under two thirds of the target rate step quality down once.
+ */
+function measureFrame(interval) {
+  if (!Q.auto || !interval) return;
+  Q.frames++; Q.sum += interval;
+  if (Q.frames < 60) return;
   var avg = Q.sum / Q.frames;
   Q.frames = 0; Q.sum = 0;
   var budget = 1000 / Math.max(Q.fps, 1);
-  if (avg > budget * 1.6) Q.slow++; else Q.slow = 0;
+  if (avg > budget * 1.5) Q.slow++; else Q.slow = 0;
   if (Q.slow >= 2) {
     Q.slow = 0;
     if (Q.name === 'high') setQuality('standard');
@@ -201,19 +206,32 @@ function measureFrame(ms) {
 
 /* ---------------------------------------------------------------- canvas and the loop */
 
-var CV = D.getElementById('bg'), CX = null, VW = 0, VH = 0;
-try { CX = CV && CV.getContext ? CV.getContext('2d') : null; } catch (e) { CX = null; }
-if (!CX) D.body.className += ' nocanvas';
+var CV = D.getElementById('bg'), CX = null, CVS = D.getElementById('bgs'), CXS = null, VW = 0, VH = 0;
+try { CX = CV && CV.getContext ? CV.getContext('2d') : null; CXS = CVS && CVS.getContext ? CVS.getContext('2d') : null; } catch (e) { CX = null; CXS = null; }
+if (!CX || !CXS) { CX = null; CXS = null; D.body.className += ' nocanvas'; }
 
 function resize() {
   VW = W.innerWidth || D.documentElement.clientWidth || 1280;
   VH = W.innerHeight || D.documentElement.clientHeight || 720;
   if (!CX) return;
-  CV.width = Math.round(VW * Q.dpr); CV.height = Math.round(VH * Q.dpr);
-  CV.style.width = VW + 'px'; CV.style.height = VH + 'px';
-  CX.setTransform(Q.dpr, 0, 0, Q.dpr, 0, 0);
+  var cvs = [[CV, CX], [CVS, CXS]];
+  for (var i = 0; i < 2; i++) {
+    cvs[i][0].width = Math.round(VW * Q.dpr); cvs[i][0].height = Math.round(VH * Q.dpr);
+    cvs[i][0].style.width = VW + 'px'; cvs[i][0].style.height = VH + 'px';
+    cvs[i][1].setTransform(Q.dpr, 0, 0, Q.dpr, 0, 0);
+  }
   if (BG.current && BG.current.resize) safe(function () { BG.current.resize(VW, VH); }, 'resize');
+  paintStill();
   BG.needsFrame = true;
+}
+/* The still layer: painted once per background, resize or explicit change. */
+function paintStill() {
+  if (!CXS) return;
+  CXS.clearRect(0, 0, VW, VH);
+  if (BG.current && BG.current.still && !BG.failed) {
+    try { BG.current.still(CXS, VW, VH); }
+    catch (e) { BG.failed = true; if (W.console) console.warn('[holidaytinker] background stopped: ' + e.message); D.body.className += ' nocanvas'; }
+  }
 }
 
 var raf = W.requestAnimationFrame || W.webkitRequestAnimationFrame || function (cb) { return setTimeout(function () { cb(new Date().getTime()); }, 33); };
@@ -228,15 +246,16 @@ function frame(ts) {
   var t = new Date().getTime();
   var minGap = Q.fps ? 1000 / Q.fps : 0;
   if (Q.fps && t - LOOP.lastDraw < minGap - 2) { schedule(); return; }
-  var dt = LOOP.lastDraw ? Math.min(100, t - LOOP.lastDraw) : 16;
+  var interval = LOOP.lastDraw ? t - LOOP.lastDraw : 0;
+  var dt = LOOP.lastDraw ? Math.min(100, interval) : 16;
   LOOP.lastDraw = t;
-  var start = t;
   if (CX && BG.current && !BG.failed) {
+    CX.clearRect(0, 0, VW, VH);
     try { BG.current.draw(CX, VW, VH, (t - LOOP.t0) / 1000, dt / 1000); }
     catch (e) { BG.failed = true; if (W.console) console.warn('[holidaytinker] background stopped: ' + e.message); D.body.className += ' nocanvas'; }
   }
   for (var i = 0; i < TICKERS.length; i++) safe(function () { TICKERS[i]((t - LOOP.t0) / 1000, dt / 1000); }, 'tick');
-  measureFrame(new Date().getTime() - start);
+  if (interval < 1000) measureFrame(interval);   // a long gap is a hidden tab or a stall, not slowness
   BG.needsFrame = false;
   schedule();
 }
@@ -254,6 +273,7 @@ function setBackground(b) {
   if (BG.current && BG.current.stop) safe(function () { BG.current.stop(); }, 'bg stop');
   BG.current = b; BG.failed = false;
   if (b && b.init) safe(function () { b.init(VW, VH); }, 'bg init');
+  paintStill();
   requestFrame();
 }
 
