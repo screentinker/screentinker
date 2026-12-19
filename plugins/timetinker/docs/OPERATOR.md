@@ -37,11 +37,25 @@
 ## Sealing and the reveal
 
 - At the submission deadline the scheduler seals the campaign (scheduled, if a reveal is set).
-- At the reveal time the scheduler reveals it. The button "Reveal" is accepted only after the
-  reveal time; nothing can reveal early, by hand or by the scheduler.
-- If the server is down at the reveal time, the reveal happens on the first scheduler pass after it
-  comes back (within seconds of boot) and Scheduled reveals shows how late it was.
-- A wall clock that jumps forward a lot holds reveals for two passes (about 30 seconds) and logs it.
+- At the reveal time the scheduler reveals it. "Reveal" by hand is accepted only after the reveal
+  time; nothing reveals early, by hand, by the scheduler, or by an import.
+- The scheduler runs every 15 seconds. If the server was down across the deadline and the reveal
+  time, the first pass after start seals AND reveals (tested), and Scheduled reveals shows how late
+  it was. Reveals are recorded once, however many passes or processes run.
+- Time comes from the server's own clock: keep it synchronised (NTP). If the wall clock jumps forward
+  by more than 5 minutes between passes, reveals are held for two passes (about 30 seconds) and the
+  jump is logged; after that the new time is trusted, because a server cannot tell a correction from a
+  mistake. A clock that goes back never re-opens or un-reveals anything.
+
+## What screens do when things go wrong
+
+| Situation | Screen |
+| --- | --- |
+| Network loss, server down, timeouts, HTTP 5xx, rate limited | Keeps what it had, marked "Offline: showing the last update"; the countdown keeps running on the last known server time |
+| Freshly loaded and the server is unreachable | "Waiting for the server..." |
+| Codes revoked, campaign or workspace deleted, plugin disabled, screen outside the fence (401, 403, 404, 410) | Drops that campaign's entries at once, including the one on screen, and shows "This display is not available right now"; the QR code is hidden. It keeps asking (every minute) and recovers by itself when access returns |
+| An entry hidden or rejected after the reveal | Gone at the next refresh (30 seconds) |
+| Physically offline when access is revoked | Cannot know: it keeps showing what it had until it reconnects or reloads. Revocation reaches a screen only when it can talk to the server |
 
 ## After the reveal
 
@@ -78,18 +92,43 @@ private to each signed-in member.
 
 ## Backup and restore
 
-- **In-app**: Import and export > *Download full backup* (workspace admins): every campaign of this
-  workspace with entries, moderation history, predictions, outcomes, vote counts and coins. *Restore
-  from a backup file* imports it as new campaigns. Imports are capped at 8 MiB (about 10,000 entries).
-- **Files**: TimeTinker keeps everything in `$DATA_DIR/plugin-data/timetinker/`:
-  `timetinker.db` (SQLite, WAL), `secret.key` (signs QR and display codes) and
-  `snapshots/timetinker-YYYY-MM-DD.db` (a daily consistent copy, the last 7 kept). ScreenTinker's
-  `scripts/backup.sh` does **not** copy plugin data: add that folder to your own backups. To restore,
-  stop the server, put `timetinker.db` (from a snapshot) and `secret.key` back, start it. Without the
-  original `secret.key`, QR and display codes must be replaced (Revoke and replace codes); receipts and
-  coin claim codes keep working.
-- **Personal capsules** are only in the file backup and in each owner's own *Download my capsules*;
-  the workspace backup never contains other people's private capsules.
+Four different things, on purpose:
+
+| | What | Who | Contains |
+| --- | --- | --- | --- |
+| 1 | **Disaster-recovery backup** (`tools/backup.js`) | Operator with shell access | Everything of every workspace, including personal capsules, plus `secret.key` |
+| 2 | **Portable campaign export** (Import and export > Download full backup) | Workspace admin | This workspace's campaigns, entries (private ones too, to be restorable), moderation history, predictions, outcomes, vote counts, coins. No personal capsules of anyone, no participant keys, no plugin secret |
+| 3 | **Public archive** | Workspace editor | Only what a screen could show |
+| 4 | **My capsules** | Each signed-in member | Their own capsules |
+
+ScreenTinker's `scripts/backup.sh` does **not** include plugin data. Back up TimeTinker next to it:
+
+```bash
+# while the server runs, from the ScreenTinker server/ directory
+node ../plugins/timetinker/tools/backup.js --data-dir /data --out /backups/timetinker-$(date +%F)
+```
+
+This writes a private directory (mode 0700) with a consistent, integrity-checked copy of
+`timetinker.db`, `secret.key` and a `manifest.json` (counts and SHA-256). Treat it as secret: the key
+signs every QR and display code.
+
+Restore (tested into a clean environment, with identical records afterwards):
+
+1. Stop ScreenTinker.
+2. Restore ScreenTinker's own database from the **same point in time** (workspaces and accounts
+   live there).
+3. `node ../plugins/timetinker/tools/restore.js --from /backups/timetinker-2027-04-15 --data-dir /data`
+   (checks checksums, integrity and schema; moves the current TimeTinker data aside, never deletes it).
+4. Start ScreenTinker. Pending reveals happen on time; missed ones on the first pass.
+
+| Restored without | Effect |
+| --- | --- |
+| `secret.key` | Printed QR codes and widget display codes stop working: Revoke and replace codes on each campaign, reprint. Receipts, coin claim codes and all data are unaffected |
+| The matching core database | TimeTinker deletes nothing: its background sweep waits 7 days for a missing workspace and never deletes while every one of its workspaces is missing (it logs a warning). Restore the right core database, or delete the plugin data yourself |
+
+Local snapshots: TimeTinker also copies its database every day in a worker thread to
+`$DATA_DIR/plugin-data/timetinker/snapshots/` (the last 7, integrity-checked). Settings shows their
+health. They are on the same disk: they protect against mistakes, not against losing the disk.
 
 ## Troubleshooting
 
@@ -100,3 +139,5 @@ private to each signed-in member.
 | Screen: "paste a display code" | Wrong or rotated code, or a code from another workspace. |
 | Screen shows the countdown but no entries after the reveal | The screen cannot reach the kiosk door (fence), or no entry is approved, consented and public. Campaign > Screens and QR > "What screens would show right now" uses the same filter. |
 | Screen footer "Offline: showing the last update" | The screen lost the server; it keeps what it had and the countdown keeps running. |
+| Screen: "This display is not available right now" | The server refused it: codes rotated, campaign deleted, or the screen is outside the fence. Paste the current display code, or fix the fence. It recovers by itself once allowed. |
+| Settings: snapshot "Last attempt failed (disk_full)" | Free disk space; it retries on its own (30 minutes, doubling to a day). Earlier snapshots are kept. |

@@ -1,6 +1,7 @@
 # ADR 0001: TimeTinker architecture
 
-Status: accepted for the experimental 1.0 plugin. Date: 2026-12-18.
+Status: accepted for the experimental 1.0 plugin. Date: 2026-12-18. Revised 2026-12-19 after an
+independent review (decisions 8 to 13).
 
 ## Context
 
@@ -63,6 +64,31 @@ What the repository offers a plugin (read from `docs/plugins.md`, `server/lib/pl
 
 7. **Bounded everything.** Text limits, per-participant caps, list limits, paginated queries, a
    bounded audit log, daily local snapshots kept for 7 days, and an optional retention period.
+
+8. **Screens page, never truncate.** The display feed, then-and-now and vote candidates are
+   keyset-paginated on `(created_at, id)` with a partial index over exactly the displayable rows.
+   Every eligible entry is reached in a rotation cycle with bounded payloads (25 per page on screens).
+   The leaderboard is ranked in SQL over the whole eligible population, then limited.
+
+9. **Screens distinguish refusal from failure.** 401/403/404/410 from the feed are authoritative: the
+   widget drops that campaign's content at once. Anything else (no network, timeout, 5xx, 429) is
+   transient: keep what is shown, mark offline. Sequence numbers drop stale answers; a generation
+   counter stops a delayed fade from restoring withdrawn content. The campaign *phase* (before,
+   collecting, sealed, scheduled, opening, revealed, archived) is computed by the server.
+
+10. **No SQLite maintenance on the main thread.** Daily snapshots run in a `worker_threads` worker
+   with its own connection (the core WAL checkpointer's pattern): disk-space check, temp file,
+   integrity check, atomic rename, rotation after success, single flight, timeout, backoff, status.
+
+11. **One scheduler pass does every due step**, so a server that was down across both the deadline
+   and the reveal seals and reveals on its first pass.
+
+12. **The orphan sweep cannot wipe a restore.** It waits 7 days for a missing workspace and never
+   deletes when every workspace it knows is missing. The `workspace.deleted` hook stays immediate.
+
+13. **What people wrote is immutable in the database.** Triggers refuse rewriting a submission's text
+   or an original prediction; dates are validated as real calendar values; one shared wall-clock
+   conversion (`public/tz.js`) for server and dashboard.
 
 ## Out of scope for 1.0 (documented follow-ups)
 

@@ -17,10 +17,13 @@ author chose a public visibility, and the author consented. Attribution is shown
 with my name". The rendered widget pages that players cache contain no entry text at all; entries
 arrive at run time from the fenced kiosk door and are drawn as plain text.
 
-Offline caches: a screen keeps the last feed it fetched **in memory** while the page stays open. A
-revoked entry disappears at the screen's next successful refresh (30 seconds); a screen that is
-offline at that moment keeps showing it until it reconnects or reloads the page. Nothing is written
-to the screen's storage.
+Offline caches: a screen keeps the last feed page it fetched **in memory** while the page stays
+open; nothing is written to the screen's storage. A screen that the server refuses (codes revoked,
+campaign or workspace deleted, outside the fence) drops that content at once. An entry hidden after
+the reveal disappears at the screen's next refresh (30 seconds). A screen that is **physically
+offline** when access is revoked or an entry is hidden cannot learn of it, and keeps showing what it
+already had until it reconnects or reloads. This is a limit of any offline display, documented rather
+than hidden.
 
 ## Who can read what
 
@@ -44,10 +47,17 @@ receipts and coin claim codes, vote categories with a keyed voter hash, and an a
 - Per campaign: "delete this many days after archiving". The scheduler deletes the campaign and all
   of its entries, votes, predictions and coin links when the period passes.
 - Deleting a campaign or capsule deletes its content immediately (daily snapshots keep a copy for up
-  to 7 days).
-- Deleting a workspace deletes all of its TimeTinker data (hook, plus a sweep for workspaces deleted
-  while the plugin was off). Disabling the plugin keeps the data.
+  to 7 days, and disaster-recovery backups for as long as the operator keeps them).
+- Deleting a workspace (or an account that takes its workspace) deletes all of its TimeTinker data at
+  once (hook). Workspaces deleted while the plugin was off are cleaned by a sweep after a 7-day grace
+  period; the sweep never deletes when every known workspace is missing (a restore onto the wrong
+  server). Disabling the plugin keeps the data.
 - The audit log keeps the latest 20,000 actions per workspace.
+
+## Immutability
+
+A submission's text and an original prediction cannot be rewritten: database triggers refuse it.
+Moderation changes whether something is shown, never what it says.
 
 ## Exports
 

@@ -14,7 +14,11 @@ Discover tomorrow.
 - Self-hosted only: enable with `PLUGINS_ENABLED=true` and Admin > Plugins. Phones and screens must
   be on the site network (LAN fence). Not available on screentinker.com hosted.
 
+- Disaster-recovery backup and restore tools (`plugins/timetinker/tools/`); ScreenTinker's own
+  backup script does not include plugin data, so add them to your routine.
+
 Known limitations: text only (no photos or video yet); no email delivery; internet-facing submissions
-need a separate ingress that is not part of this version; sharing a private capsule with chosen
+need a separate ingress that is not part of this version; a screen that is physically offline
+keeps showing what it had until it reconnects, even if access was revoked meanwhile; sharing a private capsule with chosen
 people is not available yet; ScreenTinker's backup script does not include plugin data (see the
 operator guide). A scheduled reveal is enforced by the server, not by cryptography.
