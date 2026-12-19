@@ -1,0 +1,61 @@
+'use strict';
+
+/*
+ * THE display filter. Everything a screen, a phone on the reveal page, or a public archive receives
+ * passes through here, and nothing else in TimeTinker serialises an entry for a public audience.
+ *
+ * An entry is displayable only when ALL of these hold:
+ *   1. its campaign is revealed, and the server clock is past both reveal_at and revealed_at
+ *      (model.isRevealed: a stored "revealed" with a future reveal_at still shows nothing);
+ *   2. it is approved and not hidden (moderation === 'approved');
+ *   3. the author chose a public visibility (public_anonymous, public_attributed, event_display);
+ *   4. the author ticked the explicit consent to public display.
+ * Attribution (the handle) is shown only for public_attributed.
+ */
+
+const { isRevealed, PUBLIC_VISIBILITIES } = require('./model');
+
+/* The SQL half of the filter, for queries (the JS half below re-checks every row). */
+const DISPLAYABLE_SQL = "s.moderation = 'approved' AND s.consent_public = 1 AND s.visibility IN ('public_anonymous','public_attributed','event_display')";
+
+function isDisplayable(sub, campaign, now) {
+  if (!sub || !campaign) return false;
+  if (sub.campaign_id !== campaign.id) return false;
+  if (!isRevealed(campaign, now)) return false;
+  if (sub.moderation !== 'approved') return false;
+  if (Number(sub.consent_public) !== 1) return false;
+  return PUBLIC_VISIBILITIES.includes(sub.visibility);
+}
+
+/* What a screen may know about one entry. No ids of people, no receipt, no participant link. */
+function publicEntry(sub) {
+  return {
+    id: sub.id,
+    question: sub.question_text || '',
+    kind: sub.kind,
+    text: sub.text,
+    by: sub.visibility === 'public_attributed' && sub.display_name ? sub.display_name : '',
+    at: sub.created_at,
+  };
+}
+
+/* The campaign facts a screen or a phone may know at any time (sealed or not). Never settings. */
+function publicCampaign(c) {
+  const b = c.brandingObj || {};
+  return {
+    name: c.name,
+    description: c.description,
+    status: c.status === 'archived' ? 'revealed' : c.status,
+    timezone: c.timezone,
+    opens_at: c.opens_at,
+    closes_at: c.closes_at,
+    reveal_at: c.reveal_at,
+    demo: !!c.demo,
+    branding: {
+      theme: b.theme || 'classic', accent: b.accent || '#4f7cff', background: b.background || '#0b1220',
+      text: b.text || '#f5f7ff', logo_text: b.logo_text || '',
+    },
+  };
+}
+
+module.exports = { DISPLAYABLE_SQL, isDisplayable, publicEntry, publicCampaign };

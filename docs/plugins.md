@@ -418,6 +418,10 @@ the stored value. Widget/data-source config of type `password` behaves the same.
   for a touch wall.
 - `plugins/hello-page` - dashboard page. A Plugins sidebar link that opens a page in the dashboard and
   shows the context it was sent.
+- `plugins/timetinker` - experimental digital time capsules: QR submissions through a fenced kiosk
+  door, moderation, scheduled reveals, six screen widgets, its own SQLite database in its data
+  directory, and versioned export. Its business logic lives in `lib/`, so it installs by bundling or
+  drop-folder, not by zip upload. See its README and `docs/`.
 
 ---
 
