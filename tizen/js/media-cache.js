@@ -87,8 +87,10 @@
     var e = this.index[contentId];
 
     // A different revision means the bytes on disk describe an asset that no longer exists.
+    // Wait for any async remove() to finish before starting the new download at offset 0.
+    var preDrop = null;
     if (e && String(e.rev || '') !== String(rev || '')) {
-      this.drop(contentId);
+      preDrop = this.drop(contentId);
       e = null;
     }
     if (e && e.complete) return Promise.resolve('done');
@@ -100,20 +102,22 @@
       e = this.index[contentId] = { rev: rev, bytes: 0, total: 0, validator: null, complete: false, path: null, uri: null };
     }
 
-    var pending;
-    try {
-      pending = e.bytes > 0 && e.validator
-        ? this.backend.httpRange(url, e.bytes, e.bytes + CHUNK_BYTES - 1, e.validator)
-        : this.backend.httpRange(url, 0, CHUNK_BYTES - 1, null);
-    } catch (err) {
-      return Promise.resolve('stalled');
-    }
-    // The backend hands back a promise (the real one is an ASYNC XHR — a synchronous request on
-    // this thread would freeze the player for as long as the chunk takes, which on the links this
-    // exists for is a stalled screen, not a slow download). Tests may hand back a plain value.
-    return Promise.resolve(pending).then(function (res) {
-      return self.applyChunk(contentId, rev, res);
-    }, function () { return 'stalled'; });
+    return Promise.resolve(preDrop).then(function () {
+      var pending;
+      try {
+        pending = e.bytes > 0 && e.validator
+          ? self.backend.httpRange(url, e.bytes, e.bytes + CHUNK_BYTES - 1, e.validator)
+          : self.backend.httpRange(url, 0, CHUNK_BYTES - 1, null);
+      } catch (err) {
+        return 'stalled';
+      }
+      // The backend hands back a promise (the real one is an ASYNC XHR — a synchronous request on
+      // this thread would freeze the player for as long as the chunk takes, which on the links this
+      // exists for is a stalled screen, not a slow download). Tests may hand back a plain value.
+      return Promise.resolve(pending).then(function (res) {
+        return self.applyChunk(contentId, rev, res);
+      }, function () { return 'stalled'; });
+    });
   };
 
   /* The decision half, given whatever the server said. Pure enough to reason about on its own. */
@@ -131,11 +135,14 @@
 
     if (res.status === 200) {
       // No range support, or If-Range told the server the asset changed. Either way the body is the
-      // WHOLE asset and anything we already hold is wrong.
-      this.drop(contentId);
+      // WHOLE asset and anything we already hold is wrong. Wait for remove() before writing so an
+      // async delete cannot land after the new chunk.
+      var dropped200 = this.drop(contentId);
       e = this.index[contentId] = { rev: rev, bytes: 0, total: res.total || 0, validator: res.validator || null, complete: false, path: null, uri: null };
       var self = this;
-      return Promise.resolve(this.commit(contentId, e, res.body, 0, res.total || (res.body && res.body.length) || 0)).then(function (ok) {
+      return Promise.resolve(dropped200).then(function () {
+        return self.commit(contentId, e, res.body, 0, res.total || (res.body && res.body.length) || 0);
+      }).then(function (ok) {
         if (!ok) return 'stalled';
         // 'done' is a claim about the ASSET, not about the write. A 200 whose body is shorter than
         // its own Content-Length (a truncated proxy response) wrote successfully and is still
@@ -188,7 +195,22 @@
     if (!body || !body.length) return false;
     var self = this;
     function finishWrite(written) {
-      if (!(written > 0)) return false;
+      // If prune/drop removed this entry while the write was in flight, clean up the orphan file.
+      if (self.index[contentId] !== e) {
+        try { self.backend.remove(contentId); } catch (errRm) {}
+        return false;
+      }
+      if (!(written > 0)) {
+        // Refused resume (missing or shorter partial on disk): drop the stale entry so the next
+        // sweep restarts from 0 instead of asking for the same unreachable offset forever.
+        if (offset > 0) {
+          var dropped = self.drop(contentId);
+          if (dropped && typeof dropped.then === 'function') {
+            return dropped.then(function () { return false; });
+          }
+        }
+        return false;
+      }
       e.bytes = offset + written;
       e.total = total || e.total;
 
@@ -199,6 +221,10 @@
         try { promoted = self.backend.promotePart(contentId); } catch (err) { promoted = null; }
         if (promoted && typeof promoted.then === 'function') {
           return promoted.then(function (res) {
+            if (self.index[contentId] !== e) {
+              try { self.backend.remove(contentId); } catch (errRm2) {}
+              return false;
+            }
             if (!res) return false;
             e.complete = true;
             e.path = res.path;
@@ -228,11 +254,13 @@
     return finishWrite(writtenRes);
   };
 
-  /* Forget an entry and delete its bytes, partial or complete. */
+  /* Forget an entry and delete its bytes, partial or complete. Returns remove()'s promise if async. */
   MediaCache.prototype.drop = function (contentId) {
-    try { this.backend.remove(contentId); } catch (e) { /* best effort */ }
+    var rm;
+    try { rm = this.backend.remove(contentId); } catch (e) { /* best effort */ }
     delete this.index[contentId];
     this.save();
+    return rm;
   };
 
   /*
@@ -336,7 +364,9 @@
    * There is no rename step. `moveFile` is callback-based even in the 5.0 API, and promoting a
    * finished download by renaming it was only ever belt-and-braces: `localUrl` already refuses to
    * hand out an entry that is not `complete`, so a partial file at the final name is unreachable.
-   * Removing the rename removes the last asynchronous operation from this adapter.
+   * Removing the rename removes the last asynchronous operation from `tizenBackend` (the 5.0 adapter).
+   * For Tizen 4.0 panels without `openFile`, see `tizen4Backend` below, which wraps the callback
+   * API in Promises that `commit()` and `drop()` await.
    * ------------------------------------------------------------------ */
   var DIR = 'wgt-private/st-media';
   var ROOT_DIR = 'wgt-private';
@@ -519,14 +549,15 @@
                 if (offset > 0) { resolve(0); return; }
                 file = dir.createFile(contentId);
               }
-              if (offset > 0 && Number(file.fileSize) !== offset) {
-                // Size mismatch (crash window between write and saveIndex): refuse to append into a hole/duplicate.
+              if (offset > 0 && Number(file.fileSize) < offset) {
+                // Partial is shorter than expected; refuse so commit() drops the entry and restarts from 0.
                 resolve(0);
                 return;
               }
-              var mode = offset > 0 ? 'a' : 'w';
+              var mode = offset > 0 ? 'rw' : 'w';
               file.openStream(mode, function (stream) {
                 try {
+                  if (offset > 0) stream.position = offset;
                   stream.writeBytes(body);
                   try { stream.close(); } catch (eClose) {}
                   resolve(body.length);
@@ -553,11 +584,13 @@
         }, function () { return null; });
       },
       remove: function (contentId) {
-        if (!usable) return;
-        resolveMediaDir(false).then(function (dir) {
-          try {
-            dir.deleteFile(DIR + '/' + contentId, function () {}, function () {});
-          } catch (e) { /* best effort */ }
+        if (!usable) return Promise.resolve();
+        return resolveMediaDir(false).then(function (dir) {
+          return new Promise(function (resolve) {
+            try {
+              dir.deleteFile(DIR + '/' + contentId, function () { resolve(); }, function () { resolve(); });
+            } catch (e) { resolve(); }
+          });
         }, function () {});
       }
     };

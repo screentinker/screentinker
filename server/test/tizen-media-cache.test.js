@@ -283,9 +283,18 @@ function fakeTizen({ version = 5.0 } = {}) {
       openStream(mode, onsuccess) {
         calls.push('openStream');
         const stream = {
+          position: 0,
           writeBytes(bytes) {
-            const cur = files.get(p) || [];
-            files.set(p, mode === 'a' ? cur.concat(Array.from(bytes)) : Array.from(bytes));
+            const cur = mode === 'w' ? [] : (files.get(p) || []).slice();
+            if (mode === 'a') {
+              files.set(p, cur.concat(Array.from(bytes)));
+              return;
+            }
+            const pos = mode === 'rw' ? (Number(this.position) || 0) : 0;
+            while (cur.length < pos) cur.push(0);
+            for (let i = 0; i < bytes.length; i++) cur[pos + i] = bytes[i];
+            this.position = pos + bytes.length;
+            files.set(p, cur);
           },
           close() {},
         };
@@ -448,16 +457,55 @@ test('ADAPTER: a Tizen 4.0 panel caches, resumes and hands back a URI via resolv
     assert.equal(await b.appendPart('c1', [4, 5], 3), 2, 'resumed write must append');
     assert.deepEqual(fake.__files.get(MEDIA_DIR + 'c1'), [1, 2, 3, 4, 5]);
 
-    // Size mismatch (crash window between write and index save) must be refused, never appended.
-    assert.equal(await b.appendPart('c1', [9, 9], 99), 0, 'mismatched offset must refuse append');
+    // Crash window between write and index save (fileSize >= offset): positioned write overwrites cleanly.
+    assert.equal(await b.appendPart('c1', [4, 5], 3), 2, 'replayed chunk must overwrite at offset');
+    assert.deepEqual(fake.__files.get(MEDIA_DIR + 'c1'), [1, 2, 3, 4, 5]);
 
+    // Shorter or missing file at offset > 0: appendPart refuses, and commit() drops the stale entry so the next sweep restarts from 0.
+    assert.equal(await b.appendPart('c1', [9, 9], 99), 0, 'offset past EOF must refuse append');
+    mc.index.c1 = { rev: 1, bytes: 99, total: 120, validator: '"v1"', complete: false, path: null, uri: null };
+    const committed = await mc.commit('c1', mc.index.c1, [9, 9], 99, 120);
+    assert.equal(committed, false);
+    assert.equal(mc.index.c1, undefined, 'stale entry must be dropped so next sweep restarts from 0');
+
+    // Re-write whole asset and promote.
+    assert.equal(await b.appendPart('c1', [1, 2, 3, 4, 5], 0), 5);
     const p = await b.promotePart('c1');
     assert.ok(p && p.uri.startsWith('file://'), 'a finished asset must resolve to a playable URI');
 
-    b.remove('c1');
-    await new Promise((r) => setTimeout(r, 10));
+    await b.remove('c1');
     assert.equal(fake.__files.has(MEDIA_DIR + 'c1'), false);
     assert.equal(await b.promotePart('c1'), null, 'and must not claim a file that is gone');
+  });
+});
+
+test('ADAPTER: Tizen 4.0 drop() before 200 write never deletes the newly downloaded asset', async () => {
+  const fake = fakeTizen({ version: 4.0 });
+  await withTizen(fake, async () => {
+    const mc = MediaCache.create();
+    mc.backend.httpRange = async (_url, start) => {
+      if (start === 0) return { status: 206, start: 0, total: 6, validator: '"v1"', body: [1, 2, 3] };
+      return { status: 200, start: 0, total: 4, validator: '"v2"', body: [7, 8, 9, 10] };
+    };
+    assert.equal(await mc.fetchStep('c1', 1, 'http://s/x'), 'progress');
+    assert.equal(await mc.fetchStep('c1', 1, 'http://s/x'), 'done');
+    assert.deepEqual(fake.__files.get(MEDIA_DIR + 'c1'), [7, 8, 9, 10], 'async remove must finish before new write');
+    assert.ok(mc.localUrl('c1', 1), 'replaced asset must stay cached');
+  });
+});
+
+test('prune([]) while a write is in flight cleans up the orphan file', async () => {
+  const fake = fakeTizen({ version: 4.0 });
+  await withTizen(fake, async () => {
+    const mc = MediaCache.create();
+    const e = mc.index.c1 = { rev: 1, bytes: 0, total: 3, validator: '"v1"', complete: false, path: null, uri: null };
+    const pending = mc.commit('c1', e, [1, 2, 3], 0, 3);
+    mc.prune([]);
+    const ok = await pending;
+    assert.equal(ok, false);
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(mc.localUrl('c1', 1), null);
+    assert.equal(fake.__files.has(MEDIA_DIR + 'c1'), false, 'orphan file must be removed');
   });
 });
 
