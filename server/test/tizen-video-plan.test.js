@@ -253,3 +253,46 @@ test('player: Tizen 4.0 portrait with rot_cw copy routes through AVPlay with NON
   assert.deepEqual(av.calls.find((c) => c[0] === 'rotate'), ['rotate', 'PLAYER_DISPLAY_ROTATION_NONE']);
   assert.equal(flat(), undefined);
 });
+
+test('player: Tizen 4.0 wall/group leader stays on <video> (not AVPlay) and keeps preloadVideo', () => {
+  const av = fakeAvplay();
+  const { stage, player } = setup('landscape', { avplay: av, tizenVersion: '4.0' });
+  player.wallActive = () => true;
+  player.items = [WIDE, { ...WIDE, content_id: 'c3' }];
+  player.renderVideo(WIDE, true);
+  assert.equal(av.calls.length, 0, 'wall/group leader must not open AVPlay');
+  assert.ok(stage.querySelector('video'), 'wall/group leader renders <video> for crop and emitSync');
+
+  player.preloadVideo(1);
+  assert.ok(player.preloadEl, 'wall/group screens keep HTML5 preloadVideo');
+
+  // Solo screen still skips preloadVideo on Tizen 4.0 (AVPlay route)
+  const solo = setup('landscape', { avplay: fakeAvplay(), tizenVersion: '4.0' });
+  solo.player.items = [WIDE, { ...WIDE, content_id: 'c3' }];
+  solo.player.preloadVideo(1);
+  assert.equal(solo.player.preloadEl, null);
+});
+
+test('WallController.onSync: Tizen 4.0 does not nudge playbackRate and throttles seeks', () => {
+  const sb = load({ avplay: fakeAvplay(), tizenVersion: '4.0' });
+  const stage = makeEl('div');
+  const player = new sb.PlaylistPlayer(stage, () => 'http://server');
+  const wc = new sb.WallController(stage, player, () => null, () => 'd1', () => true);
+  wc.config = { mode: 'wall', wall_id: 'w1', is_leader: false };
+  const fakeV = { currentTime: 5.0, duration: 30, playbackRate: 1.0 };
+  player.getCurrentVideo = () => fakeV;
+  player.getIndex = () => 0;
+
+  // Small drift (0.2s): no playbackRate nudge on Tizen 4.0
+  wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 5.2, sent_at: Date.now() });
+  assert.equal(fakeV.playbackRate, 1.0);
+  assert.equal(fakeV.currentTime, 5.0);
+
+  // Large drift (> 1.0s): hard seek once, then cooldown blocks immediate re-seek
+  wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 7.0, sent_at: Date.now() });
+  assert.ok(fakeV.currentTime >= 7.0);
+  assert.equal(fakeV.playbackRate, 1.0);
+  fakeV.currentTime = 5.0;
+  wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 7.0, sent_at: Date.now() });
+  assert.equal(fakeV.currentTime, 5.0, 'seek cooldown prevents immediate re-seek');
+});

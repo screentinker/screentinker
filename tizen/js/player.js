@@ -519,10 +519,9 @@ PlaylistPlayer.prototype.preloadVideo = function (idx) {
   if (typeof StVideoPlan !== 'undefined' && StVideoPlan.plan(item, this.orientation, this.avAvailable()).mode !== 'html5') {
     this.preloadIdx = idx; this.preloadEl = null; return;
   }
-  // Tizen < 5.0 (Chromium 56) has a single smooth hardware video pipeline: opening a second
-  // offscreen <video preload="auto"> while the current clip plays starves the decoder and causes
-  // severe stutter. MediaCache already serves local file:// URIs, so skip double-decoding here.
-  if (this._isLegacyTizen()) { this.preloadIdx = idx; this.preloadEl = null; return; }
+  // Tizen < 5.0 (QM32R-AN / Chromium 56): only skip HTML5 preload when the AVPlay route is active
+  // (solo fullscreen). Wall and group-sync screens still use <video> and keep their preload.
+  if (this._useLegacyAv() && (item.mime_type || '') !== 'video/hls') { this.preloadIdx = idx; this.preloadEl = null; return; }
   try {
     if (this.preloadEl && this.preloadEl.parentNode) this.preloadEl.parentNode.removeChild(this.preloadEl);
     var v = document.createElement('video');
@@ -1755,7 +1754,7 @@ PlaylistPlayer.prototype._videoWillComposite = function (item) {
   var mime = item.mime_type || '';
   if (mime.indexOf('video/') !== 0) return false;
   if (this.orientation === 'portrait' || this.orientation === 'portrait-flipped') return false;
-  if (this._isLegacyTizen() && this.avAvailable() && !this.wallFollower && !this.scheduleDriven && mime !== 'video/hls') return false;
+  if (this._useLegacyAv() && mime !== 'video/hls') return false;
   var t = item.transition;
   if (!(t && t.effects && t.effects.length)) return false;
   if (!this._transitionRuntimeReady()) return false;
@@ -1770,6 +1769,10 @@ PlaylistPlayer.prototype._videoWillComposite = function (item) {
 
 PlaylistPlayer.prototype.setOrientation = function (o) { this.orientation = o || 'landscape'; };
 PlaylistPlayer.prototype.avAvailable = function () { return !!(window.webapis && webapis.avplay); };
+PlaylistPlayer.prototype._useLegacyAv = function () {
+  var inWall = this.wallActive() || !!(this.stage && this.stage.classList && this.stage.classList.contains('wall-mode'));
+  return this._isLegacyTizen() && this.avAvailable() && !this.wallFollower && !this.scheduleDriven && !inWall;
+};
 PlaylistPlayer.prototype._isLegacyTizen = function () {
   if (this._legacyTizen !== undefined) return this._legacyTizen;
   try {
@@ -2050,7 +2053,7 @@ PlaylistPlayer.prototype._recoverAvMute = function () {
 // like the AVPlay path, nothing here composites into a transition — and the same end/advance rules
 // as the <video> path below.
 PlaylistPlayer.prototype.renderVideoFlat = function (item, single) {
-  if (this._isLegacyTizen() && this.avAvailable() && !this.wallFollower && !this.scheduleDriven) {
+  if (this._useLegacyAv()) {
     return this.renderVideoAv(item, single, true);
   }
   return this._renderVideoFlatHtml5(item, single);
@@ -2133,9 +2136,9 @@ PlaylistPlayer.prototype.renderVideo = function (item, single) {
   // (image→video / video→video). playCurrent skipped the pre-dispatch clearStage for exactly this case,
   // so the outgoing frame is still on stage to capture. Plain videos fall through to the proven path.
   if (this._videoWillComposite(item)) { return this.renderVideoBuffered(item, single); }
-  // Tizen < 5.0 (QM32R-AN / Chromium 56): use AVPlay hardware decoder for solo fullscreen landscape
+  // Tizen < 5.0 (QM32R-AN / Chromium 56): use AVPlay hardware decoder for solo fullscreen
   // videos (not wall/group-sync, not HLS) instead of HTML5 <video>.
-  if (this._isLegacyTizen() && this.avAvailable() && !this.wallFollower && !this.scheduleDriven && (item.mime_type || '') !== 'video/hls') {
+  if (this._useLegacyAv() && (item.mime_type || '') !== 'video/hls') {
     return this.renderVideoAv(item, single);
   }
   return this._renderVideoHtml5(item, single);
@@ -2939,6 +2942,7 @@ function WallController(stageEl, player, getSocket, getDeviceId, canEmit) {
   // Wall zones (WallZoneRenderer): every zone runs on the shared clock, so there is no one index to
   // relay — the leader emits no wall:sync and followers ignore any that arrive.
   this.zonesActive = false;
+  this.lastSeekAt = 0;
 }
 
 WallController.prototype.active = function () { return !!this.config; };
@@ -3092,10 +3096,18 @@ WallController.prototype.onSync = function (data) {
     var target = data.position_sec + latency;
     var drift = (v.currentTime || 0) - target;
     var ad = Math.abs(drift);
+    var nowMs = Date.now();
     try {
-      if (ad > 0.3 && isFinite(v.duration) && target < v.duration) { v.currentTime = target; v.playbackRate = 1.0; }
-      else if (ad > 0.05) { v.playbackRate = drift > 0 ? 0.97 : 1.03; }
-      else if (v.playbackRate !== 1.0) { v.playbackRate = 1.0; }
+      if (this.player._isLegacyTizen()) {
+        if (ad > 1.0 && nowMs - (this.lastSeekAt || 0) > 5000 && isFinite(v.duration) && target < v.duration) {
+          v.currentTime = target;
+          this.lastSeekAt = nowMs;
+        }
+      } else {
+        if (ad > 0.3 && isFinite(v.duration) && target < v.duration) { v.currentTime = target; v.playbackRate = 1.0; }
+        else if (ad > 0.05) { v.playbackRate = drift > 0 ? 0.97 : 1.03; }
+        else if (v.playbackRate !== 1.0) { v.playbackRate = 1.0; }
+      }
     } catch (e) {}
   }
 };
