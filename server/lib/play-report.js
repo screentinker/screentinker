@@ -146,7 +146,8 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
        WHERE started_at >= ? AND started_at <= ?${scopeSql}
          -- QA pass 9: a campaign's layout step (trigger_type 'layout', named after the layout) is not a
          -- played content item. Its zones' items have rows of their own and are what Top content counts.
-         AND COALESCE(trigger_type, '') != 'layout'
+         -- Nor is a cover (lib/play-overlay): another app's window over the screen, not content.
+         AND COALESCE(trigger_type, '') NOT IN ('layout', 'cover')
        GROUP BY workspace_id, device_id, content_id, widget_id, alert_name, bucket_utc
     `).all(split, endEpoch, ...scopeParams));
   }

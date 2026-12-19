@@ -292,8 +292,10 @@ router.get('/export', (req, res) => {
   if (!(req.query.include_layouts === '1' || req.query.include_layouts === 'true')) sql += " AND COALESCE(pl.trigger_type, '') != 'layout'";
   /*
    * What covered the screen (lib/play-overlay): a trigger overlay's items are plays of their content
-   * and are kept unless ?exclude_triggers=1. Source says which a row is (playlist, layout, trigger),
-   * Overlay names the trigger, Overlay ref its id. Appended after the others, like Layout and Zone.
+   * and are kept unless ?exclude_triggers=1; a cover (another app's window) is left out unless
+   * ?include_covers=1. Source says which a row is (playlist, layout, trigger, cover), Overlay names the
+   * trigger or cover, Overlay ref the trigger's id or the cover's reference. Appended after the
+   * others, like Layout and Zone.
    */
   sql += overlayFilterSql(req.query);
   sql += ' ORDER BY pl.started_at ASC';

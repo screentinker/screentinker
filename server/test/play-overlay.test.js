@@ -83,6 +83,7 @@ const clear = () => db.prepare('DELETE FROM play_logs WHERE device_id = ?').run(
 
 test('unit: only the listed overlay types are overlays; ago_ms and text are bounded', () => {
   assert.equal(lib.overlayType({ trigger_type: 'trigger' }), 'trigger');
+  assert.equal(lib.overlayType({ trigger_type: 'cover' }), 'cover');
   for (const t of [undefined, null, '', 'playlist', 'layout', 'bogus', 7, ['trigger']]) {
     assert.equal(lib.overlayType({ trigger_type: t }), null, `${JSON.stringify(t)} is an ordinary play`);
   }
@@ -97,10 +98,11 @@ test('unit: only the listed overlay types are overlays; ago_ms and text are boun
   assert.deepEqual(lib.overlayFields({ overlay_id: 42, overlay_name: '' }), { overlay_id: '42', overlay_name: null });
 });
 
-test('unit: listings keep trigger rows unless asked to leave them out', () => {
-  assert.equal(lib.overlayFilterSql({}), '');
-  assert.equal(lib.overlayFilterSql({ exclude_triggers: '1' }), " AND COALESCE(pl.trigger_type, '') NOT IN ('trigger')");
-  assert.equal(lib.overlayFilterSql({ exclude_triggers: "1'; DROP TABLE x;--" }), '', 'only 1 / true count');
+test('unit: listings keep trigger rows unless asked to leave them out, and covers only when asked', () => {
+  assert.equal(lib.overlayFilterSql({}), " AND COALESCE(pl.trigger_type, '') NOT IN ('cover')");
+  assert.equal(lib.overlayFilterSql({ include_covers: '1' }), '');
+  assert.equal(lib.overlayFilterSql({ exclude_triggers: '1', include_covers: 'true' }), " AND COALESCE(pl.trigger_type, '') NOT IN ('trigger')");
+  assert.equal(lib.overlayFilterSql({ exclude_triggers: "1'; DROP TABLE x;--", include_covers: '1' }), '', 'only 1 / true count');
 });
 
 test('the payload tells the player which overlay rows this server stores', async () => {
@@ -218,5 +220,36 @@ test('an overlay play made offline is backfilled with its type and trigger', asy
     assert.equal(card.trigger_type, 'trigger');
     assert.equal(card.overlay_name, 'Price check');
     assert.equal(card.duration_sec, 6);
+  } finally { s.close(); }
+});
+
+test('THE BUG, cover route: another app covers the screen mid-ad (local API cover_start / cover_end)', async () => {
+  clear();
+  const s = await connect();
+  try {
+    await wait(2200);   // past the playlist throttle's 2 s for the ad started by the tests above
+    ev(s, { event: 'play_start', content_id: S.ad, content_name: 'juice-ad.mp4', duration_sec: 10 });
+    await wait(2200);
+    // cover_start: the ad is cut short where the card went up, and the card is a row of its own.
+    ev(s, { event: 'play_end', content_id: S.ad, completed: false, ago_ms: 200 });
+    ev(s, { event: 'play_start', content_id: null, content_name: 'Price card', trigger_type: 'cover',
+            overlay_id: '5012345678900', overlay_name: 'Price card', ago_ms: 200 });
+    await wait(1200);
+    ev(s, { event: 'play_end', content_id: null, content_name: 'Price card', trigger_type: 'cover',
+            overlay_id: '5012345678900', overlay_name: 'Price card', completed: true });
+    // The loop carries on with the next ad, at once: not throttled by the cover either.
+    ev(s, { event: 'play_start', content_id: S.card, content_name: 'next-ad.zip', duration_sec: 10 });
+    await wait(400);
+    const [ad, cover, next] = rows();
+    assert.equal(ad.completed, 0);
+    assert.ok(ad.duration_sec >= 1 && ad.duration_sec <= 3, `ad ran ~2 s (was ${ad.duration_sec})`);
+    assert.equal(cover.trigger_type, 'cover');
+    assert.equal(cover.content_id, null);
+    assert.equal(cover.content_name, 'Price card');
+    assert.equal(cover.overlay_id, '5012345678900');
+    assert.equal(cover.completed, 1);
+    assert.ok(cover.duration_sec >= 0 && cover.duration_sec <= 2);
+    assert.equal(next.trigger_type, 'playlist');
+    assert.equal(next.content_id, S.card);
   } finally { s.close(); }
 });

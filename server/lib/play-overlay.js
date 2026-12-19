@@ -7,6 +7,10 @@
  *
  *  - 'trigger': an item a fired trigger shows on the player's full-screen overlay. Its row names the
  *    item (content_id, content_name) and the trigger that showed it (overlay_id, overlay_name).
+ *  - 'cover': another app on the player's PC covered the screen with a window of its own and said so on
+ *    the local control API (cover_start / cover_end). Its row is named after what covered it
+ *    (content_name = overlay_name), with the optional reference the app gave (overlay_id, a barcode for
+ *    a price check). It is not a play of any content: reports leave it out unless asked.
  *
  * The item the overlay cut into is closed by the player with completed = false and its real end, so a
  * report no longer counts a covered ad as fully played; that needs nothing here but ago_ms.
@@ -28,7 +32,7 @@
 
 const { createPlayThrottle } = require('./play-throttle');
 
-const OVERLAY_TYPES = Object.freeze(['trigger']);
+const OVERLAY_TYPES = Object.freeze(['trigger', 'cover']);
 const MAX_AGO_MS = 120000;
 const MAX_TEXT = 200;
 const MAX_REF = 120;
@@ -69,14 +73,16 @@ function createOverlayThrottle() {
 
 /*
  * Reports and the proof-of-play export (routes/reports.js): which overlay rows a raw listing keeps.
- * A trigger's item is a play of that content, so it is kept unless ?exclude_triggers=1. Returns an SQL
- * fragment over the given alias (no user text in it: the flags only choose fixed strings).
+ * A trigger's item is a play of that content, so it is kept unless ?exclude_triggers=1. A cover is not
+ * a play of anything, so it is left out unless ?include_covers=1. Returns an SQL fragment over the
+ * given alias (no user text in it: the flags only choose fixed strings).
  */
 function overlayFilterSql(query, alias = 'pl') {
   const q = query || {};
   const yes = (v) => v === '1' || v === 'true';
   const out = [];
   if (yes(q.exclude_triggers)) out.push('trigger');
+  if (!yes(q.include_covers)) out.push('cover');
   return out.length ? ` AND COALESCE(${alias}.trigger_type, '') NOT IN (${out.map((t) => `'${t}'`).join(', ')})` : '';
 }
 

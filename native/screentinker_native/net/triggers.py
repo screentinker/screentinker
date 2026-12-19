@@ -9,6 +9,10 @@ Three doors, ONE decision each:
     its own rate limiter (2/s burst 5, 10/s global — a trigger flood must never lock an operator out
     of screen_on), and a COMMAND ALLOWLIST that server/test/local-api-allowlist.test.js holds to the
     Kotlin copy. LOCAL_API_COMMANDS below must stay identical to LocalApi.kt's COMMANDS.
+  * cover_start / cover_end on the same door are NOT device commands (no dashboard sends them, and
+    they change nothing on screen): another app on the PC reports that its window covers the player,
+    for proof of play (logic/cover_command.py, player/cover.py). They are a list of their own,
+    LOCAL_API_PLAY_COMMANDS, outside the allowlist above.
 
 The overlay itself (what a fired trigger shows) lives in ui/trigger_overlay.py on the Qt thread; this
 module calls show(trigger)/hide() through the app.
@@ -24,12 +28,13 @@ import struct
 import time
 import urllib.parse
 
-from ..logic import trigger_resolve
+from ..logic import cover_command, trigger_resolve
 from ..logic.rate_limiter import RateLimiter
 
 log = logging.getLogger("triggers")
 
 LOCAL_API_COMMANDS = ["refresh", "screen_on", "screen_off", "set_volume", "set_brightness", "set_system_brightness"]
+LOCAL_API_PLAY_COMMANDS = list(cover_command.COVER_COMMANDS)
 DEFAULT_HTTP_PORT = 8079
 DEFAULT_UDP_PORT = 7847
 MAX_BODY = 4096
@@ -425,6 +430,13 @@ class TriggerManager:
                 typ = query.get("type", "")
             if not typ:
                 return 400, {"ok": False, "error": "type required"}, None
+            if typ in LOCAL_API_PLAY_COMMANDS:
+                # Proof of play only. Answered at once, before anything runs (the sender draws its window
+                # while it waits for nothing), and not logged remotely: a busy price checker sends dozens
+                # an hour. The moment is taken NOW, so the queue to the Qt thread costs no accuracy.
+                p = dict(payload or {})
+                p.setdefault("at", int(time.time() * 1000))
+                return 200, {"ok": True, "type": typ}, (lambda: self.app.on_ui(lambda: self.app.cover_command(typ, p)))
             if typ not in LOCAL_API_COMMANDS:
                 return 403, {"ok": False, "error": "command_not_permitted", "type": typ}, None
             self.app.log_remote("info", "trigger", "local API: %s from %s" % (typ, ip))

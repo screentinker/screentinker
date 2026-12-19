@@ -41,6 +41,7 @@ from .net import device_http, onvif_relay
 from .net.link import DeviceLink
 from .net.triggers import TriggerManager
 from .player.cache import ContentCache, DownloadCoordinator, trigger_content_ids
+from .player.cover import LocalCover
 from .player.engine import PlaybackEngine
 from .player.slide_cache import SlidePageCache
 from .platform import audio, brightness, deviceinfo, display, ops, privileged, shell
@@ -135,6 +136,8 @@ class App:
         self.slide_audio_player = SlideAudio(lambda: self.config.server_url)
         self.queue_chime_player = None  # created on the first chime (ui/extras.QueueChimePlayer)
         self.triggers_ui = TriggerOverlay(self)
+        # Another app's window over this screen, reported on the local API (cover_start / cover_end).
+        self.cover = LocalCover(lambda: self.engine.controller, self.overlay_play)
         # #845: any trigger on screen hides and silences the screen share (logic/screen_share.py).
         self.share_suppression = screen_share.Suppression(
             lambda: bool(self.stage.triggerVisible),
@@ -1319,10 +1322,18 @@ class App:
                 "last_error": self.last_problem.last}
 
     def local_status(self):
+        cover = getattr(self, "cover", None)
         return {"ok": True, "device_id": self.config.device_id, "name": self.config.get("device_name"),
                 "app_version": VERSION, "connected": self.link.connected,
                 "screen": "off" if self.blanked else "on",
+                "cover": cover.status() if cover else None,
                 "uptime_ms": int((time.monotonic() - self.started_at) * 1000)}
+
+    def cover_command(self, typ, payload):
+        """cover_start / cover_end from the local API (Qt thread): another app's window covers this
+        screen, or no longer does (player/cover.py)."""
+        what = self.cover.command(typ, payload)
+        log.info("local API %s: %s", typ, what)
 
     # ------------------------------------------------------------------ talk + live video
     def _ensure_rtc(self):

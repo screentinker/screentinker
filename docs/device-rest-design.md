@@ -79,6 +79,10 @@ What is deliberately absent, and why:
 | `set_power_schedule` | a definition, not a room action — it belongs to whoever owns the site's operating hours |
 | `reboot`, `shutdown` | the genuinely arguable one. Everything on the list above is undone by sending its opposite; these are not. A reboot loop from a stuck automation is a fleet on the floor, and a rebooting panel cannot be told to stop. Adding it later is one line; taking it back is a site visit |
 
+`cover_start` / `cover_end` (native player) share the door and the secret but are not on this list:
+they are not device commands and change nothing on screen. Another app on the same PC reports that its
+window covers the player, for proof of play. See [play-logs-overlays.md](play-logs-overlays.md).
+
 The panel enforces this list. The server's `LOCAL_API_COMMANDS` is documentation — the server is not
 in the request path — and `server/test/local-api-allowlist.test.js` holds the two to each other,
 because two copies of a security decision in two languages will otherwise drift silently.
